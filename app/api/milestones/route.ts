@@ -6,7 +6,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import type { PurchaseType } from "@prisma/client";
 import {
-  completeMilestone,
+  confirmMilestoneCore,
   markNotRequiredWithCascade,
   reverseMilestoneWithCascade,
   bulkCompleteMilestones,
@@ -51,74 +51,23 @@ export async function POST(req: NextRequest) {
         await bulkCompleteMilestones(impliedIds, transactionId, session.user.id, session.user.name ?? "");
       }
 
-      // Resolve counterpart definition id before the transaction (read-only lookup)
-      const def = await prisma.milestoneDefinition.findUnique({
-        where: { id: milestoneDefinitionId },
-        select: { code: true },
-      });
-      const BILATERAL_PAIRS: Record<string, string> = {
-        VM19: "PM26", PM26: "VM19",
-        VM20: "PM27", PM27: "VM20",
-      };
-      const counterCode = def?.code ? BILATERAL_PAIRS[def.code] : undefined;
-      let counterDefId: string | undefined;
-      if (counterCode) {
-        const counterDef = await prisma.milestoneDefinition.findFirst({
-          where: { code: counterCode },
-          select: { id: true },
-        });
-        counterDefId = counterDef?.id;
-      }
-
-      // Primary + bilateral counterpart writes in a single atomic transaction
+      // Primary + bilateral counterpart + exchange-date lock, in a single atomic
+      // transaction. Extracted to confirmMilestoneCore (I-5b) so the MCP path runs
+      // the identical operation on its restricted connection; behaviour here is
+      // unchanged (same reads, same transaction body).
       const apiConfirmer = { kind: "user" as const, id: session.user.id, name: session.user.name ?? "" };
-      const result = await prisma.$transaction(async (ptx) => {
-        const primary = await completeMilestone({
-          transactionId,
-          milestoneDefinitionId,
-          confirmer: apiConfirmer,
-          eventDate: eventDate ? new Date(eventDate) : null,
-        }, ptx);
-
-        if (counterDefId) {
-          const apiTxRow = await ptx.propertyTransaction.findUnique({
-            where: { id: transactionId },
-            select: { activeBuyerRoundId: true },
-          });
-          const apiScope = forRound(apiTxRow?.activeBuyerRoundId ?? null, transactionId);
-          const alreadyDone = await ptx.milestoneCompletion.findFirst({
-            where: {
-              transactionId,
-              milestoneDefinitionId: counterDefId,
-              state: "complete",
-              ...milestoneScopeWhere(apiScope),
-            },
-          });
-          if (!alreadyDone) {
-            await completeMilestone({
-              transactionId,
-              milestoneDefinitionId: counterDefId,
-              confirmer: apiConfirmer,
-              eventDate: eventDate ? new Date(eventDate) : null,
-            }, ptx);
-          }
-        }
-
-        // Exchange Forecast sync: lock in confirmed exchange date
-        if ((def?.code === "VM19" || def?.code === "PM26") && eventDate) {
-          await ptx.propertyTransaction.update({
-            where: { id: transactionId },
-            data: { expectedExchangeDate: new Date(eventDate) },
-          });
-        }
-
-        return primary;
-      });
+      const core = await prisma.$transaction(async (ptx) =>
+        confirmMilestoneCore(
+          { transactionId, milestoneDefinitionId, confirmer: apiConfirmer, eventDate: eventDate ? new Date(eventDate) : null },
+          ptx,
+        ),
+      );
+      const result = core.completion;
 
       // Flip the file to "completed" once both completion milestones are in.
       // Shared gate (lib/services/milestones.ts) — runs after the transaction
       // so both bilateral rows are committed. Defensive: never throws.
-      if (def?.code === "VM20" || def?.code === "PM27") {
+      if (core.code === "VM20" || core.code === "PM27") {
         await maybeAutoCompleteTransaction(transactionId, { actorUserId: session.user.id });
       }
 

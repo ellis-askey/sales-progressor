@@ -1208,6 +1208,15 @@ export type CompleteMilestoneInput = {
   // VM7↔PM7 contract-pack pair — where the mirrored side must complete even if
   // its own upstream chain was never ticked. Never set from a UI path.
   bypassPrereqs?: boolean;
+  // I-5b: skip the POST-commit SYSTEM side effects that use the module `prisma`
+  // (chain notifications, onward-chain cascade, completion celebration, Command
+  // Centre event log). Default false, so every existing caller behaves EXACTLY as
+  // before. Set true ONLY by the MCP path, which must use its restricted DB
+  // connection with no privileged fallback: these effects are cross-scope /
+  // external and are handled separately (notifications in I-6; cross-file cascade +
+  // event log as system jobs). The in-transaction effects (reminders, chase,
+  // billing stamp, reflections, trackers) still run — they are the user's own writes.
+  skipSystemSideEffects?: boolean;
   // Internal use only: marks this completion as the auto-completed mirror half of
   // a dual-linked pair, so the agent activity feed collapses a bilateral confirm
   // to one entry. Set by the cross-side reflections. Never from a UI path. (#279)
@@ -1229,6 +1238,55 @@ export type CompleteMilestoneHints = {
   def?: { code: string; name: string; summaryTemplate: string | null; side: MilestoneSide };
   activeBuyerRoundId?: string | null;
 };
+
+// I-5b extraction: the shared "complete a milestone with its bilateral exchange/
+// completion counterpart + the exchange-date lock" operation — i.e. the body the
+// agent confirm route (app/api/milestones/route.ts) ran inside its prisma.$transaction.
+// Extracted VERBATIM (no behaviour change) so BOTH the existing route and the MCP
+// path run the identical logic on a caller-supplied client (the app's pooled prisma
+// in a $transaction, or MCP's restricted connection inside consumeAndExecute). The
+// caller keeps the before (bulkCompleteMilestones) and after (maybeAutoCompleteTransaction,
+// refreshExpectedExchangeDate) steps, which are intentionally outside this transaction.
+const CONFIRM_BILATERAL_PAIRS: Record<string, string> = { VM19: "PM26", PM26: "VM19", VM20: "PM27", PM27: "VM20" };
+
+export async function confirmMilestoneCore(
+  input: { transactionId: string; milestoneDefinitionId: string; confirmer: CompleteMilestoneInput["confirmer"]; eventDate?: Date | null; skipSystemSideEffects?: boolean },
+  tx: Prisma.TransactionClient,
+): Promise<{ completion: Awaited<ReturnType<typeof completeMilestone>>; code: string | undefined; counterpartCompleted: boolean }> {
+  const skip = input.skipSystemSideEffects;
+  const def = await tx.milestoneDefinition.findUnique({ where: { id: input.milestoneDefinitionId }, select: { code: true } });
+  const counterCode = def?.code ? CONFIRM_BILATERAL_PAIRS[def.code] : undefined;
+  let counterDefId: string | undefined;
+  if (counterCode) {
+    const counterDef = await tx.milestoneDefinition.findFirst({ where: { code: counterCode }, select: { id: true } });
+    counterDefId = counterDef?.id;
+  }
+
+  const completion = await completeMilestone(
+    { transactionId: input.transactionId, milestoneDefinitionId: input.milestoneDefinitionId, confirmer: input.confirmer, eventDate: input.eventDate ?? null, skipSystemSideEffects: skip },
+    tx,
+  );
+
+  let counterpartCompleted = false;
+  if (counterDefId) {
+    const txRow = await tx.propertyTransaction.findUnique({ where: { id: input.transactionId }, select: { activeBuyerRoundId: true } });
+    const scope = forRound(txRow?.activeBuyerRoundId ?? null, input.transactionId);
+    const alreadyDone = await tx.milestoneCompletion.findFirst({
+      where: { transactionId: input.transactionId, milestoneDefinitionId: counterDefId, state: "complete", ...milestoneScopeWhere(scope) },
+    });
+    if (!alreadyDone) {
+      await completeMilestone({ transactionId: input.transactionId, milestoneDefinitionId: counterDefId, confirmer: input.confirmer, eventDate: input.eventDate ?? null, skipSystemSideEffects: skip }, tx);
+      counterpartCompleted = true;
+    }
+  }
+
+  // Exchange Forecast sync: lock in the confirmed exchange date.
+  if ((def?.code === "VM19" || def?.code === "PM26") && input.eventDate) {
+    await tx.propertyTransaction.update({ where: { id: input.transactionId }, data: { expectedExchangeDate: input.eventDate } });
+  }
+
+  return { completion, code: def?.code, counterpartCompleted };
+}
 
 export async function completeMilestone(
   input: CompleteMilestoneInput,
@@ -1344,7 +1402,7 @@ export async function completeMilestone(
         : input.confirmer.kind === "advisor"
           ? advisorConfirmationSentence(input.confirmer.displayName, def.code, def.name)
           : def.summaryTemplate
-            ? await generateSummaryText(input.transactionId, def.summaryTemplate, input.confirmer.name)
+            ? await generateSummaryText(input.transactionId, def.summaryTemplate, input.confirmer.name, db)
             : null;
 
   // Derive provenance from the confirmer.
@@ -1887,7 +1945,7 @@ export async function completeMilestone(
     console.error("[completeMilestone] out-of-order resolution failed:", err);
   }
 
-  touchLastActivity(input.transactionId).catch(() => {});
+  touchLastActivity(input.transactionId, txForHelpers).catch(() => {});
 
   // Payments: stamp exchangedAt + (for non-trial files) billedAtExchange + priceAtExchange.
   // Runs inside the same tx as the completion write so the stamp is atomic with the
@@ -1901,6 +1959,12 @@ export async function completeMilestone(
     console.error("[completeMilestone] maybeStampExchange failed:", err);
   }
 
+  // POST-commit SYSTEM side effects below use the module `prisma` and/or touch
+  // cross-scope data (other files) or external systems (email, Command Centre). The
+  // MCP path skips them (skipSystemSideEffects) so it never falls back to a
+  // privileged connection; they are handled separately (notifications in I-6,
+  // cross-file cascade + event log as system jobs). Every app caller runs them.
+  if (!input.skipSystemSideEffects) {
   // Chain milestone notifications (fire-and-forget; deduped via OutboundEmailQueue)
   if (def.code === "VM19" || def.code === "PM26") {
     enqueueChainMilestoneNotifications(input.transactionId, "EXCHANGE").catch(console.error);
@@ -1958,6 +2022,7 @@ export async function completeMilestone(
       console.error("[completeMilestone] recordEvent(sale_completed) failed:", err);
     }
   }
+  } // end: skipSystemSideEffects guard (MCP path handles these as system jobs / I-6)
 
   // Referral ledger: flip a referral to "earned" when its trigger milestone lands
   // (buyer broker on PM5 = mortgage submitted; solicitor referrals on completion).

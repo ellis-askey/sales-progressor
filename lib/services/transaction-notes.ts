@@ -1,4 +1,10 @@
 import { prisma } from "@/lib/prisma";
+import type { Prisma, PrismaClient } from "@prisma/client";
+
+// Optional injected client (default: the app singleton) so an alternative, e.g. the
+// restricted MCP connection, can run this write on its own transaction. Existing
+// callers pass nothing and are unchanged.
+type Db = Prisma.TransactionClient | PrismaClient;
 
 export type TransactionNoteItem = {
   id: string;
@@ -23,9 +29,10 @@ export async function getNotesForTransaction(transactionId: string): Promise<Tra
 export async function createNote(
   transactionId: string,
   content: string,
-  createdById: string
+  createdById: string,
+  db: Db = prisma
 ): Promise<TransactionNoteItem> {
-  return prisma.transactionNote.create({
+  return db.transactionNote.create({
     data: { transactionId, content, createdById },
     select: {
       id: true,

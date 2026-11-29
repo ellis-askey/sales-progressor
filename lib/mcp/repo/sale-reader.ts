@@ -1,0 +1,145 @@
+// lib/mcp/repo/sale-reader.ts
+//
+// The read backing for the property-overview tools (list_sales, get_sale_details),
+// so a tool can be flipped from SYNTHETIC to CANONICAL independently of the others
+// (the agreed `canonicalBacked` transition). The two backings are EXPLICITLY
+// SEPARATE: a canonical reader talks only to the restricted tsp_mcp client and, if
+// that is unavailable, it FAILS — it never falls back to synthetic data or a
+// privileged connection.
+
+import type { AccessScope } from "@/lib/security/access-scope";
+import { scopeTransactionWhere, scopeOwnershipWhere } from "@/lib/security/access-scope";
+import type { SyntheticSale } from "@/lib/mcp/synthetic/fixtures";
+import { visibleSales, readableSaleByRef } from "@/lib/mcp/scope";
+import { buildMilestoneChecklist } from "@/lib/mcp/synthetic/milestone-catalog";
+import { getRecordedMilestones, getTasks, getActivity, getChain, getContacts } from "@/lib/mcp/synthetic/detail";
+import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
+import { canonicalMilestones, canonicalActivity, canonicalTasks, canonicalContacts, canonicalChain } from "@/lib/mcp/repo/canonical-detail";
+
+export interface SaleReader {
+  readonly backing: "synthetic" | "canonical";
+  listSales(): Promise<unknown[]>;
+  getSale(ref: string): Promise<unknown | null>;
+  // Detail reads (I-3). Each returns null when the sale is not found / out of scope.
+  getMilestones(ref: string): Promise<unknown | null>;
+  getActivity(ref: string, limit: number): Promise<unknown | null>;
+  getTasks(ref: string): Promise<unknown | null>;
+  getChain(ref: string): Promise<unknown | null>;
+  getContacts(ref: string): Promise<unknown | null>;
+}
+
+// ── Synthetic projections (unchanged shapes — the synthetic path is preserved) ──
+function summaryOf(s: SyntheticSale) {
+  return { saleRef: s.saleRef, address: s.address, status: s.status, stage: s.stage, nextAction: s.nextAction, asOf: s.updatedAt };
+}
+function detailOf(s: SyntheticSale) {
+  const checklist = buildMilestoneChecklist(s, getRecordedMilestones(s.id));
+  const tasks = getTasks(s.id);
+  const recent = getActivity(s.id, 1)[0];
+  const chain = getChain(s.id);
+  return {
+    saleRef: s.saleRef,
+    address: s.address,
+    status: s.status,
+    stage: s.stage,
+    currentMilestone: s.currentMilestoneCode,
+    nextAction: s.nextAction,
+    price: `£${s.priceGBP.toLocaleString("en-GB")}`,
+    tenure: s.tenure,
+    purchaseMethod: s.purchaseMethod,
+    milestoneSummary: checklist.summary,
+    openTaskCount: tasks.filter((t) => t.status !== "done").length,
+    mostRecentActivity: recent ? { at: recent.at, type: recent.type, summary: recent.summary } : null,
+    chainLength: chain.length,
+    chainBlockers: chain.filter((c) => c.blocker).length,
+    asOf: s.updatedAt,
+    more: "Use get_sale_milestones, get_sale_activity, get_sale_tasks, get_chain_status, get_sale_contacts for detail.",
+  };
+}
+
+export class SyntheticSaleReader implements SaleReader {
+  readonly backing = "synthetic" as const;
+  constructor(private scope: AccessScope, private sales: SyntheticSale[]) {}
+  async listSales() {
+    return visibleSales(this.scope, this.sales).map(summaryOf);
+  }
+  async getSale(ref: string) {
+    const s = readableSaleByRef(this.scope, this.sales, ref);
+    return s ? detailOf(s) : null;
+  }
+  async getMilestones(ref: string) {
+    const s = readableSaleByRef(this.scope, this.sales, ref);
+    return s ? buildMilestoneChecklist(s, getRecordedMilestones(s.id)) : null;
+  }
+  async getActivity(ref: string, limit: number) {
+    const s = readableSaleByRef(this.scope, this.sales, ref);
+    if (!s) return null;
+    const all = getActivity(s.id);
+    const items = all.slice(0, limit);
+    return { showing: items.length, total: all.length, items };
+  }
+  async getTasks(ref: string) {
+    const s = readableSaleByRef(this.scope, this.sales, ref);
+    if (!s) return null;
+    const tasks = getTasks(s.id);
+    return { count: tasks.length, open: tasks.filter((t) => t.status !== "done").length, tasks };
+  }
+  async getChain(ref: string) {
+    const s = readableSaleByRef(this.scope, this.sales, ref);
+    if (!s) return null;
+    const chain = getChain(s.id);
+    const blockers = chain.filter((c) => c.blocker);
+    return { length: chain.length, positions: chain, blockers: blockers.map((b) => ({ property: b.addressLabel, blocker: b.blocker })) };
+  }
+  async getContacts(ref: string) {
+    const s = readableSaleByRef(this.scope, this.sales, ref);
+    if (!s) return null;
+    const contacts = getContacts(s.id);
+    return { count: contacts.length, contacts };
+  }
+}
+
+// ── Canonical projection (real PropertyTransaction via the restricted tsp_mcp role) ──
+// Minimised in I-1 (scalar fields only; no joins, so the MCP role needs SELECT on no
+// other table). Milestone / activity / task / chain reads migrate to canonical in
+// I-3. Agency isolation is enforced twice: the canonical scope helper narrows the
+// query AND the database RLS independently refuses out-of-scope rows.
+export class CanonicalSaleReader implements SaleReader {
+  readonly backing = "canonical" as const;
+  constructor(private db: McpPrisma, private scope: AccessScope) {}
+  async listSales() {
+    return this.db.withScope(this.scope, async (tx) => {
+      const rows = await tx.propertyTransaction.findMany({
+        where: scopeTransactionWhere(this.scope),
+        select: { id: true, propertyAddress: true, status: true, updatedAt: true },
+        orderBy: { createdAt: "desc" },
+      });
+      return rows.map((r) => ({ saleRef: r.id, address: r.propertyAddress, status: r.status, asOf: r.updatedAt.toISOString() }));
+    });
+  }
+  async getSale(ref: string) {
+    return this.db.withScope(this.scope, async (tx) => {
+      const r = await tx.propertyTransaction.findFirst({
+        where: scopeOwnershipWhere(this.scope, ref),
+        select: { id: true, propertyAddress: true, status: true, purchasePrice: true, tenure: true, purchaseType: true, agencyId: true, updatedAt: true },
+      });
+      if (!r) return null;
+      return {
+        saleRef: r.id,
+        address: r.propertyAddress,
+        status: r.status,
+        price: r.purchasePrice != null ? `£${r.purchasePrice.toLocaleString("en-GB")}` : "not recorded",
+        tenure: r.tenure ?? "not recorded",
+        purchaseMethod: r.purchaseType ?? "not recorded",
+        agencyId: r.agencyId,
+        asOf: r.updatedAt.toISOString(),
+        note: "Canonical overview — real transaction via the restricted tsp_mcp role.",
+      };
+    });
+  }
+  getMilestones(ref: string) { return canonicalMilestones(this.db, this.scope, ref); }
+  getActivity(ref: string, limit: number) { return canonicalActivity(this.db, this.scope, ref, limit); }
+  getTasks(ref: string) { return canonicalTasks(this.db, this.scope, ref); }
+  getChain(ref: string) { return canonicalChain(this.db, this.scope, ref); }
+  getContacts(ref: string) { return canonicalContacts(this.db, this.scope, ref); }
+}

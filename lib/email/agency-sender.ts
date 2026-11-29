@@ -13,6 +13,7 @@
 // that represents agency correspondence.
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { findSendMailboxForAddress } from "@/lib/integrations/smtp/mailbox-lookup";
 import { buildFrom, stripAgencyLegalSuffix } from "@/lib/email/from-name";
 import { extractFirstName } from "@/lib/contacts/displayName";
@@ -141,9 +142,13 @@ export async function resolveAgencySender(
 export async function resolveAgencySenderForTransaction(
   transactionId: string,
   opts?: { persona?: SenderPersona },
+  // Optional injected client (default: app singleton) so the sender/branding read can
+  // run on an alternative connection (e.g. the restricted MCP transaction). Existing
+  // callers pass nothing and are unchanged.
+  db: Prisma.TransactionClient | typeof prisma = prisma,
 ): Promise<ResolvedSender> {
   const persona = opts?.persona ?? "automated";
-  const tx = await prisma.propertyTransaction.findUnique({
+  const tx = await db.propertyTransaction.findUnique({
     where: { id: transactionId },
     select: {
       agencyId: true,

@@ -2113,6 +2113,9 @@ export async function sendAdminMilestoneNotificationToPortal(
   confirmerRoute?: ConfirmerRoute,
   handoffDirection?: HandoffDirection,
   signedInPerson?: boolean,
+  // Slice 3: per-recipient skip set, threaded to sendRichMilestoneEmails. Default
+  // undefined => unchanged for every existing (agent + portal) caller.
+  skipRecipientContactIds?: string[],
 ): Promise<void> {
   // 2026-05-29: delegation to sendExchangeCompletionPack removed. The
   // FINAL VM19/PM26 skeletons were dead code under the old delegation.
@@ -2155,7 +2158,7 @@ export async function sendAdminMilestoneNotificationToPortal(
       const v = CONTRACT_SIGNED_IN_PERSON[milestoneCode];
       effectiveCopy = { ...milestoneCopy.emailCopy, vendor: v.vendor, purchaser: v.purchaser };
     }
-    await sendRichMilestoneEmails(transactionId, milestoneCode, effectiveCopy, confirmerId, eventDate, confirmerRoute, handoffDirection);
+    await sendRichMilestoneEmails(transactionId, milestoneCode, effectiveCopy, confirmerId, eventDate, confirmerRoute, handoffDirection, skipRecipientContactIds);
     return;
   }
 
@@ -2573,6 +2576,11 @@ async function sendRichMilestoneEmails(
   // milestones.
   confirmerRoute?: ConfirmerRoute,
   handoffDirection?: HandoffDirection,
+  // Completion-package slice 3: contacts the caller has ALREADY covered another way
+  // (the MCP per-recipient matrix sends them a SHORT notice / holds / suppresses), so
+  // they must NOT receive the full template. Default undefined => no skip => every
+  // existing caller (agent + portal + Reminders) is unchanged.
+  skipRecipientContactIds?: string[],
 ): Promise<boolean> {
   // Out-of-order guard (agent-direct confirm path — mirrors releaseProvisionalBooking
   // for the tray path): if the mortgage offer (PM11) is already confirmed, a lender
@@ -2739,6 +2747,9 @@ async function sendRichMilestoneEmails(
   // audience and would change the working contract if deferred.
   for (const c of tx.contacts) {
     if (!c.email || !c.portalToken) continue;
+    // Slice 3: a recipient the caller has already covered a different way (MCP SHORT /
+    // held / suppressed) is skipped here so they never also get the full template.
+    if (skipRecipientContactIds?.includes(c.id)) continue;
     // Step-confirmation email toggles (Email settings drawer): the file-wide
     // master and the per-person switch both stop this contact's confirmation
     // emails, same as the portal-confirm path has always done.
@@ -3129,6 +3140,8 @@ export async function fireAutoCounterpartEmails(
   primaryCode: string,
   confirmerId?: string,
   confirmerRoute?: ConfirmerRoute,
+  // Slice 3: per-recipient skip set (default undefined => unchanged for existing callers).
+  skipRecipientContactIds?: string[],
 ): Promise<void> {
   const counterCode = AUTO_COUNTERPART_OF[primaryCode];
   if (!counterCode) return;
@@ -3136,7 +3149,7 @@ export async function fireAutoCounterpartEmails(
   if (!counterCopy) return;
   // handoffDirection undefined: these four codes aren't in BILATERAL_PAIR_OF
   // so they're not subject to PR 2 hand-off direction or its suppression.
-  await sendRichMilestoneEmails(transactionId, counterCode, counterCopy, confirmerId, null, confirmerRoute, undefined);
+  await sendRichMilestoneEmails(transactionId, counterCode, counterCopy, confirmerId, null, confirmerRoute, undefined, skipRecipientContactIds);
 }
 
 export type TimelineEntry =

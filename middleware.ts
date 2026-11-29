@@ -372,6 +372,13 @@ export const config = {
     // its own HMAC `proposal_session` cookie (lib/proposal/auth.ts), like the
     // Boardwalk Forms suite above — it must bypass the NextAuth gate so an
     // unauthenticated recipient reaches its own password screen, not TSP /login.
-    "/((?!login|register|forgot-password|reset-password|terms|privacy|cookie-policy|legal|billing-terms|outsourced-terms|provider-terms|portal|quote|dev|api/dev|api/auth|api/portal|api/register|boardwalk|f/|api/forms|api/todo|proposal|api/proposal|sw\\.js|_next/static|_next/image|favicon\\.ico|.*\\.(?:jpg|jpeg|png|svg|webp|gif|ico)).*)",
+    // MCP (Connected Intelligence) in-app auth surface — each self-handles auth:
+    // `.well-known/*` + api/mcp/oauth/register + api/mcp/oauth/token are PUBLIC OAuth
+    // metadata/endpoints; api/mcp is bearer-authed (the dedicated MCP token, NOT a
+    // NextAuth session); api/mcp/oauth/authorize + confirm-action do their OWN
+    // getServerSession check and redirect to /login themselves (preserving the exact
+    // OAuth params / approval ref). They must bypass the blanket NextAuth gate or the
+    // OAuth handshake + bearer resource calls get 307'd to /login. Added 2026-11-29.
+    "/((?!login|register|forgot-password|reset-password|terms|privacy|cookie-policy|legal|billing-terms|outsourced-terms|provider-terms|portal|quote|dev|api/dev|api/auth|api/portal|api/register|boardwalk|f/|api/forms|api/todo|proposal|api/proposal|\\.well-known|api/mcp|confirm-action|sw\\.js|_next/static|_next/image|favicon\\.ico|.*\\.(?:jpg|jpeg|png|svg|webp|gif|ico)).*)",
   ],
 };

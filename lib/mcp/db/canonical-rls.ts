@@ -1,0 +1,315 @@
+// lib/mcp/db/canonical-rls.ts
+//
+// I-1: the P-G database-level protections applied to the ACTUAL TSP tables.
+// Two login roles on the disposable dev cluster:
+//   tsp_app  — ordinary application: BYPASSRLS (the live app's postgres/pooled role
+//              is itself BYPASSRLS, so RLS here changes NOTHING for the real app).
+//   tsp_mcp  — the restricted MCP role: NOT BYPASSRLS, NOINHERIT. RLS policies +
+//              the write-guard trigger apply to it. It is the ONLY role the MCP
+//              layer ever connects as; there is no code path from MCP to tsp_app.
+//
+// Scope is carried as TRANSACTION-LOCAL GUCs (set_config(..., true)) so it resets
+// at commit/rollback and cannot carry over to the next use of a pooled connection;
+// a query with no context matches no rows and any write RAISEs (fail-closed).
+//
+// Footprint is deliberately minimal for I-1: only PropertyTransaction (read + write
+// protection) + a shared-chain VIEW that exposes ONLY permitted shared fields of a
+// chain-linked counterpart, never its private file. I-3 widens grants/policies per
+// migrated read. ASCII only (embedded-postgres cluster locale has no WIN1252 for
+// box-drawing / arrows).
+
+export const APP_DB_ROLE = "tsp_app";
+export const MCP_DB_ROLE = "tsp_mcp";
+export const APP_DB_PASSWORD = "tsp_app_pw";
+export const MCP_DB_PASSWORD = "tsp_mcp_pw";
+
+// Run as the cluster superuser AFTER `prisma db push` has created the real schema.
+export const CANONICAL_RLS_SQL = `
+-- Roles (cluster-global; created once per disposable cluster) ------------------
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${APP_DB_ROLE}') THEN
+    CREATE ROLE ${APP_DB_ROLE} LOGIN PASSWORD '${APP_DB_PASSWORD}' BYPASSRLS NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${MCP_DB_ROLE}') THEN
+    CREATE ROLE ${MCP_DB_ROLE} LOGIN PASSWORD '${MCP_DB_PASSWORD}' NOINHERIT;
+  END IF;
+END $$;
+
+GRANT CONNECT ON DATABASE postgres TO ${APP_DB_ROLE}, ${MCP_DB_ROLE};
+GRANT USAGE ON SCHEMA public TO ${APP_DB_ROLE}, ${MCP_DB_ROLE};
+
+-- Ordinary app: full access (BYPASSRLS anyway). Mirrors the live postgres role.
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${APP_DB_ROLE};
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${APP_DB_ROLE};
+
+-- MCP restricted role: PropertyTransaction only for I-1. SELECT for reads; INSERT/
+-- UPDATE are granted so the I-5 write path exists and is enforced by the trigger
+-- below (not merely by a missing privilege). NOT granted on any other table yet.
+GRANT SELECT, INSERT, UPDATE ON "PropertyTransaction" TO ${MCP_DB_ROLE};
+
+-- Row-level security: the MCP role sees/affects only rows its scope owns ---------
+-- FOR ALL with WITH CHECK is the AUTHORITATIVE read + write protection: USING
+-- restricts which rows are visible to SELECT/UPDATE/DELETE, WITH CHECK restricts the
+-- rows INSERT/UPDATE may produce. No context (app.mcp <> '1') => predicate false =>
+-- reads 0 rows, writes refused (fail-closed). The trigger below adds an explicit
+-- RAISE message on top for INSERT/UPDATE.
+ALTER TABLE "PropertyTransaction" ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS mcp_pt_read ON "PropertyTransaction";
+DROP POLICY IF EXISTS mcp_pt_all ON "PropertyTransaction";
+CREATE POLICY mcp_pt_all ON "PropertyTransaction" FOR ALL TO ${MCP_DB_ROLE}
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND "isDemo" = false
+  AND (
+       (current_setting('app.scope_kind', true) = 'agency'
+          AND "agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ',')))
+    OR (current_setting('app.scope_kind', true) = 'assigned'
+          AND "assignedUserId" = current_setting('app.user_id', true))
+    OR (current_setting('app.scope_kind', true) = 'business'
+          AND "progressionBusinessId" = current_setting('app.business_id', true))
+  )
+)
+WITH CHECK (
+  current_setting('app.mcp', true) = '1'
+  AND "isDemo" = false
+  AND (
+       (current_setting('app.scope_kind', true) = 'agency'
+          AND "agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ',')))
+    OR (current_setting('app.scope_kind', true) = 'assigned'
+          AND "assignedUserId" = current_setting('app.user_id', true))
+    OR (current_setting('app.scope_kind', true) = 'business'
+          AND "progressionBusinessId" = current_setting('app.business_id', true))
+  )
+);
+
+-- Write guard (SECURITY DEFINER, session_user-gated, pinned search_path). Ordinary
+-- app writes (session_user <> tsp_mcp) pass untouched. MCP writes must carry a
+-- context and may only touch rows in scope; otherwise the DATABASE rejects them.
+CREATE OR REPLACE FUNCTION mcp_pt_write_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF session_user <> '${MCP_DB_ROLE}' THEN
+    RETURN NEW;
+  END IF;
+  IF current_setting('app.mcp', true) IS DISTINCT FROM '1' THEN
+    RAISE EXCEPTION 'MCP write rejected: no MCP security context (fail-closed)';
+  END IF;
+  IF NOT (
+       (current_setting('app.scope_kind', true) = 'agency'
+          AND NEW."agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ',')))
+    OR (current_setting('app.scope_kind', true) = 'assigned'
+          AND NEW."assignedUserId" = current_setting('app.user_id', true))
+    OR (current_setting('app.scope_kind', true) = 'business'
+          AND NEW."progressionBusinessId" = current_setting('app.business_id', true))
+  ) THEN
+    RAISE EXCEPTION 'MCP write rejected: property % is outside the authorised scope', NEW.id;
+  END IF;
+  RETURN NEW;
+END $$;
+
+DROP TRIGGER IF EXISTS mcp_pt_write_guard_trg ON "PropertyTransaction";
+CREATE TRIGGER mcp_pt_write_guard_trg
+BEFORE INSERT OR UPDATE ON "PropertyTransaction"
+FOR EACH ROW EXECUTE FUNCTION mcp_pt_write_guard();
+
+-- Shared-chain exposure: ONLY permitted shared fields of a chain-linked counterpart
+-- (address, status, chain position), NEVER the private file. The base table's RLS
+-- (above) admits only OWNED rows, so a counterpart's private row is DB-refused; this
+-- view, owned by the superuser, reads ChainLink/PropertyTransaction to expose the
+-- shared columns of transactions that share a chain with a row the scope owns. The
+-- MCP role gets SELECT on the VIEW only (not on ChainLink), so it can never widen
+-- the exposed columns.
+CREATE OR REPLACE VIEW mcp_chain_shared AS
+SELECT t.id, t."propertyAddress", t.status, cl."chainId", cl.position
+FROM "PropertyTransaction" t
+JOIN "ChainLink" cl ON cl."transactionId" = t.id
+WHERE current_setting('app.mcp', true) = '1'
+  AND EXISTS (
+    SELECT 1
+    FROM "ChainLink" own_cl
+    JOIN "PropertyTransaction" own_t ON own_t.id = own_cl."transactionId"
+    WHERE own_cl."chainId" = cl."chainId"
+      AND (
+           (current_setting('app.scope_kind', true) = 'agency'
+              AND own_t."agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ',')))
+        OR (current_setting('app.scope_kind', true) = 'assigned'
+              AND own_t."assignedUserId" = current_setting('app.user_id', true))
+        OR (current_setting('app.scope_kind', true) = 'business'
+              AND own_t."progressionBusinessId" = current_setting('app.business_id', true))
+      )
+  );
+
+GRANT SELECT ON mcp_chain_shared TO ${MCP_DB_ROLE};
+
+-- Child tables (I-3): the MCP role may read a child row ONLY when the parent
+-- transaction is visible to it. The EXISTS subquery runs under tsp_mcp, so the
+-- base PropertyTransaction policy filters it to in-scope rows — agency / assigned /
+-- business isolation is inherited automatically, and a chain counterpart's PRIVATE
+-- rows (notes, correspondence, milestones, tasks) stay hidden because the base
+-- policy does NOT admit the counterpart row (only mcp_chain_shared exposes its few
+-- shared fields). No context => base returns nothing => child hidden (fail-closed).
+-- Reference tables are the shared catalogue/config: SELECT, no RLS. MilestoneDefinition
+-- (the catalogue) + ReminderRule (chase/reminder config; autoCompleteRemindersForMilestone
+-- joins it). Not tenant data; safe to read globally.
+GRANT SELECT ON "MilestoneDefinition" TO ${MCP_DB_ROLE};
+GRANT SELECT ON "ReminderRule" TO ${MCP_DB_ROLE};
+
+-- helper applied per child table below (txcol = the FK column to PropertyTransaction)
+${[
+  ["MilestoneCompletion", "mcp_milestonecompletion_read", "transactionId"],
+  ["TransactionNote", "mcp_transactionnote_read", "transactionId"],
+  ["OutboundMessage", "mcp_outboundmessage_read", "transactionId"],
+  ["ChaseTask", "mcp_chasetask_read", "transactionId"],
+  ["ReminderLog", "mcp_reminderlog_read", "transactionId"],
+  ["Contact", "mcp_contact_read", "propertyTransactionId"],
+  // I-6 completion slice 1 (#8): chain blockers + holds. TransactionHoldPeriod is the
+  // canonical hold ledger; parent-visible SELECT so get_chain_status can surface an
+  // OWNED sale's active holds (a counterpart's holds are never read — the chain view
+  // exposes only shared status/position).
+  ["TransactionHoldPeriod", "mcp_holdperiod_read", "transactionId"],
+]
+  .map(
+    ([table, policy, txcol]) => `
+ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS ${policy} ON "${table}";
+CREATE POLICY ${policy} ON "${table}" FOR SELECT TO ${MCP_DB_ROLE}
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "${table}"."${txcol}")
+);
+GRANT SELECT ON "${table}" TO ${MCP_DB_ROLE};`,
+  )
+  .join("\n")}
+
+-- I-5a write capability: the MCP role may INSERT a note or a manual task ONLY on a
+-- transaction it can see (parent-visible WITH CHECK). INSERT grant only — no
+-- UPDATE/DELETE — so these are append-only. ManualTask also gets a parent-visible
+-- SELECT so get_sale_tasks can surface manual tasks. An out-of-scope write is
+-- refused by the DATABASE, exactly like the PropertyTransaction write guard.
+GRANT INSERT ON "TransactionNote" TO ${MCP_DB_ROLE};
+DROP POLICY IF EXISTS mcp_transactionnote_insert ON "TransactionNote";
+CREATE POLICY mcp_transactionnote_insert ON "TransactionNote" FOR INSERT TO ${MCP_DB_ROLE}
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "TransactionNote"."transactionId"));
+
+-- 1B task management: SELECT + INSERT + UPDATE (DELETE withheld — MCP never removes a
+-- task). UPDATE lets MCP complete / amend / reschedule / snooze a task it can see. The
+-- UPDATE policy is parent-visible on BOTH sides: USING gates which rows may be updated,
+-- WITH CHECK gates what the row may BECOME — so the parent "transactionId" cannot be
+-- re-pointed to an out-of-scope sale. Field-level immutability (no reassigning owner /
+-- agency / transaction / assignee) is additionally guaranteed at the service layer:
+-- MCP only ever calls updateInternalManualTask, which patches title/notes/status/dueDate
+-- and never writes agencyId/transactionId/createdById/assignedToId.
+GRANT SELECT, INSERT, UPDATE ON "ManualTask" TO ${MCP_DB_ROLE};
+ALTER TABLE "ManualTask" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_manualtask_read ON "ManualTask";
+CREATE POLICY mcp_manualtask_read ON "ManualTask" FOR SELECT TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND "transactionId" IS NOT NULL AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ManualTask"."transactionId"));
+DROP POLICY IF EXISTS mcp_manualtask_insert ON "ManualTask";
+CREATE POLICY mcp_manualtask_insert ON "ManualTask" FOR INSERT TO ${MCP_DB_ROLE}
+WITH CHECK (current_setting('app.mcp', true) = '1' AND "transactionId" IS NOT NULL AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ManualTask"."transactionId"));
+DROP POLICY IF EXISTS mcp_manualtask_update ON "ManualTask";
+CREATE POLICY mcp_manualtask_update ON "ManualTask" FOR UPDATE TO ${MCP_DB_ROLE}
+USING      (current_setting('app.mcp', true) = '1' AND "transactionId" IS NOT NULL AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ManualTask"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND "transactionId" IS NOT NULL AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ManualTask"."transactionId"));
+
+-- I-5b confirmation writes: completeMilestone's in-transaction side effects write
+-- these child tables. Each is gated by the same "parent transaction is visible to
+-- me" rule (so an out-of-scope confirmation is DB-refused), FOR ALL so SELECT +
+-- INSERT + UPDATE are all covered; grants withhold DELETE. The I-3 read policies on
+-- the first three are replaced by the FOR ALL policy (same USING predicate, so reads
+-- are unchanged).
+${[
+  "MilestoneCompletion",
+  "ReminderLog",
+  "ChaseTask",
+  "ClientChaseState",
+  "MilestoneProposal",
+  // Additional tables completeMilestone's in-transaction side effects write: the
+  // availability-event log (unlockDirectDependents), enquiry tracker, referral
+  // ledger, and the mortgage-offer-expiry move info. Under the restricted role an
+  // un-granted write throws permission-denied and ABORTS the whole transaction, so
+  // every in-tx-written table must be granted (the app's BYPASSRLS role never hits
+  // this). Each is parent-transaction-visible, so out-of-scope writes are refused.
+  "MilestoneAvailabilityEvent",
+  "EnquiryTracker",
+  "Referral",
+  "ClientMoveInfo",
+]
+  .map(
+    (table) => `
+ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_${table.toLowerCase()}_read ON "${table}";
+DROP POLICY IF EXISTS mcp_${table.toLowerCase()}_rw ON "${table}";
+CREATE POLICY mcp_${table.toLowerCase()}_rw ON "${table}" FOR ALL TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "${table}"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "${table}"."transactionId"));
+GRANT SELECT, INSERT, UPDATE ON "${table}" TO ${MCP_DB_ROLE};`,
+  )
+  .join("\n")}
+
+-- I-6 communications: the MCP role may read/write OutboundEmailQueue rows ONLY for a
+-- recipient CONTACT that belongs to an in-scope transaction. The queue has no
+-- transactionId, so scope is inherited transitively through the Contact (whose own
+-- RLS is already parent-transaction-visible) — this also correctly covers client
+-- contacts that have no platform User account. An out-of-scope / wrong-contact row is
+-- DB-refused. (Idempotency for contact recipients is NOT the queue's unique index —
+-- it allows NULL recipientUserId duplicates — so MCP dedups via McpIdempotencyKey.)
+ALTER TABLE "OutboundEmailQueue" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_outboundemailqueue_rw ON "OutboundEmailQueue";
+CREATE POLICY mcp_outboundemailqueue_rw ON "OutboundEmailQueue" FOR ALL TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND "recipientContactId" IS NOT NULL AND EXISTS (SELECT 1 FROM "Contact" c WHERE c.id = "OutboundEmailQueue"."recipientContactId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND "recipientContactId" IS NOT NULL AND EXISTS (SELECT 1 FROM "Contact" c WHERE c.id = "OutboundEmailQueue"."recipientContactId"));
+GRANT SELECT, INSERT, UPDATE ON "OutboundEmailQueue" TO ${MCP_DB_ROLE};
+
+-- I-6 sender/branding resolution: resolveAgencySenderForTransaction reads the file's
+-- Agency (branding/sender identity) + ProgressionBusiness. Scoped to the caller's OWN
+-- agency / business (or the TSP business), so cross-tenant branding is not readable.
+ALTER TABLE "Agency" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_agency_self ON "Agency";
+CREATE POLICY mcp_agency_self ON "Agency" FOR SELECT TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND id = ANY (string_to_array(current_setting('app.agency_ids', true), ',')));
+GRANT SELECT ON "Agency" TO ${MCP_DB_ROLE};
+
+ALTER TABLE "ProgressionBusiness" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_progressionbusiness_self ON "ProgressionBusiness";
+CREATE POLICY mcp_progressionbusiness_self ON "ProgressionBusiness" FOR SELECT TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND (id = current_setting('app.business_id', true) OR "isTsp" = true));
+GRANT SELECT ON "ProgressionBusiness" TO ${MCP_DB_ROLE};
+
+-- Identity (I-2): the restricted role reads ONLY its OWN User row, and only the
+-- non-sensitive identity columns (NO password / totpSecret / backup codes — a
+-- column-level grant makes them unreadable even on the own row). Used per request
+-- to re-resolve role/agency/suspension/sessionVersion so revocation, role changes
+-- and agency changes are enforced on subsequent requests — through the SAME
+-- restricted connection, with no privileged fallback. Credential VERIFICATION at
+-- login is a separate authentication-server concern (the app connection), not this.
+-- preferredSenderEmail is added to the column grant because the canonical sender
+-- resolver (resolveAgencySenderForTransaction) reads it for the acting progressor/agent
+-- when building the agency's outbound "From". It is a sender-config address, NOT a
+-- credential; the sensitive columns (password / totpSecret / backup codes) remain
+-- un-granted and therefore unreadable even on the own row.
+GRANT SELECT (id, name, email, role, "agencyId", "progressionBusinessId", "progressionBusinessRole", "canViewAllFiles", "deactivatedAt", "sessionVersion", "preferredSenderEmail") ON "User" TO ${MCP_DB_ROLE};
+ALTER TABLE "User" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_user_self ON "User";
+CREATE POLICY mcp_user_self ON "User" FOR SELECT TO ${MCP_DB_ROLE}
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND id = current_setting('app.user_id', true)
+);
+-- Sender resolution: the restricted role may ALSO read a User row when that user is the
+-- agent or assigned progressor of a PropertyTransaction it can SEE. The inner query is
+-- itself RLS-gated for tsp_mcp (the base PropertyTransaction policy admits only in-scope
+-- files), so this exposes ONLY the sender identity of files the caller is already
+-- authorised to see — NOT a blanket User read, and still only the granted columns. An
+-- out-of-scope user's row stays invisible.
+DROP POLICY IF EXISTS mcp_user_sender ON "User";
+CREATE POLICY mcp_user_sender ON "User" FOR SELECT TO ${MCP_DB_ROLE}
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (
+    SELECT 1 FROM "PropertyTransaction" t
+    WHERE t."agentUserId" = "User".id OR t."assignedUserId" = "User".id
+  )
+);
+`;

@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { touchLastActivity } from "@/lib/services/activity";
 import { toUKDateStr } from "@/lib/utils";
@@ -79,8 +79,8 @@ export async function createManualTask(data: {
   // unsure. Lives in the folded pile on the file's To-Do tab, never the main
   // list, until promoted (flag cleared + due date set) or dismissed (deleted).
   isPossible?: boolean;
-}) {
-  const task = await prisma.manualTask.create({
+}, db: Prisma.TransactionClient | PrismaClient = prisma) {
+  const task = await db.manualTask.create({
     data: {
       agencyId: data.agencyId,
       createdById: data.createdById,
@@ -101,7 +101,18 @@ export async function createManualTask(data: {
       createdBy: { select: { id: true, name: true } },
     },
   });
-  if (data.transactionId) touchLastActivity(data.transactionId).catch(() => {});
+  if (data.transactionId) {
+    // Default (app singleton): fire-and-forget, so the UI response isn't blocked —
+    // unchanged behaviour. Injected client (e.g. the restricted MCP transaction):
+    // AWAIT, so lastActivityAt commits WITH the task in the one transaction rather
+    // than racing the transaction boundary and silently no-op'ing. This makes the
+    // MCP write produce the same lastActivityAt outcome as the UI.
+    if (db === prisma) {
+      touchLastActivity(data.transactionId, db).catch(() => {});
+    } else {
+      await touchLastActivity(data.transactionId, db);
+    }
+  }
   return task;
 }
 
@@ -177,14 +188,18 @@ export async function updateInternalManualTask(
   id: string,
   scope: AccessScope,
   viewerId: string,
-  data: Partial<{ title: string; notes: string | null; status: "open" | "done"; dueDate: string | null; isPossible: boolean }>
+  data: Partial<{ title: string; notes: string | null; status: "open" | "done"; dueDate: string | null; isPossible: boolean }>,
+  // Injectable client (I-1B): the restricted MCP transaction passes its `tx` so the
+  // ownership read, the update, and the lastActivity touch all commit atomically on
+  // ONE pinned connection under RLS. Defaults to the app singleton (unchanged for the UI).
+  db: Prisma.TransactionClient | PrismaClient = prisma,
 ) {
-  const task = await prisma.manualTask.findFirst({
+  const task = await db.manualTask.findFirst({
     where: { id, isInternalSelfAssigned: true, ...internalTaskScopeWhere(scope, viewerId) },
   });
   if (!task) throw new Error("Task not found");
 
-  const updated = await prisma.manualTask.update({
+  const updated = await db.manualTask.update({
     where: { id },
     data: {
       ...(data.status  !== undefined && { status: data.status, completedAt: data.status === "done" ? new Date() : null }),
@@ -199,7 +214,12 @@ export async function updateInternalManualTask(
       createdBy: { select: { id: true, name: true } },
     },
   });
-  if (task.transactionId) touchLastActivity(task.transactionId).catch(() => {});
+  // Match createManualTask's DI contract: fire-and-forget on the singleton (unchanged
+  // UI behaviour), AWAIT when injected so lastActivityAt commits inside the MCP tx.
+  if (task.transactionId) {
+    if (db === prisma) touchLastActivity(task.transactionId, db).catch(() => {});
+    else await touchLastActivity(task.transactionId, db);
+  }
   return updated;
 }
 

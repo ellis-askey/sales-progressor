@@ -21,7 +21,21 @@
     "demo:reset": "dotenv -e .env --override -- ts-node --transpile-only --compiler-options \"{\\\"module\\\":\\\"CommonJS\\\",\\\"moduleResolution\\\":\\\"node\\\",\\\"esModuleInterop\\\":true,\\\"baseUrl\\\":\\\".\\\",\\\"paths\\\":{\\\"@/*\\\":[\\\"./*\\\"]}}\" -r tsconfig-paths/register scripts/reset-demo.ts",
     "demo:verify": "dotenv -e .env --override -- ts-node --transpile-only --compiler-options \"{\\\"module\\\":\\\"CommonJS\\\",\\\"moduleResolution\\\":\\\"node\\\",\\\"esModuleInterop\\\":true,\\\"baseUrl\\\":\\\".\\\",\\\"paths\\\":{\\\"@/*\\\":[\\\"./*\\\"]}}\" -r tsconfig-paths/register scripts/demo-verify.ts",
     "test": "jest",
-    "test:consent": "jest __tests__/analytics/posthog-consent.test.ts"
+    "test:consent": "jest __tests__/analytics/posthog-consent.test.ts",
+    "mcp:mint": "tsx scripts/mcp-mint.ts",
+    "mcp:synthetic": "tsx scripts/mcp-synthetic-launch.ts",
+    "mcp:smoke": "tsx scripts/mcp-smoke.ts",
+    "mcp:http": "tsx scripts/mcp-http-launch.ts",
+    "mcp:oauth-smoke": "tsx scripts/mcp-oauth-smoke.ts",
+    "mcp:db-verify": "tsx scripts/mcp-db-verify.ts",
+    "mcp:comms-demo": "tsx scripts/mcp-comms-demo.ts",
+    "mcp:canonical-verify": "tsx scripts/mcp-canonical-verify.ts",
+    "mcp:auth-verify": "tsx scripts/mcp-auth-verify.ts",
+    "mcp:persist-verify": "tsx scripts/mcp-persist-verify.ts",
+    "mcp:e2e-verify": "node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-e2e-verify.ts",
+    "mcp:e2e-serve": "node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-e2e-serve.ts",
+    "mcp:e2e-serve-remote": "node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-e2e-serve-remote.ts",
+    "mcp:confirm-jest": "tsx scripts/mcp-confirm-jest.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.91.0",
@@ -31,6 +45,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@formkit/auto-animate": "^0.9.0",
     "@lottiefiles/react-lottie-player": "^3.6.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@next-auth/prisma-adapter": "^1.0.7",
     "@phosphor-icons/react": "^2.1.10",
     "@prisma/client": "^5.22.0",
@@ -59,6 +74,7 @@
     "autoprefixer": "^10.5.0",
     "bcryptjs": "^3.0.3",
     "canvas-confetti": "^1.9.4",
+    "express": "^5.3.0",
     "framer-motion": "^11.18.2",
     "fuse.js": "^7.3.0",
     "imapflow": "^2.0.5",
@@ -93,6 +109,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.59.1",
+    "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
     "@types/mailparser": "^3.4.6",
     "@types/node": "^20",
@@ -104,6 +121,7 @@
     "@types/web-push": "^3.6.4",
     "dotenv": "^17.4.2",
     "dotenv-cli": "^11.0.0",
+    "embedded-postgres": "^19.0.0-beta.20",
     "eslint": "^8",
     "eslint-config-next": "15.0.3",
     "eslint-plugin-local-rules": "^3.0.2",
@@ -116,6 +134,7 @@
     "ts-jest": "^29.4.9",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   },
   "prisma": {

@@ -1,0 +1,581 @@
+-- ============================================================================
+-- CONSOLIDATED MCP STAGING MIGRATION (Slice 5 part B + persistence + operational)
+-- GENERATED from lib/mcp/db/{mcp-persistence,canonical-rls}.ts by
+-- scripts/mcp-emit-migration.ts — do NOT hand-edit; regenerate from source.
+--
+-- APPLY ORDER (staging first, then prod after sign-off — Law 3):
+--   1. Deploy the branch so `prisma db push` (staging) / `prisma migrate deploy` (prod)
+--      creates the ADDITIVE Prisma-modelled tables + columns:
+--        - models McpOAuthClient, McpOAuthGrant
+--        - SystemSetting.mcpEnabled (default false), SystemSetting.mcpDeliveryMode
+--          (default 'intercept'), Agency.mcpEnabled (default false),
+--          User.mcpEnabled (default false)
+--      These are additive + default-deny, so MCP stays OFF and existing behaviour is
+--      unchanged on deploy.
+--   2. Provision the restricted role password OUT OF BAND (never in this file):
+--        ALTER ROLE tsp_mcp PASSWORD '<MCP_DB_PASSWORD from the secret store>';
+--   3. Run THIS file (idempotent) in the Supabase SQL editor against STAGING.
+--
+-- SAFETY: enabling RLS is INERT for the app/pooled role because it is BYPASSRLS; the
+-- policies only ever gate tsp_mcp. The restricted role is NOBYPASSRLS NOINHERIT LOGIN.
+-- ============================================================================
+
+-- Create the restricted role if absent (password set out-of-band in step 2 above).
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tsp_mcp') THEN
+    CREATE ROLE tsp_mcp WITH LOGIN NOBYPASSRLS NOINHERIT;
+  END IF;
+END
+$$;
+GRANT CONNECT ON DATABASE postgres TO tsp_mcp;
+GRANT USAGE ON SCHEMA public TO tsp_mcp;
+
+-- ---------------------------------------------------------------------------
+-- (A) MCP-owned persistence tables + grants + RLS + the approval-guard trigger
+--     + the OAuth control-plane REVOKE. Source: lib/mcp/db/mcp-persistence.ts
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS "McpApproval" (
+  id                 text PRIMARY KEY,
+  action             text NOT NULL,
+  actor_user_id      text NOT NULL,
+  agency_id          text NOT NULL,
+  sale_id            text NOT NULL,
+  payload_hash       text NOT NULL,
+  state_version      text NOT NULL,
+  status             text NOT NULL DEFAULT 'proposed'
+                       CHECK (status IN ('proposed','approved','rejected','expired','executed')),
+  -- The immutable, human-readable rendering of EXACTLY the action bound to this
+  -- approval (property, sender/recipient/subject/body/signature for email; milestone +
+  -- downstream effects for a confirmation). Written once at preview time from the SAME
+  -- inputs that produced payload_hash, so the approval page shows precisely what will
+  -- execute — never AI-supplied display that could differ from the bound payload.
+  display            jsonb,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  expires_at         timestamptz NOT NULL,
+  confirmed_at       timestamptz,
+  confirmed_by_user_id text,
+  rejected_at        timestamptz,
+  executed_at        timestamptz
+);
+CREATE INDEX IF NOT EXISTS mcp_approval_actor_idx ON "McpApproval" (actor_user_id, status);
+
+CREATE TABLE IF NOT EXISTS "McpIdempotencyKey" (
+  id             text PRIMARY KEY,
+  key            text NOT NULL UNIQUE,
+  actor_user_id  text NOT NULL,
+  agency_id      text NOT NULL,
+  result_summary text,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS "McpIntegrationAudit" (
+  id             text PRIMARY KEY,
+  correlation_id text NOT NULL,
+  actor_user_id  text NOT NULL,
+  agency_id      text NOT NULL,
+  tool           text NOT NULL,
+  action         text,
+  sale_id        text,
+  outcome        text NOT NULL,
+  result_summary text,
+  before_value   jsonb,
+  after_value    jsonb,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS mcp_audit_actor_idx ON "McpIntegrationAudit" (actor_user_id, created_at);
+CREATE INDEX IF NOT EXISTS mcp_audit_corr_idx ON "McpIntegrationAudit" (correlation_id);
+
+-- Completion-package slice 3: the per-EFFECT ledger for a confirmed milestone's
+-- post-commit SYSTEM side effects (status flip, chain notifications, onward cascade,
+-- celebration, Command Centre events, the client notification). One row per
+-- (confirmation, effect kind). Created INSIDE the restricted confirm transaction
+-- (so the ledger is atomic with the confirmation — if the confirm rolls back, the
+-- effects do not exist; if it commits, they are durably queued). Processed by the
+-- PRIVILEGED confirmation-effects runner (tsp_app): inline immediately after commit,
+-- and swept hourly by the EXISTING outbound drain as the recovery path. Each row is
+-- claimed (claimed_at + claim_token, atomic FOR UPDATE SKIP LOCKED) so concurrent
+-- runners never process the same effect; retryable effects back off up to a bound
+-- then reach the terminal 'failed' state (discoverable, manually recoverable); the
+-- external send is at-most-once (done recorded before the irreversible send).
+-- UNIQUE(confirmation_key, effect_kind) makes effect creation idempotent, so a
+-- duplicate/retried confirmation never enqueues a second effect set.
+CREATE TABLE IF NOT EXISTS "McpConfirmationEffect" (
+  id               text PRIMARY KEY,
+  confirmation_key text NOT NULL,   -- stable per confirmation: confirm:<saleId>:<code>
+  transaction_id   text NOT NULL,
+  milestone_code   text NOT NULL,
+  counterpart_code text,            -- the bilateral counterpart completed in the same confirm, if any
+  side             text NOT NULL,
+  actor_user_id    text NOT NULL,
+  agency_id        text NOT NULL,
+  effect_kind      text NOT NULL,
+  status           text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done','failed','held')), -- 'held' = external effect intercepted (ADR-021)
+  attempts         int  NOT NULL DEFAULT 0,
+  claimed_at       timestamptz,
+  claim_token      text,
+  last_error       text,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (confirmation_key, effect_kind)
+);
+-- Sweep query support: oldest unfinished work, and per-confirmation inline runs.
+CREATE INDEX IF NOT EXISTS mcp_cfx_pending_idx ON "McpConfirmationEffect" (status, claimed_at, created_at);
+CREATE INDEX IF NOT EXISTS mcp_cfx_key_idx ON "McpConfirmationEffect" (confirmation_key);
+
+-- Grants (restricted role) ----------------------------------------------------
+GRANT SELECT, INSERT, UPDATE ON "McpApproval" TO tsp_mcp;
+GRANT SELECT, INSERT ON "McpIdempotencyKey" TO tsp_mcp;
+GRANT INSERT ON "McpIntegrationAudit" TO tsp_mcp; -- INSERT ONLY: no read/modify/delete
+-- The restricted role only CREATES effect rows (inside the confirm tx) + may read its
+-- own. Claiming / updating / executing is the PRIVILEGED runner's job (tsp_app), so no
+-- UPDATE/DELETE grant to tsp_mcp — it cannot drive its own side effects.
+GRANT SELECT, INSERT ON "McpConfirmationEffect" TO tsp_mcp;
+
+-- The application / authorization-server role (BYPASSRLS): manages the confirm
+-- transition on approvals and reads the audit history for the future agency-facing
+-- integration-activity interface. (Created after the I-1 blanket grant, so granted
+-- explicitly here.)
+GRANT SELECT, INSERT, UPDATE, DELETE ON "McpApproval" TO tsp_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "McpIdempotencyKey" TO tsp_app;
+GRANT SELECT, INSERT ON "McpIntegrationAudit" TO tsp_app;
+-- The privileged runner drives the effect ledger: claim, execute, mark done/failed.
+GRANT SELECT, INSERT, UPDATE, DELETE ON "McpConfirmationEffect" TO tsp_app;
+
+-- RLS: each MCP user sees/affects only its OWN approvals + idempotency rows -----
+ALTER TABLE "McpApproval" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_approval_self ON "McpApproval";
+CREATE POLICY mcp_approval_self ON "McpApproval" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND actor_user_id = current_setting('app.user_id', true))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND actor_user_id = current_setting('app.user_id', true));
+
+ALTER TABLE "McpIdempotencyKey" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_idem_self ON "McpIdempotencyKey";
+CREATE POLICY mcp_idem_self ON "McpIdempotencyKey" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND actor_user_id = current_setting('app.user_id', true))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND actor_user_id = current_setting('app.user_id', true));
+
+ALTER TABLE "McpIntegrationAudit" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_audit_insert ON "McpIntegrationAudit";
+-- INSERT-only policy: no USING (no SELECT/UPDATE/DELETE visibility), WITH CHECK ties
+-- each row to the acting user. Combined with the INSERT-only grant, the MCP role can
+-- append audit but never read, change or remove it.
+CREATE POLICY mcp_audit_insert ON "McpIntegrationAudit" FOR INSERT TO tsp_mcp
+WITH CHECK (current_setting('app.mcp', true) = '1' AND actor_user_id = current_setting('app.user_id', true));
+
+-- Effect ledger RLS: the restricted role may create/read only its OWN confirmation's
+-- effect rows (keyed to the acting user). It has no UPDATE/DELETE grant, so it can
+-- never claim, re-drive or clear its own side effects — only the privileged runner can.
+ALTER TABLE "McpConfirmationEffect" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_cfx_self ON "McpConfirmationEffect";
+CREATE POLICY mcp_cfx_self ON "McpConfirmationEffect" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND actor_user_id = current_setting('app.user_id', true))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND actor_user_id = current_setting('app.user_id', true));
+
+-- Claude-cannot-self-approve guard: tsp_mcp may move an approval to 'executed' (or
+-- 'expired'), but NEVER to 'approved' — only the authenticated confirm path (which
+-- runs as a non-tsp_mcp role) may. Enforced at the database, independent of app code.
+CREATE OR REPLACE FUNCTION mcp_approval_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF session_user = 'tsp_mcp' AND NEW.status = 'approved' THEN
+    RAISE EXCEPTION 'MCP cannot approve its own action — human confirmation is required';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS mcp_approval_guard_trg ON "McpApproval";
+CREATE TRIGGER mcp_approval_guard_trg
+BEFORE INSERT OR UPDATE ON "McpApproval"
+FOR EACH ROW EXECUTE FUNCTION mcp_approval_guard();
+
+-- OAuth CONTROL-PLANE tables (McpOAuthClient / McpOAuthGrant, ADR-026) are managed ONLY
+-- by the app/authorization-server role, never by the tool-calling restricted role. They
+-- hold client registrations + hashed codes/refresh handles — not tenant data. The
+-- restricted role is given NO grant (default-deny), and we REVOKE explicitly for defence
+-- in depth, so a compromised MCP tool path cannot read or forge OAuth material. (These
+-- tables are created by Prisma; this runs after db push, so they exist.)
+REVOKE ALL ON "McpOAuthClient" FROM tsp_mcp;
+REVOKE ALL ON "McpOAuthGrant" FROM tsp_mcp;
+
+-- ---------------------------------------------------------------------------
+-- (B) Restricted-role grants + RLS policies + write-guard trigger + chain view
+--     on the EXISTING canonical tables. Source: lib/mcp/db/canonical-rls.ts
+--     NOTE: the dev harness also (re)creates tsp_app/tsp_mcp with dev passwords at
+--     the top of CANONICAL_RLS_SQL; on staging/prod the role already exists (created
+--     above) and tsp_app is the real app role — those dev CREATE ROLE lines are
+--     idempotent (IF NOT EXISTS) and the dev-password ALTERs must be STRIPPED before
+--     applying to staging (they are dev-only). Review the emitted SQL and remove any
+--     `ALTER ROLE ... PASSWORD 'tsp_..._pw'` lines before running against staging.
+-- ---------------------------------------------------------------------------
+
+-- Roles (cluster-global; created once per disposable cluster) ------------------
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tsp_app') THEN
+    CREATE ROLE tsp_app LOGIN PASSWORD 'tsp_app_pw' BYPASSRLS NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tsp_mcp') THEN
+    CREATE ROLE tsp_mcp LOGIN PASSWORD 'tsp_mcp_pw' NOINHERIT;
+  END IF;
+END $$;
+
+GRANT CONNECT ON DATABASE postgres TO tsp_app, tsp_mcp;
+GRANT USAGE ON SCHEMA public TO tsp_app, tsp_mcp;
+
+-- Ordinary app: full access (BYPASSRLS anyway). Mirrors the live postgres role.
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO tsp_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO tsp_app;
+
+-- MCP restricted role: PropertyTransaction only for I-1. SELECT for reads; INSERT/
+-- UPDATE are granted so the I-5 write path exists and is enforced by the trigger
+-- below (not merely by a missing privilege). NOT granted on any other table yet.
+GRANT SELECT, INSERT, UPDATE ON "PropertyTransaction" TO tsp_mcp;
+
+-- Row-level security: the MCP role sees/affects only rows its scope owns ---------
+-- FOR ALL with WITH CHECK is the AUTHORITATIVE read + write protection: USING
+-- restricts which rows are visible to SELECT/UPDATE/DELETE, WITH CHECK restricts the
+-- rows INSERT/UPDATE may produce. No context (app.mcp <> '1') => predicate false =>
+-- reads 0 rows, writes refused (fail-closed). The trigger below adds an explicit
+-- RAISE message on top for INSERT/UPDATE.
+ALTER TABLE "PropertyTransaction" ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS mcp_pt_read ON "PropertyTransaction";
+DROP POLICY IF EXISTS mcp_pt_all ON "PropertyTransaction";
+CREATE POLICY mcp_pt_all ON "PropertyTransaction" FOR ALL TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND "isDemo" = false
+  AND (
+       (current_setting('app.scope_kind', true) = 'agency'
+          AND "agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ',')))
+    OR (current_setting('app.scope_kind', true) = 'assigned'
+          AND "assignedUserId" = current_setting('app.user_id', true))
+    OR (current_setting('app.scope_kind', true) = 'business'
+          AND "progressionBusinessId" = current_setting('app.business_id', true))
+  )
+)
+WITH CHECK (
+  current_setting('app.mcp', true) = '1'
+  AND "isDemo" = false
+  AND (
+       (current_setting('app.scope_kind', true) = 'agency'
+          AND "agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ',')))
+    OR (current_setting('app.scope_kind', true) = 'assigned'
+          AND "assignedUserId" = current_setting('app.user_id', true))
+    OR (current_setting('app.scope_kind', true) = 'business'
+          AND "progressionBusinessId" = current_setting('app.business_id', true))
+  )
+);
+
+-- Write guard (SECURITY DEFINER, session_user-gated, pinned search_path). Ordinary
+-- app writes (session_user <> tsp_mcp) pass untouched. MCP writes must carry a
+-- context and may only touch rows in scope; otherwise the DATABASE rejects them.
+CREATE OR REPLACE FUNCTION mcp_pt_write_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF session_user <> 'tsp_mcp' THEN
+    RETURN NEW;
+  END IF;
+  IF current_setting('app.mcp', true) IS DISTINCT FROM '1' THEN
+    RAISE EXCEPTION 'MCP write rejected: no MCP security context (fail-closed)';
+  END IF;
+  IF NOT (
+       (current_setting('app.scope_kind', true) = 'agency'
+          AND NEW."agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ',')))
+    OR (current_setting('app.scope_kind', true) = 'assigned'
+          AND NEW."assignedUserId" = current_setting('app.user_id', true))
+    OR (current_setting('app.scope_kind', true) = 'business'
+          AND NEW."progressionBusinessId" = current_setting('app.business_id', true))
+  ) THEN
+    RAISE EXCEPTION 'MCP write rejected: property % is outside the authorised scope', NEW.id;
+  END IF;
+  RETURN NEW;
+END $$;
+
+DROP TRIGGER IF EXISTS mcp_pt_write_guard_trg ON "PropertyTransaction";
+CREATE TRIGGER mcp_pt_write_guard_trg
+BEFORE INSERT OR UPDATE ON "PropertyTransaction"
+FOR EACH ROW EXECUTE FUNCTION mcp_pt_write_guard();
+
+-- Shared-chain exposure: ONLY permitted shared fields of a chain-linked counterpart
+-- (address, status, chain position), NEVER the private file. The base table's RLS
+-- (above) admits only OWNED rows, so a counterpart's private row is DB-refused; this
+-- view, owned by the superuser, reads ChainLink/PropertyTransaction to expose the
+-- shared columns of transactions that share a chain with a row the scope owns. The
+-- MCP role gets SELECT on the VIEW only (not on ChainLink), so it can never widen
+-- the exposed columns.
+CREATE OR REPLACE VIEW mcp_chain_shared AS
+SELECT t.id, t."propertyAddress", t.status, cl."chainId", cl.position
+FROM "PropertyTransaction" t
+JOIN "ChainLink" cl ON cl."transactionId" = t.id
+WHERE current_setting('app.mcp', true) = '1'
+  AND EXISTS (
+    SELECT 1
+    FROM "ChainLink" own_cl
+    JOIN "PropertyTransaction" own_t ON own_t.id = own_cl."transactionId"
+    WHERE own_cl."chainId" = cl."chainId"
+      AND (
+           (current_setting('app.scope_kind', true) = 'agency'
+              AND own_t."agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ',')))
+        OR (current_setting('app.scope_kind', true) = 'assigned'
+              AND own_t."assignedUserId" = current_setting('app.user_id', true))
+        OR (current_setting('app.scope_kind', true) = 'business'
+              AND own_t."progressionBusinessId" = current_setting('app.business_id', true))
+      )
+  );
+
+GRANT SELECT ON mcp_chain_shared TO tsp_mcp;
+
+-- Child tables (I-3): the MCP role may read a child row ONLY when the parent
+-- transaction is visible to it. The EXISTS subquery runs under tsp_mcp, so the
+-- base PropertyTransaction policy filters it to in-scope rows — agency / assigned /
+-- business isolation is inherited automatically, and a chain counterpart's PRIVATE
+-- rows (notes, correspondence, milestones, tasks) stay hidden because the base
+-- policy does NOT admit the counterpart row (only mcp_chain_shared exposes its few
+-- shared fields). No context => base returns nothing => child hidden (fail-closed).
+-- Reference tables are the shared catalogue/config: SELECT, no RLS. MilestoneDefinition
+-- (the catalogue) + ReminderRule (chase/reminder config; autoCompleteRemindersForMilestone
+-- joins it). Not tenant data; safe to read globally.
+GRANT SELECT ON "MilestoneDefinition" TO tsp_mcp;
+GRANT SELECT ON "ReminderRule" TO tsp_mcp;
+
+-- helper applied per child table below (txcol = the FK column to PropertyTransaction)
+
+ALTER TABLE "MilestoneCompletion" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_milestonecompletion_read ON "MilestoneCompletion";
+CREATE POLICY mcp_milestonecompletion_read ON "MilestoneCompletion" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "MilestoneCompletion"."transactionId")
+);
+GRANT SELECT ON "MilestoneCompletion" TO tsp_mcp;
+
+ALTER TABLE "TransactionNote" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_transactionnote_read ON "TransactionNote";
+CREATE POLICY mcp_transactionnote_read ON "TransactionNote" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "TransactionNote"."transactionId")
+);
+GRANT SELECT ON "TransactionNote" TO tsp_mcp;
+
+ALTER TABLE "OutboundMessage" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_outboundmessage_read ON "OutboundMessage";
+CREATE POLICY mcp_outboundmessage_read ON "OutboundMessage" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "OutboundMessage"."transactionId")
+);
+GRANT SELECT ON "OutboundMessage" TO tsp_mcp;
+
+ALTER TABLE "ChaseTask" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_chasetask_read ON "ChaseTask";
+CREATE POLICY mcp_chasetask_read ON "ChaseTask" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ChaseTask"."transactionId")
+);
+GRANT SELECT ON "ChaseTask" TO tsp_mcp;
+
+ALTER TABLE "ReminderLog" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_reminderlog_read ON "ReminderLog";
+CREATE POLICY mcp_reminderlog_read ON "ReminderLog" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ReminderLog"."transactionId")
+);
+GRANT SELECT ON "ReminderLog" TO tsp_mcp;
+
+ALTER TABLE "Contact" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_contact_read ON "Contact";
+CREATE POLICY mcp_contact_read ON "Contact" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Contact"."propertyTransactionId")
+);
+GRANT SELECT ON "Contact" TO tsp_mcp;
+
+ALTER TABLE "TransactionHoldPeriod" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_holdperiod_read ON "TransactionHoldPeriod";
+CREATE POLICY mcp_holdperiod_read ON "TransactionHoldPeriod" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "TransactionHoldPeriod"."transactionId")
+);
+GRANT SELECT ON "TransactionHoldPeriod" TO tsp_mcp;
+
+-- I-5a write capability: the MCP role may INSERT a note or a manual task ONLY on a
+-- transaction it can see (parent-visible WITH CHECK). INSERT grant only — no
+-- UPDATE/DELETE — so these are append-only. ManualTask also gets a parent-visible
+-- SELECT so get_sale_tasks can surface manual tasks. An out-of-scope write is
+-- refused by the DATABASE, exactly like the PropertyTransaction write guard.
+GRANT INSERT ON "TransactionNote" TO tsp_mcp;
+DROP POLICY IF EXISTS mcp_transactionnote_insert ON "TransactionNote";
+CREATE POLICY mcp_transactionnote_insert ON "TransactionNote" FOR INSERT TO tsp_mcp
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "TransactionNote"."transactionId"));
+
+-- 1B task management: SELECT + INSERT + UPDATE (DELETE withheld — MCP never removes a
+-- task). UPDATE lets MCP complete / amend / reschedule / snooze a task it can see. The
+-- UPDATE policy is parent-visible on BOTH sides: USING gates which rows may be updated,
+-- WITH CHECK gates what the row may BECOME — so the parent "transactionId" cannot be
+-- re-pointed to an out-of-scope sale. Field-level immutability (no reassigning owner /
+-- agency / transaction / assignee) is additionally guaranteed at the service layer:
+-- MCP only ever calls updateInternalManualTask, which patches title/notes/status/dueDate
+-- and never writes agencyId/transactionId/createdById/assignedToId.
+GRANT SELECT, INSERT, UPDATE ON "ManualTask" TO tsp_mcp;
+ALTER TABLE "ManualTask" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_manualtask_read ON "ManualTask";
+CREATE POLICY mcp_manualtask_read ON "ManualTask" FOR SELECT TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND "transactionId" IS NOT NULL AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ManualTask"."transactionId"));
+DROP POLICY IF EXISTS mcp_manualtask_insert ON "ManualTask";
+CREATE POLICY mcp_manualtask_insert ON "ManualTask" FOR INSERT TO tsp_mcp
+WITH CHECK (current_setting('app.mcp', true) = '1' AND "transactionId" IS NOT NULL AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ManualTask"."transactionId"));
+DROP POLICY IF EXISTS mcp_manualtask_update ON "ManualTask";
+CREATE POLICY mcp_manualtask_update ON "ManualTask" FOR UPDATE TO tsp_mcp
+USING      (current_setting('app.mcp', true) = '1' AND "transactionId" IS NOT NULL AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ManualTask"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND "transactionId" IS NOT NULL AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ManualTask"."transactionId"));
+
+-- I-5b confirmation writes: completeMilestone's in-transaction side effects write
+-- these child tables. Each is gated by the same "parent transaction is visible to
+-- me" rule (so an out-of-scope confirmation is DB-refused), FOR ALL so SELECT +
+-- INSERT + UPDATE are all covered; grants withhold DELETE. The I-3 read policies on
+-- the first three are replaced by the FOR ALL policy (same USING predicate, so reads
+-- are unchanged).
+
+ALTER TABLE "MilestoneCompletion" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_milestonecompletion_read ON "MilestoneCompletion";
+DROP POLICY IF EXISTS mcp_milestonecompletion_rw ON "MilestoneCompletion";
+CREATE POLICY mcp_milestonecompletion_rw ON "MilestoneCompletion" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "MilestoneCompletion"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "MilestoneCompletion"."transactionId"));
+GRANT SELECT, INSERT, UPDATE ON "MilestoneCompletion" TO tsp_mcp;
+
+ALTER TABLE "ReminderLog" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_reminderlog_read ON "ReminderLog";
+DROP POLICY IF EXISTS mcp_reminderlog_rw ON "ReminderLog";
+CREATE POLICY mcp_reminderlog_rw ON "ReminderLog" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ReminderLog"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ReminderLog"."transactionId"));
+GRANT SELECT, INSERT, UPDATE ON "ReminderLog" TO tsp_mcp;
+
+ALTER TABLE "ChaseTask" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_chasetask_read ON "ChaseTask";
+DROP POLICY IF EXISTS mcp_chasetask_rw ON "ChaseTask";
+CREATE POLICY mcp_chasetask_rw ON "ChaseTask" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ChaseTask"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ChaseTask"."transactionId"));
+GRANT SELECT, INSERT, UPDATE ON "ChaseTask" TO tsp_mcp;
+
+ALTER TABLE "ClientChaseState" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_clientchasestate_read ON "ClientChaseState";
+DROP POLICY IF EXISTS mcp_clientchasestate_rw ON "ClientChaseState";
+CREATE POLICY mcp_clientchasestate_rw ON "ClientChaseState" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ClientChaseState"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ClientChaseState"."transactionId"));
+GRANT SELECT, INSERT, UPDATE ON "ClientChaseState" TO tsp_mcp;
+
+ALTER TABLE "MilestoneProposal" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_milestoneproposal_read ON "MilestoneProposal";
+DROP POLICY IF EXISTS mcp_milestoneproposal_rw ON "MilestoneProposal";
+CREATE POLICY mcp_milestoneproposal_rw ON "MilestoneProposal" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "MilestoneProposal"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "MilestoneProposal"."transactionId"));
+GRANT SELECT, INSERT, UPDATE ON "MilestoneProposal" TO tsp_mcp;
+
+ALTER TABLE "MilestoneAvailabilityEvent" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_milestoneavailabilityevent_read ON "MilestoneAvailabilityEvent";
+DROP POLICY IF EXISTS mcp_milestoneavailabilityevent_rw ON "MilestoneAvailabilityEvent";
+CREATE POLICY mcp_milestoneavailabilityevent_rw ON "MilestoneAvailabilityEvent" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "MilestoneAvailabilityEvent"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "MilestoneAvailabilityEvent"."transactionId"));
+GRANT SELECT, INSERT, UPDATE ON "MilestoneAvailabilityEvent" TO tsp_mcp;
+
+ALTER TABLE "EnquiryTracker" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_enquirytracker_read ON "EnquiryTracker";
+DROP POLICY IF EXISTS mcp_enquirytracker_rw ON "EnquiryTracker";
+CREATE POLICY mcp_enquirytracker_rw ON "EnquiryTracker" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "EnquiryTracker"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "EnquiryTracker"."transactionId"));
+GRANT SELECT, INSERT, UPDATE ON "EnquiryTracker" TO tsp_mcp;
+
+ALTER TABLE "Referral" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_referral_read ON "Referral";
+DROP POLICY IF EXISTS mcp_referral_rw ON "Referral";
+CREATE POLICY mcp_referral_rw ON "Referral" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Referral"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Referral"."transactionId"));
+GRANT SELECT, INSERT, UPDATE ON "Referral" TO tsp_mcp;
+
+ALTER TABLE "ClientMoveInfo" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_clientmoveinfo_read ON "ClientMoveInfo";
+DROP POLICY IF EXISTS mcp_clientmoveinfo_rw ON "ClientMoveInfo";
+CREATE POLICY mcp_clientmoveinfo_rw ON "ClientMoveInfo" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ClientMoveInfo"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "ClientMoveInfo"."transactionId"));
+GRANT SELECT, INSERT, UPDATE ON "ClientMoveInfo" TO tsp_mcp;
+
+-- I-6 communications: the MCP role may read/write OutboundEmailQueue rows ONLY for a
+-- recipient CONTACT that belongs to an in-scope transaction. The queue has no
+-- transactionId, so scope is inherited transitively through the Contact (whose own
+-- RLS is already parent-transaction-visible) — this also correctly covers client
+-- contacts that have no platform User account. An out-of-scope / wrong-contact row is
+-- DB-refused. (Idempotency for contact recipients is NOT the queue's unique index —
+-- it allows NULL recipientUserId duplicates — so MCP dedups via McpIdempotencyKey.)
+ALTER TABLE "OutboundEmailQueue" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_outboundemailqueue_rw ON "OutboundEmailQueue";
+CREATE POLICY mcp_outboundemailqueue_rw ON "OutboundEmailQueue" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND "recipientContactId" IS NOT NULL AND EXISTS (SELECT 1 FROM "Contact" c WHERE c.id = "OutboundEmailQueue"."recipientContactId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND "recipientContactId" IS NOT NULL AND EXISTS (SELECT 1 FROM "Contact" c WHERE c.id = "OutboundEmailQueue"."recipientContactId"));
+GRANT SELECT, INSERT, UPDATE ON "OutboundEmailQueue" TO tsp_mcp;
+
+-- I-6 sender/branding resolution: resolveAgencySenderForTransaction reads the file's
+-- Agency (branding/sender identity) + ProgressionBusiness. Scoped to the caller's OWN
+-- agency / business (or the TSP business), so cross-tenant branding is not readable.
+ALTER TABLE "Agency" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_agency_self ON "Agency";
+CREATE POLICY mcp_agency_self ON "Agency" FOR SELECT TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND id = ANY (string_to_array(current_setting('app.agency_ids', true), ',')));
+GRANT SELECT ON "Agency" TO tsp_mcp;
+
+ALTER TABLE "ProgressionBusiness" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_progressionbusiness_self ON "ProgressionBusiness";
+CREATE POLICY mcp_progressionbusiness_self ON "ProgressionBusiness" FOR SELECT TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND (id = current_setting('app.business_id', true) OR "isTsp" = true));
+GRANT SELECT ON "ProgressionBusiness" TO tsp_mcp;
+
+-- Identity (I-2): the restricted role reads ONLY its OWN User row, and only the
+-- non-sensitive identity columns (NO password / totpSecret / backup codes — a
+-- column-level grant makes them unreadable even on the own row). Used per request
+-- to re-resolve role/agency/suspension/sessionVersion so revocation, role changes
+-- and agency changes are enforced on subsequent requests — through the SAME
+-- restricted connection, with no privileged fallback. Credential VERIFICATION at
+-- login is a separate authentication-server concern (the app connection), not this.
+-- preferredSenderEmail is added to the column grant because the canonical sender
+-- resolver (resolveAgencySenderForTransaction) reads it for the acting progressor/agent
+-- when building the agency's outbound "From". It is a sender-config address, NOT a
+-- credential; the sensitive columns (password / totpSecret / backup codes) remain
+-- un-granted and therefore unreadable even on the own row.
+GRANT SELECT (id, name, email, role, "agencyId", "progressionBusinessId", "progressionBusinessRole", "canViewAllFiles", "deactivatedAt", "sessionVersion", "preferredSenderEmail") ON "User" TO tsp_mcp;
+ALTER TABLE "User" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_user_self ON "User";
+CREATE POLICY mcp_user_self ON "User" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND id = current_setting('app.user_id', true)
+);
+-- Sender resolution: the restricted role may ALSO read a User row when that user is the
+-- agent or assigned progressor of a PropertyTransaction it can SEE. The inner query is
+-- itself RLS-gated for tsp_mcp (the base PropertyTransaction policy admits only in-scope
+-- files), so this exposes ONLY the sender identity of files the caller is already
+-- authorised to see — NOT a blanket User read, and still only the granted columns. An
+-- out-of-scope user's row stays invisible.
+DROP POLICY IF EXISTS mcp_user_sender ON "User";
+CREATE POLICY mcp_user_sender ON "User" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (
+    SELECT 1 FROM "PropertyTransaction" t
+    WHERE t."agentUserId" = "User".id OR t."assignedUserId" = "User".id
+  )
+);
+

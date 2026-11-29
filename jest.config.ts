@@ -22,7 +22,10 @@ const config: Config = {
     "^server-only$": "<rootDir>/test-utils/server-only-stub.js",
   },
   testMatch: ["**/__tests__/**/*.test.ts", "**/__tests__/**/*.test.tsx"],
-  testPathIgnorePatterns: ["/node_modules/", "/.claude/"],
+  // *.int.test.ts are DB integration tests — they require the isolated dev DB and are
+  // run only via `npm run mcp:confirm-jest` (which overrides this ignore list). The
+  // normal unit run skips them so it stays DB-free.
+  testPathIgnorePatterns: ["/node_modules/", "/.claude/", "\\.int\\.test\\.ts$"],
   resetModules: false,
 };
 

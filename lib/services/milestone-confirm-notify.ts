@@ -50,6 +50,11 @@ export async function sendMilestoneConfirmationNotifications(input: {
   // is confirmed. Passing true when the counterpart isn't actually complete
   // would email that side prematurely.
   includeCounterpartEmail: boolean;
+  // Completion-package slice 3: contacts already covered a different way (the MCP
+  // per-recipient matrix sends them a SHORT notice / holds / suppresses) — they must
+  // not also get the full template. Default undefined => no skip => the existing
+  // (Reminders "Done") caller is unchanged; only the MCP runner passes this.
+  skipRecipientContactIds?: string[];
 }): Promise<void> {
   const {
     transactionId,
@@ -59,6 +64,7 @@ export async function sendMilestoneConfirmationNotifications(input: {
     confirmerName,
     confirmerRole,
     includeCounterpartEmail,
+    skipRecipientContactIds,
   } = input;
 
   const tx = await prisma.propertyTransaction.findUnique({
@@ -129,10 +135,12 @@ export async function sendMilestoneConfirmationNotifications(input: {
       confirmerUserId,
       confirmerRoute,
       handoffDirection,
+      undefined, // signedInPerson
+      skipRecipientContactIds,
     ).catch(() => {});
 
     if (includeCounterpartEmail) {
-      fireAutoCounterpartEmails(transactionId, code, confirmerUserId, confirmerRoute).catch(() => {});
+      fireAutoCounterpartEmails(transactionId, code, confirmerUserId, confirmerRoute, skipRecipientContactIds).catch(() => {});
     }
 
     // Completion-pack ("what to expect on completion day") scheduling for

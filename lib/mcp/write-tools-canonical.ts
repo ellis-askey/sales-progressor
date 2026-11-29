@@ -1,0 +1,220 @@
+// lib/mcp/write-tools-canonical.ts
+//
+// I-5a canonical write tools (deps/real mode): add note, record telephone call,
+// create manual task, create follow-up reminder — all canonical writes to the real
+// tables through the restricted role, persistent idempotency + audit. Plus the
+// grounded milestone-confirmation PREVIEW. Canonical milestone EXECUTION is
+// deliberately NOT enabled — confirm_milestone returns a clear "lands in I-5b"
+// until the confirmation-workflow extraction is done. Separate from the synthetic
+// write-tools.ts (which stays the default for the synthetic transports/tests).
+
+import { z } from "zod";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { AccessScope } from "@/lib/security/access-scope";
+import type { McpActor } from "@/lib/mcp/audit";
+import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
+import { canonicalAddNote, canonicalCreateTask, canonicalMilestonePreview, canonicalUpdateTask } from "@/lib/mcp/repo/canonical-write";
+import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
+import { consumeAndExecute, hashPayload } from "@/lib/mcp/actions/persistence";
+
+type ToolOutput = { content: Array<{ type: "text"; text: string }> };
+function out(note: string, payload?: unknown): ToolOutput {
+  return payload === undefined
+    ? { content: [{ type: "text", text: note }] }
+    : { content: [{ type: "text", text: note }, { type: "text", text: JSON.stringify(payload, null, 2) }] };
+}
+
+export function registerCanonicalWriteTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string): void {
+  const saleRef = { saleRef: z.string().min(1).describe("The sale id") };
+  const idem = { idempotencyKey: z.string().optional().describe("Pass so a retry cannot create a duplicate") };
+  const approvalUrl = (ref: string): string | null => {
+    if (!baseUrl) return null;
+    const u = new URL("/confirm-action", baseUrl);
+    u.searchParams.set("ref", ref);
+    return u.href;
+  };
+
+  server.registerTool(
+    "add_sale_note",
+    {
+      title: "Add a note or telephone record",
+      description: "Record a note, or a telephone-conversation record (kind:'call'), on a sale. Canonical write to the real file through the restricted role; idempotent via idempotencyKey.",
+      inputSchema: { ...saleRef, content: z.string().min(1), kind: z.enum(["note", "call"]).optional(), ...idem },
+    },
+    async (a) => {
+      const r = await canonicalAddNote(mcp, scope, actor, { saleId: String(a.saleRef), content: String(a.content), kind: (a.kind as "note" | "call") ?? "note", idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined });
+      if (!r.ok) return out(`Could not record that: ${r.error}`);
+      return out(r.duplicate ? "An identical entry was already recorded — not duplicated." : `Recorded on the file.`, { noteId: r.noteId ?? null, duplicate: !!r.duplicate });
+    },
+  );
+
+  server.registerTool(
+    "create_task",
+    {
+      title: "Create a manual task or follow-up reminder",
+      description: "Create a manual task, or a follow-up reminder (kind:'reminder', with a dueDate), on a sale. Canonical write through the restricted role; idempotent via idempotencyKey.",
+      inputSchema: { ...saleRef, title: z.string().min(1), dueDate: z.string().optional().describe("ISO date"), kind: z.enum(["task", "reminder"]).optional(), ...idem },
+    },
+    async (a) => {
+      const r = await canonicalCreateTask(mcp, scope, actor, { saleId: String(a.saleRef), title: String(a.title), dueDate: a.dueDate ? String(a.dueDate) : undefined, kind: (a.kind as "task" | "reminder") ?? "task", idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined });
+      if (!r.ok) return out(`Could not create that: ${r.error}`);
+      return out(r.duplicate ? "An identical task was already created — not duplicated." : `Created on the file.`, { taskId: r.taskId ?? null, duplicate: !!r.duplicate });
+    },
+  );
+
+  const taskRef = { taskId: z.string().min(1).describe("The id of an existing task (from get_sale_tasks)") };
+
+  server.registerTool(
+    "complete_task",
+    {
+      title: "Mark a task complete",
+      description: "Mark an existing manual task complete (status → done). Canonical update through the restricted role; idempotent; audited. Only tasks on a sale within your permitted scope can be completed.",
+      inputSchema: { ...taskRef, ...idem },
+    },
+    async (a) => {
+      const r = await canonicalUpdateTask(mcp, scope, actor, { taskId: String(a.taskId), patch: { status: "done" }, opLabel: "complete_task", idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined });
+      if (!r.ok) return out(`Could not complete that task: ${r.error}`);
+      return out(r.duplicate ? "That task was already completed — nothing changed." : "Marked the task complete.", { taskId: r.taskId, status: r.status ?? "done", duplicate: !!r.duplicate });
+    },
+  );
+
+  server.registerTool(
+    "amend_task",
+    {
+      title: "Amend a task's title or notes",
+      description: "Edit an existing manual task's title and/or notes. Does NOT reassign ownership, move the task between sales or agencies, or change due dates (use reschedule_task). Canonical update through the restricted role; idempotent; audited.",
+      inputSchema: { ...taskRef, title: z.string().min(1).optional(), notes: z.string().optional(), ...idem },
+    },
+    async (a) => {
+      if (a.title === undefined && a.notes === undefined) return out("Nothing to amend — provide a new title and/or notes.");
+      const patch: { title?: string; notes?: string | null } = {};
+      if (a.title !== undefined) patch.title = String(a.title);
+      if (a.notes !== undefined) patch.notes = String(a.notes);
+      const r = await canonicalUpdateTask(mcp, scope, actor, { taskId: String(a.taskId), patch, opLabel: "amend_task", idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined });
+      if (!r.ok) return out(`Could not amend that task: ${r.error}`);
+      return out(r.duplicate ? "An identical amendment was already applied — nothing changed." : "Updated the task.", { taskId: r.taskId, duplicate: !!r.duplicate });
+    },
+  );
+
+  server.registerTool(
+    "reschedule_task",
+    {
+      title: "Reschedule a task (set its due date)",
+      description: "Set an existing manual task's due date to a specific date (ISO). Pass an empty string to clear the due date. Canonical update through the restricted role; idempotent; audited.",
+      inputSchema: { ...taskRef, dueDate: z.string().describe("ISO date, or empty string to clear"), ...idem },
+    },
+    async (a) => {
+      const dueDate = String(a.dueDate).trim() === "" ? null : String(a.dueDate);
+      const r = await canonicalUpdateTask(mcp, scope, actor, { taskId: String(a.taskId), patch: { dueDate }, opLabel: "reschedule_task", idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined });
+      if (!r.ok) return out(`Could not reschedule that task: ${r.error}`);
+      return out(dueDate ? `Rescheduled the task to ${dueDate}.` : "Cleared the task's due date.", { taskId: r.taskId, dueDate, duplicate: !!r.duplicate });
+    },
+  );
+
+  server.registerTool(
+    "snooze_task",
+    {
+      title: "Snooze a task by a number of days",
+      description: "Push an existing manual task's due date out by a number of days from today (e.g. 'snooze 7 days'). A convenience over reschedule_task. Canonical update through the restricted role; idempotent; audited.",
+      inputSchema: { ...taskRef, days: z.number().int().min(1).max(365).describe("Days from today to snooze until"), ...idem },
+    },
+    async (a) => {
+      const days = Number(a.days);
+      const due = new Date(Date.now() + days * 86_400_000);
+      const dueDate = due.toISOString();
+      const r = await canonicalUpdateTask(mcp, scope, actor, { taskId: String(a.taskId), patch: { dueDate }, opLabel: "snooze_task", idempotencyKey: a.idempotencyKey ? String(a.idempotencyKey) : undefined });
+      if (!r.ok) return out(`Could not snooze that task: ${r.error}`);
+      return out(`Snoozed the task ${days} day${days === 1 ? "" : "s"} (now due ${due.toISOString().slice(0, 10)}).`, { taskId: r.taskId, dueDate, duplicate: !!r.duplicate });
+    },
+  );
+
+  server.registerTool(
+    "preview_milestone_confirmation",
+    {
+      title: "Preview a milestone confirmation",
+      description: "Show the consequences of confirming a milestone, grounded in the real business rules — WITHOUT changing anything. Confirmability + the counterpart are established from real data; consequences that can't yet be precisely established are marked as such (never assumed). If confirmable, mints a bound, persistent approval requiring the user's independent confirmation. Canonical execution is NOT yet enabled (lands in I-5b).",
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1).describe("e.g. VM12 / PM20"), eventDate: z.string().optional() },
+    },
+    async (a) => {
+      const p = await canonicalMilestonePreview(mcp, scope, actor, { saleId: String(a.saleRef), milestoneCode: String(a.milestoneCode), eventDate: a.eventDate ? String(a.eventDate) : undefined });
+      if (!p) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
+      const url = p.approvalRef ? approvalUrl(p.approvalRef) : null;
+      const note = url
+        ? `${p.note}\n\nGive the user this secure approval link to review and approve in TSP (you cannot approve it yourself):\n${url}\nAfter they approve, call confirm_milestone with this approvalRef, or check_approval_status to see if they've approved.`
+        : p.note;
+      return out(note, { ...p, approvalUrl: url });
+    },
+  );
+
+  server.registerTool(
+    "confirm_milestone",
+    {
+      title: "Confirm a milestone",
+      description: "Execute a user-approved milestone confirmation through the canonical confirmation operation (completeMilestone + bilateral counterpart + exchange-date + the in-transaction consequences: reminders/chase, billing stamp, trackers, reflections), run on the restricted DB connection inside the one-time, bound, human-confirmed approval. Succeeds only if the user independently confirmed this exact action. Post-commit SYSTEM side effects (client notifications, completion status-flip, onward-chain cascade, Command Centre event log) are handled separately (notifications in I-6; the rest as system jobs) and are NOT run here.",
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), approvalRef: z.string().min(1), eventDate: z.string().optional() },
+    },
+    async (a) => {
+      const saleId = String(a.saleRef);
+      const code = String(a.milestoneCode);
+      const eventDate = a.eventDate ? String(a.eventDate) : undefined;
+      // Re-establish confirmability + the current state-version from real data.
+      const checklist = (await canonicalMilestones(mcp, scope, saleId)) as { vendor: Array<{ code: string; status: string }>; purchaser: Array<{ code: string; status: string }> } | null;
+      if (!checklist) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
+      const entry = [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === code);
+      if (!entry) return out(`${code} is not applicable to this sale.`);
+      if (entry.status !== "available") return out(`${code} cannot be confirmed (${entry.status}).`, { executed: false });
+      const side = checklist.vendor.some((m) => m.code === code) ? "vendor" : "purchaser";
+
+      const agencyId = scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : "";
+      const binding = { action: "confirm_milestone", agencyId, saleId, payloadHash: hashPayload({ code, eventDate: eventDate ?? null }), stateVersion: entry.status };
+      // Resolve the confirmer's REAL display name through the restricted own-row read
+      // (the same identity read used per request; no extra grant), so the canonical
+      // confirmation records the actual person — matching a UI confirm — rather than
+      // an empty name in any rendered summary.
+      const confirmerName = (await mcp.readIdentity(actor.userId))?.name ?? "";
+      try {
+        // Dynamic import keeps the confirmation chain (server-only-coupled) out of the
+        // MCP server's import graph until a confirm is actually executed.
+        const { confirmMilestoneCore } = await import("@/lib/services/milestones");
+        const { createConfirmationEffects } = await import("@/lib/services/mcp-confirm/system-effects-runner");
+        const confirmationKey = `confirm:${saleId}:${code}`;
+        const CONFIRM_PAIRS: Record<string, string> = { VM19: "PM26", PM26: "VM19", VM20: "PM27", PM27: "VM20" };
+        const result = (await consumeAndExecute(mcp, scope, actor.userId, { ref: String(a.approvalRef), expected: binding, idempotencyKey: confirmationKey }, async (tx) => {
+          const def = await tx.milestoneDefinition.findFirst({ where: { code }, select: { id: true } });
+          if (!def) throw new Error(`milestone ${code} not found`);
+          const core = await confirmMilestoneCore({ transactionId: saleId, milestoneDefinitionId: def.id, confirmer: { kind: "user", id: actor.userId, name: confirmerName }, eventDate: eventDate ? new Date(eventDate) : null, skipSystemSideEffects: true }, tx);
+          // Durably queue the post-commit SYSTEM effects INSIDE this restricted tx, so
+          // the effect ledger is atomic with the confirmation (if the confirm rolls
+          // back, no effects exist; UNIQUE(confirmation_key,kind) => a retry never
+          // duplicates the set).
+          await createConfirmationEffects(tx, {
+            confirmationKey, transactionId: saleId, milestoneCode: code,
+            counterpartCode: core.counterpartCompleted ? (CONFIRM_PAIRS[code] ?? null) : null,
+            side, actorUserId: actor.userId, agencyId,
+          });
+          return { result: core, summary: `confirmed ${core.code}${core.counterpartCompleted ? " + counterpart" : ""}` };
+        })) as { code: string; counterpartCompleted: boolean };
+
+        // Normal execution path: run the queued effects IMMEDIATELY after commit
+        // (privileged, confirmation-specific). Best-effort — any effect left pending or
+        // failed is recovered by the hourly drain sweep, so a runner hiccup never fails
+        // the confirmation response or loses an effect.
+        let effects: unknown = null;
+        try {
+          const { processConfirmationEffects } = await import("@/lib/services/mcp-confirm/system-effects-runner");
+          effects = await processConfirmationEffects({ confirmationKey });
+        } catch (e) {
+          effects = { deferredToSweep: true, error: (e as Error).message };
+        }
+        return out(`Confirmed ${code} on the real file via the canonical operation (restricted role); post-commit system effects dispatched.`, {
+          executed: true,
+          code: result.code,
+          counterpartCompleted: result.counterpartCompleted,
+          systemEffects: effects,
+        });
+      } catch (err) {
+        return out(`Not confirmed: ${(err as Error).message}`, { executed: false });
+      }
+    },
+  );
+}

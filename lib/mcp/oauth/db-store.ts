@@ -1,0 +1,185 @@
+// lib/mcp/oauth/db-store.ts
+//
+// Persistent OAuth state for the IN-APP MCP authorization server (ADR-026), on the
+// app/authorization-server Prisma client (NOT the restricted tsp_mcp role — these are
+// control-plane tables). Serverless-safe: DCR registrations, the parked /authorize
+// request, the authorization code, and the refresh handle all live in Postgres so the
+// handshake survives Vercel's stateless/multi-instance route handlers.
+//
+// Security properties implemented here:
+//  • authorization codes + refresh handles are stored SHA-256 HASHED, never plaintext;
+//  • single-use code consumption is ATOMIC (a conditional UPDATE whose affected-row
+//    count is the lock) so concurrent redemptions cannot both succeed;
+//  • refresh-token ROTATION with REPLAY DETECTION (a presented older generation or a
+//    hash mismatch revokes the whole connection);
+//  • CONNECTION-specific revocation (one grant row = one connection);
+//  • bounded RETENTION (expired/consumed grants + abandoned clients are pruned);
+//  • DCR-growth protection (per-window registration cap + prune-on-register).
+
+import { createHash, randomBytes } from "node:crypto";
+import type { Prisma, PrismaClient } from "@prisma/client";
+
+type Db = PrismaClient | Prisma.TransactionClient;
+
+export const sha256 = (s: string): string => createHash("sha256").update(s).digest("hex");
+const token = (): string => randomBytes(32).toString("base64url");
+
+export const PENDING_TTL_MS = 10 * 60 * 1000; // /authorize parked -> login -> code
+export const CODE_TTL_MS = 5 * 60 * 1000; // issued code validity
+const DCR_WINDOW_MS = 60 * 60 * 1000; // 1h
+const DCR_MAX_PER_WINDOW = 50; // cap new client registrations / hour (growth guard)
+const ABANDONED_CLIENT_MS = 30 * 24 * 60 * 60 * 1000; // prune clients unused 30d with no live grant
+const CONSUMED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // keep consumed/revoked grants 30d for audit then prune
+
+export class OAuthStoreError extends Error {}
+
+// ── Dynamic client registration (with growth protection) ──
+export async function registerClient(
+  db: Db,
+  input: { realm: string; redirectUris: string[]; tokenEndpointAuthMethod?: string; grantTypes?: string[]; responseTypes?: string[]; clientName?: string },
+): Promise<{ clientId: string }> {
+  if (!input.redirectUris?.length) throw new OAuthStoreError("at least one redirect_uri is required");
+  for (const u of input.redirectUris) {
+    let parsed: URL;
+    try { parsed = new URL(u); } catch { throw new OAuthStoreError(`invalid redirect_uri: ${u}`); }
+    // loopback http is allowed (native apps / mcp-remote); everything else must be https.
+    const loopback = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "[::1]";
+    if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) throw new OAuthStoreError(`redirect_uri must be https (or http loopback): ${u}`);
+  }
+  // growth guard: cap registrations per window, and opportunistically prune abandoned ones.
+  const since = new Date(Date.now() - DCR_WINDOW_MS);
+  const recent = await db.mcpOAuthClient.count({ where: { createdAt: { gte: since } } });
+  if (recent >= DCR_MAX_PER_WINDOW) throw new OAuthStoreError("dynamic client registration rate exceeded; try again later");
+  await pruneAbandonedClients(db).catch(() => {});
+  const clientId = token();
+  await db.mcpOAuthClient.create({
+    data: {
+      id: clientId,
+      realm: input.realm,
+      redirectUris: input.redirectUris,
+      tokenEndpointAuthMethod: input.tokenEndpointAuthMethod ?? "none",
+      grantTypes: input.grantTypes ?? ["authorization_code", "refresh_token"],
+      responseTypes: input.responseTypes ?? ["code"],
+      clientName: input.clientName ?? null,
+    },
+  });
+  return { clientId };
+}
+
+export async function getClient(db: Db, clientId: string) {
+  return db.mcpOAuthClient.findUnique({ where: { id: clientId } });
+}
+
+// ── Parked /authorize request (pre-login) ──
+export async function createPendingAuthorization(
+  db: Db,
+  input: { clientId: string; realm: string; codeChallenge: string; redirectUri: string; scopes: string[]; resource?: string | null; state?: string | null },
+): Promise<{ grantId: string }> {
+  const client = await getClient(db, input.clientId);
+  if (!client) throw new OAuthStoreError("unknown client");
+  if (client.realm !== input.realm) throw new OAuthStoreError("client realm mismatch"); // realm-confusion refusal
+  if (!client.redirectUris.includes(input.redirectUri)) throw new OAuthStoreError("redirect_uri not registered for this client");
+  const g = await db.mcpOAuthGrant.create({
+    data: {
+      status: "pending", realm: input.realm, clientId: input.clientId,
+      codeChallenge: input.codeChallenge, redirectUri: input.redirectUri,
+      scopes: input.scopes, resource: input.resource ?? null, state: input.state ?? null,
+      expiresAt: new Date(Date.now() + PENDING_TTL_MS),
+    },
+    select: { id: true },
+  });
+  return { grantId: g.id };
+}
+
+// ── Bind the authenticated user + issue the one-time authorization code ──
+export async function bindUserAndIssueCode(
+  db: Db,
+  grantId: string,
+  user: { userId: string; sessionVersion: number; realm: string },
+): Promise<{ code: string; redirectUri: string; state: string | null }> {
+  const g = await db.mcpOAuthGrant.findUnique({ where: { id: grantId } });
+  if (!g || g.status !== "pending") throw new OAuthStoreError("no pending authorization");
+  if (g.expiresAt < new Date()) throw new OAuthStoreError("authorization request expired");
+  if (g.realm !== user.realm) throw new OAuthStoreError("realm mismatch"); // realm-confusion refusal
+  const code = token();
+  await db.mcpOAuthGrant.update({
+    where: { id: grantId },
+    data: { status: "code", codeHash: sha256(code), userId: user.userId, sessionVersion: user.sessionVersion, expiresAt: new Date(Date.now() + CODE_TTL_MS) },
+  });
+  return { code, redirectUri: g.redirectUri, state: g.state };
+}
+
+// ── ATOMIC single-use code consumption (concurrency-safe) ──
+export async function consumeCode(
+  db: Db,
+  input: { code: string; clientId: string; redirectUri: string; realm: string },
+): Promise<{ grantId: string; userId: string; sessionVersion: number; scopes: string[]; resource: string | null; codeChallenge: string }> {
+  const codeHash = sha256(input.code);
+  // The conditional updateMany is the lock: only ONE caller can flip status code->consumed.
+  const claimed = await db.mcpOAuthGrant.updateMany({
+    where: { codeHash, status: "code", clientId: input.clientId, realm: input.realm, redirectUri: input.redirectUri, expiresAt: { gt: new Date() }, revokedAt: null },
+    data: { status: "consumed", consumedAt: new Date() },
+  });
+  if (claimed.count !== 1) throw new OAuthStoreError("invalid or already-used authorization code");
+  const g = await db.mcpOAuthGrant.findFirst({ where: { codeHash } });
+  if (!g || !g.userId) throw new OAuthStoreError("authorization code not bound to a user");
+  return { grantId: g.id, userId: g.userId, sessionVersion: g.sessionVersion ?? 0, scopes: g.scopes, resource: g.resource, codeChallenge: g.codeChallenge };
+}
+
+// PKCE S256 verification (done at the token endpoint).
+export function verifyPkce(codeVerifier: string, codeChallenge: string): boolean {
+  if (!codeVerifier) return false;
+  return createHash("sha256").update(codeVerifier).digest("base64url") === codeChallenge;
+}
+
+// ── Refresh handle: store hash + generation ──
+export async function setRefresh(db: Db, grantId: string, refreshToken: string, gen: number): Promise<void> {
+  await db.mcpOAuthGrant.update({ where: { id: grantId }, data: { refreshHash: sha256(refreshToken), refreshGen: gen } });
+}
+
+// ── Refresh rotation WITH replay detection ──
+// presentedGen/presentedToken come from the verified refresh JWT. If the connection is
+// revoked, or the presented generation/hash is not the CURRENT one, it is a replay of a
+// rotated-out token: revoke the whole connection and refuse.
+export async function rotateRefresh(
+  db: Db,
+  input: { grantId: string; presentedGen: number; presentedToken: string },
+): Promise<{ nextGen: number }> {
+  const g = await db.mcpOAuthGrant.findUnique({ where: { id: input.grantId } });
+  if (!g) throw new OAuthStoreError("unknown connection");
+  if (g.revokedAt) throw new OAuthStoreError("connection revoked");
+  const replay = g.refreshGen !== input.presentedGen || g.refreshHash !== sha256(input.presentedToken);
+  if (replay) {
+    await db.mcpOAuthGrant.update({ where: { id: input.grantId }, data: { revokedAt: new Date() } }); // kill the chain
+    throw new OAuthStoreError("refresh token replay detected; connection revoked");
+  }
+  return { nextGen: g.refreshGen + 1 };
+}
+
+// ── Connection state / revocation ──
+export async function isConnectionActive(db: Db, grantId: string): Promise<boolean> {
+  const g = await db.mcpOAuthGrant.findUnique({ where: { id: grantId }, select: { revokedAt: true } });
+  return !!g && g.revokedAt === null;
+}
+export async function revokeConnection(db: Db, grantId: string): Promise<void> {
+  await db.mcpOAuthGrant.updateMany({ where: { id: grantId }, data: { revokedAt: new Date() } });
+}
+// Revoke ALL of a user's MCP connections (e.g. on a global sessionVersion bump / "sign out everywhere").
+export async function revokeAllForUser(db: Db, userId: string): Promise<number> {
+  const r = await db.mcpOAuthGrant.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+  return r.count;
+}
+
+// ── Bounded retention / cleanup (run by a scheduled job) ──
+export async function pruneAbandonedClients(db: Db): Promise<number> {
+  const cutoff = new Date(Date.now() - ABANDONED_CLIENT_MS);
+  const r = await db.mcpOAuthClient.deleteMany({ where: { createdAt: { lt: cutoff }, lastUsedAt: null, grants: { none: {} } } });
+  return r.count;
+}
+export async function cleanupExpiredGrants(db: Db): Promise<{ grants: number; clients: number }> {
+  const now = new Date();
+  const expired = await db.mcpOAuthGrant.deleteMany({ where: { status: { in: ["pending", "code"] }, expiresAt: { lt: now } } });
+  const old = await db.mcpOAuthGrant.deleteMany({ where: { OR: [{ status: "consumed", consumedAt: { lt: new Date(Date.now() - CONSUMED_RETENTION_MS) } }, { revokedAt: { lt: new Date(Date.now() - CONSUMED_RETENTION_MS) } }] } });
+  const clients = await pruneAbandonedClients(db);
+  return { grants: expired.count + old.count, clients };
+}

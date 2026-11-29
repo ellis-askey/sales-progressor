@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { sendChainEmail, sendEmail, isUserEmailSuppressed, isContactEmailSuppressed, buildOutboundMessageId, isTransientSendError, isSenderIdentityError, MAX_SEND_RETRY_MS } from "@/lib/email";
 import { recordEvent } from "@/lib/command/events/write";
 import { AGENT_COMPOSE_TYPE, type ComposeQueuePayload } from "@/lib/email/compose-queue";
+import { isMcpDeliveryLive } from "@/lib/services/mcp-controls";
 import { storeOutboundEmailAttachments } from "@/lib/integrations/mail/outbound-attachments";
 import { isHolidayOrClosureKey } from "@/lib/dates/closed-days";
 
@@ -125,6 +126,7 @@ export async function enqueueEmail({
   recipientContactId,
   payload,
   scheduledFor,
+  db = prisma,
 }: {
   emailType: string;
   sourceId: string;
@@ -133,6 +135,10 @@ export async function enqueueEmail({
   recipientContactId?: string;
   payload: Record<string, unknown>;
   scheduledFor?: Date;
+  // Optional injected client (default: app singleton) so the row can be enqueued on
+  // an alternative transaction — e.g. the restricted MCP connection, atomically with
+  // the approved action. Existing callers pass nothing and are unchanged.
+  db?: Prisma.TransactionClient | typeof prisma;
 }): Promise<void> {
   // Exactly-one-recipient invariant — catches developer error before the DB
   // CHECK constraint would. The constraint is the source of truth; this is
@@ -148,7 +154,7 @@ export async function enqueueEmail({
 
   const resolvedScheduledFor = scheduledFor ?? scheduleForBusinessHours(new Date());
   try {
-    await prisma.outboundEmailQueue.create({
+    await db.outboundEmailQueue.create({
       data: {
         emailType,
         sourceId,
@@ -274,8 +280,18 @@ export async function drainOutboundQueue(): Promise<{
   let sent = 0;
   let skipped = 0;
   let failed = 0;
+  // ADR-021: MCP-originated rows (emailType MCP_*) are HELD at this delivery boundary when
+  // MCP delivery mode isn't live (fail-closed). Read once per drain. Non-MCP rows unaffected.
+  const mcpDeliveryLive = await isMcpDeliveryLive();
 
   for (const record of due) {
+   // MCP delivery interception — placed FIRST, before the retry age-out, so a held MCP row
+   // is never dead-lettered; it simply waits (sentAt stays null) until delivery goes live.
+   if (!mcpDeliveryLive && record.emailType.startsWith("MCP_")) {
+     console.log(`[EMAIL_HELD] type=${record.emailType} id=${record.id} reason=mcp_delivery_intercept`);
+     skipped++;
+     continue;
+   }
    // Fix 5: a throw anywhere in this row's work (DB read/update, suppression
    // check, atomic claim, send) now fails ONLY this row — a "poison" row can no
    // longer abort the whole batch and block every email queued behind it.
@@ -736,6 +752,26 @@ export async function drainOutboundQueue(): Promise<{
   // SendGrid outage or a run of dead-letters is noticed without anyone looking.
   if (failed > 0) {
     Sentry.captureMessage(`[drain-outbound-email] ${failed} send(s) failed or dead-lettered`, "warning");
+  }
+
+  // ─── MCP confirmation-effects RECOVERY sweep (completion-package slice 3) ─────────
+  // RECOVERY ONLY — the normal path runs these effects inline immediately after each
+  // MCP confirm commits. This reuses the EXISTING hourly drain tick (no new cron) to
+  // pick up any effect left pending/stale by an interrupted inline run, plus resolve
+  // held client notifications. It runs LAST (after every email send above), is bounded
+  // (small batches), uses indexed + FOR UPDATE SKIP LOCKED claims (concurrency-safe),
+  // and is fully best-effort — a failure here is logged and retried next tick and can
+  // never block, delay or break ordinary outbound email processing.
+  try {
+    const { processConfirmationEffects } = await import("@/lib/services/mcp-confirm/system-effects-runner");
+    const swept = await processConfirmationEffects({ limit: 25 });
+    const { resolveHeldMilestoneNotifications } = await import("@/lib/services/mcp-confirm/client-notification");
+    const heldResolved = await resolveHeldMilestoneNotifications(prisma, 25);
+    if (swept.claimed > 0 || heldResolved.shortened + heldResolved.fullDelegated > 0) {
+      console.log(`[drain] MCP recovery sweep: effects ${JSON.stringify(swept)}; held ${JSON.stringify(heldResolved)}`);
+    }
+  } catch (err) {
+    console.error("[drain] MCP confirmation-effects sweep failed (recovered next tick):", err);
   }
 
   return { sent, skipped, failed };

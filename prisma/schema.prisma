@@ -28,6 +28,7 @@ model Agency {
   // "needs a progressor" pile. Off = the standard single-owner self-managed
   // flow, unchanged. See docs/active/in-house-progression/00-spec.md.
   inHouseProgressionEnabled Boolean @default(false)
+  mcpEnabled                Boolean @default(false) // MCP (Connected Intelligence) enabled for this agency (ADR-020, default-deny)
 
   // Director-edited welcome-call script (the numbered talking points on a file's
   // intro-call drawer). JSON array of { title, body, note }. Null = the platform
@@ -540,6 +541,7 @@ model User {
   // version bumped by "sign out of all other devices" (JWT invalidation).
   totpBackupCodes          String[]                 @default([])
   sessionVersion           Int                      @default(0)
+  mcpEnabled               Boolean                  @default(false) // MCP (Connected Intelligence) enabled for this user (ADR-020, default-deny)
   // Set when a director removes this member from the team. The user row is
   // never deleted (their name stays attributed on history); instead sign-in is
   // refused and live sessions are killed (sessionVersion bump at removal).
@@ -4639,8 +4641,15 @@ model CritiqueNote {
 model SystemSetting {
   id        String   @id @default("singleton")
   aiEnabled Boolean  @default(true)
-  updatedAt DateTime @updatedAt
-  updatedBy String?
+  // MCP (Connected Intelligence) runtime controls (ADR-020/021/022). Global kill switch
+  // is DEFAULT-DENY (false) — MCP is off until deliberately enabled, and a read failure
+  // fails closed (see lib/services/mcp-controls.ts). mcpDeliveryMode gates MCP-originated
+  // external comms: "intercept" (default, safe) holds them at the delivery boundary;
+  // "live" releases them. An env break-glass (MCP_GLOBAL_DISABLE=true) forces off.
+  mcpEnabled      Boolean @default(false)
+  mcpDeliveryMode String  @default("intercept") // intercept | live
+  updatedAt       DateTime @updatedAt
+  updatedBy       String?
 }
 
 // ── Platform Updates / "What's new" (Phase 1: founder-managed, Command Centre
@@ -7492,4 +7501,63 @@ model ProposalAuthAttempt {
   createdAt DateTime @default(now())
 
   @@index([slug, ipHash, createdAt])
+}
+
+// ─── MCP OAuth control-plane (ADR-026, Phase-2/3 in-app auth) ─────────────────
+// Persistent OAuth state for the in-app MCP authorization server, replacing the
+// in-memory maps so the DCR -> authorize -> token -> refresh handshake survives
+// Vercel's stateless/multi-instance route handlers. These are CONTROL-PLANE tables,
+// NOT tenant data: the restricted `tsp_mcp` role is given NO access (grants withheld
+// + an explicit REVOKE in canonical-rls.ts) — only the app/authorization-server role
+// touches them. Authorization codes and refresh-token handles are stored HASHED
+// (SHA-256), never in plaintext. Bounded retention: expired grants and abandoned
+// client registrations are pruned by a scheduled cleanup.
+model McpOAuthClient {
+  id                      String          @id // the client_id (opaque, server-generated)
+  realm                   String          @default("tsp") // identity realm this client may authenticate under
+  redirectUris            String[]
+  tokenEndpointAuthMethod String          @default("none")
+  grantTypes              String[]
+  responseTypes           String[]
+  clientName              String?
+  createdAt               DateTime        @default(now())
+  lastUsedAt              DateTime? // for abandoned-client pruning
+  grants                  McpOAuthGrant[]
+
+  @@index([createdAt])
+  @@index([lastUsedAt])
+}
+
+// One row per authorization chain = one CONNECTION (the unit of connection-specific
+// revocation). Lifecycle: `pending` (parked /authorize, no code, pre-login) -> `code`
+// (user authenticated via NextAuth, authorization code issued, codeHash set) ->
+// `consumed` (code redeemed, single-use). The refresh handle for the connection then
+// lives on the same row (refreshHash + refreshGen), rotated on each refresh with
+// replay detection; `revokedAt` kills the connection.
+model McpOAuthGrant {
+  id             String         @id @default(cuid())
+  status         String         @default("pending") // pending | code | consumed
+  realm          String         @default("tsp")
+  clientId       String
+  client         McpOAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  codeHash       String?        @unique // SHA-256 of the one-time authorization code (never plaintext)
+  codeChallenge  String // PKCE S256 challenge (public value, safe to store)
+  redirectUri    String
+  scopes         String[]
+  resource       String? // RFC 8707 audience the issued token carries
+  state          String?
+  userId         String? // bound once the user authenticates via NextAuth (real User.id)
+  sessionVersion Int? // snapshot at bind time; per-request re-check revokes on change
+  refreshHash    String?        @unique // SHA-256 of the CURRENT refresh token (rotated)
+  refreshGen     Int            @default(0) // rotation counter; a presented older gen = replay
+  revokedAt      DateTime? // connection-specific revocation
+  createdAt      DateTime       @default(now())
+  expiresAt      DateTime // TTL for the pending/code stage
+  consumedAt     DateTime?
+
+  @@index([clientId])
+  @@index([userId])
+  @@index([status, expiresAt])
+  @@index([expiresAt])
+  @@index([revokedAt])
 }

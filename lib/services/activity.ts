@@ -1,8 +1,10 @@
 import { prisma } from "@/lib/prisma";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { isGhostActor, recordGodAction } from "@/lib/security/god-mode";
 
-export async function touchLastActivity(transactionId: string): Promise<void> {
-  await prisma.propertyTransaction.update({
+// Optional injected client (default: the app singleton) — see transaction-notes.ts.
+export async function touchLastActivity(transactionId: string, db: Prisma.TransactionClient | PrismaClient = prisma): Promise<void> {
+  await db.propertyTransaction.update({
     where: { id: transactionId },
     data: { lastActivityAt: new Date() },
   });

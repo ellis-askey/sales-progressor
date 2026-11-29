@@ -24,6 +24,14 @@ Grandfathered scripts do **NOT** need individual entries in this registry. They 
 
 ## New entries (post-Law-15)
 
+### scripts/mcp-mint.ts, scripts/mcp-synthetic-launch.ts, scripts/mcp-smoke.ts, scripts/mcp-synthetic.cmd, scripts/mcp-http-launch.ts, scripts/mcp-oauth-smoke.ts, scripts/mcp-db-verify.ts, scripts/mcp-comms-demo.ts, scripts/mcp-canonical-verify.ts, scripts/mcp-auth-verify.ts, scripts/mcp-persist-verify.ts, scripts/mcp-confirm-jest.ts
+
+- **Purpose:** Dev tooling for the Connected-Intelligence MCP **synthetic** foundation. Stdio foundation (P-D): `mcp-mint` prints synthetic tokens; `mcp-synthetic-launch` starts the stdio server; `mcp-smoke` self-verifies over the real transport (now also the comms tools: prepare/preview + send-denied-without-confirmation); `mcp-synthetic.cmd` is the Claude-Desktop wrapper. Remote/OAuth spike: `mcp-http-launch` starts the Streamable-HTTP + OAuth server; `mcp-oauth-smoke` runs the full OAuth flow + authenticated scoped MCP calls. DB-isolation (P-G): `mcp-db-verify` spins up a disposable local Postgres (embedded-postgres) and proves the database itself enforces agency isolation + write protection (RLS + triggers) for the restricted MCP role. Comms (P-H): `mcp-comms-demo` runs the end-to-end dictate→identify→record→confirm-milestone→draft→human-approve→send→notify→remind workflow in-process (captured transport, no real email), showing the short-vs-full notification rule. Canonical integration (I-1): `mcp-canonical-verify` brings up an isolated embedded-postgres dev DB with the ACTUAL TSP schema (`prisma db push`) + the restricted `tsp_mcp` role + RLS/trigger protections on the real `PropertyTransaction`, seeds fictitious transactions, and proves (22 checks) the restricted-role reads/writes/shared-chain/assigned/agency isolation at the DATABASE level, no privileged fallback, and one real canonical property read through the complete MCP tool path. Canonical auth (I-2): `mcp-auth-verify` boots the real-schema dev DB + the HTTP OAuth server in real-credential mode and drives the full OAuth flow with REAL TSP sign-in (14 checks): reuses the password + 2FA checks (2FA not bypassable), refuses founder/admin/superadmin at login, resolves real role/agency/assigned scope server-side, and enforces agency-change / revocation (sessionVersion) / suspension on subsequent requests via the restricted role, fail-closed. Confirmation (I-5b): `mcp-confirm-jest` boots the dev DB in a tsx process (embedded-postgres is ESM and can't be imported inside jest) and launches the `__tests__/mcp/confirm-*.int.test.ts` integration tests against it with `DATABASE_URL` pointed at the dev DB — so they exercise the REAL confirmation services against a REAL isolated database with nothing business-critical mocked (jest only stubs the `server-only` bundler marker, per jest.config.ts). Persistence (I-4): `mcp-persist-verify` boots the dev DB with the additive `Mcp*` tables (`lib/mcp/db/mcp-persistence.ts`) and proves persistent approvals / idempotency / integration-audit — survival across a simulated restart, concurrent exactly-once execution, replay + expiry + payload-mismatch denial, failed-apply rollback (action not lost), agency isolation, audit append-only + MCP-unreadable/undeletable, and the DB trigger blocking self-approval. **Dev-env nuance:** these embedded-postgres harnesses use fixed data dirs/ports; if a run is interrupted, kill stray `postgres.exe` before re-running (a lingering cluster holding the data dir makes `initdb` fail).
+- **Lifetime:** `ongoing` (until superseded)
+- **Author:** Connected Intelligence, 2026-11-28
+- **Deletion criteria:** delete when the production gateway replaces the synthetic servers + synthetic tokens.
+- **Justification:** these launch/mint/verify standalone MCP **processes** (stdio + HTTP transports) and a Claude-Desktop connector — not expressible as an app feature, admin action or jest test. The unit/isolation tests live in `__tests__/mcp/`; these scripts run the servers themselves. Synthetic-only; never touch real data; the servers refuse to run in production or against a real `DATABASE_URL`.
+
 ### scripts/inventory/components.ts
 
 - **Purpose:** Walks `components/` and emits `docs/inventory/COMPONENTS.md` classifying each component as `canonical` / `to-extract` / `domain-specific` / `outlier-grandfathered` per the catalog.
@@ -486,3 +494,27 @@ Grandfathered scripts do **NOT** need individual entries in this registry. They 
 - **Author:** Claude (Ellis), 2026-11-10
 - **Deletion criteria:** delete once the Boardwalk migrated book has been reconciled (run with `--apply`, enquiry trackers present) and confirmed. The forward fix (replayEnquirySyncForCodes in migrate-milestones.ts) means no future migration needs it.
 - **Justification:** one-off data reconciliation for files migrated BEFORE the forward fix shipped. Not a feature (no recurring need), not a test, not an admin action (it reuses the real sync logic via replayEnquirySyncForCodes). Idempotent + gated behind `--apply`.
+
+### scripts/mcp-e2e-verify.ts  (+ mcp-e2e-serve.ts, e2e-server-only-loader.mjs, e2e-server-only-hook.mjs)
+
+- **Purpose:** Connected-Intelligence slice 4 — GENUINE end-to-end verification THROUGH the running MCP server (real Streamable-HTTP + OAuth 2.1 credential login + restricted role + the privileged confirmation-effects runner executing live). `mcp-e2e-verify.ts` runs 35 assertions (auth/identity, tenant isolation, reads, prepare/preview/approve/execute, milestone confirmation + all downstream effects, email → canonical queue, independent buyer/seller notifications, duplicate + interrupted execution, tampered/unauthorised rejection, response accuracy). `mcp-e2e-serve.ts` is the persistent variant you connect a Claude app to (see docs/active/connected-intelligence/20-connect-your-claude-app.md). The two `.mjs` files are the Node `--import` loader that neutralises the `server-only`/`client-only` RSC markers so the chain runs under tsx (jest does the equivalent via moduleNameMapper).
+- **Lifetime:** ongoing dev tooling (Connected-Intelligence slice 4).
+- **Author/date:** Connected Intelligence, 2026-11-28.
+- **Deletion criteria:** delete when the production gateway has an equivalent e2e + a real connect flow.
+- **Justification:** the authoritative live-server proof for the canonical integration; isolated dev DB + fictitious data + intercepted comms only. Not a feature/test/admin action (it boots a disposable server + drives it over the real transport).
+
+### scripts/mcp-login-probe.ts
+
+- **Purpose:** Diagnostic — reproduce the exact browser OAuth login (discovery → DCR → /tsp-login/complete → token) against an already-running demo server, with a fictitious credential, printing each step. Distinguishes a server-side login problem (auth/pending) from a client-side one (stale mcp-remote cache). Used to resolve the slice-4 "unknown or expired login request" report (root cause: stale ~/.mcp-auth from handshake testing).
+- **Lifetime:** ongoing dev tooling (slice 4 demo-env support).
+- **Author/date:** Connected Intelligence, 2026-11-28.
+- **Deletion criteria:** delete with the e2e demo scripts when the production gateway + connect flow exist.
+- **Justification:** plain-fetch diagnostic against a local dev server; imports nothing from the app; no writes.
+
+### scripts/mcp-fix-sender-rls.ts + scripts/mcp-preview-probe.ts
+
+- **Purpose:** slice-4 demo hotfix + verification for the sender-resolution permission bug. `mcp-fix-sender-rls.ts` applies the `preferredSenderEmail` column grant + the scoped `mcp_user_sender` policy to an already-running disposable dev DB (live, no restart; mirrors canonical-rls.ts so fresh boots already include it). `mcp-preview-probe.ts` reproduces prepare→preview→approve→send against the running remote server for an OUTSOURCED file (assigned progressor), confirming the fix end-to-end.
+- **Lifetime:** one-shot / demo-support.
+- **Author/date:** Connected Intelligence, 2026-11-28.
+- **Deletion criteria:** delete with the e2e demo scripts once the production gateway exists.
+- **Justification:** the fix itself is in canonical-rls.ts (source of truth) + guarded by a jest regression; these are the live-apply + live-verify helpers for the active demo session. Dev-DB only.

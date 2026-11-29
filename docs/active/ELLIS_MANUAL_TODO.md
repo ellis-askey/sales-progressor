@@ -4,7 +4,52 @@
 
 **Maintenance rule:** When CC ships a PR that requires founder action, CC must add the action to this file. When Ellis completes a task, strike it through with `~~` markdown but leave it visible.
 
-Last updated: 2026-11-27
+Last updated: 2026-11-29
+
+---
+
+## Boardwalk → Moves by Wright onboarding (2026-11-29)
+
+Connecting **Boardwalk Property Co** as a client of **Moves By Wright** (Annalise) at
+**£250 flat/sale**, importing 20 in-progress sales silently (stamped to MbW, awaiting her
+assignment, chases held) for Monday. Plan in chat; build on staging in progress.
+
+**Your manual steps:**
+- [ ] **Confirm `annalise@boardwalkpropertyco.com` is a real mailbox** Boardwalk have created and Annalise can access. We'll send client emails *as* that address (it's deliverable on their authenticated domain); but replies route there, so it must be a live inbox or replies bounce. Boardwalk's existing verified address is `updates@boardwalkpropertyco.com` — if the `annalise@` box can't be ready, we fall back to that.
+- [ ] **Confirm how Moves by Wright is billed** (auto-collect vs manual invoice). `PROGRESSION_BILLING_COLLECT` pulled **blank** from prod Vercel — if collection is genuinely off, the deferred **£100** (20 × £5) will *show* on MbW's January bill but won't auto-charge. (`PROGRESSION_BUSINESSES_ENABLED` also pulled blank, yet the feature is clearly live — MbW has 27 files — so likely the values are hidden from `vercel env pull`, not actually off. Worth a glance in the dashboard.)
+- [ ] Hand over the 20-sale CSV when requested.
+
+---
+
+## MCP productionisation — Gate 0 + Phase 1 (2026-11-29)
+
+**Gate-0 live checks (read-only, authorised) — results on file:** staging migration role
+`postgres` is `BYPASSRLS` + `CREATEROLE` + owns the target tables (so the Slice-5 role/RLS
+migration is feasible and inert for the app role); RLS is currently OFF on all target tables
+with no existing policies; the slice-3 dedup unique index is present. Prod pilot account
+`ellis+boardwalk@thesalesprogressor.co.uk` = **director @ "Boardwalk Property Co"** (70 active
+sales), `canViewAllFiles=true`, active, non-privileged → agency scope (allowed under ADR-019).
+
+**Staging test account created (the one authorised staging write):**
+- Email: `ellis+boardwalk@thesalesprogressor.co.uk` (staging) — director @ **Hartwell & Partners** (118 active test sales), `canViewAllFiles=true`.
+- **Password: NOT stored here** (removed 2026-11-29 — no plaintext credentials in source-controlled files). The initial password was generated locally and is no longer recorded anywhere in the repo.
+- **Secure rotation procedure (do this yourself; no Claude staging write without approval):** set a fresh password from the staging Supabase SQL editor, which hashes it in the query so no plaintext is stored or transmitted through a file:
+  ```sql
+  -- staging project etidawkbqctarmsdjoxp, SQL editor
+  update "User"
+  set password = crypt('<your-new-password>', gen_salt('bf', 10)),
+      "sessionVersion" = "sessionVersion" + 1   -- invalidates any existing session/MCP token
+  where lower(email) = lower('ellis+boardwalk@thesalesprogressor.co.uk');
+  ```
+  (`pgcrypto` is available on Supabase; `crypt(..., gen_salt('bf',10))` produces a bcrypt hash the app's login accepts. Bumping `sessionVersion` is the revocation lever.) Alternatively use the normal "forgot password" flow on staging. Keep the chosen password in your own password manager, never in the repo.
+- It is inert until MCP serves on staging (Phase 3/4). You can already use it to sanity-check staging login.
+
+**Your manual steps (later phases, NOT yet):**
+- [ ] Phase 3/4: set `EMAIL_SANDBOX_MODE=true` on the **staging** Vercel env before MCP serves there (hard email interception), and confirm VAPID keys are **unset** on staging (stops web-push to real contacts). Both are preconditions the plan will re-verify at the delivery boundary.
+- [ ] Phase 3: provision the `tsp_mcp` DB-role password as a Vercel env secret (never committed) + an `MCP_DATABASE_URL` for the restricted client (pooler flags + `connection_limit=1`).
+- [ ] No action required for Phase 1 (dev-only; nothing shipped to staging/prod beyond the test account above).
+
+Full plan + ADRs: `docs/active/connected-intelligence/22-productionisation-plan.md`, `03-adr-register.md` (ADR-016…024).
 
 ---
 

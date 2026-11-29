@@ -70,6 +70,15 @@ function timingSafeEqualStr(a: string, b: string): boolean {
   return timingSafeEqual(ab, bb);
 }
 
+/**
+ * The current 6-digit TOTP code for a secret. Reuses the same base32 decode + HOTP step
+ * as verifyTotp, so a generated code always verifies. Intended for test/verification
+ * harnesses (e.g. the genuine-browser-login round-trip) and QR-preview self-checks.
+ */
+export function generateTotp(secretBase32: string, atMs: number = Date.now()): string {
+  return hotp(base32Decode(secretBase32), Math.floor(atMs / 1000 / 30));
+}
+
 /** Verify a 6-digit code against the secret, tolerating +/- `window` steps. */
 export function verifyTotp(secretBase32: string, token: string, window = 1): boolean {
   const clean = (token ?? "").replace(/\s/g, "");

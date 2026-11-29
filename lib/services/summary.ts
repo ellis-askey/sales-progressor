@@ -4,8 +4,14 @@
 // Template tokens: {agent} {vendors} {purchasers} {solicitor} {broker}
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { forRound, milestoneScopeWhere } from "@/lib/services/milestone-scope";
+
+// Optional injected client (default: the app singleton) so these reads can run on an
+// alternative connection (e.g. the restricted MCP transaction). Existing callers are
+// unchanged.
+type Db = Prisma.TransactionClient | PrismaClient;
 
 /**
  * Resolve contact name tokens from a transaction's contacts.
@@ -13,14 +19,15 @@ import { forRound, milestoneScopeWhere } from "@/lib/services/milestone-scope";
  */
 export async function resolveTemplateTokens(
   transactionId: string,
-  agentName: string
+  agentName: string,
+  db: Db = prisma
 ): Promise<Record<string, string>> {
   const [tx, contacts] = await Promise.all([
-    prisma.propertyTransaction.findUnique({
+    db.propertyTransaction.findUnique({
       where: { id: transactionId },
       select: { activeBuyerRoundId: true },
     }),
-    prisma.contact.findMany({
+    db.contact.findMany({
       where: { propertyTransactionId: transactionId },
       select: { name: true, roleType: true, isPrincipal: true, buyerRoundId: true },
     }),
@@ -58,11 +65,12 @@ export async function resolveTemplateTokens(
 export async function generateSummaryText(
   transactionId: string,
   summaryTemplate: string,
-  agentName: string
+  agentName: string,
+  db: Db = prisma
 ): Promise<string> {
   if (!summaryTemplate) return "";
 
-  const tokens = await resolveTemplateTokens(transactionId, agentName);
+  const tokens = await resolveTemplateTokens(transactionId, agentName, db);
 
   let text = summaryTemplate;
   for (const [key, value] of Object.entries(tokens)) {

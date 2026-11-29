@@ -1,0 +1,134 @@
+// lib/mcp/comms/canonical-send.ts
+//
+// I-6: canonical outbound send for the MCP layer. Reuses the REAL email architecture
+// — resolveAgencySenderForTransaction (sender / mailbox / signature / branding) and
+// the OutboundEmailQueue (the durable outbox the app already drains via SendGrid,
+// reconciled by the existing /api/webhooks/sendgrid-bounce) — NOT a parallel system.
+// The outbound intent (the queue row) is persisted on the RESTRICTED connection,
+// transactionally with the persistent idempotency key, so an interrupted/retried/
+// concurrent request cannot lose or duplicate it. The queue's own unique index does
+// NOT dedup contact recipients (recipientUserId is NULL for clients), so dedup is the
+// McpIdempotencyKey keyed per recipient + source. Acceptance (queued) is NEVER
+// reported as delivery — delivery/bounce arrive later via the webhook (coverage.ts).
+// The @/lib/email transport is dynamic-imported so the MCP server boots without it.
+
+import type { Prisma } from "@prisma/client";
+import type { AccessScope } from "@/lib/security/access-scope";
+import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
+import type { McpActor } from "@/lib/mcp/audit";
+import { executeIdempotentWrite, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
+
+function agencyOf(scope: AccessScope): string {
+  return scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : "";
+}
+
+export interface ResolvedRecipient {
+  ok: boolean;
+  name: string;
+  roleType: string;
+  email: string | null;
+  suppressed: boolean; // unsubscribed OR a dead (bounced) address
+  reason?: string;
+}
+
+/**
+ * Resolve a recipient contact SERVER-SIDE (never AI-supplied), through the restricted
+ * role: it must be a vendor/purchaser contact on the in-scope sale. Returns the real
+ * address + whether the client opted out / the address is dead. Contact RLS already
+ * refuses a contact outside the caller's scope.
+ */
+export async function resolveRecipient(mcp: McpPrisma, scope: AccessScope, saleId: string, recipientContactId: string): Promise<ResolvedRecipient> {
+  return mcp.withScope(scope, async (tx) => {
+    const c = await tx.contact.findFirst({
+      where: { id: recipientContactId, propertyTransactionId: saleId },
+      select: { name: true, roleType: true, email: true, unsubscribedAt: true, emailBouncedAt: true },
+    });
+    if (!c) return { ok: false, name: "", roleType: "", email: null, suppressed: false, reason: "no such recipient on this sale (or out of scope)" };
+    const suppressed = !!c.unsubscribedAt || !!c.emailBouncedAt;
+    return { ok: true, name: c.name, roleType: c.roleType, email: c.email, suppressed, reason: suppressed ? (c.unsubscribedAt ? "recipient opted out" : "address previously bounced") : undefined };
+  });
+}
+
+/**
+ * Enqueue ONE bespoke/notification row to the real OutboundEmailQueue INSIDE a given
+ * restricted transaction (resolving the authorised sender first). Shared by the
+ * milestone-triggered send (executeIdempotentWrite) and the approval-bound send_email
+ * tool (consumeAndExecute) so both use exactly one enqueue path. The idempotency /
+ * approval boundary belongs to the CALLER's transaction wrapper, not here.
+ */
+export async function enqueueInTx(
+  tx: Prisma.TransactionClient,
+  args: { emailType: string; sourceId: string; recipientEmail: string; recipientContactId: string; subject: string; body: string; saleId: string },
+): Promise<{ queueId: string | null; sender: string | null; fromEmail: string | null }> {
+  const { enqueueEmail } = await import("@/lib/email/outboundQueue");
+  const { resolveAgencySenderForTransaction } = await import("@/lib/email/agency-sender");
+  const sender = (await resolveAgencySenderForTransaction(args.saleId, undefined, tx)) as Record<string, unknown>;
+  const fromEmail = (sender.fromEmail ?? sender.from ?? sender.replyTo ?? null) as string | null;
+  const senderDisplay = (sender.display ?? sender.fromName ?? null) as string | null;
+  await enqueueEmail({
+    emailType: args.emailType,
+    sourceId: args.sourceId,
+    recipientEmail: args.recipientEmail,
+    recipientContactId: args.recipientContactId,
+    // The generic drain path (lib/email/outboundQueue.ts) renders `payload.text`/`payload.html`,
+    // so MCP rows MUST carry `text` or they send empty-bodied (defect #8). We write `text`
+    // (the body is plain text) and keep `body` for the display/audit payload. MCP-specific:
+    // no other emailType's payload shape is touched.
+    payload: { subject: args.subject, text: args.body, body: args.body, fromEmail, senderDisplay, mcp: true },
+    scheduledFor: new Date(), // send on the next drain; the app's drain + webhook reconcile it
+    db: tx,
+  });
+  const row = await tx.outboundEmailQueue.findFirst({ where: { emailType: args.emailType, sourceId: args.sourceId, recipientContactId: args.recipientContactId }, orderBy: { createdAt: "desc" }, select: { id: true } });
+  return { queueId: row?.id ?? null, sender: senderDisplay ?? fromEmail, fromEmail };
+}
+
+// emailType prefixes so MCP comms are distinguishable in the queue + for coverage.
+const MILESTONE_COMM = "MCP_MILESTONE_COMM";
+const BESPOKE_COMM = "MCP_BESPOKE_COMM";
+
+export interface CanonicalSendArgs {
+  saleId: string;
+  recipientContactId: string;
+  recipientEmail: string;
+  subject: string;
+  body: string;
+  milestoneCode?: string;
+}
+
+export interface CanonicalSendResult {
+  ok: boolean;
+  queued?: boolean;
+  duplicate?: boolean;
+  queueId?: string | null;
+  delivered: false; // acceptance is never delivery
+  sender?: string | null;
+  error?: string;
+}
+
+/** sourceId convention shared with coverage.ts so a send + its coverage line up. */
+export function commSourceId(saleId: string, milestoneCode?: string): string {
+  return milestoneCode ? `${saleId}:${milestoneCode}` : `${saleId}:bespoke`;
+}
+export function commEmailType(milestoneCode?: string): string {
+  return milestoneCode ? MILESTONE_COMM : BESPOKE_COMM;
+}
+
+export async function canonicalSendEmail(mcp: McpPrisma, scope: AccessScope, actor: McpActor, args: CanonicalSendArgs): Promise<CanonicalSendResult> {
+  const agencyId = agencyOf(scope);
+  const emailType = commEmailType(args.milestoneCode);
+  const sourceId = commSourceId(args.saleId, args.milestoneCode);
+  const idempotencyKey = `email:${emailType}:${sourceId}:${args.recipientContactId}`;
+
+  await recordPersistentAudit(mcp, { correlationId: idempotencyKey, actorUserId: actor.userId, agencyId, tool: "send_email", action: "send_email", saleId: args.saleId, outcome: "attempted" });
+  try {
+    const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, async (tx) =>
+      enqueueInTx(tx, { emailType, sourceId, recipientEmail: args.recipientEmail, recipientContactId: args.recipientContactId, subject: args.subject, body: args.body, saleId: args.saleId }),
+    );
+
+    await recordPersistentAudit(mcp, { correlationId: idempotencyKey, actorUserId: actor.userId, agencyId, tool: "send_email", action: "send_email", saleId: args.saleId, outcome: "completed", resultSummary: duplicate ? "idempotent - not re-queued" : `queued ${result?.queueId}` });
+    return { ok: true, queued: !duplicate, duplicate, queueId: result?.queueId ?? null, sender: result?.sender ?? null, delivered: false };
+  } catch (err) {
+    await recordPersistentAudit(mcp, { correlationId: idempotencyKey, actorUserId: actor.userId, agencyId, tool: "send_email", action: "send_email", saleId: args.saleId, outcome: "failed", resultSummary: (err as Error).message });
+    return { ok: false, delivered: false, error: (err as Error).message };
+  }
+}
