@@ -8,6 +8,27 @@ Last updated: 2026-11-29
 
 ---
 
+## MCP (Connected Intelligence) — STAGING is live, ready for your hands-on test (2026-11-29)
+
+Phases 3–5 are deployed + verified on **staging only** (no production change). MCP is enabled
+for **Hartwell & Partners + your `ellis+boardwalk` account only**; delivery is forced
+**intercept** and `EMAIL_SANDBOX_MODE=true`, so staging cannot send any real client comms.
+
+**Your manual steps:**
+- [ ] **Retrieve your staging login.** The rotated password for `ellis+boardwalk@thesalesprogressor.co.uk`
+  is in a **temporary local file** (not committed, not in chat): `…\scratchpad\STAGING-LOGIN.txt`
+  (full path in the chat handover). Copy it into your password manager — the scratchpad file is
+  session-temporary and will be cleared.
+- [ ] **Connect Claude desktop** to the connector URL (in the chat handover) and run the hands-on
+  acceptance test against the 132 non-demo Hartwell sales.
+- [ ] After testing, tell me your go-ahead for either (a) the customer-facing UI-polish phase
+  (recorded, not started — target: Nick & Jack demo **11 Dec**) or (b) production promotion (Phase 6).
+
+**Note:** the permanent staging connector alias is manually pinned to the verified deployment. If a
+later staging code change needs deploying for MCP, I'll re-point + re-verify it deliberately.
+
+---
+
 ## Boardwalk → Moves by Wright onboarding (2026-11-29)
 
 Connecting **Boardwalk Property Co** as a client of **Moves By Wright** (Annalise) at
