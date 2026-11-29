@@ -83,7 +83,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       throw err;
     }
   }
-  const noEvidenceNote = "I won't attribute an update to evidence I can't see: that correspondenceRef isn't an inbound email on one of your sales. Nothing was recorded — open it with get_correspondence first, or omit correspondenceRef to record without a source.";
+  const noEvidenceNote = "I won't attribute an update to evidence I can't see: that correspondenceRef isn't an inbound email on one of your sales. Nothing was recorded. Open it with get_correspondence first, or omit correspondenceRef to record without a source.";
 
   server.registerTool(
     "get_chain_checkins",
@@ -124,7 +124,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     {
       title: "Log a chain check-in note",
       description:
-        "Record a dated, PRIVATE chase-log note on a chain node (e.g. after a phone call with the other agent), exactly like the native 'Log update' button. It is yours alone (the neighbour never sees it), mirrors to your file's activity, and refreshes this node's 'last updated'. This is NOT the same as recording that you chased the agent (use mark_chain_chased for that). Give the nodeRef from get_chain_checkins. Optionally pass correspondenceRef (from search_inbound_correspondence) to attribute the note to the inbound email it came from — the update is then linked to its source evidence and the same email can't log the same note twice.",
+        "Record a dated, PRIVATE chase-log note on a chain node (e.g. after a phone call with the other agent), exactly like the native 'Log update' button. It is yours alone (the neighbour never sees it), mirrors to your file's activity, and refreshes this node's 'last updated'. This is NOT the same as recording that you chased the agent (use mark_chain_chased for that). Give the nodeRef from get_chain_checkins. Optionally pass correspondenceRef (from search_inbound_correspondence) to attribute the note to the inbound email it came from, so the update is linked to its source evidence and the same email can't log the same note twice.",
       inputSchema: { ...saleRef, ...nodeRef, note: z.string().min(1).describe("What you want to record, in your own words"), correspondenceRef: z.string().optional().describe("The source inbound email this note is based on (from search_inbound_correspondence)") },
     },
     async (a) =>
