@@ -9,6 +9,10 @@ import {
   MonitorSmartphone,
   Presentation,
   Briefcase,
+  Receipt,
+  LineChart,
+  Map,
+  Target,
 } from "lucide-react";
 
 export interface WorkspaceNavItem {
@@ -80,6 +84,22 @@ export const WORKSPACE_NAV: WorkspaceNavSection[] = [
       // routes redirect there (see lib/money-redirects.ts). exact:true keeps this
       // highlighted across every tab (the tab lives in ?tab=).
       { href: "/command/money", label: "Money", Icon: PoundSterling, exact: true },
+      // Business operating system — Money half. Costs & Expenditure and Financial
+      // Forecasting are their own destinations (write-heavy workspaces, not tabs
+      // of the revenue dashboard). Each owns ?tab=/?view= sub-views.
+      { href: "/command/costs", label: "Costs & expenditure", Icon: Receipt, exact: true },
+      { href: "/command/forecasting", label: "Financial forecasting", Icon: LineChart, exact: true },
+    ],
+  },
+  {
+    // Business operating system — Strategy half. The roadmap is what we intend to
+    // DO; objectives are what we intend to ACHIEVE (data-driven from live
+    // metrics). Both read the shared metric registry (lib/command/metrics).
+    id: "strategy",
+    label: "Strategy",
+    items: [
+      { href: "/command/roadmap", label: "Business roadmap", Icon: Map, exact: true },
+      { href: "/command/objectives", label: "Objectives & KPIs", Icon: Target, exact: true },
     ],
   },
   {

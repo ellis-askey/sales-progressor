@@ -7647,3 +7647,429 @@ model McpConfirmationEffect {
   @@index([confirmationKey], map: "mcp_cfx_key_idx")
   @@map("McpConfirmationEffect")
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Command Centre — Business Operating System (founder-only, via commandDb).
+// Four interconnected workspaces: Costs & Expenditure, Financial Forecasting,
+// Objectives & KPIs, Business Roadmap. All models are self-contained TSP
+// business-ops data (no agencyId tenancy, no FK into existing tables) — they
+// reference live platform metrics by a string `metricKey` resolved in code
+// (lib/command/metrics). Money is stored in pence (Int) to match fmtGBP.
+// ═══════════════════════════════════════════════════════════════════════════
+
+enum ExpenseCostType {
+  fixed
+  variable
+}
+
+enum ExpenseFrequency {
+  one_off
+  monthly
+  quarterly
+  annual
+}
+
+enum MeasureSource {
+  manual
+  auto
+}
+
+enum ExpenseBasis {
+  actual
+  estimated
+}
+
+enum ExpenseStatus {
+  active
+  archived
+}
+
+enum VatTreatment {
+  standard
+  reduced
+  zero
+  exempt
+  reverse_charge
+  none
+}
+
+enum RoadmapCategory {
+  product
+  infrastructure
+  onboarding
+  revenue
+  marketing
+  partnerships
+  recruitment
+  legal
+  operations
+  connected_intelligence
+  crm
+  progressor_network
+  other
+}
+
+enum RoadmapPriority {
+  low
+  medium
+  high
+  critical
+}
+
+enum RoadmapStatus {
+  planned
+  in_progress
+  blocked
+  done
+  cancelled
+}
+
+enum ObjectiveCategory {
+  revenue
+  growth
+  product
+  operations
+  financial
+  marketing
+  retention
+  infrastructure
+  other
+}
+
+enum ObjectiveDirection {
+  increase
+  decrease
+}
+
+enum ObjectiveProgressMode {
+  auto
+  manual
+}
+
+enum ObjectivePriority {
+  low
+  medium
+  high
+  critical
+}
+
+enum ObjectiveStatus {
+  not_started
+  on_track
+  at_risk
+  behind
+  completed
+}
+
+enum ForecastKind {
+  conservative
+  expected
+  optimistic
+  custom
+}
+
+// ─── Costs & Expenditure ────────────────────────────────────────────────────
+
+model ExpenseCategory {
+  id        String   @id @default(cuid())
+  name      String
+  color     String?  // hex, used in charts + tiles
+  sortOrder Int      @default(0)
+  archived  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  expenses  Expense[]
+  budgets   ExpenseBudget[]
+
+  @@index([archived])
+}
+
+model ExpenseSupplier {
+  id         String   @id @default(cuid())
+  name       String
+  website    String?
+  accountRef String?
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  expenses   Expense[]
+
+  @@index([name])
+}
+
+model Expense {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+
+  categoryId String?
+  category   ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  supplierId String?
+  supplier   ExpenseSupplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  costType  ExpenseCostType  @default(fixed)
+  frequency ExpenseFrequency @default(monthly)
+
+  // Current price: original-currency minor units + GBP equivalent (pence).
+  // Historical accuracy is held in ExpensePriceEntry; these mirror the latest.
+  amountMinor    Int
+  currency       String   @default("GBP")
+  amountGbpPence Int
+  fxRate         Decimal? @db.Decimal(14, 6)
+
+  vatTreatment      VatTreatment @default(none)
+  amountIncludesVat Boolean      @default(true)
+
+  // How the figure got here + whether it's confirmed or a projection.
+  source  MeasureSource @default(manual)
+  basis   ExpenseBasis  @default(actual)
+  autoKey String? // integration key for auto-populated rows (e.g. "vercel")
+
+  startDate        DateTime? // subscription start / first paid
+  cancellationDate DateTime? // subscription end (null = ongoing)
+  nextDueDate      DateTime? // next payment / renewal
+
+  // Variable infra that grows with platform usage — drives scaling projections.
+  scalesWithVolume Boolean @default(false)
+
+  status ExpenseStatus @default(active)
+  notes  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  prices    ExpensePriceEntry[]
+  payments  ExpensePayment[]
+  documents ExpenseDocument[]
+
+  @@index([status])
+  @@index([categoryId])
+  @@index([frequency])
+  @@index([autoKey])
+}
+
+// Effective-dated prices so historical months stay accurate when a subscription
+// price changes. The price for month M = the entry whose window contains M.
+model ExpensePriceEntry {
+  id             String    @id @default(cuid())
+  expenseId      String
+  expense        Expense   @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  amountMinor    Int
+  currency       String    @default("GBP")
+  amountGbpPence Int
+  effectiveFrom  DateTime
+  effectiveTo    DateTime? // null = current
+  note           String?
+  createdAt      DateTime  @default(now())
+
+  @@index([expenseId, effectiveFrom])
+}
+
+// Actual logged payments (truth for historical actuals). When absent, spend is
+// projected from the recurring schedule × the effective price.
+model ExpensePayment {
+  id             String        @id @default(cuid())
+  expenseId      String
+  expense        Expense       @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  paidOn         DateTime
+  amountMinor    Int
+  currency       String        @default("GBP")
+  amountGbpPence Int
+  basis          ExpenseBasis  @default(actual)
+  source         MeasureSource @default(manual)
+  note           String?
+  createdAt      DateTime      @default(now())
+
+  @@index([expenseId, paidOn])
+  @@index([paidOn])
+}
+
+model ExpenseBudget {
+  id         String           @id @default(cuid())
+  month      DateTime // first-of-month (UTC)
+  categoryId String? // null = overall budget
+  category   ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  amountPence Int
+  note       String?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  @@unique([month, categoryId])
+  @@index([month])
+}
+
+model ExpenseDocument {
+  id          String   @id @default(cuid())
+  expenseId   String
+  expense     Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  filename    String
+  storagePath String
+  sizeBytes   Int?
+  uploadedAt  DateTime @default(now())
+
+  @@index([expenseId])
+}
+
+// ─── Metric snapshots (history for the shared metric registry) ───────────────
+// The registry itself is code (lib/command/metrics). Snapshots preserve a
+// point-in-time measured value so objective / roadmap history stays accurate
+// even as the live calculation evolves. Captured on demand (no cron).
+model MetricSnapshot {
+  id          String   @id @default(cuid())
+  metricKey   String
+  periodStart DateTime // the period the value is for (month start, etc.)
+  value       Decimal  @db.Decimal(18, 4)
+  capturedAt  DateTime @default(now())
+
+  @@unique([metricKey, periodStart])
+  @@index([metricKey, periodStart])
+}
+
+// ─── Objectives & KPIs ───────────────────────────────────────────────────────
+
+model Objective {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+
+  category  ObjectiveCategory @default(other)
+  startDate DateTime
+  targetDate DateTime
+
+  baselineValue Decimal @default(0) @db.Decimal(18, 4)
+  targetValue   Decimal @db.Decimal(18, 4)
+  currentValue  Decimal @default(0) @db.Decimal(18, 4) // cached latest measurement
+
+  unit     String @default("") // "exchanges", "agencies", "%" …
+  unitKind String @default("number") // number | currency_pence | percent — for formatting
+
+  direction    ObjectiveDirection    @default(increase)
+  progressMode ObjectiveProgressMode @default(manual)
+  metricKey    String? // registry key when progressMode = auto
+
+  priority ObjectivePriority @default(medium)
+  status   ObjectiveStatus   @default(not_started)
+  notes    String?
+  archived Boolean           @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  progress    ObjectiveProgress[]
+  initiatives ObjectiveInitiativeLink[]
+
+  @@index([archived])
+  @@index([category])
+}
+
+model ObjectiveProgress {
+  id          String        @id @default(cuid())
+  objectiveId String
+  objective   Objective     @relation(fields: [objectiveId], references: [id], onDelete: Cascade)
+  recordedAt  DateTime      @default(now())
+  value       Decimal       @db.Decimal(18, 4)
+  note        String?
+  source      MeasureSource @default(manual)
+
+  @@index([objectiveId, recordedAt])
+}
+
+// ─── Business Roadmap ────────────────────────────────────────────────────────
+
+model RoadmapInitiative {
+  id          String  @id @default(cuid())
+  title       String
+  description String?
+
+  category RoadmapCategory @default(other)
+  priority RoadmapPriority @default(medium)
+  status   RoadmapStatus   @default(planned)
+
+  startDate  DateTime?
+  targetDate DateTime?
+
+  progressPct Int @default(0) // manual 0-100 for qualitative initiatives
+
+  // Data-driven progress: with metricKey + baseline/target set, progress is
+  // computed from the live metric rather than progressPct.
+  metricKey      String?
+  metricBaseline Decimal? @db.Decimal(18, 4)
+  metricTarget   Decimal? @db.Decimal(18, 4)
+
+  successCriteria   String?
+  notes             String?
+  linkedCommandHref String? // a /command/* page this initiative relates to
+
+  sortOrder Int     @default(0)
+  archived  Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subtasks     RoadmapSubtask[]
+  dependsOn    RoadmapDependency[]       @relation("DependsOn")
+  dependedOnBy RoadmapDependency[]       @relation("DependedOnBy")
+  objectives   ObjectiveInitiativeLink[]
+
+  @@index([archived])
+  @@index([category])
+  @@index([status])
+}
+
+model RoadmapSubtask {
+  id           String            @id @default(cuid())
+  initiativeId String
+  initiative   RoadmapInitiative @relation(fields: [initiativeId], references: [id], onDelete: Cascade)
+  title        String
+  done         Boolean           @default(false)
+  isMilestone  Boolean           @default(false) // a milestone vs a plain subtask
+  dueDate      DateTime?
+  sortOrder    Int               @default(0)
+
+  @@index([initiativeId])
+}
+
+model RoadmapDependency {
+  id           String            @id @default(cuid())
+  initiativeId String // this initiative…
+  initiative   RoadmapInitiative @relation("DependsOn", fields: [initiativeId], references: [id], onDelete: Cascade)
+  dependsOnId  String // …depends on this one
+  dependsOn    RoadmapInitiative @relation("DependedOnBy", fields: [dependsOnId], references: [id], onDelete: Cascade)
+
+  @@unique([initiativeId, dependsOnId])
+  @@index([dependsOnId])
+}
+
+model ObjectiveInitiativeLink {
+  id           String            @id @default(cuid())
+  objectiveId  String
+  objective    Objective         @relation(fields: [objectiveId], references: [id], onDelete: Cascade)
+  initiativeId String
+  initiative   RoadmapInitiative @relation(fields: [initiativeId], references: [id], onDelete: Cascade)
+
+  @@unique([objectiveId, initiativeId])
+  @@index([initiativeId])
+}
+
+// ─── Financial Forecasting ───────────────────────────────────────────────────
+
+model ForecastScenario {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+
+  kind          ForecastKind @default(expected)
+  startMonth    DateTime // first-of-month
+  horizonMonths Int          @default(24)
+  openingCashPence Int       @default(0)
+
+  // Structured, per-month-varying assumptions (the scenario builder inputs).
+  // Outputs are derived on demand by the forecasting engine — never stored.
+  assumptions Json
+
+  archived  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([archived])
+}
