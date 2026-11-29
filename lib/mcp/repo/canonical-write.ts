@@ -6,10 +6,12 @@
 // restricted client) — NOT reimplemented. Each runs through the persistent
 // idempotency path (I-4) and is audited (attempted / completed / failed) in its own
 // transaction. Plus the milestone-confirmation PREVIEW, grounded in the ACTUAL
-// business rules (prerequisites, exchange gate, the real counterpart map), which
-// EXPLICITLY marks the consequences it cannot yet establish — the canonical
-// milestone EXECUTION is deliberately NOT enabled here (it lands in I-5b).
+// business rules (prerequisites, exchange gate, the real counterpart map) — it computes
+// the real consequences (next-milestone unlocks, reminder/chase completion, per-recipient
+// client-notification intent, portal, and exchange/completion/billing) from the same
+// canonical rules the engine uses, and tags each guaranteed / conditional / undetermined.
 
+import type { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import type { McpActor } from "@/lib/mcp/audit";
@@ -17,6 +19,7 @@ import { createNote } from "@/lib/services/transaction-notes";
 import { createManualTask, updateInternalManualTask } from "@/lib/services/manual-tasks";
 import { AUTO_COUNTERPART_OF } from "@/lib/services/exchange-completion-rules";
 import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
+import { extractFirstName } from "@/lib/contacts/displayName";
 import { executeIdempotentWrite, recordPersistentAudit, createPersistentApproval, hashPayload } from "@/lib/mcp/actions/persistence";
 
 // Exchange-of-contracts milestones carry the fee/billing consequence.
@@ -109,34 +112,147 @@ export async function canonicalUpdateTask(
   }
 }
 
+type Certainty = "guaranteed" | "conditional" | "undetermined";
+
 export interface MilestonePreview {
   found: boolean;
   confirmable: boolean;
   blockedReason?: string;
-  consequences?: {
-    counterpartMilestone: string | null;
-    exchangeOrBilling: string;
-    tasksRemindersChase: string;
-    chainUpdates: string;
-    portalUpdates: string;
-    clientNotifications: string;
-    activityRecord: string;
-  };
+  consequences?: MilestoneConsequences;
   approvalRef?: string | null;
   requiresUserConfirmation?: boolean;
-  canonicalExecutionEnabled: false; // I-5a never executes — see I-5b
   note: string;
 }
 
-const UNESTABLISHED = "not yet precisely established — determined by the confirmation workflow (lands in I-5b)";
+export interface MilestoneConsequences {
+  milestone: { name: string; side: string; eventDate: string | null };
+  counterpart: { name: string } | null; // bilateral partner also completed (guaranteed)
+  unlocks: Array<{ name: string; certainty: Certainty; note?: string }>;
+  reminders: { stepReminderCompleted: boolean; chaseCancelled: { count: number } | null };
+  notifications: {
+    recipients: Array<{ party: string; name: string; outcome: "will_notify" | "suppressed"; reason?: string }>;
+    delivery: "intercepted_held" | "live";
+    shapeNote: string;
+  };
+  portal: string;
+  chainExchangeCompletionBilling: { applies: boolean; certainty: Certainty; summary: string };
+}
+
+const COMPLETION_CODES = new Set(["VM20", "PM27"]);
 
 /**
- * Preview a milestone confirmation, grounded in the real rules. Confirmability +
- * the counterpart are established from real data; the other consequences are
- * explicitly marked unestablished (never assumed) because they are produced by the
- * confirmation orchestration being extracted in I-5b. On a confirmable milestone a
- * persistent, bound approval is minted for that future execution — but nothing is
- * executed here.
+ * Compute the REAL consequences of a confirmation from the canonical rules (the same checklist,
+ * prerequisite map, bilateral map, reminder/chase rows, client-notification recipient resolution
+ * and exchange/completion/billing code sets the engine itself uses) — no MCP-specific rules engine.
+ * Each consequence is tagged guaranteed / conditional / undetermined. Nothing is executed.
+ */
+async function buildConsequences(
+  tx: Prisma.TransactionClient,
+  saleId: string,
+  code: string,
+  eventDate: string | undefined,
+  checklist: { vendor: Array<MChecklistRow>; purchaser: Array<MChecklistRow> },
+): Promise<MilestoneConsequences> {
+  const all = [...checklist.vendor, ...checklist.purchaser];
+  const entry = all.find((m) => m.code === code)!;
+  const nameOf = (c: string): string => all.find((m) => m.code === c)?.title ?? c;
+  const completeSet = new Set(all.filter((m) => m.status === "complete" || m.status === "not_required").map((m) => m.code));
+
+  // Counterpart (bilateral) — also completed, guaranteed, when not already done.
+  const counterpartCode = AUTO_COUNTERPART_OF[code] ?? null;
+  const counterpartDone = counterpartCode ? completeSet.has(counterpartCode) : false;
+  const counterpart = counterpartCode && !counterpartDone ? { name: nameOf(counterpartCode) } : null;
+
+  // Subsequent milestones: those that list `code` as a prerequisite and are currently locked.
+  // Completing `code` (and the counterpart) satisfies that prereq; guaranteed to unlock when every
+  // OTHER prerequisite is already met, otherwise conditional (named blockers).
+  const nowComplete = new Set(completeSet);
+  nowComplete.add(code);
+  if (counterpartCode) nowComplete.add(counterpartCode);
+  const unlocks = all
+    .filter((m) => (m.prerequisites ?? []).includes(code) && m.status === "locked")
+    .map((m) => {
+      const outstanding = (m.prerequisites ?? []).filter((p) => !nowComplete.has(p));
+      return outstanding.length === 0
+        ? { name: m.title, certainty: "guaranteed" as Certainty }
+        : { name: m.title, certainty: "conditional" as Certainty, note: `still needs ${outstanding.map(nameOf).join(", ")}` };
+    });
+
+  // Existing reminder + chase for THIS step — auto-completed / cancelled on confirmation (guaranteed).
+  const reminder = await tx.reminderLog.findFirst({ where: { transactionId: saleId, status: "active", reminderRule: { targetMilestoneCode: code } }, select: { id: true } });
+  const chase = await tx.chaseTask.findFirst({ where: { transactionId: saleId, status: "pending", reminderLog: { reminderRule: { targetMilestoneCode: code } } }, select: { chaseCount: true } });
+
+  // Client-notification recipients — the SAME portal-eligible vendor/purchaser contacts the
+  // notification planner uses, with the same suppression inputs. The exact FULL/SHORT/HELD shape is
+  // settled at send (depends on delivery coverage), so it is marked as finalised-at-send.
+  const saleRow = await tx.propertyTransaction.findUnique({ where: { id: saleId }, select: { suppressPortalConfirmEmails: true } });
+  const contacts = await tx.contact.findMany({
+    where: { propertyTransactionId: saleId, roleType: { in: ["vendor", "purchaser"] }, portalEligible: true },
+    select: { name: true, roleType: true, email: true, unsubscribedAt: true, emailBouncedAt: true, stepConfirmPausedAt: true },
+  });
+  const fileSuppressed = !!saleRow?.suppressPortalConfirmEmails;
+  const recipients = contacts.map((c) => {
+    const party = c.roleType === "vendor" ? "seller" : "buyer";
+    const suppressedReason = !c.email ? "no email on record" : c.unsubscribedAt ? "opted out" : c.emailBouncedAt ? "a previous email bounced" : c.stepConfirmPausedAt ? "step updates paused" : fileSuppressed ? "confirmation emails paused on this sale" : null;
+    return suppressedReason
+      ? { party, name: firstNameOf(c.name), outcome: "suppressed" as const, reason: suppressedReason }
+      : { party, name: firstNameOf(c.name), outcome: "will_notify" as const };
+  });
+  const { getMcpDeliveryMode } = await import("@/lib/services/mcp-controls");
+  const mode = await getMcpDeliveryMode().catch(() => "intercept");
+  const delivery: "intercepted_held" | "live" = mode === "live" ? "live" : "intercepted_held";
+
+  // Exchange / completion / billing / chain — from the canonical code sets.
+  const isExchange = EXCHANGE_CODES.has(code);
+  const isCompletion = COMPLETION_CODES.has(code);
+  const chainExchangeCompletionBilling = isExchange
+    ? { applies: true, certainty: "guaranteed" as Certainty, summary: "Records exchange of contracts and triggers the progression fee; the exchange date is locked in. Chain parties are notified and any onward or related sale is cascaded where one is linked." }
+    : isCompletion
+      ? { applies: true, certainty: "guaranteed" as Certainty, summary: "Records completion. Chain parties are notified and, if the whole chain is now complete, the completion celebration may be sent." }
+      : { applies: false, certainty: "none" as Certainty, summary: "No exchange, completion, chain or billing effect at this step." };
+
+  return {
+    milestone: { name: entry.title, side: entry.side, eventDate: eventDate ?? null },
+    counterpart,
+    unlocks,
+    reminders: { stepReminderCompleted: !!reminder, chaseCancelled: chase ? { count: chase.chaseCount } : null },
+    notifications: { recipients, delivery, shapeNote: "Each recipient receives the milestone update; the exact wording (full or brief) is settled when it sends, based on what they've already been told." },
+    portal: "The step shows as complete on the client portal timeline.",
+    chainExchangeCompletionBilling,
+  };
+}
+
+interface MChecklistRow { code: string; status: string; prerequisites: string[]; title: string; side: string }
+
+function firstNameOf(name: string): string {
+  return extractFirstName(name) || name || "the client";
+}
+
+// Plain-English, code-free summary of the consequences for the human-facing note + approval page.
+function consequenceProse(c: MilestoneConsequences): string {
+  const lines: string[] = [];
+  lines.push(`Confirming "${c.milestone.name}"${c.milestone.eventDate ? ` dated ${c.milestone.eventDate}` : ""} will:`);
+  if (c.counterpart) lines.push(`• also complete "${c.counterpart.name}" (the matching step on the other side)`);
+  if (c.reminders.stepReminderCompleted) lines.push(`• mark this step's reminder complete${c.reminders.chaseCancelled ? ` and cancel its active chase (${c.reminders.chaseCancelled.count} sent so far), keeping the chase history` : ""}`);
+  else if (c.reminders.chaseCancelled) lines.push(`• cancel the active chase for this step (${c.reminders.chaseCancelled.count} sent so far), keeping the history`);
+  const guaranteedUnlocks = c.unlocks.filter((u) => u.certainty === "guaranteed").map((u) => u.name);
+  const conditionalUnlocks = c.unlocks.filter((u) => u.certainty === "conditional");
+  if (guaranteedUnlocks.length) lines.push(`• open up the next step${guaranteedUnlocks.length > 1 ? "s" : ""}: ${guaranteedUnlocks.join(", ")}`);
+  for (const u of conditionalUnlocks) lines.push(`• move "${u.name}" closer (${u.note})`);
+  const willNotify = c.notifications.recipients.filter((r) => r.outcome === "will_notify").map((r) => `the ${r.party}`);
+  const suppressed = c.notifications.recipients.filter((r) => r.outcome === "suppressed");
+  if (willNotify.length) lines.push(`• notify ${willNotify.join(" and ")}${c.notifications.delivery === "intercepted_held" ? " (held on this test environment, nothing is actually sent)" : ""}`);
+  for (const s of suppressed) lines.push(`• not email the ${s.party} (${s.reason})`);
+  lines.push(`• show the step as complete on the client portal`);
+  if (c.chainExchangeCompletionBilling.applies) lines.push(`• ${c.chainExchangeCompletionBilling.summary}`);
+  return lines.join("\n");
+}
+
+/**
+ * Preview a milestone confirmation, grounded in the real rules and the real consequences (computed
+ * by buildConsequences from the canonical checklist, prerequisite/bilateral maps, reminder/chase
+ * rows, notification recipients and exchange/completion/billing code sets). On a confirmable
+ * milestone a persistent, bound approval is minted; nothing is executed here.
  */
 export async function canonicalMilestonePreview(
   mcp: McpPrisma,
@@ -145,13 +261,13 @@ export async function canonicalMilestonePreview(
   args: { saleId: string; milestoneCode: string; eventDate?: string },
 ): Promise<MilestonePreview | null> {
   const checklist = (await canonicalMilestones(mcp, scope, args.saleId)) as
-    | { vendor: Array<{ code: string; status: string; prerequisites: string[]; title?: string; side?: string }>; purchaser: Array<{ code: string; status: string; prerequisites: string[]; title?: string; side?: string }> }
+    | { vendor: Array<MChecklistRow>; purchaser: Array<MChecklistRow> }
     | null;
   if (!checklist) return null; // sale not found / out of scope
 
   const entry = [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === args.milestoneCode);
   if (!entry) {
-    return { found: false, confirmable: false, blockedReason: `${args.milestoneCode} is not applicable to this transaction type`, canonicalExecutionEnabled: false, note: "No such milestone for this sale's transaction type." };
+    return { found: false, confirmable: false, blockedReason: `${args.milestoneCode} is not applicable to this transaction type`, note: "No such milestone for this sale's transaction type." };
   }
 
   const confirmable = entry.status === "available";
@@ -160,58 +276,46 @@ export async function canonicalMilestonePreview(
     blockedReason =
       entry.status === "complete" ? "already complete"
       : entry.status === "not_required" ? "not applicable for this transaction type"
-      : `prerequisites not met (${entry.prerequisites.join(", ") || "upstream steps"})`;
+      : `prerequisites not met (${(entry.prerequisites ?? []).map((p) => checklist.vendor.concat(checklist.purchaser).find((m) => m.code === p)?.title ?? p).join(", ") || "upstream steps"})`;
   }
 
-  const consequences = {
-    counterpartMilestone: AUTO_COUNTERPART_OF[args.milestoneCode] ?? null, // real counterpart map
-    exchangeOrBilling: EXCHANGE_CODES.has(args.milestoneCode) ? "exchange of contracts — triggers the progression fee/billing; exact figures determined by the confirmation workflow (I-5b)" : "none at this milestone",
-    tasksRemindersChase: UNESTABLISHED,
-    chainUpdates: UNESTABLISHED,
-    portalUpdates: UNESTABLISHED,
-    clientNotifications: UNESTABLISHED + " (and externally-notifying sends stay on synthetic transport until I-6)",
-    activityRecord: "an activity record is written on confirmation",
+  if (!confirmable) {
+    return { found: true, confirmable: false, blockedReason, requiresUserConfirmation: false, note: `Not confirmable: ${blockedReason}. No approval issued.` };
+  }
+
+  // Real consequences, computed from the canonical rules (nothing executed).
+  const consequences = await mcp.withScope(scope, (tx) => buildConsequences(tx as unknown as Prisma.TransactionClient, args.saleId, args.milestoneCode, args.eventDate, checklist));
+
+  const agencyId = agencyOf(scope);
+  const payloadHash = hashPayload({ code: args.milestoneCode, eventDate: args.eventDate ?? null });
+  const stateVersion = `${entry.status}`; // changes if the milestone state moves, invalidating the approval
+  const address = await mcp.withScope(scope, async (tx) => {
+    const rows = await tx.$queryRaw<Array<{ a: string }>>`SELECT "propertyAddress" AS a FROM "PropertyTransaction" WHERE id = ${args.saleId}`;
+    return rows[0]?.a ?? args.saleId;
+  });
+  // IMMUTABLE display for the approval page — customer-facing: milestone NAMES, no internal codes.
+  const display = {
+    kind: "milestone" as const,
+    propertyAddress: address,
+    heading: `Confirm: ${entry.title}`,
+    rows: [
+      { label: "Step", value: entry.title },
+      { label: "Side", value: entry.side === "vendor" ? "Seller" : "Buyer" },
+      { label: "Change", value: `Mark complete${args.eventDate ? ` (dated ${args.eventDate})` : ""}` },
+      ...(consequences.counterpart ? [{ label: "Also completes", value: consequences.counterpart.name }] : []),
+      ...(consequences.chainExchangeCompletionBilling.applies ? [{ label: "Note", value: consequences.chainExchangeCompletionBilling.summary }] : []),
+    ],
+    body: consequenceProse(consequences),
+    bodyLabel: "What happens on confirmation",
   };
-
-  let approvalRef: string | null = null;
-  if (confirmable) {
-    const agencyId = agencyOf(scope);
-    const payloadHash = hashPayload({ code: args.milestoneCode, eventDate: args.eventDate ?? null });
-    const stateVersion = `${entry.status}`; // changes if the milestone state moves, invalidating the approval
-    const address = await mcp.withScope(scope, async (tx) => {
-      const rows = await tx.$queryRaw<Array<{ a: string }>>`SELECT "propertyAddress" AS a FROM "PropertyTransaction" WHERE id = ${args.saleId}`;
-      return rows[0]?.a ?? args.saleId;
-    });
-    // IMMUTABLE display for the approval page — the exact change + its consequences,
-    // derived from the same inputs as the bound payload.
-    const display = {
-      kind: "milestone" as const,
-      propertyAddress: address,
-      heading: `Confirm milestone: ${entry.title ?? args.milestoneCode}`,
-      rows: [
-        { label: "Milestone", value: `${entry.code} — ${entry.title ?? ""}`.trim() },
-        { label: "Side", value: entry.side ?? "" },
-        { label: "Proposed change", value: `Mark complete${args.eventDate ? ` (dated ${args.eventDate})` : ""}` },
-        { label: "Counterpart", value: consequences.counterpartMilestone ? `also completes ${consequences.counterpartMilestone}` : "none" },
-        { label: "Billing", value: EXCHANGE_CODES.has(args.milestoneCode) ? "triggers the exchange / progression fee" : "none at this milestone" },
-      ],
-      body: "On confirmation the recorded status updates and the usual downstream effects run — client notifications, chain and Command-Centre updates, and the completion status-flip where applicable.",
-      bodyLabel: "What happens",
-    };
-    const a = await createPersistentApproval(mcp, actor.userId, { action: "confirm_milestone", agencyId, saleId: args.saleId, payloadHash, stateVersion }, display);
-    approvalRef = a.ref;
-  }
+  const a = await createPersistentApproval(mcp, actor.userId, { action: "confirm_milestone", agencyId, saleId: args.saleId, payloadHash, stateVersion }, display);
 
   return {
     found: true,
-    confirmable,
-    blockedReason,
+    confirmable: true,
     consequences,
-    approvalRef,
-    requiresUserConfirmation: confirmable,
-    canonicalExecutionEnabled: false,
-    note: confirmable
-      ? "Confirmable. A bound, persistent approval has been minted and requires the user's independent confirmation. Canonical execution is NOT yet enabled — it lands in I-5b, where the full confirmation consequences are executed. Consequences marked 'not yet precisely established' must not be assumed."
-      : `Not confirmable: ${blockedReason}. No approval issued.`,
+    approvalRef: a.ref,
+    requiresUserConfirmation: true,
+    note: `Confirmable. ${consequenceProse(consequences)}\n\nThis is a preview. Nothing is changed yet. A bound approval has been minted and requires the user's independent confirmation in TSP.`,
   };
 }

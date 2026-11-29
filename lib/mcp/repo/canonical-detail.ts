@@ -36,6 +36,24 @@ async function readTx(tx: Prisma.TransactionClient, ref: string) {
 // Human stage name for a DisplayStageKey (reuses the board's own labels).
 const STAGE_NAME = new Map(DISPLAY_STAGES.map((s) => [s.key, s.name]));
 
+// ── Confirmer attribution (shared by the milestone + activity reads) ─────────────
+// Resolve the display name of whoever confirmed a milestone. completedById is a User
+// (agent/staff confirm); confirmedByPortal marks a client confirm. Readable under the
+// restricted role when the user is the agent/assigned of an in-scope file (RLS policy
+// mcp_user_sender); otherwise a generic label. Batched to one read, no N+1.
+type ConfirmerRow = { completedById: string | null; confirmedByPortal?: boolean | null };
+async function confirmerLabels(tx: Prisma.TransactionClient, rows: ConfirmerRow[]): Promise<Map<string, string>> {
+  const ids = [...new Set(rows.map((r) => r.completedById).filter((x): x is string => !!x))];
+  if (ids.length === 0) return new Map();
+  const users = await tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+  return new Map(users.map((u) => [u.id, u.name]));
+}
+function confirmerLabelFor(row: ConfirmerRow, names: Map<string, string>): string | null {
+  if (row.completedById) return names.get(row.completedById) ?? "a team member";
+  if (row.confirmedByPortal) return "the client";
+  return null;
+}
+
 export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, ref: string) {
   return mcp.withScope(scope, async (tx) => {
     const t = await readTx(tx, ref);
@@ -50,9 +68,14 @@ export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, re
     })).filter((d) => !RETIRED_ENQUIRY_CODES.has(d.code));
     const completions = await tx.milestoneCompletion.findMany({
       where: { transactionId: ref },
-      select: { milestoneDefinitionId: true, state: true, completedAt: true },
+      select: { milestoneDefinitionId: true, state: true, completedAt: true, eventDate: true, completedById: true, confirmedByPortal: true },
     });
     const byDef = new Map(completions.map((c) => [c.milestoneDefinitionId, c]));
+    // Resolve the confirmer's display name (who confirmed each completed step) — the SAME
+    // attribution the native timeline shows. Readable under the restricted role when the
+    // confirmer is the agent/assigned of an in-scope file (RLS policy mcp_user_sender);
+    // falls back to a generic label otherwise. One batched read.
+    const confirmerNames = await confirmerLabels(tx, completions);
     const nr = computeAutoNrCodes(t.purchaseType as never, t.tenure as never, t.hasManagementPack, t.isSharedOwnership);
     const completeSet = new Set<string>();
     for (const d of defs) {
@@ -82,6 +105,10 @@ export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, re
       // completedAt comes straight from the persisted row (null for an auto-NR / derived
       // code), so it can never contradict the status.
       const completedAt = c?.completedAt ?? null;
+      // Confirmation attribution for a completed step (name/date/who) — read-tool coverage so
+      // the assistant can answer "who confirmed this and when" without guessing.
+      const confirmedBy = c && c.state === "complete" ? confirmerLabelFor(c, confirmerNames) : null;
+      const eventDate = c?.eventDate ?? null;
       return {
         code: d.code,
         side: d.side,
@@ -91,6 +118,9 @@ export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, re
         prerequisites: DIRECT_PREREQUISITES[d.code] ?? [],
         completedAt: completedAt ? completedAt.toISOString().slice(0, 10) : null,
         completedAtRecorded: completedAt != null, // false + complete => date not recorded (missing)
+        confirmedAt: completedAt ? completedAt.toISOString() : null, // full confirmation timestamp
+        eventDate: eventDate ? eventDate.toISOString().slice(0, 10) : null, // the real-world date of the step
+        confirmedBy, // human-readable name of who confirmed (or a generic label / null)
         ...(notRequiredReason ? { notRequiredReason } : {}),
       };
     };
@@ -113,17 +143,27 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
     if (!t) return null;
     const take = Math.min(Math.max(Math.trunc(limit) || 1, 1), MAX_ACTIVITY);
     const before = cursor ? new Date(cursor) : null;
-    const olderThan = before && !isNaN(before.getTime()) ? { createdAt: { lt: before } } : {};
+    const validBefore = before && !isNaN(before.getTime()) ? before : null;
+    const olderThan = validBefore ? { createdAt: { lt: validBefore } } : {};
+    // Milestone confirmations are time-keyed on completedAt (not createdAt), so they page on
+    // their own time column against the same cursor.
+    const milestoneOlderThan = validBefore ? { completedAt: { lt: validBefore } } : {};
     // Fetch take+1 from EACH source so the merged page is complete and we can tell whether
     // more exist (for the cursor) without an unbounded scan.
-    const [notes, messages] = await Promise.all([
+    const [notes, messages, confirmations] = await Promise.all([
       tx.transactionNote.findMany({ where: { transactionId: ref, ...olderThan }, select: { id: true, content: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: take + 1 }),
       // The canonical correspondence table carries BOTH directions (CommType =
       // internal_note | outbound | inbound); reading it unfiltered + projecting the
       // direction gives complete authorised inbound AND outbound correspondence, not
       // only sent mail. internal_note rows are the logActivity mirror → surfaced as notes.
       tx.outboundMessage.findMany({ where: { transactionId: ref, ...olderThan }, select: { id: true, subject: true, recipientName: true, content: true, createdAt: true, type: true, method: true, sentAt: true, deliveredAt: true, openedAt: true, failedAt: true, failureReason: true }, orderBy: { createdAt: "desc" }, take: take + 1 }),
+      // Milestone CONFIRMATIONS — the canonical completion rows, surfaced here (and in the
+      // milestone read) so a confirmation appears on the activity timeline WITH its human name,
+      // event date, confirmation timestamp and who confirmed it. No duplicate record is written;
+      // this reads the same MilestoneCompletion the native timeline reads.
+      tx.milestoneCompletion.findMany({ where: { transactionId: ref, state: "complete", completedAt: { not: null }, ...milestoneOlderThan }, select: { id: true, completedAt: true, eventDate: true, completedById: true, confirmedByPortal: true, milestoneDefinition: { select: { name: true, side: true } } }, orderBy: { completedAt: "desc" }, take: take + 1 }),
     ]);
+    const confirmerNames = await confirmerLabels(tx, confirmations);
     // Per-item delivery state for OUTBOUND correspondence (defect #4). Truthful,
     // RECORDED-vs-VERIFIED: delivered/opened = externally CONFIRMED (webhook); sent =
     // ACCEPTED by the mail system but NOT proof of delivery; failed = bounced/blocked;
@@ -154,6 +194,20 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
               ...(m.type !== "inbound" ? { delivery: deliveryOf(m) } : {}),
             },
       ),
+      ...confirmations.map((mc) => {
+        const who = confirmerLabelFor(mc, confirmerNames);
+        return {
+          id: mc.id,
+          at: (mc.completedAt as Date).toISOString(),
+          type: "milestone" as const,
+          summary: `${mc.milestoneDefinition.name} confirmed${who ? ` by ${who}` : ""}`,
+          milestoneName: mc.milestoneDefinition.name,
+          side: mc.milestoneDefinition.side,
+          confirmedBy: who ?? undefined,
+          confirmedAt: (mc.completedAt as Date).toISOString(),
+          eventDate: mc.eventDate ? mc.eventDate.toISOString().slice(0, 10) : undefined,
+        };
+      }),
     ].sort((a, b) => (a.at < b.at ? 1 : -1));
     const page = items.slice(0, take);
     const hasMore = items.length > take;
@@ -163,7 +217,7 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
       hasMore,
       nextCursor,
       items: page,
-      note: "Inbound + outbound correspondence and notes, newest first. More may exist: if hasMore is true, call again with cursor=nextCursor to page older items. Each OUTBOUND item carries delivery.state — delivered/opened = externally CONFIRMED (verified:true); sent = ACCEPTED by the mail system but NOT confirmed delivered (verified:false); failed = bounced/blocked; unknown = no signal yet. A recorded or 'sent' item is NOT proof the client received it.",
+      note: "Notes, inbound + outbound correspondence, AND milestone confirmations, newest first. More may exist: if hasMore is true, call again with cursor=nextCursor to page older items. type:'milestone' items carry milestoneName, confirmedBy, confirmedAt and (where set) eventDate. Each OUTBOUND correspondence item carries delivery.state. delivered/opened = externally CONFIRMED (verified:true); sent = ACCEPTED by the mail system but NOT confirmed delivered (verified:false); failed = bounced/blocked; unknown = no signal yet. A recorded or 'sent' item is NOT proof the client received it.",
     };
   });
 }

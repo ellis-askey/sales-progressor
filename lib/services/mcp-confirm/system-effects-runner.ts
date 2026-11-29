@@ -48,6 +48,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { EventType } from "@prisma/client";
 import { isMcpDeliveryLive } from "@/lib/services/mcp-controls";
+import { extractFirstName } from "@/lib/contacts/displayName";
 
 // ADR-021: the effect kinds that produce EXTERNAL comms (client email + inline push +
 // agent emails / chain emails / celebration). In "intercept" delivery mode these are HELD
@@ -296,4 +297,54 @@ async function runClientNotification(db: PrismaClient, row: EffectRow): Promise<
   const { resolveClientNotificationPlan, applyClientNotificationPlan } = await import("@/lib/services/mcp-confirm/client-notification");
   const plan = await resolveClientNotificationPlan(db, row.transaction_id, row.milestone_code);
   await applyClientNotificationPlan(db, row, plan);
+}
+
+// ── Plain-English description of a confirmation's downstream effects ──────────────
+// Read-only. Reads the effect ledger + resolves the per-recipient client-notification
+// outcome (WITHOUT sending) so confirm_milestone can report the ACTUAL persisted outcome
+// of each effect — completed / held / suppressed / pending / failed — and never describe
+// an intercepted notification as sent or delivered.
+const EFFECT_LABELS: Record<string, string> = {
+  cc_events: "Internal activity log",
+  client_notification: "Client notifications",
+  status_flip: "Completion status update",
+  onward_cascade: "Onward-chain cascade",
+  chain_notifications: "Chain-party notifications",
+  celebration: "Chain completion celebration",
+};
+function mapEffectStatus(s: string): "completed" | "held" | "pending" | "failed" {
+  return s === "done" ? "completed" : s === "held" ? "held" : s === "failed" ? "failed" : "pending";
+}
+export interface ConfirmationEffectReport {
+  effects: Array<{ effect: string; label: string; status: "completed" | "held" | "pending" | "failed" }>;
+  notifications: {
+    delivery: "intercepted_held" | "live";
+    recipients: Array<{ party: "seller" | "buyer"; name: string; outcome: "notified" | "held" | "suppressed" | "pending"; reason?: string }>;
+  } | null;
+}
+export async function describeConfirmationEffects(confirmationKey: string, db: PrismaClient = prisma): Promise<ConfirmationEffectReport> {
+  const rows = await db.mcpConfirmationEffect.findMany({
+    where: { confirmationKey },
+    select: { effectKind: true, status: true, transactionId: true, milestoneCode: true },
+    orderBy: { createdAt: "asc" },
+  });
+  const effects = rows.map((r) => ({ effect: r.effectKind, label: EFFECT_LABELS[r.effectKind] ?? r.effectKind, status: mapEffectStatus(r.status) }));
+
+  let notifications: ConfirmationEffectReport["notifications"] = null;
+  const notif = rows.find((r) => r.effectKind === "client_notification");
+  if (notif) {
+    const deliveryLive = await isMcpDeliveryLive();
+    const { resolveClientNotificationPlan } = await import("@/lib/services/mcp-confirm/client-notification");
+    const plan = await resolveClientNotificationPlan(db, notif.transactionId, notif.milestoneCode); // read-only; does NOT send
+    const recipients = plan.recipients.map((r) => {
+      const party = (r.side === "vendor" ? "seller" : "buyer") as "seller" | "buyer";
+      const first = extractFirstName(r.name) || party;
+      if (r.decision === "suppressed") return { party, name: first, outcome: "suppressed" as const, reason: "opted out or paused" };
+      // Held wholesale when delivery isn't live (staging / intercept) — never reported as sent.
+      if (!deliveryLive) return { party, name: first, outcome: "held" as const, reason: "intercepted on this environment, not sent" };
+      return { party, name: first, outcome: (r.decision === "deferred" ? "pending" : "notified") as "pending" | "notified" };
+    });
+    notifications = { delivery: deliveryLive ? "live" : "intercepted_held", recipients };
+  }
+  return { effects, notifications };
 }

@@ -1,12 +1,12 @@
 // lib/mcp/write-tools-canonical.ts
 //
-// I-5a canonical write tools (deps/real mode): add note, record telephone call,
-// create manual task, create follow-up reminder — all canonical writes to the real
-// tables through the restricted role, persistent idempotency + audit. Plus the
-// grounded milestone-confirmation PREVIEW. Canonical milestone EXECUTION is
-// deliberately NOT enabled — confirm_milestone returns a clear "lands in I-5b"
-// until the confirmation-workflow extraction is done. Separate from the synthetic
-// write-tools.ts (which stays the default for the synthetic transports/tests).
+// Canonical write tools (deps/real mode): add note, record telephone call, create
+// manual task, create follow-up reminder — all canonical writes to the real tables
+// through the restricted role, persistent idempotency + audit. Plus the grounded
+// milestone-confirmation PREVIEW and the canonical milestone EXECUTION (confirm_milestone),
+// which runs the real confirmation + post-commit system effects and reports the actual
+// persisted outcomes in plain English. Separate from the synthetic write-tools.ts (which
+// stays the default for the synthetic transports/tests).
 
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -17,6 +17,7 @@ import { canonicalAddNote, canonicalCreateTask, canonicalMilestonePreview, canon
 import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
 import { consumeAndExecute, hashPayload } from "@/lib/mcp/actions/persistence";
 
+type MRow = { code: string; status: string; title: string; side: string; prerequisites: string[] };
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
 function out(note: string, payload?: unknown): ToolOutput {
   return payload === undefined
@@ -132,7 +133,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
     "preview_milestone_confirmation",
     {
       title: "Preview a milestone confirmation",
-      description: "Show the consequences of confirming a milestone, grounded in the real business rules — WITHOUT changing anything. Confirmability + the counterpart are established from real data; consequences that can't yet be precisely established are marked as such (never assumed). If confirmable, mints a bound, persistent approval requiring the user's independent confirmation. Canonical execution is NOT yet enabled (lands in I-5b).",
+      description: "Show the real consequences of confirming a milestone, WITHOUT changing anything. Grounded in the canonical rules: the step being confirmed, the matching step on the other side (if any), which next steps become available, the reminder/chase that will be completed or cancelled, which clients will be notified (and who won't, and why), the client-portal effect, and any exchange/completion/billing effect. Each is marked guaranteed, conditional or not-yet-determinable. If confirmable, mints a bound, persistent approval requiring the user's independent confirmation.",
       inputSchema: { ...saleRef, milestoneCode: z.string().min(1).describe("e.g. VM12 / PM20"), eventDate: z.string().optional() },
     },
     async (a) => {
@@ -150,7 +151,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
     "confirm_milestone",
     {
       title: "Confirm a milestone",
-      description: "Execute a user-approved milestone confirmation through the canonical confirmation operation (completeMilestone + bilateral counterpart + exchange-date + the in-transaction consequences: reminders/chase, billing stamp, trackers, reflections), run on the restricted DB connection inside the one-time, bound, human-confirmed approval. Succeeds only if the user independently confirmed this exact action. Post-commit SYSTEM side effects (client notifications, completion status-flip, onward-chain cascade, Command Centre event log) are handled separately (notifications in I-6; the rest as system jobs) and are NOT run here.",
+      description: "Execute a user-approved milestone confirmation through the canonical confirmation operation (completeMilestone + bilateral counterpart + exchange-date + the in-transaction consequences: reminders/chase, billing stamp, trackers, reflections), run on the restricted DB connection inside the one-time, bound, human-confirmed approval. Succeeds only if the user independently confirmed this exact action. Post-commit system effects (client notifications, completion status-flip, onward-chain cascade, chain + internal activity log) are dispatched immediately after commit and reported back per effect with their actual outcome (completed / held / suppressed / pending / failed); an intercepted notification is reported as held, never as sent or delivered.",
       inputSchema: { ...saleRef, milestoneCode: z.string().min(1), approvalRef: z.string().min(1), eventDate: z.string().optional() },
     },
     async (a) => {
@@ -158,12 +159,13 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
       const code = String(a.milestoneCode);
       const eventDate = a.eventDate ? String(a.eventDate) : undefined;
       // Re-establish confirmability + the current state-version from real data.
-      const checklist = (await canonicalMilestones(mcp, scope, saleId)) as { vendor: Array<{ code: string; status: string }>; purchaser: Array<{ code: string; status: string }> } | null;
+      const checklist = (await canonicalMilestones(mcp, scope, saleId)) as { vendor: Array<MRow>; purchaser: Array<MRow> } | null;
       if (!checklist) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
       const entry = [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === code);
       if (!entry) return out(`${code} is not applicable to this sale.`);
-      if (entry.status !== "available") return out(`${code} cannot be confirmed (${entry.status}).`, { executed: false });
+      if (entry.status !== "available") return out(`"${entry.title}" cannot be confirmed (${entry.status}).`, { executed: false });
       const side = checklist.vendor.some((m) => m.code === code) ? "vendor" : "purchaser";
+      const nameOf = (c: string): string => [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === c)?.title ?? c;
 
       const agencyId = scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : "";
       const binding = { action: "confirm_milestone", agencyId, saleId, payloadHash: hashPayload({ code, eventDate: eventDate ?? null }), stateVersion: entry.status };
@@ -199,18 +201,58 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
         // (privileged, confirmation-specific). Best-effort — any effect left pending or
         // failed is recovered by the hourly drain sweep, so a runner hiccup never fails
         // the confirmation response or loses an effect.
-        let effects: unknown = null;
+        let effectCounts: unknown = null;
         try {
           const { processConfirmationEffects } = await import("@/lib/services/mcp-confirm/system-effects-runner");
-          effects = await processConfirmationEffects({ confirmationKey });
+          effectCounts = await processConfirmationEffects({ confirmationKey });
         } catch (e) {
-          effects = { deferredToSweep: true, error: (e as Error).message };
+          effectCounts = { deferredToSweep: true, error: (e as Error).message };
         }
-        return out(`Confirmed ${code} on the real file via the canonical operation (restricted role); post-commit system effects dispatched.`, {
+
+        // Report the ACTUAL persisted outcomes, in plain English, with no internal codes.
+        const { describeConfirmationEffects } = await import("@/lib/services/mcp-confirm/system-effects-runner");
+        const report = await describeConfirmationEffects(confirmationKey).catch(() => null);
+        // Re-read the checklist + this step's reminder/chase AFTER the commit, so what we report
+        // is what persisted (newly-available next steps, reminder completed, chase cancelled).
+        const after = (await canonicalMilestones(mcp, scope, saleId)) as { vendor: Array<MRow>; purchaser: Array<MRow> } | null;
+        const newlyAvailable = after
+          ? [...after.vendor, ...after.purchaser].filter((m) => m.status === "available" && (m.prerequisites ?? []).includes(code)).map((m) => m.title)
+          : [];
+        const rc = await mcp.withScope(scope, async (tx) => {
+          const sale = await tx.$queryRaw<Array<{ a: string }>>`SELECT "propertyAddress" AS a FROM "PropertyTransaction" WHERE id = ${saleId}`;
+          const reminder = await tx.reminderLog.findFirst({ where: { transactionId: saleId, reminderRule: { targetMilestoneCode: code } }, select: { status: true } });
+          const chase = await tx.chaseTask.findFirst({ where: { transactionId: saleId, reminderLog: { reminderRule: { targetMilestoneCode: code } } }, orderBy: { updatedAt: "desc" }, select: { status: true, chaseCount: true } });
+          return { reminder, chase, address: sale[0]?.a ?? saleId };
+        }).catch(() => ({ reminder: null as { status: string } | null, chase: null as { status: string; chaseCount: number } | null, address: saleId }));
+
+        const lines: string[] = [`Confirmed "${entry.title}" on ${rc.address}${eventDate ? ` dated ${eventDate}` : ""}.`];
+        if (result.counterpartCompleted) lines.push(`• Also completed "${nameOf(CONFIRM_PAIRS[code] ?? "")}" (the matching step on the other side).`);
+        if (rc.reminder?.status === "completed") lines.push(`• This step's reminder was marked complete${rc.chase?.status === "cancelled" ? ` and its active chase cancelled (${rc.chase.chaseCount} sent, history kept)` : ""}.`);
+        else if (rc.chase?.status === "cancelled") lines.push(`• The active chase for this step was cancelled (${rc.chase.chaseCount} sent, history kept).`);
+        if (newlyAvailable.length) lines.push(`• Now available: ${newlyAvailable.join(", ")}.`);
+        for (const e of report?.effects ?? []) {
+          if (e.effect === "client_notification" && report?.notifications) {
+            const parts = report.notifications.recipients.map((r) => `the ${r.party} (${r.outcome === "held" ? "held, not sent" : r.outcome === "suppressed" ? `not emailed, ${r.reason}` : r.outcome === "pending" ? "queued briefly, pending" : "notified"})`);
+            lines.push(`• Client notifications: ${report.notifications.delivery === "intercepted_held" ? "INTERCEPTED on this environment, nothing sent or delivered" : "sent via the usual channel"}. ${parts.join("; ")}.`);
+          } else {
+            lines.push(`• ${e.label}: ${e.status}.`);
+          }
+        }
+        lines.push(`• The step now shows as complete on the client portal.`);
+
+        return out(lines.join("\n"), {
           executed: true,
-          code: result.code,
-          counterpartCompleted: result.counterpartCompleted,
-          systemEffects: effects,
+          milestone: entry.title,
+          side: side === "vendor" ? "seller" : "buyer",
+          eventDate: eventDate ?? null,
+          counterpartCompleted: result.counterpartCompleted ? nameOf(CONFIRM_PAIRS[code] ?? "") : null,
+          nowAvailable: newlyAvailable,
+          reminderCompleted: rc.reminder?.status === "completed",
+          chaseCancelled: rc.chase?.status === "cancelled" ? { count: rc.chase.chaseCount } : null,
+          effects: report?.effects ?? [],
+          notifications: report?.notifications ?? null,
+          effectCounts,
+          portal: "shows complete",
         });
       } catch (err) {
         return out(`Not confirmed: ${(err as Error).message}`, { executed: false });
