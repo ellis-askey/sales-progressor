@@ -8,6 +8,34 @@ Last updated: 2026-11-29
 
 ---
 
+## Marketplace guard for independent client agencies (2026-11-29)
+
+Shipped to the `staging` branch (commit `f2eebff0`), NOT yet pushed to prod. A progression
+business can no longer edit an independent (connected, not self-provisioned) client agency's own
+brand or manage its roster. New column `ProgressionBusinessClient.provisionedByBusiness` +
+migration `20261129130000_add_provisioned_by_business` (adds the column + backfills existing links).
+
+The migration could **not** be applied from the build environment (the Supabase direct connection
+on port 5432 is unreachable here, and the pgbouncer pooler won't take the DDL). So:
+
+- [ ] **Apply the migration to staging before testing on staging.** The new code SELECTs the new
+  column, so the staging app will error on the Clients workspace until the column exists. Either
+  run `prisma migrate deploy` against staging, or `prisma db push` from a machine that can reach
+  the staging DB directly. (Note: `db push` adds the column but does NOT run the backfill, so on
+  staging every client will read as "independent" until the backfill SQL is also run — fine for
+  staging testing, where the real clients don't exist.)
+- [ ] **Prod applies at push via `migrate deploy`** (the migration file includes the backfill). After
+  pushing, confirm the Vercel build ran the migration.
+- [ ] **Before/after push: verify the real clients classify correctly** (read-only). Expected:
+  **Boardwalk → independent** (provisionedByBusiness = false; brand + roster locked, People trimmed),
+  and **Matt Vann / Knights / Lyss → provisioned** (= true; unchanged, fully managed). Give CC a
+  go-ahead to run a read-only prod query previewing this before you push, if you want it checked first.
+- [ ] **Local only:** a `prisma generate` was run with `--no-engine` here (the engine DLL was locked
+  by a running dev server). Restart the dev server and run `npx prisma generate` to restore the
+  engine-bearing client for local runs. Deploys regenerate fresh, so this does not affect staging/prod.
+
+---
+
 ## MCP (Connected Intelligence) — STAGING acceptance test (2026-11-29)
 
 MCP is live + verified on **staging only** (no production change); delivery is forced **intercept**
