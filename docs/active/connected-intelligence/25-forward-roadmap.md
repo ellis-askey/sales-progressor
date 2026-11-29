@@ -301,3 +301,86 @@ A latent defect surfaced during verification and was fixed in the same arc (`c63
   the caller's own approvals (pending / approved / rejected / expired / executed), scoped by RLS to the
   acting user, so a new conversation can see approvals initiated in an earlier one rather than losing
   track of them. Read-only; mirrors `check_approval_status` but across the connection, not a single ref.
+
+### 12.7 — Acceptance-test defects: milestone-tagged sends can't repeat (FIXED + VERIFIED on staging 2026-11-29, commit f3790421)
+
+> **Resolution (f3790421):** all three defects fixed and verified — 19/19 regression on staging
+> (`scratchpad/verify-regression.cjs`), covering every founder-named case: three successive chases on the
+> same milestone+recipient (+3, three records); two separately-approved identical-wording emails (both
+> sent); same-approval replay refused; concurrent same-approval (one winner) and concurrent distinct
+> approvals (both sent); bespoke leaves reminders unchanged; genuine chase advances exactly once; automatic
+> milestone-notification dedup preserved; historical legacy coverage still matched (Stephen's VM5 row by the
+> sourceId branch, new sends by payload.milestoneCode); honest `queued` status in the record + intercepted
+> representation in responses; and recovery of an un-recorded row via the real drain cron recording + advancing
+> the chase exactly once (idempotent on a second drain). Fix summary below; original diagnosis retained.
+
+Native acceptance test on 38 Hampton Road surfaced three coupled defects. **Root cause confirmed against
+the staging DB and canonical services** (not a hypothesis):
+
+**Defect A (primary) — a user-initiated milestone-tagged email/chase cannot repeat.** A `send_email`
+carrying a `milestoneCode` uses `sourceId = ${saleId}:${code}` (deterministic per sale+milestone,
+independent of content). The queue's `@@unique([emailType, sourceId, recipientContactId])` — now reached
+via the check-first guard added in `c63724be` — treats the SECOND such email to a recipient as a duplicate
+of the first: `enqueueInTx` returns the EXISTING (older) row's queueId, no new queue row is created,
+`ensureMcpCorrespondence` writes no new correspondence, and crucially `applyChaseToTask` never runs — so
+the chase is NOT advanced. Evidence: Stephen's 17:06 re-chase returned `queued cmx20iy22…` (the 15:47 VM5
+row), audit `recorded (pending)` (null correspondence), VM5 chase still count 1 / last-chased 18 Sep /
+next-due 21 Sep, and a FRESH idempotency key at 17:06 proving it executed (not a replay). This breaks the
+core requirement that *a progressor can repeatedly chase the same outstanding milestone*. The
+milestone-deterministic sourceId is correct for AUTOMATIC milestone notifications (one per milestone) but
+wrong for a user-initiated email that merely references a milestone for coverage.
+
+> Note: `c63724be` (the tx-poison fix) changed this case's FAILURE MODE from a loud error (pre-fix: the
+> swallowed P2002 aborted the restricted tx → `25P02` → "Not sent") to a SILENT false-success (post-fix:
+> returns the old row + reports success). The check-first guard is still correct for the bespoke
+> tx-poison; Defect A is that milestone-tagged user sends should never have shared a sourceId at all.
+
+**The three cases that must be distinguished (founder-stated):**
+1. **Retry of the SAME approved action** → must never duplicate or double-advance. Already correct: the
+   approval one-time gate (`consumeAndExecute`, status→executed) + the idempotency key refuse a true replay
+   (verified: replay refused, no duplicate).
+2. **A NEWLY approved email/chase about the same milestone** → a legitimate separate communication that
+   MUST create a new record and advance the chase. Currently broken (Defect A).
+3. **Automatic milestone notifications** → must retain their per-milestone dedup. Preserve — these use the
+   privileged NOTIFY/confirmation path with the deterministic `${saleId}:${code}` sourceId (unchanged).
+
+**Fix direction (to design, not yet built):** separate *coverage tagging* from *queue-dedup identity*. A
+user-initiated send should take a per-content sourceId (as bespoke now does) even when a `milestoneCode`
+is supplied, so it can legitimately repeat; the milestone is recorded in the payload for coverage, and
+`canonicalCoverageState` matches on (recipient, milestoneCode) via the payload rather than on sourceId
+equality. The automatic-notification path keeps its deterministic per-milestone sourceId. Resolve the
+coverage coupling (`canonicalCoverageState` + `privilegedCoverageState` both currently key on
+`commSourceId(saleId, code)`) as part of the same change.
+
+**Defect B — success responses report INTENT, not persisted outcome.** `send_email` returns
+`chaseAdvanced: !!chaseTaskId` and a held/queued representation derived from intent. When the enqueue
+dedups to an existing row and no record/chase results, it still returns `chaseAdvanced: true` with an
+affirmative message — a false success. Responses must reflect ACTUAL persisted state: `chaseAdvanced` only
+when `applyChaseToTask` actually ran; an explicit "no new communication was created (deduplicated against
+an earlier send)" outcome when that is what happened; `correspondenceId` null must never read as success.
+
+**Defect C — the file correspondence record misrepresents held delivery.** Tara's bespoke recorded
+correctly, but `createCommunicationRecord` defaults `OutboundMessage.status = "sent"` with `sentAt = null`,
+so a held/intercepted email shows as "sent" on the file (the UI renders "unknown"). §12.3 fixed the TOOL
+RESPONSE representation; the FILE RECORD still needs an honest held/queued status until the webhook confirms
+delivery. (Any status change must stay inside the canonical service so native sends behave identically.)
+
+## 14. Customer-facing natural language + platform intelligence (founder-recorded 2026-11-29)
+
+- **14.1 — No internal identifiers in customer-facing output.** Internal milestone codes (e.g. `VM5`),
+  chase-task IDs, sale IDs and other DB references must never appear in ordinary customer-facing AI
+  responses or on approval pages. Current instances to remediate: the approval display row *"Advances the
+  chase for VM5…"* and tool responses/inputs that surface `milestoneCode` / `chaseTaskId` verbatim. Codes
+  may remain in the audit/debug layer; the human-facing surfaces should use plain descriptions ("the
+  property-information-forms step"). Ties to Law 21 (no technical codes surfaced to users).
+- **14.2 — Fully natural-language interaction.** A customer (and the operating progressor) should be able
+  to communicate entirely in natural language — identifying sales, milestones, parties and actions by
+  description, never by code or ID. The AI resolves descriptions to internal references server-side.
+- **14.3 — Refresh MCP tool definitions in existing conversations after a deployment.** Investigate how a
+  long-lived connected conversation picks up changed tool schemas/descriptions after a redeploy (today a
+  stale tool list can persist). Options: a tool-list version signal, server-advertised capability refresh,
+  or client reconnect guidance. Affects how quickly fixes like the above reach an in-flight conversation.
+- **14.4 — TSP Professional Intelligence.** A future, centrally maintained sales-progression knowledge
+  base (best practice, process guidance, statutory/standard timelines, objection handling) exposed through
+  MCP, so the assistant grounds its drafting and advice in TSP's authoritative corpus rather than general
+  priors. Scope, authoring/governance and retrieval shape to be specified.
