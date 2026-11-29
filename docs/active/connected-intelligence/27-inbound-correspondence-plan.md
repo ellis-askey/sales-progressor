@@ -318,3 +318,63 @@ transaction visibility AND agencyId (both, so agencyId alone never grants). Appl
 script, then a prod migration FILE (migrate deploy) when promoted.
 
 **Conclusion: the refinements fit the additive architecture — no redesign needed.**
+
+---
+
+## 9. Pre-migration confirmations (founder gate, 2026-11-29) — FINALISED design
+
+### Confirmation 1 — dedup identity = tenant + target + action type + intended state
+The deduplication identity is `(correspondenceKey, agencyId, targetKind, targetId, actionKey)` where **actionKey
+encodes both the action TYPE and the intended STATE**, e.g. `chain_step:searches_ordered:done` vs
+`chain_step:searches_ordered:undone`, `chain_ready:on` vs `:off`, `milestone:VM5:confirmed`. So:
+- **Same email, same step, DIFFERENT properties** → different `targetId` → different key → BOTH allowed (one
+  email can legitimately confirm the same step on multiple properties). ✓
+- **Tenant** is in the key (`agencyId`) so a cross-tenant `correspondenceKey` collision can never dedup across
+  agencies. ✓
+- **Intended state** is in the key so confirming then later un-confirming the same step from the same email
+  are distinct actions (and the later one is a legitimate correction, not a blocked duplicate). ✓
+
+### Confirmation 2 — missing / duplicated internetMessageId handled safely
+`correspondenceKey` is **the OutboundMessage row id** (a stored string snapshot, immutable, always non-null,
+one row per real email because ingestion ALREADY collapses folder/connector duplicates via
+internetMessageId/providerMessageId). We do NOT key on internetMessageId, so:
+- **Missing** internetMessageId → irrelevant; the row id is always present. ✓
+- **Duplicated** internetMessageId (two genuinely different rows) → each has its OWN row id → treated as
+  distinct sources, never wrongly merged. (Folder copies of the SAME email were already deduped at ingest, so
+  they don't reach the ledger as two rows.) ✓
+The snapshot is a string copy, so the dedup identity survives the email's eventual FK-SetNull purge.
+
+### Confirmation 3 — rejected / expired / failed approvals never permanently block a retry
+The uniqueness that enforces idempotency is a **PARTIAL unique index applied ONLY to executed rows**:
+`CREATE UNIQUE INDEX ... ON "CorrespondenceAction"(correspondenceKey, "agencyId", "targetKind", "targetId",
+"actionKey") WHERE status = 'executed'`. So:
+- A `proposed` → `rejected`/`expired`/`failed` row is RECORDED (req 2, audit/visibility) but does NOT occupy
+  the unique slot, so a legitimate subsequent attempt can proceed and eventually reach `executed`. ✓
+- Only a SUCCESSFULLY EXECUTED action dedups a repeat execution of the identical action from the identical
+  email. ✓
+(Prisma can't express a partial unique in schema, so it's added as raw SQL in the migration; the Prisma model
+carries a non-unique index on the same columns for the planner.)
+
+### Confirmation 4 — evidence snapshots are retention-bound + deletable
+The personal snapshot (`sourceSender`, `sourceReceivedAt`, `sourceSubject`) is **nullable** and classed as
+personal data subject to the SAME retention/deletion as the correspondence: when the email is purged (or a
+subject-access/erasure requires it), the retention sweep nulls these fields while PRESERVING the non-personal
+audit skeleton (`actionKey`, target, status, timestamps, approvalRef) so "an action was taken on evidence"
+stays auditable without retaining the personal content. The FK (`correspondenceId`) is `onDelete: SetNull`.
+If no suitable existing retention sweep covers OutboundMessage inbound + this snapshot, wiring one is recorded
+as a required follow-up (not a silent gap). ✓
+
+### Final model delta vs §8
+- `correspondenceKey` = OutboundMessage id snapshot (not internetMessageId).
+- `actionKey` encodes action type + intended state.
+- Idempotency via a PARTIAL unique index on `status='executed'` (raw SQL); the `@@unique` in §8 becomes a plain
+  `@@index`.
+- Snapshot fields nullable + retention-swept.
+
+**All four confirmations are satisfied within the additive architecture. The design is final + turnkey for the
+focused implementation pass: staging migration (additive table + partial unique) → tsp_mcp SELECT/INSERT +
+RLS scoped by the parent correspondence's transaction visibility AND agencyId → atomic evidence-backed D3
+tools (ledger written in the same tx as the canonical action; independent re-validation of correspondence +
+target + actor/sideKey) → the eight-scenario security + acceptance matrix (dedup, concurrency, multi-property
+one-email, conflicting emails, rejected approvals, cross-tenant source substitution, cross-chain target
+substitution, embedded malicious instructions).**
