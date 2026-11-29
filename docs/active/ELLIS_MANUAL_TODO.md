@@ -8,21 +8,31 @@ Last updated: 2026-11-29
 
 ---
 
-## MCP (Connected Intelligence) — STAGING is live, ready for your hands-on test (2026-11-29)
+## MCP (Connected Intelligence) — STAGING acceptance test (2026-11-29)
 
-Phases 3–5 are deployed + verified on **staging only** (no production change). MCP is enabled
-for **Hartwell & Partners + your `ellis+boardwalk` account only**; delivery is forced
-**intercept** and `EMAIL_SANDBOX_MODE=true`, so staging cannot send any real client comms.
+MCP is live + verified on **staging only** (no production change); delivery is forced **intercept**
+and `EMAIL_SANDBOX_MODE=true`, so staging cannot send any real client comms.
 
-**Your manual steps:**
-- [ ] **Retrieve your staging login.** The rotated password for `ellis+boardwalk@thesalesprogressor.co.uk`
-  is in a **temporary local file** (not committed, not in chat): `…\scratchpad\STAGING-LOGIN.txt`
-  (full path in the chat handover). Copy it into your password manager — the scratchpad file is
-  session-temporary and will be cleared.
-- [ ] **Connect Claude desktop** to the connector URL (in the chat handover) and run the hands-on
-  acceptance test against the 132 non-demo Hartwell sales.
-- [ ] After testing, tell me your go-ahead for either (a) the customer-facing UI-polish phase
-  (recorded, not started — target: Nick & Jack demo **11 Dec**) or (b) production promotion (Phase 6).
+**Designated acceptance-test identity: `emily@hartwellpartners.co.uk` (Emily Chen, director, Hartwell
+& Partners).** This is the sole enabled MCP account for ALL remaining staging acceptance testing.
+
+**Identity realignment (2026-11-29) — DONE:** the earlier handover had mistakenly pointed the
+Claude-desktop *connection* at `ellis+boardwalk@thesalesprogressor.co.uk`. Now corrected:
+- [x] **Emily enabled for MCP** — `User.mcpEnabled = true` for `emily@hartwellpartners.co.uk`
+  (verified: director, Hartwell & Partners, active; agency + global already on; delivery `intercept`).
+- [x] **`ellis+boardwalk` disabled for MCP** (`mcpEnabled = false`) and its live MCP connection(s)
+  **revoked** (all 5 grants now revoked). **Emily is the SOLE enabled MCP user.**
+- [ ] **YOU: reconnect Claude desktop authenticating AS Emily** (`emily@hartwellpartners.co.uk` /
+  `password`), and sign into the approval page as Emily too, so the tool-calling identity and the
+  approval identity match (an approval can only be confirmed by the same user that proposed it).
+
+**Separation:** `ellis+boardwalk@thesalesprogressor.co.uk` is only a STAGING test director in Hartwell
+& Partners. It is unrelated to the future **production Boardwalk pilot** (Boardwalk Property Co), which
+stays entirely separate.
+
+**Connector URL / login:** connector `https://salesprogressor-git-staging-ellis-askeys-projects.vercel.app/api/mcp`;
+both staging test logins (`emily@…`, `ellis+boardwalk@…`) are currently `password` (email + password;
+no TOTP).
 
 **Note:** the permanent staging connector alias is manually pinned to the verified deployment. If a
 later staging code change needs deploying for MCP, I'll re-point + re-verify it deliberately.

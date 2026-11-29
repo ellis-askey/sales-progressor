@@ -38,6 +38,18 @@ to canonical, branded, accessible surfaces (they are deliberately minimal today)
 moments the customer sees Claude asking for access / confirming an action. Includes success,
 rejection, expiry and error states (below).
 
+**4a. Approval-link identity-mismatch handling (founder-recorded 2026-11-29).** An approval can only
+be confirmed by the same user that initiated the MCP action (`actor_user_id` must match the signed-in
+approver). Today, if someone opens an approval link while signed into a **different** account from the
+initiating MCP identity, the page still renders the action with Approve/Reject controls that silently
+fail on submit. Required: detect the mismatch up front and **never present an apparently actionable
+approval screen the viewer cannot authorise** — instead clearly explain it ("this action was requested
+by <initiating account>; you're signed in as <current account>") and offer a canonical
+**switch-account / sign-in-as-the-right-account** path, returning to the approval once the identities
+match. (Motivated by a real staging mix-up where the tool identity and the approval-page login were
+different accounts.) Scope: `app/confirm-action/*` + the approval render in
+[lib/mcp/http/confirm-page.ts](lib/mcp/http/confirm-page.ts).
+
 ## 5. A complete canonical UI pass + responsive light/dark
 
 Authorisation, approval, success, rejection, expiry and error pages, all responsive, with light and
@@ -110,3 +122,84 @@ alias stayed put). Manually re-pointing it works and sticks. This matches the Ve
 connector URL — give the connector a dedicated stable alias / custom domain (which §1 does anyway).
 Introducing a new domain/DNS/deployment-infra is explicitly **deferred** pending approval; for now
 the alias is manually pinned to the verified build and re-pointed on each staging code deploy.
+
+## 11. Pre-release hardening — session + token lifecycle (PRIORITY; founder-recorded 2026-11-29)
+
+Context: during acceptance testing a live connection stopped responding after the account's
+password was changed. Root cause (evidenced): the per-request identity re-resolve rejects a token
+whose bound `sessionVersion` no longer matches the user's current one — the correct revocation
+signal — but it returns a generic **HTTP 403**, which Claude Desktop surfaces as *"the connector's
+server isn't responding"* (Claude only auto-reauthenticates on a 401). **The `sessionVersion`
+mechanism is retained as-is: invalidating existing connections on a password/credential change is
+correct and must not be weakened.** The following are hardening requirements, NOT yet implemented —
+to land in the next consolidated remediation phase, staging-first, no production changes.
+
+### 11.1 Correct auth response semantics for invalidated sessions
+
+Return an appropriate OAuth **401 Unauthorized with a `WWW-Authenticate: Bearer` challenge**
+(pointing at the protected-resource metadata, as the no-token path already does) when a token is
+rejected because **re-authentication is required** — i.e. an expired/invalid/`sessionVersion`-revoked
+token — so the client re-runs the OAuth flow instead of treating the connector as down.
+- **Preserve 403** for genuine *permission/authorisation* failures (e.g. a now-privileged account
+  hitting the privilege floor, agency/user disabled, audience mismatch) — those are not
+  reauthenticatable and must stay 403.
+- Scope: distinguish, at [app/api/mcp/route.ts](app/api/mcp/route.ts) + the resolve layer
+  ([lib/mcp/oauth/identity.ts](lib/mcp/oauth/identity.ts)), "reauthenticate" (401 + challenge) from
+  "forbidden" (403). Verify both Claude and ChatGPT clients honour the 401→reconnect path.
+- Acceptance: a `sessionVersion` bump makes the next call return 401 + `WWW-Authenticate`; the client
+  prompts reconnect rather than showing "server unavailable"; permission failures still return 403.
+
+### 11.2 Refresh-token retry resilience (bounded, secure, idempotent)
+
+Legitimate network retries of a refresh must not revoke the connection, but the fix must **not** be
+"accept a previously consumed refresh token for 30–60 s." Design a bounded, secure, idempotent
+mechanism that **preserves replay detection** and **cannot mint multiple valid successor tokens**:
+- Make refresh **idempotent per presented token**: a retry presenting the *same* refresh token
+  returns the *same* already-minted successor (store the successor keyed to the consumed token for a
+  short, bounded window) rather than rotating again or revoking.
+- Handle **concurrent** refreshes safely: atomic single-winner rotation (e.g. conditional update on
+  the refresh generation / row lock), so two in-flight refreshes of the same token yield exactly one
+  successor and no revocation.
+- A genuinely **older/replayed** generation (not the immediately-previous, idempotent case) still
+  **revokes** the connection — replay detection stays intact.
+- No window in which two different valid access/refresh tokens exist for one connection.
+- Scope: `rotateRefresh` in [lib/mcp/oauth/db-store.ts](lib/mcp/oauth/db-store.ts) + the token
+  exchange in [lib/mcp/oauth/flow.ts](lib/mcp/oauth/flow.ts). Acceptance: duplicate/concurrent
+  refresh of the current token → one successor, connection stays live; a stale older generation →
+  revoked.
+
+### 11.3 Refresh-token lifetime + rotation for all-day usage
+
+Review the lifecycle so a customer stays connected through a normal working day without routine
+reconnects, without weakening security. Current: access 10 min, refresh 8 h, rotate-on-use.
+- Decide **inactivity (idle) expiry** vs **absolute session lifetime** vs **rolling/sliding refresh**
+  — target: a full working day of normal use needs no mid-day reconnect; an idle/abandoned
+  connection still ages out; an absolute cap still bounds a compromised refresh token.
+- Keep rotation-on-use + revocation (Command-Centre suspend, `sessionVersion`, connection revoke) all
+  effective regardless of the TTL choice.
+- Check **Claude and ChatGPT** expectations/compatibility (both expect rotating refresh + a
+  reauth path; confirm neither needs a specific max TTL or `offline_access` handling we don't provide).
+- Scope: the TTL constants + issue/rotate logic in [lib/mcp/oauth/mcp-token.ts](lib/mcp/oauth/mcp-token.ts)
+  + `db-store`. Acceptance: an 8–10 h working day of intermittent use triggers zero reconnects; an
+  idle connection expires per the chosen idle policy; the absolute cap and all revocation paths hold.
+
+### 11.4 Auth rate-limiter accuracy + messaging (founder-recorded 2026-11-29)
+
+Surfaced during Emily's acceptance testing: repeated sign-in attempts locked the account out with a
+generic "Incorrect email or password", which reads as a credential/outage problem rather than
+throttling (and sent us chasing the wrong cause). Two fixes:
+- **Double-count:** each sign-in increments the IP counter **twice** — once in `loginPrecheck` and once
+  in the NextAuth `authorize()` ([app/actions/login-precheck.ts](app/actions/login-precheck.ts) +
+  [lib/auth.ts:110](lib/auth.ts#L110)) — so the effective limit is ~2–3 attempts per 15 min, not 5.
+  De-duplicate so one user action counts once.
+- **Messaging:** when `checkAuthLimit` trips, return a distinct "too many attempts — try again in N
+  minutes" state to the login UI instead of the generic "Incorrect email or password", so a throttle
+  is never mistaken for a wrong password (this is the long-standing look-alike noted in
+  `docs/test-accounts.md`).
+- This also applies to the Connected Intelligence customer login path (the OAuth `/login` the connector
+  federates to), so a customer connecting Claude/ChatGPT isn't silently throttled with a misleading
+  error.
+
+**Cost:** all four are code-only — no new infrastructure, services or connections. Extending refresh
+lifetime is a security trade-off (longer-lived refresh token), not a cost; the idempotent-retry store
+is a small bounded record on the existing grant row.
