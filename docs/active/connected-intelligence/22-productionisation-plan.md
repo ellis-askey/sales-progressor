@@ -674,3 +674,56 @@ Phase 2 (genuine auth).
 Slice-5 migration (Phase 3), staging deploy/connect (Phase 4), Admin controls + kill switch +
 emergency-stop (Phase 5), Boardwalk data-plane (deferred). The DB-backed kill switch, MCP delivery
 mode, realm seam, and the migration are later phases — Phase 1 changes nothing on staging or prod.
+
+## Part 16 — Staging deployment DONE + verified (2026-11-29)
+
+Phases 3–5 are **live on staging** and fully verified. No production change was made.
+
+**What was deployed/applied (staging only):**
+- The consolidated, **staging-clean** role/RLS migration (`migrations/staging_mcp_consolidated.generated.sql`,
+  emitted from the authoritative source with assertions that no dev role / dev password can leak):
+  restricted `tsp_mcp` role (LOGIN, **NOBYPASSRLS, NOINHERIT**, password set out-of-band), the four
+  `Mcp*` persistence tables, RLS + least-privilege grants + the two guard triggers + `mcp_chain_shared`
+  view. The app role (`postgres`) keeps BYPASSRLS, so RLS is **inert for the whole existing app**.
+- Staging-branch-scoped Vercel env (Preview · `staging` only, not broad Preview, not production):
+  `MCP_TOKEN_SECRET`, `MCP_DATABASE_URL` (tsp_mcp via the transaction pooler, `connection_limit=1`),
+  and `EMAIL_SANDBOX_MODE=true`.
+- Rotated the exposed staging test-account password (`ellis+boardwalk@…`, sessionVersion bumped).
+
+**Verified (16 end-to-end checks on the live deployment + 8 DB-level isolation checks):** existing-app
+regression (reads unaffected); `tsp_mcp` authenticates via the Supabase transaction pooler; fail-closed
+with no context; agency scope sees **exactly** its non-demo rows; cross-tenant read **and** write refused
+(RLS + trigger); transaction-local GUCs do not leak across pooled backends; concurrent scopes isolated;
+genuine DCR → NextAuth login → PKCE authorize → token; MCP `initialize`/`tools/list` (19 tools)/`list_sales`
+returning scoped data; audience binding (wrong `aud` → 403); per-user disable is instant; connection
+revocation (401); global suspension after the 10 s cache (503); refresh rotation + replay → connection
+revoked; bounded load (12 req @ ~2/s, max 405 ms, pooled connections stayed at 1). Delivery is forced
+`intercept` on staging by code (`VERCEL_ENV !== production`), **non-overridable** by the DB setting, and
+`EMAIL_SANDBOX_MODE=true` is the belt-and-braces so no external comms can leave staging on any pathway.
+
+**Final staging state:** MCP enabled globally + **Hartwell & Partners** agency + the founder's
+`ellis+boardwalk` account only; everything else default-deny; delivery `intercept`. Awaiting the founder's
+native-Claude hands-on acceptance test before any production promotion (Phase 6).
+
+## Part 17 — Customer-facing product polish (RECORDED — NOT STARTED)
+
+Recorded at founder instruction on 2026-11-29; **do not begin until the deployed functionality is
+personally tested and the founder gives the go-ahead.** Objective: a polished, finished product
+demonstration for **Nick and Jack on 11 December 2026**. This phase is **presentation/UX only** — it
+changes no MCP functionality, logic, permissions, workflows or data, and follows the forward TSP Liquid
+Glass system + the Apple-grade quality bar (CLAUDE.md). Four workstreams:
+
+1. **Connected Intelligence onboarding** — the first-run explanation + connect journey a customer follows
+   to link Claude (what it is, what it can see/do, the `sales:read` scope, how to connect from Claude
+   desktop), in-product rather than via a hand-held script.
+2. **Canonical authorisation + approval pages** — the OAuth authorize/consent screen and the
+   `confirm-action` approval pages promoted from functional to canonical, branded, accessible surfaces
+   (currently minimal). These are the moments the customer sees Claude asking for access / confirmation.
+3. **Customer connection management** — a customer-facing view of their active Connected Intelligence
+   connection(s): what's connected, when last used, and a self-serve disconnect/revoke — mirroring the
+   Command-Centre revoke but in the agent app, scoped to the customer's own connection.
+4. **Consistent light/dark mode** — both themes as first-class peers across all of the above (per the
+   quality bar), not a naive inversion.
+
+**Gate:** founder go-ahead after the hands-on staging test. **Still out of scope:** the Boardwalk
+data-plane (Phase 7) and any production promotion (Phase 6).

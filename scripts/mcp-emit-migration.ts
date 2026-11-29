@@ -66,6 +66,32 @@ const mid = `
 -- ---------------------------------------------------------------------------
 `;
 
-writeFileSync(OUT, header + MCP_PERSISTENCE_SQL + mid + CANONICAL_RLS_SQL + "\n");
-process.stdout.write(`Wrote consolidated migration:\n  ${OUT}\n  (${(header + MCP_PERSISTENCE_SQL + mid + CANONICAL_RLS_SQL).length} bytes)\n`);
-process.stdout.write("REVIEW before use: strip the dev-password ALTER ROLE lines inherited from canonical-rls.ts.\n");
+// STAGING-CLEAN: drop the dev role-setup block + all tsp_app references by slicing
+// CANONICAL_RLS_SQL from the FIRST tsp_mcp grant onward. The dev block creates tsp_app +
+// tsp_mcp with hardcoded BYPASSRLS passwords (for the disposable embedded cluster only) and
+// must NEVER reach staging — the staging app role is `postgres`, and tsp_mcp is created
+// password-less by the header (password set out-of-band). Everything from the first
+// `GRANT ... "PropertyTransaction" TO tsp_mcp` is tsp_mcp-scoped and staging-safe.
+const RLS_MARKER = 'GRANT SELECT, INSERT, UPDATE ON "PropertyTransaction" TO tsp_mcp;';
+const idx = CANONICAL_RLS_SQL.indexOf(RLS_MARKER);
+if (idx === -1) throw new Error("RLS marker not found — refusing to emit an unverified migration");
+const rlsStaging = CANONICAL_RLS_SQL.slice(idx);
+
+// On staging the PRIVILEGED confirmation-effects runner is `postgres` (the BYPASSRLS app
+// role), which OWNS the Mcp* tables it creates here — so the dev `GRANT ... TO tsp_app`
+// lines (tsp_app is the dev-only app-role analogue) are both wrong-role and unnecessary.
+// Strip them. Comments mentioning tsp_app are harmless and left in place.
+const persistenceStaging = MCP_PERSISTENCE_SQL.replace(
+  /^GRANT .* TO tsp_app;\s*$/gm,
+  "-- (dev app-role grant removed for staging: the postgres app role owns these tables)",
+);
+
+const out = header + persistenceStaging + mid + rlsStaging + "\n";
+// Safety assertions — refuse to write a migration that would create a dev role, reference
+// tsp_app as a ROLE (grant/alter), or leak a dev password. (Comment text may say "tsp_app".)
+for (const bad of ["CREATE ROLE tsp_app", "TO tsp_app", "ALTER ROLE tsp_app", "tsp_app_pw", "tsp_mcp_pw"]) {
+  if (out.includes(bad)) throw new Error(`refusing to emit: migration still contains '${bad}'`);
+}
+writeFileSync(OUT, out);
+process.stdout.write(`Wrote STAGING-CLEAN consolidated migration:\n  ${OUT}\n  (${out.length} bytes)\n`);
+process.stdout.write("Verified: no tsp_app role, no dev passwords. tsp_mcp created password-less; set the password out-of-band.\n");

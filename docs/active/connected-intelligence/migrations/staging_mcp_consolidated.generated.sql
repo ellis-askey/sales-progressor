@@ -137,12 +137,11 @@ GRANT SELECT, INSERT ON "McpConfirmationEffect" TO tsp_mcp;
 -- transition on approvals and reads the audit history for the future agency-facing
 -- integration-activity interface. (Created after the I-1 blanket grant, so granted
 -- explicitly here.)
-GRANT SELECT, INSERT, UPDATE, DELETE ON "McpApproval" TO tsp_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON "McpIdempotencyKey" TO tsp_app;
-GRANT SELECT, INSERT ON "McpIntegrationAudit" TO tsp_app;
+-- (dev app-role grant removed for staging: the postgres app role owns these tables)
+-- (dev app-role grant removed for staging: the postgres app role owns these tables)
+-- (dev app-role grant removed for staging: the postgres app role owns these tables)
 -- The privileged runner drives the effect ledger: claim, execute, mark done/failed.
-GRANT SELECT, INSERT, UPDATE, DELETE ON "McpConfirmationEffect" TO tsp_app;
-
+-- (dev app-role grant removed for staging: the postgres app role owns these tables)
 -- RLS: each MCP user sees/affects only its OWN approvals + idempotency rows -----
 ALTER TABLE "McpApproval" ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS mcp_approval_self ON "McpApproval";
@@ -208,27 +207,6 @@ REVOKE ALL ON "McpOAuthGrant" FROM tsp_mcp;
 --     applying to staging (they are dev-only). Review the emitted SQL and remove any
 --     `ALTER ROLE ... PASSWORD 'tsp_..._pw'` lines before running against staging.
 -- ---------------------------------------------------------------------------
-
--- Roles (cluster-global; created once per disposable cluster) ------------------
-DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tsp_app') THEN
-    CREATE ROLE tsp_app LOGIN PASSWORD 'tsp_app_pw' BYPASSRLS NOINHERIT;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tsp_mcp') THEN
-    CREATE ROLE tsp_mcp LOGIN PASSWORD 'tsp_mcp_pw' NOINHERIT;
-  END IF;
-END $$;
-
-GRANT CONNECT ON DATABASE postgres TO tsp_app, tsp_mcp;
-GRANT USAGE ON SCHEMA public TO tsp_app, tsp_mcp;
-
--- Ordinary app: full access (BYPASSRLS anyway). Mirrors the live postgres role.
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO tsp_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO tsp_app;
-
--- MCP restricted role: PropertyTransaction only for I-1. SELECT for reads; INSERT/
--- UPDATE are granted so the I-5 write path exists and is enforced by the trigger
--- below (not merely by a missing privilege). NOT granted on any other table yet.
 GRANT SELECT, INSERT, UPDATE ON "PropertyTransaction" TO tsp_mcp;
 
 -- Row-level security: the MCP role sees/affects only rows its scope owns ---------
