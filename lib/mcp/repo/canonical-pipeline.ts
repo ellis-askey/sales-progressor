@@ -19,6 +19,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
 import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
+import { prisma } from "@/lib/prisma";
 import { recordAudit, type McpActor } from "@/lib/mcp/audit";
 import {
   resolveDisplayStages,
@@ -71,8 +72,17 @@ export async function canonicalPipelineOverview(mcp: McpPrisma, scope: AccessSco
       return { totalInScope: all.length, shown: 0, terminalCounts, stageCounts: {}, flags: { overdue: 0, stalled: 0, onHold: 0, exchangingThisWeek: 0, exchangingThisMonth: 0, chainRisk: 0, needsAttention: 0 }, prioritised: [], truncated: false, note: "No live pipeline files in scope." };
     }
 
-    // Batched: stage inputs, recent genuine completions (stall), active holds, chain risk.
-    const [stageCompletions, recentCompletions, holdRows, chainRiskRows] = await Promise.all([
+    // C2 chain enrichment, BATCHED + BOUNDED (no N+1):
+    //  • chainMetaRows — chain size + this sale's position, from the restricted mcp_chain_shared
+    //    VIEW (granted; cross-agency-safe — exposes only shared status/position of chains the scope
+    //    participates in). ONE aggregate over the page ids.
+    //  • freshnessRows — own-side check-in freshness (lastChainCheckAt / lastAgentChasedAt), which
+    //    live on ChainLink (NOT granted to tsp_mcp). ONE privileged read keyed on the page's OWN
+    //    in-scope ids (own files only — the freshness is the owner's own-side data), per the Option-A
+    //    privileged-bridge pattern. Both are IN (ids) with ids bounded at MAX_SALES, so cost is
+    //    O(page) not O(book): the dominant scan is the existing `all` query, unchanged by C2.
+    // Batched: stage inputs, recent genuine completions (stall), active holds, chain risk + chain meta.
+    const [stageCompletions, recentCompletions, holdRows, chainRiskRows, chainMetaRows, freshnessRows] = await Promise.all([
       tx.milestoneCompletion.findMany({
         where: { transactionId: { in: ids }, state: { in: ["complete", "not_required"] }, milestoneDefinition: { code: { in: STAGE_CODES } } },
         select: { transactionId: true, state: true, milestoneDefinition: { select: { code: true } } },
@@ -92,6 +102,18 @@ export async function canonicalPipelineOverview(mcp: McpPrisma, scope: AccessSco
         FROM mcp_chain_shared me
         JOIN mcp_chain_shared other ON other."chainId" = me."chainId" AND other.id <> me.id
         WHERE me.id = ANY(${ids}) AND other.status::text = ANY(${[...AT_RISK]})`,
+      // Chain size + this sale's position (one aggregate over the shared view; position is the
+      // view's dbPosition where 0 = top of chain).
+      tx.$queryRaw<Array<{ id: string; position: number; size: number }>>`
+        SELECT me.id, me.position, c.size
+        FROM mcp_chain_shared me
+        JOIN (SELECT "chainId", COUNT(*)::int AS size FROM mcp_chain_shared GROUP BY "chainId") c
+          ON c."chainId" = me."chainId"
+        WHERE me.id = ANY(${ids})`,
+      // Own-side check-in freshness — privileged read, own ids only (ChainLink is not granted to
+      // tsp_mcp). Keeps the log-vs-chase distinction: lastChainCheckAt is the "last updated" stamp,
+      // lastAgentChasedAt is the chase stamp.
+      prisma.chainLink.findMany({ where: { transactionId: { in: ids } }, select: { transactionId: true, lastChainCheckAt: true, lastAgentChasedAt: true } }),
     ]);
 
     const stageByTx = new Map<string, MilestoneRowForStages[]>();
@@ -103,6 +125,9 @@ export async function canonicalPipelineOverview(mcp: McpPrisma, scope: AccessSco
     const recentSet = new Set(recentCompletions.map((r) => r.transactionId));
     const holdSet = new Set(holdRows.map((r) => r.transactionId));
     const chainRiskSet = new Set(chainRiskRows.map((r) => r.id));
+    const chainMetaByTx = new Map(chainMetaRows.map((r) => [r.id, { size: r.size, position: r.position }]));
+    const freshnessByTx = new Map(freshnessRows.map((r) => [r.transactionId!, { checkedAt: r.lastChainCheckAt, chasedAt: r.lastAgentChasedAt }]));
+    const daysAgo = (d: Date | null | undefined): number | null => (d ? Math.floor((opts.nowMs - new Date(d).getTime()) / 864e5) : null);
     const emptyForecast = { expectedExchangeDate: null, overridePredictedDate: null, targetCompletionDate: null };
 
     const stageCounts: Record<string, number> = {};
@@ -135,11 +160,27 @@ export async function canonicalPipelineOverview(mcp: McpPrisma, scope: AccessSco
       if (needsAttention) flags.needsAttention++;
       // Severity for ordering: overdue/exchanging-soon are the most time-critical.
       const severity = (overdue ? 4 : 0) + (exchangingThisWeek ? 3 : 0) + (chainRisk ? 2 : 0) + (stalled ? 1 : 0) + (onHold ? 1 : 0);
+      // Chain triage hint (C2): size, position, and check-in freshness — so a whole-book sweep can
+      // spot stale chains without a per-file tool call. Null when the sale is not in a chain.
+      const cm = chainMetaByTx.get(r.id);
+      const fr = freshnessByTx.get(r.id);
+      const lastCheckedDays = daysAgo(fr?.checkedAt);
+      const chain = cm
+        ? {
+            size: cm.size,
+            positionFromTop: cm.position + 1, // 1 = top of chain
+            positionFromBottom: cm.size - cm.position, // 1 = bottom of chain
+            lastCheckedDays,
+            lastChasedDays: daysAgo(fr?.chasedAt),
+            checkInStale: lastCheckedDays === null || lastCheckedDays >= 14,
+          }
+        : null;
       return {
         saleRef: r.id, address: r.propertyAddress, status: r.status,
         stage: { key: stageKey, name: STAGE_NAME.get(stageKey) ?? stageKey },
         exchangeDate: eff ? eff.toISOString().slice(0, 10) : null, daysToExchange,
         flags: { overdue, stalled, onHold, chainRisk, exchangingThisWeek, exchangingThisMonth },
+        chain,
         needsAttention, reasons, _severity: severity,
       };
     });

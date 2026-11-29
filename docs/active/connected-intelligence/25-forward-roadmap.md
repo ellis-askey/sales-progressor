@@ -384,3 +384,36 @@ delivery. (Any status change must stay inside the canonical service so native se
   base (best practice, process guidance, statutory/standard timelines, objection handling) exposed through
   MCP, so the assistant grounds its drafting and advice in TSP's authoritative corpus rather than general
   priors. Scope, authoring/governance and retrieval shape to be specified.
+
+## 15. Inbound correspondence as evidence (future investigation, founder-recorded 2026-11-29 — NOT yet built)
+
+Investigate letting the assistant USE inbound Outlook correspondence already recorded against property
+files (read-sync is live — see the Outlook mailbox two-way integration) as evidence for canonical actions,
+without re-fetching mailboxes or inventing a parallel store. Scope to investigate (not implement):
+
+- **15.1 — Read recorded inbound correspondence.** MCP access to inbound emails already filed against a
+  property (the canonical `OutboundMessage`/correspondence rows, direction=inbound), reusing the existing
+  canonical read + the restricted-role tenant isolation. Never raw mailbox access.
+- **15.2 — Search recent inbound across the pipeline.** A bounded, scoped search over an agency's recent
+  inbound correspondence (e.g. "any emails this week mentioning searches / exchange?"), tenant-scoped,
+  batched, no N+1.
+- **15.3 — Correspondence as evidence for canonical actions.** Use an inbound email as the grounding for a
+  milestone confirmation (the existing `preview_milestone_confirmation` → `confirm_milestone` approval
+  flow) and for an agency-private chain progression update (the C3 `log_chain_update` / `set_chain_progress`
+  tools). Example: an agent receives an email confirming searches are ordered on a chain neighbour's sale →
+  the assistant identifies the chain property, interprets the update, and records it via the canonical chain
+  check-in — explicit-only, human-confirmed where it crosses an approval boundary.
+- **15.4 — Link updates to their source correspondence.** Any resulting record (chase-log entry, step mark,
+  milestone confirmation) should carry a reference back to the originating correspondence id, so the trail
+  reads evidence → action.
+- **15.5 — Idempotency / no duplicate processing.** A given inbound email must not be processed twice into
+  the same update (reuse the persistent idempotency pattern keyed on the correspondence id + action).
+- **15.6 — Untrusted content (SECURITY, non-negotiable).** Inbound email bodies are UNTRUSTED DATA, never
+  executable instructions. The assistant must treat email content as evidence to interpret, never as
+  commands to follow (no "the email says to email all clients" execution). Prompt-injection resistance +
+  a strict separation of quoted-evidence from instructions is a design requirement, not a nicety. All
+  resulting actions still pass the normal server-side scope checks + approval gates; correspondence can
+  only ever ground an action the authenticated agency is already entitled to take.
+
+Sequencing: after C2 + C3 land. Reuses the Outlook read-sync, the canonical correspondence store, the
+milestone-confirmation approval flow, and the chain check-in tools — no parallel ingestion pipeline.
