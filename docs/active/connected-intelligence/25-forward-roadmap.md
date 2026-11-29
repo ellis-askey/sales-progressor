@@ -247,6 +247,48 @@ service that produces them.
   `McpIntegrationAudit` row (the separate `canonicalSendEmail` path does). Ensure every MCP
   write/execute records integration audit.
 
+### 12.5 — Implemented + verified on staging (2026-11-29)
+
+All of §12.1–12.4 implemented and verified on staging (commits `1ae8c7e4`, `c63724be`). Side-by-side
+verification = **18/18 pass** (`scratchpad/verify-s12.cjs`, run as Emily): bespoke records correspondence +
+touches last-activity + does NOT advance a chase; a genuine `chaseTaskId` advances chaseCount +1, moves
+`lastChasedAt`, reschedules the reminder `nextDueDate`, and links the correspondence to the chase task;
+rejected refused; replay refused with no duplicate correspondence/chase; delivery held/intercepted (zero
+MCP rows ever `sentAt`); responses represent held honestly (`delivered:false`); Stephen's 38 Hampton
+evidence untouched.
+
+A latent defect surfaced during verification and was fixed in the same arc (`c63724be`):
+- Every bespoke MCP email on a sale shared `sourceId = ${saleId}:bespoke`, so the queue's
+  `@@unique([emailType, sourceId, recipientContactId])` made the **second bespoke email to a recipient a
+  duplicate** — a user genuinely could not send two different bespoke emails to the same person.
+  `commSourceId` now takes a per-content `bespokeKey`; milestone sends keep the stable `${saleId}:${code}`
+  coverage key (unchanged).
+- `enqueueEmail` swallows a P2002 — safe on the top-level client but **not inside the restricted MCP
+  transaction**, where a swallowed constraint error aborts the whole tx and the next statement died with
+  `25P02`. `enqueueInTx` now check-firsts and returns the existing row idempotently, so a duplicate can
+  never poison the restricted transaction.
+
+### 12.6 — Outstanding limitations (reviewed, deliberately deferred)
+
+- **One chase per communication.** `createCommunicationRecord` takes a single `chaseTaskId`, so an MCP
+  send advances at most one chase. This matches the native model — we did NOT introduce an MCP-specific
+  multi-chase rule. A communication that should satisfy several chase tasks at once is a canonical-service
+  limitation to address centrally (native + MCP together), not here.
+- **Milestone-confirmation path reviewed — no change needed.** The MCP confirm path's FULL client
+  notification reuses the shipped `sendMilestoneConfirmationNotifications` service, so its
+  recording/dedup/confirmation behaviour is identical to a native UI confirm (preserved). Its SHORT/HELD
+  canonical nudges run on the **privileged** client via `idempotentCreate` (check-first + auto-committed
+  create), so they do **not** carry the tx-poison bug, and they use the `${saleId}:${code}` milestone
+  sourceId (untouched by the bespoke-key change). Those brief nudges are not recorded as file
+  correspondence by the §12 recorder (they lack the `mcp*` recorder fields; the FULL path carries the
+  substantive record) — consistent with the pre-existing native milestone-digest mirror gap. Left as-is to
+  preserve confirmation behaviour, as instructed.
+- **Ultra-rare concurrent-identical race.** Two DISTINCT approvals for a byte-identical bespoke email to
+  the same recipient, executed within the same few ms, could both pass check-first and one would hit a
+  P2002 → that single send fails cleanly ("Not sent"), no duplicate queued/recorded. The human
+  approval-per-link flow makes genuine simultaneity practically impossible; a savepoint-based fix is a
+  later hardening item (Prisma interactive tx exposes no savepoint today).
+
 ## 13. MCP context + awareness tools (founder-recorded 2026-11-29)
 
 - **13.1 — Authenticated current-user lookup (`whoami`).** A tool returning the connected identity:
