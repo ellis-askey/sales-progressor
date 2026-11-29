@@ -16,6 +16,7 @@ import { registerCanonicalPipelineTool } from "@/lib/mcp/repo/canonical-pipeline
 import { registerCanonicalWriteTools } from "@/lib/mcp/write-tools-canonical";
 import { registerCanonicalCommsTools } from "@/lib/mcp/comms-tools-canonical";
 import { registerCanonicalChainTools } from "@/lib/mcp/chain-tools-canonical";
+import { registerCanonicalCorrespondenceTools } from "@/lib/mcp/correspondence-tools-canonical";
 import { CanonicalSaleReader } from "@/lib/mcp/repo/sale-reader";
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/server-instructions";
 // NOTE: this module must NEVER import the privileged app client (@/lib/prisma) — the
@@ -60,6 +61,7 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
   registerCanonicalWriteTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalCommsTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalChainTools(server, scope, actor, mcpDb);
+  registerCanonicalCorrespondenceTools(server, scope, actor, mcpDb);
 
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);

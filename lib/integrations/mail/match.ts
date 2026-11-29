@@ -43,17 +43,11 @@ export function looksLikePropertyFolder(name: string): boolean {
   return /\d/.test(n);
 }
 
-// ─── Postcode helpers (disambiguation) ────────────────────────────────────────
-
-const POSTCODE_RE = /\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/gi;
-
-export function extractPostcodes(text: string): Set<string> {
-  const out = new Set<string>();
-  for (const m of text.matchAll(POSTCODE_RE)) {
-    out.add((m[1] + m[2]).toUpperCase().replace(/\s+/g, ""));
-  }
-  return out;
-}
+// Postcode + address-string matchers now live in the pure (no-prisma) ./match-pure, re-exported here
+// so every existing importer of this module is unaffected, and reused by the restricted MCP layer.
+export { extractPostcodes, firstLineAppears, matchByAddress } from "./match-pure";
+export type { AddressEntry } from "./match-pure";
+import { extractPostcodes, firstLineAppears, matchByAddress, type AddressEntry } from "./match-pure";
 
 // ─── Email → transaction index ────────────────────────────────────────────────
 
@@ -187,8 +181,6 @@ export async function buildIndex(emails: string[], scope: AccessScope): Promise<
 // from a sender who isn't a contact yet. This index lets us match those to a file
 // by ADDRESS, as a last resort — carefully (see matchByAddress).
 
-export type AddressEntry = { txId: string; firstLine: string; postcodes: Set<string> };
-
 // Reduce a full address to the house-number + street line we match an email on.
 // Two traps this guards against:
 //   - A bare house number with no street. "5, Oakhill Drive, Bristol" splits at
@@ -231,18 +223,7 @@ export async function buildAddressIndex(scope: AccessScope): Promise<AddressEntr
   return out;
 }
 
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-// Does the file's first line appear in the text at a word boundary? The boundary
-// is what stops "2 Evans Way" matching inside "12 Evans Way" (the digit-vs-digit
-// join is not a boundary), the same house-number-substring trap the folder
-// matcher guards against.
-export function firstLineAppears(lowerText: string, firstLine: string): boolean {
-  if (!firstLine) return false;
-  return new RegExp(`\\b${escapeRegExp(firstLine)}\\b`).test(lowerText);
-}
+// firstLineAppears moved to ./match-pure (re-exported above).
 
 // Of several candidate files, which have their OWN house-number+street line
 // present in the SUBJECT? Deliberately ignores the body — the subject of a
@@ -274,21 +255,7 @@ export function namedInSubject(
 //     choice. Collapsing the 2+ case to [] would wrongly HIDE those review
 //     candidates, which is why this is not a "size === 1" guard. Locked by the
 //     two-files-same-address test.
-// Returns the matching txIds (caller: one → file it, many → review).
-export function matchByAddress(text: string, index: AddressEntry[]): string[] {
-  if (!text || index.length === 0) return [];
-  const lc = text.toLowerCase();
-  const postcodes = extractPostcodes(text);
-  const strong = new Set<string>();
-  const firstLineHits = new Set<string>();
-  for (const e of index) {
-    if (!firstLineAppears(lc, e.firstLine)) continue;
-    firstLineHits.add(e.txId);
-    if ([...e.postcodes].some((pc) => postcodes.has(pc))) strong.add(e.txId);
-  }
-  if (strong.size) return [...strong];
-  return [...firstLineHits];
-}
+// matchByAddress moved to ./match-pure (re-exported above).
 
 // A sender that is really US, not an external party — our automated sender domain
 // or the mailbox owner themselves. We never address-match these: their emails are

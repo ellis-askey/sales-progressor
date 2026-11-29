@@ -23,6 +23,7 @@ import { registerWriteTools } from "@/lib/mcp/write-tools";
 import { registerCanonicalWriteTools } from "@/lib/mcp/write-tools-canonical";
 import { registerCanonicalCommsTools } from "@/lib/mcp/comms-tools-canonical";
 import { registerCanonicalChainTools } from "@/lib/mcp/chain-tools-canonical";
+import { registerCanonicalCorrespondenceTools } from "@/lib/mcp/correspondence-tools-canonical";
 import { handleConfirmGet, handleConfirmLogin, handleConfirmDecide } from "@/lib/mcp/http/confirm-page";
 import { registerCommsTools } from "@/lib/mcp/comms-tools";
 import { allSyntheticSales } from "@/lib/mcp/synthetic/fixtures";
@@ -163,6 +164,7 @@ export function buildApp(baseUrl: string, deps?: CanonicalDeps, opts?: { publicH
         registerCanonicalWriteTools(server, scope, actor, deps.mcpDb, base.href);
         registerCanonicalCommsTools(server, scope, actor, deps.mcpDb, base.href);
         registerCanonicalChainTools(server, scope, actor, deps.mcpDb);
+        registerCanonicalCorrespondenceTools(server, scope, actor, deps.mcpDb);
       } else {
         let scope;
         try {
