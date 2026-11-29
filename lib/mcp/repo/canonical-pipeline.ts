@@ -83,12 +83,15 @@ export async function canonicalPipelineOverview(mcp: McpPrisma, scope: AccessSco
         select: { transactionId: true },
       }),
       tx.transactionHoldPeriod.findMany({ where: { transactionId: { in: ids }, endedAt: null }, select: { transactionId: true } }),
-      // Other links in the same chain whose shared status is at-risk ⇒ chain risk for our sale.
+      // Other links in the same chain whose shared status is at-risk ⇒ chain risk for our
+      // sale. status is the TransactionStatus ENUM, so cast to text before comparing to the
+      // string list (the list may hold values not in the enum, which must simply not match
+      // rather than raise "invalid input value for enum").
       tx.$queryRaw<Array<{ id: string }>>`
         SELECT DISTINCT me.id
         FROM mcp_chain_shared me
         JOIN mcp_chain_shared other ON other."chainId" = me."chainId" AND other.id <> me.id
-        WHERE me.id = ANY(${ids}) AND other.status = ANY(${[...AT_RISK]})`,
+        WHERE me.id = ANY(${ids}) AND other.status::text = ANY(${[...AT_RISK]})`,
     ]);
 
     const stageByTx = new Map<string, MilestoneRowForStages[]>();
