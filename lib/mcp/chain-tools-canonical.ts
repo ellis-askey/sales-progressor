@@ -14,7 +14,8 @@ import { mcpChainCheckins, mcpChainAssessment, mcpChainActor, saleInScope } from
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS } from "@/lib/chain/check-in-steps";
 import { recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc } from "@/lib/services/chain-intel";
-import { loadEvidenceSource, claimChainEvidence, finaliseChainEvidence, attributionLine, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
+import { loadEvidenceSource, recordChainEvidenceAtomic, attributionLine, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
+import type { Prisma } from "@prisma/client";
 
 const STEP_LABELS = CHECK_IN_STEPS.map((s) => s.label).join(", ");
 // Resolve a user/NL step reference to a canonical step key, by exact key OR human label
@@ -59,29 +60,27 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
   }
   const chainActor = () => mcpChainActor(mcp, scope, actor.userId);
 
-  // D3 — record a CHAIN action as evidence-backed: re-validate the source email is in the actor's
-  // scope (loadEvidenceSource), claim the executed ledger slot BEFORE the (reversible) action so the
-  // SAME email cannot drive the SAME action twice, run it, then finalise with the resultRef. Returns
-  // a discriminated outcome; "duplicate" means skip the action (it was already recorded + applied).
+  // D3 — record a CHAIN action as evidence-backed, GENUINELY ATOMIC: re-validate the source email is
+  // in the actor's scope (loadEvidenceSource, restricted role), then run the canonical chain write AND
+  // the attribution ledger INSERT in ONE app transaction (recordChainEvidenceAtomic). `run(tx)` MUST
+  // perform the canonical write through the injected tx client and return the created record id for
+  // resultRef. A unique conflict (the identical email already drove this exact action) rolls the whole
+  // transaction back — the action is not re-applied — and is reported as a duplicate no-op. Returns a
+  // discriminated outcome; never leaves a half-done write or an orphan ledger row.
   async function withChainEvidence(
     correspondenceRef: string,
     nodeRef: string,
     actionKey: string,
     correlationId: string,
-    run: () => Promise<{ resultRef?: string | null }>,
+    run: (tx: Prisma.TransactionClient) => Promise<{ resultRef: string | null }>,
   ): Promise<{ kind: "no_evidence" } | { kind: "duplicate"; source: EvidenceSource } | { kind: "done"; source: EvidenceSource }> {
     const source = await loadEvidenceSource(mcp, scope, correspondenceRef);
     if (!source) return { kind: "no_evidence" };
-    const claim = await claimChainEvidence(mcp, scope, { source, agencyId: agencyId ?? "", actorUserId: actor.userId, targetId: nodeRef, actionKey, auditCorrelationId: correlationId });
-    if ("duplicate" in claim) return { kind: "duplicate", source };
-    try {
-      const r = await run();
-      await finaliseChainEvidence(mcp, scope, actor.userId, claim.ledgerId, { ok: true, resultRef: r.resultRef ?? null });
-      return { kind: "done", source };
-    } catch (err) {
-      await finaliseChainEvidence(mcp, scope, actor.userId, claim.ledgerId, { ok: false });
-      throw err;
-    }
+    const res = await recordChainEvidenceAtomic(
+      { source, agencyId: agencyId ?? "", actorUserId: actor.userId, targetId: nodeRef, actionKey, auditCorrelationId: correlationId },
+      async (tx) => ({ result: undefined, resultRef: (await run(tx)).resultRef }),
+    );
+    return "duplicate" in res ? { kind: "duplicate", source } : { kind: "done", source };
   }
   const noEvidenceNote = "I won't attribute an update to evidence I can't see: that correspondenceRef isn't an inbound email on one of your sales. Nothing was recorded. Open it with get_correspondence first, or omit correspondenceRef to record without a source.";
 
@@ -132,8 +131,8 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         if (a.correspondenceRef) {
-          const r = await withChainEvidence(String(a.correspondenceRef), String(a.nodeRef), "chain_entry", correlationId, async () => {
-            const e = await addChainEntrySvc(act, String(a.nodeRef), String(a.note), String(a.saleRef));
+          const r = await withChainEvidence(String(a.correspondenceRef), String(a.nodeRef), "chain_entry", correlationId, async (tx) => {
+            const e = await addChainEntrySvc(act, String(a.nodeRef), String(a.note), String(a.saleRef), tx);
             return { resultRef: e.id };
           });
           if (r.kind === "no_evidence") return { note: noEvidenceNote };
@@ -169,14 +168,18 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
           let source: EvidenceSource | null = null;
           let scopeOk = true;
           for (const k of keys) {
-            const r = await withChainEvidence(String(a.correspondenceRef), String(a.nodeRef), `chain_step:${k.key}:${stateTag}`, correlationId, async () => {
-              const res = await toggleChainStepSvc(act, String(a.nodeRef), k.key!, Boolean(a.done), String(a.saleRef));
-              steps = res.steps;
-              return {};
+            // toggledSteps is captured inside the tx; only trust it when the tx COMMITS (kind "done"),
+            // since a duplicate rolls the toggle back along with the ledger insert.
+            let toggledSteps: string[] | null = null;
+            const r = await withChainEvidence(String(a.correspondenceRef), String(a.nodeRef), `chain_step:${k.key}:${stateTag}`, correlationId, async (tx) => {
+              const res = await toggleChainStepSvc(act, String(a.nodeRef), k.key!, Boolean(a.done), String(a.saleRef), tx);
+              toggledSteps = res.steps;
+              return { resultRef: null };
             });
             if (r.kind === "no_evidence") { scopeOk = false; break; }
             source = r.source;
-            if (r.kind === "duplicate") duplicates++; else newly++;
+            if (r.kind === "duplicate") duplicates++;
+            else { newly++; if (toggledSteps) steps = toggledSteps; }
           }
           if (!scopeOk) return { note: noEvidenceNote };
           const readyNote = steps.length === CHECK_IN_STEPS.length ? " All nine steps are now confirmed, this node reads as ready to exchange." : "";
@@ -204,9 +207,9 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         if (a.correspondenceRef) {
-          const r = await withChainEvidence(String(a.correspondenceRef), String(a.nodeRef), `chain_ready:${a.ready ? "on" : "off"}`, correlationId, async () => {
-            await setChainExchangeReadySvc(act, String(a.nodeRef), Boolean(a.ready), null, String(a.saleRef));
-            return {};
+          const r = await withChainEvidence(String(a.correspondenceRef), String(a.nodeRef), `chain_ready:${a.ready ? "on" : "off"}`, correlationId, async (tx) => {
+            const res = await setChainExchangeReadySvc(act, String(a.nodeRef), Boolean(a.ready), null, String(a.saleRef), tx);
+            return { resultRef: res.entry?.id ?? null };
           });
           if (r.kind === "no_evidence") return { note: noEvidenceNote };
           if (r.kind === "duplicate") return { note: `That readiness change from this email was already recorded on this node — nothing changed. ${attributionLine(r.source)}` };

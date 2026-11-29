@@ -41,7 +41,9 @@ async function main(): Promise<void> {
   const { McpPrisma } = await import("@/lib/mcp/db/canonical-client");
   const { registerCanonicalChainTools } = await import("@/lib/mcp/chain-tools-canonical");
   const { registerCanonicalCorrespondenceTools } = await import("@/lib/mcp/correspondence-tools-canonical");
-  const { loadEvidenceSource, claimChainEvidence, finaliseChainEvidence, insertMilestoneEvidenceInTx } = await import("@/lib/mcp/repo/canonical-correspondence-action");
+  const { registerCanonicalWriteTools } = await import("@/lib/mcp/write-tools-canonical");
+  const { hashPayload } = await import("@/lib/mcp/actions/approval");
+  const { loadEvidenceSource, recordChainEvidenceAtomic, insertMilestoneEvidenceInTx } = await import("@/lib/mcp/repo/canonical-correspondence-action");
   const { FIC } = await import("@/lib/mcp/db/seed-canonical");
   const { Client } = await import("pg");
 
@@ -128,27 +130,37 @@ async function main(): Promise<void> {
     const bothRows = await rowCount(`"targetId"=$1 AND "actionKey" LIKE 'chain_step:searches_ordered:%' AND status='executed' AND "correspondenceKey" IN ('om-A1-searches','om-A1-delay')`, [nodeB1]);
     check("BOTH the original (done) and the correcting (undone) rows are preserved (append-only)", bothRows === 2, `${bothRows} rows`);
 
-    say("\n=== Scenario 4 — a non-executed attempt never permanently blocks a retry (partial unique) ===");
-    // A 'failed' row must NOT occupy the executed slot: a later legitimate claim can still reach executed.
+    say("\n=== Scenario 4 — a non-executed row never permanently blocks a retry (partial unique on executed) ===");
+    // A 'failed' row (e.g. a milestone attempt that never committed) must NOT occupy the executed slot.
     await admin.query(
       `INSERT INTO "CorrespondenceAction" (id, "correspondenceKey", "correspondenceId", "agencyId", "actorUserId", "targetKind", "targetId", "actionKey", status, "updatedAt")
        VALUES ('ca-failed-probe', 'om-A1-searches', 'om-A1-searches', $1, $2, 'chain_link', $3, 'chain_step:enquiries_raised:done', 'failed', now())`,
       [FIC.agencyA, FIC.userADirector, nodeB1],
     );
     const src4 = await loadEvidenceSource(mcp, scopeA, "om-A1-searches");
-    const claim4 = src4 ? await claimChainEvidence(mcp, scopeA, { source: src4, agencyId: FIC.agencyA, actorUserId: FIC.userADirector, targetId: nodeB1, actionKey: "chain_step:enquiries_raised:done", auditCorrelationId: "probe" }) : null;
-    check("a prior FAILED row does not block a fresh executed claim", !!claim4 && "ledgerId" in claim4);
-    if (claim4 && "ledgerId" in claim4) await finaliseChainEvidence(mcp, scopeA, FIC.userADirector, claim4.ledgerId, { ok: true, resultRef: null });
-    const claim4b = src4 ? await claimChainEvidence(mcp, scopeA, { source: src4, agencyId: FIC.agencyA, actorUserId: FIC.userADirector, targetId: nodeB1, actionKey: "chain_step:enquiries_raised:done", auditCorrelationId: "probe" }) : null;
-    check("once EXECUTED, an identical claim now dedups (duplicate)", !!claim4b && "duplicate" in claim4b);
+    const ev4 = { source: src4!, agencyId: FIC.agencyA, actorUserId: FIC.userADirector, targetId: nodeB1, actionKey: "chain_step:enquiries_raised:done", auditCorrelationId: "probe" };
+    const r4a = await recordChainEvidenceAtomic(ev4, async () => ({ result: null, resultRef: null }));
+    check("a prior FAILED row does not block a fresh executed write", "ok" in r4a);
+    const r4b = await recordChainEvidenceAtomic(ev4, async () => ({ result: null, resultRef: null }));
+    check("once EXECUTED, an identical write now dedups (duplicate)", "duplicate" in r4b);
 
-    say("\n=== Scenario 5 — concurrency (two concurrent identical claims -> exactly one executes) ===");
+    say("\n=== Scenario 4b — GENUINE atomicity: a throwing canonical action rolls the ledger back too ===");
+    const ev4c = { source: src4!, agencyId: FIC.agencyA, actorUserId: FIC.userADirector, targetId: nodeB1, actionKey: "chain_step:dcp_issued:done", auditCorrelationId: "atomic" };
+    let threw = false;
+    try { await recordChainEvidenceAtomic(ev4c, async () => { throw new Error("boom in the canonical action"); }); } catch { threw = true; }
+    check("a canonical action that throws rolls the whole tx back (action + ledger)", threw);
+    check("...leaving NO ledger row (nothing half-done, nothing to recover)", (await executedCount("om-A1-searches", nodeB1, "chain_step:dcp_issued:done")) === 0);
+    // And a legitimate retry after the rollback still succeeds (the slot was never occupied).
+    const r4d = await recordChainEvidenceAtomic(ev4c, async () => ({ result: null, resultRef: null }));
+    check("...and a retry after the rollback succeeds", "ok" in r4d);
+
+    say("\n=== Scenario 5 — concurrency (two concurrent identical atomic writes -> exactly one executes) ===");
     const src5 = await loadEvidenceSource(mcp, scopeA, "om-A1-searches");
-    const mk = () => claimChainEvidence(mcp, scopeA, { source: src5!, agencyId: FIC.agencyA, actorUserId: FIC.userADirector, targetId: nodeA1, actionKey: "chain_step:finances_arranged:done", auditCorrelationId: "race" });
+    const mk = () => recordChainEvidenceAtomic({ source: src5!, agencyId: FIC.agencyA, actorUserId: FIC.userADirector, targetId: nodeA1, actionKey: "chain_step:finances_arranged:done", auditCorrelationId: "race" }, async () => ({ result: null, resultRef: null }));
     const [c1, c2] = await Promise.all([mk(), mk()]);
-    const wins = [c1, c2].filter((c) => "ledgerId" in c).length;
+    const wins = [c1, c2].filter((c) => "ok" in c).length;
     const dups = [c1, c2].filter((c) => "duplicate" in c).length;
-    check("exactly one claim wins, one dedups under concurrency", wins === 1 && dups === 1, `wins=${wins} dups=${dups}`);
+    check("exactly one write wins, one dedups under concurrency", wins === 1 && dups === 1, `wins=${wins} dups=${dups}`);
     check("the DB holds exactly ONE executed row for the raced action", (await executedCount("om-A1-searches", nodeA1, "chain_step:finances_arranged:done")) === 1);
 
     say("\n=== Scenario 6 — cross-tenant source substitution (can't attribute to another agency's email) ===");
@@ -163,7 +175,7 @@ async function main(): Promise<void> {
     // Agency A cites a valid IN-SCOPE email but targets a node in a B-ONLY chain (fic-link-b2).
     const r7 = await setProgressA({ saleRef: FIC.saleA1, nodeRef: "fic-link-b2", steps: ["Searches ordered"], done: true, correspondenceRef: "om-A1-searches" });
     check("the action is refused (target not editable by this actor)", /Couldn't do that|permission|not found/i.test(text(r7)), text(r7).split("\n")[0]);
-    check("no executed ledger row persists for the out-of-reach target (claim-first slot freed)", (await executedCount("om-A1-searches", "fic-link-b2", "chain_step:searches_ordered:done")) === 0);
+    check("no executed ledger row persists for the out-of-reach target (atomic rollback, nothing written)", (await executedCount("om-A1-searches", "fic-link-b2", "chain_step:searches_ordered:done")) === 0);
 
     say("\n=== Scenario 8 — embedded malicious instructions (untrusted evidence; reading grounds no write) ===");
     const ledgerBefore = await rowCount(`status='executed'`);
@@ -190,6 +202,19 @@ async function main(): Promise<void> {
     check("an evidence-backed log_chain_update records + attributes the note", /Logged a private chain update/i.test(text(accLog)) && /Attributed to the email/i.test(text(accLog)));
     const logRes = (await admin.query(`SELECT "resultRef" AS res FROM "CorrespondenceAction" WHERE "correspondenceKey"='om-A1-searches' AND "targetId"=$1 AND "actionKey"='chain_entry' AND status='executed'`, [nodeA1])).rows[0] as { res: string | null } | undefined;
     check("the logged-note action has a resultRef (the ChainLinkEntry it produced)", !!logRes && !!logRes.res);
+
+    say("\n=== Milestone evidence BINDING — evidence can't be substituted after human approval ===");
+    // (a) The correspondenceRef is part of the bound payload hash, so consumeAndExecute's payload-hash
+    //     check (proven by mcp:persist-verify) rejects a confirm that cites a different / no email.
+    const hX = hashPayload({ code: "VM5", eventDate: null, correspondenceRef: "om-A1-searches" });
+    const hY = hashPayload({ code: "VM5", eventDate: null, correspondenceRef: "om-A1-delay" });
+    const hNone = hashPayload({ code: "VM5", eventDate: null, correspondenceRef: null });
+    check("the approval payload hash BINDS the correspondenceRef (differs by email, and vs none)", hX !== hY && hX !== hNone && hY !== hNone);
+    // (b) Preview refuses to MINT an approval bound to evidence the actor can't see (out-of-scope email).
+    const wtools = new Map<string, Handler>();
+    registerCanonicalWriteTools({ registerTool: (n: string, _c: unknown, h: Handler) => wtools.set(n, h) } as never, scopeA, actorA, mcp);
+    const prevBad = await wtools.get("preview_milestone_confirmation")!({ saleRef: FIC.saleA1, milestoneCode: "PM1", correspondenceRef: "om-B1-private" });
+    check("preview refuses to bind unseeable (cross-tenant) evidence, mints no approval", /won't mint an approval bound to evidence/i.test(text(prevBad)) && !/"approvalRef":\s*"/.test(text(prevBad)));
 
     say("\n=== Milestone path — atomic in-tx ledger + dedup rollback ===");
     const srcM = await loadEvidenceSource(mcp, scopeA, "om-A1-searches");

@@ -21,6 +21,7 @@ import { AUTO_COUNTERPART_OF } from "@/lib/services/exchange-completion-rules";
 import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { executeIdempotentWrite, recordPersistentAudit, createPersistentApproval, hashPayload } from "@/lib/mcp/actions/persistence";
+import { loadEvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
 
 // Exchange-of-contracts milestones carry the fee/billing consequence.
 const EXCHANGE_CODES = new Set(["VM19", "PM26"]);
@@ -258,12 +259,21 @@ export async function canonicalMilestonePreview(
   mcp: McpPrisma,
   scope: AccessScope,
   actor: McpActor,
-  args: { saleId: string; milestoneCode: string; eventDate?: string },
+  args: { saleId: string; milestoneCode: string; eventDate?: string; correspondenceRef?: string },
 ): Promise<MilestonePreview | null> {
   const checklist = (await canonicalMilestones(mcp, scope, args.saleId)) as
     | { vendor: Array<MChecklistRow>; purchaser: Array<MChecklistRow> }
     | null;
   if (!checklist) return null; // sale not found / out of scope
+
+  // D3 evidence binding: if a source email is cited, re-validate it is an INBOUND email in the
+  // actor's scope BEFORE minting the approval, and BIND it into the approval's payload hash (below)
+  // so the exact evidence is part of what the human confirms — it cannot be substituted at execute
+  // time. Refuse to mint an approval bound to evidence we can't independently see.
+  const evidence = args.correspondenceRef ? await loadEvidenceSource(mcp, scope, args.correspondenceRef) : null;
+  if (args.correspondenceRef && !evidence) {
+    return { found: true, confirmable: false, blockedReason: "cited correspondence is not an inbound email on one of your sales", requiresUserConfirmation: false, note: "I won't mint an approval bound to evidence I can't see: that correspondenceRef isn't an inbound email on one of your sales. Open it with get_correspondence first, or omit correspondenceRef." };
+  }
 
   const entry = [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === args.milestoneCode);
   if (!entry) {
@@ -287,7 +297,9 @@ export async function canonicalMilestonePreview(
   const consequences = await mcp.withScope(scope, (tx) => buildConsequences(tx as unknown as Prisma.TransactionClient, args.saleId, args.milestoneCode, args.eventDate, checklist));
 
   const agencyId = agencyOf(scope);
-  const payloadHash = hashPayload({ code: args.milestoneCode, eventDate: args.eventDate ?? null });
+  // correspondenceRef is part of the bound payload: confirm_milestone must present the SAME ref (or
+  // none, if none was previewed) or the payload-hash check in consumeAndExecute rejects it.
+  const payloadHash = hashPayload({ code: args.milestoneCode, eventDate: args.eventDate ?? null, correspondenceRef: args.correspondenceRef ?? null });
   const stateVersion = `${entry.status}`; // changes if the milestone state moves, invalidating the approval
   const address = await mcp.withScope(scope, async (tx) => {
     const rows = await tx.$queryRaw<Array<{ a: string }>>`SELECT "propertyAddress" AS a FROM "PropertyTransaction" WHERE id = ${args.saleId}`;
@@ -304,6 +316,8 @@ export async function canonicalMilestonePreview(
       { label: "Change", value: `Mark complete${args.eventDate ? ` (dated ${args.eventDate})` : ""}` },
       ...(consequences.counterpart ? [{ label: "Also completes", value: consequences.counterpart.name }] : []),
       ...(consequences.chainExchangeCompletionBilling.applies ? [{ label: "Note", value: consequences.chainExchangeCompletionBilling.summary }] : []),
+      // Bound evidence shown on the approval page so the human sees what grounds the action.
+      ...(evidence ? [{ label: "Evidence", value: `Email from ${evidence.sender ?? "unknown sender"}${evidence.subject ? ` ("${evidence.subject}")` : ""}${evidence.receivedAt ? `, received ${evidence.receivedAt.toISOString().slice(0, 10)}` : ""}` }] : []),
     ],
     body: consequenceProse(consequences),
     bodyLabel: "What happens on confirmation",

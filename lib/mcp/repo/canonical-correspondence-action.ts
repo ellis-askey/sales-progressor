@@ -13,11 +13,17 @@
 // canEditNodeIntel for chain; the confirm's scope + bound human approval for milestones) is enforced
 // by the calling tool, unchanged.
 //
-// ATOMICITY (req 3): the milestone path inserts the ledger row INSIDE the restricted confirm
-// transaction (same pattern as McpConfirmationEffect), so a committed confirmation ALWAYS has its
-// attribution and a rolled-back one has neither. The reversible / idempotent / no-external-effect
-// chain writes use a claim-first ledger (claim the executed slot, run the action, finalise) so the
-// SAME email cannot drive the SAME chain action twice and a failed action frees the slot for retry.
+// ATOMICITY (req 3) — GENUINE, not claim-first:
+//   • Milestone path: the ledger row is inserted INSIDE the restricted confirm transaction (the tx
+//     handed to consumeAndExecute's applyFn), co-committing with completeMilestone + the effect ledger.
+//   • Chain path: recordChainEvidenceAtomic runs the canonical chain service AND the ledger INSERT in
+//     ONE interactive app transaction (prisma.$transaction). The service accepts an injectable tx
+//     client (lib/services/chain-intel.ts), so both the canonical write and its attribution commit
+//     together or roll back together. There is NO separate claim/finalise step and therefore NO
+//     crash window: process death, DB/network failure, or a unique-conflict all roll back the WHOLE
+//     transaction (action + ledger), leaving nothing half-done and nothing to recover. A concurrent
+//     retry conflicts on the partial unique index and its whole transaction rolls back (the action is
+//     NOT re-applied); the caller reports a no-op.
 //
 // IDEMPOTENCY (req 1 + 3): a PARTIAL unique index on status='executed'
 // (correspondenceKey, agencyId, targetKind, targetId, actionKey) makes an identical executed action
@@ -25,6 +31,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 
@@ -80,43 +87,43 @@ export interface ChainEvidenceInput {
   auditCorrelationId: string;
 }
 
-// CLAIM-FIRST: insert the executed ledger row BEFORE running the (idempotent, reversible) chain
-// action, so the SAME email cannot drive the SAME action twice (confirmation 1). A duplicate (the
-// partial unique on executed rows) means this exact update from this exact email was already
-// recorded — the caller then skips the action (it was already done) and reports the no-op.
-export async function claimChainEvidence(mcp: McpPrisma, scope: AccessScope, input: ChainEvidenceInput): Promise<{ ledgerId: string } | { duplicate: true }> {
-  return mcp.withScopeAndActor(scope, input.actorUserId, async (tx) => {
-    const id = randomUUID();
-    const s = input.source;
-    try {
-      await tx.$executeRaw`
-        INSERT INTO "CorrespondenceAction"
-          (id, "correspondenceKey", "correspondenceId", "sourceSender", "sourceReceivedAt", "sourceSubject",
-           "agencyId", "actorUserId", "targetKind", "targetId", "actionKey", status, "auditCorrelationId", "createdAt", "updatedAt")
-        VALUES (${id}, ${s.correspondenceKey}, ${s.correspondenceId}, ${s.sender}, ${s.receivedAt}, ${s.subject},
-           ${input.agencyId}, ${input.actorUserId}, 'chain_link', ${input.targetId}, ${input.actionKey}, 'executed',
-           ${input.auditCorrelationId}, now(), now())`;
-      return { ledgerId: id };
-    } catch (err) {
-      if (isUnique(err)) return { duplicate: true };
-      throw err;
-    }
-  });
+// Insert the executed ledger row INSIDE an existing (app) transaction `tx`, co-committing with the
+// canonical chain write. A partial-unique conflict (the identical email already drove this exact
+// executed action) throws here and rolls the WHOLE transaction back — the action is not applied.
+async function insertChainEvidenceInTx(tx: Prisma.TransactionClient, input: ChainEvidenceInput, resultRef: string | null): Promise<void> {
+  const s = input.source;
+  await tx.$executeRaw`
+    INSERT INTO "CorrespondenceAction"
+      (id, "correspondenceKey", "correspondenceId", "sourceSender", "sourceReceivedAt", "sourceSubject",
+       "agencyId", "actorUserId", "targetKind", "targetId", "actionKey", status, "resultRef", "auditCorrelationId", "createdAt", "updatedAt")
+    VALUES (${randomUUID()}, ${s.correspondenceKey}, ${s.correspondenceId}, ${s.sender}, ${s.receivedAt}, ${s.subject},
+       ${input.agencyId}, ${input.actorUserId}, 'chain_link', ${input.targetId}, ${input.actionKey}, 'executed',
+       ${resultRef}, ${input.auditCorrelationId}, now(), now())`;
 }
 
-// Finalise a claimed chain ledger row: stamp the resultRef on success, or mark 'failed' so the
-// executed slot is freed (the partial unique is WHERE status='executed') and a later legitimate
-// attempt can proceed. Best-effort; a finalise hiccup never fails the already-committed action.
-export async function finaliseChainEvidence(mcp: McpPrisma, scope: AccessScope, actorUserId: string, ledgerId: string, outcome: { ok: true; resultRef?: string | null } | { ok: false }): Promise<void> {
-  await mcp
-    .withScopeAndActor(scope, actorUserId, async (tx) => {
-      if (outcome.ok) {
-        await tx.$executeRaw`UPDATE "CorrespondenceAction" SET "resultRef" = ${outcome.resultRef ?? null}, "updatedAt" = now() WHERE id = ${ledgerId}`;
-      } else {
-        await tx.$executeRaw`UPDATE "CorrespondenceAction" SET status = 'failed', "updatedAt" = now() WHERE id = ${ledgerId}`;
-      }
-    })
-    .catch(() => {});
+// GENUINELY ATOMIC: run the canonical chain action AND write its attribution ledger row in ONE
+// interactive app transaction (both commit, or both roll back). `runCanonical` receives the tx and
+// MUST perform the canonical write through it (the chain services take an injectable db client), and
+// returns the canonical result + the created record id for resultRef. A partial-unique conflict (the
+// identical email already drove this exact executed action) rolls the entire transaction back — the
+// action is NOT re-applied — and is reported as { duplicate:true }. No separate claim means no crash
+// window and nothing to recover: any mid-transaction failure (process death, DB/network, conflict)
+// leaves neither the action nor the ledger row.
+export async function recordChainEvidenceAtomic<T>(
+  input: ChainEvidenceInput,
+  runCanonical: (tx: Prisma.TransactionClient) => Promise<{ result: T; resultRef: string | null }>,
+): Promise<{ ok: true; result: T } | { duplicate: true }> {
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const r = await runCanonical(tx);
+      await insertChainEvidenceInTx(tx, input, r.resultRef);
+      return r.result;
+    });
+    return { ok: true, result };
+  } catch (err) {
+    if (isUnique(err)) return { duplicate: true };
+    throw err;
+  }
 }
 
 export interface MilestoneEvidenceInput {

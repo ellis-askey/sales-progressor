@@ -9,7 +9,14 @@
 // resolution) is identical to the original, so non-MCP users experience no functional change.
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
+
+// An injectable DB handle so a caller can run a write service INSIDE an interactive transaction
+// (genuine atomicity with a co-committed row, e.g. the MCP evidence ledger). Defaults to the module
+// `prisma` client, so every existing caller (the UI server actions) is byte-for-byte unchanged. A
+// full PrismaClient is assignable to Prisma.TransactionClient (it has all the delegate methods).
+type TxClient = Prisma.TransactionClient;
 import { scopeOwnershipWhere, scopeTransactionWhere } from "@/lib/security/access-scope";
 import { canEditNodeIntel, noteSideKey, agencySideKey, type IntelViewer, type ChainNodeOwnership, type ChainNodeIntelInput } from "@/lib/chain/intel";
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS, checkInConfirmationLine, checkInUnconfirmationLine, checkInReadyConfirmationLine, checkInRevertReadyLine } from "@/lib/chain/check-in-steps";
@@ -62,8 +69,8 @@ async function requireChainNodeEditSvc(actor: ChainActor, linkId: string) {
 // Looser own-side-OR-in-chain guard + side-key (= the inline guard in addChainEntryAction /
 // toggleChainStepAction / resolveChainNodeSideScope). Returns the resolved sideKey + whether the
 // caller is the node's own side (used for the Activity mirror target).
-async function resolveNodeWriteScope(actor: ChainActor, linkId: string, contextTransactionId?: string) {
-  const link = await prisma.chainLink.findUnique({
+async function resolveNodeWriteScope(actor: ChainActor, linkId: string, contextTransactionId?: string, db: TxClient = prisma) {
+  const link = await db.chainLink.findUnique({
     where: { id: linkId },
     select: { id: true, chainId: true, transactionId: true, createdByUserId: true, createdBy: { select: { agencyId: true } }, transaction: { select: { agencyId: true, assignedUserId: true, agentUserId: true, progressionBusinessId: true } } },
   });
@@ -78,12 +85,12 @@ async function resolveNodeWriteScope(actor: ChainActor, linkId: string, contextT
     txProgressionBusinessId: link.transaction?.progressionBusinessId ?? null,
   });
   if (!ownSide) {
-    const inChain = await prisma.propertyTransaction.findFirst({ where: { AND: [scopeTransactionWhere(actor.scope), { chainLink: { chainId: link.chainId } }] }, select: { id: true } });
+    const inChain = await db.propertyTransaction.findFirst({ where: { AND: [scopeTransactionWhere(actor.scope), { chainLink: { chainId: link.chainId } }] }, select: { id: true } });
     if (!inChain) throw new Error("You don't have permission to update this chain node.");
   }
   let contextTx: { id: string; agencyId: string } | null = null;
   if (contextTransactionId) {
-    contextTx = await prisma.propertyTransaction.findFirst({ where: scopeOwnershipWhere(actor.scope, contextTransactionId), select: { id: true, agencyId: true } });
+    contextTx = await db.propertyTransaction.findFirst({ where: scopeOwnershipWhere(actor.scope, contextTransactionId), select: { id: true, agencyId: true } });
   }
   const sideKey = contextTx ? agencySideKey(contextTx.agencyId) : ownSide && link.transaction?.agencyId ? agencySideKey(link.transaction.agencyId) : noteSideKey(viewerOf(actor));
   return { link, ownSide, contextTx, sideKey };
@@ -104,12 +111,12 @@ export async function saveChainIntelSvc(actor: ChainActor, linkId: string, input
 
 // B, add a dated chase-log entry (the free-text "spoke to the agent" log). Mirrors to the working
 // file's Activity tab exactly as the native action does.
-export async function addChainEntrySvc(actor: ChainActor, linkId: string, body: string, contextTransactionId?: string): Promise<{ id: string; body: string; authorName: string | null; createdAt: string }> {
-  const { link, ownSide, contextTx, sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId);
+export async function addChainEntrySvc(actor: ChainActor, linkId: string, body: string, contextTransactionId?: string, db: TxClient = prisma): Promise<{ id: string; body: string; authorName: string | null; createdAt: string }> {
+  const { link, ownSide, contextTx, sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId, db);
   const text = body.trim();
   if (!text) throw new Error("Entry can't be empty.");
   if (text.length > 4000) throw new Error("That entry is too long.");
-  const entry = await prisma.chainLinkEntry.create({
+  const entry = await db.chainLinkEntry.create({
     data: { chainLinkId: linkId, body: text, authorId: actor.userId, authorName: actor.userName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId },
     select: { id: true, body: true, authorName: true, createdAt: true },
   });
@@ -117,63 +124,63 @@ export async function addChainEntrySvc(actor: ChainActor, linkId: string, body: 
   if (!activityTxId && ownSide) activityTxId = link.transactionId;
   if (activityTxId) {
     const preview = text.length > 140 ? `${text.slice(0, 140)}…` : text;
-    await prisma.outboundMessage.create({ data: { transactionId: activityTxId, type: "internal_note", contactIds: [], content: `Chain update recorded: ${preview}`, createdById: actor.userId } });
+    await db.outboundMessage.create({ data: { transactionId: activityTxId, type: "internal_note", contactIds: [], content: `Chain update recorded: ${preview}`, createdById: actor.userId } });
   }
   return { id: entry.id, body: entry.body, authorName: entry.authorName, createdAt: entry.createdAt.toISOString() };
 }
 
 // C, toggle one nine-step mark; logs a confirmation/reversal line; sets/clears readiness at all-nine.
-export async function toggleChainStepSvc(actor: ChainActor, linkId: string, stepKey: string, done: boolean, contextTransactionId?: string): Promise<{ steps: string[]; entry: { at: string; body: string; authorName: string | null } | null }> {
+export async function toggleChainStepSvc(actor: ChainActor, linkId: string, stepKey: string, done: boolean, contextTransactionId?: string, db: TxClient = prisma): Promise<{ steps: string[]; entry: { at: string; body: string; authorName: string | null } | null }> {
   if (!CHECK_IN_STEP_KEYS.has(stepKey)) throw new Error("Unknown step.");
-  const { sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId);
-  const link = await prisma.chainLink.findUnique({ where: { id: linkId }, select: { exchangeReadyConfirmedAt: true, stubAgencyName: true, claimedBy: { select: { firmName: true } } } });
+  const { sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId, db);
+  const link = await db.chainLink.findUnique({ where: { id: linkId }, select: { exchangeReadyConfirmedAt: true, stubAgencyName: true, claimedBy: { select: { firmName: true } } } });
   const authorName = actor.userName;
   let entry: { at: string; body: string; authorName: string | null } | null = null;
   if (done) {
-    await prisma.chainNodeStepMark.upsert({ where: { chainLinkId_sideKey_stepKey: { chainLinkId: linkId, sideKey, stepKey } }, create: { chainLinkId: linkId, sideKey, stepKey, markedById: actor.userId, markedByName: actor.userName }, update: {} });
+    await db.chainNodeStepMark.upsert({ where: { chainLinkId_sideKey_stepKey: { chainLinkId: linkId, sideKey, stepKey } }, create: { chainLinkId: linkId, sideKey, stepKey, markedById: actor.userId, markedByName: actor.userName }, update: {} });
     const agencyName = link?.claimedBy?.firmName ?? link?.stubAgencyName ?? null;
-    const created = await prisma.chainLinkEntry.create({ data: { chainLinkId: linkId, body: checkInConfirmationLine(stepKey, actor.userName ?? "Your team", agencyName), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { body: true, createdAt: true } });
+    const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: checkInConfirmationLine(stepKey, actor.userName ?? "Your team", agencyName), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { body: true, createdAt: true } });
     entry = { at: created.createdAt.toISOString(), body: created.body, authorName };
   } else {
-    await prisma.chainNodeStepMark.deleteMany({ where: { chainLinkId: linkId, sideKey, stepKey } });
-    const created = await prisma.chainLinkEntry.create({ data: { chainLinkId: linkId, body: checkInUnconfirmationLine(stepKey, actor.userName ?? "Your team"), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { body: true, createdAt: true } });
+    await db.chainNodeStepMark.deleteMany({ where: { chainLinkId: linkId, sideKey, stepKey } });
+    const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: checkInUnconfirmationLine(stepKey, actor.userName ?? "Your team"), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { body: true, createdAt: true } });
     entry = { at: created.createdAt.toISOString(), body: created.body, authorName };
   }
-  const marks = await prisma.chainNodeStepMark.findMany({ where: { chainLinkId: linkId, sideKey }, select: { stepKey: true } });
+  const marks = await db.chainNodeStepMark.findMany({ where: { chainLinkId: linkId, sideKey }, select: { stepKey: true } });
   const steps = marks.map((m) => m.stepKey);
   const allIn = steps.length === CHECK_IN_STEPS.length;
   if (allIn && !link?.exchangeReadyConfirmedAt) {
-    await prisma.chainLink.update({ where: { id: linkId }, data: { exchangeReadyConfirmedAt: new Date(), exchangeReadyConfirmedById: actor.userId } });
+    await db.chainLink.update({ where: { id: linkId }, data: { exchangeReadyConfirmedAt: new Date(), exchangeReadyConfirmedById: actor.userId } });
   } else if (!allIn && link?.exchangeReadyConfirmedAt) {
-    await prisma.chainLink.update({ where: { id: linkId }, data: { exchangeReadyConfirmedAt: null, exchangeReadyConfirmedById: null } });
+    await db.chainLink.update({ where: { id: linkId }, data: { exchangeReadyConfirmedAt: null, exchangeReadyConfirmedById: null } });
   }
   return { steps, entry };
 }
 
 // D, bulk confirm-ready / undo.
-export async function setChainExchangeReadySvc(actor: ChainActor, linkId: string, ready: boolean, priorSteps: string[] | null, contextTransactionId?: string): Promise<{ steps: string[]; entry: { id: string; at: string; body: string; authorName: string | null } | null }> {
+export async function setChainExchangeReadySvc(actor: ChainActor, linkId: string, ready: boolean, priorSteps: string[] | null, contextTransactionId?: string, db: TxClient = prisma): Promise<{ steps: string[]; entry: { id: string; at: string; body: string; authorName: string | null } | null }> {
   if (priorSteps) { for (const k of priorSteps) if (!CHECK_IN_STEP_KEYS.has(k)) throw new Error("Unknown step."); }
-  const { sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId);
-  const link = await prisma.chainLink.findUnique({ where: { id: linkId }, select: { stubAgencyName: true, claimedBy: { select: { firmName: true } } } });
+  const { sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId, db);
+  const link = await db.chainLink.findUnique({ where: { id: linkId }, select: { stubAgencyName: true, claimedBy: { select: { firmName: true } } } });
   const desired = ready ? CHECK_IN_STEPS.map((s) => s.key) : (priorSteps ?? []);
   const desiredSet = new Set(desired);
-  const current = await prisma.chainNodeStepMark.findMany({ where: { chainLinkId: linkId, sideKey }, select: { stepKey: true } });
+  const current = await db.chainNodeStepMark.findMany({ where: { chainLinkId: linkId, sideKey }, select: { stepKey: true } });
   const currentSet = new Set(current.map((m) => m.stepKey));
   const toAdd = desired.filter((k) => !currentSet.has(k));
   const toRemove = [...currentSet].filter((k) => !desiredSet.has(k));
   for (const stepKey of toAdd) {
-    await prisma.chainNodeStepMark.upsert({ where: { chainLinkId_sideKey_stepKey: { chainLinkId: linkId, sideKey, stepKey } }, create: { chainLinkId: linkId, sideKey, stepKey, markedById: actor.userId, markedByName: actor.userName }, update: {} });
+    await db.chainNodeStepMark.upsert({ where: { chainLinkId_sideKey_stepKey: { chainLinkId: linkId, sideKey, stepKey } }, create: { chainLinkId: linkId, sideKey, stepKey, markedById: actor.userId, markedByName: actor.userName }, update: {} });
   }
-  if (toRemove.length) await prisma.chainNodeStepMark.deleteMany({ where: { chainLinkId: linkId, sideKey, stepKey: { in: toRemove } } });
+  if (toRemove.length) await db.chainNodeStepMark.deleteMany({ where: { chainLinkId: linkId, sideKey, stepKey: { in: toRemove } } });
   const allIn = desired.length === CHECK_IN_STEPS.length;
   if (allIn) {
-    await prisma.chainLink.update({ where: { id: linkId }, data: { exchangeReadyConfirmedAt: new Date(), exchangeReadyConfirmedById: actor.userId } });
+    await db.chainLink.update({ where: { id: linkId }, data: { exchangeReadyConfirmedAt: new Date(), exchangeReadyConfirmedById: actor.userId } });
   } else {
-    await prisma.chainLink.updateMany({ where: { id: linkId, exchangeReadyConfirmedAt: { not: null } }, data: { exchangeReadyConfirmedAt: null, exchangeReadyConfirmedById: null } });
+    await db.chainLink.updateMany({ where: { id: linkId, exchangeReadyConfirmedAt: { not: null } }, data: { exchangeReadyConfirmedAt: null, exchangeReadyConfirmedById: null } });
   }
   const authorName = actor.userName;
   const agencyName = link?.claimedBy?.firmName ?? link?.stubAgencyName ?? null;
-  const created = await prisma.chainLinkEntry.create({ data: { chainLinkId: linkId, body: ready ? checkInReadyConfirmationLine(actor.userName ?? "Your team", agencyName) : checkInRevertReadyLine(actor.userName ?? "Your team"), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { id: true, body: true, createdAt: true } });
+  const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: ready ? checkInReadyConfirmationLine(actor.userName ?? "Your team", agencyName) : checkInRevertReadyLine(actor.userName ?? "Your team"), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { id: true, body: true, createdAt: true } });
   return { steps: desired, entry: { id: created.id, at: created.createdAt.toISOString(), body: created.body, authorName } };
 }
 

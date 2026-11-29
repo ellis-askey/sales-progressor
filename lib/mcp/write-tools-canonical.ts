@@ -134,11 +134,11 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
     "preview_milestone_confirmation",
     {
       title: "Preview a milestone confirmation",
-      description: "Show the real consequences of confirming a milestone, WITHOUT changing anything. Grounded in the canonical rules: the step being confirmed, the matching step on the other side (if any), which next steps become available, the reminder/chase that will be completed or cancelled, which clients will be notified (and who won't, and why), the client-portal effect, and any exchange/completion/billing effect. Each is marked guaranteed, conditional or not-yet-determinable. If confirmable, mints a bound, persistent approval requiring the user's independent confirmation.",
-      inputSchema: { ...saleRef, milestoneCode: z.string().min(1).describe("e.g. VM12 / PM20"), eventDate: z.string().optional() },
+      description: "Show the real consequences of confirming a milestone, WITHOUT changing anything. Grounded in the canonical rules: the step being confirmed, the matching step on the other side (if any), which next steps become available, the reminder/chase that will be completed or cancelled, which clients will be notified (and who won't, and why), the client-portal effect, and any exchange/completion/billing effect. Each is marked guaranteed, conditional or not-yet-determinable. If confirmable, mints a bound, persistent approval requiring the user's independent confirmation. Optionally pass correspondenceRef (from search_inbound_correspondence) to base this on an inbound email; the evidence is shown on the approval page and BOUND into the approval, so confirm_milestone must cite the same email and it cannot be swapped after the human approves.",
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1).describe("e.g. VM12 / PM20"), eventDate: z.string().optional(), correspondenceRef: z.string().optional().describe("The source inbound email this confirmation is based on (from search_inbound_correspondence)") },
     },
     async (a) => {
-      const p = await canonicalMilestonePreview(mcp, scope, actor, { saleId: String(a.saleRef), milestoneCode: String(a.milestoneCode), eventDate: a.eventDate ? String(a.eventDate) : undefined });
+      const p = await canonicalMilestonePreview(mcp, scope, actor, { saleId: String(a.saleRef), milestoneCode: String(a.milestoneCode), eventDate: a.eventDate ? String(a.eventDate) : undefined, correspondenceRef: a.correspondenceRef ? String(a.correspondenceRef) : undefined });
       if (!p) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
       const url = p.approvalRef ? approvalUrl(p.approvalRef) : null;
       const note = url
@@ -178,7 +178,11 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
       if (a.correspondenceRef && !evidence) {
         return out(`I won't attribute this confirmation to evidence I can't see: that correspondenceRef isn't an inbound email on one of your sales. Nothing was confirmed — open it with get_correspondence first, or omit correspondenceRef.`, { executed: false });
       }
-      const binding = { action: "confirm_milestone", agencyId, saleId, payloadHash: hashPayload({ code, eventDate: eventDate ?? null }), stateVersion: entry.status };
+      // The correspondenceRef is part of the bound payload (it was hashed into the approval at preview
+      // time), so a confirm that cites a DIFFERENT email — or omits one when the approval bound one, or
+      // vice versa — fails the payload-hash check in consumeAndExecute. Evidence cannot be substituted
+      // after human approval.
+      const binding = { action: "confirm_milestone", agencyId, saleId, payloadHash: hashPayload({ code, eventDate: eventDate ?? null, correspondenceRef: a.correspondenceRef ? String(a.correspondenceRef) : null }), stateVersion: entry.status };
       // Resolve the confirmer's REAL display name through the restricted own-row read
       // (the same identity read used per request; no extra grant), so the canonical
       // confirmation records the actual person — matching a UI confirm — rather than

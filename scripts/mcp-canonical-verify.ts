@@ -60,8 +60,8 @@ async function main(): Promise<void> {
 
     say("\n=== Canonical reads (real PropertyTransaction via tsp_mcp) ===");
     const readerA = new CanonicalSaleReader(mcp, scopeAgencyA);
-    const listA = (await readerA.listSales()) as Array<{ saleRef: string }>;
-    const refsA = listA.map((r) => r.saleRef);
+    const listA = (await readerA.listSales()) as { sales: Array<{ saleRef: string }> };
+    const refsA = listA.sales.map((r) => r.saleRef);
     check("Agency A sees A1 + A2", refsA.includes(FIC.saleA1) && refsA.includes(FIC.saleA2), refsA.join(","));
     check("Agency A does NOT see B1 / B2 (DB-enforced isolation)", !refsA.includes(FIC.saleB1) && !refsA.includes(FIC.saleB2));
     const a1 = (await readerA.getSale(FIC.saleA1)) as { address: string } | null;
@@ -70,8 +70,8 @@ async function main(): Promise<void> {
     check("Agency A getSale(B1) is null (not-found == forbidden, DB-refused)", b1ViaA === null);
 
     const readerAssigned = new CanonicalSaleReader(mcp, scopeAssigned);
-    const listAssigned = (await readerAssigned.listSales()) as Array<{ saleRef: string }>;
-    const refsAssigned = listAssigned.map((r) => r.saleRef);
+    const listAssigned = (await readerAssigned.listSales()) as { sales: Array<{ saleRef: string }> };
+    const refsAssigned = listAssigned.sales.map((r) => r.saleRef);
     check("Assigned progressor sees ONLY A1 (no A2/B1)", refsAssigned.length === 1 && refsAssigned[0] === FIC.saleA1, refsAssigned.join(","));
 
     say("\n=== Shared chain: permitted shared fields only, never the private file ===");
@@ -186,8 +186,19 @@ async function main(): Promise<void> {
     const tasksRead = (await readerA.getTasks(FIC.saleA1)) as { tasks: Array<{ kind: string }> };
     check("get_sale_tasks now surfaces the manual task", tasksRead.tasks.some((t) => t.kind === "task"));
 
-    const preview = await canonicalMilestonePreview(mcp, scopeAgencyA, actorA, { saleId: FIC.saleA1, milestoneCode: "PM5" });
-    check("milestone preview is grounded + marks unestablished consequences", !!preview && preview.found && preview.canonicalExecutionEnabled === false && /not yet precisely established/.test(preview.consequences!.tasksRemindersChase));
+    const preview = (await canonicalMilestonePreview(mcp, scopeAgencyA, actorA, { saleId: FIC.saleA1, milestoneCode: "PM5" })) as
+      | { found: boolean; confirmable: boolean; blockedReason?: string; consequences?: { unlocks: Array<{ certainty: string }>; portal: string }; note: string }
+      | null;
+    // Grounded + HONEST: a confirmable preview carries real consequences whose unlocks each carry a
+    // certainty tag (guaranteed / conditional / undetermined) — nothing uncertain stated as fact; a
+    // non-confirmable one gives a real blockedReason. (Updated from the removed canonicalExecutionEnabled
+    // / tasksRemindersChase shape — the current preview shape is MilestoneConsequences.)
+    check(
+      "milestone preview is grounded + honestly tags unestablished consequences",
+      !!preview && preview.found && (preview.confirmable
+        ? !!preview.consequences && Array.isArray(preview.consequences.unlocks) && preview.consequences.unlocks.every((u) => typeof u.certainty === "string") && typeof preview.consequences.portal === "string"
+        : typeof preview.blockedReason === "string"),
+    );
     if (preview?.confirmable) {
       const appr = (await admin.query(`SELECT count(*)::int AS n FROM "McpApproval" WHERE sale_id=$1 AND action='confirm_milestone'`, [FIC.saleA1])).rows[0].n;
       check("a confirmable preview mints a persistent approval", !!preview.approvalRef && appr >= 1);
