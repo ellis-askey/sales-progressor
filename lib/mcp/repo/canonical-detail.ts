@@ -15,24 +15,39 @@ import type { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { computeAutoNrCodes } from "@/lib/milestone-auto-nr";
-import { DIRECT_PREREQUISITES } from "@/lib/milestone-prerequisites";
+import { DIRECT_PREREQUISITES, RETIRED_ENQUIRY_CODES } from "@/lib/milestone-prerequisites";
+import { fmtCurrencyPence } from "@/lib/utils";
+import {
+  resolveDisplayStages,
+  currentBoardStage,
+  DISPLAY_STAGES,
+  type PurchaseTypeForStages,
+  type MilestoneRowForStages,
+} from "@/lib/milestones/display-stages";
 
 // Resolve the sale under scope; null => not-found / out of scope (RLS-enforced).
 async function readTx(tx: Prisma.TransactionClient, ref: string) {
-  const rows = await tx.$queryRaw<Array<{ id: string; tenure: string | null; purchaseType: string | null; hasManagementPack: boolean; isSharedOwnership: boolean; propertyAddress: string }>>`
-    SELECT id, tenure, "purchaseType", "hasManagementPack", "isSharedOwnership", "propertyAddress"
+  const rows = await tx.$queryRaw<Array<{ id: string; tenure: string | null; purchaseType: string | null; hasManagementPack: boolean; isSharedOwnership: boolean; propertyAddress: string; status: string; purchasePrice: number | null; updatedAt: Date }>>`
+    SELECT id, tenure, "purchaseType", "hasManagementPack", "isSharedOwnership", "propertyAddress", status, "purchasePrice", "updatedAt"
     FROM "PropertyTransaction" WHERE id = ${ref}`;
   return rows[0] ?? null;
 }
+
+// Human stage name for a DisplayStageKey (reuses the board's own labels).
+const STAGE_NAME = new Map(DISPLAY_STAGES.map((s) => [s.key, s.name]));
 
 export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, ref: string) {
   return mcp.withScope(scope, async (tx) => {
     const t = await readTx(tx, ref);
     if (!t) return null;
-    const defs = await tx.milestoneDefinition.findMany({
+    // Filter out the RETIRED enquiry codes (PM15-19, VM11-15) exactly as the real
+    // milestone engine does (lib/services/milestones.ts), so the MCP checklist matches
+    // the definition set the app shows — those codes have no completion row and are not
+    // keys in DIRECT_PREREQUISITES, so without this they'd surface as spurious steps.
+    const defs = (await tx.milestoneDefinition.findMany({
       select: { id: true, code: true, name: true, side: true, blocksExchange: true, predecessorCode: true, orderIndex: true },
       orderBy: { orderIndex: "asc" },
-    });
+    })).filter((d) => !RETIRED_ENQUIRY_CODES.has(d.code));
     const completions = await tx.milestoneCompletion.findMany({
       where: { transactionId: ref },
       select: { milestoneDefinitionId: true, state: true, completedAt: true },
@@ -48,15 +63,24 @@ export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, re
       const c = byDef.get(d.id);
       let status: string;
       let notRequiredReason: string | undefined;
-      if (nr.has(d.code)) {
+      // The PERSISTED completion row is authoritative (matches the app, which trusts
+      // completion.state at read time and never overlays a read-time verdict). Only a
+      // code with NO row gets the derived auto-NR / prerequisite treatment. This is what
+      // keeps status consistent with completedAt: a recorded 'complete' row shows
+      // complete WITH its date (never "not_required" with a completion date), and a
+      // persisted 'locked'/'not_required' is shown as recorded, not silently recomputed.
+      if (c) {
+        status = c.state; // the real persisted (recorded) state
+        if (c.state === "not_required") notRequiredReason = "Marked not required";
+      } else if (nr.has(d.code)) {
         status = "not_required";
-        notRequiredReason = "Not applicable for this transaction type";
-      } else if (c) {
-        status = c.state; // the real persisted state
+        notRequiredReason = "Not applicable for this transaction type (derived — no recorded completion)";
       } else {
         const prereqs = DIRECT_PREREQUISITES[d.code] ?? [];
         status = prereqs.every((p) => completeSet.has(p)) ? "available" : "locked";
       }
+      // completedAt comes straight from the persisted row (null for an auto-NR / derived
+      // code), so it can never contradict the status.
       const completedAt = c?.completedAt ?? null;
       return {
         code: d.code,
@@ -79,17 +103,26 @@ export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, re
   });
 }
 
-export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref: string, limit: number) {
+// Bounded, cursor-paginated activity. `limit` is clamped to [1, MAX_ACTIVITY]; `cursor`
+// (an ISO timestamp from a previous page's nextCursor) pages strictly older items, so the
+// whole history is reachable in bounded pages rather than capped at a fixed newest-N.
+const MAX_ACTIVITY = 100;
+export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref: string, limit: number, cursor?: string | null) {
   return mcp.withScope(scope, async (tx) => {
     const t = await readTx(tx, ref);
     if (!t) return null;
+    const take = Math.min(Math.max(Math.trunc(limit) || 1, 1), MAX_ACTIVITY);
+    const before = cursor ? new Date(cursor) : null;
+    const olderThan = before && !isNaN(before.getTime()) ? { createdAt: { lt: before } } : {};
+    // Fetch take+1 from EACH source so the merged page is complete and we can tell whether
+    // more exist (for the cursor) without an unbounded scan.
     const [notes, messages] = await Promise.all([
-      tx.transactionNote.findMany({ where: { transactionId: ref }, select: { id: true, content: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 40 }),
+      tx.transactionNote.findMany({ where: { transactionId: ref, ...olderThan }, select: { id: true, content: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: take + 1 }),
       // The canonical correspondence table carries BOTH directions (CommType =
       // internal_note | outbound | inbound); reading it unfiltered + projecting the
       // direction gives complete authorised inbound AND outbound correspondence, not
       // only sent mail. internal_note rows are the logActivity mirror → surfaced as notes.
-      tx.outboundMessage.findMany({ where: { transactionId: ref }, select: { id: true, subject: true, recipientName: true, content: true, createdAt: true, type: true, method: true, sentAt: true, deliveredAt: true, openedAt: true, failedAt: true, failureReason: true }, orderBy: { createdAt: "desc" }, take: 40 }),
+      tx.outboundMessage.findMany({ where: { transactionId: ref, ...olderThan }, select: { id: true, subject: true, recipientName: true, content: true, createdAt: true, type: true, method: true, sentAt: true, deliveredAt: true, openedAt: true, failedAt: true, failureReason: true }, orderBy: { createdAt: "desc" }, take: take + 1 }),
     ]);
     // Per-item delivery state for OUTBOUND correspondence (defect #4). Truthful,
     // RECORDED-vs-VERIFIED: delivered/opened = externally CONFIRMED (webhook); sent =
@@ -122,7 +155,16 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
             },
       ),
     ].sort((a, b) => (a.at < b.at ? 1 : -1));
-    return { showing: Math.min(limit, items.length), total: items.length, items: items.slice(0, limit), note: "Inbound + outbound correspondence and notes. Each OUTBOUND item carries delivery.state — delivered/opened = externally CONFIRMED (verified:true); sent = ACCEPTED by the mail system but NOT confirmed delivered (verified:false); failed = bounced/blocked; unknown = no signal yet. A recorded or 'sent' item is NOT proof the client received it." };
+    const page = items.slice(0, take);
+    const hasMore = items.length > take;
+    const nextCursor = hasMore && page.length > 0 ? page[page.length - 1].at : null;
+    return {
+      showing: page.length,
+      hasMore,
+      nextCursor,
+      items: page,
+      note: "Inbound + outbound correspondence and notes, newest first. More may exist: if hasMore is true, call again with cursor=nextCursor to page older items. Each OUTBOUND item carries delivery.state — delivered/opened = externally CONFIRMED (verified:true); sent = ACCEPTED by the mail system but NOT confirmed delivered (verified:false); failed = bounced/blocked; unknown = no signal yet. A recorded or 'sent' item is NOT proof the client received it.",
+    };
   });
 }
 
@@ -130,19 +172,31 @@ export async function canonicalTasks(mcp: McpPrisma, scope: AccessScope, ref: st
   return mcp.withScope(scope, async (tx) => {
     const t = await readTx(tx, ref);
     if (!t) return null;
+    // Chase + reminder rows carry their human-readable rule name/description and the
+    // target milestone via reminderLog -> reminderRule (defect: engine chases have no
+    // free-text `notes`, so previously they surfaced with no description or milestone
+    // context). The join is null-safe: if the rule isn't readable the entry degrades to
+    // its notes, never an error.
+    const ruleSelect = { select: { name: true, description: true, targetMilestoneCode: true } } as const;
     const [chases, reminders, manual] = await Promise.all([
-      tx.chaseTask.findMany({ where: { transactionId: ref }, select: { id: true, dueDate: true, status: true, chaseCount: true, lastChasedAt: true, notes: true }, orderBy: { dueDate: "asc" } }),
-      tx.reminderLog.findMany({ where: { transactionId: ref }, select: { id: true, nextDueDate: true, status: true }, orderBy: { nextDueDate: "asc" } }),
+      tx.chaseTask.findMany({ where: { transactionId: ref }, select: { id: true, dueDate: true, status: true, chaseCount: true, lastChasedAt: true, notes: true, reminderLog: { select: { reminderRule: ruleSelect } } }, orderBy: { dueDate: "asc" } }),
+      tx.reminderLog.findMany({ where: { transactionId: ref }, select: { id: true, nextDueDate: true, status: true, reminderRule: ruleSelect }, orderBy: { nextDueDate: "asc" } }),
       tx.manualTask.findMany({ where: { transactionId: ref }, select: { id: true, title: true, dueDate: true, status: true, notes: true }, orderBy: { createdAt: "desc" } }),
     ]);
     const tasks = [
-      ...manual.map((m) => ({ id: m.id, kind: "task" as const, title: m.title, dueDate: m.dueDate?.toISOString().slice(0, 10) ?? null, status: m.status, summary: m.notes ?? null })),
-      ...chases.map((c) => ({ id: c.id, kind: "chase" as const, dueDate: c.dueDate.toISOString().slice(0, 10), status: c.status, chaseCount: c.chaseCount, lastChasedAt: c.lastChasedAt?.toISOString() ?? null, summary: c.notes ?? null })),
-      ...reminders.map((r) => ({ id: r.id, kind: "reminder" as const, dueDate: r.nextDueDate.toISOString().slice(0, 10), status: r.status })),
+      ...manual.map((m) => ({ id: m.id, kind: "task" as const, title: m.title, dueDate: m.dueDate?.toISOString().slice(0, 10) ?? null, status: m.status, summary: m.notes ?? null, milestoneCode: null as string | null })),
+      ...chases.map((c) => {
+        const rule = c.reminderLog?.reminderRule;
+        return { id: c.id, kind: "chase" as const, dueDate: c.dueDate.toISOString().slice(0, 10), status: c.status, chaseCount: c.chaseCount, lastChasedAt: c.lastChasedAt?.toISOString() ?? null, summary: rule?.description ?? rule?.name ?? c.notes ?? null, milestoneCode: rule?.targetMilestoneCode ?? null };
+      }),
+      ...reminders.map((r) => {
+        const rule = r.reminderRule;
+        return { id: r.id, kind: "reminder" as const, dueDate: r.nextDueDate.toISOString().slice(0, 10), status: r.status, summary: rule?.description ?? rule?.name ?? null, milestoneCode: rule?.targetMilestoneCode ?? null };
+      }),
     ];
     const CLOSED = new Set(["completed", "cancelled", "inactive", "done", "resolved"]);
     const open = tasks.filter((t2) => !CLOSED.has(String(t2.status))).length;
-    return { count: tasks.length, open, tasks, coverage: "manual tasks + chase tasks + reminders" };
+    return { count: tasks.length, open, tasks, coverage: "manual tasks + chase tasks + reminders; chase/reminder description + milestoneCode come from the reminder rule" };
   });
 }
 
@@ -191,14 +245,112 @@ export async function canonicalChain(mcp: McpPrisma, scope: AccessScope, ref: st
     const byDef = new Map(completions.map((c) => [c.milestoneDefinitionId, c.state]));
     const nr = computeAutoNrCodes(t.purchaseType as never, t.tenure as never, t.hasManagementPack, t.isSharedOwnership);
     const exchangeBlockers = defs
-      .filter((d) => !nr.has(d.code) && !["complete", "not_required"].includes(byDef.get(d.id) ?? ""))
+      .filter((d) => !RETIRED_ENQUIRY_CODES.has(d.code) && !nr.has(d.code) && !["complete", "not_required"].includes(byDef.get(d.id) ?? ""))
       .map((d) => ({ code: d.code, title: d.name, side: d.side }));
+
+    // Other links in the chain that are themselves a risk to the whole chain — a
+    // withdrawn / fallen-through / on-hold neighbour is the single most material chain
+    // blocker. Only the SHARED status/position is exposed (never a counterpart's private
+    // file), matching what the chain view permits.
+    const AT_RISK = new Set(["withdrawn", "fell_through", "fallen_through", "on_hold", "stalled"]);
+    const otherLinkAlerts = positions
+      .filter((p) => !p.thisSale && AT_RISK.has(String(p.status)))
+      .map((p) => ({ position: p.position, address: p.address, status: p.status }));
 
     return {
       length: positions.length,
       positions,
       thisSale: { onHold: holds.length > 0, holds, exchangeBlockers },
-      blockersNote: "Holds + exchange blockers are for THIS sale (a counterpart's are private); an empty exchangeBlockers list means every exchange-gating milestone on this sale is complete or not required.",
+      otherLinkAlerts,
+      blockersNote: "thisSale.holds + thisSale.exchangeBlockers are for THIS sale (a counterpart's are private); an empty exchangeBlockers list means every exchange-gating milestone on this sale is complete or not required. otherLinkAlerts flags any OTHER link whose shared status is withdrawn / fallen-through / on-hold — a chain-level risk.",
+    };
+  });
+}
+
+// A proportionate single-sale overview composed in ONE scoped transaction (the tool
+// contract promises stage, next action, milestone counts, open-task count, most-recent
+// activity and chain size). Stage + next action are DERIVED from the milestone engine —
+// the SAME pure resolver that powers the pipeline board (lib/milestones/display-stages.ts)
+// and the file-page strip — so the MCP never invents a stage vocabulary of its own. Price
+// is formatted from pence with the shared canonical helper. Everything else is a recorded
+// count. (Round-scoping of relisted files is a known fidelity gap vs the board; noted.)
+export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref: string) {
+  return mcp.withScope(scope, async (tx) => {
+    const t = await readTx(tx, ref);
+    if (!t) return null;
+    const defs = (await tx.milestoneDefinition.findMany({
+      select: { id: true, code: true, name: true, side: true, blocksExchange: true, orderIndex: true },
+      orderBy: { orderIndex: "asc" },
+    })).filter((d) => !RETIRED_ENQUIRY_CODES.has(d.code));
+    const completions = await tx.milestoneCompletion.findMany({ where: { transactionId: ref }, select: { milestoneDefinitionId: true, state: true } });
+    const stateByDef = new Map(completions.map((c) => [c.milestoneDefinitionId, c.state]));
+    const nr = computeAutoNrCodes(t.purchaseType as never, t.tenure as never, t.hasManagementPack, t.isSharedOwnership);
+    const completeSet = new Set<string>();
+    for (const d of defs) { const s = stateByDef.get(d.id); if (nr.has(d.code) || s === "complete" || s === "not_required") completeSet.add(d.code); }
+    // Persisted state is authoritative; derive only for codes with no recorded row.
+    const statusOf = (d: (typeof defs)[number]): string => {
+      const s = stateByDef.get(d.id);
+      if (s) return s;
+      if (nr.has(d.code)) return "not_required";
+      const prereqs = DIRECT_PREREQUISITES[d.code] ?? [];
+      return prereqs.every((p) => completeSet.has(p)) ? "available" : "locked";
+    };
+    const summary = { complete: 0, available: 0, locked: 0, notRequired: 0, total: 0 };
+    const availables: Array<(typeof defs)[number]> = [];
+    for (const d of defs) {
+      const st = statusOf(d);
+      summary.total++;
+      if (st === "complete") summary.complete++;
+      else if (st === "available") { summary.available++; availables.push(d); }
+      else if (st === "locked") summary.locked++;
+      else summary.notRequired++;
+    }
+    // Next action = the first AVAILABLE (incomplete, prerequisites met) milestone by order,
+    // preferring one that blocks exchange. Derived projection of recorded milestone state.
+    const pick = availables.find((d) => d.blocksExchange) ?? availables[0] ?? null;
+    const nextAction = pick ? { code: pick.code, title: pick.name, side: pick.side } : null;
+    // Display stage via the board's own resolver (reused, not reimplemented).
+    const stageRows: MilestoneRowForStages[] = defs.map((d) => {
+      const s = stateByDef.get(d.id);
+      return { code: d.code, isComplete: s === "complete", isNotRequired: s === "not_required" || nr.has(d.code) };
+    });
+    const stageKey = currentBoardStage(resolveDisplayStages(stageRows, { expectedExchangeDate: null, overridePredictedDate: null, targetCompletionDate: null }, (t.purchaseType as PurchaseTypeForStages | null) ?? null));
+    const stage = { key: stageKey, name: STAGE_NAME.get(stageKey) ?? stageKey };
+
+    // Task statuses are typed Prisma enums (different per table), so count "open" in JS
+    // against the shared CLOSED set (as canonicalTasks does) rather than a typed notIn.
+    const CLOSED = new Set(["completed", "cancelled", "inactive", "done", "resolved"]);
+    const [manualStatuses, chaseStatuses, reminderStatuses, recentNote, recentMsg, chainRows] = await Promise.all([
+      tx.manualTask.findMany({ where: { transactionId: ref }, select: { status: true } }),
+      tx.chaseTask.findMany({ where: { transactionId: ref }, select: { status: true } }),
+      tx.reminderLog.findMany({ where: { transactionId: ref }, select: { status: true } }),
+      tx.transactionNote.findFirst({ where: { transactionId: ref }, select: { content: true, createdAt: true }, orderBy: { createdAt: "desc" } }),
+      tx.outboundMessage.findFirst({ where: { transactionId: ref }, select: { subject: true, content: true, createdAt: true, type: true }, orderBy: { createdAt: "desc" } }),
+      tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM mcp_chain_shared WHERE "chainId" = (SELECT "chainId" FROM mcp_chain_shared WHERE id = ${ref} LIMIT 1)`,
+    ]);
+    const openTaskCount = [...manualStatuses, ...chaseStatuses, ...reminderStatuses].filter((r) => !CLOSED.has(String(r.status))).length;
+    const cands: Array<{ at: Date; type: string; summary: string }> = [];
+    if (recentNote) cands.push({ at: recentNote.createdAt, type: "note", summary: recentNote.content.slice(0, 160) });
+    if (recentMsg) cands.push({ at: recentMsg.createdAt, type: recentMsg.type === "inbound" ? "inbound" : recentMsg.type === "internal_note" ? "note" : "outbound", summary: (recentMsg.subject ?? recentMsg.content ?? "").slice(0, 160) });
+    cands.sort((a, b) => (a.at < b.at ? 1 : -1));
+    const mostRecentActivity = cands[0] ? { at: cands[0].at.toISOString(), type: cands[0].type, summary: cands[0].summary } : null;
+    const chainLength = Number(chainRows[0]?.n ?? 1);
+
+    return {
+      saleRef: t.id,
+      address: t.propertyAddress,
+      status: t.status,
+      price: t.purchasePrice != null ? fmtCurrencyPence(t.purchasePrice) : "not recorded",
+      tenure: t.tenure ?? "not recorded",
+      purchaseMethod: t.purchaseType ?? "not recorded",
+      stage,
+      nextAction,
+      milestoneSummary: summary,
+      openTaskCount,
+      mostRecentActivity,
+      chainLength,
+      asOf: t.updatedAt.toISOString(),
+      note: "Canonical overview via the restricted tsp_mcp role. stage + nextAction are DERIVED from the milestone engine (the same resolver as the pipeline board); price/milestoneSummary/openTaskCount/mostRecentActivity/chainLength are recorded facts. Use get_sale_milestones / get_sale_activity / get_sale_tasks / get_chain_status for full detail.",
     };
   });
 }

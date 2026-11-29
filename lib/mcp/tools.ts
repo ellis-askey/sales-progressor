@@ -25,7 +25,14 @@ import { type SaleReader, SyntheticSaleReader } from "@/lib/mcp/repo/sale-reader
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
 
-const PROVENANCE = "Recorded in TSP (synthetic). Facts only — treat anything not returned here as not recorded, and keep your own inferences/recommendations separate.";
+// Provenance line, accurate to the backing: the live canonical path reads REAL recorded
+// data (no "(synthetic)" label — that was a stale demo-era constant that leaked into
+// canonical output); the synthetic path is clearly marked as test data.
+function provenance(backing: "synthetic" | "canonical"): string {
+  return backing === "canonical"
+    ? "Recorded in TSP. Facts only — treat anything not returned here as not recorded, and keep your own inferences/recommendations separate."
+    : "Recorded in TSP (synthetic test data). Facts only — treat anything not returned here as not recorded, and keep your own inferences/recommendations separate.";
+}
 
 function out(note: string, payload: unknown): ToolOutput {
   return {
@@ -86,15 +93,18 @@ export function registerReadTools(
     "list_sales",
     {
       title: "List sales in view",
-      description: "List the property sales the authenticated user may see, with stage + next action. Scope is server-derived; never includes another agency's files.",
-      inputSchema: {},
+      description: "List the property sales the authenticated user may see. Scope is server-derived; never includes another agency's files. Bounded + cursor-paginated. For a prioritised whole-pipeline triage (stages, risks, what needs attention) prefer get_pipeline_overview — it returns the whole book in one call.",
+      inputSchema: { limit: z.number().int().min(1).max(200).optional().describe("Max per page (default 100, max 200)"), cursor: z.string().optional().describe("Page older items: pass the nextCursor from a previous call") },
     },
-    auditHandler(actor, "list_sales", async () => {
-      const mine = await reader.listSales();
+    auditHandler(actor, "list_sales", async (a) => {
+      const limit = typeof a.limit === "number" ? a.limit : 100;
+      const cursor = typeof a.cursor === "string" ? a.cursor : null;
+      const res = await reader.listSales(limit, cursor);
+      const more = res.hasMore ? ` More available — call again with cursor="${res.nextCursor}".` : "";
       return {
-        output: out(mine.length ? `${mine.length} sale(s) in view (${reader.backing}). ${PROVENANCE}` : "No sales in view for this identity.", { count: mine.length, backing: reader.backing, sales: mine }),
+        output: out(res.sales.length ? `${res.sales.length} sale(s) in view (${reader.backing}).${more} For a prioritised whole-pipeline triage, use get_pipeline_overview. ${provenance(reader.backing)}` : "No sales in view for this identity.", { count: res.sales.length, hasMore: res.hasMore, nextCursor: res.nextCursor, backing: reader.backing, sales: res.sales }),
         outcome: "ok",
-        summary: `${mine.length} sales (${reader.backing})`,
+        summary: `${res.sales.length} sales${res.hasMore ? "+more" : ""} (${reader.backing})`,
       };
     }),
   );
@@ -109,7 +119,7 @@ export function registerReadTools(
     auditHandler(actor, "get_sale_details", async (a) => {
       const s = await reader.getSale(String(a.saleRef));
       if (!s) return notFound(String(a.saleRef));
-      return { output: out(`Overview of the sale (${reader.backing}). ${PROVENANCE}`, s), outcome: "ok", summary: `overview (${reader.backing})` };
+      return { output: out(`Overview of the sale (${reader.backing}). ${provenance(reader.backing)}`, s), outcome: "ok", summary: `overview (${reader.backing})` };
     }),
   );
 
@@ -123,7 +133,7 @@ export function registerReadTools(
     auditHandler(actor, "get_sale_milestones", async (a) => {
       const checklist = (await reader.getMilestones(String(a.saleRef))) as { summary: { complete: number; total: number } } | null;
       if (!checklist) return notFound(String(a.saleRef));
-      const note = `Milestone checklist, both sides (${reader.backing}). status: complete | available (incomplete, in progress) | locked (incomplete, prerequisites unmet) | not_required (excluded for this transaction type). completedAtRecorded:false on a complete step = date not recorded (missing, not incomplete). Milestone completion ≠ client emailed — check get_sale_activity. ${PROVENANCE}`;
+      const note = `Milestone checklist, both sides (${reader.backing}). status: complete | available (incomplete, in progress) | locked (incomplete, prerequisites unmet) | not_required (excluded for this transaction type). completedAtRecorded:false on a complete step = date not recorded (missing, not incomplete). Milestone completion ≠ client emailed — check get_sale_activity. ${provenance(reader.backing)}`;
       return { output: out(note, checklist), outcome: "ok", summary: `${checklist.summary.complete}/${checklist.summary.total} complete (${reader.backing})` };
     }),
   );
@@ -132,15 +142,17 @@ export function registerReadTools(
     "get_sale_activity",
     {
       title: "Get communication & note history",
-      description: "The recorded communication and note history for a sale (most recent first). Outbound emails carry a delivery state — delivered / sent / unknown / failed / not_sent — which is DISTINCT from milestone completion: 'sent' or 'unknown' is NOT proof of delivery. Proportionate: returns the latest few by default; pass `limit` for more.",
-      inputSchema: { ...saleRefSchema, limit: z.number().int().min(1).max(20).optional().describe("Max items (default 5)") },
+      description: "The recorded communication and note history for a sale (most recent first). Outbound emails carry a delivery state — delivered / sent / unknown / failed / not_sent — which is DISTINCT from milestone completion: 'sent' or 'unknown' is NOT proof of delivery. Bounded + cursor-paginated: returns the latest `limit` by default; if hasMore is true, call again with cursor=nextCursor to page older items.",
+      inputSchema: { ...saleRefSchema, limit: z.number().int().min(1).max(100).optional().describe("Max items per page (default 10, max 100)"), cursor: z.string().optional().describe("Page older items: pass the nextCursor returned by a previous call") },
     },
     auditHandler(actor, "get_sale_activity", async (a) => {
-      const limit = typeof a.limit === "number" ? a.limit : 5;
-      const data = (await reader.getActivity(String(a.saleRef), limit)) as { showing: number; total: number } | null;
+      const limit = typeof a.limit === "number" ? a.limit : 10;
+      const cursor = typeof a.cursor === "string" ? a.cursor : null;
+      const data = (await reader.getActivity(String(a.saleRef), limit, cursor)) as { showing: number; hasMore?: boolean; nextCursor?: string | null } | null;
       if (!data) return notFound(String(a.saleRef));
-      const note = `Latest ${data.showing} of ${data.total} activity item(s) (${reader.backing}). A completed milestone is NOT proof a client was emailed; delivery confirmation for correspondence is reconciled separately. ${PROVENANCE}`;
-      return { output: out(note, data), outcome: "ok", summary: `${data.showing}/${data.total} items (${reader.backing})` };
+      const more = data.hasMore ? ` More available — call again with cursor="${data.nextCursor}".` : "";
+      const note = `${data.showing} activity item(s), newest first (${reader.backing}).${more} A completed milestone is NOT proof a client was emailed; delivery confirmation for correspondence is reconciled separately. ${provenance(reader.backing)}`;
+      return { output: out(note, data), outcome: "ok", summary: `${data.showing} items${data.hasMore ? "+more" : ""} (${reader.backing})` };
     }),
   );
 
@@ -154,7 +166,7 @@ export function registerReadTools(
     auditHandler(actor, "get_sale_tasks", async (a) => {
       const data = (await reader.getTasks(String(a.saleRef))) as { count: number; open: number } | null;
       if (!data) return notFound(String(a.saleRef));
-      return { output: out(`${data.count} task/reminder/chase item(s) (${data.open} open, ${reader.backing}). ${PROVENANCE}`, data), outcome: "ok", summary: `${data.open} open (${reader.backing})` };
+      return { output: out(`${data.count} task/reminder/chase item(s) (${data.open} open, ${reader.backing}). ${provenance(reader.backing)}`, data), outcome: "ok", summary: `${data.open} open (${reader.backing})` };
     }),
   );
 
@@ -162,14 +174,32 @@ export function registerReadTools(
     "get_chain_status",
     {
       title: "Get chain positions, dependencies & blockers",
-      description: "The chain this sale sits in: each position, whether it's a connected TSP file, its status, and any recorded blocker. Shows only permitted, shared chain data.",
+      description: "The chain this sale sits in: each position, whether it's a connected TSP file and its status; this sale's exchange blockers and active holds; and any OTHER link at risk (withdrawn / fallen-through / on-hold). Shows only permitted, shared chain data — never a counterpart's private file.",
       inputSchema: saleRefSchema,
     },
     auditHandler(actor, "get_chain_status", async (a) => {
-      const data = (await reader.getChain(String(a.saleRef))) as { length: number; blockers: unknown } | null;
+      const data = (await reader.getChain(String(a.saleRef))) as {
+        length: number;
+        blockers?: unknown;
+        thisSale?: { onHold?: boolean; holds?: unknown[]; exchangeBlockers?: unknown[] };
+        otherLinkAlerts?: unknown[];
+      } | null;
       if (!data) return notFound(String(a.saleRef));
-      const blockerDesc = Array.isArray(data.blockers) ? `${data.blockers.length} recorded blocker(s)` : "blockers not yet surfaced via MCP";
-      return { output: out(`Chain: ${data.length} position(s), ${blockerDesc} (${reader.backing}). Only permitted shared-chain fields are shown — never a counterpart's private file. ${PROVENANCE}`, data), outcome: "ok", summary: `${data.length} nodes (${reader.backing})` };
+      // Canonical shape carries thisSale.exchangeBlockers/holds + otherLinkAlerts; the
+      // synthetic reader carries a flat blockers[]. Describe whichever is present (the
+      // previous code read a non-existent top-level `blockers` on the canonical shape and
+      // always claimed "not surfaced" even when the payload carried them).
+      const exBlk = Array.isArray(data.thisSale?.exchangeBlockers) ? data.thisSale!.exchangeBlockers!.length : null;
+      const holds = Array.isArray(data.thisSale?.holds) ? data.thisSale!.holds!.length : 0;
+      const alerts = Array.isArray(data.otherLinkAlerts) ? data.otherLinkAlerts!.length : 0;
+      const flat = Array.isArray(data.blockers) ? (data.blockers as unknown[]).length : null;
+      const parts: string[] = [];
+      if (exBlk !== null) parts.push(`${exBlk} exchange blocker(s) on this sale`);
+      if (holds) parts.push(`${holds} active hold(s)`);
+      if (alerts) parts.push(`${alerts} other link(s) at risk`);
+      if (flat !== null) parts.push(`${flat} recorded blocker(s)`);
+      const blockerDesc = parts.length ? parts.join(", ") : "no recorded blockers on this sale";
+      return { output: out(`Chain: ${data.length} position(s); ${blockerDesc} (${reader.backing}). Only permitted shared-chain fields are shown — never a counterpart's private file. ${provenance(reader.backing)}`, data), outcome: "ok", summary: `${data.length} nodes (${reader.backing})` };
     }),
   );
 
@@ -183,7 +213,7 @@ export function registerReadTools(
     auditHandler(actor, "get_sale_contacts", async (a) => {
       const data = (await reader.getContacts(String(a.saleRef))) as { count: number } | null;
       if (!data) return notFound(String(a.saleRef));
-      return { output: out(`${data.count} contact(s) (${reader.backing}). 'hasEmail/hasPhone:false' = not on record (missing). Raw contact details are not exposed. ${PROVENANCE}`, data), outcome: "ok", summary: `${data.count} contacts (${reader.backing})` };
+      return { output: out(`${data.count} contact(s) (${reader.backing}). 'hasEmail/hasPhone:false' = not on record (missing). Raw contact details are not exposed. ${provenance(reader.backing)}`, data), outcome: "ok", summary: `${data.count} contacts (${reader.backing})` };
     }),
   );
 }

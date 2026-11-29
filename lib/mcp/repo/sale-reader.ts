@@ -14,15 +14,16 @@ import { visibleSales, readableSaleByRef } from "@/lib/mcp/scope";
 import { buildMilestoneChecklist } from "@/lib/mcp/synthetic/milestone-catalog";
 import { getRecordedMilestones, getTasks, getActivity, getChain, getContacts } from "@/lib/mcp/synthetic/detail";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
-import { canonicalMilestones, canonicalActivity, canonicalTasks, canonicalContacts, canonicalChain } from "@/lib/mcp/repo/canonical-detail";
+import { canonicalMilestones, canonicalActivity, canonicalTasks, canonicalContacts, canonicalChain, canonicalOverview } from "@/lib/mcp/repo/canonical-detail";
 
+export interface SaleListPage { sales: unknown[]; hasMore: boolean; nextCursor: string | null }
 export interface SaleReader {
   readonly backing: "synthetic" | "canonical";
-  listSales(): Promise<unknown[]>;
+  listSales(limit?: number, cursor?: string | null): Promise<SaleListPage>;
   getSale(ref: string): Promise<unknown | null>;
   // Detail reads (I-3). Each returns null when the sale is not found / out of scope.
   getMilestones(ref: string): Promise<unknown | null>;
-  getActivity(ref: string, limit: number): Promise<unknown | null>;
+  getActivity(ref: string, limit: number, cursor?: string | null): Promise<unknown | null>;
   getTasks(ref: string): Promise<unknown | null>;
   getChain(ref: string): Promise<unknown | null>;
   getContacts(ref: string): Promise<unknown | null>;
@@ -60,8 +61,10 @@ function detailOf(s: SyntheticSale) {
 export class SyntheticSaleReader implements SaleReader {
   readonly backing = "synthetic" as const;
   constructor(private scope: AccessScope, private sales: SyntheticSale[]) {}
-  async listSales() {
-    return visibleSales(this.scope, this.sales).map(summaryOf);
+  async listSales(limit = 100, _cursor: string | null = null) {
+    const all = visibleSales(this.scope, this.sales).map(summaryOf);
+    const take = Math.min(Math.max(Math.trunc(limit) || 100, 1), 200);
+    return { sales: all.slice(0, take), hasMore: all.length > take, nextCursor: null };
   }
   async getSale(ref: string) {
     const s = readableSaleByRef(this.scope, this.sales, ref);
@@ -71,7 +74,7 @@ export class SyntheticSaleReader implements SaleReader {
     const s = readableSaleByRef(this.scope, this.sales, ref);
     return s ? buildMilestoneChecklist(s, getRecordedMilestones(s.id)) : null;
   }
-  async getActivity(ref: string, limit: number) {
+  async getActivity(ref: string, limit: number, _cursor?: string | null) {
     const s = readableSaleByRef(this.scope, this.sales, ref);
     if (!s) return null;
     const all = getActivity(s.id);
@@ -107,38 +110,26 @@ export class SyntheticSaleReader implements SaleReader {
 export class CanonicalSaleReader implements SaleReader {
   readonly backing = "canonical" as const;
   constructor(private db: McpPrisma, private scope: AccessScope) {}
-  async listSales() {
+  async listSales(limit = 100, cursor: string | null = null) {
     return this.db.withScope(this.scope, async (tx) => {
+      const take = Math.min(Math.max(Math.trunc(limit) || 100, 1), 200);
+      const before = cursor ? new Date(cursor) : null;
+      const olderThan = before && !isNaN(before.getTime()) ? { createdAt: { lt: before } } : {};
       const rows = await tx.propertyTransaction.findMany({
-        where: scopeTransactionWhere(this.scope),
-        select: { id: true, propertyAddress: true, status: true, updatedAt: true },
+        where: { ...scopeTransactionWhere(this.scope), ...olderThan },
+        select: { id: true, propertyAddress: true, status: true, updatedAt: true, createdAt: true },
         orderBy: { createdAt: "desc" },
+        take: take + 1,
       });
-      return rows.map((r) => ({ saleRef: r.id, address: r.propertyAddress, status: r.status, asOf: r.updatedAt.toISOString() }));
+      const hasMore = rows.length > take;
+      const page = rows.slice(0, take);
+      const nextCursor = hasMore && page.length > 0 ? page[page.length - 1].createdAt.toISOString() : null;
+      return { sales: page.map((r) => ({ saleRef: r.id, address: r.propertyAddress, status: r.status, asOf: r.updatedAt.toISOString() })), hasMore, nextCursor };
     });
   }
-  async getSale(ref: string) {
-    return this.db.withScope(this.scope, async (tx) => {
-      const r = await tx.propertyTransaction.findFirst({
-        where: scopeOwnershipWhere(this.scope, ref),
-        select: { id: true, propertyAddress: true, status: true, purchasePrice: true, tenure: true, purchaseType: true, agencyId: true, updatedAt: true },
-      });
-      if (!r) return null;
-      return {
-        saleRef: r.id,
-        address: r.propertyAddress,
-        status: r.status,
-        price: r.purchasePrice != null ? `£${r.purchasePrice.toLocaleString("en-GB")}` : "not recorded",
-        tenure: r.tenure ?? "not recorded",
-        purchaseMethod: r.purchaseType ?? "not recorded",
-        agencyId: r.agencyId,
-        asOf: r.updatedAt.toISOString(),
-        note: "Canonical overview — real transaction via the restricted tsp_mcp role.",
-      };
-    });
-  }
+  getSale(ref: string) { return canonicalOverview(this.db, this.scope, ref); }
   getMilestones(ref: string) { return canonicalMilestones(this.db, this.scope, ref); }
-  getActivity(ref: string, limit: number) { return canonicalActivity(this.db, this.scope, ref, limit); }
+  getActivity(ref: string, limit: number, cursor?: string | null) { return canonicalActivity(this.db, this.scope, ref, limit, cursor); }
   getTasks(ref: string) { return canonicalTasks(this.db, this.scope, ref); }
   getChain(ref: string) { return canonicalChain(this.db, this.scope, ref); }
   getContacts(ref: string) { return canonicalContacts(this.db, this.scope, ref); }

@@ -7561,3 +7561,89 @@ model McpOAuthGrant {
   @@index([expiresAt])
   @@index([revokedAt])
 }
+
+// ── MCP persistence tables (promoted to Prisma models 2026-11-29) ──────────────
+// These four were originally raw-SQL tables (lib/mcp/db/mcp-persistence.ts) created
+// out-of-band, so `prisma db push --accept-data-loss` on the staging deploy DROPPED
+// them as unknown relations on every redeploy. Promoting them to first-class models
+// makes db push CREATE + KEEP them; the exact column names, types, defaults and index
+// names are preserved via @map/@db so the structure is byte-identical to the original
+// DDL. The access code still uses raw SQL ($queryRaw) against these tables — the models
+// exist so the deploy workflow manages them. Their CHECK constraints, GRANTs, RLS
+// policies and triggers are NOT expressible in Prisma and are applied out-of-band
+// (staging) / in the authored migration (prod); db push leaves those untouched, so
+// they survive once applied (as the canonical-table RLS already does).
+model McpApproval {
+  id                String    @id
+  action            String
+  actorUserId       String    @map("actor_user_id")
+  agencyId          String    @map("agency_id")
+  saleId            String    @map("sale_id")
+  payloadHash       String    @map("payload_hash")
+  stateVersion      String    @map("state_version")
+  status            String    @default("proposed") // CHECK (proposed|approved|rejected|expired|executed) applied out-of-band
+  display           Json?
+  createdAt         DateTime  @default(now()) @db.Timestamptz(6) @map("created_at")
+  expiresAt         DateTime  @db.Timestamptz(6) @map("expires_at")
+  confirmedAt       DateTime? @db.Timestamptz(6) @map("confirmed_at")
+  confirmedByUserId String?   @map("confirmed_by_user_id")
+  rejectedAt        DateTime? @db.Timestamptz(6) @map("rejected_at")
+  executedAt        DateTime? @db.Timestamptz(6) @map("executed_at")
+
+  @@index([actorUserId, status], map: "mcp_approval_actor_idx")
+  @@map("McpApproval")
+}
+
+model McpIdempotencyKey {
+  id            String   @id
+  key           String   @unique
+  actorUserId   String   @map("actor_user_id")
+  agencyId      String   @map("agency_id")
+  resultSummary String?  @map("result_summary")
+  createdAt     DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
+
+  @@map("McpIdempotencyKey")
+}
+
+model McpIntegrationAudit {
+  id            String   @id
+  correlationId String   @map("correlation_id")
+  actorUserId   String   @map("actor_user_id")
+  agencyId      String   @map("agency_id")
+  tool          String
+  action        String?
+  saleId        String?  @map("sale_id")
+  outcome       String
+  resultSummary String?  @map("result_summary")
+  beforeValue   Json?    @map("before_value")
+  afterValue    Json?    @map("after_value")
+  createdAt     DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
+
+  @@index([actorUserId, createdAt], map: "mcp_audit_actor_idx")
+  @@index([correlationId], map: "mcp_audit_corr_idx")
+  @@map("McpIntegrationAudit")
+}
+
+model McpConfirmationEffect {
+  id              String    @id
+  confirmationKey String    @map("confirmation_key")
+  transactionId   String    @map("transaction_id")
+  milestoneCode   String    @map("milestone_code")
+  counterpartCode String?   @map("counterpart_code")
+  side            String
+  actorUserId     String    @map("actor_user_id")
+  agencyId        String    @map("agency_id")
+  effectKind      String    @map("effect_kind")
+  status          String    @default("pending") // CHECK (pending|done|failed|held) applied out-of-band
+  attempts        Int       @default(0)
+  claimedAt       DateTime? @db.Timestamptz(6) @map("claimed_at")
+  claimToken      String?   @map("claim_token")
+  lastError       String?   @map("last_error")
+  createdAt       DateTime  @default(now()) @db.Timestamptz(6) @map("created_at")
+  updatedAt       DateTime  @default(now()) @db.Timestamptz(6) @map("updated_at")
+
+  @@unique([confirmationKey, effectKind], map: "mcp_cfx_confirmation_effect_key")
+  @@index([status, claimedAt, createdAt], map: "mcp_cfx_pending_idx")
+  @@index([confirmationKey], map: "mcp_cfx_key_idx")
+  @@map("McpConfirmationEffect")
+}

@@ -22,6 +22,14 @@ function agencyOf(scope: AccessScope): string {
   return scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : "";
 }
 
+// Parse the readable name out of an RFC "Display Name <addr>" From header (for the
+// returned `sender` label only; the actual From sent is the full header).
+function parseSenderDisplay(header: string | null): string | null {
+  if (!header) return null;
+  const m = header.match(/^\s*(.*?)\s*<[^>]+>\s*$/);
+  return m ? ((m[1] || "").replace(/^"|"$/g, "").trim() || null) : null;
+}
+
 export interface ResolvedRecipient {
   ok: boolean;
   name: string;
@@ -62,24 +70,32 @@ export async function enqueueInTx(
 ): Promise<{ queueId: string | null; sender: string | null; fromEmail: string | null }> {
   const { enqueueEmail } = await import("@/lib/email/outboundQueue");
   const { resolveAgencySenderForTransaction } = await import("@/lib/email/agency-sender");
-  const sender = (await resolveAgencySenderForTransaction(args.saleId, undefined, tx)) as Record<string, unknown>;
-  const fromEmail = (sender.fromEmail ?? sender.from ?? sender.replyTo ?? null) as string | null;
-  const senderDisplay = (sender.display ?? sender.fromName ?? null) as string | null;
+  const sender: import("@/lib/email/agency-sender").ResolvedSender = await resolveAgencySenderForTransaction(args.saleId, undefined, tx);
+  // The REAL From header + reply-to the agency sends with. The generic drain
+  // (lib/email/outboundQueue.ts) reads `payload.from` / `payload.replyTo` to set the
+  // sender — NOT `fromEmail`/`senderDisplay`, which it ignores. Writing those legacy keys
+  // meant MCP emails silently went out from the Sales Progressor default; we now write the
+  // keys the drain actually uses so the resolved agency sender is applied (and matches the
+  // From/reply-to bound into the approval). An unverified From is caught by the drain's
+  // own sender-identity retry (falls back to the shared address), unchanged.
+  const fromHeader = sender.from ?? null;
+  const replyTo = sender.replyTo ?? null;
+  const senderDisplay = parseSenderDisplay(fromHeader);
   await enqueueEmail({
     emailType: args.emailType,
     sourceId: args.sourceId,
     recipientEmail: args.recipientEmail,
     recipientContactId: args.recipientContactId,
-    // The generic drain path (lib/email/outboundQueue.ts) renders `payload.text`/`payload.html`,
-    // so MCP rows MUST carry `text` or they send empty-bodied (defect #8). We write `text`
-    // (the body is plain text) and keep `body` for the display/audit payload. MCP-specific:
-    // no other emailType's payload shape is touched.
-    payload: { subject: args.subject, text: args.body, body: args.body, fromEmail, senderDisplay, mcp: true },
+    // The generic drain renders `payload.text`/`payload.html`, so MCP rows MUST carry
+    // `text` or they send empty-bodied (defect #8). We write `text` (the body is plain
+    // text) and keep `body` for the display/audit payload. `from`/`replyTo` are the
+    // drain's sender keys. MCP-specific: no other emailType's payload shape is touched.
+    payload: { subject: args.subject, text: args.body, body: args.body, from: fromHeader, replyTo, mcp: true },
     scheduledFor: new Date(), // send on the next drain; the app's drain + webhook reconcile it
     db: tx,
   });
   const row = await tx.outboundEmailQueue.findFirst({ where: { emailType: args.emailType, sourceId: args.sourceId, recipientContactId: args.recipientContactId }, orderBy: { createdAt: "desc" }, select: { id: true } });
-  return { queueId: row?.id ?? null, sender: senderDisplay ?? fromEmail, fromEmail };
+  return { queueId: row?.id ?? null, sender: senderDisplay ?? fromHeader, fromEmail: fromHeader };
 }
 
 // emailType prefixes so MCP comms are distinguishable in the queue + for coverage.

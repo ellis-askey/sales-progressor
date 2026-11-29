@@ -12,6 +12,7 @@ import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { getRealmAdapter } from "@/lib/mcp/oauth/realm";
 import { registerReadTools } from "@/lib/mcp/tools";
+import { registerCanonicalPipelineTool } from "@/lib/mcp/repo/canonical-pipeline";
 import { registerCanonicalWriteTools } from "@/lib/mcp/write-tools-canonical";
 import { registerCanonicalCommsTools } from "@/lib/mcp/comms-tools-canonical";
 import { CanonicalSaleReader } from "@/lib/mcp/repo/sale-reader";
@@ -54,6 +55,7 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
 
   const server = new McpServer({ name: "tsp-connected-intelligence", version: "1.0.0" }, { instructions: SERVER_INSTRUCTIONS });
   registerReadTools(server, scope, [], actor, new CanonicalSaleReader(mcpDb, scope));
+  registerCanonicalPipelineTool(server, scope, actor, mcpDb);
   registerCanonicalWriteTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalCommsTools(server, scope, actor, mcpDb, baseUrl);
 

@@ -120,17 +120,32 @@ export async function seedDemoRich(db: PrismaClient): Promise<void> {
       } catch { /* prereq not met for this stage ordering — skip */ }
     }
 
-    // Notes
-    for (const n of s.notes ?? []) await createNote(s.id, n, s.assignedTo ?? FIC.userADirector, db).catch(() => {});
-
-    // Manual tasks (some overdue: positive dueDaysAgo = past-due)
-    for (const t of s.tasks ?? []) {
-      await createManualTask({ agencyId: s.agency, createdById: s.assignedTo ?? FIC.userADirector, title: t.title, transactionId: s.id, dueDate: D(t.dueDaysAgo).toISOString() }, db).catch(() => {});
+    // Notes — IDEMPOTENT: createNote mints its own id, so guard on existence to avoid a
+    // fresh copy of every seeded note on each re-run (the non-idempotent-seed defect).
+    if ((s.notes?.length ?? 0) > 0 && (await db.transactionNote.count({ where: { transactionId: s.id } })) === 0) {
+      for (const n of s.notes ?? []) await createNote(s.id, n, s.assignedTo ?? FIC.userADirector, db).catch(() => {});
     }
 
-    // Correspondence (OutboundMessage carries both directions via CommType)
-    for (const m of s.inbound ?? []) await db.outboundMessage.create({ data: { transactionId: s.id, type: "inbound", method: "email", channel: "email", purpose: "other", status: "sent", contactIds: [], recipientName: m.from, subject: m.subject, content: m.body, createdAt: D(m.daysAgo), updatedAt: D(m.daysAgo), sentAt: D(m.daysAgo) } }).catch(() => {});
-    for (const m of s.outbound ?? []) await db.outboundMessage.create({ data: { transactionId: s.id, type: "outbound", method: "email", channel: "email", purpose: "other", status: "sent", contactIds: [], recipientName: m.to, subject: m.subject, content: m.body, createdById: s.assignedTo ?? FIC.userADirector, createdAt: D(m.daysAgo), updatedAt: D(m.daysAgo), sentAt: D(m.daysAgo) } }).catch(() => {});
+    // Manual tasks (some overdue: positive dueDaysAgo = past-due) — IDEMPOTENT via the same
+    // existence guard (createManualTask mints its own id).
+    if ((s.tasks?.length ?? 0) > 0 && (await db.manualTask.count({ where: { transactionId: s.id } })) === 0) {
+      for (const t of s.tasks ?? []) {
+        await createManualTask({ agencyId: s.agency, createdById: s.assignedTo ?? FIC.userADirector, title: t.title, transactionId: s.id, dueDate: D(t.dueDaysAgo).toISOString() }, db).catch(() => {});
+      }
+    }
+
+    // Correspondence (OutboundMessage carries both directions via CommType) — IDEMPOTENT:
+    // a DETERMINISTIC id per (sale, direction, index) + upsert, so re-running the seed never
+    // inserts a second copy of the same message (this is the duplicate-historical-emails
+    // defect — previously each `create` minted a fresh cuid on every run).
+    for (const [i, m] of (s.inbound ?? []).entries()) {
+      const id = `${s.id}-msg-in-${i}`;
+      await db.outboundMessage.upsert({ where: { id }, update: {}, create: { id, transactionId: s.id, type: "inbound", method: "email", channel: "email", purpose: "other", status: "sent", contactIds: [], recipientName: m.from, subject: m.subject, content: m.body, createdAt: D(m.daysAgo), updatedAt: D(m.daysAgo), sentAt: D(m.daysAgo) } }).catch(() => {});
+    }
+    for (const [i, m] of (s.outbound ?? []).entries()) {
+      const id = `${s.id}-msg-out-${i}`;
+      await db.outboundMessage.upsert({ where: { id }, update: {}, create: { id, transactionId: s.id, type: "outbound", method: "email", channel: "email", purpose: "other", status: "sent", contactIds: [], recipientName: m.to, subject: m.subject, content: m.body, createdById: s.assignedTo ?? FIC.userADirector, createdAt: D(m.daysAgo), updatedAt: D(m.daysAgo), sentAt: D(m.daysAgo) } }).catch(() => {});
+    }
 
     // Outstanding enquiry
     if (s.enquiry) {
@@ -142,14 +157,20 @@ export async function seedDemoRich(db: PrismaClient): Promise<void> {
       const ruleName = `demo ${s.chase.code} chase`;
       const rule = (await db.reminderRule.findFirst({ where: { name: ruleName } })) ?? (await db.reminderRule.create({ data: { name: ruleName, targetMilestoneCode: s.chase.code } }).catch(() => null));
       if (rule) {
-        const log = await db.reminderLog.create({ data: { transactionId: s.id, reminderRuleId: rule.id, status: "active", nextDueDate: D(s.chase.dueDaysAgo) } }).catch(() => null);
-        if (log) await db.chaseTask.create({ data: { transactionId: s.id, reminderLogId: log.id, status: "pending", dueDate: D(s.chase.dueDaysAgo), chaseCount: s.chase.count, lastChasedAt: D(s.chase.lastChasedDaysAgo) } }).catch(() => {});
+        // Deterministic ids + upsert so a re-seed reuses the same chase row (no duplicates).
+        const logId = `${s.id}-remlog-${s.chase.code}`;
+        const log = await db.reminderLog.upsert({ where: { id: logId }, update: {}, create: { id: logId, transactionId: s.id, reminderRuleId: rule.id, status: "active", nextDueDate: D(s.chase.dueDaysAgo) } }).catch(() => null);
+        if (log) {
+          const chaseId = `${s.id}-chase-${s.chase.code}`;
+          await db.chaseTask.upsert({ where: { id: chaseId }, update: {}, create: { id: chaseId, transactionId: s.id, reminderLogId: log.id, status: "pending", dueDate: D(s.chase.dueDaysAgo), chaseCount: s.chase.count, lastChasedAt: D(s.chase.lastChasedDaysAgo) } }).catch(() => {});
+        }
       }
     }
 
-    // On-hold (stalled) files
+    // On-hold (stalled) files — deterministic id + upsert (one hold period per seeded sale).
     if (s.onHoldReason) {
-      await db.transactionHoldPeriod.create({ data: { transactionId: s.id, startedAt: D(s.lastActivityDaysAgo), startedById: s.assignedTo ?? FIC.userADirector, reason: s.onHoldReason, plannedEndAt: null } }).catch(() => {});
+      const holdId = `${s.id}-hold`;
+      await db.transactionHoldPeriod.upsert({ where: { id: holdId }, update: {}, create: { id: holdId, transactionId: s.id, startedAt: D(s.lastActivityDaysAgo), startedById: s.assignedTo ?? FIC.userADirector, reason: s.onHoldReason, plannedEndAt: null } }).catch(() => {});
       await db.propertyTransaction.update({ where: { id: s.id }, data: { status: "on_hold" } }).catch(() => {});
     }
 
