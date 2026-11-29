@@ -2,7 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, BadgeCheck, CheckCircle2, Circle, AlertTriangle } from "lucide-react";
 import { getBusinessDetail, getBusinessWatch, getBusinessFriction, getBusinessSendingIdentity, type BusinessDetail, type SetupCheck, type AgencySenderStatus, type SenderSource } from "@/lib/command/businesses";
+import { getBusinessPerSaleCharges } from "@/lib/command/business-charges";
 import { BusinessStatusPill } from "@/components/command/businesses/StatusPill";
+import PerSaleChargesPanel from "@/components/command/businesses/PerSaleChargesPanel";
 import { ParamTabs } from "@/components/command/ui/primitives";
 import { eventLabel } from "@/lib/command/event-labels";
 import { formatGBP, formatShortDate } from "@/lib/command/revenue";
@@ -49,10 +51,11 @@ export default async function BusinessDetailPage({
   // Lazy per-tab loads (same loaders the single page used, fetched only when the
   // owning tab is open — no slower than before on any tab).
   const needWatch = active === "overview" || active === "team" || active === "setup";
-  const [watch, friction, sending] = await Promise.all([
+  const [watch, friction, sending, perSaleCharges] = await Promise.all([
     needWatch ? getBusinessWatch(b) : Promise.resolve(null),
     active === "overview" ? getBusinessFriction(id) : Promise.resolve(null),
     active === "clients" || active === "setup" ? getBusinessSendingIdentity(id) : Promise.resolve(null),
+    active === "billing" ? getBusinessPerSaleCharges(id) : Promise.resolve(null),
   ]);
   const setupChecks = watch?.setup ?? [];
   const setupDone = setupChecks.filter((c) => c.state === "done").length;
@@ -288,6 +291,7 @@ export default async function BusinessDetailPage({
 
       {/* ── Billing ──────────────────────────────────────────────── */}
       {active === "billing" && (
+        <div className="space-y-6">
         <SectionCard title="Money this month" right={<span className="text-xs text-neutral-500">{formatShortDate(b.summary.monthStart)} onward</span>}>
           <div className="flex flex-wrap items-end gap-x-8 gap-y-2 mb-4">
             <Metric label="Recurring MRR" value={`${formatGBP(b.mrrPence)}/mo`} tone="primary" />
@@ -313,6 +317,10 @@ export default async function BusinessDetailPage({
             <Fact label="Billing schedule" value={cancellation} sub={b.subscribed ? "subscription active" : undefined} />
           </div>
         </SectionCard>
+        {perSaleCharges && (
+          <PerSaleChargesPanel businessId={id} businessName={b.name} rows={perSaleCharges} />
+        )}
+        </div>
       )}
 
       {/* ── Setup & settings ─────────────────────────────────────── */}
