@@ -232,3 +232,89 @@ CREATE INDEX "CorrespondenceAction_target" ON "CorrespondenceAction"("targetKind
 > (email, actionType, target) would BOTH be allowed. If detail-less actions (e.g. a milestone confirmation with
 > no sub-detail) must also be deduped, use `COALESCE(detail,'')` via a computed column or a partial/expression
 > unique index — flag for the migration review.
+
+---
+
+## 8. REFINED D4 design (founder refinements 2026-11-29) — fits the additive architecture
+
+All 8 refinements are satisfiable with ONE additive table (no materially different architecture). Changes
+vs §7:
+
+### Refined model
+```prisma
+model CorrespondenceAction {
+  id               String   @id @default(cuid())
+  // DEDUP ANCHOR (req 1 + 5): the email's INVARIANT internetMessageId — deterministic, non-null, and
+  // stable across folder moves AND the email's eventual retention-purge. NOT the nullable FK, NOT free text.
+  correspondenceKey String
+  // Relation for UI/integrity; SetNull on email purge so the AUDIT survives retention (req 5).
+  correspondenceId  String?
+  correspondence    OutboundMessage? @relation("CorrespondenceActions", fields: [correspondenceId], references: [id], onDelete: SetNull)
+  // Minimal durable audit snapshot (NOT the body) so attribution survives the email's purge (req 5):
+  sourceSender      String?
+  sourceReceivedAt  DateTime?
+  sourceSubject     String?
+
+  agencyId          String   // denormalised tenant METADATA only — never the entitlement check (req 4)
+  actorUserId       String
+  targetKind        String   // "transaction" | "chain_link"
+  targetId          String
+  // DETERMINISTIC non-null action identity (req 1): "milestone:VM5" | "chain_step:searches_ordered" |
+  // "chain_entry" | "chain_ready" — derived from the action + canonical target detail, never AI free-text.
+  actionKey         String
+
+  // Lifecycle, REUSING existing approval + audit infra (req 2) — link, don't duplicate the state machine:
+  status            String   @default("proposed") // proposed | executed | rejected | expired | failed
+  approvalRef       String?  // -> McpApproval (milestone path); null for approval-free chain writes
+  auditCorrelationId String? // -> McpIntegrationAudit correlation id
+  resultRef         String?  // the created canonical record id (ChainLinkEntry / MilestoneCompletion / ...)
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // ACTION-LEVEL dedup on a deterministic, non-null key set (req 1): one email can drive MANY different
+  // actions, but the same (email, target, actionKey) at most once.
+  @@unique([correspondenceKey, targetKind, targetId, actionKey])
+  @@index([agencyId, createdAt])
+  @@index([targetKind, targetId])
+  @@index([approvalRef])
+}
+```
+Back-relation on `OutboundMessage`: `correspondenceActions CorrespondenceAction[] @relation("CorrespondenceActions")`.
+
+### How each refinement is met
+1. **Deterministic non-null identity** — dedup on `correspondenceKey` (internetMessageId) + `actionKey`
+   (e.g. `chain_step:searches_ordered`), both non-null, derived from the canonical action, never from AI text.
+2. **Proposed vs executed/rejected/expired/failed** — `status` + `approvalRef` LINK the existing `McpApproval`
+   lifecycle (proposed→executed/rejected/expired) and `auditCorrelationId` links `McpIntegrationAudit`
+   (attempted/completed/failed). The ledger references these, it does not re-implement the gate.
+3. **Atomicity** — the ledger row is written IN THE SAME TRANSACTION as the canonical action: chain writes
+   wrap (service + ledger) in `prisma.$transaction`; milestone writes insert the ledger INSIDE the restricted
+   confirm tx (same pattern as `McpConfirmationEffect`). Idempotent via the `@@unique`. So a committed action
+   ALWAYS has its attribution, and a rolled-back one has neither — no silent success without source (req 3).
+   Retries/interrupts/recovery converge on the unique key.
+4. **Independent entitlement** — at write time, re-validate: (a) the correspondence is in the actor's scope
+   (restricted-role RLS on OutboundMessage), (b) the TARGET (transaction/chain node) passes its own canonical
+   gate (`scopeOwnershipWhere` / `canEditNodeIntel`), (c) actor/agency/sideKey are server-derived. The ledger
+   `agencyId` is metadata; it NEVER establishes entitlement.
+5. **Deletion/retention/integrity** — FK `onDelete: SetNull` + the minimal snapshot (sender/received/subject,
+   NOT the body) so the audit of "an action was taken on this evidence" survives the email's retention-purge
+   without retaining the personal correspondence. The dedup key (`correspondenceKey`) is independent of the FK.
+6. **Corrections preserve history** — append-only: a later/correcting email has a different
+   `correspondenceKey` → a new row (not blocked by dedup); it drives a new (reversible) canonical change; the
+   earlier row + its evidence snapshot are preserved. Nothing is silently overwritten.
+7. **Mentioned = candidate only** — D2 already surfaces discussed properties as candidates with an explicit
+   "don't assume" note; D3 records against ONE explicitly-chosen target (the assistant picks; explicit-only /
+   human-approval confirms), never fanning a statement across every property named.
+8. **Quoted-history preservation** — the original is already retained: ingestion stores the full untouched
+   message in `providerWebhookData.raw` (+ PendingInboundEmail.rawBody); `content` is the cleaned NEW message.
+   get_correspondence returns `content` (new) and can expose raw on request. VERIFY in testing that cleaning
+   doesn't drop newly-written info (compare content vs raw on a multi-part reply).
+
+### Migration + grant (staging-first, Law 3/7)
+Additive: one table + one back-relation; no existing-column change, no backfill. `tsp_mcp` gets
+`SELECT, INSERT` on `CorrespondenceAction` with an RLS policy scoping by the parent correspondence's
+transaction visibility AND agencyId (both, so agencyId alone never grants). Applied to STAGING via the deploy
+script, then a prod migration FILE (migrate deploy) when promoted.
+
+**Conclusion: the refinements fit the additive architecture — no redesign needed.**

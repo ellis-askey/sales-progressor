@@ -417,3 +417,26 @@ without re-fetching mailboxes or inventing a parallel store. Scope to investigat
 
 Sequencing: after C2 + C3 land. Reuses the Outlook read-sync, the canonical correspondence store, the
 milestone-confirmation approval flow, and the chain check-in tools — no parallel ingestion pipeline.
+
+## 16. Application-wide MCP capability audit (founder-recorded 2026-11-29 — NEXT DEDICATED WORKSTREAM, do not implement before review)
+
+After D3+D4 land, run a comprehensive audit of EVERY existing user-facing TSP capability against what the MCP
+currently exposes, to decide what to surface next. The audit is a review artifact first — DO NOT begin
+implementing any newly-identified capability until the audit has been reviewed and prioritised.
+
+Scope (non-exhaustive — the audit must be exhaustive):
+- **Checkpoints** (the file checkpoint/update flow) — read + record.
+- **To-dos / tasks** (agent tasks + the Boardwalk To Do surface where applicable) — read, create, complete,
+  reschedule, assign.
+- **Assignment + delegation** — assigning a file/task to a user, delegating progression, the pool/pairing
+  rules — read + write where entitled.
+- **Documents** — the property document store (read/list; upload is a bigger surface — scope carefully).
+- **Enquiries** — the enquiries tracker / triage (read + record), reusing the canonical enquiry services.
+- **Everything else not yet exposed** — partners/professionals, settings, prospects, portal/preview, activity
+  logging beyond notes, reminders management, chain structure (invites/add/move — distinct from the C1-C3
+  check-in intel), billing/fees visibility, etc.
+
+For each capability the audit records: the canonical service(s), the entitlement/trust model, whether it's
+read/write, approval-free vs approval-gated, external-comms/billing implications, tenant + any sub-scope
+isolation, and the reuse-vs-new-surface assessment — mirroring the method used for comms, milestones and chain.
+Output: a prioritised exposure backlog for founder review.
