@@ -203,3 +203,59 @@ throttling (and sent us chasing the wrong cause). Two fixes:
 **Cost:** all four are code-only — no new infrastructure, services or connections. Extending refresh
 lifetime is a security trade-off (longer-lived refresh token), not a cost; the idempotent-retry store
 is a small bounded record on the existing grant row.
+
+## 12. Canonical communication integration — MCP must record through the canonical service (PRIORITY; founder-recorded 2026-11-29)
+
+**Finding (38 Hampton Road acceptance test).** An approved+executed MCP email (Stephen Lawrence, VM5)
+left the approval `executed` and an `OutboundEmailQueue` row accepted (held, `sentAt=null`), but
+produced **no correspondence record, no activity, no chase bump, no reminder reschedule, no
+last-activity touch**. Evidenced root cause: **MCP's `send_email` bypasses the canonical
+communication service.** It calls `enqueueEmail` directly (the low-level delivery-queue primitive),
+whereas the native TSP email action goes through **`createCommunicationRecord`**
+([lib/services/comms.ts:1373](lib/services/comms.ts#L1373)), which is where every missing effect
+lives: it creates the `OutboundMessage` (correspondence/activity) with round attribution + audience,
+and — when a `chaseTaskId` is present — calls `applyChaseToTask` ([lib/services/reminders.ts]) to bump
+`chaseCount`, stamp `lastChasedAt`, reset priority and **advance `ReminderLog.nextDueDate`** (the same
+source of truth as the "↻ Chased" button), then `touchLastActivity()`. So this is a **missing
+canonical-service integration, not staging interception** — the interception (correct, see §12.3) only
+withholds *delivery*; the record/activity/chase effects are missing because MCP never invokes the
+service that produces them.
+
+- **12.1 — Route MCP comms through `createCommunicationRecord`.** `send_email` (and the milestone-confirm
+  client-notification path) must call the canonical `createCommunicationRecord` so the communication is
+  persisted + its downstream effects fire, exactly as the native interfaces do — then let that service
+  enqueue delivery. MCP stops being a parallel delivery implementation and becomes another caller of
+  the canonical service; a future change to that service benefits both interfaces. Where a send is a
+  genuine chase (a `chaseTaskId`), pass it so the chase count/last-chased/reminder advance natively;
+  where it is a bespoke/milestone email (no `chaseTaskId`), the chase correctly does **not** move —
+  which is why "VM5 chase count remains 1" is *correct* for the bespoke email tested, and must not be
+  faked by an MCP-specific rule.
+- **12.2 — Semantics parity (when native updates what).** Correspondence + most-recent-activity are
+  written at record time by `createCommunicationRecord`; chase count/last-chased/reminder advance only
+  on a real outbound **chase** (`chaseTaskId` + `type=outbound`) via `applyChaseToTask`; delivery
+  state (sent/delivered/opened/failed) is set later by the drain/webhook. MCP must inherit these, never
+  introduce its own.
+- **12.3 — Represent intercepted/held comms honestly, in both surfaces.** On staging (and any held
+  delivery) the email is correctly held at the drain (`sentAt=null`, [outboundQueue.ts:290](lib/email/outboundQueue.ts#L290))
+  and **cannot escape** (delivery forced `intercept` on non-prod, non-overridable, + `EMAIL_SANDBOX_MODE`).
+  Once 12.1 lands, the communication IS recorded (via `createCommunicationRecord`) but with no
+  sent/delivered state — so it must render as **"recorded, queued, not yet delivered / intercepted"**
+  in TSP's correspondence UI AND in MCP tool responses, never as sent or delivered. MCP `send_email`
+  responses should say "held/intercepted (not delivered)" when delivery mode is intercept, not
+  "queued/accepted" (which reads as will-deliver).
+- **12.4 — Persistent audit gap.** `send_email` (via `consumeAndExecute`) does not write an
+  `McpIntegrationAudit` row (the separate `canonicalSendEmail` path does). Ensure every MCP
+  write/execute records integration audit.
+
+## 13. MCP context + awareness tools (founder-recorded 2026-11-29)
+
+- **13.1 — Authenticated current-user lookup (`whoami`).** A tool returning the connected identity:
+  name, agency, role, and effective permissions/scope (derived from the same `getAccessScope` /
+  resolve path), so the assistant can ground "who am I acting as" without guessing.
+- **13.2 — Explicit environment + delivery-mode awareness.** Expose the environment (staging/prod) and
+  the MCP delivery mode (`intercept`/`live`) to the assistant — in a context tool and/or on the
+  relevant tool responses — so an intercepted send is never mistaken for a real one (ties to §12.3).
+- **13.3 — Scoped retrieval of pending + historical approvals across conversations.** A tool to list
+  the caller's own approvals (pending / approved / rejected / expired / executed), scoped by RLS to the
+  acting user, so a new conversation can see approvals initiated in an earlier one rather than losing
+  track of them. Read-only; mirrors `check_approval_status` but across the connection, not a single ref.

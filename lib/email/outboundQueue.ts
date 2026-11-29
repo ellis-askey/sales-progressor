@@ -285,6 +285,13 @@ export async function drainOutboundQueue(): Promise<{
   const mcpDeliveryLive = await isMcpDeliveryLive();
 
   for (const record of due) {
+   // Canonical correspondence RECOVERY: ensure an MCP-originated row is recorded on the file
+   // (via the privileged canonical recorder) even if the inline recorder at execution didn't
+   // run (crash). Done BEFORE the hold, so a held/intercepted email is still on the timeline
+   // (recorded, NOT delivered). Idempotent via OutboundEmailQueue.outboundMessageId.
+   if (record.emailType.startsWith("MCP_")) {
+     try { const { ensureMcpCorrespondence } = await import("@/lib/services/mcp-comm-record"); await ensureMcpCorrespondence(record.id); } catch { /* best-effort recovery; delivery intent preserved */ }
+   }
    // MCP delivery interception — placed FIRST, before the retry age-out, so a held MCP row
    // is never dead-lettered; it simply waits (sentAt stays null) until delivery goes live.
    if (!mcpDeliveryLive && record.emailType.startsWith("MCP_")) {

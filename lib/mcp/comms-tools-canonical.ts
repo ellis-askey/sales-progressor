@@ -18,7 +18,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import type { ResolvedSender } from "@/lib/email/agency-sender";
-import { consumeAndExecute, createPersistentApproval, hashPayload } from "@/lib/mcp/actions/persistence";
+import { consumeAndExecute, createPersistentApproval, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { resolveRecipient, enqueueInTx, commSourceId, commEmailType } from "@/lib/mcp/comms/canonical-send";
 import { CanonicalSaleReader } from "@/lib/mcp/repo/sale-reader";
 import { extractFirstName } from "@/lib/contacts/displayName";
@@ -32,7 +32,7 @@ function out(note: string, payload?: unknown): ToolOutput {
 
 // Bumped to v2 when the bound payload gained the resolved recipient ADDRESS, reply-to
 // and sign-off (2026-11-29). A pre-v2 proposed approval can never match a v2 send.
-const EMAIL_STATE_VERSION = "email-v2";
+const EMAIL_STATE_VERSION = "email-v3";
 
 // The resolved sender identity for a sale. `fromHeader` is the exact RFC "Name <addr>"
 // From header the send will use; it is what we bind + display, so execution can never
@@ -97,6 +97,7 @@ function emailPayloadHash(p: {
   from: string | null;
   replyTo: string | null;
   signOff: string;
+  chaseTaskId: string | null;
 }): string {
   return hashPayload({
     recipientContactId: p.recipientContactId,
@@ -106,6 +107,9 @@ function emailPayloadHash(p: {
     from: p.from,
     replyTo: p.replyTo,
     signOff: p.signOff,
+    // A genuine chase binds its chase task into the approval (so the downstream applyChaseToTask
+    // is part of what the human approves); a bespoke email binds null → no chase advance.
+    chaseTaskId: p.chaseTaskId,
   });
 }
 
@@ -169,8 +173,8 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
     "preview_email",
     {
       title: "Preview an email before sending",
-      description: "Render the exact email (resolved recipient address, authorised sender, reply-to, subject, body, sign-off) and, if sendable, return a one-time approvalRef bound to ALL of those. This is NOT approval — the user must independently confirm it in TSP (you cannot approve your own email). If the recipient's address, the sender, the reply-to or the sign-off changes before you send, the send is refused. Pass milestoneCode to link the email to a milestone's notification coverage.",
-      inputSchema: { ...saleRef, recipientContactId: z.string().min(1), subject: z.string().min(1), body: z.string().min(1), milestoneCode: z.string().optional().describe("Link this email to a milestone, e.g. PM14") },
+      description: "Render the exact email (resolved recipient address, authorised sender, reply-to, subject, body, sign-off) and, if sendable, return a one-time approvalRef bound to ALL of those. This is NOT approval — the user must independently confirm it in TSP (you cannot approve your own email). If the recipient's address, the sender, the reply-to, the sign-off or the chase binding changes before you send, the send is refused. Pass milestoneCode to link the email to a milestone's notification coverage (this does NOT advance a chase). To perform a GENUINE chase, pass chaseTaskId (from get_sale_tasks) — only then does the chase count advance and the reminder reschedule on send.",
+      inputSchema: { ...saleRef, recipientContactId: z.string().min(1), subject: z.string().min(1), body: z.string().min(1), milestoneCode: z.string().optional().describe("Link this email to a milestone's notification coverage, e.g. PM14 — does NOT advance a chase"), chaseTaskId: z.string().optional().describe("GENUINE CHASE ONLY: the chase task id from get_sale_tasks this email chases; advances chaseCount + reschedules the reminder on send. Omit for a bespoke email — a milestone reference alone is NOT a chase.") },
     },
     async (a) => {
       const saleId = String(a.saleRef);
@@ -179,9 +183,19 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
       if (!r.email) return out(`${firstName(r.name)} has no email address on record, so this cannot be sent. No approval issued.`);
       if (r.suppressed) return out(`${firstName(r.name)}: ${r.reason}. We won't send this. No approval issued.`);
 
+      // A GENUINE chase binds an existing chase task (validated to this sale under the restricted
+      // role). Milestone reference != chase: only a chaseTaskId advances the chase on send.
+      const chaseTaskId = a.chaseTaskId ? String(a.chaseTaskId) : null;
+      let chaseCode: string | null = null;
+      if (chaseTaskId) {
+        const ct = await mcp.withScope(scope, (tx) => tx.chaseTask.findFirst({ where: { id: chaseTaskId, transactionId: saleId }, select: { id: true, reminderLog: { select: { reminderRule: { select: { targetMilestoneCode: true } } } } } }));
+        if (!ct) return out(`That chase task isn't on this sale (or is out of scope). No approval issued.`);
+        chaseCode = ct.reminderLog?.reminderRule?.targetMilestoneCode ?? null;
+      }
+
       // Resolve the authorised sender server-side (restricted role) + the sign-off, and
-      // bind the EXACT resolved recipient address, sender, reply-to, subject, body and
-      // sign-off into the approval.
+      // bind the EXACT resolved recipient address, sender, reply-to, subject, body, sign-off
+      // AND the chase binding into the approval.
       const sender = await mcp.withScope(scope, (tx) => resolveSenderIdentity(tx, saleId));
       const signOff = await resolveSignOff(actor.userId, agencyId, progressionBusinessId);
       const detail = (await new CanonicalSaleReader(mcp, scope).getSale(saleId)) as { address?: string } | null;
@@ -193,10 +207,11 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
         from: sender.fromHeader,
         replyTo: sender.replyTo,
         signOff,
+        chaseTaskId,
       });
       // The IMMUTABLE display stored on the approval — derived from the SAME inputs as the
       // bound payload, so the approval page shows EXACTLY what will be sent, including the
-      // real destination address and the exact sender/reply-to.
+      // real destination address and the exact sender/reply-to, and whether it is a chase.
       const display = {
         kind: "email" as const,
         propertyAddress: detail?.address ?? saleId,
@@ -208,6 +223,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
           { label: "Cc", value: "none" },
           { label: "Subject", value: String(a.subject) },
           { label: "Sign-off", value: signOff },
+          ...(chaseTaskId ? [{ label: "Chase", value: `Advances the chase for ${chaseCode ?? "this step"} (count + reminder) on send` }] : []),
         ],
         body: String(a.body),
         bodyLabel: "Message",
@@ -215,9 +231,9 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, { action: "send_email", agencyId, saleId, payloadHash, stateVersion: EMAIL_STATE_VERSION }, display);
       const url = approvalUrl(ref);
       return out(
-        `Previewed the email to ${firstName(r.name)} on ${saleId}. It is NOT sent yet. Give the user this secure approval link to review and approve it in TSP — you cannot approve it yourself:\n${url ?? "(approval link unavailable)"}\nAfter they approve, call send_email with this approvalRef. You can also call check_approval_status to see whether they've approved. The link expires in ${Math.round(expiresInS / 60)} minutes.`,
+        `Previewed the ${chaseTaskId ? "chase " : ""}email to ${firstName(r.name)} on ${saleId}. It is NOT sent yet. Give the user this secure approval link to review and approve it in TSP — you cannot approve it yourself:\n${url ?? "(approval link unavailable)"}\nAfter they approve, call send_email with this approvalRef${chaseTaskId ? " and the SAME chaseTaskId" : ""}. The link expires in ${Math.round(expiresInS / 60)} minutes.`,
         {
-          email: { toName: firstName(r.name), toAddress: "resolved + bound server-side", from: sender.fromHeader, replyTo: sender.replyTo, subject: a.subject, body: a.body, signOff, milestoneCode: a.milestoneCode ?? null },
+          email: { toName: firstName(r.name), toAddress: "resolved + bound server-side", from: sender.fromHeader, replyTo: sender.replyTo, subject: a.subject, body: a.body, signOff, milestoneCode: a.milestoneCode ?? null, chaseTaskId, chaseAdvancesReminder: !!chaseTaskId },
           approvalRef: ref,
           approvalUrl: url,
           requiresUserConfirmation: true,
@@ -254,8 +270,8 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
     "send_email",
     {
       title: "Send an approved email",
-      description: "Send the previewed email using its approvalRef. Succeeds only if the USER independently confirmed this exact recipient address, sender, reply-to, subject, body and sign-off in TSP — you cannot approve it yourself, and the send is refused if any of those changed since preview. Durable + idempotent through the real outbound queue on the restricted connection: a retry cannot send a second email. Returns the queue status; acceptance is NOT delivery — delivery/bounce follow via the existing SendGrid webhook.",
-      inputSchema: { ...saleRef, recipientContactId: z.string().min(1), subject: z.string().min(1), body: z.string().min(1), milestoneCode: z.string().optional(), approvalRef: z.string().min(1).describe("From preview_email (must be user-confirmed)") },
+      description: "Send the previewed email using its approvalRef. Succeeds only if the USER independently confirmed this exact recipient address, sender, reply-to, subject, body, sign-off AND chase binding in TSP — you cannot approve it yourself, and the send is refused if any changed since preview. On success it is RECORDED on the file as correspondence (canonical) and handed to the outbound queue; on staging, delivery is INTERCEPTED (held, not sent). Durable + idempotent: a retry cannot send a second email, duplicate the correspondence, or double-advance a chase. Acceptance/record is NOT delivery.",
+      inputSchema: { ...saleRef, recipientContactId: z.string().min(1), subject: z.string().min(1), body: z.string().min(1), milestoneCode: z.string().optional(), chaseTaskId: z.string().optional().describe("Must match the chaseTaskId bound at preview (genuine chase); omit for a bespoke email"), approvalRef: z.string().min(1).describe("From preview_email (must be user-confirmed)") },
     },
     async (a) => {
       const saleId = String(a.saleRef);
@@ -263,13 +279,13 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
       if (!r.ok || !r.email) return out(r.ok ? `${firstName(r.name)} has no email on record — cannot send.` : `No recipient found: ${r.reason}.`);
       if (r.suppressed) return out(`${firstName(r.name)}: ${r.reason}. Not sent.`);
 
+      const chaseTaskId = a.chaseTaskId ? String(a.chaseTaskId) : null;
       const emailType = commEmailType(a.milestoneCode ? String(a.milestoneCode) : undefined);
       const sourceId = commSourceId(saleId, a.milestoneCode ? String(a.milestoneCode) : undefined);
       // Revalidate the authorised sender + sign-off NOW (restricted role) and bind the
       // approval check to the SAME resolved recipient ADDRESS, sender, reply-to, subject,
-      // body and sign-off as preview: if the recipient's address was edited, or the
-      // sender/reply-to config or the sign-off changed since preview, the recomputed hash
-      // won't match the approval's and consumeAndExecute rejects it (no stale/substituted send).
+      // body, sign-off AND chase binding as preview: any change → the recomputed hash won't
+      // match the approval's and consumeAndExecute rejects it (no stale/substituted send).
       const sender = await mcp.withScope(scope, (tx) => resolveSenderIdentity(tx, saleId));
       const signOff = await resolveSignOff(actor.userId, agencyId, progressionBusinessId);
       const payloadHash = emailPayloadHash({
@@ -280,25 +296,56 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
         from: sender.fromHeader,
         replyTo: sender.replyTo,
         signOff,
+        chaseTaskId,
       });
+      const correlationId = `send_email:${saleId}:${String(a.recipientContactId)}:${hashPayload({ s: a.subject, b: a.body, c: chaseTaskId })}`;
+      // Persistent integration audit (its own tx; survives even if the apply rolls back).
+      await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: "send_email", action: chaseTaskId ? "send_chase" : "send_email", saleId, outcome: "attempted" }).catch(() => {});
       try {
         const res = (await consumeAndExecute(
           mcp, scope, actor.userId,
           {
             ref: String(a.approvalRef),
             expected: { action: "send_email", agencyId, saleId, payloadHash, stateVersion: EMAIL_STATE_VERSION },
-            idempotencyKey: `email:bespoke:${saleId}:${String(a.recipientContactId)}:${hashPayload({ s: a.subject, b: a.body })}`,
+            idempotencyKey: `email:bespoke:${saleId}:${String(a.recipientContactId)}:${hashPayload({ s: a.subject, b: a.body, c: chaseTaskId })}`,
           },
           async (tx) => {
-            const enq = await enqueueInTx(tx, { emailType, sourceId, recipientEmail: r.email!, recipientContactId: String(a.recipientContactId), subject: String(a.subject), body: String(a.body), saleId });
+            // Durable delivery intent + the mcp* payload the privileged recorder needs — written
+            // atomically with the approval consume under the restricted role.
+            const enq = await enqueueInTx(tx, { emailType, sourceId, recipientEmail: r.email!, recipientContactId: String(a.recipientContactId), subject: String(a.subject), body: String(a.body), saleId, actorUserId: actor.userId, chaseTaskId });
             return { result: { queueId: enq.queueId, sender: enq.sender }, summary: `queued ${enq.queueId}` };
           },
         )) as { queueId: string | null; sender: string | null };
-        return out(`Email to ${firstName(r.name)} handed to the outbound queue on the restricted connection. This is acceptance, NOT confirmed delivery — delivery/bounce arrive via the existing webhook.`, {
-          queueId: res.queueId, sender: res.sender, milestoneCode: a.milestoneCode ?? null, confirmedDelivery: false,
-          note: "Delivery is only ever the queue/webhook truth; never inferred from acceptance.",
-        });
+
+        // Record the canonical correspondence (+ chase advance when chaseTaskId bound, +
+        // last-activity) via the privileged recorder, keyed to the queue row (idempotent;
+        // the hourly drain re-runs it as recovery). Decoupled from the held delivery.
+        let correspondenceId: string | null = null;
+        if (res.queueId) {
+          const { ensureMcpCorrespondence } = await import("@/lib/services/mcp-comm-record");
+          correspondenceId = await ensureMcpCorrespondence(res.queueId).catch(() => null);
+        }
+        // Honest delivery representation: on staging / intercept the email is HELD, never sent.
+        const { getMcpDeliveryMode } = await import("@/lib/services/mcp-controls");
+        const held = (await getMcpDeliveryMode().catch(() => "intercept")) !== "live";
+
+        await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: "send_email", action: chaseTaskId ? "send_chase" : "send_email", saleId, outcome: "completed", resultSummary: `recorded ${correspondenceId ?? "(pending)"} queued ${res.queueId}${held ? " HELD" : ""}` }).catch(() => {});
+
+        return out(
+          held
+            ? `Recorded on the file as correspondence${chaseTaskId ? " and advanced the chase" : ""}, and queued. Delivery is INTERCEPTED on this environment — the email is HELD and has NOT been sent or delivered to ${firstName(r.name)}.`
+            : `Recorded on the file as correspondence${chaseTaskId ? " and advanced the chase" : ""}, and handed to the outbound queue. This is acceptance, NOT confirmed delivery — delivery/bounce arrive via the existing webhook.`,
+          {
+            queueId: res.queueId, correspondenceId, sender: res.sender, milestoneCode: a.milestoneCode ?? null, chaseAdvanced: !!chaseTaskId,
+            delivery: held ? "intercepted_held" : "queued",
+            delivered: false, sentExternally: !held ? "pending (queue/webhook truth)" : false,
+            note: held
+              ? "Intercepted: recorded + queued but HELD on this environment; not sent or delivered. Never report it as sent/delivered."
+              : "Delivery is only ever the queue/webhook truth; never inferred from acceptance.",
+          },
+        );
       } catch (err) {
+        await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: "send_email", action: chaseTaskId ? "send_chase" : "send_email", saleId, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
         return out(`Not sent: ${(err as Error).message}`, { sent: false });
       }
     },

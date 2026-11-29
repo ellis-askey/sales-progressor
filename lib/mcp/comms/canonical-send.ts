@@ -66,7 +66,7 @@ export async function resolveRecipient(mcp: McpPrisma, scope: AccessScope, saleI
  */
 export async function enqueueInTx(
   tx: Prisma.TransactionClient,
-  args: { emailType: string; sourceId: string; recipientEmail: string; recipientContactId: string; subject: string; body: string; saleId: string },
+  args: { emailType: string; sourceId: string; recipientEmail: string; recipientContactId: string; subject: string; body: string; saleId: string; actorUserId: string; chaseTaskId?: string | null },
 ): Promise<{ queueId: string | null; sender: string | null; fromEmail: string | null }> {
   const { enqueueEmail } = await import("@/lib/email/outboundQueue");
   const { resolveAgencySenderForTransaction } = await import("@/lib/email/agency-sender");
@@ -90,7 +90,10 @@ export async function enqueueInTx(
     // `text` or they send empty-bodied (defect #8). We write `text` (the body is plain
     // text) and keep `body` for the display/audit payload. `from`/`replyTo` are the
     // drain's sender keys. MCP-specific: no other emailType's payload shape is touched.
-    payload: { subject: args.subject, text: args.body, body: args.body, from: fromHeader, replyTo, mcp: true },
+    // The mcp* fields let the privileged recorder (lib/services/mcp-comm-record.ts) turn this
+    // row into a canonical correspondence record at execution (inheriting chase advance when a
+    // chaseTaskId is bound) — decoupled from the held delivery.
+    payload: { subject: args.subject, text: args.body, body: args.body, from: fromHeader, replyTo, mcp: true, mcpSaleId: args.saleId, mcpActorUserId: args.actorUserId, mcpChaseTaskId: args.chaseTaskId ?? null },
     scheduledFor: new Date(), // send on the next drain; the app's drain + webhook reconcile it
     db: tx,
   });
@@ -138,7 +141,9 @@ export async function canonicalSendEmail(mcp: McpPrisma, scope: AccessScope, act
   await recordPersistentAudit(mcp, { correlationId: idempotencyKey, actorUserId: actor.userId, agencyId, tool: "send_email", action: "send_email", saleId: args.saleId, outcome: "attempted" });
   try {
     const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, async (tx) =>
-      enqueueInTx(tx, { emailType, sourceId, recipientEmail: args.recipientEmail, recipientContactId: args.recipientContactId, subject: args.subject, body: args.body, saleId: args.saleId }),
+      // A milestone-triggered notification is not a chase (no chaseTaskId); the recorder still
+      // records it as correspondence via the mcp* payload.
+      enqueueInTx(tx, { emailType, sourceId, recipientEmail: args.recipientEmail, recipientContactId: args.recipientContactId, subject: args.subject, body: args.body, saleId: args.saleId, actorUserId: actor.userId, chaseTaskId: null }),
     );
 
     await recordPersistentAudit(mcp, { correlationId: idempotencyKey, actorUserId: actor.userId, agencyId, tool: "send_email", action: "send_email", saleId: args.saleId, outcome: "completed", resultSummary: duplicate ? "idempotent - not re-queued" : `queued ${result?.queueId}` });
