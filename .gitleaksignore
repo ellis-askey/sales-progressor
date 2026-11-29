@@ -19,3 +19,9 @@
 244a9f3cad0114872b3c729039d250561eead142:app/dev/broker-states/page.tsx:generic-api-key:13
 244a9f3cad0114872b3c729039d250561eead142:app/dev/broker-states/page.tsx:generic-api-key:14
 244a9f3cad0114872b3c729039d250561eead142:app/dev/broker-states/page.tsx:generic-api-key:15
+
+# False positive — "om-B1-private" is a synthetic OutboundMessage id used as a
+# test fixture in an MCP cross-tenant RLS-denial scenario (the test asserts the
+# value canNOT be loaded by the wrong agency), not a credential. Founder-authorised
+# push. Verified 2026-11-29.
+759e19ce40b01884cb32385cb47a23d813aa2847:scripts/mcp-corr-action-verify.ts:generic-api-key:159
