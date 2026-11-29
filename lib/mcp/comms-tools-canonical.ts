@@ -19,7 +19,7 @@ import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import type { ResolvedSender } from "@/lib/email/agency-sender";
 import { consumeAndExecute, createPersistentApproval, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
-import { resolveRecipient, enqueueInTx, commSourceId, commEmailType } from "@/lib/mcp/comms/canonical-send";
+import { resolveRecipient, enqueueInTx, userCommSourceId, commEmailType } from "@/lib/mcp/comms/canonical-send";
 import { CanonicalSaleReader } from "@/lib/mcp/repo/sale-reader";
 import { extractFirstName } from "@/lib/contacts/displayName";
 
@@ -280,13 +280,14 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
       if (r.suppressed) return out(`${firstName(r.name)}: ${r.reason}. Not sent.`);
 
       const chaseTaskId = a.chaseTaskId ? String(a.chaseTaskId) : null;
-      const emailType = commEmailType(a.milestoneCode ? String(a.milestoneCode) : undefined);
-      // Per-content key so two DIFFERENT bespoke emails to the same recipient don't collide on
-      // the queue's unique index (and an IDENTICAL re-send still dedups). The SAME hash keys the
-      // idempotency + correlation below, so all three agree on "same email". Milestone sends keep
-      // the stable `${saleId}:${code}` coverage key (bespokeKey ignored when a milestoneCode is set).
-      const contentKey = hashPayload({ s: String(a.subject), b: String(a.body), c: chaseTaskId });
-      const sourceId = commSourceId(saleId, a.milestoneCode ? String(a.milestoneCode) : undefined, contentKey);
+      const milestoneCode = a.milestoneCode ? String(a.milestoneCode) : null;
+      const approvalRef = String(a.approvalRef);
+      const emailType = commEmailType(milestoneCode ?? undefined);
+      // IDENTITY = the approved action (approval ref), NOT content or milestone. So a progressor can
+      // send identical wording about the same milestone on different occasions (each its own
+      // approval → its own row), while a retry of the SAME approval can never duplicate. The
+      // milestone travels in the payload for coverage, decoupled from this identity.
+      const sourceId = userCommSourceId(saleId, approvalRef);
       // Revalidate the authorised sender + sign-off NOW (restricted role) and bind the
       // approval check to the SAME resolved recipient ADDRESS, sender, reply-to, subject,
       // body, sign-off AND chase binding as preview: any change → the recomputed hash won't
@@ -303,47 +304,65 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
         signOff,
         chaseTaskId,
       });
-      const correlationId = `send_email:${saleId}:${String(a.recipientContactId)}:${contentKey}`;
+      const correlationId = `send_email:${saleId}:${approvalRef}`;
       // Persistent integration audit (its own tx; survives even if the apply rolls back).
       await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: "send_email", action: chaseTaskId ? "send_chase" : "send_email", saleId, outcome: "attempted" }).catch(() => {});
       try {
         const res = (await consumeAndExecute(
           mcp, scope, actor.userId,
           {
-            ref: String(a.approvalRef),
+            ref: approvalRef,
             expected: { action: "send_email", agencyId, saleId, payloadHash, stateVersion: EMAIL_STATE_VERSION },
-            idempotencyKey: `email:bespoke:${saleId}:${String(a.recipientContactId)}:${contentKey}`,
+            // Idempotency keyed on the approved action (stable per approval). A new approval (even
+            // identical wording) has a new ref → a new key → genuinely sent; a retry is refused.
+            idempotencyKey: `email:act:${approvalRef}`,
           },
           async (tx) => {
             // Durable delivery intent + the mcp* payload the privileged recorder needs — written
             // atomically with the approval consume under the restricted role.
-            const enq = await enqueueInTx(tx, { emailType, sourceId, recipientEmail: r.email!, recipientContactId: String(a.recipientContactId), subject: String(a.subject), body: String(a.body), saleId, actorUserId: actor.userId, chaseTaskId });
+            const enq = await enqueueInTx(tx, { emailType, sourceId, recipientEmail: r.email!, recipientContactId: String(a.recipientContactId), subject: String(a.subject), body: String(a.body), saleId, actorUserId: actor.userId, chaseTaskId, milestoneCode });
             return { result: { queueId: enq.queueId, sender: enq.sender }, summary: `queued ${enq.queueId}` };
           },
         )) as { queueId: string | null; sender: string | null };
 
-        // Record the canonical correspondence (+ chase advance when chaseTaskId bound, +
-        // last-activity) via the privileged recorder, keyed to the queue row (idempotent;
-        // the hourly drain re-runs it as recovery). Decoupled from the held delivery.
-        let correspondenceId: string | null = null;
+        // Record the canonical correspondence via the privileged recorder, keyed to the queue row.
+        // It CLAIMS the row atomically, so the chase advance (applyChaseToTask, inside
+        // createCommunicationRecord) happens EXACTLY ONCE even under the inline + drain-recovery
+        // double-run or concurrency; the return reports the ACTUAL persisted outcome.
+        let rec: { outboundMessageId: string; created: boolean; chaseAdvanced: boolean } | null = null;
         if (res.queueId) {
           const { ensureMcpCorrespondence } = await import("@/lib/services/mcp-comm-record");
-          correspondenceId = await ensureMcpCorrespondence(res.queueId).catch(() => null);
+          rec = await ensureMcpCorrespondence(res.queueId).catch(() => null);
         }
+        const correspondenceId = rec?.outboundMessageId ?? null;
+        // chaseAdvanced reflects what ACTUALLY persisted, never the mere presence of a chaseTaskId.
+        const chaseAdvanced = rec?.chaseAdvanced ?? false;
+        // Distinguish completed vs pending-recovery: if the row was recorded (now or already), it is
+        // completed; if the recorder couldn't persist yet (e.g. a crash between queue insert and
+        // record), the hourly drain recovery will finish it — report pending, not success.
+        const recorded = correspondenceId !== null;
         // Honest delivery representation: on staging / intercept the email is HELD, never sent.
         const { getMcpDeliveryMode } = await import("@/lib/services/mcp-controls");
         const held = (await getMcpDeliveryMode().catch(() => "intercept")) !== "live";
 
-        await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: "send_email", action: chaseTaskId ? "send_chase" : "send_email", saleId, outcome: "completed", resultSummary: `recorded ${correspondenceId ?? "(pending)"} queued ${res.queueId}${held ? " HELD" : ""}` }).catch(() => {});
+        await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: "send_email", action: chaseTaskId ? "send_chase" : "send_email", saleId, outcome: recorded ? "completed" : "pending", resultSummary: `recorded ${correspondenceId ?? "(pending-recovery)"} queued ${res.queueId}${chaseAdvanced ? " chase+1" : ""}${held ? " HELD" : ""}` }).catch(() => {});
 
+        const chasePart = chaseAdvanced ? " and advanced the chase" : "";
+        const recordedPart = recorded
+          ? `Recorded on the file as correspondence${chasePart}`
+          : "Queued, but the file record is not yet written — it will be completed automatically on the next recovery pass";
         return out(
           held
-            ? `Recorded on the file as correspondence${chaseTaskId ? " and advanced the chase" : ""}, and queued. Delivery is INTERCEPTED on this environment — the email is HELD and has NOT been sent or delivered to ${firstName(r.name)}.`
-            : `Recorded on the file as correspondence${chaseTaskId ? " and advanced the chase" : ""}, and handed to the outbound queue. This is acceptance, NOT confirmed delivery — delivery/bounce arrive via the existing webhook.`,
+            ? `${recordedPart}. Delivery is INTERCEPTED on this environment — the email is HELD and has NOT been sent or delivered to ${firstName(r.name)}.`
+            : `${recordedPart}. This is acceptance, NOT confirmed delivery — delivery/bounce arrive via the existing webhook.`,
           {
-            queueId: res.queueId, correspondenceId, sender: res.sender, milestoneCode: a.milestoneCode ?? null, chaseAdvanced: !!chaseTaskId,
-            delivery: held ? "intercepted_held" : "queued",
-            delivered: false, sentExternally: !held ? "pending (queue/webhook truth)" : false,
+            queueId: res.queueId, correspondenceId, sender: res.sender, milestoneCode,
+            outcome: recorded ? "completed" : "pending_recovery",
+            // ACTUAL persisted outcome — never the intended effect:
+            correspondenceRecorded: recorded,
+            chaseAdvanced,
+            delivery: held ? "intercepted_held" : (recorded ? "queued" : "queued_pending_record"),
+            delivered: false, sentExternally: false,
             note: held
               ? "Intercepted: recorded + queued but HELD on this environment; not sent or delivered. Never report it as sent/delivered."
               : "Delivery is only ever the queue/webhook truth; never inferred from acceptance.",

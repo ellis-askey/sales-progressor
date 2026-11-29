@@ -23,7 +23,20 @@ export async function canonicalCoverageState(
 ): Promise<CanonicalCoverageState> {
   return mcp.withScope(scope, async (tx) => {
     const row = await tx.outboundEmailQueue.findFirst({
-      where: { emailType: commEmailType(milestoneCode), sourceId: commSourceId(saleId, milestoneCode), recipientContactId },
+      // Coverage identity is (recipient + milestone), SEPARATE from a communication's dedup
+      // identity. Match the LEGACY/automatic deterministic sourceId `${saleId}:${code}` OR a
+      // user-initiated send that tags the milestone in its payload (its sourceId is now the
+      // per-approval identity, so it would no longer match by sourceId). recipientContactId pins
+      // both the sale and the recipient (a contact belongs to exactly one sale), preserving
+      // recipient isolation and historical compatibility.
+      where: {
+        emailType: commEmailType(milestoneCode),
+        recipientContactId,
+        OR: [
+          { sourceId: commSourceId(saleId, milestoneCode) },
+          { payload: { path: ["milestoneCode"], equals: milestoneCode } },
+        ],
+      },
       orderBy: { createdAt: "desc" },
       select: { sentAt: true, deliveredAt: true, bouncedAt: true, blockedAt: true },
     });

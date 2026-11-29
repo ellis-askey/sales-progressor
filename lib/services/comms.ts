@@ -4,7 +4,7 @@
 //           and chaseCount increment on outbound chase comms.
 
 import { prisma } from "@/lib/prisma";
-import type { CommType, CommMethod, Prisma } from "@prisma/client";
+import type { CommType, CommMethod, OutboundStatus, Prisma } from "@prisma/client";
 import type { EmailSuggestion } from "@/lib/services/email-read";
 import { pushToTransaction } from "@/lib/services/push";
 import { sendEmail } from "@/lib/email";
@@ -1368,6 +1368,15 @@ export type CreateCommInput = {
   // (e.g. a milestone-confirmation notification to the buyer's
   // solicitor that doesn't go through a chase task).
   targetSide?: "vendor" | "purchaser" | null;
+  // Optional explicit PK — lets a caller atomically CLAIM the record's identity before creating it
+  // (the MCP recorder pre-generates the id to claim its queue row, so a concurrent/retried
+  // recovery can't create a second record or advance a chase twice). Omit for the default cuid.
+  id?: string;
+  // Optional delivery status. Default (undefined) keeps the schema default `sent`, so every
+  // existing native caller is unchanged. The MCP recorder passes `queued` because the email is
+  // handed to the outbound queue and HELD (intercept) — it is NOT sent/delivered at record time;
+  // the drain/webhook move it to sent/delivered/bounced through the normal canonical lifecycle.
+  status?: OutboundStatus;
 };
 
 export async function createCommunicationRecord(input: CreateCommInput) {
@@ -1400,6 +1409,8 @@ export async function createCommunicationRecord(input: CreateCommInput) {
 
   const record = await prisma.outboundMessage.create({
     data: {
+      ...(input.id ? { id: input.id } : {}),
+      ...(input.status ? { status: input.status } : {}),
       transactionId: input.transactionId,
       chaseTaskId: input.chaseTaskId ?? null,
       type: input.type,

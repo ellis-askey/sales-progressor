@@ -37,7 +37,18 @@ export interface ClientNotificationPlan {
 // (queued / handed to the provider) "accepted"; no row => "none".
 async function privilegedCoverageState(db: PrismaClient | Prisma.TransactionClient, saleId: string, contactId: string, code: string): Promise<"none" | "accepted" | "confirmed" | "failed"> {
   const row = await db.outboundEmailQueue.findFirst({
-    where: { emailType: commEmailType(code), sourceId: commSourceId(saleId, code), recipientContactId: contactId },
+    // Coverage identity (recipient + milestone), separate from a communication's dedup identity:
+    // match the legacy/automatic `${saleId}:${code}` sourceId OR a user send that tags the
+    // milestone in its payload (now identified per-approval). recipientContactId pins the sale +
+    // recipient — preserving recipient isolation and historical compatibility.
+    where: {
+      emailType: commEmailType(code),
+      recipientContactId: contactId,
+      OR: [
+        { sourceId: commSourceId(saleId, code) },
+        { payload: { path: ["milestoneCode"], equals: code } },
+      ],
+    },
     orderBy: { createdAt: "desc" },
     select: { deliveredAt: true, bouncedAt: true, blockedAt: true },
   });

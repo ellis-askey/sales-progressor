@@ -66,7 +66,7 @@ export async function resolveRecipient(mcp: McpPrisma, scope: AccessScope, saleI
  */
 export async function enqueueInTx(
   tx: Prisma.TransactionClient,
-  args: { emailType: string; sourceId: string; recipientEmail: string; recipientContactId: string; subject: string; body: string; saleId: string; actorUserId: string; chaseTaskId?: string | null },
+  args: { emailType: string; sourceId: string; recipientEmail: string; recipientContactId: string; subject: string; body: string; saleId: string; actorUserId: string; chaseTaskId?: string | null; milestoneCode?: string | null },
 ): Promise<{ queueId: string | null; sender: string | null; fromEmail: string | null }> {
   const { enqueueEmail } = await import("@/lib/email/outboundQueue");
   const { resolveAgencySenderForTransaction } = await import("@/lib/email/agency-sender");
@@ -101,8 +101,11 @@ export async function enqueueInTx(
     // drain's sender keys. MCP-specific: no other emailType's payload shape is touched.
     // The mcp* fields let the privileged recorder (lib/services/mcp-comm-record.ts) turn this
     // row into a canonical correspondence record at execution (inheriting chase advance when a
-    // chaseTaskId is bound) — decoupled from the held delivery.
-    payload: { subject: args.subject, text: args.body, body: args.body, from: fromHeader, replyTo, mcp: true, mcpSaleId: args.saleId, mcpActorUserId: args.actorUserId, mcpChaseTaskId: args.chaseTaskId ?? null },
+    // chaseTaskId is bound) — decoupled from the held delivery. `milestoneCode` is the COVERAGE
+    // tag (separate from the row's dedup IDENTITY, which is the approval-keyed sourceId): coverage
+    // lookups match it in the payload so a user-initiated milestone-tagged email still counts as
+    // coverage even though its sourceId is unique per approved action.
+    payload: { subject: args.subject, text: args.body, body: args.body, from: fromHeader, replyTo, mcp: true, mcpSaleId: args.saleId, mcpActorUserId: args.actorUserId, mcpChaseTaskId: args.chaseTaskId ?? null, milestoneCode: args.milestoneCode ?? null },
     scheduledFor: new Date(), // send on the next drain; the app's drain + webhook reconcile it
     db: tx,
   });
@@ -134,22 +137,28 @@ export interface CanonicalSendResult {
 }
 
 /**
- * sourceId convention shared with coverage.ts so a send + its coverage line up.
- *
- * MILESTONE form (`${saleId}:${code}`) is deliberately ONE row per (sale, milestone, recipient)
- * — that IS the coverage key canonicalCoverageState() reads, and dedup-per-milestone is the
- * intended notification semantics. Do not add a unique token to it.
- *
- * BESPOKE form takes an optional per-content `bespokeKey` so two genuinely DIFFERENT bespoke
- * emails to the same recipient on the same sale get DIFFERENT sourceIds and don't collide on the
- * queue's @@unique([emailType, sourceId, recipientContactId]) — without it, the second bespoke
- * email to a contact was silently un-sendable (and, inside the restricted tx, a swallowed P2002
- * aborted the whole transaction). Re-sending the IDENTICAL email keeps the same key, so a true
- * duplicate still dedups (idempotent), which enqueueInTx resolves without poisoning the tx.
+ * sourceId for the AUTOMATIC milestone-notification path + the COVERAGE legacy key: one row per
+ * (sale, milestone, recipient). This deterministic form IS the historical coverage key and the
+ * dedup identity for automatic notifications — preserve it. User-initiated sends do NOT use this
+ * as their identity (see userCommSourceId); they only reuse the `${saleId}:${code}` string as the
+ * legacy branch of the coverage lookup.
  */
-export function commSourceId(saleId: string, milestoneCode?: string, bespokeKey?: string): string {
-  if (milestoneCode) return `${saleId}:${milestoneCode}`;
-  return bespokeKey ? `${saleId}:bespoke:${bespokeKey}` : `${saleId}:bespoke`;
+export function commSourceId(saleId: string, milestoneCode?: string): string {
+  return milestoneCode ? `${saleId}:${milestoneCode}` : `${saleId}:bespoke`;
+}
+
+/**
+ * IDENTITY of a USER-INITIATED communication = the approved action itself (the approval ref), NOT
+ * its content and NOT the milestone. This is the fix for "a progressor must be able to repeatedly
+ * chase the same outstanding milestone, even with identical wording":
+ *   • same approval retried  → same sourceId → the one-time approval gate blocks it (and check-first
+ *                              would dedup it anyway) — never a second email/record/chase.
+ *   • a NEW approval         → a new ref → a new sourceId → a new communication, even if the wording
+ *                              and milestone are identical to a previous one.
+ * The milestone (if any) rides in the payload for coverage, kept separate from this identity.
+ */
+export function userCommSourceId(saleId: string, approvalRef: string): string {
+  return `${saleId}:act:${approvalRef}`;
 }
 export function commEmailType(milestoneCode?: string): string {
   return milestoneCode ? MILESTONE_COMM : BESPOKE_COMM;
