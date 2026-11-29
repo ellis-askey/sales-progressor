@@ -1,12 +1,12 @@
 // lib/mcp/repo/canonical-chain-intel.ts
 //
-// C1 — private chain-intelligence READ bridge for MCP. Reuses the EXACT canonical read
+// C1, private chain-intelligence READ bridge for MCP. Reuses the EXACT canonical read
 // (`getChainTabPayload`) + the pure trust gate (`lib/chain/intel.ts`, applied inside it via the
-// viewer), so the assistant sees only the authenticated agency's OWN private chain intelligence —
+// viewer), so the assistant sees only the authenticated agency's OWN private chain intelligence , 
 // never another agency's private marks, never their real file. Not a parallel implementation.
 //
 // SECURITY: the viewer (userId/role/agency/business/sideKey/permissions) is derived ENTIRELY
-// server-side from the authenticated actor via mcp.readIdentity — never from tool arguments. The
+// server-side from the authenticated actor via mcp.readIdentity, never from tool arguments. The
 // only tool-supplied value is the saleRef, which is first verified to be IN the actor's scope
 // (restricted-role RLS read); agency/sideKey/permissions come from the actor's own identity. So a
 // manipulated saleRef can at most name a sale the actor already owns, and can never widen scope or
@@ -16,7 +16,8 @@ import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import type { IntelViewer } from "@/lib/chain/intel";
 import type { ChainV2, ChainLinkV2 } from "@/lib/services/chains";
-import { CHECK_IN_STEPS, checkInStepLabel } from "@/lib/chain/check-in-steps";
+import type { ChainActor } from "@/lib/services/chain-intel";
+import { CHECK_IN_STEPS } from "@/lib/chain/check-in-steps";
 
 // Freshness thresholds mirror the Check-ins UI tone (7d amber / 14d red).
 const AMBER_DAYS = 7;
@@ -38,7 +39,7 @@ async function viewerFromActor(mcp: McpPrisma, scope: AccessScope, actorUserId: 
   };
 }
 
-// Verify the saleRef is within the actor's scope BEFORE any privileged chain read — the restricted
+// Verify the saleRef is within the actor's scope BEFORE any privileged chain read, the restricted
 // role's RLS admits only owned rows, so an out-of-scope / another-agency / fabricated id reads as
 // not-found here and the privileged read never runs for it.
 async function assertSaleInScope(mcp: McpPrisma, scope: AccessScope, saleRef: string): Promise<boolean> {
@@ -46,6 +47,19 @@ async function assertSaleInScope(mcp: McpPrisma, scope: AccessScope, saleRef: st
     const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "PropertyTransaction" WHERE id = ${saleRef} LIMIT 1`;
     return rows.length > 0;
   });
+}
+
+// Exported for the write tools: verify a sale is in the actor's scope (restricted-role RLS).
+export function saleInScope(mcp: McpPrisma, scope: AccessScope, saleRef: string): Promise<boolean> {
+  return assertSaleInScope(mcp, scope, saleRef);
+}
+
+// Build the ChainActor the write SERVICES take, ENTIRELY from the authenticated actor's own
+// identity row (never from tool args). The services then apply their own access checks + side-key.
+export async function mcpChainActor(mcp: McpPrisma, scope: AccessScope, actorUserId: string): Promise<ChainActor | null> {
+  const id = await mcp.readIdentity(actorUserId);
+  if (!id) return null;
+  return { userId: id.id, userName: id.name, role: id.role, agencyId: id.agencyId, businessId: id.progressionBusinessId, scope };
 }
 
 const STANCE_LABEL: Record<string, string> = {
@@ -83,7 +97,7 @@ function shapeNode(l: ChainLinkV2, direction: string, nowMs: number) {
   const confirmedSet = new Set(l.steps ?? []);
   const progress = CHECK_IN_STEPS.map((s) => ({
     step: s.label,
-    // CONFIRMED = we've recorded this beat; UNCONFIRMED = we have NOT recorded it — which is NOT
+    // CONFIRMED = we've recorded this beat; UNCONFIRMED = we have NOT recorded it, which is NOT
     // evidence it hasn't happened, only that it isn't confirmed on our side yet.
     status: confirmedSet.has(s.key) ? ("confirmed" as const) : ("unconfirmed" as const),
   }));
@@ -116,10 +130,13 @@ function shapeNode(l: ChainLinkV2, direction: string, nowMs: number) {
   // Conflict: the sale's shared status says it's in trouble, yet we've recorded progress on it.
   const sharedStatus = l.transaction?.status ?? null;
   const conflict = sharedStatus && AT_RISK.has(String(sharedStatus)) && confirmedCount > 0
-    ? `This sale's status shows "${sharedStatus}", but you've recorded progress on it — worth reconciling.`
+    ? `This sale's status shows "${sharedStatus}", but you've recorded progress on it, worth reconciling.`
     : null;
 
   return {
+    // Opaque node handle (like a contact ref) for the write tools, not shown in prose.
+    nodeRef: l.id,
+    canUpdate: l.canEditIntel ?? false,
     address,
     agency,
     direction,
@@ -194,7 +211,7 @@ export async function mcpChainCheckins(mcp: McpPrisma, scope: AccessScope, actor
   const nodes = chain.links.map((l) => shapeNode(l, dirs.get(l.id) ?? "in the chain", nowMs));
   return {
     inChain: true,
-    note: "Your agency's PRIVATE chain intelligence for this chain. These are your own recorded check-ins, notes and progress marks — never another agency's private records, and never their underlying file. 'unconfirmed' means you haven't recorded a step, NOT that it hasn't happened.",
+    note: "Your agency's PRIVATE chain intelligence for this chain. These are your own recorded check-ins, notes and progress marks, never another agency's private records, and never their underlying file. 'unconfirmed' means you haven't recorded a step, NOT that it hasn't happened.",
     chain: { size: chain.links.length, ourPositionFromBottom, complete: chain.complete, nodes },
   };
 }

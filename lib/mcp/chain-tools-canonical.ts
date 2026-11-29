@@ -1,6 +1,6 @@
 // lib/mcp/chain-tools-canonical.ts
 //
-// C1 — MCP tools for the authenticated agency's PRIVATE chain intelligence (read). Reuses the
+// C1, MCP tools for the authenticated agency's PRIVATE chain intelligence (read). Reuses the
 // canonical chain read + trust gate via lib/mcp/repo/canonical-chain-intel.ts. Human-readable
 // throughout: no internal step keys, node ids or milestone codes in the responses. The viewer is
 // derived server-side from the authenticated actor; the only tool argument is the sale id.
@@ -10,7 +10,21 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
-import { mcpChainCheckins, mcpChainAssessment } from "@/lib/mcp/repo/canonical-chain-intel";
+import { mcpChainCheckins, mcpChainAssessment, mcpChainActor, saleInScope } from "@/lib/mcp/repo/canonical-chain-intel";
+import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS } from "@/lib/chain/check-in-steps";
+import { recordPersistentAudit } from "@/lib/mcp/actions/persistence";
+import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc } from "@/lib/services/chain-intel";
+
+const STEP_LABELS = CHECK_IN_STEPS.map((s) => s.label).join(", ");
+// Resolve a user/NL step reference to a canonical step key, by exact key OR human label
+// (case-insensitive). Returns null for anything that doesn't match, so an unrecognised phrase is
+// REJECTED (explicit-only: the assistant must name a real step, never infer unrelated ones).
+const STEP_BY_LABEL = new Map(CHECK_IN_STEPS.map((s) => [s.label.toLowerCase(), s.key]));
+function resolveStepKey(input: string): string | null {
+  const t = input.trim();
+  if (CHECK_IN_STEP_KEYS.has(t)) return t;
+  return STEP_BY_LABEL.get(t.toLowerCase()) ?? null;
+}
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
 function out(note: string, payload?: unknown): ToolOutput {
@@ -21,13 +35,34 @@ function out(note: string, payload?: unknown): ToolOutput {
 
 export function registerCanonicalChainTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma): void {
   const saleRef = { saleRef: z.string().min(1).describe("The sale id (one of your own sales)") };
+  const nodeRef = { nodeRef: z.string().min(1).describe("The chain node handle (nodeRef) from get_chain_checkins") };
+  const agencyId = scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : actor.agency;
+
+  // Shared write wrapper: verify the sale is in scope, derive the ChainActor server-side, audit, and
+  // delegate to the canonical service (which applies its OWN node access check + side-key). These are
+  // internal, agency-private, reversible writes that send NOTHING externally, so they are
+  // approval-free (verified: no email/notification/billing/cross-agency effect), like add_sale_note.
+  async function runWrite(saleRefVal: string, action: string, fn: () => Promise<{ note: string; payload?: unknown }>): Promise<ToolOutput> {
+    if (!(await saleInScope(mcp, scope, saleRefVal))) return out(`No sale found for "${saleRefVal}" within your permitted scope.`);
+    const correlationId = `${action}:${saleRefVal}:${Date.now()}`;
+    await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: action, action, saleId: saleRefVal, outcome: "attempted" }).catch(() => {});
+    try {
+      const r = await fn();
+      await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: action, action, saleId: saleRefVal, outcome: "completed", resultSummary: r.note.slice(0, 80) }).catch(() => {});
+      return out(r.note, r.payload);
+    } catch (err) {
+      await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: action, action, saleId: saleRefVal, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
+      return out(`Couldn't do that: ${(err as Error).message}`);
+    }
+  }
+  const chainActor = () => mcpChainActor(mcp, scope, actor.userId);
 
   server.registerTool(
     "get_chain_checkins",
     {
       title: "Get your private chain check-ins",
       description:
-        "Your agency's OWN private chain intelligence for the chain this sale sits in: every neighbour's plain-English direction (top of chain / above our sale / below our sale / bottom of chain), the nine conveyancing steps you've confirmed vs not-yet-confirmed on each, your private chase-log notes, when you last updated vs last chased each neighbour (these are distinct), break-chain intelligence and noted solicitors where you may see them, and which neighbours are ready to exchange. This is YOUR recorded view — never another agency's private records and never their underlying file. An unconfirmed step means you haven't recorded it, NOT that it hasn't happened. Returns not-found if the sale is out of your scope.",
+        "Your agency's OWN private chain intelligence for the chain this sale sits in: every neighbour's plain-English direction (top of chain / above our sale / below our sale / bottom of chain), the nine conveyancing steps you've confirmed vs not-yet-confirmed on each, your private chase-log notes, when you last updated vs last chased each neighbour (these are distinct), break-chain intelligence and noted solicitors where you may see them, and which neighbours are ready to exchange. This is YOUR recorded view, never another agency's private records and never their underlying file. An unconfirmed step means you haven't recorded it, NOT that it hasn't happened. Returns not-found if the sale is out of your scope.",
       inputSchema: { ...saleRef },
     },
     async (a) => {
@@ -52,5 +87,142 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       if (!res.inChain) return out(res.note);
       return out(res.note, res.assessment);
     },
+  );
+
+  // ── WRITE tools (private, reversible, internal, no external comms; approval-free) ──
+
+  server.registerTool(
+    "log_chain_update",
+    {
+      title: "Log a chain check-in note",
+      description:
+        "Record a dated, PRIVATE chase-log note on a chain node (e.g. after a phone call with the other agent), exactly like the native 'Log update' button. It is yours alone (the neighbour never sees it), mirrors to your file's activity, and refreshes this node's 'last updated'. This is NOT the same as recording that you chased the agent (use mark_chain_chased for that). Give the nodeRef from get_chain_checkins.",
+      inputSchema: { ...saleRef, ...nodeRef, note: z.string().min(1).describe("What you want to record, in your own words") },
+    },
+    async (a) =>
+      runWrite(String(a.saleRef), "log_chain_update", async () => {
+        const act = await chainActor();
+        if (!act) throw new Error("Could not resolve your identity.");
+        const e = await addChainEntrySvc(act, String(a.nodeRef), String(a.note), String(a.saleRef));
+        return { note: `Logged a private chain update (dated ${e.createdAt.slice(0, 10)}). It's recorded on your side only and shows on your file's activity.`, payload: { entryId: e.id } };
+      }),
+  );
+
+  server.registerTool(
+    "set_chain_progress",
+    {
+      title: "Confirm (or un-confirm) chain progress steps",
+      description:
+        `Record which conveyancing steps you've confirmed on a chain neighbour's sale (private to you; drives the 'ready to exchange' signal when all nine are in). EXPLICIT ONLY: pass exactly the steps the agent told you about, never infer that unrelated steps are also done. Valid steps: ${STEP_LABELS}. done:true confirms them, done:false un-confirms. Each change logs a dated line. Give the nodeRef from get_chain_checkins.`,
+      inputSchema: { ...saleRef, ...nodeRef, steps: z.array(z.string()).min(1).describe("The exact steps to (un)confirm, by their names"), done: z.boolean().describe("true = confirm these steps; false = un-confirm them") },
+    },
+    async (a) =>
+      runWrite(String(a.saleRef), "set_chain_progress", async () => {
+        const act = await chainActor();
+        if (!act) throw new Error("Could not resolve your identity.");
+        const keys = (a.steps as string[]).map((s) => ({ raw: s, key: resolveStepKey(s) }));
+        const bad = keys.filter((k) => !k.key);
+        if (bad.length) throw new Error(`Not a recognised step: ${bad.map((b) => `"${b.raw}"`).join(", ")}. Use one of: ${STEP_LABELS}.`);
+        let steps: string[] = [];
+        for (const k of keys) { const r = await toggleChainStepSvc(act, String(a.nodeRef), k.key!, Boolean(a.done), String(a.saleRef)); steps = r.steps; }
+        const readyNote = steps.length === CHECK_IN_STEPS.length ? " All nine steps are now confirmed, this node reads as ready to exchange." : "";
+        return { note: `${a.done ? "Confirmed" : "Un-confirmed"} ${keys.length} step${keys.length === 1 ? "" : "s"} on your side.${readyNote}`, payload: { confirmedCount: steps.length } };
+      }),
+  );
+
+  server.registerTool(
+    "confirm_chain_ready",
+    {
+      title: "Confirm a chain node ready to exchange",
+      description:
+        "Mark a chain neighbour's sale as ready to exchange on your side (confirms all nine steps and stamps readiness), or reverse it. ready:false clears your recorded steps + readiness for this node. Private to you; drives the push-to-exchange view. Give the nodeRef from get_chain_checkins.",
+      inputSchema: { ...saleRef, ...nodeRef, ready: z.boolean().describe("true = confirm ready (all nine); false = clear readiness + steps") },
+    },
+    async (a) =>
+      runWrite(String(a.saleRef), "confirm_chain_ready", async () => {
+        const act = await chainActor();
+        if (!act) throw new Error("Could not resolve your identity.");
+        await setChainExchangeReadySvc(act, String(a.nodeRef), Boolean(a.ready), null, String(a.saleRef));
+        return { note: a.ready ? "Marked ready to exchange on your side (all nine steps confirmed)." : "Cleared readiness and recorded steps for this node on your side." };
+      }),
+  );
+
+  server.registerTool(
+    "save_chain_intel",
+    {
+      title: "Save private break-chain intelligence",
+      description:
+        "Record your PRIVATE operational intel on a chain node you own: whether the seller is prepared to break the chain, any conditions, and the expected timescale. Highly sensitive and never shown to another agency or the client. Only works on a node your agency owns. Give the nodeRef from get_chain_checkins.",
+      inputSchema: {
+        ...saleRef,
+        ...nodeRef,
+        breakChainStance: z.enum(["prepared", "if_required", "unwilling", "none"]).optional().describe("Prepared to break / only if required / unwilling / none"),
+        breakChainConditions: z.string().optional(),
+        expectedTimescale: z.string().optional(),
+      },
+    },
+    async (a) =>
+      runWrite(String(a.saleRef), "save_chain_intel", async () => {
+        const act = await chainActor();
+        if (!act) throw new Error("Could not resolve your identity.");
+        const stanceMap: Record<string, "PREPARED" | "IF_REQUIRED" | "UNWILLING" | null> = { prepared: "PREPARED", if_required: "IF_REQUIRED", unwilling: "UNWILLING", none: null };
+        await saveChainIntelSvc(act, String(a.nodeRef), {
+          breakChainStance: a.breakChainStance ? stanceMap[String(a.breakChainStance)] : null,
+          breakChainConditions: a.breakChainConditions != null ? String(a.breakChainConditions) : null,
+          expectedTimescale: a.expectedTimescale != null ? String(a.expectedTimescale) : null,
+          chainNotes: null, // superseded by the chase log; the service doesn't write it
+        });
+        return { note: "Saved your private chain intel for this node." };
+      }),
+  );
+
+  server.registerTool(
+    "set_chain_solicitor",
+    {
+      title: "Note a chain node's solicitor",
+      description: "Record your PRIVATE note of who's acting for the buyer or seller on a chain neighbour's sale (info only, never touches their real file). Give the nodeRef from get_chain_checkins.",
+      inputSchema: { ...saleRef, ...nodeRef, side: z.enum(["buyer", "seller"]), firm: z.string().min(1), handler: z.string().optional(), phone: z.string().optional(), email: z.string().optional() },
+    },
+    async (a) =>
+      runWrite(String(a.saleRef), "set_chain_solicitor", async () => {
+        const act = await chainActor();
+        if (!act) throw new Error("Could not resolve your identity.");
+        await setChainNodeSolicitorSvc(act, String(a.nodeRef), a.side as "buyer" | "seller", { firm: String(a.firm), handler: a.handler != null ? String(a.handler) : null, phone: a.phone != null ? String(a.phone) : null, email: a.email != null ? String(a.email) : null }, String(a.saleRef));
+        return { note: `Noted the ${a.side}'s solicitor for this node (private to you).` };
+      }),
+  );
+
+  server.registerTool(
+    "mark_chain_complete",
+    {
+      title: "Mark this chain complete (your records)",
+      description: "Record, for YOUR records only, that this sale's chain is complete (the top property is the top of the chain), or undo it. Per-side and private, the other side never sees your mark.",
+      inputSchema: { ...saleRef, complete: z.boolean() },
+    },
+    async (a) =>
+      runWrite(String(a.saleRef), "mark_chain_complete", async () => {
+        const act = await chainActor();
+        if (!act) throw new Error("Could not resolve your identity.");
+        const r = await setChainCompleteSvc(act, String(a.saleRef), Boolean(a.complete));
+        if (!r.ok) throw new Error(r.error);
+        return { note: a.complete ? "Marked this chain complete on your side." : "Cleared the complete mark on your side." };
+      }),
+  );
+
+  server.registerTool(
+    "mark_chain_chased",
+    {
+      title: "Record that you chased a chain agent",
+      description: "Record that you've chased the agent handling a chain neighbour's sale (stamps 'chased today', dropping it down your check-ins list). This is DISTINCT from logging an update, it does not add a note, and logging a note does not mark a chase. Give the nodeRef from get_chain_checkins.",
+      inputSchema: { ...saleRef, ...nodeRef },
+    },
+    async (a) =>
+      runWrite(String(a.saleRef), "mark_chain_chased", async () => {
+        const act = await chainActor();
+        if (!act) throw new Error("Could not resolve your identity.");
+        const r = await markChainChasedSvc(act, String(a.nodeRef));
+        if (!r.ok) throw new Error(r.error);
+        return { note: "Recorded that you chased this agent (now shows 'chased today')." };
+      }),
   );
 }

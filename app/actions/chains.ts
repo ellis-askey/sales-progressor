@@ -5,6 +5,12 @@ import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere, scopeTransactionWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
 import { logActivity } from "@/lib/services/activity";
+import { type ChainActor, markChainChasedSvc, setChainLinkExchangeReadySvc } from "@/lib/services/chain-intel";
+
+async function chainActor(): Promise<ChainActor> {
+  const session = await requireSession();
+  return { userId: session.user.id, userName: session.user.name ?? null, role: session.user.role, agencyId: session.user.agencyId ?? null, businessId: session.user.progressionBusinessId ?? null, scope: getAccessScope(session) };
+}
 
 // Confirm a live sale needs no chain — it leaves the "Needs chain setup" queue
 // and lands in the "No chain" tab, so the queue can reach zero. Reversible via
@@ -62,18 +68,9 @@ export async function undoNoChainAction(transactionId: string): Promise<void> {
 export async function markChainLinkChasedAction(
   chainLinkId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const session = await requireSession();
-  const scope = getAccessScope(session);
-  const link = await prisma.chainLink.findUnique({ where: { id: chainLinkId }, select: { chainId: true } });
-  if (!link) return { ok: false, error: "That link no longer exists." };
-  const inScope = await prisma.propertyTransaction.findFirst({
-    where: { AND: [scopeTransactionWhere(scope), { chainLink: { chainId: link.chainId } }] },
-    select: { id: true },
-  });
-  if (!inScope) return { ok: false, error: "That chain isn't one of yours." };
-  await prisma.chainLink.update({ where: { id: chainLinkId }, data: { lastAgentChasedAt: new Date() } });
-  revalidatePath("/agent/chains");
-  return { ok: true };
+  const res = await markChainChasedSvc(await chainActor(), chainLinkId);
+  if (res.ok) revalidatePath("/agent/chains");
+  return res;
 }
 
 // Exchange-push: confirm (or un-confirm) that another sale in one of our chains
@@ -86,42 +83,10 @@ export async function setChainLinkExchangeReadyAction(
   ready: boolean,
   fileTransactionId?: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const session = await requireSession();
-  const scope = getAccessScope(session);
-  const link = await prisma.chainLink.findUnique({
-    where: { id: chainLinkId },
-    select: { chainId: true, stubPropertyAddress: true, transaction: { select: { propertyAddress: true } } },
-  });
-  if (!link) return { ok: false, error: "That link no longer exists." };
-  const inScope = await prisma.propertyTransaction.findFirst({
-    where: { AND: [scopeTransactionWhere(scope), { chainLink: { chainId: link.chainId } }] },
-    select: { id: true },
-  });
-  if (!inScope) return { ok: false, error: "That chain isn't one of yours." };
-  await prisma.chainLink.update({
-    where: { id: chainLinkId },
-    data: {
-      exchangeReadyConfirmedAt: ready ? new Date() : null,
-      exchangeReadyConfirmedById: ready ? session.user.id : null,
-    },
-  });
-  // Record the confirm on the file's activity feed (only when confirming, not
-  // when un-confirming). Scope-guarded: only log against a file the caller owns.
-  if (ready && fileTransactionId) {
-    const ownFile = await prisma.propertyTransaction.findFirst({
-      where: scopeOwnershipWhere(scope, fileTransactionId),
-      select: { id: true },
-    });
-    if (ownFile) {
-      const address = link.transaction?.propertyAddress ?? link.stubPropertyAddress ?? "another sale in the chain";
-      await logActivity(
-        ownFile.id,
-        `${address} ready to exchange. Confirmation received.`,
-        session.user.id,
-      ).catch(() => {});
-      revalidatePath(`/agent/transactions/${ownFile.id}`);
-    }
+  const res = await setChainLinkExchangeReadySvc(await chainActor(), chainLinkId, ready, fileTransactionId);
+  if (res.ok) {
+    if (ready && fileTransactionId) revalidatePath(`/agent/transactions/${fileTransactionId}`);
+    revalidatePath("/agent/chains");
   }
-  revalidatePath("/agent/chains");
-  return { ok: true };
+  return res;
 }
