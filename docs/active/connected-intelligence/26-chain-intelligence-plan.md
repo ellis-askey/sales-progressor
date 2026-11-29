@@ -171,3 +171,23 @@ Read tools `get_chain_checkins` + `get_chain_assessment` live via `lib/mcp/repo/
 
 ### 9.3 Execution note
 C1 is self-contained (no live-action change). C3 requires the extract-service-from-action refactor of `app/actions/chain-intel.ts` + `app/actions/chains.ts` — live code the whole agency UI uses — so it must be a behaviour-preserving verbatim move verified against native parity (the same server action, now delegating). Recommended build order: **C1 → C2 → C3**, each committed to staging as a whole, verified increment.
+
+### 9.5 C2 + C3 SHIPPED + verified on staging (2026-11-29, commits 5e6c3c73, a8ba94a6)
+**C2** — get_pipeline_overview now carries a per-file `chain` triage hint (size, positionFromTop/Bottom,
+lastCheckedDays/lastChasedDays, checkInStale), batched (one shared-view aggregate + one bounded
+privileged freshness read), no N+1; cost O(page) not O(book). Infra: at 1x/10x/100x the dominant cost
+stays the pre-existing in-scope `all` scan; the two chain queries are bounded to <=MAX_SALES ids.
+**C3** — write tools via extract-service-from-action: the write logic moved verbatim to
+lib/services/chain-intel.ts (ChainActor param); the live server actions are now thin session->actor
+wrappers (revalidatePath retained), so non-MCP users are unchanged (tsc clean; the MCP write exercises
+the SAME service the native action delegates to). Tools: log_chain_update, set_chain_progress
+(explicit-only), confirm_chain_ready, save_chain_intel, set_chain_solicitor, mark_chain_complete,
+mark_chain_chased. Approval-free (verified internal-only), audited, human-readable.
+Verification 13/13 (scratchpad/verify-chain-c2c3.cjs): C2 enrichment + size parity; every write lands
+under the actor's own sideKey (isolation); log_chain_update creates an entry + Activity mirror and does
+NOT stamp lastAgentChasedAt; mark_chain_chased stamps it and adds NO entry (log != chase); explicit-only
+step rejection; save_chain_intel on own node; solicitor + completeness; out-of-scope nodeRef refused
+with nothing written. No schema/RLS change, no external comms, no production change.
+**The chain arc (C1+C2+C3) is complete on staging.** Outstanding: the neighbour-chase EMAIL send stays
+excluded (needs the send_email interception treatment); §15 (inbound correspondence as evidence) is the
+recorded future investigation.
