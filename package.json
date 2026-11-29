@@ -32,6 +32,7 @@
     "mcp:canonical-verify": "tsx scripts/mcp-canonical-verify.ts",
     "mcp:auth-verify": "tsx scripts/mcp-auth-verify.ts",
     "mcp:persist-verify": "tsx scripts/mcp-persist-verify.ts",
+    "mcp:corr-action-verify": "tsx scripts/mcp-corr-action-verify.ts",
     "mcp:e2e-verify": "node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-e2e-verify.ts",
     "mcp:e2e-serve": "node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-e2e-serve.ts",
     "mcp:e2e-serve-remote": "node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-e2e-serve-remote.ts",

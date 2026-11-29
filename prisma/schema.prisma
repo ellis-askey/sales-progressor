@@ -2947,6 +2947,10 @@ model OutboundMessage {
   transaction PropertyTransaction? @relation(fields: [transactionId], references: [id], onDelete: Cascade)
   createdBy   User?                @relation("CommCreatedBy", fields: [createdById], references: [id])
   chaseTask   ChaseTask?           @relation(fields: [chaseTaskId], references: [id])
+  // D4 (Connected Intelligence): evidence-backed actions attributed to THIS inbound
+  // email. SetNull on the ledger side preserves the attribution audit when the email
+  // is retention-purged. See model CorrespondenceAction.
+  correspondenceActions CorrespondenceAction[] @relation("CorrespondenceActions")
   waThread    WhatsAppThread?      @relation(fields: [threadId], references: [id], onDelete: SetNull)
   // Self-relation for note threading. Removing a parent cascades to its replies
   // as a DB backstop; the app blocks removing a note that still has replies, so
@@ -7658,6 +7662,64 @@ model McpConfirmationEffect {
   @@index([status, claimedAt, createdAt], map: "mcp_cfx_pending_idx")
   @@index([confirmationKey], map: "mcp_cfx_key_idx")
   @@map("McpConfirmationEffect")
+}
+
+// Connected Intelligence D4 — the structured, durable attribution ledger linking an
+// inbound email (OutboundMessage, type="inbound") to the evidence-backed action it
+// grounded (a chain check-in step/entry/readiness, or a milestone confirmation). One
+// email can drive MANY distinct actions; each (email, target, actionKey) executes at
+// most once. Append-only in spirit: a correcting email is a DIFFERENT correspondenceKey
+// => a new row, never a silent overwrite. Design: docs/active/connected-intelligence/
+// 27-inbound-correspondence-plan.md §7-9. Written through the restricted tsp_mcp role
+// (SELECT, INSERT, UPDATE) under a parent-correspondence-visible RLS policy; the grant,
+// RLS and the PARTIAL unique index (WHERE status='executed', not expressible in Prisma)
+// are in lib/mcp/db/canonical-rls.ts.
+model CorrespondenceAction {
+  id String @id @default(cuid())
+
+  // DEDUP ANCHOR (confirmation 2): the OutboundMessage id — an immutable string snapshot,
+  // always non-null, one row per real email (ingestion already collapses folder/connector
+  // duplicates). Independent of the FK, so the dedup identity survives the email's purge.
+  correspondenceKey String
+  // Relation for UI/integrity; SetNull on the email's retention-purge so the audit of
+  // "an action was taken on this evidence" survives without retaining the correspondence.
+  correspondenceId String?
+  correspondence   OutboundMessage? @relation("CorrespondenceActions", fields: [correspondenceId], references: [id], onDelete: SetNull)
+
+  // Minimal, nullable, retention-swept personal snapshot (NOT the body) so the attribution
+  // is readable after the email is purged; nulled by the retention sweep / erasure.
+  sourceSender     String?
+  sourceReceivedAt DateTime?
+  sourceSubject    String?
+
+  agencyId    String // denormalised tenant METADATA + the dedup key; never the entitlement check
+  actorUserId String
+
+  targetKind String // "transaction" | "chain_link"
+  targetId   String
+  // Deterministic, non-null action identity encoding TYPE + intended STATE (confirmation 1),
+  // e.g. "chain_step:searches_ordered:done" | "chain_ready:on" | "chain_entry" |
+  // "milestone:VM5:confirmed" — derived from the canonical action, never AI free-text.
+  actionKey String
+
+  // Lifecycle — LINKS the existing approval + audit infra, does not re-implement it.
+  status             String  @default("proposed") // proposed | executed | rejected | expired | failed
+  approvalRef        String? // -> McpApproval (milestone path); null for approval-free chain writes
+  auditCorrelationId String? // -> McpIntegrationAudit.correlationId
+  resultRef          String? // the created canonical record id (ChainLinkEntry / MilestoneCompletion / ...)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Non-unique index for the planner on the dedup columns; the ACTION-LEVEL uniqueness is a
+  // PARTIAL unique index (WHERE status='executed') added as raw SQL (canonical-rls.ts), so a
+  // rejected/expired/failed attempt never permanently blocks a legitimate retry (confirmation 3).
+  @@index([correspondenceKey, agencyId, targetKind, targetId, actionKey], map: "corraction_dedup_idx")
+  @@index([agencyId, createdAt], map: "corraction_agency_idx")
+  @@index([targetKind, targetId], map: "corraction_target_idx")
+  @@index([approvalRef], map: "corraction_approval_idx")
+  @@index([correspondenceId], map: "corraction_correspondence_idx")
+  @@map("CorrespondenceAction")
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

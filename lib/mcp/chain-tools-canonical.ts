@@ -14,6 +14,7 @@ import { mcpChainCheckins, mcpChainAssessment, mcpChainActor, saleInScope } from
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS } from "@/lib/chain/check-in-steps";
 import { recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc } from "@/lib/services/chain-intel";
+import { loadEvidenceSource, claimChainEvidence, finaliseChainEvidence, attributionLine, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
 
 const STEP_LABELS = CHECK_IN_STEPS.map((s) => s.label).join(", ");
 // Resolve a user/NL step reference to a canonical step key, by exact key OR human label
@@ -42,12 +43,13 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
   // delegate to the canonical service (which applies its OWN node access check + side-key). These are
   // internal, agency-private, reversible writes that send NOTHING externally, so they are
   // approval-free (verified: no email/notification/billing/cross-agency effect), like add_sale_note.
-  async function runWrite(saleRefVal: string, action: string, fn: () => Promise<{ note: string; payload?: unknown }>): Promise<ToolOutput> {
+  // `fn` receives the correlationId so an evidence-backed action can tie its ledger row to this audit.
+  async function runWrite(saleRefVal: string, action: string, fn: (correlationId: string) => Promise<{ note: string; payload?: unknown }>): Promise<ToolOutput> {
     if (!(await saleInScope(mcp, scope, saleRefVal))) return out(`No sale found for "${saleRefVal}" within your permitted scope.`);
     const correlationId = `${action}:${saleRefVal}:${Date.now()}`;
     await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: action, action, saleId: saleRefVal, outcome: "attempted" }).catch(() => {});
     try {
-      const r = await fn();
+      const r = await fn(correlationId);
       await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: action, action, saleId: saleRefVal, outcome: "completed", resultSummary: r.note.slice(0, 80) }).catch(() => {});
       return out(r.note, r.payload);
     } catch (err) {
@@ -56,6 +58,32 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     }
   }
   const chainActor = () => mcpChainActor(mcp, scope, actor.userId);
+
+  // D3 — record a CHAIN action as evidence-backed: re-validate the source email is in the actor's
+  // scope (loadEvidenceSource), claim the executed ledger slot BEFORE the (reversible) action so the
+  // SAME email cannot drive the SAME action twice, run it, then finalise with the resultRef. Returns
+  // a discriminated outcome; "duplicate" means skip the action (it was already recorded + applied).
+  async function withChainEvidence(
+    correspondenceRef: string,
+    nodeRef: string,
+    actionKey: string,
+    correlationId: string,
+    run: () => Promise<{ resultRef?: string | null }>,
+  ): Promise<{ kind: "no_evidence" } | { kind: "duplicate"; source: EvidenceSource } | { kind: "done"; source: EvidenceSource }> {
+    const source = await loadEvidenceSource(mcp, scope, correspondenceRef);
+    if (!source) return { kind: "no_evidence" };
+    const claim = await claimChainEvidence(mcp, scope, { source, agencyId: agencyId ?? "", actorUserId: actor.userId, targetId: nodeRef, actionKey, auditCorrelationId: correlationId });
+    if ("duplicate" in claim) return { kind: "duplicate", source };
+    try {
+      const r = await run();
+      await finaliseChainEvidence(mcp, scope, actor.userId, claim.ledgerId, { ok: true, resultRef: r.resultRef ?? null });
+      return { kind: "done", source };
+    } catch (err) {
+      await finaliseChainEvidence(mcp, scope, actor.userId, claim.ledgerId, { ok: false });
+      throw err;
+    }
+  }
+  const noEvidenceNote = "I won't attribute an update to evidence I can't see: that correspondenceRef isn't an inbound email on one of your sales. Nothing was recorded — open it with get_correspondence first, or omit correspondenceRef to record without a source.";
 
   server.registerTool(
     "get_chain_checkins",
@@ -96,13 +124,22 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     {
       title: "Log a chain check-in note",
       description:
-        "Record a dated, PRIVATE chase-log note on a chain node (e.g. after a phone call with the other agent), exactly like the native 'Log update' button. It is yours alone (the neighbour never sees it), mirrors to your file's activity, and refreshes this node's 'last updated'. This is NOT the same as recording that you chased the agent (use mark_chain_chased for that). Give the nodeRef from get_chain_checkins.",
-      inputSchema: { ...saleRef, ...nodeRef, note: z.string().min(1).describe("What you want to record, in your own words") },
+        "Record a dated, PRIVATE chase-log note on a chain node (e.g. after a phone call with the other agent), exactly like the native 'Log update' button. It is yours alone (the neighbour never sees it), mirrors to your file's activity, and refreshes this node's 'last updated'. This is NOT the same as recording that you chased the agent (use mark_chain_chased for that). Give the nodeRef from get_chain_checkins. Optionally pass correspondenceRef (from search_inbound_correspondence) to attribute the note to the inbound email it came from — the update is then linked to its source evidence and the same email can't log the same note twice.",
+      inputSchema: { ...saleRef, ...nodeRef, note: z.string().min(1).describe("What you want to record, in your own words"), correspondenceRef: z.string().optional().describe("The source inbound email this note is based on (from search_inbound_correspondence)") },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "log_chain_update", async () => {
+      runWrite(String(a.saleRef), "log_chain_update", async (correlationId) => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
+        if (a.correspondenceRef) {
+          const r = await withChainEvidence(String(a.correspondenceRef), String(a.nodeRef), "chain_entry", correlationId, async () => {
+            const e = await addChainEntrySvc(act, String(a.nodeRef), String(a.note), String(a.saleRef));
+            return { resultRef: e.id };
+          });
+          if (r.kind === "no_evidence") return { note: noEvidenceNote };
+          if (r.kind === "duplicate") return { note: `A note from this email was already logged on this node — nothing changed. ${attributionLine(r.source)}` };
+          return { note: `Logged a private chain update, recorded on your side only and shown on your file's activity. ${attributionLine(r.source)}` };
+        }
         const e = await addChainEntrySvc(act, String(a.nodeRef), String(a.note), String(a.saleRef));
         return { note: `Logged a private chain update (dated ${e.createdAt.slice(0, 10)}). It's recorded on your side only and shows on your file's activity.`, payload: { entryId: e.id } };
       }),
@@ -113,16 +150,40 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     {
       title: "Confirm (or un-confirm) chain progress steps",
       description:
-        `Record which conveyancing steps you've confirmed on a chain neighbour's sale (private to you; drives the 'ready to exchange' signal when all nine are in). EXPLICIT ONLY: pass exactly the steps the agent told you about, never infer that unrelated steps are also done. Valid steps: ${STEP_LABELS}. done:true confirms them, done:false un-confirms. Each change logs a dated line. Give the nodeRef from get_chain_checkins.`,
-      inputSchema: { ...saleRef, ...nodeRef, steps: z.array(z.string()).min(1).describe("The exact steps to (un)confirm, by their names"), done: z.boolean().describe("true = confirm these steps; false = un-confirm them") },
+        `Record which conveyancing steps you've confirmed on a chain neighbour's sale (private to you; drives the 'ready to exchange' signal when all nine are in). EXPLICIT ONLY: pass exactly the steps the agent told you about, never infer that unrelated steps are also done. Valid steps: ${STEP_LABELS}. done:true confirms them, done:false un-confirms. Each change logs a dated line. Give the nodeRef from get_chain_checkins. Optionally pass correspondenceRef (from search_inbound_correspondence) to attribute these step confirmations to the inbound email that evidenced them — each step is linked to its source and the same email can't re-confirm the same step twice.`,
+      inputSchema: { ...saleRef, ...nodeRef, steps: z.array(z.string()).min(1).describe("The exact steps to (un)confirm, by their names"), done: z.boolean().describe("true = confirm these steps; false = un-confirm them"), correspondenceRef: z.string().optional().describe("The source inbound email these steps are based on (from search_inbound_correspondence)") },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "set_chain_progress", async () => {
+      runWrite(String(a.saleRef), "set_chain_progress", async (correlationId) => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         const keys = (a.steps as string[]).map((s) => ({ raw: s, key: resolveStepKey(s) }));
         const bad = keys.filter((k) => !k.key);
         if (bad.length) throw new Error(`Not a recognised step: ${bad.map((b) => `"${b.raw}"`).join(", ")}. Use one of: ${STEP_LABELS}.`);
+
+        // Evidence-backed path: attribute EACH step independently (one email can drive many step
+        // confirmations; each (email, node, step, state) is recorded + applied at most once).
+        if (a.correspondenceRef) {
+          const stateTag = a.done ? "done" : "undone";
+          let newly = 0, duplicates = 0, steps: string[] = [];
+          let source: EvidenceSource | null = null;
+          let scopeOk = true;
+          for (const k of keys) {
+            const r = await withChainEvidence(String(a.correspondenceRef), String(a.nodeRef), `chain_step:${k.key}:${stateTag}`, correlationId, async () => {
+              const res = await toggleChainStepSvc(act, String(a.nodeRef), k.key!, Boolean(a.done), String(a.saleRef));
+              steps = res.steps;
+              return {};
+            });
+            if (r.kind === "no_evidence") { scopeOk = false; break; }
+            source = r.source;
+            if (r.kind === "duplicate") duplicates++; else newly++;
+          }
+          if (!scopeOk) return { note: noEvidenceNote };
+          const readyNote = steps.length === CHECK_IN_STEPS.length ? " All nine steps are now confirmed, this node reads as ready to exchange." : "";
+          const dupNote = duplicates ? ` ${duplicates} step${duplicates === 1 ? " was" : "s were"} already recorded from this email and left unchanged.` : "";
+          return { note: `${a.done ? "Confirmed" : "Un-confirmed"} ${newly} step${newly === 1 ? "" : "s"} on your side.${dupNote}${readyNote} ${source ? attributionLine(source) : ""}`.trim(), payload: { newlyRecorded: newly, duplicates } };
+        }
+
         let steps: string[] = [];
         for (const k of keys) { const r = await toggleChainStepSvc(act, String(a.nodeRef), k.key!, Boolean(a.done), String(a.saleRef)); steps = r.steps; }
         const readyNote = steps.length === CHECK_IN_STEPS.length ? " All nine steps are now confirmed, this node reads as ready to exchange." : "";
@@ -135,13 +196,22 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     {
       title: "Confirm a chain node ready to exchange",
       description:
-        "Mark a chain neighbour's sale as ready to exchange on your side (confirms all nine steps and stamps readiness), or reverse it. ready:false clears your recorded steps + readiness for this node. Private to you; drives the push-to-exchange view. Give the nodeRef from get_chain_checkins.",
-      inputSchema: { ...saleRef, ...nodeRef, ready: z.boolean().describe("true = confirm ready (all nine); false = clear readiness + steps") },
+        "Mark a chain neighbour's sale as ready to exchange on your side (confirms all nine steps and stamps readiness), or reverse it. ready:false clears your recorded steps + readiness for this node. Private to you; drives the push-to-exchange view. Give the nodeRef from get_chain_checkins. Optionally pass correspondenceRef (from search_inbound_correspondence) to attribute the readiness change to the inbound email that evidenced it.",
+      inputSchema: { ...saleRef, ...nodeRef, ready: z.boolean().describe("true = confirm ready (all nine); false = clear readiness + steps"), correspondenceRef: z.string().optional().describe("The source inbound email this readiness change is based on (from search_inbound_correspondence)") },
     },
     async (a) =>
-      runWrite(String(a.saleRef), "confirm_chain_ready", async () => {
+      runWrite(String(a.saleRef), "confirm_chain_ready", async (correlationId) => {
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
+        if (a.correspondenceRef) {
+          const r = await withChainEvidence(String(a.correspondenceRef), String(a.nodeRef), `chain_ready:${a.ready ? "on" : "off"}`, correlationId, async () => {
+            await setChainExchangeReadySvc(act, String(a.nodeRef), Boolean(a.ready), null, String(a.saleRef));
+            return {};
+          });
+          if (r.kind === "no_evidence") return { note: noEvidenceNote };
+          if (r.kind === "duplicate") return { note: `That readiness change from this email was already recorded on this node — nothing changed. ${attributionLine(r.source)}` };
+          return { note: `${a.ready ? "Marked ready to exchange on your side (all nine steps confirmed)." : "Cleared readiness and recorded steps for this node on your side."} ${attributionLine(r.source)}` };
+        }
         await setChainExchangeReadySvc(act, String(a.nodeRef), Boolean(a.ready), null, String(a.saleRef));
         return { note: a.ready ? "Marked ready to exchange on your side (all nine steps confirmed)." : "Cleared readiness and recorded steps for this node on your side." };
       }),

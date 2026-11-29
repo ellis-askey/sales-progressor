@@ -312,4 +312,37 @@ USING (
     WHERE t."agentUserId" = "User".id OR t."assignedUserId" = "User".id
   )
 );
+
+-- D4 (Connected Intelligence): the correspondence -> action attribution ledger. The
+-- TABLE + its plain indexes are a Prisma model (created by db push); here we add the
+-- restricted-role grant, the parent-correspondence-visible RLS, and the PARTIAL unique
+-- index that enforces action-level idempotency on EXECUTED rows only. The ledger links an
+-- inbound email to the evidence-backed action it grounded; written INSIDE the same restricted
+-- transaction as a milestone confirmation (atomic), and claim-first for the reversible
+-- chain writes. SELECT + INSERT + UPDATE (no DELETE — append-only; corrections are new rows).
+GRANT SELECT, INSERT, UPDATE ON "CorrespondenceAction" TO ${MCP_DB_ROLE};
+ALTER TABLE "CorrespondenceAction" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_correspondenceaction_rw ON "CorrespondenceAction";
+-- Entitlement is the PARENT correspondence's visibility: the EXISTS runs under tsp_mcp, so the
+-- OutboundMessage RLS (parent-transaction-visible) narrows it to in-scope email, inheriting
+-- agency / assigned / business isolation. The row's agencyId is tenant METADATA + part of the
+-- dedup key, NEVER the entitlement check (req 4). No context => EXISTS false => fail-closed, so a
+-- fabricated / cross-tenant correspondenceKey admits no row and no write. USING gates which rows
+-- may be read/updated; WITH CHECK gates what an INSERT/UPDATE may produce (so the correspondenceKey
+-- can never be re-pointed to an out-of-scope email).
+CREATE POLICY mcp_correspondenceaction_rw ON "CorrespondenceAction" FOR ALL TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1'
+  AND EXISTS (SELECT 1 FROM "OutboundMessage" m WHERE m.id = "CorrespondenceAction"."correspondenceKey"))
+WITH CHECK (current_setting('app.mcp', true) = '1'
+  AND EXISTS (SELECT 1 FROM "OutboundMessage" m WHERE m.id = "CorrespondenceAction"."correspondenceKey"));
+-- Action-level idempotency (confirmation 1 + 3): the SAME email can produce many DIFFERENT
+-- actions, but each (email, agency, target, actionKey) EXECUTES at most once. Partial on
+-- status='executed' so a proposed / rejected / expired / failed attempt is recorded (audit +
+-- visibility) yet never occupies the slot — a legitimate subsequent attempt can still reach
+-- 'executed'. agencyId is in the key so a cross-tenant correspondenceKey collision can never
+-- dedup across agencies. (Prisma can't express a partial unique; the model carries a plain
+-- @@index on the same columns for the planner.)
+CREATE UNIQUE INDEX IF NOT EXISTS mcp_corraction_executed_uq
+  ON "CorrespondenceAction" ("correspondenceKey", "agencyId", "targetKind", "targetId", "actionKey")
+  WHERE status = 'executed';
 `;

@@ -16,6 +16,7 @@ import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { canonicalAddNote, canonicalCreateTask, canonicalMilestonePreview, canonicalUpdateTask } from "@/lib/mcp/repo/canonical-write";
 import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
 import { consumeAndExecute, hashPayload } from "@/lib/mcp/actions/persistence";
+import { loadEvidenceSource, insertMilestoneEvidenceInTx, attributionLine } from "@/lib/mcp/repo/canonical-correspondence-action";
 
 type MRow = { code: string; status: string; title: string; side: string; prerequisites: string[] };
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
@@ -151,8 +152,8 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
     "confirm_milestone",
     {
       title: "Confirm a milestone",
-      description: "Execute a user-approved milestone confirmation through the canonical confirmation operation (completeMilestone + bilateral counterpart + exchange-date + the in-transaction consequences: reminders/chase, billing stamp, trackers, reflections), run on the restricted DB connection inside the one-time, bound, human-confirmed approval. Succeeds only if the user independently confirmed this exact action. Post-commit system effects (client notifications, completion status-flip, onward-chain cascade, chain + internal activity log) are dispatched immediately after commit and reported back per effect with their actual outcome (completed / held / suppressed / pending / failed); an intercepted notification is reported as held, never as sent or delivered.",
-      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), approvalRef: z.string().min(1), eventDate: z.string().optional() },
+      description: "Execute a user-approved milestone confirmation through the canonical confirmation operation (completeMilestone + bilateral counterpart + exchange-date + the in-transaction consequences: reminders/chase, billing stamp, trackers, reflections), run on the restricted DB connection inside the one-time, bound, human-confirmed approval. Succeeds only if the user independently confirmed this exact action. Post-commit system effects (client notifications, completion status-flip, onward-chain cascade, chain + internal activity log) are dispatched immediately after commit and reported back per effect with their actual outcome (completed / held / suppressed / pending / failed); an intercepted notification is reported as held, never as sent or delivered. Optionally pass correspondenceRef (from search_inbound_correspondence) to record that this confirmation was evidenced by that inbound email — the attribution is written atomically with the confirmation. The human approval is still required regardless; correspondence only grounds an action you're already entitled and approved to take, never authorises it.",
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), approvalRef: z.string().min(1), eventDate: z.string().optional(), correspondenceRef: z.string().optional().describe("The source inbound email that evidenced this confirmation (from search_inbound_correspondence)") },
     },
     async (a) => {
       const saleId = String(a.saleRef);
@@ -168,6 +169,15 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
       const nameOf = (c: string): string => [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === c)?.title ?? c;
 
       const agencyId = scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : "";
+
+      // D3 evidence: if a source email is cited, re-validate it is an INBOUND email in the actor's
+      // scope BEFORE confirming (req 4), and capture the durable snapshot. Refuse to attribute to
+      // evidence we can't independently see — but NEVER let the email authorise the action: the
+      // human-bound approval below is still the sole authoriser.
+      const evidence = a.correspondenceRef ? await loadEvidenceSource(mcp, scope, String(a.correspondenceRef)) : null;
+      if (a.correspondenceRef && !evidence) {
+        return out(`I won't attribute this confirmation to evidence I can't see: that correspondenceRef isn't an inbound email on one of your sales. Nothing was confirmed — open it with get_correspondence first, or omit correspondenceRef.`, { executed: false });
+      }
       const binding = { action: "confirm_milestone", agencyId, saleId, payloadHash: hashPayload({ code, eventDate: eventDate ?? null }), stateVersion: entry.status };
       // Resolve the confirmer's REAL display name through the restricted own-row read
       // (the same identity read used per request; no extra grant), so the canonical
@@ -194,6 +204,18 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
             counterpartCode: core.counterpartCompleted ? (CONFIRM_PAIRS[code] ?? null) : null,
             side, actorUserId: actor.userId, agencyId,
           });
+          // D4 source attribution: write the evidence ledger row INSIDE this restricted confirm tx,
+          // so a committed confirmation always carries its attribution and a rolled-back one has
+          // neither (atomic, like the effect ledger above). The partial unique on executed rows makes
+          // re-confirming the identical step from the identical email a no-op (belt-and-braces over the
+          // milestone state machine, which already blocks a second confirm of a complete step).
+          if (evidence) {
+            await insertMilestoneEvidenceInTx(tx, {
+              source: evidence, agencyId, actorUserId: actor.userId, targetId: saleId,
+              actionKey: `milestone:${code}:confirmed`, approvalRef: String(a.approvalRef),
+              resultRef: confirmationKey, auditCorrelationId: confirmationKey,
+            });
+          }
           return { result: core, summary: `confirmed ${core.code}${core.counterpartCompleted ? " + counterpart" : ""}` };
         })) as { code: string; counterpartCompleted: boolean };
 
@@ -239,9 +261,11 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
           }
         }
         lines.push(`• The step now shows as complete on the client portal.`);
+        if (evidence) lines.push(`• ${attributionLine(evidence)}`);
 
         return out(lines.join("\n"), {
           executed: true,
+          evidence: evidence ? { from: evidence.sender, subject: evidence.subject, receivedAt: evidence.receivedAt?.toISOString() ?? null } : null,
           milestone: entry.title,
           side: side === "vendor" ? "seller" : "buyer",
           eventDate: eventDate ?? null,

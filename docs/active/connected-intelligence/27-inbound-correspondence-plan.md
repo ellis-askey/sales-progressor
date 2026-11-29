@@ -378,3 +378,40 @@ tools (ledger written in the same tx as the canonical action; independent re-val
 target + actor/sideKey) → the eight-scenario security + acceptance matrix (dedup, concurrency, multi-property
 one-email, conflicting emails, rejected approvals, cross-tenant source substitution, cross-chain target
 substitution, embedded malicious instructions).**
+
+---
+
+## 10. D3 + D4 IMPLEMENTED + verified on the dev cluster (2026-11-29)
+
+Additive, as designed. Shipped:
+- **Schema (Prisma model `CorrespondenceAction`)** — the attribution ledger + a `SetNull` back-relation on
+  `OutboundMessage`. Migration file `prisma/migrations/20261129140000_add_correspondence_action/` (table +
+  plain indexes + FK; `migrate deploy` → prod). The restricted-role grant + RLS + the PARTIAL unique index
+  (`WHERE status='executed'`) live in `lib/mcp/db/canonical-rls.ts` and are re-emitted into
+  `migrations/staging_mcp_consolidated.generated.sql` (applied via the Supabase SQL editor, as the other MCP
+  grants are).
+- **Ledger repo** `lib/mcp/repo/canonical-correspondence-action.ts` — `loadEvidenceSource` (re-validates the
+  source is an INBOUND email in the actor's scope + captures the durable sender/received/subject snapshot),
+  `claimChainEvidence` + `finaliseChainEvidence` (claim-first for the reversible chain writes), and
+  `insertMilestoneEvidenceInTx` (ATOMIC — written inside the restricted confirm tx).
+- **D3 wiring (optional `correspondenceRef`)** — `log_chain_update` (`chain_entry`), `set_chain_progress`
+  (one ledger row **per step**, `chain_step:<step>:<done|undone>`), `confirm_chain_ready`
+  (`chain_ready:<on|off>`), and `confirm_milestone` (`milestone:<code>:confirmed`). The non-evidence path of
+  every tool is byte-identical to before; the human approval is still the sole authoriser for milestones —
+  correspondence only grounds an action, never widens scope or authorises it.
+- **actionKey encodes type + intended STATE** (confirmation 1); **dedup identity**
+  `(correspondenceKey, agencyId, targetKind, targetId, actionKey)` on EXECUTED rows only (confirmation 3);
+  **correspondenceKey = the OutboundMessage id** string snapshot (confirmation 2); **snapshot nullable +
+  retention-swept** (confirmation 4).
+
+**Verification `npm run mcp:corr-action-verify` → 31/31 (ALL D3+D4 CHECKS PASSED)**, eight-scenario matrix
+through the real tool handlers on the restricted role: dedup no-op; multi-property one email; conflicting /
+correcting email (append-only, both rows preserved); a failed attempt never blocks a retry; concurrency
+exactly-once; cross-tenant source substitution refused (A can't even load B's inbound as evidence); cross-chain
+target substitution refused (target gate, claim-first slot freed); embedded malicious instructions returned as
+untrusted data with reading performing no write; the founder's end-to-end example (evidence → linked, applied
+action with the durable snapshot + actor/agency + resultRef); the atomic in-tx milestone ledger + dedup
+rollback; and ledger RLS tenant isolation + fail-closed. Regression: `mcp:persist-verify` still green (the
+RLS addition doesn't disturb approvals/idempotency/audit). No new polling, no parallel store; one additive
+table. **Staging apply (db push + consolidated SQL in Supabase) + native-Claude acceptance remain founder
+out-of-band steps** (doc 23 Part A) — not production.
