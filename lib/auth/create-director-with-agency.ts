@@ -101,6 +101,10 @@ export async function createDirectorWithAgency(
         data: {
           progressionBusinessId: input.clientLink.progressionBusinessId,
           agencyId: agency.id,
+          // This path provisions a brand-new agency for the business, so it fully
+          // manages that agency's brand + roster. Independent agencies linked via a
+          // connection request leave this false (the marketplace guard).
+          provisionedByBusiness: true,
           ...(input.clientLink.feeModel ? { feeModel: input.clientLink.feeModel } : {}),
         },
       });

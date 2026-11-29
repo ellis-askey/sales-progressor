@@ -58,9 +58,13 @@ function Avatar({ name, image, lead }: { name: string; image: string | null; lea
 }
 
 export function ClientPeople({
-  agencyId, agencyName, people, removed,
+  agencyId, agencyName, people, removed, manageable = true,
 }: {
   agencyId: string; agencyName: string; people: AgencyPerson[]; removed: RemovedPerson[];
+  // When false (an independent agency the business did not provision) the list is a
+  // read-only roster — no invite, no remove, no access changes. The server also
+  // refuses these via assertOwnerOfClient's requireProvisioned guard.
+  manageable?: boolean;
 }) {
   const { toast } = useAgentToast();
   const router = useRouter();
@@ -122,27 +126,31 @@ export function ClientPeople({
             width as its own row (the desktop copy above is display:none there,
             so it never duplicates for screen readers). */}
         <div className="cp-email-m">{p.email}</div>
-        {!isDir && (
+        {!isDir && (manageable ? (
           <button className={`cp-acc ${p.canViewAll ? "" : "own"}`} onClick={() => toggleAccess(p)} disabled={busyId === p.id} title="Click to change what they can see">
             {p.canViewAll ? "All sales" : "Own files"}
           </button>
-        )}
+        ) : (
+          <span className={`cp-acc ro ${p.canViewAll ? "" : "own"}`}>{p.canViewAll ? "All sales" : "Own files"}</span>
+        ))}
         <div className={`cp-stat ${p.pending ? "pend" : "ok"}`}>
           <span className="top">{p.pending ? <Clock size={11} weight="bold" /> : <Check size={11} weight="bold" />}{p.pending ? "Invite sent" : "Signed in"}</span>
           {p.pending
             ? (p.inviteExpiresAt != null && <span className="sub">{expiryText(p.inviteExpiresAt)}</span>)
             : (p.lastLoginAt != null && <span className="sub">active {relTime(p.lastLoginAt)}</span>)}
         </div>
-        {p.pending && (
+        {manageable && p.pending && (
           <div className="cp-actions">
             <button className="cp-act" onClick={() => resend(p)} disabled={busyId === p.id}>
               <ArrowClockwise size={14} weight="bold" /> {busyId === p.id ? "…" : "Resend"}
             </button>
           </div>
         )}
-        <div className="cp-menu">
-          <RowActionsMenu items={menuItems(p)} label={`Actions for ${p.name}`} />
-        </div>
+        {manageable && (
+          <div className="cp-menu">
+            <RowActionsMenu items={menuItems(p)} label={`Actions for ${p.name}`} />
+          </div>
+        )}
       </div>
     );
   }
@@ -157,9 +165,11 @@ export function ClientPeople({
             {pendingCount > 0 ? ` · ${pendingCount} invite${pendingCount === 1 ? "" : "s"} pending` : ""}
           </p>
         </div>
-        <Button variant="primary" size="sm" className="cp-primary" onClick={() => setAddOpen(true)}>
-          <span className="cp-ico" aria-hidden>👤</span> Invite a colleague
-        </Button>
+        {manageable && (
+          <Button variant="primary" size="sm" className="cp-primary" onClick={() => setAddOpen(true)}>
+            <span className="cp-ico" aria-hidden>👤</span> Invite a colleague
+          </Button>
+        )}
       </div>
 
       <div className="cp-list">
@@ -168,10 +178,14 @@ export function ClientPeople({
       </div>
 
       {colleagues.length === 0 && (
-        <p className="cp-hint">No colleagues yet. Invite one so more of {agencyName}&rsquo;s team can follow the sales you progress for them.</p>
+        <p className="cp-hint">
+          {manageable
+            ? <>No colleagues yet. Invite one so more of {agencyName}&rsquo;s team can follow the sales you progress for them.</>
+            : <>The {agencyName} people on the sales you progress will appear here alongside their directors.</>}
+        </p>
       )}
 
-      {removed.length > 0 && (
+      {manageable && removed.length > 0 && (
         <div className="cp-removed">
           <button className="cp-removed-h" onClick={() => setRemovedOpen((o) => !o)} aria-expanded={removedOpen}>
             <CaretDown size={12} weight="bold" style={{ transform: removedOpen ? "none" : "rotate(-90deg)", transition: "transform .18s" }} />
@@ -198,11 +212,13 @@ export function ClientPeople({
       )}
 
       <p className="cp-note">
-        Colleagues get their own login and can follow the sales you progress for {agencyName}. &ldquo;All sales&rdquo; gives them access to every sale for the agency, while &ldquo;Own files&rdquo; limits them to sales assigned to them. Removing someone ends their access immediately.
+        {manageable
+          ? <>Colleagues get their own login and can follow the sales you progress for {agencyName}. &ldquo;All sales&rdquo; gives them access to every sale for the agency, while &ldquo;Own files&rdquo; limits them to sales assigned to them. Removing someone ends their access immediately.</>
+          : <>{agencyName} runs its own team, so this is a read-only view. It shows their directors and the colleagues on the sales you progress for them. They manage their own logins and access.</>}
       </p>
 
-      {addOpen && <InviteModal agencyId={agencyId} agencyName={agencyName} onClose={() => setAddOpen(false)} />}
-      {editing && <EditModal agencyId={agencyId} person={editing} onClose={() => setEditing(null)} />}
+      {manageable && addOpen && <InviteModal agencyId={agencyId} agencyName={agencyName} onClose={() => setAddOpen(false)} />}
+      {manageable && editing && <EditModal agencyId={agencyId} person={editing} onClose={() => setEditing(null)} />}
 
       <style>{`
         .cp { width: 100%; }
@@ -231,6 +247,7 @@ export function ClientPeople({
         .cp-acc:hover:not(:disabled) { border-color: var(--agent-border-default, rgba(0,0,0,0.2)); }
         .cp-acc.own { color: var(--agent-text-muted); }
         .cp-acc:disabled { opacity: 0.55; cursor: default; }
+        .cp-acc.ro { cursor: default; }
 
         .cp-stat { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; min-width: 96px; }
         .cp-stat .top { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; }

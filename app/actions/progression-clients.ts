@@ -871,8 +871,8 @@ export async function createClientSetupLinkAction(
 ): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
   if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
   const session = await requireSession();
-  const owner = await assertOwnerOfClient(session, agencyId);
-  if (!owner) return { ok: false, error: "That isn't one of your clients." };
+  const owner = await assertOwnerOfClient(session, agencyId, { requireProvisioned: true });
+  if (!owner) return { ok: false, error: "This agency manages its own team." };
 
   // A specific person (People tab), else the main contact (Access tab).
   const target = userId
@@ -1022,8 +1022,10 @@ async function businessSender(businessId: string): Promise<{ name: string; sende
 export async function inviteClientColleagueAction(agencyId: string, formData: FormData): Promise<ActionResult> {
   if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
   const session = await requireSession();
-  const owner = await assertOwnerOfClient(session, agencyId);
-  if (!owner) return { ok: false, error: "That isn't one of your clients." };
+  // requireProvisioned: only the business that built this agency manages its roster.
+  // An independent agency (marketplace/connect) runs its own team.
+  const owner = await assertOwnerOfClient(session, agencyId, { requireProvisioned: true });
+  if (!owner) return { ok: false, error: "This agency manages its own team." };
 
   const name = (formData.get("name") as string | null)?.trim() ?? "";
   const email = ((formData.get("email") as string | null)?.trim() ?? "").toLowerCase();
@@ -1081,8 +1083,8 @@ export async function inviteClientColleagueAction(agencyId: string, formData: Fo
 export async function resendClientPersonInviteAction(agencyId: string, userId: string): Promise<ActionResult> {
   if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
   const session = await requireSession();
-  const owner = await assertOwnerOfClient(session, agencyId);
-  if (!owner) return { ok: false, error: "That isn't one of your clients." };
+  const owner = await assertOwnerOfClient(session, agencyId, { requireProvisioned: true });
+  if (!owner) return { ok: false, error: "This agency manages its own team." };
 
   const user = await prisma.user.findFirst({
     where: { id: userId, agencyId },
@@ -1101,8 +1103,8 @@ export async function resendClientPersonInviteAction(agencyId: string, userId: s
 export async function removeClientPersonAction(agencyId: string, userId: string): Promise<ActionResult> {
   if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
   const session = await requireSession();
-  const owner = await assertOwnerOfClient(session, agencyId);
-  if (!owner) return { ok: false, error: "That isn't one of your clients." };
+  const owner = await assertOwnerOfClient(session, agencyId, { requireProvisioned: true });
+  if (!owner) return { ok: false, error: "This agency manages its own team." };
 
   const user = await prisma.user.findFirst({
     where: { id: userId, agencyId },
@@ -1133,8 +1135,8 @@ export async function removeClientPersonAction(agencyId: string, userId: string)
 export async function setClientPersonFileAccessAction(agencyId: string, userId: string, canViewAll: boolean): Promise<ActionResult> {
   if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
   const session = await requireSession();
-  const owner = await assertOwnerOfClient(session, agencyId);
-  if (!owner) return { ok: false, error: "That isn't one of your clients." };
+  const owner = await assertOwnerOfClient(session, agencyId, { requireProvisioned: true });
+  if (!owner) return { ok: false, error: "This agency manages its own team." };
 
   const user = await prisma.user.findFirst({ where: { id: userId, agencyId }, select: { role: true } });
   if (!user) return { ok: false, error: "That person isn't on this agency." };
@@ -1149,8 +1151,8 @@ export async function setClientPersonFileAccessAction(agencyId: string, userId: 
 export async function makeClientMainContactAction(agencyId: string, userId: string): Promise<ActionResult> {
   if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
   const session = await requireSession();
-  const owner = await assertOwnerOfClient(session, agencyId);
-  if (!owner) return { ok: false, error: "That isn't one of your clients." };
+  const owner = await assertOwnerOfClient(session, agencyId, { requireProvisioned: true });
+  if (!owner) return { ok: false, error: "This agency manages its own team." };
 
   const target = await prisma.user.findFirst({ where: { id: userId, agencyId }, select: { role: true } });
   if (!target) return { ok: false, error: "That person isn't on this agency." };
@@ -1180,8 +1182,8 @@ export async function makeClientMainContactAction(agencyId: string, userId: stri
 export async function editClientPersonAction(agencyId: string, userId: string, name: string, email?: string): Promise<ActionResult> {
   if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
   const session = await requireSession();
-  const owner = await assertOwnerOfClient(session, agencyId);
-  if (!owner) return { ok: false, error: "That isn't one of your clients." };
+  const owner = await assertOwnerOfClient(session, agencyId, { requireProvisioned: true });
+  if (!owner) return { ok: false, error: "This agency manages its own team." };
 
   const clean = name.trim();
   if (!clean || clean.length > 100) return { ok: false, error: "Please enter their name." };
@@ -1210,8 +1212,8 @@ export async function editClientPersonAction(agencyId: string, userId: string, n
 export async function cancelClientInviteAction(agencyId: string, userId: string): Promise<ActionResult> {
   if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
   const session = await requireSession();
-  const owner = await assertOwnerOfClient(session, agencyId);
-  if (!owner) return { ok: false, error: "That isn't one of your clients." };
+  const owner = await assertOwnerOfClient(session, agencyId, { requireProvisioned: true });
+  if (!owner) return { ok: false, error: "This agency manages its own team." };
 
   const user = await prisma.user.findFirst({ where: { id: userId, agencyId }, select: { role: true, password: true, email: true } });
   if (!user) return { ok: false, error: "That person isn't on this agency." };
@@ -1228,8 +1230,8 @@ export async function cancelClientInviteAction(agencyId: string, userId: string)
 export async function reinstateClientPersonAction(agencyId: string, userId: string): Promise<ActionResult> {
   if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
   const session = await requireSession();
-  const owner = await assertOwnerOfClient(session, agencyId);
-  if (!owner) return { ok: false, error: "That isn't one of your clients." };
+  const owner = await assertOwnerOfClient(session, agencyId, { requireProvisioned: true });
+  if (!owner) return { ok: false, error: "This agency manages its own team." };
 
   const user = await prisma.user.findFirst({ where: { id: userId, agencyId }, select: { role: true } });
   if (!user) return { ok: false, error: "That person isn't on this agency." };

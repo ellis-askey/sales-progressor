@@ -420,6 +420,18 @@ model ProgressionBusinessClient {
   // (provisioned / business-initiated). Set when a network request is accepted.
   source                String?
 
+  // True ONLY when this business provisioned the agency itself (addClientAgency →
+  // createDirectorWithAgency: a brand-new agency + pending director it set up).
+  // False for agencies that already existed independently and were linked via a
+  // connection request (network OR business-initiated connect). This is the
+  // marketplace guard: the client workspace may fully manage a provisioned
+  // agency's brand + roster, but must NOT edit an independent agency's logo/brand
+  // or manage its people — that agency runs itself. The read path trims an
+  // independent agency's People to directors + the staff on this business's files,
+  // and the logo/people mutations refuse unless provisioned. Backfilled true where
+  // no accepted connection request exists for the (business, agency) pair.
+  provisionedByBusiness Boolean  @default(false)
+
   // The progressor's rate card for THIS client — how they charge for the sales
   // they progress for this agency. JSON validated by lib/progression/client-fees.ts
   // (ClientFeeModel: flat | tiered | percent). Null = no fee model set yet.

@@ -860,6 +860,10 @@ export type ClientAgencyDetail = {
   pending: boolean;
   status: "active" | "invite";
   removed: boolean; // archived client — workspace shows a reinstate zone, not remove
+  // Independent agency (not provisioned by this business): its brand is read-only
+  // and its People list is trimmed to directors + the staff on this business's
+  // files. Drives the marketplace guard in the workspace UI.
+  independent: boolean;
   active: number;
   // In-progress = active PLUS on-hold (paused). Removal is blocked while this is
   // > 0 (a paused sale is still live), so the confirm UI must read this, not
@@ -889,17 +893,22 @@ export type ClientAgencyDetail = {
  * only ever counts files tagged to this business (never the agency's other work).
  */
 export async function getClientAgencyDetail(businessId: string, agencyId: string): Promise<ClientAgencyDetail | null> {
-  // Exposes the client agency's full team roster + settings to the business owner.
-  // This is only safe because a client agency is ALWAYS provisioned by its business
-  // (addClientAgency forbids linking a pre-existing agency — see the SECURITY
-  // INVARIANT there). If that rule is ever relaxed, add a guard here before returning
-  // the roster, or an independently-owned agency's people/settings would be exposed.
+  // A provisioned client agency's full roster + settings are exposed to the
+  // business owner (it built that agency). An INDEPENDENT agency (linked via a
+  // connection request) runs its own account, so below we trim its People to
+  // directors + the staff on this business's files and mark it `independent` so the
+  // workspace renders its brand read-only. The write guard is assertOwnerOfClient's
+  // `requireProvisioned` option, applied to the brand + roster mutations.
   const link = await prisma.progressionBusinessClient.findUnique({
     where: { progressionBusinessId_agencyId: { progressionBusinessId: businessId, agencyId } },
-    select: { id: true, feeModel: true, removedAt: true },
+    select: { id: true, feeModel: true, removedAt: true, provisionedByBusiness: true },
   });
   if (!link) return null;
   const feeModel = parseFeeModel(link.feeModel);
+  // Independent = an agency this business did NOT provision (linked via a connection
+  // request; it runs its own account). Its brand is read-only here and its People
+  // list is trimmed to directors + the staff actually on this business's files.
+  const independent = !link.provisionedByBusiness;
 
   const agency = await prisma.agency.findUnique({
     where: { id: agencyId },
@@ -921,8 +930,17 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
     // owner's fee/earned/exchanged figures must match it (audit SP-6).
     where: { progressionBusinessId: businessId, agencyId, isDemo: false },
     orderBy: { createdAt: "desc" },
-    select: { id: true, propertyAddress: true, status: true, purchasePrice: true, exchangedAt: true, createdAt: true, photoStoragePath: true, tenure: true },
+    select: { id: true, propertyAddress: true, status: true, purchasePrice: true, exchangedAt: true, createdAt: true, photoStoragePath: true, tenure: true, agentUserId: true, originalAgentUserId: true },
   });
+
+  // Agency-side people actually on this business's files (the agent of record now
+  // + before any reassign). Used to trim an independent agency's People list to the
+  // colleagues this business has sales with, rather than its whole org.
+  const onFileUserIds = new Set<string>();
+  for (const t of txns) {
+    if (t.agentUserId) onFileUserIds.add(t.agentUserId);
+    if (t.originalAgentUserId) onFileUserIds.add(t.originalAgentUserId);
+  }
 
   // Property thumbnails for the Sales tab rows — same signed-URL pattern as the
   // chains service; missing photos fall back to the standard art client-side.
@@ -960,8 +978,15 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
   const fallThroughPct = started ? Math.round((withdrawn / started) * 100) : null;
 
   // Active roster vs removed (soft-deleted to `viewer` with deactivatedAt).
-  const activeUsers = agency.users.filter((u) => u.role === "director" || u.role === "negotiator");
-  const removedUsers = agency.users.filter((u) => u.role === "viewer" && u.deactivatedAt);
+  // For an independent agency, the business has no business seeing the whole org:
+  // show directors (always reachable) + only the staff on its own files. A
+  // provisioned agency shows its full roster, as before.
+  const fullActiveUsers = agency.users.filter((u) => u.role === "director" || u.role === "negotiator");
+  const activeUsers = independent
+    ? fullActiveUsers.filter((u) => u.role === "director" || onFileUserIds.has(u.id))
+    : fullActiveUsers;
+  // Removed tombstones are a management view — never shown for an independent agency.
+  const removedUsers = independent ? [] : agency.users.filter((u) => u.role === "viewer" && u.deactivatedAt);
   const director = activeUsers.find((u) => u.role === "director") ?? activeUsers[0] ?? null;
   const pending = director ? !director.password : true;
 
@@ -1001,6 +1026,7 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
     pending,
     status: pending ? "invite" : "active",
     removed: !!link.removedAt,
+    independent,
     active, inProgress: active + onHold, pipelinePence: pipeline, exchanged,
     completed, withdrawn, avgDaysToExchange, conversionPct, fallThroughPct,
     completePct, checks,
@@ -1061,15 +1087,20 @@ export type { InvitingProgressor, ProgressorCopy } from "@/lib/progression/invit
 export async function assertOwnerOfClient(
   session: Session,
   agencyId: string,
-  opts?: { allowRemoved?: boolean },
+  opts?: { allowRemoved?: boolean; requireProvisioned?: boolean },
 ): Promise<BusinessOwner | null> {
   const owner = await resolveBusinessOwner(session);
   if (!owner) return null;
   const link = await prisma.progressionBusinessClient.findUnique({
     where: { progressionBusinessId_agencyId: { progressionBusinessId: owner.businessId, agencyId } },
-    select: { id: true, removedAt: true },
+    select: { id: true, removedAt: true, provisionedByBusiness: true },
   });
   if (!link) return null;
   if (link.removedAt && !opts?.allowRemoved) return null;
+  // Marketplace guard: actions that edit the AGENCY's own account (its brand, its
+  // roster) are allowed only on an agency this business provisioned. An independent
+  // agency linked via a connection request manages its own brand + people, so these
+  // writes are refused even though the owner legitimately holds the client link.
+  if (opts?.requireProvisioned && !link.provisionedByBusiness) return null;
   return owner;
 }

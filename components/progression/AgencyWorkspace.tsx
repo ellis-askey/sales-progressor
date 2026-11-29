@@ -234,25 +234,51 @@ export function AgencyWorkspace({ detail, signature, salesActions, emailStudio =
 
           {tab === "Branding" && (
             <div className="aw-branding">
-              <div className="aw-branding-intro">
-                <h4>Email branding</h4>
-                <p>
-                  Upload {detail.name}&rsquo;s logo and choose their brand colours. We&rsquo;ll use them on every
-                  client-facing email sent for their sales, and the live preview on the left shows exactly what
-                  their buyers and sellers will receive.
-                </p>
-              </div>
-              {emailStudio ? (
-                <EmailStudio
-                  initial={detail.branding}
-                  endpoint={`/api/agent/clients/${detail.agencyId}/logo`}
-                  identityName={detail.name}
-                />
+              {detail.independent ? (
+                <div className="aw-brand-ro">
+                  <div className="aw-branding-intro">
+                    <h4>Email branding</h4>
+                    <p>
+                      {detail.name} runs its own account, so it manages its own branding. We show it here so you can
+                      see what their buyers and sellers receive on the sales you progress. Your own sign-off is below.
+                    </p>
+                  </div>
+                  <div className="aw-brand-card">
+                    <span className="aw-brand-swatch" style={{ background: detail.branding.tileColor ?? detail.brandColor }}>
+                      {detail.branding.logoUrl
+                        // eslint-disable-next-line @next/next/no-img-element
+                        ? <img src={detail.branding.logoUrl} alt={`${detail.name} logo`} />
+                        : <span className="aw-brand-mono">{detail.name.slice(0, 1)}</span>}
+                    </span>
+                    <div className="aw-brand-meta">
+                      <span className="aw-brand-name">{detail.name}</span>
+                      <span className="aw-brand-hex">{detail.branding.tileColor ?? detail.brandColor}</span>
+                    </div>
+                  </div>
+                </div>
               ) : (
-                <EmailBrandingStudio
-                  initial={detail.branding}
-                  endpoint={`/api/agent/clients/${detail.agencyId}/logo`}
-                />
+                <>
+                  <div className="aw-branding-intro">
+                    <h4>Email branding</h4>
+                    <p>
+                      Upload {detail.name}&rsquo;s logo and choose their brand colours. We&rsquo;ll use them on every
+                      client-facing email sent for their sales, and the live preview on the left shows exactly what
+                      their buyers and sellers will receive.
+                    </p>
+                  </div>
+                  {emailStudio ? (
+                    <EmailStudio
+                      initial={detail.branding}
+                      endpoint={`/api/agent/clients/${detail.agencyId}/logo`}
+                      identityName={detail.name}
+                    />
+                  ) : (
+                    <EmailBrandingStudio
+                      initial={detail.branding}
+                      endpoint={`/api/agent/clients/${detail.agencyId}/logo`}
+                    />
+                  )}
+                </>
               )}
               <SenderDomainSection base={`/api/agent/clients/${detail.agencyId}/sender`} scope="client" subjectName={detail.name} />
               <EmailSignatureCard
@@ -340,7 +366,7 @@ export function AgencyWorkspace({ detail, signature, salesActions, emailStudio =
           )}
 
           {tab === "People" && (
-            <ClientPeople agencyId={detail.agencyId} agencyName={detail.name} people={detail.people} removed={detail.removedPeople} />
+            <ClientPeople agencyId={detail.agencyId} agencyName={detail.name} people={detail.people} removed={detail.removedPeople} manageable={!detail.independent} />
           )}
 
           {tab === "Access" && (
@@ -497,6 +523,16 @@ export function AgencyWorkspace({ detail, signature, salesActions, emailStudio =
         .aw-branding-intro h4 { margin: 0 0 6px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--agent-text-muted); }
         .aw-branding-intro p { margin: 0; font-size: 13px; color: var(--agent-text-secondary); line-height: 1.6; max-width: 72ch; }
         .aw-note { font-size: 11px; color: var(--agent-text-muted); margin: 10px 0 0; }
+
+        /* Read-only brand card for an independent agency (it manages its own brand). */
+        .aw-brand-ro { margin-bottom: 22px; }
+        .aw-brand-card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--agent-border-subtle); background: var(--agent-glass-bg, rgba(255,255,255,0.5)); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+        .aw-brand-swatch { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 11px; flex-shrink: 0; overflow: hidden; border: 1px solid var(--agent-border-subtle); }
+        .aw-brand-swatch img { width: 100%; height: 100%; object-fit: contain; }
+        .aw-brand-mono { font-size: 22px; font-weight: 800; color: #fff; mix-blend-mode: difference; }
+        .aw-brand-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .aw-brand-name { font-size: 14px; font-weight: 700; color: var(--agent-text-primary); }
+        .aw-brand-hex { font-size: 12px; color: var(--agent-text-muted); font-variant-numeric: tabular-nums; text-transform: uppercase; }
 
         .aw-accesstxt { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; color: var(--agent-text-secondary); line-height: 1.6; margin: 0; }
         .aw-ok { color: var(--agent-coral-deep, #E2452A); flex-shrink: 0; margin-top: 1px; display: inline-flex; }

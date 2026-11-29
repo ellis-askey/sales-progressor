@@ -31,8 +31,12 @@ async function requireOwnerAgency(agencyId: string) {
   }
   const session = await getSession();
   if (!session?.user?.id) return { error: NextResponse.json({ error: "Unauthorised" }, { status: 401 }) };
-  const owner = await assertOwnerOfClient(session, agencyId);
-  if (!owner) return { error: NextResponse.json({ error: "That isn't one of your clients." }, { status: 403 }) };
+  // requireProvisioned: an independent agency (linked via connection request) owns
+  // its own brand. Editing its logo here would overwrite the brand it set for
+  // itself, which shows on all its client-facing email — so these writes are
+  // refused. Provisioned clients (the business built them) are unaffected.
+  const owner = await assertOwnerOfClient(session, agencyId, { requireProvisioned: true });
+  if (!owner) return { error: NextResponse.json({ error: "This agency manages its own branding." }, { status: 403 }) };
   return { agencyId };
 }
 
