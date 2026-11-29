@@ -81,6 +81,15 @@ export async function enqueueInTx(
   const fromHeader = sender.from ?? null;
   const replyTo = sender.replyTo ?? null;
   const senderDisplay = parseSenderDisplay(fromHeader);
+  // CHECK-FIRST (tx-safety): if an identical row already exists for this
+  // (emailType, sourceId, recipientContactId), return it idempotently rather than letting a
+  // unique-violation on create abort THIS restricted transaction. enqueueEmail swallows a
+  // P2002 — but a swallowed constraint error inside a Postgres transaction leaves the whole
+  // tx aborted, so the very next statement here (the id read-back) would fail 25P02. With the
+  // per-content bespoke sourceId, distinct emails never reach this as a duplicate; this path
+  // only triggers for a re-approved IDENTICAL send, which should dedup to the existing row.
+  const existing = await tx.outboundEmailQueue.findFirst({ where: { emailType: args.emailType, sourceId: args.sourceId, recipientContactId: args.recipientContactId }, orderBy: { createdAt: "desc" }, select: { id: true } });
+  if (existing) return { queueId: existing.id, sender: senderDisplay ?? fromHeader, fromEmail: fromHeader };
   await enqueueEmail({
     emailType: args.emailType,
     sourceId: args.sourceId,
@@ -124,9 +133,23 @@ export interface CanonicalSendResult {
   error?: string;
 }
 
-/** sourceId convention shared with coverage.ts so a send + its coverage line up. */
-export function commSourceId(saleId: string, milestoneCode?: string): string {
-  return milestoneCode ? `${saleId}:${milestoneCode}` : `${saleId}:bespoke`;
+/**
+ * sourceId convention shared with coverage.ts so a send + its coverage line up.
+ *
+ * MILESTONE form (`${saleId}:${code}`) is deliberately ONE row per (sale, milestone, recipient)
+ * — that IS the coverage key canonicalCoverageState() reads, and dedup-per-milestone is the
+ * intended notification semantics. Do not add a unique token to it.
+ *
+ * BESPOKE form takes an optional per-content `bespokeKey` so two genuinely DIFFERENT bespoke
+ * emails to the same recipient on the same sale get DIFFERENT sourceIds and don't collide on the
+ * queue's @@unique([emailType, sourceId, recipientContactId]) — without it, the second bespoke
+ * email to a contact was silently un-sendable (and, inside the restricted tx, a swallowed P2002
+ * aborted the whole transaction). Re-sending the IDENTICAL email keeps the same key, so a true
+ * duplicate still dedups (idempotent), which enqueueInTx resolves without poisoning the tx.
+ */
+export function commSourceId(saleId: string, milestoneCode?: string, bespokeKey?: string): string {
+  if (milestoneCode) return `${saleId}:${milestoneCode}`;
+  return bespokeKey ? `${saleId}:bespoke:${bespokeKey}` : `${saleId}:bespoke`;
 }
 export function commEmailType(milestoneCode?: string): string {
   return milestoneCode ? MILESTONE_COMM : BESPOKE_COMM;

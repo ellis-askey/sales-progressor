@@ -281,7 +281,12 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
 
       const chaseTaskId = a.chaseTaskId ? String(a.chaseTaskId) : null;
       const emailType = commEmailType(a.milestoneCode ? String(a.milestoneCode) : undefined);
-      const sourceId = commSourceId(saleId, a.milestoneCode ? String(a.milestoneCode) : undefined);
+      // Per-content key so two DIFFERENT bespoke emails to the same recipient don't collide on
+      // the queue's unique index (and an IDENTICAL re-send still dedups). The SAME hash keys the
+      // idempotency + correlation below, so all three agree on "same email". Milestone sends keep
+      // the stable `${saleId}:${code}` coverage key (bespokeKey ignored when a milestoneCode is set).
+      const contentKey = hashPayload({ s: String(a.subject), b: String(a.body), c: chaseTaskId });
+      const sourceId = commSourceId(saleId, a.milestoneCode ? String(a.milestoneCode) : undefined, contentKey);
       // Revalidate the authorised sender + sign-off NOW (restricted role) and bind the
       // approval check to the SAME resolved recipient ADDRESS, sender, reply-to, subject,
       // body, sign-off AND chase binding as preview: any change → the recomputed hash won't
@@ -298,7 +303,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
         signOff,
         chaseTaskId,
       });
-      const correlationId = `send_email:${saleId}:${String(a.recipientContactId)}:${hashPayload({ s: a.subject, b: a.body, c: chaseTaskId })}`;
+      const correlationId = `send_email:${saleId}:${String(a.recipientContactId)}:${contentKey}`;
       // Persistent integration audit (its own tx; survives even if the apply rolls back).
       await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: "send_email", action: chaseTaskId ? "send_chase" : "send_email", saleId, outcome: "attempted" }).catch(() => {});
       try {
@@ -307,7 +312,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
           {
             ref: String(a.approvalRef),
             expected: { action: "send_email", agencyId, saleId, payloadHash, stateVersion: EMAIL_STATE_VERSION },
-            idempotencyKey: `email:bespoke:${saleId}:${String(a.recipientContactId)}:${hashPayload({ s: a.subject, b: a.body, c: chaseTaskId })}`,
+            idempotencyKey: `email:bespoke:${saleId}:${String(a.recipientContactId)}:${contentKey}`,
           },
           async (tx) => {
             // Durable delivery intent + the mcp* payload the privileged recorder needs — written
