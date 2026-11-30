@@ -7695,6 +7695,13 @@ model CorrespondenceAction {
   sourceSender     String?
   sourceReceivedAt DateTime?
   sourceSubject    String?
+  // Doc 31 v2 evidence FACTS (additive, nullable). sourceEventAt = the date the correspondence
+  // states the EVENT occurred (distinct from received/processing; validated non-future for an
+  // "occurred" position). supersedesKey = the correspondenceKey this email CLAIMS to correct —
+  // a claim VALIDATED when a decision is formed, never trusted as-is. Neither confers authority;
+  // authority lives in EvidencePositionDecision.
+  sourceEventAt DateTime?
+  supersedesKey String?
 
   agencyId    String // denormalised tenant METADATA + the dedup key; never the entitlement check
   actorUserId String
@@ -7724,6 +7731,39 @@ model CorrespondenceAction {
   @@index([approvalRef], map: "corraction_approval_idx")
   @@index([correspondenceId], map: "corraction_correspondence_idx")
   @@map("CorrespondenceAction")
+}
+
+// Doc 31 v2 — the append-only authority-DECISION log. One row per authority TRANSITION of a position.
+// NEVER updated or deleted (accessed via raw SQL; no typed client dependency). Current authoritative
+// decision for a position = the row with the greatest seq for its positionKey. Written ONLY by canonical
+// services (chain-intel / milestones / portal / reconciliation), atomically with the canonical business
+// state. Evidence (CorrespondenceAction) says what an email asserted; this says what WE decided and why;
+// the canonical tables (ChainNodeStepMark / MilestoneCompletion) remain the single source of transaction
+// truth. Grant (SELECT+INSERT only; append-only) + target+sideKey RLS live in lib/mcp/db/canonical-rls.ts.
+model EvidencePositionDecision {
+  id             String   @id @default(cuid())
+  positionKey    String // sha256(scopeKey | targetKind | targetId | positionFamily)
+  seq            Int // monotonic per positionKey; current = MAX(seq); DB-unique with positionKey
+  agencyId       String?
+  sideKey        String? // chain private-intel scope; null for milestone decisions
+  targetKind     String // "transaction" | "chain_link"
+  targetId       String
+  positionFamily String // state-bearing key WITHOUT the state tail, e.g. chain_step:searches_ordered
+  decidedState   String // resulting authoritative state, e.g. done | undone | confirmed | reversed | held
+  basisKind      String // evidence | manual | reapplication | conflict_unresolved
+  basisCorrespondenceKey String?
+  actorUserId    String
+  reason         String?
+  approvalRef    String?
+  prevDecisionId String?
+  auditCorrelationId String?
+  createdAt      DateTime @default(now())
+
+  @@unique([positionKey, seq], map: "evidence_decision_posseq_uq")
+  @@index([positionKey, seq(sort: Desc)], map: "evidence_decision_current_idx")
+  @@index([targetKind, targetId], map: "evidence_decision_target_idx")
+  @@index([basisCorrespondenceKey], map: "evidence_decision_basis_idx")
+  @@map("EvidencePositionDecision")
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

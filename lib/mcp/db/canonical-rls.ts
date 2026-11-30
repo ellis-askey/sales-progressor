@@ -358,4 +358,28 @@ WITH CHECK (current_setting('app.mcp', true) = '1'
 CREATE UNIQUE INDEX IF NOT EXISTS mcp_corraction_executed_uq
   ON "CorrespondenceAction" ("correspondenceKey", "agencyId", "targetKind", "targetId", "actionKey")
   WHERE status = 'executed';
+
+-- == EvidencePositionDecision (doc 31 v2): append-only authority-decision log ==
+-- SELECT + INSERT only (append-only; no UPDATE/DELETE ever). Tenancy is gated by the TARGET's own
+-- visibility, never agencyId-only, and a null/absent parent correspondence can never widen access.
+-- TRANSACTION-target decisions (the milestone path, which runs on the restricted role) delegate to
+-- PropertyTransaction's RLS (identical to every other related-table policy), so agency / assigned /
+-- business / all / platform scope is preserved exactly. CHAIN_LINK-target decisions are written and
+-- read on the APP client inside the canonical chain services, under the existing app-layer
+-- canEditNodeIntel + sideKey gate (as all private chain intel already is), so for the restricted role
+-- they are CLOSED (fail-closed): the role never needs them. The app-layer service validation (actor,
+-- position identity, evidence ref, tenant, target, private sideKey) is the authoritative check; this RLS
+-- is defence-in-depth. No side-key GUC or link-scoped view is needed because the chain path never
+-- reaches this table through the restricted role.
+GRANT SELECT, INSERT ON "EvidencePositionDecision" TO ${MCP_DB_ROLE};
+REVOKE UPDATE, DELETE ON "EvidencePositionDecision" FROM ${MCP_DB_ROLE};
+ALTER TABLE "EvidencePositionDecision" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_evidence_decision_sel ON "EvidencePositionDecision";
+DROP POLICY IF EXISTS mcp_evidence_decision_ins ON "EvidencePositionDecision";
+CREATE POLICY mcp_evidence_decision_sel ON "EvidencePositionDecision" FOR SELECT TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND "targetKind" = 'transaction'
+  AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "EvidencePositionDecision"."targetId"));
+CREATE POLICY mcp_evidence_decision_ins ON "EvidencePositionDecision" FOR INSERT TO ${MCP_DB_ROLE}
+WITH CHECK (current_setting('app.mcp', true) = '1' AND "targetKind" = 'transaction'
+  AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "EvidencePositionDecision"."targetId"));
 `;

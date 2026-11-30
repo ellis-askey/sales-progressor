@@ -124,29 +124,45 @@ async function main(): Promise<void> {
     check("same email + step on a DIFFERENT node is allowed", /Confirmed 1 step/i.test(text(r2)));
     check("two distinct executed rows, one per target", (await executedCount("om-A1-searches", nodeA1, "chain_step:searches_ordered:done")) === 1 && (await executedCount("om-A1-searches", nodeB1, "chain_step:searches_ordered:done")) === 1);
 
-    say("\n=== Scenario 3 — conflicting / correcting email (new row, never a silent overwrite) ===");
-    const r3 = await setProgressA({ saleRef: FIC.saleA1, nodeRef: nodeB1, steps: ["Searches ordered"], done: false, correspondenceRef: "om-A1-delay" });
-    check("a LATER email un-confirming the step is applied (not blocked by the earlier one)", /Un-confirmed 1 step/i.test(text(r3)));
-    const bothRows = await rowCount(`"targetId"=$1 AND "actionKey" LIKE 'chain_step:searches_ordered:%' AND status='executed' AND "correspondenceKey" IN ('om-A1-searches','om-A1-delay')`, [nodeB1]);
-    check("BOTH the original (done) and the correcting (undone) rows are preserved (append-only)", bothRows === 2, `${bothRows} rows`);
-
-    say("\n=== Scenario 3b — chronology guard: STALE (older) evidence must not overwrite a NEWER position ===");
-    // Current position on nodeB1 searches_ordered = UNDONE, set by om-A1-delay (received 2026-11-20).
-    // A late-arriving OLDER email (received 2026-11-18) trying to re-confirm must be SURFACED, not applied.
-    // A genuinely NEWER email (received 2026-11-22) must still apply (the guard blocks only strictly-older).
+    // A correcting email from the same source, for the explicit-correction + manual-block scenarios.
     await admin.query(
       `INSERT INTO "OutboundMessage" (id, "agencyId", "transactionId", type, method, "contactIds", content, subject, "recipientEmail", "recipientName", "providerWebhookData", "createdById", "updatedAt")
-       VALUES
-        ('om-A1-stale', $1, $2, 'inbound', 'email', '{}', 'Searches were ordered (older message, arrived late).', 'Searches ordered', 'solicitor@riverside.example', 'Riverside Solicitors', $4::jsonb, $3, now()),
-        ('om-A1-fresh', $1, $2, 'inbound', 'email', '{}', 'Confirming searches are ordered (latest).', 'Searches ordered', 'solicitor@riverside.example', 'Riverside Solicitors', $5::jsonb, $3, now())`,
-      [FIC.agencyA, FIC.saleA1, FIC.userADirector, JSON.stringify({ receivedDateTime: "2026-11-18T10:00:00Z" }), JSON.stringify({ receivedDateTime: "2026-11-22T10:00:00Z" })],
+       VALUES ('om-A1-correct', $1, $2, 'inbound', 'email', '{}', 'Correction from the solicitor.', 'Correction', 'solicitor@riverside.example', 'Riverside Solicitors', $4::jsonb, $3, now())`,
+      [FIC.agencyA, FIC.saleA1, FIC.userADirector, JSON.stringify({ receivedDateTime: "2026-11-22T10:00:00Z" })],
     );
-    const r3bStale = await setProgressA({ saleRef: FIC.saleA1, nodeRef: nodeB1, steps: ["Searches ordered"], done: true, correspondenceRef: "om-A1-stale" });
-    check("a STRICTLY-OLDER email is NOT applied (stale overwrite prevented)", /Confirmed 0 steps/i.test(text(r3bStale)) && /evidence-ordering conflict/i.test(text(r3bStale)), text(r3bStale).split("\n")[0]);
-    check("the stale email wrote NO executed row (nothing overwritten)", (await executedCount("om-A1-stale", nodeB1, "chain_step:searches_ordered:done")) === 0);
-    const r3bFresh = await setProgressA({ saleRef: FIC.saleA1, nodeRef: nodeB1, steps: ["Searches ordered"], done: true, correspondenceRef: "om-A1-fresh" });
-    check("a genuinely NEWER email DOES apply (guard blocks only strictly-older)", /Confirmed 1 step/i.test(text(r3bFresh)));
-    check("the newer email wrote its executed row", (await executedCount("om-A1-fresh", nodeB1, "chain_step:searches_ordered:done")) === 1);
+    const markCount = async (linkId: string, stepKey: string): Promise<number> =>
+      (await admin.query(`SELECT count(*)::int AS n FROM "ChainNodeStepMark" WHERE "chainLinkId"=$1 AND "stepKey"=$2`, [linkId, stepKey])).rows[0].n;
+    const currentDecision = async (targetId: string, family: string): Promise<{ decidedState: string; basisKind: string } | null> =>
+      (await admin.query(`SELECT "decidedState","basisKind" FROM "EvidencePositionDecision" WHERE "targetId"=$1 AND "positionFamily"=$2 ORDER BY seq DESC LIMIT 1`, [targetId, family])).rows[0] ?? null;
+
+    say("\n=== Scenario 3 — a contradiction WITHOUT an explicit correction is surfaced, not applied ===");
+    // nodeB1 searches_ordered is currently DONE (scenario 1). A different email un-confirming it, with no
+    // explicit supersedesRef, is a contradiction: it must be SURFACED, the position HELD, and a
+    // conflict_unresolved decision recorded that does NOT replace the authoritative 'done'.
+    const r3 = await setProgressA({ saleRef: FIC.saleA1, nodeRef: nodeB1, steps: ["Searches ordered"], done: false, correspondenceRef: "om-A1-delay" });
+    check("contradiction surfaced, not applied", /Un-confirmed 0 steps/i.test(text(r3)) && /conflicting evidence/i.test(text(r3)), text(r3).split("\n")[0]);
+    check("the position is HELD (step still confirmed)", (await markCount(nodeB1, "searches_ordered")) === 1);
+    const d3 = await currentDecision(nodeB1, "chain_step:searches_ordered");
+    check("a conflict_unresolved decision was recorded WITHOUT replacing authority (state still done)", d3?.basisKind === "conflict_unresolved" && d3?.decidedState === "done", JSON.stringify(d3));
+    const bothRows = await rowCount(`"targetId"=$1 AND "actionKey" LIKE 'chain_step:searches_ordered:%' AND status='executed' AND "correspondenceKey" IN ('om-A1-searches','om-A1-delay')`, [nodeB1]);
+    check("both the original and the contradicting evidence rows are preserved (append-only)", bothRows === 2, `${bothRows} rows`);
+
+    say("\n=== Scenario 3b — an EXPLICIT same-source correction (supersedesRef) applies ===");
+    const r3b = await setProgressA({ saleRef: FIC.saleA1, nodeRef: nodeB1, steps: ["Searches ordered"], done: false, correspondenceRef: "om-A1-correct", supersedesRef: "om-A1-searches" });
+    check("explicit correction applies (position changes)", /Un-confirmed 1 step/i.test(text(r3b)), text(r3b).split("\n")[0]);
+    check("the position is now not-confirmed", (await markCount(nodeB1, "searches_ordered")) === 0);
+
+    say("\n=== Scenario 3c — a person's MANUAL decision is not overridden, even by an explicit correction ===");
+    await setProgressA({ saleRef: FIC.saleA1, nodeRef: nodeB1, steps: ["Finances arranged"], done: true }); // manual (no correspondenceRef)
+    const dMan = await currentDecision(nodeB1, "chain_step:finances_arranged");
+    check("the manual confirm recorded a 'manual' decision", dMan?.basisKind === "manual" && dMan?.decidedState === "done", JSON.stringify(dMan));
+    const r3c = await setProgressA({ saleRef: FIC.saleA1, nodeRef: nodeB1, steps: ["Finances arranged"], done: false, correspondenceRef: "om-A1-correct", supersedesRef: "om-A1-searches" });
+    check("explicit correction is BLOCKED by the manual decision (surfaced, not applied)", /person's decision stands/i.test(text(r3c)) && /Un-confirmed 0 steps/i.test(text(r3c)), text(r3c).split("\n")[0]);
+    check("the manual position is held (still confirmed)", (await markCount(nodeB1, "finances_arranged")) === 1);
+
+    say("\n=== Scenario 3d — normal forward progression is NOT treated as a conflict ===");
+    const r3d = await setProgressA({ saleRef: FIC.saleA1, nodeRef: nodeB1, steps: ["Searches received"], done: true, correspondenceRef: "om-A1-searches" });
+    check("confirming an outstanding step applies (not a conflict)", /Confirmed 1 step/i.test(text(r3d)) && !/conflicting evidence/i.test(text(r3d)), text(r3d).split("\n")[0]);
 
     say("\n=== Scenario 4 — a non-executed row never permanently blocks a retry (partial unique on executed) ===");
     // A 'failed' row (e.g. a milestone attempt that never committed) must NOT occupy the executed slot.

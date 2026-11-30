@@ -14,7 +14,8 @@ import { mcpChainCheckins, mcpChainAssessment, mcpChainActor, saleInScope } from
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS } from "@/lib/chain/check-in-steps";
 import { recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc } from "@/lib/services/chain-intel";
-import { loadEvidenceSource, recordChainEvidenceAtomic, attributionLine, checkEvidenceChronology, chronologyConflictLine, evidenceSourceName, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
+import { loadEvidenceSource, recordChainEvidenceAtomic, attributionLine, evidenceSourceName, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
+import type { EvidenceTransition } from "@/lib/mcp/repo/evidence-decisions";
 import type { Prisma } from "@prisma/client";
 
 const STEP_LABELS = CHECK_IN_STEPS.map((s) => s.label).join(", ");
@@ -150,7 +151,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       title: "Confirm (or un-confirm) chain progress steps",
       description:
         `Record which conveyancing steps you've confirmed on a chain neighbour's sale (private to you; drives the 'ready to exchange' signal when all nine are in). EXPLICIT ONLY: pass exactly the steps the agent told you about, never infer that unrelated steps are also done. Valid steps: ${STEP_LABELS}. done:true confirms them, done:false un-confirms. Each change logs a dated line. Give the nodeRef from get_chain_checkins. Optionally pass correspondenceRef (from search_inbound_correspondence) to attribute these step confirmations to the inbound email that evidenced them — each step is linked to its source and the same email can't re-confirm the same step twice.`,
-      inputSchema: { ...saleRef, ...nodeRef, steps: z.array(z.string()).min(1).describe("The exact steps to (un)confirm, by their names"), done: z.boolean().describe("true = confirm these steps; false = un-confirm them"), correspondenceRef: z.string().optional().describe("The source inbound email these steps are based on (from search_inbound_correspondence)") },
+      inputSchema: { ...saleRef, ...nodeRef, steps: z.array(z.string()).min(1).describe("The exact steps to (un)confirm, by their names"), done: z.boolean().describe("true = confirm these steps; false = un-confirm them"), correspondenceRef: z.string().optional().describe("The source inbound email these steps are based on (from search_inbound_correspondence)"), supersedesRef: z.string().optional().describe("ONLY when this email EXPLICITLY corrects an earlier email from the SAME source on the same step: that earlier correspondenceRef. A contradiction without this is surfaced for you to resolve, not applied automatically.") },
     },
     async (a) =>
       runWrite(String(a.saleRef), "set_chain_progress", async (correlationId) => {
@@ -164,41 +165,47 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         // confirmations; each (email, node, step, state) is recorded + applied at most once).
         if (a.correspondenceRef) {
           const stateTag = a.done ? "done" : "undone";
-          // Load the source ONCE up front — for the chronology guard's received-time and to fail fast
-          // if it isn't an inbound email in scope (withChainEvidence re-validates per step too).
           const guardSource = await loadEvidenceSource(mcp, scope, String(a.correspondenceRef));
           if (!guardSource) return { note: noEvidenceNote };
-          let newly = 0, duplicates = 0, steps: string[] = [];
-          const conflicts: string[] = [];
+          // Explicit correction (doc 31 v2): a supersedesRef is VALIDATED here — it must be a real inbound
+          // email in scope, NOT this same email (no self-reference), and from the SAME source. Only then is
+          // it treated as an explicit same-source correction that may supersede the current position; any
+          // other contradiction is surfaced for a human, never auto-applied on chronology alone.
+          let isExplicitCorrection = false;
+          if (a.supersedesRef && String(a.supersedesRef) !== String(a.correspondenceRef)) {
+            const sup = await loadEvidenceSource(mcp, scope, String(a.supersedesRef));
+            isExplicitCorrection = !!sup && !!guardSource.sender && sup.sender === guardSource.sender;
+          }
+          let applied = 0, duplicates = 0, supporting = 0, steps: string[] = [];
+          const conflicts: string[] = [], blocked: string[] = [];
           let source: EvidenceSource = guardSource;
           for (const k of keys) {
-            // Chronology guard (no-schema): refuse to let this email silently overwrite a DIFFERENT
-            // position a NEWER email already set on this step. Surfaces the conflict instead of guessing;
-            // leaves durable dedup + append-only audit intact.
-            const conflict = await checkEvidenceChronology(mcp, scope, {
-              targetKind: "chain_link", targetId: String(a.nodeRef), family: `chain_step:${k.key}`,
-              incomingState: stateTag, incomingReceivedAt: guardSource.receivedAt, incomingKey: guardSource.correspondenceKey,
-            });
-            if (conflict) { conflicts.push(chronologyConflictLine(conflict, k.raw)); continue; }
-            // toggledSteps is captured inside the tx; only trust it when the tx COMMITS (kind "done"),
-            // since a duplicate rolls the toggle back along with the ledger insert.
             let toggledSteps: string[] | null = null;
+            let decision: EvidenceTransition | undefined;
             const r = await withChainEvidence(String(a.correspondenceRef), String(a.nodeRef), `chain_step:${k.key}:${stateTag}`, correlationId, async (tx) => {
-              // Attribute the logged confirmation to the EVIDENCE source (the solicitor/sender who emailed),
-              // not the claiming estate agency (item 3). Manual toggles still attribute to the agency.
-              const res = await toggleChainStepSvc(act, String(a.nodeRef), k.key!, Boolean(a.done), String(a.saleRef), tx, evidenceSourceName(guardSource));
-              toggledSteps = res.steps;
+              // Attribute to the evidence source (item 3) + run the authority DECISION (doc 31 v2):
+              // forward progression applies; a contradiction without an explicit same-source correction
+              // is surfaced; a human's manual decision is never silently overridden.
+              const res = await toggleChainStepSvc(act, String(a.nodeRef), k.key!, Boolean(a.done), String(a.saleRef), tx, evidenceSourceName(guardSource), {
+                basisCorrespondenceKey: guardSource.correspondenceKey, incomingSource: guardSource.sender, incomingReceivedAt: guardSource.receivedAt, isExplicitCorrection, auditCorrelationId: correlationId,
+              });
+              toggledSteps = res.steps; decision = res.decision;
               return { resultRef: null };
             });
             if (r.kind === "no_evidence") return { note: noEvidenceNote };
             source = r.source;
-            if (r.kind === "duplicate") duplicates++;
-            else { newly++; if (toggledSteps) steps = toggledSteps; }
+            if (r.kind === "duplicate") { duplicates++; continue; }
+            if (decision?.outcome === "conflict") conflicts.push(`"${k.raw}": ${decision.message}`);
+            else if (decision?.outcome === "blocked_manual") blocked.push(`"${k.raw}": ${decision.message}`);
+            else if (decision?.outcome === "noop_supporting") supporting++;
+            else { applied++; if (toggledSteps) steps = toggledSteps; }
           }
           const readyNote = steps.length === CHECK_IN_STEPS.length ? " All nine steps are now confirmed, this node reads as ready to exchange." : "";
-          const dupNote = duplicates ? ` ${duplicates} step${duplicates === 1 ? " was" : "s were"} already recorded from this email and left unchanged.` : "";
-          const conflictNote = conflicts.length ? ` ${conflicts.length} step${conflicts.length === 1 ? "" : "s"} left unchanged due to an evidence-ordering conflict: ${conflicts.join(" ")}` : "";
-          return { note: `${a.done ? "Confirmed" : "Un-confirmed"} ${newly} step${newly === 1 ? "" : "s"} on your side.${dupNote}${conflictNote}${readyNote} ${attributionLine(source)}`.trim(), payload: { newlyRecorded: newly, duplicates, conflicts: conflicts.length } };
+          const supNote = supporting ? ` ${supporting} step${supporting === 1 ? " was" : "s were"} already in that state (recorded as supporting evidence).` : "";
+          const dupNote = duplicates ? ` ${duplicates} already recorded from this email.` : "";
+          const confNote = conflicts.length ? ` ${conflicts.length} left unchanged (conflicting evidence): ${conflicts.join(" ")}` : "";
+          const blkNote = blocked.length ? ` ${blocked.length} left unchanged (a person's decision stands): ${blocked.join(" ")}` : "";
+          return { note: `${a.done ? "Confirmed" : "Un-confirmed"} ${applied} step${applied === 1 ? "" : "s"} on your side.${supNote}${dupNote}${confNote}${blkNote}${readyNote} ${attributionLine(source)}`.trim(), payload: { applied, supporting, duplicates, conflicts: conflicts.length, blocked: blocked.length } };
         }
 
         let steps: string[] = [];

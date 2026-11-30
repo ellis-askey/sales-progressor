@@ -21,6 +21,18 @@ import { scopeOwnershipWhere, scopeTransactionWhere } from "@/lib/security/acces
 import { canEditNodeIntel, noteSideKey, agencySideKey, type IntelViewer, type ChainNodeOwnership, type ChainNodeIntelInput } from "@/lib/chain/intel";
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS, checkInConfirmationLine, checkInUnconfirmationLine, checkInReadyConfirmationLine, checkInRevertReadyLine } from "@/lib/chain/check-in-steps";
 import { logActivity } from "@/lib/services/activity";
+import { decisionsActive, decideEvidenceTransition, insertDecision, positionKeyOf, type EvidenceTransition } from "@/lib/mcp/repo/evidence-decisions";
+
+// Optional evidence context for the decision log (doc 31 v2). Present only on the EVIDENCE path (an MCP
+// chain write grounded in an inbound email); absent for ordinary MANUAL updates (which record a 'manual'
+// decision). isExplicitCorrection is a VALIDATED same-source correction (the caller resolved supersedesKey).
+export interface ChainDecisionEvidence {
+  basisCorrespondenceKey: string;
+  incomingSource: string | null;
+  incomingReceivedAt: Date | null;
+  isExplicitCorrection: boolean;
+  auditCorrelationId?: string | null;
+}
 
 // The already-resolved identity of whoever is acting, built from the NextAuth session in the
 // server action, or SERVER-SIDE from the authenticated MCP actor in the bridge. Never from args.
@@ -133,11 +145,42 @@ export async function addChainEntrySvc(actor: ChainActor, linkId: string, body: 
 // `evidenceAttribution` (optional): when an EVIDENCE-backed update supplies it, the confirmation line
 // attributes the confirmation to the actual source (the solicitor firm/case handler, else the sender),
 // NOT the claiming estate agency. Ordinary MANUAL updates omit it and keep the agency-name behaviour.
-export async function toggleChainStepSvc(actor: ChainActor, linkId: string, stepKey: string, done: boolean, contextTransactionId?: string, db: TxClient = prisma, evidenceAttribution?: string | null): Promise<{ steps: string[]; entry: { at: string; body: string; authorName: string | null } | null }> {
+export async function toggleChainStepSvc(actor: ChainActor, linkId: string, stepKey: string, done: boolean, contextTransactionId?: string, db: TxClient = prisma, evidenceAttribution?: string | null, evidenceCtx?: ChainDecisionEvidence): Promise<{ steps: string[]; entry: { at: string; body: string; authorName: string | null } | null; decision?: EvidenceTransition }> {
   if (!CHECK_IN_STEP_KEYS.has(stepKey)) throw new Error("Unknown step.");
   const { sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId, db);
   const link = await db.chainLink.findUnique({ where: { id: linkId }, select: { exchangeReadyConfirmedAt: true, stubAgencyName: true, claimedBy: { select: { firmName: true } } } });
   const authorName = actor.userName;
+  const positionFamily = `chain_step:${stepKey}`;
+  const targetState = done ? "done" : "undone";
+
+  const existingMark = await db.chainNodeStepMark.findUnique({ where: { chainLinkId_sideKey_stepKey: { chainLinkId: linkId, sideKey, stepKey } }, select: { stepKey: true } });
+  const canonicalCurrentState = existingMark ? "done" : "undone";
+  const active = await decisionsActive(db);
+  const curSteps = async () => (await db.chainNodeStepMark.findMany({ where: { chainLinkId: linkId, sideKey }, select: { stepKey: true } })).map((m) => m.stepKey);
+
+  // DECISION (doc 31 v2). EVIDENCE path: distinguish forward progression from contradiction; never let
+  // date alone rank authority; never silently override a manual decision; record a conflict WITHOUT
+  // moving the position. MANUAL path falls straight through to the toggle + a 'manual' decision.
+  let decision: EvidenceTransition | undefined;
+  if (evidenceCtx && active) {
+    const positionKey = positionKeyOf(sideKey, "chain_link", linkId, positionFamily);
+    decision = await decideEvidenceTransition(db, {
+      positionKey, targetState, canonicalCurrentState,
+      incomingSource: evidenceCtx.incomingSource, incomingReceivedAt: evidenceCtx.incomingReceivedAt,
+      incomingKey: evidenceCtx.basisCorrespondenceKey, isExplicitCorrection: evidenceCtx.isExplicitCorrection,
+    });
+    if (decision.outcome === "noop_supporting" || decision.outcome === "blocked_manual") {
+      return { steps: await curSteps(), entry: null, decision };
+    }
+    if (decision.outcome === "conflict") {
+      // Record the conflict WITHOUT changing the authoritative position (decidedState = the UNCHANGED
+      // current state), so conflict recording never replaces the current authoritative decision.
+      await insertDecision(db, { scopeKey: sideKey, agencyId: actor.agencyId, sideKey, targetKind: "chain_link", targetId: linkId, positionFamily, decidedState: canonicalCurrentState, basisKind: "conflict_unresolved", basisCorrespondenceKey: evidenceCtx.basisCorrespondenceKey, actorUserId: actor.userId, reason: decision.message, auditCorrelationId: evidenceCtx.auditCorrelationId ?? null });
+      return { steps: await curSteps(), entry: null, decision };
+    }
+    // outcome === "apply": fall through to the toggle.
+  }
+
   let entry: { at: string; body: string; authorName: string | null } | null = null;
   if (done) {
     await db.chainNodeStepMark.upsert({ where: { chainLinkId_sideKey_stepKey: { chainLinkId: linkId, sideKey, stepKey } }, create: { chainLinkId: linkId, sideKey, stepKey, markedById: actor.userId, markedByName: actor.userName }, update: {} });
@@ -149,6 +192,11 @@ export async function toggleChainStepSvc(actor: ChainActor, linkId: string, step
     const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: checkInUnconfirmationLine(stepKey, actor.userName ?? "Your team"), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { body: true, createdAt: true } });
     entry = { at: created.createdAt.toISOString(), body: created.body, authorName };
   }
+  // Record the authority transition (atomic with the toggle). Only when the state actually CHANGED —
+  // a no-op re-toggle writes no decision. 'manual' when no evidence context, else 'evidence'.
+  if (active && canonicalCurrentState !== targetState) {
+    await insertDecision(db, { scopeKey: sideKey, agencyId: actor.agencyId, sideKey, targetKind: "chain_link", targetId: linkId, positionFamily, decidedState: targetState, basisKind: evidenceCtx ? "evidence" : "manual", basisCorrespondenceKey: evidenceCtx?.basisCorrespondenceKey ?? null, actorUserId: actor.userId, auditCorrelationId: evidenceCtx?.auditCorrelationId ?? null });
+  }
   const marks = await db.chainNodeStepMark.findMany({ where: { chainLinkId: linkId, sideKey }, select: { stepKey: true } });
   const steps = marks.map((m) => m.stepKey);
   const allIn = steps.length === CHECK_IN_STEPS.length;
@@ -157,7 +205,7 @@ export async function toggleChainStepSvc(actor: ChainActor, linkId: string, step
   } else if (!allIn && link?.exchangeReadyConfirmedAt) {
     await db.chainLink.update({ where: { id: linkId }, data: { exchangeReadyConfirmedAt: null, exchangeReadyConfirmedById: null } });
   }
-  return { steps, entry };
+  return { steps, entry, decision };
 }
 
 // D, bulk confirm-ready / undo. `evidenceAttribution` behaves as in toggleChainStepSvc.

@@ -505,6 +505,22 @@ only real fixes are the two you vetoed (`typescript.ignoreBuildErrors` — remov
 more RAM). Since you've confirmed this is not a Phase-0 blocker, the accepted mitigation is the existing safe
 retrigger workflow. Applied nothing.
 
+### Evidence chronology — IMPLEMENTED on staging (doc 31 v2; approved 2026-11-30)
+Append-only `EvidencePositionDecision` log written by the canonical chain services. Additive staging migration
+applied + verified (0 decisions; new `CorrespondenceAction` columns null on all existing rows; marks +
+3028 completions unchanged; grant append-only SELECT+INSERT, no UPDATE/DELETE). Chain `set_chain_progress` now:
+forward progression applies (not a conflict); a contradiction without an explicit `supersedesRef` is SURFACED
+and the position HELD (a conflict_unresolved decision is recorded that does NOT replace authority); an explicit
+validated same-source correction (`supersedesRef`) applies; a person's MANUAL decision is never silently
+overridden (blocked + surfaced); date never ranks authority; a decision that diverges from the live canonical
+state is treated as unclassified (disable/re-enable safe). Manual chain toggles record a `manual` decision.
+Activation = table presence (kill-switch `EVIDENCE_DECISIONS_DISABLED`). `mcp:corr-action-verify` ALL PASS incl.
+the four new decision scenarios. **Implementation note:** chain-link decisions run on the app client under the
+existing `canEditNodeIntel`+sideKey gate, so the restricted-role RLS is fail-closed for chain-link targets and
+delegates transaction-target decisions to `PropertyTransaction` RLS — faithful to the approved "target+scope,
+never agencyId-only, null-parent never widens" model (no weakening). **Still to wire (next):**
+`setChainExchangeReadySvc`, and the milestone/portal paths (`completeMilestone` chokepoint).
+
 ### Retention / cost note (item 4)
 Durable auditing is for BUSINESS ACTIONS (writes) only — `McpIntegrationAudit` stores minimal structured values
 (no bodies, no tokens, bounded ASCII — `auditSafe`). Reads remain ephemeral `recordAudit` (in-memory/stderr), so
