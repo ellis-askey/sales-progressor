@@ -48,6 +48,8 @@ import {
 import { extractFirstName, greetingFirstName } from "@/lib/contacts/displayName";
 import { rollToWorkingDay, rollPastHolidayOrClosure } from "@/lib/emails/working-hours";
 import { completeMilestone } from "@/lib/services/milestones";
+import { applyMilestoneTransition, type MilestoneAuthorityState } from "@/lib/services/milestone-transition";
+import { decisionsActive } from "@/lib/mcp/repo/evidence-decisions";
 import { notifyPortalMilestoneConfirmed, notifyOutsourcedMilestoneConfirmed } from "@/lib/services/notifications";
 import { maybeSendBookingDiaryEmail } from "@/lib/services/booking-reminders";
 import { maybeFireFirstExchangeEmail } from "@/lib/services/retention";
@@ -3592,6 +3594,11 @@ export async function portalMarkNotRequired(input: {
   const cascadeCodes = PORTAL_NOT_REQUIRED_WHITELIST[def.code];
   if (!cascadeCodes) throw new Error("Cannot mark this milestone as not required from the portal");
 
+  // Decision context: the primary NR is a CLIENT decision via the portal (mechanism 'portal'); a cascaded
+  // sibling (e.g. PM10 when PM9 is skipped) is an AUTOMATED consequence. Agency + feature gate resolved once.
+  const portalNrAgencyId = (await prisma.propertyTransaction.findUnique({ where: { id: contact.propertyTransactionId }, select: { agencyId: true } }))?.agencyId ?? null;
+  const portalNrDecisionsEnabled = await decisionsActive(prisma);
+
   const now = new Date();
   const txId = contact.propertyTransactionId;
 
@@ -3618,31 +3625,43 @@ export async function portalMarkNotRequired(input: {
         milestoneDefinitionId: def.id,
         ...milestoneScopeWhere(roundScope),
       },
-      select: { id: true },
+      select: { id: true, state: true },
     });
+    const primaryCtx = { agencyId: portalNrAgencyId, side: side as "vendor" | "purchaser", code: def.code, transactionId: txId, mechanism: "portal" as const, actorUserId: null, reason: "Marked not required by client via portal" };
     if (primaryExisting) {
-      await ptx.milestoneCompletion.update({
-        where: { id: primaryExisting.id },
-        data: { state: "not_required", notRequiredReason: "Marked not required by client via portal", completedAt: null },
-      });
+      await applyMilestoneTransition(
+        ptx,
+        { update: { id: primaryExisting.id, data: { state: "not_required", notRequiredReason: "Marked not required by client via portal", completedAt: null } } },
+        "not_required",
+        primaryCtx,
+        { decisionsEnabled: portalNrDecisionsEnabled, priorState: primaryExisting.state as MilestoneAuthorityState | "locked" },
+      );
     } else {
-      await ptx.milestoneCompletion.create({
-        data: {
-          transactionId: txId,
-          milestoneDefinitionId: def.id,
-          state: "not_required",
-          notRequiredReason: "Marked not required by client via portal",
-          // Phase 1 commit 5 Pin 1 — stamp the round so newly-created
-          // not-required rows are attributable to the right buyer.
-          buyerRoundId: roundForStamp,
+      await applyMilestoneTransition(
+        ptx,
+        {
+          create: {
+            data: {
+              transactionId: txId,
+              milestoneDefinitionId: def.id,
+              state: "not_required",
+              notRequiredReason: "Marked not required by client via portal",
+              // Phase 1 commit 5 Pin 1 — stamp the round so newly-created
+              // not-required rows are attributable to the right buyer.
+              buyerRoundId: roundForStamp,
+            },
+          },
         },
-      });
+        "not_required",
+        primaryCtx,
+        { decisionsEnabled: portalNrDecisionsEnabled },
+      );
     }
 
     if (cascadeCodes.length > 0) {
       const cascadeDefs = await ptx.milestoneDefinition.findMany({
         where: { code: { in: cascadeCodes }, side },
-        select: { id: true },
+        select: { id: true, code: true },
       });
       for (const cd of cascadeDefs) {
         const cascadeExisting = await ptx.milestoneCompletion.findFirst({
@@ -3651,24 +3670,36 @@ export async function portalMarkNotRequired(input: {
             milestoneDefinitionId: cd.id,
             ...milestoneScopeWhere(roundScope),
           },
-          select: { id: true },
+          select: { id: true, state: true },
         });
+        const cascadeCtx = { agencyId: portalNrAgencyId, side: side as "vendor" | "purchaser", code: cd.code, transactionId: txId, mechanism: "automated" as const, automatedTrigger: "portal-cascade-not-required", actorUserId: null, reason: "Cascade: not required (survey skipped via portal)" };
         if (cascadeExisting) {
-          await ptx.milestoneCompletion.update({
-            where: { id: cascadeExisting.id },
-            data: { state: "not_required", notRequiredReason: "Cascade: not required (survey skipped via portal)", completedAt: null },
-          });
+          await applyMilestoneTransition(
+            ptx,
+            { update: { id: cascadeExisting.id, data: { state: "not_required", notRequiredReason: "Cascade: not required (survey skipped via portal)", completedAt: null } } },
+            "not_required",
+            cascadeCtx,
+            { decisionsEnabled: portalNrDecisionsEnabled, priorState: cascadeExisting.state as MilestoneAuthorityState | "locked" },
+          );
         } else {
-          await ptx.milestoneCompletion.create({
-            data: {
-              transactionId: txId,
-              milestoneDefinitionId: cd.id,
-              state: "not_required",
-              notRequiredReason: "Cascade: not required (survey skipped via portal)",
-              // Phase 1 commit 5 Pin 1 — cascade rows inherit the same round.
-              buyerRoundId: roundForStamp,
+          await applyMilestoneTransition(
+            ptx,
+            {
+              create: {
+                data: {
+                  transactionId: txId,
+                  milestoneDefinitionId: cd.id,
+                  state: "not_required",
+                  notRequiredReason: "Cascade: not required (survey skipped via portal)",
+                  // Phase 1 commit 5 Pin 1 — cascade rows inherit the same round.
+                  buyerRoundId: roundForStamp,
+                },
+              },
             },
-          });
+            "not_required",
+            cascadeCtx,
+            { decisionsEnabled: portalNrDecisionsEnabled },
+          );
         }
       }
     }
