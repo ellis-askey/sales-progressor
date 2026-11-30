@@ -8,6 +8,7 @@
 // persisted outcomes in plain English. Separate from the synthetic write-tools.ts (which
 // stays the default for the synthetic transports/tests).
 
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
@@ -15,7 +16,7 @@ import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { canonicalAddNote, canonicalCreateTask, canonicalMilestonePreview, canonicalUpdateTask } from "@/lib/mcp/repo/canonical-write";
 import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
-import { consumeAndExecute, hashPayload } from "@/lib/mcp/actions/persistence";
+import { consumeAndExecute, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { loadEvidenceSource, insertMilestoneEvidenceInTx, attributionLine } from "@/lib/mcp/repo/canonical-correspondence-action";
 
 type MRow = { code: string; status: string; title: string; side: string; prerequisites: string[] };
@@ -188,6 +189,15 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
       // confirmation records the actual person — matching a UI confirm — rather than
       // an empty name in any rendered summary.
       const confirmerName = (await mcp.readIdentity(actor.userId))?.name ?? "";
+      // Durable, uniform integration audit (doc 27 §14 fix): the milestone-confirm path
+      // previously wrote McpApproval + McpConfirmationEffect + CorrespondenceAction but NO
+      // McpIntegrationAudit row, so its auditCorrelationId resolved to nothing — unlike the
+      // chain + email writes. This correlationId is written here (attempted -> completed/failed)
+      // AND stamped on the CorrespondenceAction below, so the durable audit trail is uniform and
+      // every evidence row's auditCorrelationId resolves. Fire-and-forget: an audit hiccup never
+      // fails the confirmation. Business ACTION (write) only — reads stay ephemeral telemetry.
+      const auditCorrelationId = randomUUID();
+      await recordPersistentAudit(mcp, { correlationId: auditCorrelationId, actorUserId: actor.userId, agencyId, tool: "confirm_milestone", action: "confirm_milestone", saleId, outcome: "attempted", resultSummary: `${code}${a.correspondenceRef ? " evidenced" : ""}` }).catch(() => {});
       try {
         // Dynamic import keeps the confirmation chain (server-only-coupled) out of the
         // MCP server's import graph until a confirm is actually executed.
@@ -217,7 +227,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
             await insertMilestoneEvidenceInTx(tx, {
               source: evidence, agencyId, actorUserId: actor.userId, targetId: saleId,
               actionKey: `milestone:${code}:confirmed`, approvalRef: String(a.approvalRef),
-              resultRef: confirmationKey, auditCorrelationId: confirmationKey,
+              resultRef: confirmationKey, auditCorrelationId,
             });
           }
           return { result: core, summary: `confirmed ${core.code}${core.counterpartCompleted ? " + counterpart" : ""}` };
@@ -267,6 +277,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
         lines.push(`• The step now shows as complete on the client portal.`);
         if (evidence) lines.push(`• ${attributionLine(evidence)}`);
 
+        await recordPersistentAudit(mcp, { correlationId: auditCorrelationId, actorUserId: actor.userId, agencyId, tool: "confirm_milestone", action: "confirm_milestone", saleId, outcome: "completed", resultSummary: `confirmed ${code}${result.counterpartCompleted ? " + counterpart" : ""}${evidence ? ` evidenced by ${evidence.sender ?? "correspondence"}` : ""}` }).catch(() => {});
         return out(lines.join("\n"), {
           executed: true,
           evidence: evidence ? { from: evidence.sender, subject: evidence.subject, receivedAt: evidence.receivedAt?.toISOString() ?? null } : null,
@@ -283,6 +294,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
           portal: "shows complete",
         });
       } catch (err) {
+        await recordPersistentAudit(mcp, { correlationId: auditCorrelationId, actorUserId: actor.userId, agencyId, tool: "confirm_milestone", action: "confirm_milestone", saleId, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
         return out(`Not confirmed: ${(err as Error).message}`, { executed: false });
       }
     },

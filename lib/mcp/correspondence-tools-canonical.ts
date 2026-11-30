@@ -10,6 +10,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { searchInboundCorrespondence, getCorrespondence } from "@/lib/mcp/repo/canonical-correspondence";
+import { readEvidenceLog } from "@/lib/mcp/repo/canonical-correspondence-action";
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
 function out(note: string, payload?: unknown): ToolOutput {
@@ -49,6 +50,23 @@ export function registerCanonicalCorrespondenceTools(server: McpServer, scope: A
       const res = await getCorrespondence(mcp, scope, String(a.correspondenceRef));
       if (res === null) return out(`No correspondence found for "${a.correspondenceRef}" within your permitted scope.`);
       return out(res.note, res);
+    },
+  );
+
+  server.registerTool(
+    "get_evidence_log",
+    {
+      title: "See the evidence-to-action trail for a sale",
+      description:
+        "Show which inbound emails were used as evidence for which recorded actions on a sale — the durable attribution trail (newest first). Each entry says what was done (e.g. a milestone confirmation or a chain check-in), from which email (sender, subject, received time) and when it was recorded. Read-only: this inspects the attribution ledger, it does not change anything. Scoped to your sales; entries whose source email has since been retention-purged are omitted.",
+      inputSchema: { saleRef: z.string().min(1).describe("The sale id") },
+    },
+    async (a) => {
+      const items = await readEvidenceLog(mcp, scope, String(a.saleRef));
+      const note = items.length
+        ? `${items.length} evidence-backed action(s) recorded on this sale, newest first. Each cites the inbound email it was based on. This is the attribution trail; it is not proof the underlying event happened, only that the action was recorded from that correspondence.`
+        : `No evidence-backed actions are recorded on this sale. (Actions taken without citing an inbound email do not appear here.)`;
+      return out(note, { count: items.length, items });
     },
   );
 }

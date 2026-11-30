@@ -172,7 +172,9 @@ For each lifecycle: which operations exist natively, and MCP status (S=shipped, 
   set-event-date (M) · un-confirm (M; *native action exists, no agent UI*) · nudge (M, push-only) · archive (M).
   Native edit/hard-delete = PRODUCT-GAP.
 - **To-dos (ManualTask):** list (S) · create (S) · edit title/notes (S) · reschedule (S) · snooze-due (S) ·
-  complete/reopen (S) · **assign/delegate (M)** · **delete (M)** · promote/dismiss possible-promise (M, internal).
+  complete (S) · **reopen (M — corrected: `complete_task` only sends status→done; `canonicalUpdateTask`
+  supports `"open"` but no tool exposes it)** · **assign/delegate (M)** · **delete (M)** · promote/dismiss
+  possible-promise (M, internal). *(Traceability correction 2026-11-30: reopen belongs to Phase 2, not shipped.)*
 - **Chase:** read history/state (S) · **advance-by-email (S)** · record-manual-no-email (M) · snooze (M) · wake (M)
   · escalate (M) · pause/resume/hold (M, explicit-instruction) · reschedule-lane (M) · edit-copy/skip/reset (M) ·
   chase-now-from-log (M) · batch snooze-all/mark-all (M).
@@ -394,6 +396,75 @@ already in place)*
 
 ---
 
-*End of revised roadmap. Investigation + reconciliation + documentation only. Nothing implemented; no schema,
-migration, production or external-communication change. Stop at this review gate; await founder prioritisation of
-Phases 0–6 before any build.*
+*End of revised roadmap (Parts 1–10). Phase 0 is authorised; Phases 1–6 are not. Phase-0 implementation is
+logged in Part 11 below.*
+
+---
+
+## Part 11 — Phase 0 implementation log (staging-only; authorised 2026-11-30)
+
+Phase 0 is delivered as coherent, independently-verified staging releases (grouped to avoid needless deploy
+cycles). Traceability: every Phase-0 finding from the prompt + docs 25/27/29 is listed below with its release
+destination or exclusion — nothing dropped.
+
+### Release 1 — Evidence & audit integrity (IMPLEMENTED + verified; code, no schema)
+- **Durable, uniform integration audit for `confirm_milestone` (§14 fix).** The confirm path now writes an
+  `McpIntegrationAudit` row (`attempted` → `completed`/`failed`) via `recordPersistentAudit`, and stamps the SAME
+  `correlationId` onto the `CorrespondenceAction` — so the evidence row's `auditCorrelationId` resolves, uniform
+  with the chain + email write paths. Business-action (write) only; reads stay ephemeral telemetry (so read
+  auditing adds no storage — see the retention note). `lib/mcp/write-tools-canonical.ts`.
+- **Evidence read-back tool `get_evidence_log`** (new; now 32 tools). Surfaces the `CorrespondenceAction`
+  evidence→action trail for a sale, human-readable (what was done, from which email, received-time, recorded-at),
+  read-only, RLS-scoped (parent-correspondence-visible). `lib/mcp/correspondence-tools-canonical.ts`,
+  `lib/mcp/repo/canonical-correspondence-action.ts readEvidenceLog`.
+- **Evidence chronology guard (no-schema, deterministic).** `checkEvidenceChronology` blocks ONLY the genuinely
+  stale case — incoming evidence RECEIVED strictly earlier than the email that set the current position would
+  change it — and surfaces the conflict for human resolution instead of applying. Equal / newer / unknown-order
+  proceed as normal append-only corrections (the ledger preserves every row; nothing is destroyed). Not
+  "newest-processed-wins": it keys on received time. Wired into `set_chain_progress`. Regression added
+  (scenario 3b: strictly-older blocked, strictly-newer applies). `lib/mcp/repo/canonical-correspondence-action.ts`,
+  `lib/mcp/chain-tools-canonical.ts`, `scripts/mcp-corr-action-verify.ts`.
+- **Accurate (full) received-timestamp in attribution.** `attributionLine` now renders date+time UTC
+  (was day-only), so duplicate/ordering checks are verifiable. (doc 27 §13 Batch-2 item 6.)
+- **Verification:** `tsc` clean; `mcp:corr-action-verify` ALL PASS (incl. new chronology regression);
+  `mcp:canonical-verify` ALL PASS.
+
+### "to3seq" — RESOLVED as a DATA artifact, not a canonical bug (Law 10 honest finding)
+The garbled "…from Hillcrest Estates to3seq that…" line comes from `agencyName = claimedBy.firmName`, and the
+showcase chain's claiming `User.firmName` is literally **"Hillcrest Estates to3seq"** (a seed uniqueness suffix;
+siblings show "to3rri"). The `checkInConfirmationLine` template is correct. **No production rendering change is
+warranted** — the fix is to clean the showcase seed's firm-name generation (recommended, not done here, to avoid
+touching unrelated seed data without approval). Recorded so the finding isn't lost.
+
+### APPROVAL BOUNDARY reached (schema) — chronology controlled-reapplication + explicit supersedes link
+The full item-3 solution (an explicit "this email corrects X" link; a durable record of a subsequent authorised
+manual correction; and a safe, auditable path to RE-APPLY a legitimate correction after an intervening action)
+needs a new column on `CorrespondenceAction` (e.g. `supersedesCorrespondenceKey` + a controlled-reapplication
+marker). Per the deployment boundary, **a schema migration requires separate approval before application.**
+Release 1 ships the safe no-schema subset (stale-overwrite prevention + conflict surfacing); the schema-gated
+reapplication path is **proposed, pending approval** — it does not block the other releases.
+
+### Remaining Phase-0 releases (scoped; not yet implemented)
+- **Release 2 — Output accuracy & readability:** duplicate responses that state the CURRENT recorded position (not
+  just "unchanged"); preview echoes the exact bound evidence; richer approval mismatch/replay messages (name the
+  changed field where safe); chase cancellation vs chases-sent wording (already partly done in confirm_milestone);
+  inbound sender/recipient terminology in the correspondence reads + `get_sale_activity`; shared-access vs
+  structural vs private-intel permission terminology; chain representation / node-count reconciliation
+  (get_chain_checkins/assessment/status); authenticated-connection identity + environment (staging/intercept)
+  awareness in outputs; human-readable outputs minimising internal codes/ids; milestone activity ordering /
+  latest-activity. (docs 27 §13 Batch-1/2/3; doc 29 Parts 1/5.)
+- **Release 3 — Canonical approval-page redesign:** reuse the TSP auth-page design system (backgrounds, cards,
+  typography, buttons, inputs, feedback), canonical email rendering + signature + countdown; show what's approved,
+  the bound evidence, consequences, the authenticated identity; consistent pending/approved/rejected/expired/
+  executed/identity-mismatch states; preserve independent approval + immutable payload binding. (doc 25 §4.)
+- **Release 4 — Auth/session/refresh/revocation:** correct auth semantics for invalidated sessions, refresh-token
+  retry resilience + lifetime/rotation, rate-limiter accuracy; scoped approval discovery across conversations.
+  (doc 25 §11.)
+- **Schema release (pending approval):** the chronology controlled-reapplication + explicit-supersedes column.
+
+### Retention / cost note (item 4)
+Durable auditing is for BUSINESS ACTIONS (writes) only — `McpIntegrationAudit` stores minimal structured values
+(no bodies, no tokens, bounded ASCII — `auditSafe`). Reads remain ephemeral `recordAudit` (in-memory/stderr), so
+read auditing adds ZERO durable storage at 1×/10×/100×. The §14 fix adds ~2 audit rows per milestone confirm (a
+low-frequency action) — negligible at all scales. `get_evidence_log` is a bounded read (LIMIT 50) over an indexed
+table, 1 query per call. No new polling / background / parallel store introduced.

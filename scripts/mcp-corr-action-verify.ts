@@ -130,6 +130,24 @@ async function main(): Promise<void> {
     const bothRows = await rowCount(`"targetId"=$1 AND "actionKey" LIKE 'chain_step:searches_ordered:%' AND status='executed' AND "correspondenceKey" IN ('om-A1-searches','om-A1-delay')`, [nodeB1]);
     check("BOTH the original (done) and the correcting (undone) rows are preserved (append-only)", bothRows === 2, `${bothRows} rows`);
 
+    say("\n=== Scenario 3b — chronology guard: STALE (older) evidence must not overwrite a NEWER position ===");
+    // Current position on nodeB1 searches_ordered = UNDONE, set by om-A1-delay (received 2026-11-20).
+    // A late-arriving OLDER email (received 2026-11-18) trying to re-confirm must be SURFACED, not applied.
+    // A genuinely NEWER email (received 2026-11-22) must still apply (the guard blocks only strictly-older).
+    await admin.query(
+      `INSERT INTO "OutboundMessage" (id, "agencyId", "transactionId", type, method, "contactIds", content, subject, "recipientEmail", "recipientName", "providerWebhookData", "createdById", "updatedAt")
+       VALUES
+        ('om-A1-stale', $1, $2, 'inbound', 'email', '{}', 'Searches were ordered (older message, arrived late).', 'Searches ordered', 'solicitor@riverside.example', 'Riverside Solicitors', $4::jsonb, $3, now()),
+        ('om-A1-fresh', $1, $2, 'inbound', 'email', '{}', 'Confirming searches are ordered (latest).', 'Searches ordered', 'solicitor@riverside.example', 'Riverside Solicitors', $5::jsonb, $3, now())`,
+      [FIC.agencyA, FIC.saleA1, FIC.userADirector, JSON.stringify({ receivedDateTime: "2026-11-18T10:00:00Z" }), JSON.stringify({ receivedDateTime: "2026-11-22T10:00:00Z" })],
+    );
+    const r3bStale = await setProgressA({ saleRef: FIC.saleA1, nodeRef: nodeB1, steps: ["Searches ordered"], done: true, correspondenceRef: "om-A1-stale" });
+    check("a STRICTLY-OLDER email is NOT applied (stale overwrite prevented)", /Confirmed 0 steps/i.test(text(r3bStale)) && /evidence-ordering conflict/i.test(text(r3bStale)), text(r3bStale).split("\n")[0]);
+    check("the stale email wrote NO executed row (nothing overwritten)", (await executedCount("om-A1-stale", nodeB1, "chain_step:searches_ordered:done")) === 0);
+    const r3bFresh = await setProgressA({ saleRef: FIC.saleA1, nodeRef: nodeB1, steps: ["Searches ordered"], done: true, correspondenceRef: "om-A1-fresh" });
+    check("a genuinely NEWER email DOES apply (guard blocks only strictly-older)", /Confirmed 1 step/i.test(text(r3bFresh)));
+    check("the newer email wrote its executed row", (await executedCount("om-A1-fresh", nodeB1, "chain_step:searches_ordered:done")) === 1);
+
     say("\n=== Scenario 4 — a non-executed row never permanently blocks a retry (partial unique on executed) ===");
     // A 'failed' row (e.g. a milestone attempt that never committed) must NOT occupy the executed slot.
     await admin.query(

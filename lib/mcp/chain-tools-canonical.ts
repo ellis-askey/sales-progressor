@@ -14,7 +14,7 @@ import { mcpChainCheckins, mcpChainAssessment, mcpChainActor, saleInScope } from
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS } from "@/lib/chain/check-in-steps";
 import { recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc } from "@/lib/services/chain-intel";
-import { loadEvidenceSource, recordChainEvidenceAtomic, attributionLine, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
+import { loadEvidenceSource, recordChainEvidenceAtomic, attributionLine, checkEvidenceChronology, chronologyConflictLine, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
 import type { Prisma } from "@prisma/client";
 
 const STEP_LABELS = CHECK_IN_STEPS.map((s) => s.label).join(", ");
@@ -164,10 +164,22 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         // confirmations; each (email, node, step, state) is recorded + applied at most once).
         if (a.correspondenceRef) {
           const stateTag = a.done ? "done" : "undone";
+          // Load the source ONCE up front — for the chronology guard's received-time and to fail fast
+          // if it isn't an inbound email in scope (withChainEvidence re-validates per step too).
+          const guardSource = await loadEvidenceSource(mcp, scope, String(a.correspondenceRef));
+          if (!guardSource) return { note: noEvidenceNote };
           let newly = 0, duplicates = 0, steps: string[] = [];
-          let source: EvidenceSource | null = null;
-          let scopeOk = true;
+          const conflicts: string[] = [];
+          let source: EvidenceSource = guardSource;
           for (const k of keys) {
+            // Chronology guard (no-schema): refuse to let this email silently overwrite a DIFFERENT
+            // position a NEWER email already set on this step. Surfaces the conflict instead of guessing;
+            // leaves durable dedup + append-only audit intact.
+            const conflict = await checkEvidenceChronology(mcp, scope, {
+              targetKind: "chain_link", targetId: String(a.nodeRef), family: `chain_step:${k.key}`,
+              incomingState: stateTag, incomingReceivedAt: guardSource.receivedAt, incomingKey: guardSource.correspondenceKey,
+            });
+            if (conflict) { conflicts.push(chronologyConflictLine(conflict, k.raw)); continue; }
             // toggledSteps is captured inside the tx; only trust it when the tx COMMITS (kind "done"),
             // since a duplicate rolls the toggle back along with the ledger insert.
             let toggledSteps: string[] | null = null;
@@ -176,15 +188,15 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
               toggledSteps = res.steps;
               return { resultRef: null };
             });
-            if (r.kind === "no_evidence") { scopeOk = false; break; }
+            if (r.kind === "no_evidence") return { note: noEvidenceNote };
             source = r.source;
             if (r.kind === "duplicate") duplicates++;
             else { newly++; if (toggledSteps) steps = toggledSteps; }
           }
-          if (!scopeOk) return { note: noEvidenceNote };
           const readyNote = steps.length === CHECK_IN_STEPS.length ? " All nine steps are now confirmed, this node reads as ready to exchange." : "";
           const dupNote = duplicates ? ` ${duplicates} step${duplicates === 1 ? " was" : "s were"} already recorded from this email and left unchanged.` : "";
-          return { note: `${a.done ? "Confirmed" : "Un-confirmed"} ${newly} step${newly === 1 ? "" : "s"} on your side.${dupNote}${readyNote} ${source ? attributionLine(source) : ""}`.trim(), payload: { newlyRecorded: newly, duplicates } };
+          const conflictNote = conflicts.length ? ` ${conflicts.length} step${conflicts.length === 1 ? "" : "s"} left unchanged due to an evidence-ordering conflict: ${conflicts.join(" ")}` : "";
+          return { note: `${a.done ? "Confirmed" : "Un-confirmed"} ${newly} step${newly === 1 ? "" : "s"} on your side.${dupNote}${conflictNote}${readyNote} ${attributionLine(source)}`.trim(), payload: { newlyRecorded: newly, duplicates, conflicts: conflicts.length } };
         }
 
         let steps: string[] = [];

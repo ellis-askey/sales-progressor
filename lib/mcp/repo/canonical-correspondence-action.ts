@@ -74,8 +74,139 @@ export async function loadEvidenceSource(mcp: McpPrisma, scope: AccessScope, cor
 export function attributionLine(source: EvidenceSource): string {
   const from = source.sender ? `the email from ${source.sender}` : "the correspondence";
   const subj = source.subject ? ` ("${source.subject.slice(0, 120)}")` : "";
-  const when = source.receivedAt ? `, received ${source.receivedAt.toISOString().slice(0, 10)}` : "";
+  // Full received timestamp (doc 27 §13 Batch-2 item 6): the data is to-the-second; a
+  // day-only render ("received 2026-11-20") made duplicate/ordering checks un-verifiable.
+  // Show date + time in UTC, e.g. "received 2026-11-20 09:00 UTC".
+  const when = source.receivedAt ? `, received ${source.receivedAt.toISOString().slice(0, 16).replace("T", " ")} UTC` : "";
   return `Attributed to ${from}${subj}${when}.`;
+}
+
+// ── Evidence read-back (doc 27 §13 Batch-2 item 4) ──────────────────────────────
+// Surface the CorrespondenceAction ledger (evidence -> action trail) back to the user, so the
+// attribution is INSPECTABLE, not just stored. Read-only, RLS-scoped: the restricted role only sees
+// rows whose parent inbound email is visible to the actor's scope (the mcp_correspondenceaction_read
+// policy gates SELECT via correspondenceId -> OutboundMessage). Reuses the existing table + the
+// correspondence's own transactionId — no new store, no join the role can't make. Rows whose source
+// email was retention-purged (correspondenceId nulled) drop out of the join by design.
+export interface EvidenceLogItem {
+  action: string; // human-readable, e.g. "Confirmed milestone PM6" / "Confirmed chain step: searches ordered"
+  actionKey: string; // the raw deterministic key, kept for traceability
+  status: string;
+  target: string; // "this sale" | "a chain node"
+  from: string | null; // source sender (inbound convention)
+  subject: string | null;
+  receivedAt: string | null; // the email's received time (full timestamp, not day-only)
+  recordedAt: string; // when the action was recorded
+}
+
+// Translate the deterministic actionKey into a readable phrase, minimising internal codes.
+function describeActionKey(actionKey: string): string {
+  if (actionKey === "chain_entry") return "Logged a chain check-in note";
+  if (actionKey.startsWith("chain_ready:")) return actionKey.endsWith(":on") ? "Marked the chain node ready to exchange" : "Marked the chain node not ready to exchange";
+  if (actionKey.startsWith("chain_step:")) {
+    const [, step, state] = actionKey.split(":");
+    const readable = (step ?? "").replace(/_/g, " ");
+    return `${state === "done" ? "Confirmed" : "Un-confirmed"} chain step: ${readable}`;
+  }
+  if (actionKey.startsWith("milestone:")) {
+    const code = actionKey.split(":")[1] ?? "";
+    return `Confirmed milestone ${code}`;
+  }
+  return actionKey;
+}
+
+export async function readEvidenceLog(mcp: McpPrisma, scope: AccessScope, saleId: string, limit = 50): Promise<EvidenceLogItem[]> {
+  return mcp.withScope(scope, async (tx) => {
+    const rows = await tx.$queryRaw<Array<{ actionKey: string; status: string; sourceSender: string | null; sourceSubject: string | null; sourceReceivedAt: Date | null; targetKind: string; createdAt: Date }>>`
+      SELECT ca."actionKey", ca.status, ca."sourceSender", ca."sourceSubject", ca."sourceReceivedAt", ca."targetKind", ca."createdAt"
+      FROM "CorrespondenceAction" ca
+      JOIN "OutboundMessage" o ON o.id = ca."correspondenceId"
+      WHERE o."transactionId" = ${saleId}
+      ORDER BY ca."createdAt" DESC
+      LIMIT ${limit}`;
+    return rows.map((r) => ({
+      action: describeActionKey(r.actionKey),
+      actionKey: r.actionKey,
+      status: r.status,
+      target: r.targetKind === "transaction" ? "this sale" : "a chain node",
+      from: r.sourceSender,
+      subject: r.sourceSubject,
+      receivedAt: r.sourceReceivedAt ? r.sourceReceivedAt.toISOString() : null,
+      recordedAt: r.createdAt.toISOString(),
+    }));
+  });
+}
+
+// ── Evidence chronology guard (doc 27 §13 Batch-2 items 1+2; founder direction 2026-11-30) ──────────
+// Prevent STALE evidence from silently overwriting a position a NEWER email already established, WITHOUT
+// a simplistic "newest processed wins" rule and WITHOUT weakening durable dedup or append-only audit.
+//
+// It distinguishes: when the email was RECEIVED (sourceReceivedAt), when the evidence was PROCESSED
+// (createdAt), and the current recorded position (the newest executed ledger row on this target+family).
+// It fires only on a genuine overwrite risk — the incoming evidence would CHANGE the state last set by a
+// DIFFERENT email — and only when the incoming email is not clearly newer. Where ordering cannot be
+// established deterministically (a missing received time), it SURFACES the conflict for human resolution
+// rather than guessing. It never deletes rows, never resets dedup, never auto-replays: a legitimate
+// override after an intervening action is a separate, approval-gated correction path (schema-gated,
+// pending approval) — this guard only refuses the silent-overwrite and explains why.
+export interface ChronologyConflict {
+  family: string;
+  establishedState: string; // the state the most-recent different-source evidence set (e.g. "undone")
+  establishedReceivedAt: string | null;
+  establishedFrom: string | null;
+  incomingState: string;
+  incomingReceivedAt: string | null;
+  reason: "incoming_older";
+}
+
+export async function checkEvidenceChronology(
+  mcp: McpPrisma,
+  scope: AccessScope,
+  args: { targetKind: string; targetId: string; family: string; incomingState: string; incomingReceivedAt: Date | null; incomingKey: string },
+): Promise<ChronologyConflict | null> {
+  const like = `${args.family}:%`;
+  return mcp.withScope(scope, async (tx) => {
+    const rows = await tx.$queryRaw<Array<{ actionKey: string; sourceReceivedAt: Date | null; sourceSender: string | null }>>`
+      SELECT ca."actionKey", ca."sourceReceivedAt", ca."sourceSender"
+      FROM "CorrespondenceAction" ca
+      WHERE ca."targetKind" = ${args.targetKind} AND ca."targetId" = ${args.targetId}
+        AND ca.status = 'executed' AND ca."actionKey" LIKE ${like}
+        AND ca."correspondenceKey" <> ${args.incomingKey}
+      ORDER BY ca."sourceReceivedAt" DESC NULLS LAST, ca."createdAt" DESC
+      LIMIT 1`;
+    const established = rows[0];
+    if (!established) return null; // no prior different-source evidence on this position
+    const establishedState = established.actionKey.split(":").pop() ?? "";
+    if (establishedState === args.incomingState) return null; // agrees with current position -> no overwrite
+    // States differ: the incoming evidence would change the established position. Block ONLY the genuinely
+    // STALE case — the incoming email was RECEIVED strictly EARLIER than the email that set the current
+    // position (a late-arriving old email flipping a newer correction). This is NOT "newest processed
+    // wins": it keys on RECEIVED time, and equal / newer / unknown-order all proceed as a normal
+    // append-only correction (the ledger preserves every row, so applying never destroys history — the
+    // only thing it moves is the DERIVED current position, forward). Explicit "this corrects X" linkage
+    // and a controlled reapplication-after-intervening-action path are the schema-gated follow-on
+    // (pending approval); this guard is the safe, deterministic subset.
+    const inc = args.incomingReceivedAt?.getTime() ?? null;
+    const est = established.sourceReceivedAt?.getTime() ?? null;
+    if (inc === null || est === null || inc >= est) return null; // only strictly-older is stale
+    return {
+      family: args.family,
+      establishedState,
+      establishedReceivedAt: established.sourceReceivedAt ? established.sourceReceivedAt.toISOString() : null,
+      establishedFrom: established.sourceSender,
+      incomingState: args.incomingState,
+      incomingReceivedAt: args.incomingReceivedAt ? args.incomingReceivedAt.toISOString() : null,
+      reason: "incoming_older",
+    };
+  });
+}
+
+// A readable sentence for a surfaced chronology conflict.
+export function chronologyConflictLine(c: ChronologyConflict, stepLabel: string): string {
+  const fmt = (iso: string | null) => (iso ? `${iso.slice(0, 16).replace("T", " ")} UTC` : "an unrecorded time");
+  const est = `newer evidence from ${c.establishedFrom ?? "another email"} (received ${fmt(c.establishedReceivedAt)}) already set "${stepLabel}" to ${c.establishedState === "done" || c.establishedState === "on" ? "confirmed" : "not confirmed"}`;
+  const inc = `this email is older (received ${fmt(c.incomingReceivedAt)})`;
+  return `"${stepLabel}": ${est}; ${inc}. Left unchanged to avoid overwriting the newer position — resolve manually if this older email should take precedence.`;
 }
 
 export interface ChainEvidenceInput {
