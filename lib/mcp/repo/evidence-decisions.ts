@@ -170,19 +170,24 @@ export interface DecisionInput {
 // "current" flag; history is never erased.
 export async function insertDecision(tx: Tx, input: DecisionInput): Promise<DecisionRow> {
   const positionKey = positionKeyOf(input.scopeKey, input.targetKind, input.targetId, input.positionFamily);
-  const seqRows = await tx.$queryRaw<Array<{ next: number }>>`
-    SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM "EvidencePositionDecision" WHERE "positionKey" = ${positionKey}`;
-  const seq = Number(seqRows[0]?.next ?? 1);
   const id = randomUUID();
-  await tx.$executeRaw`
+  // Single statement: seq is computed in-row via a subquery, so a transition is ONE INSERT (no separate
+  // SELECT MAX(seq)) — this matters for bulk/cascade, where it keeps the per-row cost to a single write.
+  // Concurrency semantics are IDENTICAL to the prior two-step form: the UNIQUE(positionKey, seq) still
+  // serialises a racing insert (the loser collides + its co-committed canonical write rolls back + retries).
+  const rows = await tx.$queryRaw<Array<{ seq: number }>>`
     INSERT INTO "EvidencePositionDecision"
       (id, "positionKey", seq, "agencyId", "sideKey", "targetKind", "targetId", "positionFamily",
        "decidedState", "basisKind", "basisCorrespondenceKey", "actorUserId", reason, "approvalRef",
        "prevDecisionId", "auditCorrelationId", "createdAt")
-    VALUES (${id}, ${positionKey}, ${seq}, ${input.agencyId}, ${input.sideKey}, ${input.targetKind}, ${input.targetId},
+    VALUES (${id}, ${positionKey},
+       (SELECT COALESCE(MAX(seq), 0) + 1 FROM "EvidencePositionDecision" WHERE "positionKey" = ${positionKey}),
+       ${input.agencyId}, ${input.sideKey}, ${input.targetKind}, ${input.targetId},
        ${input.positionFamily}, ${input.decidedState}, ${input.basisKind}, ${input.basisCorrespondenceKey ?? null},
        ${input.actorUserId}, ${input.reason ?? null}, ${input.approvalRef ?? null}, ${input.prevDecisionId ?? null},
-       ${input.auditCorrelationId ?? null}, now())`;
+       ${input.auditCorrelationId ?? null}, now())
+    RETURNING seq`;
+  const seq = Number(rows[0]?.seq ?? 1);
   return { id, positionKey, seq, decidedState: input.decidedState, basisKind: input.basisKind, basisCorrespondenceKey: input.basisCorrespondenceKey ?? null, actorUserId: input.actorUserId, createdAt: new Date() };
 }
 
