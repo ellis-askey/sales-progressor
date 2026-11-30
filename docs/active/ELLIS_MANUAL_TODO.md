@@ -26,10 +26,13 @@ on port 5432 is unreachable here, and the pgbouncer pooler won't take the DDL). 
   staging testing, where the real clients don't exist.)
 - [ ] **Prod applies at push via `migrate deploy`** (the migration file includes the backfill). After
   pushing, confirm the Vercel build ran the migration.
-- [ ] **Before/after push: verify the real clients classify correctly** (read-only). Expected:
-  **Boardwalk → independent** (provisionedByBusiness = false; brand + roster locked, People trimmed),
-  and **Matt Vann / Knights / Lyss → provisioned** (= true; unchanged, fully managed). Give CC a
-  go-ahead to run a read-only prod query previewing this before you push, if you want it checked first.
+- [x] **Classification verified against prod (read-only, 2026-11-30) and confirmed by founder.** The
+  auto-heuristic misclassified Boardwalk as managed, so the backfill is now explicit: every existing
+  link starts MANAGED, then **Boardwalk Property Co** and **Knights Residential** are LOCKED
+  (independent — brand + roster read-only, People trimmed). Knights is a real agency shared across both
+  progression businesses, so both its links lock. All other MbW/KTC clients (Matt Vann, Lyss, Joshua
+  Burn, Naked, Fearn Malone, Hopcroft, Katrina Barnes) stay managed. Forward: self-connecting agencies
+  default to locked; only invited clients are managed.
 - [ ] **Local only:** a `prisma generate` was run with `--no-engine` here (the engine DLL was locked
   by a running dev server). Restart the dev server and run `npx prisma generate` to restore the
   engine-bearing client for local runs. Deploys regenerate fresh, so this does not affect staging/prod.
