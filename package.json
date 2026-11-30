@@ -15,6 +15,7 @@
     "db:migrate:prod": "node scripts/migrate-prod.mjs",
     "db:push": "prisma db push",
     "staging:alias": "node scripts/point-staging-alias.mjs",
+    "deploy:staging": "node scripts/deploy-staging.mjs",
     "db:seed": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed.ts",
     "db:studio": "prisma studio",
     "demo:seed": "dotenv -e .env --override -- ts-node --transpile-only --compiler-options \"{\\\"module\\\":\\\"CommonJS\\\",\\\"moduleResolution\\\":\\\"node\\\",\\\"esModuleInterop\\\":true,\\\"baseUrl\\\":\\\".\\\",\\\"paths\\\":{\\\"@/*\\\":[\\\"./*\\\"]}}\" -r tsconfig-paths/register scripts/seed-demo.ts",

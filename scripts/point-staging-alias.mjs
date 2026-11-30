@@ -10,6 +10,11 @@
 //
 //   npm run staging:alias
 //
+// This handles the GIT-PUSH path (finds the newest githubCommitRef=staging build). For the
+// CLI-deploy path (deployments carry no git meta and are NOT found here), use the one-step
+// `npm run deploy:staging` (scripts/deploy-staging.mjs), which deploys the working tree and
+// repoints the SAME stable branch URL at the exact deployment it created.
+//
 // Uses the local Vercel CLI auth (no token needed). Waits up to 12
 // minutes for the newest staging build to go Ready, then aliases it.
 // Registered in docs/SCRIPTS_REGISTRY.md per Law 15. Lifetime: ongoing

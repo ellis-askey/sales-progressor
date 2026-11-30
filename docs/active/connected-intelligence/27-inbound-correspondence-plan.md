@@ -453,3 +453,52 @@ approval page.
   `MCP_DATABASE_URL` (the `tsp_mcp` secret) in the preview env so the restricted-role runtime path works.
 - Enable MCP for the founder test account in `/command/mcp` (delivery stays `intercept`).
 - Register the native Claude connector against the staging preview URL and run the acceptance matrix.
+
+---
+
+## 12. Stable staging endpoint (2026-11-30)
+
+**Root cause of "all five tools lack correspondenceRef":** NOT a code/schema/registration issue. Proven by
+an in-memory `tools/list` built exactly as `in-app.ts` does (all 5 tools serve `correspondenceRef`) and by
+`/api/healthz` on the live deployments. The connector was pinned to a **stale per-deploy preview URL running
+an old commit** (the correct code ships via `vercel deploy` CLI, which carries no `githubCommitRef=staging`,
+so `point-staging-alias.mjs` couldn't repoint the branch URL to it; Vercel's native branch aliasing is
+broken for this project — perf audit F3).
+
+**Permanent staging MCP endpoint (reuses Vercel's built-in branch URL — no new infra/cost):**
+`https://salesprogressor-git-staging-ellis-askeys-projects.vercel.app/api/mcp`
+- Aliased to the correct deployment (`commitSha 8b27bc1c`); OAuth issuer / resource / authorization_servers
+  all resolve to this origin.
+- `MCP_PUBLIC_BASE_URL` pinned on the **Preview (staging)** env to this origin, so OAuth
+  discovery / issuer / audience / callback / approval links are consistent regardless of the underlying
+  deployment hash.
+- **`npm run deploy:staging`** (`scripts/deploy-staging.mjs`) deploys the working tree and repoints the SAME
+  stable URL at the exact deployment, in one step. A FAILED build exits before the alias step, so the last
+  working deployment stays live. The connector URL never changes. (Git-push path unchanged: `staging:alias`.)
+- Staging DB, Emily's account, permissions and delivery interception (`intercept`) are unchanged.
+
+---
+
+## 13. Native-acceptance OBSERVATIONS to carry forward (do NOT lose)
+
+Raised during native testing; they stand independently of the stale-deployment issue. To be worked after the
+stable endpoint is confirmed and D3+D4 acceptance resumes (triage first, then fix per item):
+
+1. **Accurate evidence-based chain log attribution** — the dated chase-log line a chain evidence action writes
+   should read as genuinely evidence-derived (who/what/when from the email), not a generic "chain update
+   recorded". Review `addChainEntrySvc` / `toggleChainStepSvc` log-line wording in the evidence path.
+2. **Garbled "to3seq" log text** — a corrupted/opaque token ("to3seq") is surfacing in a log/activity string.
+   Track down the source string and fix the rendering (likely a truncation/encoding or a mis-built label).
+3. **Underlying property access vs private chain-intelligence permissions** — clarify (and verify the tools
+   present) the distinction between being able to see a chain neighbour's SHARED fields (via `mcp_chain_shared`)
+   versus editing one's OWN private chain intelligence; make sure responses never blur "I can read this shared
+   node" with "I may record private intel on it".
+4. **Three- vs six-property chain representation discrepancy** — a chain rendered as 3 properties in one view
+   and 6 in another (e.g. the chain the showcase sale sits in has 6 nodes). Reconcile how `get_chain_checkins` /
+   `get_chain_assessment` count/segment nodes (spine vs branches, claimed vs stub) so the figure is consistent.
+5. **Legitimate filing of correspondence against connected properties** — confirm the matcher/association
+   correctly files an inbound email against a CONNECTED chain property when that is genuinely correct (not only
+   the file's own address), without over-attributing. Revisit `match.ts` chain-member filing + the D2
+   discussed-vs-filed surfacing.
+
+These are recorded so they are not lost; none is yet implemented (investigation + fix pending, after acceptance).

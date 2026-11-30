@@ -104,6 +104,14 @@ Grandfathered scripts do **NOT** need individual entries in this registry. They 
 - **Deletion criteria:** delete + deregister once Vercel automatic branch aliasing demonstrably works again (push to staging, confirm the branch URL repoints with no manual step).
 - **Justification:** operational tool wrapping the Vercel CLI; not a feature or test. npm-script-wrapped (`staging:alias`) but the logic (newest-staging lookup, Ready wait, alias) warrants a script file.
 
+### scripts/deploy-staging.mjs
+
+- **Purpose:** One-step staging deploy + stable-URL repoint (`npm run deploy:staging`): `vercel deploy` (Preview, staging Supabase) → blocks until READY → aliases the stable branch URL `salesprogressor-git-staging-….vercel.app` at the exact deployment it created. Companion to `point-staging-alias.mjs` for the CLI-deploy path (CLI deployments carry no `githubCommitRef=staging`, so the git-push alias script can't find them). Guarantees the permanent staging URL follows the latest SUCCESSFUL deploy only (a failed build exits non-zero before the alias step, leaving the last working deployment live) and that the MCP connector URL never changes. Used to keep the Connected-Intelligence MCP staging endpoint stable.
+- **Lifetime:** `ongoing`
+- **Author:** Connected Intelligence, 2026-11-30
+- **Deletion criteria:** delete + deregister once Vercel automatic branch aliasing works again (same trigger as point-staging-alias.mjs).
+- **Justification:** operational tool wrapping the Vercel CLI; not a feature or test. The deploy+Ready+alias sequence warrants a script file.
+
 ### scripts/inventory/surfaces.ts
 
 - **Purpose:** Walks `app/` for `page.tsx` files and emits `docs/inventory/SURFACES.md` listing every route with audience role and rough complexity score.
