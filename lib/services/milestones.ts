@@ -17,7 +17,7 @@ import { recordEvent } from "@/lib/command/events/write";
 import { recordAvailabilityTransition, type AvailabilityCause } from "@/lib/services/milestone-availability-history";
 import { computeReconcileUnlocks } from "@/lib/milestones/reconcile";
 import { forRound, milestoneScopeWhere } from "@/lib/services/milestone-scope";
-import { applyMilestoneTransition, type MilestoneMechanism, type MilestoneDecisionContext } from "@/lib/services/milestone-transition";
+import { applyMilestoneTransition, type MilestoneMechanism, type MilestoneDecisionContext, type MilestoneAuthorityState } from "@/lib/services/milestone-transition";
 import { decisionsActive } from "@/lib/mcp/repo/evidence-decisions";
 import { flipReferralEarnedForMilestone, unflipReferralEarnedForMilestone } from "@/lib/services/referrals";
 import type { MilestoneScope } from "@/lib/services/milestone-scope";
@@ -2102,10 +2102,13 @@ export async function bulkCompleteMilestones(
   // find-by-(tx, def) inside the upsert, and the create-branch stamp.
   const txRowForScope = await prisma.propertyTransaction.findUnique({
     where: { id: transactionId },
-    select: { activeBuyerRoundId: true },
+    select: { activeBuyerRoundId: true, agencyId: true },
   });
   const activeBuyerRoundId = txRowForScope?.activeBuyerRoundId ?? null;
+  const bulkAgencyId = txRowForScope?.agencyId ?? null;
   const scope = forRound(activeBuyerRoundId, transactionId);
+  // Feature gate evaluated ONCE for the whole bulk (no per-milestone feature query).
+  const bulkDecisionsEnabled = await decisionsActive(prisma);
 
   // Prerequisite guard: each milestone's direct prereqs must be complete/NR in the
   // DB or also present in this batch (batch items satisfy each other).
@@ -2154,38 +2157,59 @@ export async function bulkCompleteMilestones(
       milestoneDefinitionIds.map(async (defId, i) => {
         const existing = await ptx.milestoneCompletion.findFirst({
           where: { transactionId, milestoneDefinitionId: defId, ...milestoneScopeWhere(scope) },
-          select: { id: true },
+          select: { id: true, state: true },
         });
-        if (existing) {
-          return ptx.milestoneCompletion.update({
-            where: { id: existing.id },
-            data: {
-              state: "complete",
-              completedAt: new Date(baseTime.getTime() + i),
-              completedById,
-              summaryText: summaryTexts[i],
-              notRequiredReason: null,
-              // 2026-07-13 (Chunk 6a): clear NR attribution when bulk-
-              // completing a previously-NR'd row too.
-              notRequiredById: null,
-              notRequiredAt: null,
-              backfilledCompletion: backfilled,
-            },
-          });
-        }
         const def = defMap.get(defId);
-        return ptx.milestoneCompletion.create({
-          data: {
-            transactionId,
-            milestoneDefinitionId: defId,
-            state: "complete",
-            completedAt: new Date(baseTime.getTime() + i),
-            completedById,
-            summaryText: summaryTexts[i],
-            buyerRoundId: def?.side === "purchaser" ? activeBuyerRoundId : null,
-            backfilledCompletion: backfilled,
+        // Agent-initiated bulk confirm → mechanism 'manual', actor = the confirming user.
+        const ctx: MilestoneDecisionContext = { agencyId: bulkAgencyId, side: (def?.side ?? "vendor") as "vendor" | "purchaser", code: def?.code ?? "", transactionId, mechanism: "manual", actorUserId: completedById };
+        if (existing) {
+          // Unconditional re-stamp preserved (no race guard); priorState suppresses a no-op decision.
+          const r = await applyMilestoneTransition(
+            ptx,
+            {
+              update: {
+                id: existing.id,
+                data: {
+                  state: "complete",
+                  completedAt: new Date(baseTime.getTime() + i),
+                  completedById,
+                  summaryText: summaryTexts[i],
+                  notRequiredReason: null,
+                  // 2026-07-13 (Chunk 6a): clear NR attribution when bulk-
+                  // completing a previously-NR'd row too.
+                  notRequiredById: null,
+                  notRequiredAt: null,
+                  backfilledCompletion: backfilled,
+                },
+              },
+            },
+            "complete",
+            ctx,
+            { decisionsEnabled: bulkDecisionsEnabled, priorState: existing.state as MilestoneAuthorityState | "locked" },
+          );
+          return r.completion;
+        }
+        const r = await applyMilestoneTransition(
+          ptx,
+          {
+            create: {
+              data: {
+                transactionId,
+                milestoneDefinitionId: defId,
+                state: "complete",
+                completedAt: new Date(baseTime.getTime() + i),
+                completedById,
+                summaryText: summaryTexts[i],
+                buyerRoundId: def?.side === "purchaser" ? activeBuyerRoundId : null,
+                backfilledCompletion: backfilled,
+              },
+            },
           },
-        });
+          "complete",
+          ctx,
+          { decisionsEnabled: bulkDecisionsEnabled },
+        );
+        return r.completion;
       })
     )
   );
@@ -2222,13 +2246,14 @@ export async function reverseMilestone(
 
   const def = await db.milestoneDefinition.findUnique({
     where: { id: milestoneDefinitionId },
-    select: { name: true },
+    select: { name: true, code: true, side: true },
   });
+  const revAgencyId = (await db.propertyTransaction.findUnique({ where: { id: transactionId }, select: { agencyId: true } }))?.agencyId ?? null;
 
   const scope = await getActiveRoundScope(db, transactionId);
   const row = await db.milestoneCompletion.findFirst({
     where: { transactionId, milestoneDefinitionId, ...milestoneScopeWhere(scope) },
-    select: { id: true },
+    select: { id: true, state: true },
   });
   if (!row) {
     throw new Error(`MilestoneCompletion not found for tx=${transactionId} def=${milestoneDefinitionId}`);
@@ -2239,30 +2264,40 @@ export async function reverseMilestone(
   // those flags TRUE with state=available. Downstream logic that reads
   // the flag (progress %, phase detection, risk scoring) then behaves
   // as if the milestone was still past-exchange even after the undo.
-  await db.milestoneCompletion.update({
-    where: { id: row.id },
-    data: {
-      state: "available",
-      completedAt: null,
-      completedById: null,
-      summaryText: null,
-      reconciledAtExchange: false,
-      reconciledAtClaim: false,
-      outOfOrderCompletion: false,
-      // 2026-07-13 (Chunk 6a): clear NR attribution too. Reversing an NR'd
-      // milestone shouldn't leave a "marked not required by X on Y" trace
-      // that the timeline could still surface — the completion row now
-      // represents a fresh, unactioned milestone.
-      notRequiredById: null,
-      notRequiredAt: null,
-      notRequiredReason: null,
-      // A reversed booking is a fresh, unactioned step again — drop the
-      // provisional-hold flag and the access answer so a later re-book
-      // starts clean (used by the "send back to buyer" path).
-      awaitingBookingConfirmation: false,
-      keyCollectionRequired: null,
+  // Routed through the canonical mechanism: records a 'reversed' decision iff the row was actually
+  // completed/NR before (priorState suppresses a no-op); mechanism 'manual', actor = the reversing user.
+  await applyMilestoneTransition(
+    db,
+    {
+      update: {
+        id: row.id,
+        data: {
+          state: "available",
+          completedAt: null,
+          completedById: null,
+          summaryText: null,
+          reconciledAtExchange: false,
+          reconciledAtClaim: false,
+          outOfOrderCompletion: false,
+          // 2026-07-13 (Chunk 6a): clear NR attribution too. Reversing an NR'd
+          // milestone shouldn't leave a "marked not required by X on Y" trace
+          // that the timeline could still surface — the completion row now
+          // represents a fresh, unactioned milestone.
+          notRequiredById: null,
+          notRequiredAt: null,
+          notRequiredReason: null,
+          // A reversed booking is a fresh, unactioned step again — drop the
+          // provisional-hold flag and the access answer so a later re-book
+          // starts clean (used by the "send back to buyer" path).
+          awaitingBookingConfirmation: false,
+          keyCollectionRequired: null,
+        },
+      },
     },
-  });
+    "available",
+    { agencyId: revAgencyId, side: (def?.side ?? "vendor") as "vendor" | "purchaser", code: def?.code ?? "", transactionId, mechanism: "manual", actorUserId: completedById, reason: reason ?? null },
+    { priorState: row.state as MilestoneAuthorityState | "locked" },
+  );
 
   await db.outboundMessage.create({
     data: {

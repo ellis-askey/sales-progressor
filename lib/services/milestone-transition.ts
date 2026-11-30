@@ -40,7 +40,11 @@ import { decisionsActive, insertDecision } from "@/lib/mcp/repo/evidence-decisio
 
 type AnyDb = Prisma.TransactionClient | PrismaClient;
 
-export type MilestoneAuthorityState = "complete" | "available" | "not_required";
+// The DB state a transition writes. A reversal of a completion lands on either "available" (reverse) or
+// "locked" (cascade/undo re-lock) — both are the SAME authority meaning: "reversed". (State-machine
+// housekeeping that also writes available/locked — unlock/lock dependents, reconcile — is NOT an authority
+// transition and is deliberately NOT routed through this mechanism.)
+export type MilestoneAuthorityState = "complete" | "available" | "locked" | "not_required";
 // The engine's real confirmation mechanisms. 'manual' = an agency USER; 'portal' = a client CONTACT via
 // their token; 'solicitor'/'advisor' = a professional via their /s//a/ token; 'automated' = system-driven
 // (counterpart/cascade/auto-complete/reconcile); 'evidence' = MCP correspondence-backed (validated key).
@@ -76,11 +80,17 @@ export type MilestoneTransitionWrite =
 export interface MilestoneTransitionOpts {
   // Evaluate decisionsActive ONCE per bulk/cascade and pass it here to avoid a per-row feature check.
   decisionsEnabled?: boolean;
+  // No-op signal for UNCONDITIONAL updates (no race guard): the row's state BEFORE this write. When a
+  // guard is supplied the updateMany count is the authoritative changed-signal and this is ignored. When
+  // an unconditional update is used (e.g. bulk re-stamp that must always write), pass priorState so a
+  // reconfirm (priorState === toState) records NO duplicate decision while the write still lands.
+  priorState?: MilestoneAuthorityState | "locked" | null;
 }
 
 type CompletionRow = Awaited<ReturnType<PrismaClient["milestoneCompletion"]["update"]>>;
 
 function decidedStateFor(toState: MilestoneAuthorityState): "confirmed" | "reversed" | "not_required" {
+  // complete → confirmed; not_required → not_required; available|locked (a reversal) → reversed.
   return toState === "complete" ? "confirmed" : toState === "not_required" ? "not_required" : "reversed";
 }
 
@@ -145,9 +155,16 @@ async function applyMilestoneTransitionOnTx(
   let completion: CompletionRow;
   let changed: boolean;
   if ("update" in write) {
-    // Conditional updateMany preserving the caller's race guard; count>0 ⇒ this call transitioned it.
+    // The caller's write, verbatim. With a race guard, count>0 is the authoritative "this call
+    // transitioned it" signal. Without a guard (unconditional re-stamp), the write always lands and the
+    // no-op signal comes from priorState instead — so behaviour is preserved and duplicate decisions are
+    // still suppressed on a reconfirm.
     const res = await db.milestoneCompletion.updateMany({ where: { id: write.update.id, ...(write.update.guard ?? {}) }, data: write.update.data });
-    changed = res.count > 0;
+    changed = write.update.guard
+      ? res.count > 0
+      : opts.priorState === undefined
+        ? res.count > 0
+        : opts.priorState !== toState;
     completion = await db.milestoneCompletion.findUniqueOrThrow({ where: { id: write.update.id } });
   } else {
     completion = await db.milestoneCompletion.create({ data: write.create.data }); // P2002 propagates to caller's catch
