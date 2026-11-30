@@ -40,6 +40,8 @@ import { pushToTransaction } from "@/lib/services/push";
 import { getMilestoneCopy } from "@/lib/portal-copy";
 import { trackServerEvent } from "@/lib/analytics/posthog-server";
 import { forRound, milestoneScopeWhere } from "@/lib/services/milestone-scope";
+import { applyMilestoneTransition, type MilestoneAuthorityState } from "@/lib/services/milestone-transition";
+import { decisionsActive } from "@/lib/mcp/repo/evidence-decisions";
 import { RETIRED_ENQUIRY_CODES } from "@/lib/milestone-prerequisites";
 import { applyMigratedMilestoneCompletions } from "@/lib/services/migrate-milestones";
 import { ANALYTICS_EVENTS } from "@/lib/analytics/events";
@@ -1215,9 +1217,12 @@ export async function confirmExchangeReconciliationAction(input: {
       const sweepScope = forRound(activeBuyerRoundIdSweep, input.transactionId);
       const sweepDefs = await ptx.milestoneDefinition.findMany({
         where: { id: { in: input.outstandingIds } },
-        select: { id: true, side: true },
+        select: { id: true, side: true, code: true },
       });
       const sweepSideById = new Map(sweepDefs.map((d) => [d.id, d.side]));
+      const sweepCodeById = new Map(sweepDefs.map((d) => [d.id, d.code]));
+      const sweepAgencyId = (await ptx.propertyTransaction.findUnique({ where: { id: input.transactionId }, select: { agencyId: true } }))?.agencyId ?? null;
+      const sweepDecisionsEnabled = await decisionsActive(ptx);
       await Promise.all(
         input.outstandingIds.map(async (defId, i) => {
           const dateStr = input.outstandingDates[defId];
@@ -1227,40 +1232,58 @@ export async function confirmExchangeReconciliationAction(input: {
               milestoneDefinitionId: defId,
               ...milestoneScopeWhere(sweepScope),
             },
-            select: { id: true },
+            select: { id: true, state: true },
           });
+          // Exchange-reconciliation sweep: an agent explicitly reconciling outstanding steps to complete.
+          const sweepCtx = { agencyId: sweepAgencyId, side: (sweepSideById.get(defId) ?? "vendor") as "vendor" | "purchaser", code: sweepCodeById.get(defId) ?? "", transactionId: input.transactionId, mechanism: "manual" as const, actorUserId: session.user.id, reason: "reconciled at exchange" };
           if (existing) {
-            return ptx.milestoneCompletion.update({
-              where: { id: existing.id },
-              data: {
-                state: "complete",
-                completedAt: new Date(now.getTime() + i),
-                eventDate: dateStr ? new Date(dateStr) : null,
-                completedById: session.user.id,
-                notRequiredReason: null,
-                // 2026-07-13 (Chunk 6a): if the row was previously NR'd,
-                // reconciling it to "complete" should drop the NR
-                // attribution too. Without this the timeline would say
-                // "Sam marked not required" alongside "auto-reconciled
-                // at exchange" — contradictory.
-                notRequiredById: null,
-                notRequiredAt: null,
-                reconciledAtExchange: true,
+            return (await applyMilestoneTransition(
+              ptx,
+              {
+                update: {
+                  id: existing.id,
+                  data: {
+                    state: "complete",
+                    completedAt: new Date(now.getTime() + i),
+                    eventDate: dateStr ? new Date(dateStr) : null,
+                    completedById: session.user.id,
+                    notRequiredReason: null,
+                    // 2026-07-13 (Chunk 6a): if the row was previously NR'd,
+                    // reconciling it to "complete" should drop the NR
+                    // attribution too. Without this the timeline would say
+                    // "Sam marked not required" alongside "auto-reconciled
+                    // at exchange" — contradictory.
+                    notRequiredById: null,
+                    notRequiredAt: null,
+                    reconciledAtExchange: true,
+                  },
+                },
               },
-            });
+              "complete",
+              sweepCtx,
+              { decisionsEnabled: sweepDecisionsEnabled, priorState: existing.state as MilestoneAuthorityState | "locked" },
+            )).completion;
           }
-          return ptx.milestoneCompletion.create({
-            data: {
-              transactionId: input.transactionId,
-              milestoneDefinitionId: defId,
-              state: "complete",
-              completedAt: new Date(now.getTime() + i),
-              eventDate: dateStr ? new Date(dateStr) : null,
-              completedById: session.user.id,
-              reconciledAtExchange: true,
-              buyerRoundId: sweepSideById.get(defId) === "purchaser" ? activeBuyerRoundIdSweep : null,
+          return (await applyMilestoneTransition(
+            ptx,
+            {
+              create: {
+                data: {
+                  transactionId: input.transactionId,
+                  milestoneDefinitionId: defId,
+                  state: "complete",
+                  completedAt: new Date(now.getTime() + i),
+                  eventDate: dateStr ? new Date(dateStr) : null,
+                  completedById: session.user.id,
+                  reconciledAtExchange: true,
+                  buyerRoundId: sweepSideById.get(defId) === "purchaser" ? activeBuyerRoundIdSweep : null,
+                },
+              },
             },
-          });
+            "complete",
+            sweepCtx,
+            { decisionsEnabled: sweepDecisionsEnabled },
+          )).completion;
         })
       );
 
@@ -1547,9 +1570,11 @@ export async function reconcileClaimMilestonesAction(input: {
 
   const txRowForReconClaim = await prisma.propertyTransaction.findUnique({
     where: { id: input.transactionId },
-    select: { activeBuyerRoundId: true },
+    select: { activeBuyerRoundId: true, agencyId: true },
   });
   const reconClaimRoundId = txRowForReconClaim?.activeBuyerRoundId ?? null;
+  const reconClaimAgencyId = txRowForReconClaim?.agencyId ?? null;
+  const reconClaimDecisionsEnabled = await decisionsActive(prisma);
   const reconClaimScope = forRound(reconClaimRoundId, input.transactionId);
 
   const now = new Date();
@@ -1580,40 +1605,58 @@ export async function reconcileClaimMilestonesAction(input: {
             milestoneDefinitionId: c.milestoneDefinitionId,
             ...milestoneScopeWhere(reconClaimScope),
           },
-          select: { id: true },
+          select: { id: true, state: true },
         });
+        // Claim reconciliation: an agent recording historically-complete steps on claiming a file.
+        const claimCtx = { agencyId: reconClaimAgencyId, side: (sideById.get(c.milestoneDefinitionId) ?? "vendor") as "vendor" | "purchaser", code: code ?? "", transactionId: input.transactionId, mechanism: "manual" as const, actorUserId: session.user.id, reason: "recorded on claim" };
         if (existing) {
-          await ptx.milestoneCompletion.update({
-            where: { id: existing.id },
-            data: {
-              state: "complete",
-              completedAt: new Date(now.getTime() + i),
-              eventDate: eventDateObj,
-              completedById: session.user.id,
-              notRequiredReason: null,
-              // 2026-07-13 (Chunk 6a): drop stale NR attribution on the
-              // rare case of NR'd row being claim-reconciled to complete.
-              notRequiredById: null,
-              notRequiredAt: null,
-              reconciledAtClaim: true,
-              summaryText,
+          await applyMilestoneTransition(
+            ptx,
+            {
+              update: {
+                id: existing.id,
+                data: {
+                  state: "complete",
+                  completedAt: new Date(now.getTime() + i),
+                  eventDate: eventDateObj,
+                  completedById: session.user.id,
+                  notRequiredReason: null,
+                  // 2026-07-13 (Chunk 6a): drop stale NR attribution on the
+                  // rare case of NR'd row being claim-reconciled to complete.
+                  notRequiredById: null,
+                  notRequiredAt: null,
+                  reconciledAtClaim: true,
+                  summaryText,
+                },
+              },
             },
-          });
+            "complete",
+            claimCtx,
+            { decisionsEnabled: reconClaimDecisionsEnabled, priorState: existing.state as MilestoneAuthorityState | "locked" },
+          );
           return;
         }
-        await ptx.milestoneCompletion.create({
-          data: {
-            transactionId: input.transactionId,
-            milestoneDefinitionId: c.milestoneDefinitionId,
-            state: "complete",
-            completedAt: new Date(now.getTime() + i), // Tiny offset to preserve ordering
-            eventDate: eventDateObj,
-            completedById: session.user.id,
-            reconciledAtClaim: true,
-            summaryText,
-            buyerRoundId: sideById.get(c.milestoneDefinitionId) === "purchaser" ? reconClaimRoundId : null,
+        await applyMilestoneTransition(
+          ptx,
+          {
+            create: {
+              data: {
+                transactionId: input.transactionId,
+                milestoneDefinitionId: c.milestoneDefinitionId,
+                state: "complete",
+                completedAt: new Date(now.getTime() + i), // Tiny offset to preserve ordering
+                eventDate: eventDateObj,
+                completedById: session.user.id,
+                reconciledAtClaim: true,
+                summaryText,
+                buyerRoundId: sideById.get(c.milestoneDefinitionId) === "purchaser" ? reconClaimRoundId : null,
+              },
+            },
           },
-        });
+          "complete",
+          claimCtx,
+          { decisionsEnabled: reconClaimDecisionsEnabled },
+        );
       });
 
       // Unlock direct dependents so the downstream milestones become available.
