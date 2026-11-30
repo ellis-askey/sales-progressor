@@ -17,6 +17,8 @@ import { recordEvent } from "@/lib/command/events/write";
 import { recordAvailabilityTransition, type AvailabilityCause } from "@/lib/services/milestone-availability-history";
 import { computeReconcileUnlocks } from "@/lib/milestones/reconcile";
 import { forRound, milestoneScopeWhere } from "@/lib/services/milestone-scope";
+import { applyMilestoneTransition, type MilestoneMechanism, type MilestoneDecisionContext } from "@/lib/services/milestone-transition";
+import { decisionsActive } from "@/lib/mcp/repo/evidence-decisions";
 import { flipReferralEarnedForMilestone, unflipReferralEarnedForMilestone } from "@/lib/services/referrals";
 import type { MilestoneScope } from "@/lib/services/milestone-scope";
 import type { Prisma, MilestoneSide, MilestoneDefinition, MilestoneCompletion, Tenure, PurchaseType, PrismaClient } from "@prisma/client";
@@ -1314,14 +1316,18 @@ export async function completeMilestone(
   // Round id retained explicitly so the create-branch can stamp
   // buyerRoundId on purchaser-side new rows.
   let activeBuyerRoundId: string | null;
+  let agencyIdForDecision: string | null = null;
   if (hints && "activeBuyerRoundId" in hints && hints.activeBuyerRoundId !== undefined) {
     activeBuyerRoundId = hints.activeBuyerRoundId;
+    // agencyId is needed for the decision scope key; hints only carry the round.
+    agencyIdForDecision = (await db.propertyTransaction.findUnique({ where: { id: input.transactionId }, select: { agencyId: true } }))?.agencyId ?? null;
   } else {
     const txRowForScope = await db.propertyTransaction.findUnique({
       where: { id: input.transactionId },
-      select: { activeBuyerRoundId: true },
+      select: { activeBuyerRoundId: true, agencyId: true },
     });
     activeBuyerRoundId = txRowForScope?.activeBuyerRoundId ?? null;
+    agencyIdForDecision = txRowForScope?.agencyId ?? null;
   }
   const scope = forRound(activeBuyerRoundId, input.transactionId);
 
@@ -1424,6 +1430,26 @@ export async function completeMilestone(
   // their own token), so we can name them rather than a generic "Client".
   const confirmedByContactId = input.confirmer.kind === "contact" ? input.confirmer.id : null;
 
+  // Decision context for the canonical transition mechanism. Mechanism from the confirmer; the real
+  // agency USER id is the actor for an agent confirm, else null → a mechanism sentinel (portal/solicitor/
+  // advisor/automated). completeMilestone is never the MCP evidence path (that supplies its own evidence
+  // context separately), so basisKind is always 'manual' here.
+  const decisionMechanism: MilestoneMechanism =
+    input.confirmer.kind === "contact" ? "portal"
+      : input.confirmer.kind === "solicitor" ? "solicitor"
+        : input.confirmer.kind === "advisor" ? "advisor"
+          : input.confirmer.kind === "auto" ? "automated"
+            : "manual";
+  const decisionCtx: MilestoneDecisionContext = {
+    agencyId: agencyIdForDecision,
+    side: def.side as "vendor" | "purchaser",
+    code: def.code,
+    transactionId: input.transactionId,
+    mechanism: decisionMechanism,
+    actorUserId: completedById,
+  };
+  const decisionsEnabled = await decisionsActive(db as Prisma.TransactionClient);
+
   // Find-then-update-or-create: see comment above initializeMilestoneCompletions
   // for why the compound upsert key no longer exists.
   //
@@ -1453,79 +1479,92 @@ export async function completeMilestone(
   let wonRace = true;
 
   if (existingForComplete) {
-    // Update path: conditional write via updateMany. Only lands the
-    // write if the row is NOT already in "complete" state - so the
-    // second concurrent confirmer's updateMany matches 0 rows.
-    const updateResult = await db.milestoneCompletion.updateMany({
-      where: {
-        id: existingForComplete.id,
-        state: { not: "complete" },
+    // Update path: conditional write via the canonical mechanism's updateMany guard. Only lands the
+    // write if the row is NOT already in "complete" state - so the second concurrent confirmer's
+    // updateMany matches 0 rows (changed=false). The decision is recorded iff this call transitioned it.
+    const r = await applyMilestoneTransition(
+      db,
+      {
+        update: {
+          id: existingForComplete.id,
+          guard: { state: { not: "complete" } },
+          data: {
+            state: "complete",
+            completedAt: input.completedAt ?? new Date(),
+            eventDate: input.eventDate ?? null,
+            // undefined = leave untouched (non-booking steps never pass it).
+            keyCollectionRequired: input.keyCollectionRequired ?? undefined,
+            signedInPerson: input.signedInPerson ?? undefined,
+            // Default to false (not "leave untouched") on re-complete: an agent
+            // confirming a booking step IS the confirmation, so a stale "awaiting"
+            // flag left over from an earlier client booking must not survive and
+            // wrongly re-show the hub's "client booked this" card (critique #297).
+            // The portal client-booking path passes true explicitly, so it wins.
+            awaitingBookingConfirmation: input.awaitingBookingConfirmation ?? false,
+            completedById,
+            confirmedByPortal,
+            confirmedBySolicitorFirmId,
+            confirmedBySolicitorContactId,
+            confirmedByBrokerFirmId,
+            confirmedByBrokerContactId,
+            confirmedByContactId,
+            reflected: input.reflected ?? false,
+            summaryText,
+            notRequiredReason: null,
+            // 2026-07-13 (Chunk 6a): if the row was previously NR'd, flipping
+            // to "complete" should drop the NR attribution so the timeline
+            // doesn't render both "marked not required by X" and "completed
+            // by Y" on the same milestone.
+            notRequiredById: null,
+            notRequiredAt: null,
+          },
+        },
       },
-      data: {
-        state: "complete",
-        completedAt: input.completedAt ?? new Date(),
-        eventDate: input.eventDate ?? null,
-        // undefined = leave untouched (non-booking steps never pass it).
-        keyCollectionRequired: input.keyCollectionRequired ?? undefined,
-        signedInPerson: input.signedInPerson ?? undefined,
-        // Default to false (not "leave untouched") on re-complete: an agent
-        // confirming a booking step IS the confirmation, so a stale "awaiting"
-        // flag left over from an earlier client booking must not survive and
-        // wrongly re-show the hub's "client booked this" card (critique #297).
-        // The portal client-booking path passes true explicitly, so it wins.
-        awaitingBookingConfirmation: input.awaitingBookingConfirmation ?? false,
-        completedById,
-        confirmedByPortal,
-        confirmedBySolicitorFirmId,
-        confirmedBySolicitorContactId,
-        confirmedByBrokerFirmId,
-        confirmedByBrokerContactId,
-        confirmedByContactId,
-        reflected: input.reflected ?? false,
-        summaryText,
-        notRequiredReason: null,
-        // 2026-07-13 (Chunk 6a): if the row was previously NR'd, flipping
-        // to "complete" should drop the NR attribution so the timeline
-        // doesn't render both "marked not required by X" and "completed
-        // by Y" on the same milestone.
-        notRequiredById: null,
-        notRequiredAt: null,
-      },
-    });
-    wonRace = updateResult.count > 0;
-    completion = await db.milestoneCompletion.findUniqueOrThrow({
-      where: { id: existingForComplete.id },
-    });
+      "complete",
+      decisionCtx,
+      { decisionsEnabled },
+    );
+    wonRace = r.changed;
+    completion = r.completion;
   } else {
     // Create path: try to create; if the partial unique index catches
     // a concurrent create (P2002) we lost the race and re-fetch the
     // existing row.
     try {
-      completion = await db.milestoneCompletion.create({
-        data: {
-          transactionId: input.transactionId,
-          milestoneDefinitionId: input.milestoneDefinitionId,
-          state: "complete",
-          completedAt: input.completedAt ?? new Date(),
-          eventDate: input.eventDate ?? null,
-          keyCollectionRequired: input.keyCollectionRequired ?? undefined,
-          signedInPerson: input.signedInPerson ?? undefined,
-          awaitingBookingConfirmation: input.awaitingBookingConfirmation ?? undefined,
-          completedById,
-          confirmedByPortal,
-          confirmedBySolicitorFirmId,
-          confirmedBySolicitorContactId,
-          confirmedByBrokerFirmId,
-          confirmedByBrokerContactId,
-          confirmedByContactId,
-          reflected: input.reflected ?? false,
-          summaryText,
-          // Stamp the active round on purchaser-side rows; vendor rows
-          // stay file-level (NULL). Same attribution rule as
-          // initializeMilestoneCompletions + Phase 0 backfill.
-          buyerRoundId: def.side === "purchaser" ? activeBuyerRoundId : null,
+      const r = await applyMilestoneTransition(
+        db,
+        {
+          create: {
+            data: {
+              transactionId: input.transactionId,
+              milestoneDefinitionId: input.milestoneDefinitionId,
+              state: "complete",
+              completedAt: input.completedAt ?? new Date(),
+              eventDate: input.eventDate ?? null,
+              keyCollectionRequired: input.keyCollectionRequired ?? undefined,
+              signedInPerson: input.signedInPerson ?? undefined,
+              awaitingBookingConfirmation: input.awaitingBookingConfirmation ?? undefined,
+              completedById,
+              confirmedByPortal,
+              confirmedBySolicitorFirmId,
+              confirmedBySolicitorContactId,
+              confirmedByBrokerFirmId,
+              confirmedByBrokerContactId,
+              confirmedByContactId,
+              reflected: input.reflected ?? false,
+              summaryText,
+              // Stamp the active round on purchaser-side rows; vendor rows
+              // stay file-level (NULL). Same attribution rule as
+              // initializeMilestoneCompletions + Phase 0 backfill.
+              buyerRoundId: def.side === "purchaser" ? activeBuyerRoundId : null,
+            },
+          },
         },
-      });
+        "complete",
+        decisionCtx,
+        { decisionsEnabled },
+      );
+      completion = r.completion;
     } catch (err) {
       const code = (err as { code?: string })?.code;
       if (code !== "P2002") throw err;

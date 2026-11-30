@@ -41,7 +41,10 @@ import { decisionsActive, insertDecision } from "@/lib/mcp/repo/evidence-decisio
 type AnyDb = Prisma.TransactionClient | PrismaClient;
 
 export type MilestoneAuthorityState = "complete" | "available" | "not_required";
-export type MilestoneMechanism = "manual" | "portal" | "automated" | "evidence";
+// The engine's real confirmation mechanisms. 'manual' = an agency USER; 'portal' = a client CONTACT via
+// their token; 'solicitor'/'advisor' = a professional via their /s//a/ token; 'automated' = system-driven
+// (counterpart/cascade/auto-complete/reconcile); 'evidence' = MCP correspondence-backed (validated key).
+export type MilestoneMechanism = "manual" | "portal" | "solicitor" | "advisor" | "automated" | "evidence";
 
 export interface MilestoneDecisionContext {
   agencyId: string | null; // the sale's owning agency (scope). null is tolerated (decision still records).
@@ -86,19 +89,25 @@ function basisKindFor(ctx: MilestoneDecisionContext): "evidence" | "manual" {
   return ctx.mechanism === "evidence" && ctx.evidenceCorrespondenceKey ? "evidence" : "manual";
 }
 
-// actorUserId column (NOT NULL): the real user, else a non-human sentinel that preserves the mechanism.
+// actorUserId column (NOT NULL): the REAL user when one initiated (agent, MCP evidence), else a clear
+// non-human sentinel that preserves the mechanism without inventing a human.
 function actorColumnFor(ctx: MilestoneDecisionContext): string {
-  if (ctx.actorUserId) return ctx.actorUserId;
+  if (ctx.actorUserId) return ctx.actorUserId; // agency user (manual) or MCP evidence actor
   if (ctx.mechanism === "portal") return "portal";
+  if (ctx.mechanism === "solicitor") return "solicitor";
+  if (ctx.mechanism === "advisor") return "advisor";
   return ctx.automatedTrigger ? `automated:${ctx.automatedTrigger}` : "automated";
 }
 
-// Derive the human-facing four-way mechanism from a persisted decision row (used by read-back).
+// Derive the mechanism from a persisted decision row (read-back). evidence via basisKind; the rest via
+// the actorUserId sentinel vs a real user id.
 export function mechanismOf(row: { basisKind: string; actorUserId: string | null }): MilestoneMechanism | "resolution" {
   if (row.basisKind === "evidence") return "evidence";
   if (row.basisKind === "reapplication") return "resolution"; // chain-only; not a milestone mechanism
   const a = row.actorUserId ?? "";
   if (a === "portal") return "portal";
+  if (a === "solicitor") return "solicitor";
+  if (a === "advisor") return "advisor";
   if (a === "automated" || a.startsWith("automated:")) return "automated";
   return "manual";
 }
@@ -115,6 +124,22 @@ export async function applyMilestoneTransition(
   toState: MilestoneAuthorityState,
   ctx: MilestoneDecisionContext,
   opts: MilestoneTransitionOpts = {},
+): Promise<{ completion: CompletionRow; changed: boolean }> {
+  // ATOMICITY: the state write + decision MUST co-commit. If `db` is the base client (has $transaction),
+  // wrap them in one transaction; if it is already a TransactionClient (no $transaction), run inline so we
+  // join the caller's existing transaction. P2002 on the create path still propagates to the caller.
+  if ("$transaction" in db && typeof (db as PrismaClient).$transaction === "function") {
+    return (db as PrismaClient).$transaction((t) => applyMilestoneTransitionOnTx(t, write, toState, ctx, opts));
+  }
+  return applyMilestoneTransitionOnTx(db as Prisma.TransactionClient, write, toState, ctx, opts);
+}
+
+async function applyMilestoneTransitionOnTx(
+  db: Prisma.TransactionClient,
+  write: MilestoneTransitionWrite,
+  toState: MilestoneAuthorityState,
+  ctx: MilestoneDecisionContext,
+  opts: MilestoneTransitionOpts,
 ): Promise<{ completion: CompletionRow; changed: boolean }> {
   // 1. The authoritative state write — verbatim from the caller, no behavioural change.
   let completion: CompletionRow;

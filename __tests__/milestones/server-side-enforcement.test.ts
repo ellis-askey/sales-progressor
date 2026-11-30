@@ -13,14 +13,20 @@
  */
 
 jest.mock("@/lib/command/events/write", () => ({ recordEvent: jest.fn() }));
-jest.mock("@/lib/prisma", () => ({
-  prisma: {
+jest.mock("@/lib/prisma", () => {
+  // `client` is defined INSIDE the factory (in-scope for jest) so $transaction can hand it to its
+  // callback — completeMilestone now co-commits the authoritative write + decision via the canonical
+  // transition mechanism's interactive $transaction, so the mock must RUN the callback (not no-op it).
+  const client: Record<string, unknown> = {
     milestoneDefinition: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
     propertyTransaction: { findUnique: jest.fn() },
-    milestoneCompletion: { findFirst: jest.fn(), create: jest.fn() },
-    $transaction: jest.fn(),
-  },
-}));
+    milestoneCompletion: { findFirst: jest.fn(), create: jest.fn(), updateMany: jest.fn(), findUniqueOrThrow: jest.fn() },
+  };
+  client.$transaction = jest.fn((arg: unknown) =>
+    typeof arg === "function" ? (arg as (c: unknown) => unknown)(client) : Promise.all(arg as unknown[]),
+  );
+  return { prisma: client };
+});
 
 import { completeMilestone, markNotRequiredWithCascade } from "@/lib/services/milestones";
 import { prisma } from "@/lib/prisma";
