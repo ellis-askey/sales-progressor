@@ -98,30 +98,43 @@ export function attributionLine(source: EvidenceSource): string {
 // correspondence's own transactionId — no new store, no join the role can't make. Rows whose source
 // email was retention-purged (correspondenceId nulled) drop out of the join by design.
 export interface EvidenceLogItem {
-  action: string; // human-readable, e.g. "Confirmed milestone PM6" / "Confirmed chain step: searches ordered"
+  action: string; // what the email ASSERTED (not proof it was applied), e.g. "Email asserts chain step 'searches ordered' is confirmed"
   actionKey: string; // the raw deterministic key, kept for traceability
   status: string;
+  // obs #1: an evidence-recording row is NOT proof the business mutation happened. status 'executed'
+  // means the EVIDENCE was captured; the authoritative outcome (applied / held / superseded) lives in
+  // the decision history. This gloss keeps that distinction explicit at the point of reading.
+  outcome: string;
   target: string; // "this sale" | "a chain node"
   from: string | null; // source sender (inbound convention)
   subject: string | null;
   receivedAt: string | null; // the email's received time (full timestamp, not day-only)
-  recordedAt: string; // when the action was recorded
+  recordedAt: string; // when the EVIDENCE was recorded (not when any mutation happened)
 }
 
-// Translate the deterministic actionKey into a readable phrase, minimising internal codes.
+// Translate the deterministic actionKey into a readable phrase describing what the email ASSERTED
+// (never implying the mutation succeeded — obs #1), minimising internal codes.
 function describeActionKey(actionKey: string): string {
-  if (actionKey === "chain_entry") return "Logged a chain check-in note";
-  if (actionKey.startsWith("chain_ready:")) return actionKey.endsWith(":on") ? "Marked the chain node ready to exchange" : "Marked the chain node not ready to exchange";
+  if (actionKey === "chain_entry") return "A chain check-in note recorded from this email";
+  if (actionKey.startsWith("chain_ready:")) return actionKey.endsWith(":on") ? "Email asserts the chain node is ready to exchange" : "Email asserts the chain node is not ready to exchange";
   if (actionKey.startsWith("chain_step:")) {
     const [, step, state] = actionKey.split(":");
     const readable = (step ?? "").replace(/_/g, " ");
-    return `${state === "done" ? "Confirmed" : "Un-confirmed"} chain step: ${readable}`;
+    return `Email asserts chain step "${readable}" is ${state === "done" ? "confirmed" : "not confirmed"}`;
   }
   if (actionKey.startsWith("milestone:")) {
     const code = actionKey.split(":")[1] ?? "";
-    return `Confirmed milestone ${code}`;
+    return `Email asserts milestone ${code} is complete`;
   }
   return actionKey;
+}
+
+// obs #1: the honest gloss for a ledger status. 'executed' is an EVIDENCE-recording outcome, never
+// proof the mutation applied — a contradiction can be recorded ('executed') yet HELD, not applied.
+function outcomeGloss(status: string, targetKind: string): string {
+  if (status !== "executed") return status;
+  const where = targetKind === "transaction" ? "get_sale_milestones" : "get_chain_checkins (decisionLog / unresolvedConflicts)";
+  return `evidence recorded (this email was captured; NOT proof the step or milestone actually changed. The authoritative outcome, applied or held, is in ${where})`;
 }
 
 export async function readEvidenceLog(mcp: McpPrisma, scope: AccessScope, saleId: string, limit = 50): Promise<EvidenceLogItem[]> {
@@ -137,6 +150,7 @@ export async function readEvidenceLog(mcp: McpPrisma, scope: AccessScope, saleId
       action: describeActionKey(r.actionKey),
       actionKey: r.actionKey,
       status: r.status,
+      outcome: outcomeGloss(r.status, r.targetKind),
       target: r.targetKind === "transaction" ? "this sale" : "a chain node",
       from: r.sourceSender,
       subject: r.sourceSubject,

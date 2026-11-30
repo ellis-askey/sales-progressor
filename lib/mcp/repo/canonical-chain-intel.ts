@@ -45,8 +45,11 @@ export interface ChainStepDecisionView {
   unresolvedConflict: ChainUnresolvedConflict | null;
   // Each entry exposes the DISTINCT times at full precision (obs #6/#7): recordedAt = when WE recorded
   // the decision; receivedAt = when the grounding email was received; eventAt = the event date it
-  // asserts. None of these ranks authority — they describe chronology, not reliability.
-  trail: Array<{ seq: number; recordedAt: string; receivedAt: string | null; eventAt: string | null; position: string; basis: string; applied: boolean; note: string | null }>;
+  // asserts. None of these ranks authority — they describe chronology, not reliability. `approved`
+  // flags a decision that required independent human approval (a reapplication); `correspondenceRef`
+  // is the grounding email it cites, so the resolution's approved nature + evidence relationship are
+  // visible in the authoritative history (obs #9).
+  trail: Array<{ seq: number; recordedAt: string; receivedAt: string | null; eventAt: string | null; position: string; basis: string; applied: boolean; approved: boolean; correspondenceRef: string | null; note: string | null }>;
 }
 
 // Everything a fresh conversation needs to DISCOVER a held contradiction and (if the user wants) drive
@@ -112,6 +115,8 @@ function summariseNodeDecisions(nodeRef: string, rows: DecisionHistoryRow[]): { 
         position: positionLabel(r.decidedState),
         basis: basisLabel(r.basisKind),
         applied: r.basisKind !== "conflict_unresolved",
+        approved: !!r.approvalRef,
+        correspondenceRef: r.basisCorrespondenceKey,
         note: r.reason ?? null,
       })),
     });
@@ -338,7 +343,7 @@ export async function mcpChainCheckins(mcp: McpPrisma, scope: AccessScope, actor
   const nodes = chain.links.map((l) => shapeNode(l, dirs.get(l.id) ?? "in the chain", nowMs, decisionsByNode.get(l.id) ?? []));
   return {
     inChain: true,
-    note: "Your agency's PRIVATE chain intelligence for this chain. These are your own recorded check-ins, notes and progress marks, never another agency's private records, and never their underlying file. 'unconfirmed' means you haven't recorded a step, NOT that it hasn't happened. Each node's decisionLog is the append-only history of how each step's position was decided (from correspondence, by a person, or an authorised resolution); unresolvedConflicts lists any contradicting email that was HELD, not applied, and is awaiting resolution. A held conflict means the recorded position is UNCHANGED and a correction is outstanding: surface it, and only preview_chain_resolution (which needs the user's independent approval) can resolve it.",
+    note: "Your agency's PRIVATE chain intelligence for this chain. Each node mixes two DISTINCT layers that must not be conflated: (1) SHARED chain STRUCTURE visible to all participants — address, agency, claimState, position/direction, and the sale's shared status; and (2) YOUR agency's PRIVATE intelligence — checkIn, decisionLog, unresolvedConflicts, chaseLog, intel and solicitors — which only you see and which never replaces another agency's private records or their underlying file. 'unconfirmed' means you haven't recorded a step, NOT that it hasn't happened. Each node's decisionLog is the append-only history of how each step's position was decided (from correspondence, by a person, or an independently-approved resolution); unresolvedConflicts lists any contradicting email that was HELD, not applied, and is awaiting resolution. A held conflict means the recorded position is UNCHANGED and a correction is outstanding: surface it, and only preview_chain_resolution (which needs the user's independent approval) can resolve it.",
     chain: { size: chain.links.length, ourPositionFromBottom, complete: chain.complete, nodes },
   };
 }
@@ -354,6 +359,9 @@ export interface ChainAssessmentResult {
     readyToExchange: string; // "N of M nodes"
     atRisk: { address: string; status: string }[];
     needAttention: { address: string; direction: string; reason: string }[];
+    // obs #3: unresolved EVIDENCE contradictions (held corrections awaiting resolution), surfaced
+    // chain-wide and kept DISTINCT from `atRisk` (shared-status) and the shared-status `conflict` field.
+    unresolvedContradictions: { address: string; direction: string; step: string; heldPosition: string; proposedDone: boolean; nodeRef: string }[];
     completeForUs: boolean;
   };
 }
@@ -378,6 +386,10 @@ export async function mcpChainAssessment(mcp: McpPrisma, scope: AccessScope, act
   const needAttention = nodes
     .filter((n) => !n.isOurSale && (n.freshness.state === "stale" || n.freshness.state === "never checked" || !!n.conflict))
     .map((n) => ({ address: n.address, direction: n.direction, reason: n.conflict ?? (n.freshness.state === "never checked" ? "no check-in recorded yet" : "check-in is stale") }));
+  // Unresolved evidence contradictions across EVERY node (incl. our own) — a held correction is
+  // attention-worthy wherever it sits. DISTINCT concept from atRisk / shared-status conflict (obs #3).
+  const unresolvedContradictions = nodes.flatMap((n) =>
+    n.unresolvedConflicts.map((uc) => ({ address: n.address, direction: n.direction, step: uc.step, heldPosition: uc.heldPosition, proposedDone: uc.proposedDone, nodeRef: n.nodeRef })));
   const chainValue = chain.valuePence != null ? `£${Math.round(chain.valuePence / 100).toLocaleString("en-GB")}` : null;
   return {
     inChain: true,
@@ -390,6 +402,7 @@ export async function mcpChainAssessment(mcp: McpPrisma, scope: AccessScope, act
       readyToExchange: `${ready} of ${total} nodes`,
       atRisk,
       needAttention,
+      unresolvedContradictions,
       completeForUs: chain.complete,
     },
   };

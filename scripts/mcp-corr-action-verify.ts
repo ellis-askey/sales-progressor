@@ -346,6 +346,21 @@ async function main(): Promise<void> {
     const t0 = dlHeld!.trail[0];
     check("trail exposes full-precision recordedAt + distinct receivedAt (not day-level)", /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(t0.recordedAt) && !!t0.receivedAt && /T\d{2}:\d{2}:\d{2}/.test(String(t0.receivedAt)), `recordedAt=${t0.recordedAt} receivedAt=${t0.receivedAt}`);
 
+    // Slice B (obs #1): the evidence log describes what the email ASSERTED + makes "recorded != applied"
+    // explicit (never presents a held/blocked mutation as a succeeded one).
+    const { readEvidenceLog } = await import("@/lib/mcp/repo/canonical-correspondence-action");
+    const evLog = await readEvidenceLog(mcp, scopeA, FIC.saleA1, 50);
+    const evItem = evLog.find((e) => /asserts chain step/i.test(e.action));
+    check("obs #1: evidence log describes the ASSERTION, not a succeeded mutation", !!evItem && /asserts chain step/i.test(evItem.action) && !/^Confirmed chain step/i.test(evItem.action), evItem?.action);
+    check("obs #1: executed status is glossed as 'evidence recorded', pointing to the authoritative outcome", !!evItem && /evidence recorded/i.test(evItem.outcome) && /NOT proof/i.test(evItem.outcome) && /get_chain_checkins/i.test(evItem.outcome), evItem?.outcome);
+
+    // Slice B (obs #3): the chain assessment surfaces unresolved evidence contradictions, DISTINCT from
+    // atRisk / the shared-status conflict.
+    const { mcpChainAssessment } = await import("@/lib/mcp/repo/canonical-chain-intel");
+    const assess = await mcpChainAssessment(mcp, scopeA, FIC.userADirector, FIC.saleA1, Date.now());
+    const contr = assess?.assessment?.unresolvedContradictions ?? [];
+    check("obs #3: assessment surfaces the unresolved evidence contradiction, distinct from atRisk", contr.some((x) => /buyer signed/i.test(x.step) && x.nodeRef === nodeA1) && Array.isArray(assess?.assessment?.atRisk), JSON.stringify(contr));
+
     // Invalid supersession (different source: a buyer email) is refused at preview.
     const badPrev = await previewResolutionA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: STEP, done: false, correspondenceRef: "om-A1-correct", supersedesRef: "om-A1-stale" }).catch(() => null);
     // (om-A1-stale may not exist here; the key check is same-source — use the buyer email om-A1 ... fallback below)
@@ -402,6 +417,11 @@ async function main(): Promise<void> {
     check("replay of a resolved correction is a no-op (no duplicate decision or evidence)", /already applied/i.test(text(replay)) && (await reappCount()) === 1 && (await evBefore()) === heldEvidence1);
     // obs #8: the replay response carries the SAME descriptive current-state shape as success.
     check("replay response is consistent + self-describing (alreadyApplied:true + position + steps)", /"alreadyApplied":\s*true/.test(text(replay)) && /not confirmed on your side/i.test(text(replay)) && /\d+ of 9 steps confirmed/i.test(text(replay)) && /"confirmedStepsOnNode"/.test(text(replay)), text(replay).split("\n")[0]);
+    // Slice B (obs #9): the resolution entry in authoritative history exposes its independently-approved
+    // nature + the correspondence it cites.
+    const nvResolvedB = await readNodeA1();
+    const resEntry = nvResolvedB?.decisionLog.find((d) => /buyer signed/i.test(d.step))?.trail.find((t) => /authorised resolution/i.test(t.basis));
+    check("obs #9: resolution history exposes approved:true + the correction's correspondenceRef", !!resEntry && resEntry.approved === true && resEntry.correspondenceRef === "om-A1-correct", JSON.stringify(resEntry));
     void badPrev;
 
     say("\n=== Decision-log security (doc 31 v2) — server-derived actor+sideKey, isolation, scope, atomic ===");
