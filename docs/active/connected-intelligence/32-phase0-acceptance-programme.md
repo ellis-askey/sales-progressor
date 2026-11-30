@@ -81,15 +81,38 @@ EC-06, EC-07, EC-10**; **§5 response accuracy = EC-03, EC-12, EC-13**; **§6 co
 - **§2/§3 enabler:** held contradictions AND manual-blocked attempts are now recorded as `conflict_unresolved`
   ANNOTATIONS (discoverable) that NEVER become authoritative — `readCurrentDecision` returns the latest APPLIED
   decision (evidence/manual/reapplication), so manual-protection + the cross-check are preserved. Negative-path
-  coverage asserts the authoritative decision is unchanged by an annotation. (The read-back/conflict TOOLS that
-  surface these to the user are §2/§3, still to build.)
+  coverage asserts the authoritative decision is unchanged by an annotation.
 
-**Still outstanding (next slices, root-caused, not yet built):** §6/EC-15 controlled reapplication (approval-bound;
-separates evidence-dedup from decision-dedup — the release blocker); §2 authoritative evidence/decision read-back
-(EC-01, EC-04, EC-08, EC-11, EC-16); §3 conflict visibility + resolution lifecycle (EC-02, EC-09, EC-14); §5
-response accuracy + chronology (EC-03, EC-12, EC-13); §4 remaining (EC-10 — sale-activity parity + inbound
-sender/recipient direction); and the remaining canonical decision paths (chain readiness, milestone
-confirm/reverse/not-required, portal, automated).
+**§6 / EC-15 controlled reapplication — the release blocker (committed `4b206af9`, deployed):** evidence-dedup and
+decision-dedup are now SEPARATE responsibilities. A held correction is resolved through the existing human-approval
+architecture — `preview_chain_resolution` mints a one-time approval BOUND to the exact actor/scope, node, step,
+correction + superseded email, and current + proposed position; the user approves independently in TSP (a non-`tsp_mcp`
+path, DB-trigger-protected); `confirm_chain_resolution` revalidates inside the tx (stale/cross-tenant/substitution/
+unauthorised all refused), appends a `reapplication` decision citing the correction + approvalRef, toggles the mark,
+and does NOT write a new evidence row or drop the evidence reference. Replay-safe (`consumeApprovalOnTx` → "already
+applied", no duplicate decision/evidence). The original held decision is preserved; the resolving decision is appended.
+3 Dedup Lane is untouched until the combined native run. Verified: `mcp:corr-action-verify` EC-15 block ALL PASS.
+
+**§2 authoritative read-back + §3 conflict visibility (EC-01/04/08/11/16 + EC-02/09/14) — committed `a8226ea6`,
+deploying:** `get_chain_checkins` now carries, per node, a `decisionLog` (the current authoritative position + its
+basis, and the full per-step decision trail — evidence-recorded / manual / held-contradiction / authorised-resolution,
+oldest-first) and an `unresolvedConflicts` list (each held contradiction with its held position, the position the
+correction would establish, the recorded reason, and the opaque correction/superseded handles `preview_chain_resolution`
+takes back). Read on the app client via the SAME sanctioned bridge the private chain read already uses, scoped to the
+agency's OWN sideKey derived SERVER-side from the authenticated actor (`noteSideKey(viewerOf(actor))`); the restricted
+`tsp_mcp` role stays fail-closed on the decision log for chain targets (no RLS weakening). Authority is never taken
+from a conflict annotation. Kept DISTINCT from the existing shared-status `conflict` field (EC-14: concepts not
+conflated). Verified: `mcp:corr-action-verify` read-back block — a fresh read discovers the held EC-15 conflict with no
+prior context, reconstructs original → held correction in order, and after resolution shows no outstanding conflict +
+the corrected position via authorised resolution (ALL PASS; `mcp:canonical-verify` read-path regression green).
+
+**Still outstanding (next slices, root-caused, not yet built):** §5 response accuracy + chronology (EC-03, EC-12,
+EC-13 — incl. the held-conflict "older than the current position" phrasing, which compares the email received-at to
+the decision recording timestamp rather than to the superseded evidence); §4 remaining (EC-10 — sale-activity parity
+for chain-step changes + inbound sender/recipient direction); and the remaining canonical decision paths (chain
+readiness, milestone confirm/reverse/not-required, portal, automated). Separately tracked in doc 29 Part 11 (NOT lost
+in this exercise): R3 approval-page redesign and R4 authentication / session / refresh-token / revocation / scoped
+approval discovery.
 
 ## What this programme will cover at full Phase-0 completion
 R2 remainder (property search, current-state duplicate responses, human-readable outputs, permission
