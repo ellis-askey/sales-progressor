@@ -2325,9 +2325,12 @@ export async function bulkReverseMilestones(
 
   const defs = await db.milestoneDefinition.findMany({
     where: { id: { in: milestoneDefinitionIds } },
-    select: { id: true, name: true },
+    select: { id: true, name: true, code: true, side: true },
   });
   const nameMap = new Map(defs.map((d) => [d.id, d.name]));
+  const defMap = new Map(defs.map((d) => [d.id, d]));
+  const revAgencyId = (await db.propertyTransaction.findUnique({ where: { id: transactionId }, select: { agencyId: true } }))?.agencyId ?? null;
+  const revDecisionsEnabled = await decisionsActive(db);
 
   // Bulk reverse: find each (tx, def) row and update by id. Behaviour
   // preserved — caller's expectation is that every supplied defId has a
@@ -2348,33 +2351,45 @@ export async function bulkReverseMilestones(
     milestoneDefinitionIds.map(async (defId) => {
       const row = await db.milestoneCompletion.findFirst({
         where: { transactionId, milestoneDefinitionId: defId, ...milestoneScopeWhere(scope) },
-        select: { id: true },
+        select: { id: true, state: true },
       });
       if (!row) {
         throw new Error(`MilestoneCompletion not found for tx=${transactionId} def=${defId}`);
       }
+      const d = defMap.get(defId);
       // 2026-07-13 fix (Chunk 2c): clear reconciled flags on cascade
       // reversals too - matches the primary reverse path in
       // reverseMilestone. Same reasoning: state=locked with
       // reconciledAtExchange=true would mislead every downstream
       // reader that keys off the flag.
-      await db.milestoneCompletion.update({
-        where: { id: row.id },
-        data: {
-          state: "locked",
-          completedAt: null,
-          completedById: null,
-          summaryText: null,
-          reconciledAtExchange: false,
-          reconciledAtClaim: false,
-          outOfOrderCompletion: false,
-          // 2026-07-13 (Chunk 6a): mirror reverseMilestone — clear NR
-          // attribution on cascade reversals too.
-          notRequiredById: null,
-          notRequiredAt: null,
-          notRequiredReason: null,
+      // Routed through the mechanism (toState 'locked' → decidedState 'reversed'); priorState suppresses
+      // a no-op on an already-unconfirmed row. A dependent cascade reversal is AUTOMATED; the user who
+      // triggered the top-level undo/relist is preserved in `reason`, never presented as a per-row request.
+      await applyMilestoneTransition(
+        db,
+        {
+          update: {
+            id: row.id,
+            data: {
+              state: "locked",
+              completedAt: null,
+              completedById: null,
+              summaryText: null,
+              reconciledAtExchange: false,
+              reconciledAtClaim: false,
+              outOfOrderCompletion: false,
+              // 2026-07-13 (Chunk 6a): mirror reverseMilestone — clear NR
+              // attribution on cascade reversals too.
+              notRequiredById: null,
+              notRequiredAt: null,
+              notRequiredReason: null,
+            },
+          },
         },
-      });
+        "locked",
+        { agencyId: revAgencyId, side: (d?.side ?? "vendor") as "vendor" | "purchaser", code: d?.code ?? "", transactionId, mechanism: "automated", automatedTrigger: "cascade-reversal", actorUserId: null, reason: `cascade reversal (triggered by user ${completedById})` },
+        { decisionsEnabled: revDecisionsEnabled, priorState: row.state as MilestoneAuthorityState | "locked" },
+      );
     })
   );
 
@@ -2414,14 +2429,16 @@ export async function markNotRequired(
   const completion = await prisma.$transaction(async (ptx) => {
     const txRowForScope = await ptx.propertyTransaction.findUnique({
       where: { id: transactionId },
-      select: { activeBuyerRoundId: true },
+      select: { activeBuyerRoundId: true, agencyId: true },
     });
     const activeBuyerRoundId = txRowForScope?.activeBuyerRoundId ?? null;
     const scope = forRound(activeBuyerRoundId, transactionId);
+    const nrDecisionsEnabled = await decisionsActive(ptx);
     const existing = await ptx.milestoneCompletion.findFirst({
       where: { transactionId, milestoneDefinitionId, ...milestoneScopeWhere(scope) },
-      select: { id: true },
+      select: { id: true, state: true },
     });
+    const nrCtx: MilestoneDecisionContext = { agencyId: txRowForScope?.agencyId ?? null, side: (def?.side ?? "vendor") as "vendor" | "purchaser", code: def?.code ?? "", transactionId, mechanism: "manual", actorUserId: completedById, reason };
     // 2026-07-13 (Chunk 6a): stamp NR attribution on the dedicated fields.
     // Keep completedById set (existing timeline reads still key off it) but
     // add notRequiredById + notRequiredAt so the UI can render "Marked not
@@ -2429,36 +2446,52 @@ export async function markNotRequired(
     // undo (reverseMilestone / bulkReverseMilestones / executeUndoMilestone).
     const nowTs = new Date();
     if (existing) {
-      return ptx.milestoneCompletion.update({
-        where: { id: existing.id },
-        data: {
-          state: "not_required",
-          completedAt: null,
-          summaryText: null,
-          completedById,
-          notRequiredReason: reason,
-          notRequiredById: completedById,
-          notRequiredAt: nowTs,
+      return (await applyMilestoneTransition(
+        ptx,
+        {
+          update: {
+            id: existing.id,
+            data: {
+              state: "not_required",
+              completedAt: null,
+              summaryText: null,
+              completedById,
+              notRequiredReason: reason,
+              notRequiredById: completedById,
+              notRequiredAt: nowTs,
+            },
+          },
         },
-      });
+        "not_required",
+        nrCtx,
+        { decisionsEnabled: nrDecisionsEnabled, priorState: existing.state as MilestoneAuthorityState | "locked" },
+      )).completion;
     }
     // Round-stamp purchaser-side new rows; vendor stays file-level.
     const newDef = await ptx.milestoneDefinition.findUnique({
       where: { id: milestoneDefinitionId },
       select: { side: true },
     });
-    return ptx.milestoneCompletion.create({
-      data: {
-        transactionId,
-        milestoneDefinitionId,
-        state: "not_required",
-        completedById,
-        notRequiredReason: reason,
-        notRequiredById: completedById,
-        notRequiredAt: nowTs,
-        buyerRoundId: newDef?.side === "purchaser" ? activeBuyerRoundId : null,
+    return (await applyMilestoneTransition(
+      ptx,
+      {
+        create: {
+          data: {
+            transactionId,
+            milestoneDefinitionId,
+            state: "not_required",
+            completedById,
+            notRequiredReason: reason,
+            notRequiredById: completedById,
+            notRequiredAt: nowTs,
+            buyerRoundId: newDef?.side === "purchaser" ? activeBuyerRoundId : null,
+          },
+        },
       },
-    });
+      "not_required",
+      nrCtx,
+      { decisionsEnabled: nrDecisionsEnabled },
+    )).completion;
   });
 
   // NR also unlocks dependents (NR counts as satisfied for prereq purposes)
@@ -2533,15 +2566,18 @@ export async function bulkMarkNotRequired(
   await prisma.$transaction(async (ptx) => {
     const txRowForScope = await ptx.propertyTransaction.findUnique({
       where: { id: transactionId },
-      select: { activeBuyerRoundId: true },
+      select: { activeBuyerRoundId: true, agencyId: true },
     });
     const activeBuyerRoundId = txRowForScope?.activeBuyerRoundId ?? null;
+    const bulkNrAgencyId = txRowForScope?.agencyId ?? null;
+    const bulkNrDecisionsEnabled = await decisionsActive(ptx);
     const scope = forRound(activeBuyerRoundId, transactionId);
     const defs = await ptx.milestoneDefinition.findMany({
       where: { id: { in: milestoneDefinitionIds } },
-      select: { id: true, side: true },
+      select: { id: true, side: true, code: true },
     });
     const sideMap = new Map(defs.map((d) => [d.id, d.side]));
+    const codeMap = new Map(defs.map((d) => [d.id, d.code]));
     // 2026-07-13 fix (Chunk 2d): serialise the writes inside the
     // transaction. Prisma over PgBouncer transaction pooling can
     // interleave parallel operations from Promise.all across backend
@@ -2557,33 +2593,52 @@ export async function bulkMarkNotRequired(
     for (const defId of milestoneDefinitionIds) {
       const existing = await ptx.milestoneCompletion.findFirst({
         where: { transactionId, milestoneDefinitionId: defId, ...milestoneScopeWhere(scope) },
-        select: { id: true },
+        select: { id: true, state: true },
       });
+      // A cascaded sibling NR is an AUTOMATED consequence of the primary mark; the primary actor is
+      // preserved in `reason`, never presented as a per-row progressor request (obs #12).
+      const ctx: MilestoneDecisionContext = { agencyId: bulkNrAgencyId, side: (sideMap.get(defId) ?? "vendor") as "vendor" | "purchaser", code: codeMap.get(defId) ?? "", transactionId, mechanism: "automated", automatedTrigger: "cascade-not-required", actorUserId: null, reason: `cascade not-required (triggered by user ${completedById}): ${reason}` };
       if (existing) {
-        await ptx.milestoneCompletion.update({
-          where: { id: existing.id },
-          data: {
-            state: "not_required",
-            completedAt: null,
-            summaryText: null,
-            notRequiredReason: reason,
-            notRequiredById: completedById,
-            notRequiredAt: nowTs,
+        await applyMilestoneTransition(
+          ptx,
+          {
+            update: {
+              id: existing.id,
+              data: {
+                state: "not_required",
+                completedAt: null,
+                summaryText: null,
+                notRequiredReason: reason,
+                notRequiredById: completedById,
+                notRequiredAt: nowTs,
+              },
+            },
           },
-        });
+          "not_required",
+          ctx,
+          { decisionsEnabled: bulkNrDecisionsEnabled, priorState: existing.state as MilestoneAuthorityState | "locked" },
+        );
       } else {
-        await ptx.milestoneCompletion.create({
-          data: {
-            transactionId,
-            milestoneDefinitionId: defId,
-            state: "not_required",
-            completedById,
-            notRequiredReason: reason,
-            notRequiredById: completedById,
-            notRequiredAt: nowTs,
-            buyerRoundId: sideMap.get(defId) === "purchaser" ? activeBuyerRoundId : null,
+        await applyMilestoneTransition(
+          ptx,
+          {
+            create: {
+              data: {
+                transactionId,
+                milestoneDefinitionId: defId,
+                state: "not_required",
+                completedById,
+                notRequiredReason: reason,
+                notRequiredById: completedById,
+                notRequiredAt: nowTs,
+                buyerRoundId: sideMap.get(defId) === "purchaser" ? activeBuyerRoundId : null,
+              },
+            },
           },
-        });
+          "not_required",
+          ctx,
+          { decisionsEnabled: bulkNrDecisionsEnabled },
+        );
       }
     }
   });
