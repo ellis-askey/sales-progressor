@@ -7672,10 +7672,12 @@ model McpConfirmationEffect {
 // email can drive MANY distinct actions; each (email, target, actionKey) executes at
 // most once. Append-only in spirit: a correcting email is a DIFFERENT correspondenceKey
 // => a new row, never a silent overwrite. Design: docs/active/connected-intelligence/
-// 27-inbound-correspondence-plan.md §7-9. Written through the restricted tsp_mcp role
-// (SELECT, INSERT, UPDATE) under a parent-correspondence-visible RLS policy; the grant,
-// RLS and the PARTIAL unique index (WHERE status='executed', not expressible in Prisma)
-// are in lib/mcp/db/canonical-rls.ts.
+// 27-inbound-correspondence-plan.md §7-9. APPEND-ONLY for the restricted tsp_mcp role
+// (SELECT + INSERT only — no UPDATE/DELETE; an executed action identity + evidence snapshot
+// are immutable to the MCP path, corrections are new rows). The only mutation is the trusted
+// retention sweep nulling the personal snapshot fields. The grant, parent-correspondence-visible
+// RLS, and the PARTIAL unique index (WHERE status='executed', not expressible in Prisma) are in
+// lib/mcp/db/canonical-rls.ts.
 model CorrespondenceAction {
   id String @id @default(cuid())
 

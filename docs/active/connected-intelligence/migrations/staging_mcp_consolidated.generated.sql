@@ -562,21 +562,34 @@ USING (
 -- restricted-role grant, the parent-correspondence-visible RLS, and the PARTIAL unique
 -- index that enforces action-level idempotency on EXECUTED rows only. The ledger links an
 -- inbound email to the evidence-backed action it grounded; written INSIDE the same restricted
--- transaction as a milestone confirmation (atomic), and claim-first for the reversible
--- chain writes. SELECT + INSERT + UPDATE (no DELETE — append-only; corrections are new rows).
-GRANT SELECT, INSERT, UPDATE ON "CorrespondenceAction" TO tsp_mcp;
+-- transaction as a milestone confirmation, or co-committed with the reversible chain write in one
+-- app transaction (lib/mcp/repo/canonical-correspondence-action.ts).
+--
+-- APPEND-ONLY for the MCP role: SELECT + INSERT only (NO UPDATE, NO DELETE). The restricted role
+-- can read its own ledger + insert new rows; it can NEVER alter an existing row, so an executed
+-- action identity and the evidence snapshot are immutable to Claude's path. Corrections are NEW
+-- rows (a different email => a different correspondenceKey). The ONLY mutation of an existing row
+-- is the trusted retention sweep (the BYPASSRLS app role) nulling the personal snapshot fields
+-- (sourceSender/sourceReceivedAt/sourceSubject) when the correspondence is purged (confirmation 4);
+-- that is not available to tsp_mcp and never changes the action identity or status.
+GRANT SELECT, INSERT ON "CorrespondenceAction" TO tsp_mcp;
+-- Defensive: remove any UPDATE/DELETE a prior slice may have granted (append-only restored).
+REVOKE UPDATE, DELETE ON "CorrespondenceAction" FROM tsp_mcp;
 ALTER TABLE "CorrespondenceAction" ENABLE ROW LEVEL SECURITY;
+-- Drop the earlier FOR ALL policy (claim-first era) and replace with explicit SELECT + INSERT
+-- policies, so even the policy surface is append-only (no UPDATE/DELETE policy exists).
 DROP POLICY IF EXISTS mcp_correspondenceaction_rw ON "CorrespondenceAction";
+DROP POLICY IF EXISTS mcp_correspondenceaction_read ON "CorrespondenceAction";
+DROP POLICY IF EXISTS mcp_correspondenceaction_insert ON "CorrespondenceAction";
 -- Entitlement is the PARENT correspondence's visibility: the EXISTS runs under tsp_mcp, so the
 -- OutboundMessage RLS (parent-transaction-visible) narrows it to in-scope email, inheriting
 -- agency / assigned / business isolation. The row's agencyId is tenant METADATA + part of the
 -- dedup key, NEVER the entitlement check (req 4). No context => EXISTS false => fail-closed, so a
--- fabricated / cross-tenant correspondenceKey admits no row and no write. USING gates which rows
--- may be read/updated; WITH CHECK gates what an INSERT/UPDATE may produce (so the correspondenceKey
--- can never be re-pointed to an out-of-scope email).
-CREATE POLICY mcp_correspondenceaction_rw ON "CorrespondenceAction" FOR ALL TO tsp_mcp
+-- fabricated / cross-tenant correspondenceKey admits no row and no write.
+CREATE POLICY mcp_correspondenceaction_read ON "CorrespondenceAction" FOR SELECT TO tsp_mcp
 USING (current_setting('app.mcp', true) = '1'
-  AND EXISTS (SELECT 1 FROM "OutboundMessage" m WHERE m.id = "CorrespondenceAction"."correspondenceKey"))
+  AND EXISTS (SELECT 1 FROM "OutboundMessage" m WHERE m.id = "CorrespondenceAction"."correspondenceKey"));
+CREATE POLICY mcp_correspondenceaction_insert ON "CorrespondenceAction" FOR INSERT TO tsp_mcp
 WITH CHECK (current_setting('app.mcp', true) = '1'
   AND EXISTS (SELECT 1 FROM "OutboundMessage" m WHERE m.id = "CorrespondenceAction"."correspondenceKey"));
 -- Action-level idempotency (confirmation 1 + 3): the SAME email can produce many DIFFERENT

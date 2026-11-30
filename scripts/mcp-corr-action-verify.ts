@@ -163,6 +163,26 @@ async function main(): Promise<void> {
     check("exactly one write wins, one dedups under concurrency", wins === 1 && dups === 1, `wins=${wins} dups=${dups}`);
     check("the DB holds exactly ONE executed row for the raced action", (await executedCount("om-A1-searches", nodeA1, "chain_step:finances_arranged:done")) === 1);
 
+    say("\n=== Scenario 5c — ambiguous commit outcome (commit succeeded, response lost, Claude retries) ===");
+    // The DB commits the action+ledger, but the response never reaches Claude; Claude retries the
+    // identical tool call. The retry must be a SAFE no-op: no double-apply, reported as already-done.
+    const ambKey = "chain_step:searches_received:done";
+    const amb1 = await recordChainEvidenceAtomic({ source: src5!, agencyId: FIC.agencyA, actorUserId: FIC.userADirector, targetId: nodeA1, actionKey: ambKey, auditCorrelationId: "amb" }, async () => ({ result: null, resultRef: null }));
+    check("first atomic write commits (ok)", "ok" in amb1);
+    // Retry (as if the first response was lost): identical call.
+    const amb2 = await recordChainEvidenceAtomic({ source: src5!, agencyId: FIC.agencyA, actorUserId: FIC.userADirector, targetId: nodeA1, actionKey: ambKey, auditCorrelationId: "amb" }, async () => ({ result: null, resultRef: null }));
+    check("the retry after a (lost-ack) committed write dedups, no double-apply", "duplicate" in amb2);
+    check("...DB holds exactly ONE executed row (idempotent on the deterministic key)", (await executedCount("om-A1-searches", nodeA1, ambKey)) === 1);
+    // The milestone-path equivalent (a replayed identical in-tx insert conflicts + rolls back, and the
+    // consumed-approval replay guard) is proven by the "Milestone path" section below + mcp:persist-verify.
+
+    say("\n=== Scenario 5d — append-only: the restricted role cannot UPDATE or DELETE the ledger (item 3) ===");
+    let updDenied = false, delDenied = false;
+    try { await mcp.withScopeAndActor(scopeA, FIC.userADirector, async (tx) => { await tx.$executeRaw`UPDATE "CorrespondenceAction" SET "actionKey"='tampered' WHERE "correspondenceKey"='om-A1-searches'`; }); } catch { updDenied = true; }
+    try { await mcp.withScopeAndActor(scopeA, FIC.userADirector, async (tx) => { await tx.$executeRaw`DELETE FROM "CorrespondenceAction" WHERE "correspondenceKey"='om-A1-searches'`; }); } catch { delDenied = true; }
+    check("tsp_mcp cannot UPDATE a ledger row (append-only; executed identities immutable)", updDenied);
+    check("tsp_mcp cannot DELETE a ledger row (append-only)", delDenied);
+
     say("\n=== Scenario 6 — cross-tenant source substitution (can't attribute to another agency's email) ===");
     const subst = await loadEvidenceSource(mcp, scopeA, "om-B1-private");
     check("agency A cannot even LOAD agency B's inbound email as evidence (RLS)", subst === null);
