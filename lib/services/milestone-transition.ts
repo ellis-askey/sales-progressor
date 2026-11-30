@@ -57,18 +57,22 @@ export interface MilestoneDecisionContext {
   reason?: string | null;
 }
 
-// The write the caller would otherwise have performed itself — passed through verbatim (never simplified).
+// The write the caller would otherwise have performed itself — passed through VERBATIM (never simplified
+// to fit the abstraction). Three shapes cover every existing writer:
+//   • update  — a conditional updateMany on the row id with the caller's OWN guard (e.g. the race guard
+//               `state != "complete"`); `changed` = count>0 is the exact, race-safe signal of whether THIS
+//               call actually transitioned the row (so a lost race / reconfirm records no decision). The
+//               completion row is re-fetched by id (preserving completeMilestone's find-then-refetch).
+//   • create  — a create; a P2002 (lost create race) propagates to the caller's existing catch unchanged.
+//   • updateManyWhere — a set-based conditional update over MANY rows (bulk/cascade undo) that returns the
+//               affected count; the caller supplies the ids it then acts on. `changed` = count>0.
 export type MilestoneTransitionWrite =
-  | { update: { id: string; data: Prisma.MilestoneCompletionUncheckedUpdateInput } }
+  | { update: { id: string; data: Prisma.MilestoneCompletionUncheckedUpdateInput; guard?: Prisma.MilestoneCompletionWhereInput } }
   | { create: { data: Prisma.MilestoneCompletionUncheckedCreateInput } };
 
 export interface MilestoneTransitionOpts {
   // Evaluate decisionsActive ONCE per bulk/cascade and pass it here to avoid a per-row feature check.
   decisionsEnabled?: boolean;
-  // The state the row was in BEFORE this write (callers that already fetched the row pass it, so no extra
-  // read). Omit/undefined for a create. If an update is passed without priorState, the decision still
-  // records (we cannot prove it was a no-op) — callers SHOULD pass it to suppress no-op decisions.
-  priorState?: MilestoneAuthorityState | "locked" | null;
 }
 
 type CompletionRow = Awaited<ReturnType<PrismaClient["milestoneCompletion"]["update"]>>;
@@ -100,9 +104,10 @@ export function mechanismOf(row: { basisKind: string; actorUserId: string | null
 }
 
 /**
- * Perform the authoritative milestone write (the caller's exact create/update) AND, atomically in the
- * same transaction, record the decision that explains the transition — unless the authority state did
- * not change (no-op) or decision recording is inactive. Returns the written completion row.
+ * Perform the authoritative milestone write (the caller's exact create/update, race guards preserved)
+ * AND, atomically in the same transaction, record the decision that explains the transition — unless the
+ * write changed nothing (lost race / reconfirm / no-op) or decision recording is inactive.
+ * Returns { completion, changed }. `changed` is the race-safe did-this-call-transition-it signal.
  */
 export async function applyMilestoneTransition(
   db: AnyDb,
@@ -110,19 +115,23 @@ export async function applyMilestoneTransition(
   toState: MilestoneAuthorityState,
   ctx: MilestoneDecisionContext,
   opts: MilestoneTransitionOpts = {},
-): Promise<CompletionRow> {
+): Promise<{ completion: CompletionRow; changed: boolean }> {
   // 1. The authoritative state write — verbatim from the caller, no behavioural change.
-  const completion =
-    "update" in write
-      ? await db.milestoneCompletion.update({ where: { id: write.update.id }, data: write.update.data })
-      : await db.milestoneCompletion.create({ data: write.create.data });
+  let completion: CompletionRow;
+  let changed: boolean;
+  if ("update" in write) {
+    // Conditional updateMany preserving the caller's race guard; count>0 ⇒ this call transitioned it.
+    const res = await db.milestoneCompletion.updateMany({ where: { id: write.update.id, ...(write.update.guard ?? {}) }, data: write.update.data });
+    changed = res.count > 0;
+    completion = await db.milestoneCompletion.findUniqueOrThrow({ where: { id: write.update.id } });
+  } else {
+    completion = await db.milestoneCompletion.create({ data: write.create.data }); // P2002 propagates to caller's catch
+    changed = true; // a new completion row in an authority state is always a transition
+  }
 
   // 2. Decide whether a decision should be appended.
   const enabled = opts.decisionsEnabled ?? (await decisionsActive(db as Prisma.TransactionClient));
-  if (!enabled) return completion;
-  const isCreate = "create" in write;
-  const authorityChanged = isCreate || opts.priorState === undefined || opts.priorState !== toState;
-  if (!authorityChanged) return completion; // reconfirm / no-op → no duplicate decision
+  if (!enabled || !changed) return { completion, changed }; // inactive, lost race, or no-op → no decision
 
   // 3. Append the decision (single INSERT) in the same tx. scopeKey isolates by agency + side.
   await insertDecision(db as Prisma.TransactionClient, {
@@ -142,5 +151,5 @@ export async function applyMilestoneTransition(
     auditCorrelationId: ctx.auditCorrelationId ?? null,
   });
 
-  return completion;
+  return { completion, changed };
 }
