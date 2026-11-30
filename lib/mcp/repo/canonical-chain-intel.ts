@@ -43,7 +43,10 @@ export interface ChainStepDecisionView {
   current: string;           // "confirmed" | "not confirmed" | "no recorded decision"
   currentBasis: string | null;
   unresolvedConflict: ChainUnresolvedConflict | null;
-  trail: Array<{ seq: number; at: string; position: string; basis: string; applied: boolean; note: string | null }>;
+  // Each entry exposes the DISTINCT times at full precision (obs #6/#7): recordedAt = when WE recorded
+  // the decision; receivedAt = when the grounding email was received; eventAt = the event date it
+  // asserts. None of these ranks authority — they describe chronology, not reliability.
+  trail: Array<{ seq: number; recordedAt: string; receivedAt: string | null; eventAt: string | null; position: string; basis: string; applied: boolean; note: string | null }>;
 }
 
 // Everything a fresh conversation needs to DISCOVER a held contradiction and (if the user wants) drive
@@ -103,7 +106,9 @@ function summariseNodeDecisions(nodeRef: string, rows: DecisionHistoryRow[]): { 
       unresolvedConflict: unresolved,
       trail: famRows.map((r) => ({
         seq: r.seq,
-        at: new Date(r.createdAt).toISOString().slice(0, 10),
+        recordedAt: new Date(r.createdAt).toISOString(),
+        receivedAt: r.sourceReceivedAt ? new Date(r.sourceReceivedAt).toISOString() : null,
+        eventAt: r.sourceEventAt ? new Date(r.sourceEventAt).toISOString() : null,
         position: positionLabel(r.decidedState),
         basis: basisLabel(r.basisKind),
         applied: r.basisKind !== "conflict_unresolved",
@@ -199,7 +204,7 @@ function shapeNode(l: ChainLinkV2, direction: string, nowMs: number, decisions: 
   const confirmedCount = confirmedSet.size;
   const readyToExchange = confirmedCount === CHECK_IN_STEPS.length; // all nine = the canonical readiness signal
 
-  const entries = (l.entries ?? []).map((e) => ({ at: new Date(e.createdAt).toISOString().slice(0, 10), by: e.authorName ?? "your team", note: e.body }));
+  const entries = (l.entries ?? []).map((e) => ({ at: new Date(e.createdAt).toISOString().slice(0, 10), recordedAt: new Date(e.createdAt).toISOString(), by: e.authorName ?? "your team", note: e.body }));
   const lastUpdateDays = entries.length ? daysSince(new Date((l.entries ?? [])[0].createdAt), nowMs) : null;
   const lastCheckedDays = daysSince(l.intel?.lastChainCheckAt ?? null, nowMs);
   const lastChasedDays = daysSince(l.lastAgentChasedAt ?? null, nowMs);

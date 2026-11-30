@@ -148,6 +148,9 @@ async function main(): Promise<void> {
     // conflict_unresolved decision recorded that does NOT replace the authoritative 'done'.
     const r3 = await setProgressA({ saleRef: FIC.saleA1, nodeRef: nodeB1, steps: ["Searches ordered"], done: false, correspondenceRef: "om-A1-delay" });
     check("contradiction surfaced, not applied", /Un-confirmed 0 steps/i.test(text(r3)) && /conflicting evidence/i.test(text(r3)), text(r3).split("\n")[0]);
+    // EC-03/12/13, obs #5/#6: the surfaced contradiction must NOT rank by date and must NOT be called a
+    // "correction" before validation.
+    check("chronology wording: no date-ranking, not pre-labelled a 'correction'", !/older than the current position/i.test(text(r3)) && /does not override an existing position on its date alone/i.test(text(r3)) && !/\brecorded a correction\b/i.test(text(r3)), text(r3).split("\n")[0]);
     check("the position is HELD (step still confirmed)", (await markCount(nodeB1, "searches_ordered")) === 1);
     const d3 = await currentDecision(nodeB1, "chain_step:searches_ordered");
     check("a conflict_unresolved decision was recorded (annotation, latest row)", d3?.basisKind === "conflict_unresolved" && d3?.decidedState === "done", JSON.stringify(d3));
@@ -339,6 +342,9 @@ async function main(): Promise<void> {
     check("held conflict carries the opaque correction + superseded handles the resolution tool takes back", ucHeld?.correctionRef === "om-A1-correct" && ucHeld?.supersededRef === "om-A1-searches");
     const dlHeld = nvHeld?.decisionLog.find((d) => /buyer signed/i.test(d.step));
     check("decision trail reconstructs original confirmation -> held correction, in order", (dlHeld?.trail.length ?? 0) >= 2 && dlHeld!.trail[0].applied === true && dlHeld!.trail[dlHeld!.trail.length - 1].applied === false && /held/i.test(dlHeld!.trail[dlHeld!.trail.length - 1].basis) && dlHeld!.current === "confirmed");
+    // obs #6/#7: the trail exposes DISTINCT, full-precision times (recorded vs received), not day-level.
+    const t0 = dlHeld!.trail[0];
+    check("trail exposes full-precision recordedAt + distinct receivedAt (not day-level)", /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(t0.recordedAt) && !!t0.receivedAt && /T\d{2}:\d{2}:\d{2}/.test(String(t0.receivedAt)), `recordedAt=${t0.recordedAt} receivedAt=${t0.receivedAt}`);
 
     // Invalid supersession (different source: a buyer email) is refused at preview.
     const badPrev = await previewResolutionA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: STEP, done: false, correspondenceRef: "om-A1-correct", supersedesRef: "om-A1-stale" }).catch(() => null);
@@ -382,6 +388,8 @@ async function main(): Promise<void> {
     await admin.query(`UPDATE "McpApproval" SET status='approved', confirmed_at=now(), confirmed_by_user_id=$2 WHERE id=$1`, [ref, FIC.userADirector]);
     const done = await confirmResolutionA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: STEP, done: false, correspondenceRef: "om-A1-correct", supersedesRef: "om-A1-searches", approvalRef: ref });
     check("approved resolution APPLIES (position now not-confirmed)", /Resolved the held conflict/i.test(text(done)) && (await markCount(nodeA1, STEPKEY)) === 0);
+    // obs #8: success response is self-describing (position + N of 9 steps) with a consistent payload.
+    check("resolution response is self-describing (position + steps meaning + alreadyApplied:false)", /not confirmed on your side/i.test(text(done)) && /\d+ of 9 steps confirmed/i.test(text(done)) && /"alreadyApplied":\s*false/.test(text(done)) && /"confirmedStepsOnNode"/.test(text(done)), text(done).split("\n")[0]);
     check("a 'reapplication' decision was appended (not a new evidence row)", (await reappCount()) === 1 && (await evBefore()) === heldEvidence1);
     // READ-BACK after resolution: a fresh conversation now sees NO outstanding conflict and the corrected
     // position + full decision sequence (original -> held -> authorised resolution).
@@ -392,6 +400,8 @@ async function main(): Promise<void> {
     // Replay the same resolution -> no-op, no second decision/evidence.
     const replay = await confirmResolutionA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: STEP, done: false, correspondenceRef: "om-A1-correct", supersedesRef: "om-A1-searches", approvalRef: ref });
     check("replay of a resolved correction is a no-op (no duplicate decision or evidence)", /already applied/i.test(text(replay)) && (await reappCount()) === 1 && (await evBefore()) === heldEvidence1);
+    // obs #8: the replay response carries the SAME descriptive current-state shape as success.
+    check("replay response is consistent + self-describing (alreadyApplied:true + position + steps)", /"alreadyApplied":\s*true/.test(text(replay)) && /not confirmed on your side/i.test(text(replay)) && /\d+ of 9 steps confirmed/i.test(text(replay)) && /"confirmedStepsOnNode"/.test(text(replay)), text(replay).split("\n")[0]);
     void badPrev;
 
     say("\n=== Decision-log security (doc 31 v2) — server-derived actor+sideKey, isolation, scope, atomic ===");

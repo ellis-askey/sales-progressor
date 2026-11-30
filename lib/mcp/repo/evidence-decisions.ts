@@ -106,7 +106,9 @@ export interface DecisionHistoryRow {
   reason: string | null;
   approvalRef: string | null;
   prevDecisionId: string | null;
-  createdAt: Date;
+  createdAt: Date;          // DECISION time (when WE recorded the decision) — never ranks authority
+  sourceReceivedAt: Date | null; // when the grounding email was RECEIVED (distinct from decision time)
+  sourceEventAt: Date | null;    // the business EVENT date the email asserts, if captured (distinct again)
 }
 
 // Read the full decision history for a set of chain-link targets within ONE private scope. Runs on the
@@ -117,12 +119,21 @@ export interface DecisionHistoryRow {
 export async function readChainDecisionHistory(tx: Tx, sideKey: string, targetIds: string[]): Promise<DecisionHistoryRow[]> {
   if (!targetIds.length) return [];
   if (!(await decisionsActive(tx))) return [];
+  // LEFT JOIN the grounding evidence snapshot (same for every row of a correspondenceKey) so the
+  // read-back can present RECEIVED time + EVENT date distinctly from the DECISION (recorded) time —
+  // none of which ranks authority (EC-03/12/13, obs #6).
   return tx.$queryRaw<DecisionHistoryRow[]>`
-    SELECT id, "positionKey", "positionFamily", "targetId", seq, "decidedState", "basisKind",
-           "basisCorrespondenceKey", "actorUserId", reason, "approvalRef", "prevDecisionId", "createdAt"
-    FROM "EvidencePositionDecision"
-    WHERE "targetKind" = 'chain_link' AND "sideKey" = ${sideKey} AND "targetId" = ANY(${targetIds})
-    ORDER BY "targetId", "positionFamily", seq ASC`;
+    SELECT epd.id, epd."positionKey", epd."positionFamily", epd."targetId", epd.seq, epd."decidedState",
+           epd."basisKind", epd."basisCorrespondenceKey", epd."actorUserId", epd.reason, epd."approvalRef",
+           epd."prevDecisionId", epd."createdAt",
+           ev."sourceReceivedAt", ev."sourceEventAt"
+    FROM "EvidencePositionDecision" epd
+    LEFT JOIN LATERAL (
+      SELECT ca."sourceReceivedAt", ca."sourceEventAt" FROM "CorrespondenceAction" ca
+      WHERE ca."correspondenceKey" = epd."basisCorrespondenceKey" LIMIT 1
+    ) ev ON epd."basisCorrespondenceKey" IS NOT NULL
+    WHERE epd."targetKind" = 'chain_link' AND epd."sideKey" = ${sideKey} AND epd."targetId" = ANY(${targetIds})
+    ORDER BY epd."targetId", epd."positionFamily", epd.seq ASC`;
 }
 
 export interface DecisionInput {
@@ -204,11 +215,12 @@ export async function decideEvidenceTransition(
   // An explicit, validated (same-source, validated upstream) correction supersedes a prior evidence
   // decision or an unresolved conflict. Everything else is a contradiction decided by a human.
   if (args.isExplicitCorrection) return { outcome: "apply" };
-  // A contradiction without an explicit correction does NOT change the position on chronology alone
-  // (dates order, they do not rank reliability). Surface it.
-  const olderNote = args.incomingReceivedAt && current.createdAt && args.incomingReceivedAt < current.createdAt
-    ? " This email is also older than the current position." : "";
-  return { outcome: "conflict", message: `This contradicts the current position "${label(current.decidedState)}" set by other correspondence.${olderNote} Left unchanged; resolve it yourself if this should take precedence.` };
+  // A contradiction without an explicit, validated same-source correction does NOT change the position.
+  // Authority is never decided by timing: a later OR earlier email does not override an existing
+  // position on its date alone (received time, event time and recorded time are distinct, and none of
+  // them ranks reliability). It is surfaced as an unresolved contradiction for a person to decide — and
+  // it is NOT labelled a "correction" unless it has been validated as one. (EC-03/12/13, obs #5/#6.)
+  return { outcome: "conflict", message: `This contradicts the current recorded position "${label(current.decidedState)}", set by earlier correspondence. It has NOT been applied: a contradicting email does not override an existing position on its date alone. Left unchanged as an unresolved contradiction for you to resolve if it should take precedence.` };
 }
 
 function label(state: string): string { return state === "done" || state === "confirmed" ? "confirmed" : state === "undone" || state === "reversed" ? "not confirmed" : state; }

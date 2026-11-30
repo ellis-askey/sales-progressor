@@ -415,9 +415,18 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
           return consumeApprovalOnTx(tx, { ref: String(a.approvalRef), expected: binding, idempotencyKey: `resolve:${a.nodeRef}:${key}:${corr.correspondenceKey}`, actorUserId: actor.userId }, async (t) =>
             resolveChainConflictSvc(act, { linkId: String(a.nodeRef), stepKey: key, done: Boolean(a.done), source: evidenceSourceName(corr), correctionKey: corr.correspondenceKey, prevDecisionId: current?.id ?? null, approvalRef: String(a.approvalRef), auditCorrelationId: correlationId, sideKey }, t));
         });
-        if ("replay" in res) return { note: `That resolution was already applied, nothing changed. ${attributionLine(corr)}` };
-        const readyNote = res.result.steps.length === CHECK_IN_STEPS.length ? " All nine steps are now confirmed; this node reads as ready to exchange." : "";
-        return { note: `Resolved the held conflict on "${a.step}": now ${a.done ? "confirmed" : "not confirmed"} on your side.${readyNote} ${attributionLine(corr)}`, payload: { resolved: true, steps: res.result.steps.length } };
+        // Consistent, self-describing current-state for BOTH outcomes (obs #8): position + how many of
+        // the nine steps are now confirmed on this node, and whether this call applied it or it was
+        // already applied. "steps" is spelled out so 0 is never ambiguous.
+        const position = a.done ? "confirmed" : "not confirmed";
+        const total = CHECK_IN_STEPS.length;
+        if ("replay" in res) {
+          const confirmedOnNode = await prisma.chainNodeStepMark.count({ where: { chainLinkId: String(a.nodeRef), sideKey } });
+          return { note: `That resolution was already applied earlier, so nothing changed. The step "${a.step}" is ${position} on your side, and this node has ${confirmedOnNode} of ${total} steps confirmed. ${attributionLine(corr)}`, payload: { resolved: true, alreadyApplied: true, currentPosition: position, confirmedStepsOnNode: confirmedOnNode, stepsNote: `confirmedStepsOnNode = how many of the ${total} check-in steps are confirmed on this node` } };
+        }
+        const confirmedOnNode = res.result.steps.length;
+        const readyNote = confirmedOnNode === total ? " All nine steps are now confirmed; this node reads as ready to exchange." : "";
+        return { note: `Resolved the held conflict on "${a.step}": it is now ${position} on your side. This node now has ${confirmedOnNode} of ${total} steps confirmed.${readyNote} ${attributionLine(corr)}`, payload: { resolved: true, alreadyApplied: false, currentPosition: position, confirmedStepsOnNode: confirmedOnNode, stepsNote: `confirmedStepsOnNode = how many of the ${total} check-in steps are confirmed on this node` } };
       }),
   );
 }
