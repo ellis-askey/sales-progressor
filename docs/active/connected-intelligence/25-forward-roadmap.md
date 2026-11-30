@@ -112,6 +112,28 @@ staging-only today); secret configuration on prod (`MCP_TOKEN_SECRET`, `MCP_DATA
 delivery policy); kill-switch + revocation + rollback drill; and the production send policy
 decision (staging stays intercept throughout). These are acceptance conditions for Phase 6.
 
+### 9a. MCP privacy & data-protection release gate (founder-recorded 2026-11-30; FUTURE gate — do not interrupt current dev)
+
+A formal pre-production gate; **not** an instruction to build privacy functionality now. Before any production
+promotion the following must be completed and signed off:
+1. **PII inventory** — a complete inventory of personal information exposed by EVERY MCP capability (each tool's
+   returned fields + written fields), per data subject (client/seller/buyer/solicitor/agent/staff).
+2. **Data minimisation** — review each capability for unnecessary field exposure; justify or remove.
+3. **Sensitive free-text** — assess sensitive information inside correspondence bodies + free-text notes surfaced
+   by the read tools (special-category risk, third-party data).
+4. **Commercial AI account requirements** — whether a paid/commercial AI account (data not used for training) is
+   required for connecting agencies, and whether that can be technically ENFORCED at connection time.
+5. **Provider-side** — the connected AI provider's retention, model-training use, and international data transfers
+   for data sent over MCP.
+6. **Controller/processor/sub-processor** — map TSP (and agencies) as controller/processor and the AI provider as
+   sub-processor; responsibilities + required terms.
+7. **Agency-level controls + revocation** — per-agency enablement, scope limits, and revocation (verify the
+   existing `mcpEnabled`/grant-revocation controls meet the requirement).
+8. **MCP-specific DPIA + contractual review** — an updated DPIA for the MCP data flow and a contract/DPA review
+   with the AI provider.
+
+Owner: founder + DPO. Blocks production promotion; does not block staging Phase 0.
+
 ## 10. Vercel staging alias — investigation (read-only; no infra change)
 
 **Observed:** the `-git-staging-` alias was pinned to a deployment ~45 days old and did NOT

@@ -59,29 +59,37 @@ wrongly still confirmed; 16 evidence rows; all 16 chain correlationIds have atte
 rows (chain path audits correctly — the §14 dangle was milestone-only); 0 unintended outbound; dedup no-op left
 created==updated (no freshness mutation).
 
+EC references below follow the original consolidated-finding groups exactly: **§2 read-back = EC-01, EC-04,
+EC-08, EC-11, EC-16**; **§3 conflict visibility = EC-02, EC-09, EC-14**; **§4 attribution & activity = EC-05,
+EC-06, EC-07, EC-10**; **§5 response accuracy = EC-03, EC-12, EC-13**; **§6 controlled reapplication = EC-15**.
+
 **Root causes (established from the records):**
-- **EC-15 (blocker):** `recordChainEvidenceAtomic` conflates evidence-dedup with decision-dedup — resubmitting the
-  same correction email for the same action rolls the whole tx back (incl. the resolving decision); 3 Dedup Lane
-  has exactly one executed `…:undone` row and NO seq3 resolving decision.
-- **EC-05/06:** manual confirm fell back to the stub agency as the information source.
-- **EC-07:** evidence-backed corrections used the bare manual un-tick line, dropping the source.
-- **Blocked/held attempts** recorded no decision → not discoverable in read-back.
-- **EC-10 / activity parity:** chain-step changes live in `ChainLinkEntry` only (no sale-activity mirror) — to be
-  reconciled against native TSP behaviour.
+- **§6 / EC-15 (blocker):** `recordChainEvidenceAtomic` conflates evidence-dedup with decision-dedup — resubmitting
+  the same correction email for the same action rolls the whole tx back (incl. the resolving decision); 3 Dedup
+  Lane has exactly one executed `…:undone` row and NO seq3 resolving decision.
+- **§4 attribution (EC-05/06/07 group):** manual confirm fell back to the stub agency as the information source;
+  evidence-backed corrections used the bare manual un-tick line, dropping the source.
+- **§4 activity + inbound direction (EC-10 group):** chain-step changes live in `ChainLinkEntry` only (no
+  sale-activity mirror), and inbound sender/recipient labelling — to be reconciled against native TSP behaviour.
+- **§2/§3 enabler:** blocked/held attempts recorded no decision → not discoverable in the read-back / conflict
+  surfaces.
 
 **Remediated + verified (this slice; `mcp:corr-action-verify` ALL PASS):**
-- EC-05/06: manual confirm now reads "{who} confirmed that …" (no agency substituted as source).
-- EC-07: evidence correction now reads "{who} recorded a correction from {source}: … is no longer confirmed."
-- Held contradictions AND manual-blocked attempts are now recorded as `conflict_unresolved` ANNOTATIONS
-  (discoverable in read-back) that NEVER become authoritative — `readCurrentDecision` returns the latest APPLIED
-  decision (evidence/manual/reapplication), so manual-protection + the cross-check are preserved. New negative-path
-  coverage asserts the authoritative decision is unchanged by an annotation.
+- **§4 attribution (EC-05/06/07):** manual confirm now reads "{who} confirmed that …" (no agency substituted as
+  source); an evidence-backed correction reads "{who} recorded a correction from {source}: … is no longer
+  confirmed."
+- **§2/§3 enabler:** held contradictions AND manual-blocked attempts are now recorded as `conflict_unresolved`
+  ANNOTATIONS (discoverable) that NEVER become authoritative — `readCurrentDecision` returns the latest APPLIED
+  decision (evidence/manual/reapplication), so manual-protection + the cross-check are preserved. Negative-path
+  coverage asserts the authoritative decision is unchanged by an annotation. (The read-back/conflict TOOLS that
+  surface these to the user are §2/§3, still to build.)
 
-**Still outstanding (next slices, root-caused, not yet built):** EC-15 controlled reapplication (approval-bound,
-separates evidence-dedup from decision-dedup — the release blocker); authoritative evidence/decision read-back
-(EC-01/04/08/11/16); conflict visibility + resolution lifecycle (EC-02/09/14); response accuracy + chronology
-(EC-03/12/13); inbound sender/recipient direction + sale-activity parity (EC-10); and the remaining canonical
-decision paths (chain readiness, milestone confirm/reverse/not-required, portal, automated).
+**Still outstanding (next slices, root-caused, not yet built):** §6/EC-15 controlled reapplication (approval-bound;
+separates evidence-dedup from decision-dedup — the release blocker); §2 authoritative evidence/decision read-back
+(EC-01, EC-04, EC-08, EC-11, EC-16); §3 conflict visibility + resolution lifecycle (EC-02, EC-09, EC-14); §5
+response accuracy + chronology (EC-03, EC-12, EC-13); §4 remaining (EC-10 — sale-activity parity + inbound
+sender/recipient direction); and the remaining canonical decision paths (chain readiness, milestone
+confirm/reverse/not-required, portal, automated).
 
 ## What this programme will cover at full Phase-0 completion
 R2 remainder (property search, current-state duplicate responses, human-readable outputs, permission
