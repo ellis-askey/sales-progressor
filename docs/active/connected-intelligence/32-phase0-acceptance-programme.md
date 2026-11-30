@@ -108,13 +108,38 @@ the corrected position via authorised resolution (ALL PASS; `mcp:canonical-verif
 
 **Batch 2 native blocker — confirm-action HTTP 500 on chain-resolution approvals (fixed, commit `d18dfa95`, deployed + verified over real HTTP):** the approval page 500'd for a `resolve_chain_conflict` approval. Root cause (confirmed read-only against staging: approval `54edfd16` was `proposed`/unconsumed, bound to the right actor, `display` with `has_rows=false`): `preview_chain_resolution` stored a bespoke `display` without a `rows[]` array, but the shared confirm page renders every approval via `display.rows.map(...)` → `undefined.map` → SSR throw → 500 (after the session check, so the bound user saw 500 while a session-less browser saw a redirect). Milestone + email approvals were unaffected. Fix: the chain resolution now builds the canonical `{propertyAddress, heading, rows[], body}`; `reviewPage` hardened to render a graceful notice for any missing/non-array `rows` or null display; `kind` union widened. Verified beyond build/tests: (a) the real minted approval rendered through the exact confirm-page functions for the pending review page + every terminal state (harness); (b) real HTTP against staging — invalid→404 page, approved/rejected/executed/expired→200 outcome pages, pending→302 login, **none 500**; (c) real **authenticated** HTTP render (disposable user + minted NextAuth session, never the tester's) — the review page returns 200 and the old broken shape now renders gracefully. No resolution approved/executed; 3 Dedup Lane untouched; the tester's expired approval now renders the graceful "expired" page.
 
-**Still outstanding (next slices, root-caused, not yet built):** §5 response accuracy + chronology (EC-03, EC-12,
-EC-13 — incl. the held-conflict "older than the current position" phrasing, which compares the email received-at to
-the decision recording timestamp rather than to the superseded evidence); §4 remaining (EC-10 — sale-activity parity
-for chain-step changes + inbound sender/recipient direction); and the remaining canonical decision paths (chain
-readiness, milestone confirm/reverse/not-required, portal, automated). Separately tracked in doc 29 Part 11 (NOT lost
-in this exercise): R3 approval-page redesign and R4 authentication / session / refresh-token / revocation / scoped
-approval discovery.
+## Combined evidence-lifecycle native acceptance — COMPLETE (functionally passed + independently DB-verified, 2026-11-30)
+
+All eight steps passed natively across four batches (Batch 1 fresh-conversation discovery/reconstruction; Batch 2 controlled resolution of 3 Dedup Lane's held searches-ordered correction after the `d18dfa95` approval-page fix, approval `0e665ce6` independently approved in TSP + executed once; Batch 3 replay → safely skipped, "already applied"; Batch 4 a second fresh conversation reconstructed the corrected position + excluded 3 Dedup Lane from outstanding contradictions).
+
+**Independent read-only DB verification (ALL PASS)** against the persisted staging records:
+- 1 Evidence Walk (`chrono-test-anchor-link`): 0/9, unchanged. 2 Decision Row (`chrono-test-node`): 6/9, 10 chase-log entries, 3 unresolved conflicts (enquiries_satisfied, searches_ordered, searches_received). 3 Dedup Lane (`chrono-test-node2`): 0/9, searches_ordered no mark, 0 unresolved conflicts, exactly 2 chase-log entries.
+- 3 Dedup Lane searches_ordered decision history = EXACTLY 3: seq1 evidence→done (`chrono-s10-order`, 16:55:13), seq2 conflict_unresolved held (`chrono-s10-correct`, 16:55:20), seq3 reapplication→undone (19:22:12) binding approval `0e665ce6` + `prevDecisionId` = seq2's id + the correction ref. Timestamps strictly increasing.
+- Approval `0e665ce6`: `executed`, confirmed 19:21:53 / executed 19:22:12, action `resolve_chain_conflict`, actor = Emily, `confirmed_by` == bound actor, `state_version` == the held seq2 decision id it superseded. All decisions carry actor = Emily + `agency:cmpehuy…ns1k` sideKey + an audit correlation id.
+- Replay changed nothing: exactly 1 reapplication, correction's `:undone` evidence row still single, `executed_at` == seq3 `createdAt` (single execution), no milestone changes, no outbound comms.
+
+Subject to this verification, the combined evidence lifecycle is **functionally complete**.
+
+## Consolidated native observations (retained inside Phase 0 remediation; NOT a new project)
+
+1. Historical evidence ledger rows describe held/blocked mutations with `status='executed'` — that means the evidence-RECORDING op executed, never that the business mutation succeeded. Outcome must be read from the DECISION, not the ledger status. *(Slice B — accurate outcome interpretation; preserve history.)*
+2. The blocked contracts-issued reversal on 2 Decision Row — **classified (raw-evidence):** the step has only `seq1 manual→done`; a CorrespondenceAction `contracts_issued:undone` (`chrono-s6-sol`, status `executed`) exists but **no `conflict_unresolved` decision**. The live code DOES record blocked-manual attempts as annotations (harness-proven), so this is a **fixture/historical representation limitation, not a live defect**. No historical decision fabricated.
+3. Chain attention summaries should surface unresolved evidence contradictions, kept DISTINCT from the shared-status `conflict` field. *(Slice B.)*
+4. A progressor needs a sanctioned way to resolve a contradiction by RETAINING the current authoritative position (not only applying a reversal), within the existing approval safeguards. *(Slice C.)*
+5. **DONE (`59b3b0e7`)** — a contradicting email is not called a "correction" / described as superseding before that relationship is validated.
+6. **DONE (`59b3b0e7`)** — chronology wording: the held-contradiction message no longer ranks by date; received/event/recorded times are distinct and none ranks authority.
+7. **DONE (`59b3b0e7`)** — read-back exposes full-precision decision (recorded) + received + event timestamps, and chase-log recordedAt (was day-level).
+8. **DONE (`59b3b0e7`)** — `confirm_chain_resolution` returns a consistent, self-describing current-state payload for BOTH success and replay (position + N-of-9 steps with an explicit meaning + `alreadyApplied`).
+9. Expose the independently-approved nature + correspondence relationship of a resolution through authoritative history. *(Slice B/C.)*
+10. R3 approval page: show both original + correcting correspondence (subjects, received dates, source identities) + evidence inspection; distinguish approval from execution; identify staging. *(R3.)*
+11. **DONE (`59b3b0e7`)** — distinguish absence of recorded supporting evidence from absence of any legitimate information (e.g. a phone call) in the surfaced wording.
+12. Distinguish correspondence-backed decisions a progressor explicitly requested from genuinely automated actions. *(carried into the canonical-path slices.)*
+13. Distinguish shared connected-chain structure from agency-private placeholder chain intel in read-back. *(Slice B.)*
+14. Synthetic future correspondence dates are a known fixture limitation — future fixtures use realistic PAST dates; existing acceptance history unaltered.
+
+**§5 response + chronology accuracy (EC-03/12/13) — DONE, committed `59b3b0e7`:** de-ranked the held-contradiction wording (no date-based authority; distinct received/event/recorded times); read-back now exposes full-precision distinct timestamps; `confirm_chain_resolution` gives a consistent self-describing payload for success + replay; contradictions are not pre-labelled "corrections". Verified: `mcp:corr-action-verify` + `mcp:canonical-verify` ALL PASS; tsc clean.
+
+**Still outstanding (next slices, root-caused):** Slice B read-back refinements (obs #1/#3/#9/#13); Slice C retain-current-position resolution (obs #4); §4 EC-10 (sale-activity parity for chain-step changes + inbound sender/recipient direction); remaining canonical decision paths (chain readiness, milestone confirm/reverse/not-required, portal, automated); R3 approval-page redesign (obs #10); R4 authentication / session / refresh-token / revocation / scoped approval discovery. The MCP privacy + data-protection pre-production release gate (doc 25 §9a) remains retained.
 
 ## What this programme will cover at full Phase-0 completion
 R2 remainder (property search, current-state duplicate responses, human-readable outputs, permission
