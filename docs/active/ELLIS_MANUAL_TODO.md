@@ -8,6 +8,26 @@ Last updated: 2026-11-29
 
 ---
 
+## Moved 4 in-house Boardwalk files to Moves By Wright (2026-11-30)
+
+Completing the 20-sale Boardwalk→MbW batch (16 were already with MbW). These 4 were
+live, progressed in-house by Laura/Ruby; founder-approved to outsource them to Annalise
+in their current state. Direct prod update (transactional, verified), mirroring the 16
+— NOT the app's outsource button (which would have stamped the £5 immediately).
+
+Per file: tagged to Moves By Wright, serviceType=outsourced, progressedBy=progressor,
+outsourcedAt=now, **unassigned** (lands in Annalise's needs-assigning hub to claim),
+isMigrated=true (so the £5 bills at exchange, folding into the deferred-to-Jan batch),
+chaseRuleSnapshot copied from an existing MbW→Boardwalk file, CM (agentUserId) untouched,
+no £5 stamped. Laura/Ruby no longer see these 4 (by design).
+
+- 206 Butlers Walk BS5 8DA (CM Ester) · 9 The Beeches BS4 4ES (CM Holly) · 1 Green Oak
+  Crescent BS5 6FB (CM Ester) · 40 Charlton Road BS15 1HB (CM Charlie Jackson).
+- [ ] Minor tidy-up (optional): stray half-created DRAFT duplicates of Green Oak Crescent
+  and Charlton Road exist (left untouched — not live).
+
+---
+
 ## Prod schema drift from MCP work — agent demo + bell broken (2026-11-30)
 
 The agent-demo launcher showed "the demo is warming up" and the agent bell was
