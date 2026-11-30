@@ -529,3 +529,114 @@ implement yet — hold for the consolidated remediation pass:**
    recording for verifiability.
 
 Preserved for the consolidated remediation pass; none implemented.
+
+### Batch 3 — final native acceptance (milestone evidence-binding + full suite, 2026-11-30, all PASSED)
+
+All seven acceptance areas passed (discovery/interpretation, evidence on the approval, refusal before approval,
+refusal to omit the approved ref, refusal to substitute a different ref before consuming the approval, successful
+execution citing the originally approved evidence, persisted confirmation + structured attribution, duplicate
+prevention). These refinements surfaced alongside; **do NOT implement yet — hold for the consolidated pass:**
+
+1. **Preview should explicitly echo the supporting correspondence** — `preview_milestone_confirmation` binds the
+   `correspondenceRef` into the approval payload hash, but the preview text should visibly restate WHICH email is
+   being bound (sender / subject / received date) so the human approving sees the evidence, not just the milestone.
+2. **Approval mismatch errors should name the changed field where safe** — when a confirm is refused because the
+   payload hash no longer matches (e.g. a substituted `correspondenceRef`), the refusal should say *what* changed
+   (the evidence reference) rather than a generic "approval no longer valid", provided naming it leaks nothing.
+3. **Chase-cancellation reporting must distinguish cancelled tasks from historical chases sent** — the confirm
+   cancels the open `ChaseTask` (verified: status→cancelled) but the reporting conflates "this open chase was
+   cancelled" with "N chases were historically sent"; separate the two in the tool response.
+4. **Sale-overview latest activity must reflect the milestone confirmation** — `get_sale_activity` / overview
+   latest-activity should surface the just-confirmed milestone, subject to canonical native behaviour (the
+   internal `cc_events` effect writes the activity row; confirm the read surfaces it promptly and correctly).
+5. **Held notification outcomes need greater visibility** — the `client_notification` effect is correctly `held`
+   (delivery intercepted) but this outcome is not clearly surfaced to the user; a confirm response / read tool
+   should state that the client email was prepared-but-held, so "held" is never mistaken for "sent" or "skipped".
+6. **Consumed-approval replay must be independently tested after a milestone reversal** — add explicit coverage:
+   after a milestone is confirmed (approval consumed) then reversed/un-confirmed, re-submitting the SAME consumed
+   approval must be refused; verify the consumed approval cannot be replayed to re-execute.
+7. **Invalid / inaccessible / inappropriate correspondence refs need explicit negative coverage** — add tests for
+   a `correspondenceRef` that (a) does not exist, (b) exists but is out of the actor's scope, (c) exists in scope
+   but is not inbound / not plausibly evidence; each must refuse cleanly without minting an approval or a ledger row.
+8. **Chain-readiness evidence deduplication needs explicit coverage** — `confirm_chain_ready` (`chain_ready:on|off`)
+   evidence-dedup has automated coverage but no dedicated native test; add one to match the `set_chain_progress`
+   and `log_chain_update` evidence paths already exercised.
+9. **Approval-page evidence presentation belongs in the canonical approval-page redesign** — the evidence block
+   (sender / subject / received) added to the milestone approval display should be folded into the existing
+   canonical approval-page redesign workstream, not styled ad hoc here.
+10. **Professional intelligence must distinguish three distinct dates** — scheduled EVENT date (e.g. valuation
+    4 Dec), CONFIRMATION date (when we recorded it, 30 Nov), and evidence RECEIPT date (when the email arrived)
+    are three different things; tool responses and any derived intelligence must never collapse them. (Verified
+    in persistence: `eventDate` 2026-12-04 is correctly distinct from `completedAt` 2026-11-30.)
+
+**Chronology safeguard (founder direction, 2026-11-30):** Batch-2 items 1 + 2 (out-of-order evidence overwrite /
+dedup then blocking restoration) are to be treated as a **functional safeguard question, not cosmetic**. The
+remediation must add received-date / ordering awareness so an older email cannot silently overwrite a state a
+newer email corrected — **without weakening durable duplicate prevention** (the partial-unique `WHERE
+status='executed'` stays). Ordering + how a legitimate correcting re-application is permitted is one design
+question to solve together.
+
+## 14. Independent persistence verification of native acceptance (2026-11-30) — PASS
+
+Read-only verification against the **staging** database (`etidawkbqctarmsdjoxp`, via `DIRECT_URL`, SELECT-only
+session) — independent of the native tool responses, per founder instruction. All acceptance criteria confirmed
+at the row level.
+
+**5 Anchor Mews (link `cmw5l97t4002n11kqrbf58uui`, "[Chain Showcase]" chain `cmw5l97hs002f11kqswon4m4j`,
+Hartwell & Partners `cmpehuy5…`, actor Emily Chen `cmpehuy7s…`):**
+- Three `CorrespondenceAction` rows, exactly matching the original confirmation, the correction, and the private
+  note: `chain_step:searches_ordered:done` (evidence `mcptest_anchor_searches`, "Searches ordered", recv 28 Nov);
+  `chain_step:searches_ordered:undone` (evidence `mcptest_anchor_delayed`, "Correction: searches delayed", recv
+  29 Nov); `chain_entry` (evidence `mcptest_anchor_delayed`, `resultRef`→`ChainLinkEntry cmx2l8f0u…`). All
+  `status=executed`, correct target/actor/agency, `corrId` FK intact, `actionKey` encoding type+state as designed.
+- Each row's `auditCorrelationId` resolves to real `McpIntegrationAudit` rows (attempted+completed pairs).
+- **No duplicate records**: 0 executed-status dedup violations; the repeated "done" attempt did NOT create a
+  second row (durable dedup held — this is Batch-2 items 1/2 behaving as designed).
+- **Historical evidence intact after the authorised manual restoration**: the final un-confirm was a normal chain
+  toggle (new `ChainLinkEntry` "Manual correction (authorised)…"); no ledger row was deleted or mutated.
+- **Private progress restored to 0/9**: `ChainNodeStepMark` count on the link = 0 (of 9 canonical check-in steps).
+- **No freshness/unrelated mutation**: every `CorrespondenceAction.createdAt == updatedAt` (append-only; no post-
+  insert touch); the other three "5 Anchor Mews" seed links (in sibling chains) carry zero evidence rows.
+
+**47 Apsley Road (`cmpxscgly002rxcezs34ue995`, PM6):**
+- PM6 `state=complete`, `completedAt=2026-11-30T01:47:29.496Z`, `completedById=cmpehuy7s…` (Emily Chen). ✓
+- `eventDate=2026-12-04` — distinct from the confirmation date. ✓
+- Exactly one `McpApproval` (any status): `confirm_milestone`, `status=executed`, `executedAt=01:47:29.392Z`
+  (consumed). Exactly one `CorrespondenceAction`: `milestone:PM6:confirmed`, `status=executed`,
+  `correspondenceKey=mcptest_apsley_valuation` (the supporting email), NOT `…_enquiries`. Exactly one PM6
+  `MilestoneCompletion`. ✓
+- **No side effects from the refused attempts**: zero `CorrespondenceAction` rows reference `…_enquiries`
+  anywhere; no rejected/expired approval; no extra completion. Missing-ref, substituted-ref (pre-consume) and
+  unauthorised attempts left no business state. ✓
+- **Canonical downstream correct**: PM6 `ReminderLog` → `status=completed`; PM6 `ChaseTask` → `status=cancelled`;
+  PM11 (mortgage offer received) → `state=available`. ✓
+- **Notifications held, nothing sent externally**: `McpConfirmationEffect` = `cc_events` (status `done`, internal
+  activity log — co-transacted, not external) + `client_notification` (status `held`, "delivery intercepted (MCP
+  delivery mode = intercept)"). Zero new outbound `OutboundMessage` rows since 30 Nov (only the two seeded inbound
+  test emails exist). ✓
+- **No duplicate execution effects**: two distinct effect kinds, `attempts=1` each; unique
+  `(confirmationKey, effectKind)`. ✓
+
+**One discrepancy noted (trail completeness, not a state error):** the milestone `CorrespondenceAction`'s
+`auditCorrelationId` is the synthetic `confirm:<sale>:PM6` (same string as `resultRef`) and does **not** resolve
+to any `McpIntegrationAudit` row — the milestone-confirm path writes no integration-audit entry, whereas the
+chain path writes attempted+completed pairs that its `auditCorrelationId`s resolve to. The milestone's durable
+trail (approval + completion + correspondence-action + confirmation-effect + reminder/chase) is complete and
+consistent; only the `McpIntegrationAudit` cross-reference dangles. Recorded for the consolidated remediation pass
+(fits Batch-3 items 4/5 — audit/activity visibility); **not implemented.**
+
+Verdict: **persistence verification PASSES**; D1–D4 functional acceptance is confirmed at the database level.
+
+## 15. D1–D4 functional acceptance — FORMALLY CONCLUDED (2026-11-30)
+
+With native acceptance tests 0–5 (chain evidence) and the full milestone evidence-binding suite passed, and the
+independent database persistence verification (§14) passing, **D1–D4 (inbound correspondence as evidence) is
+formally concluded as functionally accepted.** The inbound-correspondence intelligence capability is live on
+staging behind the stable endpoint (§12), exercised natively as Emily Chen, and durably persisted with correct
+attribution, binding, dedup, approval-gating and delivery interception.
+
+Carried forward (NOT implemented; for the consolidated remediation pass): all Batch-1, Batch-2 and Batch-3
+observations in §13, the chronology safeguard note, and the §14 audit-correlation discrepancy.
+
+The next workstream — the exhaustive application-wide MCP capability audit (investigation + documentation only) —
+is recorded in **`docs/active/connected-intelligence/28-mcp-capability-audit.md`**.
