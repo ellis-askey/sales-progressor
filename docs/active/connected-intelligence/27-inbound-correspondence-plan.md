@@ -392,26 +392,64 @@ Additive, as designed. Shipped:
   grants are).
 - **Ledger repo** `lib/mcp/repo/canonical-correspondence-action.ts` — `loadEvidenceSource` (re-validates the
   source is an INBOUND email in the actor's scope + captures the durable sender/received/subject snapshot),
-  `claimChainEvidence` + `finaliseChainEvidence` (claim-first for the reversible chain writes), and
-  `insertMilestoneEvidenceInTx` (ATOMIC — written inside the restricted confirm tx).
+  `recordChainEvidenceAtomic` (GENUINELY ATOMIC — see §11), and `insertMilestoneEvidenceInTx` (atomic — written
+  inside the restricted confirm tx).
 - **D3 wiring (optional `correspondenceRef`)** — `log_chain_update` (`chain_entry`), `set_chain_progress`
   (one ledger row **per step**, `chain_step:<step>:<done|undone>`), `confirm_chain_ready`
   (`chain_ready:<on|off>`), and `confirm_milestone` (`milestone:<code>:confirmed`). The non-evidence path of
   every tool is byte-identical to before; the human approval is still the sole authoriser for milestones —
-  correspondence only grounds an action, never widens scope or authorises it.
+  correspondence only grounds an action, never widens scope or authorises it, and the cited email is BOUND into
+  the approval hash so it can't be swapped after approval (§11).
 - **actionKey encodes type + intended STATE** (confirmation 1); **dedup identity**
   `(correspondenceKey, agencyId, targetKind, targetId, actionKey)` on EXECUTED rows only (confirmation 3);
   **correspondenceKey = the OutboundMessage id** string snapshot (confirmation 2); **snapshot nullable +
   retention-swept** (confirmation 4).
 
-**Verification `npm run mcp:corr-action-verify` → 31/31 (ALL D3+D4 CHECKS PASSED)**, eight-scenario matrix
-through the real tool handlers on the restricted role: dedup no-op; multi-property one email; conflicting /
-correcting email (append-only, both rows preserved); a failed attempt never blocks a retry; concurrency
-exactly-once; cross-tenant source substitution refused (A can't even load B's inbound as evidence); cross-chain
-target substitution refused (target gate, claim-first slot freed); embedded malicious instructions returned as
-untrusted data with reading performing no write; the founder's end-to-end example (evidence → linked, applied
-action with the durable snapshot + actor/agency + resultRef); the atomic in-tx milestone ledger + dedup
-rollback; and ledger RLS tenant isolation + fail-closed. Regression: `mcp:persist-verify` still green (the
-RLS addition doesn't disturb approvals/idempotency/audit). No new polling, no parallel store; one additive
-table. **Staging apply (db push + consolidated SQL in Supabase) + native-Claude acceptance remain founder
-out-of-band steps** (doc 23 Part A) — not production.
+**Verification `npm run mcp:corr-action-verify` → ALL D3+D4 CHECKS PASSED**, the eight-scenario matrix through
+the real tool handlers on the restricted role; regression `mcp:canonical-verify` + `mcp:persist-verify` green;
+`tsc` clean. No new polling, no parallel store; one additive table.
+
+---
+
+## 11. Review-pass hardening (2026-11-30) — genuine atomicity + evidence binding + staging applied
+
+Resolves the staging-acceptance feedback.
+
+### Chain atomicity — single interactive transaction (claim-first removed)
+The chain check-in services (`addChainEntrySvc` / `toggleChainStepSvc` / `setChainExchangeReadySvc` +
+`resolveNodeWriteScope`) now take an **injectable db client** (`Prisma.TransactionClient`, default `prisma`), so
+every existing UI caller is byte-for-byte unchanged. `recordChainEvidenceAtomic` runs the canonical chain write
+AND the ledger INSERT in ONE `prisma.$transaction` — both commit or both roll back. This closes every crash
+window raised in review:
+- **termination before/after the action, mid-finalise** — there is no separate claim/finalise; the action and
+  the ledger row are in one transaction, so death at any point rolls back the whole thing (nothing half-done).
+- **DB/network failure during commit** — the transaction aborts; neither the action nor the ledger row persists.
+- **concurrent retry** — the loser conflicts on the partial unique index and its whole transaction rolls back
+  (the action is NOT re-applied); reported as a duplicate no-op.
+- **recovery of abandoned claims** — not applicable: no intermediate claimed state exists.
+Proven by `mcp-corr-action-verify` scenario 4b (a throwing canonical action leaves NO ledger row; a retry then
+succeeds) + the concurrency scenario (exactly one executes).
+
+### Milestone evidence binding
+`correspondenceRef` is hashed into the approval payload at `preview_milestone_confirmation` and re-hashed
+identically at `confirm_milestone`, so `consumeAndExecute`'s payload-hash check rejects a confirm that cites a
+different email (or none, or one when none was bound). Evidence cannot be substituted after human approval.
+Preview refuses to mint an approval bound to evidence the actor can't see and shows the bound evidence on the
+approval page.
+
+### Staging deploy (etidawkbqctarmsdjoxp — NOT production)
+- Code (iter-1 + iter-2) pushed to `origin/staging` (`4c460f64`); `origin/master` untouched.
+- The additive `CorrespondenceAction` (table + 5 indexes + `SetNull` FK + `tsp_mcp` SELECT/INSERT/UPDATE grant +
+  the `mcp_correspondenceaction_rw` parent-correspondence-visible RLS policy + the partial unique index on
+  `status='executed'`) applied to the staging DB in one transaction and verified (17 cols, FK `n`=SetNull,
+  grants `INSERT,SELECT,UPDATE`, RLS on, policy present, partial predicate `WHERE (status = 'executed')`).
+  `tsp_mcp` already existed from earlier slices.
+- **db-push survival PROVEN**: a second `prisma db push` (the exact preview-build operation) leaves the grant,
+  RLS, policy and partial unique index intact — Prisma does not manage grants/RLS and leaves the raw partial
+  index alone. The idempotent apply is available as a re-apply safety net if ever needed.
+
+### Still founder out-of-band (precise)
+- Trigger/confirm the Vercel **preview** build of `origin/staging` serves the new tools, and set
+  `MCP_DATABASE_URL` (the `tsp_mcp` secret) in the preview env so the restricted-role runtime path works.
+- Enable MCP for the founder test account in `/command/mcp` (delivery stays `intercept`).
+- Register the native Claude connector against the staging preview URL and run the acceptance matrix.
