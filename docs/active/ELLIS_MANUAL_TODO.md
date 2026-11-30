@@ -8,6 +8,31 @@ Last updated: 2026-11-29
 
 ---
 
+## Prod schema drift from MCP work — agent demo + bell broken (2026-11-30)
+
+The agent-demo launcher showed "the demo is warming up" and the agent bell was
+erroring. Root cause: the MCP work added `mcpEnabled` (Agency, User, SystemSetting),
+`SystemSetting.mcpDeliveryMode`, and the `McpOAuthClient` / `McpOAuthGrant` tables to
+the Prisma schema and `db push`-ed them to **staging only** — no migration file — so
+prod's `migrate deploy` never created them. The wholesale `staging→master` push then
+shipped the code that expects them, so full-row User/Agency/SystemSetting queries
+failed ("column User.mcpEnabled does not exist").
+
+- [x] **Hotfixed prod (2026-11-30):** added the 4 missing columns directly via SQL
+  (additive, idempotent) — demo + bell restored, no redeploy needed. Migration
+  `20261130130000_add_mcp_enabled_columns` committed (staging, `8aca0049`); it no-ops
+  on the next deploy (IF NOT EXISTS) and keeps history clean.
+- [ ] **MCP workstream: migrate the two OAuth tables to prod** — `McpOAuthClient` and
+  `McpOAuthGrant` are still missing on prod (drifted). They're OAuth/RLS-sensitive and
+  MCP is dark on prod, so they were deliberately left out of the hotfix. Add them with
+  a proper migration **including any RLS** (see lib/mcp/db/canonical-rls.ts) before MCP
+  goes live on prod.
+- [ ] **Process fix:** MCP (and all) schema changes need a **migration file**, not a
+  staging-only `db push` — otherwise prod drifts the moment code ships. Consider a
+  pre-push `prisma migrate diff` check so additive drift can't reach prod silently.
+
+---
+
 ## Marketplace guard for independent client agencies (2026-11-29)
 
 Shipped to the `staging` branch (commit `f2eebff0`), NOT yet pushed to prod. A progression
