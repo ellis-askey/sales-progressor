@@ -58,7 +58,7 @@ export function registerCanonicalCorrespondenceTools(server: McpServer, scope: A
     {
       title: "See the evidence-to-action trail for a sale",
       description:
-        "Show which inbound emails were used as evidence for which recorded actions on a sale — the durable attribution trail (newest first). Each entry says what was done (e.g. a milestone confirmation or a chain check-in), from which email (sender, subject, received time) and when it was recorded. Read-only: this inspects the attribution ledger, it does not change anything. Scoped to your sales; entries whose source email has since been retention-purged are omitted.",
+        "Show which inbound emails were used as evidence for which recorded actions on a sale: the durable attribution trail (newest first). Each entry says what was done (e.g. a milestone confirmation or a chain check-in), from which email (sender, subject, received time) and when it was recorded. Read-only: this inspects the attribution ledger, it does not change anything. Scoped to your sales; entries whose source email has since been retention-purged are omitted.",
       inputSchema: { saleRef: z.string().min(1).describe("The sale id") },
     },
     async (a) => {

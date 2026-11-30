@@ -206,7 +206,7 @@ export function chronologyConflictLine(c: ChronologyConflict, stepLabel: string)
   const fmt = (iso: string | null) => (iso ? `${iso.slice(0, 16).replace("T", " ")} UTC` : "an unrecorded time");
   const est = `newer evidence from ${c.establishedFrom ?? "another email"} (received ${fmt(c.establishedReceivedAt)}) already set "${stepLabel}" to ${c.establishedState === "done" || c.establishedState === "on" ? "confirmed" : "not confirmed"}`;
   const inc = `this email is older (received ${fmt(c.incomingReceivedAt)})`;
-  return `"${stepLabel}": ${est}; ${inc}. Left unchanged to avoid overwriting the newer position — resolve manually if this older email should take precedence.`;
+  return `"${stepLabel}": ${est}; ${inc}. Left unchanged to avoid overwriting the newer position; resolve manually if this older email should take precedence.`;
 }
 
 export interface ChainEvidenceInput {
