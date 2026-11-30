@@ -67,14 +67,28 @@ const CONFIRMATION_CLAUSE: Record<string, string> = {
   buyer_signed_returned: "the buyer has signed and returned their contract",
 };
 
+// `source` is the information SOURCE when one is genuinely known: the solicitor/sender on an
+// evidence-backed confirmation, or a chain neighbour's agency when that agency told us. When NO source
+// was supplied (an ordinary manual confirm), the line reads "{who} confirmed that {clause}" — the
+// recording actor is NOT the information source, and the estate agency is NEVER substituted as the
+// source merely because no correspondence was supplied (EC-05/06).
 export function checkInConfirmationLine(
   stepKey: string,
   confirmerName: string,
-  agencyName: string | null,
+  source: string | null,
 ): string {
   const clause = CONFIRMATION_CLAUSE[stepKey] ?? checkInStepLabel(stepKey)?.toLowerCase() ?? stepKey;
-  const from = agencyName ? ` from ${agencyName}` : "";
-  return `${confirmerName} received confirmation${from} that ${clause}.`;
+  return source
+    ? `${confirmerName} received confirmation from ${source} that ${clause}.`
+    : `${confirmerName} confirmed that ${clause}.`;
+}
+
+// The line for an EVIDENCE-backed correction that un-confirms a step: names the correcting source
+// (the solicitor/sender), distinct from a bare manual un-tick (EC-07). e.g. "Emily Chen recorded a
+// correction from Teston Law: searches ordered is no longer confirmed."
+export function checkInCorrectionLine(stepKey: string, confirmerName: string, source: string): string {
+  const clause = UNCONFIRMATION_CLAUSE[stepKey] ?? checkInStepLabel(stepKey)?.toLowerCase() ?? stepKey;
+  return `${confirmerName} recorded a correction from ${source}: ${clause} is no longer confirmed.`;
 }
 
 // The single line a bulk "Confirm ready" logs (critique #297). Same shape as the
@@ -82,10 +96,11 @@ export function checkInConfirmationLine(
 // confirmation from {agency} that their sale is ready to exchange."
 export function checkInReadyConfirmationLine(
   confirmerName: string,
-  agencyName: string | null,
+  source: string | null,
 ): string {
-  const from = agencyName ? ` from ${agencyName}` : "";
-  return `${confirmerName} received confirmation${from} that their sale is ready to exchange.`;
+  return source
+    ? `${confirmerName} received confirmation from ${source} that their sale is ready to exchange.`
+    : `${confirmerName} confirmed that their sale is ready to exchange.`;
 }
 
 // Per-step noun phrase for the UN-tick line (one per step, mirrors

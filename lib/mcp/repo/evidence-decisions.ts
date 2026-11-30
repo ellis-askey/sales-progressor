@@ -78,11 +78,14 @@ export function positionKeyOf(scopeKey: string, targetKind: string, targetId: st
   return createHash("sha256").update(`${scopeKey}|${targetKind}|${targetId}|${positionFamily}`).digest("hex");
 }
 
-// The current authoritative decision for a position = the row with the greatest seq.
+// The current AUTHORITATIVE decision for a position = the greatest-seq row that actually APPLIED a
+// position (evidence | manual | reapplication). conflict_unresolved rows are append-only ANNOTATIONS of
+// a held contradiction / blocked attempt — they are recorded for read-back but must NEVER become the
+// authoritative decision, or they would clobber the manual-protection + cross-check signals.
 export async function readCurrentDecision(tx: Tx, positionKey: string): Promise<DecisionRow | null> {
   const rows = await tx.$queryRaw<DecisionRow[]>`
     SELECT id, "positionKey", seq, "decidedState", "basisKind", "basisCorrespondenceKey", "actorUserId", "createdAt"
-    FROM "EvidencePositionDecision" WHERE "positionKey" = ${positionKey}
+    FROM "EvidencePositionDecision" WHERE "positionKey" = ${positionKey} AND "basisKind" <> 'conflict_unresolved'
     ORDER BY seq DESC LIMIT 1`;
   return rows[0] ?? null;
 }

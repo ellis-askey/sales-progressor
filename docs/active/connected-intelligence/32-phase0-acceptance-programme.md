@@ -49,6 +49,40 @@ acceptance evidence is untouched) with inbound test emails crafted for each scen
 or historical record is modified** to create them (per the founder's instruction). Scenarios 3, 4 (and the full
 form of 6) are gated on the schema approval / Phase-4 reverse tooling and will be added when those land.
 
+## Consolidated remediation — independent DB verification + progress (2026-11-30)
+
+**Independent DB verification (read-only) of the 10 native scenarios — native observations CONFIRMED:**
+1 Evidence Walk 0/9 (0 marks/0 decisions); 2 Decision Row 6/9 (14 decisions, expected sequences incl. held
+conflict_unresolved on searches_ordered/received + enquiries_satisfied, evidence→undone corrections on
+enquiries_raised + buyer_signed_returned, manual→done on contracts_issued); 3 Dedup Lane 1/9 with searches_ordered
+wrongly still confirmed; 16 evidence rows; all 16 chain correlationIds have attempted+completed McpIntegrationAudit
+rows (chain path audits correctly — the §14 dangle was milestone-only); 0 unintended outbound; dedup no-op left
+created==updated (no freshness mutation).
+
+**Root causes (established from the records):**
+- **EC-15 (blocker):** `recordChainEvidenceAtomic` conflates evidence-dedup with decision-dedup — resubmitting the
+  same correction email for the same action rolls the whole tx back (incl. the resolving decision); 3 Dedup Lane
+  has exactly one executed `…:undone` row and NO seq3 resolving decision.
+- **EC-05/06:** manual confirm fell back to the stub agency as the information source.
+- **EC-07:** evidence-backed corrections used the bare manual un-tick line, dropping the source.
+- **Blocked/held attempts** recorded no decision → not discoverable in read-back.
+- **EC-10 / activity parity:** chain-step changes live in `ChainLinkEntry` only (no sale-activity mirror) — to be
+  reconciled against native TSP behaviour.
+
+**Remediated + verified (this slice; `mcp:corr-action-verify` ALL PASS):**
+- EC-05/06: manual confirm now reads "{who} confirmed that …" (no agency substituted as source).
+- EC-07: evidence correction now reads "{who} recorded a correction from {source}: … is no longer confirmed."
+- Held contradictions AND manual-blocked attempts are now recorded as `conflict_unresolved` ANNOTATIONS
+  (discoverable in read-back) that NEVER become authoritative — `readCurrentDecision` returns the latest APPLIED
+  decision (evidence/manual/reapplication), so manual-protection + the cross-check are preserved. New negative-path
+  coverage asserts the authoritative decision is unchanged by an annotation.
+
+**Still outstanding (next slices, root-caused, not yet built):** EC-15 controlled reapplication (approval-bound,
+separates evidence-dedup from decision-dedup — the release blocker); authoritative evidence/decision read-back
+(EC-01/04/08/11/16); conflict visibility + resolution lifecycle (EC-02/09/14); response accuracy + chronology
+(EC-03/12/13); inbound sender/recipient direction + sale-activity parity (EC-10); and the remaining canonical
+decision paths (chain readiness, milestone confirm/reverse/not-required, portal, automated).
+
 ## What this programme will cover at full Phase-0 completion
 R2 remainder (property search, current-state duplicate responses, human-readable outputs, permission
 terminology, chain representation), R3 (approval-page states: pending/approved/rejected/expired/executed/

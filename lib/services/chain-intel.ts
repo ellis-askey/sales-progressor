@@ -19,7 +19,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 type TxClient = Prisma.TransactionClient;
 import { scopeOwnershipWhere, scopeTransactionWhere } from "@/lib/security/access-scope";
 import { canEditNodeIntel, noteSideKey, agencySideKey, type IntelViewer, type ChainNodeOwnership, type ChainNodeIntelInput } from "@/lib/chain/intel";
-import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS, checkInConfirmationLine, checkInUnconfirmationLine, checkInReadyConfirmationLine, checkInRevertReadyLine } from "@/lib/chain/check-in-steps";
+import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS, checkInConfirmationLine, checkInCorrectionLine, checkInUnconfirmationLine, checkInReadyConfirmationLine, checkInRevertReadyLine } from "@/lib/chain/check-in-steps";
 import { logActivity } from "@/lib/services/activity";
 import { decisionsActive, decideEvidenceTransition, insertDecision, positionKeyOf, type EvidenceTransition } from "@/lib/mcp/repo/evidence-decisions";
 
@@ -169,12 +169,14 @@ export async function toggleChainStepSvc(actor: ChainActor, linkId: string, step
       incomingSource: evidenceCtx.incomingSource, incomingReceivedAt: evidenceCtx.incomingReceivedAt,
       incomingKey: evidenceCtx.basisCorrespondenceKey, isExplicitCorrection: evidenceCtx.isExplicitCorrection,
     });
-    if (decision.outcome === "noop_supporting" || decision.outcome === "blocked_manual") {
+    if (decision.outcome === "noop_supporting") {
       return { steps: await curSteps(), entry: null, decision };
     }
-    if (decision.outcome === "conflict") {
-      // Record the conflict WITHOUT changing the authoritative position (decidedState = the UNCHANGED
-      // current state), so conflict recording never replaces the current authoritative decision.
+    if (decision.outcome === "conflict" || decision.outcome === "blocked_manual") {
+      // Record the held contradiction / blocked attempt WITHOUT changing the authoritative position
+      // (decidedState = the UNCHANGED current state), so it is discoverable in the decision read-back and
+      // never replaces the current authoritative decision. The reason distinguishes a plain contradiction
+      // from one blocked by a prior manual decision.
       await insertDecision(db, { scopeKey: sideKey, agencyId: actor.agencyId, sideKey, targetKind: "chain_link", targetId: linkId, positionFamily, decidedState: canonicalCurrentState, basisKind: "conflict_unresolved", basisCorrespondenceKey: evidenceCtx.basisCorrespondenceKey, actorUserId: actor.userId, reason: decision.message, auditCorrelationId: evidenceCtx.auditCorrelationId ?? null });
       return { steps: await curSteps(), entry: null, decision };
     }
@@ -182,14 +184,18 @@ export async function toggleChainStepSvc(actor: ChainActor, linkId: string, step
   }
 
   let entry: { at: string; body: string; authorName: string | null } | null = null;
+  // Attribution: the SOURCE is only the solicitor/sender on an evidence-backed update. A manual update
+  // supplies no source, so it reads "{who} confirmed that …" — the estate agency is NEVER substituted as
+  // the source (EC-05/06). Evidence-backed un-confirms read as a correction FROM the source (EC-07).
+  const source = evidenceAttribution ?? null;
   if (done) {
     await db.chainNodeStepMark.upsert({ where: { chainLinkId_sideKey_stepKey: { chainLinkId: linkId, sideKey, stepKey } }, create: { chainLinkId: linkId, sideKey, stepKey, markedById: actor.userId, markedByName: actor.userName }, update: {} });
-    const attribution = evidenceAttribution ?? link?.claimedBy?.firmName ?? link?.stubAgencyName ?? null;
-    const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: checkInConfirmationLine(stepKey, actor.userName ?? "Your team", attribution), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { body: true, createdAt: true } });
+    const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: checkInConfirmationLine(stepKey, actor.userName ?? "Your team", source), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { body: true, createdAt: true } });
     entry = { at: created.createdAt.toISOString(), body: created.body, authorName };
   } else {
     await db.chainNodeStepMark.deleteMany({ where: { chainLinkId: linkId, sideKey, stepKey } });
-    const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: checkInUnconfirmationLine(stepKey, actor.userName ?? "Your team"), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { body: true, createdAt: true } });
+    const body = source ? checkInCorrectionLine(stepKey, actor.userName ?? "Your team", source) : checkInUnconfirmationLine(stepKey, actor.userName ?? "Your team");
+    const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body, authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { body: true, createdAt: true } });
     entry = { at: created.createdAt.toISOString(), body: created.body, authorName };
   }
   // Record the authority transition (atomic with the toggle). Only when the state actually CHANGED —
@@ -230,8 +236,9 @@ export async function setChainExchangeReadySvc(actor: ChainActor, linkId: string
     await db.chainLink.updateMany({ where: { id: linkId, exchangeReadyConfirmedAt: { not: null } }, data: { exchangeReadyConfirmedAt: null, exchangeReadyConfirmedById: null } });
   }
   const authorName = actor.userName;
-  const attribution = evidenceAttribution ?? link?.claimedBy?.firmName ?? link?.stubAgencyName ?? null;
-  const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: ready ? checkInReadyConfirmationLine(actor.userName ?? "Your team", attribution) : checkInRevertReadyLine(actor.userName ?? "Your team"), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { id: true, body: true, createdAt: true } });
+  // Source is the evidence sender only; a manual ready-confirm supplies none (EC-05/06).
+  const source = evidenceAttribution ?? null;
+  const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: ready ? checkInReadyConfirmationLine(actor.userName ?? "Your team", source) : checkInRevertReadyLine(actor.userName ?? "Your team"), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { id: true, body: true, createdAt: true } });
   return { steps: desired, entry: { id: created.id, at: created.createdAt.toISOString(), body: created.body, authorName } };
 }
 
