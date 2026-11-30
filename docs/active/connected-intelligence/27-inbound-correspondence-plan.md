@@ -502,3 +502,30 @@ stable endpoint is confirmed and D3+D4 acceptance resumes (triage first, then fi
    discussed-vs-filed surfacing.
 
 These are recorded so they are not lost; none is yet implemented (investigation + fix pending, after acceptance).
+
+### Batch 2 — from chain-evidence native tests 0–5 (2026-11-30, all functionally PASSED)
+
+Tests 0–5 passed (structured attribution, multiple distinct actions from one email, durable duplicate
+prevention, historical preservation, manual correction). These refinements surfaced alongside; **do NOT
+implement yet — hold for the consolidated remediation pass:**
+
+1. **Out-of-order evidence can overwrite a newer state** — an OLDER email (distinct correspondenceKey) can
+   still apply its action and overwrite a state a NEWER email had corrected, because dedup is per-(email,
+   action), not time-ordered. Consider received-date ordering / an out-of-order guard or warning.
+2. **Dedup then blocks restoring the correct state** — once the newer evidence's action is `executed`, the
+   partial-unique prevents replaying it to re-establish the correct state after (1). The remediation for (1)
+   and (2) is one design question (ordering + how a correcting re-application is allowed).
+3. **Duplicate responses should distinguish "already processed" from "current recorded position"** — a
+   duplicate no-op should tell the user whether THIS evidence was already processed vs. what the step's
+   current recorded state actually is, not just "nothing changed".
+4. **Persisted evidence relationships need to be independently readable** — there is no read tool yet that
+   surfaces the `CorrespondenceAction` ledger (evidence → action trail) back to the user; add one so the
+   attribution is inspectable, not just stored.
+5. **Inbound activity mislabels the sender as the recipient** — the inbound convention stores the SENDER in
+   `recipientEmail`; a surface (activity/log) is rendering it as the recipient. Fix the display mapping.
+   (Related to Batch-1 item 1; same inbound sender/recipient semantics.)
+6. **Date-only freshness blocks precise timestamp verification** — freshness/stamps are day-granular, so a
+   test can't tell whether a duplicate attempt touched a timestamp. Consider finer-grained (timestamp)
+   recording for verifiability.
+
+Preserved for the consolidated remediation pass; none implemented.
