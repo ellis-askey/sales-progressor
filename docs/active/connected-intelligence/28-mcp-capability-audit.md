@@ -1,5 +1,11 @@
 # 28 — Application-wide MCP capability audit
 
+> **Superseded in part (2026-11-30):** after founder review, Parts C–H (coverage matrix, gaps, security,
+> opportunities, workstreams) are **revised and replaced by [doc 29](29-mcp-capability-roadmap.md)**, which
+> corrects the chase/task/audit reconciliation, completes the inventory, reclassifies the gates, and restructures
+> the roadmap into Phases 0–6. Parts A–B below (the 31-tool inventory + the 7-domain raw capability inventory)
+> remain the backing detail. Read doc 29 for the current matrix and roadmap.
+
 **Status:** INVESTIGATION + DOCUMENTATION ONLY. This is a review artifact. Nothing here is implemented; no
 capability identified below may be built until this audit has been reviewed and prioritised (founder gate, per
 [25 §16](25-forward-roadmap.md)). Created 2026-11-30, after D1–D4 functional acceptance was concluded
