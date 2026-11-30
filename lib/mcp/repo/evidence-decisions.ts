@@ -90,6 +90,41 @@ export async function readCurrentDecision(tx: Tx, positionKey: string): Promise<
   return rows[0] ?? null;
 }
 
+// A read-back row: the full append-only history INCLUDING conflict_unresolved annotations (unlike
+// readCurrentDecision, which returns only the authoritative applied decision). Carries the fields a
+// fresh conversation needs to reconstruct the position and, for a held conflict, to drive resolution.
+export interface DecisionHistoryRow {
+  id: string;
+  positionKey: string;
+  positionFamily: string;
+  targetId: string;
+  seq: number;
+  decidedState: string;
+  basisKind: string; // evidence | manual | reapplication | conflict_unresolved
+  basisCorrespondenceKey: string | null; // == the correspondenceRef the AI passes back into tools
+  actorUserId: string;
+  reason: string | null;
+  approvalRef: string | null;
+  prevDecisionId: string | null;
+  createdAt: Date;
+}
+
+// Read the full decision history for a set of chain-link targets within ONE private scope. Runs on the
+// APP client (the restricted tsp_mcp role is fail-closed on EvidencePositionDecision for chain targets),
+// and is ALWAYS filtered to the caller's own sideKey so another agency's private decisions are never
+// surfaced. Inert (returns []) until the decision table exists. Ordered oldest-first per position so the
+// caller can present the chronology and derive the current authoritative position + any held conflict.
+export async function readChainDecisionHistory(tx: Tx, sideKey: string, targetIds: string[]): Promise<DecisionHistoryRow[]> {
+  if (!targetIds.length) return [];
+  if (!(await decisionsActive(tx))) return [];
+  return tx.$queryRaw<DecisionHistoryRow[]>`
+    SELECT id, "positionKey", "positionFamily", "targetId", seq, "decidedState", "basisKind",
+           "basisCorrespondenceKey", "actorUserId", reason, "approvalRef", "prevDecisionId", "createdAt"
+    FROM "EvidencePositionDecision"
+    WHERE "targetKind" = 'chain_link' AND "sideKey" = ${sideKey} AND "targetId" = ANY(${targetIds})
+    ORDER BY "targetId", "positionFamily", seq ASC`;
+}
+
 export interface DecisionInput {
   scopeKey: string;
   agencyId: string | null;

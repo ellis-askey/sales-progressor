@@ -327,6 +327,19 @@ async function main(): Promise<void> {
     const evBefore = async () => (await admin.query(`SELECT count(*)::int n FROM "CorrespondenceAction" WHERE "correspondenceKey"='om-A1-correct' AND "targetId"=$1 AND "actionKey"='chain_step:buyer_signed_returned:undone' AND status='executed'`, [nodeA1])).rows[0].n;
     const reappCount = async () => (await admin.query(`SELECT count(*)::int n FROM "EvidencePositionDecision" WHERE "targetId"=$1 AND "positionFamily"='chain_step:buyer_signed_returned' AND "basisKind"='reapplication'`, [nodeA1])).rows[0].n;
     const heldEvidence1 = await evBefore();
+
+    // READ-BACK (doc 31 v2, EC-01/02/04/08/09/11/14/16): a FRESH conversation with no prior context
+    // reads get_chain_checkins and must DISCOVER the held contradiction + reconstruct how it arose,
+    // via this agency's own private decision log (app-client bridge, server-derived sideKey).
+    const { mcpChainCheckins } = await import("@/lib/mcp/repo/canonical-chain-intel");
+    const readNodeA1 = async () => (await mcpChainCheckins(mcp, scopeA, FIC.userADirector, FIC.saleA1, Date.now()))?.chain?.nodes.find((n) => n.nodeRef === nodeA1);
+    const nvHeld = await readNodeA1();
+    const ucHeld = nvHeld?.unresolvedConflicts.find((c) => /buyer signed/i.test(c.step)) ?? null;
+    check("read-back surfaces the HELD conflict with no prior context (fresh conversation discovers it)", !!ucHeld && ucHeld.heldPosition === "confirmed" && ucHeld.proposedDone === false, JSON.stringify(ucHeld));
+    check("held conflict carries the opaque correction + superseded handles the resolution tool takes back", ucHeld?.correctionRef === "om-A1-correct" && ucHeld?.supersededRef === "om-A1-searches");
+    const dlHeld = nvHeld?.decisionLog.find((d) => /buyer signed/i.test(d.step));
+    check("decision trail reconstructs original confirmation -> held correction, in order", (dlHeld?.trail.length ?? 0) >= 2 && dlHeld!.trail[0].applied === true && dlHeld!.trail[dlHeld!.trail.length - 1].applied === false && /held/i.test(dlHeld!.trail[dlHeld!.trail.length - 1].basis) && dlHeld!.current === "confirmed");
+
     // Invalid supersession (different source: a buyer email) is refused at preview.
     const badPrev = await previewResolutionA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: STEP, done: false, correspondenceRef: "om-A1-correct", supersedesRef: "om-A1-stale" }).catch(() => null);
     // (om-A1-stale may not exist here; the key check is same-source — use the buyer email om-A1 ... fallback below)
@@ -344,6 +357,12 @@ async function main(): Promise<void> {
     const done = await confirmResolutionA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: STEP, done: false, correspondenceRef: "om-A1-correct", supersedesRef: "om-A1-searches", approvalRef: ref });
     check("approved resolution APPLIES (position now not-confirmed)", /Resolved the held conflict/i.test(text(done)) && (await markCount(nodeA1, STEPKEY)) === 0);
     check("a 'reapplication' decision was appended (not a new evidence row)", (await reappCount()) === 1 && (await evBefore()) === heldEvidence1);
+    // READ-BACK after resolution: a fresh conversation now sees NO outstanding conflict and the corrected
+    // position + full decision sequence (original -> held -> authorised resolution).
+    const nvResolved = await readNodeA1();
+    const dlResolved = nvResolved?.decisionLog.find((d) => /buyer signed/i.test(d.step));
+    check("after resolution read-back shows NO unresolved conflict on this step", (nvResolved?.unresolvedConflicts.find((c) => /buyer signed/i.test(c.step)) ?? null) === null && dlResolved?.unresolvedConflict === null);
+    check("read-back shows the corrected position 'not confirmed' via authorised resolution + full sequence", dlResolved?.current === "not confirmed" && /authorised resolution/i.test(dlResolved?.currentBasis ?? "") && (dlResolved?.trail.length ?? 0) >= 3);
     // Replay the same resolution -> no-op, no second decision/evidence.
     const replay = await confirmResolutionA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: STEP, done: false, correspondenceRef: "om-A1-correct", supersedesRef: "om-A1-searches", approvalRef: ref });
     check("replay of a resolved correction is a no-op (no duplicate decision or evidence)", /already applied/i.test(text(replay)) && (await reappCount()) === 1 && (await evBefore()) === heldEvidence1);

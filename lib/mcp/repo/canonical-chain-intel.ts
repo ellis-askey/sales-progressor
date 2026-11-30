@@ -18,6 +18,101 @@ import type { IntelViewer } from "@/lib/chain/intel";
 import type { ChainV2, ChainLinkV2 } from "@/lib/services/chains";
 import type { ChainActor } from "@/lib/services/chain-intel";
 import { CHECK_IN_STEPS } from "@/lib/chain/check-in-steps";
+import type { DecisionHistoryRow } from "@/lib/mcp/repo/evidence-decisions";
+
+const STEP_LABEL = new Map(CHECK_IN_STEPS.map((s) => [s.key, s.label] as const));
+
+// Human position label for a decision's state. done/confirmed -> "confirmed"; undone/reversed -> "not
+// confirmed". Never leaks the raw enum to the reader.
+function positionLabel(state: string): string {
+  return state === "done" || state === "confirmed" ? "confirmed" : state === "undone" || state === "reversed" ? "not confirmed" : state;
+}
+
+function basisLabel(basisKind: string): string {
+  switch (basisKind) {
+    case "evidence": return "recorded from correspondence";
+    case "manual": return "set by a person (no correspondence cited)";
+    case "reapplication": return "authorised resolution of a held conflict (independently approved)";
+    case "conflict_unresolved": return "a contradiction that was HELD, not applied";
+    default: return basisKind;
+  }
+}
+
+export interface ChainStepDecisionView {
+  step: string;              // human step label
+  current: string;           // "confirmed" | "not confirmed" | "no recorded decision"
+  currentBasis: string | null;
+  unresolvedConflict: ChainUnresolvedConflict | null;
+  trail: Array<{ seq: number; at: string; position: string; basis: string; applied: boolean; note: string | null }>;
+}
+
+// Everything a fresh conversation needs to DISCOVER a held contradiction and (if the user wants) drive
+// preview_chain_resolution — the opaque correction/superseded handles are the correspondenceRefs the
+// resolution tools take back, exactly as other refs are passed back into tools (never read aloud).
+export interface ChainUnresolvedConflict {
+  nodeRef: string;
+  step: string;
+  heldPosition: string;      // the position still standing (pre-correction)
+  proposedDone: boolean;     // the position the held correction would establish
+  contradiction: string;     // the recorded reason the correction was held
+  correctionRef: string | null;   // the held correction email (-> correspondenceRef)
+  supersededRef: string | null;   // the earlier email it supersedes (-> supersedesRef)
+}
+
+// Summarise one node's decision history into a per-step view + the list of unresolved conflicts. Pure.
+// "Unresolved" = the LATEST row by seq is a conflict_unresolved annotation (no applied decision came
+// after it); once an authorised reapplication lands, that later applied row makes it resolved. Authority
+// is NEVER taken from a conflict annotation (readCurrentDecision excludes them) — here the current
+// position is the latest APPLIED (non-conflict) decision.
+function summariseNodeDecisions(nodeRef: string, rows: DecisionHistoryRow[]): { perStep: ChainStepDecisionView[]; conflicts: ChainUnresolvedConflict[] } {
+  const byFamily = new Map<string, DecisionHistoryRow[]>();
+  for (const r of rows) {
+    if (!r.positionFamily.startsWith("chain_step:")) continue; // step positions only in the check-ins view
+    const arr = byFamily.get(r.positionFamily) ?? [];
+    arr.push(r);
+    byFamily.set(r.positionFamily, arr);
+  }
+  const perStep: ChainStepDecisionView[] = [];
+  const conflicts: ChainUnresolvedConflict[] = [];
+  for (const [family, famRows] of byFamily) {
+    famRows.sort((a, b) => a.seq - b.seq);
+    const stepKey = family.slice("chain_step:".length);
+    const stepLabel = STEP_LABEL.get(stepKey) ?? stepKey;
+    const applied = famRows.filter((r) => r.basisKind !== "conflict_unresolved");
+    const currentApplied = applied.length ? applied[applied.length - 1] : null;
+    const latest = famRows[famRows.length - 1];
+    const held = latest && latest.basisKind === "conflict_unresolved";
+    let unresolved: ChainUnresolvedConflict | null = null;
+    if (held) {
+      const heldState = currentApplied?.decidedState ?? latest.decidedState; // the position still standing
+      unresolved = {
+        nodeRef,
+        step: stepLabel,
+        heldPosition: positionLabel(heldState),
+        proposedDone: !(heldState === "done" || heldState === "confirmed"),
+        contradiction: latest.reason ?? "A contradicting email was recorded and held for you to resolve.",
+        correctionRef: latest.basisCorrespondenceKey,
+        supersededRef: currentApplied?.basisCorrespondenceKey ?? null,
+      };
+      conflicts.push(unresolved);
+    }
+    perStep.push({
+      step: stepLabel,
+      current: currentApplied ? positionLabel(currentApplied.decidedState) : "no recorded decision",
+      currentBasis: currentApplied ? basisLabel(currentApplied.basisKind) : null,
+      unresolvedConflict: unresolved,
+      trail: famRows.map((r) => ({
+        seq: r.seq,
+        at: new Date(r.createdAt).toISOString().slice(0, 10),
+        position: positionLabel(r.decidedState),
+        basis: basisLabel(r.basisKind),
+        applied: r.basisKind !== "conflict_unresolved",
+        note: r.reason ?? null,
+      })),
+    });
+  }
+  return { perStep, conflicts };
+}
 
 // Freshness thresholds mirror the Check-ins UI tone (7d amber / 14d red).
 const AMBER_DAYS = 7;
@@ -82,7 +177,7 @@ function stalenessLabel(days: number | null): "fresh" | "getting stale" | "stale
 
 // Shape ONE node for the assistant: plain English, explicit confirmed/unconfirmed, freshness,
 // and any conflict. Missing information is NEVER presented as evidence something hasn't happened.
-function shapeNode(l: ChainLinkV2, direction: string, nowMs: number) {
+function shapeNode(l: ChainLinkV2, direction: string, nowMs: number, decisions: DecisionHistoryRow[] = []) {
   const claimed = !!l.transactionId;
   const address = l.transaction?.propertyAddress ?? l.stubPropertyAddress ?? "(address not recorded)";
   const agency = l.stubAgencyName ?? l.claimedBy?.firmName ?? null;
@@ -128,10 +223,17 @@ function shapeNode(l: ChainLinkV2, direction: string, nowMs: number) {
     : null;
 
   // Conflict: the sale's shared status says it's in trouble, yet we've recorded progress on it.
+  // (DISTINCT from an evidence decision conflict below: this is the canonical shared-status vs recorded
+  // progress discrepancy; evidence conflicts live in `decisionLog` / `unresolvedConflicts`.)
   const sharedStatus = l.transaction?.status ?? null;
   const conflict = sharedStatus && AT_RISK.has(String(sharedStatus)) && confirmedCount > 0
     ? `This sale's status shows "${sharedStatus}", but you've recorded progress on it, worth reconciling.`
     : null;
+
+  // Evidence-chronology read-back (doc 31 v2): the per-step decision history + any HELD contradictions,
+  // all from the append-only decision log in this agency's own private scope. Lets a fresh conversation
+  // reconstruct how each position came to be, and discover an unresolved conflict with no prior context.
+  const { perStep, conflicts } = summariseNodeDecisions(l.id, decisions);
 
   return {
     // Opaque node handle (like a contact ref) for the write tools, not shown in prose.
@@ -159,6 +261,12 @@ function shapeNode(l: ChainLinkV2, direction: string, nowMs: number) {
       state: stalenessLabel(freshestDays),
     },
     conflict,
+    // Per-step authority history (empty until the decision log has rows for this node). The reader uses
+    // this to explain the CURRENT position and its basis, and to narrate the original -> correction ->
+    // held sequence. `unresolvedConflicts` surfaces any contradiction still awaiting resolution, carrying
+    // the opaque correction/superseded handles that preview_chain_resolution takes back.
+    decisionLog: perStep,
+    unresolvedConflicts: conflicts,
   };
 }
 
@@ -208,10 +316,24 @@ export async function mcpChainCheckins(mcp: McpPrisma, scope: AccessScope, actor
   const spine = chain.links.filter((l) => (l.branchKey ?? "") === "");
   const ourNode = chain.links.find((l) => l.isOwnFile && l.transactionId === saleRef) ?? chain.links.find((l) => l.isOwnFile);
   const ourPositionFromBottom = ourNode && (ourNode.branchKey ?? "") === "" ? spine.length - ourNode.position : null;
-  const nodes = chain.links.map((l) => shapeNode(l, dirs.get(l.id) ?? "in the chain", nowMs));
+  // Decision-log read-back: fetch this agency's OWN append-only step decisions for every node, via the
+  // sanctioned app-client bridge (the restricted role is fail-closed on the decision log for chain
+  // targets). sideKey is derived server-side inside the service from the authenticated actor, never args.
+  const decisionsByNode = new Map<string, DecisionHistoryRow[]>();
+  const actorForHistory = await mcpChainActor(mcp, scope, actorUserId);
+  if (actorForHistory) {
+    const { readChainDecisionHistorySvc } = await import("@/lib/services/chain-intel");
+    const rows = await readChainDecisionHistorySvc(actorForHistory, chain.links.map((l) => l.id));
+    for (const r of rows) {
+      const arr = decisionsByNode.get(r.targetId) ?? [];
+      arr.push(r);
+      decisionsByNode.set(r.targetId, arr);
+    }
+  }
+  const nodes = chain.links.map((l) => shapeNode(l, dirs.get(l.id) ?? "in the chain", nowMs, decisionsByNode.get(l.id) ?? []));
   return {
     inChain: true,
-    note: "Your agency's PRIVATE chain intelligence for this chain. These are your own recorded check-ins, notes and progress marks, never another agency's private records, and never their underlying file. 'unconfirmed' means you haven't recorded a step, NOT that it hasn't happened.",
+    note: "Your agency's PRIVATE chain intelligence for this chain. These are your own recorded check-ins, notes and progress marks, never another agency's private records, and never their underlying file. 'unconfirmed' means you haven't recorded a step, NOT that it hasn't happened. Each node's decisionLog is the append-only history of how each step's position was decided (from correspondence, by a person, or an authorised resolution); unresolvedConflicts lists any contradicting email that was HELD, not applied, and is awaiting resolution. A held conflict means the recorded position is UNCHANGED and a correction is outstanding: surface it, and only preview_chain_resolution (which needs the user's independent approval) can resolve it.",
     chain: { size: chain.links.length, ourPositionFromBottom, complete: chain.complete, nodes },
   };
 }

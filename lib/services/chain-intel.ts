@@ -21,7 +21,7 @@ import { scopeOwnershipWhere, scopeTransactionWhere } from "@/lib/security/acces
 import { canEditNodeIntel, noteSideKey, agencySideKey, type IntelViewer, type ChainNodeOwnership, type ChainNodeIntelInput } from "@/lib/chain/intel";
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS, checkInConfirmationLine, checkInCorrectionLine, checkInUnconfirmationLine, checkInReadyConfirmationLine, checkInRevertReadyLine } from "@/lib/chain/check-in-steps";
 import { logActivity } from "@/lib/services/activity";
-import { decisionsActive, decideEvidenceTransition, insertDecision, positionKeyOf, type EvidenceTransition } from "@/lib/mcp/repo/evidence-decisions";
+import { decisionsActive, decideEvidenceTransition, insertDecision, positionKeyOf, readChainDecisionHistory, type EvidenceTransition, type DecisionHistoryRow } from "@/lib/mcp/repo/evidence-decisions";
 
 // Optional evidence context for the decision log (doc 31 v2). Present only on the EVIDENCE path (an MCP
 // chain write grounded in an inbound email); absent for ordinary MANUAL updates (which record a 'manual'
@@ -113,6 +113,17 @@ async function resolveNodeWriteScope(actor: ChainActor, linkId: string, contextT
 export async function resolveChainNodeEditScope(actor: ChainActor, linkId: string, contextTransactionId: string, db: TxClient = prisma): Promise<{ sideKey: string }> {
   const { sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId, db);
   return { sideKey };
+}
+
+// Read-back (doc 31 v2): the full append-only decision history for a set of chain nodes, scoped to the
+// ACTOR's own private sideKey (server-derived, never from args). The restricted tsp_mcp role is
+// fail-closed on the decision log for chain targets, so this runs on the app client — the same sanctioned
+// app-client bridge the private chain READ already uses. It exposes NO other agency's decisions: the
+// sideKey filter is the identical private key the writes used. Returns [] until the decision table exists.
+export async function readChainDecisionHistorySvc(actor: ChainActor, nodeIds: string[], db: TxClient = prisma): Promise<DecisionHistoryRow[]> {
+  if (!nodeIds.length) return [];
+  const sideKey = noteSideKey(viewerOf(actor));
+  return readChainDecisionHistory(db, sideKey, nodeIds);
 }
 
 // A, save private chain-node intel (break-chain stance/conditions/timescale + lastChainCheckAt).
