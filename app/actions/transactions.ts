@@ -23,6 +23,8 @@ import { createChainV2, getManagedChainSiblingIds, selfLinkOwnSale } from "@/lib
 import { sendChainInvite } from "@/lib/chain/invite";
 import { evaluateTransactionReminders, createInitialRemindersInline } from "@/lib/services/reminders";
 import { completeMilestone, initializeMilestoneCompletions, maybeUnlockExchangeGate } from "@/lib/services/milestones";
+import { applyMilestoneTransition, type MilestoneAuthorityState } from "@/lib/services/milestone-transition";
+import { decisionsActive } from "@/lib/mcp/repo/evidence-decisions";
 import { logActivity } from "@/lib/services/activity";
 import { postExchangeDateUpdateToClients } from "@/lib/services/portal";
 import { recordPredictionChangeIfMoved } from "@/lib/services/exchange-prediction-history";
@@ -3342,6 +3344,10 @@ export async function confirmSaleDetailsAction(input: {
   });
   const defByCode = new Map(allDefs.map((d) => [d.code, d]));
   const codeById = new Map(allDefs.map((d) => [d.id, d.code]));
+  // Canonical decision context: these NR/reactivation transitions are AUTOMATED consequences of the
+  // agent's sale-details change (not per-milestone requests); the initiating user is preserved in reason.
+  const sdAgencyId = (await prisma.propertyTransaction.findUnique({ where: { id: input.transactionId }, select: { agencyId: true } }))?.agencyId ?? null;
+  const sdDecisionsEnabled = await decisionsActive(prisma);
 
   // Round-scoped: confirmSaleDetailsAction's apply step needs the same
   // round semantics as the projection step above.
@@ -3434,16 +3440,24 @@ export async function confirmSaleDetailsAction(input: {
         select: { id: true },
       });
       if (nrRow) {
-        await ptx.milestoneCompletion.update({
-          where: { id: nrRow.id },
-          data: {
-            state: "not_required",
-            notRequiredReason: nrReason,
-            completedAt: null,
-            completedById: session.user.id,
-            summaryText: wasComplete ? null : undefined,
+        await applyMilestoneTransition(
+          ptx,
+          {
+            update: {
+              id: nrRow.id,
+              data: {
+                state: "not_required",
+                notRequiredReason: nrReason,
+                completedAt: null,
+                completedById: session.user.id,
+                summaryText: wasComplete ? null : undefined,
+              },
+            },
           },
-        });
+          "not_required",
+          { agencyId: sdAgencyId, side: (def.side ?? "vendor") as "vendor" | "purchaser", code, transactionId: input.transactionId, mechanism: "automated", automatedTrigger: "sale-details-change", actorUserId: null, reason: `sale-details change (by user ${session.user.id}): ${nrReason}` },
+          { decisionsEnabled: sdDecisionsEnabled, priorState: (stateByCode.get(code) ?? null) as MilestoneAuthorityState | "locked" | null },
+        );
       }
       if (wasComplete) reversedCodes.push(code);
     }
@@ -3486,13 +3500,18 @@ export async function confirmSaleDetailsAction(input: {
           milestoneDefinitionId: def!.id,
           ...milestoneScopeWhere(sdScope),
         },
-        select: { id: true },
+        select: { id: true, state: true },
       });
       if (reactivateRow) {
-        await ptx.milestoneCompletion.update({
-          where: { id: reactivateRow.id },
-          data: { state: newState, notRequiredReason: null, completedAt: null, completedById: null },
-        });
+        // Reactivation un-NRs a milestone that now applies again → a 'reversed' authority transition
+        // (automated consequence of the sale-details change). newState is available|locked.
+        await applyMilestoneTransition(
+          ptx,
+          { update: { id: reactivateRow.id, data: { state: newState, notRequiredReason: null, completedAt: null, completedById: null } } },
+          newState as MilestoneAuthorityState,
+          { agencyId: sdAgencyId, side: (def!.side ?? "vendor") as "vendor" | "purchaser", code, transactionId: input.transactionId, mechanism: "automated", automatedTrigger: "sale-details-change", actorUserId: null, reason: `reactivated by sale-details change (by user ${session.user.id})` },
+          { decisionsEnabled: sdDecisionsEnabled, priorState: reactivateRow.state as MilestoneAuthorityState | "locked" },
+        );
       }
     }
 
