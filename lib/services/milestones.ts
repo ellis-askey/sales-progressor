@@ -2932,66 +2932,63 @@ export async function executeUndoMilestone(input: {
     ? Array.from(primaryCodes)
     : Array.from(allReverseCodes);
 
+  const undoAgencyId = (await prisma.propertyTransaction.findUnique({ where: { id: transactionId }, select: { agencyId: true } }))?.agencyId ?? null;
+  const undoDecisionsEnabled = await decisionsActive(prisma);
+  // The fields a reversal write clears (shared by the primary + cascade loops; identical to the prior data).
+  const undoReverseData = {
+    completedAt: null,
+    completedById: null,
+    summaryText: null,
+    notRequiredReason: null,
+    // 2026-07-13 (Chunk 6a): clear NR attribution alongside reason.
+    notRequiredById: null,
+    notRequiredAt: null,
+    reconciledAtExchange: false,
+    outOfOrderCompletion: false,
+    // A reversed booking is a fresh, unactioned step again — drop the
+    // provisional-hold flag and the access answer (critique #297), matching
+    // reverseMilestone, so an undone-then-re-confirmed survey/valuation step
+    // doesn't resurrect the hub's "client booked this" card.
+    awaitingBookingConfirmation: false,
+    keyCollectionRequired: null,
+  };
+
   await prisma.$transaction(async (ptx) => {
     // Reverse primary milestones (target + bilateral partner). Compound
     // upsert key (transactionId_milestoneDefinitionId) was dropped in
     // commit 1 of Phase 1; find-by-(tx, def) + update-by-id matches the
     // single existing row (vendor: file-level; purchaser: active round).
+    // The user EXPLICITLY undid these → mechanism 'manual', actor = the undoing user.
     const primaryRows = await ptx.milestoneCompletion.findMany({
       where: { transactionId, milestoneDefinitionId: { in: primaryIds }, ...milestoneScopeWhere(undoScope) },
       select: { id: true, milestoneDefinitionId: true },
     });
     for (const row of primaryRows) {
-      await ptx.milestoneCompletion.update({
-        where: { id: row.id },
-        data: {
-          state: computeNewState(row.milestoneDefinitionId),
-          completedAt: null,
-          completedById: null,
-          summaryText: null,
-          notRequiredReason: null,
-          // 2026-07-13 (Chunk 6a): clear NR attribution alongside reason.
-          notRequiredById: null,
-          notRequiredAt: null,
-          reconciledAtExchange: false,
-          outOfOrderCompletion: false,
-          // A reversed booking is a fresh, unactioned step again — drop the
-          // provisional-hold flag and the access answer (critique #297), matching
-          // reverseMilestone, so an undone-then-re-confirmed survey/valuation step
-          // doesn't resurrect the hub's "client booked this" card.
-          awaitingBookingConfirmation: false,
-          keyCollectionRequired: null,
-        },
-      });
+      const toState = computeNewState(row.milestoneDefinitionId);
+      await applyMilestoneTransition(
+        ptx,
+        { update: { id: row.id, data: { state: toState, ...undoReverseData } } },
+        toState,
+        { agencyId: undoAgencyId, side: (idToSide.get(row.milestoneDefinitionId) ?? "vendor") as "vendor" | "purchaser", code: idToCode.get(row.milestoneDefinitionId) ?? "", transactionId, mechanism: "manual", actorUserId: completedById, reason: "undo" },
+        { decisionsEnabled: undoDecisionsEnabled, priorState: (stateMap.get(row.milestoneDefinitionId) ?? null) as MilestoneAuthorityState | "locked" | null },
+      );
     }
 
-    // Reverse cascade milestones (cascade mode only)
+    // Reverse cascade milestones (cascade mode only). These are AUTOMATED consequences of the primary
+    // undo; the initiating user is preserved in `reason`, not presented as a per-row request (obs #12).
     const cascadeRows = await ptx.milestoneCompletion.findMany({
       where: { transactionId, milestoneDefinitionId: { in: cascadeIds }, ...milestoneScopeWhere(undoScope) },
       select: { id: true, milestoneDefinitionId: true },
     });
     for (const row of cascadeRows) {
-      await ptx.milestoneCompletion.update({
-        where: { id: row.id },
-        data: {
-          state: computeNewState(row.milestoneDefinitionId),
-          completedAt: null,
-          completedById: null,
-          summaryText: null,
-          notRequiredReason: null,
-          // 2026-07-13 (Chunk 6a): clear NR attribution alongside reason.
-          notRequiredById: null,
-          notRequiredAt: null,
-          reconciledAtExchange: false,
-          outOfOrderCompletion: false,
-          // A reversed booking is a fresh, unactioned step again — drop the
-          // provisional-hold flag and the access answer (critique #297), matching
-          // reverseMilestone, so an undone-then-re-confirmed survey/valuation step
-          // doesn't resurrect the hub's "client booked this" card.
-          awaitingBookingConfirmation: false,
-          keyCollectionRequired: null,
-        },
-      });
+      const toState = computeNewState(row.milestoneDefinitionId);
+      await applyMilestoneTransition(
+        ptx,
+        { update: { id: row.id, data: { state: toState, ...undoReverseData } } },
+        toState,
+        { agencyId: undoAgencyId, side: (idToSide.get(row.milestoneDefinitionId) ?? "vendor") as "vendor" | "purchaser", code: idToCode.get(row.milestoneDefinitionId) ?? "", transactionId, mechanism: "automated", automatedTrigger: "cascade-undo", actorUserId: null, reason: `cascade undo (triggered by user ${completedById})` },
+        { decisionsEnabled: undoDecisionsEnabled, priorState: (stateMap.get(row.milestoneDefinitionId) ?? null) as MilestoneAuthorityState | "locked" | null },
+      );
     }
 
     // Re-lock available milestones whose prereqs are now unsatisfied
