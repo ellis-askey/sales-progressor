@@ -1,175 +1,260 @@
-# 31 — Evidence chronology: schema extension proposal (AWAITING APPROVAL before migration)
+# 31 — Evidence chronology: schema extension proposal (REVISED v2 — AWAITING APPROVAL)
 
-**Status:** PROPOSAL ONLY. Approved *in principle* (founder, 2026-11-30); the migration must NOT be applied until
-this design is explicitly approved. Unrelated Phase-0 work (R2–R4) continues in the meantime. The interim
-strictly-older guard (Release 1) stays in force until this lands.
+**Status:** PROPOSAL ONLY. v1 (mutable authority flags + UPDATE grant) was **not approved**; this v2 revises it
+per the founder review (2026-11-30). Do NOT apply the migration until v2 is explicitly approved. The interim
+strictly-older guard (Release 1) stays the active safeguard meanwhile.
 
-**Goal:** complete the evidence-chronology solution so that **recording legitimate historical evidence never
-incorrectly changes the current recorded position**, while distinguishing the dimensions the founder named:
-explicit corrections · different sources · event date · received date · processing date · subsequent manual
-corrections · current recorded position vs historical evidence. Preserve durable dedup, append-only evidence, and
-the restricted-role trust model.
+## 0. What changed from v1, and why
+The review exposed four fatal problems with v1's "materialised `appliedToPosition` flag on the evidence ledger":
+(1) defaulting legacy executed rows to `appliedToPosition=true` would mark the Anchor Mews **contradictory**
+history as simultaneously authoritative; (2) flipping a flag **erases** the history of prior decisions; (3) an
+`agencyId`-only RLS branch for null-parent rows **widens access** past assigned-file / business / sideKey scope;
+(4) it conflated **evidence** with **authority/decisions** and risked the ledger becoming a competing source of
+transaction truth. v2 fixes all four by keeping **three concepts strictly separate** and making authority an
+**append-only decision log written by the canonical layer** — no mutable authority flag, no UPDATE grant, legacy
+left explicitly unclassified.
 
-**Does "one column" solve it? No — and the design is deliberately a small, coherent set, not a sprawl.** The
-problem has three irreducible parts: (1) we currently only capture *received* + *processing* time, not the
-**event** date; (2) a *contradiction* and an *explicit correction* are different things and must be told apart;
-(3) the **current position** must be derivable as "the authoritative evidence" rather than "the last write to
-land." That needs an event-date field, an explicit-supersession link, and an authoritative flag + a narrow
-controlled-update path — four evidence-side columns plus a column-scoped grant. We reject a larger model (a
-separate position-event table) below as unnecessary for the actual requirements.
+**The three concepts (the architectural principle):**
+1. **Evidence** — `CorrespondenceAction` (append-only facts: an email asserted X, received/stated when). We add
+   only two *evidence facts*: `sourceEventAt` and a *claimed* `supersedesKey`. Neither confers authority.
+2. **Decisions** — a NEW append-only `EvidencePositionDecision` log: each row is one authority transition for a
+   position (what it became, on what basis, by whom, when, why, prev→result). Current = latest; every change is a
+   new row; history is never erased.
+3. **Canonical business state** — `ChainNodeStepMark` / `MilestoneCompletion`. The single source of transaction
+   truth. A decision that changes a position *also* updates canonical state via the **canonical service**. The
+   decision log *explains* evidence-driven changes; it never competes with canonical state.
 
 ---
 
 ## 1. Exact proposed changes
 
-### 1.1 Prisma (`model CorrespondenceAction`) — ADD five nullable/defaulted columns (additive only)
+### 1.1 Prisma — evidence facts on `CorrespondenceAction` (additive, nullable)
 ```prisma
-  // When the underlying EVENT occurred (distinct from received/processing), when the correspondence
-  // states it. Caller-supplied + validated at write time; null if not stated. Used as the PRIMARY
-  // ordering key for "which evidence is more recent" (an event on the 22nd supersedes one on the 20th,
-  // regardless of which email arrived first).
+  // The date the underlying EVENT occurred, when the correspondence states it (caller-supplied, validated:
+  // rejected if in the future for an "occurred" position — a scheduled date is not proof it happened).
+  // A CHRONOLOGY fact for display/ordering only; it NEVER by itself confers authority.
   sourceEventAt DateTime?
-
-  // Explicit correction: the correspondenceKey this action EXPLICITLY supersedes (the email says, in
-  // substance, "this corrects our earlier message"). Null for ordinary, non-correcting evidence. This is
-  // what separates an explicit correction from a mere contradiction.
+  // The correspondenceKey this email CLAIMS to correct. A claim to be VALIDATED when a decision is formed
+  // (same tenant+target+positionFamily+plausible source; not self; not circular); never trusted as-is.
   supersedesKey String?
-
-  // Materialised supersession: set on the OLDER row when a newer authoritative action supersedes it, so
-  // the current-position derivation is a single indexed lookup, not a recompute. Null while authoritative.
-  supersededByKey String?
-  supersededAt    DateTime?
-
-  // Whether THIS executed action is the one currently reflected in the live position. An action recorded
-  // for history but NOT authoritative (stale / superseded / out-voted) is false. Exactly one executed row
-  // per (target, family) is appliedToPosition=true at any time.
-  appliedToPosition Boolean @default(true)
-
-  // Distinguishes an ordinary evidence action ("evidence") from a synthetic MANUAL-correction marker
-  // ("manual") written only when a human override contradicts an evidence-set position (see §7). Null ==
-  // "evidence". Ordinary manual chain/milestone updates that do NOT override evidence keep today's
-  // behaviour and write NO ledger row.
-  correctionKind String?
 ```
-New index for the derivation + supersession lookups:
+(No `appliedToPosition`, `supersededByKey`, `supersededAt`, `correctionKind` — all removed; superseded by the
+decision log.)
+
+### 1.2 Prisma — the append-only decision log (NEW model)
 ```prisma
-  @@index([targetKind, targetId, actionKey, appliedToPosition], map: "corraction_position_idx")
-  @@index([supersedesKey], map: "corraction_supersedes_idx")
+// Append-only authority-decision log (doc 31 v2). One row per authority TRANSITION of a position. NEVER
+// updated or deleted. Current authoritative decision for a position = the row with the greatest seq for its
+// positionKey. Written ONLY by canonical services (chain-intel / milestones / portal / reconciliation), which
+// also write the canonical business state in the SAME transaction. Evidence lives in CorrespondenceAction; this
+// explains WHY the canonical position changed. Not a competing source of truth.
+model EvidencePositionDecision {
+  id           String   @id @default(cuid())
+  // Deterministic grouping key: sha256(scopeKey | targetKind | targetId | positionFamily). Groups opposing
+  // actions on the SAME underlying state (searches_ordered:done and :undone share one positionKey) within one
+  // private scope. scopeKey = the chain sideKey (agency:<id>/business:<id>/tsp-internal) for chain positions,
+  // or agency:<id>:<side> for milestone positions. positionFamily is the state-bearing key WITHOUT the state
+  // tail (chain_step:searches_ordered, chain_ready, milestone:PM6). Notes (chain_entry) have NO positionFamily
+  // and therefore NEVER produce a decision row.
+  positionKey  String
+  seq          Int      // monotonic per positionKey; current = MAX(seq). DB-unique with positionKey.
+  agencyId     String?  // tenant metadata (denormalised); null for tsp-internal sideKey
+  sideKey      String?  // chain private-intel scope; null for milestone decisions
+  targetKind   String   // "transaction" | "chain_link"
+  targetId     String
+  positionFamily String
+  decidedState String   // the resulting authoritative state, e.g. "done" | "undone" | "confirmed" | "reversed"
+  basisKind    String   // "evidence" | "manual" | "reapplication" | "conflict_unresolved"
+  // Evidence basis (null for manual). Soft reference (snapshot), not an FK — the email may be purged.
+  basisCorrespondenceKey String?
+  actorUserId  String
+  reason       String?  // human/why, e.g. "explicit solicitor correction", "manual restoration", "approved reapplication"
+  approvalRef  String?  // -> McpApproval for approval-gated transitions (reapplication / consequential)
+  prevDecisionId String? // the decision this transition superseded (append-only chain; NOT an update)
+  auditCorrelationId String?
+  createdAt    DateTime @default(now())
+
+  @@unique([positionKey, seq], map: "evidence_decision_posseq_uq") // DB-enforced: no two decisions share a seq
+  @@index([positionKey, seq(sort: Desc)], map: "evidence_decision_current_idx") // current = first row
+  @@index([targetKind, targetId], map: "evidence_decision_target_idx")
+  @@index([basisCorrespondenceKey], map: "evidence_decision_basis_idx")
+  @@map("EvidencePositionDecision")
+}
 ```
 
-### 1.2 SQL (migration — Prisma-managed table/columns/indexes)
+### 1.3 SQL (Prisma migration — columns + table + indexes + constraints)
 ```sql
 ALTER TABLE "CorrespondenceAction"
-  ADD COLUMN "sourceEventAt"     timestamptz,
-  ADD COLUMN "supersedesKey"     text,
-  ADD COLUMN "supersededByKey"   text,
-  ADD COLUMN "supersededAt"      timestamptz,
-  ADD COLUMN "appliedToPosition" boolean NOT NULL DEFAULT true,
-  ADD COLUMN "correctionKind"    text;
-CREATE INDEX "corraction_position_idx"   ON "CorrespondenceAction" ("targetKind","targetId","actionKey","appliedToPosition");
-CREATE INDEX "corraction_supersedes_idx" ON "CorrespondenceAction" ("supersedesKey");
+  ADD COLUMN "sourceEventAt" timestamptz,
+  ADD COLUMN "supersedesKey" text;
+
+CREATE TABLE "EvidencePositionDecision" (
+  "id" text PRIMARY KEY,
+  "positionKey" text NOT NULL,
+  "seq" integer NOT NULL,
+  "agencyId" text,
+  "sideKey" text,
+  "targetKind" text NOT NULL,
+  "targetId" text NOT NULL,
+  "positionFamily" text NOT NULL,
+  "decidedState" text NOT NULL,
+  "basisKind" text NOT NULL,
+  "basisCorrespondenceKey" text,
+  "actorUserId" text NOT NULL,
+  "reason" text,
+  "approvalRef" text,
+  "prevDecisionId" text,
+  "auditCorrelationId" text,
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT "evidence_decision_posseq_uq" UNIQUE ("positionKey","seq"),
+  CONSTRAINT "evidence_decision_basiskind_ck" CHECK ("basisKind" IN ('evidence','manual','reapplication','conflict_unresolved')),
+  CONSTRAINT "evidence_decision_evidence_has_basis_ck" CHECK (("basisKind" <> 'evidence' AND "basisKind" <> 'reapplication') OR "basisCorrespondenceKey" IS NOT NULL),
+  CONSTRAINT "evidence_decision_noselfsupersede_ck" CHECK ("prevDecisionId" IS NULL OR "prevDecisionId" <> "id")
+);
+CREATE INDEX "evidence_decision_current_idx" ON "EvidencePositionDecision" ("positionKey","seq" DESC);
+CREATE INDEX "evidence_decision_target_idx"  ON "EvidencePositionDecision" ("targetKind","targetId");
+CREATE INDEX "evidence_decision_basis_idx"   ON "EvidencePositionDecision" ("basisCorrespondenceKey");
 ```
 
-### 1.3 SQL (grant + RLS — out-of-band, in `lib/mcp/db/canonical-rls.ts`, applied via the Supabase SQL editor like the other MCP grants)
+### 1.4 SQL (grant + RLS — in `canonical-rls.ts`, applied via the Supabase SQL editor)
+No UPDATE/DELETE anywhere — the whole model is append-only.
 ```sql
--- Controlled reapplication: the restricted role may UPDATE ONLY the position-bookkeeping columns, never
--- the evidence identity or snapshot (correspondenceKey/Id, sender/subject/receivedAt/eventAt, actionKey,
--- status stay immutable to tsp_mcp — append-only for the EVIDENCE is intact).
-GRANT UPDATE ("appliedToPosition","supersededByKey","supersededAt") ON "CorrespondenceAction" TO tsp_mcp;
+-- INSERT + SELECT only; append-only. Decisions are written by canonical services; the restricted role's RLS is
+-- a defence-in-depth backstop that delegates tenancy to the TARGET's visibility (exactly like the existing
+-- related-table policies delegate to PropertyTransaction's RLS), NOT agencyId-only.
+GRANT SELECT, INSERT ON "EvidencePositionDecision" TO tsp_mcp;
+ALTER TABLE "EvidencePositionDecision" ENABLE ROW LEVEL SECURITY;
 
--- UPDATE RLS mirrors the existing parent-correspondence-visible SELECT policy, so a role can only re-point
--- authority on rows it may already see; the column grant does the rest.
-CREATE POLICY mcp_correspondenceaction_update ON "CorrespondenceAction" FOR UPDATE
-  USING ( <same parent-correspondence-visible predicate as the read policy> )
-  WITH CHECK ( <same predicate> );
-
--- Synthetic MANUAL-correction rows have correspondenceId = NULL (no parent email), so the read/update
--- policies gain an OR branch gating those rows by agencyId-in-scope instead of parent visibility:
---   ... OR ("correspondenceId" IS NULL AND "agencyId" = ANY(current_setting('app.agency_ids')::text[]))
+-- A transaction-target decision is visible/insertable only if the actor can see the PropertyTransaction
+-- (its RLS already encodes agency / assigned / business / all / platform). A chain-link-target decision
+-- delegates to the shared-chain view AND additionally confines by the caller's own sideKey (private intel).
+CREATE POLICY mcp_evidence_decision_sel ON "EvidencePositionDecision" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1' AND (
+    ("targetKind" = 'transaction' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "targetId"))
+    OR ("targetKind" = 'chain_link'  AND EXISTS (SELECT 1 FROM mcp_chain_shared v WHERE v."linkId" = "targetId")
+          AND "sideKey" = current_setting('app.side_key', true))
+  )
+);
+CREATE POLICY mcp_evidence_decision_ins ON "EvidencePositionDecision" FOR INSERT TO tsp_mcp
+WITH CHECK ( <identical predicate to the SELECT policy> );
 ```
+- `app.side_key` is the caller's resolved private-intel scope GUC (added alongside the existing `app.*` GUCs in
+  `McpPrisma.withScope`, derived from the actor exactly as `noteSideKey` does today). A chain decision is thus
+  confined to the **caller's own** sideKey — never another agency's private intel, even within the same chain.
+- **No `correspondenceId`-NULL / agencyId-only branch anywhere.** Access is gated by the TARGET's visibility,
+  so a null/absent parent correspondence can NEVER widen access (it is simply irrelevant to the decision's
+  tenancy — the decision is scoped by its target + sideKey, not by a parent email).
+- `CorrespondenceAction` grants/RLS are **unchanged** (still SELECT+INSERT only; the two new columns add no new
+  access surface). **No UPDATE grant is introduced** — see §6.
 
 ---
 
 ## 2. Field semantics, relationships, indexes, constraints
-- **`sourceEventAt`** — PRIMARY recency key. Relationship: none (a scalar snapshot like `sourceReceivedAt`).
-- **`supersedesKey`** — soft reference to another row's `correspondenceKey` (not an FK: the superseded email may
-  be retention-purged; the key is an immutable snapshot, same rationale as `correspondenceKey` itself).
-- **`supersededByKey` / `supersededAt`** — materialised inverse; soft reference. Constraint (app-enforced, not a
-  DB CHECK): at most one `appliedToPosition=true` executed row per `(targetKind, targetId, actionKey-family)`.
-- **`appliedToPosition`** — the authoritative flag the position derivation reads. Indexed with target+family.
-- **`correctionKind`** — `null`/"evidence"/"manual". No FK.
-- **Existing partial-unique** `WHERE status='executed'` on `(correspondenceKey, agencyId, targetKind, targetId,
-  actionKey)` is UNCHANGED — dedup identity is untouched.
+- `sourceEventAt`, `supersedesKey` — evidence facts on `CorrespondenceAction` (scalars/soft-ref snapshots). The
+  `supersedesKey` is a *claim*, validated at decision time (§4); invalid claims are ignored + surfaced.
+- `positionKey` — the **stable position identity** grouping opposing states of one underlying position within one
+  private scope (sideKey / agency+side). Deterministic hash; computed by the canonical service.
+- `seq` + `@@unique([positionKey, seq])` — **DB-enforced** single ordering per position; current = `MAX(seq)`.
+  Concurrency: the canonical service computes `seq = COALESCE(MAX(seq),0)+1` for the positionKey inside its write
+  transaction; two concurrent transitions collide on the unique → the loser's transaction rolls back and retries
+  → exactly one wins. No application-only invariant; no mutable "current" flag.
+- `basisKind` CHECK restricts to the four kinds; `evidence`/`reapplication` must carry a `basisCorrespondenceKey`
+  (CHECK); `conflict_unresolved` and `manual` need none. `prevDecisionId` self-reference blocked by CHECK;
+  cross-row circularity is prevented by construction (a transition's `prevDecisionId` must be the *current*
+  decision, which has a strictly lower `seq`).
+- **Notes are excluded**: `chain_entry` has no `positionFamily`, so it NEVER produces a decision row — notes and
+  other non-position evidence can never be caught by the authoritative-position constraint.
 
-## 3. Existing-data compatibility
-Fully additive. All new columns are nullable or defaulted (`appliedToPosition` defaults `true`). Every existing
-executed row becomes `appliedToPosition=true`, `superseded*`=null, `sourceEventAt`=null, `correctionKind`=null —
-i.e. "authoritative, never superseded, no event date, ordinary evidence", which is exactly their current meaning.
-No backfill required. No existing read/write path changes behaviour until the new derivation is wired in.
+## 3. Existing-data compatibility (the Anchor Mews case)
+- **No backfill. No decision rows are created at migration.** The decision log is born empty.
+- A position with **no** decision row is **explicitly UNCLASSIFIED LEGACY**: the derivation returns "governed by
+  the current canonical state as-is; authority not reconstructed." The migration therefore **cannot** mark the
+  Anchor Mews contradictory executed evidence as authoritative and **cannot** change any live position — it adds
+  two nullable columns (null for every legacy row) and an empty table.
+- The Anchor Mews live state (0/9, restored) is untouched; its contradictory CorrespondenceAction history stays
+  exactly as recorded; no manual-correction row is invented for the unstructured historical restoration. Going
+  forward, *new* transitions create decision rows; legacy positions acquire a decision row only when a new,
+  properly-based transition occurs (never retroactively invented).
 
-## 4. RLS & restricted-role implications
-- SELECT/INSERT policies unchanged for parented rows. **New UPDATE policy** mirrors the SELECT predicate; the
-  **column-level grant** confines UPDATE to the three bookkeeping columns, so the restricted role can re-point
-  authority but can never rewrite evidence identity/snapshot/status. Append-only for the evidence is preserved
-  at the GRANT level, not merely by convention.
-- **Synthetic manual rows** (`correspondenceId IS NULL`) get an explicit agencyId-in-scope RLS branch (they have
-  no parent email to gate on). This is the only new tenancy surface; it is scoped to the actor's agency exactly
-  like the denormalised `agencyId` already is, and never crosses tenants.
-- `commandDb`/superadmin unaffected; no DB-level isolation change elsewhere.
+## 4. Evidence authority — dates order, they do not rank reliability
+Authority is NEVER automatic from `sourceEventAt` / `sourceReceivedAt` / `createdAt`. Those establish
+**chronology** (and staleness/display order), not reliability. The canonical service forms a decision as follows:
+- **Supporting evidence** (agrees with current authoritative/canonical state): record the `CorrespondenceAction`
+  (append-only); write **no** decision; the position is unchanged.
+- **Contradictory evidence** (would change the current position): does **not** auto-win, regardless of being
+  newer. Outcomes:
+  - **Explicit, VALIDATED correction** from the same source (`supersedesKey` resolves to a real
+    CorrespondenceAction on the same tenant+target+positionFamily that is/was the basis of the current decision;
+    not self; not circular; source-context consistent): for an approval-free private-chain position it may form a
+    `basisKind='evidence'` decision superseding the prior; for a consequential position (milestone) it still
+    requires human approval (§5).
+  - **Mere contradiction** (different source, or no validated explicit correction): **do not change the live
+    position.** Record the evidence (append-only) and surface the conflict; optionally write a
+    `basisKind='conflict_unresolved'` decision that pins "in conflict — awaiting human resolution" WITHOUT moving
+    the canonical state. Source role (solicitor vs buyer) is **surfaced to the human**, never an automatic rule —
+    a newer buyer email does not override an earlier solicitor confirmation.
+- **Future event date** (`sourceEventAt` in the future) is rejected as a basis for an "occurred" position — a
+  scheduled valuation date is not proof the valuation happened.
+- `supersedesKey` **validation** (all enforced before it can affect a decision): target exists + same tenant +
+  same `positionFamily`; references a real prior CorrespondenceAction; `!= self`; the referenced key is (or was)
+  a decision basis; no circular supersession. Failing any → the claim is ignored and the conflict surfaced.
 
-## 5. Migration & rollback
-- **Migration:** a Prisma migration FILE (prod uses `migrate deploy`, not `db push`) for the columns+indexes;
-  the grant/RLS re-emitted into `staging_mcp_consolidated.generated.sql` and applied via the Supabase SQL editor
-  (same path as every other MCP grant). Staging first (verified), then prod on approval — Law 3.
-- **Rollback:** additive, so rollback is `DROP COLUMN` (+ drop the two indexes, the UPDATE policy, the grant).
-  No data migration to reverse. Because the columns are defaulted/nullable and un-read by legacy paths until the
-  derivation ships, a rollback before the derivation is wired is a no-op risk; after, rollback reverts to the
-  interim strictly-older guard (still safe).
+## 5. Controlled reapplication — human-approved, canonical, append-only
+- Reapplying a correction after an intervening action is **approval-gated**: the canonical service mints a bound
+  `McpApproval` binding the **exact evidence (correspondenceKey), target, current position, proposed position and
+  the consequences**; the human approves independently; at execution the service **revalidates the current
+  position** and **refuses a stale approval** (the position moved since). It reuses the existing
+  `consumeAndExecute` + idempotency + confirmation-effects machinery — so it **cannot** bypass milestone
+  approval, duplicate client notifications, reopen completed tasks, or repeat downstream effects.
+- The transition is a **new append-only `EvidencePositionDecision` row** (`basisKind='reapplication'`,
+  `approvalRef`, `prevDecisionId`, `reason`, actor, time, decidedState). **Nothing is flipped; prior decisions
+  remain**, so the full authority-transition history (actor / time / reason / previous → resulting) is durable
+  and queryable via `get_evidence_log`.
 
-## 6. How controlled reapplication preserves dedup + append-only
-- Evidence rows are **never deleted or duplicated**: the partial-unique on executed rows is untouched, so an
-  identical (email, target, action) still dedups to one row forever.
-- A legitimate correction that must be **re-applied after an intervening action** does NOT insert a new row and
-  does NOT delete the intervening one. It: (a) flips the existing executed row's `appliedToPosition` back to
-  `true`, (b) sets the intervening row's `appliedToPosition=false` + `supersededByKey`, (c) re-syncs the live
-  state, (d) writes an `McpIntegrationAudit` row. Only the three bookkeeping columns change, under the narrow
-  grant; the evidence identity + snapshot + status are immutable. History is fully preserved — every action,
-  including the out-voted ones, remains queryable via `get_evidence_log`.
+## 6. Why no restricted-role UPDATE grant (v1's mistake)
+Because authority is an **append-only INSERT** into the decision log (current = MAX(seq)), there is **no row to
+update** — v1's column-level UPDATE grant on `CorrespondenceAction` is unnecessary and is dropped. `tsp_mcp`
+keeps SELECT+INSERT only on both tables; the evidence ledger stays strictly append-only. Reapplication is a
+narrow **canonical transactional INSERT** (approval-gated), which preserves the trust model far better than a
+direct UPDATE grant. Dedup (`CorrespondenceAction` partial-unique WHERE status='executed') is untouched.
 
-## 7. How manual corrections & conflicting evidence are represented
-- **Conflicting evidence (different sources):** both rows persist (append-only). The derivation picks the
-  authoritative one by: explicit `supersedesKey` chain first; else `sourceEventAt` desc; else `sourceReceivedAt`
-  desc; else `createdAt` desc. If two *different-source* rows contradict and ordering is **indeterminate** (no
-  event date, equal/again-indeterminate received), the derivation marks the position **in conflict** and the
-  tool **surfaces it for human resolution** rather than auto-applying either — satisfying "equal/newer/
-  indeterminate must not automatically be authoritative where it contradicts an established position."
-- **Subsequent manual correction:** when a human override (a normal UI/MCP toggle) contradicts an
-  evidence-set position, a synthetic append-only row is written: `correctionKind='manual'`,
-  `correspondenceKey='manual:<uuid>'`, `correspondenceId=null`, `sourceSender`=the confirmer's name,
-  `sourceEventAt`/`sourceReceivedAt`=now, `appliedToPosition=true`, superseding the evidence row. The manual
-  correction thus wins (a human beats stale evidence) and is itself auditable. **Ordinary manual updates that do
-  NOT contradict an evidence-set position keep today's behaviour and write no ledger row** (preserving existing
-  manual-update behaviour, per the founder's instruction).
+## 7. Manual corrections — all canonical mutation paths participate
+The decision log is written by the **canonical layer**, so every path that changes a position-bearing state
+participates, not just MCP:
+- **Chain** (`toggleChainStepSvc` / `setChainExchangeReadySvc`): any toggle that changes a step/readiness writes a
+  decision (`basisKind='manual'` for UI/manual, `'evidence'` for evidence-backed).
+- **Milestone** (`completeMilestone` / `reverseMilestoneWithCascade`): confirm/reverse/not-required write a
+  decision; portal self-confirm (`portalCompleteMilestone`), solicitor/advisor confirms, and the
+  reconciliation/automated sweeps all route through `completeMilestone`, so they are covered at that chokepoint.
+- A **manual** decision has NO `sourceReceivedAt`/`basisCorrespondenceKey` (no email existed — we never fake an
+  email receipt time). It records `createdAt` (when the human changed the record) and, separately, an optional
+  human-stated event date — preserving the **event-date vs recorded-change-date** distinction.
+- Investigation note: instrumenting `completeMilestone` + the chain services at their single chokepoints covers
+  UI/portal/automated/MCP without touching each caller. Ordinary manual updates on **non-position** actions
+  (free-text notes) still write no decision.
 
-## 8. Storage & query impact (1× / 10× / 100×)
-- **Storage:** +~40 bytes/row (4 nullable scalars + a bool), on a table that today holds a handful of rows per
-  sale. At 100× active agencies this is still a small table (evidence-backed actions are a fraction of all
-  actions); the two new indexes are narrow. Negligible at every scale.
-- **Query:** the position derivation is a single indexed lookup on `corraction_position_idx`
-  (`targetKind,targetId,actionKey,appliedToPosition`) — O(1)-ish per target+family, one query per write-guard
-  check (already the shape of the interim guard). No new per-read cost on the hot read tools. The synthetic
-  manual rows add at most one insert per genuine manual-override-of-evidence (rare). No new polling, no
-  background job, no second store.
+## 8. Migration, rollback, storage & cost
+- **Migration:** a Prisma migration FILE (prod = `migrate deploy`); the grant/RLS re-emitted into
+  `staging_mcp_consolidated.generated.sql`; staging first + verified, then prod on approval (Law 3). Adds the new
+  `app.side_key` GUC to `McpPrisma.withScope`.
+- **Rollback (non-destructive):** the feature can be DISABLED by code flag (stop writing/reading decisions →
+  reverts to the interim strictly-older guard) **without dropping anything** — the `EvidencePositionDecision`
+  rows and the two evidence columns are PRESERVED so no decision/evidence history is lost. A full schema revert
+  (drop table/columns) is reserved for pre-use only; once used, rollback is the flag, per the founder's
+  "dropping populated history is not acceptable routine rollback."
+- **Storage (reconciled with the actual schema):** `EvidencePositionDecision` ≈ 15 columns, ~250–400 bytes/row
+  incl. the three indexes; one row per authority TRANSITION (not per evidence) — a small fraction of all
+  actions. `CorrespondenceAction` +~24 bytes/row for the two nullable columns. At 100× agencies this remains a
+  small table (transitions are rare relative to reads). **Write amplification:** +1 decision INSERT per
+  position-changing action (none for supporting evidence or notes); reads add no decision write. **Query:**
+  current-position = one indexed lookup on `evidence_decision_current_idx` (`positionKey, seq DESC` LIMIT 1);
+  negligible at 1×/10×/100×. No new polling, no background job, no second source of truth.
 
 ---
 
-## Open question the founder flagged — explicitly addressed
-"Does one column resolve it?" — **No.** The minimum that covers the stated requirements is the event-date
-dimension + the explicit-supersession link + the authoritative flag (with its materialised inverse) + the
-controlled-update grant. We deliberately do **not** add: a separate position-event table (the authoritative flag
-+ append-only ledger already give full history and a cheap derivation), per-step provenance columns on the live
-ChainNodeStepMark (the ledger is the single source of evidence truth), or a free-text conflict store (conflicts
-are derived, surfaced live, and resolved by a human action that itself becomes an authoritative row).
-
-**Awaiting explicit approval before the migration is applied. Until then, the Release-1 strictly-older guard
-remains the active safeguard and no schema change is made.**
+**Summary for approval:** v2 keeps `tsp_mcp` append-only (no UPDATE grant), never marks legacy evidence
+authoritative (unclassified-by-default), never erases decision history (append-only transitions), gates access
+by real target + sideKey scope (never agencyId-only, never widened by a null parent), never ranks authority by
+date, requires human approval for reapplication with exact binding + stale-refusal, and routes all canonical
+mutation paths through the decision log. **Awaiting explicit approval before the migration is applied.**

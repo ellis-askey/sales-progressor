@@ -20,6 +20,7 @@ export interface SaleListPage { sales: unknown[]; hasMore: boolean; nextCursor: 
 export interface SaleReader {
   readonly backing: "synthetic" | "canonical";
   listSales(limit?: number, cursor?: string | null): Promise<SaleListPage>;
+  searchSales(query: string, limit?: number): Promise<SaleListPage>;
   getSale(ref: string): Promise<unknown | null>;
   // Detail reads (I-3). Each returns null when the sale is not found / out of scope.
   getMilestones(ref: string): Promise<unknown | null>;
@@ -64,6 +65,12 @@ export class SyntheticSaleReader implements SaleReader {
   async listSales(limit = 100, _cursor: string | null = null) {
     const all = visibleSales(this.scope, this.sales).map(summaryOf);
     const take = Math.min(Math.max(Math.trunc(limit) || 100, 1), 200);
+    return { sales: all.slice(0, take), hasMore: all.length > take, nextCursor: null };
+  }
+  async searchSales(query: string, limit = 50) {
+    const q = query.trim().toLowerCase();
+    const all = visibleSales(this.scope, this.sales).filter((s) => s.address.toLowerCase().includes(q)).map(summaryOf);
+    const take = Math.min(Math.max(Math.trunc(limit) || 50, 1), 100);
     return { sales: all.slice(0, take), hasMore: all.length > take, nextCursor: null };
   }
   async getSale(ref: string) {
@@ -125,6 +132,20 @@ export class CanonicalSaleReader implements SaleReader {
       const page = rows.slice(0, take);
       const nextCursor = hasMore && page.length > 0 ? page[page.length - 1].createdAt.toISOString() : null;
       return { sales: page.map((r) => ({ saleRef: r.id, address: r.propertyAddress, status: r.status, asOf: r.updatedAt.toISOString() })), hasMore, nextCursor };
+    });
+  }
+  async searchSales(query: string, limit = 50) {
+    return this.db.withScope(this.scope, async (tx) => {
+      const take = Math.min(Math.max(Math.trunc(limit) || 50, 1), 100);
+      const rows = await tx.propertyTransaction.findMany({
+        where: { ...scopeTransactionWhere(this.scope), propertyAddress: { contains: query.trim(), mode: "insensitive" } },
+        select: { id: true, propertyAddress: true, status: true, updatedAt: true },
+        orderBy: { updatedAt: "desc" },
+        take: take + 1,
+      });
+      const hasMore = rows.length > take;
+      const page = rows.slice(0, take);
+      return { sales: page.map((r) => ({ saleRef: r.id, address: r.propertyAddress, status: r.status, asOf: r.updatedAt.toISOString() })), hasMore, nextCursor: null };
     });
   }
   getSale(ref: string) { return canonicalOverview(this.db, this.scope, ref); }

@@ -487,16 +487,23 @@ reporting already landed in R1's `confirm_milestone`.)
 - **R3** canonical approval-page redesign (reuse TSP auth design system; `lib/mcp/http/confirm-page.ts`).
 - **R4** auth/session/refresh/revocation (doc 25 §11).
 
-### Build-OOM investigation (read-only, item 6) — findings + recommendation (nothing applied)
-Staging `next build` intermittently OOMs (SIGKILL) in its in-process **full-app TypeScript check** (~2 of the last
-6 builds; all ~5min; not commit-specific — a retrigger clears it, as it did for Release 1). No `NODE_OPTIONS` /
-`max-old-space-size` and no `typescript.ignoreBuildErrors` are set, so the memory-heavy type-check runs on
-Vercel's default container. **Recommendations (NOT applied — they change build posture / are infra, needing
-sign-off):** (a) `typescript.ignoreBuildErrors:true` — types are already gated by the pre-commit hook + CI tsc, so
-this removes the OOM-prone phase and speeds builds (founder call, changes safety posture); (b) a tested
-`NODE_OPTIONS=--max-old-space-size` build env (low-risk); (c) Vercel Enhanced Builds = infra/cost (explicit
-approval). Meanwhile the deploy-and-repoint workflow already fails safe: an OOM'd build never repoints the stable
-URL.
+### Build-OOM investigation (read-only, item 6 / review v2) — diagnosis + NODE_OPTIONS conclusion (nothing applied)
+**Diagnosis — total CONTAINER RAM exhaustion, NOT a Node heap ceiling, NOT overlapping processes.** The build
+report says the process was terminated by **SIGKILL** with an "Out of Memory" event — that is the OS OOM-killer
+reclaiming container RAM, not V8's catchable "JavaScript heap out of memory" (which a `--max-old-space-size`
+ceiling would produce). It occurs in `next build`'s "Running TypeScript" phase; the Sentry sourcemap upload
+completed ~2 minutes *before* the kill (log: "Completed runAfterProductionCompile in 41s" → "Running
+TypeScript" → SIGKILL), so it is **not** a concurrent-process overlap — it is the full-app type-check alone
+filling the default build container's RAM. Intermittent (~2 of 6; a retrigger clears it; the deploy-and-repoint
+workflow fails safe — an OOM'd build never repoints the stable URL).
+**NODE_OPTIONS conclusion — a heap INCREASE is contraindicated; I am proposing none to apply.** Because the kill
+is OS-level container-RAM exhaustion (not a V8 heap cap), raising `--max-old-space-size` would let Node consume
+*more* RAM and make the container OOM *more* likely, not less. A *lower* cap could force earlier GC but risks a
+hard JS-heap failure on the large type-check and is unlikely to help a whole-container shortfall — not worth the
+regression risk. So **NODE_OPTIONS is the wrong lever here and I recommend applying no NODE_OPTIONS change.** The
+only real fixes are the two you vetoed (`typescript.ignoreBuildErrors` — removes the phase; Enhanced Builds —
+more RAM). Since you've confirmed this is not a Phase-0 blocker, the accepted mitigation is the existing safe
+retrigger workflow. Applied nothing.
 
 ### Retention / cost note (item 4)
 Durable auditing is for BUSINESS ACTIONS (writes) only — `McpIntegrationAudit` stores minimal structured values

@@ -110,6 +110,25 @@ export function registerReadTools(
   );
 
   server.registerTool(
+    "search_sales",
+    {
+      title: "Find a sale by property address",
+      description: "Find the sales you may see whose property address matches a search term (street, town or postcode fragment), newest first. Use this to locate a specific file by address instead of paging the whole list. Scope is server-derived; never another agency's files. Returns the matching sales with their address, status and a saleRef to pass to the detail tools.",
+      inputSchema: { query: z.string().min(1).describe("A property-address fragment, e.g. 'Apsley Road' or 'BS8'"), limit: z.number().int().min(1).max(100).optional().describe("Max results (default 50, max 100)") },
+    },
+    auditHandler(actor, "search_sales", async (a) => {
+      const limit = typeof a.limit === "number" ? a.limit : 50;
+      const res = await reader.searchSales(String(a.query), limit);
+      const more = res.hasMore ? ` More match — narrow the term or raise limit.` : "";
+      return {
+        output: out(res.sales.length ? `${res.sales.length} sale(s) matching "${String(a.query)}" (${reader.backing}).${more} ${provenance(reader.backing)}` : `No sales in your view match "${String(a.query)}".`, { count: res.sales.length, hasMore: res.hasMore, query: String(a.query), backing: reader.backing, sales: res.sales }),
+        outcome: "ok",
+        summary: `${res.sales.length} match${res.hasMore ? "+more" : ""} (${reader.backing})`,
+      };
+    }),
+  );
+
+  server.registerTool(
     "get_sale_details",
     {
       title: "Get sale overview",
