@@ -13,9 +13,9 @@ import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { mcpChainCheckins, mcpChainAssessment, mcpChainActor, saleInScope } from "@/lib/mcp/repo/canonical-chain-intel";
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS } from "@/lib/chain/check-in-steps";
 import { recordPersistentAudit, createPersistentApproval, consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
-import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc, resolveChainNodeEditScope, resolveChainConflictSvc } from "@/lib/services/chain-intel";
+import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc, resolveChainNodeEditScope, resolveChainConflictSvc, resolveChainRetainSvc } from "@/lib/services/chain-intel";
 import { loadEvidenceSource, recordChainEvidenceAtomic, attributionLine, evidenceSourceName, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
-import { readCurrentDecision, positionKeyOf, type EvidenceTransition } from "@/lib/mcp/repo/evidence-decisions";
+import { readCurrentDecision, readLatestDecisionAny, positionKeyOf, type EvidenceTransition } from "@/lib/mcp/repo/evidence-decisions";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 
@@ -427,6 +427,94 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         const confirmedOnNode = res.result.steps.length;
         const readyNote = confirmedOnNode === total ? " All nine steps are now confirmed; this node reads as ready to exchange." : "";
         return { note: `Resolved the held conflict on "${a.step}": it is now ${position} on your side. This node now has ${confirmedOnNode} of ${total} steps confirmed.${readyNote} ${attributionLine(corr)}`, payload: { resolved: true, alreadyApplied: false, currentPosition: position, confirmedStepsOnNode: confirmedOnNode, stepsNote: `confirmedStepsOnNode = how many of the ${total} check-in steps are confirmed on this node` } };
+      }),
+  );
+
+  // obs #4 — resolve a held contradiction by KEEPING the current position (the OTHER resolution, vs
+  // applying the correction with preview/confirm_chain_resolution). Same approval architecture; NO
+  // canonical mutation — it affirms the standing position and dismisses the contradicting email.
+  server.registerTool(
+    "preview_retain_position",
+    {
+      title: "Preview keeping the current position on a held chain conflict",
+      description: "When a chain step is HOLDING a conflict and the user wants to KEEP the current recorded position (deciding the contradicting email does NOT take precedence), preview that resolution. It does NOT change the position; it affirms it and dismisses the contradiction so it stops showing as unresolved. Mints a one-time approval the user must confirm in TSP (you cannot approve it yourself); it binds the exact node, step, the dismissed email, and the position being kept. After they approve, call confirm_retain_position. To instead APPLY the correction (flip the position), use preview_chain_resolution.",
+      inputSchema: { ...saleRef, ...nodeRef, step: z.string().min(1).describe("The step to resolve, by name"), correspondenceRef: z.string().min(1).describe("The contradicting email to dismiss (currently held as a conflict)") },
+    },
+    async (a) => {
+      if (!(await saleInScope(mcp, scope, String(a.saleRef)))) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
+      const act = await chainActor();
+      if (!act) return out("Could not resolve your identity.");
+      const key = resolveStepKey(String(a.step));
+      if (!key) return out(`Not a recognised step: "${a.step}". Use one of: ${STEP_LABELS}.`);
+      let sideKey: string;
+      try { ({ sideKey } = await resolveChainNodeEditScope(act, String(a.nodeRef), String(a.saleRef), prisma)); } catch (e) { return out(`Couldn't do that: ${(e as Error).message}`); }
+      const corr = await loadEvidenceSource(mcp, scope, String(a.correspondenceRef));
+      if (!corr) return out("That contradicting email isn't an inbound email on one of your sales. No approval issued.");
+      const positionKey = positionKeyOf(sideKey, "chain_link", String(a.nodeRef), `chain_step:${key}`);
+      // Only a genuinely HELD conflict citing THIS email can be dismissed-by-retention.
+      const latest = await readLatestDecisionAny(prisma, positionKey);
+      if (!latest || latest.basisKind !== "conflict_unresolved") return out("There is no held contradiction on this step to resolve. Nothing to keep or dismiss.");
+      if (latest.basisCorrespondenceKey !== corr.correspondenceKey) return out("That email is not the contradiction currently held on this step. Check get_chain_checkins for the held conflict's correction reference.");
+      const current = await readCurrentDecision(prisma, positionKey);
+      if (!current) return out("There is no recorded position to retain on this step.");
+      const nodeRetain = await prisma.chainLink.findUnique({ where: { id: String(a.nodeRef) }, select: { stubPropertyAddress: true, externalAddress: true, transaction: { select: { propertyAddress: true } } } });
+      const addr = nodeRetain?.transaction?.propertyAddress ?? nodeRetain?.stubPropertyAddress ?? nodeRetain?.externalAddress ?? "A chain node on this sale";
+      const curLabel = current.decidedState === "done" ? "confirmed" : current.decidedState === "undone" ? "not confirmed" : current.decidedState;
+      const payloadHash = hashPayload({ nodeRef: String(a.nodeRef), step: key, correctionKey: corr.correspondenceKey, mode: "retain", retainedState: current.decidedState });
+      const binding = { action: "retain_chain_position", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: current.id };
+      const display = {
+        kind: "chain_resolution" as const,
+        propertyAddress: addr,
+        heading: `Keep the current position: ${a.step}`,
+        rows: [
+          { label: "Chain step", value: String(a.step) },
+          { label: "Current position", value: curLabel },
+          { label: "Decision", value: "Keep this position; dismiss the contradicting email" },
+          { label: "Contradicting email from", value: evidenceSourceName(corr) },
+          { label: "Dismisses", value: corr.subject ?? "the contradicting message" },
+        ],
+        body: `This KEEPS the current recorded position ("${curLabel}") on the "${a.step}" step. The contradicting email from ${evidenceSourceName(corr)} is reviewed and dismissed, so it stops showing as an unresolved conflict. No position changes; the full decision history is preserved.`,
+        bodyLabel: "What happens on approval",
+      };
+      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display);
+      const url = approvalUrl(ref);
+      return out(`This KEEPS the current position on "${a.step}" (${curLabel}) and dismisses the contradicting email from ${evidenceSourceName(corr)}. It is NOT applied yet, and nothing about the position changes. Give the user this secure approval link to review and confirm in TSP (you cannot approve it yourself):\n${url ?? "(approval link unavailable)"}\nAfter they approve, call confirm_retain_position with this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url });
+    },
+  );
+
+  server.registerTool(
+    "confirm_retain_position",
+    {
+      title: "Apply an approved keep-the-current-position resolution",
+      description: "Apply a retention previewed by preview_retain_position, using its approvalRef. Succeeds only if the user independently approved this exact resolution; refused if anything changed or the approval is stale/expired. It records the decision to keep the current position and dismiss the contradiction ATOMICALLY, changes NO position, and a replay cannot apply it twice.",
+      inputSchema: { ...saleRef, ...nodeRef, step: z.string().min(1), correspondenceRef: z.string().min(1), approvalRef: z.string().min(1).describe("From preview_retain_position (must be user-approved)") },
+    },
+    async (a) =>
+      runWrite(String(a.saleRef), "confirm_retain_position", async (correlationId) => {
+        const act = await chainActor();
+        if (!act) throw new Error("Could not resolve your identity.");
+        const key = resolveStepKey(String(a.step));
+        if (!key) throw new Error(`Not a recognised step: "${a.step}".`);
+        const { sideKey } = await resolveChainNodeEditScope(act, String(a.nodeRef), String(a.saleRef), prisma);
+        const corr = await loadEvidenceSource(mcp, scope, String(a.correspondenceRef));
+        if (!corr) throw new Error("That contradicting email isn't an inbound email in your scope.");
+        const positionKey = positionKeyOf(sideKey, "chain_link", String(a.nodeRef), `chain_step:${key}`);
+        const res = await prisma.$transaction(async (tx) => {
+          const current = await readCurrentDecision(tx, positionKey);
+          const retainedState = (current?.decidedState === "done" ? "done" : "undone") as "done" | "undone";
+          const payloadHash = hashPayload({ nodeRef: String(a.nodeRef), step: key, correctionKey: corr.correspondenceKey, mode: "retain", retainedState });
+          const binding = { action: "retain_chain_position", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: current?.id ?? "none" };
+          return consumeApprovalOnTx(tx, { ref: String(a.approvalRef), expected: binding, idempotencyKey: `retain:${a.nodeRef}:${key}:${corr.correspondenceKey}`, actorUserId: actor.userId }, async (t) =>
+            resolveChainRetainSvc(act, { linkId: String(a.nodeRef), stepKey: key, retainedState, source: evidenceSourceName(corr) ?? "the contradicting email", correctionKey: corr.correspondenceKey, prevDecisionId: current?.id ?? null, approvalRef: String(a.approvalRef), auditCorrelationId: correlationId, sideKey }, t));
+        });
+        if ("replay" in res) {
+          const confirmedOnNode = await prisma.chainNodeStepMark.count({ where: { chainLinkId: String(a.nodeRef), sideKey } });
+          const pos = (await readCurrentDecision(prisma, positionKey))?.decidedState === "done" ? "confirmed" : "not confirmed";
+          return { note: `That resolution was already applied earlier, so nothing changed. The step "${a.step}" position was KEPT (${pos}) and the contradiction dismissed; this node has ${confirmedOnNode} of ${CHECK_IN_STEPS.length} steps confirmed. ${attributionLine(corr)}`, payload: { resolved: true, alreadyApplied: true, mutatedPosition: false, currentPosition: pos, confirmedStepsOnNode: confirmedOnNode } };
+        }
+        const position = res.result.retainedState === "done" ? "confirmed" : "not confirmed";
+        const confirmedOnNode = res.result.steps.length;
+        return { note: `Kept the current position on "${a.step}": it remains ${position} on your side, and the contradicting email from ${evidenceSourceName(corr)} has been dismissed. No position changed. This node has ${confirmedOnNode} of ${CHECK_IN_STEPS.length} steps confirmed. ${attributionLine(corr)}`, payload: { resolved: true, alreadyApplied: false, mutatedPosition: false, currentPosition: position, confirmedStepsOnNode: confirmedOnNode, stepsNote: `confirmedStepsOnNode = how many of the ${CHECK_IN_STEPS.length} check-in steps are confirmed on this node` } };
       }),
   );
 }

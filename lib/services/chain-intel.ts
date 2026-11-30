@@ -19,7 +19,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 type TxClient = Prisma.TransactionClient;
 import { scopeOwnershipWhere, scopeTransactionWhere } from "@/lib/security/access-scope";
 import { canEditNodeIntel, noteSideKey, agencySideKey, type IntelViewer, type ChainNodeOwnership, type ChainNodeIntelInput } from "@/lib/chain/intel";
-import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS, checkInConfirmationLine, checkInCorrectionLine, checkInUnconfirmationLine, checkInReadyConfirmationLine, checkInRevertReadyLine } from "@/lib/chain/check-in-steps";
+import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS, checkInConfirmationLine, checkInCorrectionLine, checkInRetentionLine, checkInUnconfirmationLine, checkInReadyConfirmationLine, checkInRevertReadyLine } from "@/lib/chain/check-in-steps";
 import { logActivity } from "@/lib/services/activity";
 import { decisionsActive, decideEvidenceTransition, insertDecision, positionKeyOf, readChainDecisionHistory, type EvidenceTransition, type DecisionHistoryRow } from "@/lib/mcp/repo/evidence-decisions";
 
@@ -260,6 +260,27 @@ export async function resolveChainConflictSvc(
   if (allIn && !link?.exchangeReadyConfirmedAt) await db.chainLink.update({ where: { id: linkId }, data: { exchangeReadyConfirmedAt: new Date(), exchangeReadyConfirmedById: actor.userId } });
   else if (!allIn && link?.exchangeReadyConfirmedAt) await db.chainLink.update({ where: { id: linkId }, data: { exchangeReadyConfirmedAt: null, exchangeReadyConfirmedById: null } });
   return { steps };
+}
+
+// obs #4 — resolve a held contradiction by RETAINING the current authoritative position (NOT applying
+// the correction). Mirrors resolveChainConflictSvc's safeguards (human-approved + idempotent via the
+// caller) but performs NO canonical mutation: the mark is unchanged. It appends a `manual` affirmation
+// decision (decidedState = the retained state) that cites the DISMISSED contradiction, so the held
+// conflict is resolved (the latest decision is no longer a conflict annotation) while the position
+// stands. Run INSIDE the approval transaction on the app client. Does NOT re-validate scope — the
+// caller binds + re-validates. Never weakens authority: a manual decision is itself override-protected.
+export async function resolveChainRetainSvc(
+  actor: ChainActor,
+  args: { linkId: string; stepKey: string; retainedState: "done" | "undone"; source: string; correctionKey: string; prevDecisionId: string | null; approvalRef: string; auditCorrelationId?: string | null; sideKey: string },
+  db: TxClient,
+): Promise<{ steps: string[]; retainedState: "done" | "undone" }> {
+  const { linkId, stepKey, retainedState, source, correctionKey, prevDecisionId, approvalRef, sideKey } = args;
+  const authorName = actor.userName;
+  // NO mark change — the position is retained exactly as it stands.
+  await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: checkInRetentionLine(stepKey, actor.userName ?? "Your team", source, retainedState === "done"), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId } });
+  await insertDecision(db, { scopeKey: sideKey, agencyId: actor.agencyId, sideKey, targetKind: "chain_link", targetId: linkId, positionFamily: `chain_step:${stepKey}`, decidedState: retainedState, basisKind: "manual", basisCorrespondenceKey: correctionKey, actorUserId: actor.userId, approvalRef, prevDecisionId, reason: `affirmed the current position; the contradicting email from ${source} was reviewed and dismissed`, auditCorrelationId: args.auditCorrelationId ?? null });
+  const marks = await db.chainNodeStepMark.findMany({ where: { chainLinkId: linkId, sideKey }, select: { stepKey: true } });
+  return { steps: marks.map((m) => m.stepKey), retainedState };
 }
 
 // D, bulk confirm-ready / undo. `evidenceAttribution` behaves as in toggleChainStepSvc.

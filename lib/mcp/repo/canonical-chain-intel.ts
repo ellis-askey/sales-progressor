@@ -28,13 +28,19 @@ function positionLabel(state: string): string {
   return state === "done" || state === "confirmed" ? "confirmed" : state === "undone" || state === "reversed" ? "not confirmed" : state;
 }
 
-function basisLabel(basisKind: string): string {
-  switch (basisKind) {
+// Context-aware basis label. A `manual` decision that is approval-gated AND cites a correspondence is
+// the retain-position resolution (obs #4): a person's independently-approved decision to KEEP the
+// current position and dismiss a contradiction — distinct from a plain manual tick.
+function basisLabelFor(row: { basisKind: string; approvalRef: string | null; basisCorrespondenceKey: string | null }): string {
+  switch (row.basisKind) {
     case "evidence": return "recorded from correspondence";
-    case "manual": return "set by a person (no correspondence cited)";
-    case "reapplication": return "authorised resolution of a held conflict (independently approved)";
+    case "manual":
+      return row.approvalRef && row.basisCorrespondenceKey
+        ? "a person's independently-approved decision to KEEP the current position, dismissing a contradiction"
+        : "set by a person (no correspondence cited)";
+    case "reapplication": return "authorised resolution of a held conflict, applying the correction (independently approved)";
     case "conflict_unresolved": return "a contradiction that was HELD, not applied";
-    default: return basisKind;
+    default: return row.basisKind;
   }
 }
 
@@ -105,7 +111,7 @@ function summariseNodeDecisions(nodeRef: string, rows: DecisionHistoryRow[]): { 
     perStep.push({
       step: stepLabel,
       current: currentApplied ? positionLabel(currentApplied.decidedState) : "no recorded decision",
-      currentBasis: currentApplied ? basisLabel(currentApplied.basisKind) : null,
+      currentBasis: currentApplied ? basisLabelFor(currentApplied) : null,
       unresolvedConflict: unresolved,
       trail: famRows.map((r) => ({
         seq: r.seq,
@@ -113,7 +119,7 @@ function summariseNodeDecisions(nodeRef: string, rows: DecisionHistoryRow[]): { 
         receivedAt: r.sourceReceivedAt ? new Date(r.sourceReceivedAt).toISOString() : null,
         eventAt: r.sourceEventAt ? new Date(r.sourceEventAt).toISOString() : null,
         position: positionLabel(r.decidedState),
-        basis: basisLabel(r.basisKind),
+        basis: basisLabelFor(r),
         applied: r.basisKind !== "conflict_unresolved",
         approved: !!r.approvalRef,
         correspondenceRef: r.basisCorrespondenceKey,

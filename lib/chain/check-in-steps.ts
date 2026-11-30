@@ -91,6 +91,15 @@ export function checkInCorrectionLine(stepKey: string, confirmerName: string, so
   return `${confirmerName} recorded a correction from ${source}: ${clause} is no longer confirmed.`;
 }
 
+// The line for resolving a held contradiction by KEEPING the current position (obs #4): names the
+// contradicting source whose email was reviewed and dismissed, and states the position was retained.
+// e.g. "Emily Chen reviewed a contradicting email from Teston Law and kept the current position:
+// searches ordered remains confirmed."
+export function checkInRetentionLine(stepKey: string, confirmerName: string, source: string, currentlyConfirmed: boolean): string {
+  const label = checkInStepLabel(stepKey)?.toLowerCase() ?? stepKey.replace(/_/g, " ");
+  return `${confirmerName} reviewed a contradicting email from ${source} and kept the current position: ${label} remains ${currentlyConfirmed ? "confirmed" : "not confirmed"}.`;
+}
+
 // The single line a bulk "Confirm ready" logs (critique #297). Same shape as the
 // per-step line, with a whole-node clause instead of one step's: "{who} received
 // confirmation from {agency} that their sale is ready to exchange."

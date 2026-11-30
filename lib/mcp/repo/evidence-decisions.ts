@@ -136,6 +136,17 @@ export async function readChainDecisionHistory(tx: Tx, sideKey: string, targetId
     ORDER BY epd."targetId", epd."positionFamily", epd.seq ASC`;
 }
 
+// The latest decision by seq INCLUDING conflict_unresolved annotations (unlike readCurrentDecision,
+// which skips them to find the authoritative APPLIED position). Used to detect a HELD conflict: a
+// position is holding a contradiction iff its greatest-seq row is a conflict_unresolved annotation.
+export async function readLatestDecisionAny(tx: Tx, positionKey: string): Promise<DecisionRow | null> {
+  const rows = await tx.$queryRaw<DecisionRow[]>`
+    SELECT id, "positionKey", seq, "decidedState", "basisKind", "basisCorrespondenceKey", "actorUserId", "createdAt"
+    FROM "EvidencePositionDecision" WHERE "positionKey" = ${positionKey}
+    ORDER BY seq DESC LIMIT 1`;
+  return rows[0] ?? null;
+}
+
 export interface DecisionInput {
   scopeKey: string;
   agencyId: string | null;

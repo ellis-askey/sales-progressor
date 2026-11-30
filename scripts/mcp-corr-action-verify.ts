@@ -424,6 +424,36 @@ async function main(): Promise<void> {
     check("obs #9: resolution history exposes approved:true + the correction's correspondenceRef", !!resEntry && resEntry.approved === true && resEntry.correspondenceRef === "om-A1-correct", JSON.stringify(resEntry));
     void badPrev;
 
+    say("\n=== Slice C (obs #4) — resolve by KEEPING the current position (approval-gated, NO canonical mutation) ===");
+    // Hold a fresh conflict on a different step, then RETAIN the current position (dismiss the contradiction)
+    // via preview/confirm_retain_position. The mark must NOT change; the conflict must clear.
+    const RSTEP = "Seller signed & returned", RKEY = "seller_signed_returned";
+    const previewRetainA = chainA.get("preview_retain_position")!;
+    const confirmRetainA = chainA.get("confirm_retain_position")!;
+    await setProgressA({ saleRef: FIC.saleA1, nodeRef: nodeA1, steps: [RSTEP], done: true, correspondenceRef: "om-A1-searches" }); // evidence -> confirmed
+    const rHeld = await setProgressA({ saleRef: FIC.saleA1, nodeRef: nodeA1, steps: [RSTEP], done: false, correspondenceRef: "om-A1-delay" }); // contradiction -> HELD
+    check("Slice C precondition: contradiction HELD, position stays confirmed", /conflicting evidence/i.test(text(rHeld)) && (await markCount(nodeA1, RKEY)) === 1);
+    // preview_retain refuses when the cited email isn't the held contradiction.
+    const badRetain = await previewRetainA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: RSTEP, correspondenceRef: "om-A1-searches" });
+    check("preview_retain_position refuses an email that isn't the held contradiction (no approval)", /not the contradiction currently held/i.test(text(badRetain)) && !/"approvalRef"/.test(text(badRetain)));
+    const rPrev = await previewRetainA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: RSTEP, correspondenceRef: "om-A1-delay" });
+    const rRef = (text(rPrev).match(/"approvalRef":\s*"([^"]+)"/) ?? [])[1];
+    check("preview_retain_position mints a bound approval (keeps position, dismisses contradiction)", !!rRef && /KEEPS the current position/i.test(text(rPrev)));
+    // confirm before approval is refused.
+    const rEarly = await confirmRetainA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: RSTEP, correspondenceRef: "om-A1-delay", approvalRef: rRef });
+    check("confirm_retain before the human approves is refused (position unchanged)", /human has not approved|awaiting/i.test(text(rEarly)) && (await markCount(nodeA1, RKEY)) === 1);
+    await admin.query(`UPDATE "McpApproval" SET status='approved', confirmed_at=now(), confirmed_by_user_id=$2 WHERE id=$1`, [rRef, FIC.userADirector]);
+    const rDone = await confirmRetainA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: RSTEP, correspondenceRef: "om-A1-delay", approvalRef: rRef });
+    check("approved retention KEEPS the position (mark unchanged, still confirmed) + NO mutation", /Kept the current position/i.test(text(rDone)) && /"mutatedPosition":\s*false/.test(text(rDone)) && (await markCount(nodeA1, RKEY)) === 1);
+    const retainDec = (await admin.query(`SELECT "decidedState","basisKind","basisCorrespondenceKey","approvalRef" FROM "EvidencePositionDecision" WHERE "targetId"=$1 AND "positionFamily"='chain_step:seller_signed_returned' ORDER BY seq DESC LIMIT 1`, [nodeA1])).rows[0];
+    check("retention appended a manual affirmation decision (state kept 'done', cites dismissed correction, approval-bound)", retainDec?.basisKind === "manual" && retainDec?.decidedState === "done" && retainDec?.basisCorrespondenceKey === "om-A1-delay" && !!retainDec?.approvalRef, JSON.stringify(retainDec));
+    const nvRetain = await readNodeA1();
+    const dlRetain = nvRetain?.decisionLog.find((d) => /seller signed/i.test(d.step));
+    check("read-back: conflict CLEARED, position kept 'confirmed', basis reads as approved keep-decision", (nvRetain?.unresolvedConflicts.find((c) => /seller signed/i.test(c.step)) ?? null) === null && dlRetain?.current === "confirmed" && /KEEP the current position/i.test(dlRetain?.currentBasis ?? ""), JSON.stringify({ c: dlRetain?.current, b: dlRetain?.currentBasis }));
+    const rReplay = await confirmRetainA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: RSTEP, correspondenceRef: "om-A1-delay", approvalRef: rRef });
+    const retainCount = async () => (await admin.query(`SELECT count(*)::int n FROM "EvidencePositionDecision" WHERE "targetId"=$1 AND "positionFamily"='chain_step:seller_signed_returned' AND "basisKind"='manual'`, [nodeA1])).rows[0].n;
+    check("replay of a retention is a no-op (no duplicate decision, mark still confirmed)", /already applied/i.test(text(rReplay)) && Number(await retainCount()) === 1 && (await markCount(nodeA1, RKEY)) === 1);
+
     say("\n=== Decision-log security (doc 31 v2) — server-derived actor+sideKey, isolation, scope, atomic ===");
     // (a) Server-DERIVED actor + sideKey: the decision A recorded for an evidence step carries A's resolved
     //     identity + sideKey, not anything a caller supplied.
