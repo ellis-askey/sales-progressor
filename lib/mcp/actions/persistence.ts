@@ -111,6 +111,27 @@ export async function readPersistentApprovalStatus(mcp: McpPrisma, actorUserId: 
   });
 }
 
+// Scoped approval discovery (Phase 0 R2): list the caller's OWN still-actionable approvals, so a NEW
+// conversation can find an approval link the user approved in a PRIOR one (rather than losing the ref).
+// Read through the restricted role on the actor's own rows (RLS), newest first. Only live states
+// (pending / approved-and-still-executable) are returned; executed / rejected / expired are omitted.
+export interface PendingApproval { ref: string; action: string; saleId: string; status: "pending" | "approved"; createdAt: string; expiresAt: string }
+export async function listPendingApprovals(mcp: McpPrisma, actorUserId: string, limit = 25): Promise<PendingApproval[]> {
+  return mcp.withActor(actorUserId, async (tx) => {
+    const rows = await tx.$queryRaw<Array<{ id: string; action: string; sale_id: string; status: string; created_at: Date; expires_at: Date; confirmed_at: Date | null }>>`
+      SELECT id, action, sale_id, status, created_at, expires_at, confirmed_at
+      FROM "McpApproval" WHERE actor_user_id = ${actorUserId} AND status IN ('proposed','approved')
+      ORDER BY created_at DESC LIMIT ${limit}`;
+    const now = Date.now();
+    const out: PendingApproval[] = [];
+    for (const r of rows) {
+      if (r.status === "proposed") { if (new Date(r.expires_at).getTime() < now) continue; out.push({ ref: r.id, action: r.action, saleId: r.sale_id, status: "pending", createdAt: r.created_at.toISOString(), expiresAt: r.expires_at.toISOString() }); }
+      else if (r.status === "approved") { if (r.confirmed_at && new Date(r.confirmed_at).getTime() + APPROVAL_EXECUTION_TTL_S * 1000 < now) continue; out.push({ ref: r.id, action: r.action, saleId: r.sale_id, status: "approved", createdAt: r.created_at.toISOString(), expiresAt: r.expires_at.toISOString() }); }
+    }
+    return out;
+  });
+}
+
 export type ApprovalRow = {
   id: string; action: string; agency_id: string; sale_id: string; payload_hash: string;
   state_version: string; status: string; expires_at: Date; confirmed_at: Date | null;

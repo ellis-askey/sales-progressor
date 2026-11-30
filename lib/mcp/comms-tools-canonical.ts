@@ -18,7 +18,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import type { ResolvedSender } from "@/lib/email/agency-sender";
-import { consumeAndExecute, createPersistentApproval, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
+import { consumeAndExecute, createPersistentApproval, hashPayload, recordPersistentAudit, listPendingApprovals } from "@/lib/mcp/actions/persistence";
 import { resolveRecipient, enqueueInTx, userCommSourceId, commEmailType } from "@/lib/mcp/comms/canonical-send";
 import { CanonicalSaleReader } from "@/lib/mcp/repo/sale-reader";
 import { extractFirstName } from "@/lib/contacts/displayName";
@@ -262,6 +262,46 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
         unknown: "Unknown approval reference.",
       };
       return out(human[s.status] ?? s.status, { status: s.status });
+    },
+  );
+
+  // ── list_pending_approvals: scoped approval discovery ACROSS conversations (Phase 0 R2) ──
+  server.registerTool(
+    "list_pending_approvals",
+    {
+      title: "List your still-open approvals",
+      description: "List approvals you previously proposed that are still actionable (pending the user's approval, or approved and still within the execution window), newest first. Use this to pick up an approval link the user approved in an EARLIER conversation, so you don't lose it when a new chat starts. Scoped to your own approvals only. Executed, rejected and expired approvals are omitted. Read-only.",
+      inputSchema: {},
+    },
+    async () => {
+      const items = await listPendingApprovals(mcp, actor.userId);
+      const note = items.length
+        ? `${items.length} open approval(s), newest first. 'pending' needs the user to approve the link; 'approved' is ready for you to execute (call send_email / confirm_milestone with its ref).`
+        : `No open approvals. Nothing is awaiting the user's approval or ready to execute right now.`;
+      return out(note, { count: items.length, approvals: items });
+    },
+  );
+
+  // ── get_connection_info: authenticated identity + environment awareness (Phase 0 R2) ──
+  server.registerTool(
+    "get_connection_info",
+    {
+      title: "Who am I connected as, and in which environment",
+      description: "Report the authenticated identity this connection acts as (your name, agency/business and visibility scope), and the environment it is operating in, including whether MCP-originated emails are delivered or intercepted. Use this to confirm you are acting as the right person and to set expectations about whether sends actually go out. Read-only.",
+      inputSchema: {},
+    },
+    async () => {
+      const identity = await mcp.readIdentity(actor.userId).catch(() => null);
+      const vercelEnv = process.env.VERCEL_ENV ?? "development";
+      const isProd = vercelEnv === "production";
+      // Non-production is ALWAYS delivery-intercept (forced; mcp-controls §13). On production the mode is a
+      // platform setting; we report it as governed rather than reading the privileged setting from here.
+      const delivery = isProd ? "governed by the platform setting (may be live or intercepted)" : "intercepted (held, never sent) — this is a non-production environment";
+      const scopeDesc = scope.kind === "agency" ? `agency (${scope.agencyIds.length} agency scope)` : scope.kind === "business" ? "external progression business (its own book)" : scope.kind === "assigned" ? "assigned files only" : scope.kind === "all" ? "all TSP-internal files" : scope.kind === "platform" ? "platform (founder)" : scope.kind;
+      return out(
+        `Connected as ${identity?.name ?? "(name not resolved)"}${identity?.email ? ` (${identity.email})` : ""}, visibility scope: ${scopeDesc}. Environment: ${vercelEnv}. MCP email delivery: ${delivery}.`,
+        { identity: { name: identity?.name ?? null, email: identity?.email ?? null }, scope: scope.kind, environment: vercelEnv, emailDelivery: isProd ? "governed" : "intercepted" },
+      );
     },
   );
 

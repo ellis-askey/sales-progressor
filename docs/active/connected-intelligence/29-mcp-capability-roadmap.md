@@ -462,6 +462,42 @@ reapplication path is **proposed, pending approval** — it does not block the o
   (doc 25 §11.)
 - **Schema release (pending approval):** the chronology controlled-reapplication + explicit-supersedes column.
 
+### Release 2 — Output accuracy & readability (IN PROGRESS; code, no schema)
+Shipped this pass (verified: `tsc` clean; `mcp:corr-action-verify` ALL PASS incl. the attribution + chronology
+regressions):
+- **Chain activity attribution (item 3).** Evidence-backed chain confirmations now attribute the logged line to
+  the EVIDENCE SOURCE (the solicitor/sender who emailed — display name if captured, else the sender address),
+  not the claiming estate agency. Ordinary MANUAL chain updates are unchanged (still attribute to the agency).
+  `lib/services/chain-intel.ts` (`evidenceAttribution` param on `toggleChainStepSvc` + `setChainExchangeReadySvc`),
+  `lib/mcp/chain-tools-canonical.ts`, `loadEvidenceSource` now captures the sender display name.
+- **Identity + environment awareness** — new `get_connection_info` read: who the connection acts as (name, scope)
+  + the environment + whether MCP email is delivered or intercepted (non-prod is always intercept).
+- **Scoped approval discovery** — new `list_pending_approvals` read: the actor's own still-open approvals
+  (pending / approved-and-executable) across conversations, so a new chat can pick up a prior approval link.
+  `lib/mcp/actions/persistence.ts listPendingApprovals`, `lib/mcp/comms-tools-canonical.ts`.
+- Tool count: **34** (R1's 32 + these two).
+
+Still outstanding in R2 (next pass): dedicated property search (`search_sales`); current-state-aware duplicate
+responses (dup message states the current recorded position); human-readable-output sweep (minimise ids/codes
+across all tool outputs); permission terminology (shared-access vs structural vs private-intel); chain
+representation / node-count reconciliation; milestone activity ordering. (Delivery/held + chase-cancellation
+reporting already landed in R1's `confirm_milestone`.)
+
+### Releases 3 & 4 — not yet started
+- **R3** canonical approval-page redesign (reuse TSP auth design system; `lib/mcp/http/confirm-page.ts`).
+- **R4** auth/session/refresh/revocation (doc 25 §11).
+
+### Build-OOM investigation (read-only, item 6) — findings + recommendation (nothing applied)
+Staging `next build` intermittently OOMs (SIGKILL) in its in-process **full-app TypeScript check** (~2 of the last
+6 builds; all ~5min; not commit-specific — a retrigger clears it, as it did for Release 1). No `NODE_OPTIONS` /
+`max-old-space-size` and no `typescript.ignoreBuildErrors` are set, so the memory-heavy type-check runs on
+Vercel's default container. **Recommendations (NOT applied — they change build posture / are infra, needing
+sign-off):** (a) `typescript.ignoreBuildErrors:true` — types are already gated by the pre-commit hook + CI tsc, so
+this removes the OOM-prone phase and speeds builds (founder call, changes safety posture); (b) a tested
+`NODE_OPTIONS=--max-old-space-size` build env (low-risk); (c) Vercel Enhanced Builds = infra/cost (explicit
+approval). Meanwhile the deploy-and-repoint workflow already fails safe: an OOM'd build never repoints the stable
+URL.
+
 ### Retention / cost note (item 4)
 Durable auditing is for BUSINESS ACTIONS (writes) only — `McpIntegrationAudit` stores minimal structured values
 (no bodies, no tokens, bounded ASCII — `auditSafe`). Reads remain ephemeral `recordAudit` (in-memory/stderr), so

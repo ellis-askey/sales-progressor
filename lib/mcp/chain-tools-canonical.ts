@@ -14,7 +14,7 @@ import { mcpChainCheckins, mcpChainAssessment, mcpChainActor, saleInScope } from
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS } from "@/lib/chain/check-in-steps";
 import { recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc } from "@/lib/services/chain-intel";
-import { loadEvidenceSource, recordChainEvidenceAtomic, attributionLine, checkEvidenceChronology, chronologyConflictLine, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
+import { loadEvidenceSource, recordChainEvidenceAtomic, attributionLine, checkEvidenceChronology, chronologyConflictLine, evidenceSourceName, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
 import type { Prisma } from "@prisma/client";
 
 const STEP_LABELS = CHECK_IN_STEPS.map((s) => s.label).join(", ");
@@ -184,7 +184,9 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
             // since a duplicate rolls the toggle back along with the ledger insert.
             let toggledSteps: string[] | null = null;
             const r = await withChainEvidence(String(a.correspondenceRef), String(a.nodeRef), `chain_step:${k.key}:${stateTag}`, correlationId, async (tx) => {
-              const res = await toggleChainStepSvc(act, String(a.nodeRef), k.key!, Boolean(a.done), String(a.saleRef), tx);
+              // Attribute the logged confirmation to the EVIDENCE source (the solicitor/sender who emailed),
+              // not the claiming estate agency (item 3). Manual toggles still attribute to the agency.
+              const res = await toggleChainStepSvc(act, String(a.nodeRef), k.key!, Boolean(a.done), String(a.saleRef), tx, evidenceSourceName(guardSource));
               toggledSteps = res.steps;
               return { resultRef: null };
             });
@@ -219,8 +221,11 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         const act = await chainActor();
         if (!act) throw new Error("Could not resolve your identity.");
         if (a.correspondenceRef) {
+          // Pre-load the source so the readiness line attributes to the evidence source (item 3).
+          const readySource = await loadEvidenceSource(mcp, scope, String(a.correspondenceRef));
+          if (!readySource) return { note: noEvidenceNote };
           const r = await withChainEvidence(String(a.correspondenceRef), String(a.nodeRef), `chain_ready:${a.ready ? "on" : "off"}`, correlationId, async (tx) => {
-            const res = await setChainExchangeReadySvc(act, String(a.nodeRef), Boolean(a.ready), null, String(a.saleRef), tx);
+            const res = await setChainExchangeReadySvc(act, String(a.nodeRef), Boolean(a.ready), null, String(a.saleRef), tx, evidenceSourceName(readySource));
             return { resultRef: res.entry?.id ?? null };
           });
           if (r.kind === "no_evidence") return { note: noEvidenceNote };

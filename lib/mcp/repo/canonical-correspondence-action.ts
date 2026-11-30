@@ -38,9 +38,17 @@ import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 export interface EvidenceSource {
   correspondenceKey: string; // the OutboundMessage id (== the correspondenceRef); immutable snapshot
   correspondenceId: string; // the FK (SetNull on purge); equal to the key at write time
-  sender: string | null;
+  sender: string | null; // the sender's email (inbound convention: stored in recipientEmail)
+  senderName: string | null; // the sender's display name, when captured (for human-readable attribution)
   receivedAt: Date | null;
   subject: string | null;
+}
+
+// The most human-readable way to name the evidence source: the sender's display name if we have it,
+// else their email, else a neutral phrase. Used to attribute an evidence-backed action to the actual
+// source (a solicitor / case handler / sender) rather than an unrelated party.
+export function evidenceSourceName(source: EvidenceSource): string | null {
+  return source.senderName?.trim() || source.sender || null;
 }
 
 function isUnique(err: unknown): boolean {
@@ -53,8 +61,8 @@ function isUnique(err: unknown): boolean {
 // not inbound, so the caller refuses to attribute an action to evidence it can't independently see.
 export async function loadEvidenceSource(mcp: McpPrisma, scope: AccessScope, correspondenceRef: string): Promise<EvidenceSource | null> {
   return mcp.withScope(scope, async (tx) => {
-    const rows = await tx.$queryRaw<Array<{ id: string; recipientEmail: string | null; subject: string | null; providerWebhookData: unknown }>>`
-      SELECT id, "recipientEmail", subject, "providerWebhookData"
+    const rows = await tx.$queryRaw<Array<{ id: string; recipientEmail: string | null; recipientName: string | null; subject: string | null; providerWebhookData: unknown }>>`
+      SELECT id, "recipientEmail", "recipientName", subject, "providerWebhookData"
       FROM "OutboundMessage" WHERE id = ${correspondenceRef} AND type::text = 'inbound' LIMIT 1`;
     const r = rows[0];
     if (!r) return null;
@@ -62,7 +70,8 @@ export async function loadEvidenceSource(mcp: McpPrisma, scope: AccessScope, cor
     return {
       correspondenceKey: r.id,
       correspondenceId: r.id,
-      sender: r.recipientEmail, // inbound convention: recipientEmail holds the SENDER
+      sender: r.recipientEmail, // inbound convention: recipientEmail holds the SENDER's email
+      senderName: r.recipientName, // and recipientName holds the SENDER's display name
       receivedAt: received ? new Date(received) : null,
       subject: r.subject,
     };

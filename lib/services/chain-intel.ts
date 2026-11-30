@@ -130,7 +130,10 @@ export async function addChainEntrySvc(actor: ChainActor, linkId: string, body: 
 }
 
 // C, toggle one nine-step mark; logs a confirmation/reversal line; sets/clears readiness at all-nine.
-export async function toggleChainStepSvc(actor: ChainActor, linkId: string, stepKey: string, done: boolean, contextTransactionId?: string, db: TxClient = prisma): Promise<{ steps: string[]; entry: { at: string; body: string; authorName: string | null } | null }> {
+// `evidenceAttribution` (optional): when an EVIDENCE-backed update supplies it, the confirmation line
+// attributes the confirmation to the actual source (the solicitor firm/case handler, else the sender),
+// NOT the claiming estate agency. Ordinary MANUAL updates omit it and keep the agency-name behaviour.
+export async function toggleChainStepSvc(actor: ChainActor, linkId: string, stepKey: string, done: boolean, contextTransactionId?: string, db: TxClient = prisma, evidenceAttribution?: string | null): Promise<{ steps: string[]; entry: { at: string; body: string; authorName: string | null } | null }> {
   if (!CHECK_IN_STEP_KEYS.has(stepKey)) throw new Error("Unknown step.");
   const { sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId, db);
   const link = await db.chainLink.findUnique({ where: { id: linkId }, select: { exchangeReadyConfirmedAt: true, stubAgencyName: true, claimedBy: { select: { firmName: true } } } });
@@ -138,8 +141,8 @@ export async function toggleChainStepSvc(actor: ChainActor, linkId: string, step
   let entry: { at: string; body: string; authorName: string | null } | null = null;
   if (done) {
     await db.chainNodeStepMark.upsert({ where: { chainLinkId_sideKey_stepKey: { chainLinkId: linkId, sideKey, stepKey } }, create: { chainLinkId: linkId, sideKey, stepKey, markedById: actor.userId, markedByName: actor.userName }, update: {} });
-    const agencyName = link?.claimedBy?.firmName ?? link?.stubAgencyName ?? null;
-    const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: checkInConfirmationLine(stepKey, actor.userName ?? "Your team", agencyName), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { body: true, createdAt: true } });
+    const attribution = evidenceAttribution ?? link?.claimedBy?.firmName ?? link?.stubAgencyName ?? null;
+    const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: checkInConfirmationLine(stepKey, actor.userName ?? "Your team", attribution), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { body: true, createdAt: true } });
     entry = { at: created.createdAt.toISOString(), body: created.body, authorName };
   } else {
     await db.chainNodeStepMark.deleteMany({ where: { chainLinkId: linkId, sideKey, stepKey } });
@@ -157,8 +160,8 @@ export async function toggleChainStepSvc(actor: ChainActor, linkId: string, step
   return { steps, entry };
 }
 
-// D, bulk confirm-ready / undo.
-export async function setChainExchangeReadySvc(actor: ChainActor, linkId: string, ready: boolean, priorSteps: string[] | null, contextTransactionId?: string, db: TxClient = prisma): Promise<{ steps: string[]; entry: { id: string; at: string; body: string; authorName: string | null } | null }> {
+// D, bulk confirm-ready / undo. `evidenceAttribution` behaves as in toggleChainStepSvc.
+export async function setChainExchangeReadySvc(actor: ChainActor, linkId: string, ready: boolean, priorSteps: string[] | null, contextTransactionId?: string, db: TxClient = prisma, evidenceAttribution?: string | null): Promise<{ steps: string[]; entry: { id: string; at: string; body: string; authorName: string | null } | null }> {
   if (priorSteps) { for (const k of priorSteps) if (!CHECK_IN_STEP_KEYS.has(k)) throw new Error("Unknown step."); }
   const { sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId, db);
   const link = await db.chainLink.findUnique({ where: { id: linkId }, select: { stubAgencyName: true, claimedBy: { select: { firmName: true } } } });
@@ -179,8 +182,8 @@ export async function setChainExchangeReadySvc(actor: ChainActor, linkId: string
     await db.chainLink.updateMany({ where: { id: linkId, exchangeReadyConfirmedAt: { not: null } }, data: { exchangeReadyConfirmedAt: null, exchangeReadyConfirmedById: null } });
   }
   const authorName = actor.userName;
-  const agencyName = link?.claimedBy?.firmName ?? link?.stubAgencyName ?? null;
-  const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: ready ? checkInReadyConfirmationLine(actor.userName ?? "Your team", agencyName) : checkInRevertReadyLine(actor.userName ?? "Your team"), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { id: true, body: true, createdAt: true } });
+  const attribution = evidenceAttribution ?? link?.claimedBy?.firmName ?? link?.stubAgencyName ?? null;
+  const created = await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body: ready ? checkInReadyConfirmationLine(actor.userName ?? "Your team", attribution) : checkInRevertReadyLine(actor.userName ?? "Your team"), authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId }, select: { id: true, body: true, createdAt: true } });
   return { steps: desired, entry: { id: created.id, at: created.createdAt.toISOString(), body: created.body, authorName } };
 }
 
