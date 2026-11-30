@@ -191,6 +191,46 @@ export async function consumeAndExecute<T>(
 }
 
 /**
+ * App-client variant of consumeAndExecute for the CHAIN controlled-reapplication path, whose canonical
+ * apply (ChainNodeStepMark / ChainLinkEntry / EvidencePositionDecision chain-target) is NOT granted to the
+ * restricted role and therefore runs on the privileged app client. Same guarantees — one-time, bound,
+ * stale/replay-safe, atomic (the approval consume + the apply co-commit in the SAME app transaction `tx`).
+ * The app client is BYPASSRLS, so no GUCs; the authorisation is the app-layer gate the caller already ran
+ * (canEditNodeIntel + sideKey) PLUS the exact approval binding re-checked here. On an already-executed
+ * approval it returns { replay:true } (a graceful no-op) rather than throwing, so a replay persists nothing.
+ */
+export async function consumeApprovalOnTx<T>(
+  tx: Prisma.TransactionClient,
+  args: { ref: string; expected: ApprovalBinding; idempotencyKey: string; actorUserId: string },
+  applyFn: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<{ ok: true; result: T } | { replay: true }> {
+  const rows = await tx.$queryRaw<ApprovalRow[]>`SELECT id, action, agency_id, sale_id, payload_hash, state_version, status, expires_at, confirmed_at FROM "McpApproval" WHERE id = ${args.ref} FOR UPDATE`;
+  const a = rows[0];
+  if (!a) throw new PersistApprovalError("unknown approval");
+  if (a.status === "executed") return { replay: true }; // graceful no-op: already resolved
+  if (a.status === "rejected") throw new PersistApprovalError("the user rejected this action");
+  if (a.status === "proposed") throw new PersistApprovalError("awaiting independent user confirmation — a human has not approved this resolution");
+  if (a.status !== "approved") throw new PersistApprovalError(`approval is ${a.status}`);
+  if (!a.confirmed_at || new Date(a.confirmed_at).getTime() + APPROVAL_EXECUTION_TTL_S * 1000 < Date.now()) {
+    throw new PersistApprovalError("approval expired — the approved resolution was not executed in time; please re-propose");
+  }
+  if (a.action !== args.expected.action) throw new PersistApprovalError("approval is for a different action");
+  if (a.agency_id !== args.expected.agencyId) throw new PersistApprovalError("approval is for a different agency");
+  if (a.sale_id !== args.expected.saleId) throw new PersistApprovalError("approval is for a different property");
+  if (a.payload_hash !== args.expected.payloadHash) throw new PersistApprovalError("approval payload mismatch — the resolution changed since it was previewed");
+  if (a.state_version !== args.expected.stateVersion) throw new PersistApprovalError("approval is stale — the position changed since it was previewed");
+  try {
+    await tx.$executeRaw`INSERT INTO "McpIdempotencyKey" (id, key, actor_user_id, agency_id) VALUES (${randomUUID()}, ${args.idempotencyKey}, ${args.actorUserId}, ${args.expected.agencyId})`;
+  } catch (err) {
+    if ((err as { code?: string }).code === "P2010" || /duplicate key|unique/i.test((err as Error).message)) return { replay: true };
+    throw err;
+  }
+  await tx.$executeRaw`UPDATE "McpApproval" SET status='executed', executed_at=now() WHERE id = ${args.ref}`;
+  const result = await applyFn(tx);
+  return { ok: true, result };
+}
+
+/**
  * Low-risk write path (notes / calls / tasks / reminders): no human approval, but
  * persistent idempotency + a restricted-role transaction. If an idempotency key is
  * given, it is inserted in the SAME transaction as the write, so a duplicate request

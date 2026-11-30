@@ -12,10 +12,11 @@ import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { mcpChainCheckins, mcpChainAssessment, mcpChainActor, saleInScope } from "@/lib/mcp/repo/canonical-chain-intel";
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS } from "@/lib/chain/check-in-steps";
-import { recordPersistentAudit } from "@/lib/mcp/actions/persistence";
-import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc } from "@/lib/services/chain-intel";
+import { recordPersistentAudit, createPersistentApproval, consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
+import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc, resolveChainNodeEditScope, resolveChainConflictSvc } from "@/lib/services/chain-intel";
 import { loadEvidenceSource, recordChainEvidenceAtomic, attributionLine, evidenceSourceName, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
-import type { EvidenceTransition } from "@/lib/mcp/repo/evidence-decisions";
+import { readCurrentDecision, positionKeyOf, type EvidenceTransition } from "@/lib/mcp/repo/evidence-decisions";
+import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 
 const STEP_LABELS = CHECK_IN_STEPS.map((s) => s.label).join(", ");
@@ -36,10 +37,16 @@ function out(note: string, payload?: unknown): ToolOutput {
     : { content: [{ type: "text", text: note }, { type: "text", text: JSON.stringify(payload, null, 2) }] };
 }
 
-export function registerCanonicalChainTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma): void {
+export function registerCanonicalChainTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string): void {
   const saleRef = { saleRef: z.string().min(1).describe("The sale id (one of your own sales)") };
   const nodeRef = { nodeRef: z.string().min(1).describe("The chain node handle (nodeRef) from get_chain_checkins") };
   const agencyId = scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : actor.agency;
+  const approvalUrl = (ref: string): string | null => {
+    if (!baseUrl) return null;
+    const u = new URL("/confirm-action", baseUrl);
+    u.searchParams.set("ref", ref);
+    return u.href;
+  };
 
   // Shared write wrapper: verify the sale is in scope, derive the ChainActor server-side, audit, and
   // delegate to the canonical service (which applies its OWN node access check + side-key). These are
@@ -320,6 +327,78 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         const r = await markChainChasedSvc(act, String(a.nodeRef));
         if (!r.ok) throw new Error(r.error);
         return { note: "Recorded that you chased this agent (now shows 'chased today')." };
+      }),
+  );
+
+  // ── Controlled reapplication (doc 31 v2 §5 / EC-15): resolve a HELD conflict, APPROVAL-gated ──
+  server.registerTool(
+    "preview_chain_resolution",
+    {
+      title: "Preview resolving a held chain conflict",
+      description: "When a chain step is HOLDING a conflict (a correction email contradicted the recorded position and was held, not applied), preview resolving it with that correction, citing the earlier email from the SAME source it supersedes. Mints a one-time approval the user must confirm in TSP (you cannot approve it yourself); it binds the exact node, step, correction email, superseded email, and current + proposed position. After they approve, call confirm_chain_resolution. For a FRESH correction that was never held, use set_chain_progress with supersedesRef instead.",
+      inputSchema: { ...saleRef, ...nodeRef, step: z.string().min(1).describe("The step to resolve, by name"), done: z.boolean().describe("The position the correction establishes: true = confirmed, false = not confirmed"), correspondenceRef: z.string().min(1).describe("The correction email (already recorded as a held conflict)"), supersedesRef: z.string().min(1).describe("The earlier email from the SAME source this correction supersedes") },
+    },
+    async (a) => {
+      if (!(await saleInScope(mcp, scope, String(a.saleRef)))) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
+      const act = await chainActor();
+      if (!act) return out("Could not resolve your identity.");
+      const key = resolveStepKey(String(a.step));
+      if (!key) return out(`Not a recognised step: "${a.step}". Use one of: ${STEP_LABELS}.`);
+      let sideKey: string;
+      try { ({ sideKey } = await resolveChainNodeEditScope(act, String(a.nodeRef), String(a.saleRef), prisma)); } catch (e) { return out(`Couldn't do that: ${(e as Error).message}`); }
+      const corr = await loadEvidenceSource(mcp, scope, String(a.correspondenceRef));
+      if (!corr) return out("That correction isn't an inbound email on one of your sales. No approval issued.");
+      if (String(a.supersedesRef) === String(a.correspondenceRef)) return out("A correction cannot supersede itself. No approval issued.");
+      const sup = await loadEvidenceSource(mcp, scope, String(a.supersedesRef));
+      if (!sup) return out("The superseded reference isn't an inbound email on one of your sales. No approval issued.");
+      if (!corr.sender || corr.sender !== sup.sender) return out("The correction must come from the SAME source as the email it supersedes. No approval issued.");
+      const positionKey = positionKeyOf(sideKey, "chain_link", String(a.nodeRef), `chain_step:${key}`);
+      const current = await readCurrentDecision(prisma, positionKey);
+      const targetState = a.done ? "done" : "undone";
+      if (!current) return out("There is no recorded position on this step to resolve. Use set_chain_progress.");
+      if (current.decidedState === targetState) return out(`This step is already ${a.done ? "confirmed" : "not confirmed"}; nothing to resolve.`);
+      if (current.basisKind === "manual") return out("A person set this position; an email cannot override a manual decision. Resolve it yourself if appropriate. No approval issued.");
+      const payloadHash = hashPayload({ nodeRef: String(a.nodeRef), step: key, correctionKey: corr.correspondenceKey, supersedesKey: sup.correspondenceKey, targetState });
+      const binding = { action: "resolve_chain_conflict", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: current.id };
+      const display = { kind: "chain_conflict_resolution", step: key, proposed: a.done ? "confirmed" : "not confirmed", from: evidenceSourceName(corr), supersedes: sup.subject ?? sup.correspondenceKey };
+      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display);
+      const url = approvalUrl(ref);
+      return out(`This resolves a held conflict on "${a.step}" using the correction from ${evidenceSourceName(corr)}, superseding the earlier message. It is NOT applied yet. Give the user this secure approval link to review and confirm in TSP (you cannot approve it yourself):\n${url ?? "(approval link unavailable)"}\nAfter they approve, call confirm_chain_resolution with this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url });
+    },
+  );
+
+  server.registerTool(
+    "confirm_chain_resolution",
+    {
+      title: "Apply an approved chain-conflict resolution",
+      description: "Apply a resolution previewed by preview_chain_resolution, using its approvalRef. Succeeds only if the user independently approved this exact resolution; refused if anything changed or the approval is stale/expired. It records the resolving decision and updates the step ATOMICALLY without duplicating the evidence record, and a replay cannot apply it twice.",
+      inputSchema: { ...saleRef, ...nodeRef, step: z.string().min(1), done: z.boolean(), correspondenceRef: z.string().min(1), supersedesRef: z.string().min(1), approvalRef: z.string().min(1).describe("From preview_chain_resolution (must be user-approved)") },
+    },
+    async (a) =>
+      runWrite(String(a.saleRef), "confirm_chain_resolution", async (correlationId) => {
+        const act = await chainActor();
+        if (!act) throw new Error("Could not resolve your identity.");
+        const key = resolveStepKey(String(a.step));
+        if (!key) throw new Error(`Not a recognised step: "${a.step}".`);
+        const { sideKey } = await resolveChainNodeEditScope(act, String(a.nodeRef), String(a.saleRef), prisma);
+        const corr = await loadEvidenceSource(mcp, scope, String(a.correspondenceRef));
+        if (!corr) throw new Error("That correction isn't an inbound email in your scope.");
+        const sup = await loadEvidenceSource(mcp, scope, String(a.supersedesRef));
+        if (!sup || String(a.supersedesRef) === String(a.correspondenceRef) || !corr.sender || corr.sender !== sup.sender) throw new Error("Invalid supersession reference.");
+        const positionKey = positionKeyOf(sideKey, "chain_link", String(a.nodeRef), `chain_step:${key}`);
+        const targetState = a.done ? "done" : "undone";
+        const payloadHash = hashPayload({ nodeRef: String(a.nodeRef), step: key, correctionKey: corr.correspondenceKey, supersedesKey: sup.correspondenceKey, targetState });
+        // Atomic on the app client: re-read the current authoritative decision INSIDE the tx (so a position
+        // that moved since preview makes the approval stale), consume the approval, and apply the resolution.
+        const res = await prisma.$transaction(async (tx) => {
+          const current = await readCurrentDecision(tx, positionKey);
+          const binding = { action: "resolve_chain_conflict", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: current?.id ?? "none" };
+          return consumeApprovalOnTx(tx, { ref: String(a.approvalRef), expected: binding, idempotencyKey: `resolve:${a.nodeRef}:${key}:${corr.correspondenceKey}`, actorUserId: actor.userId }, async (t) =>
+            resolveChainConflictSvc(act, { linkId: String(a.nodeRef), stepKey: key, done: Boolean(a.done), source: evidenceSourceName(corr), correctionKey: corr.correspondenceKey, prevDecisionId: current?.id ?? null, approvalRef: String(a.approvalRef), auditCorrelationId: correlationId, sideKey }, t));
+        });
+        if ("replay" in res) return { note: `That resolution was already applied, nothing changed. ${attributionLine(corr)}` };
+        const readyNote = res.result.steps.length === CHECK_IN_STEPS.length ? " All nine steps are now confirmed; this node reads as ready to exchange." : "";
+        return { note: `Resolved the held conflict on "${a.step}": now ${a.done ? "confirmed" : "not confirmed"} on your side.${readyNote} ${attributionLine(corr)}`, payload: { resolved: true, steps: res.result.steps.length } };
       }),
   );
 }

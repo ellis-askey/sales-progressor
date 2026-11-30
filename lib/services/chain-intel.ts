@@ -108,6 +108,13 @@ async function resolveNodeWriteScope(actor: ChainActor, linkId: string, contextT
   return { link, ownSide, contextTx, sideKey };
 }
 
+// Exported edit-scope check for the controlled-reapplication tools: resolves the private sideKey for a
+// node and THROWS (server-enforced) if the actor may not edit it. Reuses the identical canonical gate.
+export async function resolveChainNodeEditScope(actor: ChainActor, linkId: string, contextTransactionId: string, db: TxClient = prisma): Promise<{ sideKey: string }> {
+  const { sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId, db);
+  return { sideKey };
+}
+
 // A, save private chain-node intel (break-chain stance/conditions/timescale + lastChainCheckAt).
 export async function saveChainIntelSvc(actor: ChainActor, linkId: string, input: ChainNodeIntelInput): Promise<void> {
   const link = await requireChainNodeEditSvc(actor, linkId);
@@ -212,6 +219,36 @@ export async function toggleChainStepSvc(actor: ChainActor, linkId: string, step
     await db.chainLink.update({ where: { id: linkId }, data: { exchangeReadyConfirmedAt: null, exchangeReadyConfirmedById: null } });
   }
   return { steps, entry, decision };
+}
+
+// C2, CONTROLLED REAPPLICATION (doc 31 v2 §5 / EC-15). Resolve a HELD conflict by FORCE-applying the
+// correction's state and appending a 'reapplication' DECISION that supersedes the held one — WITHOUT
+// inserting another evidence row (the correction's CorrespondenceAction already exists; evidence-dedup is a
+// SEPARATE responsibility from decision-dedup). Human-approved + idempotent via the caller
+// (consumeApprovalOnTx); this is the apply half, run INSIDE that approval transaction on the app client.
+// Returns the resolved step set. Does NOT re-validate scope/supersession — the caller does that + binds it.
+export async function resolveChainConflictSvc(
+  actor: ChainActor,
+  args: { linkId: string; stepKey: string; done: boolean; source: string | null; correctionKey: string; prevDecisionId: string | null; approvalRef: string; auditCorrelationId?: string | null; sideKey: string },
+  db: TxClient,
+): Promise<{ steps: string[] }> {
+  const { linkId, stepKey, done, source, correctionKey, prevDecisionId, approvalRef, sideKey } = args;
+  const authorName = actor.userName;
+  if (done) {
+    await db.chainNodeStepMark.upsert({ where: { chainLinkId_sideKey_stepKey: { chainLinkId: linkId, sideKey, stepKey } }, create: { chainLinkId: linkId, sideKey, stepKey, markedById: actor.userId, markedByName: actor.userName }, update: {} });
+  } else {
+    await db.chainNodeStepMark.deleteMany({ where: { chainLinkId: linkId, sideKey, stepKey } });
+  }
+  const body = done ? checkInConfirmationLine(stepKey, actor.userName ?? "Your team", source) : checkInCorrectionLine(stepKey, actor.userName ?? "Your team", source ?? "the correspondence");
+  await db.chainLinkEntry.create({ data: { chainLinkId: linkId, body, authorId: actor.userId, authorName, authorSideKey: sideKey, authorAgencyId: actor.agencyId, authorBusinessId: actor.businessId } });
+  await insertDecision(db, { scopeKey: sideKey, agencyId: actor.agencyId, sideKey, targetKind: "chain_link", targetId: linkId, positionFamily: `chain_step:${stepKey}`, decidedState: done ? "done" : "undone", basisKind: "reapplication", basisCorrespondenceKey: correctionKey, actorUserId: actor.userId, approvalRef, prevDecisionId, reason: "authorised resolution of a held conflict", auditCorrelationId: args.auditCorrelationId ?? null });
+  const marks = await db.chainNodeStepMark.findMany({ where: { chainLinkId: linkId, sideKey }, select: { stepKey: true } });
+  const steps = marks.map((m) => m.stepKey);
+  const allIn = steps.length === CHECK_IN_STEPS.length;
+  const link = await db.chainLink.findUnique({ where: { id: linkId }, select: { exchangeReadyConfirmedAt: true } });
+  if (allIn && !link?.exchangeReadyConfirmedAt) await db.chainLink.update({ where: { id: linkId }, data: { exchangeReadyConfirmedAt: new Date(), exchangeReadyConfirmedById: actor.userId } });
+  else if (!allIn && link?.exchangeReadyConfirmedAt) await db.chainLink.update({ where: { id: linkId }, data: { exchangeReadyConfirmedAt: null, exchangeReadyConfirmedById: null } });
+  return { steps };
 }
 
 // D, bulk confirm-ready / undo. `evidenceAttribution` behaves as in toggleChainStepSvc.

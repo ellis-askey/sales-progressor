@@ -60,7 +60,7 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
   registerCanonicalPipelineTool(server, scope, actor, mcpDb);
   registerCanonicalWriteTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalCommsTools(server, scope, actor, mcpDb, baseUrl);
-  registerCanonicalChainTools(server, scope, actor, mcpDb);
+  registerCanonicalChainTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalCorrespondenceTools(server, scope, actor, mcpDb);
 
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
