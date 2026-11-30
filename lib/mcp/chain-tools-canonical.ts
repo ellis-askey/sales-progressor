@@ -360,7 +360,26 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       if (current.basisKind === "manual") return out("A person set this position; an email cannot override a manual decision. Resolve it yourself if appropriate. No approval issued.");
       const payloadHash = hashPayload({ nodeRef: String(a.nodeRef), step: key, correctionKey: corr.correspondenceKey, supersedesKey: sup.correspondenceKey, targetState });
       const binding = { action: "resolve_chain_conflict", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: current.id };
-      const display = { kind: "chain_conflict_resolution", step: key, proposed: a.done ? "confirmed" : "not confirmed", from: evidenceSourceName(corr), supersedes: sup.subject ?? sup.correspondenceKey };
+      // IMMUTABLE approval-page display. MUST match the canonical ApprovalDisplay shape the confirm page
+      // renders ({ propertyAddress, heading, rows[] }) — a bespoke shape without `rows` 500s the page.
+      const node = await prisma.chainLink.findUnique({ where: { id: String(a.nodeRef) }, select: { stubPropertyAddress: true, externalAddress: true, transaction: { select: { propertyAddress: true } } } });
+      const nodeAddress = node?.transaction?.propertyAddress ?? node?.stubPropertyAddress ?? node?.externalAddress ?? "A chain node on this sale";
+      const curLabel = current.decidedState === "done" ? "confirmed" : current.decidedState === "undone" ? "not confirmed" : current.decidedState;
+      const proposedLabel = a.done ? "confirmed" : "not confirmed";
+      const display = {
+        kind: "chain_resolution" as const,
+        propertyAddress: nodeAddress,
+        heading: `Resolve a held conflict: ${a.step}`,
+        rows: [
+          { label: "Chain step", value: String(a.step) },
+          { label: "Current position", value: curLabel },
+          { label: "Proposed position", value: proposedLabel },
+          { label: "Correction from", value: evidenceSourceName(corr) },
+          { label: "Supersedes", value: sup.subject ?? "the earlier message from this source" },
+        ],
+        body: `This applies a held correction from ${evidenceSourceName(corr)} to the "${a.step}" step on this chain node, superseding the earlier message from the same source. The recorded position changes from ${curLabel} to ${proposedLabel}. Nothing else changes, and the full decision history is preserved.`,
+        bodyLabel: "What happens on approval",
+      };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display);
       const url = approvalUrl(ref);
       return out(`This resolves a held conflict on "${a.step}" using the correction from ${evidenceSourceName(corr)}, superseding the earlier message. It is NOT applied yet. Give the user this secure approval link to review and confirm in TSP (you cannot approve it yourself):\n${url ?? "(approval link unavailable)"}\nAfter they approve, call confirm_chain_resolution with this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url });

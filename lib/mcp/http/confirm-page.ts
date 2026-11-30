@@ -55,7 +55,7 @@ export const csrf = (uid: string, ref: string) => sign(`csrf:${uid}:${ref}`);
 
 // ── approval row ─────────────────────────────────────────────────────────────
 interface ApprovalDisplayRow { label: string; value: string }
-export interface ApprovalDisplay { kind: "email" | "milestone"; propertyAddress: string; heading: string; rows: ApprovalDisplayRow[]; body?: string; bodyLabel?: string }
+export interface ApprovalDisplay { kind: "email" | "milestone" | "chain_resolution"; propertyAddress: string; heading: string; rows: ApprovalDisplayRow[]; body?: string; bodyLabel?: string }
 export interface ApprovalRecord { id: string; actor_user_id: string; status: string; display: ApprovalDisplay | null; expires_at: Date; confirmed_at: Date | null }
 export async function loadApproval(authDb: PrismaClient, ref: string): Promise<ApprovalRecord | null> {
   const rows = await authDb.$queryRaw<ApprovalRecord[]>`SELECT id, actor_user_id, status, display, expires_at, confirmed_at FROM "McpApproval" WHERE id = ${ref}`;
@@ -118,14 +118,18 @@ function loginPage(ref: string, error?: string): string {
 }
 export function reviewPage(a: ApprovalRecord, sess: Session): string {
   const d = a.display;
-  if (!d) return outcomePage("This action can no longer be displayed.", false);
-  const rows = d.rows.map((r) => `<div><span class="k">${esc(r.label)}</span><span class="v">${esc(r.value)}</span></div>`).join("");
+  // Defensive: a display missing or lacking a well-formed rows array must NEVER throw (which SSRs as a
+  // raw HTTP 500). Render a graceful notice instead. Every action type must supply { heading,
+  // propertyAddress, rows[] }; anything else is treated as undisplayable.
+  if (!d || !Array.isArray(d.rows)) return outcomePage("This action can no longer be displayed. Please ask Claude to prepare it again.", false);
+  const rows = d.rows.map((r) => `<div><span class="k">${esc(r?.label)}</span><span class="v">${esc(r?.value)}</span></div>`).join("");
   const body = d.body ? `<p class="lbl">${esc(d.bodyLabel ?? "Details")}</p><div class="msg">${esc(d.body)}</div>` : "";
+  const heading = d.heading || "Review this action";
   const token = csrf(sess.uid, a.id);
-  return shell(d.heading, `
+  return shell(heading, `
     <p class="brand">The Sales Progressor · signed in as ${esc(sess.name)}</p>
-    <h1>${esc(d.heading)}</h1>
-    <p class="addr">${esc(d.propertyAddress)}</p>
+    <h1>${esc(heading)}</h1>
+    <p class="addr">${esc(d.propertyAddress ?? "")}</p>
     <p class="big">Please review exactly what you are authorising:</p>
     <div class="kv">${rows}</div>
     ${body}

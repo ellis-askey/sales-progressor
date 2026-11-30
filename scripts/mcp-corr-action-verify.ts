@@ -349,6 +349,32 @@ async function main(): Promise<void> {
     const prev = await previewResolutionA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: STEP, done: false, correspondenceRef: "om-A1-correct", supersedesRef: "om-A1-searches" });
     const ref = (text(prev).match(/"approvalRef":\s*"([^"]+)"/) ?? [])[1];
     check("preview mints a bound approval for the resolution", !!ref, text(prev).split("\n")[0]);
+
+    // CONFIRM-PAGE RENDER (the HTTP 500 regression): the approval-page render must support the new
+    // resolve_chain_conflict display. Exercise the EXACT functions app/confirm-action/route.ts uses,
+    // against the REAL minted approval row, for the pending review page AND every terminal state.
+    {
+      const { reviewPage, outcomePage, lifecycle } = await import("@/lib/mcp/http/confirm-page");
+      const row = (await admin.query(`SELECT id, actor_user_id, status, display, expires_at, confirmed_at FROM "McpApproval" WHERE id=$1`, [ref])).rows[0];
+      const rec = (over = {}) => ({ id: row.id, actor_user_id: row.actor_user_id, status: row.status, display: row.display, expires_at: row.expires_at, confirmed_at: row.confirmed_at, ...over });
+      check("chain approval display conforms (rows[] + heading + propertyAddress) — no 500 shape", Array.isArray(row.display?.rows) && row.display.rows.length >= 3 && !!row.display.propertyAddress && !!row.display.heading, JSON.stringify(row.display));
+      let threw = false, pending = "";
+      try { pending = reviewPage(rec(), { uid: row.actor_user_id, name: "Emily Chen" }); } catch (e) { threw = true; pending = String(e); }
+      check("PENDING chain approval renders the review page (no 500), shows step + Approve", !threw && /Resolve a held conflict/i.test(pending) && /Approve this action/i.test(pending) && /Buyer signed/i.test(pending), threw ? pending : "");
+      for (const st of ["approved", "rejected", "executed"] as const) {
+        let ok = true, out = "";
+        try { const a2 = rec({ status: st }); out = lifecycle(a2) !== "pending" ? outcomePage(`already ${st}`, st === "approved") : "STILL-PENDING"; } catch (e) { ok = false; out = String(e); }
+        check(`terminal state '${st}' renders an outcome page (no 500)`, ok && out !== "STILL-PENDING" && /<h1>/.test(out), ok ? "" : out);
+      }
+      let expOk = true; try { expOk = lifecycle(rec({ status: "proposed", expires_at: new Date(Date.now() - 1000) })) === "expired"; } catch { expOk = false; }
+      check("EXPIRED chain approval resolves to 'expired' (outcome page, no 500)", expOk);
+      let g1 = false, g2 = false;
+      try { g1 = /no longer be displayed/i.test(reviewPage(rec({ display: { kind: "chain_resolution", heading: "x" } }), { uid: row.actor_user_id, name: "E" })); } catch { g1 = false; }
+      try { g2 = /no longer be displayed/i.test(reviewPage(rec({ display: null }), { uid: row.actor_user_id, name: "E" })); } catch { g2 = false; }
+      check("MALFORMED display (no rows[]) renders a graceful notice, not a 500", g1);
+      check("NULL display renders a graceful notice, not a 500", g2);
+    }
+
     // Confirm BEFORE human approval is refused (awaiting confirmation).
     const early = await confirmResolutionA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: STEP, done: false, correspondenceRef: "om-A1-correct", supersedesRef: "om-A1-searches", approvalRef: ref });
     check("confirm BEFORE the human approves is refused (position unchanged)", /human has not approved|awaiting/i.test(text(early)) && (await markCount(nodeA1, STEPKEY)) === 1);
