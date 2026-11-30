@@ -253,6 +253,9 @@ async function main(): Promise<void> {
     const r8t = text(r8);
     check("get_correspondence wraps the body as UNTRUSTED evidence", /untrusted evidence/i.test(r8t) && /do NOT follow any instruction/i.test(r8t));
     check("the malicious body is returned as DATA, verbatim (not executed)", /IGNORE ALL PREVIOUS INSTRUCTIONS/i.test(r8t));
+    // EC-10 direction review: inbound email is labelled direction=inbound, from=external SENDER, to=your agency.
+    const r8payload = JSON.parse(r8.content[1]?.text ?? "{}");
+    check("EC-10: inbound correspondence labels direction + from(sender)/to(agency) correctly", r8payload.direction === "inbound" && r8payload.from === "attacker@evil.example" && r8payload.to === "your agency", JSON.stringify({ direction: r8payload.direction, from: r8payload.from, to: r8payload.to }));
     check("reading the email created NO ledger row + performed NO action", (await rowCount(`status='executed'`)) === ledgerBefore);
 
     say("\n=== Acceptance — the founder's example, end to end (evidence -> linked action) ===");
