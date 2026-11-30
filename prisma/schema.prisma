@@ -428,8 +428,10 @@ model ProgressionBusinessClient {
   // agency's brand + roster, but must NOT edit an independent agency's logo/brand
   // or manage its people — that agency runs itself. The read path trims an
   // independent agency's People to directors + the staff on this business's files,
-  // and the logo/people mutations refuse unless provisioned. Backfilled true where
-  // no accepted connection request exists for the (business, agency) pair.
+  // and the logo/people mutations refuse unless provisioned. Set true on the invite
+  // path (createDirectorWithAgency); false for self-connecting agencies. Existing
+  // rows were backfilled to true (all were invited) except the known independent
+  // agencies (Boardwalk, Knights) — see the add_provisioned_by_business migration.
   provisionedByBusiness Boolean  @default(false)
 
   // The progressor's rate card for THIS client — how they charge for the sales
