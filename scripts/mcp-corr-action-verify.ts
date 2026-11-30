@@ -44,6 +44,7 @@ async function main(): Promise<void> {
   const { registerCanonicalWriteTools } = await import("@/lib/mcp/write-tools-canonical");
   const { hashPayload } = await import("@/lib/mcp/actions/approval");
   const { loadEvidenceSource, recordChainEvidenceAtomic, insertMilestoneEvidenceInTx } = await import("@/lib/mcp/repo/canonical-correspondence-action");
+  const { positionKeyOf } = await import("@/lib/mcp/repo/evidence-decisions");
   const { FIC } = await import("@/lib/mcp/db/seed-canonical");
   const { Client } = await import("pg");
 
@@ -302,6 +303,37 @@ async function main(): Promise<void> {
       insertDenied = true;
     }
     check("an insert with no security context is DB-refused (fail-closed)", insertDenied);
+
+    say("\n=== Decision-log security (doc 31 v2) — server-derived actor+sideKey, isolation, scope, atomic ===");
+    // (a) Server-DERIVED actor + sideKey: the decision A recorded for an evidence step carries A's resolved
+    //     identity + sideKey, not anything a caller supplied.
+    const decA = (await admin.query(`SELECT "actorUserId","sideKey","basisKind" FROM "EvidencePositionDecision" WHERE "targetId"=$1 AND "positionFamily"='chain_step:searches_received' ORDER BY seq DESC LIMIT 1`, [nodeB1])).rows[0];
+    check("decision carries the SERVER-derived actor + sideKey (not caller-supplied)", decA?.actorUserId === FIC.userADirector && decA?.sideKey === `agency:${FIC.agencyA}`, JSON.stringify(decA));
+    // (b) Private decision-history ISOLATION by sideKey: A's and B's positionKeys for the same node differ,
+    //     so B's authority view never sees A's private decisions.
+    const pkA = positionKeyOf(`agency:${FIC.agencyA}`, "chain_link", nodeB1, "chain_step:searches_received");
+    const pkB = positionKeyOf(`agency:${FIC.agencyB}`, "chain_link", nodeB1, "chain_step:searches_received");
+    const bSeesA = (await admin.query(`SELECT count(*)::int AS n FROM "EvidencePositionDecision" WHERE "positionKey"=$1`, [pkB])).rows[0].n;
+    check("decision history is sideKey-ISOLATED (A's positionKey != B's; B sees none of A's)", pkA !== pkB && Number(bSeesA) === 0, `aSawn=${(await admin.query(`SELECT count(*)::int AS n FROM "EvidencePositionDecision" WHERE "positionKey"=$1`, [pkA])).rows[0].n} bSaw=${bSeesA}`);
+    // (c) TARGET SCOPE + no bypass + ATOMIC: A drives set_chain_progress on a B-only node it cannot edit.
+    //     The privileged chain service REFUSES (does not route around the boundary), and NOTHING persists —
+    //     no canonical mark AND no decision row (atomic).
+    let outOfScopeRefused = false;
+    try { await setProgressA({ saleRef: FIC.saleA1, nodeRef: "fic-link-b2", steps: ["Searches ordered"], done: true, correspondenceRef: "om-A1-searches" }); } catch { outOfScopeRefused = true; }
+    const oos = await setProgressA({ saleRef: FIC.saleA1, nodeRef: "fic-link-b2", steps: ["Searches ordered"], done: true, correspondenceRef: "om-A1-searches" }).catch(() => null);
+    const refusedText = oos ? text(oos) : "";
+    const b2Marks = (await admin.query(`SELECT count(*)::int AS n FROM "ChainNodeStepMark" WHERE "chainLinkId"='fic-link-b2'`)).rows[0].n;
+    const b2Decisions = (await admin.query(`SELECT count(*)::int AS n FROM "EvidencePositionDecision" WHERE "targetId"='fic-link-b2'`)).rows[0].n;
+    check("out-of-scope chain write is REFUSED by the privileged service (no bypass)", outOfScopeRefused || /permission|couldn't|cannot|not found|out of scope/i.test(refusedText), refusedText.split("\n")[0] || "(threw)");
+    check("nothing persisted for the out-of-reach node (no mark AND no decision - atomic)", Number(b2Marks) === 0 && Number(b2Decisions) === 0, `marks=${b2Marks} decisions=${b2Decisions}`);
+    // (d) Restricted-role RLS on TRANSACTION-target decisions: B cannot SELECT A's; no-context sees none.
+    await admin.query(`INSERT INTO "EvidencePositionDecision" (id,"positionKey",seq,"agencyId","targetKind","targetId","positionFamily","decidedState","basisKind","actorUserId","createdAt") VALUES ('dec-rls-probe', 'pk-rls-probe', 1, $1, 'transaction', $2, 'milestone:PM6', 'confirmed', 'manual', $3, now())`, [FIC.agencyA, FIC.saleA1, FIC.userADirector]);
+    const aSeesTx = await mcp.withScopeAndActor(scopeA, FIC.userADirector, async (tx) => Number((await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "EvidencePositionDecision" WHERE id='dec-rls-probe'`)[0].n));
+    const bSeesTx = await mcp.withScopeAndActor(scopeB, FIC.userBDirector, async (tx) => Number((await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "EvidencePositionDecision" WHERE id='dec-rls-probe'`)[0].n));
+    const noCtxTx = await mcp.withoutScope(async (tx) => Number((await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "EvidencePositionDecision" WHERE id='dec-rls-probe'`)[0].n));
+    check("restricted role: A sees its own transaction-target decision", aSeesTx === 1, `${aSeesTx}`);
+    check("restricted role: B sees NONE of A's transaction-target decision (RLS)", bSeesTx === 0, `${bSeesTx}`);
+    check("restricted role: no security context => 0 decisions (fail-closed)", noCtxTx === 0, `${noCtxTx}`);
 
     say(`\n${failures === 0 ? "ALL D3+D4 CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
