@@ -288,3 +288,57 @@ Inspected against the actual stored approval `display` and the `preview_retain_p
 - Have the preview explicitly state that a chain-history entry **will be added** and that check-in / chase **freshness timestamps remain unchanged**.
 
 **Batch 2 result: PASS**, fixtures preserved exactly. No implementation, architecture or deployment performed this pass. Batch 4, Batch 5 and the security / data-protection release gates remain open.
+
+---
+
+## Batch 4 (auth + connection lifecycle) — COMPLETE + independently DB/code-verified (2026-12-01)
+
+Native run as Emily (emily@hartwellpartners.co.uk) on **22 Elm Rise, Berkhamsted / VM2**, approval `0c092d3f-03d2-48ee-890d-65aa64aa1589` (deployment `8b33ee48`). Sequence: approval minted ~11:15 → discovered in a fresh conversation → independently approved 11:17:25 → **Emily's MCP connection revoked via the admin panel 11:18:05** → execute + read both refused (sign-in-required) → reconnected 11:19:03 → read succeeded; approval remained approved, unexecuted. **No functional or security blockers.**
+
+**Independent verification — all PASS (read-only):**
+- **Revocation genuine server-side** — `revokeAllForUser` set `McpOAuthGrant.revokedAt = 2026-12-01 11:18:05` on **all seven** of Emily's then-active connections (connection-specific `revokedAt`, not a `sessionVersion` bump; `User.sessionVersion` unchanged at 2).
+- **Revoked connection + credentials cannot regain access** — the revoked grants stay `revokedAt`-set; `exchangeRefreshToken` refuses a revoked connection (`lib/mcp/oauth/db-store.ts:150` `if (g.revokedAt) throw "connection revoked"`), and the per-request route check refuses the access token (`app/api/mcp/route.ts:42-44`).
+- **Reconnection = a new connection, not reactivation** — a distinct new grant `cmx4ltkkc0…` was created 11:19:03 with `revokedAt = null`; the revoked rows were never cleared.
+- **Refused requests did NOT reach authorised business operations** — the revoked-grant check at `route.ts:42` returns **before** `handleMcpRequest`; `McpIntegrationAudit` for this sale has **zero** confirm_milestone rows (the refused execute never entered the business path), and the read likewise.
+- **Exact HTTP/OAuth responses (code-verified):** a revoked connection → **HTTP 401** + `WWW-Authenticate: Bearer resource_metadata="<base>/.well-known/oauth-protected-resource"` + JSON-RPC `-32001 "this MCP connection has been revoked"` — a standards-compliant "re-authenticate" challenge (RFC 9728 protected-resource discovery). This is the "sign-in-required" response the native run saw for both the execute and the read.
+- **Original approval approved but never consumed/executed** — `status=approved`, `confirmed_at 11:17:25`, **`executed_at = null`**, `state_version "available@0"`.
+- **No idempotency execution record** — 0 keys for `confirm:<sale>:VM2:*`.
+- **No milestone completion / authoritative decision** — 0 `MilestoneCompletion` VM2 rows, 0 `EvidencePositionDecision` for VM2.
+- **All 14 reminders/chases unchanged** — 7 reminders + 7 chases.
+- **No downstream** — 0 confirmation effects, 0 outbound-queue rows, 0 outbound sends.
+- **Audit records correct** — revocation durably recorded as `grant.revokedAt`; no spurious execution audit (the refusal happened at the auth layer); per-request 401s are transport-layer (not written to the business audit, by design).
+
+### Approval lifecycle finding — approvals are USER-bound, not connection-bound
+
+**Established behaviour.** `McpApproval` is keyed on `actorUserId` (the user), with no `grantId`/connection column (`prisma/schema.prisma` model `McpApproval`); `list_pending_approvals` discovers by `actorUserId`. So an outstanding approval survives connection revocation and is discoverable + executable through any **new** connection for the **same user** — exactly the Batch-4 observation.
+
+**Implications by event:**
+- **Ordinary connection revocation** (admin `revokeConnection`/`revokeAllForUser`, or refresh-replay detection): kills the connection (401), but the user-bound approval survives; after reconnection the same user can discover + execute it.
+- **Emergency suspension** (`isMcpSuspended`, global flag): all MCP returns 503 while suspended; the approval survives and is executable once un-suspended (if unexpired). A pause, not an invalidation.
+- **User deactivation** (`User.deactivatedAt`): `resolveMcpIdentity`/`isMcpEnabledForUser` refuse (403), and the user can't sign in to the confirm page; the approval row persists but is unexecutable while deactivated.
+- **Agency access removal** (user's `agencyId` changes): scope is re-resolved per request; `consumeAndExecute`'s agency/sale binding + restricted-role RLS refuse execution of an out-of-scope sale even if the approval row persists.
+- **Subsequent reauthentication** (same user): a new grant re-enables discovery + execution of the still-valid approval (the Batch-4 behaviour).
+
+**Security assessment (not a blocker).** Execution still requires: a live connection, the **bound actor**, the **unchanged sale authority state** (`stateVersion`), an **unexpired** approval, and a **current-permission** re-check at execute (scope + RLS). A revoked connection cannot itself execute. The current behaviour is safe — the gap is a **policy** one versus the founder's preference, not a vulnerability.
+
+**Recommended policy (founder's preference; NOT implemented).** Bind approvals to the originating **connection (`grantId`)**: on explicit admin revocation (and replay-detection revocation) expire/reject that grant's outstanding approvals, so a reconnection requires **fresh approval**; because **refresh rotation keeps the same `grantId`** (only `refreshHash`/`refreshGen` change), legitimate outstanding approvals survive ordinary token refresh. This matches "admin revocation invalidates outstanding approvals; refresh does not" precisely. Deferred to a scoped change (needs a `grantId` column on `McpApproval` + a revocation-time sweep).
+
+### Additional native findings (consolidated with the Batch 3 presentation refinements)
+
+Read-surface / wording refinements (none are defects or blockers):
+6. **`get_connection_info` omits the agency display name and user role** — it reports scope but not the agency's name or the caller's role, so the model inferred the agency from the email domain. Add agency name + role.
+7. **Environment reads "preview"** (raw `VERCEL_ENV`) rather than a friendly "Staging". Map non-production to "Staging" in `get_connection_info` (mirrors the confirm-page staging pill).
+8. **Cross-conversation discovery is thin** — `list_pending_approvals` returns `{ref, action, saleId, status, createdAt, expiresAt}` but **not** the milestone/step, the material consequences, or a recoverable approval link, so the model guessed the milestone wrong. Expose a short display summary + the approval URL.
+9. **Approval vs execution deadlines aren't distinguished** — the pending window (`APPROVAL_PENDING_TTL_S` = 15m) and the post-approval execution window (`APPROVAL_EXECUTION_TTL_S` = 5m) are separate; preview/status wording should name both.
+10. **Interception wording** should state that a held notification was **not sent** (held/intercepted), never implying delivery.
+
+### Remaining authentication acceptance — what's verified, how
+
+- **401 vs 403 (reconciled, code-verified, `app/api/mcp/route.ts` + `lib/mcp/http/server.ts:156`):** **401** (+ `WWW-Authenticate` resource_metadata) = missing / invalid / expired token **or revoked connection** → re-authenticate. **403** = authenticated but forbidden (audience mismatch; MCP not enabled for the account — deactivation / agency-removal / per-user disable; identity `McpIdentityError` on the express path). **503** = emergency suspension. Internally consistent and OAuth-compliant (a revoked/invalid credential is a 401, not a 403).
+- **WWW-Authenticate:** advertised on every 401 as `Bearer resource_metadata="…/.well-known/oauth-protected-resource"` (RFC 9728). Verified in code + earlier live.
+- **Refresh rotation + replay:** `exchangeRefreshToken` rotates `refreshHash` + `refreshGen`; an older gen/hash = replay → the whole connection is revoked (`lib/mcp/oauth/db-store.ts:151-154`). Verified by `mcp:auth-verify` (direct flow test) + earlier live (`400 invalid_grant` on replay).
+- **Demonstrated natively (Batch 4):** connection revocation → 401 sign-in-required for execute + read; no business reach; reconnection = new connection; approval approved-but-unexecuted survives; cross-conversation discovery.
+- **Verified by automated tests:** refresh rotation + replay-revocation, 401/`WWW-Authenticate` semantics, cross-session discovery (`mcp:auth-verify`); approval replay + idempotency exactly-once (`mcp:persist-verify`, `mcp:corr-action-verify`).
+- **Not yet verified (noted, not blockers):** a legitimate **refresh retry after a lost response** is currently treated as replay → connection revoked (strict, no grace window) — not natively tested; the **403** paths for mid-session **deactivation** / **agency-removal** and the **503** emergency-suspension path were not exercised in Batch 4 (only connection revocation was).
+
+**Batch 4 result: PASS.** Fixtures preserved exactly; no implementation, architecture or deployment performed. Batch 5, the connection-bound-approval policy change, and the security / data-protection release gates remain open.
