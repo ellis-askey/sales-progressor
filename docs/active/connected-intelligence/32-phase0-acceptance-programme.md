@@ -247,3 +247,44 @@ A focused, visual-only pass over the MCP approval web page (`lib/mcp/http/confir
 **Verification:** `npm run mcp:confirm-page-verify` — 41 isolated regression assertions PASS (synthetic fixtures, never 22 Elm Grove) + 22 Playwright screenshots across desktop / mobile / narrow-embedded widths in light AND dark. `tsc` clean.
 
 **Native AI button-rendering limitation (reported):** MCP tool results are Markdown-rendered text; there is no native "button" affordance for a client to render without **MCP Apps** (explicitly out of scope). So the preferred "Open for approval" affordance is delivered as a descriptive Markdown link, which the client renders as a clickable link. No MCP Apps / provider-specific architecture / new dependencies were introduced. The in-app auth-required path still redirects to the real canonical `/login`; the standalone harness login now matches the same visual system. The canonical React `<Countdown>` component can't be mounted in this dependency-free server-rendered page (it needs React hydration + motion/react — new deps, out of scope), so expiry uses a faithful inline equivalent of its compact presentation.
+
+---
+
+## Batch 2 (chain retain-position) — COMPLETE + independently DB-verified (2026-12-01)
+
+Native retest on the `[CHRONOLOGY TEST]` chain, **2 Decision Row / Searches ordered** (deployment `e3955de2`/`8b33ee48`), approval `c466c95c-8d12-4e83-97e5-4cec0fc64890`: the approved retention kept the confirmed position and dismissed the 6 Dec contradiction. **All 13 independent DB checks PASS** (read-only; fixtures not modified). **No functional or security blockers.**
+
+1. **Approval bound correctly** — action `retain_chain_position`, agency Hartwell, sale `chrono-test-sale`, `state_version = d7822df9…` (the authoritative original-confirmation decision id = `current.id`), display scoped to "2 Decision Row / Searches ordered", current position "confirmed", dismisses the 6 Dec email. ✓
+2. **Independently approved + consumed once** — `confirmed_at 10:41:50`, `executed_at 10:42:05`, exactly one idempotency key `retain:chrono-test-node:searches_ordered:chrono-s2-delay:c466c95c…`. ✓
+3. **Searches ordered remains confirmed** (mark present; latest decision `done`). ✓
+4. **6 of 9 confirmed** on Decision Row (contracts_issued, dcp_issued, enquiries_satisfied, searches_ordered, searches_received, seller_signed_returned). ✓
+5. **Exactly three history entries** for Searches ordered: seq1 `done/evidence` (orig confirmation, cites `chrono-s2-order` 10 Dec), seq2 `done/conflict_unresolved` (held contradiction, cites `chrono-s2-delay` 6 Dec), seq3 `done/manual` (approved retention). ✓
+6. **Retention attribution correct** — actor Emily (`cmpehuy7s0005…`), `approvalRef c466c95c`, `basisCorrespondenceKey chrono-s2-delay` (the dismissed contradiction), `reason "affirmed the current position; the contradicting email from …"`, `prevDecisionId d7822df9` (the authoritative original confirmation it affirms). ✓
+7. **Exactly two unresolved conflicts remain** — `searches_received` + `enquiries_satisfied` (searches_ordered now resolved). ✓
+8. **Evidence unchanged** — 16 `CorrespondenceAction` + 16 inbound emails. ✓
+9. **11 chain history entries** on Decision Row, incl. the single retention entry at 10:42:06 ("Emily Chen reviewed a contradicting email from Teston Law (solicitor) and kept the position"). ✓
+10. **Freshness NOT reset (canonical-consistent)** — `lastChainCheckAt` and `lastAgentChasedAt` are unchanged (null; a retain is neither a check-in nor a chase), and `ChainLink.updatedAt` was **not** bumped by the retain. The displayed "last updated" derives from the new decision/entry (10:42, 1 Dec) — legitimate. The retain correctly does not reset check-in or chase freshness. ✓
+11. **Dedup Lane intact** — 0/9 marks, its prior resolution preserved (searches_ordered: evidence → conflict_unresolved → reapplication/undone), exactly 2 chain entries. **Evidence Walk unchanged** (0 marks / 0 entries / 0 decisions). ✓
+12. **No downstream** — 0 confirmation effects, 0 outbound-queue rows, 0 outbound sends, 0 milestone completions on the chrono sale; no shared-chain / milestone / reminder mutations. ✓
+13. **Durable audit** reflects the original execution (`confirm_retain_position` attempted→completed at 10:42) plus a distinct replay audit (below). ✓
+
+### Replay (deliberate, same approval + identical parameters)
+Response: *"That resolution was already applied earlier, so nothing changed."* `alreadyApplied:true`, `mutatedPosition:false`. **Verified no mutation:** decisions still 3 (no seq4), chain entries still 11, idempotency keys still 1, the retention decision/entry timestamps unchanged (10:42:05 / 10:42:06), 16 evidence records unchanged, 0 downstream. The replay wrote only an observability audit row (10:44 attempted→completed with the "already applied" summary) — not a fixture mutation.
+
+**Replay path validation (code-verified, `confirm_retain_position`):** before the consume, the handler re-resolves actor **identity** (`chainActor`), re-checks node **edit scope** = **tenant + target** (`resolveChainNodeEditScope` → `sideKey`), re-validates the cited **evidence** is an inbound email in scope (`loadEvidenceSource`), and re-derives the **approval binding** (`payloadHash` + `stateVersion = current.id`). `consumeApprovalOnTx` then returns `{replay:true}` on the already-`executed` status (ahead of the binding re-check, which is moot since nothing is applied). A replay with a different identity / tenant / target / evidence is rejected before the already-applied result.
+
+## Batch 3 — native approval-presentation findings (classified; NOT implemented this pass)
+
+Inspected against the actual stored approval `display` and the `preview_retain_position` builder ([lib/mcp/chain-tools-canonical.ts](../../../lib/mcp/chain-tools-canonical.ts) L469–485). New visual direction accepted; these are the outstanding retain-page items.
+
+**Substantive defect (confirmed; not a security/functional blocker):**
+- **Supporting email omitted.** The retain approval `evidence[]` includes only the contradiction being dismissed (`corr`); the **supporting** email that established the kept position is not shown. The data is available (`current.basisCorrespondenceKey`, loaded at L462) — the fix is to load that source and add it (e.g. role "Supporting (kept)") so the approver sees **both sides** of the contradiction. (The apply path, `preview_chain_resolution`, already shows both — this gap is specific to retain.)
+
+**Wording / content refinements (not defects):**
+- `bodyLabel "What happens on approval"` → "What happens when executed".
+- Prefer "Resolve the contradiction" over "dismiss / remove the contradicting email" framing (rows "Decision"/"Dismisses" + body).
+- Render `receivedAt` as a canonical UK human-readable date (e.g. "6 December 2026"), not the raw ISO `2026-12-06` — applies to the display builders and the confirm-page evidence/`received` rendering.
+- Reduce repetition between heading, the "Contradicting email from"/"Dismisses" rows, the body and the evidence item (the contradiction is stated ~4 times).
+- Have the preview explicitly state that a chain-history entry **will be added** and that check-in / chase **freshness timestamps remain unchanged**.
+
+**Batch 2 result: PASS**, fixtures preserved exactly. No implementation, architecture or deployment performed this pass. Batch 4, Batch 5 and the security / data-protection release gates remain open.
