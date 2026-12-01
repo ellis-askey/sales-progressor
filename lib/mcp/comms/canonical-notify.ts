@@ -63,6 +63,18 @@ export interface NotifyResult {
   delegateFull: boolean;
 }
 
+// Shared, ORDERED reason a milestone client-notification is suppressed for a recipient — used by BOTH the
+// MCP preview (buildConsequences) and the executor (resolveClientNotificationPlan), so the human-facing
+// reason wording is identical at preview and at send (obs: Batch 3/4 reconciliation). null = not suppressed.
+export function suppressionReasonFor(c: { email: string | null; unsubscribedAt: Date | null; emailBouncedAt: Date | null; stepConfirmPausedAt: Date | null }, fileSuppressed: boolean): string | null {
+  if (!c.email) return "no email on record";
+  if (c.unsubscribedAt) return "opted out";
+  if (c.emailBouncedAt) return "a previous email bounced";
+  if (c.stepConfirmPausedAt) return "step updates paused";
+  if (fileSuppressed) return "confirmation emails paused on this sale";
+  return null;
+}
+
 /** The pure decision, given a recipient's bespoke coverage + opt-out state. */
 export function decideFromCoverage(cov: CanonicalCoverageState, suppressed: boolean): NotifyDecision {
   if (suppressed) return "suppressed";

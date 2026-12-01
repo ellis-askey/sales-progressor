@@ -339,9 +339,9 @@ export async function describeConfirmationEffects(confirmationKey: string, db: P
     const recipients = plan.recipients.map((r) => {
       const party = (r.side === "vendor" ? "seller" : "buyer") as "seller" | "buyer";
       const first = extractFirstName(r.name) || party;
-      if (r.decision === "suppressed") return { party, name: first, outcome: "suppressed" as const, reason: "opted out or paused" };
+      if (r.decision === "suppressed") return { party, name: first, outcome: "suppressed" as const, reason: r.suppressionReason ?? "opted out or paused" };
       // Held wholesale when delivery isn't live (staging / intercept) — never reported as sent.
-      if (!deliveryLive) return { party, name: first, outcome: "held" as const, reason: "intercepted on this environment, not sent" };
+      if (!deliveryLive) return { party, name: first, outcome: "held" as const, reason: "intercepted on this environment (generated, held, not sent)" };
       return { party, name: first, outcome: (r.decision === "deferred" ? "pending" : "notified") as "pending" | "notified" };
     });
     notifications = { delivery: deliveryLive ? "live" : "intercepted_held", recipients };

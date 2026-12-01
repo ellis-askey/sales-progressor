@@ -15,6 +15,11 @@ import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS } from "@/lib/chain/check-in-steps";
 import { recordPersistentAudit, createPersistentApproval, consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
 import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc, resolveChainNodeEditScope, resolveChainConflictSvc, resolveChainRetainSvc } from "@/lib/services/chain-intel";
 import { loadEvidenceSource, recordChainEvidenceAtomic, attributionLine, evidenceSourceName, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
+
+// Canonical UK human-readable date for approval-page evidence (e.g. "6 December 2026"), not raw ISO.
+const ukDate = (d: Date | null | undefined): string | null => (d ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(d) : null);
+// Shared note so every chain resolution/retention preview states the chain-history + freshness consequence.
+const CHAIN_FRESHNESS_NOTE = "A note is added to this node's chain history, and the full decision history is preserved. Your chain check-in and chase timers are not affected.";
 import { readCurrentDecision, readLatestDecisionAny, positionKeyOf, type EvidenceTransition } from "@/lib/mcp/repo/evidence-decisions";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
@@ -377,11 +382,11 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
           { label: "Correction from", value: evidenceSourceName(corr) },
           { label: "Supersedes", value: sup.subject ?? "the earlier message from this source" },
         ],
-        body: `This applies a held correction from ${evidenceSourceName(corr)} to the "${a.step}" step on this chain node, superseding the earlier message from the same source. The recorded position changes from ${curLabel} to ${proposedLabel}. Nothing else changes, and the full decision history is preserved.`,
-        bodyLabel: "What happens on approval",
+        body: `This resolves the contradiction on the "${a.step}" step by applying the later correction from ${evidenceSourceName(corr)}, which supersedes the earlier message from the same source. The recorded position changes from ${curLabel} to ${proposedLabel}. Both emails are preserved. ${CHAIN_FRESHNESS_NOTE}`,
+        bodyLabel: "What happens when executed",
         evidence: [
-          { role: "Original (superseded)", from: evidenceSourceName(sup), subject: sup.subject, receivedAt: sup.receivedAt ? sup.receivedAt.toISOString().slice(0, 10) : null },
-          { role: "Correction (applied)", from: evidenceSourceName(corr), subject: corr.subject, receivedAt: corr.receivedAt ? corr.receivedAt.toISOString().slice(0, 10) : null },
+          { role: "Original (superseded)", from: evidenceSourceName(sup), subject: sup.subject, receivedAt: ukDate(sup.receivedAt) },
+          { role: "Correction (applied)", from: evidenceSourceName(corr), subject: corr.subject, receivedAt: ukDate(corr.receivedAt) },
         ],
       };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display);
@@ -464,6 +469,9 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       const nodeRetain = await prisma.chainLink.findUnique({ where: { id: String(a.nodeRef) }, select: { stubPropertyAddress: true, externalAddress: true, transaction: { select: { propertyAddress: true } } } });
       const addr = nodeRetain?.transaction?.propertyAddress ?? nodeRetain?.stubPropertyAddress ?? nodeRetain?.externalAddress ?? "A chain node on this sale";
       const curLabel = current.decidedState === "done" ? "confirmed" : current.decidedState === "undone" ? "not confirmed" : current.decidedState;
+      // Load the SUPPORTING email that established the kept position, so the approver sees BOTH sides of the
+      // contradiction (obs: Batch 3). It is the correspondence the current authoritative decision cites.
+      const supporting = current.basisCorrespondenceKey ? await loadEvidenceSource(mcp, scope, current.basisCorrespondenceKey) : null;
       const payloadHash = hashPayload({ nodeRef: String(a.nodeRef), step: key, correctionKey: corr.correspondenceKey, mode: "retain", retainedState: current.decidedState });
       const binding = { action: "retain_chain_position", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: current.id };
       const display = {
@@ -473,14 +481,13 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         rows: [
           { label: "Chain step", value: String(a.step) },
           { label: "Current position", value: curLabel },
-          { label: "Decision", value: "Keep this position; dismiss the contradicting email" },
-          { label: "Contradicting email from", value: evidenceSourceName(corr) },
-          { label: "Dismisses", value: corr.subject ?? "the contradicting message" },
+          { label: "Decision", value: "Keep this position and resolve the contradiction in its favour" },
         ],
-        body: `This KEEPS the current recorded position ("${curLabel}") on the "${a.step}" step. The contradicting email from ${evidenceSourceName(corr)} is reviewed and dismissed, so it stops showing as an unresolved conflict. No position changes; the full decision history is preserved.`,
-        bodyLabel: "What happens on approval",
+        body: `This KEEPS the current recorded position ("${curLabel}") on the "${a.step}" step and resolves the contradiction in its favour, so it stops showing as an unresolved conflict. No position changes. Both emails are preserved. ${CHAIN_FRESHNESS_NOTE}`,
+        bodyLabel: "What happens when executed",
         evidence: [
-          { role: "Contradiction (being dismissed)", from: evidenceSourceName(corr), subject: corr.subject, receivedAt: corr.receivedAt ? corr.receivedAt.toISOString().slice(0, 10) : null },
+          ...(supporting ? [{ role: "Supporting (position kept)", from: evidenceSourceName(supporting), subject: supporting.subject, receivedAt: ukDate(supporting.receivedAt) }] : []),
+          { role: "Contradiction (resolved, not deleted)", from: evidenceSourceName(corr), subject: corr.subject, receivedAt: ukDate(corr.receivedAt) },
         ],
       };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display);

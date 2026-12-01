@@ -254,8 +254,8 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
       const { readPersistentApprovalStatus } = await import("@/lib/mcp/actions/persistence");
       const s = await readPersistentApprovalStatus(mcp, actor.userId, String(a.approvalRef));
       const human: Record<string, string> = {
-        pending: "Pending — the user has not approved it yet. Wait for them to open the link and approve.",
-        approved: "Approved — you may now execute the action (call send_email / confirm_milestone with this approvalRef).",
+        pending: "Pending — the user has not approved it yet. Wait for them to open the link and approve, before the approval window expires.",
+        approved: "Approved — you may now execute (call send_email / confirm_milestone with this approvalRef). Note: approval and execution have SEPARATE deadlines; once approved there is a short execution window, so execute promptly.",
         rejected: "Rejected — the user declined. Do NOT execute; ask them how to proceed.",
         expired: "Expired — the window passed. Re-run the preview to propose it again.",
         executed: "Already executed — the action is done; do not repeat it.",
@@ -275,10 +275,21 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
     },
     async () => {
       const items = await listPendingApprovals(mcp, actor.userId);
-      const note = items.length
-        ? `${items.length} open approval(s), newest first. 'pending' needs the user to approve the link; 'approved' is ready for you to execute (call send_email / confirm_milestone with its ref).`
+      // Attach the recoverable approval link so a fresh conversation can re-present it without the raw ref.
+      const enriched = items.map((it) => ({ ...it, approvalUrl: it.status === "pending" ? approvalUrl(it.ref) : null }));
+      const lines = enriched.map((it) => {
+        const what = it.heading ?? it.action;
+        const where = it.propertyAddress ? ` — ${it.propertyAddress}` : "";
+        const deadline = it.status === "pending"
+          ? `awaiting approval, link expires ${new Date(it.approvalExpiresAt).toISOString().slice(0, 16).replace("T", " ")} UTC`
+          : `approved; execute before ${it.executionDeadline ? new Date(it.executionDeadline).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "the short execution window closes"}`;
+        const link = it.status === "pending" && it.approvalUrl ? `\n  Link: [Open for approval](${it.approvalUrl})` : "";
+        return `• ${what}${where}\n  ${it.summary ?? ""}\n  (${deadline})${link}`;
+      });
+      const note = enriched.length
+        ? `${enriched.length} open approval(s), newest first:\n${lines.join("\n")}\n\nNote: an approval has TWO deadlines — the pending window to approve the link, and (once approved) a short window to execute. 'pending' needs the user to open the link; 'approved' is ready for you to execute with its ref.`
         : `No open approvals. Nothing is awaiting the user's approval or ready to execute right now.`;
-      return out(note, { count: items.length, approvals: items });
+      return out(note, { count: enriched.length, approvals: enriched });
     },
   );
 
@@ -294,13 +305,26 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
       const identity = await mcp.readIdentity(actor.userId).catch(() => null);
       const vercelEnv = process.env.VERCEL_ENV ?? "development";
       const isProd = vercelEnv === "production";
+      // User-friendly environment label (obs: Batch 4) rather than the raw VERCEL_ENV token.
+      const environmentLabel = isProd ? "Production" : vercelEnv === "preview" ? "Staging" : "Local";
       // Non-production is ALWAYS delivery-intercept (forced; mcp-controls §13). On production the mode is a
       // platform setting; we report it as governed rather than reading the privileged setting from here.
       const delivery = isProd ? "governed by the platform setting (may be live or intercepted)" : "intercepted (held, never sent) — this is a non-production environment";
-      const scopeDesc = scope.kind === "agency" ? `agency (${scope.agencyIds.length} agency scope)` : scope.kind === "business" ? "external progression business (its own book)" : scope.kind === "assigned" ? "assigned files only" : scope.kind === "all" ? "all TSP-internal files" : scope.kind === "platform" ? "platform (founder)" : scope.kind;
+      // Agency/business DISPLAY NAME + the caller's ROLE (obs: Batch 4) so the model need not infer the
+      // agency from the email domain. Read through the restricted role (own in-scope row); null-safe.
+      let orgName: string | null = null;
+      try {
+        orgName = await mcp.withScope(scope, async (tx) => {
+          if (scope.kind === "agency") { const r = await tx.$queryRaw<Array<{ name: string }>>`SELECT name FROM "Agency" WHERE id = ${scope.agencyIds[0]}`; return r[0]?.name ?? null; }
+          if (scope.kind === "business") { const r = await tx.$queryRaw<Array<{ name: string }>>`SELECT name FROM "ProgressionBusiness" WHERE id = ${scope.businessId}`; return r[0]?.name ?? null; }
+          return null;
+        });
+      } catch { orgName = null; }
+      const role = identity?.progressionBusinessRole ?? identity?.role ?? null;
+      const orgDesc = scope.kind === "agency" ? (orgName ? `${orgName} (estate agency)` : "your agency") : scope.kind === "business" ? (orgName ? `${orgName} (external progression business)` : "your progression business") : scope.kind === "assigned" ? "assigned files only" : scope.kind === "all" ? "all TSP-internal files" : scope.kind === "platform" ? "platform (founder)" : scope.kind;
       return out(
-        `Connected as ${identity?.name ?? "(name not resolved)"}${identity?.email ? ` (${identity.email})` : ""}, visibility scope: ${scopeDesc}. Environment: ${vercelEnv}. MCP email delivery: ${delivery}.`,
-        { identity: { name: identity?.name ?? null, email: identity?.email ?? null }, scope: scope.kind, environment: vercelEnv, emailDelivery: isProd ? "governed" : "intercepted" },
+        `Connected as ${identity?.name ?? "(name not resolved)"}${role ? `, ${role}` : ""}${identity?.email ? ` (${identity.email})` : ""} at ${orgDesc}. Environment: ${environmentLabel}. MCP email delivery: ${delivery}.`,
+        { identity: { name: identity?.name ?? null, email: identity?.email ?? null, role }, organisation: { name: orgName, kind: scope.kind }, scope: scope.kind, environment: environmentLabel, emailDelivery: isProd ? "governed" : "intercepted" },
       );
     },
   );

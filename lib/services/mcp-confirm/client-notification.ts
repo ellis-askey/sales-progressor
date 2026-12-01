@@ -19,11 +19,11 @@
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { extractFirstName } from "@/lib/contacts/displayName";
-import { decideFromCoverage, NOTIFY_EMAIL_TYPE, NOTIFY_DEFER_MS, type NotifyDecision } from "@/lib/mcp/comms/canonical-notify";
+import { decideFromCoverage, suppressionReasonFor, NOTIFY_EMAIL_TYPE, NOTIFY_DEFER_MS, type NotifyDecision } from "@/lib/mcp/comms/canonical-notify";
 import { commSourceId, commEmailType } from "@/lib/mcp/comms/canonical-send";
 
 type Side = "vendor" | "purchaser";
-export interface PlanRecipient { contactId: string; side: Side; email: string; name: string; decision: NotifyDecision }
+export interface PlanRecipient { contactId: string; side: Side; email: string; name: string; decision: NotifyDecision; suppressionReason: string | null }
 export interface ClientNotificationPlan {
   recipients: PlanRecipient[];
   /** Contacts that must NOT receive the shipped FULL template (short/held/suppressed). */
@@ -75,11 +75,13 @@ export async function resolveClientNotificationPlan(db: PrismaClient, transactio
   const skipFullContactIds: string[] = [];
   for (const c of contacts) {
     const side: Side = c.roleType === "vendor" ? "vendor" : "purchaser";
-    // Revalidated opt-out / pause state (file-wide OR per-contact) => suppressed.
-    const suppressed = !!tx.suppressPortalConfirmEmails || !!c.unsubscribedAt || !!c.emailBouncedAt || !!c.stepConfirmPausedAt || !c.email;
+    // Revalidated opt-out / pause state (file-wide OR per-contact) => suppressed. Reason via the SHARED
+    // precedence helper so it matches the preview (buildConsequences) wording exactly.
+    const suppressionReason = suppressionReasonFor(c, !!tx.suppressPortalConfirmEmails);
+    const suppressed = suppressionReason !== null;
     const cov = suppressed ? "none" : await privilegedCoverageState(db, transactionId, c.id, code);
     const decision = decideFromCoverage(cov, suppressed);
-    recipients.push({ contactId: c.id, side, email: c.email ?? "", name: c.name, decision });
+    recipients.push({ contactId: c.id, side, email: c.email ?? "", name: c.name, decision, suppressionReason });
     if (decision !== "full") skipFullContactIds.push(c.id); // short / held / suppressed are not full-emailed
   }
   return { recipients, skipFullContactIds, anyFull: recipients.some((r) => r.decision === "full") };

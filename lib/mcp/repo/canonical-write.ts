@@ -23,6 +23,10 @@ import { extractFirstName } from "@/lib/contacts/displayName";
 import { executeIdempotentWrite, recordPersistentAudit, createPersistentApproval, hashPayload } from "@/lib/mcp/actions/persistence";
 import { loadEvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
 import { milestoneConfirmStateVersion } from "@/lib/services/milestone-transition";
+import { suppressionReasonFor } from "@/lib/mcp/comms/canonical-notify";
+
+// Canonical UK human-readable date for approval-page evidence (e.g. "6 December 2026"), not raw ISO.
+const ukDate = (d: Date | null | undefined): string | null => (d ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(d) : null);
 
 // Exchange-of-contracts milestones carry the fee/billing consequence.
 const EXCHANGE_CODES = new Set(["VM19", "PM26"]);
@@ -195,7 +199,8 @@ async function buildConsequences(
   const fileSuppressed = !!saleRow?.suppressPortalConfirmEmails;
   const recipients = contacts.map((c) => {
     const party = c.roleType === "vendor" ? "seller" : "buyer";
-    const suppressedReason = !c.email ? "no email on record" : c.unsubscribedAt ? "opted out" : c.emailBouncedAt ? "a previous email bounced" : c.stepConfirmPausedAt ? "step updates paused" : fileSuppressed ? "confirmation emails paused on this sale" : null;
+    // Shared precedence helper so the preview reason matches the executor's exactly.
+    const suppressedReason = suppressionReasonFor(c, fileSuppressed);
     return suppressedReason
       ? { party, name: firstNameOf(c.name), outcome: "suppressed" as const, reason: suppressedReason }
       : { party, name: firstNameOf(c.name), outcome: "will_notify" as const };
@@ -325,12 +330,12 @@ export async function canonicalMilestonePreview(
       ...(consequences.counterpart ? [{ label: "Also completes", value: consequences.counterpart.name }] : []),
       ...(consequences.chainExchangeCompletionBilling.applies ? [{ label: "Note", value: consequences.chainExchangeCompletionBilling.summary }] : []),
       // Bound evidence shown on the approval page so the human sees what grounds the action.
-      ...(evidence ? [{ label: "Evidence", value: `Email from ${evidence.sender ?? "unknown sender"}${evidence.subject ? ` ("${evidence.subject}")` : ""}${evidence.receivedAt ? `, received ${evidence.receivedAt.toISOString().slice(0, 10)}` : ""}` }] : []),
+      ...(evidence ? [{ label: "Evidence", value: `Email from ${evidence.sender ?? "unknown sender"}${evidence.subject ? ` ("${evidence.subject}")` : ""}${evidence.receivedAt ? `, received ${ukDate(evidence.receivedAt)}` : ""}` }] : []),
     ],
     body: consequenceProse(consequences),
     bodyLabel: "What happens on confirmation",
     // R3 (obs #10): the grounding email as inspectable evidence (source identity, subject, received date).
-    ...(evidence ? { evidence: [{ role: "Evidence", from: evidence.sender ?? null, subject: evidence.subject ?? null, receivedAt: evidence.receivedAt ? evidence.receivedAt.toISOString().slice(0, 10) : null }] } : {}),
+    ...(evidence ? { evidence: [{ role: "Evidence", from: evidence.sender ?? null, subject: evidence.subject ?? null, receivedAt: ukDate(evidence.receivedAt) }] } : {}),
   };
   const a = await createPersistentApproval(mcp, actor.userId, { action: "confirm_milestone", agencyId, saleId: args.saleId, payloadHash, stateVersion }, display);
 

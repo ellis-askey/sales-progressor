@@ -384,7 +384,7 @@ async function main(): Promise<void> {
       check("chain approval display conforms (rows[] + heading + propertyAddress) — no 500 shape", Array.isArray(row.display?.rows) && row.display.rows.length >= 3 && !!row.display.propertyAddress && !!row.display.heading, JSON.stringify(row.display));
       let threw = false, pending = "";
       try { pending = reviewPage(rec(), { uid: row.actor_user_id, name: "Emily Chen" }); } catch (e) { threw = true; pending = String(e); }
-      check("PENDING chain approval renders the review page (no 500), shows step + Approve", !threw && /Resolve a held conflict/i.test(pending) && /Approve this action/i.test(pending) && /Buyer signed/i.test(pending), threw ? pending : "");
+      check("PENDING chain approval renders the review page (no 500), shows step + Approve", !threw && /Resolve a held conflict/i.test(pending) && /value="approve">Approve</i.test(pending) && /Buyer signed/i.test(pending), threw ? pending : "");
       for (const st of ["approved", "rejected", "executed"] as const) {
         let ok = true, out = "";
         try { const a2 = rec({ status: st }); out = lifecycle(a2) !== "pending" ? outcomePage(`already ${st}`, st === "approved") : "STILL-PENDING"; } catch (e) { ok = false; out = String(e); }
@@ -441,7 +441,16 @@ async function main(): Promise<void> {
     check("preview_retain_position refuses an email that isn't the held contradiction (no approval)", /not the contradiction currently held/i.test(text(badRetain)) && !/"approvalRef"/.test(text(badRetain)));
     const rPrev = await previewRetainA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: RSTEP, correspondenceRef: "om-A1-delay" });
     const rRef = (text(rPrev).match(/"approvalRef":\s*"([^"]+)"/) ?? [])[1];
-    check("preview_retain_position mints a bound approval (keeps position, dismisses contradiction)", !!rRef && /KEEPS the current position/i.test(text(rPrev)));
+    check("preview_retain_position mints a bound approval (keeps position, resolves contradiction)", !!rRef && /KEEPS the current position/i.test(text(rPrev)));
+    // Batch-3 defect fix: the retain approval must present BOTH the supporting AND the contradictory email,
+    // with execution-accurate wording, UK dates, and the chain-history/freshness consequence.
+    {
+      const disp = (await admin.query(`SELECT display FROM "McpApproval" WHERE id=$1`, [rRef])).rows[0]?.display as { evidence?: Array<{ role: string; receivedAt: string | null }>; bodyLabel?: string; body?: string } | undefined;
+      const roles = (disp?.evidence ?? []).map((e) => e.role);
+      check("retain approval shows BOTH supporting + contradictory evidence (Batch-3 defect fixed)", roles.length === 2 && roles.some((r) => /supporting/i.test(r)) && roles.some((r) => /contradiction/i.test(r)), JSON.stringify(roles));
+      check("retain approval uses execution-accurate label + resolve (not remove) framing + freshness note", disp?.bodyLabel === "What happens when executed" && /resolves the contradiction/i.test(disp?.body ?? "") && /chase timers are not affected/i.test(disp?.body ?? ""));
+      check("retain approval renders UK human-readable evidence dates (not ISO)", (disp?.evidence ?? []).every((e) => !e.receivedAt || /\d{1,2} [A-Z][a-z]+ \d{4}/.test(e.receivedAt)), JSON.stringify((disp?.evidence ?? []).map((e) => e.receivedAt)));
+    }
     // confirm before approval is refused.
     const rEarly = await confirmRetainA({ saleRef: FIC.saleA1, nodeRef: nodeA1, step: RSTEP, correspondenceRef: "om-A1-delay", approvalRef: rRef });
     check("confirm_retain before the human approves is refused (position unchanged)", /human has not approved|awaiting/i.test(text(rEarly)) && (await markCount(nodeA1, RKEY)) === 1);

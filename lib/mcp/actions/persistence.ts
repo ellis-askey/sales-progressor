@@ -115,18 +115,36 @@ export async function readPersistentApprovalStatus(mcp: McpPrisma, actorUserId: 
 // conversation can find an approval link the user approved in a PRIOR one (rather than losing the ref).
 // Read through the restricted role on the actor's own rows (RLS), newest first. Only live states
 // (pending / approved-and-still-executable) are returned; executed / rejected / expired are omitted.
-export interface PendingApproval { ref: string; action: string; saleId: string; status: "pending" | "approved"; createdAt: string; expiresAt: string }
+// Discovery carries enough for a FRESH conversation to understand WHAT it is (heading + property +
+// a short consequence line, from the immutable display), WHEN it lapses (the pending-approval expiry
+// AND, once approved, the distinct post-approval execution deadline), so the model never has to guess
+// the milestone/action (obs: Batch 5). The recoverable link is added by the tool layer (it holds baseUrl).
+export interface PendingApproval {
+  ref: string; action: string; saleId: string; status: "pending" | "approved";
+  heading: string | null; propertyAddress: string | null; summary: string | null;
+  createdAt: string; approvalExpiresAt: string; executionDeadline: string | null;
+}
 export async function listPendingApprovals(mcp: McpPrisma, actorUserId: string, limit = 25): Promise<PendingApproval[]> {
   return mcp.withActor(actorUserId, async (tx) => {
-    const rows = await tx.$queryRaw<Array<{ id: string; action: string; sale_id: string; status: string; created_at: Date; expires_at: Date; confirmed_at: Date | null }>>`
-      SELECT id, action, sale_id, status, created_at, expires_at, confirmed_at
+    const rows = await tx.$queryRaw<Array<{ id: string; action: string; sale_id: string; status: string; display: { heading?: string; propertyAddress?: string; body?: string } | null; created_at: Date; expires_at: Date; confirmed_at: Date | null }>>`
+      SELECT id, action, sale_id, status, display, created_at, expires_at, confirmed_at
       FROM "McpApproval" WHERE actor_user_id = ${actorUserId} AND status IN ('proposed','approved')
       ORDER BY created_at DESC LIMIT ${limit}`;
     const now = Date.now();
     const out: PendingApproval[] = [];
     for (const r of rows) {
-      if (r.status === "proposed") { if (new Date(r.expires_at).getTime() < now) continue; out.push({ ref: r.id, action: r.action, saleId: r.sale_id, status: "pending", createdAt: r.created_at.toISOString(), expiresAt: r.expires_at.toISOString() }); }
-      else if (r.status === "approved") { if (r.confirmed_at && new Date(r.confirmed_at).getTime() + APPROVAL_EXECUTION_TTL_S * 1000 < now) continue; out.push({ ref: r.id, action: r.action, saleId: r.sale_id, status: "approved", createdAt: r.created_at.toISOString(), expiresAt: r.expires_at.toISOString() }); }
+      const d = r.display ?? {};
+      // The display body is the full consequence prose; keep a short first line for the list.
+      const summary = d.body ? d.body.split("\n").find((l) => l.trim())?.slice(0, 160) ?? null : null;
+      const base = { ref: r.id, action: r.action, saleId: r.sale_id, heading: d.heading ?? null, propertyAddress: d.propertyAddress ?? null, summary, createdAt: r.created_at.toISOString(), approvalExpiresAt: r.expires_at.toISOString() };
+      if (r.status === "proposed") {
+        if (new Date(r.expires_at).getTime() < now) continue;
+        out.push({ ...base, status: "pending", executionDeadline: null });
+      } else if (r.status === "approved") {
+        const execDeadline = r.confirmed_at ? new Date(new Date(r.confirmed_at).getTime() + APPROVAL_EXECUTION_TTL_S * 1000) : null;
+        if (execDeadline && execDeadline.getTime() < now) continue;
+        out.push({ ...base, status: "approved", executionDeadline: execDeadline ? execDeadline.toISOString() : null });
+      }
     }
     return out;
   });
