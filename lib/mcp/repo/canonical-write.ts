@@ -321,6 +321,8 @@ export async function canonicalMilestonePreview(
     ],
     body: consequenceProse(consequences),
     bodyLabel: "What happens on confirmation",
+    // R3 (obs #10): the grounding email as inspectable evidence (source identity, subject, received date).
+    ...(evidence ? { evidence: [{ role: "Evidence", from: evidence.sender ?? null, subject: evidence.subject ?? null, receivedAt: evidence.receivedAt ? evidence.receivedAt.toISOString().slice(0, 10) : null }] } : {}),
   };
   const a = await createPersistentApproval(mcp, actor.userId, { action: "confirm_milestone", agencyId, saleId: args.saleId, payloadHash, stateVersion }, display);
 

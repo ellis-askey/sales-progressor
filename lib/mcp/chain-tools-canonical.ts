@@ -379,6 +379,10 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         ],
         body: `This applies a held correction from ${evidenceSourceName(corr)} to the "${a.step}" step on this chain node, superseding the earlier message from the same source. The recorded position changes from ${curLabel} to ${proposedLabel}. Nothing else changes, and the full decision history is preserved.`,
         bodyLabel: "What happens on approval",
+        evidence: [
+          { role: "Original (superseded)", from: evidenceSourceName(sup), subject: sup.subject, receivedAt: sup.receivedAt ? sup.receivedAt.toISOString().slice(0, 10) : null },
+          { role: "Correction (applied)", from: evidenceSourceName(corr), subject: corr.subject, receivedAt: corr.receivedAt ? corr.receivedAt.toISOString().slice(0, 10) : null },
+        ],
       };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display);
       const url = approvalUrl(ref);
@@ -475,6 +479,9 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         ],
         body: `This KEEPS the current recorded position ("${curLabel}") on the "${a.step}" step. The contradicting email from ${evidenceSourceName(corr)} is reviewed and dismissed, so it stops showing as an unresolved conflict. No position changes; the full decision history is preserved.`,
         bodyLabel: "What happens on approval",
+        evidence: [
+          { role: "Contradiction (being dismissed)", from: evidenceSourceName(corr), subject: corr.subject, receivedAt: corr.receivedAt ? corr.receivedAt.toISOString().slice(0, 10) : null },
+        ],
       };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display);
       const url = approvalUrl(ref);

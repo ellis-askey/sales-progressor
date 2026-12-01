@@ -55,7 +55,11 @@ export const csrf = (uid: string, ref: string) => sign(`csrf:${uid}:${ref}`);
 
 // ── approval row ─────────────────────────────────────────────────────────────
 interface ApprovalDisplayRow { label: string; value: string }
-export interface ApprovalDisplay { kind: "email" | "milestone" | "chain_resolution"; propertyAddress: string; heading: string; rows: ApprovalDisplayRow[]; body?: string; bodyLabel?: string }
+// R3 (obs #10): optional grounding correspondence shown on the approval page so the human can INSPECT
+// the evidence — both the original and any correcting email, each with its source identity, subject and
+// received date. `role` distinguishes them ("Original" / "Correction" / "Evidence").
+interface ApprovalEvidenceItem { role: string; from: string | null; subject: string | null; receivedAt: string | null }
+export interface ApprovalDisplay { kind: "email" | "milestone" | "chain_resolution"; propertyAddress: string; heading: string; rows: ApprovalDisplayRow[]; body?: string; bodyLabel?: string; evidence?: ApprovalEvidenceItem[] }
 export interface ApprovalRecord { id: string; actor_user_id: string; status: string; display: ApprovalDisplay | null; expires_at: Date; confirmed_at: Date | null }
 export async function loadApproval(authDb: PrismaClient, ref: string): Promise<ApprovalRecord | null> {
   const rows = await authDb.$queryRaw<ApprovalRecord[]>`SELECT id, actor_user_id, status, display, expires_at, confirmed_at FROM "McpApproval" WHERE id = ${ref}`;
@@ -101,8 +105,26 @@ function shell(title: string, inner: string): string {
     .err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:8px;padding:9px 11px;font-size:13px;margin:0 0 10px}
     .note{font-size:12px;color:#9ca3af;margin-top:16px}
     .big{font-size:15px;font-weight:600;margin:0 0 6px}
+    .staging{background:#fef3c7;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 11px;font-size:12px;font-weight:600;margin:0 0 14px}
+    .ev{border:1px solid #e5e7eb;border-radius:12px;margin:0 0 16px;overflow:hidden}
+    .ev h2{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#6b7280;margin:0;padding:10px 14px;background:#f9fafb;border-bottom:1px solid #f0f1f3}
+    .ev .item{padding:10px 14px;font-size:13px;border-top:1px solid #f0f1f3}
+    .ev .item:first-of-type{border-top:0}
+    .ev .role{font-weight:600;color:#111827}
+    .ev .meta{color:#6b7280;font-size:12px;margin-top:2px}
+    .exec{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:8px;padding:9px 11px;font-size:12px;line-height:1.5;margin:0 0 4px}
   </style></head><body><div class="card"><div class="bar"></div><div class="pad">${inner}</div></div></body></html>`;
 }
+
+// R3 (obs #10): identify a non-production (staging/preview) approval page so a reviewer never mistakes
+// a staging confirmation for a live one. Production shows no banner.
+function isStagingEnv(): boolean {
+  const v = process.env.VERCEL_ENV;
+  if (v) return v !== "production";
+  const base = (process.env.MCP_PUBLIC_BASE_URL || process.env.NEXT_PUBLIC_BASE_URL || "").toLowerCase();
+  return base.includes("staging") || base.includes("preview") || base.includes("localhost");
+}
+const stagingBanner = () => (isStagingEnv() ? `<div class="staging">STAGING — this is a test environment. Approving here affects staging data only.</div>` : "");
 function loginPage(ref: string, error?: string): string {
   return shell("Sign in to approve", `
     <p class="brand">The Sales Progressor</p>
@@ -124,15 +146,23 @@ export function reviewPage(a: ApprovalRecord, sess: Session): string {
   if (!d || !Array.isArray(d.rows)) return outcomePage("This action can no longer be displayed. Please ask Claude to prepare it again.", false);
   const rows = d.rows.map((r) => `<div><span class="k">${esc(r?.label)}</span><span class="v">${esc(r?.value)}</span></div>`).join("");
   const body = d.body ? `<p class="lbl">${esc(d.bodyLabel ?? "Details")}</p><div class="msg">${esc(d.body)}</div>` : "";
+  // R3: grounding correspondence, so the human can inspect the evidence (both original + correction) —
+  // source identity, subject, received date — before authorising.
+  const evidence = Array.isArray(d.evidence) && d.evidence.length
+    ? `<div class="ev"><h2>Evidence</h2>${d.evidence.map((e) => `<div class="item"><div class="role">${esc(e.role)}${e.from ? ` · ${esc(e.from)}` : ""}</div><div class="meta">${esc(e.subject ?? "(no subject)")}${e.receivedAt ? ` — received ${esc(e.receivedAt)}` : ""}</div></div>`).join("")}</div>`
+    : "";
   const heading = d.heading || "Review this action";
   const token = csrf(sess.uid, a.id);
   return shell(heading, `
+    ${stagingBanner()}
     <p class="brand">The Sales Progressor · signed in as ${esc(sess.name)}</p>
     <h1>${esc(heading)}</h1>
     <p class="addr">${esc(d.propertyAddress ?? "")}</p>
     <p class="big">Please review exactly what you are authorising:</p>
     <div class="kv">${rows}</div>
+    ${evidence}
     ${body}
+    <div class="exec">You are <strong>approving</strong> this action. Nothing happens now — after you approve, Claude <strong>executes</strong> exactly this, once. Approval and execution are separate steps; you can reject instead.</div>
     <form method="post" action="/confirm-action/decide">
       <input type="hidden" name="ref" value="${esc(a.id)}"/>
       <input type="hidden" name="csrf" value="${esc(token)}"/>
