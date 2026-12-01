@@ -2,6 +2,44 @@
 
 ---
 
+## Non-production (staging/Preview) external-delivery hardening (backlog, filed 2026-12-01)
+
+BACKLOG (founder descoped from the MCP Connected-Intelligence project, 2026-12-01 —
+staging contact data is synthetic and MCP enforces its own interception, so this is
+not a blocker for MCP acceptance). Surfaced while verifying staging delivery safety.
+
+**Finding.** `EMAIL_SANDBOX_MODE` and MCP interception do NOT cover every outbound
+channel on non-production. Specifically:
+- `EMAIL_SANDBOX_MODE=true` applies SendGrid `mailSettings.sandboxMode` in only two
+  senders — `sendChainEmail` ([lib/email.ts](../../lib/email.ts)) and
+  `prospects/send` ([lib/prospects/send.ts](../../lib/prospects/send.ts)). It is NOT
+  applied by the PRIMARY `sendEmail` ([lib/email.ts](../../lib/email.ts), the `sgMail.send`
+  path) — which the outbound-queue drain uses ([lib/email/outboundQueue.ts:340](../../lib/email/outboundQueue.ts))
+  for ordinary automated chases, scheduled comms and canonical milestone client
+  notifications — nor by `sendFromVerifiedAddress` ([lib/services/sendgrid.ts:357](../../lib/services/sendgrid.ts)).
+  With `SENDGRID_API_KEY` set and `DEV_EMAIL_REDIRECT` unset on Preview, those paths
+  would deliver to real recipients on staging. (MCP-originated comms are unaffected —
+  they are hard-intercepted on any non-production `VERCEL_ENV` via
+  `getMcpDeliveryMode`, [lib/services/mcp-controls.ts](../../lib/services/mcp-controls.ts).)
+- **Web push** has no environment guard ([lib/services/push.ts](../../lib/services/push.ts));
+  VAPID keys are set on Preview, so it would push to real browser endpoints if any
+  subscription existed for the targeted contact/user.
+- Not active on Preview (verified 2026-12-01, by credential presence): WhatsApp Cloud,
+  Twilio/SMS, Outlook mailbox send (`OUTLOOK_SEND_ENABLED` unset). Ably is signal-only
+  (no content payloads).
+
+**Proposed remediation (when picked up).**
+- Option A (cleanest): make `sendEmail` + `sendFromVerifiedAddress` honour
+  `EMAIL_SANDBOX_MODE` (mirror the `mailSettings.sandboxMode` line already in
+  `sendChainEmail`). Inert in production (flag unset → `enable:false`); one flag then
+  covers all SendGrid email.
+- Option B (no code): set `DEV_EMAIL_REDIRECT` to a safe inbox on Preview(staging).
+- Gate `push.ts` on `VERCEL_ENV==='production'` (or clear Preview VAPID keys).
+
+Full context + the MCP-vs-wider distinction: `docs/active/connected-intelligence/33-batch1-idempotency-aba-remediation.md` §4 item 7.
+
+---
+
 ## Seller onward mortgage-offer auto-expiry (deferred, filed 2026-10-01)
 
 DEFERRED (founder, 2026-10-01). The buyer's mortgage-offer expiry now auto-sets
