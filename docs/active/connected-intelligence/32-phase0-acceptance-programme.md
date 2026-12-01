@@ -342,3 +342,34 @@ Read-surface / wording refinements (none are defects or blockers):
 - **Not yet verified (noted, not blockers):** a legitimate **refresh retry after a lost response** is currently treated as replay → connection revoked (strict, no grace window) — not natively tested; the **403** paths for mid-session **deactivation** / **agency-removal** and the **503** emergency-suspension path were not exercised in Batch 4 (only connection revocation was).
 
 **Batch 4 result: PASS.** Fixtures preserved exactly; no implementation, architecture or deployment performed. Batch 5, the connection-bound-approval policy change, and the security / data-protection release gates remain open.
+
+---
+
+## FINAL native acceptance + independent verification — Phase 0 COMPLETE (2026-12-01)
+
+Connection-bound approvals, native run as Emily Chen (director, Hartwell & Partners) on **22 Elm Rise, Berkhamsted / VM2**, staging `3f8b4a05`. Original approval `0bdccd1b-…`, replacement `8a82e5a4-…`. **All independent DB checks PASS** (read-only). **Phase 0 staging foundation acceptance is COMPLETE.**
+
+- **Distinct grants** — original approval bound to grant `cmx4ltkkc0…`, replacement to `cmx4pljr60…` (different connections). ✓
+- **Original grant remains revoked** — `revokedAt 13:03:17`; replacement grant active (`revokedAt NULL`). ✓
+- **Original expired by REVOCATION, not timeout** — stored `status='expired'` (set by the revocation sweep; grant-bound so not the legacy sweep; not rejected), at the 13:03:17 revoke — ~14 minutes before its pending window (13:17:30) would have lapsed. *Nuance (honest):* the original's `confirmed_at` is NULL — the sweep reached it from `proposed` ~47s after creation, i.e. the persisted record shows it was never actually confirmed before revocation; this is stronger than "approved-then-expired" and changes no guarantee. ✓
+- **Original never consumed/executed** — `executed_at NULL`, no idempotency key, status `expired`. ✓
+- **Pre-approval execution refusal caused no business mutation** — audit shows `13:07:04 attempted→failed "awaiting independent user confirmation"`; only ONE idempotency key, ONE decision and ONE completion exist (all from the 13:08:23 success), so the refused pre-approval attempt mutated nothing. ✓
+- **Replacement consumed exactly once** — `status=executed`, `confirmed_at 13:07:44`, `executed_at 13:08:23`; one idempotency key `confirm:<sale>:VM2:8a82e5a4…`. ✓
+- **Exactly one completion + one authoritative decision** — `MilestoneCompletion VM2 = complete` (13:08:23, by Emily); `EvidencePositionDecision` seq1 `confirmed/manual`, actor Emily, `approvalRef = 8a82e5a4…`. Sale-wide totals: 1 decision, 1 idempotency key (no duplicate execution). ✓
+- **Durable audit correct** — six `confirm_milestone` rows: `13:05:29 failed "approval is expired"` (revoked original), `13:07:04 failed "awaiting confirmation"` (pre-approval replacement), `13:08:23 attempted→completed "confirmed VM2"` (success); no execution audit for the original. ✓
+- **Reminder + chase** — VM2 reminder `completed` (13:08), chase `cancelled` (13:08); history preserved. ✓
+- **Effects persisted correctly** — the replacement confirmation's `McpConfirmationEffect`: `cc_events = done`, `client_notification = held` ("delivery intercepted"). The buyer notification was **generated and held, not sent**; there is correctly **no** `OutboundEmailQueue`/`OutboundMessage` row (the held effect is the record, not a communication — this distinction is intended, not a defect). ✓
+- **No outbound delivery / unrelated mutation / duplicate** — 0 queue, 0 outbound, 1 decision + 1 key total, no other sale changes. ✓
+
+**Ordinary refresh preserving approvals** remains **automated-verified** (`mcp:persist-verify`) and is NOT claimed to have been independently exercised through native Claude.
+
+### Phase 0 status: COMPLETE (staging foundation acceptance) — distinct from production release authorisation
+
+All five native acceptance batches + the connection-bound-approval final pass are complete and independently DB-verified on staging (`3f8b4a05`). This certifies the **staging MCP foundation**; it is **NOT** production release authorisation. The following release gates remain explicitly OPEN and must be cleared before any production enablement:
+1. **External-AI data protection / GDPR / customer authorisation** — contractual, processing, retention, transfer requirements. **No live Boardwalk access authorised.**
+2. **Wider Law 7 access-scope** finding (`request-survey-recommendation.ts`, non-MCP portal-token boundary).
+3. **Non-production ordinary-email interception** backlog (`docs/active/TODO.md`).
+4. **Production connection-bound-approval migration** (staging done; prod is a separate authored `migrate deploy` gate).
+5. **Proof-of-possession (DPoP/mTLS) refresh-retry** — deferred; strict replay protection retained in the meantime.
+
+Preserved (not built in Phase 0): the professional-intelligence observations (§7), the historical-data limitations, and the synthetic-fixture findings (§2).
