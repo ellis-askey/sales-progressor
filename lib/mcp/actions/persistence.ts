@@ -171,7 +171,7 @@ export async function consumeAndExecute<T>(
     if (a.agency_id !== args.expected.agencyId) throw new PersistApprovalError("approval is for a different agency");
     if (a.sale_id !== args.expected.saleId) throw new PersistApprovalError("approval is for a different property");
     if (a.payload_hash !== args.expected.payloadHash) throw new PersistApprovalError("approval payload mismatch — the action changed since it was previewed");
-    if (a.state_version !== args.expected.stateVersion) throw new PersistApprovalError("approval is stale — the sale state changed since it was previewed");
+    if (a.state_version !== args.expected.stateVersion) throw new PersistApprovalError("approval is stale — the sale's authority state changed since it was previewed (another confirmation, reversal or edit landed in between). Run a fresh preview and approve that one.");
 
     // Idempotency: the UNIQUE key makes a concurrent/duplicate execute conflict here
     // (23505) and roll the whole transaction back — no second apply.
@@ -218,7 +218,7 @@ export async function consumeApprovalOnTx<T>(
   if (a.agency_id !== args.expected.agencyId) throw new PersistApprovalError("approval is for a different agency");
   if (a.sale_id !== args.expected.saleId) throw new PersistApprovalError("approval is for a different property");
   if (a.payload_hash !== args.expected.payloadHash) throw new PersistApprovalError("approval payload mismatch — the resolution changed since it was previewed");
-  if (a.state_version !== args.expected.stateVersion) throw new PersistApprovalError("approval is stale — the position changed since it was previewed");
+  if (a.state_version !== args.expected.stateVersion) throw new PersistApprovalError("approval is stale — the position changed since it was previewed (a later decision landed in between). Run a fresh preview and approve that one.");
   try {
     await tx.$executeRaw`INSERT INTO "McpIdempotencyKey" (id, key, actor_user_id, agency_id) VALUES (${randomUUID()}, ${args.idempotencyKey}, ${args.actorUserId}, ${args.expected.agencyId})`;
   } catch (err) {

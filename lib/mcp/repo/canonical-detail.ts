@@ -15,6 +15,7 @@ import type { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { computeAutoNrCodes } from "@/lib/milestone-auto-nr";
+import { mechanismOf } from "@/lib/services/milestone-transition";
 import { DIRECT_PREREQUISITES, RETIRED_ENQUIRY_CODES } from "@/lib/milestone-prerequisites";
 import { fmtCurrencyPence } from "@/lib/utils";
 import {
@@ -54,7 +55,80 @@ function confirmerLabelFor(row: ConfirmerRow, names: Map<string, string>): strin
   return null;
 }
 
-export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, ref: string) {
+// ── Authoritative milestone decision history (doc 31 v2 read-surface) ────────────────────────
+// The append-only EvidencePositionDecision log for a sale's MILESTONE positions (targetKind
+// 'transaction'), exposed so a fresh conversation can reconstruct how each position came to be —
+// DISTINCT from the activity feed (what happened, current-state, loses a reversed confirmation) and the
+// correspondence evidence log (which inbound email grounded an action). Bounded + single indexed read on
+// (targetKind,targetId[,positionFamily]); never N+1. Attribution is reported EXACTLY as persisted:
+//   • mechanism/basis come from (basisKind, actorUserId); basisKind='manual' means "a person" and does NOT
+//     establish interface-vs-MCP origin — only a recorded approvalRef indicates the MCP-approved path, and
+//     its absence does not imply the normal interface.
+//   • `by` resolves a REAL user id to a name under the restricted role (generic label if not readable);
+//     a non-human sentinel renders as its role word. Raw ids are never surfaced.
+const MAX_DECISION_HISTORY = 100;
+type RawDecision = { positionFamily: string; seq: number; decidedState: string; basisKind: string; basisCorrespondenceKey: string | null; actorUserId: string; reason: string | null; approvalRef: string | null; createdAt: Date };
+
+function actorIsSentinel(a: string): boolean {
+  return a === "portal" || a === "solicitor" || a === "advisor" || a === "automated" || a.startsWith("automated:");
+}
+function sentinelLabel(a: string): string {
+  if (a === "portal") return "the client";
+  if (a === "solicitor") return "the solicitor";
+  if (a === "advisor") return "the mortgage adviser";
+  return "an automated step";
+}
+
+async function readMilestoneDecisionHistory(tx: Prisma.TransactionClient, ref: string, code: string | null, limit: number) {
+  // Table may not exist on bare dev — a missing relation degrades to "no history", never an error.
+  let rows: RawDecision[];
+  try {
+    rows = code
+      ? await tx.$queryRaw<RawDecision[]>`
+          SELECT "positionFamily", seq, "decidedState", "basisKind", "basisCorrespondenceKey", "actorUserId", reason, "approvalRef", "createdAt"
+          FROM "EvidencePositionDecision"
+          WHERE "targetKind" = 'transaction' AND "targetId" = ${ref} AND "positionFamily" = ${`milestone:${code}`}
+          ORDER BY seq DESC LIMIT ${limit}`
+      : await tx.$queryRaw<RawDecision[]>`
+          SELECT "positionFamily", seq, "decidedState", "basisKind", "basisCorrespondenceKey", "actorUserId", reason, "approvalRef", "createdAt"
+          FROM "EvidencePositionDecision"
+          WHERE "targetKind" = 'transaction' AND "targetId" = ${ref} AND "positionFamily" LIKE 'milestone:%'
+          ORDER BY "positionFamily", seq DESC LIMIT ${limit}`;
+  } catch {
+    return { available: false as const, byCode: {} as Record<string, unknown> };
+  }
+  // Resolve REAL user ids (non-sentinels) to display names in one batched RLS-limited read.
+  const userIds = [...new Set(rows.map((r) => r.actorUserId).filter((a) => !actorIsSentinel(a)))];
+  const names = userIds.length ? new Map((await tx.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })).map((u) => [u.id, u.name])) : new Map<string, string>();
+  const byCode: Record<string, { current: { position: string; by: string; at: string; mechanism: string } | null; history: Array<Record<string, unknown>> }> = {};
+  for (const r of rows) {
+    const mcode = r.positionFamily.replace(/^milestone:/, "");
+    const by = actorIsSentinel(r.actorUserId) ? sentinelLabel(r.actorUserId) : (names.get(r.actorUserId) ?? "a team member");
+    const entry = {
+      seq: Number(r.seq),
+      position: r.decidedState, // confirmed | reversed | not_required (| conflict_unresolved annotation)
+      mechanism: mechanismOf({ basisKind: r.basisKind, actorUserId: r.actorUserId }),
+      basis: r.basisKind, // manual | evidence | reapplication | conflict_unresolved
+      by,
+      at: r.createdAt.toISOString(),
+      evidenceRef: r.basisCorrespondenceKey ?? null, // pass back into get_correspondence
+      approvalRef: r.approvalRef ?? null, // present ⇒ MCP-approved; absence does NOT imply the normal interface
+      reason: r.reason ?? null,
+    };
+    (byCode[mcode] ??= { current: null, history: [] }).history.push(entry);
+  }
+  // Current authoritative position per code = the greatest-seq row that actually APPLIED a position
+  // (never a conflict_unresolved annotation). rows are seq DESC, so the first applied row per code wins.
+  for (const [mcode, v] of Object.entries(byCode)) {
+    const auth = v.history.find((h) => h.basis !== "conflict_unresolved");
+    v.current = auth ? { position: String(auth.position), by: String(auth.by), at: String(auth.at), mechanism: String(auth.mechanism) } : null;
+  }
+  return { available: true as const, byCode };
+}
+
+export interface MilestoneReadOpts { includeDecisionHistory?: boolean; milestoneCode?: string; historyLimit?: number }
+
+export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, ref: string, opts: MilestoneReadOpts = {}) {
   return mcp.withScope(scope, async (tx) => {
     const t = await readTx(tx, ref);
     if (!t) return null;
@@ -129,7 +203,21 @@ export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, re
       (a, m) => { a.total++; if (m.status === "complete") a.complete++; else if (m.status === "available") a.available++; else if (m.status === "locked") a.locked++; else a.notRequired++; return a; },
       { complete: 0, available: 0, locked: 0, notRequired: 0, total: 0 },
     );
-    return { transactionType: { tenure: t.tenure, purchaseType: t.purchaseType }, vendor: built.filter((m) => m.side === "vendor"), purchaser: built.filter((m) => m.side === "purchaser"), summary };
+    const base = { transactionType: { tenure: t.tenure, purchaseType: t.purchaseType }, vendor: built.filter((m) => m.side === "vendor"), purchaser: built.filter((m) => m.side === "purchaser"), summary };
+    if (!opts.includeDecisionHistory) return base;
+    // Optional, bounded authoritative decision history. Only read when explicitly requested, so the
+    // ordinary checklist call carries no extra payload or query.
+    const code = opts.milestoneCode ? opts.milestoneCode.trim() : null;
+    const limit = Math.min(Math.max(Math.trunc(opts.historyLimit ?? MAX_DECISION_HISTORY) || 1, 1), MAX_DECISION_HISTORY);
+    const dh = await readMilestoneDecisionHistory(tx, ref, code, limit);
+    return {
+      ...base,
+      decisionHistory: {
+        ...dh,
+        scope: code ? `milestone:${code}` : "all milestones",
+        note: "The authoritative, append-only decision log for this sale's milestone positions — DISTINCT from get_sale_activity (the ordinary feed, which shows current state and drops a confirmation once reversed) and from the correspondence evidence log (which inbound email grounded an action). Per code: `current` is the authoritative position now; `history` is newest-first. `mechanism`/`basis`: 'manual' means a person decided it and does NOT indicate whether it came through the normal interface or MCP; 'evidence' means it was grounded in a validated inbound email (evidenceRef). A recorded `approvalRef` indicates an MCP-approved action; its absence does NOT imply the normal interface. `by` is the recorded actor (name where readable, else a role/label); never inferred.",
+      },
+    };
   });
 }
 

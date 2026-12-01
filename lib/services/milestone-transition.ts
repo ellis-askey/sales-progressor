@@ -36,9 +36,43 @@
 //    single coherent history.
 
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { decisionsActive, insertDecision } from "@/lib/mcp/repo/evidence-decisions";
+import { decisionsActive, insertDecision, positionKeyOf } from "@/lib/mcp/repo/evidence-decisions";
 
 type AnyDb = Prisma.TransactionClient | PrismaClient;
+
+// ── Authority-version helpers (used by the MCP approval binding, obs: ABA fix) ──────────────
+// The positionKey a milestone transition writes to. MUST stay byte-identical to the scopeKey
+// applyMilestoneTransitionOnTx uses below (`agency:<id>:<side>` | transaction | <txId> | milestone:<code>),
+// so an approval bound to this key versions against the very rows a confirmation appends.
+export function milestonePositionKey(agencyId: string | null, side: "vendor" | "purchaser", transactionId: string, code: string): string {
+  return positionKeyOf(`agency:${agencyId ?? "none"}:${side}`, "transaction", transactionId, `milestone:${code}`);
+}
+
+// The AUTHORITY version of a milestone position = the greatest decision seq for its positionKey.
+// Returns 0 when the position has no decision history, when decision recording is disabled, or when the
+// table is absent (bare dev). ONE bounded, index-covered read on (positionKey). Legacy-safe: a position
+// with no history (or a decisions-off environment) versions at 0 consistently at BOTH preview and execute,
+// so the binding degrades to the prior status-only behaviour rather than breaking.
+export async function readMilestoneAuthoritySeq(tx: Prisma.TransactionClient, positionKey: string): Promise<number> {
+  if (!(await decisionsActive(tx))) return 0;
+  const rows = await tx.$queryRaw<Array<{ seq: number }>>`SELECT COALESCE(MAX(seq), 0)::int AS seq FROM "EvidencePositionDecision" WHERE "positionKey" = ${positionKey}`;
+  return Number(rows[0]?.seq ?? 0);
+}
+
+// The state_version bound into a milestone-confirm approval: the milestone STATUS plus its authoritative
+// position version, as `"<status>@<seq>"`. Binding BOTH closes the ABA hole: a milestone that moves
+// available → confirmed → reversed → available returns to the SAME status but at a HIGHER authority seq,
+// so an approval minted at the earlier seq no longer matches and consumeAndExecute refuses it as stale
+// (requiring a fresh preview). Two approvals minted at the same seq can't both apply: the first advances
+// the seq and the second is then stale (reinforced by the UNIQUE(positionKey,seq) that already serialises
+// the decision write). Computed identically at preview and at execute via this one function.
+export async function milestoneConfirmStateVersion(
+  tx: Prisma.TransactionClient,
+  args: { agencyId: string | null; side: "vendor" | "purchaser"; transactionId: string; code: string; status: string },
+): Promise<string> {
+  const seq = await readMilestoneAuthoritySeq(tx, milestonePositionKey(args.agencyId, args.side, args.transactionId, args.code));
+  return `${args.status}@${seq}`;
+}
 
 // The DB state a transition writes. A reversal of a completion lands on either "available" (reverse) or
 // "locked" (cascade/undo re-lock) — both are the SAME authority meaning: "reversed". (State-machine

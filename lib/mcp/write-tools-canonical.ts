@@ -183,7 +183,16 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
       // time), so a confirm that cites a DIFFERENT email — or omits one when the approval bound one, or
       // vice versa — fails the payload-hash check in consumeAndExecute. Evidence cannot be substituted
       // after human approval.
-      const binding = { action: "confirm_milestone", agencyId, saleId, payloadHash: hashPayload({ code, eventDate: eventDate ?? null, correspondenceRef: a.correspondenceRef ? String(a.correspondenceRef) : null }), stateVersion: entry.status };
+      // state_version binds the milestone STATUS *and* its authoritative position version (`<status>@<seq>`),
+      // recomputed here from live data by the SAME helper the preview used. This closes the ABA hole: an
+      // approval minted before an intervening confirm/reverse (even one that returned the step to the same
+      // status) carries a stale seq and is refused below with a re-preview prompt. Two independently approved
+      // requests for the same transition can't both land — the first advances the seq, the second is stale.
+      const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
+      const stateVersion = await mcp.withScope(scope, (tx) =>
+        milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
+      );
+      const binding = { action: "confirm_milestone", agencyId, saleId, payloadHash: hashPayload({ code, eventDate: eventDate ?? null, correspondenceRef: a.correspondenceRef ? String(a.correspondenceRef) : null }), stateVersion };
       // Resolve the confirmer's REAL display name through the restricted own-row read
       // (the same identity read used per request; no extra grant), so the canonical
       // confirmation records the actual person — matching a UI confirm — rather than
@@ -203,7 +212,12 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
         // MCP server's import graph until a confirm is actually executed.
         const { confirmMilestoneCore } = await import("@/lib/services/milestones");
         const { createConfirmationEffects } = await import("@/lib/services/mcp-confirm/system-effects-runner");
-        const confirmationKey = `confirm:${saleId}:${code}`;
+        // Idempotency / effect-dedup / evidence key is scoped to the INDIVIDUAL APPROVAL, not permanently
+        // to (sale, milestone). Replaying the SAME approved action is still refused (its approval flips to
+        // 'executed'; a second execute hits that guard) and a concurrent double-run collides on this same
+        // key — but a genuinely NEW approval after a legitimate reversal gets a fresh key and can execute,
+        // instead of being rejected forever as a "duplicate" of the first confirmation. (obs: 22 Elm Grove.)
+        const confirmationKey = `confirm:${saleId}:${code}:${String(a.approvalRef)}`;
         const CONFIRM_PAIRS: Record<string, string> = { VM19: "PM26", PM26: "VM19", VM20: "PM27", PM27: "VM20" };
         const result = (await consumeAndExecute(mcp, scope, actor.userId, { ref: String(a.approvalRef), expected: binding, idempotencyKey: confirmationKey }, async (tx) => {
           const def = await tx.milestoneDefinition.findFirst({ where: { code }, select: { id: true } });
@@ -211,7 +225,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
           // Pass the VALIDATED evidence key so the canonical milestone decision records basisKind='evidence'
           // (not 'manual') when this confirmation is grounded in correspondence. Evidence is never inferred
           // from the actor — only from this already-loaded + validated source.
-          const core = await confirmMilestoneCore({ transactionId: saleId, milestoneDefinitionId: def.id, confirmer: { kind: "user", id: actor.userId, name: confirmerName }, eventDate: eventDate ? new Date(eventDate) : null, skipSystemSideEffects: true, decisionEvidenceKey: evidence?.correspondenceKey ?? null }, tx);
+          const core = await confirmMilestoneCore({ transactionId: saleId, milestoneDefinitionId: def.id, confirmer: { kind: "user", id: actor.userId, name: confirmerName }, eventDate: eventDate ? new Date(eventDate) : null, skipSystemSideEffects: true, decisionEvidenceKey: evidence?.correspondenceKey ?? null, decisionApprovalRef: String(a.approvalRef) }, tx);
           // Durably queue the post-commit SYSTEM effects INSIDE this restricted tx, so
           // the effect ledger is atomic with the confirmation (if the confirm rolls
           // back, no effects exist; UNIQUE(confirmation_key,kind) => a retry never

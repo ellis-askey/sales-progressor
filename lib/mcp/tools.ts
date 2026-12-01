@@ -146,13 +146,13 @@ export function registerReadTools(
     "get_sale_milestones",
     {
       title: "Get the milestone checklist (both sides)",
-      description: "The applicable vendor AND purchaser milestone checklist for this sale's transaction type, each with status (complete/available/locked/not_required), completion date (or 'not recorded'), prerequisites and whether it blocks exchange. 'available'/'locked' means INCOMPLETE, not missing. A completed milestone is NOT evidence a client email was sent — check get_sale_activity.",
-      inputSchema: saleRefSchema,
+      description: "The applicable vendor AND purchaser milestone checklist for this sale's transaction type, each with status (complete/available/locked/not_required), completion date (or 'not recorded'), prerequisites and whether it blocks exchange. 'available'/'locked' means INCOMPLETE, not missing. A completed milestone is NOT evidence a client email was sent — check get_sale_activity. Pass includeDecisionHistory:true to also get the authoritative, append-only decision log (confirmations, reversals, not-required decisions with actor, mechanism, timestamp, evidence and approval refs) — distinct from the activity feed; optionally narrow it to one milestoneCode.",
+      inputSchema: { ...saleRefSchema, includeDecisionHistory: z.boolean().optional().describe("Also return the authoritative milestone decision history"), milestoneCode: z.string().optional().describe("Narrow the decision history to one milestone code, e.g. VM2"), historyLimit: z.number().int().positive().optional().describe("Max decision rows (default/cap 100)") },
     },
     auditHandler(actor, "get_sale_milestones", async (a) => {
-      const checklist = (await reader.getMilestones(String(a.saleRef))) as { summary: { complete: number; total: number } } | null;
+      const checklist = (await reader.getMilestones(String(a.saleRef), { includeDecisionHistory: a.includeDecisionHistory === true, milestoneCode: a.milestoneCode ? String(a.milestoneCode) : undefined, historyLimit: typeof a.historyLimit === "number" ? a.historyLimit : undefined })) as { summary: { complete: number; total: number } } | null;
       if (!checklist) return notFound(String(a.saleRef));
-      const note = `Milestone checklist, both sides (${reader.backing}). status: complete | available (incomplete, in progress) | locked (incomplete, prerequisites unmet) | not_required (excluded for this transaction type). completedAtRecorded:false on a complete step = date not recorded (missing, not incomplete). Milestone completion ≠ client emailed — check get_sale_activity. ${provenance(reader.backing)}`;
+      const note = `Milestone checklist, both sides (${reader.backing}). status: complete | available (incomplete, in progress) | locked (incomplete, prerequisites unmet) | not_required (excluded for this transaction type). completedAtRecorded:false on a complete step = date not recorded (missing, not incomplete). Milestone completion ≠ client emailed — check get_sale_activity.${a.includeDecisionHistory === true ? " decisionHistory holds the authoritative append-only decision log (distinct from the activity feed): per code a `current` authoritative position + newest-first `history` with actor, mechanism, basis, evidenceRef and approvalRef." : ""} ${provenance(reader.backing)}`;
       return { output: out(note, checklist), outcome: "ok", summary: `${checklist.summary.complete}/${checklist.summary.total} complete (${reader.backing})` };
     }),
   );

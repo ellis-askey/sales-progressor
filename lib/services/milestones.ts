@@ -1229,6 +1229,10 @@ export type CompleteMilestoneInput = {
   // decision's basis comes from the confirmer (manual/portal/solicitor/advisor/auto).
   // Evidence basis is NEVER inferred from the actor — only from this validated key.
   decisionEvidenceKey?: string | null;
+  // The MCP approval that authorised this confirmation, recorded on the decision for read-back
+  // attribution. Present ⇒ the decision was taken through an MCP-approved action; its ABSENCE does NOT
+  // imply the normal interface (a UI confirm simply records no approvalRef). Never used to infer basis.
+  decisionApprovalRef?: string | null;
 };
 
 // Phase 4 perceived-performance (2026-09-18, PERF-07/-12): optional
@@ -1258,7 +1262,7 @@ export type CompleteMilestoneHints = {
 const CONFIRM_BILATERAL_PAIRS: Record<string, string> = { VM19: "PM26", PM26: "VM19", VM20: "PM27", PM27: "VM20" };
 
 export async function confirmMilestoneCore(
-  input: { transactionId: string; milestoneDefinitionId: string; confirmer: CompleteMilestoneInput["confirmer"]; eventDate?: Date | null; skipSystemSideEffects?: boolean; decisionEvidenceKey?: string | null },
+  input: { transactionId: string; milestoneDefinitionId: string; confirmer: CompleteMilestoneInput["confirmer"]; eventDate?: Date | null; skipSystemSideEffects?: boolean; decisionEvidenceKey?: string | null; decisionApprovalRef?: string | null },
   tx: Prisma.TransactionClient,
 ): Promise<{ completion: Awaited<ReturnType<typeof completeMilestone>>; code: string | undefined; counterpartCompleted: boolean }> {
   const skip = input.skipSystemSideEffects;
@@ -1271,7 +1275,7 @@ export async function confirmMilestoneCore(
   }
 
   const completion = await completeMilestone(
-    { transactionId: input.transactionId, milestoneDefinitionId: input.milestoneDefinitionId, confirmer: input.confirmer, eventDate: input.eventDate ?? null, skipSystemSideEffects: skip, decisionEvidenceKey: input.decisionEvidenceKey ?? null },
+    { transactionId: input.transactionId, milestoneDefinitionId: input.milestoneDefinitionId, confirmer: input.confirmer, eventDate: input.eventDate ?? null, skipSystemSideEffects: skip, decisionEvidenceKey: input.decisionEvidenceKey ?? null, decisionApprovalRef: input.decisionApprovalRef ?? null },
     tx,
   );
 
@@ -1284,7 +1288,7 @@ export async function confirmMilestoneCore(
     });
     if (!alreadyDone) {
       // The counterpart is grounded in the SAME validated evidence + human approval as the primary.
-      await completeMilestone({ transactionId: input.transactionId, milestoneDefinitionId: counterDefId, confirmer: input.confirmer, eventDate: input.eventDate ?? null, skipSystemSideEffects: skip, decisionEvidenceKey: input.decisionEvidenceKey ?? null }, tx);
+      await completeMilestone({ transactionId: input.transactionId, milestoneDefinitionId: counterDefId, confirmer: input.confirmer, eventDate: input.eventDate ?? null, skipSystemSideEffects: skip, decisionEvidenceKey: input.decisionEvidenceKey ?? null, decisionApprovalRef: input.decisionApprovalRef ?? null }, tx);
       counterpartCompleted = true;
     }
   }
@@ -1458,6 +1462,7 @@ export async function completeMilestone(
     mechanism: decisionMechanism,
     actorUserId: completedById,
     evidenceCorrespondenceKey: input.decisionEvidenceKey ?? null,
+    approvalRef: input.decisionApprovalRef ?? null,
   };
   const decisionsEnabled = await decisionsActive(db as Prisma.TransactionClient);
 

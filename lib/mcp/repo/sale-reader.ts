@@ -14,7 +14,7 @@ import { visibleSales, readableSaleByRef } from "@/lib/mcp/scope";
 import { buildMilestoneChecklist } from "@/lib/mcp/synthetic/milestone-catalog";
 import { getRecordedMilestones, getTasks, getActivity, getChain, getContacts } from "@/lib/mcp/synthetic/detail";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
-import { canonicalMilestones, canonicalActivity, canonicalTasks, canonicalContacts, canonicalChain, canonicalOverview } from "@/lib/mcp/repo/canonical-detail";
+import { canonicalMilestones, canonicalActivity, canonicalTasks, canonicalContacts, canonicalChain, canonicalOverview, type MilestoneReadOpts } from "@/lib/mcp/repo/canonical-detail";
 
 export interface SaleListPage { sales: unknown[]; hasMore: boolean; nextCursor: string | null }
 export interface SaleReader {
@@ -23,7 +23,7 @@ export interface SaleReader {
   searchSales(query: string, limit?: number): Promise<SaleListPage>;
   getSale(ref: string): Promise<unknown | null>;
   // Detail reads (I-3). Each returns null when the sale is not found / out of scope.
-  getMilestones(ref: string): Promise<unknown | null>;
+  getMilestones(ref: string, opts?: MilestoneReadOpts): Promise<unknown | null>;
   getActivity(ref: string, limit: number, cursor?: string | null): Promise<unknown | null>;
   getTasks(ref: string): Promise<unknown | null>;
   getChain(ref: string): Promise<unknown | null>;
@@ -77,7 +77,9 @@ export class SyntheticSaleReader implements SaleReader {
     const s = readableSaleByRef(this.scope, this.sales, ref);
     return s ? detailOf(s) : null;
   }
-  async getMilestones(ref: string) {
+  async getMilestones(ref: string, _opts?: MilestoneReadOpts) {
+    // Synthetic fixtures have no authoritative decision log; _opts (decision history) is a canonical-only
+    // capability and is intentionally ignored here.
     const s = readableSaleByRef(this.scope, this.sales, ref);
     return s ? buildMilestoneChecklist(s, getRecordedMilestones(s.id)) : null;
   }
@@ -149,7 +151,7 @@ export class CanonicalSaleReader implements SaleReader {
     });
   }
   getSale(ref: string) { return canonicalOverview(this.db, this.scope, ref); }
-  getMilestones(ref: string) { return canonicalMilestones(this.db, this.scope, ref); }
+  getMilestones(ref: string, opts?: MilestoneReadOpts) { return canonicalMilestones(this.db, this.scope, ref, opts); }
   getActivity(ref: string, limit: number, cursor?: string | null) { return canonicalActivity(this.db, this.scope, ref, limit, cursor); }
   getTasks(ref: string) { return canonicalTasks(this.db, this.scope, ref); }
   getChain(ref: string) { return canonicalChain(this.db, this.scope, ref); }

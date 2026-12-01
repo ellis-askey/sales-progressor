@@ -518,6 +518,98 @@ async function main(): Promise<void> {
       await admin.query(`DELETE FROM "MilestoneCompletion" WHERE id='mdec-test'`);
     }
 
+    // ── Milestone confirm: per-approval idempotency + authority-version (ABA) binding (obs: 22 Elm Grove) ──
+    // The real defect: the execution idempotency key was `confirm:<sale>:<code>` (permanent per sale+milestone)
+    // and the approval bound only the STATUS, so after a reversal a legitimately NEW, approved confirmation
+    // was refused forever as a "duplicate" of the first. These checks prove the fix through the SAME
+    // consumeAndExecute + applyMilestoneTransition + milestoneConfirmStateVersion path the tool uses.
+    say("\n=== Milestone confirm: per-approval idempotency + authority-version binding (ABA; obs 22 Elm Grove) ===");
+    {
+      const { prisma: appDb } = await import("@/lib/prisma");
+      const { applyMilestoneTransition, milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
+      const { consumeAndExecute, createPersistentApproval, PersistApprovalError } = await import("@/lib/mcp/actions/persistence");
+      type Tx = import("@prisma/client").Prisma.TransactionClient;
+      const def2 = (await admin.query(`SELECT id, code, side FROM "MilestoneDefinition" ORDER BY "orderIndex" OFFSET 1 LIMIT 1`)).rows[0];
+      const side2 = def2.side as "vendor" | "purchaser";
+      const COMPL = "aba-compl";
+      await admin.query(`DELETE FROM "MilestoneCompletion" WHERE id=$1`, [COMPL]);
+      await admin.query(`INSERT INTO "MilestoneCompletion" (id,"transactionId","milestoneDefinitionId",state,"updatedAt") VALUES ($1,$2,$3,'available',now())`, [COMPL, FIC.saleA1, def2.id]);
+      const pk2 = positionKeyOf(`agency:${FIC.agencyA}:${side2}`, "transaction", FIC.saleA1, `milestone:${def2.code}`);
+      const seqCount = async () => Number((await admin.query(`SELECT count(*)::int n FROM "EvidencePositionDecision" WHERE "positionKey"=$1`, [pk2])).rows[0].n);
+      const latestDec = async () => (await admin.query(`SELECT "decidedState","basisKind","approvalRef","actorUserId" FROM "EvidencePositionDecision" WHERE "positionKey"=$1 ORDER BY seq DESC LIMIT 1`, [pk2])).rows[0];
+      const liveStatus = async (): Promise<string> => (await admin.query(`SELECT state FROM "MilestoneCompletion" WHERE id=$1`, [COMPL])).rows[0].state;
+      const payloadHash = hashPayload({ code: def2.code, eventDate: null, correspondenceRef: null });
+      const svNow = async () => { const status = await liveStatus(); return mcp.withScope(scopeA, (tx) => milestoneConfirmStateVersion(tx, { agencyId: FIC.agencyA, side: side2, transactionId: FIC.saleA1, code: def2.code, status })); };
+      const mintApproved = async (stateVersion: string): Promise<string> => {
+        const { ref } = await createPersistentApproval(mcp, FIC.userADirector, { action: "confirm_milestone", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash, stateVersion });
+        await admin.query(`UPDATE "McpApproval" SET status='approved', confirmed_at=now(), confirmed_by_user_id=$2 WHERE id=$1`, [ref, FIC.userADirector]);
+        return ref;
+      };
+      // Faithful apply: the canonical transition to complete, recording a decision that carries the approvalRef.
+      const applyConfirm = (ref: string) => async (tx: Tx) => {
+        const r = await applyMilestoneTransition(tx, { update: { id: COMPL, guard: { state: { not: "complete" } }, data: { state: "complete", completedAt: new Date(), completedById: FIC.userADirector } } }, "complete", { agencyId: FIC.agencyA, side: side2, code: def2.code, transactionId: FIC.saleA1, mechanism: "manual", actorUserId: FIC.userADirector, approvalRef: ref }, { decisionsEnabled: true });
+        return { result: r.completion, summary: "confirmed" };
+      };
+      // Executes exactly as the tool does: recompute the bound state_version LIVE, per-approval idempotency key.
+      const exec = async (ref: string) => {
+        const stateVersion = await svNow();
+        return consumeAndExecute(mcp, scopeA, FIC.userADirector, { ref, expected: { action: "confirm_milestone", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash, stateVersion }, idempotencyKey: `confirm:${FIC.saleA1}:${def2.code}:${ref}` }, applyConfirm(ref));
+      };
+      const tryExec = async (ref: string): Promise<{ ok: true } | { err: string }> => { try { await exec(ref); return { ok: true }; } catch (e) { return { err: (e as Error).message }; } };
+      // Manual (non-MCP) reversal, exactly as the UI does — bumps the authority seq.
+      const manualReverse = () => applyMilestoneTransition(appDb, { update: { id: COMPL, data: { state: "available", completedAt: null, completedById: null } } }, "available", { agencyId: FIC.agencyA, side: side2, code: def2.code, transactionId: FIC.saleA1, mechanism: "manual", actorUserId: FIC.userADirector }, { decisionsEnabled: true, priorState: "complete" });
+      const manualConfirm = () => applyMilestoneTransition(appDb, { update: { id: COMPL, guard: { state: { not: "complete" } }, data: { state: "complete", completedById: FIC.userADirector } } }, "complete", { agencyId: FIC.agencyA, side: side2, code: def2.code, transactionId: FIC.saleA1, mechanism: "manual", actorUserId: FIC.userADirector }, { decisionsEnabled: true });
+
+      // 1) First approval executes; decision carries the approvalRef.
+      const ref1 = await mintApproved(await svNow());
+      const e1 = await tryExec(ref1);
+      const d1 = await latestDec();
+      check("1) first approved confirmation executes", "ok" in e1, "err" in e1 ? e1.err : "");
+      check("1) decision recorded confirmed/manual carrying the approvalRef", (await seqCount()) === 1 && d1.decidedState === "confirmed" && d1.basisKind === "manual" && d1.approvalRef === ref1 && (await liveStatus()) === "complete", JSON.stringify(d1));
+      // 2) Replaying the SAME executed approval is refused (not a silent re-apply).
+      const e1replay = await tryExec(ref1);
+      check("2) replay of the executed approval is refused (already used)", "err" in e1replay && /already used|replay/i.test(e1replay.err) && (await seqCount()) === 1, "err" in e1replay ? e1replay.err : "unexpected ok");
+      // 3) Manual reversal, then a genuinely NEW approval executes (the exact 22 Elm Grove case).
+      await manualReverse();
+      check("3) after reversal: status available, authority seq advanced to 2", (await liveStatus()) === "available" && (await seqCount()) === 2);
+      const ref2 = await mintApproved(await svNow());
+      const e2 = await tryExec(ref2);
+      const d2 = await latestDec();
+      check("3) a NEW approved confirmation after reversal EXECUTES (no false duplicate) — the fix", "ok" in e2 && (await liveStatus()) === "complete" && d2.decidedState === "confirmed" && d2.approvalRef === ref2, "err" in e2 ? e2.err : JSON.stringify(d2));
+      check("3) history now holds exactly THREE authoritative decisions: confirmed → reversed → confirmed", (await seqCount()) === 3 && (await admin.query(`SELECT array_agg("decidedState" ORDER BY seq) a FROM "EvidencePositionDecision" WHERE "positionKey"=$1`, [pk2])).rows[0].a.join(",") === "confirmed,reversed,confirmed");
+      // 4) ABA: an approval minted at an earlier authority version cannot execute after intervening changes
+      //    even though the milestone has returned to the SAME status.
+      await manualReverse(); // seq 4, available
+      const svStale = await svNow(); // available@4
+      const ref3 = await mintApproved(svStale);
+      await manualConfirm(); // seq 5, complete
+      await manualReverse(); // seq 6, available  — status is again 'available' (ABA) but the seq moved on
+      const seqBeforeStale = await seqCount();
+      const e3 = await tryExec(ref3);
+      check("4) ABA: stale approval (same status, older authority version) is REFUSED", "err" in e3 && /stale/i.test(e3.err), "err" in e3 ? e3.err : "unexpected ok");
+      check("4) stale refusal tells the user to take a fresh preview", "err" in e3 && /fresh preview/i.test(e3.err));
+      check("4) the stale, refused confirmation changed nothing (no new decision, status unchanged)", (await seqCount()) === seqBeforeStale && (await liveStatus()) === "available");
+      // 5) Concurrency: two independently-approved requests at the SAME authority version cannot both confirm.
+      const svConc = await svNow();
+      const [refX, refY] = [await mintApproved(svConc), await mintApproved(svConc)];
+      const seqBeforeConc = await seqCount();
+      const [cx, cy] = await Promise.all([tryExec(refX), tryExec(refY)]);
+      const concOks = [cx, cy].filter((r) => "ok" in r).length;
+      check("5) concurrency: exactly ONE authority transition is recorded for the same version (no duplicate confirmation)", (await seqCount()) === seqBeforeConc + 1 && (await liveStatus()) === "complete", `newDecisions=${(await seqCount()) - seqBeforeConc} oks=${concOks}`);
+      void PersistApprovalError;
+
+      // 6) Read-back: the authoritative milestone decision history is exposed through the canonical read
+      //    (get_sale_milestones includeDecisionHistory), distinct from the activity feed — current position,
+      //    sequence, actor, mechanism, and the approvalRef where recorded.
+      const { canonicalMilestones } = await import("@/lib/mcp/repo/canonical-detail");
+      const ms = (await canonicalMilestones(mcp, scopeA, FIC.saleA1, { includeDecisionHistory: true, milestoneCode: def2.code })) as { decisionHistory?: { available: boolean; byCode: Record<string, { current: { position: string; by: string; mechanism: string } | null; history: Array<{ seq: number; position: string; approvalRef: string | null; by: string }> }> } } | null;
+      const hist = ms?.decisionHistory?.byCode?.[def2.code] ?? null;
+      check("6) read-back exposes the milestone decision history (current authoritative position)", !!hist && hist.current?.position === "confirmed", JSON.stringify(hist?.current));
+      check("6) read-back history is newest-first, carries actor name + approvalRef where recorded", !!hist && hist.history.length >= 3 && hist.history[0].seq > hist.history[hist.history.length - 1].seq && hist.history.some((h) => !!h.approvalRef) && hist.history.every((h) => typeof h.by === "string" && !h.by.startsWith("fic-user")), `${hist?.history.length} rows`);
+
+      await admin.query(`DELETE FROM "MilestoneCompletion" WHERE id=$1`, [COMPL]);
+    }
+
     say(`\n${failures === 0 ? "ALL D3+D4 CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await admin.end();

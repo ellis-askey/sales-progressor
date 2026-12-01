@@ -22,6 +22,7 @@ import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { executeIdempotentWrite, recordPersistentAudit, createPersistentApproval, hashPayload } from "@/lib/mcp/actions/persistence";
 import { loadEvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
+import { milestoneConfirmStateVersion } from "@/lib/services/milestone-transition";
 
 // Exchange-of-contracts milestones carry the fee/billing consequence.
 const EXCHANGE_CODES = new Set(["VM19", "PM26"]);
@@ -300,7 +301,14 @@ export async function canonicalMilestonePreview(
   // correspondenceRef is part of the bound payload: confirm_milestone must present the SAME ref (or
   // none, if none was previewed) or the payload-hash check in consumeAndExecute rejects it.
   const payloadHash = hashPayload({ code: args.milestoneCode, eventDate: args.eventDate ?? null, correspondenceRef: args.correspondenceRef ?? null });
-  const stateVersion = `${entry.status}`; // changes if the milestone state moves, invalidating the approval
+  // state_version = milestone STATUS + authoritative position version (`<status>@<seq>`). Binding the
+  // authority seq as well as the status closes the ABA hole: a milestone that returns to "available" after
+  // a confirm→reverse carries a HIGHER seq, so an approval minted earlier no longer matches and must be
+  // re-previewed. Computed by the SAME helper the execute path uses, so preview and execute always agree.
+  const side: "vendor" | "purchaser" = checklist.vendor.some((m) => m.code === args.milestoneCode) ? "vendor" : "purchaser";
+  const stateVersion = await mcp.withScope(scope, (tx) =>
+    milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: args.saleId, code: args.milestoneCode, status: entry.status }),
+  );
   const address = await mcp.withScope(scope, async (tx) => {
     const rows = await tx.$queryRaw<Array<{ a: string }>>`SELECT "propertyAddress" AS a FROM "PropertyTransaction" WHERE id = ${args.saleId}`;
     return rows[0]?.a ?? args.saleId;

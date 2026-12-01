@@ -416,7 +416,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         const res = await prisma.$transaction(async (tx) => {
           const current = await readCurrentDecision(tx, positionKey);
           const binding = { action: "resolve_chain_conflict", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: current?.id ?? "none" };
-          return consumeApprovalOnTx(tx, { ref: String(a.approvalRef), expected: binding, idempotencyKey: `resolve:${a.nodeRef}:${key}:${corr.correspondenceKey}`, actorUserId: actor.userId }, async (t) =>
+          return consumeApprovalOnTx(tx, { ref: String(a.approvalRef), expected: binding, idempotencyKey: `resolve:${a.nodeRef}:${key}:${corr.correspondenceKey}:${String(a.approvalRef)}`, actorUserId: actor.userId }, async (t) =>
             resolveChainConflictSvc(act, { linkId: String(a.nodeRef), stepKey: key, done: Boolean(a.done), source: evidenceSourceName(corr), correctionKey: corr.correspondenceKey, prevDecisionId: current?.id ?? null, approvalRef: String(a.approvalRef), auditCorrelationId: correlationId, sideKey }, t));
         });
         // Consistent, self-describing current-state for BOTH outcomes (obs #8): position + how many of
@@ -511,7 +511,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
           const retainedState = (current?.decidedState === "done" ? "done" : "undone") as "done" | "undone";
           const payloadHash = hashPayload({ nodeRef: String(a.nodeRef), step: key, correctionKey: corr.correspondenceKey, mode: "retain", retainedState });
           const binding = { action: "retain_chain_position", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: current?.id ?? "none" };
-          return consumeApprovalOnTx(tx, { ref: String(a.approvalRef), expected: binding, idempotencyKey: `retain:${a.nodeRef}:${key}:${corr.correspondenceKey}`, actorUserId: actor.userId }, async (t) =>
+          return consumeApprovalOnTx(tx, { ref: String(a.approvalRef), expected: binding, idempotencyKey: `retain:${a.nodeRef}:${key}:${corr.correspondenceKey}:${String(a.approvalRef)}`, actorUserId: actor.userId }, async (t) =>
             resolveChainRetainSvc(act, { linkId: String(a.nodeRef), stepKey: key, retainedState, source: evidenceSourceName(corr) ?? "the contradicting email", correctionKey: corr.correspondenceKey, prevDecisionId: current?.id ?? null, approvalRef: String(a.approvalRef), auditCorrelationId: correlationId, sideKey }, t));
         });
         if ("replay" in res) {
