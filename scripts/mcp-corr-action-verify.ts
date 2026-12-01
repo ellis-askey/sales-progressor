@@ -488,6 +488,36 @@ async function main(): Promise<void> {
     check("restricted role: B sees NONE of A's transaction-target decision (RLS)", bSeesTx === 0, `${bSeesTx}`);
     check("restricted role: no security context => 0 decisions (fail-closed)", noCtxTx === 0, `${noCtxTx}`);
 
+    // ── Canonical MILESTONE transition decisions (obs #12) — the shared mechanism, on the real schema ──
+    say("\n=== Milestone decisions (canonical mechanism) — recorded, scoped, no-op-safe, evidence-basis, 1 INSERT/transition ===");
+    {
+      const { prisma: appDb } = await import("@/lib/prisma");
+      const { applyMilestoneTransition } = await import("@/lib/services/milestone-transition");
+      const mdef = (await admin.query(`SELECT id, code, side FROM "MilestoneDefinition" LIMIT 1`)).rows[0];
+      await admin.query(`DELETE FROM "MilestoneCompletion" WHERE id='mdec-test'`);
+      await admin.query(`INSERT INTO "MilestoneCompletion" (id,"transactionId","milestoneDefinitionId",state,"updatedAt") VALUES ('mdec-test',$1,$2,'available',now())`, [FIC.saleA1, mdef.id]);
+      const mPk = positionKeyOf(`agency:${FIC.agencyA}:${mdef.side}`, "transaction", FIC.saleA1, `milestone:${mdef.code}`);
+      const mCount = async () => Number((await admin.query(`SELECT count(*)::int n FROM "EvidencePositionDecision" WHERE "positionKey"=$1`, [mPk])).rows[0].n);
+      const mLatest = async () => (await admin.query(`SELECT "decidedState","basisKind","basisCorrespondenceKey","actorUserId","agencyId","sideKey","targetKind" FROM "EvidencePositionDecision" WHERE "positionKey"=$1 ORDER BY seq DESC LIMIT 1`, [mPk])).rows[0];
+      const mctx = (over: Record<string, unknown> = {}) => ({ agencyId: FIC.agencyA, side: mdef.side as "vendor" | "purchaser", code: mdef.code, transactionId: FIC.saleA1, mechanism: "manual" as const, actorUserId: FIC.userADirector, ...over });
+      // complete (manual)
+      await applyMilestoneTransition(appDb, { update: { id: "mdec-test", data: { state: "complete", completedAt: new Date(), completedById: FIC.userADirector } } }, "complete", mctx() as never, { decisionsEnabled: true, priorState: "available" });
+      const dC = await mLatest();
+      check("milestone COMPLETE records exactly 1 decision, confirmed/manual, agency-scoped, targetKind=transaction, sideKey null", (await mCount()) === 1 && dC.decidedState === "confirmed" && dC.basisKind === "manual" && dC.actorUserId === FIC.userADirector && dC.agencyId === FIC.agencyA && dC.sideKey === null && dC.targetKind === "transaction", JSON.stringify(dC));
+      // reconfirm (no-op; priorState=complete) → no new decision
+      await applyMilestoneTransition(appDb, { update: { id: "mdec-test", data: { state: "complete", completedById: FIC.userADirector } } }, "complete", mctx() as never, { decisionsEnabled: true, priorState: "complete" });
+      check("milestone RECONFIRM is a no-op decision-wise (still 1 — no duplicate)", (await mCount()) === 1);
+      // reverse → +1 reversed
+      await applyMilestoneTransition(appDb, { update: { id: "mdec-test", data: { state: "available", completedAt: null, completedById: null } } }, "available", mctx() as never, { decisionsEnabled: true, priorState: "complete" });
+      check("milestone REVERSE records a 'reversed' decision (now 2)", (await mCount()) === 2 && (await mLatest()).decidedState === "reversed");
+      // evidence-grounded re-complete → basisKind 'evidence'
+      await applyMilestoneTransition(appDb, { update: { id: "mdec-test", data: { state: "complete", completedById: FIC.userADirector } } }, "complete", mctx({ mechanism: "evidence", evidenceCorrespondenceKey: "om-A1-searches" }) as never, { decisionsEnabled: true, priorState: "available" });
+      const dE = await mLatest();
+      check("evidence-grounded milestone confirm records basisKind='evidence' citing the correspondence (never inferred from actor)", dE.basisKind === "evidence" && dE.basisCorrespondenceKey === "om-A1-searches");
+      check("COST: 3 real transitions ⇒ exactly 3 decisions (1 INSERT each); the reconfirm no-op added none", (await mCount()) === 3);
+      await admin.query(`DELETE FROM "MilestoneCompletion" WHERE id='mdec-test'`);
+    }
+
     say(`\n${failures === 0 ? "ALL D3+D4 CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await admin.end();

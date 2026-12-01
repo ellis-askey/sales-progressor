@@ -208,7 +208,10 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
         const result = (await consumeAndExecute(mcp, scope, actor.userId, { ref: String(a.approvalRef), expected: binding, idempotencyKey: confirmationKey }, async (tx) => {
           const def = await tx.milestoneDefinition.findFirst({ where: { code }, select: { id: true } });
           if (!def) throw new Error(`milestone ${code} not found`);
-          const core = await confirmMilestoneCore({ transactionId: saleId, milestoneDefinitionId: def.id, confirmer: { kind: "user", id: actor.userId, name: confirmerName }, eventDate: eventDate ? new Date(eventDate) : null, skipSystemSideEffects: true }, tx);
+          // Pass the VALIDATED evidence key so the canonical milestone decision records basisKind='evidence'
+          // (not 'manual') when this confirmation is grounded in correspondence. Evidence is never inferred
+          // from the actor — only from this already-loaded + validated source.
+          const core = await confirmMilestoneCore({ transactionId: saleId, milestoneDefinitionId: def.id, confirmer: { kind: "user", id: actor.userId, name: confirmerName }, eventDate: eventDate ? new Date(eventDate) : null, skipSystemSideEffects: true, decisionEvidenceKey: evidence?.correspondenceKey ?? null }, tx);
           // Durably queue the post-commit SYSTEM effects INSIDE this restricted tx, so
           // the effect ledger is atomic with the confirmation (if the confirm rolls
           // back, no effects exist; UNIQUE(confirmation_key,kind) => a retry never

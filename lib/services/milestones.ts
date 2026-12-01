@@ -1223,6 +1223,12 @@ export type CompleteMilestoneInput = {
   // a dual-linked pair, so the agent activity feed collapses a bilateral confirm
   // to one entry. Set by the cross-side reflections. Never from a UI path. (#279)
   reflected?: boolean;
+  // A VALIDATED inbound-correspondence key grounding this confirmation (the MCP
+  // evidence path passes it after loading/validating the source). When present, the
+  // canonical decision records basisKind='evidence' citing it; when absent the
+  // decision's basis comes from the confirmer (manual/portal/solicitor/advisor/auto).
+  // Evidence basis is NEVER inferred from the actor — only from this validated key.
+  decisionEvidenceKey?: string | null;
 };
 
 // Phase 4 perceived-performance (2026-09-18, PERF-07/-12): optional
@@ -1252,7 +1258,7 @@ export type CompleteMilestoneHints = {
 const CONFIRM_BILATERAL_PAIRS: Record<string, string> = { VM19: "PM26", PM26: "VM19", VM20: "PM27", PM27: "VM20" };
 
 export async function confirmMilestoneCore(
-  input: { transactionId: string; milestoneDefinitionId: string; confirmer: CompleteMilestoneInput["confirmer"]; eventDate?: Date | null; skipSystemSideEffects?: boolean },
+  input: { transactionId: string; milestoneDefinitionId: string; confirmer: CompleteMilestoneInput["confirmer"]; eventDate?: Date | null; skipSystemSideEffects?: boolean; decisionEvidenceKey?: string | null },
   tx: Prisma.TransactionClient,
 ): Promise<{ completion: Awaited<ReturnType<typeof completeMilestone>>; code: string | undefined; counterpartCompleted: boolean }> {
   const skip = input.skipSystemSideEffects;
@@ -1265,7 +1271,7 @@ export async function confirmMilestoneCore(
   }
 
   const completion = await completeMilestone(
-    { transactionId: input.transactionId, milestoneDefinitionId: input.milestoneDefinitionId, confirmer: input.confirmer, eventDate: input.eventDate ?? null, skipSystemSideEffects: skip },
+    { transactionId: input.transactionId, milestoneDefinitionId: input.milestoneDefinitionId, confirmer: input.confirmer, eventDate: input.eventDate ?? null, skipSystemSideEffects: skip, decisionEvidenceKey: input.decisionEvidenceKey ?? null },
     tx,
   );
 
@@ -1277,7 +1283,8 @@ export async function confirmMilestoneCore(
       where: { transactionId: input.transactionId, milestoneDefinitionId: counterDefId, state: "complete", ...milestoneScopeWhere(scope) },
     });
     if (!alreadyDone) {
-      await completeMilestone({ transactionId: input.transactionId, milestoneDefinitionId: counterDefId, confirmer: input.confirmer, eventDate: input.eventDate ?? null, skipSystemSideEffects: skip }, tx);
+      // The counterpart is grounded in the SAME validated evidence + human approval as the primary.
+      await completeMilestone({ transactionId: input.transactionId, milestoneDefinitionId: counterDefId, confirmer: input.confirmer, eventDate: input.eventDate ?? null, skipSystemSideEffects: skip, decisionEvidenceKey: input.decisionEvidenceKey ?? null }, tx);
       counterpartCompleted = true;
     }
   }
@@ -1434,12 +1441,15 @@ export async function completeMilestone(
   // agency USER id is the actor for an agent confirm, else null → a mechanism sentinel (portal/solicitor/
   // advisor/automated). completeMilestone is never the MCP evidence path (that supplies its own evidence
   // context separately), so basisKind is always 'manual' here.
+  // basisKind='evidence' ONLY with a validated correspondence key (never inferred from the actor);
+  // otherwise the mechanism comes from the confirmer kind.
   const decisionMechanism: MilestoneMechanism =
-    input.confirmer.kind === "contact" ? "portal"
-      : input.confirmer.kind === "solicitor" ? "solicitor"
-        : input.confirmer.kind === "advisor" ? "advisor"
-          : input.confirmer.kind === "auto" ? "automated"
-            : "manual";
+    input.decisionEvidenceKey ? "evidence"
+      : input.confirmer.kind === "contact" ? "portal"
+        : input.confirmer.kind === "solicitor" ? "solicitor"
+          : input.confirmer.kind === "advisor" ? "advisor"
+            : input.confirmer.kind === "auto" ? "automated"
+              : "manual";
   const decisionCtx: MilestoneDecisionContext = {
     agencyId: agencyIdForDecision,
     side: def.side as "vendor" | "purchaser",
@@ -1447,6 +1457,7 @@ export async function completeMilestone(
     transactionId: input.transactionId,
     mechanism: decisionMechanism,
     actorUserId: completedById,
+    evidenceCorrespondenceKey: input.decisionEvidenceKey ?? null,
   };
   const decisionsEnabled = await decisionsActive(db as Prisma.TransactionClient);
 
