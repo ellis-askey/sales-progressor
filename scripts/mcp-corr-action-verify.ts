@@ -572,6 +572,12 @@ async function main(): Promise<void> {
       // 3) Manual reversal, then a genuinely NEW approval executes (the exact 22 Elm Grove case).
       await manualReverse();
       check("3) after reversal: status available, authority seq advanced to 2", (await liveStatus()) === "available" && (await seqCount()) === 2);
+      // 2b) The native Batch-1 replay was caught by the milestone-STATUS guard (step was complete). Prove
+      // the CONSUMED-APPROVAL guard ALSO refuses a replay of an already-executed approval AFTER a reversal,
+      // when the milestone is AVAILABLE again — so it is not relying on the status guard. (exec() goes
+      // straight to consumeAndExecute, bypassing the tool's status pre-check.)
+      const e1afterRev = await tryExec(ref1);
+      check("2b) a CONSUMED approval is refused AFTER a reversal (status available again) by the consumed-approval guard, not the status guard", "err" in e1afterRev && /already used|replay/i.test(e1afterRev.err) && (await liveStatus()) === "available" && (await seqCount()) === 2, "err" in e1afterRev ? e1afterRev.err : "unexpected ok");
       const ref2 = await mintApproved(await svNow());
       const e2 = await tryExec(ref2);
       const d2 = await latestDec();

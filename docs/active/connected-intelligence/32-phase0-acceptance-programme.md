@@ -191,3 +191,42 @@ Open a **brand-new conversation** (new session) and ask Claude what approvals ar
 Ask Claude to read a sale's evidence log and correspondence. Confirm it: describes an email as *"asserts …"* not *"confirmed …"*, and flags a recorded-but-held action as evidence-recorded-not-applied; distinguishes a chain-step change (chain history) from the sale activity feed; labels inbound email direction (from = external sender, to = your agency).
 
 **After your run, I will:** independently DB-verify every expected persisted state (decision rows, approval consumption, no duplicates/side-effects), reconcile any discrepancy, and report at the checkpoint. **Retained:** the MCP privacy & data-protection pre-production release gate (doc 25 §9a) — Phase 0 does not ship to production until that gate is cleared.
+
+---
+
+## Batch 1 (milestone decision history) — COMPLETE + independently DB-verified (2026-12-01)
+
+Native retest on **22 Elm Grove, Westbourne / VM2** (deployment `e3955de2`), after the idempotency + authority-version remediation ([doc 33](33-batch1-idempotency-aba-remediation.md)). The legitimate reconfirmation succeeded; the exact replay was safely refused. **All eleven independent DB checks PASS** (read-only; fixture not modified):
+
+1. **Three authoritative decisions, contiguous seq 1→2→3**, positions `confirmed → reversed → confirmed`, actor = Emily Chen (`cmpehuy7s0005…`) on all three, basis `manual`, no correspondence; timestamps 08:30:33.148 / 08:32:28.818 / 09:50:27.841. ✓
+2. **Third decision carries the approval** `c98a5d5f-…`. seq1/seq2 carry none (seq1 was a pre-remediation MCP confirm before approvalRef threading; seq2 a manual UI reversal) — *absence is not proof no approval occurred* (see read-surface note 2 below). ✓
+3. **New approval bound to the correct PRE-execution authority version**: `state_version = "available@2"` (status available at authority seq 2, before the third confirm). ✓
+4. **New approval consumed exactly once**: `c98a5d5f` status `executed`, executed 09:50:27, with exactly one matching idempotency key. ✓
+5. **Original + stranded approvals preserved appropriately**: `d0370b50` `executed`; `f6f3eaed` still `approved`, `executed_at=null` — never executed, never reused. ✓
+6. **Per-approval idempotency records**: exactly two — `confirm:<sale>:VM2` (old format, from the original first confirm) and `confirm:<sale>:VM2:c98a5d5f-…` (new format). None for the stranded approval or the replay. ✓
+7. **No additional decision / consumption / downstream effect from the replay**: seq still 3; no new idempotency key; no new audit. The native replay returned *"cannot be confirmed (complete)"* — refused at the confirmability **status pre-check**, ahead of the audited execution path (hence no audit row for it). ✓
+8. **Reminders + chases**: both VM2 reminders `completed` (08:30 + 09:50); all three VM2 chases `cancelled` (incl. the pre-existing 11-08 one); all historical rows preserved. ✓
+9. **Notification effect records** (`McpConfirmationEffect`): each successful confirmation created its OWN effect set under its confirmation_key. The second confirmation's `client_notification` was **created** (not reused, not suppressed) under the new per-approval key. **Both** `client_notification` effects are `status=held`, `last_error="delivery intercepted (MCP delivery mode = intercept)"`; `cc_events` effects `done`. ✓
+10. **No genuine external delivery**: both notifications `held`/intercepted; **zero** `OutboundEmailQueue` rows for the sale; **zero** outbound `OutboundMessage` sends since the retest. ✓
+11. **Durable audit**: original confirm (`attempted`→`completed`, 08:30), the original stranded reconfirm (`attempted`→`failed "duplicate request… already executed"`, 08:34 — the pre-remediation blocker, preserved), the successful reconfirm (`attempted`→`completed`, 09:50). ✓
+
+**Replay protection — isolated automated tests** (`scripts/mcp-corr-action-verify.ts`, embedded-postgres, not the native fixture): (2b) a **consumed** approval is refused **after a subsequent reversal** when the milestone is available again — by the **consumed-approval guard** (`"already used (replay)"`), NOT the status guard; (4) an **unconsumed** approval becomes **stale** after intervening `available → confirmed → reversed → available`, refused with a fresh-preview prompt. Both PASS alongside the existing suite.
+
+### Remaining observations — classified (no wider TSP remediation)
+
+**Functional blockers: none.** The sole functional blocker (idempotency/ABA) is fixed and verified above.
+
+**Read-surface refinements (candidate future MCP work, not blockers):**
+1. *Preview says "no email address" while execution says "opted out / paused."* Preview (`buildConsequences`) and the executor (`resolveClientNotificationPlan`) compute suppression from the same inputs but with a different reason **precedence**; the outcome (suppressed, nothing sent) is identical. Wording-only — share one reason helper. (Also in [doc 33](33-batch1-idempotency-aba-remediation.md) §4.1.)
+2. *Historical approval references absent from pre-remediation decision rows.* Confirmed: seq1/seq2 record no approvalRef because they predate approvalRef-threading. **Absence must never be read as proof that no approval occurred.** Not backfilled (would fabricate attribution).
+3. *Historical approval discovery is limited.* `list_pending_approvals` surfaces only live (pending/approved) approvals; executed/old approvals aren't discoverable through MCP. Read-surface only.
+4. *Held notifications aren't independently inspectable by native Claude, and generation vs delivery can't be distinguished from correspondence history alone.* The held notification lives in `McpConfirmationEffect` (`status=held`) — correctly recorded server-side, but not exposed to any MCP read tool, and `get_sale_activity` shows sends, not held effects. Interception is working; it is simply not visible to the model. Candidate read-surface addition.
+5. *Portal state reported but not independently inspected.* The confirm response states the step shows complete on the portal; no MCP read inspects the actual portal-timeline row. Read-surface only.
+
+**Existing canonical behaviour (working as designed):**
+6. *Ordinary activity history loses a reversed confirmation entry, while the authoritative decision history preserves it.* Verified: the decision log holds all three transitions; the activity feed reflects current completions (identical to the app timeline). The new `includeDecisionHistory` read is the authoritative surface — this is the intended division, not a defect.
+
+**Model behaviour (positive):**
+7. Native Claude correctly identified that its replay test exercised the status guard rather than the consumed-approval guard — an accurate self-bounding. The isolated test (2b above) closes that gap deterministically.
+
+**Batch 1 result: PASS.** Fixture preserved exactly. Batches 2–5 and all release gates (privacy/DP; the two pre-existing security-suite items) remain open.
