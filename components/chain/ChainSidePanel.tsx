@@ -74,7 +74,7 @@ export function ChainSidePanel({ transactionId }: { transactionId: string }) {
       ) : (
         <>
           <button type="button" className="csp-meta" aria-expanded={stepsOpen} onClick={() => setStepsOpen((v) => !v)}>
-            <span>{done} of {steps.length} done</span>
+            <span>{done} of {steps.length} steps completed</span>
             <svg className={`csp-chev${stepsOpen ? " open" : ""}`} width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M6 9l6 6 6-6" /></svg>
           </button>
           <div className={`csp-steps-wrap${stepsOpen ? " open" : ""}`}>
@@ -142,7 +142,7 @@ const CSS = `
 .csp-tgl:not(.on):hover{ color:var(--agent-text-secondary); background:rgba(120,120,130,0.14); }
 @media (prefers-reduced-motion:reduce){ .csp-ind{ transition:none; } }
 
-.csp-meta{ display:flex; align-items:center; justify-content:space-between; width:100%; margin:14px 0 6px; padding:6px 4px; background:none; border:0; cursor:pointer; font:inherit; font-size:11.5px; color:var(--agent-text-muted); font-weight:600; border-radius:8px; transition:color .15s, background .15s; }
+.csp-meta{ display:flex; align-items:center; justify-content:space-between; width:100%; margin:8px 0 2px; padding:4px; background:none; border:0; cursor:pointer; font:inherit; font-size:11.5px; color:var(--agent-text-muted); font-weight:600; border-radius:8px; transition:color .15s, background .15s; }
 .csp-meta:hover{ color:var(--agent-text-secondary); background:rgba(120,120,130,0.10); }
 .csp-chev{ transition:transform 260ms cubic-bezier(0.22,1,0.36,1); color:var(--agent-text-muted); flex-shrink:0; }
 .csp-chev.open{ transform:rotate(180deg); }
@@ -163,7 +163,7 @@ const CSS = `
 .csp-tk--done{ background:rgba(var(--agent-success-rgb),0.14); border-color:rgba(var(--agent-success-rgb),0.4); color:var(--agent-success); }
 .csp-tk--next{ border:2px solid var(--agent-coral-deep); }
 
-.csp-divider{ height:1px; background:var(--agent-border-subtle); margin:14px 0; }
+.csp-divider{ height:1px; background:var(--agent-border-subtle); margin:10px 0; }
 
 .csp-notes-head{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:10px; }
 .csp-notes-head h4{ margin:0; font-size:13.5px; font-weight:740; color:var(--agent-text-primary); }

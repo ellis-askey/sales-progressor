@@ -351,7 +351,7 @@ export function FileTabsChrome({ tabs, children, sidebar, basePath, heroConnecte
           </div>
 
           {active !== "milestones" && (
-            <div id="file-sidebar" style={{ scrollMarginTop: 100 }} className="hidden lg:block w-80 flex-shrink-0 sticky top-[53px]">
+            <div id="file-sidebar" style={{ scrollMarginTop: 100 }} className="hidden lg:block w-96 xl:w-[480px] flex-shrink-0 sticky top-[53px]">
               {sidebar}
             </div>
           )}
