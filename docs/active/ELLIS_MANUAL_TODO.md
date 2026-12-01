@@ -4,7 +4,27 @@
 
 **Maintenance rule:** When CC ships a PR that requires founder action, CC must add the action to this file. When Ellis completes a task, strike it through with `~~` markdown but leave it visible.
 
-Last updated: 2026-11-29
+Last updated: 2026-12-01
+
+---
+
+## Per-client inbound mailbox — apply the migration (2026-12-01)
+
+New feature: a progression business can connect the mailbox an agency gave them
+(e.g. `jo@fearnmalone.co.uk`) **for reading** on that client's Branding tab, so
+buyer/seller replies get auto-filed on the matching sale — the read-side companion
+to the sender set-up that was already there. It reuses the existing Outlook/IMAP
+connection machinery; a per-client connection is tagged with the client `agencyId`
+and its auto-filing is narrowed to that one agency (business ∩ agency, Law 7).
+
+Schema change (additive, nullable — safe): `agencyId` added to `OutlookConnection`
+and `ImapConnection`, migration `20261201120000_add_inbound_mailbox_agency`.
+
+- [ ] **Staging:** `prisma db push` (or `migrate deploy`), smoke-test on a client page.
+- [ ] **Prod:** `prisma migrate deploy` (migration FILE already committed — do NOT
+      hand-apply). No new env vars: Outlook (`MICROSOFT_*`) and IMAP are already set.
+- [ ] Not pushed yet — awaiting founder go-ahead. Flag-gated by
+      `progressionBusinessesEnabled()` (existing flag), so it only shows for business owners.
 
 ---
 

@@ -8,7 +8,7 @@
 // SectionReveal entrance, tab-panel fade, hover states, polished primary button.
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { CaretLeft, Clock, CaretRight, ArrowClockwise, CheckCircle, Copy, PencilSimple, Check, X, DownloadSimple, PaperPlaneTilt } from "@/components/icons/ph";
 import { SectionReveal } from "@/components/hub/SectionReveal";
@@ -21,6 +21,7 @@ import { salePill } from "@/lib/progression/sale-pill";
 import { ClientOverview } from "./ClientOverview";
 import { ClientPeople } from "./ClientPeople";
 import { SenderDomainSection } from "./SenderDomainSection";
+import { ClientInboundSection } from "./ClientInboundSection";
 import { EmailBrandingStudio } from "@/components/account/v2/EmailBrandingStudio";
 import { EmailStudio } from "@/components/account/v2/EmailStudio";
 import { EmailSignatureCard, type SignatureInitial } from "@/components/account/v2/EmailSignatureCard";
@@ -57,6 +58,12 @@ export function AgencyWorkspace({ detail, signature, salesActions, emailStudio =
   const { toast } = useAgentToast();
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("Overview");
+  // Open the Branding tab when returned here from the inbound-mailbox OAuth flow
+  // (?tab=branding), so the "Read replies from this mailbox" card is in view.
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t && t.toLowerCase() === "branding") setTab("Branding");
+  }, []);
   const [resending, setResending] = useState(false);
   const [copying, setCopying] = useState(false);
   // Rename (pending clients only): the agency is a real Agency row the agency edits
@@ -281,6 +288,7 @@ export function AgencyWorkspace({ detail, signature, salesActions, emailStudio =
                 </>
               )}
               <SenderDomainSection base={`/api/agent/clients/${detail.agencyId}/sender`} scope="client" subjectName={detail.name} />
+              <ClientInboundSection base={`/api/agent/clients/${detail.agencyId}/inbound`} subjectName={detail.name} />
               <EmailSignatureCard
                 initial={signature}
                 target={{ kind: "client", agencyId: detail.agencyId }}

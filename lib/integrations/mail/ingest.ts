@@ -290,12 +290,20 @@ function toInfo(msg: IngestMessage): SyncMessageInfo {
 // matter/thread), so a party shared across files can't leak — a different matter
 // is a different thread. Returns the file id, or null when the thread is on zero
 // or more than one file (then it stays in the tray rather than guessing).
-async function conversationFile(conversationId: string, scope: AccessScope): Promise<string | null> {
+async function conversationFile(conversationId: string, scope: AccessScope, restrictAgencyId?: string | null): Promise<string | null> {
   const rows = await prisma.outboundMessage.findMany({
     where: {
       conversationId,
       transactionId: { not: null },
-      transaction: { is: { AND: [scopeTransactionWhere(scope), { status: { not: "draft" } }] } },
+      transaction: {
+        is: {
+          AND: [
+            scopeTransactionWhere(scope),
+            { status: { not: "draft" } },
+            ...(restrictAgencyId ? [{ agencyId: restrictAgencyId }] : []),
+          ],
+        },
+      },
     },
     select: { transactionId: true },
     distinct: ["transactionId"],
@@ -328,15 +336,20 @@ export async function runMailboxSync(opts: {
   mailboxUserId?: string;
   mailboxAgencyId?: string | null;
   mailboxUserRole?: string | null;
+  // Per-client inbound mailbox: pin ALL file-matching for this sync to one agency,
+  // intersecting the owner's scope. Set only for a client-page mailbox connection;
+  // omitted for the owner's own user-level mailbox (whole-book scope). (Law 7.)
+  restrictAgencyId?: string | null;
 }): Promise<SyncSummary> {
-  const { messages, mailboxEmail, scope, source, mailboxUserId, mailboxAgencyId, mailboxUserRole } = opts;
+  const { messages, mailboxEmail, scope, source, mailboxUserId, mailboxAgencyId, mailboxUserRole, restrictAgencyId } = opts;
   const mailboxLc = mailboxEmail.toLowerCase();
 
   const folderHints =
     opts.folderHints ??
     (await buildFolderHints(
       [...new Set(messages.map((m) => m.folder).filter((f) => f && f.toLowerCase() !== "inbox"))],
-      scope
+      scope,
+      restrictAgencyId
     ));
 
   const allEmails = new Set<string>();
@@ -353,10 +366,10 @@ export async function runMailboxSync(opts: {
       }
     }
   }
-  const index = await buildIndex([...allEmails], scope);
+  const index = await buildIndex([...allEmails], scope, restrictAgencyId);
   // Address fallback index: every live file's address, so an email that NAMES a
   // property (but is from someone not yet on the file) can still be matched.
-  const addressIndex = await buildAddressIndex(scope);
+  const addressIndex = await buildAddressIndex(scope, restrictAgencyId);
 
   const summaryFolders =
     opts.scannedFolderNames ?? [...new Set(messages.map((m) => m.folder).filter(Boolean))];
@@ -384,7 +397,7 @@ export async function runMailboxSync(opts: {
     // on exactly one file → follow the thread there. Catches replies whose address
     // is only in a mistyped subject / a body with no postcode.
     if (!txId && msg.conversationId) {
-      const threadTx = await conversationFile(msg.conversationId, scope);
+      const threadTx = await conversationFile(msg.conversationId, scope, restrictAgencyId);
       if (threadTx) txId = threadTx;
     }
 

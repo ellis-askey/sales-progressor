@@ -26,37 +26,61 @@ function sign(payload: string): string {
 /**
  * Creates a fresh state. Returns the `state` value to send to Microsoft and the
  * `cookieValue` to store in the httpOnly state cookie.
+ *
+ * `agencyId` is carried (signed) through the round-trip so the callback knows
+ * which client agency a per-client inbound mailbox is for; omit it for the
+ * owner's own user-level connect. cuids and the empty string carry no dots, so
+ * the dot-delimited payload stays unambiguous.
  */
-export function createOutlookState(userId: string): { state: string; cookieValue: string } {
+export function createOutlookState(
+  userId: string,
+  agencyId?: string | null
+): { state: string; cookieValue: string } {
   const nonce = crypto.randomBytes(32).toString("hex");
-  const payload = `${userId}.${nonce}`;
+  const payload = `${userId}.${agencyId ?? ""}.${nonce}`;
   return { state: nonce, cookieValue: `${payload}.${sign(payload)}` };
 }
 
 /**
  * Validates the returned `state` against the stored cookie for the given user.
- * Uses constant-time comparison. Returns true only on a full match.
+ * Uses constant-time comparison. Returns `{ ok, agencyId }`; `ok` is true only on
+ * a full match. Accepts both the new 4-part payload (with agencyId) and the old
+ * 3-part payload (agencyId → null) so states already in flight during a deploy
+ * still verify.
  */
 export function verifyOutlookState(
   cookieValue: string | undefined,
   returnedState: string | undefined,
   userId: string
-): boolean {
-  if (!cookieValue || !returnedState) return false;
+): { ok: boolean; agencyId: string | null } {
+  const fail = { ok: false as const, agencyId: null };
+  if (!cookieValue || !returnedState) return fail;
   const parts = cookieValue.split(".");
-  if (parts.length !== 3) return false;
-  const [cookieUserId, nonce, sig] = parts;
+  let cookieUserId: string, agencySeg: string, nonce: string, sig: string;
+  if (parts.length === 4) {
+    [cookieUserId, agencySeg, nonce, sig] = parts;
+  } else if (parts.length === 3) {
+    [cookieUserId, nonce, sig] = parts;
+    agencySeg = "";
+  } else {
+    return fail;
+  }
 
-  const expectedSig = sign(`${cookieUserId}.${nonce}`);
+  const signedPayload = parts.length === 4
+    ? `${cookieUserId}.${agencySeg}.${nonce}`
+    : `${cookieUserId}.${nonce}`;
+  const expectedSig = sign(signedPayload);
   const sigBuf = Buffer.from(sig);
   const expectedBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expectedBuf.length) return false;
-  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return false;
+  if (sigBuf.length !== expectedBuf.length) return fail;
+  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return fail;
 
-  if (cookieUserId !== userId) return false;
+  if (cookieUserId !== userId) return fail;
 
   const nonceBuf = Buffer.from(nonce);
   const stateBuf = Buffer.from(returnedState);
-  if (nonceBuf.length !== stateBuf.length) return false;
-  return crypto.timingSafeEqual(nonceBuf, stateBuf);
+  if (nonceBuf.length !== stateBuf.length) return fail;
+  if (!crypto.timingSafeEqual(nonceBuf, stateBuf)) return fail;
+
+  return { ok: true, agencyId: agencySeg || null };
 }

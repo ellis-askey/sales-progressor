@@ -56,6 +56,9 @@ export type ConnRow = {
   tokenExpiresAt: Date;
   scope: string;
   lastSentSyncAt?: Date | null;
+  // Set when this is a per-client inbound mailbox (client page), so file-matching
+  // is pinned to that one agency; null/undefined for the owner's own mailbox.
+  agencyId?: string | null;
 };
 
 // ─── Access token (refresh if near expiry) ────────────────────────────────────
@@ -106,13 +109,15 @@ export async function syncOutlookMailbox(conn: ConnRow, session: Session): Promi
 async function runSync(conn: ConnRow, session: Session): Promise<SyncSummary> {
   const accessToken = await getValidAccessToken(conn);
   const scope = getMailboxFilingScope(session);
+  const restrictAgencyId = conn.agencyId ?? null;
 
   const allFolders = await listMailFolders(accessToken);
   const folderHints = await buildFolderHints(
     allFolders
       .filter((f) => f.displayName.trim().toLowerCase() !== "inbox")
       .map((f) => f.displayName),
-    scope
+    scope,
+    restrictAgencyId
   );
   const folders = allFolders.filter((f) => {
     const n = f.displayName.trim().toLowerCase();
@@ -164,8 +169,11 @@ async function runSync(conn: ConnRow, session: Session): Promise<SyncSummary> {
     folderHints,
     scannedFolderNames: [...folders.map((f) => f.displayName), ...(sentScanned ? ["Sent Items"] : [])],
     mailboxUserId: session.user.id,
-    mailboxAgencyId: session.user.agencyId ?? null,
+    // A per-client mailbox stamps the tray with the client agency; otherwise the
+    // owner's own agency, as before.
+    mailboxAgencyId: restrictAgencyId ?? session.user.agencyId ?? null,
     mailboxUserRole: session.user.role ?? null,
+    restrictAgencyId,
   });
 
   // Move the Sent cursor forward so the next sync only fetches newer sent mail.

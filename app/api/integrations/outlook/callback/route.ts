@@ -16,6 +16,7 @@ import {
   OUTLOOK_SCOPE_STRING,
 } from "@/lib/integrations/outlook/config";
 import { verifyOutlookState, OUTLOOK_STATE_COOKIE } from "@/lib/integrations/outlook/state";
+import { assertOwnerOfClient } from "@/lib/services/progression-clients";
 
 // Send agency users back to the Account area, internal staff to the Command
 // Centre, so the flow returns to the surface it started from.
@@ -28,7 +29,9 @@ function returnPathFor(user: { role?: string | null; progressionBusinessId?: str
 export async function GET(req: Request) {
   const session = await requireSession();
   const url = new URL(req.url);
-  const back = new URL(returnPathFor(session.user), url.origin);
+  // Default landing (the owner's own connections surface). Overridden below to the
+  // client page when this was a per-client inbound-mailbox connect.
+  let back = new URL(returnPathFor(session.user), url.origin);
 
   // Always clear the one-shot state cookie on the way out.
   const finish = (params: Record<string, string>) => {
@@ -53,8 +56,24 @@ export async function GET(req: Request) {
     .find((c) => c.startsWith(`${OUTLOOK_STATE_COOKIE}=`))
     ?.slice(OUTLOOK_STATE_COOKIE.length + 1);
 
-  if (!code || !verifyOutlookState(cookieState, state ?? undefined, session.user.id)) {
+  const verified = verifyOutlookState(cookieState, state ?? undefined, session.user.id);
+  if (!code || !verified.ok) {
     return finish({ outlook: "error", reason: "state" });
+  }
+
+  // Per-client inbound mailbox: the signed state carries the client agency. Send
+  // the user back to that client's page, and re-check ownership now (defence in
+  // depth — a business may have stopped serving the agency since it started the
+  // flow). A connection is NEVER tagged to an agency the owner can't claim.
+  const agencyId = verified.agencyId;
+  if (agencyId) {
+    const owner = await assertOwnerOfClient(session, agencyId);
+    if (!owner) {
+      back = new URL(returnPathFor(session.user), url.origin);
+      return finish({ outlook: "error", reason: "not_your_client" });
+    }
+    back = new URL(`/agent/clients/${agencyId}`, url.origin);
+    back.searchParams.set("tab", "branding");
   }
 
   try {
@@ -72,6 +91,8 @@ export async function GET(req: Request) {
 
     const tokenExpiresAt = new Date(Date.now() + tokens.expires_in * 1000);
     const data = {
+      // null for the owner's own connection; the client agency for a per-client one.
+      agencyId: agencyId ?? null,
       email: me.email,
       displayName: me.displayName,
       accessToken: encryptSecret(tokens.access_token),
@@ -89,7 +110,7 @@ export async function GET(req: Request) {
       update: data,
     });
 
-    return finish({ outlook: "connected" });
+    return finish({ outlook: "connected", ...(agencyId ? { inbound: "connected" } : {}) });
   } catch (err) {
     // Log the message only (our helpers throw with codes, not token contents).
     console.error("[outlook] connect failed:", (err as Error).message);

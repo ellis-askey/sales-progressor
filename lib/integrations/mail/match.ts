@@ -61,7 +61,22 @@ export type Index = {
   txChainAddresses?: Map<string, string[]>;
 };
 
-export async function buildIndex(emails: string[], scope: AccessScope): Promise<Index> {
+// The transaction where-clause every matcher index is built from: the owner's
+// filing scope, live files only, and — for a per-client inbound mailbox — ALSO
+// pinned to that one agency. The agency clause only ever NARROWS the owner's
+// scope (an intersection), so a client mailbox can never file outside both the
+// owner's book AND that agency. (Law 7.)
+function agencyScoped(scope: AccessScope, restrictAgencyId?: string | null) {
+  return {
+    AND: [
+      scopeTransactionWhere(scope),
+      { status: { not: "draft" as const } },
+      ...(restrictAgencyId ? [{ agencyId: restrictAgencyId }] : []),
+    ],
+  };
+}
+
+export async function buildIndex(emails: string[], scope: AccessScope, restrictAgencyId?: string | null): Promise<Index> {
   const emailToTx = new Map<string, Set<string>>();
   const txAddress = new Map<string, string>();
   if (emails.length === 0) return { emailToTx, txAddress };
@@ -80,7 +95,7 @@ export async function buildIndex(emails: string[], scope: AccessScope): Promise<
   // same address as a real file would otherwise (a) show up as a second match and
   // make a property folder look ambiguous, switching folder-matching off, and
   // (b) risk pulling an email onto an empty stub. Drafts don't count. (Ellis, 2026-09-11)
-  const txScope = { AND: [scopeTransactionWhere(scope), { status: { not: "draft" as const } }] };
+  const txScope = agencyScoped(scope, restrictAgencyId);
   const lowerSet = new Set(emails.map((e) => e.toLowerCase()));
 
   const contacts = await prisma.contact.findMany({
@@ -204,8 +219,8 @@ export function addressFirstLine(address: string): string | null {
 
 // Every live file in scope, reduced to its first address line (house number +
 // street) and postcode(s) — the two things an email reliably repeats.
-export async function buildAddressIndex(scope: AccessScope): Promise<AddressEntry[]> {
-  const txScope = { AND: [scopeTransactionWhere(scope), { status: { not: "draft" as const } }] };
+export async function buildAddressIndex(scope: AccessScope, restrictAgencyId?: string | null): Promise<AddressEntry[]> {
+  const txScope = agencyScoped(scope, restrictAgencyId);
   const rows = await prisma.propertyTransaction.findMany({
     where: txScope,
     select: { id: true, propertyAddress: true },
@@ -275,14 +290,15 @@ function isOwnSender(from: string, mailboxLc: string): boolean {
 
 export async function buildFolderHints(
   folderNames: string[],
-  scope: AccessScope
+  scope: AccessScope,
+  restrictAgencyId?: string | null
 ): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   // Only ever match emails to LIVE files — never a draft. A stray draft with the
   // same address as a real file would otherwise (a) show up as a second match and
   // make a property folder look ambiguous, switching folder-matching off, and
   // (b) risk pulling an email onto an empty stub. Drafts don't count. (Ellis, 2026-09-11)
-  const txScope = { AND: [scopeTransactionWhere(scope), { status: { not: "draft" as const } }] };
+  const txScope = agencyScoped(scope, restrictAgencyId);
   for (const name of folderNames) {
     const core = name.trim();
     if (core.length < 5) continue;

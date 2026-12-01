@@ -26,6 +26,7 @@ export async function POST(req: Request) {
     select: {
       id: true,
       email: true,
+      agencyId: true,
       accessToken: true,
       refreshToken: true,
       tokenExpiresAt: true,

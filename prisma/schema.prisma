@@ -4015,6 +4015,15 @@ model OutlookConnection {
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  // Per-client inbound mailbox (progression business). Null = the owner's own
+  // user-level connection (Account > Connections), scoped to their whole book.
+  // Set = a mailbox the agency gave the progression business for THIS client, set
+  // up on the client page; its auto-filing is narrowed to that one agency (the
+  // sync intersects the owner's scope with this agencyId). No FK relation on
+  // purpose — mirrors PendingInboundEmail.agencyId; a removed agency leaves an
+  // inert orphan the disconnect/clean-up path handles.
+  agencyId String?
+
   // Identity of the connected Microsoft account, from Graph /me.
   microsoftUserId String // Graph "id" (immutable object id)
   email           String // userPrincipalName / mail — shown in the UI
@@ -4046,6 +4055,7 @@ model OutlookConnection {
   // a different mailbox adds a new row.
   @@unique([userId, microsoftUserId])
   @@index([microsoftUserId])
+  @@index([agencyId])
 }
 
 // A mailbox connected over IMAP with an app-password. Covers Gmail, Yahoo,
@@ -4058,6 +4068,12 @@ model ImapConnection {
   id     String @id @default(cuid())
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Per-client inbound mailbox (progression business). Null = the owner's own
+  // user-level connection; set = a mailbox the agency gave the business for THIS
+  // client, set up on the client page, with auto-filing narrowed to that agency.
+  // See OutlookConnection.agencyId.
+  agencyId String?
 
   // Mailbox identity + where to reach it.
   email       String // login / address, shown in the UI
@@ -4097,6 +4113,7 @@ model ImapConnection {
   // One row per (user, mailbox): reconnecting the same mailbox updates it.
   @@unique([userId, email])
   @@index([userId])
+  @@index([agencyId])
 }
 
 // Emails the sync couldn't confidently file (ambiguous — matched people on more

@@ -29,10 +29,13 @@ export type ImapConnRow = {
   secure: boolean;
   encryptedPassword: string;
   lastSentSyncAt?: Date | null;
+  // Set when this is a per-client inbound mailbox (client page); null otherwise.
+  agencyId?: string | null;
 };
 
 export async function syncImapMailbox(conn: ImapConnRow, session: Session): Promise<SyncSummary> {
   const scope = getMailboxFilingScope(session);
+  const restrictAgencyId = conn.agencyId ?? null;
   const pass = decryptSecret(conn.encryptedPassword);
 
   const sentEnabled = process.env.SENT_ITEMS_ENABLED === "true";
@@ -58,8 +61,9 @@ export async function syncImapMailbox(conn: ImapConnRow, session: Session): Prom
       source: conn.provider || "imap",
       scannedFolderNames: scannedFolders,
       mailboxUserId: session.user.id,
-      mailboxAgencyId: session.user.agencyId ?? null,
+      mailboxAgencyId: restrictAgencyId ?? session.user.agencyId ?? null,
       mailboxUserRole: session.user.role ?? null,
+      restrictAgencyId,
     });
 
     await prisma.imapConnection.update({

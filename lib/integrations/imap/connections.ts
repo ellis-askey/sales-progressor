@@ -180,6 +180,10 @@ export type ConnectImapInput = {
   // never fails over a sending problem — the mailbox connects receive-only and
   // the send outcome is reported separately.
   enableSend?: boolean;
+  // Per-client inbound mailbox: the client agency this mailbox reads for. Set
+  // from the client page; null for the owner's own user-level connection. Pins
+  // this mailbox's auto-filing to that one agency.
+  agencyId?: string | null;
 };
 
 // Verify the credentials work, then store (or update) the connection. Idempotent
@@ -216,6 +220,7 @@ export async function connectImapMailbox(
 
   const encryptedPassword = encryptSecret(password);
   const data = {
+    agencyId: input.agencyId ?? null,
     displayName: input.displayName?.trim() || null,
     provider: settings.provider,
     host: settings.host,
