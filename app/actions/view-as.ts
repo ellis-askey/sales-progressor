@@ -21,15 +21,21 @@ export async function startViewAsAction(targetUserId: string): Promise<void> {
     throw new Error("Not permitted");
   }
 
-  // Only look through a customer-agency agent's eyes. Impersonating another
-  // internal/superadmin account is pointless and avoids odd nested states.
+  // Look through a customer-agency agent's eyes, OR an external progression-
+  // business member's (owner or team progressor — applyViewAs copies their
+  // business fields, so their book/assigned scope resolves correctly). Never an
+  // internal/admin/superadmin account: pointless, and avoids odd nested states.
   const target = await prisma.user.findUnique({
     where: { id: targetUserId },
-    select: { id: true, role: true },
+    select: { id: true, role: true, progressionBusinessId: true },
   });
   if (!target) throw new Error("User not found");
-  if (!["director", "negotiator", "viewer"].includes(target.role)) {
-    throw new Error("You can only view as an agency user");
+  const isAgencyUser = ["director", "negotiator", "viewer"].includes(target.role);
+  // A genuine external business member: sales_progressor WITH a business id. TSP
+  // internal progressors keep progressionBusinessId null, so they're excluded.
+  const isBusinessMember = target.role === "sales_progressor" && !!target.progressionBusinessId;
+  if (!isAgencyUser && !isBusinessMember) {
+    throw new Error("You can only view as an agency user or a progression-business member");
   }
 
   (await cookies()).set(VIEW_AS_COOKIE, target.id, {

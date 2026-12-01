@@ -6,6 +6,7 @@ import { getBusinessPerSaleCharges } from "@/lib/command/business-charges";
 import { BusinessStatusPill } from "@/components/command/businesses/StatusPill";
 import PerSaleChargesPanel from "@/components/command/businesses/PerSaleChargesPanel";
 import { ParamTabs } from "@/components/command/ui/primitives";
+import { ViewAsButton } from "@/components/command/ViewAsButton";
 import { eventLabel } from "@/lib/command/event-labels";
 import { formatGBP, formatShortDate } from "@/lib/command/revenue";
 
@@ -170,9 +171,10 @@ export default async function BusinessDetailPage({
                 {b.members.map((m) => (
                   <li key={m.id} className="flex items-center justify-between gap-3">
                     <span className={`text-sm truncate ${m.deactivated ? "text-neutral-600 line-through" : "text-neutral-200"}`}>{m.name}</span>
-                    <span className="flex items-center gap-1.5 flex-shrink-0">
+                    <span className="flex items-center gap-2 flex-shrink-0">
                       {m.isOwner && <Tag className="text-blue-300 bg-blue-950/50 border-blue-900/60">Owner</Tag>}
                       {m.deactivated && <Tag className="text-neutral-500 bg-neutral-800/60 border-neutral-700">Deactivated</Tag>}
+                      {!m.deactivated && <ViewAsButton userId={m.id} />}
                     </span>
                   </li>
                 ))}
