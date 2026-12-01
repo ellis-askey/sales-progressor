@@ -7,9 +7,9 @@
 // lazily so no other tab pays for it.
 
 import { useState, useEffect, useTransition, useCallback } from "react";
-import { ActorAvatar, type ActorRole } from "@/components/ui/Avatar";
 import { addNoteAction } from "@/app/actions/comms";
-import { getChainSidePanelData, type ChainSidePanelData, type SidePanelEntry } from "@/app/actions/chain-side-panel";
+import { getChainSidePanelData, type ChainSidePanelData } from "@/app/actions/chain-side-panel";
+import { ActivityTimeline } from "@/components/activity/ActivityTimeline";
 
 function Tick({ state }: { state: "done" | "next" | "todo" }) {
   if (state === "done") {
@@ -20,36 +20,6 @@ function Tick({ state }: { state: "done" | "next" | "todo" }) {
     );
   }
   return <span className={`csp-tk ${state === "next" ? "csp-tk--next" : ""}`} aria-hidden />;
-}
-
-// System events get the TSP brand mark; everyone else gets the shared actor
-// avatar — client per-side colour SVG (seller blue / buyer green), solicitor
-// briefcase, agent orange, or a real photo when present. Never initials.
-function SystemAvatar() {
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src="/brand-icon.png" alt="The Sales Progressor" width={22} height={22} style={{ display: "block", width: 22, height: 22, borderRadius: "50%", flexShrink: 0 }} />;
-}
-
-function EntryRow({ e }: { e: SidePanelEntry }) {
-  return (
-    <div className="csp-entry">
-      {e.whoRole === "system"
-        ? <SystemAvatar />
-        : <ActorAvatar name={e.who} role={e.whoRole as ActorRole} image={e.whoImage} size={22} />}
-      <div className="csp-entry-body">
-        <div className="csp-entry-top">
-          <span className="csp-entry-who">
-            {e.kind === "call" && <span className="csp-callico" aria-hidden>📞</span>}
-            {e.who}
-          </span>
-          <span className="csp-entry-when">{e.when}</span>
-        </div>
-        {(e.kind === "note" || e.kind === "call") && <p className="csp-entry-text">{e.body}</p>}
-        {e.kind === "step" && <p className="csp-entry-mark"><span className="csp-dot csp-dot--done" aria-hidden /> {e.body}</p>}
-        {e.kind === "nr" && <p className="csp-entry-mark csp-entry-mark--muted"><span className="csp-dot csp-dot--nr" aria-hidden /> {e.body}</p>}
-      </div>
-    </div>
-  );
 }
 
 export function ChainSidePanel({ transactionId }: { transactionId: string }) {
@@ -134,8 +104,22 @@ export function ChainSidePanel({ transactionId }: { transactionId: string }) {
           </div>
 
           <div className="csp-feed">
-            {(data?.entries ?? []).map((e) => <EntryRow key={e.id} e={e} />)}
-            {(data?.entries?.length ?? 0) === 0 && <p className="csp-feed-empty">No notes or confirmations yet.</p>}
+            {!data || data.entries.length === 0 ? (
+              <p className="csp-feed-empty">No notes or confirmations yet.</p>
+            ) : (
+              <ActivityTimeline
+                hideChrome
+                initialLimit={50}
+                entries={data.entries}
+                transactionId={transactionId}
+                currentUserId={data.feed.currentUserId}
+                currentUserName={data.feed.currentUserName}
+                currentUserImage={data.feed.currentUserImage}
+                currentUserRole={data.feed.currentUserRole}
+                teamMembers={data.feed.teamMembers}
+                contacts={data.feed.contacts}
+              />
+            )}
           </div>
         </>
       )}
@@ -195,7 +179,7 @@ const CSS = `
 .csp-compose-save:hover:not(:disabled){ filter:brightness(1.05); }
 .csp-compose-save:disabled{ opacity:0.45; cursor:default; }
 
-.csp-feed{ display:flex; flex-direction:column; gap:14px; max-height:300px; overflow-y:auto; padding-right:4px; scrollbar-width:thin; }
+.csp-feed{ max-height:calc(100vh - 320px); min-height:160px; overflow-y:auto; padding-right:4px; scrollbar-width:thin; }
 .csp-feed-empty{ margin:0; font-size:12px; color:var(--agent-text-muted); }
 .csp-entry{ display:flex; gap:10px; }
 .csp-entry-body{ flex:1; min-width:0; }

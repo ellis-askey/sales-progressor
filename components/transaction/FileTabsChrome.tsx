@@ -320,7 +320,7 @@ export function FileTabsChrome({ tabs, children, sidebar, basePath, heroConnecte
             (milestones/page.tsx), so this accordion header would be an empty
             affordance there. */}
         {active !== "milestones" && (
-          <div className="xl:hidden border-b border-white/20">
+          <div className="lg:hidden border-b border-white/20">
             <button
               onClick={toggleSidebar}
               aria-expanded={sidebarOpen}
@@ -345,13 +345,13 @@ export function FileTabsChrome({ tabs, children, sidebar, basePath, heroConnecte
             Steps/Activity tab the Sale-health sidebar is suppressed so the tab
             runs full width (its own Steps 60% / Activity 40% split lives inside
             the route segment). */}
-        <div className={`${heroConnected ? "" : "px-4 lg:px-8 "}pt-3 pb-5 lg:pb-7 flex flex-col xl:flex-row gap-4 xl:gap-5 xl:items-start`}>
+        <div className={`${heroConnected ? "" : "px-4 lg:px-8 "}pt-3 pb-5 lg:pb-7 flex flex-col lg:flex-row gap-4 lg:gap-5 lg:items-start`}>
           <div className="flex-1 min-w-0 relative">
             {children}
           </div>
 
           {active !== "milestones" && (
-            <div id="file-sidebar" style={{ scrollMarginTop: 100 }} className="hidden xl:block w-72 flex-shrink-0 sticky top-[53px]">
+            <div id="file-sidebar" style={{ scrollMarginTop: 100 }} className="hidden lg:block w-80 flex-shrink-0 sticky top-[53px]">
               {sidebar}
             </div>
           )}

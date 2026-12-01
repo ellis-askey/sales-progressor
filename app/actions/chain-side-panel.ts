@@ -8,27 +8,24 @@
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
-import { getMilestonesCached } from "@/lib/services/cached-fetchers";
-import { getActivityTimeline } from "@/lib/services/comms";
+import { getMilestonesCached, getActivityTimelineCached } from "@/lib/services/cached-fetchers";
+import type { ActivityEntry } from "@/lib/services/comms";
 import { getMilestoneCopy } from "@/lib/portal-copy";
-import { formatTimestamp } from "@/lib/utils";
 
 export type SidePanelStep = { code: string; label: string; state: "done" | "next" | "todo"; date: string | null };
-export type SidePanelEntry = {
-  id: string;
-  kind: "note" | "call" | "step" | "nr";
-  who: string;
-  whoImage: string | null;
-  whoRole: string;
-  when: string;
-  body: string;
+// The chain rail reuses the Activity tab's card renderer (ActivityTimeline), so it
+// returns the rich ActivityEntry rows — filtered to EXACTLY the set it always showed
+// (typed notes, logged calls, step confirmations, not-required) — plus the props that
+// renderer needs to resolve avatars and enable reactions.
+export type ChainFeedProps = {
+  currentUserId: string;
+  currentUserName: string;
+  currentUserImage: string | null;
+  currentUserRole: string;
+  teamMembers: { id: string; name: string; image: string | null; role: "agent" | "progressor" }[];
+  contacts: { id: string; name: string }[];
 };
-export type ChainSidePanelData = { seller: SidePanelStep[]; buyer: SidePanelStep[]; entries: SidePanelEntry[] };
-
-// A marked-not-required step reads as a short subject + "not required" rather
-// than its done-phrased hero label (which would contradict). Only these can be
-// N/R'd; anything else falls back to the hero label.
-const NR_NOUN: Record<string, string> = { PM8: "Searches", PM9: "Survey", PM24: "Deposit", PM5: "Mortgage", PM6: "Mortgage", PM11: "Mortgage" };
+export type ChainSidePanelData = { seller: SidePanelStep[]; buyer: SidePanelStep[]; entries: ActivityEntry[]; feed: ChainFeedProps };
 
 // Feed-only confirmation wording. A few email hero labels read fine as an email
 // header but wrong as a past-tense confirmation in this feed ("Property forms to
@@ -75,9 +72,25 @@ export async function getChainSidePanelData(transactionId: string): Promise<Chai
   });
   if (!tx) return null;
 
-  const [milestones, activity] = await Promise.all([
+  const [milestones, activity, me, teamMembers, contacts] = await Promise.all([
     getMilestonesCached(transactionId, tx.agencyId).catch(() => null),
-    getActivityTimeline(transactionId, tx.agencyId).catch(() => []),
+    getActivityTimelineCached(transactionId, tx.agencyId).catch(() => [] as ActivityEntry[]),
+    // Current user's avatar — session doesn't carry it (optimistic rows need it).
+    prisma.user.findUnique({ where: { id: session.user.id }, select: { image: true } }).catch(() => null),
+    // The file's internal team — mentionable in a note/comment. Mirrors ActivityPanel.
+    (async () => {
+      const [agencyUsers, txa] = await Promise.all([
+        prisma.user.findMany({ where: { agencyId: tx.agencyId }, select: { id: true, name: true, image: true, role: true } }).catch(() => []),
+        prisma.propertyTransaction.findFirst({ where: { id: transactionId }, select: { assignedUser: { select: { id: true, name: true, image: true, role: true } } } }).catch(() => null),
+      ]);
+      const toActor = (r: string): "agent" | "progressor" => (r === "sales_progressor" || r === "admin" || r === "superadmin" ? "progressor" : "agent");
+      const map = new Map<string, { id: string; name: string; image: string | null; role: "agent" | "progressor" }>();
+      for (const u of agencyUsers) if (u.name) map.set(u.id, { id: u.id, name: u.name, image: u.image ?? null, role: toActor(u.role) });
+      const a = txa?.assignedUser;
+      if (a?.name) map.set(a.id, { id: a.id, name: a.name, image: a.image ?? null, role: toActor(a.role) });
+      return [...map.values()];
+    })(),
+    prisma.contact.findMany({ where: { propertyTransactionId: transactionId }, select: { id: true, name: true } }).catch(() => []),
   ]);
 
   const toSteps = (
@@ -102,42 +115,29 @@ export async function getChainSidePanelData(transactionId: string): Promise<Chai
   const seller = toSteps(milestones?.vendor);
   const buyer = toSteps(milestones?.purchaser);
 
-  // Default feed only: typed notes, logged calls, step confirmations, not-required.
-  // Everything else (emails, chases, portal views, reminders) stays on Activity.
-  const entries: SidePanelEntry[] = [];
-  for (const e of activity) {
-    if (e.kind === "milestone") {
-      entries.push({
-        id: e.id,
-        kind: e.isNotRequired ? "nr" : "step",
-        who: e.actorName,
-        whoImage: e.actorImage,
-        whoRole: e.actorRole,
-        when: formatTimestamp(e.at),
-        body: e.isNotRequired
-          ? `${NR_NOUN[e.milestoneCode] ?? shortLabel(e.milestoneCode)} not required`
-          : shortLabel(e.milestoneCode),
-      });
-    } else if (e.kind === "comm" && e.createdByRole) {
-      // createdByRole separates a person's note/call from a logActivity system
-      // note (contact added, chain changes, "viewed portal"…), which carries no
-      // author role — so the system noise is excluded here. Other channels
-      // (email / WhatsApp / SMS) are held back for the default view.
-      const isCall = e.method === "phone";
-      const isNote = e.type === "internal_note" && e.method == null;
-      if (isCall || isNote) {
-        entries.push({
-          id: e.id,
-          kind: isCall ? "call" : "note",
-          who: e.actorName,
-          whoImage: e.actorImage,
-          whoRole: e.actorRole,
-          when: formatTimestamp(e.at),
-          body: e.content,
-        });
-      }
-    }
-  }
+  // Keep EXACTLY the same set we always showed — step confirmations + not-required,
+  // plus a person's typed notes and logged calls — but return the rich ActivityEntry
+  // so the rail renders each with the Activity tab's own card (ActivityTimeline).
+  // Everything else (emails, chases, portal views, reminders, system notes) is still
+  // excluded. createdByRole separates a person's note/call from a system log entry.
+  const entries = activity
+    .filter((e) =>
+      e.kind === "milestone" ||
+      (e.kind === "comm" && !!e.createdByRole && (e.method === "phone" || (e.type === "internal_note" && e.method == null))),
+    )
+    .slice(0, 50);
 
-  return { seller, buyer, entries: entries.slice(0, 50) };
+  return {
+    seller,
+    buyer,
+    entries,
+    feed: {
+      currentUserId: session.user.id,
+      currentUserName: session.user.name ?? "You",
+      currentUserImage: me?.image ?? null,
+      currentUserRole: session.user.role,
+      teamMembers,
+      contacts,
+    },
+  };
 }
