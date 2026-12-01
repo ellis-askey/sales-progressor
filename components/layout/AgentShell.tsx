@@ -13,7 +13,6 @@ import type { AgentTheme, MobileAgentTheme } from "@/lib/agent/themes";
 import type { ThemeMode } from "@/lib/agent/theme-mode";
 import { ThemeModeToggle } from "@/components/theme/ThemeModeToggle";
 import { DesignLabToggle } from "@/components/glass/DesignLabToggle";
-import { AuroraOpacityControl } from "@/components/agent/AuroraOpacityControl";
 import { AgentNavRail } from "@/components/layout/AgentNavRail";
 import {
   FolderOpen, CalendarCheck, ChartBar, BellSimple, Envelope,
@@ -316,7 +315,7 @@ export function UserDropdown({ session, role, userName, userImage, isBusinessOwn
 
 export type AgentShellProps = { children: React.ReactNode; session: Session; showWelcome?: boolean; suppressSimpleWelcome?: boolean; theme: AgentTheme; mobileTheme: MobileAgentTheme; userName?: string; userImage?: string | null; nightModePref: boolean | null; themeMode: ThemeMode; backgroundOpacity?: number; agencyModeProfile?: "self_progressed" | "progressor_managed" | "mixed"; progressorName?: string | null; hasSelfManagedFiles?: boolean; todoDueCount?: number; enquiriesOpenCount?: number; remindersCount?: number; chainsCount?: number; completionsCount?: number; agentBellClearedAt?: string | null; showClientsNav?: boolean; isBusinessMember?: boolean; businessMemberHasClients?: boolean; canMigrateSale?: boolean; canToggleViewAll?: boolean; whatsNewVisible?: boolean; whatsNewUnread?: boolean; fileViewMode?: "all" | "mine"; hasSales?: boolean };
 
-export function AgentShell({ children, session, showWelcome, suppressSimpleWelcome = false, theme, mobileTheme, userName, userImage, nightModePref, themeMode, backgroundOpacity = 100, agencyModeProfile, progressorName = null, hasSelfManagedFiles = true, todoDueCount = 0, enquiriesOpenCount = 0, remindersCount = 0, chainsCount = 0, completionsCount = 0, agentBellClearedAt = null, showClientsNav = false, isBusinessMember = false, businessMemberHasClients = true, canMigrateSale = false, canToggleViewAll = false, whatsNewVisible = false, whatsNewUnread = false, fileViewMode = "all", hasSales = true }: AgentShellProps) {
+export function AgentShell({ children, session, showWelcome, suppressSimpleWelcome = false, theme, mobileTheme, userName, userImage, nightModePref, themeMode, agencyModeProfile, progressorName = null, hasSelfManagedFiles = true, todoDueCount = 0, enquiriesOpenCount = 0, remindersCount = 0, chainsCount = 0, completionsCount = 0, agentBellClearedAt = null, showClientsNav = false, isBusinessMember = false, businessMemberHasClients = true, canMigrateSale = false, canToggleViewAll = false, whatsNewVisible = false, whatsNewUnread = false, fileViewMode = "all", hasSales = true }: AgentShellProps) {
   const pathname    = usePathname();
   const router      = useRouter();
   const role            = session.user.role as UserRole;
@@ -487,8 +486,6 @@ export function AgentShell({ children, session, showWelcome, suppressSimpleWelco
             <span suppressHydrationWarning>{`As of ${formatAgentTime(refreshedAt)}`}</span>
           </button>
           <div className="hidden md:block"><ThemeModeToggle initialMode={themeMode} /></div>
-          {/* Moving-background intensity — all users, slider popover. */}
-          <div className="hidden md:block"><AuroraOpacityControl initialOpacity={backgroundOpacity} /></div>
           {/* Design Lab — per-card glass picker, limited to the allowlist so it
               doesn't clutter the topbar for real agents. */}
           {session.user.email && DESIGN_LAB_EMAILS.has(session.user.email) && (

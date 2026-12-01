@@ -27,7 +27,6 @@ import { LiquidGlass } from "@/components/quick-dock/LiquidGlass";
 import { LiquidLens } from "@/components/liquid/LiquidLens";
 import { ThemeModeToggle } from "@/components/theme/ThemeModeToggle";
 import { DesignLabToggle } from "@/components/glass/DesignLabToggle";
-import { AuroraOpacityControl } from "@/components/agent/AuroraOpacityControl";
 import { AgentNavRail } from "@/components/layout/AgentNavRail";
 import { AgentBell } from "@/components/layout/AgentBell";
 import { AgentGlobalSearch } from "@/components/layout/AgentGlobalSearch";
@@ -73,7 +72,7 @@ function formatAgentTime(d: Date): string {
 export function AgentShellExperimental(props: AgentShellProps) {
   const {
     children, session, showWelcome, suppressSimpleWelcome = false, userName, userImage,
-    themeMode, backgroundOpacity = 100, agencyModeProfile, progressorName = null,
+    themeMode, agencyModeProfile, progressorName = null,
     hasSelfManagedFiles = true, todoDueCount = 0, enquiriesOpenCount = 0, remindersCount = 0,
     chainsCount = 0, completionsCount = 0, agentBellClearedAt = null, showClientsNav = false,
     isBusinessMember = false, businessMemberHasClients = true, canMigrateSale = false,
@@ -164,7 +163,6 @@ export function AgentShellExperimental(props: AgentShellProps) {
           instead. Aurora + the Labs stay desktop-only. The bar also collapses to
           just search + the account pill while searching. */}
       <div className="hidden md:block"><ThemeModeToggle initialMode={themeMode} /></div>
-      <div className="hidden md:block"><AuroraOpacityControl initialOpacity={backgroundOpacity} /></div>
       {session.user.email && DESIGN_LAB_EMAILS.has(session.user.email) && (
         <div className="hidden md:block"><DesignLabToggle /></div>
       )}
