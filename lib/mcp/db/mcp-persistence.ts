@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS "McpApproval" (
   -- inputs that produced payload_hash, so the approval page shows precisely what will
   -- execute — never AI-supplied display that could differ from the bound payload.
   display            jsonb,
+  -- The originating MCP connection (McpOAuthGrant.id). NULL = legacy/user-bound. New approvals are bound
+  -- to it; execution requires a matching connection, and connection revocation expires outstanding ones.
+  grant_id           text,
   created_at         timestamptz NOT NULL DEFAULT now(),
   expires_at         timestamptz NOT NULL,
   confirmed_at       timestamptz,
@@ -43,7 +46,10 @@ CREATE TABLE IF NOT EXISTS "McpApproval" (
   rejected_at        timestamptz,
   executed_at        timestamptz
 );
+-- Additive column for environments where the table predates connection-binding (idempotent).
+ALTER TABLE "McpApproval" ADD COLUMN IF NOT EXISTS grant_id text;
 CREATE INDEX IF NOT EXISTS mcp_approval_actor_idx ON "McpApproval" (actor_user_id, status);
+CREATE INDEX IF NOT EXISTS mcp_approval_grant_idx ON "McpApproval" (grant_id, status);
 
 CREATE TABLE IF NOT EXISTS "McpIdempotencyKey" (
   id             text PRIMARY KEY,

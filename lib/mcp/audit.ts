@@ -14,6 +14,10 @@ export interface McpActor {
   userId: string;
   agency: string; // agencyId, or "(TSP internal)"
   scopeKind: string;
+  // The authenticated MCP connection (McpOAuthGrant.id) for this request, when one exists. New approvals
+  // are bound to it; execution requires the executing connection to match. null on the synthetic/express
+  // path (no OAuth grant), where approvals stay legacy/user-bound.
+  grantId?: string | null;
 }
 
 // Read outcomes (ok/not_found/error) + write-action lifecycle outcomes. Every

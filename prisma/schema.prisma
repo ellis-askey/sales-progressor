@@ -7600,6 +7600,10 @@ model McpApproval {
   payloadHash       String    @map("payload_hash")
   stateVersion      String    @map("state_version")
   status            String    @default("proposed") // CHECK (proposed|approved|rejected|expired|executed) applied out-of-band
+  // The originating MCP connection (McpOAuthGrant.id). NULL = legacy/user-bound (pre-connection-binding).
+  // New approvals are stamped with the request's grant; execution requires the executing grant to match,
+  // and connection revocation expires this grant's outstanding approvals. Additive + nullable (no backfill).
+  grantId           String?   @map("grant_id")
   display           Json?
   createdAt         DateTime  @default(now()) @db.Timestamptz(6) @map("created_at")
   expiresAt         DateTime  @db.Timestamptz(6) @map("expires_at")
@@ -7609,6 +7613,7 @@ model McpApproval {
   executedAt        DateTime? @db.Timestamptz(6) @map("executed_at")
 
   @@index([actorUserId, status], map: "mcp_approval_actor_idx")
+  @@index([grantId, status], map: "mcp_approval_grant_idx")
   @@map("McpApproval")
 }
 

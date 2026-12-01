@@ -219,7 +219,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
         // instead of being rejected forever as a "duplicate" of the first confirmation. (obs: 22 Elm Grove.)
         const confirmationKey = `confirm:${saleId}:${code}:${String(a.approvalRef)}`;
         const CONFIRM_PAIRS: Record<string, string> = { VM19: "PM26", PM26: "VM19", VM20: "PM27", PM27: "VM20" };
-        const result = (await consumeAndExecute(mcp, scope, actor.userId, { ref: String(a.approvalRef), expected: binding, idempotencyKey: confirmationKey }, async (tx) => {
+        const result = (await consumeAndExecute(mcp, scope, actor.userId, { ref: String(a.approvalRef), expected: binding, idempotencyKey: confirmationKey, executingGrantId: actor.grantId }, async (tx) => {
           const def = await tx.milestoneDefinition.findFirst({ where: { code }, select: { id: true } });
           if (!def) throw new Error(`milestone ${code} not found`);
           // Pass the VALIDATED evidence key so the canonical milestone decision records basisKind='evidence'

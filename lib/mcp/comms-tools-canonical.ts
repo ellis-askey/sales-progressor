@@ -228,7 +228,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
         body: String(a.body),
         bodyLabel: "Message",
       };
-      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, { action: "send_email", agencyId, saleId, payloadHash, stateVersion: EMAIL_STATE_VERSION }, display);
+      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, { action: "send_email", agencyId, saleId, payloadHash, stateVersion: EMAIL_STATE_VERSION }, display, undefined, actor.grantId);
       const url = approvalUrl(ref);
       return out(
         `Previewed the ${chaseTaskId ? "chase " : ""}email to ${firstName(r.name)} on ${saleId}. It is NOT sent yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); they review and approve it in TSP, you cannot approve it yourself:\n${url ? `[Open for approval](${url})` : "(approval link unavailable)"}\nAfter they approve, call send_email with this approvalRef${chaseTaskId ? " and the SAME chaseTaskId" : ""}. The link expires in ${Math.round(expiresInS / 60)} minutes.`,
@@ -380,6 +380,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
             // Idempotency keyed on the approved action (stable per approval). A new approval (even
             // identical wording) has a new ref → a new key → genuinely sent; a retry is refused.
             idempotencyKey: `email:act:${approvalRef}`,
+            executingGrantId: actor.grantId,
           },
           async (tx) => {
             // Durable delivery intent + the mcp* payload the privileged recorder needs — written

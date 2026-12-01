@@ -150,24 +150,53 @@ export async function rotateRefresh(
   if (g.revokedAt) throw new OAuthStoreError("connection revoked");
   const replay = g.refreshGen !== input.presentedGen || g.refreshHash !== sha256(input.presentedToken);
   if (replay) {
-    await db.mcpOAuthGrant.update({ where: { id: input.grantId }, data: { revokedAt: new Date() } }); // kill the chain
+    // Replay-detection revocation: kill the chain AND expire the connection's outstanding approvals.
+    await runAtomic(db, async (tx) => {
+      await tx.mcpOAuthGrant.update({ where: { id: input.grantId }, data: { revokedAt: new Date() } });
+      await expireGrantApprovals(tx, input.grantId);
+    });
     throw new OAuthStoreError("refresh token replay detected; connection revoked");
   }
   return { nextGen: g.refreshGen + 1 };
 }
 
 // ── Connection state / revocation ──
+// Connection-bound-approval policy: revoking a connection (explicit admin revoke OR replay-detection)
+// EXPIRES that connection's outstanding (proposed/approved) approvals, so a reconnection must request
+// fresh approval. Executed/rejected records are left intact (auditability preserved). The sweep runs in
+// the SAME transaction as the grant revoke; the execute path SELECTs the McpApproval row FOR UPDATE, so
+// revoke-vs-execute serialises on that row — exactly one wins (no double-execute, no bypass). Ordinary
+// refresh ROTATION keeps the same grantId and does NOT call these, so legitimate approvals survive refresh.
+async function runAtomic(db: Db, fn: (tx: Prisma.TransactionClient) => Promise<void>): Promise<void> {
+  if ("$transaction" in db && typeof (db as PrismaClient).$transaction === "function") {
+    await (db as PrismaClient).$transaction((tx) => fn(tx));
+    return;
+  }
+  await fn(db as Prisma.TransactionClient); // already inside a caller transaction
+}
+async function expireGrantApprovals(tx: Prisma.TransactionClient, grantId: string): Promise<void> {
+  await tx.mcpApproval.updateMany({ where: { grantId, status: { in: ["proposed", "approved"] } }, data: { status: "expired" } });
+}
 export async function isConnectionActive(db: Db, grantId: string): Promise<boolean> {
   const g = await db.mcpOAuthGrant.findUnique({ where: { id: grantId }, select: { revokedAt: true } });
   return !!g && g.revokedAt === null;
 }
 export async function revokeConnection(db: Db, grantId: string): Promise<void> {
-  await db.mcpOAuthGrant.updateMany({ where: { id: grantId }, data: { revokedAt: new Date() } });
+  await runAtomic(db, async (tx) => {
+    await tx.mcpOAuthGrant.updateMany({ where: { id: grantId }, data: { revokedAt: new Date() } });
+    await expireGrantApprovals(tx, grantId);
+  });
 }
 // Revoke ALL of a user's MCP connections (e.g. on a global sessionVersion bump / "sign out everywhere").
+// Expires every outstanding connection-bound approval for the user (all belong to now-revoked grants).
 export async function revokeAllForUser(db: Db, userId: string): Promise<number> {
-  const r = await db.mcpOAuthGrant.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
-  return r.count;
+  let count = 0;
+  await runAtomic(db, async (tx) => {
+    const r = await tx.mcpOAuthGrant.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    count = r.count;
+    await tx.mcpApproval.updateMany({ where: { actorUserId: userId, grantId: { not: null }, status: { in: ["proposed", "approved"] } }, data: { status: "expired" } });
+  });
+  return count;
 }
 
 // ── Bounded retention / cleanup (run by a scheduled job) ──

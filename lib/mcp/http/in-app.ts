@@ -54,6 +54,9 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
   } catch (err) {
     return jsonRpcError(403, -32003, err instanceof Error ? err.message : "forbidden");
   }
+  // Bind this request to its originating connection (grant), so new approvals carry it and execution is
+  // refused from a different / revoked connection. The route layer already verified the grant is active.
+  actor = { ...actor, grantId: extra.grantId ?? null };
 
   const server = new McpServer({ name: "tsp-connected-intelligence", version: "1.0.0" }, { instructions: SERVER_INSTRUCTIONS });
   registerReadTools(server, scope, [], actor, new CanonicalSaleReader(mcpDb, scope));

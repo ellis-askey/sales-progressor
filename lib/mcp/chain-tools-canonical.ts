@@ -389,7 +389,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
           { role: "Correction (applied)", from: evidenceSourceName(corr), subject: corr.subject, receivedAt: ukDate(corr.receivedAt) },
         ],
       };
-      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display);
+      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display, undefined, actor.grantId);
       const url = approvalUrl(ref);
       return out(`This resolves a held conflict on "${a.step}" using the correction from ${evidenceSourceName(corr)}, superseding the earlier message. It is NOT applied yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); they review and confirm it in TSP, you cannot approve it yourself:\n${url ? `[Open for approval](${url})` : "(approval link unavailable)"}\nAfter they approve, call confirm_chain_resolution with this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url });
     },
@@ -421,7 +421,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         const res = await prisma.$transaction(async (tx) => {
           const current = await readCurrentDecision(tx, positionKey);
           const binding = { action: "resolve_chain_conflict", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: current?.id ?? "none" };
-          return consumeApprovalOnTx(tx, { ref: String(a.approvalRef), expected: binding, idempotencyKey: `resolve:${a.nodeRef}:${key}:${corr.correspondenceKey}:${String(a.approvalRef)}`, actorUserId: actor.userId }, async (t) =>
+          return consumeApprovalOnTx(tx, { ref: String(a.approvalRef), expected: binding, idempotencyKey: `resolve:${a.nodeRef}:${key}:${corr.correspondenceKey}:${String(a.approvalRef)}`, actorUserId: actor.userId, executingGrantId: actor.grantId }, async (t) =>
             resolveChainConflictSvc(act, { linkId: String(a.nodeRef), stepKey: key, done: Boolean(a.done), source: evidenceSourceName(corr), correctionKey: corr.correspondenceKey, prevDecisionId: current?.id ?? null, approvalRef: String(a.approvalRef), auditCorrelationId: correlationId, sideKey }, t));
         });
         // Consistent, self-describing current-state for BOTH outcomes (obs #8): position + how many of
@@ -490,7 +490,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
           { role: "Contradiction (resolved, not deleted)", from: evidenceSourceName(corr), subject: corr.subject, receivedAt: ukDate(corr.receivedAt) },
         ],
       };
-      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display);
+      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display, undefined, actor.grantId);
       const url = approvalUrl(ref);
       return out(`This KEEPS the current position on "${a.step}" (${curLabel}) and dismisses the contradicting email from ${evidenceSourceName(corr)}. It is NOT applied yet, and nothing about the position changes. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); they review and confirm it in TSP, you cannot approve it yourself:\n${url ? `[Open for approval](${url})` : "(approval link unavailable)"}\nAfter they approve, call confirm_retain_position with this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url });
     },
@@ -518,7 +518,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
           const retainedState = (current?.decidedState === "done" ? "done" : "undone") as "done" | "undone";
           const payloadHash = hashPayload({ nodeRef: String(a.nodeRef), step: key, correctionKey: corr.correspondenceKey, mode: "retain", retainedState });
           const binding = { action: "retain_chain_position", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: current?.id ?? "none" };
-          return consumeApprovalOnTx(tx, { ref: String(a.approvalRef), expected: binding, idempotencyKey: `retain:${a.nodeRef}:${key}:${corr.correspondenceKey}:${String(a.approvalRef)}`, actorUserId: actor.userId }, async (t) =>
+          return consumeApprovalOnTx(tx, { ref: String(a.approvalRef), expected: binding, idempotencyKey: `retain:${a.nodeRef}:${key}:${corr.correspondenceKey}:${String(a.approvalRef)}`, actorUserId: actor.userId, executingGrantId: actor.grantId }, async (t) =>
             resolveChainRetainSvc(act, { linkId: String(a.nodeRef), stepKey: key, retainedState, source: evidenceSourceName(corr) ?? "the contradicting email", correctionKey: corr.correspondenceKey, prevDecisionId: current?.id ?? null, approvalRef: String(a.approvalRef), auditCorrelationId: correlationId, sideKey }, t));
         });
         if ("replay" in res) {

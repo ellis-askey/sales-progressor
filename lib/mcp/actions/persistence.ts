@@ -41,13 +41,16 @@ export async function createPersistentApproval(
   binding: ApprovalBinding,
   display?: unknown,
   ttlS: number = APPROVAL_PENDING_TTL_S,
+  grantId?: string | null,
 ): Promise<{ ref: string; expiresInS: number }> {
   const ref = randomUUID();
   const displayJson = display === undefined ? null : JSON.stringify(display);
   await mcp.withActor(actorUserId, async (tx) => {
+    // grant_id binds the approval to the originating connection. NULL only on the synthetic/express path
+    // (no OAuth grant); the in-app path always supplies one, so production approvals are connection-bound.
     await tx.$executeRaw`
-      INSERT INTO "McpApproval" (id, action, actor_user_id, agency_id, sale_id, payload_hash, state_version, status, display, expires_at)
-      VALUES (${ref}, ${binding.action}, ${actorUserId}, ${binding.agencyId}, ${binding.saleId}, ${binding.payloadHash}, ${binding.stateVersion}, 'proposed', ${displayJson}::jsonb, now() + ${`${ttlS} seconds`}::interval)`;
+      INSERT INTO "McpApproval" (id, action, actor_user_id, agency_id, sale_id, payload_hash, state_version, status, grant_id, display, expires_at)
+      VALUES (${ref}, ${binding.action}, ${actorUserId}, ${binding.agencyId}, ${binding.saleId}, ${binding.payloadHash}, ${binding.stateVersion}, 'proposed', ${grantId ?? null}, ${displayJson}::jsonb, now() + ${`${ttlS} seconds`}::interval)`;
   });
   return { ref, expiresInS: ttlS };
 }
@@ -152,8 +155,15 @@ export async function listPendingApprovals(mcp: McpPrisma, actorUserId: string, 
 
 export type ApprovalRow = {
   id: string; action: string; agency_id: string; sale_id: string; payload_hash: string;
-  state_version: string; status: string; expires_at: Date; confirmed_at: Date | null;
+  state_version: string; status: string; expires_at: Date; confirmed_at: Date | null; grant_id: string | null;
 };
+// A connection-bound approval (grant_id set) can only be executed from that same connection. Refused from a
+// different / revoked connection (a reconnection is a new grant) — the approval must be re-requested.
+function checkGrant(a: ApprovalRow, executingGrantId: string | null | undefined): void {
+  if (a.grant_id && a.grant_id !== (executingGrantId ?? null)) {
+    throw new PersistApprovalError("this approval belongs to a different MCP connection (it was revoked or superseded); reconnect and request a fresh approval");
+  }
+}
 
 /**
  * Consume a human-approved approval and run `applyFn` in the SAME transaction.
@@ -165,14 +175,14 @@ export async function consumeAndExecute<T>(
   mcp: McpPrisma,
   scope: import("@/lib/security/access-scope").AccessScope,
   actorUserId: string,
-  args: { ref: string; expected: ApprovalBinding; idempotencyKey: string },
+  args: { ref: string; expected: ApprovalBinding; idempotencyKey: string; executingGrantId?: string | null },
   applyFn: (tx: Prisma.TransactionClient) => Promise<{ result: T; summary: string }>,
 ): Promise<T> {
   // withScopeAndActor so the approval/idempotency tables (keyed on the user) AND the
   // canonical child tables the apply writes (keyed on the data scope) are all under
   // the restricted role in ONE transaction — approval consume + writes are atomic.
   return mcp.withScopeAndActor(scope, actorUserId, async (tx) => {
-    const rows = await tx.$queryRaw<ApprovalRow[]>`SELECT id, action, agency_id, sale_id, payload_hash, state_version, status, expires_at, confirmed_at FROM "McpApproval" WHERE id = ${args.ref} FOR UPDATE`;
+    const rows = await tx.$queryRaw<ApprovalRow[]>`SELECT id, action, agency_id, sale_id, payload_hash, state_version, status, expires_at, confirmed_at, grant_id FROM "McpApproval" WHERE id = ${args.ref} FOR UPDATE`;
     const a = rows[0];
     if (!a) throw new PersistApprovalError("unknown approval");
     if (a.status === "executed") throw new PersistApprovalError("approval already used (replay)");
@@ -190,6 +200,7 @@ export async function consumeAndExecute<T>(
     if (a.sale_id !== args.expected.saleId) throw new PersistApprovalError("approval is for a different property");
     if (a.payload_hash !== args.expected.payloadHash) throw new PersistApprovalError("approval payload mismatch — the action changed since it was previewed");
     if (a.state_version !== args.expected.stateVersion) throw new PersistApprovalError("approval is stale — the sale's authority state changed since it was previewed (another confirmation, reversal or edit landed in between). Run a fresh preview and approve that one.");
+    checkGrant(a, args.executingGrantId); // connection-bound: only the originating (non-revoked) connection may execute
 
     // Idempotency: the UNIQUE key makes a concurrent/duplicate execute conflict here
     // (23505) and roll the whole transaction back — no second apply.
@@ -219,10 +230,10 @@ export async function consumeAndExecute<T>(
  */
 export async function consumeApprovalOnTx<T>(
   tx: Prisma.TransactionClient,
-  args: { ref: string; expected: ApprovalBinding; idempotencyKey: string; actorUserId: string },
+  args: { ref: string; expected: ApprovalBinding; idempotencyKey: string; actorUserId: string; executingGrantId?: string | null },
   applyFn: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<{ ok: true; result: T } | { replay: true }> {
-  const rows = await tx.$queryRaw<ApprovalRow[]>`SELECT id, action, agency_id, sale_id, payload_hash, state_version, status, expires_at, confirmed_at FROM "McpApproval" WHERE id = ${args.ref} FOR UPDATE`;
+  const rows = await tx.$queryRaw<ApprovalRow[]>`SELECT id, action, agency_id, sale_id, payload_hash, state_version, status, expires_at, confirmed_at, grant_id FROM "McpApproval" WHERE id = ${args.ref} FOR UPDATE`;
   const a = rows[0];
   if (!a) throw new PersistApprovalError("unknown approval");
   if (a.status === "executed") return { replay: true }; // graceful no-op: already resolved
@@ -237,6 +248,7 @@ export async function consumeApprovalOnTx<T>(
   if (a.sale_id !== args.expected.saleId) throw new PersistApprovalError("approval is for a different property");
   if (a.payload_hash !== args.expected.payloadHash) throw new PersistApprovalError("approval payload mismatch — the resolution changed since it was previewed");
   if (a.state_version !== args.expected.stateVersion) throw new PersistApprovalError("approval is stale — the position changed since it was previewed (a later decision landed in between). Run a fresh preview and approve that one.");
+  checkGrant(a, args.executingGrantId); // connection-bound: only the originating (non-revoked) connection may execute
   try {
     await tx.$executeRaw`INSERT INTO "McpIdempotencyKey" (id, key, actor_user_id, agency_id) VALUES (${randomUUID()}, ${args.idempotencyKey}, ${args.actorUserId}, ${args.expected.agencyId})`;
   } catch (err) {
