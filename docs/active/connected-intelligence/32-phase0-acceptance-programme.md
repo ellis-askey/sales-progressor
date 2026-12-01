@@ -158,3 +158,33 @@ R2 remainder (property search, current-state duplicate responses, human-readable
 terminology, chain representation), R3 (approval-page states: pending/approved/rejected/expired/executed/
 identity-mismatch; bound-evidence display; canonical look), R4 (session invalidation, refresh-token retry,
 revocation, scoped approval discovery under a new session). Each appends an A/B entry here as it ships.
+
+---
+
+## COMBINED NATIVE ACCEPTANCE SEQUENCE (prepared 2026-12-01 — ready for the founder to run)
+
+Everything below is **live on the stable staging alias** (`salesprogressor-git-staging-…vercel.app`, healthz `e9020f9a`). Reconnect the staging connector as **Emily (Hartwell Partners)** to pick up the current **39-tool** surface before starting. Each batch says what to do natively and what I will independently DB-verify afterwards. **I do not approve/execute your approvals; I do not alter the 3 Dedup Lane fixture.** If an approval expires, generate a fresh one through Claude.
+
+**Independently pre-verified (no native action needed), so you can trust the foundations:** the milestone decision mechanism (execution-tested on the real schema + cost-validated: 1 INSERT/transition, no-op suppression, evidence/manual/portal/automated basis); the structural enforcement guard (repo-wide, green); R3 approval-page render (live-HTTP: staging banner + both-email evidence + approve-vs-execute); R4 (refresh **rotation + replay-revocation** against production flow.ts; cross-session discovery; 401 + WWW-Authenticate; revocation/suspension → 403 — all execution/live-verified).
+
+### Batch 1 — milestone decision history (NEW this release)
+In a fresh conversation: confirm a milestone on one of your sales (e.g. a straightforward step), then **reverse** it, then confirm it again. Ask Claude to show the decision history for that milestone.
+- **Expect:** a confirm → "confirmed (manual, by you)"; the reverse → "reversed"; the reconfirm → "confirmed" again — a clean 3-entry sequence, each with its actor/mechanism and precise timestamps; a *reconfirm with no change* adds nothing.
+- **If you confirm a step citing an inbound email** (correspondenceRef): the decision reads **evidence-backed** (not "manual"), naming the email.
+- *I verify afterwards:* the exact `EvidencePositionDecision` rows (positionKey `agency:<id>:<side>`+`milestone:<code>`, basisKind, actor, no duplicate on the no-op), and that no unintended notifications/comms fired.
+
+### Batch 2 — chain conflict resolution + retain-position (Slice C)
+On **3 Dedup Lane** (held searches-ordered contradiction): discover it in a fresh conversation, then either **apply** the correction (preview_chain_resolution → you approve in TSP → confirm_chain_resolution) **or**, on a *different* held conflict, **keep the current position** (preview_retain_position → approve → confirm_retain_position).
+- **Expect:** apply → position flips, evidence not duplicated, replay says "already applied"; retain → position **unchanged**, the contradiction dismissed, read-back labels it "a person's independently-approved decision to KEEP the current position".
+- *I verify afterwards:* the decision sequence (reapplication vs manual-affirmation), approval executed+consumed, no duplication on replay.
+
+### Batch 3 — R3 approval page (what you see when you approve)
+When you open any approval link above, confirm the page shows: a **STAGING** banner; an **Evidence** block naming the correspondence (for a chain resolution, BOTH the original and the correction with sender/subject/received date); and explicit wording that you are **approving** and Claude **executes** afterwards (separate steps).
+
+### Batch 4 — R4 cross-session discovery + revocation
+Open a **brand-new conversation** (new session) and ask Claude what approvals are pending — it should **discover** the one you left un-approved (scoped to you, across conversations). Optionally, disconnect/reconnect the connector and confirm access still resolves to your own sales only.
+
+### Batch 5 — read-back honesty spot-checks (Slices A/B, EC-10)
+Ask Claude to read a sale's evidence log and correspondence. Confirm it: describes an email as *"asserts …"* not *"confirmed …"*, and flags a recorded-but-held action as evidence-recorded-not-applied; distinguishes a chain-step change (chain history) from the sale activity feed; labels inbound email direction (from = external sender, to = your agency).
+
+**After your run, I will:** independently DB-verify every expected persisted state (decision rows, approval consumption, no duplicates/side-effects), reconcile any discrepancy, and report at the checkpoint. **Retained:** the MCP privacy & data-protection pre-production release gate (doc 25 §9a) — Phase 0 does not ship to production until that gate is cleared.
