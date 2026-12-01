@@ -81,3 +81,49 @@ For the dedicated TSP Professional Intelligence workstream: property value ≠ p
 - **Targeted native retests genuinely required:** only one — once the connection-bound-approval change lands on staging, re-run the Batch-4 revoke→reconnect flow to confirm the previously-approved action now requires fresh approval (and that ordinary refresh preserves approvals). Nothing else needs re-testing.
 
 **Phase 0 foundation status: COMPLETE and production-quality for the MCP-scoped surface, pending the open release gates above (GDPR/DP gate chief among them).** Ready to proceed to operational capability expansion (Phase 1) once those gates are cleared; the two approved-in-principle changes (connection-bound approvals, refresh-retry) can land on staging under their stated approval boundaries without blocking Phase 1 planning.
+
+---
+
+## Phase 0 closure addendum (2026-12-01) — connection-bound approvals implemented; refresh-retry analysed
+
+### A. Connection-bound approvals — IMPLEMENTED (staging only, commit `3f8b4a05`)
+
+Additive, approved, staging-only. Production migration NOT performed.
+
+- **Schema:** `McpApproval.grant_id` (nullable) + `mcp_approval_grant_idx`. Applied to staging by a surgical idempotent `ALTER TABLE … ADD COLUMN IF NOT EXISTS` + `CREATE INDEX IF NOT EXISTS` (not a broad `db push`), so only the additive change landed. The Prisma model and the `mcp-persistence.ts` fallback DDL both carry it.
+- **Binding:** the request's grant flows request → `McpActor.grantId` (`app/api/mcp/route.ts` → `in-app.ts`) → `createPersistentApproval` (stamped on INSERT). The synthetic/express path has no grant → `NULL` (legacy).
+- **Execution:** `consumeAndExecute` + `consumeApprovalOnTx` enforce `executingGrantId === approval.grant_id` (when non-null) via `checkGrant`, so a **reconnection cannot execute a previous connection's approval**. All prior actor / tenant / payload / authority-state / expiry validation is retained.
+- **Revocation sweep:** `revokeConnection` / `revokeAllForUser` / refresh-replay revocation expire that connection's outstanding (`proposed`/`approved`) approvals **in the same transaction** as the grant revoke; `executed`/`rejected` records are preserved. **Ordinary refresh rotation keeps the same `grantId` and does NOT sweep**, so legitimate approvals survive refresh.
+- **Concurrency:** revoke and execute serialise on the `McpApproval` row (execute `SELECT … FOR UPDATE`; revoke `UPDATE … WHERE status IN ('proposed','approved')`) with consistent lock ordering — exactly one outcome (`executed` XOR `expired`), no double, no bypass.
+- **Legacy treatment:** the outstanding `grant_id`-NULL approvals were swept to `expired` on staging — **17 rows** (records intact; 28 `executed` + 3 `rejected` untouched). The two previously-approved-but-unexecuted acceptance approvals (`f6f3eaed` on 22 Elm Grove, `0c092d3f` on 22 Elm Rise) are now `expired` with their rows preserved; no decision history touched.
+
+**Verified:** `mcp:persist-verify` gains a connection-bound block — same-connection executes; reconnection refused; admin revocation + replay-detection revocation expire outstanding approvals; an un-revoked connection's approval stays approved (refresh-safe); `revoke-all` expires the user's approvals; the legacy sweep expires `grant_id`-NULL; concurrent revoke+execute yields exactly one outcome — **ALL PERSISTENCE CHECKS PASSED**. `mcp:corr-action-verify` green; jest mcp+milestones **112/112**; `tsc` clean.
+
+### B. Refresh retry after a lost response — ANALYSED → retain strict replay, DEFERRED
+
+**Scenario:** client refreshes with token T (gen n); server rotates to T′ (gen n+1); the response carrying T′ is lost; the legitimate client retries with T.
+
+**Why a previous-token hash ALONE is not safe (your question):** the server cannot distinguish the legitimate client from an attacker who stole T — both present the **identical bearer token** T, and a bearer token is a pure capability (possession = authorisation). Within any grace window, a thief presenting the stolen T would **also** receive the live successor T′, obtaining valid non-revoked credentials; worse, the thief and the client would both then hold T′ — a silently forked, undetectable session. A previous-token hash proves only "this was a valid prior token", never "this is the same client that legitimately rotated it" — exactly the property a safe retry needs and a hash cannot provide.
+
+**What would make it safe:** proof-of-possession binding the token to a client-held secret the thief lacks — RFC 9449 **DPoP** (the client signs each refresh with a private key; the server verifies against the key bound to the connection) or RFC 8705 **mTLS-bound** tokens. Then a stolen bearer token alone is useless and a grace retry is safe (the thief cannot produce the signature). This requires: (a) the MCP client supports DPoP/mTLS (not guaranteed for third-party clients), (b) storing the client's public key / cert thumbprint per connection (additional sensitive material + key management), (c) a signature check on every refresh (new crypto path) — i.e. additional sensitive storage + a material token-security-model change.
+
+**Decision (per your instruction):** because the mechanism cannot safely distinguish a legitimate retry from a stolen-token replay without proof-of-possession infrastructure — and you directed me not to introduce recoverable token storage, weaken replay protection, or implement an insecure grace window — I **retain the existing STRICT replay behaviour** (a rotated-out refresh token presented again revokes the connection) and classify the safe-retry improvement as **DEFERRED**, contingent on a future decision to adopt DPoP/mTLS-bound tokens. This does not block Phase 0: a lost refresh response is rare and fully recoverable by re-authentication (the client re-runs the OAuth flow), and strict is the secure default.
+
+### C. Targeted native acceptance sequence (run after this deploy verifies)
+
+As Emily on the stable staging endpoint (confirm `get_connection_info` shows the new commit + "Staging"). The legacy sweep expired the old approvals, so use fresh actions on a **non-fixture** sale (e.g. 22 Elm Rise is fine to confirm→reverse freely; do not touch the chrono chain or 22 Elm Grove).
+
+1. **Refresh preserves approvals.** Generate a milestone approval, approve it in TSP, leave it a few minutes so the connection refreshes its token, then execute → **succeeds** (refresh did not invalidate it).
+2. **Admin revocation invalidates; reconnection requires fresh approval.** Generate + approve a new milestone approval (do NOT execute). Revoke your connection in the admin panel. Reconnect. (a) Ask to execute the previous approval → **refused** (expired / belongs to a different connection); (b) `list_pending_approvals` no longer offers it; (c) generate a **fresh** approval, approve, execute → **succeeds**.
+
+Everything else you listed — replay-detection revocation, concurrent revoke+execute, legacy treatment, cross-tenant/cross-connection isolation, deactivation/agency-removal/suspension 403/503 — is covered by the automated suites (`mcp:persist-verify`, `mcp:auth-verify`) and does not need a native pass.
+
+### D. Final Phase 0 status
+
+**MCP-scoped foundation: COMPLETE** (all authorised fixes shipped + verified on staging; connection-bound approvals live on staging). **Remaining production release gates (explicitly tracked, unchanged):**
+1. **External-AI data-protection / GDPR gate** — contractual, processing, retention, transfer, customer-authorisation — **OPEN; no live Boardwalk data exposure authorised.**
+2. **Wider Law 7 access-scope finding** (`request-survey-recommendation.ts`, non-MCP portal-token boundary).
+3. **Non-production ordinary-email interception** backlog (`docs/active/TODO.md`).
+4. The **connection-bound-approval PRODUCTION migration** (staging done; prod is a separate authored `migrate deploy` gate) and the **DPoP/mTLS refresh-retry** mechanism (deferred, needs approval).
+
+Phase 0 is ready to be formally closed once the single targeted native sequence (C) passes. No production deploy, live Boardwalk access, or Phase 1 implementation performed.
