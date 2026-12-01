@@ -1,19 +1,17 @@
 "use client";
 
-// Analytics onboarding empty state (agency users, no files yet). Mirrors the
-// Completions / To-Do / Updates / All Files empty states: a rising-chart hero
-// with the "Add your first sale" CTA, three info cards on what Analytics gives
-// you, and a "View demo analytics" card.
+// Analytics onboarding empty state. Shares the /agent/* empty-state scaffold
+// (components/agent/empty-state/EmptyState.tsx): a stone-curve hero with the
+// "Add your first sale" CTA, three info cards, and a bespoke chart ghost.
 //
 // The demo-analytics card is BUILT BUT HIDDEN behind SHOW_DEMO_ANALYTICS: the
-// demo files populate the pipeline, but "View demo analytics" should stand up
-// the demo and land on Analytics-with-data (not a file), which is separate work.
-// See docs/active/TODO.md.
+// demo files populate the pipeline, but "View demo analytics" should stand up the
+// demo and land on Analytics-with-data (not a file), which is separate work. The
+// seam (useDemoExplore) is kept live. See docs/active/TODO.md.
 
 import Link from "next/link";
 import { Plus, Timer, TrendUp, Funnel, Eye } from "@phosphor-icons/react";
-import { SetupCard } from "@/components/agent/SetupCard";
-import { HeroArt } from "@/components/agent/HeroArt";
+import { EmptyStateLayout, EmptyStateHero, EmptyStateCard } from "@/components/agent/empty-state/EmptyState";
 import { useDemoExplore } from "@/components/transactions-v2/useDemoExplore";
 
 const SHOW_DEMO_ANALYTICS = false;
@@ -27,72 +25,41 @@ export function AnalyticsEmptyState({ audience = "agency", hasClients = false }:
   const progNeedsSale = isProg && hasClients;
   const ctaHref = !isProg || progNeedsSale ? "/agent/transactions/new" : "/agent/clients";
   const ctaLabel = !isProg ? "Add your first sale" : progNeedsSale ? "Add a sale" : "Add your first client";
+  const title = isProg ? "See what's really happening across your sales" : "See what's really happening in your agency";
+  const subtext = !isProg
+    ? "Add your sales and TSP will turn exchanges, delays and fees into insights you can act on."
+    : progNeedsSale
+      ? "Start progressing your clients' sales and TSP will turn exchanges, delays and fees into insights you can act on."
+      : "Add your first client and start progressing their sales to build a clearer picture of exchanges, delays and fees.";
 
   return (
-    <div className="agent-bloom-stagger agent-canon-cta" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      {/* Hero */}
-      <div
-        style={{
-          position: "relative", overflow: "hidden",
-          borderRadius: "var(--agent-radius-xl)", minHeight: 240, padding: "30px 32px",
-          border: "1px solid var(--agent-border-subtle)",
-          background: "linear-gradient(100deg, rgba(var(--agent-coral-rgb),0.14), rgba(var(--agent-coral-rgb),0.05) 52%, transparent 78%)",
-        }}
-      >
-        <HeroArt light="/analytics-hero.png" dark="/analytics-hero-dark.png" maxWidth="50%" maskStart="38%" />
-        <div style={{ position: "relative", maxWidth: 460 }}>
-          <p style={{ margin: "0 0 8px", fontSize: 28, fontWeight: 600, color: "var(--agent-text-primary)", letterSpacing: "var(--agent-tracking-tight)", lineHeight: 1.15 }}>
-            {isProg ? "See what's really happening across your sales" : "See what's really happening in your agency"}
-          </p>
-          <p style={{ margin: "0 0 22px", fontSize: 14, color: "var(--agent-text-secondary)", lineHeight: 1.6, maxWidth: 380 }}>
-            {!isProg
-              ? "Add your sales and TSP will turn exchanges, delays and fees into insights you can act on."
-              : progNeedsSale
-                ? "Start progressing your clients' sales and TSP will turn exchanges, delays and fees into insights you can act on."
-                : "Add your first client and start progressing their sales to build a clearer picture of exchanges, delays and fees."}
-          </p>
-          <Link
-            href={ctaHref}
-            className="agent-btn agent-btn-primary agent-btn-md"
-            style={{ textDecoration: "none", width: "fit-content" }}
-          >
-            <Plus size={16} weight="bold" />
-            {ctaLabel}
-          </Link>
-        </div>
-      </div>
-
-      {/* What Analytics gives you */}
-      <div className="setup-cards-3">
-        <SetupCard
-          glassId="empty-analytics-solicitors"
-          label="Analytics empty · Solicitor speed"
-          tint="coral"
-          icon={<Timer size={22} weight="regular" />}
-          title="See which solicitors move fastest"
-          desc="Compare firms by how long their sales take to reach exchange."
-        />
-        <SetupCard
-          glassId="empty-analytics-commission"
-          label="Analytics empty · Commission"
-          tint="green"
-          icon={<TrendUp size={22} weight="regular" />}
-          title="Forecast your commission"
-          desc="See expected fees alongside commission already secured at exchange."
-        />
-        <SetupCard
-          glassId="empty-analytics-conversion"
-          label="Analytics empty · Conversion"
-          tint="blue"
-          icon={<Funnel size={22} weight="regular" />}
-          title="Measure your conversion"
-          desc="Track how many agreed sales reach exchange and how long they take to get there."
-        />
-      </div>
+    <>
+      <EmptyStateLayout
+        ghost="analytics"
+        hero={
+          <EmptyStateHero
+            title={title}
+            subtext={subtext}
+            cta={
+              <Link href={ctaHref} className="agent-btn agent-btn-primary agent-btn-md" style={{ textDecoration: "none" }}>
+                <Plus size={16} weight="bold" />
+                {ctaLabel}
+              </Link>
+            }
+          />
+        }
+        aside={
+          <>
+            <EmptyStateCard tint="coral" icon={<Timer weight="regular" />} title="See which solicitors move fastest" desc="Compare firms by how long their sales take to reach exchange." />
+            <EmptyStateCard tint="green" icon={<TrendUp weight="regular" />} title="Forecast your commission" desc="See expected fees alongside commission already secured at exchange." />
+            <EmptyStateCard tint="blue" icon={<Funnel weight="regular" />} title="Measure your conversion" desc="Track how many agreed sales reach exchange and how long they take to get there." />
+          </>
+        }
+      />
 
       {/* View demo analytics — built, hidden until it lands on Analytics-with-data. */}
       {SHOW_DEMO_ANALYTICS && (
-        <div className="agent-glass" style={{ padding: "16px 20px", borderRadius: "var(--agent-radius-lg)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
+        <div className="agent-glass" style={{ marginTop: 20, padding: "16px 20px", borderRadius: "var(--agent-radius-lg)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
             <span style={{ width: 40, height: 40, borderRadius: "50%", background: "rgba(var(--agent-coral-rgb),0.12)", color: "var(--agent-coral-deep)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
               <Eye size={20} weight="regular" />
@@ -125,6 +92,6 @@ export function AnalyticsEmptyState({ audience = "agency", hasClients = false }:
       )}
 
       {node}
-    </div>
+    </>
   );
 }

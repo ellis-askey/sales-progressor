@@ -1,73 +1,30 @@
 import { ListBullets, Clock } from "@phosphor-icons/react/dist/ssr";
-import { SetupCard } from "@/components/agent/SetupCard";
-import { HeroArt } from "@/components/agent/HeroArt";
+import { EmptyStateLayout, EmptyStateHero, EmptyStateCard } from "@/components/agent/empty-state/EmptyState";
 
 // Enquiries empty state — two framings, chosen by whether the user has ever had
-// a sale. With sales (none currently at the enquiries stage) it's the green "all
-// clear" resting state. Before the first sale it's a first-sale framing instead,
-// so a brand-new account isn't told it has "cleared" something it never had.
-// (Progression-business owners / internal staff reach this before any sale,
-// since their nav isn't gated on self-managed files the way agency users' is.)
-// Mirrors the Comms / To-Do / Completions empty states. Info-only: there's no
-// user action that creates an enquiry, so the cards carry no CTA.
+// a sale. With sales (none currently at the enquiries stage) it's the "all clear"
+// resting state. Before the first sale it's a first-sale framing instead, so a
+// brand-new account isn't told it has "cleared" something it never had.
+// (Progression-business owners / internal staff reach this before any sale, since
+// their nav isn't gated on self-managed files the way agency users' is.) Info-only:
+// there's no user action that creates an enquiry, so the hero carries no CTA.
+// Shares the /agent/* empty-state scaffold (components/agent/empty-state/EmptyState.tsx).
 export function EnquiriesEmptyState({ hasSales = true }: { hasSales?: boolean }) {
-  return (
-    <div className="agent-bloom-stagger" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      {/* Hero */}
-      <div
-        style={{
-          position: "relative", overflow: "hidden",
-          borderRadius: "var(--agent-radius-xl)", minHeight: 210, padding: "28px 30px",
-          border: "1px solid var(--agent-border-subtle)",
-          background: "linear-gradient(100deg, rgba(var(--agent-coral-rgb),0.14), rgba(var(--agent-coral-rgb),0.05) 52%, transparent 78%)",
-        }}
-      >
-        <HeroArt light="/enquiries-hero.png" dark="/enquiries-hero-dark.png" maxWidth="46%" maskStart="42%" />
-        <div style={{ position: "relative", maxWidth: 480 }}>
-          {hasSales ? (
-            <>
-              <p style={{ margin: "0 0 8px", fontSize: "var(--agent-text-h2)", fontWeight: 600, color: "var(--agent-text-primary)", letterSpacing: "var(--agent-tracking-tight)" }}>
-                No enquiries need your attention
-              </p>
-              <p style={{ margin: 0, fontSize: 13.5, color: "var(--agent-text-secondary)", lineHeight: 1.6, maxWidth: 400 }}>
-                When enquiries need chasing or reviewing, they'll appear here.
-              </p>
-            </>
-          ) : (
-            <>
-              <p style={{ margin: "0 0 8px", fontSize: "var(--agent-text-h2)", fontWeight: 600, color: "var(--agent-text-primary)", letterSpacing: "var(--agent-tracking-tight)" }}>
-                Enquiries will appear here
-              </p>
-              <p style={{ margin: 0, fontSize: 13.5, color: "var(--agent-text-secondary)", lineHeight: 1.6, maxWidth: 400 }}>
-                Once a sale reaches the enquiries stage, we'll show you anything that needs chasing or reviewing.
-              </p>
-            </>
-          )}
-        </div>
-      </div>
+  const title = hasSales ? "No enquiries need your attention" : "Enquiries will appear here";
+  const subtext = hasSales
+    ? "When enquiries need chasing or reviewing, they'll appear here."
+    : "Once a sale reaches the enquiries stage, we'll show you anything that needs chasing or reviewing.";
 
-      {/* How it works */}
-      <div>
-        <p className="agent-eyebrow" style={{ marginBottom: 12 }}>How it works</p>
-        <div className="setup-cards-2">
-          <SetupCard
-            glassId="empty-enquiries-overview"
-            label="Enquiries empty · One place"
-            icon={<ListBullets size={20} weight="regular" />}
-            tint="coral"
-            title="Everything in one place"
-            desc="See which sales have outstanding enquiries, who's responsible and how long they've been waiting."
-          />
-          <SetupCard
-            glassId="empty-enquiries-chasing"
-            label="Enquiries empty · Needs chasing"
-            icon={<Clock size={20} weight="regular" />}
-            tint="blue"
-            title="Know what needs chasing"
-            desc="See where replies are outstanding and what needs following up."
-          />
-        </div>
-      </div>
-    </div>
+  return (
+    <EmptyStateLayout
+      ghost="enquiries"
+      hero={<EmptyStateHero title={title} subtext={subtext} />}
+      aside={
+        <>
+          <EmptyStateCard tint="coral" icon={<ListBullets weight="regular" />} title="Everything in one place" desc="See which sales have outstanding enquiries, who's responsible and how long they've been waiting." />
+          <EmptyStateCard tint="blue" icon={<Clock weight="regular" />} title="Know what needs chasing" desc="See where replies are outstanding and what needs following up." />
+        </>
+      }
+    />
   );
 }

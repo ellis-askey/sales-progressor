@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { ClockCountdown, Plus, ListChecks } from "@phosphor-icons/react/dist/ssr";
-import { SetupCard } from "@/components/agent/SetupCard";
-import { HeroArt } from "@/components/agent/HeroArt";
+import { ClockCountdown, Plus, ListChecks, UserCircle, Buildings, UsersThree, Handshake } from "@phosphor-icons/react/dist/ssr";
+import { EmptyStateLayout, EmptyStateHero, EmptyStateCard } from "@/components/agent/empty-state/EmptyState";
 import { requireSession } from "@/lib/session";
 import { hasAdminPowers } from "@/lib/agent-session";
 import { getAgentCompletions, getAgentCompletedFiles, getCompletionsMomentum, resolveAgentVisibility, resolveInternalVisibility } from "@/lib/services/agent";
@@ -266,100 +265,35 @@ export default async function AgentCompletionsPage() {
 
         {/* Empty state — brand-new agency users get the onboarding layout. */}
         {files.length === 0 && isBrandNew && (
-          <>
-            {/* Hero — matches the other empty states (gradient + HeroArt; the
-                generic backdrop takes over < 1000px via HeroArt). */}
-            <div
-              className="agent-canon-cta"
-              style={{
-                position: "relative", overflow: "hidden",
-                borderRadius: "var(--agent-radius-xl)", minHeight: 210, padding: "28px 30px",
-                border: "1px solid var(--agent-border-subtle)",
-                background: "linear-gradient(100deg, rgba(var(--agent-coral-rgb),0.14), rgba(var(--agent-coral-rgb),0.05) 52%, transparent 78%)",
-              }}
-            >
-              <HeroArt light="/completions-hero.png" dark="/completions-hero-dark.png" maxWidth="46%" maskStart="42%" />
-              <div style={{ position: "relative", maxWidth: 480 }}>
-                <p style={{ margin: "0 0 8px", fontSize: "var(--agent-text-h2)", fontWeight: 600, color: "var(--agent-text-primary)", letterSpacing: "var(--agent-tracking-tight)" }}>
-                  No completions yet
-                </p>
-                <p style={{ margin: "0 0 20px", fontSize: 13.5, color: "var(--agent-text-secondary)", lineHeight: 1.6, maxWidth: 430 }}>
-                  {isBusinessOwner
-                    ? "Once your clients' sales exchange, they'll appear here so you can track them through to completion."
-                    : "Once a sale exchanges, it'll appear here so you can track it through to completion."}
-                </p>
-                <Link href={!isBusinessOwner || ownerNeedsSale ? "/agent/transactions/new" : "/agent/clients"} className="agent-btn agent-btn-primary agent-btn-md" style={{ textDecoration: "none", display: "inline-flex", width: "fit-content" }}>
-                  <Plus size={16} weight="bold" />
-                  {!isBusinessOwner ? "Add your first sale" : ownerNeedsSale ? "Add a sale" : "Add your first client"}
-                </Link>
-              </div>
-            </div>
-
-            {/* While you're getting set up */}
-            <div>
-              <p className="agent-eyebrow" style={{ marginBottom: 12 }}>While you&apos;re getting set up</p>
-              {isBusinessOwner ? (
-                <div className="setup-cards-2">
-                  <SetupCard
-                    glassId="empty-completions-add-clients"
-                    label="Completions empty · Add clients"
-                    iconSrc="/setup-agency.png"
-                    tint="coral"
-                    title="Add your clients"
-                    desc="Add the estate agents you work with. Each gets their own login and access to their sales."
-                    cta="Add a client"
-                    href="/agent/clients"
-                  />
-                  <SetupCard
-                    glassId="empty-completions-profile-prog"
-                    label="Completions empty · Complete profile"
-                    iconSrc="/setup-profile.png"
-                    tint="blue"
-                    title="Complete your profile"
-                    desc="Add your contact details and photo so buyers and sellers know who they're dealing with."
-                    cta="Set up profile"
-                    href="/agent/settings/profile"
-                  />
-                </div>
-              ) : (
-              <div className="setup-cards-3">
-                <SetupCard
-                  glassId="empty-completions-profile"
-                  label="Completions empty · Complete profile"
-                  iconSrc="/setup-profile.png"
-                  tint="coral"
-                  title="Complete your profile"
-                  desc="Add your contact details and photo so clients know who they're dealing with."
-                  cta="Set up profile"
-                  href="/agent/account/profile"
-                />
-                <SetupCard
-                  glassId="empty-completions-agency"
-                  label="Completions empty · Set up agency"
-                  iconSrc="/setup-agency.png"
-                  tint="blue"
-                  title="Set up your agency"
-                  desc="Add your branding and contact details to personalise the client experience."
-                  cta="Set up branding"
-                  href="/agent/account/profile"
-                />
-                <SetupCard
-                  glassId="empty-completions-invite"
-                  label="Completions empty · Invite team"
-                  iconSrc="/setup-invite.png"
-                  tint="green"
-                  title="Invite your team"
-                  desc="Give your negotiators access so they're ready when your first sales come in."
-                  cta="Invite team"
-                  href="/agent/account/team"
-                />
-              </div>
-              )}
-            </div>
-
-            {/* Bottom guide card — built, hidden until its "View all steps" modal
-                exists (docs/active/TODO.md). Flip SHOW_SETUP_GUIDE to reveal. */}
-            {SHOW_SETUP_GUIDE && (
+          <EmptyStateLayout
+            ghost="completions"
+            hero={
+              <EmptyStateHero
+                title="No completions yet"
+                subtext={isBusinessOwner
+                  ? "Once your clients' sales exchange, they'll appear here so you can track them through to completion."
+                  : "Once a sale exchanges, it'll appear here so you can track it through to completion."}
+                cta={
+                  <Link href={!isBusinessOwner || ownerNeedsSale ? "/agent/transactions/new" : "/agent/clients"} className="agent-btn agent-btn-primary agent-btn-md" style={{ textDecoration: "none" }}>
+                    <Plus size={16} weight="bold" />
+                    {!isBusinessOwner ? "Add your first sale" : ownerNeedsSale ? "Add a sale" : "Add your first client"}
+                  </Link>
+                }
+              />
+            }
+            aside={isBusinessOwner ? (
+              <>
+                <EmptyStateCard tint="coral" icon={<Handshake weight="regular" />} title="Add your clients" desc="Add the estate agents you work with. Each gets their own login and access to their sales." cta={<Link href="/agent/clients" className="agent-btn agent-btn-secondary agent-btn-sm">Add a client</Link>} />
+                <EmptyStateCard tint="blue" icon={<UserCircle weight="regular" />} title="Complete your profile" desc="Add your contact details and photo so buyers and sellers know who they're dealing with." cta={<Link href="/agent/settings/profile" className="agent-btn agent-btn-secondary agent-btn-sm">Set up profile</Link>} />
+              </>
+            ) : (
+              <>
+                <EmptyStateCard tint="coral" icon={<UserCircle weight="regular" />} title="Complete your profile" desc="Add your contact details and photo so clients know who they're dealing with." cta={<Link href="/agent/account/profile" className="agent-btn agent-btn-secondary agent-btn-sm">Set up profile</Link>} />
+                <EmptyStateCard tint="blue" icon={<Buildings weight="regular" />} title="Set up your agency" desc="Add your branding and contact details to personalise the client experience." cta={<Link href="/agent/account/profile" className="agent-btn agent-btn-secondary agent-btn-sm">Set up branding</Link>} />
+                <EmptyStateCard tint="green" icon={<UsersThree weight="regular" />} title="Invite your team" desc="Give your negotiators access so they're ready when your first sales come in." cta={<Link href="/agent/account/team" className="agent-btn agent-btn-secondary agent-btn-sm">Invite team</Link>} />
+              </>
+            )}
+            footer={SHOW_SETUP_GUIDE && (
               <div className="agent-glass" style={{ padding: "18px 20px", borderRadius: "var(--agent-radius-lg)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
                   <span style={{ width: 40, height: 40, borderRadius: "50%", background: "rgba(var(--agent-coral-rgb), 0.12)", color: "var(--agent-coral-deep)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
@@ -377,7 +311,7 @@ export default async function AgentCompletionsPage() {
                 </button>
               </div>
             )}
-          </>
+          />
         )}
 
         {/* Empty state — has completed history, or internal staff: the simpler card.

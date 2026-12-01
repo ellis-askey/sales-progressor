@@ -1,119 +1,73 @@
 "use client";
 
-// Hub onboarding empty state (agency users, no sales yet). Mirrors the other
-// empty states: a glass-house hero with two CTAs (add a sale / explore the demo),
-// three "what happens next" info cards, and a "Continue setup" card that opens
-// the Getting-started checklist. Replaces the old welcome-card + inline checklist.
+// Hub onboarding empty state (agency users, no sales yet). Shares the /agent/*
+// empty-state scaffold (components/agent/empty-state/EmptyState.tsx): a stone-curve
+// hero with two CTAs (add a sale / explore the demo), three "what happens next"
+// info cards, and a "Finish setup" bar that opens the Getting-started checklist.
 
 import Link from "next/link";
 import { Plus, FolderOpen, ListChecks, UsersThree, UserCircle, ArrowRight } from "@phosphor-icons/react";
-import { SetupCard } from "@/components/agent/SetupCard";
 import { GlassCard } from "@/components/glass/GlassCard";
-import { HeroArt } from "@/components/agent/HeroArt";
 import { useDemoExplore } from "@/components/transactions-v2/useDemoExplore";
+import { EmptyStateLayout, EmptyStateHero, EmptyStateCard } from "@/components/agent/empty-state/EmptyState";
 
 export function HubEmptyState({ canCreateSale, progressorName = null }: { userId: string; canCreateSale: boolean; progressorName?: string | null }) {
   const { launch, node } = useDemoExplore();
 
   return (
-    <div className="agent-bloom-stagger agent-canon-cta" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      {/* Hero */}
-      <div
-        style={{
-          position: "relative", overflow: "hidden",
-          borderRadius: "var(--agent-radius-xl)", minHeight: 300, padding: "34px 36px",
-          border: "1px solid var(--agent-border-subtle)",
-          background: "linear-gradient(100deg, rgba(var(--agent-coral-rgb),0.14), rgba(var(--agent-coral-rgb),0.05) 50%, transparent 76%)",
-        }}
-      >
-        <HeroArt light="/hub-hero.png" dark="/hub-hero-dark.png" maxWidth="48%" maskStart="40%" />
-        <div style={{ position: "relative", maxWidth: 520 }}>
-          <p style={{ margin: "0 0 10px", fontSize: 28, fontWeight: 600, color: "var(--agent-text-primary)", letterSpacing: "var(--agent-tracking-tight)", lineHeight: 1.15 }}>
-            Your pipeline starts with one sale
-          </p>
-          <p style={{ margin: "0 0 24px", fontSize: 14.5, color: "var(--agent-text-secondary)", lineHeight: 1.6, maxWidth: 440 }}>
-            {progressorName
-              ? `Add your first sale and we'll track its progress alongside ${progressorName}, highlighting what's outstanding and what needs attention.`
-              : "Add your first sale and we'll start tracking its progress, what's outstanding and what needs your attention."}
-          </p>
-          <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-            {canCreateSale && (
-              <Link
-                href="/agent/transactions/new"
-                className="agent-btn agent-btn-primary agent-btn-md"
-                style={{ textDecoration: "none" }}
-              >
-                <Plus size={16} weight="bold" />
-                Add your first sale
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={() => launch()}
-              className="agent-btn agent-btn-secondary agent-btn-md"
-              style={{ gap: 8 }}
-            >
-              Explore a demo sale
+    <>
+      <EmptyStateLayout
+        ghost="hub"
+        hero={
+          <EmptyStateHero
+            title="Your pipeline starts with one sale"
+            subtext={
+              progressorName
+                ? `Add your first sale and we'll track its progress alongside ${progressorName}, highlighting what's outstanding and what needs attention.`
+                : "Add your first sale and we'll start tracking its progress, what's outstanding and what needs your attention."
+            }
+            cta={
+              <>
+                {canCreateSale && (
+                  <Link href="/agent/transactions/new" className="agent-btn agent-btn-primary agent-btn-md" style={{ textDecoration: "none" }}>
+                    <Plus size={16} weight="bold" />
+                    Add your first sale
+                  </Link>
+                )}
+                <button type="button" onClick={() => launch()} className="agent-btn agent-btn-secondary agent-btn-md" style={{ gap: 8 }}>
+                  Explore a demo sale
+                  <ArrowRight size={15} weight="bold" className="agent-arrow-i" />
+                </button>
+              </>
+            }
+          />
+        }
+        aside={
+          <>
+            <EmptyStateCard tint="coral" icon={<FolderOpen weight="regular" />} title="Everything in one place" desc="Keep buyers, sellers, solicitors, milestones and documents together on each sale." />
+            <EmptyStateCard tint="blue" icon={<ListChecks weight="regular" />} title="Know what needs attention" desc="See what's outstanding, what needs chasing and which sales are falling behind." />
+            <EmptyStateCard tint="green" icon={<UsersThree weight="regular" />} title="Keep everyone in the picture" desc="Give clients live progress updates, with solicitor replies and activity saved to the file." />
+          </>
+        }
+        footer={
+          <GlassCard glassId="empty-hub-finish" label="Hub empty · Finish setup" style={{ padding: "16px 20px", borderRadius: "var(--agent-radius-lg)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+              <span style={{ color: "var(--agent-coral-deep)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                <UserCircle size={20} weight="regular" />
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <p style={{ margin: "0 0 2px", fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)" }}>Finish setting up your workspace</p>
+                <p style={{ margin: 0, fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>{progressorName ? "Add your details, personalise your branding and invite your team." : "Add your details, personalise your agency and invite your team."}</p>
+              </div>
+            </div>
+            <button type="button" onClick={() => window.dispatchEvent(new Event("sp_open_checklist"))} className="agent-btn agent-btn-primary agent-btn-sm" style={{ flexShrink: 0, gap: 8 }}>
+              Continue setup
               <ArrowRight size={15} weight="bold" className="agent-arrow-i" />
             </button>
-          </div>
-        </div>
-      </div>
-
-      {/* What happens next */}
-      <div>
-        <p className="agent-eyebrow" style={{ marginBottom: 12 }}>What happens next</p>
-        <div className="setup-cards-3">
-          <SetupCard
-            glassId="empty-hub-place"
-            label="Hub empty · One place"
-            tint="coral"
-            icon={<FolderOpen size={20} weight="regular" />}
-            title="Everything in one place"
-            desc="Keep buyers, sellers, solicitors, milestones and documents together on each sale."
-          />
-          <SetupCard
-            glassId="empty-hub-attention"
-            label="Hub empty · Needs attention"
-            tint="blue"
-            icon={<ListChecks size={20} weight="regular" />}
-            title="Know what needs attention"
-            desc="See what's outstanding, what needs chasing and which sales are falling behind."
-          />
-          <SetupCard
-            glassId="empty-hub-picture"
-            label="Hub empty · In the picture"
-            tint="green"
-            icon={<UsersThree size={20} weight="regular" />}
-            title="Keep everyone in the picture"
-            desc="Give clients live progress updates, with solicitor replies and activity saved to the file."
-          />
-        </div>
-      </div>
-
-      {/* Finish setting up your workspace — opens the Getting-started checklist */}
-      <GlassCard glassId="empty-hub-finish" label="Hub empty · Finish setup" style={{ padding: "16px 20px", borderRadius: "var(--agent-radius-lg)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
-          <span style={{ color: "var(--agent-coral-deep)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-            <UserCircle size={20} weight="regular" />
-          </span>
-          <div style={{ minWidth: 0 }}>
-            <p style={{ margin: "0 0 2px", fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)" }}>Finish setting up your workspace</p>
-            <p style={{ margin: 0, fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>{progressorName ? "Add your details, personalise your branding and invite your team." : "Add your details, personalise your agency and invite your team."}</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => window.dispatchEvent(new Event("sp_open_checklist"))}
-          className="agent-btn agent-btn-primary agent-btn-sm"
-          style={{ flexShrink: 0, gap: 8 }}
-        >
-          Continue setup
-          <ArrowRight size={15} weight="bold" className="agent-arrow-i" />
-        </button>
-      </GlassCard>
-
+          </GlassCard>
+        }
+      />
       {node}
-    </div>
+    </>
   );
 }

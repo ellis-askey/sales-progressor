@@ -1,8 +1,8 @@
 "use client";
 
-// Reminders (work-queue) onboarding empty state. Mirrors AllFilesEmptyState /
-// the Completions / To-Do / Updates heroes: a glass-house hero with the page's
-// hero art, a primary CTA, and three info cards on what the page gives you.
+// Reminders (work-queue) onboarding empty state. Shares the /agent/* empty-state
+// scaffold (components/agent/empty-state/EmptyState.tsx): a stone-curve hero, the
+// info cards in the right column, and a bespoke ghost. Design: /dev/empty-states-all.
 //
 // Only the EXTERNAL progression business reaches this: an agency agent is gated
 // out of Reminders until they have an active self-progressed sale
@@ -13,8 +13,7 @@
 
 import Link from "next/link";
 import { Plus, Bell, UsersThree, ShieldWarning } from "@phosphor-icons/react";
-import { SetupCard } from "@/components/agent/SetupCard";
-import { HeroArt } from "@/components/agent/HeroArt";
+import { EmptyStateLayout, EmptyStateHero, EmptyStateCard } from "@/components/agent/empty-state/EmptyState";
 
 export function RemindersEmptyState({ isOwner, hasClients, isAgency = false }: { isOwner: boolean; hasClients: boolean; isAgency?: boolean }) {
   // isAgency (critique #298): an agency user who doesn't progress its own files
@@ -36,64 +35,27 @@ export function RemindersEmptyState({ isOwner, hasClients, isAgency = false }: {
       : "Chases and follow-ups will appear here as your business's sales progress.";
 
   return (
-    <div className="agent-bloom-stagger agent-canon-cta" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      {/* Hero — matches the Enquiries / Completions empty-state hero treatment. */}
-      <div
-        style={{
-          position: "relative", overflow: "hidden",
-          borderRadius: "var(--agent-radius-xl)", minHeight: 210, padding: "28px 30px",
-          border: "1px solid var(--agent-border-subtle)",
-          background: "linear-gradient(100deg, rgba(var(--agent-coral-rgb),0.14), rgba(var(--agent-coral-rgb),0.05) 52%, transparent 78%)",
-        }}
-      >
-        <HeroArt light="/reminders-hero.png" dark="/reminders-hero-dark.png" maxWidth="46%" maskStart="42%" />
-        <div style={{ position: "relative", maxWidth: 480 }}>
-          <p style={{ margin: "0 0 8px", fontSize: "var(--agent-text-h2)", fontWeight: 600, color: "var(--agent-text-primary)", letterSpacing: "var(--agent-tracking-tight)" }}>
-            Your chases will appear here
-          </p>
-          <p style={{ margin: cta ? "0 0 20px" : 0, fontSize: 13.5, color: "var(--agent-text-secondary)", lineHeight: 1.6, maxWidth: 400 }}>
-            {subtext}
-          </p>
-          {cta && (
-            <Link
-              href={cta.href}
-              className="agent-btn agent-btn-primary agent-btn-md"
-              style={{ textDecoration: "none", width: "fit-content" }}
-            >
+    <EmptyStateLayout
+      ghost="reminders"
+      hero={
+        <EmptyStateHero
+          title="Your chases will appear here"
+          subtext={subtext}
+          cta={cta && (
+            <Link href={cta.href} className="agent-btn agent-btn-primary agent-btn-md" style={{ textDecoration: "none" }}>
               <Plus size={16} weight="bold" />
               {cta.label}
             </Link>
           )}
-        </div>
-      </div>
-
-      {/* What the Reminders page gives you */}
-      <div className="setup-cards-3">
-        <SetupCard
-          glassId="empty-reminders-chase"
-          label="Reminders empty · Auto chases"
-          tint="coral"
-          icon={<Bell size={20} weight="regular" />}
-          title="Chases surface automatically"
-          desc="See what needs chasing and when, as each sale progresses."
         />
-        <SetupCard
-          glassId="empty-reminders-who"
-          label="Reminders empty · Who to nudge"
-          tint="blue"
-          icon={<UsersThree size={20} weight="regular" />}
-          title="Know who to follow up with"
-          desc="Identify who's responsible for the next update, so you're chasing the right person."
-        />
-        <SetupCard
-          glassId="empty-reminders-cold"
-          label="Reminders empty · Nothing goes cold"
-          tint="green"
-          icon={<ShieldWarning size={20} weight="regular" />}
-          title="Keep every sale moving"
-          desc="See overdue and upcoming chases at a glance, so outstanding work doesn't get forgotten."
-        />
-      </div>
-    </div>
+      }
+      aside={
+        <>
+          <EmptyStateCard tint="coral" icon={<Bell weight="regular" />} title="Chases surface automatically" desc="See what needs chasing and when, as each sale progresses." />
+          <EmptyStateCard tint="blue" icon={<UsersThree weight="regular" />} title="Know who to follow up with" desc="Identify who's responsible for the next update, so you're chasing the right person." />
+          <EmptyStateCard tint="green" icon={<ShieldWarning weight="regular" />} title="Keep every sale moving" desc="See overdue and upcoming chases at a glance, so outstanding work doesn't get forgotten." />
+        </>
+      }
+    />
   );
 }
