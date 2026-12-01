@@ -143,7 +143,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
       if (!p) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
       const url = p.approvalRef ? approvalUrl(p.approvalRef) : null;
       const note = url
-        ? `${p.note}\n\nGive the user this secure approval link to review and approve in TSP (you cannot approve it yourself):\n${url}\nAfter they approve, call confirm_milestone with this approvalRef, or check_approval_status to see if they've approved.`
+        ? `${p.note}\n\nGive the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL). They review and approve it in TSP; you cannot approve it yourself:\n[Open for approval](${url})\nAfter they approve, call confirm_milestone with this approvalRef, or check_approval_status to see if they've approved.`
         : p.note;
       return out(note, { ...p, approvalUrl: url });
     },

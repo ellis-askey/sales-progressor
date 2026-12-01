@@ -40,6 +40,14 @@ Grandfathered scripts do **NOT** need individual entries in this registry. They 
 - **Deletion criteria:** delete when the production gateway replaces the synthetic servers + synthetic tokens.
 - **Justification:** these launch/mint/verify standalone MCP **processes** (stdio + HTTP transports) and a Claude-Desktop connector — not expressible as an app feature, admin action or jest test. The unit/isolation tests live in `__tests__/mcp/`; these scripts run the servers themselves. Synthetic-only; never touch real data; the servers refuse to run in production or against a real `DATABASE_URL`.
 
+### scripts/mcp-confirm-page-verify.ts
+
+- **Purpose:** Isolated regression + visual check for the MCP approval confirm page (`lib/mcp/http/confirm-page.ts`) after the canonical-auth-styling pass. Renders every approval state (pending milestone/email/chain-evidence, login/auth-required, approved, executed, rejected, expired, invalid, identity-mismatch, error) from SYNTHETIC fixtures (no DB, never a native fixture), asserts the presentation invariants (coral strip removed, no prominent brand eyebrow, provider-independent wording, canonical card radius/entrance/reduced-motion/dark-peer + reused auth background, action-as-heading, discreet identity, approve/reject clarity, approve-vs-execute distinction, live expiry countdown, canonical email sender/message/signature presentation, inspectable evidence, minimal terminal states, approved-does-not-imply-execution), then screenshots pending/approved/executed at desktop + mobile + narrow-embedded widths in light AND dark via Playwright (best-effort; the asserts never depend on a browser).
+- **Lifetime:** `ongoing` (until superseded)
+- **Author:** Connected Intelligence, 2026-12-01
+- **Deletion criteria:** delete when the confirm page gains a Playwright visual-regression spec in `e2e/`.
+- **Justification:** a dependency-free, DB-free render+assert of a server-rendered HTML page across all states + breakpoints + themes — not a jest unit test (it drives Playwright for the visual pass) and not an app feature.
+
 ### scripts/inventory/components.ts
 
 - **Purpose:** Walks `components/` and emits `docs/inventory/COMPONENTS.md` classifying each component as `canonical` / `to-extract` / `domain-specific` / `outlier-grandfathered` per the catalog.

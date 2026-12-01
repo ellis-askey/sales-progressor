@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { loadApproval, lifecycle, outcomePage, csrf, eq } from "@/lib/mcp/http/confirm-page";
+import { loadApproval, lifecycle, outcomePage, terminalOutcomePage, csrf, eq } from "@/lib/mcp/http/confirm-page";
 import { activatePersistentApproval, rejectPersistentApproval } from "@/lib/mcp/actions/persistence";
 
 export const runtime = "nodejs";
@@ -28,19 +28,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.redirect(login, { status: 302 });
   }
   if (!ref || !eq(token, csrf(session.user.id, ref))) {
-    return html(outcomePage("Security check failed. Please reopen the approval link.", false), 403);
+    return html(outcomePage("This link didn't check out. Reopen the approval from your conversation.", false, { heading: "Couldn't continue", tone: "negative" }), 403);
   }
   const a = await loadApproval(prisma, ref);
-  if (!a || lifecycle(a) !== "pending") return html(outcomePage("This action is no longer pending.", false));
+  if (!a || lifecycle(a) !== "pending") return html(outcomePage("This action has already been dealt with.", false, { heading: "No longer pending", tone: "neutral" }));
   if (a.actor_user_id !== session.user.id) {
-    return html(outcomePage("This approval was requested by a different user, so you can't action it.", false), 403);
+    return html(outcomePage("This request was made for a different account. Sign in as that person to review it.", false, { heading: "Different account", tone: "negative" }), 403);
   }
 
   const exec = async (sql: string, params: unknown[]) => (await prisma.$queryRawUnsafe(sql, ...params)) as Array<Record<string, unknown>>;
   if (decision === "approve") {
     const ok = await activatePersistentApproval(exec, ref, session.user.id);
-    return html(outcomePage(ok ? "Approved. Claude can now carry out this action." : "This action could not be approved (it may have expired).", ok));
+    return html(ok ? terminalOutcomePage("approved") : outcomePage("This action couldn't be approved. It may have expired.", false, { heading: "Couldn't approve", tone: "neutral" }));
   }
   const ok = await rejectPersistentApproval(exec, ref, session.user.id);
-  return html(outcomePage(ok ? "Rejected. Claude will not carry out this action." : "This action could not be rejected (it may have expired).", true));
+  return html(ok ? terminalOutcomePage("rejected") : outcomePage("This action couldn't be rejected. It may have expired.", false, { heading: "Couldn't reject", tone: "neutral" }));
 }

@@ -386,7 +386,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display);
       const url = approvalUrl(ref);
-      return out(`This resolves a held conflict on "${a.step}" using the correction from ${evidenceSourceName(corr)}, superseding the earlier message. It is NOT applied yet. Give the user this secure approval link to review and confirm in TSP (you cannot approve it yourself):\n${url ?? "(approval link unavailable)"}\nAfter they approve, call confirm_chain_resolution with this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url });
+      return out(`This resolves a held conflict on "${a.step}" using the correction from ${evidenceSourceName(corr)}, superseding the earlier message. It is NOT applied yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); they review and confirm it in TSP, you cannot approve it yourself:\n${url ? `[Open for approval](${url})` : "(approval link unavailable)"}\nAfter they approve, call confirm_chain_resolution with this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url });
     },
   );
 
@@ -485,7 +485,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display);
       const url = approvalUrl(ref);
-      return out(`This KEEPS the current position on "${a.step}" (${curLabel}) and dismisses the contradicting email from ${evidenceSourceName(corr)}. It is NOT applied yet, and nothing about the position changes. Give the user this secure approval link to review and confirm in TSP (you cannot approve it yourself):\n${url ?? "(approval link unavailable)"}\nAfter they approve, call confirm_retain_position with this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url });
+      return out(`This KEEPS the current position on "${a.step}" (${curLabel}) and dismisses the contradicting email from ${evidenceSourceName(corr)}. It is NOT applied yet, and nothing about the position changes. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); they review and confirm it in TSP, you cannot approve it yourself:\n${url ? `[Open for approval](${url})` : "(approval link unavailable)"}\nAfter they approve, call confirm_retain_position with this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url });
     },
   );
 

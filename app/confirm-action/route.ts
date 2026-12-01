@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { loadApproval, lifecycle, reviewPage, outcomePage } from "@/lib/mcp/http/confirm-page";
+import { loadApproval, lifecycle, reviewPage, terminalOutcomePage, invalidLinkPage } from "@/lib/mcp/http/confirm-page";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,9 +16,9 @@ const html = (body: string, status = 200) =>
 export async function GET(req: NextRequest) {
   const ref = new URL(req.url).searchParams.get("ref") ?? "";
   const a = ref ? await loadApproval(prisma, ref) : null;
-  if (!a) return html(outcomePage("This approval link is not valid.", false), 404);
+  if (!a) return html(invalidLinkPage(), 404);
   const state = lifecycle(a);
-  if (state !== "pending") return html(outcomePage(`This action has already been ${state === "approved" ? "approved" : state}.`, state === "approved"));
+  if (state !== "pending") return html(terminalOutcomePage(state));
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
     const login = new URL("/login", req.url);

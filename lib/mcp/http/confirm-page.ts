@@ -74,46 +74,96 @@ export function lifecycle(a: ApprovalRecord): "pending" | "approved" | "rejected
   return "expired";
 }
 
-// ── branded pages ────────────────────────────────────────────────────────────
+// ── presentation ─────────────────────────────────────────────────────────────
+// VISUAL-ONLY layer. It reuses the canonical TSP authentication design language (app/login:
+// the photo background + fade-in, the card entrance animation, card geometry/shadow, the
+// PageTitle heading type, the coral primary button, reduced-motion handling) applied to a
+// dependency-free server-rendered page. Branding is implicit (no logo/wordmark on the card);
+// the requested action is the heading. NONE of the approval semantics, routing, CSRF,
+// bound-actor or lifecycle logic below is changed by this layer.
 const CORAL = "#FF6B4A";
-function shell(title: string, inner: string): string {
-  return `<!doctype html><html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${esc(title)}</title>
+const CORAL_HOVER = "#E55B3D";
+
+// Canonical chrome shared by every state (pending / login / all terminal states), so the
+// whole approval experience is one visual system. `terminal` just trims the heading size for
+// the minimal outcome cards.
+function shell(title: string, inner: string, terminal = false): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/><title>${esc(title)}</title>
   <style>
-    :root{color-scheme:light}
-    body{font-family:-apple-system,system-ui,Segoe UI,sans-serif;background:#f3f4f6;margin:0;color:#111827;display:flex;min-height:100vh;align-items:flex-start;justify-content:center;padding:32px 16px}
-    .card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;max-width:560px;width:100%;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.08)}
-    .bar{height:4px;background:${CORAL}}
-    .pad{padding:26px 30px}
-    .brand{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#6b7280;margin:0 0 2px}
-    h1{font-size:20px;margin:0 0 6px}
-    p{color:#4b5563;font-size:14px;line-height:1.55;margin:0 0 14px}
-    .addr{font-size:13px;color:#6b7280;margin:0 0 18px}
-    .kv{border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;margin:0 0 16px}
-    .kv div{display:flex;gap:12px;padding:10px 14px;font-size:13px;border-top:1px solid #f0f1f3}
+    :root{color-scheme:light dark;
+      --ink:#2D1810;--muted:rgba(45,24,16,.58);--faint:rgba(45,24,16,.42);
+      --card:#fff;--card-border:rgba(23,23,30,.06);--card-shadow:0 18px 50px rgba(30,20,15,.10),0 4px 14px rgba(30,20,15,.05);
+      --hair:rgba(45,24,16,.10);--panel:rgba(45,24,16,.035);--coral:${CORAL};--coral-hover:${CORAL_HOVER};
+      --veil:radial-gradient(60% 55% at 50% 48%,rgba(255,255,255,.72) 0%,rgba(255,255,255,.20) 55%,rgba(255,255,255,0) 100%);
+      --bg-base:#fff;--danger:#C0392B}
+    @media (prefers-color-scheme:dark){:root{
+      --ink:#F4F1EE;--muted:rgba(244,241,238,.62);--faint:rgba(244,241,238,.42);
+      --card:#1b1b20;--card-border:rgba(255,255,255,.08);--card-shadow:0 22px 60px rgba(0,0,0,.55);
+      --hair:rgba(255,255,255,.10);--panel:rgba(255,255,255,.04);
+      --veil:radial-gradient(70% 60% at 50% 40%,rgba(44,38,52,.55) 0%,rgba(20,18,24,.82) 70%,rgba(14,12,18,.95) 100%);
+      --bg-base:#121016;--danger:#F2766A}}
+    *{box-sizing:border-box}html,body{margin:0}
+    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;background:var(--bg-base);color:var(--ink);min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:28px 16px;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+    .bg{position:fixed;inset:0;z-index:0;background:var(--bg-base) center/cover no-repeat}
+    @media (prefers-color-scheme:light){.bg{background-image:url(/auth-bg-desktop.png)}}
+    @media (prefers-color-scheme:light) and (max-width:1024px){.bg{background-image:url(/auth-bg-tablet.png)}}
+    @media (prefers-color-scheme:light) and (max-width:640px){.bg{background-image:url(/auth-bg-mobile.png)}}
+    .veil{position:fixed;inset:0;z-index:1;background:var(--veil)}
+    .wrap{position:relative;z-index:10;width:100%;max-width:440px}
+    .card{background:var(--card);border:1px solid var(--card-border);border-radius:18px;box-shadow:var(--card-shadow);padding:26px 28px}
+    @keyframes enter{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+    @keyframes bgfade{from{opacity:0}to{opacity:1}}
+    .enter{animation:enter 560ms cubic-bezier(.22,1,.36,1) both}
+    .bgenter{animation:bgfade 820ms ease both}
+    @media (prefers-reduced-motion:reduce){.enter,.bgenter{animation:none}}
+    h1{font-size:${terminal ? "22px" : "25px"};font-weight:600;color:var(--ink);letter-spacing:-.01em;line-height:1.18;margin:0}
+    .id{font-size:12px;color:var(--faint);margin:0 0 15px}
+    .addr{font-size:13px;color:var(--muted);margin:9px 0 0}
+    .lead{font-size:13px;color:var(--muted);line-height:1.55;margin:18px 0 7px}
+    .sub{font-size:13.5px;color:var(--muted);line-height:1.55;margin:9px 0 0}
+    .kv{border:1px solid var(--hair);border-radius:12px;overflow:hidden;margin:4px 0 0}
+    .kv div{display:flex;gap:12px;padding:11px 14px;font-size:13.5px;border-top:1px solid var(--hair)}
     .kv div:first-child{border-top:0}
-    .kv .k{color:#6b7280;flex:0 0 120px}
-    .kv .v{color:#111827;word-break:break-word}
-    .msg{white-space:pre-wrap;background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:14px;font-size:13px;line-height:1.6;margin:0 0 18px}
-    .lbl{font-size:12px;color:#6b7280;margin:0 0 6px}
-    label{display:block;font-size:12px;color:#6b7280;margin:12px 0 4px}
-    input{width:100%;box-sizing:border-box;border:1px solid #d1d5db;border-radius:10px;padding:11px 12px;font-size:14px}
-    .row{display:flex;gap:10px;margin-top:20px}
-    button{flex:1;border:0;border-radius:10px;padding:13px;font-size:14px;font-weight:600;cursor:pointer}
-    .approve{background:${CORAL};color:#fff}
-    .reject{background:#fff;color:#b91c1c;border:1px solid #e5b4b4}
-    .signin{background:${CORAL};color:#fff;width:100%}
-    .err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:8px;padding:9px 11px;font-size:13px;margin:0 0 10px}
-    .note{font-size:12px;color:#9ca3af;margin-top:16px}
-    .big{font-size:15px;font-weight:600;margin:0 0 6px}
-    .staging{background:#fef3c7;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 11px;font-size:12px;font-weight:600;margin:0 0 14px}
-    .ev{border:1px solid #e5e7eb;border-radius:12px;margin:0 0 16px;overflow:hidden}
-    .ev h2{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#6b7280;margin:0;padding:10px 14px;background:#f9fafb;border-bottom:1px solid #f0f1f3}
-    .ev .item{padding:10px 14px;font-size:13px;border-top:1px solid #f0f1f3}
-    .ev .item:first-of-type{border-top:0}
-    .ev .role{font-weight:600;color:#111827}
-    .ev .meta{color:#6b7280;font-size:12px;margin-top:2px}
-    .exec{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:8px;padding:9px 11px;font-size:12px;line-height:1.5;margin:0 0 4px}
-  </style></head><body><div class="card"><div class="bar"></div><div class="pad">${inner}</div></div></body></html>`;
+    .kv .k{color:var(--muted);flex:0 0 116px}
+    .kv .v{color:var(--ink);word-break:break-word}
+    .seclabel{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);margin:18px 0 6px}
+    .email{border:1px solid var(--hair);border-radius:12px;overflow:hidden;margin:4px 0 0}
+    .email .efrom{padding:10px 14px;border-bottom:1px solid var(--hair);font-size:12.5px;color:var(--muted)}
+    .email .efrom b{color:var(--ink);font-weight:600}
+    .email .ebody{padding:13px 15px;white-space:pre-wrap;font-size:13.5px;line-height:1.62;color:var(--ink)}
+    .msg{white-space:pre-wrap;background:var(--panel);border:1px solid var(--hair);border-radius:12px;padding:13px 15px;font-size:13.5px;line-height:1.6;color:var(--ink);margin:4px 0 0}
+    .ev{border:1px solid var(--hair);border-radius:12px;overflow:hidden;margin:4px 0 0}
+    .ev .item{padding:10px 14px;border-top:1px solid var(--hair)}
+    .ev .item:first-child{border-top:0}
+    .ev .role{font-size:13px;font-weight:600;color:var(--ink)}
+    .ev .meta{font-size:12px;color:var(--muted);margin-top:2px}
+    .exp{font-size:12.5px;color:var(--muted);margin:16px 0 0}
+    .exp .exp-v{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink)}
+    .exp.exp-soon .exp-v{color:var(--coral)}
+    .consent{font-size:12.5px;color:var(--muted);line-height:1.55;background:var(--panel);border:1px solid var(--hair);border-radius:12px;padding:12px 14px;margin:16px 0 0}
+    .consent b{color:var(--ink);font-weight:600}
+    .note{font-size:12px;color:var(--faint);line-height:1.5;margin:15px 0 0}
+    .staging{display:inline-block;font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--coral);border:1px solid var(--coral);border-radius:999px;padding:3px 10px;margin:0 0 14px}
+    form{margin:0}
+    label{display:block;font-size:12px;color:var(--muted);margin:14px 0 5px}
+    input{width:100%;border:1px solid var(--hair);border-radius:10px;padding:12px 13px;font-size:14px;background:var(--card);color:var(--ink);font-family:inherit}
+    input:focus{outline:2px solid var(--coral);outline-offset:1px;border-color:transparent}
+    .actions{display:flex;gap:10px;margin-top:22px}
+    .btn{flex:1;min-height:48px;border-radius:10px;font-size:14px;font-weight:600;font-family:inherit;cursor:pointer;border:1px solid transparent;transition:background .12s ease,color .12s ease,border-color .12s ease}
+    .btn-primary{background:var(--coral);color:#fff}
+    .btn-primary:hover{background:var(--coral-hover)}
+    .btn-ghost{background:transparent;color:var(--muted);border-color:var(--hair)}
+    .btn-ghost:hover{color:var(--ink);border-color:var(--muted)}
+    .err{background:color-mix(in srgb,var(--danger) 12%,transparent);border:1px solid color-mix(in srgb,var(--danger) 35%,transparent);color:var(--danger);border-radius:10px;padding:10px 12px;font-size:13px;margin:0 0 12px}
+    .state{display:flex;align-items:center;gap:11px}
+    .state .dot{width:24px;height:24px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;font-size:14px;font-weight:700;line-height:1}
+    .state-positive .dot{background:color-mix(in srgb,var(--coral) 16%,transparent);color:var(--coral)}
+    .state-neutral .dot{background:var(--panel);color:var(--muted)}
+    .state-negative .dot{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
+  </style></head><body>
+    <div class="bg bgenter" aria-hidden="true"></div><div class="veil" aria-hidden="true"></div>
+    <div class="wrap enter"><div class="card">${inner}</div></div>
+  </body></html>`;
 }
 
 // R3 (obs #10): identify a non-production (staging/preview) approval page so a reviewer never mistakes
@@ -124,62 +174,109 @@ function isStagingEnv(): boolean {
   const base = (process.env.MCP_PUBLIC_BASE_URL || process.env.NEXT_PUBLIC_BASE_URL || "").toLowerCase();
   return base.includes("staging") || base.includes("preview") || base.includes("localhost");
 }
-const stagingBanner = () => (isStagingEnv() ? `<div class="staging">STAGING — this is a test environment. Approving here affects staging data only.</div>` : "");
-function loginPage(ref: string, error?: string): string {
-  return shell("Sign in to approve", `
-    <p class="brand">The Sales Progressor</p>
-    <h1>Sign in to review this action</h1>
-    <p>Claude has asked you to authorise an action. Sign in with your TSP account to see exactly what it is and approve or reject it. Claude cannot approve its own actions.</p>
-    ${error ? `<div class="err">${esc(error)}</div>` : ""}
+const stagingBanner = () => (isStagingEnv() ? `<div class="staging">STAGING · test environment</div>` : "");
+
+export function loginPage(ref: string, error?: string): string {
+  return shell("Approval waiting", `
+    ${stagingBanner()}
+    <h1>An action is waiting for your approval</h1>
+    <p class="sub">Sign in with your Sales Progressor account to see exactly what it is and approve or reject it. The assistant cannot approve its own actions.</p>
+    ${error ? `<div class="err" style="margin-top:14px">${esc(error)}</div>` : ""}
     <form method="post" action="/confirm-action/login?ref=${encodeURIComponent(ref)}">
       <label>Email</label><input name="email" type="email" autocomplete="username" autofocus/>
       <label>Password</label><input name="password" type="password" autocomplete="current-password"/>
       <label>Authenticator code (if 2FA is on)</label><input name="totp" inputmode="numeric" autocomplete="one-time-code"/>
-      <div class="row"><button class="signin" type="submit">Sign in</button></div>
+      <div class="actions"><button class="btn btn-primary" type="submit">Sign in</button></div>
     </form>`);
 }
+
+// Canonical email presentation for an email approval: sender header + message/signature body,
+// mirroring how the email itself reads. For non-email actions the message (if any) renders in a
+// quiet panel under its label.
+function bodyBlock(d: ApprovalDisplay): string {
+  if (!d.body) return "";
+  if (d.kind === "email") {
+    const from = d.rows.find((r) => /^(from|sender)$/i.test(r.label))?.value;
+    const to = d.rows.find((r) => /^(to|recipient)$/i.test(r.label))?.value;
+    const head = from || to ? `<div class="efrom">${from ? `From <b>${esc(from)}</b>` : ""}${from && to ? " · " : ""}${to ? `To ${esc(to)}` : ""}</div>` : "";
+    return `<p class="seclabel">${esc(d.bodyLabel ?? "Message")}</p><div class="email">${head}<div class="ebody">${esc(d.body)}</div></div>`;
+  }
+  return `<p class="seclabel">${esc(d.bodyLabel ?? "Details")}</p><div class="msg">${esc(d.body)}</div>`;
+}
+
 export function reviewPage(a: ApprovalRecord, sess: Session): string {
   const d = a.display;
   // Defensive: a display missing or lacking a well-formed rows array must NEVER throw (which SSRs as a
   // raw HTTP 500). Render a graceful notice instead. Every action type must supply { heading,
   // propertyAddress, rows[] }; anything else is treated as undisplayable.
-  if (!d || !Array.isArray(d.rows)) return outcomePage("This action can no longer be displayed. Please ask Claude to prepare it again.", false);
-  const rows = d.rows.map((r) => `<div><span class="k">${esc(r?.label)}</span><span class="v">${esc(r?.value)}</span></div>`).join("");
-  const body = d.body ? `<p class="lbl">${esc(d.bodyLabel ?? "Details")}</p><div class="msg">${esc(d.body)}</div>` : "";
-  // R3: grounding correspondence, so the human can inspect the evidence (both original + correction) —
-  // source identity, subject, received date — before authorising.
+  if (!d || !Array.isArray(d.rows)) return outcomePage("This action can no longer be displayed. Ask the assistant to prepare it again.", false, { heading: "Can't display this", tone: "neutral" });
+  // For email approvals the recipient/subject stay in the key-value facts; the message itself renders in
+  // the canonical email block below, so the From line isn't duplicated.
+  const factRows = d.kind === "email" ? d.rows.filter((r) => !/^(from|sender)$/i.test(r.label)) : d.rows;
+  const facts = factRows.length ? `<div class="kv">${factRows.map((r) => `<div><span class="k">${esc(r?.label)}</span><span class="v">${esc(r?.value)}</span></div>`).join("")}</div>` : "";
+  // R3: grounding correspondence, so the human can inspect the evidence (original + any correction):
+  // source identity, subject, received date, before authorising.
   const evidence = Array.isArray(d.evidence) && d.evidence.length
-    ? `<div class="ev"><h2>Evidence</h2>${d.evidence.map((e) => `<div class="item"><div class="role">${esc(e.role)}${e.from ? ` · ${esc(e.from)}` : ""}</div><div class="meta">${esc(e.subject ?? "(no subject)")}${e.receivedAt ? ` — received ${esc(e.receivedAt)}` : ""}</div></div>`).join("")}</div>`
+    ? `<p class="seclabel">Evidence</p><div class="ev">${d.evidence.map((e) => `<div class="item"><div class="role">${esc(e.role)}${e.from ? ` · ${esc(e.from)}` : ""}</div><div class="meta">${esc(e.subject ?? "(no subject)")}${e.receivedAt ? ` · received ${esc(e.receivedAt)}` : ""}</div></div>`).join("")}</div>`
     : "";
   const heading = d.heading || "Review this action";
   const token = csrf(sess.uid, a.id);
+  // Expiry: a live, reduced-motion-safe countdown (compact variant of the canonical countdown's
+  // presentation: tabular digits + label). Server-rendered initial value so it reads correctly even
+  // before the inline tick runs; no external dependency.
+  const expMs = new Date(a.expires_at).getTime();
+  const initLeft = Math.max(0, Math.round((expMs - Date.now()) / 1000));
+  const initMMSS = `${Math.floor(initLeft / 60)}:${String(initLeft % 60).padStart(2, "0")}`;
   return shell(heading, `
     ${stagingBanner()}
-    <p class="brand">The Sales Progressor · signed in as ${esc(sess.name)}</p>
     <h1>${esc(heading)}</h1>
-    <p class="addr">${esc(d.propertyAddress ?? "")}</p>
-    <p class="big">Please review exactly what you are authorising:</p>
-    <div class="kv">${rows}</div>
+    ${d.propertyAddress ? `<p class="addr">${esc(d.propertyAddress)}</p>` : ""}
+    <p class="id">Signed in as ${esc(sess.name)}</p>
+    <p class="lead">Please review exactly what you are authorising.</p>
+    ${facts}
+    ${bodyBlock(d)}
     ${evidence}
-    ${body}
-    <div class="exec">You are <strong>approving</strong> this action. Nothing happens now — after you approve, Claude <strong>executes</strong> exactly this, once. Approval and execution are separate steps; you can reject instead.</div>
+    <div class="consent">You are <b>approving</b> this action. Nothing happens yet. After you approve, the assistant carries out exactly this, once. Approving and carrying out are separate steps, and you can reject instead.</div>
+    <p class="exp" data-exp="${expMs}">Expires in <span class="exp-v">${esc(initMMSS)}</span></p>
     <form method="post" action="/confirm-action/decide">
       <input type="hidden" name="ref" value="${esc(a.id)}"/>
       <input type="hidden" name="csrf" value="${esc(token)}"/>
-      <div class="row">
-        <button class="reject" type="submit" name="decision" value="reject">Reject</button>
-        <button class="approve" type="submit" name="decision" value="approve">Approve this action</button>
+      <div class="actions">
+        <button class="btn btn-ghost" type="submit" name="decision" value="reject">Reject</button>
+        <button class="btn btn-primary" type="submit" name="decision" value="approve">Approve</button>
       </div>
     </form>
-    <p class="note">Approving authorises exactly the above. Nothing is sent or changed until you approve.</p>`);
+    <p class="note">Nothing is sent or changed until you approve.</p>
+    <script>(function(){var e=document.querySelector('.exp[data-exp]');if(!e)return;var t=+e.getAttribute('data-exp'),v=e.querySelector('.exp-v');function p(n){return(n<10?'0':'')+n}function f(){var s=Math.max(0,Math.round((t-Date.now())/1000));if(s<=0){v.textContent='expired';e.classList.remove('exp-soon');e.firstChild.textContent='Approval ';return}v.textContent=Math.floor(s/60)+':'+p(s%60);if(s<=120)e.classList.add('exp-soon');setTimeout(f,(t-Date.now())%1000||1000)}f()})();</script>`);
 }
-export function outcomePage(message: string, ok: boolean): string {
-  return shell(ok ? "Done" : "Notice", `
-    <p class="brand">The Sales Progressor</p>
-    <h1>${ok ? "All set" : "Notice"}</h1>
-    <p>${esc(message)}</p>
-    <p class="note">You can close this tab and return to your Claude conversation.</p>`);
+
+// Every terminal state (approved / executed / rejected / expired / invalid / identity / error) renders
+// through this one minimal card. `tone` sets the status dot; `heading` is the provider-independent
+// headline. Wording never implies execution for an approve-only outcome.
+type OutcomeTone = "positive" | "neutral" | "negative";
+export function outcomePage(message: string, ok: boolean, opts?: { heading?: string; tone?: OutcomeTone }): string {
+  const tone: OutcomeTone = opts?.tone ?? (ok ? "positive" : "neutral");
+  const heading = opts?.heading ?? (ok ? "Done" : "Notice");
+  const glyph = tone === "positive" ? "&#10003;" : tone === "negative" ? "!" : "&#8226;";
+  return shell(heading, `
+    ${stagingBanner()}
+    <div class="state state-${tone}"><span class="dot" aria-hidden="true">${glyph}</span><h1>${esc(heading)}</h1></div>
+    <p class="sub">${esc(message)}</p>
+    <p class="note">Return to your conversation to continue.</p>`, true);
 }
+
+// Canonical copy for a non-pending (terminal) lifecycle state — shared by the standalone handler
+// and the in-app route so the wording is identical. Provider-independent; never implies execution
+// for an approve-only outcome.
+export function terminalOutcomePage(state: "approved" | "rejected" | "expired" | "executed"): string {
+  switch (state) {
+    case "approved": return outcomePage("This action is approved. The assistant can now carry it out.", true, { heading: "Action approved", tone: "positive" });
+    case "executed": return outcomePage("This action has already been carried out.", true, { heading: "Already completed", tone: "neutral" });
+    case "rejected": return outcomePage("This action was rejected and will not be carried out.", true, { heading: "Action rejected", tone: "neutral" });
+    case "expired": return outcomePage("This request is no longer valid. Ask the assistant to prepare it again.", false, { heading: "Approval expired", tone: "neutral" });
+  }
+}
+export const invalidLinkPage = () => outcomePage("This approval link isn't valid. Ask the assistant to prepare the action again.", false, { heading: "Link not valid", tone: "neutral" });
 
 // ── handlers ───────────────────────────────────────────────────────────────
 // GET /confirm-action?ref=… — READ-ONLY. Sign-in page or review page; never mutates.
@@ -188,9 +285,9 @@ export function handleConfirmGet(authDb: PrismaClient) {
     res.setHeader("Cache-Control", "no-store");
     const ref = String(req.query.ref ?? "");
     const a = ref ? await loadApproval(authDb, ref) : null;
-    if (!a) { res.status(404).type("html").send(outcomePage("This approval link is not valid.", false)); return; }
+    if (!a) { res.status(404).type("html").send(invalidLinkPage()); return; }
     const state = lifecycle(a);
-    if (state !== "pending") { res.type("html").send(outcomePage(`This action has already been ${state === "approved" ? "approved" : state}.`, state === "approved")); return; }
+    if (state !== "pending") { res.type("html").send(terminalOutcomePage(state)); return; }
     const sess = readSession(req);
     if (!sess) { res.type("html").send(loginPage(ref)); return; }
     res.type("html").send(reviewPage(a, sess));
@@ -217,17 +314,17 @@ export function handleConfirmDecide(authDb: PrismaClient) {
     const ref = String(req.body?.ref ?? "");
     const decision = String(req.body?.decision ?? "");
     const token = String(req.body?.csrf ?? "");
-    if (!sess) { res.status(401).type("html").send(loginPage(ref, "Your session expired — please sign in again.")); return; }
-    if (!ref || !eq(token, csrf(sess.uid, ref))) { res.status(403).type("html").send(outcomePage("Security check failed. Please reopen the approval link.", false)); return; }
+    if (!sess) { res.status(401).type("html").send(loginPage(ref, "Your session expired. Please sign in again.")); return; }
+    if (!ref || !eq(token, csrf(sess.uid, ref))) { res.status(403).type("html").send(outcomePage("This link didn't check out. Reopen the approval from your conversation.", false, { heading: "Couldn't continue", tone: "negative" })); return; }
     const a = await loadApproval(authDb, ref);
-    if (!a || lifecycle(a) !== "pending") { res.type("html").send(outcomePage("This action is no longer pending.", false)); return; }
-    if (a.actor_user_id !== sess.uid) { res.status(403).type("html").send(outcomePage("This approval was requested by a different user, so you can't action it.", false)); return; }
+    if (!a || lifecycle(a) !== "pending") { res.type("html").send(outcomePage("This action has already been dealt with.", false, { heading: "No longer pending", tone: "neutral" })); return; }
+    if (a.actor_user_id !== sess.uid) { res.status(403).type("html").send(outcomePage("This request was made for a different account. Sign in as that person to review it.", false, { heading: "Different account", tone: "negative" })); return; }
     if (decision === "approve") {
       const ok = await activatePersistentApproval(exec, ref, sess.uid);
-      res.type("html").send(outcomePage(ok ? "Approved. Claude can now carry out this action." : "This action could not be approved (it may have expired).", ok));
+      res.type("html").send(ok ? terminalOutcomePage("approved") : outcomePage("This action couldn't be approved. It may have expired.", false, { heading: "Couldn't approve", tone: "neutral" }));
     } else {
       const ok = await rejectPersistentApproval(exec, ref, sess.uid);
-      res.type("html").send(outcomePage(ok ? "Rejected. Claude will not carry out this action." : "This action could not be rejected (it may have expired).", true));
+      res.type("html").send(ok ? terminalOutcomePage("rejected") : outcomePage("This action couldn't be rejected. It may have expired.", false, { heading: "Couldn't reject", tone: "neutral" }));
     }
   };
 }

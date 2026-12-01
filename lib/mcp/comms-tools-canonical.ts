@@ -231,7 +231,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, { action: "send_email", agencyId, saleId, payloadHash, stateVersion: EMAIL_STATE_VERSION }, display);
       const url = approvalUrl(ref);
       return out(
-        `Previewed the ${chaseTaskId ? "chase " : ""}email to ${firstName(r.name)} on ${saleId}. It is NOT sent yet. Give the user this secure approval link to review and approve it in TSP — you cannot approve it yourself:\n${url ?? "(approval link unavailable)"}\nAfter they approve, call send_email with this approvalRef${chaseTaskId ? " and the SAME chaseTaskId" : ""}. The link expires in ${Math.round(expiresInS / 60)} minutes.`,
+        `Previewed the ${chaseTaskId ? "chase " : ""}email to ${firstName(r.name)} on ${saleId}. It is NOT sent yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); they review and approve it in TSP, you cannot approve it yourself:\n${url ? `[Open for approval](${url})` : "(approval link unavailable)"}\nAfter they approve, call send_email with this approvalRef${chaseTaskId ? " and the SAME chaseTaskId" : ""}. The link expires in ${Math.round(expiresInS / 60)} minutes.`,
         {
           email: { toName: firstName(r.name), toAddress: "resolved + bound server-side", from: sender.fromHeader, replyTo: sender.replyTo, subject: a.subject, body: a.body, signOff, milestoneCode: a.milestoneCode ?? null, chaseTaskId, chaseAdvancesReminder: !!chaseTaskId },
           approvalRef: ref,

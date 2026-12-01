@@ -230,3 +230,20 @@ Native retest on **22 Elm Grove, Westbourne / VM2** (deployment `e3955de2`), aft
 7. Native Claude correctly identified that its replay test exercised the status guard rather than the consumed-approval guard — an accurate self-bounding. The isolated test (2b above) closes that gap deterministically.
 
 **Batch 1 result: PASS.** Fixture preserved exactly. Batches 2–5 and all release gates (privacy/DP; the two pre-existing security-suite items) remain open.
+
+---
+
+## Approval confirm-page visual pass — COMPLETE (2026-12-01)
+
+A focused, visual-only pass over the MCP approval web page (`lib/mcp/http/confirm-page.ts`, shared by the standalone dev-harness path and the in-app `app/confirm-action/*` route). No approval semantics, execution, auth, expiry, notification, DB or security logic changed.
+
+- **Canonical auth styling reused** (from `app/login`): the photo background + `auth-bg-fade` (820ms), card entrance (`auth-enter`, 560ms `cubic-bezier(.22,1,.36,1)`, translateY 16px), card geometry (`border-radius:18px`, `border 1px rgba(23,23,30,.06)`, the exact two-layer shadow), `PageTitle` heading type, coral primary button (#FF6B4A / hover #E55B3D, 48px, radius 10px), and `prefers-reduced-motion` handling. Removed the coral accent strip and the bespoke card.
+- **Light + dark are peers** (`prefers-color-scheme`): dark is a composed dark surface, not a naive inversion.
+- **Minimal branding**: no logo/wordmark on the card; the requested action is the primary heading; identity is a discreet "Signed in as …" line (trust/security retained). The staging indicator is a small outline pill.
+- **Content & hierarchy**: action/property/consequences immediately legible; all prior approval info + security controls preserved; **email** approvals use canonical communication presentation (sender header + message + signature, From not duplicated); **evidence-backed** approvals keep both emails inspectable (role/sender/subject/received); expiry shows a live countdown (compact presentation of the canonical countdown, implemented inline — see native/countdown note below); approve + reject stay clear and accessible.
+- **All states unified** (pending / approved / executed / rejected / expired / invalid / auth-required / identity-mismatch / error), terminal states minimal, provider-independent wording ("Action approved", "Return to your conversation to continue.") that never implies execution for an approve-only outcome.
+- **Approval-link presentation**: the three canonical preview tools (`preview_milestone_confirmation`, `preview_chain_resolution` / `preview_retain_position`, `preview_email`) now return a descriptive Markdown link `[Open for approval](url)` with guidance to present the link rather than the raw URL.
+
+**Verification:** `npm run mcp:confirm-page-verify` — 41 isolated regression assertions PASS (synthetic fixtures, never 22 Elm Grove) + 22 Playwright screenshots across desktop / mobile / narrow-embedded widths in light AND dark. `tsc` clean.
+
+**Native AI button-rendering limitation (reported):** MCP tool results are Markdown-rendered text; there is no native "button" affordance for a client to render without **MCP Apps** (explicitly out of scope). So the preferred "Open for approval" affordance is delivered as a descriptive Markdown link, which the client renders as a clickable link. No MCP Apps / provider-specific architecture / new dependencies were introduced. The in-app auth-required path still redirects to the real canonical `/login`; the standalone harness login now matches the same visual system. The canonical React `<Countdown>` component can't be mounted in this dependency-free server-rendered page (it needs React hydration + motion/react — new deps, out of scope), so expiry uses a faithful inline equivalent of its compact presentation.
