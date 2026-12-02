@@ -32,7 +32,7 @@ type EnrichedDef = Omit<MilestoneDefinition, "weight"> & {
   isAvailable: boolean;
 };
 
-type Props = {
+export type MilestonePanelProps = {
   transactionId: string;
   vendor: EnrichedDef[];
   purchaser: EnrichedDef[];
@@ -74,6 +74,11 @@ type Props = {
   // The current (confirming) user's display photo, so the optimistic "Confirmed
   // by you" avatar shows the real picture instantly instead of the fallback art.
   currentUserImage?: string | null;
+  // Controlled-side mode. When set, the panel renders only this side and hides
+  // its own Vendor/Purchaser toggle — an outer control (the Chain-tab rail's
+  // Activity/Vendor/Purchaser switch) drives which side is shown. Unset on the
+  // Activity tab, where the panel owns its own in-card toggle unchanged.
+  forcedSide?: "vendor" | "purchaser";
 };
 
 export function MilestonePanel({
@@ -93,8 +98,9 @@ export function MilestonePanel({
   vendorPeople,
   purchaserPeople,
   currentUserImage,
-}: Props) {
-  const [activeTab, setActiveTab] = useState<"vendor" | "purchaser">("vendor");
+  forcedSide,
+}: MilestonePanelProps) {
+  const [activeTab, setActiveTab] = useState<"vendor" | "purchaser">(forcedSide ?? "vendor");
   // Parse once — the floor for the staleness/slowness "became available" proxy.
   const roundFloor = activeRoundStartedAt ? new Date(activeRoundStartedAt) : null;
 
@@ -208,6 +214,14 @@ export function MilestonePanel({
     setOptimisticallyNotRequiredIds(new Set());
     setOptimisticallyCompletedIds(new Set());
   }, [vendor, purchaser]);
+
+  // Controlled-side sync: when an outer toggle changes forcedSide (the Chain-tab
+  // rail), switch to it and recompute the per-section collapsed state — exactly
+  // what handleTabChange does for an in-card toggle click.
+  useEffect(() => {
+    if (forcedSide && forcedSide !== activeTab) handleTabChange(forcedSide);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forcedSide]);
 
   // Exchange + completion confirms write BOTH sides in one atomic action, but a
   // row only flips itself and the count reads raw server data — so mark the
@@ -396,19 +410,24 @@ export function MilestonePanel({
             className="mb-5"
           />
           {/* Progress bar is replaced by the banner at this stage, so the side
-              toggle sits on its own row below it. */}
-          <div data-bloom className="flex items-center gap-2 mb-4">
-            {sideToggleButtons}
-          </div>
+              toggle sits on its own row below it. Hidden in controlled-side mode
+              (the Chain rail's outer toggle owns the side). */}
+          {!forcedSide && (
+            <div data-bloom className="flex items-center gap-2 mb-4">
+              {sideToggleButtons}
+            </div>
+          )}
         </>
       ) : (
         /* ── Progress bar card — side toggle stacked on the left, progress read
            on the right (the bar shortens to make room) ───────────────────── */
         <Card glassId="steps-progress" glassLabel="Steps · Exchange progress" glassDefault="v05" padding="none" data-bloom className="mb-4" style={{ padding: "14px 16px", borderRadius: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-            <div className="flex flex-col gap-2" style={{ flexShrink: 0 }}>
-              {sideToggleButtons}
-            </div>
+            {!forcedSide && (
+              <div className="flex flex-col gap-2" style={{ flexShrink: 0 }}>
+                {sideToggleButtons}
+              </div>
+            )}
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
                 <span style={{ fontSize: 12.5, fontWeight: 600, letterSpacing: "-0.01em", color: "var(--agent-text-primary)" }}>Exchange progress</span>

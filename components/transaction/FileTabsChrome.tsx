@@ -315,11 +315,11 @@ export function FileTabsChrome({ tabs, children, sidebar, basePath, heroConnecte
         )}
 
         {/* Mobile/tablet collapsible sidebar — hidden once the fixed sidebar
-            takes over at xl. The Steps/Activity tab suppresses it entirely: that
-            tab carries its own activity column instead of the Sale-health card
-            (milestones/page.tsx), so this accordion header would be an empty
-            affordance there. */}
-        {active !== "milestones" && (
+            takes over at xl. The Steps/Activity AND Chain tabs suppress it
+            entirely: each carries its own right-hand column instead of the
+            Sale-health card (milestones/page.tsx, chain/page.tsx), so this
+            accordion header would be an empty affordance there. */}
+        {active !== "milestones" && active !== "chain" && (
           <div className="lg:hidden border-b border-white/20">
             <button
               onClick={toggleSidebar}
@@ -341,16 +341,17 @@ export function FileTabsChrome({ tabs, children, sidebar, basePath, heroConnecte
           </div>
         )}
 
-        {/* Tab content (the active route segment) + desktop sidebar. On the
-            Steps/Activity tab the Sale-health sidebar is suppressed so the tab
-            runs full width (its own Steps 60% / Activity 40% split lives inside
-            the route segment). */}
+        {/* Tab content (the active route segment) + desktop sidebar. The
+            Steps/Activity AND Chain tabs suppress the Sale-health sidebar so the
+            tab runs full width (each owns its own right-hand column inside the
+            route segment — the Activity feed/steps split, or the chain + Steps
+            rail). */}
         <div className={`${heroConnected ? "" : "px-4 lg:px-8 "}pt-3 pb-5 lg:pb-7 flex flex-col lg:flex-row gap-4 lg:gap-5 lg:items-start`}>
           <div className="flex-1 min-w-0 relative">
             {children}
           </div>
 
-          {active !== "milestones" && (
+          {active !== "milestones" && active !== "chain" && (
             <div id="file-sidebar" style={{ scrollMarginTop: 100 }} className="hidden lg:block w-96 xl:w-[480px] flex-shrink-0 sticky top-[53px]">
               {sidebar}
             </div>

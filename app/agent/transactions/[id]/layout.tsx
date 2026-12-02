@@ -303,8 +303,10 @@ async function FileShell({ id, children }: { id: string; children: React.ReactNo
     // standalone Activity tab is gone and this one is labelled "Activity" (it
     // keeps the Steps icon, founder 2026-11-17). /activity redirects here.
     { key: "milestones", label: "Activity", icon: "steps" },
-    { key: "reminders",  label: "Reminders", badge: 0, icon: "bell" },
+    // Chain sits right after Activity (founder 2026-12-02): it now carries the
+    // same Steps rail, so the two read as a pair. Reminders follows.
     { key: "chain",      label: "Chain", icon: "chain" },
+    { key: "reminders",  label: "Reminders", badge: 0, icon: "bell" },
     ...(showChaseTimeline ? [{ key: "chase", label: "Chase timeline", icon: "chase" }] : []),
     { key: "todos",      label: "To-Do", badge: 0, icon: "todo" },
     { key: "documents",  label: "Documents", icon: "documents" },
