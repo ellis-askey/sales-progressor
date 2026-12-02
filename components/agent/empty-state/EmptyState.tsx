@@ -297,7 +297,9 @@ const EST_CSS = `
   /* Sunlit-pearl sweep: warm pearl (lower-left) → warm grey-blue → pale blue-grey (right). */
   --est-sw0: #f6f4f2; --est-sw1: #e9ecf2; --est-sw2: #d7e2ef;
   --est-glow: #fbe6d6; --est-glow-o: 0.42;
-  --est-ghost: #e7e1d6; --est-ghost-2: #ede8df;
+  /* Skeleton (ghost) in light mode: translucent slate so the warm-to-cool
+     background shows through. Main bars / smaller bars + pills / dividers. */
+  --est-ghost: rgba(71, 85, 105, 0.14); --est-ghost-2: rgba(71, 85, 105, 0.08); --est-ghost-div: rgba(71, 85, 105, 0.05);
   --est-sheen: rgba(255,255,255,0.55);
   position: relative;
 }
@@ -305,7 +307,7 @@ const EST_CSS = `
   --est-card: #17161a;
   --est-sw0: #201f23; --est-sw1: #232833; --est-sw2: #2b3542;
   --est-glow: #3a2d26; --est-glow-o: 0.26;
-  --est-ghost: #26242a; --est-ghost-2: #2d2b31;
+  --est-ghost: #26242a; --est-ghost-2: #2d2b31; --est-ghost-div: rgba(255,255,255,0.06);
   --est-sheen: rgba(255,255,255,0.06);
 }
 
@@ -337,7 +339,7 @@ const EST_CSS = `
 
 /* ── Ghost shell + atoms ──────────────────────────────────────────────── */
 .est-ghost { position: relative; margin-top: 26px; padding: 2px 6px 0; -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 22%, transparent 94%); mask-image: linear-gradient(to bottom, #000 0%, #000 22%, transparent 94%); }
-.est-ghost .g-row { display: flex; align-items: center; gap: 15px; padding: 15px 12px; border-top: 1px solid var(--agent-border-subtle); }
+.est-ghost .g-row { display: flex; align-items: center; gap: 15px; padding: 15px 12px; border-top: 1px solid var(--est-ghost-div); }
 .est-ghost .g-row:first-child { border-top: none; }
 .est-ghost .g-av { width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--est-ghost); }
 .est-ghost .g-tile { width: 42px; height: 42px; flex: none; border-radius: 11px; background: var(--est-ghost); }
@@ -361,12 +363,12 @@ const EST_CSS = `
 .est-ghost .g-bars { display: flex; align-items: flex-end; gap: 14px; height: 132px; padding: 0 2px; }
 .est-ghost .g-cbar { flex: 1; border-radius: 6px 6px 0 0; background: var(--est-ghost); }
 .est-ghost .g-datelabel { display: block; width: 88px; height: 12px; border-radius: 6px; background: var(--est-ghost-2); margin: 4px 12px 14px; }
-.est-ghost .g-feed { display: flex; align-items: flex-start; gap: 15px; padding: 16px 12px; border-top: 1px solid var(--agent-border-subtle); }
+.est-ghost .g-feed { display: flex; align-items: flex-start; gap: 15px; padding: 16px 12px; border-top: 1px solid var(--est-ghost-div); }
 .est-ghost .g-feed:first-of-type { border-top: none; }
 .est-ghost .g-chain { padding: 4px 12px; }
 .est-ghost .g-conn { display: block; width: 2px; height: 16px; margin: 0 0 0 21px; background: var(--est-ghost); }
-.est-ghost .g-link { display: flex; align-items: center; gap: 15px; padding: 14px; border-radius: 14px; border: 1px solid var(--agent-border-subtle); background: var(--est-card); }
-.est-ghost .g-card-row { border-top: none; margin-bottom: 12px; padding: 16px; border: 1px solid var(--agent-border-subtle); border-radius: 14px; background: var(--est-card); }
+.est-ghost .g-link { display: flex; align-items: center; gap: 15px; padding: 14px; border-radius: 14px; border: 1px solid var(--est-ghost-div); background: var(--est-card); }
+.est-ghost .g-card-row { border-top: none; margin-bottom: 12px; padding: 16px; border: 1px solid var(--est-ghost-div); border-radius: 14px; background: var(--est-card); }
 .est-ghost .g-datebox { width: 92px; height: 44px; flex: none; border-radius: 11px; background: var(--est-ghost); }
 
 .est-sheen { position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(105deg, transparent 40%, var(--est-sheen) 50%, transparent 60%); background-size: 280% 100%; animation: est-sheen 7s ease-in-out infinite; opacity: 0.6; }
