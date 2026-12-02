@@ -115,17 +115,19 @@ export default async function AgentAnalyticsPage({
     // owner variant points its CTA at Clients). Other internal staff (TSP
     // progressors, admin, viewer) keep the simple card + ghost preview below.
     if (!isInternalStaff || isBusinessOwner) {
-      // Header hidden on the onboarding hero — it carries its own title + CTA.
       return (
-        <div className="px-4 py-5 sm:px-8">
-          <AnalyticsEmptyState audience={isBusinessOwner ? "progressor" : "agency"} hasClients={ownerHasClients} />
-        </div>
+        <>
+          <PageHeader title="Analytics" />
+          <div className="px-4 md:px-8 pb-5">
+            <AnalyticsEmptyState audience={isBusinessOwner ? "progressor" : "agency"} hasClients={ownerHasClients} />
+          </div>
+        </>
       );
     }
     return (
       <>
         <PageHeader title="Analytics" subtitle="Performance and revenue across your pipeline." />
-        <div className="px-4 py-5 sm:px-8 flex flex-col" style={{ gap: 18 }}>
+        <div className="px-4 md:px-8 pb-5 flex flex-col" style={{ gap: 18 }}>
           <Card padding="none" style={{ padding: "48px 24px", textAlign: "center" }}>
             <svg width="32" height="32" viewBox="0 0 48 48" fill="none" style={{ margin: "0 auto 16px", display: "block", opacity: 0.45 }} aria-hidden="true">
               <rect x="6"  y="30" width="10" height="12" rx="2" fill="var(--agent-coral)" />

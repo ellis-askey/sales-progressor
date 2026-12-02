@@ -11,6 +11,7 @@ import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { resolveBusinessOwner, getClientsOverview, listOutgoingConnectionRequests, listIncomingNetworkRequests } from "@/lib/services/progression-clients";
 import { ClientsEmptyState } from "@/components/progression/ClientsEmptyState";
 import { ClientsWorkspace } from "@/components/progression/ClientsWorkspace";
+import { PageHeader } from "@/components/layout/PageHeader";
 
 export default async function AgentClientsPage() {
   if (!progressionBusinessesEnabled()) notFound();
@@ -26,10 +27,13 @@ export default async function AgentClientsPage() {
   ]);
 
   return (
-    <div className="px-5 md:px-10 pt-6 md:pt-10 pb-12" style={{ width: "100%" }}>
-      {data.clients.length === 0
-        ? <ClientsEmptyState pendingRequests={pendingRequests} incomingRequests={incomingRequests} />
-        : <ClientsWorkspace data={data} pendingRequests={pendingRequests} incomingRequests={incomingRequests} />}
-    </div>
+    <>
+      <PageHeader title="Clients" />
+      <div className="px-4 md:px-8 pb-12" style={{ width: "100%" }}>
+        {data.clients.length === 0
+          ? <ClientsEmptyState pendingRequests={pendingRequests} incomingRequests={incomingRequests} />
+          : <ClientsWorkspace data={data} pendingRequests={pendingRequests} incomingRequests={incomingRequests} />}
+      </div>
+    </>
   );
 }

@@ -314,7 +314,7 @@ export default async function Hub() {
         )}
       </PageHeader>
 
-      <div className="hub-content-pad" style={{ padding: "8px 32px 24px", display: "flex", flexDirection: "column", gap: 20 }}>
+      <div className="hub-content-pad" style={{ padding: "0 32px 24px", display: "flex", flexDirection: "column", gap: 20 }}>
 
         {/* Payments (self-contained; own async internally) */}
         {role === "director" && session.user.agencyId && (

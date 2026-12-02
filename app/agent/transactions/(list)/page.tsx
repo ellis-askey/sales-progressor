@@ -242,32 +242,14 @@ export default async function AllTransactionsPage({
         .toLocaleDateString("en-GB", { month: "long", year: "numeric" })
     : null;
 
-  // Brand-new onboarding: the full-bleed empty-state hero IS the page, so hide the
-  // canonical header + its actions while it shows (the hero carries its own title
-  // and CTA); they return the moment a file exists. Only the hero audience — the
-  // plain internal-staff empty state keeps its header.
-  const showOnboardingHero = allTransactions.length === 0 && (!isInternalStaff || isBusinessOwner);
-
   return (
     <>
-      {/* Canonical PageHeader — matches hub / transaction-detail / work-queue / dashboard.
-       * Bloom decorations dropped per Stage 2 decision A (locked 2026-05-12).
-       * Hidden while the onboarding hero shows (see showOnboardingHero). */}
-      {!showOnboardingHero && (
+      {/* Canonical PageHeader — present in every state (incl. the onboarding hero),
+       * so the page title stays put. Bloom decorations dropped per Stage 2
+       * decision A (locked 2026-05-12). */}
       <PageHeader
         title={isDirector || isAdminPowers || isExternalProgressorSeeAll || isViewer ? "All Files" : "My Files"}
-        subtitle={
-          isAdminPowers                      ? "Every sale our team is progressing." :
-          isDirector                         ? "Every file across the agency." :
-          isViewer                           ? "Every file across the agency." :
-          isExternalProgressorSeeAll         ? "Every sale your business is progressing." :
-          session.user.role === "sales_progressor" ? "Files assigned to you." :
-          "Files assigned to you."
-        }
       >
-        {/* The standalone header "New sale" button was removed (founder, 2026-11-16):
-            sales are created from elsewhere; the empty-state hero still carries its
-            own "Add your first sale" CTA. */}
         {/* AgentFlagButton — agent-only, and only when there's a team to receive
             it (an active outsourced sale) AND one obvious recipient. A
             2+-progressor agency has no single destination for a general note, so
@@ -276,9 +258,8 @@ export default async function AllTransactionsPage({
           <AgentFlagButton transactionId={null} address="general" label={`Send a note to ${noteTeamLabel}`} />
         )}
       </PageHeader>
-      )}
 
-      <BloomStage className="px-4 md:px-8 py-2 md:py-4 space-y-5">
+      <BloomStage className="px-4 md:px-8 pb-5 space-y-5">
 
         {/* Hub filter indicator — data-first phrasing (Stage 3 voice fix).
          * OLD: "Showing <strong>exchanging this week</strong> (3)" — Rule 1 borderline

@@ -42,7 +42,7 @@ export default async function AgentChainsPage() {
     return (
       <>
         <PageHeader title="Chains" subtitle="See your chain position at a glance and spot what needs your attention." />
-        <div className="px-4 md:px-8 py-2 md:py-4">
+        <div className="px-4 md:px-8 pb-4">
           <ChainsEmptyState />
         </div>
       </>
@@ -104,7 +104,7 @@ export default async function AgentChainsPage() {
     <>
       <PageHeader title="Chains" subtitle={subtitle}>
       </PageHeader>
-      <div className="px-4 md:px-8 py-2 md:py-4">
+      <div className="px-4 md:px-8 pb-4">
         <ChainsWorkspace
           chains={chains}
           noChain={noChain}

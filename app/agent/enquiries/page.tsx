@@ -31,7 +31,7 @@ export default async function EnquiriesPage() {
       <div style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
         <PageHeader title="Enquiries" subtitle="See what's outstanding, who has it and what needs chasing." />
         <BloomStage>
-          <div className="hub-content-pad" style={{ padding: "8px 32px 24px" }}>
+          <div className="hub-content-pad" style={{ padding: "0 32px 24px" }}>
             <EnquiriesEmptyState hasSales={false} />
           </div>
         </BloomStage>
@@ -64,7 +64,7 @@ export default async function EnquiriesPage() {
       <PageHeader title="Enquiries" subtitle="See what's outstanding, who has it and what needs chasing.">
       </PageHeader>
       <BloomStage>
-      <div className="hub-content-pad" style={{ padding: "8px 32px 24px" }}>
+      <div className="hub-content-pad" style={{ padding: "0 32px 24px" }}>
         <EnquiriesTriageList rows={rows} signedPhotos={Object.fromEntries(signed)} emailConnected={emailConnected} />
       </div>
       </BloomStage>

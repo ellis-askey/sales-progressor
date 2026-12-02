@@ -80,8 +80,8 @@ export default async function AutomatedEmailsPage({
   if (!(await agencyUserHasSelfManagedFiles(session.user.role, session.user.id, session.user.agencyId))) {
     return (
       <div>
-        <PageHeader title="Auto emails" subtitle="Client updates, sent as your sales progress." />
-        <div style={{ padding: "8px 32px 24px" }}>
+        <PageHeader title="Automated emails" />
+        <div className="px-4 md:px-8 pb-6">
           <AutoEmailsEmptyState />
         </div>
       </div>
@@ -196,7 +196,7 @@ export default async function AutomatedEmailsPage({
       </PageHeader>
       <AutoRefresh />
 
-      <div style={{ padding: "8px 32px 24px" }}>
+      <div className="px-4 md:px-8 pb-6">
       <BloomStage>
       {overview && (
         <div data-bloom>

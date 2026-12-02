@@ -11,7 +11,7 @@ export default function HubLoading() {
       <PageHeader title={" "} subtitle={" "} />
       <div
         className="hub-content-pad"
-        style={{ padding: "8px 32px 24px", display: "flex", flexDirection: "column", gap: 20 }}
+        style={{ padding: "0 32px 24px", display: "flex", flexDirection: "column", gap: 20 }}
       >
         <SectionSkeleton minHeight={140} rows={2} label="Loading your hub" />
         <SectionSkeleton minHeight={220} rows={4} />

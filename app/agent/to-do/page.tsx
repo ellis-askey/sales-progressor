@@ -97,24 +97,22 @@ export default async function AgentTodoPage() {
     <>
       {/* The quick-nav stat pills are gone — the tabs below carry the counts now
           (critique #261). */}
-      {!showOnboardingHero && (
       <PageHeader title="To-Do" subtitle={subtitle}>
         {/* #292: on mobile, AgentTodoList portals its context-aware "Add to-do /
             Add review" button into this slot, so all three actions share one row.
             display:contents means it adds no box (no phantom gap) on desktop. */}
         <span id="todo-mobile-add-slot" style={{ display: "contents" }} />
       </PageHeader>
-      )}
 
-      {tasks.length === 0 && !hasReviews && (!isInternal || isBusinessOwner) ? (
+      {showOnboardingHero ? (
         // Brand-new agency user OR progression-business owner: the onboarding
         // empty state. An owner has no TSP progressor to send to, so the
         // "send to your progressor" card is off for them.
-        <div className="px-4 md:px-8 py-2 md:py-4">
+        <div className="px-4 md:px-8 pb-4">
           <TodoEmptyState canUseProgressor={isBusinessOwner ? false : hasOutsourced} progressorName={progressorName} />
         </div>
       ) : (
-        <div className="px-4 md:px-8 py-2 md:py-4">
+        <div className="px-4 md:px-8 pb-4">
           <AgentTodoList
             initialTasks={tasks}
             role={role}

@@ -120,24 +120,14 @@ export default async function AgentCommsPage() {
     <>
       {/* Reading the Updates page clears the notification bell. */}
       <MarkBellReadOnView />
-      {!showOnboardingHero && (
-      <PageHeader
-        title="Updates"
-        subtitle={
-          isAdmin      ? "What's happened across every agency." :
-          isProgressor ? "What's happened across your files." :
-                         "What's happened across your files."
-        }
-      >
-      </PageHeader>
-      )}
+      <PageHeader title="Updates" />
 
-      <div className="px-4 md:px-8 py-2 md:py-4 space-y-4">
+      <div className="px-4 md:px-8 pb-4 space-y-4">
 
         {/* Agency users AND progression-business owners get the onboarding hero
             (its copy reads for a progressor as-is). Other internal staff (TSP
             progressors, admin, viewer) keep the simple card below. */}
-        {entries.length === 0 && (!isInternalStaff || isBusinessOwner) && <CommsEmptyState progressorName={progressorName} />}
+        {showOnboardingHero && <CommsEmptyState progressorName={progressorName} />}
 
         {entries.length === 0 && isInternalStaff && !isBusinessOwner && (
           <>

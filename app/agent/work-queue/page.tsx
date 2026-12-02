@@ -55,7 +55,7 @@ export default async function WorkQueuePage() {
     return (
       <>
         <PageHeader title="Reminders" subtitle="What needs chasing, today and ahead." />
-        <div className="px-4 md:px-8 py-2 md:py-4">
+        <div className="px-4 md:px-8 pb-4">
           <RemindersEmptyState isOwner={false} hasClients={false} isAgency />
         </div>
       </>
@@ -160,7 +160,7 @@ export default async function WorkQueuePage() {
       >
       </PageHeader>
 
-      <div className="px-4 md:px-8 py-2 md:py-4 space-y-6">
+      <div className="px-4 md:px-8 pb-4 space-y-6">
         {reminderLogs.length === 0 && activeFileCount === 0 ? (
           isExternalProgressor ? (
             // Polished hero empty state — the only audience that reaches this fresh.

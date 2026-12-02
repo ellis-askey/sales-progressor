@@ -114,13 +114,15 @@ body {
   .kbd-hint { display: none !important; }
 }
 
-/* In-page page header — scrolls with the page */
+/* In-page page header — scrolls with the page. Standardised across every agent
+   page: title sits 32px below the fixed toolbar, 24px from the title row to the
+   first content block, 32px side gutter (16px on mobile). */
 .agent-page-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 24px 32px 16px;
+  padding: 32px 32px 24px;
 }
 .agent-page-header-text { flex: 1; min-width: 0; }
 .agent-page-header-actions {
@@ -1160,11 +1162,11 @@ select {
     right: 0;
   }
 
-  /* Page header becomes a column on mobile — actions drop below subtitle */
+  /* Page header becomes a column on mobile — actions drop below the title */
   .agent-page-header {
     flex-direction: column;
     gap: 10px;
-    padding: 20px 16px 14px;
+    padding: 24px 16px 20px;
   }
   .agent-page-header-actions {
     padding-top: 0;

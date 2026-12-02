@@ -190,7 +190,9 @@ export default async function AgentPartnersPage() {
   const showOnboarding = isDirector && directoryEmpty;
 
   return (
-    <BloomStage className="px-4 md:px-8 py-2 md:py-4 space-y-4">
+    <>
+      <PageHeader title="Your partners" />
+      <BloomStage className="px-4 md:px-8 pb-4 space-y-4">
 
       {showOnboarding ? (
         <PartnersEmptyState
@@ -206,13 +208,6 @@ export default async function AgentPartnersPage() {
         />
       ) : (
       <>
-
-        {/* Header — title + subtitle only */}
-        <div data-bloom style={{ padding: "6px 2px 0" }}>
-          <h1 style={{ margin: 0, fontSize: 30, fontWeight: 700, letterSpacing: "var(--agent-tracking-tight)", color: "var(--agent-text-primary)", lineHeight: 1.1 }}>Your partners</h1>
-          <p style={{ margin: "6px 0 0", fontSize: 14.5, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>Manage your preferred broker and recommended solicitors in one place.</p>
-        </div>
-
         {/* Director-only settings — preferred broker + recommended solicitors (side by side) */}
         {isDirector && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 18, alignItems: "start", position: "relative", zIndex: 10 }}>
@@ -245,7 +240,8 @@ export default async function AgentPartnersPage() {
         </div>
       </>
       )}
-    </BloomStage>
+      </BloomStage>
+    </>
   );
 }
 
