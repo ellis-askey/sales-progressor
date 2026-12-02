@@ -3598,3 +3598,23 @@ button:hover > .agent-add-photo-ring { transform: scale(1.04); }
     font-size: 16px !important;
   }
 }
+
+/* ── App-wide static backdrop ────────────────────────────────────────────────
+   Static images replacing the former WebGL aurora, responsive by breakpoint +
+   theme. Rendered by components/decor/AppBackground.tsx; theme via <html
+   data-theme>. Desktop (>=1024) uses the .png; tablet + mobile use their .jpg. */
+.app-bg-layer {
+  background-image: url(/app-bg-light.png);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+:root[data-theme="dark"] .app-bg-layer { background-image: url(/app-bg-dark.png); }
+@media (min-width: 768px) and (max-width: 1023px) {
+  .app-bg-layer { background-image: url(/app-bg-light-tablet.jpg); }
+  :root[data-theme="dark"] .app-bg-layer { background-image: url(/app-bg-dark-tablet.jpg); }
+}
+@media (max-width: 767px) {
+  .app-bg-layer { background-image: url(/app-bg-light-mobile.jpg); }
+  :root[data-theme="dark"] .app-bg-layer { background-image: url(/app-bg-dark-mobile.jpg); }
+}
