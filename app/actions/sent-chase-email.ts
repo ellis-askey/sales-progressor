@@ -40,10 +40,21 @@ export async function getSentChaseEmailAction(id: string): Promise<SentChaseEmai
     select: {
       transactionId: true, type: true, subject: true, content: true, sentEmailHtml: true, sentFromEmail: true,
       recipientName: true, recipientEmail: true, sentAt: true, deliveredAt: true, openedAt: true,
+      providerMessageId: true, providerWebhookData: true,
     },
   });
   if (!msg || !msg.transactionId || msg.type === "internal_note") throw new Error("Email not found");
   const transactionId = msg.transactionId;
+
+  // Mailbox-synced rows (Outlook two-way sync) never store sentFromEmail, and the
+  // app-send backfill below would otherwise re-derive From from the agency's
+  // current sender — which for a message addressed to the agency's own mailbox
+  // collides with the stored recipient (From == To). The true headers live in
+  // providerWebhookData, so read them straight back for synced rows.
+  const pwd = (msg.providerWebhookData ?? null) as { from?: unknown; to?: unknown } | null;
+  const syncedFrom = typeof pwd?.from === "string" ? pwd.from : null;
+  const syncedTo =
+    Array.isArray(pwd?.to) && typeof pwd.to[0] === "string" ? (pwd.to[0] as string) : null;
 
   // The message's file must be in scope for this viewer.
   const tx = await prisma.propertyTransaction.findFirst({
@@ -54,10 +65,14 @@ export async function getSentChaseEmailAction(id: string): Promise<SentChaseEmai
 
   let html = msg.sentEmailHtml ?? null;
   let reconstructed = false;
-  // The real From at send time. Stored on newer rows; for pre-capture rows it
-  // stays null here and is backfilled from the resolved sender below so the
-  // viewer still shows a sender (today's, flagged alongside `reconstructed`).
-  let fromEmail = msg.sentFromEmail ?? null;
+  // The real From at send time. Stored on newer app-sends (sentFromEmail); on
+  // mailbox-synced rows it comes from the synced envelope (providerWebhookData);
+  // only genuine pre-capture rows stay null here and get backfilled from the
+  // resolved sender below (flagged alongside `reconstructed`).
+  let fromEmail = msg.sentFromEmail ?? syncedFrom ?? null;
+  // Same for the recipient: the synced envelope's To is the authoritative "To" on
+  // a mailbox mirror; fall back to the stored recipientEmail otherwise.
+  const recipientEmail = syncedTo ?? msg.recipientEmail ?? null;
 
   // Legacy send — no stored HTML. Re-render the branded shell from the text.
   if (!html && (msg.content ?? "").trim()) {
@@ -102,7 +117,7 @@ export async function getSentChaseEmailAction(id: string): Promise<SentChaseEmai
     reconstructed,
     text: msg.content ?? "",
     recipientName: msg.recipientName ?? null,
-    recipientEmail: msg.recipientEmail ?? null,
+    recipientEmail,
     fromEmail,
     sentAt: msg.sentAt ? msg.sentAt.toISOString() : null,
     delivery: msg.openedAt ? "opened" : msg.deliveredAt ? "delivered" : "sent",
