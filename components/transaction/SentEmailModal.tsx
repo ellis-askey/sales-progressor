@@ -8,6 +8,7 @@
 // server-side through the branded shell (flagged `reconstructed`).
 
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { X } from "@/components/icons/ph";
 import { getSentChaseEmailAction, type SentChaseEmail } from "@/app/actions/sent-chase-email";
 
@@ -51,12 +52,18 @@ export function SentEmailModal({ email, onClose }: { email: OpenEmail | null; on
   }, [email, onClose]);
 
   if (!email) return null;
+  if (typeof window === "undefined") return null;
   const reached = data ? reachedIndex(data.delivery) : 0;
   const eyebrow = data?.recipientName
     ? `To ${data.recipientName}${email.label ? ` · ${email.label}` : ""}`
     : (loading ? "Sent email" : `Sent email${email.label ? ` · ${email.label}` : ""}`);
 
-  return (
+  // Portal to <body> so the overlay escapes the tab-panel stacking context it is
+  // rendered inside — without this, its z-index is trapped below the file's
+  // sticky tab bar and the tab labels bleed through on top. Every other overlay
+  // in the app portals the same way; this one was the outlier (bug: tab text in
+  // front of the dimmed modal).
+  return createPortal(
     <div className="sev-ov" onClick={onClose} role="dialog" aria-modal="true" aria-label="Sent email">
       <div className="sev-bg" />
       <div className="sev-sheet" onClick={(e) => e.stopPropagation()}>
@@ -124,7 +131,7 @@ export function SentEmailModal({ email, onClose }: { email: OpenEmail | null; on
       </div>
 
       <style>{`
-        .sev-ov { position: fixed; inset: 0; z-index: 210; font-family: var(--font-geist-sans, -apple-system, system-ui, sans-serif); }
+        .sev-ov { position: fixed; inset: 0; z-index: 1500; font-family: var(--font-geist-sans, -apple-system, system-ui, sans-serif); }
         .sev-bg { position: absolute; inset: 0; background: rgba(0,0,0,0.35); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: sev-bgf .26s ease both; }
         @keyframes sev-bgf { from { opacity: 0 } to { opacity: 1 } }
         .sev-sheet { position: absolute; display: flex; flex-direction: column; overflow: hidden;
@@ -188,6 +195,7 @@ export function SentEmailModal({ email, onClose }: { email: OpenEmail | null; on
         @keyframes sev-sh { 0% { background-position: 100% 50% } 100% { background-position: 0 50% } }
         @media (prefers-reduced-motion: reduce) { .sev-bg, .sev-sheet, .sev-skel-line, .sev-skel-btn { animation: none !important; } }
       `}</style>
-    </div>
+    </div>,
+    document.body,
   );
 }
