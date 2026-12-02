@@ -59,7 +59,10 @@ export default async function StepsTabPage({ params }: { params: Promise<{ id: s
               page down. It sticks beside the steps and scrolls inside its own
               viewport-height box. Only at ≥1100px (where the split exists); below
               that it stacks under Steps and flows naturally. */}
-          <div className="min-[1100px]:sticky min-[1100px]:top-4 min-[1100px]:max-h-[calc(100vh-7rem)] min-[1100px]:overflow-y-auto min-[1100px]:pr-1">
+          {/* pt-3 / px-2 give the filter bar's soft glass shadow room inside the
+              scroll box — overflow-y-auto would otherwise clip it at the top and
+              sides. */}
+          <div className="min-[1100px]:sticky min-[1100px]:top-4 min-[1100px]:max-h-[calc(100vh-7rem)] min-[1100px]:overflow-y-auto min-[1100px]:pt-3 min-[1100px]:px-2">
             <ActivityPanel
               transactionId={transaction.id}
               agencyId={session.user.agencyId}

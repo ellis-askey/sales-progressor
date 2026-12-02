@@ -39,8 +39,11 @@ export function ChainRailTabs({ feedEntries, feedProps, ...panelProps }: Props) 
           {!feedProps || feedEntries.length === 0 ? (
             <p className="crt-empty">No notes or confirmations yet.</p>
           ) : (
+            // Chrome on (filter + search), matching the Activity tab. It sits
+            // below the three-way toggle; the feed flows so the bar's glass
+            // shadow isn't clipped by an overflow scroller (the rail itself is
+            // the sticky scroll context — see the chain page layout).
             <ActivityTimeline
-              hideChrome
               initialLimit={50}
               entries={feedEntries}
               transactionId={panelProps.transactionId}
@@ -76,6 +79,8 @@ const CSS = `
 .crt-tgl:not(.on):hover{ color:var(--agent-text-secondary); background:rgba(120,120,130,0.14); }
 @media (prefers-reduced-motion:reduce){ .crt-ind{ transition:none; } }
 
-.crt-feed{ max-height:calc(100vh - 160px); overflow-y:auto; padding-right:4px; scrollbar-width:thin; }
+/* No overflow scroller here: the sticky rail (chain page) is the scroll context,
+   so the feed flows and the filter bar's soft glass shadow is never clipped. */
+.crt-feed{ padding-top:2px; }
 .crt-empty{ margin:8px 2px; font-size:12px; color:var(--agent-text-muted); }
 `;
