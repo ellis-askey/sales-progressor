@@ -38,6 +38,9 @@ export async function logActivity(
         contactIds: [],
         content,
         createdById: actorId,
+        // Every logActivity entry is a system-generated change/event log, not a
+        // written note — so it files under the Activity feed's "Audit trail".
+        isAuditNote: true,
       },
     }),
     touchLastActivity(transactionId),

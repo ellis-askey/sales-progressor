@@ -89,6 +89,7 @@ Sales Progressor`;
         subject: SURVEY_RECO_REQUEST_SUBJECT,
         content: `${contact.name} asked for a surveyor recommendation. Their agent (${agent.email}) has been notified, with reply-to set to the buyer.`,
         createdById: agent.id ?? null,
+        isAuditNote: true,
       },
     })
     .catch(() => {});

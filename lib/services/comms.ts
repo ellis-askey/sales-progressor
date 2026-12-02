@@ -124,6 +124,10 @@ export type ActivityEntry =
       editedAt: Date | null;
       wasAiGenerated: boolean;
       isAutomated: boolean;
+      // True = a system-generated audit/change-log line (e.g. "Purchase price
+      // updated…"), not a written note. Drives the Activity filter's "Audit
+      // trail" bucket. See prisma OutboundMessage.isAuditNote.
+      isAuditNote: boolean;
       tone: string | null;
       // "Setup note" marks internal notes written from the new-sale
       // form's notes box (2026-08-19) — the Notes card pins these.
@@ -652,6 +656,7 @@ export async function getActivityTimeline(
       wasEdited: false,
       wasAiGenerated: !!p.generatedText,
       isAutomated: false,
+      isAuditNote: false,
       tone: null,
       subject: null,
       providerWebhookData: null,
@@ -807,6 +812,7 @@ export async function getActivityTimeline(
     editedAt: c.editedAt ?? (c.wasEdited ? c.updatedAt : null),
     wasAiGenerated: c.wasAiGenerated,
     isAutomated: c.isAutomated,
+    isAuditNote: c.isAuditNote ?? false,
     tone: c.tone,
     subject: c.subject ?? null,
     // Delivery dot: only for outbound emails. A bounced/failed status is the

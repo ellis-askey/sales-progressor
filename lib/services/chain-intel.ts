@@ -135,7 +135,7 @@ export async function saveChainIntelSvc(actor: ChainActor, linkId: string, input
     data: { breakChainStance: input.breakChainStance, breakChainConditions: trimOrNull(input.breakChainConditions), expectedTimescale: trimOrNull(input.expectedTimescale), lastChainCheckAt: new Date() },
   });
   if (link.transactionId) {
-    await prisma.outboundMessage.create({ data: { transactionId: link.transactionId, type: "internal_note", contactIds: [], content: `Chain details updated.`, createdById: actor.userId } });
+    await prisma.outboundMessage.create({ data: { transactionId: link.transactionId, type: "internal_note", contactIds: [], content: `Chain details updated.`, createdById: actor.userId, isAuditNote: true } });
   }
 }
 
@@ -154,7 +154,7 @@ export async function addChainEntrySvc(actor: ChainActor, linkId: string, body: 
   if (!activityTxId && ownSide) activityTxId = link.transactionId;
   if (activityTxId) {
     const preview = text.length > 140 ? `${text.slice(0, 140)}…` : text;
-    await db.outboundMessage.create({ data: { transactionId: activityTxId, type: "internal_note", contactIds: [], content: `Chain update recorded: ${preview}`, createdById: actor.userId } });
+    await db.outboundMessage.create({ data: { transactionId: activityTxId, type: "internal_note", contactIds: [], content: `Chain update recorded: ${preview}`, createdById: actor.userId, isAuditNote: true } });
   }
   return { id: entry.id, body: entry.body, authorName: entry.authorName, createdAt: entry.createdAt.toISOString() };
 }

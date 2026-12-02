@@ -759,6 +759,7 @@ export async function changeBookingDateAction(input: {
       contactIds: [],
       content: `${noun.charAt(0).toUpperCase()}${noun.slice(1)} date changed from ${fmt(oldDate)} to ${fmt(newEventDate)}.`,
       createdById: session.user.id,
+      isAuditNote: true,
     },
   });
 
@@ -948,6 +949,10 @@ export async function reinstateAsMortgageBuyerAction(input: {
         content: `Purchase changed to mortgage-funded. Mortgage application, valuation and offer marked complete, as the offer was already in place.`,
         createdById: session.user.id,
         createdByRole: session.user.role,
+        // System change-log, not a written note — files under Audit trail even
+        // though it carries a createdByRole (which the fallback heuristic treats
+        // as "written"). The explicit flag is why this lands correctly.
+        isAuditNote: true,
       },
     });
   }

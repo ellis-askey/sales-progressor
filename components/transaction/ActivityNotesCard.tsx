@@ -215,6 +215,7 @@ export function ActivityNotesCard({
         editedAt: null,
         wasAiGenerated: false,
         isAutomated: false,
+        isAuditNote: false,
         tone: null,
         subject: null,
         rawOriginal: null,

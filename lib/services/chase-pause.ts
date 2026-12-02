@@ -33,6 +33,7 @@ export async function pauseContactChases(
       type: "internal_note",
       contactIds: [],
       content: `${contact.name} paused their chase reminders until ${untilLabel} via ${via}.`,
+      isAuditNote: true,
     },
   }).catch(() => {});
 

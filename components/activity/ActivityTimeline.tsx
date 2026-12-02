@@ -73,14 +73,19 @@ const FILTER_CATEGORIES: { value: ActivityCategory; label: string }[] = [
 // Which bucket a feed entry falls in. The only subtle split is the note one: a
 // note the feed carries is either something a person wrote (the add-note dock, a
 // setup note, a solicitor "update") or a system audit line ("Purchase price
-// updated…", "Chain details updated."). The written ones always carry a human
-// signal — a createdByRole from the composer, a senderLabel, or the "Setup note"
-// subject — whereas the audit lines are written straight to the record with none
-// of those. Portal-visit rows are governed by their own toggle, not this filter.
+// updated…", "Chain details updated."). The audit lines now carry an explicit
+// isAuditNote flag (set by lib/services/activity.ts logActivity + the direct
+// change-log writes), so the split is exact for anything written since. For
+// unflagged rows — historical data, or a path that doesn't set the flag yet — we
+// fall back to the old signal: a written note always carries a createdByRole
+// (composer), a senderLabel (solicitor update), or the "Setup note" subject;
+// an audit line carries none. Portal-visit rows are governed by their own
+// toggle, not this filter.
 function activityCategory(entry: ActivityEntry): ActivityCategory {
   if (entry.kind === "milestone") return "milestones";
   if (entry.isAutomated) return "automated";
   if (entry.type === "internal_note") {
+    if (entry.isAuditNote) return "audit";
     const written = !!entry.createdByRole || !!entry.senderLabel || !!entry.subject;
     return written ? "notes" : "audit";
   }

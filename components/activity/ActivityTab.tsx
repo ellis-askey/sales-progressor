@@ -93,6 +93,7 @@ export function ActivityTab(props: Props) {
         editedAt: null,
         wasAiGenerated: false,
         isAutomated: false,
+        isAuditNote: false,
         tone: null,
         subject: null,
         rawOriginal: null,

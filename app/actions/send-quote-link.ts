@@ -118,6 +118,7 @@ ${session.user.name ?? "Your agent"}
         subject: `Sent survey quote link`,
         content: `Survey quote link sent to ${firstName} (${buyer.email}). Link: ${link}`,
         createdById: session.user.id,
+        isAuditNote: true,
       },
     })
     .catch(() => {});

@@ -493,6 +493,7 @@ export async function resumeMyChasesAction(input: { token: string }) {
       type: "internal_note",
       contactIds: [],
       content: `${contact.name} turned their chase reminders back on via the portal.`,
+      isAuditNote: true,
     },
   }).catch(() => {});
   revalidatePath(`/portal/${input.token}`, "layout");

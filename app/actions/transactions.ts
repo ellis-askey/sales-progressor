@@ -1278,6 +1278,7 @@ export async function changeStatusAction(
       contactIds: [],
       content: `Sale status changed from ${STATUS_LABELS[tx.status]} to ${STATUS_LABELS[status]}.${reasonNote}`,
       createdById: session.user.id,
+      isAuditNote: true,
     },
   });
 
@@ -1407,6 +1408,7 @@ export async function savePriceAction(transactionId: string, purchasePrice: numb
         transactionId, type: "internal_note", contactIds: [],
         content: `Purchase price updated from ${oldFmt} to ${newFmt}.`,
         createdById: session.user.id,
+        isAuditNote: true,
       },
     });
   }
@@ -2205,6 +2207,7 @@ export async function switchServiceTypeAction(
         createdById: session.user.id,
         createdByRole: session.user.role,
         isAutomated: false,
+        isAuditNote: true,
       },
     });
   });

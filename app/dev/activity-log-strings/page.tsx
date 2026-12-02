@@ -42,6 +42,7 @@ function row(spec: Spec, i: number): ActivityEntry {
     editedAt: null,
     wasAiGenerated: false,
     isAutomated: false,
+    isAuditNote: false,
     tone: null,
     subject: null,
     rawOriginal: null,

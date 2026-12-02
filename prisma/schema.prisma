@@ -2840,6 +2840,15 @@ model OutboundMessage {
   // field. See lib/services/comms.ts (updateCommunicationRecord).
   editedAt        DateTime?
   isAutomated     Boolean @default(false)
+  // Audit-trail line vs a written note. True = a system-generated change/event
+  // log ("Purchase price updated…", "{name} removed from the file.") written by
+  // code, NOT composed by a person. Every lib/services/activity.ts logActivity
+  // entry sets this, as do the handful of direct change-log writes. Drives the
+  // Activity filter's "Audit trail" vs "File notes" split (see
+  // ActivityTimeline.activityCategory). Defaults false so written notes, replies
+  // and setup notes read as File notes. Historical rows keep the default and are
+  // classified by the runtime fallback heuristic.
+  isAuditNote     Boolean @default(false)
   visibleToClient Boolean @default(false)
   // Progression-business private note: visible ONLY to members of the file's
   // progression business (+ platform admins), hidden from the owning agency's
