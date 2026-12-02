@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useTransition } from "react";
+import { useState, useEffect, useRef, useTransition, useMemo } from "react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { EnvelopeSimple, DotsThree, MagnifyingGlass, FunnelSimple, Eye, EyeSlash, CaretRight, ArrowBendDownRight, Check, NotePencil, Phone, ChatText, Minus, Megaphone, Globe, WhatsappLogo, Smiley } from "@phosphor-icons/react";
 import { formatTimestamp, ordinal, relativeDate } from "@/lib/utils";
@@ -57,15 +57,35 @@ type Props = {
 
 const MOS_CODES = new Set(["VM2", "PM2"]);
 
-type FilterKind = "all" | "milestones" | "comms" | "automated" | "notes";
+// The multi-select filter buckets. "Notes" is split in two: a person's written
+// notes (File notes) vs the system's audit lines (Audit trail) — see
+// activityCategory. No "all" member: an empty selection IS "all".
+type ActivityCategory = "milestones" | "comms" | "automated" | "notes" | "audit";
 
-const FILTERS: { value: FilterKind; label: string }[] = [
-  { value: "all",        label: "All" },
+const FILTER_CATEGORIES: { value: ActivityCategory; label: string }[] = [
   { value: "milestones", label: "Steps" },
   { value: "comms",      label: "Comms" },
   { value: "automated",  label: "Automated" },
-  { value: "notes",      label: "Notes" },
+  { value: "notes",      label: "File notes" },
+  { value: "audit",      label: "Audit trail" },
 ];
+
+// Which bucket a feed entry falls in. The only subtle split is the note one: a
+// note the feed carries is either something a person wrote (the add-note dock, a
+// setup note, a solicitor "update") or a system audit line ("Purchase price
+// updated…", "Chain details updated."). The written ones always carry a human
+// signal — a createdByRole from the composer, a senderLabel, or the "Setup note"
+// subject — whereas the audit lines are written straight to the record with none
+// of those. Portal-visit rows are governed by their own toggle, not this filter.
+function activityCategory(entry: ActivityEntry): ActivityCategory {
+  if (entry.kind === "milestone") return "milestones";
+  if (entry.isAutomated) return "automated";
+  if (entry.type === "internal_note") {
+    const written = !!entry.createdByRole || !!entry.senderLabel || !!entry.subject;
+    return written ? "notes" : "audit";
+  }
+  return "comms";
+}
 
 type CommEntry = Extract<ActivityEntry, { kind: "comm" }>;
 
@@ -955,7 +975,7 @@ export function ActivityTimeline({ entries, transactionId, mosDocUrl, beforeEntr
   const [listRef] = useAutoAnimate<HTMLDivElement>();
   const [limit, setLimit]           = useState(initialLimit ?? PAGE_SIZE);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const [filter, setFilter]         = useState<FilterKind>("all");
+  const [selectedFilters, setSelectedFilters] = useState<Set<ActivityCategory>>(new Set());
   const [search, setSearch]         = useState("");
   const [showPortalVisits, setShowPortalVisits] = useState(initialShowPortalVisits);
   const [entriesKey, setEntriesKey] = useState(0);
@@ -1008,21 +1028,54 @@ export function ActivityTimeline({ entries, transactionId, mosDocUrl, beforeEntr
   const convMsgs = convCid ? conversationMessages(convCid) : [];
   const convSubject = convMsgs.length ? (convMsgs[0].subject ?? splitSubject(convMsgs[0].content).subject) : null;
 
-  function handleFilter(f: FilterKind) {
-    setFilter(f); setLimit(PAGE_SIZE); setEntriesKey((k) => k + 1);
+  function toggleFilter(c: ActivityCategory) {
+    setSelectedFilters((prev) => {
+      const next = new Set(prev);
+      if (next.has(c)) next.delete(c);
+      else next.add(c);
+      return next;
+    });
+    setLimit(PAGE_SIZE); setEntriesKey((k) => k + 1);
+  }
+  function clearFilters() {
+    setSelectedFilters(new Set());
+    setLimit(PAGE_SIZE); setEntriesKey((k) => k + 1);
   }
   function handleSearch(q: string) {
     setSearch(q); setLimit(PAGE_SIZE); setEntriesKey((k) => k + 1);
   }
 
+  // Per-bucket counts for the filter menu, over the same base set the feed draws
+  // from (locally-removed rows dropped; portal visits respecting their toggle).
+  const categoryCounts = useMemo(() => {
+    const counts: Record<ActivityCategory, number> = { milestones: 0, comms: 0, automated: 0, notes: 0, audit: 0 };
+    let total = 0;
+    for (const e of entries) {
+      if (locallyRemovedIds.has(e.id)) continue;
+      if (!showPortalVisits && isPortalView(e)) continue;
+      counts[activityCategory(e)] += 1;
+      total += 1;
+    }
+    return { counts, total };
+  }, [entries, locallyRemovedIds, showPortalVisits]);
+
+  // Filter-chip label: "All" when nothing's ticked, the single bucket's name when
+  // one is, else "N selected".
+  const nSelected = selectedFilters.size;
+  const filterTriggerLabel =
+    nSelected === 0
+      ? "All"
+      : nSelected === 1
+        ? FILTER_CATEGORIES.find((c) => selectedFilters.has(c.value))?.label ?? "Filtered"
+        : `${nSelected} selected`;
+
   const filtered = entries.filter((entry) => {
     // Skip entries the user just deleted (server roundtrip in flight).
     if (locallyRemovedIds.has(entry.id)) return false;
     if (!showPortalVisits && isPortalView(entry)) return false;
-    if (filter === "milestones" && entry.kind !== "milestone") return false;
-    if (filter === "comms"      && (entry.kind !== "comm" || entry.type === "internal_note" || entry.isAutomated)) return false;
-    if (filter === "automated"  && (entry.kind !== "comm" || !entry.isAutomated)) return false;
-    if (filter === "notes"      && (entry.kind !== "comm" || entry.type !== "internal_note")) return false;
+    // Empty selection = "All". Otherwise an entry shows if its bucket is ticked
+    // (union across the selected buckets).
+    if (selectedFilters.size > 0 && !selectedFilters.has(activityCategory(entry))) return false;
 
     if (search) {
       const q = search.toLowerCase();
@@ -1637,8 +1690,9 @@ export function ActivityTimeline({ entries, transactionId, mosDocUrl, beforeEntr
         .act-scope { position:relative; flex-shrink:0; }
         .act-scope-btn { display:inline-flex; align-items:center; gap:6px; font-family:inherit; font-size:13px; font-weight:600; color:var(--agent-text-primary); background:none; border:none; border-right:1px solid var(--agent-border-default); padding:2px 12px 2px 2px; cursor:pointer; }
         .act-scope-btn svg { color:var(--agent-text-muted); flex-shrink:0; }
+        .act-scope-btn[data-active="true"] { color:var(--agent-coral-deep); }
+        .act-scope-btn[data-active="true"] svg { color:var(--agent-coral-deep); }
         .act-caret { font-size:9px; color:var(--agent-text-muted); transition:transform .22s cubic-bezier(.4,0,.2,1); }
-        .act-scope-btn[data-open="true"] .act-caret { transform:rotate(180deg); }
         .act-search-ico { color:var(--agent-text-muted); flex-shrink:0; }
         .act-search-input { flex:1; min-width:60px; border:none; background:none; outline:none; font-family:inherit; font-size:14px; color:var(--agent-text-primary); }
         .act-search-input::placeholder { color:var(--agent-text-muted); }
@@ -1650,40 +1704,54 @@ export function ActivityTimeline({ entries, transactionId, mosDocUrl, beforeEntr
           .act-eye-full { display:none; }
           .act-eye-short { display:inline; }
         }
-        .act-scope-menu { position:absolute; top:calc(100% + 8px); left:0; z-index:60; min-width:196px; background:var(--agent-surface-elevated); border:1px solid var(--agent-border-default); border-radius:12px; box-shadow:0 12px 32px rgba(30,45,74,0.16); padding:7px; }
-        .act-mi { display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:8px 9px; border-radius:9px; border:none; background:none; font-family:inherit; font-size:13.5px; font-weight:500; color:var(--agent-text-primary); cursor:pointer; transition:background-color .14s ease, box-shadow .14s ease; }
-        .act-mi:hover { background-color:var(--agent-hover-tint); box-shadow:var(--agent-hover-lift); }
-        .act-radio { width:15px; height:15px; border-radius:50%; border:1.5px solid var(--agent-border-strong); flex-shrink:0; position:relative; transition:border-color .15s ease; }
-        .act-mi[data-on="true"] .act-radio { border-color:var(--agent-coral); }
-        .act-mi[data-on="true"] .act-radio::after { content:""; position:absolute; inset:3px; border-radius:50%; background:var(--agent-coral); }
       `}</style>
       {!hideChrome && (
       <div className="act-topbar">
       <div className={`act-filterbar ${searchTag.className}`} {...searchTag.props} data-bloom>
         <div className="act-scope">
           <Popover
-            preset="menu"
+            preset="popover"
+            bare
             placement="bottom-start"
             trigger={
-              <button className="act-scope-btn" aria-haspopup="menu">
-                <FunnelSimple size={14} weight="regular" />
-                {FILTERS.find((f) => f.value === filter)?.label ?? "All"}
+              <button className="act-scope-btn" data-active={nSelected > 0} aria-haspopup="menu">
+                <FunnelSimple size={14} weight={nSelected > 0 ? "fill" : "regular"} />
+                {filterTriggerLabel}
                 <span className="act-caret">▼</span>
               </button>
             }
           >
-            {(close) => FILTERS.map((f) => (
+            <div className="fm-pop">
+              <div className="fm-head">
+                <span className="comp-pop-label" style={{ margin: 0 }}>Filter activity</span>
+              </div>
+              {/* "All" clears every tick — the default state. Ticked when nothing
+                  else is selected (so the menu always shows a current choice). */}
               <button
-                key={f.value}
-                role="menuitemradio"
-                aria-checked={filter === f.value}
-                className="act-mi"
-                data-on={filter === f.value}
-                onClick={() => { handleFilter(f.value); close(); }}
+                type="button"
+                className={`agent-dropdown-item fm-row${nSelected === 0 ? " on" : ""}`}
+                onClick={clearFilters}
               >
-                <span className="act-radio" />{f.label}
+                <span className="fm-cbx" aria-hidden><svg viewBox="0 0 24 24"><path d="M5 12.5 10 17.5 19 7" /></svg></span>
+                <span className="fm-lbl">All</span>
+                <span className="fm-cnt tabnum">{categoryCounts.total}</span>
               </button>
-            ))}
+              {FILTER_CATEGORIES.map((c) => {
+                const on = selectedFilters.has(c.value);
+                return (
+                  <button
+                    key={c.value}
+                    type="button"
+                    className={`agent-dropdown-item fm-row${on ? " on" : ""}`}
+                    onClick={() => toggleFilter(c.value)}
+                  >
+                    <span className="fm-cbx" aria-hidden><svg viewBox="0 0 24 24"><path d="M5 12.5 10 17.5 19 7" /></svg></span>
+                    <span className="fm-lbl">{c.label}</span>
+                    <span className="fm-cnt tabnum">{categoryCounts.counts[c.value]}</span>
+                  </button>
+                );
+              })}
+            </div>
           </Popover>
         </div>
         <MagnifyingGlass size={15} weight="regular" className="act-search-ico" />
