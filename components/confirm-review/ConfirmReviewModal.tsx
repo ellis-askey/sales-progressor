@@ -164,13 +164,13 @@ export function ConfirmReviewModal({ open, onClose, transactionId, items, digest
       <div
         className={`crv-ov${closing ? " out" : ""}`}
         onClick={requestClose}
-        data-theme={theme} data-night={isNight ? "" : undefined}
+        data-theme={isNight ? undefined : theme} data-night={isNight ? "" : undefined}
       />
       <div
         className={`crv-modal${closing ? " out" : ""}`}
         role="dialog"
         aria-label="Review outgoing client updates"
-        data-theme={theme} data-night={isNight ? "" : undefined}
+        data-theme={isNight ? undefined : theme} data-night={isNight ? "" : undefined}
       >
         {/* Header — Ribbon coral band, title + subtext (no kicker) */}
         <header style={{ ...SHEET_BAND_STYLE, display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
