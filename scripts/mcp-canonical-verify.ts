@@ -320,11 +320,11 @@ async function main(): Promise<void> {
 
     // get_work_queue — agency-wide risk + cross-feature signals, fully isolated.
     const wq = (await canonicalWorkQueue(mcp, scopeAgencyA, { nowMs })) as {
-      shown: number; counts: Record<string, number>; lenses: Record<string, unknown[]>;
+      totalLive: number; counts: Record<string, number>; lensTotals: Record<string, number>; lenses: Record<string, unknown[]>;
       prioritised: Array<{ saleRef: string; risk: { level: string }; enquiry: { needsAttention: boolean }; checkpoints: { openBlocking: number } }>;
     };
     const wqJson = JSON.stringify(wq);
-    check("get_work_queue: itemises A's live book", wq.shown >= 1 && Array.isArray(wq.prioritised));
+    check("get_work_queue: itemises A's live book", wq.totalLive >= 1 && Array.isArray(wq.prioritised));
     check("get_work_queue: every file carries a canonical risk level", wq.prioritised.every((p) => typeof p.risk.level === "string"));
     const a1Item = wq.prioritised.find((p) => p.saleRef === FIC.saleA1);
     check("get_work_queue: A1 surfaces its cross-feature signals (enquiry needs-attention + blocking checkpoint)", !!a1Item && a1Item.enquiry.needsAttention === true && a1Item.checkpoints.openBlocking >= 1);
@@ -332,7 +332,7 @@ async function main(): Promise<void> {
     check("get_work_queue NEVER leaks B1/B2 (cross-tenant isolation)", !wqJson.includes(FIC.saleB1) && !wqJson.includes(FIC.saleB2));
 
     // Assigned (sales-progressor) scope: sees only A1 — the attention queue must narrow too.
-    const wqAssigned = (await canonicalWorkQueue(mcp, scopeAssigned, { nowMs })) as { prioritised: Array<{ saleRef: string }>; shown: number };
+    const wqAssigned = (await canonicalWorkQueue(mcp, scopeAssigned, { nowMs })) as { prioritised: Array<{ saleRef: string }>; totalLive: number };
     const wqAssignedJson = JSON.stringify(wqAssigned);
     check("get_work_queue(assigned scope) narrows to the assigned file only (A1; no A2/B*)", wqAssignedJson.includes(FIC.saleA1) && !wqAssignedJson.includes(FIC.saleA2) && !wqAssignedJson.includes(FIC.saleB1));
 
@@ -354,6 +354,49 @@ async function main(): Promise<void> {
     await admin.query(`DELETE FROM "Checkpoint" WHERE id IN ('fic-cp-a1','fic-cp-b1')`);
     await admin.query(`DELETE FROM "EnquiryMovement" WHERE id IN ('fic-em-a1','fic-em-b1')`);
     await admin.query(`DELETE FROM "EnquiryTracker" WHERE id IN ('fic-et-a1','fic-et-b1')`);
+
+    say("\n=== Phase 1 consolidation: large-portfolio scalability (>500 / >1,000 / >10,000 live) ===");
+    // Bulk-seed a big synthetic LIVE book on agency A (bare rows — no children needed:
+    // the point is to prove the whole-book sweep stays correct + bounded at scale, not to
+    // exercise child joins, which the fixture tests above already cover). ONE statement.
+    const SCALE_N = 10_500; // exceeds 500, 1,000 AND 10,000 in a single portfolio
+    await admin.query(
+      `INSERT INTO "PropertyTransaction"(id, "propertyAddress", "agencyId", status, "isDemo", "createdAt", "updatedAt")
+       SELECT 'fic-scale-'||g, 'Scale '||g||' Road', $1, 'active'::"TransactionStatus", false, now() - interval '30 days', now()
+       FROM generate_series(1, $2) g`,
+      [FIC.agencyA, SCALE_N],
+    );
+    const adminLive = (await admin.query(`SELECT count(*)::int n FROM "PropertyTransaction" WHERE "agencyId"=$1 AND status IN ('active','on_hold')`, [FIC.agencyA])).rows[0].n;
+    const t0 = Date.now();
+    const wqScale = (await canonicalWorkQueue(mcp, scopeAgencyA, { nowMs })) as {
+      totalLive: number; counts: Record<string, number>; lensTotals: Record<string, number>;
+      lenses: Record<string, unknown[]>; prioritised: unknown[];
+    };
+    const elapsedMs = Date.now() - t0;
+    say(`  (swept ${wqScale.totalLive} live files in ${elapsedMs}ms)`);
+    // EXACT whole-book count past the 500 itemisation cap — ground-truth tied.
+    check(`scale: totalLive EXACT == DB live count (${adminLive}) despite >10k rows`, wqScale.totalLive === adminLive && adminLive >= SCALE_N);
+    // Counts accumulate across ALL chunks, NOT capped at the itemisation threshold.
+    check("scale: a lens count exceeds the 500 cap (quiet counted across the whole book)", wqScale.counts.quiet >= SCALE_N && wqScale.lensTotals.quiet === wqScale.counts.quiet);
+    // Returned LISTS stay bounded (top-K) regardless of how many match.
+    check("scale: prioritised list bounded (<= 60) while counts are whole-book", wqScale.prioritised.length <= 60);
+    check("scale: every lens list bounded (<= 60)", Object.values(wqScale.lenses).every((l) => l.length <= 60));
+    // Completed within a sane budget (no timeout / no unbounded scan). Generous ceiling
+    // for a loaded CI box; the real guard is that it terminates + stays bounded.
+    check(`scale: whole-book sweep completed in bounded time (${elapsedMs}ms < 60s)`, elapsedMs < 60_000);
+    // Tenant isolation holds at scale: agency B never sees agency A's 10k scale rows.
+    const scopeAgencyB = { kind: "agency" as const, agencyIds: [FIC.agencyB] };
+    const wqB = (await canonicalWorkQueue(mcp, scopeAgencyB, { nowMs })) as { totalLive: number };
+    const wqBJson = JSON.stringify(wqB);
+    check("scale: agency B's queue excludes A's 10k scale rows (isolation holds at scale)", wqB.totalLive < SCALE_N && !wqBJson.includes("fic-scale-"));
+    // get_enquiries / get_checkpoints agency-wide also sweep the big live book without blowup
+    // (0 open loops/checkpoints on the bare scale rows → bounded, fast).
+    const enqScale = (await canonicalEnquiries(mcp, scopeAgencyA, { nowMs })) as { totalOpen: number; enquiries: unknown[] };
+    check("scale: get_enquiries sweeps the big live book, bounded list", Array.isArray(enqScale.enquiries) && enqScale.enquiries.length <= 200);
+    const cpScale = (await canonicalCheckpoints(mcp, scopeAgencyA, {})) as { totalOpen: number; checkpoints: unknown[] };
+    check("scale: get_checkpoints sweeps the big live book, bounded list", Array.isArray(cpScale.checkpoints) && cpScale.checkpoints.length <= 200);
+
+    await admin.query(`DELETE FROM "PropertyTransaction" WHERE "agencyId"=$1 AND id LIKE 'fic-scale-%'`, [FIC.agencyA]);
 
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {

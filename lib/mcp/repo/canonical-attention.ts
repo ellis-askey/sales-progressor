@@ -3,29 +3,39 @@
 // Phase 1 Batch 1: the three ATTENTION read tools for the MCP layer, all through the
 // RESTRICTED tsp_mcp role (RLS-enforced, no privileged fallback):
 //
-//   • get_work_queue  — agency-wide, bounded. Each live file's canonical fall-through
-//     RISK (deriveRiskInput + calculateRiskScore — the SAME parity-locked engine the
-//     app renders) plus the SAME work-queue alerts the agent surface shows
+//   • get_work_queue  — agency-wide. Each LIVE file's canonical fall-through RISK
+//     (deriveRiskInput + calculateRiskScore — the SAME parity-locked engine the app
+//     renders) plus the SAME work-queue alerts the agent surface shows
 //     (computeWorkQueueAlerts, extracted verbatim) plus cross-feature signals (open
 //     enquiry needing attention, open / blocking checkpoints, active holds, overdue /
-//     escalated chases, last client email). Organised into named attention LENSES so a
-//     whole-book triage lands in ONE call. Complementary to get_pipeline_overview
-//     (stage + exchange + chain); this is the "who needs me, and why, by risk" lens.
-//   • get_enquiries   — per-sale open reply-loop + history, OR a bounded agency-wide
-//     triage of open loops (needs-you first). Reuses the pure enquiry tracker rules.
-//   • get_checkpoints — per-sale "things to confirm", OR a bounded agency-wide list of
-//     the OPEN (unconfirmed) checkpoints, blocking first. Reuses requiredParties.
+//     escalated chases, last client email). Organised into named attention LENSES.
+//     Complementary to get_pipeline_overview (stage + exchange + chain).
+//   • get_enquiries   — per-sale open reply-loop + history, OR an agency-wide triage of
+//     open loops (needs-you first). Reuses the pure enquiry tracker rules.
+//   • get_checkpoints — per-sale "things to confirm", OR an agency-wide list of the OPEN
+//     (unconfirmed) checkpoints, blocking first. Reuses requiredParties.
 //
-// Reuse, not reinvention: every derivation is the canonical business logic
-// (risk.ts / risk-input.ts, enquiries/tracker.ts, checkpoints/blocking.ts). Only the
-// query orchestration (a few BATCHED, BOUNDED reads over the page — never per-sale /
-// N+1) and the proportionate projection are MCP-specific. Known fidelity note: like
-// the rest of the canonical read surface (canonicalOverview), the MCP reads are NOT
-// round-scoped for relisted files — a documented gap vs the app board, surfaced in the
-// tool notes rather than silently papered over.
+// Scalability model (one agency = one call's scope; see docs 36 §5 + 29 Part 7):
+//   • AGENCY-WIDE reads default to the LIVE book (status in active/on_hold). Lifetime
+//     (completed/withdrawn) sales never enter the operational attention surface, so a
+//     single agency's per-call cost tracks its CONCURRENT live pipeline (operationally
+//     bounded), NOT its ever-growing lifetime history.
+//   • The whole live book is processed in KEYSET-paginated CHUNKS (bounded memory: one
+//     chunk + integer counters + a bounded top-K are retained; each child read is an
+//     IN (<= CHUNK ids) — never an unbounded IN, never N+1).
+//   • COUNTS are exact over the whole live book (not capped by the itemisation cap).
+//     The returned LISTS are bounded top-K; responses state totalLive/totalOpen (all
+//     matching) vs the returned count, so "returned" is never mistaken for "all".
+//   • PER-SALE reads (saleRef given) preserve FULL history — a completed/withdrawn sale
+//     is still fully inspectable when investigating it directly.
+// Canonical business logic (risk.ts / risk-input.ts, enquiries/tracker.ts,
+// checkpoints/blocking.ts) is reused, never reimplemented. Fidelity note: like the rest
+// of the canonical read surface (canonicalOverview), these reads are NOT round-scoped
+// for relisted files — surfaced in each tool's note, not silently papered over.
 
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
 import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
@@ -48,15 +58,51 @@ import { requiredParties } from "@/lib/checkpoints/blocking";
 const DAY_MS = 86_400_000;
 const STALE_DAYS = 14;
 const NEW_FILE_GRACE_DAYS = 3;
-const MAX_SALES = 500; // bounded: cap the itemised scan; report truncation rather than run unbounded
-const MAX_LENS = 60; // bounded per-lens list
+// Keyset page size for the whole-live-book sweep. Bounds per-chunk memory + keeps every
+// child read's IN list <= CHUNK ids. Counts are exact across ALL chunks; only the
+// returned lists are capped (at MAX_* below).
+const CHUNK = 500;
+const MAX_LENS = 60; // bounded per-lens example list (counts carry the exact totals)
 const MAX_PRIORITISED = 60; // bounded drill-down list
 const MAX_AGENCY_ENQUIRIES = 200;
 const MAX_AGENCY_CHECKPOINTS = 200;
 const MAX_MOVEMENTS = 40;
+const LIVE_STATUSES = ["active", "on_hold"] as const;
 
 const daysAgo = (d: Date | null | undefined, nowMs: number): number | null =>
   d ? Math.max(0, Math.floor((nowMs - new Date(d).getTime()) / DAY_MS)) : null;
+
+// Keyset pagination over a model, ordered by id asc. `fetch(afterId, take)` returns the
+// next page; we stop on a short page. Memory stays O(CHUNK) because each page is handed
+// to `onChunk` and released before the next is fetched. No OFFSET (which degrades on
+// large tables) and no unbounded single scan.
+async function paginateById<T extends { id: string }>(
+  fetch: (afterId: string | null, take: number) => Promise<T[]>,
+  onChunk: (rows: T[]) => Promise<void> | void,
+): Promise<void> {
+  let after: string | null = null;
+  for (;;) {
+    const rows = await fetch(after, CHUNK);
+    if (rows.length === 0) break;
+    await onChunk(rows);
+    if (rows.length < CHUNK) break;
+    after = rows[rows.length - 1].id;
+  }
+}
+
+// Scope filter for an AGENCY-WIDE operational attention read: the caller's scope AND the
+// live book only. (Historical sales are reachable per-sale, not on the attention surface.)
+function liveScopeWhere(scope: AccessScope): Prisma.PropertyTransactionWhereInput {
+  return { ...scopeTransactionWhere(scope), status: { in: [...LIVE_STATUSES] } };
+}
+
+// Insert into a bounded top-K list kept sorted by `sev` desc. Caller trims per chunk, so
+// the list never exceeds cap + one chunk's additions transiently.
+function trimTopK<T extends { _sev: number }>(list: T[], cap: number): T[] {
+  list.sort((a, b) => b._sev - a._sev);
+  if (list.length > cap) list.length = cap;
+  return list;
+}
 
 // Shape of the enquiry-tracker clock the pure rules consume (a structural subset of
 // the row, so the already-fetched row can be passed straight through).
@@ -92,117 +138,11 @@ export async function canonicalWorkQueue(mcp: McpPrisma, scope: AccessScope, opt
     const purchaserSolDefIds = new Set(defs.filter((d) => PURCHASER_SOLICITOR_CODES.has(d.code)).map((d) => d.id));
     const allSolDefIds = [...vendorSolDefIds, ...purchaserSolDefIds];
 
-    // All in-scope files (RLS-narrowed AND scope-helper-narrowed). We itemise the LIVE
-    // book (active + on_hold); terminal / draft are excluded from the attention sweep.
-    const all = await tx.propertyTransaction.findMany({
-      where: scopeTransactionWhere(scope),
-      select: {
-        id: true, propertyAddress: true, status: true, createdAt: true,
-        expectedExchangeDate: true, overridePredictedDate: true, lastActivityAt: true,
-        chainLinkId: true, vendorSolicitorContactId: true, purchaserSolicitorContactId: true,
-      },
-      orderBy: { createdAt: "desc" },
-    });
-    const live = new Set(["active", "on_hold"]);
-    const candidates = all.filter((r) => live.has(r.status));
-    const truncated = candidates.length > MAX_SALES;
-    const rows = candidates.slice(0, MAX_SALES);
-    const ids = rows.map((r) => r.id);
-
-    const emptyCounts = { total: 0, atRisk: 0, quiet: 0, noComms: 0, noSolicitor: 0, exchangingThisWeek: 0, exchangingThisMonth: 0, onHold: 0, enquiriesNeedingAttention: 0, openBlockingCheckpoints: 0 };
-    if (ids.length === 0) {
-      return { totalInScope: all.length, shown: 0, truncated: false, counts: emptyCounts, lenses: {}, prioritised: [], note: "No live files in scope." };
-    }
-
-    // Solicitor-contact ids whose email-presence gates the "unreachable" alert.
-    const solicitorContactIds = [
-      ...new Set(rows.flatMap((r) => [r.vendorSolicitorContactId, r.purchaserSolicitorContactId]).filter((x): x is string => !!x)),
-    ];
-
-    // Batched, bounded child reads over the page ids (never per-sale). Each IN(ids) is
-    // O(page) with ids capped at MAX_SALES; the dominant scan is the `all` query above.
-    const [completeCompletions, availSolSteps, pendingChases, holdRows, enquiryRows, checkpointRows, lastOutbounds, solicitorContacts] = await Promise.all([
-      // state=complete, non-retired completions: feeds the risk completedCount/dates AND
-      // the alert "effective last activity" (so both use the same rows). completedAt DESC
-      // is required by computeWorkQueueAlerts' realCompletions[0].
-      tx.milestoneCompletion.findMany({
-        where: { transactionId: { in: ids }, state: "complete", milestoneDefinition: { code: { notIn: [...RETIRED_ENQUIRY_CODES] } } },
-        select: { transactionId: true, milestoneDefinitionId: true, completedAt: true, eventDate: true, reconciledAtExchange: true, reconciledAtClaim: true },
-        orderBy: { completedAt: "desc" },
-      }),
-      // Available solicitor steps → which side we'd be chasing now (no_solicitor gate).
-      tx.milestoneCompletion.findMany({
-        where: { transactionId: { in: ids }, state: "available", milestoneDefinitionId: { in: allSolDefIds } },
-        select: { transactionId: true, milestoneDefinitionId: true },
-      }),
-      // Pending chase tasks (dueDate asc) → risk overdue/escalated + deposit-wait (#15).
-      tx.chaseTask.findMany({
-        where: { transactionId: { in: ids }, status: "pending" },
-        select: { transactionId: true, dueDate: true, priority: true, reminderLog: { select: { reminderRule: { select: { targetMilestoneCode: true } } } } },
-        orderBy: { dueDate: "asc" },
-      }),
-      // Active holds (clock frozen) → risk on_hold + the onHold signal.
-      tx.transactionHoldPeriod.findMany({ where: { transactionId: { in: ids }, endedAt: null }, select: { transactionId: true, startedAt: true, endedAt: true } }),
-      // Open enquiry loops → the cross-feature "needs you / stalled" signal.
-      tx.enquiryTracker.findMany({
-        where: { transactionId: { in: ids }, closedAt: null },
-        select: { transactionId: true, openedAt: true, lastMovementAt: true, lastChasedAt: true, lastTouchAt: true, escalatedAt: true, snoozedUntil: true, closedAt: true, awaitingPackAt: true },
-      }),
-      // Live checkpoints → open / open-blocking counts.
-      tx.checkpoint.findMany({
-        where: { transactionId: { in: ids }, archivedAt: null },
-        select: { transactionId: true, showTo: true, blocksExchange: true, confirmations: { select: { party: true } } },
-      }),
-      // Most-recent OUTBOUND client message per file → the no_comms lens.
-      tx.outboundMessage.findMany({
-        where: { transactionId: { in: ids }, type: "outbound" },
-        select: { transactionId: true, createdAt: true },
-        orderBy: { createdAt: "desc" },
-      }),
-      // Solicitor contacts' email presence (minimised — presence only, never the address).
-      solicitorContactIds.length
-        ? tx.contact.findMany({ where: { id: { in: solicitorContactIds } }, select: { id: true, email: true } })
-        : Promise.resolve([] as { id: string; email: string | null }[]),
-    ]);
-
-    // Group the batched rows by transaction.
-    const completeByTx = new Map<string, typeof completeCompletions>();
-    const completeCountByTx = new Map<string, number>();
-    const completeDatesByTx = new Map<string, (Date | null)[]>();
-    for (const c of completeCompletions) {
-      (completeByTx.get(c.transactionId) ?? completeByTx.set(c.transactionId, []).get(c.transactionId)!).push(c);
-      completeCountByTx.set(c.transactionId, (completeCountByTx.get(c.transactionId) ?? 0) + 1);
-      (completeDatesByTx.get(c.transactionId) ?? completeDatesByTx.set(c.transactionId, []).get(c.transactionId)!).push(c.completedAt);
-    }
-    const availSolByTx = new Map<string, { vendor: boolean; purchaser: boolean }>();
-    for (const s of availSolSteps) {
-      const e = availSolByTx.get(s.transactionId) ?? { vendor: false, purchaser: false };
-      if (vendorSolDefIds.has(s.milestoneDefinitionId)) e.vendor = true;
-      if (purchaserSolDefIds.has(s.milestoneDefinitionId)) e.purchaser = true;
-      availSolByTx.set(s.transactionId, e);
-    }
-    const chasesByTx = new Map<string, { dueDate: Date; priority: string; targetMilestoneCode: string | null }[]>();
-    for (const c of pendingChases) {
-      (chasesByTx.get(c.transactionId) ?? chasesByTx.set(c.transactionId, []).get(c.transactionId)!).push({
-        dueDate: c.dueDate, priority: c.priority, targetMilestoneCode: c.reminderLog?.reminderRule?.targetMilestoneCode ?? null,
-      });
-    }
-    const holdByTx = new Map<string, { startedAt: Date; endedAt: Date | null }[]>();
-    for (const h of holdRows) (holdByTx.get(h.transactionId) ?? holdByTx.set(h.transactionId, []).get(h.transactionId)!).push(h);
-    const enquiryByTx = new Map<string, (typeof enquiryRows)[number]>();
-    for (const e of enquiryRows) enquiryByTx.set(e.transactionId, e);
-    const checkpointsByTx = new Map<string, typeof checkpointRows>();
-    for (const c of checkpointRows) (checkpointsByTx.get(c.transactionId) ?? checkpointsByTx.set(c.transactionId, []).get(c.transactionId)!).push(c);
-    const lastOutboundByTx = new Map<string, Date>();
-    for (const m of lastOutbounds) if (m.transactionId && !lastOutboundByTx.has(m.transactionId)) lastOutboundByTx.set(m.transactionId, m.createdAt);
-    const contactHasEmail = new Map<string, boolean>();
-    for (const c of solicitorContacts) contactHasEmail.set(c.id, !!c.email);
-
-    const counts = { ...emptyCounts, total: rows.length };
-    const lenses: Record<string, Array<{ saleRef: string; address: string; why: string }>> = {
+    // Exact book-level counters (accumulated over EVERY live file, not just the returned top-K).
+    const counts = { atRisk: 0, quiet: 0, noComms: 0, noSolicitor: 0, exchangingThisWeek: 0, exchangingThisMonth: 0, onHold: 0, enquiriesNeedingAttention: 0, openBlockingCheckpoints: 0 };
+    const lensAcc: Record<string, Array<{ saleRef: string; address: string; why: string; _sev: number }>> = {
       at_risk: [], quiet: [], no_comms: [], no_solicitor: [], exchanging: [],
     };
-
     type Item = {
       saleRef: string; address: string; status: string;
       risk: { level: string; score: number; topFactors: string[]; note?: string };
@@ -214,131 +154,213 @@ export async function canonicalWorkQueue(mcp: McpPrisma, scope: AccessScope, opt
       chases: { overdue: number; escalated: number };
       lastClientEmailDays: number | null;
       lenses: string[];
-      _severity: number;
+      _sev: number;
     };
+    const prioritisedAcc: Item[] = [];
+    let totalLive = 0;
 
-    const items: Item[] = rows.map((r) => {
-      const completions = completeByTx.get(r.id) ?? [];
-      const hasExchanged = completions.some((c) => exchangeDefIds.has(c.milestoneDefinitionId));
-
-      // Canonical risk — the parity-locked engine, fed per its RiskInputTx contract.
-      // activeRoundCreatedAt is null (MCP is not round-scoped — documented fidelity gap).
-      const riskInputTx: RiskInputTx = {
-        status: r.status,
-        createdAt: r.createdAt,
-        lastActivityAt: r.lastActivityAt,
-        chaseTasks: chasesByTx.get(r.id) ?? [],
-        completedMilestoneDates: completeDatesByTx.get(r.id) ?? [],
-        completedCount: completeCountByTx.get(r.id) ?? 0,
-        holdPeriods: holdByTx.get(r.id) ?? [],
-        activeRoundCreatedAt: null,
-        inChain: !!r.chainLinkId,
-      };
-      const riskInput = deriveRiskInput(riskInputTx, totalMilestones, now);
-      riskInput.exchanged = hasExchanged; // calm "Exchanged" state wins (matches the app badge)
-      const risk = calculateRiskScore(riskInput);
-
-      // Work-queue alerts — byte-identical to the agent surface (extracted pure rule).
-      const solicitorStage = availSolByTx.get(r.id) ?? { vendor: false, purchaser: false };
-      const alerts = computeWorkQueueAlerts(
-        { status: r.status, createdAt: r.createdAt, expectedExchangeDate: r.expectedExchangeDate, overridePredictedDate: r.overridePredictedDate, milestoneCompletions: completions },
-        {
-          now, staleThreshold, newFileGrace, exchangeDefIds, solicitorStage,
-          vendorSolicitorEmail: r.vendorSolicitorContactId ? (contactHasEmail.get(r.vendorSolicitorContactId) ? "x" : null) : null,
-          purchaserSolicitorEmail: r.purchaserSolicitorContactId ? (contactHasEmail.get(r.purchaserSolicitorContactId) ? "x" : null) : null,
-        },
-      );
-
-      // Exchange window.
-      const eff = r.overridePredictedDate ?? r.expectedExchangeDate;
-      const daysToExchange = eff ? Math.round((eff.getTime() - opts.nowMs) / DAY_MS) : null;
-      const isActive = r.status === "active";
-      const overdueExchange = !!eff && eff < now && isActive && !hasExchanged;
-      const exchangingThisWeek = !!eff && !hasExchanged && eff >= now && eff <= in7;
-      const exchangingThisMonth = !!eff && !hasExchanged && eff >= now && eff <= in30;
-
-      // Cross-feature signals.
-      const enq = enquiryByTx.get(r.id);
-      const enquiryNeedsAtt = enq ? enquiryNeedsAttention(enq, now) : false;
-      const enquiryIsStalled = enq ? enquiryStalled(enq, now) : false;
-      const cps = checkpointsByTx.get(r.id) ?? [];
-      const openCheckpoints = cps.filter(checkpointOpen).length;
-      const openBlockingCheckpoints = cps.filter((c) => c.blocksExchange && checkpointOpen(c)).length;
-      const activeHolds = (holdByTx.get(r.id) ?? []).length;
-      const lastClientEmailDays = daysAgo(lastOutboundByTx.get(r.id), opts.nowMs);
-
-      // Lens membership.
-      const my: string[] = [];
-      const atRisk = risk.level === "high";
-      const quiet = alerts.includes("stale");
-      const noComms = lastClientEmailDays === null; // no client email EVER recorded on the file
-      const noSolicitor = alerts.includes("missing_vendor_solicitor") || alerts.includes("missing_purchaser_solicitor");
-      if (atRisk) { my.push("at_risk"); counts.atRisk++; }
-      if (quiet) { my.push("quiet"); counts.quiet++; }
-      if (noComms) { my.push("no_comms"); counts.noComms++; }
-      if (noSolicitor) { my.push("no_solicitor"); counts.noSolicitor++; }
-      if (exchangingThisWeek) { my.push("exchanging"); counts.exchangingThisWeek++; }
-      if (exchangingThisMonth) counts.exchangingThisMonth++;
-      if (activeHolds > 0 || r.status === "on_hold") counts.onHold++;
-      if (enquiryNeedsAtt) counts.enquiriesNeedingAttention++;
-      counts.openBlockingCheckpoints += openBlockingCheckpoints;
-
-      // Severity for ordering (most time-critical first).
-      const severity =
-        (overdueExchange ? 5 : 0) + (exchangingThisWeek ? 4 : 0) + (atRisk ? 4 : 0) +
-        (noSolicitor ? 2 : 0) + (enquiryIsStalled ? 2 : 0) + (openBlockingCheckpoints > 0 ? 2 : 0) +
-        (quiet ? 1 : 0) + (enquiryNeedsAtt ? 1 : 0);
-
-      return {
-        saleRef: r.id, address: r.propertyAddress, status: r.status,
-        risk: { level: risk.level, score: risk.score, topFactors: risk.factors.filter((f) => f.triggered).map((f) => f.label), ...(risk.note ? { note: risk.note } : {}) },
-        alerts,
-        exchange: { date: eff ? eff.toISOString().slice(0, 10) : null, daysToExchange, exchangingThisWeek, exchangingThisMonth, overdue: overdueExchange },
-        enquiry: { open: !!enq, needsAttention: enquiryNeedsAtt, stalled: enquiryIsStalled },
-        checkpoints: { open: openCheckpoints, openBlocking: openBlockingCheckpoints },
-        holds: activeHolds,
-        chases: { overdue: riskInput.overdueTaskCount, escalated: riskInput.escalatedTaskCount },
-        lastClientEmailDays,
-        lenses: my,
-        _severity: severity,
-      };
-    });
-
-    // Populate the bounded lens lists (severity-ordered within each).
-    const sorted = [...items].sort((a, b) => b._severity - a._severity);
     const lensWhy: Record<string, (i: Item) => string> = {
-      at_risk: (i) => `risk ${i.risk.level} (${i.risk.score})${i.risk.topFactors[0] ? ` — ${i.risk.topFactors[0]}` : ""}`,
+      at_risk: (i) => `risk ${i.risk.level} (${i.risk.score})${i.risk.topFactors[0] ? ` (${i.risk.topFactors[0]})` : ""}`,
       quiet: () => `no progress for ${STALE_DAYS}+ days`,
       no_comms: () => "no client email recorded on the file",
       no_solicitor: (i) => (i.alerts.includes("missing_vendor_solicitor") && i.alerts.includes("missing_purchaser_solicitor") ? "both solicitors unreachable" : i.alerts.includes("missing_vendor_solicitor") ? "seller's solicitor unreachable" : "buyer's solicitor unreachable"),
       exchanging: (i) => (i.exchange.daysToExchange != null ? `exchange in ${i.exchange.daysToExchange}d` : "exchanging soon"),
     };
-    for (const i of sorted) {
-      for (const key of i.lenses) {
-        const list = lenses[key];
-        if (list && list.length < MAX_LENS) list.push({ saleRef: i.saleRef, address: i.address, why: lensWhy[key](i) });
-      }
-    }
 
-    // Prioritised drill-down = the files in any lens / needing attention, severity-first.
-    const prioritised = sorted
-      .filter((i) => i._severity > 0)
-      .slice(0, MAX_PRIORITISED)
-      .map(({ _severity, ...rest }) => rest);
+    await paginateById(
+      (after, take) =>
+        tx.propertyTransaction.findMany({
+          where: { ...liveScopeWhere(scope), ...(after ? { id: { gt: after } } : {}) },
+          select: {
+            id: true, propertyAddress: true, status: true, createdAt: true,
+            expectedExchangeDate: true, overridePredictedDate: true, lastActivityAt: true,
+            chainLinkId: true, vendorSolicitorContactId: true, purchaserSolicitorContactId: true,
+          },
+          orderBy: { id: "asc" },
+          take,
+        }),
+      async (chunk) => {
+        totalLive += chunk.length;
+        const ids = chunk.map((r) => r.id);
+        const solicitorContactIds = [
+          ...new Set(chunk.flatMap((r) => [r.vendorSolicitorContactId, r.purchaserSolicitorContactId]).filter((x): x is string => !!x)),
+        ];
+
+        // Batched child reads for THIS chunk only — each IN (<= CHUNK ids), never N+1.
+        const [completeCompletions, availSolSteps, pendingChases, holdRows, enquiryRows, checkpointRows, lastOutbounds, solicitorContacts] = await Promise.all([
+          tx.milestoneCompletion.findMany({
+            where: { transactionId: { in: ids }, state: "complete", milestoneDefinition: { code: { notIn: [...RETIRED_ENQUIRY_CODES] } } },
+            select: { transactionId: true, milestoneDefinitionId: true, completedAt: true, eventDate: true, reconciledAtExchange: true, reconciledAtClaim: true },
+            orderBy: { completedAt: "desc" },
+          }),
+          tx.milestoneCompletion.findMany({
+            where: { transactionId: { in: ids }, state: "available", milestoneDefinitionId: { in: allSolDefIds } },
+            select: { transactionId: true, milestoneDefinitionId: true },
+          }),
+          tx.chaseTask.findMany({
+            where: { transactionId: { in: ids }, status: "pending" },
+            select: { transactionId: true, dueDate: true, priority: true, reminderLog: { select: { reminderRule: { select: { targetMilestoneCode: true } } } } },
+            orderBy: { dueDate: "asc" },
+          }),
+          tx.transactionHoldPeriod.findMany({ where: { transactionId: { in: ids }, endedAt: null }, select: { transactionId: true, startedAt: true, endedAt: true } }),
+          tx.enquiryTracker.findMany({
+            where: { transactionId: { in: ids }, closedAt: null },
+            select: { transactionId: true, openedAt: true, lastMovementAt: true, lastChasedAt: true, lastTouchAt: true, escalatedAt: true, snoozedUntil: true, closedAt: true, awaitingPackAt: true },
+          }),
+          tx.checkpoint.findMany({
+            where: { transactionId: { in: ids }, archivedAt: null },
+            select: { transactionId: true, showTo: true, blocksExchange: true, confirmations: { select: { party: true } } },
+          }),
+          tx.outboundMessage.findMany({
+            where: { transactionId: { in: ids }, type: "outbound" },
+            select: { transactionId: true, createdAt: true },
+            orderBy: { createdAt: "desc" },
+          }),
+          solicitorContactIds.length
+            ? tx.contact.findMany({ where: { id: { in: solicitorContactIds } }, select: { id: true, email: true } })
+            : Promise.resolve([] as { id: string; email: string | null }[]),
+        ]);
+
+        // Group this chunk's child rows by transaction.
+        const completeByTx = new Map<string, typeof completeCompletions>();
+        const completeCountByTx = new Map<string, number>();
+        const completeDatesByTx = new Map<string, (Date | null)[]>();
+        for (const c of completeCompletions) {
+          (completeByTx.get(c.transactionId) ?? completeByTx.set(c.transactionId, []).get(c.transactionId)!).push(c);
+          completeCountByTx.set(c.transactionId, (completeCountByTx.get(c.transactionId) ?? 0) + 1);
+          (completeDatesByTx.get(c.transactionId) ?? completeDatesByTx.set(c.transactionId, []).get(c.transactionId)!).push(c.completedAt);
+        }
+        const availSolByTx = new Map<string, { vendor: boolean; purchaser: boolean }>();
+        for (const s of availSolSteps) {
+          const e = availSolByTx.get(s.transactionId) ?? { vendor: false, purchaser: false };
+          if (vendorSolDefIds.has(s.milestoneDefinitionId)) e.vendor = true;
+          if (purchaserSolDefIds.has(s.milestoneDefinitionId)) e.purchaser = true;
+          availSolByTx.set(s.transactionId, e);
+        }
+        const chasesByTx = new Map<string, { dueDate: Date; priority: string; targetMilestoneCode: string | null }[]>();
+        for (const c of pendingChases) {
+          (chasesByTx.get(c.transactionId) ?? chasesByTx.set(c.transactionId, []).get(c.transactionId)!).push({
+            dueDate: c.dueDate, priority: c.priority, targetMilestoneCode: c.reminderLog?.reminderRule?.targetMilestoneCode ?? null,
+          });
+        }
+        const holdByTx = new Map<string, { startedAt: Date; endedAt: Date | null }[]>();
+        for (const h of holdRows) (holdByTx.get(h.transactionId) ?? holdByTx.set(h.transactionId, []).get(h.transactionId)!).push(h);
+        const enquiryByTx = new Map<string, (typeof enquiryRows)[number]>();
+        for (const e of enquiryRows) enquiryByTx.set(e.transactionId, e);
+        const checkpointsByTx = new Map<string, typeof checkpointRows>();
+        for (const c of checkpointRows) (checkpointsByTx.get(c.transactionId) ?? checkpointsByTx.set(c.transactionId, []).get(c.transactionId)!).push(c);
+        const lastOutboundByTx = new Map<string, Date>();
+        for (const m of lastOutbounds) if (m.transactionId && !lastOutboundByTx.has(m.transactionId)) lastOutboundByTx.set(m.transactionId, m.createdAt);
+        const contactHasEmail = new Map<string, boolean>();
+        for (const c of solicitorContacts) contactHasEmail.set(c.id, !!c.email);
+
+        for (const r of chunk) {
+          const completions = completeByTx.get(r.id) ?? [];
+          const hasExchanged = completions.some((c) => exchangeDefIds.has(c.milestoneDefinitionId));
+
+          // Canonical risk — the parity-locked engine, per its RiskInputTx contract.
+          const riskInputTx: RiskInputTx = {
+            status: r.status,
+            createdAt: r.createdAt,
+            lastActivityAt: r.lastActivityAt,
+            chaseTasks: chasesByTx.get(r.id) ?? [],
+            completedMilestoneDates: completeDatesByTx.get(r.id) ?? [],
+            completedCount: completeCountByTx.get(r.id) ?? 0,
+            holdPeriods: holdByTx.get(r.id) ?? [],
+            activeRoundCreatedAt: null, // MCP not round-scoped (documented fidelity gap)
+            inChain: !!r.chainLinkId,
+          };
+          const riskInput = deriveRiskInput(riskInputTx, totalMilestones, now);
+          riskInput.exchanged = hasExchanged;
+          const risk = calculateRiskScore(riskInput);
+
+          const solicitorStage = availSolByTx.get(r.id) ?? { vendor: false, purchaser: false };
+          const alerts = computeWorkQueueAlerts(
+            { status: r.status, createdAt: r.createdAt, expectedExchangeDate: r.expectedExchangeDate, overridePredictedDate: r.overridePredictedDate, milestoneCompletions: completions },
+            {
+              now, staleThreshold, newFileGrace, exchangeDefIds, solicitorStage,
+              vendorSolicitorEmail: r.vendorSolicitorContactId ? (contactHasEmail.get(r.vendorSolicitorContactId) ? "x" : null) : null,
+              purchaserSolicitorEmail: r.purchaserSolicitorContactId ? (contactHasEmail.get(r.purchaserSolicitorContactId) ? "x" : null) : null,
+            },
+          );
+
+          const eff = r.overridePredictedDate ?? r.expectedExchangeDate;
+          const daysToExchange = eff ? Math.round((eff.getTime() - opts.nowMs) / DAY_MS) : null;
+          const isActive = r.status === "active";
+          const overdueExchange = !!eff && eff < now && isActive && !hasExchanged;
+          const exchangingThisWeek = !!eff && !hasExchanged && eff >= now && eff <= in7;
+          const exchangingThisMonth = !!eff && !hasExchanged && eff >= now && eff <= in30;
+
+          const enq = enquiryByTx.get(r.id);
+          const enquiryNeedsAtt = enq ? enquiryNeedsAttention(enq, now) : false;
+          const enquiryIsStalled = enq ? enquiryStalled(enq, now) : false;
+          const cps = checkpointsByTx.get(r.id) ?? [];
+          const openCheckpoints = cps.filter(checkpointOpen).length;
+          const openBlockingCheckpoints = cps.filter((c) => c.blocksExchange && checkpointOpen(c)).length;
+          const activeHolds = (holdByTx.get(r.id) ?? []).length;
+          const lastClientEmailDays = daysAgo(lastOutboundByTx.get(r.id), opts.nowMs);
+
+          const my: string[] = [];
+          const atRisk = risk.level === "high";
+          const quiet = alerts.includes("stale");
+          const noComms = lastClientEmailDays === null;
+          const noSolicitor = alerts.includes("missing_vendor_solicitor") || alerts.includes("missing_purchaser_solicitor");
+          if (atRisk) { my.push("at_risk"); counts.atRisk++; }
+          if (quiet) { my.push("quiet"); counts.quiet++; }
+          if (noComms) { my.push("no_comms"); counts.noComms++; }
+          if (noSolicitor) { my.push("no_solicitor"); counts.noSolicitor++; }
+          if (exchangingThisWeek) { my.push("exchanging"); counts.exchangingThisWeek++; }
+          if (exchangingThisMonth) counts.exchangingThisMonth++;
+          if (activeHolds > 0 || r.status === "on_hold") counts.onHold++;
+          if (enquiryNeedsAtt) counts.enquiriesNeedingAttention++;
+          counts.openBlockingCheckpoints += openBlockingCheckpoints;
+
+          const severity =
+            (overdueExchange ? 5 : 0) + (exchangingThisWeek ? 4 : 0) + (atRisk ? 4 : 0) +
+            (noSolicitor ? 2 : 0) + (enquiryIsStalled ? 2 : 0) + (openBlockingCheckpoints > 0 ? 2 : 0) +
+            (quiet ? 1 : 0) + (enquiryNeedsAtt ? 1 : 0);
+
+          const item: Item = {
+            saleRef: r.id, address: r.propertyAddress, status: r.status,
+            risk: { level: risk.level, score: risk.score, topFactors: risk.factors.filter((f) => f.triggered).map((f) => f.label), ...(risk.note ? { note: risk.note } : {}) },
+            alerts,
+            exchange: { date: eff ? eff.toISOString().slice(0, 10) : null, daysToExchange, exchangingThisWeek, exchangingThisMonth, overdue: overdueExchange },
+            enquiry: { open: !!enq, needsAttention: enquiryNeedsAtt, stalled: enquiryIsStalled },
+            checkpoints: { open: openCheckpoints, openBlocking: openBlockingCheckpoints },
+            holds: activeHolds,
+            chases: { overdue: riskInput.overdueTaskCount, escalated: riskInput.escalatedTaskCount },
+            lastClientEmailDays,
+            lenses: my,
+            _sev: severity,
+          };
+          if (severity > 0) prioritisedAcc.push(item);
+          for (const key of my) lensAcc[key].push({ saleRef: item.saleRef, address: item.address, why: lensWhy[key](item), _sev: severity });
+        }
+
+        // Trim the bounded lists after each chunk so memory never exceeds cap + one chunk.
+        trimTopK(prioritisedAcc, MAX_PRIORITISED);
+        for (const key of Object.keys(lensAcc)) trimTopK(lensAcc[key], MAX_LENS);
+      },
+    );
+
+    const lenses: Record<string, Array<{ saleRef: string; address: string; why: string }>> = {};
+    for (const [key, list] of Object.entries(lensAcc)) lenses[key] = list.map(({ _sev, ...rest }) => rest);
+    const prioritised = prioritisedAcc.map(({ _sev, ...rest }) => rest);
+    const lensTotals = { at_risk: counts.atRisk, quiet: counts.quiet, no_comms: counts.noComms, no_solicitor: counts.noSolicitor, exchanging: counts.exchangingThisWeek };
 
     return {
-      totalInScope: all.length,
-      shown: rows.length,
-      truncated,
-      counts,
-      lenses,
-      prioritised,
+      totalLive, // EXACT count of live files considered (the whole book, not a page)
+      counts, // EXACT book-level totals for every signal
+      lensTotals, // EXACT per-lens totals (the lens LISTS below are bounded samples of these)
+      returned: { prioritised: prioritised.length, perLens: Object.fromEntries(Object.entries(lenses).map(([k, v]) => [k, v.length])) },
+      lenses, // bounded top-K EXAMPLES per lens (<= MAX_LENS); use lensTotals for totals
+      prioritised, // bounded top-K drill-down (<= MAX_PRIORITISED), most time-critical first
       note:
-        `Agency-wide attention queue via the restricted tsp_mcp role (one batched, bounded read). Each file carries its canonical fall-through RISK (the same engine the app renders), the same work-queue alerts the agent surface shows, and cross-feature signals (open enquiry, open/blocking checkpoints, active holds, overdue/escalated chases, days since the last client email). ` +
+        `Agency-wide attention queue over the LIVE book (active + on_hold) via the restricted tsp_mcp role. ${totalLive} live file(s) considered. ` +
+        `COUNTS are EXACT across the whole live book; the lens LISTS and prioritised list are the top ${MAX_LENS}/${MAX_PRIORITISED} by severity (see returned.* for how many were returned vs the exact totals in counts/lensTotals). ` +
+        `Each file carries its canonical fall-through RISK (the same engine the app renders), the work-queue alerts the agent surface shows, and cross-feature signals (open enquiry, open/blocking checkpoints, active holds, overdue/escalated chases, days since the last client email). ` +
         `Lenses: at_risk = risk level high; quiet = no milestone progress in ${STALE_DAYS}+ days; no_comms = no client email ever recorded on the file; no_solicitor = a live solicitor step with no reachable solicitor; exchanging = exchange date within 7 days. ` +
-        `Use this to TRIAGE, then drill into a file with get_sale_details / get_sale_activity / get_enquiries / get_checkpoints / get_chain_status. These are prioritisation signals, NOT a substitute for reviewing the file. ` +
-        `Not round-scoped for relisted files (a known fidelity gap vs the app board).` +
-        (truncated ? ` Showing the first ${MAX_SALES} of ${candidates.length} live files — handle the prioritised set first.` : ""),
+        `Completed/withdrawn sales are excluded here (operational surface) but remain fully inspectable per-sale. Use this to TRIAGE, then drill into a file with get_sale_details / get_sale_activity / get_enquiries / get_checkpoints / get_chain_status. Not round-scoped for relisted files (a known fidelity gap vs the app board).`,
     };
   });
 }
@@ -351,8 +373,8 @@ const enquiryRowOut = (t: TrackerClockRow, address: string, nowMs: number) => {
   const needsAttention = enquiryNeedsAttention(t, now);
   const stalled = enquiryStalled(t, now);
   const heldForPack = t.awaitingPackAt != null;
-  // Same precedence as the app (getEnquiryTrackerView): closed → resting(snoozed) →
-  // stalled → chasing. resting = held for pack OR a live rest window (promise / chase
+  // Same precedence as the app (getEnquiryTrackerView): closed -> resting(snoozed) ->
+  // stalled -> chasing. resting = held for pack OR a live rest window (promise / chase
   // leash / touch breather), via the canonical enquiryRestingUntil.
   const resting = heldForPack || !!enquiryRestingUntil(t, now);
   const status: EnquiryTrackerStatus = t.closedAt ? "closed" : resting ? "snoozed" : stalled ? "stalled" : "chasing";
@@ -374,6 +396,8 @@ export async function canonicalEnquiries(mcp: McpPrisma, scope: AccessScope, opt
   return mcp.withScope(scope, async (tx) => {
     if (opts.saleRef) {
       // Per-sale: confirm the sale is in scope (RLS), then its open loop + history.
+      // FULL history — no live-status filter, so a completed/withdrawn sale is still
+      // fully inspectable when investigated directly.
       const saleRows = await tx.$queryRaw<Array<{ id: string; propertyAddress: string }>>`
         SELECT id, "propertyAddress" FROM "PropertyTransaction" WHERE id = ${opts.saleRef}`;
       const sale = saleRows[0];
@@ -407,27 +431,43 @@ export async function canonicalEnquiries(mcp: McpPrisma, scope: AccessScope, opt
       };
     }
 
-    // Agency-wide: open loops, needs-you first, bounded.
+    // Agency-wide: open loops on the LIVE book, worst-first, bounded list + EXACT totals.
     const take = Math.min(Math.max(Math.trunc(opts.limit ?? MAX_AGENCY_ENQUIRIES) || 1, 1), MAX_AGENCY_ENQUIRIES);
-    const trackers = await tx.enquiryTracker.findMany({
-      where: { closedAt: null, transaction: scopeTransactionWhere(scope) },
-      select: { transactionId: true, openedAt: true, lastMovementAt: true, lastChasedAt: true, lastTouchAt: true, escalatedAt: true, snoozedUntil: true, closedAt: true, awaitingPackAt: true, transaction: { select: { propertyAddress: true } } },
-    });
     const now = new Date(opts.nowMs);
-    const rows = trackers.map((t) => ({ ...enquiryRowOut(t, t.transaction.propertyAddress, opts.nowMs), _na: enquiryNeedsAttention(t, now), _st: enquiryStalled(t, now) }));
-    // Worst-first: stalled, then needs-you, then by longest quiet.
-    rows.sort((a, b) => Number(b._st) - Number(a._st) || Number(b._na) - Number(a._na) || b.quietDays - a.quietDays);
-    const truncated = rows.length > take;
-    const page = rows.slice(0, take).map(({ _na, _st, ...rest }) => rest);
-    const needingAttention = rows.filter((r) => r._na).length;
+    let totalOpen = 0, needingAttention = 0, stalledCount = 0;
+    const kept: Array<ReturnType<typeof enquiryRowOut> & { _sev: number }> = [];
+
+    await paginateById(
+      (after, size) =>
+        tx.enquiryTracker.findMany({
+          where: { closedAt: null, transaction: liveScopeWhere(scope), ...(after ? { id: { gt: after } } : {}) },
+          select: { id: true, transactionId: true, openedAt: true, lastMovementAt: true, lastChasedAt: true, lastTouchAt: true, escalatedAt: true, snoozedUntil: true, closedAt: true, awaitingPackAt: true, transaction: { select: { propertyAddress: true } } },
+          orderBy: { id: "asc" },
+          take: size,
+        }),
+      (chunk) => {
+        for (const t of chunk) {
+          totalOpen++;
+          const na = enquiryNeedsAttention(t, now);
+          const st = enquiryStalled(t, now);
+          if (na) needingAttention++;
+          if (st) stalledCount++;
+          const row = enquiryRowOut(t, t.transaction.propertyAddress, opts.nowMs);
+          // Worst-first severity: stalled > needs-you > longest quiet.
+          kept.push({ ...row, _sev: (st ? 1_000_000 : 0) + (na ? 500_000 : 0) + row.quietDays });
+        }
+        trimTopK(kept, take);
+      },
+    );
+
+    const enquiries = kept.map(({ _sev, ...rest }) => rest);
     return {
-      totalOpen: rows.length,
-      needingAttention,
-      stalled: rows.filter((r) => r._st).length,
-      shown: page.length,
-      truncated,
-      enquiries: page,
-      note: `Open enquiry reply-loops across your scope, worst-first (stalled, then needs-you, then longest quiet). status/needsAttention/stalled are DERIVED from the canonical tracker rules. ${needingAttention} need your move now.${truncated ? ` Showing ${take} of ${rows.length}.` : ""} Call get_enquiries with a saleRef for one loop's full history.`,
+      totalOpen, // EXACT across the live book
+      needingAttention, // EXACT
+      stalled: stalledCount, // EXACT
+      returned: enquiries.length,
+      enquiries, // bounded worst-first list (<= take)
+      note: `Open enquiry reply-loops across your LIVE book, worst-first (stalled, then needs-you, then longest quiet). Counts (totalOpen/needingAttention/stalled) are EXACT; the list returns the worst ${take}. status/needsAttention/stalled are DERIVED from the canonical tracker rules. ${needingAttention} need your move now. Call get_enquiries with a saleRef for one loop's full history (any status).`,
     };
   });
 }
@@ -461,6 +501,7 @@ const checkpointOut = (c: CheckpointRow) => {
 export async function canonicalCheckpoints(mcp: McpPrisma, scope: AccessScope, opts: { saleRef?: string | null; limit?: number }) {
   return mcp.withScope(scope, async (tx) => {
     if (opts.saleRef) {
+      // Per-sale: FULL list (no live filter) — history preserved for direct investigation.
       const saleRows = await tx.$queryRaw<Array<{ id: string; propertyAddress: string }>>`
         SELECT id, "propertyAddress" FROM "PropertyTransaction" WHERE id = ${opts.saleRef}`;
       const sale = saleRows[0];
@@ -482,26 +523,39 @@ export async function canonicalCheckpoints(mcp: McpPrisma, scope: AccessScope, o
       };
     }
 
-    // Agency-wide: OPEN (unconfirmed) checkpoints, blocking first, bounded.
+    // Agency-wide: OPEN (unconfirmed) checkpoints on the LIVE book, blocking first,
+    // bounded list + EXACT totals.
     const take = Math.min(Math.max(Math.trunc(opts.limit ?? MAX_AGENCY_CHECKPOINTS) || 1, 1), MAX_AGENCY_CHECKPOINTS);
-    const cps = await tx.checkpoint.findMany({
-      where: { archivedAt: null, transaction: scopeTransactionWhere(scope) },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, label: true, showTo: true, targetDate: true, blocksExchange: true, transactionId: true, confirmations: { select: { party: true, confirmedByName: true, confirmedByContactId: true, eventDate: true, createdAt: true } }, transaction: { select: { propertyAddress: true } } },
-    });
-    const open = cps
-      .map((c) => ({ saleRef: c.transactionId, address: c.transaction.propertyAddress, ...checkpointOut(c) }))
-      .filter((c) => !c.isComplete);
-    open.sort((a, b) => Number(b.blocksExchange) - Number(a.blocksExchange));
-    const truncated = open.length > take;
-    const page = open.slice(0, take);
+    let totalOpen = 0, blocking = 0;
+    const kept: Array<{ saleRef: string; address: string; _sev: number } & ReturnType<typeof checkpointOut>> = [];
+
+    await paginateById(
+      (after, size) =>
+        tx.checkpoint.findMany({
+          where: { archivedAt: null, transaction: liveScopeWhere(scope), ...(after ? { id: { gt: after } } : {}) },
+          select: { id: true, label: true, showTo: true, targetDate: true, blocksExchange: true, transactionId: true, confirmations: { select: { party: true, confirmedByName: true, confirmedByContactId: true, eventDate: true, createdAt: true } }, transaction: { select: { propertyAddress: true } } },
+          orderBy: { id: "asc" },
+          take: size,
+        }),
+      (chunk) => {
+        for (const c of chunk) {
+          const view = checkpointOut(c);
+          if (view.isComplete) continue; // only OPEN checkpoints surface here
+          totalOpen++;
+          if (view.blocksExchange) blocking++;
+          kept.push({ saleRef: c.transactionId, address: c.transaction.propertyAddress, _sev: view.blocksExchange ? 1 : 0, ...view });
+        }
+        trimTopK(kept, take);
+      },
+    );
+
+    const checkpoints = kept.map(({ _sev, ...rest }) => rest);
     return {
-      totalOpen: open.length,
-      blocking: open.filter((c) => c.blocksExchange).length,
-      shown: page.length,
-      truncated,
-      checkpoints: page,
-      note: `Open (unconfirmed) checkpoints across your scope, blocking ones first. A blocking checkpoint that is not complete holds the exchange gate shut on BOTH sides. ${open.filter((c) => c.blocksExchange).length} are blocking.${truncated ? ` Showing ${take} of ${open.length}.` : ""} Call get_checkpoints with a saleRef for one sale's full list.`,
+      totalOpen, // EXACT across the live book
+      blocking, // EXACT
+      returned: checkpoints.length,
+      checkpoints, // bounded list (blocking first), <= take
+      note: `Open (unconfirmed) checkpoints across your LIVE book, blocking ones first. Counts (totalOpen/blocking) are EXACT; the list returns the first ${take}. A blocking checkpoint that is not complete holds the exchange gate shut on BOTH sides. ${blocking} are blocking. Call get_checkpoints with a saleRef for one sale's full list (any status).`,
     };
   });
 }
@@ -530,10 +584,10 @@ export function registerCanonicalAttentionTools(server: McpServer, scope: Access
     {
       title: "Agency-wide attention queue (risk + cross-feature signals)",
       description:
-        "The whole book's ATTENTION queue in ONE batched call: every live file's canonical fall-through risk (the same engine the app renders), the work-queue alerts the agent surface shows (overdue exchange, no progress 14+ days, solicitor unreachable), and cross-feature signals (open enquiry needing attention, open/blocking checkpoints, active holds, overdue/escalated chases, days since the last client email). Organised into attention LENSES (at_risk, quiet, no_comms, no_solicitor, exchanging) with book-level counts and a pre-prioritised drill-down list. Complementary to get_pipeline_overview (stage/exchange/chain) — this is the 'who needs me, and why, by risk' view. Signals prioritise; they do not replace reviewing a file.",
+        "The whole LIVE book's ATTENTION queue in one call: every live file's canonical fall-through risk (the same engine the app renders), the work-queue alerts the agent surface shows (overdue exchange, no progress 14+ days, solicitor unreachable), and cross-feature signals (open enquiry needing attention, open/blocking checkpoints, active holds, overdue/escalated chases, days since the last client email). Organised into attention LENSES (at_risk, quiet, no_comms, no_solicitor, exchanging). COUNTS are exact over the whole live book; the lens lists and prioritised list are the top items by severity (returned.* says how many were returned vs the exact totals in counts/lensTotals). Completed/withdrawn sales are excluded (operational surface). Complementary to get_pipeline_overview (stage/exchange/chain). Signals prioritise; they do not replace reviewing a file.",
       inputSchema: {},
     },
-    async (a: Record<string, unknown>) => run("get_work_queue", a ?? {}, () => canonicalWorkQueue(mcp, scope, { nowMs: Date.now() }), (d) => `${d.shown} live, ${d.counts.atRisk} at-risk, ${d.counts.noSolicitor} no-solicitor, ${d.prioritised.length} prioritised`),
+    async (a: Record<string, unknown>) => run("get_work_queue", a ?? {}, () => canonicalWorkQueue(mcp, scope, { nowMs: Date.now() }), (d) => `${d.totalLive} live, ${d.counts.atRisk} at-risk, ${d.counts.noSolicitor} no-solicitor, ${d.prioritised.length} returned`),
   );
 
   server.registerTool(
@@ -541,8 +595,8 @@ export function registerCanonicalAttentionTools(server: McpServer, scope: Access
     {
       title: "Enquiry reply-loops (per sale, or agency-wide triage)",
       description:
-        "The enquiry reply-loop(s). With a saleRef: that sale's open loop plus its movement history (raised, chased, replies, court flips), with status/needsAttention/stalled/nextChaseAt derived from the canonical tracker rules. Without a saleRef: a bounded, worst-first agency-wide triage of every open loop (stalled, then needs-you, then longest quiet) with counts. 'needs you' means it's your move now; 'stalled' means it's gone dark with nobody chasing.",
-      inputSchema: { saleRef: z.string().optional().describe("Omit for the agency-wide triage; pass a saleRef for one sale's loop + history"), limit: z.number().int().min(1).max(200).optional().describe("Agency-wide only: max loops (default/cap 200)") },
+        "The enquiry reply-loop(s). With a saleRef: that sale's open loop plus its movement history (raised, chased, replies, court flips), with status/needsAttention/stalled/nextChaseAt derived from the canonical tracker rules (full history, any status). Without a saleRef: an agency-wide triage of open loops on the LIVE book, worst-first (stalled, then needs-you, then longest quiet) — totalOpen/needingAttention/stalled are exact, the list returns the worst N. 'needs you' means it's your move now; 'stalled' means it's gone dark with nobody chasing.",
+      inputSchema: { saleRef: z.string().optional().describe("Omit for the agency-wide triage; pass a saleRef for one sale's loop + full history"), limit: z.number().int().min(1).max(200).optional().describe("Agency-wide only: max loops returned (default/cap 200); counts are exact regardless") },
     },
     async (a: Record<string, unknown>) => {
       const saleRef = typeof a.saleRef === "string" && a.saleRef.trim() ? a.saleRef.trim() : null;
@@ -556,8 +610,8 @@ export function registerCanonicalAttentionTools(server: McpServer, scope: Access
     {
       title: "Checkpoints / things to confirm (per sale, or agency-wide open)",
       description:
-        "The checkpoints ('things to confirm'). With a saleRef: that sale's checkpoints with required parties, who has confirmed (team or client) and when, whether each is complete, and whether it blocks exchange. Without a saleRef: a bounded agency-wide list of the OPEN (unconfirmed) checkpoints, blocking ones first. A blocking checkpoint that is not complete holds the exchange gate shut on BOTH sides.",
-      inputSchema: { saleRef: z.string().optional().describe("Omit for the agency-wide open list; pass a saleRef for one sale's checkpoints"), limit: z.number().int().min(1).max(200).optional().describe("Agency-wide only: max checkpoints (default/cap 200)") },
+        "The checkpoints ('things to confirm'). With a saleRef: that sale's checkpoints with required parties, who has confirmed (team or client) and when, whether each is complete, and whether it blocks exchange (full list, any status). Without a saleRef: an agency-wide list of the OPEN (unconfirmed) checkpoints on the LIVE book, blocking ones first — totalOpen/blocking are exact, the list returns the first N. A blocking checkpoint that is not complete holds the exchange gate shut on BOTH sides.",
+      inputSchema: { saleRef: z.string().optional().describe("Omit for the agency-wide open list; pass a saleRef for one sale's full checkpoints"), limit: z.number().int().min(1).max(200).optional().describe("Agency-wide only: max checkpoints returned (default/cap 200); counts are exact regardless") },
     },
     async (a: Record<string, unknown>) => {
       const saleRef = typeof a.saleRef === "string" && a.saleRef.trim() ? a.saleRef.trim() : null;
