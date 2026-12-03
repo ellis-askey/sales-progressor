@@ -1124,6 +1124,10 @@ const CEM_CSS = `
 .cem-pill .cem-x{cursor:pointer;color:var(--agent-text-muted);width:16px;height:16px;display:grid;place-items:center;border-radius:50%;transition:background .12s,color .12s}
 .cem-pill .cem-x:hover{background:var(--agent-surface-overlay,rgba(15,23,42,0.09));color:var(--agent-text-primary)}
 .cem-menu{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:40;background:#fff;border:1px solid var(--agent-border-default);border-radius:12px;padding:5px;max-height:280px;overflow-y:auto;box-shadow:0 14px 40px rgba(45,24,16,0.16);animation:cemMenuin .16s ease both}
+/* Soften the bottom edge when the list (incl. the property search) overflows its
+   max-height, so it dissolves instead of a hard cut. Sticky pseudo pins to the
+   scrollport bottom; it rides over the last rows without masking the border. */
+.cem-menu::after{content:"";position:sticky;bottom:0;left:0;right:0;display:block;height:18px;margin-top:-18px;border-radius:0 0 11px 11px;background:linear-gradient(to top,#fff 20%,rgba(255,255,255,0));pointer-events:none}
 .cem-menu-inline{position:static;top:auto;left:auto;right:auto;margin-top:6px;box-shadow:0 6px 18px rgba(45,24,16,0.08);animation:none}
 .cem-sale-reveal{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .32s cubic-bezier(.4,0,.2,1),opacity .24s ease}
 .cem-sale-reveal.open{grid-template-rows:1fr;opacity:1}
