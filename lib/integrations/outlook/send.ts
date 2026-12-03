@@ -42,9 +42,9 @@ const recipients = (addrs: string[]) => addrs.filter(Boolean).map((a) => ({ emai
 
 export type OutlookSendMsg = {
   from: string;
-  to: string;
+  to: string | string[];
   cc?: string[];
-  bcc?: string;
+  bcc?: string[];
   replyTo?: string;
   subject: string;
   text: string;
@@ -118,9 +118,9 @@ export async function sendViaOutlookGraph(
 
   const headers = { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" };
   const body = { contentType: "HTML", content: msg.html ?? msg.text };
-  const toR = recipients([msg.to]);
+  const toR = recipients(Array.isArray(msg.to) ? msg.to : [msg.to]);
   const ccR = msg.cc?.length ? recipients(msg.cc) : [];
-  const bccR = msg.bcc ? recipients([msg.bcc]) : [];
+  const bccR = msg.bcc?.length ? recipients(msg.bcc) : [];
   const attachments = graphAttachments(msg);
 
   const flagReconnectOn401 = async (status: number) => {

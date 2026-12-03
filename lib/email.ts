@@ -183,9 +183,9 @@ type MailboxRouteAttempt =
   | { routed: true; sent: false; fallbackFrom: string; fallbackReplyTo: string };
 
 async function tryMailboxRoute(msg: {
-  to: string;
+  to: string | string[];
   cc?: string[];
-  bcc?: string;
+  bcc?: string[];
   subject: string;
   text: string;
   html?: string;
@@ -365,13 +365,16 @@ export async function sendEmail({
     text,
     html: html ?? text.replace(/\n/g, "<br>"),
   });
-  // The mailbox-SMTP route is built for single-recipient sends. A single To with
-  // no Bcc (every existing caller) still routes through the agent's own mailbox;
-  // the composer's multi-To / Bcc sends go straight to SendGrid, which handles
-  // recipient arrays natively.
-  const route: MailboxRouteAttempt = toList.length === 1 && !(bcc && bcc.length)
-    ? await tryMailboxRoute({ ...msg, to: toList[0], bcc: undefined, messageId, inReplyTo, references, replyToConversationId, attachments })
-    : { routed: false };
+  // Route through the agent's own mailbox (Outlook Graph, else their SMTP) when
+  // the From matches a connected one, so a copy lands in their Sent — now
+  // including multi-recipient and Bcc'd sends, which both transports take as
+  // recipient arrays natively (Graph /sendMail, nodemailer envelope). `msg`
+  // already carries the full To list and Bcc; on no match or any failure this
+  // returns routed:false / a fallback and the send drops to SendGrid below,
+  // unchanged for everyone without a connected mailbox.
+  const route: MailboxRouteAttempt = await tryMailboxRoute({
+    ...msg, messageId, inReplyTo, references, replyToConversationId, attachments,
+  });
   // When a connected Outlook mailbox sent it, surface the conversation id so the
   // caller can remember it and a later email can thread into the same Outlook
   // conversation (Stage 3). Other callers just ignore the return, as before.
@@ -482,7 +485,7 @@ export async function sendChainEmail({
     ...(cc && cc.length ? { cc } : {}),
     from: from ?? DEFAULT_FROM,
     replyTo: replyTo ?? "support@thesalesprogressor.co.uk",
-    ...(chainBcc ? { bcc: chainBcc } : {}),
+    ...(chainBcc ? { bcc: [chainBcc] } : {}),
     subject,
     text,
     html: html ?? text.replace(/\n/g, "<br>"),

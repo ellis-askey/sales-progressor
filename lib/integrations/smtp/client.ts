@@ -65,9 +65,9 @@ export type SmtpMessage = {
   // "Display <address>" — the address MUST be the mailbox's own, or the
   // provider will reject or rewrite it.
   from: string;
-  to: string;
+  to: string | string[];
   cc?: string[];
-  bcc?: string;
+  bcc?: string[];
   replyTo?: string;
   subject: string;
   text: string;
@@ -93,7 +93,7 @@ function toMailOptions(msg: SmtpMessage): Mail.Options {
     from: msg.from,
     to: msg.to,
     ...(msg.cc && msg.cc.length ? { cc: msg.cc } : {}),
-    ...(msg.bcc ? { bcc: msg.bcc } : {}),
+    ...(msg.bcc && msg.bcc.length ? { bcc: msg.bcc } : {}),
     ...(msg.replyTo ? { replyTo: msg.replyTo } : {}),
     subject: msg.subject,
     text: msg.text,
@@ -139,7 +139,11 @@ export async function sendSmtpMessage(creds: SmtpCreds, msg: SmtpMessage): Promi
     const raw = await buildRawMessage(msg);
     // Explicit envelope: BCC lives only here, never in the visible headers
     // (MailComposer already omits the Bcc header from the built MIME).
-    const envelopeTo = [msg.to, ...(msg.cc ?? []), ...(msg.bcc ? [msg.bcc] : [])];
+    const envelopeTo = [
+      ...(Array.isArray(msg.to) ? msg.to : [msg.to]),
+      ...(msg.cc ?? []),
+      ...(msg.bcc ?? []),
+    ];
     await transport.sendMail({
       envelope: { from: bareAddress(msg.from), to: envelopeTo },
       raw,
