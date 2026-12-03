@@ -12,6 +12,7 @@ import { LinkCard, ChainConnector, ChainCardExpand, isChainCardExpandable, chain
 import { ChaseNeighbourDrawer } from "@/components/chase/ChaseNeighbourDrawer";
 import type { NeighbourChaseDirection } from "@/lib/services/neighbour-chase";
 import { saveChainIntelAction, addChainEntryAction, toggleChainStepAction, setChainNodeSolicitorAction, removeChainNodeSolicitorAction, type ChainSolicitorInput } from "@/app/actions/chain-intel";
+import { saveSolicitorsAction } from "@/app/actions/transactions";
 import type { ChainNodeIntelInput } from "@/lib/chain/intel";
 import { ChainActivityCard } from "@/components/chain/ChainActivityCard";
 import type { ChainV2, ChainTabPayload } from "@/lib/services/chains";
@@ -532,6 +533,44 @@ export function ChainView({
     }
   }, [transactionId]);
 
+  // Our OWN node edits the REAL file solicitors (critique #296) — writes the real
+  // transaction columns via saveSolicitorsAction, the same store the overview card
+  // uses (one source of truth), NOT the per-viewer chain notes. vendor = seller,
+  // purchaser = buyer. Optimistic; a failure (e.g. the firm-needs-a-named-handler
+  // invariant) toasts and the live poll reconciles.
+  // txId is the node's OWN transaction (a chain can hold more than one file we own
+  // — our sale, our onward purchase — so each writes to its own file; the server
+  // scope-guards it). vendor = seller, purchaser = buyer.
+  const handleSaveOwnSolicitor = useCallback(async (linkId: string, txId: string, side: "buyer" | "seller", input: ChainSolicitorInput) => {
+    const busyKey = `${linkId}:${side}`;
+    setSolBusy((s) => new Set(s).add(busyKey));
+    const note = { firmId: input.firmId ?? null, contactId: input.contactId ?? null, firm: input.firm.trim(), handler: (input.handler ?? "").trim() || null, phone: (input.phone ?? "").trim() || null, email: (input.email ?? "").trim() || null, prefilled: false };
+    setChain((c) => (c ? { ...c, links: c.links.map((l) => (l.id === linkId ? { ...l, solicitors: { buyer: l.solicitors?.buyer ?? null, seller: l.solicitors?.seller ?? null, [side]: note } } : l)) } : c));
+    try {
+      await saveSolicitorsAction(txId, side === "seller"
+        ? { vendorSolicitorFirmId: input.firmId ?? null, vendorSolicitorContactId: input.contactId ?? null }
+        : { purchaserSolicitorFirmId: input.firmId ?? null, purchaserSolicitorContactId: input.contactId ?? null });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't save the solicitor.");
+    } finally {
+      setSolBusy((s) => { const n = new Set(s); n.delete(busyKey); return n; });
+    }
+  }, [toast]);
+  const handleRemoveOwnSolicitor = useCallback(async (linkId: string, txId: string, side: "buyer" | "seller") => {
+    const busyKey = `${linkId}:${side}`;
+    setSolBusy((s) => new Set(s).add(busyKey));
+    setChain((c) => (c ? { ...c, links: c.links.map((l) => (l.id === linkId ? { ...l, solicitors: { buyer: l.solicitors?.buyer ?? null, seller: l.solicitors?.seller ?? null, [side]: null } } : l)) } : c));
+    try {
+      await saveSolicitorsAction(txId, side === "seller"
+        ? { vendorSolicitorFirmId: null, vendorSolicitorContactId: null }
+        : { purchaserSolicitorFirmId: null, purchaserSolicitorContactId: null });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't remove the solicitor.");
+    } finally {
+      setSolBusy((s) => { const n = new Set(s); n.delete(busyKey); return n; });
+    }
+  }, [toast]);
+
   useEffect(() => {
     fetchChain();
   }, [fetchChain, refreshKey]);
@@ -938,10 +977,21 @@ export function ChainView({
       steps: l.steps,
       onToggleStep: l.transactionId !== null ? undefined : (stepKey: string, next: boolean) => handleToggleStep(l.id, stepKey, next),
       stepBusyKey: ([...stepBusy].find((k) => k.startsWith(`${l.id}:`))?.slice(l.id.length + 1) ?? null),
-      // Solicitor notes — info only, neighbour cards only (not your own file).
-      solicitors: mine ? undefined : l.solicitors,
-      onSaveSolicitor: mine ? undefined : (side: "buyer" | "seller", input: { firm: string; firmId: string | null; contactId: string | null; handler: string | null; phone: string | null; email: string | null }) => handleSaveSolicitor(l.id, side, input),
-      onRemoveSolicitor: mine ? undefined : (side: "buyer" | "seller") => handleRemoveSolicitor(l.id, side),
+      // Solicitors on EVERY card now (critique #296): our OWN node shows + edits the
+      // real file solicitors (writes the transaction columns — one source of truth
+      // with the overview card); neighbour cards keep their per-viewer notes. On our
+      // own node the edit needs the real file id, so it's only wired when present.
+      solicitors: l.solicitors,
+      onSaveSolicitor: mine
+        ? (l.transactionId
+            ? (side: "buyer" | "seller", input: { firm: string; firmId: string | null; contactId: string | null; handler: string | null; phone: string | null; email: string | null }) => handleSaveOwnSolicitor(l.id, l.transactionId!, side, input)
+            : undefined)
+        : (side: "buyer" | "seller", input: { firm: string; firmId: string | null; contactId: string | null; handler: string | null; phone: string | null; email: string | null }) => handleSaveSolicitor(l.id, side, input),
+      onRemoveSolicitor: mine
+        ? (l.transactionId
+            ? (side: "buyer" | "seller") => handleRemoveOwnSolicitor(l.id, l.transactionId!, side)
+            : undefined)
+        : (side: "buyer" | "seller") => handleRemoveSolicitor(l.id, side),
       solicitorBusy: [...solBusy].some((k) => k.startsWith(`${l.id}:`)),
       href: l.transactionId && mine ? `/agent/transactions/${l.transactionId}` : null,
       cta,

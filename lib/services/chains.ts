@@ -994,12 +994,30 @@ export async function getChainV2(
       const toSolNote = (s: (typeof savedSol)[number]): ChainNodeSolicitorNote => ({ firmId: s.firmId ?? null, contactId: s.contactId ?? null, firm: s.firmName, handler: s.handlerName ?? null, phone: s.handlerPhone ?? null, email: s.handlerEmail ?? null, prefilled: false });
       const pf = solPrefill.get(l.id);
       const isOwnLink = ownLinkIds.has(l.id);
-      const solicitors: ChainNodeSolicitors = (isOwnLink || !viewer)
+      // Our OWN node now shows our REAL file solicitors (critique #296) — vendor =
+      // seller, purchaser = buyer — so the card isn't blank next to the neighbours.
+      // prefilled:false marks them as the live record, not a suggestion; they edit
+      // in place and write the real transaction columns (one source of truth with
+      // the overview card). Neighbour cards keep the saved-note / adjacent-prefill
+      // behaviour. No viewer context → everything stays private (null).
+      const ownNote = (
+        firm: { id: string; name: string } | null | undefined,
+        contact: { id: string; name: string; phone: string | null; email: string | null } | null | undefined,
+      ): ChainNodeSolicitorNote | null => {
+        const n = mkNote(firm, contact);
+        return n ? { ...n, prefilled: false } : null;
+      };
+      const solicitors: ChainNodeSolicitors = !viewer
         ? { buyer: null, seller: null }
-        : {
-            buyer: (() => { const r = savedSol.find((s) => s.side === "buyer"); return r ? toSolNote(r) : (pf?.buyer ?? null); })(),
-            seller: (() => { const r = savedSol.find((s) => s.side === "seller"); return r ? toSolNote(r) : (pf?.seller ?? null); })(),
-          };
+        : isOwnLink
+          ? {
+              buyer: ownNote(rawTx?.purchaserSolicitorFirm, rawTx?.purchaserSolicitorContact),
+              seller: ownNote(rawTx?.vendorSolicitorFirm, rawTx?.vendorSolicitorContact),
+            }
+          : {
+              buyer: (() => { const r = savedSol.find((s) => s.side === "buyer"); return r ? toSolNote(r) : (pf?.buyer ?? null); })(),
+              seller: (() => { const r = savedSol.find((s) => s.side === "seller"); return r ? toSolNote(r) : (pf?.seller ?? null); })(),
+            };
       // Private stub contact + notes: same trust tier as intel (owning agency +
       // internal staff only). Re-added to the wire only when visible; null for
       // every other agency. Nulling has no visible status effect — an uninvited
