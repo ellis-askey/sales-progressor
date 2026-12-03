@@ -101,7 +101,17 @@ export default async function AgentNewSaleV2Page({ searchParams }: { searchParam
   // form on a hidden option. A progression-business create, or an agency with an
   // external progressor, is unaffected (that routing stays open). Flag ON (default)
   // leaves everything exactly as before.
-  const outsourcingToTspAllowed = outsourcedIntakeEnabled();
+  // TSP's own "Send to us" intake is now offered ONLY to the legacy progressor
+  // agencies (Meldone / Oplah / Akeman / Via / Danny — the ones who pre-date
+  // self-progress and have always used our team). Every OTHER agency either routes
+  // to its own connected external progressor (invitingProgressor / agencyProgressors)
+  // or runs the sale in-house (self_managed) — for them "Send to us" isn't shown at
+  // all, so the form defaults to agent (in-house). (Critique #297.) Still respects
+  // the outsourced-sunset master switch, so flipping it off closes TSP for the
+  // legacy agencies too (the eventual full sunset).
+  const isLegacyProgressorAgency =
+    deriveDefaultProgressedBy(agencyRow?.name, agencyRow?.modeProfile) === "progressor";
+  const outsourcingToTspAllowed = isLegacyProgressorAgency && outsourcedIntakeEnabled();
   const canOfferOutsourcing =
     isProgressorCreate || !!invitingProgressor || agencyProgressors.length > 0 || outsourcingToTspAllowed;
   const defaultProgressedBy = !canOfferOutsourcing
