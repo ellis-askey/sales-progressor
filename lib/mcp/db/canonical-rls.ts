@@ -220,6 +220,44 @@ USING (current_setting('app.mcp', true) = '1' AND EXISTS (
 ));
 GRANT SELECT ON "EnquiryMovement" TO ${MCP_DB_ROLE};
 
+-- Phase 1 Batch 2 (Client intelligence, read-only): parent-visible SELECT for the
+-- client-facing child tables get_portal_engagement + get_documents read, plus the
+-- user-owned Notification feed get_notifications reads. SELECT-only — no write grant.
+--   • PortalMessage + TransactionDocument have a direct transactionId -> parent-visible.
+--   • PortalVisit has only contactId -> it inherits scope by joining up through its
+--     Contact to the PropertyTransaction (so a visit is readable only when its sale is
+--     in scope), written out in full like CheckpointConfirmation.
+--   • Notification is USER-OWNED (the bell feed), NOT transaction-scoped: a user may read
+--     ONLY their own notifications. Keyed on app.user_id (set by withScopeAndActor), so an
+--     agency director never sees another user's private notifications. An out-of-scope /
+--     other-user row simply reads as absent (fail-closed).
+ALTER TABLE "PortalMessage" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_portalmessage_read ON "PortalMessage";
+CREATE POLICY mcp_portalmessage_read ON "PortalMessage" FOR SELECT TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "PortalMessage"."transactionId"));
+GRANT SELECT ON "PortalMessage" TO ${MCP_DB_ROLE};
+
+ALTER TABLE "TransactionDocument" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_transactiondocument_read ON "TransactionDocument";
+CREATE POLICY mcp_transactiondocument_read ON "TransactionDocument" FOR SELECT TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "TransactionDocument"."transactionId"));
+GRANT SELECT ON "TransactionDocument" TO ${MCP_DB_ROLE};
+
+ALTER TABLE "PortalVisit" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_portalvisit_read ON "PortalVisit";
+CREATE POLICY mcp_portalvisit_read ON "PortalVisit" FOR SELECT TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (
+  SELECT 1 FROM "Contact" c JOIN "PropertyTransaction" t ON t.id = c."propertyTransactionId"
+  WHERE c.id = "PortalVisit"."contactId"
+));
+GRANT SELECT ON "PortalVisit" TO ${MCP_DB_ROLE};
+
+ALTER TABLE "Notification" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_notification_read ON "Notification";
+CREATE POLICY mcp_notification_read ON "Notification" FOR SELECT TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND "userId" = current_setting('app.user_id', true));
+GRANT SELECT ON "Notification" TO ${MCP_DB_ROLE};
+
 -- I-5a write capability: the MCP role may INSERT a note or a manual task ONLY on a
 -- transaction it can see (parent-visible WITH CHECK). INSERT grant only — no
 -- UPDATE/DELETE — so these are append-only. ManualTask also gets a parent-visible

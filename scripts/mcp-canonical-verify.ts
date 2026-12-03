@@ -411,6 +411,63 @@ async function main(): Promise<void> {
 
     await admin.query(`DELETE FROM "PropertyTransaction" WHERE "agencyId"=$1 AND id LIKE 'fic-scale-%'`, [FIC.agencyA]);
 
+    say("\n=== Phase 1 Batch 2: get_portal_engagement / get_documents / get_notifications (client intelligence) ===");
+    const { canonicalPortalEngagement, canonicalDocuments, canonicalNotifications } = await import("@/lib/mcp/repo/canonical-client");
+
+    const cA1 = (await admin.query(`SELECT id FROM "Contact" WHERE "propertyTransactionId"=$1 AND "roleType" IN ('vendor','purchaser') LIMIT 1`, [FIC.saleA1])).rows[0]?.id as string | undefined;
+    const cB1 = (await admin.query(`SELECT id FROM "Contact" WHERE "propertyTransactionId"=$1 AND "roleType" IN ('vendor','purchaser') LIMIT 1`, [FIC.saleB1])).rows[0]?.id as string | undefined;
+    // Client-intelligence fixtures on A1 (in scope) + B1 (out of scope) + a notification per director.
+    if (cA1) await admin.query(`INSERT INTO "PortalVisit" (id, "contactId", day) VALUES ('fic-pv-a1', $1, to_char(now() - interval '20 days','YYYY-MM-DD'))`, [cA1]);
+    if (cB1) await admin.query(`INSERT INTO "PortalVisit" (id, "contactId", day) VALUES ('fic-pv-b1', $1, to_char(now() - interval '20 days','YYYY-MM-DD'))`, [cB1]);
+    if (cA1) await admin.query(`INSERT INTO "PortalMessage" (id, "transactionId", "contactId", content, "fromClient") VALUES ('fic-pm-a1', $1, $2, 'Any update on our purchase?', true)`, [FIC.saleA1, cA1]);
+    if (cB1) await admin.query(`INSERT INTO "PortalMessage" (id, "transactionId", "contactId", content, "fromClient") VALUES ('fic-pm-b1', $1, $2, 'B side message', true)`, [FIC.saleB1, cB1]);
+    await admin.query(`INSERT INTO "TransactionDocument" (id, "transactionId", "contactId", filename, "storagePath", "fileSize", "mimeType", source) VALUES ('fic-doc-a1', $1, $2, 'searches.pdf', 'secret/storage/path/a1.pdf', 12345, 'application/pdf', 'portal')`, [FIC.saleA1, cA1 ?? null]);
+    await admin.query(`INSERT INTO "TransactionDocument" (id, "transactionId", filename, "storagePath", "fileSize", "mimeType", source) VALUES ('fic-doc-b1', $1, 'b-searches.pdf', 'secret/storage/path/b1.pdf', 999, 'application/pdf', 'agent')`, [FIC.saleB1]);
+    await admin.query(`INSERT INTO "ClientMoveInfo" (id, "transactionId", side, "preferredCompletionDate", "updatedAt") VALUES ('fic-move-a1', $1, 'purchaser'::"ContactRole", now() + interval '60 days', now())`, [FIC.saleA1]);
+    await admin.query(`INSERT INTO "Notification" (id, "userId", type, "transactionId", payload) VALUES ('fic-notif-a', $1, 'fic_a_notif', $2, '{}'::jsonb)`, [FIC.userADirector, FIC.saleA1]);
+    await admin.query(`INSERT INTO "Notification" (id, "userId", type, payload) VALUES ('fic-notif-b', $1, 'fic_b_notif', '{}'::jsonb)`, [FIC.userBDirector]);
+
+    // get_portal_engagement — per sale + agency-wide.
+    const peA1 = (await canonicalPortalEngagement(mcp, scopeAgencyA, { saleRef: FIC.saleA1, nowMs })) as { clients: Array<{ portalVisits: number }>; messages: { total: number }; expected: { purchaser: { date: string | null } | null } } | null;
+    check("get_portal_engagement(A1): clients + message thread + expected completion date", !!peA1 && peA1.clients.length >= 1 && peA1.messages.total >= 1 && !!peA1.expected.purchaser?.date);
+    check("get_portal_engagement(B1) is null (out of scope)", (await canonicalPortalEngagement(mcp, scopeAgencyA, { saleRef: FIC.saleB1, nowMs })) === null);
+    const peAll = (await canonicalPortalEngagement(mcp, scopeAgencyA, { nowMs })) as { totalLive: number; files: Array<{ saleRef: string }> };
+    const peAllJson = JSON.stringify(peAll);
+    check("get_portal_engagement(agency-wide) lists A's live files, excludes B1/B2", peAll.files.some((f) => f.saleRef === FIC.saleA1) && !peAllJson.includes(FIC.saleB1) && !peAllJson.includes(FIC.saleB2));
+
+    // get_documents — metadata only; storage path NEVER exposed.
+    const docA1 = (await canonicalDocuments(mcp, scopeAgencyA, { saleRef: FIC.saleA1 })) as { count: number; documents: Array<{ filename: string }> } | null;
+    const docA1Json = JSON.stringify(docA1);
+    check("get_documents(A1): metadata present, storage path NOT exposed", !!docA1 && docA1.count >= 1 && docA1.documents.some((d) => d.filename === "searches.pdf") && !docA1Json.includes("secret/storage/path"));
+    check("get_documents(B1) is null (out of scope)", (await canonicalDocuments(mcp, scopeAgencyA, { saleRef: FIC.saleB1 })) === null);
+    const docAll = (await canonicalDocuments(mcp, scopeAgencyA, {})) as { total: number; documents: Array<{ address: string }> };
+    const docAllJson = JSON.stringify(docAll);
+    check("get_documents(agency-wide) excludes B1/B2 + never leaks storage paths", !docAllJson.includes(FIC.saleB1) && !docAllJson.includes("secret/storage/path"));
+
+    // get_notifications — the caller's OWN feed only.
+    const notifA = (await canonicalNotifications(mcp, scopeAgencyA, FIC.userADirector, {})) as { total: number; notifications: unknown[] };
+    const notifAJson = JSON.stringify(notifA);
+    check("get_notifications: returns MY notifications (fic_a_notif), not another user's (fic_b_notif)", notifAJson.includes("fic_a_notif") && !notifAJson.includes("fic_b_notif") && notifA.total >= 1);
+
+    // RLS at the raw-table level for the newly-granted child tables + user-owned Notification.
+    const pmB1Raw = await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "PortalMessage" WHERE "transactionId" = ${FIC.saleB1}`);
+    const docB1Raw = await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "TransactionDocument" WHERE "transactionId" = ${FIC.saleB1}`);
+    const pvB1Raw = await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "PortalVisit" WHERE id = 'fic-pv-b1'`);
+    check("RLS: PortalMessage / TransactionDocument / PortalVisit for B1 all refused under agency A", pmB1Raw[0].n === 0 && docB1Raw[0].n === 0 && pvB1Raw[0].n === 0);
+    const notifBRaw = await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "Notification" WHERE "userId" = ${FIC.userBDirector}`);
+    check("RLS: another user's Notification refused (user-owned feed, keyed on app.user_id)", notifBRaw[0].n === 0);
+    // SELECT-only — a write to a Batch-2 table is DB-refused.
+    let docWriteRejected = "";
+    try { await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`UPDATE "TransactionDocument" SET filename = 'tamper' WHERE id = 'fic-doc-a1'`); } catch (err) { docWriteRejected = (err as Error).message; }
+    const docName = (await admin.query(`SELECT filename FROM "TransactionDocument" WHERE id='fic-doc-a1'`)).rows[0].filename;
+    check("TransactionDocument is SELECT-only for tsp_mcp (write refused, row unchanged)", docName === "searches.pdf", docWriteRejected.split("\n")[0]?.slice(0, 60));
+
+    await admin.query(`DELETE FROM "Notification" WHERE id IN ('fic-notif-a','fic-notif-b')`);
+    await admin.query(`DELETE FROM "ClientMoveInfo" WHERE id='fic-move-a1'`);
+    await admin.query(`DELETE FROM "TransactionDocument" WHERE id IN ('fic-doc-a1','fic-doc-b1')`);
+    await admin.query(`DELETE FROM "PortalMessage" WHERE id IN ('fic-pm-a1','fic-pm-b1')`);
+    await admin.query(`DELETE FROM "PortalVisit" WHERE id IN ('fic-pv-a1','fic-pv-b1')`);
+
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await admin.end();
