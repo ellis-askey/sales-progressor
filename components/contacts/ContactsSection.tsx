@@ -1265,7 +1265,7 @@ export function ContactsSection({
                 {(isEditing || isExiting) && (
                   <div
                     className={isExiting ? "agent-reveal-out" : "agent-reveal-in"}
-                    style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 6 }}
+                    style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 16 }}
                   >
                     <LabelInput
                       fullWidth
