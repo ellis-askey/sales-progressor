@@ -24,12 +24,15 @@ export function NavAwayModal({ isSaving, onDiscard, onStay, onSave }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onStay]);
 
+  // zIndex 2100 must clear the live experimental nav (scrim 2000 / drawer 2010 in
+  // shell-experimental.css): this modal fires on a click inside the open drawer, so
+  // it has to sit above it to be clickable without closing the nav first.
   return createPortal(
     <div
       data-theme={theme}
       data-night={isNight ? "" : undefined}
       className="nv2-night"
-      style={{ position: "fixed", inset: 0, zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
+      style={{ position: "fixed", inset: 0, zIndex: 2100, display: "flex", alignItems: "center", justifyContent: "center" }}
     >
       <div className="fixed inset-0 agent-backdrop-overlay" onClick={onStay} />
 
