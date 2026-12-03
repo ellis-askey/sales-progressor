@@ -26,7 +26,7 @@ import { Pill } from "@/components/ui/Pill";
 import { ActorAvatar, type ActorRole } from "@/components/ui/Avatar";
 import { useSession } from "next-auth/react";
 import { useFileProgress } from "@/components/transaction/FileProgressContext";
-import { CaretDown, CalendarBlank } from "@phosphor-icons/react";
+import { CalendarBlank } from "@phosphor-icons/react";
 import { DateField } from "@/components/ui/DateField";
 import { SlideToConfirm } from "@/components/ui/SlideToConfirm";
 import { SearchesExpectedBack } from "./SearchesExpectedBack";
@@ -1161,21 +1161,10 @@ export function MilestoneRow({ def, transactionId, onConfirmStart, onConfirmFail
               )}
             </div>
           )}
-          {isDone && (
-            <button
-              onClick={() => setDetailsOpen((o) => !o)}
-              aria-expanded={detailsOpen}
-              aria-label={detailsOpen ? "Hide details" : "Show details"}
-              className="agent-icon-btn agent-icon-btn-sm"
-              style={{ color: "var(--agent-text-muted)", position: "absolute", top: 0, right: 0, flexShrink: 0 }}
-            >
-              <CaretDown
-                size={14}
-                weight="bold"
-                style={{ transition: "transform 200ms cubic-bezier(0.4,0,0.2,1)", transform: detailsOpen ? "rotate(180deg)" : "rotate(0deg)" }}
-              />
-            </button>
-          )}
+          {/* No separate expand chevron on done rows: the row itself is the
+              toggle (onClick + aria-expanded above). The absolute top-right
+              button duplicated that and read as a stray chevron at the card's
+              top-right corner (prod critique). */}
         </div>
       </div>
 
