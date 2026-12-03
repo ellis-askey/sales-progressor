@@ -52,6 +52,9 @@ CREATE TABLE IF NOT EXISTS "McpApproval" (
   -- inputs that produced payload_hash, so the approval page shows precisely what will
   -- execute — never AI-supplied display that could differ from the bound payload.
   display            jsonb,
+  -- The originating MCP connection (McpOAuthGrant.id). NULL = legacy/user-bound. New approvals are bound
+  -- to it; execution requires a matching connection, and connection revocation expires outstanding ones.
+  grant_id           text,
   created_at         timestamptz NOT NULL DEFAULT now(),
   expires_at         timestamptz NOT NULL,
   confirmed_at       timestamptz,
@@ -59,7 +62,10 @@ CREATE TABLE IF NOT EXISTS "McpApproval" (
   rejected_at        timestamptz,
   executed_at        timestamptz
 );
+-- Additive column for environments where the table predates connection-binding (idempotent).
+ALTER TABLE "McpApproval" ADD COLUMN IF NOT EXISTS grant_id text;
 CREATE INDEX IF NOT EXISTS mcp_approval_actor_idx ON "McpApproval" (actor_user_id, status);
+CREATE INDEX IF NOT EXISTS mcp_approval_grant_idx ON "McpApproval" (grant_id, status);
 
 CREATE TABLE IF NOT EXISTS "McpIdempotencyKey" (
   id             text PRIMARY KEY,
@@ -382,6 +388,44 @@ USING (
 );
 GRANT SELECT ON "TransactionHoldPeriod" TO tsp_mcp;
 
+-- Phase 1 Batch 1 (read-only): parent-visible SELECT for the attention-surface child
+-- tables get_checkpoints + get_enquiries read. SELECT-only — no INSERT / UPDATE /
+-- DELETE grant, so these stay read tools (MCP never creates / confirms a checkpoint or
+-- logs an enquiry movement). Parent-transaction visibility is MANDATORY, exactly like
+-- the I-3 read policies above:
+--   • Checkpoint has a direct transactionId -> the standard parent-visible predicate.
+--   • CheckpointConfirmation has only checkpointId -> it inherits scope by joining up
+--     through its Checkpoint to the PropertyTransaction (so a confirmation is readable
+--     only when its sale is in scope). The join is written out in full rather than
+--     relying on Checkpoint's own RLS applying inside the sub-query.
+--   • EnquiryMovement has only trackerId -> it inherits scope by joining up through its
+--     EnquiryTracker to the PropertyTransaction. (EnquiryTracker itself is already
+--     granted — the FOR ALL policy below — but the movement rows were not.)
+-- An out-of-scope row simply reads as absent (fail-closed), same as every other child.
+ALTER TABLE "Checkpoint" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_checkpoint_read ON "Checkpoint";
+CREATE POLICY mcp_checkpoint_read ON "Checkpoint" FOR SELECT TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Checkpoint"."transactionId"));
+GRANT SELECT ON "Checkpoint" TO tsp_mcp;
+
+ALTER TABLE "CheckpointConfirmation" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_checkpointconfirmation_read ON "CheckpointConfirmation";
+CREATE POLICY mcp_checkpointconfirmation_read ON "CheckpointConfirmation" FOR SELECT TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (
+  SELECT 1 FROM "Checkpoint" c JOIN "PropertyTransaction" t ON t.id = c."transactionId"
+  WHERE c.id = "CheckpointConfirmation"."checkpointId"
+));
+GRANT SELECT ON "CheckpointConfirmation" TO tsp_mcp;
+
+ALTER TABLE "EnquiryMovement" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_enquirymovement_read ON "EnquiryMovement";
+CREATE POLICY mcp_enquirymovement_read ON "EnquiryMovement" FOR SELECT TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (
+  SELECT 1 FROM "EnquiryTracker" e JOIN "PropertyTransaction" t ON t.id = e."transactionId"
+  WHERE e.id = "EnquiryMovement"."trackerId"
+));
+GRANT SELECT ON "EnquiryMovement" TO tsp_mcp;
+
 -- I-5a write capability: the MCP role may INSERT a note or a manual task ONLY on a
 -- transaction it can see (parent-visible WITH CHECK). INSERT grant only — no
 -- UPDATE/DELETE — so these are append-only. ManualTask also gets a parent-visible
@@ -602,4 +646,28 @@ WITH CHECK (current_setting('app.mcp', true) = '1'
 CREATE UNIQUE INDEX IF NOT EXISTS mcp_corraction_executed_uq
   ON "CorrespondenceAction" ("correspondenceKey", "agencyId", "targetKind", "targetId", "actionKey")
   WHERE status = 'executed';
+
+-- == EvidencePositionDecision (doc 31 v2): append-only authority-decision log ==
+-- SELECT + INSERT only (append-only; no UPDATE/DELETE ever). Tenancy is gated by the TARGET's own
+-- visibility, never agencyId-only, and a null/absent parent correspondence can never widen access.
+-- TRANSACTION-target decisions (the milestone path, which runs on the restricted role) delegate to
+-- PropertyTransaction's RLS (identical to every other related-table policy), so agency / assigned /
+-- business / all / platform scope is preserved exactly. CHAIN_LINK-target decisions are written and
+-- read on the APP client inside the canonical chain services, under the existing app-layer
+-- canEditNodeIntel + sideKey gate (as all private chain intel already is), so for the restricted role
+-- they are CLOSED (fail-closed): the role never needs them. The app-layer service validation (actor,
+-- position identity, evidence ref, tenant, target, private sideKey) is the authoritative check; this RLS
+-- is defence-in-depth. No side-key GUC or link-scoped view is needed because the chain path never
+-- reaches this table through the restricted role.
+GRANT SELECT, INSERT ON "EvidencePositionDecision" TO tsp_mcp;
+REVOKE UPDATE, DELETE ON "EvidencePositionDecision" FROM tsp_mcp;
+ALTER TABLE "EvidencePositionDecision" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_evidence_decision_sel ON "EvidencePositionDecision";
+DROP POLICY IF EXISTS mcp_evidence_decision_ins ON "EvidencePositionDecision";
+CREATE POLICY mcp_evidence_decision_sel ON "EvidencePositionDecision" FOR SELECT TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND "targetKind" = 'transaction'
+  AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "EvidencePositionDecision"."targetId"));
+CREATE POLICY mcp_evidence_decision_ins ON "EvidencePositionDecision" FOR INSERT TO tsp_mcp
+WITH CHECK (current_setting('app.mcp', true) = '1' AND "targetKind" = 'transaction'
+  AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "EvidencePositionDecision"."targetId"));
 

@@ -182,6 +182,44 @@ GRANT SELECT ON "${table}" TO ${MCP_DB_ROLE};`,
   )
   .join("\n")}
 
+-- Phase 1 Batch 1 (read-only): parent-visible SELECT for the attention-surface child
+-- tables get_checkpoints + get_enquiries read. SELECT-only — no INSERT / UPDATE /
+-- DELETE grant, so these stay read tools (MCP never creates / confirms a checkpoint or
+-- logs an enquiry movement). Parent-transaction visibility is MANDATORY, exactly like
+-- the I-3 read policies above:
+--   • Checkpoint has a direct transactionId -> the standard parent-visible predicate.
+--   • CheckpointConfirmation has only checkpointId -> it inherits scope by joining up
+--     through its Checkpoint to the PropertyTransaction (so a confirmation is readable
+--     only when its sale is in scope). The join is written out in full rather than
+--     relying on Checkpoint's own RLS applying inside the sub-query.
+--   • EnquiryMovement has only trackerId -> it inherits scope by joining up through its
+--     EnquiryTracker to the PropertyTransaction. (EnquiryTracker itself is already
+--     granted — the FOR ALL policy below — but the movement rows were not.)
+-- An out-of-scope row simply reads as absent (fail-closed), same as every other child.
+ALTER TABLE "Checkpoint" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_checkpoint_read ON "Checkpoint";
+CREATE POLICY mcp_checkpoint_read ON "Checkpoint" FOR SELECT TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Checkpoint"."transactionId"));
+GRANT SELECT ON "Checkpoint" TO ${MCP_DB_ROLE};
+
+ALTER TABLE "CheckpointConfirmation" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_checkpointconfirmation_read ON "CheckpointConfirmation";
+CREATE POLICY mcp_checkpointconfirmation_read ON "CheckpointConfirmation" FOR SELECT TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (
+  SELECT 1 FROM "Checkpoint" c JOIN "PropertyTransaction" t ON t.id = c."transactionId"
+  WHERE c.id = "CheckpointConfirmation"."checkpointId"
+));
+GRANT SELECT ON "CheckpointConfirmation" TO ${MCP_DB_ROLE};
+
+ALTER TABLE "EnquiryMovement" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_enquirymovement_read ON "EnquiryMovement";
+CREATE POLICY mcp_enquirymovement_read ON "EnquiryMovement" FOR SELECT TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (
+  SELECT 1 FROM "EnquiryTracker" e JOIN "PropertyTransaction" t ON t.id = e."transactionId"
+  WHERE e.id = "EnquiryMovement"."trackerId"
+));
+GRANT SELECT ON "EnquiryMovement" TO ${MCP_DB_ROLE};
+
 -- I-5a write capability: the MCP role may INSERT a note or a manual task ONLY on a
 -- transaction it can see (parent-visible WITH CHECK). INSERT grant only — no
 -- UPDATE/DELETE — so these are append-only. ManualTask also gets a parent-visible

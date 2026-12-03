@@ -13,7 +13,8 @@ const DRAFT = "draft" as TransactionStatus;
 // importers of work-queue keep their import path unchanged.
 export { ALERT_CONFIG } from "./work-queue-alerts";
 export type { AlertType, WorkQueueItem } from "./work-queue-alerts";
-import type { AlertType, WorkQueueItem } from "./work-queue-alerts";
+import type { WorkQueueItem } from "./work-queue-alerts";
+import { computeWorkQueueAlerts } from "./work-queue-alerts";
 
 export function txWhereWorkQueue(vis: AgentVisibility): Prisma.PropertyTransactionWhereInput {
   // Internal staff paths — checked first; agent callers have internalMode undefined.
@@ -150,57 +151,24 @@ export async function getWorkQueueItems(vis: AgentVisibility): Promise<WorkQueue
   const items: WorkQueueItem[] = [];
 
   for (const tx of transactions) {
-    const alerts: AlertType[] = [];
-
-    const hasExchanged = tx.milestoneCompletions.some((c) =>
-      exchangeDefIds.has(c.milestoneDefinitionId)
-    );
-
-    if (!hasExchanged) {
-      // Overdue exchange date — prefer manually-overridden date if set
-      const exchangeDateToCheck = tx.overridePredictedDate ?? tx.expectedExchangeDate;
-      if (exchangeDateToCheck && new Date(exchangeDateToCheck) < now) {
-        alerts.push("overdue_exchange");
-      }
-
-      // Stale progress — active files only, older than grace period, no effective activity in 14 days.
-      // Effective last activity = most recent of:
-      //   (1) genuine non-reconciled completion's completedAt
-      //   (2) reconciledAtClaim completion's eventDate (where non-null) — captures backdated real-world activity
-      //   (3) tx.createdAt (fallback — handles fresh claims with all-null eventDates)
-      // reconciledAtClaim completion with null eventDate is invisible to stale detection (agent ticked but didn't supply a date).
-      if (tx.status === "active" && new Date(tx.createdAt) < newFileGrace) {
-        const realCompletions = tx.milestoneCompletions.filter(
-          (c) => !c.reconciledAtExchange && !c.reconciledAtClaim,
-        );
-        const latestRealCompletedAt = realCompletions[0]?.completedAt ?? null;
-
-        const backdatedEventDates = tx.milestoneCompletions
-          .filter((c) => c.reconciledAtClaim && c.eventDate)
-          .map((c) => c.eventDate as Date)
-          .sort((a, b) => b.getTime() - a.getTime());
-        const latestBackdatedEventDate = backdatedEventDates[0] ?? null;
-
-        const candidates: Date[] = [];
-        if (latestRealCompletedAt) candidates.push(new Date(latestRealCompletedAt));
-        if (latestBackdatedEventDate) candidates.push(new Date(latestBackdatedEventDate));
-        candidates.push(new Date(tx.createdAt));
-
-        const effectiveLastActivity = new Date(Math.max(...candidates.map((d) => d.getTime())));
-        if (effectiveLastActivity < staleThreshold) {
-          alerts.push("stale");
-        }
-      }
-    }
-
-    // Solicitor unreachable (Resilience audit PR 4, Trigger A). Replaces the
-    // old day-one "no firm" nag: fire ONLY once that side has a solicitor step
-    // live (available) AND we still can't reach a solicitor there (no contact
-    // email — covers both "no solicitor at all" and "firm but no email").
-    // Recomputed live each load, so it self-clears the moment details land.
+    // Per-file alert rules now live in the client-safe lib/services/work-queue-
+    // alerts module (computeWorkQueueAlerts) so the MCP get_work_queue tool can
+    // produce byte-identical alerts through the restricted role. Effective last
+    // activity (for "stale") = most recent of a genuine non-reconciled completion's
+    // completedAt, a reconciledAtClaim completion's eventDate (backdated real-world
+    // activity), and tx.createdAt — all computed inside computeWorkQueueAlerts.
+    // Solicitor unreachable fires ONLY once that side has a solicitor step live AND
+    // we still can't reach a solicitor there (recomputed live, self-clears).
     const solicitorStage = solicitorStageByTx.get(tx.id) ?? { vendor: false, purchaser: false };
-    if (solicitorStage.vendor && !tx.vendorSolicitorContact?.email) alerts.push("missing_vendor_solicitor");
-    if (solicitorStage.purchaser && !tx.purchaserSolicitorContact?.email) alerts.push("missing_purchaser_solicitor");
+    const alerts = computeWorkQueueAlerts(tx, {
+      now,
+      staleThreshold,
+      newFileGrace,
+      exchangeDefIds,
+      solicitorStage,
+      vendorSolicitorEmail: tx.vendorSolicitorContact?.email,
+      purchaserSolicitorEmail: tx.purchaserSolicitorContact?.email,
+    });
 
     if (alerts.length === 0) continue;
 

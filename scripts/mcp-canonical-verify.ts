@@ -251,6 +251,110 @@ async function main(): Promise<void> {
     );
     await admin.query(`DELETE FROM "OutboundMessage" WHERE id IN ('om-in-slice1','om-out-slice1')`);
 
+    say("\n=== Phase 1 Batch 1: get_work_queue / get_enquiries / get_checkpoints (attention surface) ===");
+    const { canonicalWorkQueue, canonicalEnquiries, canonicalCheckpoints, registerCanonicalAttentionTools } = await import("@/lib/mcp/repo/canonical-attention");
+
+    // Fixtures (privileged seed): an OPEN, gone-dark enquiry loop + a blocking,
+    // half-confirmed checkpoint on BOTH an in-scope sale (A1, agency A) and an
+    // out-of-scope sale (B1, agency B), so correctness AND isolation are both provable.
+    await admin.query(
+      `INSERT INTO "EnquiryTracker" (id, "transactionId", "currentlyWith", "openedAt", "lastMovementAt", "chaseCount", "updatedAt")
+       VALUES ('fic-et-a1', $1, 'seller_solicitor'::"EnquiryCourt", now() - interval '40 days', now() - interval '30 days', 0, now()),
+              ('fic-et-b1', $2, 'seller_solicitor'::"EnquiryCourt", now() - interval '40 days', now() - interval '30 days', 0, now())`,
+      [FIC.saleA1, FIC.saleB1],
+    );
+    await admin.query(
+      `INSERT INTO "EnquiryMovement" (id, "trackerId", note, "occurredAt", source, status)
+       VALUES ('fic-em-a1', 'fic-et-a1', 'Enquiries raised with the seller''s solicitor', now() - interval '30 days', 'progressor'::"EnquiryMovementSource", 'accepted'::"EnquiryMovementStatus"),
+              ('fic-em-b1', 'fic-et-b1', 'Enquiries raised (B1)', now() - interval '30 days', 'progressor'::"EnquiryMovementSource", 'accepted'::"EnquiryMovementStatus")`,
+    );
+    await admin.query(
+      `INSERT INTO "Checkpoint" (id, "transactionId", label, "showTo", "blocksExchange", "updatedAt")
+       VALUES ('fic-cp-a1', $1, 'Probate grant received', 'both'::"CheckpointAudience", true, now()),
+              ('fic-cp-b1', $2, 'Probate grant received (B1)', 'both'::"CheckpointAudience", true, now())`,
+      [FIC.saleA1, FIC.saleB1],
+    );
+    await admin.query(
+      `INSERT INTO "CheckpointConfirmation" (id, "checkpointId", party, "confirmedByName")
+       VALUES ('fic-cpc-a1', 'fic-cp-a1', 'vendor'::"CheckpointParty", 'Dana Director')`,
+    );
+
+    const nowMs = Date.now();
+
+    // get_enquiries — per sale (A1, in scope): the loop + history, derived status.
+    const enqA1 = (await canonicalEnquiries(mcp, scopeAgencyA, { saleRef: FIC.saleA1, nowMs })) as { hasTracker: boolean; needsAttention?: boolean; stalled?: boolean; history?: unknown[]; saleRef?: string } | null;
+    check("get_enquiries(A1): has the open loop, derived needs-attention + stalled, with history", !!enqA1 && enqA1.hasTracker === true && enqA1.needsAttention === true && enqA1.stalled === true && Array.isArray(enqA1.history) && enqA1.history.length >= 1);
+    // get_enquiries — per sale (B1, out of scope): not-found (null), never B's data.
+    check("get_enquiries(B1) is null (out of scope — DB-refused)", (await canonicalEnquiries(mcp, scopeAgencyA, { saleRef: FIC.saleB1, nowMs })) === null);
+    // get_enquiries — agency-wide: A1 present, B1 absent.
+    const enqAll = (await canonicalEnquiries(mcp, scopeAgencyA, { nowMs })) as { enquiries: Array<{ saleRef: string }>; needingAttention: number };
+    const enqAllJson = JSON.stringify(enqAll);
+    check("get_enquiries(agency-wide) lists A1's open loop, needs-attention counted", enqAll.enquiries.some((e) => e.saleRef === FIC.saleA1) && enqAll.needingAttention >= 1);
+    check("get_enquiries(agency-wide) NEVER leaks B1/B2 (cross-tenant isolation)", !enqAllJson.includes(FIC.saleB1) && !enqAllJson.includes(FIC.saleB2));
+
+    // get_checkpoints — per sale (A1): the blocking, half-confirmed checkpoint.
+    const cpA1 = (await canonicalCheckpoints(mcp, scopeAgencyA, { saleRef: FIC.saleA1 })) as { count: number; openBlocking: number; checkpoints: Array<{ label: string; isComplete: boolean; outstandingParties: string[]; requiredParties: string[] }> } | null;
+    check("get_checkpoints(A1): blocking checkpoint, not complete, purchaser still outstanding", !!cpA1 && cpA1.openBlocking >= 1 && cpA1.checkpoints.some((c) => c.label.includes("Probate") && !c.isComplete && c.outstandingParties.includes("purchaser") && c.requiredParties.length === 2));
+    check("get_checkpoints(B1) is null (out of scope)", (await canonicalCheckpoints(mcp, scopeAgencyA, { saleRef: FIC.saleB1 })) === null);
+    const cpAll = (await canonicalCheckpoints(mcp, scopeAgencyA, {})) as { totalOpen: number; blocking: number; checkpoints: Array<{ saleRef: string }> };
+    const cpAllJson = JSON.stringify(cpAll);
+    check("get_checkpoints(agency-wide) lists A1's open blocking checkpoint", cpAll.blocking >= 1 && cpAll.checkpoints.some((c) => c.saleRef === FIC.saleA1));
+    check("get_checkpoints(agency-wide) NEVER leaks B1/B2 (cross-tenant isolation)", !cpAllJson.includes(FIC.saleB1) && !cpAllJson.includes(FIC.saleB2));
+
+    // RLS at the raw-table level for the three newly-granted child tables.
+    const emA1Raw = await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "EnquiryMovement" WHERE "trackerId" = 'fic-et-a1'`);
+    const emB1Raw = await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "EnquiryMovement" WHERE "trackerId" = 'fic-et-b1'`);
+    check("RLS: EnquiryMovement readable for an in-scope loop (A1), refused for B1", emA1Raw[0].n >= 1 && emB1Raw[0].n === 0);
+    const cpB1Raw = await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "Checkpoint" WHERE "transactionId" = ${FIC.saleB1}`);
+    const cpA1Raw = await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "Checkpoint" WHERE "transactionId" = ${FIC.saleA1}`);
+    check("RLS: Checkpoint readable for A1, refused for B1", cpA1Raw[0].n >= 1 && cpB1Raw[0].n === 0);
+    const cpcB1Raw = await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "CheckpointConfirmation" c JOIN "Checkpoint" k ON k.id = c."checkpointId" WHERE k."transactionId" = ${FIC.saleB1}`);
+    check("RLS: CheckpointConfirmation refused for B1 (join-through parent visibility)", cpcB1Raw[0].n === 0);
+    // These are SELECT-only grants — a write must be DB-refused.
+    let cpWriteRejected = "";
+    try {
+      await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`UPDATE "Checkpoint" SET label = 'tamper' WHERE id = 'fic-cp-a1'`);
+    } catch (err) { cpWriteRejected = (err as Error).message; }
+    const cpLabel = (await admin.query(`SELECT label FROM "Checkpoint" WHERE id='fic-cp-a1'`)).rows[0].label;
+    check("Checkpoint is SELECT-only for tsp_mcp (write refused, row unchanged)", cpLabel === "Probate grant received", cpWriteRejected.split("\n")[0]?.slice(0, 60));
+
+    // get_work_queue — agency-wide risk + cross-feature signals, fully isolated.
+    const wq = (await canonicalWorkQueue(mcp, scopeAgencyA, { nowMs })) as {
+      shown: number; counts: Record<string, number>; lenses: Record<string, unknown[]>;
+      prioritised: Array<{ saleRef: string; risk: { level: string }; enquiry: { needsAttention: boolean }; checkpoints: { openBlocking: number } }>;
+    };
+    const wqJson = JSON.stringify(wq);
+    check("get_work_queue: itemises A's live book", wq.shown >= 1 && Array.isArray(wq.prioritised));
+    check("get_work_queue: every file carries a canonical risk level", wq.prioritised.every((p) => typeof p.risk.level === "string"));
+    const a1Item = wq.prioritised.find((p) => p.saleRef === FIC.saleA1);
+    check("get_work_queue: A1 surfaces its cross-feature signals (enquiry needs-attention + blocking checkpoint)", !!a1Item && a1Item.enquiry.needsAttention === true && a1Item.checkpoints.openBlocking >= 1);
+    check("get_work_queue: lenses + counts present", typeof wq.counts.atRisk === "number" && !!wq.lenses.at_risk && !!wq.lenses.no_solicitor);
+    check("get_work_queue NEVER leaks B1/B2 (cross-tenant isolation)", !wqJson.includes(FIC.saleB1) && !wqJson.includes(FIC.saleB2));
+
+    // Assigned (sales-progressor) scope: sees only A1 — the attention queue must narrow too.
+    const wqAssigned = (await canonicalWorkQueue(mcp, scopeAssigned, { nowMs })) as { prioritised: Array<{ saleRef: string }>; shown: number };
+    const wqAssignedJson = JSON.stringify(wqAssigned);
+    check("get_work_queue(assigned scope) narrows to the assigned file only (A1; no A2/B*)", wqAssignedJson.includes(FIC.saleA1) && !wqAssignedJson.includes(FIC.saleA2) && !wqAssignedJson.includes(FIC.saleB1));
+
+    // Full tool path: register the attention tools and drive get_work_queue end-to-end.
+    const attnHandlers = new Map<string, Handler>();
+    registerCanonicalAttentionTools({ registerTool: (n: string, _c: unknown, h: Handler) => attnHandlers.set(n, h) } as never, scopeAgencyA, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" }, mcp);
+    const wqToolRes = await attnHandlers.get("get_work_queue")!({});
+    const wqToolText = wqToolRes.content.map((c) => c.text).join("\n");
+    check("get_work_queue runs end-to-end through the registered tool handler", /attention queue/i.test(wqToolText) && wqToolText.includes(FIC.saleA1) && !wqToolText.includes(FIC.saleB1));
+    // Read tools audit IN-MEMORY (recordAudit — the McpAuditEntry log), the same sink
+    // list_sales / get_pipeline_overview use; only the WRITE path persists to the
+    // McpIntegrationAudit table. Assert the correct sink.
+    const { getAuditEntries } = await import("@/lib/mcp/audit");
+    const wqAudited = getAuditEntries().some((e) => e.tool === "get_work_queue" && e.outcome === "ok");
+    check("get_work_queue is recorded in the (in-memory) integration audit log", wqAudited);
+
+    // Clean up Batch-1 fixtures so re-runs stay deterministic.
+    await admin.query(`DELETE FROM "CheckpointConfirmation" WHERE id='fic-cpc-a1'`);
+    await admin.query(`DELETE FROM "Checkpoint" WHERE id IN ('fic-cp-a1','fic-cp-b1')`);
+    await admin.query(`DELETE FROM "EnquiryMovement" WHERE id IN ('fic-em-a1','fic-em-b1')`);
+    await admin.query(`DELETE FROM "EnquiryTracker" WHERE id IN ('fic-et-a1','fic-et-b1')`);
+
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await admin.end();
