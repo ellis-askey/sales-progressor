@@ -6,7 +6,7 @@
 // pass `cells` (label + value, `strong` for the "now" accent) and an optional `tooltip`
 // slot for the per-cell popup content. Same pixels as the shipped band.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ChartTipPortal } from "@/components/agent/ChartTipPortal";
 
@@ -43,8 +43,27 @@ export function HeatBand({
   const isDark = useIsDark();
   const [openIdx, setOpenIdx] = useState<number | null>(null);
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const openElRef = useRef<HTMLButtonElement | null>(null);
   const max = Math.max(...cells.map((c) => c.value), 0);
   const interactiveTip = typeof tooltip === "function";
+
+  // Keep the popup glued to its cell: re-read the cell's rect on scroll/resize so
+  // the bubble tracks the card as the page moves, rather than staying pinned to the
+  // viewport (the one-time rect snapshot froze it mid-screen on mobile scroll).
+  useEffect(() => {
+    if (openIdx === null) return;
+    const track = () => {
+      const el = openElRef.current;
+      if (el) setAnchor(el.getBoundingClientRect());
+    };
+    // capture-phase so scrolls inside nested scroll containers are caught too.
+    window.addEventListener("scroll", track, true);
+    window.addEventListener("resize", track);
+    return () => {
+      window.removeEventListener("scroll", track, true);
+      window.removeEventListener("resize", track);
+    };
+  }, [openIdx]);
 
   return (
     <div style={{ position: "relative" }}>
