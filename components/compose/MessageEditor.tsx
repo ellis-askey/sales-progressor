@@ -89,6 +89,7 @@ export function MessageEditor({
   onRegenerate,
   regenerating = false,
   dictationAppendBeforeSelector,
+  eyebrowActions,
 }: {
   valueHtml: string;
   onChangeHtml: (html: string) => void;
@@ -121,6 +122,10 @@ export function MessageEditor({
   // signature block) when the editor isn't focused, instead of landing at the
   // very end. The New-email host passes its signature anchor here.
   dictationAppendBeforeSelector?: string;
+  // Optional host actions rendered in the eyebrow row, just LEFT of the tool
+  // buttons (with a hairline divider). The chain composer puts its "Share our
+  // latest" / "Full chain email" text actions here.
+  eyebrowActions?: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -234,6 +239,12 @@ export function MessageEditor({
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
         <span style={{ fontSize: 13, fontWeight: 700, color: "var(--agent-text-primary)" }}>{label}</span>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+          {eyebrowActions && (
+            <>
+              <span style={{ display: "inline-flex", alignItems: "center" }}>{eyebrowActions}</span>
+              <span aria-hidden style={{ width: 1, height: 16, background: "var(--agent-border-subtle)", margin: "0 8px" }} />
+            </>
+          )}
           {onTemplates && (
             <ToolButton title="Email templates" active={templatesOpen} onMouseDown={(e) => { e.preventDefault(); onTemplates(); }}>
               <Stack size={16} weight={templatesOpen ? "fill" : "regular"} />

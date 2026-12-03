@@ -910,22 +910,6 @@ export function ComposeEmailModal({
               </div>
 
               <div className="cem-row">
-                {(shareSummaryHtml || onComposeFullChain) && (
-                  <div className="cem-eyebrow-row" style={{ justifyContent: "flex-end" }}>
-                    <span className="cem-share-actions">
-                      {shareSummaryHtml && (
-                        <button type="button" className="cem-share" onMouseDown={(e) => e.preventDefault()} onClick={insertShareSummary}>
-                          {shareInserted ? "Refresh" : "Share our latest"}
-                        </button>
-                      )}
-                      {onComposeFullChain && (
-                        <button type="button" className="cem-share" disabled={composingChain} onMouseDown={(e) => e.preventDefault()} onClick={insertFullChain}>
-                          {composingChain ? "Composing…" : fullChainUsed ? "Refresh" : "Full chain email"}
-                        </button>
-                      )}
-                    </span>
-                  </div>
-                )}
                 <div className="cem-editor-wrap">
                   <MessageEditor
                     label="Message"
@@ -943,6 +927,20 @@ export function ComposeEmailModal({
                     onRefine={aiOn ? refine : undefined}
                     refining={refining}
                     dictationAppendBeforeSelector="[data-cem-signoff], [data-cem-sig]"
+                    eyebrowActions={(shareSummaryHtml || onComposeFullChain) ? (
+                      <span className="cem-share-actions">
+                        {shareSummaryHtml && (
+                          <button type="button" className="cem-share" onMouseDown={(e) => e.preventDefault()} onClick={insertShareSummary}>
+                            {shareInserted ? "Refresh" : "Share our latest"}
+                          </button>
+                        )}
+                        {onComposeFullChain && (
+                          <button type="button" className="cem-share" disabled={composingChain} onMouseDown={(e) => e.preventDefault()} onClick={insertFullChain}>
+                            {composingChain ? "Composing…" : fullChainUsed ? "Refresh" : "Full chain email"}
+                          </button>
+                        )}
+                      </span>
+                    ) : undefined}
                   />
                   <TemplatePicker
                     open={pickerOpen}
