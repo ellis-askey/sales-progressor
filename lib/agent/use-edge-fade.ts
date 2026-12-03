@@ -17,6 +17,7 @@ const FADE = 28;
 
 export function useEdgeFadeMask() {
   const ref = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
   const [mask, setMask] = useState<string>(
     `linear-gradient(to right, black 0px, black ${FADE}px, black calc(100% - ${FADE}px), transparent 100%)`,
   );
@@ -33,23 +34,38 @@ export function useEdgeFadeMask() {
     setMask((prev) => (prev === next ? prev : next));
   }
 
+  // rAF-coalesced: scroll/resize fire many times per gesture, and each call
+  // reads layout (scrollWidth/scrollLeft) then may repaint the CSS mask over the
+  // backdrop-filtered columns — doing that per event forces a reflow on every
+  // tick and makes the carousel feel jumpy. Collapsing to one update per frame
+  // keeps the scroll smooth; the final mask is identical.
+  function schedule() {
+    if (rafRef.current != null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      update();
+    });
+  }
+
   // After every render — catches content-width changes (e.g. a segment filter
-  // changing how many columns there are). Guarded setState avoids a loop.
+  // changing how many columns there are). Synchronous (not rAF) so a layout
+  // change is reflected immediately; the guarded setState avoids a loop.
   useEffect(update);
 
   useEffect(() => {
     update();
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(update);
+    const ro = new ResizeObserver(schedule);
     ro.observe(el);
-    window.addEventListener("resize", update);
+    window.addEventListener("resize", schedule);
     return () => {
       ro.disconnect();
-      window.removeEventListener("resize", update);
+      window.removeEventListener("resize", schedule);
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { ref, onScroll: update, mask };
+  return { ref, onScroll: schedule, mask };
 }

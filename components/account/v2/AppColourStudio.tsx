@@ -469,6 +469,11 @@ const ACS_CSS = `
 .acs-pip.on .acs-pip-tx{ color:var(--acc-text); }
 .acs-pip.on .acs-pip-tx span{ color:var(--acc-text); opacity:0.82; }
 @media (max-width:560px){ .acs-pip-tx span{ display:none; } }
+/* Mobile: the step pips + footer nav buttons bunch up, so drop their icons and
+   let the labels have the room (Ellis critique — "remove icon on smaller
+   breakpoints"). */
+@media (max-width:560px){ .acs-pip-ic{ display:none; } .acs-pip{ gap:0; } }
+@media (max-width:420px){ .acs-foot .acs-nav svg{ display:none; } }
 
 .acs-body{ padding:16px; display:flex; flex-direction:column; gap:16px; min-height:290px; }
 

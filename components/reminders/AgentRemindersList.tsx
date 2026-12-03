@@ -221,7 +221,7 @@ function FileCardShell({
         >
           <PropertyThumb photoUrl={photoUrl} size={48} />
           <div style={{ minWidth: 0 }}>
-            <span style={{ display: "inline-flex", alignItems: "center", maxWidth: "100%" }}>
+            <span style={{ display: "inline-flex", alignItems: "flex-end", maxWidth: "100%" }}>
               {/* 2-line clamp (audit A8) — the address is the card's identity. */}
               <span className="rem-addr" style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.35, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", minWidth: 0 }}>
                 {line}
@@ -657,7 +657,7 @@ function SplitFileCard({
         >
           <PropertyThumb photoUrl={photoUrl} size={48} />
           <div style={{ minWidth: 0 }}>
-            <span style={{ display: "inline-flex", alignItems: "center", maxWidth: "100%" }}>
+            <span style={{ display: "inline-flex", alignItems: "flex-end", maxWidth: "100%" }}>
               {/* 2-line clamp (audit A8) — the address is the card's identity. */}
               <span className="rem-addr" style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.35, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", minWidth: 0 }}>
                 {line}

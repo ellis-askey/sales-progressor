@@ -420,6 +420,21 @@
     --agent-hover-shade-strong: rgba(255, 255, 255, 0.10);
   }
 
+  /* Left nav sidebar/drawer in dark mode: a solid NEUTRAL near-black rather than
+     the translucent glass pick, which read as a washed dark-blue over the
+     backdrop (critique cmx5ay9k2 — "that awful dark blue, should be black or
+     mostly black"). Scoped to the nav surface in dark only, so the Design Lab
+     glass pick is untouched in light. Specificity (0,3,1) beats the variant
+     rule [data-glass-id].glass-vNN (0,2,0). A faint vertical gradient + top
+     sheen + hairline edge keep it from reading as a flat dead-black. */
+  :root[data-theme="dark"] aside[data-glass-id="nav-sidebar"] {
+    background: linear-gradient(180deg, #131316 0%, #0c0c0e 100%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-right-color: rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 1px 0 0 rgba(0, 0, 0, 0.35);
+  }
+
   /* ── Background ─────────────────────────────────────────────────────────── */
 
   .agent-bg {
@@ -5699,7 +5714,9 @@ body[data-demo-file] [data-onboarding-checklist] {
 /* Padding gives card + column shadows room: overflow-x:auto forces overflow-y
    to clip, so without it the bottom card's shadow (and the hover-lift) get
    sliced. Negative margin keeps the content edge-aligned with the bar above. */
-.pboard-scroll { overflow-x: auto; margin: 0 -8px; padding: 8px 8px 24px; }
+/* overscroll-behavior-x:contain stops the horizontal carousel scroll chaining
+   into the page (which made it feel jumpy); touch keeps momentum on trackpads. */
+.pboard-scroll { overflow-x: auto; margin: 0 -8px; padding: 8px 8px 24px; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 .pboard-board {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(232px, 1fr);
   gap: 12px; min-width: 1040px; align-items: start;
