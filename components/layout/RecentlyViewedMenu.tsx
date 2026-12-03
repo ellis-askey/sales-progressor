@@ -114,7 +114,11 @@ export function RecentlyViewedMenu({ userId }: { userId: string }) {
           transition: opacity .2s cubic-bezier(.2,.8,.2,1), transform .24s cubic-bezier(.2,.8,.2,1); }
         :root[data-theme="dark"] .rvm-card { --rvm-ink: 235,235,240; background: rgba(20,26,36,0.30); }
         .rvm-card[data-open="1"] { opacity: 1; transform: none; pointer-events: auto; }
-        .rvm-title { margin: 6px 10px 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--agent-text-muted); }
+        /* Text keys off --rvm-ink (per-theme, set on .rvm-card), NOT the
+           --agent-text-* tokens: the card is portaled to <body>, outside the
+           [data-theme] wrapper those tokens live on, so they'd resolve to
+           default black and clash on the dark card. */
+        .rvm-title { margin: 6px 10px 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: rgba(var(--rvm-ink), 0.55); }
         .rvm-list { display: flex; flex-direction: column; gap: 1px; }
         .rvm-row { display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 11px; text-decoration: none;
           opacity: 0; transform: translateY(-7px);
@@ -122,9 +126,9 @@ export function RecentlyViewedMenu({ userId }: { userId: string }) {
         .rvm-card[data-open="1"] .rvm-row { opacity: 1; transform: none; }
         .rvm-row:hover { background: rgba(var(--rvm-ink), 0.07); }
         .rvm-row-text { flex: 1; min-width: 0; }
-        .rvm-row-l1 { display: block; font-size: 13px; font-weight: 600; color: var(--agent-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .rvm-row-l2 { display: block; font-size: 11.5px; color: var(--agent-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .rvm-row-when { font-size: 11px; color: var(--agent-text-muted); flex-shrink: 0; }
+        .rvm-row-l1 { display: block; font-size: 13px; font-weight: 600; color: rgba(var(--rvm-ink), 0.95); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .rvm-row-l2 { display: block; font-size: 11.5px; color: rgba(var(--rvm-ink), 0.6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .rvm-row-when { font-size: 11px; color: rgba(var(--rvm-ink), 0.55); flex-shrink: 0; }
       `}</style>
     </div>
   );

@@ -91,7 +91,11 @@ export function SnoozeMenu({
       {/* Canonical animated clock — ticks on hover/focus of this button via the
           icon's own shared rule (no rem-clock-btn class needed). */}
       <AnimatedClock />
-      {variant === "all" ? ` ${label}${count ? ` (${count})` : ""}` : null}
+      {variant === "all"
+        ? ` ${label}${count ? ` (${count})` : ""}`
+        : /* Row action: icon-only on desktop (compact), but a "Snooze" label on
+             mobile so it balances the full-width Chase button beside it. */
+          <span className="sm:hidden" style={{ marginLeft: 4 }}>Snooze</span>}
     </Button>
   );
 

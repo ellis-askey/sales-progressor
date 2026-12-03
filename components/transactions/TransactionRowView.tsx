@@ -950,7 +950,10 @@ export function TransactionRowView({
                 ) : col === "keydate" ? (
                   <>{eyebrow(keyDateLabel(tx))}<KeyDateCell tx={tx} preview={preview} caption={false} /></>
                 ) : col === "exchange" ? (
-                  <>{eyebrow("Predicted exchange")}{renderCell(col, tx, preview)}</>
+                  /* Once exchanged, ExchangeCell renders its own "Completion
+                     scheduled" label, so drop the outer "Predicted exchange"
+                     eyebrow (it's stale + would double up). */
+                  <>{!tx.exchangedAt && eyebrow("Predicted exchange")}{renderCell(col, tx, preview)}</>
                 ) : (
                   <>{eyebrow(colLabel(col, preview))}{renderCell(col, tx, preview)}</>
                 )
