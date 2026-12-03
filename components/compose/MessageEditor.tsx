@@ -58,11 +58,12 @@ function ToolButton({
       onMouseDown={onMouseDown}
       style={{
         display: "inline-flex", alignItems: "center", justifyContent: "center",
-        width: 30, height: 28, borderRadius: 7, border: "none",
-        background: "transparent",
-        color: active ? "var(--agent-coral-deep)" : "var(--agent-text-muted)",
+        width: 30, height: 30, border: "none",
+        // Darker default (text-secondary, not muted) so the icons read clearly on
+        // every surface; coral when active. Hover circle comes from CSS below.
+        color: active ? "var(--agent-coral-deep)" : "var(--agent-text-secondary)",
         cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.4 : 1,
-        transition: "color 120ms",
+        transition: "color 120ms, background 120ms, transform 120ms",
       }}
     >
       {children}
@@ -217,6 +218,16 @@ export function MessageEditor({
 
   return (
     <div>
+      <style>{`
+        /* Canonical icon-button hover circle (mirrors .agent-icon-btn) on the
+           toolbar + eyebrow tool buttons. */
+        .msge-tool-btn{background:transparent;border-radius:50%;}
+        .msge-tool-btn:hover:not(:disabled){background:var(--agent-hover-shade);color:var(--agent-text-primary);}
+        .msge-tool-btn:active:not(:disabled){transform:scale(0.92);}
+        /* Refine: ghost button with coral text (was solid flat coral). */
+        .msge-refine{background:transparent;color:var(--agent-coral-deep,#FF6B4A);border:1px solid var(--agent-coral,#FF8A65);}
+        .msge-refine:hover:not(:disabled){background:color-mix(in srgb, var(--agent-coral,#FF8A65) 12%, transparent);}
+      `}</style>
       {/* Eyebrow: label + templates / mic / (i) / regenerate. Sits ABOVE the
           editor (the New-email arrangement), so it reads the same in both
           composers. Mic lives here now, not in the toolbar below. */}
@@ -355,11 +366,10 @@ export function MessageEditor({
               className="msge-refine"
               style={{
                 display: "inline-flex", alignItems: "center", gap: 6, height: 30, padding: "0 12px",
-                fontSize: 12, fontWeight: 650, color: "#fff", border: "1px solid transparent", borderRadius: 8,
+                fontSize: 12, fontWeight: 650, borderRadius: 8,
                 cursor: refining ? "default" : "pointer", opacity: refining ? 0.7 : 1,
-                // Flat coral primary (the canonical flat button), not the old glossy gradient.
-                background: "var(--agent-coral-deep,#FF6B4A)",
-                boxShadow: "none",
+                // Colours (ghost + coral text + coral border) live in .msge-refine.
+                transition: "background 120ms",
               }}
             >
               {refining ? "Refining…" : "Refine"}

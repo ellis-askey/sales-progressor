@@ -101,21 +101,24 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ kind: "inhouse", html: cs.html, mode: null, missing: [], signOff, addSignOff: shouldAddSignOff(cs.html), styleOptions: options, selectedStyle: selected });
   }
 
-  // Agent path: the agent's own signature + its style options.
+  // Agent path: the agent's own signature + its style options. The logo + agency
+  // identity come from the FILE's agency (tx.agency), mirroring the chase preview
+  // + send exactly — so the Logo style option appears whenever the file's agency
+  // has a logo, and the style-switcher shows up here just like it does in chase.
   const sigUser = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { emailSignatureMode: true, emailSignatureImagePath: true, emailSignatureHtml: true, agency: { select: AGENCY_SIG_SELECT } },
+    select: { emailSignatureMode: true, emailSignatureImagePath: true, emailSignatureHtml: true },
   });
   const { options, selected } = buildSignatureStyleOptions({
     savedMode: sigUser?.emailSignatureMode ?? "BASIC",
     hasImage: !!sigUser?.emailSignatureImagePath,
     hasCustom: !!sigUser?.emailSignatureHtml,
-    hasLogo: !!sigUser?.agency?.logoPath,
+    hasLogo: !!tx.agency?.logoPath,
   });
   const style = requested && options.some((o) => o.key === requested) ? requested : selected;
   const sig = await resolveEmailSignature({
     userId: session.user.id,
-    agency: sigUser?.agency ?? null,
+    agency: tx.agency,
     fallbackName: session.user.name,
     signatureStyle: style,
   });
