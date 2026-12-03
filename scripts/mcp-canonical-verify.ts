@@ -396,6 +396,19 @@ async function main(): Promise<void> {
     const cpScale = (await canonicalCheckpoints(mcp, scopeAgencyA, {})) as { totalOpen: number; checkpoints: unknown[] };
     check("scale: get_checkpoints sweeps the big live book, bounded list", Array.isArray(cpScale.checkpoints) && cpScale.checkpoints.length <= 200);
 
+    // get_pipeline_overview refinement: terminal counts via group-by (no full-history scan),
+    // EXACT stageCounts/flags past the 500 cap, bounded prioritised list.
+    const { canonicalPipelineOverview } = await import("@/lib/mcp/repo/canonical-pipeline");
+    const pov = (await canonicalPipelineOverview(mcp, scopeAgencyA, { includeAll: false, nowMs })) as {
+      shown: number; flags: Record<string, number>; prioritised: unknown[];
+      terminalCounts: { completed: number; withdrawn: number }; stageCounts: Record<string, number>;
+    };
+    check("pipeline-overview: shown EXACT == live count past 10k (no partial-count truncation)", pov.shown === adminLive);
+    check("pipeline-overview: flags EXACT across the whole book past the 500 cap", pov.flags.stalled >= SCALE_N && pov.flags.needsAttention >= SCALE_N);
+    check("pipeline-overview: prioritised list bounded (<= 200) while flags are whole-book", pov.prioritised.length <= 200);
+    check("pipeline-overview: terminalCounts come from the DB group-by (numbers present)", typeof pov.terminalCounts.completed === "number" && typeof pov.terminalCounts.withdrawn === "number");
+    check("pipeline-overview: stageCounts sum to shown (exact whole-book stage histogram)", Object.values(pov.stageCounts).reduce((a, b) => a + b, 0) === pov.shown);
+
     await admin.query(`DELETE FROM "PropertyTransaction" WHERE "agencyId"=$1 AND id LIKE 'fic-scale-%'`, [FIC.agencyA]);
 
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
