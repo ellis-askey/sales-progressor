@@ -37,7 +37,9 @@ export function buildInHouseSignoff(opts: {
     ? `\n  <div style="margin-top:12px;">${logoBand}</div>`
     : "";
 
-  const html = `<div style="margin-top:14px;border-top:1px solid #e5e7eb;padding-top:16px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  // No divider rule — the signature sits a clean distance under the sign-off
+  // (margin only), matching the in-body composer look.
+  const html = `<div style="margin-top:20px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
   <div style="font-size:14px;font-weight:700;color:#111827;line-height:1.4;">${esc(name)}</div>${agencyLineHtml}${phoneLineHtml}${logoBandHtml}
 </div>`;
 

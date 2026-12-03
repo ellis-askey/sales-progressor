@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(rateLimitJson(rateLimit), { status: 429 });
   }
 
-  const { chaseTaskId, transactionId, toEmail, toName, messageText, ccEmails, bodyHtml, attachments, signatureStyle, signOff, signOffInBody } = await req.json();
+  const { chaseTaskId, transactionId, toEmail, toName, messageText, ccEmails, bodyHtml, attachments, signatureStyle, signOff, signOffInBody, signatureInBody } = await req.json();
   if (!transactionId || !toEmail || !messageText) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
   }
@@ -139,7 +139,11 @@ export async function POST(req: NextRequest) {
     ? `<p style="margin:22px 0 0;font-size:13px;color:#111827;line-height:1.6;">${escapeHtmlBody(signOffPhrase)}</p>`
     : "";
   const signOffText = addSignOff ? `\n\n${signOffPhrase}` : "";
-  const html = `<div style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#111827;line-height:1.6;">${renderedBody}${signOffHtml}${sig.html}</div>`;
+  // signatureInBody: the composer already seeded the signature into the editable
+  // body (New email + chase drawer), so DON'T append it again — sending it twice
+  // would double-sign. Callers without the flag keep the server-appended block.
+  const appendedSig = signatureInBody ? "" : sig.html;
+  const html = `<div style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#111827;line-height:1.6;">${renderedBody}${signOffHtml}${appendedSig}</div>`;
 
   // Stable RFC Message-ID + full recipient/subject/time on the log row so the
   // mailbox ingestion can dedup this send instead of double-logging it when the
@@ -148,7 +152,7 @@ export async function POST(req: NextRequest) {
   const sentAt = new Date();
 
   try {
-    await sendEmail({ to: toEmail, cc: validCcEmails, subject: fullSubject, text: body + signOffText + sig.text, html, from, replyTo, messageId: outboundMessageId, ...(validAttachments.length ? { attachments: validAttachments } : {}) });
+    await sendEmail({ to: toEmail, cc: validCcEmails, subject: fullSubject, text: body + signOffText + (signatureInBody ? "" : sig.text), html, from, replyTo, messageId: outboundMessageId, ...(validAttachments.length ? { attachments: validAttachments } : {}) });
 
     const ccSuffix = validCcEmails.length ? ` · CC: ${validCcEmails.join(", ")}` : "";
     // Phase 1 commit 4d post-fix — buyerRoundId stamping at the send-

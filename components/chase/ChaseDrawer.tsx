@@ -13,7 +13,6 @@ import { ContactAvatar } from "@/components/ui/Avatar";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { MessageEditor, type MessageAttachment, type SigStyle } from "@/components/compose/MessageEditor";
 import type { SignatureStyleOption } from "@/lib/email/signature-options";
-import { ChaseSignaturePreview } from "@/components/chase/ChaseSignaturePreview";
 import { ChaseSentOffers, type SentOffersCtx } from "@/components/chase/ChaseSentOffers";
 import { textToHtml, htmlToText, isHtmlEmpty } from "@/lib/chase/rich-text";
 import { defaultRecipient, recipientRoleLabel, isSolicitorRecipient } from "@/lib/services/chase-recipients";
@@ -328,6 +327,35 @@ export function ChaseDrawer({
   // The signature-style options for this file (Basic / Logo / Signature image /
   // Custom), resolved per file. The picker shows only when there's more than one.
   const [sigOptions, setSigOptions] = useState<SignatureStyleOption[]>([]);
+  // The resolved signature HTML. It now lives INSIDE the editable message body
+  // (wrapped in [data-chase-sig]), exactly like the New email composer — not a
+  // separate preview card, and not appended server-side. The send is told the
+  // signature is already in the body (signatureInBody) so it never double-signs.
+  const [sigHtml, setSigHtml] = useState("");
+
+  // Strip the in-body signature block from a message copy — used for the
+  // "Open in my email" draft, where the user's OWN mail app adds its signature,
+  // so ours must not ride along and double up.
+  function stripChaseSig(html: string): string {
+    if (typeof document === "undefined") return html;
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    root.querySelectorAll("[data-chase-sig]").forEach((n) => n.remove());
+    return root.innerHTML;
+  }
+
+  // DOM-safe message edit (mirrors the New email composer's mutateBody): parse →
+  // mutate → serialise, so the in-body signature block swaps reliably even though
+  // its HTML nests (tables / logo band).
+  function mutateMessage(fn: (root: HTMLElement) => boolean | void) {
+    setMessage((prev) => {
+      if (typeof document === "undefined") return prev;
+      const root = document.createElement("div");
+      root.innerHTML = prev;
+      const changed = fn(root);
+      return changed === false ? prev : root.innerHTML;
+    });
+  }
 
   // Fetch the file's default sign-off phrase + whether to add it, then seed it
   // into an empty composer so it's visible and editable from the start. Enquiry
@@ -345,17 +373,31 @@ export function ChaseDrawer({
         setAddSignOff(!!d.addSignOff);
         if (Array.isArray(d.styleOptions)) setSigOptions(d.styleOptions);
         if (d.selectedStyle) setSigStyle(d.selectedStyle);
-        if (d.addSignOff) setMessage((prev) => (isHtmlEmpty(prev) ? `<p><br></p><p>${phrase}</p>` : prev));
+        if (typeof d.html === "string") setSigHtml(d.html);
+        // Seed the empty composer with the sign-off (when the style needs one) +
+        // the signature block IN the body, so it reads like the email that goes
+        // out from the moment it opens — matching the New email composer.
+        setMessage((prev) => {
+          if (!isHtmlEmpty(prev)) return prev;
+          const signOffP = d.addSignOff ? `<p data-chase-signoff="1">${phrase}</p>` : "";
+          const sigDiv = typeof d.html === "string" ? `<div data-chase-sig="1">${d.html}</div>` : "";
+          return `<p><br></p>${signOffP}${sigDiv}`;
+        });
       })
       .catch(() => {});
     return () => { active = false; };
   }, [transactionId, enquiry]);
 
-  // Append the sender's sign-off to a freshly generated body. A no-op in enquiry
-  // mode or when the signature already carries its own valediction.
+  // Append the sign-off phrase + the in-body signature block to a freshly
+  // generated body, so a (re)generated chase keeps the signature IN the body like
+  // the New email composer. Enquiry mode is a no-op here — its send appends the
+  // signature server-side. The sign-off phrase is skipped when the style carries
+  // its own valediction (addSignOff false).
   function appendSignOff(html: string): string {
-    if (enquiry || !addSignOff || !signOff) return html;
-    return `${html}<p>${signOff}</p>`;
+    if (enquiry) return html;
+    const signOffP = addSignOff && signOff ? `<p data-chase-signoff="1">${signOff}</p>` : "";
+    const sigDiv = sigHtml ? `<div data-chase-sig="1">${sigHtml}</div>` : "";
+    return `${html}${signOffP}${sigDiv}`;
   }
 
   // Changing the per-message signature style can change whether that signature
@@ -373,10 +415,28 @@ export function ChaseDrawer({
       const phrase = typeof d.signOff === "string" && d.signOff.trim() ? d.signOff.trim() : signOff;
       setAddSignOff(add);
       setSignOff(phrase);
-      setMessage((prev) => {
-        const esc = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const stripped = prev.replace(new RegExp(`\\s*<p[^>]*>\\s*${esc}\\s*</p>\\s*$`, "i"), "");
-        return add ? `${stripped}<p>${phrase}</p>` : stripped;
+      if (typeof d.html === "string") setSigHtml(d.html);
+      mutateMessage((root) => {
+        // Swap the in-body signature block in place; the message above it is left
+        // untouched (mirrors the New email composer's changeSigStyle).
+        if (typeof d.html === "string") {
+          const sig = root.querySelector("[data-chase-sig]");
+          if (sig) sig.innerHTML = d.html;
+          else root.insertAdjacentHTML("beforeend", `<div data-chase-sig="1">${d.html}</div>`);
+        }
+        // Keep the sign-off in step: add it back (just above the signature) when
+        // the new style has none, strip ours when the style carries its own.
+        const existing = root.querySelector("[data-chase-signoff]");
+        if (add && phrase) {
+          if (!existing) {
+            const phraseHtml = `<p data-chase-signoff="1">${phrase.replace(/</g, "&lt;")}</p>`;
+            const sigDiv = root.querySelector("[data-chase-sig]");
+            if (sigDiv) sigDiv.insertAdjacentHTML("beforebegin", phraseHtml);
+            else root.insertAdjacentHTML("beforeend", phraseHtml);
+          }
+        } else if (existing) {
+          existing.remove();
+        }
       });
     } catch { /* keep the current style */ }
   }
@@ -685,7 +745,9 @@ export function ChaseDrawer({
       const params = new URLSearchParams();
       if (effectiveCc.length) params.set("cc", effectiveCc.join(","));
       params.set("subject", subj);
-      params.set("body", bodyText);
+      // The signature now lives in the editable body; strip it here so the user's
+      // own mail-app signature (used by "Open in my email") doesn't double up.
+      params.set("body", htmlToText(stripChaseSig(message)));
       const query = params.toString().replace(/\+/g, "%20");
       window.location.href = `mailto:${selectedRecipient.email}?${query}`;
       toast.success("Opened in your email");
@@ -852,9 +914,11 @@ export function ChaseDrawer({
               bodyHtml: message,
               ccEmails: effectiveCc,
               signatureStyle: sigStyle,
-              // The sign-off is already in the body (seeded + editable), so the
-              // route appends only the signature, not a second valediction.
+              // Both the sign-off AND the signature are already in the editable
+              // body (seeded + swapped in place), so the route appends neither —
+              // it sends the body as-is, exactly like the New email composer.
               signOffInBody: true,
+              signatureInBody: true,
               ...(emailAttachments ? { attachments: emailAttachments } : {}),
             }),
           });
@@ -1371,15 +1435,9 @@ export function ChaseDrawer({
               </div>
             )}
 
-            {/* Signature block, always shown for the email channel so the compose
-                reads like the email that actually goes out from the moment it
-                opens (matching the New email composer). The sign-off phrase lives
-                in the message body above. Shared with the neighbour-chase drawer. */}
-            <ChaseSignaturePreview
-              transactionId={transactionId}
-              visible={channel === "email"}
-              sigStyle={sigStyle}
-            />
+            {/* The signature now lives INSIDE the message editor above (seeded +
+                editable, swapped by the style picker), exactly like the New email
+                composer — no separate preview card. */}
           </div>
 
           {/* Scroll-fade — the compose area is often taller than the drawer, so
