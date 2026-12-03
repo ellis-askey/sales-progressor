@@ -19,7 +19,8 @@ import { useState, useTransition } from "react";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
-import { CalendarCheck, CaretDown, DesktopTower, EnvelopeSimpleOpen, Prohibit, Question, ArrowRight } from "@phosphor-icons/react";
+import { CalendarCheck, CaretDown, DesktopTower, EnvelopeSimpleOpen, Prohibit, Question } from "@phosphor-icons/react";
+import { CardFooterAction } from "@/components/hub/CardFooterAction";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { GlassCard } from "@/components/glass/GlassCard";
@@ -306,14 +307,9 @@ export function BookingsToConfirmCard({ rows: initialRows, defaultCollapsed = fa
               );
             })}
             {hiddenCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowAll(true)}
-                className="agent-link"
-                style={{ width: "100%", padding: "10px 20px", fontSize: 12, fontWeight: 600, textAlign: "center", background: "transparent", border: "none", borderTop: "0.5px solid var(--agent-border-subtle)", cursor: "pointer" }}
-              >
-                Show all ({rows.length}) <ArrowRight size={12} weight="bold" className="agent-arrow-i" />
-              </button>
+              <CardFooterAction onClick={() => setShowAll(true)}>
+                Show all ({rows.length})
+              </CardFooterAction>
             )}
           </div>
         </div>

@@ -51,8 +51,8 @@ import {
   CalendarPlus,
   UserPlus,
   ArrowsClockwise,
-  ArrowRight,
 } from "@phosphor-icons/react/dist/ssr";
+import { CardFooterAction } from "@/components/hub/CardFooterAction";
 import { SnoozeMenu } from "@/components/reminders/SnoozeMenu";
 import { reactivateFile, extendHoldAction, pauseClientEmails } from "@/app/actions/automation";
 import { assignUserAction, acknowledgeRelistAction, clearChainSetupPendingAction } from "@/app/actions/transactions";
@@ -712,24 +712,9 @@ export function AttentionCard({ holds: initialHolds, reminders, unassigned: init
                 />
               ))}
               {hiddenCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowAll(true)}
-                  className="agent-link"
-                  style={{
-                    width: "100%",
-                    padding: "10px 20px",
-                    fontSize: 12,
-                    fontWeight: 600,
-                    textAlign: "center",
-                    background: "transparent",
-                    border: "none",
-                    borderTop: "0.5px solid var(--agent-border-subtle)",
-                    cursor: "pointer",
-                  }}
-                >
-                  Show all ({rows.length}) <ArrowRight size={12} weight="bold" className="agent-arrow-i" />
-                </button>
+                <CardFooterAction onClick={() => setShowAll(true)}>
+                  Show all ({rows.length})
+                </CardFooterAction>
               )}
               {/* Mobile-only footer version of "All reminders" — a small
                   tacked-on row at the bottom of the body, so the header stops

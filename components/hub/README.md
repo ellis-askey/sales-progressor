@@ -4,7 +4,9 @@ Domain components for the Hub (`/agent/hub`), the agent's home dashboard. The
 Hub is strongly canonical — most cards compose shared primitives (`GlassCard`,
 `StatBlock`, `StatCards`, `PanelHeader`, `Pill`, `PropertyThumb`, arc `Button`,
 `AnchoredPanel`, the `HeatBand`/`Donut`/`Sparkline` chart wrappers, the shared
-`HubCard`/`HubRow` shell+row). The entries below are the genuinely custom pieces
+`HubCard`/`HubRow` shell+row, `CardFooterAction` — the canonical centred
+"see all / show more →" card footer, lifted from the reminders card so every
+card's footer matches). The entries below are the genuinely custom pieces
 that have **no canonical equivalent** and are **deliberately kept bespoke**
 (Law 14 register, Law 19 don't-force-migrate), registered at the 2026-11-23
 sign-off.
