@@ -136,6 +136,7 @@ export function HubListCard({
                   accent={t.accent}
                   separated={i > 0}
                   bodyClassName="hub-r-body"
+                  tailClassName="hub-r-tail--pin"
                   thumb={
                     <Link href={row.href} unstable_dynamicOnHover className="hub-thumb-link" aria-label={`Open ${row.address}`}>
                       <PropertyThumb photoUrl={row.photoUrl} />
