@@ -223,7 +223,7 @@ export function BrokerField({
                 {/* ── Entry ─────────────────────────────────────────────── */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                 {/* This buyer's broker */}
-                <div ref={fieldsRef} style={{ display: "flex", flexDirection: "column", gap: 12, ["--lbi-top" as string]: "0px" } as React.CSSProperties}>
+                <div ref={fieldsRef} style={{ display: "flex", flexDirection: "column", gap: 16, ["--lbi-top" as string]: "0px" } as React.CSSProperties}>
                   <LabelInput
                     field="brokerage"
                     label="Brokerage name"

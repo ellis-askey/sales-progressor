@@ -178,7 +178,7 @@ export function InvoiceDesignerSection({
             )}
             <Row label="Show bank-transfer details" on={design.showBank} onToggle={() => set("showBank", !design.showBank)} color={accent} />
             {design.showBank && (
-              <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
+              <div style={{ display: "grid", gap: 16, marginTop: 10 }}>
                 <LabelInput label="Account name" value={design.bankName} onChange={(e) => set("bankName", e.target.value)} fullWidth accent={accent} size="sm" maxLength={120} />
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <LabelInput label="Sort code" value={design.sortCode} onChange={(e) => set("sortCode", e.target.value)} fullWidth accent={accent} size="sm" maxLength={16} />

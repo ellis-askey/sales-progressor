@@ -492,7 +492,7 @@ export function QuoteFlow({
       {/* Step 4: your contact details */}
       {serviceTypeId && selectedFirms.size > 0 && (
         <StepCard number={n(4)} title="Your details" subtitle="We've pre-filled from your file. Edit anything that needs updating.">
-          <div style={{ display: "flex", flexDirection: "column", gap: 12, "--lbi-top": "0px" } as React.CSSProperties}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 16, "--lbi-top": "0px" } as React.CSSProperties}>
             <LabelInput
               label="Full name" type="text" name="quote-name" accent={CORAL} fullWidth
               value={clientName}

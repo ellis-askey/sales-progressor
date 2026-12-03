@@ -727,7 +727,7 @@ export function AddNodeDrawer({
                   note="optional"
                   description="Add their details to invite them to follow the sale."
                 />
-                <div className="space-y-3">
+                <div className="space-y-4">
                   <LabelInput
                     field="agentName"
                     label="Agent name"

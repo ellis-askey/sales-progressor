@@ -1101,7 +1101,7 @@ export function ChaseDrawer({
                   </div>
 
                   {/* Fields — keyed on people-vs-solicitor so switching re-runs the reveal */}
-                  <div key={addParty === "solicitor" ? "sol" : "person"} className="agent-reveal-in" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div key={addParty === "solicitor" ? "sol" : "person"} className="agent-reveal-in" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                     {addParty === "solicitor" ? (
                       <>
                         <div style={{ display: "flex", gap: 6 }}>

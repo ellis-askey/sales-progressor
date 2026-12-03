@@ -322,7 +322,7 @@ export function TeamManagementPlain({
             borderRadius: 10,
             display: "flex",
             flexDirection: "column",
-            gap: 12,
+            gap: 16,
             "--lbi-top": "0px",
           } as React.CSSProperties}
         >
