@@ -23,6 +23,7 @@ import {
   type ReviewButtonTheme,
 } from "@/app/actions/confirm-review-queue";
 import { ConfirmReviewModal } from "./ConfirmReviewModal";
+import { useAgentToastCount } from "@/components/agent/AgentToaster";
 
 // Coral default until the file's real button colours load.
 const DEFAULT_BUTTON: ReviewButtonTheme = { bg: "#FF6B4A", text: "#ffffff" };
@@ -85,6 +86,11 @@ export function ConfirmReviewTray({ transactionId }: Props) {
   const countdownLabel = formatCountdown(msLeft);
 
   const shouldShow = items.length > 0 && !hidden;
+  // The review pill and transient toasts share the bottom-right corner. Rather
+  // than sit on top of a step-confirm success toast, step up above the stack so
+  // the two read as separate, stacked rows (prod critique). ~72px per toast.
+  const toastCount = useAgentToastCount();
+  const toastLift = toastCount > 0 ? toastCount * 72 : 0;
 
   return (
     <>
@@ -97,13 +103,13 @@ export function ConfirmReviewTray({ transactionId }: Props) {
           // when a step confirm fires a toast at the same time, the review
           // pill must remain visible — bumped from zIndex:30 on 2026-08-09.
           position: "fixed",
-          bottom: "calc(20px + env(safe-area-inset-bottom, 0px))",
+          bottom: `calc(20px + env(safe-area-inset-bottom, 0px) + ${toastLift}px)`,
           right: 20,
           zIndex: 2100,
           transform: shouldShow ? "translateY(0)" : "translateY(24px)",
           opacity: shouldShow ? 1 : 0,
           pointerEvents: shouldShow ? "auto" : "none",
-          transition: "opacity 220ms ease, transform 260ms cubic-bezier(0.16,1,0.3,1)",
+          transition: "opacity 220ms ease, transform 260ms cubic-bezier(0.16,1,0.3,1), bottom 260ms cubic-bezier(0.16,1,0.3,1)",
         }}
       >
         <div

@@ -224,7 +224,7 @@ export function FileTabsChrome({ tabs, children, sidebar, basePath, heroConnecte
   return (
     <TabContext.Provider value={{ setActiveTab }}>
       <TabBadgeContext.Provider value={updateBadge}>
-        <div ref={tabBarRef} className={`sticky top-0 z-20${heroConnected ? "" : " glass-nav"}`}>
+        <div ref={tabBarRef} className={`sticky top-[calc(var(--agent-topbar-height)_+_6px)] z-20${heroConnected ? "" : " glass-nav"}`}>
           <div
             className={heroConnected ? "" : "px-4 md:px-8"}
             style={{ display: "flex", alignItems: "center", gap: 12 }}

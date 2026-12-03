@@ -90,14 +90,16 @@ export function DiaryCard({ items }: { items: Item[] }) {
   return (
     <GlassCard glassId="hub-diary" label="Hub · Today's diary" defaultVariant="v05" style={{ borderRadius: "var(--agent-radius-xl)", overflow: "hidden" }}>
       <style>{DIARY_STYLES}</style>
-      <div className="agent-card-hdr" style={{ padding: "14px 20px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <div style={{ minWidth: 0 }}>
-          <p className="agent-card-title-emphasis">Today&apos;s diary</p>
-          <p className="diary-sub" style={{ margin: 0, fontSize: 11, color: "var(--agent-text-muted)", textWrap: "balance" }}>Exchanges and completions scheduled for today</p>
+      <div className="agent-card-hdr" style={{ padding: "14px 20px" }}>
+        {/* Title + count share one row; the subtext then runs the full card
+            width beneath them instead of being squeezed by the pill. */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+          <p className="agent-card-title-emphasis" style={{ margin: 0 }}>Today&apos;s diary</p>
+          <Pill glass tone="brand" size="sm" style={{ flexShrink: 0, whiteSpace: "nowrap" }}>
+            {visible.length} {visible.length === 1 ? "event" : "events"} today
+          </Pill>
         </div>
-        <Pill glass tone="brand" size="sm" style={{ flexShrink: 0, whiteSpace: "nowrap" }}>
-          {visible.length} {visible.length === 1 ? "event" : "events"} today
-        </Pill>
+        <p className="diary-sub" style={{ margin: "3px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>Exchanges and completions scheduled for today</p>
       </div>
       {visible.map((item, i) => (
         <DiaryEventRow key={item.transactionId} item={item} isFirst={i === 0} onSnooze={snooze} />

@@ -3966,8 +3966,11 @@
     position: fixed;
     transform: translate(-50%, calc(-100% - 8px));
     transform-origin: 50% 100%;
-    background: var(--agent-text-primary);
-    color: var(--agent-surface-elevated);
+    /* Explicit colours, not --agent-* tokens: this tip is portalled to <body>,
+       outside the [data-theme] wrapper, so the tokens don't resolve and it
+       rendered near-invisible in dark mode. Inverted tooltip + dark override. */
+    background: #211d18;
+    color: #faf8f6;
     font-size: 10.5px; font-weight: 600; line-height: 1;
     font-family: inherit; white-space: nowrap;
     padding: 5px 10px; border-radius: 7px;
@@ -3980,8 +3983,12 @@
     content: ""; position: absolute; top: 100%; left: 50%;
     transform: translateX(-50%);
     border: 4px solid transparent;
-    border-top-color: var(--agent-text-primary);
+    border-top-color: #211d18;
   }
+  /* Dark mode: flip to a light tooltip so it reads on the dark page (the
+     portalled tip can't see the theme tokens — see note above). */
+  :root[data-theme="dark"] .intro-call-tip { background: #f4f0ec; color: #1b1a19; }
+  :root[data-theme="dark"] .intro-call-tip::after { border-top-color: #f4f0ec; }
   /* Rises up from behind the button, growing from its bottom tip. */
   @keyframes intro-tip-rise {
     from { opacity: 0; transform: translate(-50%, calc(-100% - 8px)) translateY(10px) scale(0.92); }

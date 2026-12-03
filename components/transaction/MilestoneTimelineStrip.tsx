@@ -236,12 +236,11 @@ function StageNode({ stage, index }: { stage: MilestoneStage; index: number }): 
   // The quiet stages (up next / pending / skipped) are a light filled disc with
   // a ring.
   const isGloss = stage.status === "complete" || stage.status === "in_progress";
-  const glossBg = stage.status === "complete"
-    ? "linear-gradient(180deg, #10b981 0%, #059669 100%)"
-    : "linear-gradient(180deg, var(--agent-coral) 0%, var(--agent-coral-deep) 100%)";
-  const glossShadow = stage.status === "complete"
-    ? "inset 0 1px 0 rgba(255,255,255,0.45), 0 3px 8px rgba(16,185,129,0.30)"
-    : "inset 0 1px 0 rgba(255,255,255,0.45), 0 3px 9px rgba(var(--agent-coral-rgb),0.34)";
+  // Flat filled discs (prod critique): solid colour, no gradient, no gloss
+  // highlight, no coloured glow — just the same hairline depth the quiet discs
+  // carry, so the whole strip reads flat and even.
+  const glossBg = stage.status === "complete" ? "#10b981" : "var(--agent-coral)";
+  const glossShadow = "0 1px 3px rgba(15,23,42,0.06)";
   // Glyph sits white on the saturated disc; muted on the quiet light discs.
   const glyphColor = isGloss ? "#fff" : tone.iconColor;
 
