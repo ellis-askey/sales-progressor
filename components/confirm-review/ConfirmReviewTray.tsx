@@ -16,6 +16,21 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Eye, X } from "@phosphor-icons/react/dist/ssr";
+
+// The pill sits inside .agent-shell-root but is styled with inline literals, so
+// it can't inherit the dark tokens via CSS. Read the shell's data-theme directly
+// and pick dark values, leaving the light appearance exactly as shipped.
+function useIsDark(): boolean {
+  const [isDark, setIsDark] = useState(false);
+  useEffect(() => {
+    const read = () => setIsDark(document.documentElement.getAttribute("data-theme") === "dark");
+    read();
+    const obs = new MutationObserver(read);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => obs.disconnect();
+  }, []);
+  return isDark;
+}
 import {
   getPendingConfirmQueueForFile,
   type PendingQueueItem,
@@ -43,6 +58,7 @@ export function ConfirmReviewTray({ transactionId }: Props) {
   const [now, setNow] = useState<number>(() => Date.now());
   const [modalOpen, setModalOpen] = useState(false);
   const [hidden, setHidden] = useState(false); // user X'd the pill for this batch
+  const isDark = useIsDark();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -119,11 +135,13 @@ export function ConfirmReviewTray({ transactionId }: Props) {
             gap: 10,
             padding: "10px 12px 10px 16px",
             borderRadius: 999,
-            background: "rgba(255, 255, 255, 0.94)",
-            border: "0.5px solid rgba(15, 23, 42, 0.10)",
+            background: isDark ? "rgba(30, 41, 59, 0.92)" : "rgba(255, 255, 255, 0.94)",
+            border: isDark ? "0.5px solid rgba(255, 255, 255, 0.12)" : "0.5px solid rgba(15, 23, 42, 0.10)",
             backdropFilter: "blur(20px) saturate(1.4)",
             WebkitBackdropFilter: "blur(20px) saturate(1.4)",
-            boxShadow: "0 10px 28px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06)",
+            boxShadow: isDark
+              ? "0 10px 28px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3)"
+              : "0 10px 28px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06)",
             maxWidth: 360,
           }}
         >
@@ -139,16 +157,16 @@ export function ConfirmReviewTray({ transactionId }: Props) {
             }}
           />
           <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-            <span style={{ fontSize: 12, fontWeight: 600, color: "#0f172a", lineHeight: 1.2 }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: isDark ? "#EFF6FF" : "#0f172a", lineHeight: 1.2 }}>
               {items.length} client update{items.length === 1 ? "" : "s"} queued
             </span>
             {msLeft > 0 && (
-              <span style={{ fontSize: 10, color: "#64748b", lineHeight: 1.3, fontVariantNumeric: "tabular-nums" }}>
+              <span style={{ fontSize: 10, color: isDark ? "#94A3B8" : "#64748b", lineHeight: 1.3, fontVariantNumeric: "tabular-nums" }}>
                 Sending in {countdownLabel}
               </span>
             )}
             {msLeft <= 0 && (
-              <span style={{ fontSize: 10, color: "#64748b", lineHeight: 1.3 }}>
+              <span style={{ fontSize: 10, color: isDark ? "#94A3B8" : "#64748b", lineHeight: 1.3 }}>
                 Sending shortly
               </span>
             )}

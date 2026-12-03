@@ -2541,6 +2541,12 @@
     box-shadow: 0 16px 50px rgba(0, 0, 0, 0.5),
                 0 0 0 0.5px rgba(255, 255, 255, 0.14) inset,
                 0 -8px 20px rgba(0, 0, 0, 0.2) inset;
+    /* The toast renders outside .agent-shell-root, where the dark --agent-text-*
+       tokens are scoped, so its copy would otherwise stay near-black on the dark
+       surface. Re-declare the dark text tokens here so the text reads correctly. */
+    --agent-text-primary: #EFF6FF;
+    --agent-text-secondary: #94A3B8;
+    --agent-text-muted: #64748B;
   }
 
   /* Countdown ring around the icon (replaces the old bottom progress bar).
