@@ -161,3 +161,49 @@ No production change. No writes / INSERT / UPDATE / DELETE / privileged access i
 No material security-model change (the established parent-visible SELECT pattern, extended to three tables).
 Unrelated working-tree changes preserved; the commit is file-scoped to the seven Batch-1 files. Batch 2 not
 started — it waits on acceptance of Batch 1.
+
+---
+
+## 9. Phase 1 consolidation refinements (2026-12-03, local — ships in the single end-of-phase deploy)
+
+Approved after the scalability review. Deployed Batch 1 (`3d3a83d2`) keeps its current native acceptance;
+these ship in the one consolidated Phase 1 deployment. Commit `4c4cb47f` (local, unpushed).
+
+**Enquiry-count reconciliation (earlier reporting error, corrected).** There are **15** open enquiry loops
+total, across **4** agencies, max **11** in one. The earlier "4 vs 11" was a labelling bug — the aggregate
+reported *agencies-with-open-loops* (4) as the total and never summed the per-agency counts. No data anomaly.
+
+**Refinement #1 — live-default for agency-wide reads.** `get_work_queue` / `get_enquiries` / `get_checkpoints`
+agency-wide paths scope to the live book (`status IN active/on_hold`) via `liveScopeWhere`. Scan driver changes
+from O(lifetime, ever-growing) to O(concurrent-live, operationally bounded). **Per-sale reads keep full history**
+(a completed/withdrawn sale is fully inspectable when investigated directly).
+
+**Refinement #2 — exact whole-book counts past the 500 itemisation threshold.** The live book is keyset-paginated
+in 500-row chunks (`paginateById`); counts accumulate across every chunk while only a bounded top-K is retained
+for the returned lists. Responses state `totalLive`/`totalOpen` (exact) vs `returned.*` (shown). Bounded memory
+(one chunk + counters + top-K), bounded query size (every child read is `IN (<= 500 ids)`, never N+1, no unbounded
+IN, no OFFSET). Canonical risk/tracker/alert logic, prioritisation, tenant isolation and assignment boundaries
+unchanged.
+
+**Scalability assessment — four distinct growth dimensions:**
+- **System-wide growth (more agencies):** no effect on a single call — scans are per-agency-scoped; manifests only
+  as concurrency (below).
+- **Individual-agency growth (live pipeline):** the real per-call driver; now O(live book), chunked + bounded.
+- **Lifetime accumulation (completed/withdrawn):** removed from the operational surface by #1 — the scan no longer
+  tracks lifetime.
+- **Concurrent MCP usage:** each call holds one `tsp_mcp` connection for its duration; chunking adds round-trips
+  (realistic book = 1 chunk ≈ 9 queries; the 10k case ≈ 189 queries). Bounded by the restricted-role connection
+  pool — sizing tracked in roadmap Part 7. Not a per-call correctness issue; a concurrency/capacity one.
+
+**Scale verification (isolated embedded-postgres, `mcp:canonical-verify`):** a synthetic live book of **10,504**
+files (exceeds 500 / 1,000 / 10,000) swept in **~0.85 s** — `totalLive` exact vs DB ground truth, a lens count
+(`quiet`) exceeding 10,500 (counts whole-book, not capped), `prioritised` + every lens list bounded ≤ 60, agency B
+never seeing agency A's scale rows (isolation at scale), and `get_enquiries`/`get_checkpoints` sweeping the big
+book with bounded lists. (Embedded-local timing; over the pooler, add per-query RTT — still well within the
+function budget. Real guard: termination + bounded memory/query-size, proven by the chunking.)
+
+**`get_pipeline_overview` finding (reported, NOT yet modified — awaiting instruction).** It has the same class of
+issue: (a) a lifetime parent scan (`findMany({ where: scopeTransactionWhere(scope) })`, no status filter — partly
+by design, for `terminalCounts`); (b) `stageCounts` + `flags` computed over the `slice(0, 500)` set, so those
+book-level aggregates go partial once an agency exceeds 500 live files. Recommendation: give it the same
+whole-book-count treatment in the consolidation. Decision pending.
