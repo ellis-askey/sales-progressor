@@ -543,18 +543,6 @@ Grandfathered scripts do **NOT** need individual entries in this registry. They 
 - **Deletion criteria:** delete with the e2e demo scripts once the production gateway exists.
 - **Justification:** the fix itself is in canonical-rls.ts (source of truth) + guarded by a jest regression; these are the live-apply + live-verify helpers for the active demo session. Dev-DB only.
 
-### scripts/connect-boardwalk-mbw.ts
+### scripts/connect-boardwalk-mbw.ts · scripts/import-boardwalk-mbw-migration.ts — REMOVED 2026-12-03
 
-- **Purpose:** connect **Boardwalk Property Co** as a client of **Moves By Wright** — upserts the ProgressionBusinessClient link (feeModel £250 flat, senderEmail `annalise@boardwalkpropertyco.com` verified). Client-management only; grants no transaction access. Idempotent, dry-run by default (`--confirm` to write), ids overridable via env for a staging rehearsal. Part of the Boardwalk→MbW onboarding (20-sale silent import).
-- **Lifetime:** one-shot.
-- **Author/date:** Boardwalk→MbW onboarding, 2026-11-29.
-- **Deletion criteria:** delete once the link is created on prod and verified.
-- **Justification:** one-off founder-run onboarding of a single agency↔business link for an EXISTING on-platform agency (the self-service add-client path forbids existing agencies). Not a feature (one occasion), not a test, not an admin action yet. Reuses the canonical ProgressionBusinessClient shape; writes one row.
-
-### scripts/import-boardwalk-mbw-migration.ts
-
-- **Purpose:** one-off import of Boardwalk Property Co's 20 in-progress sales as files PROGRESSED BY Moves By Wright — silent (clientEmailsPaused + migratedAt, no client emails/chases), tagged `progressionBusinessId=MbW`, left UNASSIGNED (lands in MbW's awaiting-assignment queue), agent = the Boardwalk CM. Reuses the real migrate services (createTransaction / initializeMilestoneCompletions / applyMigratedMilestoneCompletions / solicitor find-or-create). Idempotent per address. Reads the 20 rows from a JSON file OUTSIDE the repo (real PII — never committed). Dry-run by default; `--write --yes-prod` to apply; `--only`/`--limit` for the canary.
-- **Lifetime:** one-shot.
-- **Author/date:** Boardwalk→MbW onboarding, 2026-11-29.
-- **Deletion criteria:** delete once the 20 are imported on prod and verified in Annalise's queue.
-- **Justification:** founder-run onboarding of one agency's book onto an external progressor; no UI equivalent sets an external business tag on a silent import. Reuses canonical services; idempotent; prod write gated behind `--yes-prod`.
+One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link + silent-import 20 sales). Their deletion criteria were met — the link + all 20 files are live and verified on prod — so both were deleted per Law 15.

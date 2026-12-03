@@ -79,6 +79,10 @@ logs/
 # revision via scripts/parity-harness-mc-reads.ts.
 scripts/snapshots/
 
+# DB data backups written by one-off scripts (e.g. chase-timings backups,
+# including PROD data). Kept on disk for recovery; never committed.
+scripts/backups/
+
 # Pricing migration verification screenshots (local only)
 pricing-migration-screens/
 pricing-shoot.mjs

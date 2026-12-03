@@ -6,7 +6,7 @@
 > **Current product facts live in [`docs/PRODUCT_TRUTH.md`](docs/PRODUCT_TRUTH.md) — read it first.**
 > Pricing, roles, permissions, access scopes, business types, surfaces, tech stack, feature-flag state and launch stage are maintained there, each with a code anchor. Where any inline description in this file disagrees with PRODUCT_TRUTH or the code, **PRODUCT_TRUTH and the code win** — surface the contradiction (Law 6), don't rely on the older inline text. This file holds the durable Laws, process and conventions.
 
-Last updated: 2026-11-07 (added **"The quality bar for new and approved UI"** to the UI-preservation section, founder-approved — target is Apple-grade clarity: clean through craft not emptiness, discoverable, light+dark as peers, compose-before-assemble, reject-the-mediocre-first-attempt; plus a per-zone **latitude** rule (full autonomy on `/dev`, build-then-react on forward Liquid Glass, ask-first only to change a shipped page's appearance) to end the every-change-waits-on-approval bottleneck. Visual system stays Liquid Glass; this is the execution bar it must clear. Prior entry: 2026-11-02 established the **TSP Liquid Glass** forward design system — [docs/reference/design-system/](docs/reference/design-system/README.md), showroom `/dev/design-system`, kit `components/liquid/`; Law 14 amended by founder approval to make it the forward authority while the production catalogue governs un-migrated pages; UI-preservation rescoped. Prior entry: 2026-11-01 product-facts authority moved to [docs/PRODUCT_TRUTH.md](docs/PRODUCT_TRUTH.md); Phase 0 of the discipline migration complete — see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md).)
+Last updated: 2026-12-03 (added **Law 22 — One canonical component library**: `components/ui/` + the `/dev/components` workspace are the single source for UI components; new `/dev/*` pages are throwaway-only and logged for deletion, reining in the prototype sprawl the old "full autonomy on /dev" latitude allowed. Founder-approved.) Prior entry: 2026-11-07 (added **"The quality bar for new and approved UI"** to the UI-preservation section, founder-approved — target is Apple-grade clarity: clean through craft not emptiness, discoverable, light+dark as peers, compose-before-assemble, reject-the-mediocre-first-attempt; plus a per-zone **latitude** rule (full autonomy on `/dev`, build-then-react on forward Liquid Glass, ask-first only to change a shipped page's appearance) to end the every-change-waits-on-approval bottleneck. Visual system stays Liquid Glass; this is the execution bar it must clear. Prior entry: 2026-11-02 established the **TSP Liquid Glass** forward design system — [docs/reference/design-system/](docs/reference/design-system/README.md), showroom `/dev/design-system`, kit `components/liquid/`; Law 14 amended by founder approval to make it the forward authority while the production catalogue governs un-migrated pages; UI-preservation rescoped. Prior entry: 2026-11-01 product-facts authority moved to [docs/PRODUCT_TRUTH.md](docs/PRODUCT_TRUTH.md); Phase 0 of the discipline migration complete — see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md).)
 
 ---
 
@@ -180,7 +180,7 @@ Before proposing or implementing changes, verify relevant documentation against 
 
 # Laws
 
-The 21 binding laws of this codebase. Numbered. Enforced where possible mechanically (pre-commit / CI / ESLint), otherwise by code review and self-discipline. Every law states **how it is enforced** in its own text.
+The 22 binding laws of this codebase. Numbered. Enforced where possible mechanically (pre-commit / CI / ESLint), otherwise by code review and self-discipline. Every law states **how it is enforced** in its own text.
 
 Laws apply to every session — Claude Code, human contributors, future tooling. The first action of any non-trivial task is to re-read this section.
 
@@ -417,6 +417,16 @@ Every user-facing string passes [docs/reference/VOICE.md](docs/reference/VOICE.m
 
 ---
 
+## Law 22 — One canonical component library
+
+`components/ui/` and the `/dev/components` workspace are the single source for UI components. Build every new component there, or reuse one that already exists — never roll a new one-off component or variant somewhere else. A new `/dev/*` page is allowed only as an openly **throwaway prototype**: it must be logged (its purpose + its deletion trigger, the same discipline Law 15 applies to `scripts/`) and removed once its idea ships or is dropped. No permanent pile of parallel prototype pages.
+
+This governs the sprawl the "full autonomy on /dev" latitude let grow: autonomy on `/dev` is to move fast on throwaway experiments, not to accumulate a permanent parallel UI library alongside the canonical one.
+
+**Enforcement:** code review against `/dev/components` + [docs/reference/COMPONENT_LIBRARY_CATALOG.md](docs/reference/COMPONENT_LIBRARY_CATALOG.md). **Outstanding enforcement gap:** a pre-commit check that flags new `app/dev/*` route dirs without a registry entry, and new `components/<domain>/` primitives duplicating `/dev/components`, is not yet implemented (building it requires separate approval).
+
+---
+
 ## Migration & override
 
 If a law needs to change, it changes through a documented amendment:
@@ -465,7 +475,7 @@ The target is **Apple-grade clarity** — first-party macOS / iOS craft (Mail, R
 
 **Latitude** (to end the pattern where every improvement waits on founder sign-off):
 
-- **`/dev` prototypes:** full autonomy. Build the strong, finished version; the founder reacts to the *rendered result*, not to a plan.
+- **`/dev` prototypes:** full autonomy to build the strong, finished version so the founder reacts to the *rendered result*, not a plan — but only as throwaway experiments, logged for deletion (Law 22), never a permanent parallel component library.
 - **Forward Liquid Glass work:** build-then-react. Take the ambitious version to a rendered state across both themes, then review.
 - **Shipped, un-migrated production pages:** ask first only before changing their *appearance*. Functionality, logic, permissions, workflows and data stay protected everywhere, always.
 
