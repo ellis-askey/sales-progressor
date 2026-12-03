@@ -75,7 +75,9 @@ export function WarmLoginForm() {
     const pre = await loginPrecheck({ email: email.trim(), password })
     if (!pre.ok) {
       setLoading(false)
-      setError("Incorrect email or password.")
+      setError(pre.rateLimited
+        ? `Too many sign-in attempts. Please wait ${pre.retryMinutes ?? 15} minutes and try again.`
+        : "Incorrect email or password.")
       return
     }
     if (pre.needs2fa) {
