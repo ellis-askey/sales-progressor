@@ -235,7 +235,14 @@ export function LabelInput({
         className="lbi-box"
         style={{ width: boxW, height: H, borderRadius: r, "--lbi-x": `${lx}px` } as React.CSSProperties}
       >
-        <svg className="lbi-ring" width={boxW} height={H} viewBox={`0 0 ${boxW} ${H}`} aria-hidden="true">
+        {/* width 100% (not the measured boxW) so the outline fills its box on the
+            very first paint — before the client measures the column it would
+            otherwise draw at the W=280 fallback and visibly snap wider after
+            hydration. preserveAspectRatio="none" lets the viewBox scale to fit;
+            once boxW is measured the viewBox matches the width exactly, so steady
+            state is pixel-identical and only the pre-measure frame fills instead
+            of rendering narrow. */}
+        <svg className="lbi-ring" width="100%" height={H} viewBox={`0 0 ${boxW} ${H}`} preserveAspectRatio="none" aria-hidden="true">
           <path d={right} />
           <path d={left} />
           <path className="lbi-gap" d={gapL} pathLength={1} />
