@@ -468,6 +468,42 @@ async function main(): Promise<void> {
     await admin.query(`DELETE FROM "PortalMessage" WHERE id IN ('fic-pm-a1','fic-pm-b1')`);
     await admin.query(`DELETE FROM "PortalVisit" WHERE id IN ('fic-pv-a1','fic-pv-b1')`);
 
+    say("\n=== Phase 1 Batch 3: get_billing / get_reporting / get_chain_workspace (business oversight) ===");
+    const { canonicalBilling, canonicalReporting, canonicalChainWorkspace } = await import("@/lib/mcp/repo/canonical-business");
+
+    // Billing fixtures: an invoice + line for agency A (in scope) and agency B (isolation).
+    await admin.query(`INSERT INTO "Invoice" (id, "agencyId", "monthStart", status, "updatedAt") VALUES ('fic-inv-a', $1, date_trunc('month', now()), 'issued'::"InvoiceStatus", now())`, [FIC.agencyA]);
+    await admin.query(`INSERT INTO "InvoiceLine" (id, "invoiceId", kind, description, "amountPence", "totalPence") VALUES ('fic-il-a', 'fic-inv-a', 'outsourced_fee'::"InvoiceLineKind", 'FIC_A_LINE', 5000, 5000)`);
+    await admin.query(`INSERT INTO "Invoice" (id, "agencyId", "monthStart", status, "updatedAt") VALUES ('fic-inv-b', $1, date_trunc('month', now()), 'issued'::"InvoiceStatus", now())`, [FIC.agencyB]);
+    await admin.query(`INSERT INTO "InvoiceLine" (id, "invoiceId", kind, description, "amountPence", "totalPence") VALUES ('fic-il-b', 'fic-inv-b', 'outsourced_fee'::"InvoiceLineKind", 'FIC_B_LINE', 7000, 7000)`);
+
+    // get_billing — director sees their agency's invoices; a non-director is restricted.
+    const bill = (await canonicalBilling(mcp, scopeAgencyA, FIC.userADirector, {})) as { restricted?: boolean; invoices?: Array<{ totalPence: number }>; outstandingCount?: number } | null;
+    check("get_billing(director): returns agency A's invoice (£50), NEVER agency B's (£70)", !!bill && !bill.restricted && !!bill.invoices?.some((i) => i.totalPence === 5000) && !bill.invoices.some((i) => i.totalPence === 7000));
+    const billNonDir = (await canonicalBilling(mcp, scopeAgencyA, FIC.userTspProgressor, {})) as { restricted?: boolean } | null;
+    check("get_billing: a non-director caller is restricted (director-only gate)", !!billNonDir && billNonDir.restricted === true);
+    // RLS: agency B's Invoice is DB-refused under agency A regardless of the app gate.
+    const invBRaw = await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "Invoice" WHERE "agencyId" = ${FIC.agencyB}`);
+    check("RLS: agency B's Invoice refused under agency A (agency-scoped billing isolation)", invBRaw[0].n === 0);
+    // SELECT-only — a write to Invoice is DB-refused.
+    let invWriteRejected = "";
+    try { await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`UPDATE "Invoice" SET status = 'paid'::"InvoiceStatus" WHERE id = 'fic-inv-a'`); } catch (err) { invWriteRejected = (err as Error).message; }
+    const invStatus = (await admin.query(`SELECT status FROM "Invoice" WHERE id='fic-inv-a'`)).rows[0].status;
+    check("Invoice is SELECT-only for tsp_mcp (write refused, row unchanged)", invStatus === "issued", invWriteRejected.split("\n")[0]?.slice(0, 60));
+
+    // get_reporting — exact live count + canonical risk distribution + fee pipeline.
+    const adminLiveA = (await admin.query(`SELECT count(*)::int n FROM "PropertyTransaction" WHERE "agencyId"=$1 AND status IN ('active','on_hold') AND "isDemo"=false`, [FIC.agencyA])).rows[0].n;
+    const rep = (await canonicalReporting(mcp, scopeAgencyA, { nowMs })) as { liveFiles: number; risk: Record<string, number>; fees: { pipelinePence: number } };
+    const riskSum = Object.values(rep.risk).reduce((a, b) => a + b, 0);
+    check("get_reporting: liveFiles EXACT == DB live count, risk distribution sums to it", rep.liveFiles === adminLiveA && riskSum === rep.liveFiles && typeof rep.fees.pipelinePence === "number");
+
+    // get_chain_workspace — our chained files; counterpart B1 is a member/count, never an entry.
+    const cw = (await canonicalChainWorkspace(mcp, scopeAgencyA, { nowMs })) as { totalChainedFiles: number; chains: Array<{ saleRef: string; chainSize: number }> };
+    check("get_chain_workspace: lists A1 (chained) with chainSize>=2; B1 is a counterpart, not an entry", cw.chains.some((c) => c.saleRef === FIC.saleA1 && c.chainSize >= 2) && !cw.chains.some((c) => c.saleRef === FIC.saleB1));
+
+    await admin.query(`DELETE FROM "InvoiceLine" WHERE id IN ('fic-il-a','fic-il-b')`);
+    await admin.query(`DELETE FROM "Invoice" WHERE id IN ('fic-inv-a','fic-inv-b')`);
+
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await admin.end();

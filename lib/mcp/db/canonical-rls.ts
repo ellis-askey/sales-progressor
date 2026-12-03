@@ -258,6 +258,27 @@ CREATE POLICY mcp_notification_read ON "Notification" FOR SELECT TO ${MCP_DB_ROL
 USING (current_setting('app.mcp', true) = '1' AND "userId" = current_setting('app.user_id', true));
 GRANT SELECT ON "Notification" TO ${MCP_DB_ROLE};
 
+-- Phase 1 Batch 3 (Business oversight, read-only): director-scoped billing visibility.
+-- Invoice is AGENCY-billing data, exposed ONLY to an AGENCY scope (never the external
+-- business or assigned/internal scopes), keyed on the agency_ids GUC — so a director sees
+-- only their own agency's invoices. The director-vs-negotiator gate is enforced in the APP
+-- layer (get_billing reads the caller's role via readIdentity); this policy is the DB floor
+-- that additionally guarantees cross-agency isolation. InvoiceLine inherits scope by joining
+-- up through its Invoice. SELECT-only — no write grant. get_reporting + get_chain_workspace
+-- need NO new grants (they reuse PropertyTransaction fees + the risk engine, and the already
+-- granted mcp_chain_shared view + the Option-A ChainLink freshness bridge).
+ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_invoice_read ON "Invoice";
+CREATE POLICY mcp_invoice_read ON "Invoice" FOR SELECT TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND current_setting('app.scope_kind', true) = 'agency' AND "agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ',')));
+GRANT SELECT ON "Invoice" TO ${MCP_DB_ROLE};
+
+ALTER TABLE "InvoiceLine" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_invoiceline_read ON "InvoiceLine";
+CREATE POLICY mcp_invoiceline_read ON "InvoiceLine" FOR SELECT TO ${MCP_DB_ROLE}
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "Invoice" i WHERE i.id = "InvoiceLine"."invoiceId"));
+GRANT SELECT ON "InvoiceLine" TO ${MCP_DB_ROLE};
+
 -- I-5a write capability: the MCP role may INSERT a note or a manual task ONLY on a
 -- transaction it can see (parent-visible WITH CHECK). INSERT grant only — no
 -- UPDATE/DELETE — so these are append-only. ManualTask also gets a parent-visible

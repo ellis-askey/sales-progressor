@@ -1,0 +1,306 @@
+// lib/mcp/repo/canonical-business.ts
+//
+// Phase 1 Batch 3 — Business oversight read tools, through the RESTRICTED tsp_mcp role:
+//
+//   • get_billing — DIRECTOR-SCOPED, read-only. The agency's invoices (month, status,
+//     totals, issued/paid) + the current accruing month. App-layer director gate (reads
+//     the caller's role via readIdentity) on top of the DB-layer agency-only RLS.
+//   • get_reporting — book health: fee pipeline (sum of agreed agent fees across the live
+//     book), the canonical fall-through RISK distribution (reusing the parity-locked
+//     engine), status mix, and a weekly-brief-equivalent (exchanges / completions / new
+//     files in the last 7 days). Counts only — no per-file list.
+//   • get_chain_workspace — the agency's live chained files grouped by chain: chain size,
+//     our position, any at-risk neighbour, and own-side check-in freshness. Reuses the
+//     granted mcp_chain_shared VIEW + the Option-A ChainLink freshness bridge. No new grant.
+//
+// Same discipline: LIVE-book default, per-chunk scoped sweeps (sweepByChunks), exact counts
+// + bounded top-K lists, canonical reuse (risk.ts / risk-input.ts), tenant + role isolation.
+
+import { z } from "zod";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { Prisma } from "@prisma/client";
+import type { AccessScope } from "@/lib/security/access-scope";
+import { scopeTransactionWhere } from "@/lib/security/access-scope";
+import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
+import { recordAudit, type McpActor } from "@/lib/mcp/audit";
+import { sweepByChunks } from "@/lib/mcp/repo/sweep";
+import { fmtCurrencyPence } from "@/lib/utils";
+import { RETIRED_ENQUIRY_CODES } from "@/lib/milestone-prerequisites";
+import { deriveRiskInput, type RiskInputTx } from "@/lib/services/risk-input";
+import { calculateRiskScore } from "@/lib/services/risk";
+
+const DAY_MS = 86_400_000;
+const MAX_LIST = 200;
+
+function liveScopeWhere(scope: AccessScope): Prisma.PropertyTransactionWhereInput {
+  return { ...scopeTransactionWhere(scope), status: { in: ["active", "on_hold"] } };
+}
+function trimTopK<T extends { _sev: number }>(list: T[], cap: number): T[] {
+  list.sort((a, b) => b._sev - a._sev);
+  if (list.length > cap) list.length = cap;
+  return list;
+}
+const AT_RISK = new Set(["withdrawn", "fell_through", "fallen_through", "on_hold", "stalled"]);
+
+// ── get_billing (director-scoped) ────────────────────────────────────────────────
+
+export async function canonicalBilling(mcp: McpPrisma, scope: AccessScope, actorUserId: string, opts: { limit?: number }) {
+  // DB-layer isolation is agency-only (RLS); billing is ALSO director-only — enforced here
+  // in the app layer by re-reading the caller's role through the restricted own-row read.
+  const identity = await mcp.readIdentity(actorUserId);
+  if (!identity) return null;
+  const directorLike = identity.role === "director" || identity.role === "admin" || identity.role === "superadmin";
+  if (!directorLike) {
+    return { restricted: true, note: "Billing visibility is limited to directors. Your role does not have access to the agency's billing." };
+  }
+  if (scope.kind !== "agency") {
+    return { restricted: true, note: "Billing is an agency view; it is not available for this connection's scope." };
+  }
+  const take = Math.min(Math.max(Math.trunc(opts.limit ?? 24) || 1, 1), MAX_LIST);
+  return mcp.withScope(scope, async (tx) => {
+    const invoices = await tx.invoice.findMany({
+      orderBy: { monthStart: "desc" },
+      take,
+      select: { id: true, monthStart: true, status: true, issuedAt: true, paidAt: true, lines: { select: { kind: true, totalPence: true } } },
+    });
+    const view = invoices.map((inv) => {
+      const totalPence = inv.lines.reduce((a, l) => a + l.totalPence, 0);
+      return {
+        month: inv.monthStart.toISOString().slice(0, 7),
+        status: inv.status, // building | issued | paid | failed | void
+        issuedAt: inv.issuedAt ? inv.issuedAt.toISOString().slice(0, 10) : null,
+        paidAt: inv.paidAt ? inv.paidAt.toISOString().slice(0, 10) : null,
+        lineCount: inv.lines.length,
+        total: fmtCurrencyPence(totalPence),
+        totalPence,
+      };
+    });
+    const building = view.find((v) => v.status === "building") ?? null;
+    const outstanding = view.filter((v) => v.status === "issued");
+    return {
+      invoices: view,
+      returned: view.length,
+      currentMonth: building, // the accruing (not-yet-issued) invoice, if any
+      outstandingCount: outstanding.length,
+      outstandingPence: outstanding.reduce((a, v) => a + v.totalPence, 0),
+      note: `Agency billing (director-only). Invoices newest first; 'building' = the current accruing month, 'issued' = raised + awaiting payment, 'paid' = settled. Totals are summed from invoice lines. Returned ${view.length} most-recent month(s). Figures are recorded in TSP; treat Stripe as the source of truth for payment settlement.`,
+    };
+  });
+}
+
+// ── get_reporting (fees / risk / weekly-brief-equivalent) ────────────────────────
+
+export async function canonicalReporting(mcp: McpPrisma, scope: AccessScope, opts: { nowMs: number }) {
+  const now = new Date(opts.nowMs);
+  const last7 = new Date(opts.nowMs - 7 * DAY_MS);
+
+  // Milestone definitions once (reference table) — totalMilestones for risk, exchange ids.
+  const defs = await mcp.withScope(scope, (tx) => tx.milestoneDefinition.findMany({ select: { id: true, code: true } }));
+  const totalMilestones = defs.filter((d) => !RETIRED_ENQUIRY_CODES.has(d.code)).length || 1;
+  const exchangeDefIds = new Set(defs.filter((d) => d.code === "VM19" || d.code === "PM26").map((d) => d.id));
+
+  const risk = { high: 0, medium: 0, low: 0, no_data: 0, exchanged: 0 };
+  let liveFiles = 0;
+  let feePipelinePence = 0; // sum of agreed agent fees across the live book
+  let feeFilesWithAmount = 0;
+  let exchangedLast7 = 0;
+  let newFilesLast7 = 0;
+  let onHold = 0;
+
+  await sweepByChunks(
+    mcp,
+    scope,
+    (tx, after, size) =>
+      tx.propertyTransaction.findMany({
+        where: { ...liveScopeWhere(scope), ...(after ? { id: { gt: after } } : {}) },
+        select: { id: true, status: true, createdAt: true, lastActivityAt: true, chainLinkId: true, agentFeeAmount: true },
+        orderBy: { id: "asc" },
+        take: size,
+      }),
+    async (tx, chunk) => {
+      liveFiles += chunk.length;
+      const ids = chunk.map((r) => r.id);
+      const [completions, pendingChases, holdRows] = await Promise.all([
+        tx.milestoneCompletion.findMany({
+          where: { transactionId: { in: ids }, state: "complete", milestoneDefinition: { code: { notIn: [...RETIRED_ENQUIRY_CODES] } } },
+          select: { transactionId: true, milestoneDefinitionId: true, completedAt: true },
+          orderBy: { completedAt: "desc" },
+        }),
+        tx.chaseTask.findMany({ where: { transactionId: { in: ids }, status: "pending" }, select: { transactionId: true, dueDate: true, priority: true, reminderLog: { select: { reminderRule: { select: { targetMilestoneCode: true } } } } }, orderBy: { dueDate: "asc" } }),
+        tx.transactionHoldPeriod.findMany({ where: { transactionId: { in: ids }, endedAt: null }, select: { transactionId: true, startedAt: true, endedAt: true } }),
+      ]);
+      const compByTx = new Map<string, { milestoneDefinitionId: string; completedAt: Date | null }[]>();
+      for (const c of completions) (compByTx.get(c.transactionId) ?? compByTx.set(c.transactionId, []).get(c.transactionId)!).push(c);
+      const chaseByTx = new Map<string, { dueDate: Date; priority: string; targetMilestoneCode: string | null }[]>();
+      for (const c of pendingChases) (chaseByTx.get(c.transactionId) ?? chaseByTx.set(c.transactionId, []).get(c.transactionId)!).push({ dueDate: c.dueDate, priority: c.priority, targetMilestoneCode: c.reminderLog?.reminderRule?.targetMilestoneCode ?? null });
+      const holdByTx = new Map<string, { startedAt: Date; endedAt: Date | null }[]>();
+      for (const h of holdRows) (holdByTx.get(h.transactionId) ?? holdByTx.set(h.transactionId, []).get(h.transactionId)!).push(h);
+
+      for (const r of chunk) {
+        const comps = compByTx.get(r.id) ?? [];
+        const hasExchanged = comps.some((c) => exchangeDefIds.has(c.milestoneDefinitionId));
+        if (hasExchanged && comps.some((c) => exchangeDefIds.has(c.milestoneDefinitionId) && c.completedAt && c.completedAt >= last7)) exchangedLast7++;
+        if (r.createdAt >= last7) newFilesLast7++;
+        if (r.status === "on_hold") onHold++;
+        if (typeof r.agentFeeAmount === "number") { feePipelinePence += r.agentFeeAmount; feeFilesWithAmount++; }
+
+        const riskInputTx: RiskInputTx = {
+          status: r.status,
+          createdAt: r.createdAt,
+          lastActivityAt: r.lastActivityAt,
+          chaseTasks: chaseByTx.get(r.id) ?? [],
+          completedMilestoneDates: comps.map((c) => c.completedAt),
+          completedCount: comps.length,
+          holdPeriods: holdByTx.get(r.id) ?? [],
+          activeRoundCreatedAt: null,
+          inChain: !!r.chainLinkId,
+        };
+        const ri = deriveRiskInput(riskInputTx, totalMilestones, now);
+        ri.exchanged = hasExchanged;
+        const level = calculateRiskScore(ri).level;
+        risk[level]++;
+      }
+    },
+  );
+
+  return {
+    liveFiles,
+    risk, // distribution across the live book: high | medium | low | no_data | exchanged (EXACT)
+    fees: { pipeline: fmtCurrencyPence(feePipelinePence), pipelinePence: feePipelinePence, filesWithAgreedFee: feeFilesWithAmount },
+    weeklyBrief: { exchangedLast7, newFilesLast7, onHold },
+    note: `Book health across the LIVE book (EXACT counts). risk is the canonical fall-through risk distribution (the same engine the app renders). fees.pipeline is the sum of the agreed agent fee across live files that have one recorded (a gross pipeline figure, not a forecast). weeklyBrief: exchanges + new files in the last 7 days + files on hold. Recorded facts; not a financial forecast.`,
+  };
+}
+
+// ── get_chain_workspace ──────────────────────────────────────────────────────────
+
+export async function canonicalChainWorkspace(mcp: McpPrisma, scope: AccessScope, opts: { nowMs: number; limit?: number }) {
+  const take = Math.min(Math.max(Math.trunc(opts.limit ?? MAX_LIST) || 1, 1), MAX_LIST);
+  let totalChainedFiles = 0, staleCheckIns = 0, atRiskChains = 0;
+  const kept: Array<{ saleRef: string; address: string; chainId: string; chainSize: number; positionFromTop: number; atRiskNeighbour: boolean; lastCheckedDays: number | null; checkInStale: boolean; _sev: number }> = [];
+  const daysAgo = (d: Date | null | undefined): number | null => (d ? Math.floor((opts.nowMs - new Date(d).getTime()) / DAY_MS) : null);
+
+  await sweepByChunks(
+    mcp,
+    scope,
+    (tx, after, size) =>
+      tx.propertyTransaction.findMany({
+        where: { ...liveScopeWhere(scope), ...(after ? { id: { gt: after } } : {}) },
+        select: { id: true, propertyAddress: true },
+        orderBy: { id: "asc" },
+        take: size,
+      }),
+    async (tx, chunk) => {
+      const ids = chunk.map((r) => r.id);
+      // Our CHAINED files = those present in the shared chain view (membership is via
+      // ChainLink, which the view joins — robust whether or not PropertyTransaction.chainLinkId
+      // is populated). Files not in a chain simply don't appear here.
+      const ours = await tx.$queryRaw<Array<{ id: string; chainId: string; position: number }>>`
+        SELECT id, "chainId", position FROM mcp_chain_shared WHERE id = ANY(${ids})`;
+      totalChainedFiles += ours.length;
+      const chainIds = [...new Set(ours.map((o) => o.chainId))];
+      // All members of those chains (size + at-risk neighbour), shared view only.
+      const members = chainIds.length
+        ? await tx.$queryRaw<Array<{ id: string; chainId: string; status: string }>>`
+            SELECT id, "chainId", status FROM mcp_chain_shared WHERE "chainId" = ANY(${chainIds})`
+        : [];
+      // Own-side check-in freshness — privileged bridge, own ids only, fail-soft.
+      const { prisma } = await import("@/lib/prisma");
+      const freshness = await prisma.chainLink
+        .findMany({ where: { transactionId: { in: ids } }, select: { transactionId: true, lastChainCheckAt: true, lastAgentChasedAt: true } })
+        .catch(() => [] as { transactionId: string; lastChainCheckAt: Date | null; lastAgentChasedAt: Date | null }[]);
+
+      const bySizeChain = new Map<string, number>();
+      const atRiskChain = new Map<string, boolean>();
+      for (const m of members) {
+        bySizeChain.set(m.chainId, (bySizeChain.get(m.chainId) ?? 0) + 1);
+        if (AT_RISK.has(String(m.status))) atRiskChain.set(m.chainId, true);
+      }
+      const freshByTx = new Map(freshness.map((f) => [f.transactionId, f]));
+      const addrByTx = new Map(chunk.map((r) => [r.id, r.propertyAddress]));
+
+      for (const o of ours) {
+        const chainSize = bySizeChain.get(o.chainId) ?? 1;
+        // At-risk NEIGHBOUR = an at-risk member that is NOT our own file.
+        const neighbourAtRisk = members.some((m) => m.chainId === o.chainId && m.id !== o.id && AT_RISK.has(String(m.status)));
+        const fr = freshByTx.get(o.id);
+        const lastCheckedDays = daysAgo(fr?.lastChainCheckAt);
+        const checkInStale = lastCheckedDays === null || lastCheckedDays >= 14;
+        if (checkInStale) staleCheckIns++;
+        if (neighbourAtRisk) atRiskChains++;
+        const sev = (neighbourAtRisk ? 1_000_000 : 0) + (checkInStale ? 500_000 : 0) + (lastCheckedDays ?? 0);
+        kept.push({ saleRef: o.id, address: addrByTx.get(o.id) ?? "", chainId: o.chainId, chainSize, positionFromTop: o.position + 1, atRiskNeighbour: neighbourAtRisk, lastCheckedDays, checkInStale, _sev: sev });
+      }
+      trimTopK(kept, take);
+    },
+  );
+
+  const chains = kept.map(({ _sev, ...rest }) => rest);
+  return {
+    totalChainedFiles,
+    staleCheckIns,
+    atRiskChains,
+    returned: chains.length,
+    chains,
+    note: `Your live chained files, grouped by chain, most-needing-attention first (an at-risk neighbour, then a stale check-in). Counts (totalChainedFiles/staleCheckIns/atRiskChains) are EXACT. chainSize + positionFromTop + atRiskNeighbour come from the shared chain view (only permitted shared fields — never a counterpart's private file); lastCheckedDays is your own-side check-in freshness (checkInStale = no check-in in 14+ days — a push-to-exchange nudge signal). Use get_chain_status on a saleRef for that chain's full detail + blockers.`,
+  };
+}
+
+// ── Registration ────────────────────────────────────────────────────────────────
+
+export function registerCanonicalBusinessTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma): void {
+  const run = async <T>(name: string, input: Record<string, unknown>, fn: () => Promise<T>, summarise: (d: T) => string): Promise<{ content: Array<{ type: "text"; text: string }> }> => {
+    try {
+      const data = await fn();
+      if (data === null) {
+        recordAudit({ actor, tool: name, input, outcome: "not_found", resultSummary: "not found / out of scope" });
+        return { content: [{ type: "text" as const, text: "Nothing available for this identity within your permitted scope." }] };
+      }
+      recordAudit({ actor, tool: name, input, outcome: "ok", resultSummary: summarise(data) });
+      const note = (data as { note?: string }).note ?? "";
+      return { content: [{ type: "text" as const, text: note }, { type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+    } catch (err) {
+      recordAudit({ actor, tool: name, input, outcome: "error", resultSummary: (err as Error).message });
+      throw err;
+    }
+  };
+
+  server.registerTool(
+    "get_billing",
+    {
+      title: "Agency billing (director-only, read-only)",
+      description:
+        "The agency's billing — DIRECTOR-ONLY. Invoices newest first (month, status building/issued/paid, issued/paid dates, line count, total), the current accruing month, and outstanding (issued-but-unpaid) count + total. A non-director caller is told billing is director-only. Recorded in TSP; Stripe is the source of truth for payment settlement.",
+      inputSchema: { limit: z.number().int().min(1).max(200).optional().describe("Max recent months returned (default 24, cap 200)") },
+    },
+    async (a: Record<string, unknown>) => {
+      const limit = typeof a.limit === "number" ? a.limit : undefined;
+      return run("get_billing", a ?? {}, () => canonicalBilling(mcp, scope, actor.userId, { limit }), (d) => ((d as { restricted?: boolean }).restricted ? "restricted (non-director)" : `${(d as { returned?: number }).returned ?? 0} months, ${(d as { outstandingCount?: number }).outstandingCount ?? 0} outstanding`));
+    },
+  );
+
+  server.registerTool(
+    "get_reporting",
+    {
+      title: "Book health: fee pipeline, risk distribution, weekly brief",
+      description:
+        "Book-level reporting across the LIVE book (exact counts): the canonical fall-through RISK distribution (high/medium/low/no_data/exchanged — the same engine the app renders), the fee pipeline (sum of agreed agent fees on live files that have one), and a weekly-brief-equivalent (exchanges + new files in the last 7 days, files on hold). Counts only; recorded facts, not a financial forecast.",
+      inputSchema: {},
+    },
+    async (a: Record<string, unknown>) => run("get_reporting", a ?? {}, () => canonicalReporting(mcp, scope, { nowMs: Date.now() }), (d) => `${(d as { liveFiles?: number }).liveFiles ?? 0} live, risk ${JSON.stringify((d as { risk?: unknown }).risk)}`),
+  );
+
+  server.registerTool(
+    "get_chain_workspace",
+    {
+      title: "Chain workspace: my chains, check-ins, push-to-exchange",
+      description:
+        "Your live chained files grouped by chain, most-needing-attention first (at-risk neighbour, then stale check-in). Each shows chain size, your position from the top, whether a NEIGHBOUR link is at risk (withdrawn / on-hold / fallen-through), and your own-side check-in freshness (checkInStale = no check-in in 14+ days). Counts (totalChainedFiles/staleCheckIns/atRiskChains) are exact. Only permitted shared chain fields are shown — never a counterpart's private file. Drill into a chain with get_chain_status on a saleRef.",
+      inputSchema: { limit: z.number().int().min(1).max(200).optional().describe("Max chained files returned (default/cap 200); counts are exact regardless") },
+    },
+    async (a: Record<string, unknown>) => {
+      const limit = typeof a.limit === "number" ? a.limit : undefined;
+      return run("get_chain_workspace", a ?? {}, () => canonicalChainWorkspace(mcp, scope, { nowMs: Date.now(), limit }), (d) => `${(d as { totalChainedFiles?: number }).totalChainedFiles ?? 0} chained, ${(d as { atRiskChains?: number }).atRiskChains ?? 0} at-risk`);
+    },
+  );
+}

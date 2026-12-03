@@ -15,6 +15,7 @@ import { registerReadTools } from "@/lib/mcp/tools";
 import { registerCanonicalPipelineTool } from "@/lib/mcp/repo/canonical-pipeline";
 import { registerCanonicalAttentionTools } from "@/lib/mcp/repo/canonical-attention";
 import { registerCanonicalClientTools } from "@/lib/mcp/repo/canonical-client";
+import { registerCanonicalBusinessTools } from "@/lib/mcp/repo/canonical-business";
 import { registerCanonicalWriteTools } from "@/lib/mcp/write-tools-canonical";
 import { registerCanonicalCommsTools } from "@/lib/mcp/comms-tools-canonical";
 import { registerCanonicalChainTools } from "@/lib/mcp/chain-tools-canonical";
@@ -65,6 +66,7 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
   registerCanonicalPipelineTool(server, scope, actor, mcpDb);
   registerCanonicalAttentionTools(server, scope, actor, mcpDb);
   registerCanonicalClientTools(server, scope, actor, mcpDb);
+  registerCanonicalBusinessTools(server, scope, actor, mcpDb);
   registerCanonicalWriteTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalCommsTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalChainTools(server, scope, actor, mcpDb, baseUrl);
