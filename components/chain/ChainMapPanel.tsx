@@ -113,12 +113,17 @@ function SolCell({ side, note, busy, onSave, onRemove }: {
     setEditing(false);
   }
 
+  // Buyer/seller colour coding — the app-wide convention (seller/vendor = blue,
+  // buyer/purchaser = green) so the two solicitors are instantly told apart
+  // (critique #298). Applied to the heading + the briefcase glyph below.
+  const sideColor = side === "seller" ? "var(--agent-info)" : "var(--agent-success)";
+
   const head = (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
-      <span style={{ fontSize: 11, fontWeight: 650, color: "var(--agent-text-muted)" }}>{heading}</span>
+      <span style={{ fontSize: 11, fontWeight: 700, color: sideColor }}>{heading}</span>
       {note && !editing && (
-        <button type="button" onClick={start} className="cmp-act" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5, color: "var(--agent-text-muted)" }}>
-          <PencilSimple size={11} /> Edit
+        <button type="button" onClick={start} className="agent-icon-btn agent-icon-btn-sm" aria-label={`Edit ${heading}`} title="Edit">
+          <PencilSimple size={13} />
         </button>
       )}
     </div>
@@ -171,7 +176,7 @@ function SolCell({ side, note, busy, onSave, onRemove }: {
       {head}
       <div style={{ display: "grid", gap: 4 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span style={{ color: "var(--agent-coral-deep)", flexShrink: 0, display: "inline-flex" }}><Briefcase size={13} weight="fill" /></span>
+          <span style={{ color: sideColor, flexShrink: 0, display: "inline-flex" }}><Briefcase size={13} weight="fill" /></span>
           <span style={{ fontSize: 12.5, fontWeight: 650, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{note.firm}</span>
         </div>
         {note.handler && line(<User size={12} />, note.handler)}
