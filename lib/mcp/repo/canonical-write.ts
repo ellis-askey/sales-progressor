@@ -142,9 +142,15 @@ export interface MilestoneConsequences {
   };
   portal: string;
   chainExchangeCompletionBilling: { applies: boolean; certainty: Certainty; summary: string };
+  // Enquiry reply-loop effect (Acceptance B, Item 2): PM20 / VM21 close the loop. null when the
+  // step has no enquiry-loop effect.
+  enquiryLoop: { closes: boolean; certainty: Certainty; summary: string } | null;
 }
 
 const COMPLETION_CODES = new Set(["VM20", "PM27"]);
+// Mirror of lib/services/milestones.ts ENQUIRY_CLOSE_CODES (not exported): confirming either
+// CLOSES the enquiry reply-loop (buyer "all enquiries satisfied" + its seller reflection).
+const ENQUIRY_CLOSE_CODES = new Set(["PM20", "VM21"]);
 
 /**
  * Compute the REAL consequences of a confirmation from the canonical rules (the same checklist,
@@ -218,6 +224,16 @@ async function buildConsequences(
       ? { applies: true, certainty: "guaranteed" as Certainty, summary: "Records completion. Chain parties are notified and, if the whole chain is now complete, the completion celebration may be sent." }
       : { applies: false, certainty: "none" as Certainty, summary: "No exchange, completion, chain or billing effect at this step." };
 
+  // Enquiry reply-loop: PM20 / VM21 close it. Report only when there's an OPEN loop to close
+  // (so the preview reflects actual effect), mirroring the executor's syncEnquiryTracker close.
+  let enquiryLoop: MilestoneConsequences["enquiryLoop"] = null;
+  if (ENQUIRY_CLOSE_CODES.has(code)) {
+    const tracker = await tx.enquiryTracker.findFirst({ where: { transactionId: saleId }, select: { closedAt: true } });
+    enquiryLoop = tracker && tracker.closedAt === null
+      ? { closes: true, certainty: "guaranteed" as Certainty, summary: "Closes the enquiry reply-loop: no further enquiry chases are sent, and its reply clock / pack hold stop applying. The movement history is kept." }
+      : { closes: false, certainty: "none" as Certainty, summary: tracker ? "The enquiry reply-loop is already closed — no further effect." : "No enquiry reply-loop has been opened on this sale — nothing to close." };
+  }
+
   return {
     milestone: { name: entry.title, side: entry.side, eventDate: eventDate ?? null },
     counterpart,
@@ -226,6 +242,7 @@ async function buildConsequences(
     notifications: { recipients, delivery, shapeNote: "Each recipient receives the milestone update; the exact wording (full or brief) is settled when it sends, based on what they've already been told." },
     portal: "The step shows as complete on the client portal timeline.",
     chainExchangeCompletionBilling,
+    enquiryLoop,
   };
 }
 
@@ -250,6 +267,7 @@ function consequenceProse(c: MilestoneConsequences): string {
   const suppressed = c.notifications.recipients.filter((r) => r.outcome === "suppressed");
   if (willNotify.length) lines.push(`• notify ${willNotify.join(" and ")}${c.notifications.delivery === "intercepted_held" ? " (held on this test environment, nothing is actually sent)" : ""}`);
   for (const s of suppressed) lines.push(`• not email the ${s.party} (${s.reason})`);
+  if (c.enquiryLoop?.closes) lines.push(`• close the enquiry reply-loop (no more enquiry chases; its reply clock / pack hold stop applying — history kept)`);
   lines.push(`• show the step as complete on the client portal`);
   if (c.chainExchangeCompletionBilling.applies) lines.push(`• ${c.chainExchangeCompletionBilling.summary}`);
   return lines.join("\n");

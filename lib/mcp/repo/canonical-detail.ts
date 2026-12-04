@@ -185,13 +185,24 @@ export async function canonicalMilestones(mcp: McpPrisma, scope: AccessScope, re
       // the assistant can answer "who confirmed this and when" without guessing.
       const confirmedBy = c && c.state === "complete" ? confirmerLabelFor(c, confirmerNames) : null;
       const eventDate = c?.eventDate ?? null;
+      // Actual outstanding blockers (Acceptance B, Item 3): the DIRECT prerequisites not yet
+      // satisfied. For a LOCKED step this says WHY. If a step is locked but every direct prereq IS
+      // satisfied, the lock is a RECORDED/engine-set state beyond the direct-prereq list (e.g. a
+      // persisted 'locked' row or a deeper canonical gate) — flagged so the partial prereq list is
+      // never mistaken for the whole eligibility story. Eligibility rules are unchanged; this only
+      // reports them more completely.
+      const prereqs = DIRECT_PREREQUISITES[d.code] ?? [];
+      const outstandingPrerequisites = prereqs.filter((p) => !completeSet.has(p));
+      const lockedBeyondDirectPrereqs = status === "locked" && outstandingPrerequisites.length === 0;
       return {
         code: d.code,
         side: d.side,
         title: d.name,
         status,
         blocksExchange: d.blocksExchange,
-        prerequisites: DIRECT_PREREQUISITES[d.code] ?? [],
+        prerequisites: prereqs,
+        outstandingPrerequisites,
+        ...(lockedBeyondDirectPrereqs ? { lockedReason: "Recorded as locked despite its direct prerequisites being satisfied — a deeper canonical gate or a recorded lock applies; its direct-prerequisite list is not the complete eligibility condition." } : {}),
         completedAt: completedAt ? completedAt.toISOString().slice(0, 10) : null,
         completedAtRecorded: completedAt != null, // false + complete => date not recorded (missing)
         confirmedAt: completedAt ? completedAt.toISOString() : null, // full confirmation timestamp
@@ -232,12 +243,19 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
     const t = await readTx(tx, ref);
     if (!t) return null;
     const take = Math.min(Math.max(Math.trunc(limit) || 1, 1), MAX_ACTIVITY);
-    const before = cursor ? new Date(cursor) : null;
+    // Deterministic keyset cursor "<iso>__<id>" (id tie-breaks equal timestamps). Back-compat: a
+    // legacy bare-ISO cursor parses with curId "" (which sorts before any real id, so a boundary row
+    // is never skipped). We fetch with `lte` on the time column (not `lt`) and then drop everything
+    // at-or-after the cursor TUPLE in-memory, so rows sharing the boundary timestamp are neither
+    // skipped nor duplicated across pages.
+    const [curAtRaw, curIdRaw] = cursor ? cursor.split("__") : [null, null];
+    const before = curAtRaw ? new Date(curAtRaw) : null;
     const validBefore = before && !isNaN(before.getTime()) ? before : null;
-    const olderThan = validBefore ? { createdAt: { lt: validBefore } } : {};
+    const curId = validBefore ? (curIdRaw ?? "") : "";
+    const olderThan = validBefore ? { createdAt: { lte: validBefore } } : {};
     // Milestone confirmations are time-keyed on completedAt (not createdAt), so they page on
     // their own time column against the same cursor.
-    const milestoneOlderThan = validBefore ? { completedAt: { lt: validBefore } } : {};
+    const milestoneOlderThan = validBefore ? { completedAt: { lte: validBefore } } : {};
     // Fetch take+1 from EACH source so the merged page is complete and we can tell whether
     // more exist (for the cursor) without an unbounded scan.
     const [notes, messages, confirmations] = await Promise.all([
@@ -313,10 +331,18 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
           eventDate: mc.eventDate ? mc.eventDate.toISOString().slice(0, 10) : undefined,
         };
       }),
-    ].sort((a, b) => (a.at < b.at ? 1 : -1));
-    const page = items.slice(0, take);
-    const hasMore = items.length > take;
-    const nextCursor = hasMore && page.length > 0 ? page[page.length - 1].at : null;
+    ]
+      // Deterministic order: newest-first by timestamp, then id DESC as a stable tie-breaker so the
+      // ordering of equal-timestamp items NEVER changes with page size (Acceptance B finding).
+      .sort((a, b) => (a.at !== b.at ? (a.at < b.at ? 1 : -1) : a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+    // Keyset: drop anything at-or-after the cursor TUPLE (we fetched lte on time, so the boundary
+    // timestamp's rows are present and filtered precisely here — no skip, no duplicate).
+    const afterCursor = validBefore
+      ? items.filter((it) => it.at < curAtRaw! || (it.at === curAtRaw! && it.id < curId))
+      : items;
+    const page = afterCursor.slice(0, take);
+    const hasMore = afterCursor.length > take;
+    const nextCursor = hasMore && page.length > 0 ? `${page[page.length - 1].at}__${page[page.length - 1].id}` : null;
     return {
       showing: page.length,
       hasMore,
@@ -398,10 +424,25 @@ export async function canonicalContacts(mcp: McpPrisma, scope: AccessScope, ref:
     const t = await readTx(tx, ref);
     if (!t) return null;
     const contacts = await tx.contact.findMany({ where: { propertyTransactionId: ref }, select: { id: true, name: true, roleType: true, email: true, phone: true, isPrincipal: true } });
+    // Solicitor firms live on PropertyTransaction FKs (vendor/purchaserSolicitorFirmId + …ContactId),
+    // NOT in Contact — so they were invisible here even though the chase recipient resolver finds them.
+    // Surface PRESENCE from the FK ids (PropertyTransaction is already SELECT-granted) so the assistant
+    // knows a solicitor is on file and the chase/hold lane is reachable. The firm NAME + email are
+    // deliberately NOT exposed: that would need a new SolicitorFirm/SolicitorContact SELECT grant
+    // (broader permissions), which is out of scope here — see doc 43 (proposed, separate decision).
+    const sol = await tx.propertyTransaction.findUnique({
+      where: { id: ref },
+      select: { vendorSolicitorFirmId: true, vendorSolicitorContactId: true, purchaserSolicitorFirmId: true, purchaserSolicitorContactId: true },
+    });
     return {
       count: contacts.length,
       // Minimised (P-E): booleans for presence, NOT raw email/phone.
       contacts: contacts.map((c) => ({ ref: c.id, kind: c.roleType, name: c.name, isPrincipal: c.isPrincipal, hasEmail: !!c.email, hasPhone: !!c.phone })),
+      solicitorsOnFile: {
+        vendor: { onRecord: !!sol?.vendorSolicitorFirmId, contactLinked: !!sol?.vendorSolicitorContactId },
+        purchaser: { onRecord: !!sol?.purchaserSolicitorFirmId, contactLinked: !!sol?.purchaserSolicitorContactId },
+      },
+      coverage: "Contact rows (vendor/purchaser/broker/other principals), minimised. solicitorsOnFile reports whether each side's solicitor FIRM + chase CONTACT are on record (presence only) — the firm name/email are not exposed here (that needs a separate SolicitorFirm grant); use the enquiry-chase preview to see the effective solicitor recipient.",
     };
   });
 }

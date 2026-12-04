@@ -371,6 +371,12 @@ const enquiryRowOut = (t: TrackerClockRow, address: string, nowMs: number) => {
     awaitingPack: heldForPack,
     quietDays: Math.max(0, Math.floor((nowMs - quietSince.getTime()) / DAY_MS)),
     nextChaseAt: enquiryNextChaseAt(t, now)?.toISOString() ?? null,
+    // Acceptance B, Item 6: when the loop is HELD, nextChaseAt is null — so surface the EFFECTIVE
+    // hold explicitly. snoozedUntil is the dated hold / expected-replies date (set via set_expected);
+    // awaitingPackSince marks an OPEN-ENDED pack hold (resumes when the pack is logged, no date).
+    snoozedUntil: t.snoozedUntil?.toISOString() ?? null,
+    expectedRepliesBy: t.snoozedUntil?.toISOString() ?? null,
+    awaitingPackSince: t.awaitingPackAt?.toISOString() ?? null,
     openedAt: t.openedAt.toISOString(),
     escalated: !!t.escalatedAt,
   };
@@ -410,7 +416,7 @@ export async function canonicalEnquiries(mcp: McpPrisma, scope: AccessScope, opt
         ...row,
         history: movements.map((m) => ({ at: m.occurredAt.toISOString(), kind: m.kind, note: m.note, source: m.source, flipsCourtTo: m.flipsCourtTo ?? null })),
         historyShown: movements.length,
-        note: "The enquiry reply-loop for this sale. status/needsAttention/stalled/nextChaseAt are DERIVED from the same canonical tracker rules the app uses. history is newest-first, bounded. `note` fields are recorded internal staff notes.",
+        note: "The enquiry reply-loop for this sale. status/needsAttention/stalled/nextChaseAt are DERIVED from the same canonical tracker rules the app uses. When the loop is HELD, nextChaseAt is null — the effective resume is snoozedUntil/expectedRepliesBy (a dated hold, e.g. set_expected) or, for awaitingPack, open-ended until the management pack is logged (awaitingPackSince). chaseCount is the CURRENT reply-loop counter (it can differ from the number of historical chase movements below — e.g. after a court flip resets the clock); the `history` list is the authoritative record of past chases/movements. history is newest-first, bounded; `note` fields are recorded internal staff notes.",
       };
     });
   }

@@ -111,7 +111,7 @@ export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessSc
         "touch (a soft 'still with them / solicitors spoken' signal - a short breather, no court flip, no client mirror); " +
         "record_chase (log that you chased the solicitor, e.g. by phone - NO email sent); " +
         "set_expected (hold the chase until a date the solicitor promised replies by - pass dateISO; omit to clear); " +
-        "pack_hold (held:true pauses the loop 'waiting on the management pack', held:false lifts it). " +
+        "pack_hold (held:true pauses the loop 'waiting on the management pack'; held:false lifts it, which records a 'Management pack received' movement, resets the quiet clock to 0 and restarts the chase cadence from now). " +
         "To RAISE enquiries, confirm PM14; to mark enquiries SATISFIED, confirm PM20 - both via preview_milestone_confirmation then confirm_milestone (the approval-gated path, which fires the client email + exchange gate). To SEND a chase email to the court solicitor, that path is handled separately. " +
         "Canonical write through the restricted role; idempotent via idempotencyKey; audited.",
       inputSchema: {
@@ -166,7 +166,7 @@ export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessSc
             );
             if (result === false) return out("This enquiry loop isn't open - nothing recorded.");
             await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_enquiry", action, saleId: transactionId, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : "touch" }).catch(() => {});
-            return out(duplicate ? "Already recorded - nothing changed." : "Recorded a soft touch (a short breather; the escalation clock is untouched; no client mirror).", { duplicate });
+            return out(duplicate ? "Already recorded - nothing changed." : "Recorded a soft touch (solicitors_spoken). This schedules a SOONER follow-up than a formal chase (a short breather, not the full chase interval), so the next-chase date may move EARLIER; the escalation clock is untouched and there's no client mirror.", { duplicate });
           }
           case "record_chase": {
             const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, (tx) =>
@@ -201,7 +201,7 @@ export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessSc
             });
             if (result === false) return out("This enquiry loop isn't open - nothing changed.");
             await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_enquiry", action, saleId: transactionId, outcome: "completed", resultSummary: held ? "pack hold on" : "pack hold lifted" }).catch(() => {});
-            return out(held ? "Put the enquiry loop on hold for the management pack; the chase clock is paused." : "Lifted the pack hold; the enquiry chase resumes.");
+            return out(held ? "Put the enquiry loop on hold for the management pack; the chase clock is paused." : "Lifted the pack hold. This records a 'Management pack received' movement, which RESETS the quiet clock (quiet-days back to 0) and restarts the chase cadence from now — the next chase is scheduled afresh, not resumed from where it paused.");
           }
           default:
             return out(`Unknown action "${action}".`);
@@ -240,26 +240,53 @@ export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessSc
       const ccIds = (((a.ccContactIds as string[] | undefined) ?? []).slice()).sort();
       const payloadHash = hashPayload({ subject, body, ccContactIds: ccIds, correspondenceRef: a.correspondenceRef ? String(a.correspondenceRef) : null });
       const sideLabel = ctx.seller ? "seller's solicitor" : "buyer's solicitor";
-      const ccNames = ctx.clients.filter((c) => ccIds.includes(c.contactId)).map((c) => c.name);
+      const chosenClients = ctx.clients.filter((c) => ccIds.includes(c.contactId));
+      const ccNames = chosenClients.map((c) => c.name);
+      // EFFECTIVE recipient + CC + sender — the SAME values the approval binds for drift protection
+      // (r.toEmail / r.solCc / ctx.from), now DISCLOSED so the assistant and the human can inspect
+      // exactly who will be emailed before approving. These are recipient addresses, not secrets.
+      const recipientName = ctx.solFirm?.name ?? ctx.solContact?.name ?? sideLabel;
+      const clientCcEmails = chosenClients.map((c) => c.email).filter(Boolean) as string[];
+      const effectiveCc = [...clientCcEmails, ...r.solCc];
+      const ccPairs = chosenClients.map((c) => (c.email ? `${c.name} <${c.email}>` : c.name)).concat(r.solCc.map((e) => `${e} (solicitor CC)`));
+      const replyToRow = ctx.replyTo && ctx.replyTo !== ctx.from ? [{ label: "Reply-to", value: ctx.replyTo }] : [];
+      // The signature + a tokenised "Provide an update" button are appended at SEND. The token is
+      // generated then and is NOT shown here (no secret leaks); disclose its purpose + placement only.
+      const appendNote = "Your email signature and a secure “Provide an update” button (a tokenised link to this sale’s update page, generated at send) are appended to the end of this message automatically.";
       const display = {
         kind: "enquiry_chase" as const,
         propertyAddress: ctx.tx.propertyAddress,
         heading: `Chase the ${sideLabel}`,
         rows: [
-          { label: "To", value: ctx.solFirm?.name ?? ctx.solContact?.name ?? sideLabel },
+          { label: "To", value: `${recipientName} <${r.toEmail}>` },
           { label: "Side", value: ctx.seller ? "Seller's solicitor" : "Buyer's solicitor" },
-          ...(ccNames.length ? [{ label: "CC", value: ccNames.join(", ") }] : []),
+          { label: "From", value: ctx.from },
+          ...replyToRow,
+          ...(ccPairs.length ? [{ label: "CC", value: ccPairs.join(", ") }] : []),
           { label: "Subject", value: subject },
           ...(evidence ? [{ label: "Evidence", value: `Email from ${evidence.sender ?? "unknown sender"}${evidence.subject ? ` ("${evidence.subject}")` : ""}` }] : []),
         ],
         body,
-        bodyLabel: "Message (the update button + your signature are added on send)",
+        bodyLabel: `Message (${appendNote})`,
       };
       const binding = { action: "send_enquiry_chase", agencyId, saleId, payloadHash, stateVersion: bindWithCc(r.stateVersion, ctx, ccIds) };
       const appr = await createPersistentApproval(mcp, actor.userId, binding, display, undefined, actor.grantId);
       const url = approvalUrl(appr.ref);
-      const note = `This will chase the ${sideLabel} (${ctx.solFirm?.name ?? ctx.solContact?.email})${ccNames.length ? `, CC ${ccNames.join(", ")}` : ""}. Nothing is sent yet.${url ? ` Give the user this approval link as a Markdown link labelled "Open for approval" (they confirm it in TSP):\n[Open for approval](${url})` : ""}\nAfter they approve, call send_enquiry_chase with this approvalRef and the SAME subject, body and ccContactIds.`;
-      return out(note, { approvalRef: appr.ref, approvalUrl: url, recipient: ctx.solFirm?.name ?? null, court: ctx.court, requiresUserConfirmation: true });
+      const note = `This will chase the ${sideLabel}: ${recipientName} <${r.toEmail}>, from ${ctx.from}${effectiveCc.length ? `, CC ${effectiveCc.join(", ")}` : ""}. Subject: "${subject}". ${appendNote} Nothing is sent yet.${url ? ` Give the user this approval link as a Markdown link labelled "Open for approval" (they confirm it in TSP):\n[Open for approval](${url})` : ""}\nAfter they approve, call send_enquiry_chase with this approvalRef and the SAME subject, body and ccContactIds.`;
+      return out(note, {
+        approvalRef: appr.ref,
+        approvalUrl: url,
+        court: ctx.court,
+        // Effective send details bound to this approval (inspect before approving):
+        recipient: { name: recipientName, email: r.toEmail },
+        from: ctx.from,
+        replyTo: ctx.replyTo ?? null,
+        cc: effectiveCc,
+        subject,
+        body,
+        appended: appendNote,
+        requiresUserConfirmation: true,
+      });
     },
   );
 
