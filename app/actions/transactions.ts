@@ -3744,8 +3744,19 @@ const RELIST_EXCHANGE_GATE_CODES = new Set(["VM18"]);
 // external agent, or flag chainSetupPending for the hub prompt.
 export type OnwardSaleInput =
   | { kind: "none" }
-  | { kind: "internal"; agentEmail: string }
-  | { kind: "external"; agencyName: string; agentName: string; agentEmail: string }
+  // The buyer has a related sale. We always capture a real address (so the node
+  // is never created blank, and claim-time dedup via findDuplicateTransactions can
+  // match the agent's own file), plus the agency and an optional agent contact.
+  // "internal vs external" is no longer declared here — whether the agent is
+  // already on the platform is detected at claim time. (onward-address fix 2026-12-04)
+  | {
+      kind: "related";
+      stubPropertyAddress: string;
+      stubAgencyName: string;
+      stubAgentName?: string | null;
+      stubAgentEmail?: string | null;
+      stubAgentPhone?: string | null;
+    }
   | { kind: "unknown" };
 
 export async function relistTransactionAction(input: {
@@ -4698,7 +4709,7 @@ export async function relistTransactionImpl(
             where: { id: tx.id },
             data: { chainSetupPending: true },
           });
-        } else if (onward.kind === "internal" || onward.kind === "external") {
+        } else if (onward.kind === "related") {
           // The new buyer's RELATED SALE sits BELOW us = position + 1 (above, at
           // position - 1, is the seller's onward purchase, which we never touch).
           // The slot below is free because the old buyer's related chain was just
@@ -4714,21 +4725,27 @@ export async function relistTransactionImpl(
             select: { id: true },
           });
           if (!collision) {
+            // onward-address fix 2026-12-04: the related sale now carries a real
+            // address, so the node is never blank. The invite only goes out when an
+            // agent email is supplied; without one it's a known-address stub the
+            // agent can be invited to later (same as any chain node).
+            const agentEmail = onward.stubAgentEmail?.trim().toLowerCase() || null;
             const stub = await ptx.chainLink.create({
               data: {
                 chainId: ourLink.chainId,
                 position: ourLink.position + 1,
                 createdByUserId: session.userId,
-                stubAgentEmail: onward.agentEmail,
-                stubAgencyName: onward.kind === "external" ? onward.agencyName : null,
-                stubAgentName: onward.kind === "external" ? onward.agentName : null,
-                stubPropertyAddress: null, // we don't know the buyer's address yet
+                stubPropertyAddress: normaliseAddressString(onward.stubPropertyAddress.trim()),
+                stubAgencyName: onward.stubAgencyName.trim() || null,
+                stubAgentName: onward.stubAgentName?.trim() || null,
+                stubAgentEmail: agentEmail,
+                stubAgentPhone: onward.stubAgentPhone?.trim() || null,
                 inviteStatus: "NOT_SENT",
               },
               select: { id: true },
             });
             onwardStubLinkId = stub.id;
-            onwardInviteTargetEmail = onward.agentEmail;
+            onwardInviteTargetEmail = agentEmail; // null → no invite; the stub still lands with its address
           }
         }
         // onward.kind === "none" → no-op (chain ends here; the existing

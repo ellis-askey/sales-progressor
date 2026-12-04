@@ -125,7 +125,7 @@ export function NoChainSetupCard({
           <Pill glass tone="danger" size="sm">Client now buying onward</Pill>
         )}
         {!confirmed && sale.chainSetupPending && (
-          <Pill glass tone="warning" size="sm">Onward not confirmed</Pill>
+          <Pill tone="warning" size="sm" dot style={{ background: "transparent", border: "none", paddingLeft: 0, paddingRight: 0 }}>Related sale not confirmed</Pill>
         )}
         {!confirmed && !sale.resurfaced && !sale.noChainRequired && !sale.chainSetupPending && sale.awaitingClientOnward && (
           <span style={{ fontSize: 11, color: "var(--agent-text-muted)" }}>Seller hasn&apos;t said if they&apos;re buying onward</span>

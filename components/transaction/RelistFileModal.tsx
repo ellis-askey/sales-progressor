@@ -17,13 +17,17 @@
 // Modal chrome mirrors SwitchServiceTypeModal: createPortal + usePortalTheme
 // + Escape-to-dismiss + agent-modal-in animation.
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { X, ArrowLeft, CurrencyGbp, UploadSimple, CheckCircle, WarningCircle } from "@/components/icons/ph-ssr";
+import { X, ArrowLeft, CurrencyGbp, UploadSimple, CheckCircle, WarningCircle, House, Buildings, User } from "@/components/icons/ph-ssr";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { PriceInput } from "@/components/ui/PriceInput";
 import { Pill } from "@/components/ui/Pill";
+import { RadioGroup } from "@/components/arc/radio-group/radio-group";
+import { AddressFields } from "@/components/transactions-v2/form/AddressFields";
+import { FormSectionHeader } from "@/components/ui/FormSectionHeader";
+import { LabelInput } from "@/components/ui/LabelInput";
 import { SolicitorPicker, type SolicitorSelection } from "@/components/solicitors/SolicitorPicker";
 import { BrokerPicker, type BrokerSelection } from "@/components/brokers/BrokerPicker";
 import { relistTransactionAction, getPriorEarnedReferralAction, attachRelistMosAction, applyRelistFileUpdatesAction } from "@/app/actions/transactions";
@@ -44,9 +48,22 @@ type Stage = "form" | "confirm";
 // the withdraw side — both are required steps, "Skip" is loud not silent.
 type OnwardSale =
   | { kind: "none" }
-  | { kind: "internal"; agentEmail: string }
-  | { kind: "external"; agencyName: string; agentName: string; agentEmail: string }
+  | {
+      kind: "related";
+      stubPropertyAddress: string;
+      stubAgencyName: string;
+      stubAgentName?: string | null;
+      stubAgentEmail?: string | null;
+      stubAgentPhone?: string | null;
+    }
   | { kind: "unknown" };
+
+// Same join the chain Add-node drawer uses — non-empty parts, comma-separated.
+function joinAddress(street: string, city: string, postcode: string): string {
+  return [street.trim(), city.trim(), postcode.trim()].filter(Boolean).join(", ");
+}
+
+const CORAL = "#FF6B4A";
 
 // Carry-over payload when the modal opens from the new-sale catch (critique #296):
 // what to write to the file, the plain-English safe-updates list to show, and the
@@ -250,11 +267,15 @@ export function RelistFileModal({
   // Closed-loop chain arc (2026-06-05). Only collected when inChain=true.
   // Required step — no submission until the agent picks one. "unknown"
   // is the explicit safety valve that flags the file as chainSetupPending.
-  const [onwardKind, setOnwardKind] = useState<OnwardSale["kind"] | null>(null);
-  const [onwardInternalEmail, setOnwardInternalEmail] = useState("");
-  const [onwardExternalAgency, setOnwardExternalAgency] = useState("");
-  const [onwardExternalAgent, setOnwardExternalAgent] = useState("");
-  const [onwardExternalEmail, setOnwardExternalEmail] = useState("");
+  // "" = not yet picked (forces an explicit choice, same as the old null).
+  const [onwardKind, setOnwardKind] = useState<OnwardSale["kind"] | "">("");
+  const [onwardStreet, setOnwardStreet] = useState("");
+  const [onwardCity, setOnwardCity] = useState("");
+  const [onwardPostcode, setOnwardPostcode] = useState("");
+  const [onwardAgency, setOnwardAgency] = useState("");
+  const [onwardAgentName, setOnwardAgentName] = useState("");
+  const [onwardAgentEmail, setOnwardAgentEmail] = useState("");
+  const [onwardAgentPhone, setOnwardAgentPhone] = useState("");
 
   // Catch-flow conflict resolutions (default keep — the safe choice).
   const [tenureRes, setTenureRes] = useState<"keep" | "replace">("keep");
@@ -278,11 +299,14 @@ export function RelistFileModal({
       setMemoDragOver(false);
       setMemoError(null);
       setMosMeta(null);
-      setOnwardKind(null);
-      setOnwardInternalEmail("");
-      setOnwardExternalAgency("");
-      setOnwardExternalAgent("");
-      setOnwardExternalEmail("");
+      setOnwardKind("");
+      setOnwardStreet("");
+      setOnwardCity("");
+      setOnwardPostcode("");
+      setOnwardAgency("");
+      setOnwardAgentName("");
+      setOnwardAgentEmail("");
+      setOnwardAgentPhone("");
       setPriorReferral(null);
       setTenureRes("keep");
       setSellerRes("keep");
@@ -349,15 +373,20 @@ export function RelistFileModal({
   // Email regex matches CHAIN_EMAIL_RE in app/actions/transactions.ts so a
   // form-side accept means a server-side accept on the invite step.
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  // "Yes" requires a full address (street + town + postcode) and an agency — the
+  // agent contact is optional. Email, when given, must be valid (an invite goes to
+  // it). The address requirement is what stops a related sale ever being created
+  // blank, and gives claim-time dedup something to match on.
   const onwardValid =
     !inChain // section hidden — auto-valid
     || onwardKind === "none"
     || onwardKind === "unknown"
-    || (onwardKind === "internal" && EMAIL_RE.test(onwardInternalEmail.trim()))
-    || (onwardKind === "external"
-        && onwardExternalAgency.trim().length > 0
-        && onwardExternalAgent.trim().length > 0
-        && EMAIL_RE.test(onwardExternalEmail.trim()));
+    || (onwardKind === "related"
+        && onwardStreet.trim().length > 0
+        && onwardCity.trim().length > 0
+        && onwardPostcode.trim().length > 0
+        && onwardAgency.trim().length > 0
+        && (onwardAgentEmail.trim() === "" || EMAIL_RE.test(onwardAgentEmail.trim())));
 
   const formValid = buyerName.trim().length > 0 && purchaseType !== null && onwardValid;
 
@@ -365,14 +394,13 @@ export function RelistFileModal({
     if (!inChain || !onwardKind) return null;
     if (onwardKind === "none") return { kind: "none" };
     if (onwardKind === "unknown") return { kind: "unknown" };
-    if (onwardKind === "internal") {
-      return { kind: "internal", agentEmail: onwardInternalEmail.trim().toLowerCase() };
-    }
     return {
-      kind: "external",
-      agencyName: onwardExternalAgency.trim(),
-      agentName: onwardExternalAgent.trim(),
-      agentEmail: onwardExternalEmail.trim().toLowerCase(),
+      kind: "related",
+      stubPropertyAddress: joinAddress(onwardStreet, onwardCity, onwardPostcode),
+      stubAgencyName: onwardAgency.trim(),
+      stubAgentName: onwardAgentName.trim() || null,
+      stubAgentEmail: onwardAgentEmail.trim().toLowerCase() || null,
+      stubAgentPhone: onwardAgentPhone.trim() || null,
     };
   }
 
@@ -924,100 +952,111 @@ export function RelistFileModal({
               * the file as chainSetupPending so the hub surfaces a
               * prompt until resolved). */}
             {inChain && (
-              <div>
-                <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
-                  Buyer&apos;s related sale <span style={{ color: "var(--agent-danger, #C73E3E)" }}>*</span>
-                </label>
-                <div className="space-y-1.5">
-                  {([
-                    { value: "none",     label: "No, first-time buyer or cash buyer", helper: "Chain ends below us. Nothing to attach." },
-                    { value: "internal", label: "Yes, managed by another Sales Progressor agent", helper: "We'll send them a chain invite by email." },
-                    { value: "external", label: "Yes, managed by an external agency", helper: "We'll send a stub invite to their agent." },
-                    { value: "unknown",  label: "Don't know yet", helper: "We'll keep a reminder on your hub until it's set up." },
-                  ] as const).map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setOnwardKind(opt.value)}
-                      disabled={isPending}
-                      className={`w-full text-left px-3 py-2 rounded-lg border transition-colors ${
-                        onwardKind === opt.value
-                          ? "border-[var(--agent-coral-deep,#E5502E)] bg-[rgba(255,107,74,0.06)] font-medium"
-                          : "border-[var(--agent-border-default)] hover:border-[var(--agent-coral)] agent-hover-row"
-                      }`}
-                    >
-                      <div className="text-sm font-medium" style={{ color: onwardKind === opt.value ? "var(--agent-coral-deep, #E5502E)" : "var(--agent-text-primary)" }}>{opt.label}</div>
-                      <div className="text-[11px] mt-0.5" style={{ color: onwardKind === opt.value ? "rgba(229,80,46,0.85)" : "var(--agent-text-muted)" }}>
-                        {opt.helper}
-                      </div>
-                    </button>
-                  ))}
-                </div>
+              <div style={{ ["--lbi-top" as string]: "0px" } as CSSProperties}>
+                <RadioGroup
+                  label="Buyer's related sale"
+                  value={onwardKind}
+                  onValueChange={(v) => setOnwardKind(v as OnwardSale["kind"])}
+                  options={[
+                    { value: "related", label: "Yes, the buyer has a related sale", description: "We'll add it to the chain and can invite their agent." },
+                    { value: "none",    label: "No, first-time buyer or cash buyer", description: "Chain ends below us. Nothing to attach." },
+                    { value: "unknown", label: "Don't know yet", description: "We'll keep a reminder on your chains page to set it up later." },
+                  ]}
+                />
 
-                {onwardKind === "internal" && (
-                  <div className="agent-reveal-in mt-3">
-                    <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
-                      Their agent&apos;s email <span style={{ color: "var(--agent-danger, #C73E3E)" }}>*</span>
-                    </label>
-                    <input
-                      type="email"
-                      value={onwardInternalEmail}
-                      onChange={(e) => setOnwardInternalEmail(e.target.value)}
-                      onBlur={(e) => setOnwardInternalEmail(e.target.value.trim().toLowerCase())}
-                      disabled={isPending}
-                      placeholder="agent@theirsalesprogressor.account"
-                      maxLength={120}
-                      className="w-full glass-input text-sm rounded-lg px-3 py-2"
+                {onwardKind === "related" && (
+                  <div className="agent-reveal-in" style={{ marginTop: 16 }}>
+                    {/* Property — same capture as adding any chain node, so a related
+                        sale is never invited without an address. */}
+                    <section className="pb-5">
+                      <FormSectionHeader icon={<House size={22} />} title="Property" />
+                      <AddressFields
+                        hideHeading
+                        required
+                        streetAddress={onwardStreet}
+                        city={onwardCity}
+                        postcode={onwardPostcode}
+                        onStreetAddressChange={setOnwardStreet}
+                        onCityChange={setOnwardCity}
+                        onPostcodeChange={setOnwardPostcode}
+                      />
+                    </section>
+
+                    {/* Agency */}
+                    <section className="py-5" style={{ borderTop: "0.5px solid var(--agent-border-default)" }}>
+                      <FormSectionHeader icon={<Buildings size={22} />} title="Agency" />
+                      <LabelInput
+                        field="agency"
+                        label="Agency name *"
+                        type="text"
+                        accent={CORAL}
+                        fullWidth
+                        maxLength={100}
+                        value={onwardAgency}
+                        onChange={(e) => setOnwardAgency(e.target.value)}
+                        onBlur={() => { if (onwardAgency.trim()) setOnwardAgency(titleCase(onwardAgency.trim())); }}
+                      />
+                    </section>
+
+                    {/* Agent contact — optional. Supplying an email sends the chain
+                        invite; the address rides along, so if they already have the
+                        file, claim shows "Link my existing sale" (no duplicate). */}
+                    <section className="py-5" style={{ borderTop: "0.5px solid var(--agent-border-default)" }}>
+                      <FormSectionHeader
+                        icon={<User size={22} />}
+                        title="Agent contact"
+                        note="optional"
+                        description="Add their details to invite them to follow the sale."
+                      />
+                      <div className="space-y-4">
+                        <LabelInput
+                          field="agentName"
+                          label="Agent name"
+                          type="text"
+                          accent={CORAL}
+                          fullWidth
+                          maxLength={100}
+                          value={onwardAgentName}
+                          onChange={(e) => setOnwardAgentName(e.target.value)}
+                          onBlur={() => { if (onwardAgentName.trim()) setOnwardAgentName(titleCase(onwardAgentName.trim())); }}
+                        />
+                        <div className="grid grid-cols-2 gap-3">
+                          <LabelInput
+                            field="agentEmail"
+                            label="Agent email"
+                            type="email"
+                            accent={CORAL}
+                            fullWidth
+                            minBoxWidth={120}
+                            value={onwardAgentEmail}
+                            onChange={(e) => setOnwardAgentEmail(e.target.value)}
+                            onBlur={() => { if (onwardAgentEmail.trim()) setOnwardAgentEmail(onwardAgentEmail.trim().toLowerCase()); }}
                           />
+                          <LabelInput
+                            field="agentPhone"
+                            label="Contact number"
+                            type="tel"
+                            accent={CORAL}
+                            fullWidth
+                            minBoxWidth={120}
+                            value={onwardAgentPhone}
+                            onChange={(e) => setOnwardAgentPhone(cleanPhone(e.target.value))}
+                            onBlur={() => { const f = formatUKPhone(onwardAgentPhone); if (f !== onwardAgentPhone) setOnwardAgentPhone(f); }}
+                          />
+                        </div>
+                      </div>
+                    </section>
                   </div>
                 )}
 
-                {onwardKind === "external" && (
-                  <div className="agent-reveal-in mt-3 grid grid-cols-2 gap-3">
-                    <div className="col-span-2">
-                      <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
-                        Agency name <span style={{ color: "var(--agent-danger, #C73E3E)" }}>*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={onwardExternalAgency}
-                        onChange={(e) => setOnwardExternalAgency(e.target.value)}
-                        disabled={isPending}
-                        placeholder="e.g. Hartwell Partners"
-                        maxLength={80}
-                        className="w-full glass-input text-sm rounded-lg px-3 py-2"
-                              />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
-                        Agent name <span style={{ color: "var(--agent-danger, #C73E3E)" }}>*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={onwardExternalAgent}
-                        onChange={(e) => setOnwardExternalAgent(e.target.value)}
-                        onBlur={(e) => setOnwardExternalAgent(titleCase(e.target.value.trim()))}
-                        disabled={isPending}
-                        placeholder="e.g. Sarah Johnson"
-                        maxLength={80}
-                        className="w-full glass-input text-sm rounded-lg px-3 py-2"
-                              />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
-                        Agent email <span style={{ color: "var(--agent-danger, #C73E3E)" }}>*</span>
-                      </label>
-                      <input
-                        type="email"
-                        value={onwardExternalEmail}
-                        onChange={(e) => setOnwardExternalEmail(e.target.value)}
-                        onBlur={(e) => setOnwardExternalEmail(e.target.value.trim().toLowerCase())}
-                        disabled={isPending}
-                        placeholder="sarah@hartwellpartners.co.uk"
-                        maxLength={120}
-                        className="w-full glass-input text-sm rounded-lg px-3 py-2"
-                              />
-                    </div>
+                {onwardKind === "unknown" && (
+                  <div className="agent-reveal-in" style={{ marginTop: 14, borderRadius: 12, border: "0.5px solid var(--agent-border-default)", background: "var(--agent-surface-subtle, rgba(15,23,42,0.03))", padding: "12px 14px" }}>
+                    <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)" }}>
+                      Needs chain setup
+                    </p>
+                    <p style={{ margin: "4px 0 0", fontSize: 12.5, lineHeight: 1.5, color: "var(--agent-text-secondary)" }}>
+                      Find this sale on the Chains page under Needs chain setup until you set up the chain or mark it as No chain.
+                    </p>
                   </div>
                 )}
               </div>
