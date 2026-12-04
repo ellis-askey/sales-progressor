@@ -11,7 +11,7 @@ import { DrawerEmptyState } from "@/components/ui/DrawerEmptyState";
 import { ChainCardExpand, isChainCardExpandable, chainStatusMeta, chainChasedMeta, chainWithdrawalBadges } from "@/components/chain/LinkCard";
 import { ChaseNeighbourDrawer } from "@/components/chase/ChaseNeighbourDrawer";
 import type { NeighbourChaseDirection } from "@/lib/services/neighbour-chase";
-import { saveChainIntelAction, setChainNodeTagsAction, addChainEntryAction, toggleChainStepAction, setChainNodeSolicitorAction, removeChainNodeSolicitorAction, type ChainSolicitorInput } from "@/app/actions/chain-intel";
+import { saveChainIntelAction, setChainNodeTagsAction, setPlaceholderSearchAction, addChainEntryAction, toggleChainStepAction, setChainNodeSolicitorAction, removeChainNodeSolicitorAction, type ChainSolicitorInput } from "@/app/actions/chain-intel";
 import { saveSolicitorsAction } from "@/app/actions/transactions";
 import type { ChainNodeIntelInput } from "@/lib/chain/intel";
 import { ChainActivityCard } from "@/components/chain/ChainActivityCard";
@@ -613,6 +613,13 @@ export function ChainView({
     await fetchChainAndRefresh();
   }
 
+  async function handleSaveSearch(linkId: string, input: { searchStatus?: string | null; searchBrief?: string | null; partyName?: string | null; contactPhone?: string | null; contactEmail?: string | null }) {
+    // Searching-party placeholder details (status / brief / party contact). Same
+    // own-side guard server-side; refetch to show the saved values.
+    await setPlaceholderSearchAction(linkId, input);
+    await fetchChainAndRefresh();
+  }
+
   // One-click "+ Add placeholder": create an empty "looking for a property" node
   // (no property/agency yet) at the given position, then refetch. Details are
   // filled in later via the node's "Add details" / Edit.
@@ -992,6 +999,16 @@ export function ChainView({
       canEditTags: l.canEditIntel ?? false,
       onSaveTags: (l.canEditIntel ?? false) ? (tags: string[]) => handleSaveTags(l.id, tags) : undefined,
       isPlaceholder,
+      // Searching-party fields (used when isPlaceholder). Contact rides the stub's
+      // own fields; onSaveSearch persists status/brief/contact; convert opens the
+      // edit flow to fill in the found property.
+      searchStatus: l.stubSearchStatus ?? null,
+      searchBrief: l.stubSearchBrief ?? null,
+      partyName: l.stubAgentName ?? null,
+      contactPhone: l.stubAgentPhone ?? null,
+      contactEmail: l.stubAgentEmail ?? null,
+      onSaveSearch: (l.canEditIntel ?? false) ? (input) => handleSaveSearch(l.id, input) : undefined,
+      onConvert: canEdit && onOpenAddNode && chain ? () => onOpenAddNode("above", chain.id, l) : undefined,
     };
   });
 

@@ -3420,6 +3420,13 @@ model ChainLink {
   stubAgentName        String?
   stubAgentPhone       String?
   stubNotes            String?
+  // Searching-party placeholder (a "looking for a property" node): where the buyer
+  // is up to in their search, and a light brief of what they're after. nodeTags
+  // carry their proceedability (chain-free / cash / mortgage approved…) and the
+  // ChainLinkEntry log carries the dated search notes; stubAgentName/Phone/Email
+  // double as the party's own contact (who to chase). Null on a normal sale stub.
+  stubSearchStatus     String?
+  stubSearchBrief      String?
   // Internal-only property thumbnail for an unclaimed link, uploaded from the
   // chain drawer by the originator or internal staff. Object path in the private
   // `transaction-documents` bucket (chain-stub-photos/{linkId}.{ext}), signed on

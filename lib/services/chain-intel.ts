@@ -169,6 +169,27 @@ export async function setChainNodeTagsSvc(actor: ChainActor, linkId: string, tag
   return { ok: true, tags: clean };
 }
 
+// Searching-party placeholder details — a "looking for a property" node's search
+// status, brief, and the party's own contact (who to chase). Same strict own-side
+// edit guard as the tags/intel. Contact is stored on the existing stubAgent* fields
+// (no agent to invite on a placeholder, so they carry the buyer's own details).
+export async function setPlaceholderSearchSvc(
+  actor: ChainActor,
+  linkId: string,
+  input: { searchStatus?: string | null; searchBrief?: string | null; partyName?: string | null; contactPhone?: string | null; contactEmail?: string | null },
+): Promise<{ ok: true }> {
+  await requireChainNodeEditSvc(actor, linkId);
+  const trim = (v: string | null | undefined) => (typeof v === "string" ? v.trim() || null : undefined);
+  const data: Record<string, string | null> = {};
+  if (input.searchStatus !== undefined) data.stubSearchStatus = trim(input.searchStatus) ?? null;
+  if (input.searchBrief !== undefined) data.stubSearchBrief = trim(input.searchBrief) ?? null;
+  if (input.partyName !== undefined) data.stubAgentName = trim(input.partyName) ?? null;
+  if (input.contactPhone !== undefined) data.stubAgentPhone = trim(input.contactPhone) ?? null;
+  if (input.contactEmail !== undefined) data.stubAgentEmail = (typeof input.contactEmail === "string" ? input.contactEmail.trim().toLowerCase() || null : null);
+  if (Object.keys(data).length) await prisma.chainLink.update({ where: { id: linkId }, data });
+  return { ok: true };
+}
+
 // B, add a dated chase-log entry (the free-text "spoke to the agent" log). Mirrors to the working
 // file's Activity tab exactly as the native action does.
 export async function addChainEntrySvc(actor: ChainActor, linkId: string, body: string, contextTransactionId?: string, db: TxClient = prisma): Promise<{ id: string; body: string; authorName: string | null; createdAt: string }> {

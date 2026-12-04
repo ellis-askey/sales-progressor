@@ -21,10 +21,12 @@ import { MorphConfirm } from "@/components/chain/LinkCard";
 import type { ChainNodeSolicitors } from "@/lib/services/chains";
 import { ChainStepTicks } from "@/components/chain/ChainStepTicks";
 import { chainStepsPercent } from "@/lib/chain/check-in-steps";
-import { User, Phone, EnvelopeSimple, Briefcase, PencilSimple, Plus, Tag } from "@phosphor-icons/react";
+import { User, Phone, EnvelopeSimple, Briefcase, PencilSimple, Plus, Tag, MagnifyingGlass, Check, ArrowRight } from "@phosphor-icons/react";
 import { useAiEnabled } from "@/components/ai/AiEnabledProvider";
 import { SolicitorPicker, type SolicitorSelection } from "@/components/solicitors/SolicitorPicker";
 import { TagInput } from "@/components/ui/TagInput";
+import { ContactAvatar } from "@/components/ui/Avatar";
+import { Button } from "@/components/arc/button/button";
 
 // The primary call-to-action for a row, mirroring the Timeline's status-driven
 // buttons. `kind` tells the panel which handler to call: "invite" → onInvite
@@ -90,8 +92,18 @@ export type ChainMapPanelItem = {
   canEditTags: boolean;
   onSaveTags?: (tags: string[]) => void | Promise<void>;
   // A "looking for a property" placeholder node — created with no address yet.
-  // Rendered with a friendly label + "Add details" CTA rather than a blank card.
+  // Rendered as a SEARCHING PARTY (distinct card), not a blank property.
   isPlaceholder: boolean;
+  // Searching-party fields (used when isPlaceholder). Contact lives on the stub's
+  // own fields (no agent to invite on a placeholder). onSaveSearch persists them.
+  searchStatus: string | null;
+  searchBrief: string | null;
+  partyName: string | null;
+  contactPhone: string | null;
+  contactEmail: string | null;
+  onSaveSearch?: (input: { searchStatus?: string | null; searchBrief?: string | null; partyName?: string | null; contactPhone?: string | null; contactEmail?: string | null }) => void | Promise<void>;
+  // Convert a placeholder into a real property node (open the add/edit flow).
+  onConvert?: () => void;
 };
 
 // ── Solicitors row (info-only neighbour-solicitor notes) ─────────────────────
@@ -535,6 +547,139 @@ function PanelRow({
   );
 }
 
+// ── Searching-party placeholder card ────────────────────────────────────────
+// A "looking for a property" node is a buyer who is SEARCHING, not a property, so
+// it renders distinctly: a search identity, a search-status track (not property
+// milestones), proceedability tags, a light brief, who to chase, and one action to
+// convert it into a real property node when they find somewhere.
+const PLACEHOLDER_STATUSES = ["Not yet looking", "Actively looking", "Viewing · offers out", "Found a property"];
+const PH_CHIP: CSSProperties = { display: "inline-flex", alignItems: "center", minHeight: 28, boxSizing: "border-box", padding: "0 12px", borderRadius: 999, border: "1px solid var(--agent-border-default)", background: "var(--agent-hover-shade)", color: "var(--agent-text-primary)", fontSize: 13, whiteSpace: "nowrap" };
+const PH_ADDLINK: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5, fontWeight: 600, color: "var(--agent-coral-deep)", background: "none", border: "none", cursor: "pointer", padding: 0 };
+const PH_LABEL: CSSProperties = { fontSize: 10.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--agent-text-muted)" };
+
+function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
+  item: ChainMapPanelItem;
+  selected: boolean;
+  onSelect: (id: string) => void;
+  actions: ChainMapActions;
+  innerRef?: Ref<HTMLDivElement>;
+}) {
+  const canEdit = item.canEditTags;
+  const accent = "var(--agent-info)";
+  const [tagEditing, setTagEditing] = useState(false);
+  const [tagDraft, setTagDraft] = useState<string[]>(item.nodeTags);
+  const [tagSaving, setTagSaving] = useState(false);
+  const tagsDirty = tagDraft.join("|") !== item.nodeTags.join("|");
+  function openTags() { setTagDraft(item.nodeTags); setTagEditing(true); }
+  function closeTags() { setTagDraft(item.nodeTags); setTagEditing(false); }
+  async function saveTags() { if (!item.onSaveTags || tagSaving) return; setTagSaving(true); try { await item.onSaveTags(tagDraft); setTagEditing(false); } finally { setTagSaving(false); } }
+  const [editingBrief, setEditingBrief] = useState(false);
+  const [briefDraft, setBriefDraft] = useState(item.searchBrief ?? "");
+  const hasStatus = !!item.searchStatus && PLACEHOLDER_STATUSES.includes(item.searchStatus);
+  const statusIdx = hasStatus ? PLACEHOLDER_STATUSES.indexOf(item.searchStatus!) : -1;
+  const title = item.partyName || "Looking for a property";
+
+  return (
+    <div ref={innerRef} className={`cmp-rowwrap${selected ? " on" : ""}`} onClick={() => onSelect(item.id)}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 11, padding: "14px 12px 10px" }}>
+        <span style={{ flexShrink: 0, marginTop: 2, color: "var(--agent-text-secondary)" }}><MagnifyingGlass size={22} weight="bold" /></span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <span style={{ fontSize: 14.5, fontWeight: 700, color: "var(--agent-text-primary)", lineHeight: 1.25 }}>{title}</span>
+          <div style={{ fontSize: 11.5, color: "var(--agent-text-muted)", marginTop: 2 }}>{item.line2 || "Looking for a property"}</div>
+        </div>
+        <RowMenu item={item} actions={actions} />
+      </div>
+
+      {/* Search-status track */}
+      <div style={{ padding: "0 14px 12px" }}>
+        <div style={{ display: "flex", alignItems: "flex-start" }}>
+          {PLACEHOLDER_STATUSES.map((s, i) => {
+            const done = hasStatus && i < statusIdx;
+            const now = hasStatus && i === statusIdx;
+            return (
+              <div key={s} style={{ display: "flex", alignItems: "center", flex: i < PLACEHOLDER_STATUSES.length - 1 ? 1 : "0 0 auto", minWidth: 0 }}>
+                <button type="button" disabled={!canEdit} onClick={(e) => { e.stopPropagation(); item.onSaveSearch?.({ searchStatus: s }); }} title={s}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5, background: "none", border: "none", cursor: canEdit ? "pointer" : "default", padding: 0, flexShrink: 0, width: 78 }}>
+                  <span style={{ width: 20, height: 20, borderRadius: "50%", display: "grid", placeItems: "center", color: "#fff", background: done ? accent : "var(--agent-surface)", border: now ? `2px solid ${accent}` : done ? "none" : "1.5px solid var(--agent-border-default)", boxShadow: now ? `0 0 0 3px color-mix(in srgb, ${accent} 16%, transparent)` : "none" }}>
+                    {done ? <Check size={11} weight="bold" /> : now ? <span style={{ width: 6, height: 6, borderRadius: "50%", background: accent }} /> : null}
+                  </span>
+                  <span style={{ fontSize: 9.5, fontWeight: now ? 700 : 500, color: now ? accent : done ? "var(--agent-text-secondary)" : "var(--agent-text-muted)", textAlign: "center", lineHeight: 1.2 }}>{s}</span>
+                </button>
+                {i < PLACEHOLDER_STATUSES.length - 1 && <span style={{ flex: 1, height: 2, borderRadius: 2, background: hasStatus && i < statusIdx ? accent : "var(--agent-border-subtle)", margin: "0 -4px", marginBottom: 20 }} />}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div style={{ height: 1, background: "var(--agent-border-subtle)", margin: "0 12px" }} />
+
+      {/* Tags */}
+      <div style={{ padding: "12px 12px 2px" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+          <span style={PH_LABEL}>How they&rsquo;re placed</span>
+          {canEdit && !tagEditing && <button type="button" style={PH_ADDLINK} onClick={(e) => { e.stopPropagation(); openTags(); }}><Plus size={11} weight="bold" /> Add tag</button>}
+        </div>
+        {!tagEditing && item.nodeTags.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{item.nodeTags.map((t) => <span key={t} style={PH_CHIP}>{t}</span>)}</div>
+        )}
+        {canEdit && item.onSaveTags && (
+          <div style={{ display: "grid", gridTemplateRows: tagEditing ? "1fr" : "0fr", transition: "grid-template-rows .32s cubic-bezier(.22,1,.36,1)" }}>
+            <div style={{ overflow: "hidden", minHeight: 0, opacity: tagEditing ? 1 : 0, transition: "opacity .22s ease" }}>
+              <div style={{ display: "flex", gap: 10, alignItems: "center", paddingBottom: 6 }} onClick={(e) => e.stopPropagation()}>
+                <div style={{ flex: 1, minWidth: 0 }}><TagInput value={tagDraft} onValueChange={setTagDraft} placeholder="Add a tag (chain-free, cash buyer…)" /></div>
+                <MorphConfirm mode={tagsDirty ? "save" : "cancel"} onSave={saveTags} onCancel={closeTags} busy={tagSaving} />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Brief */}
+      <div style={{ padding: "12px 12px 2px" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+          <span style={PH_LABEL}>What they&rsquo;re after</span>
+          {canEdit && !editingBrief && item.searchBrief && <button type="button" aria-label="Edit" onClick={(e) => { e.stopPropagation(); setBriefDraft(item.searchBrief ?? ""); setEditingBrief(true); }} style={{ border: "none", background: "transparent", color: "var(--agent-text-muted)", cursor: "pointer", display: "grid", placeItems: "center" }}><PencilSimple size={13} /></button>}
+        </div>
+        {editingBrief ? (
+          <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }} onClick={(e) => e.stopPropagation()}>
+            <textarea autoFocus value={briefDraft} onChange={(e) => setBriefDraft(e.target.value)} placeholder="Area · budget · type · timeline" style={{ flex: 1, minHeight: 48, resize: "vertical", borderRadius: 10, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated)", padding: "8px 10px", fontSize: 12.5, color: "var(--agent-text-primary)", fontFamily: "inherit", lineHeight: 1.45, outline: "none" }} />
+            <Button variant="primary" size="sm" onClick={() => { item.onSaveSearch?.({ searchBrief: briefDraft }); setEditingBrief(false); }}>Save</Button>
+          </div>
+        ) : item.searchBrief ? (
+          <p style={{ margin: 0, fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>{item.searchBrief}</p>
+        ) : (
+          canEdit && <button type="button" style={PH_ADDLINK} onClick={(e) => { e.stopPropagation(); setEditingBrief(true); }}><Plus size={11} weight="bold" /> Add what they&rsquo;re after</button>
+        )}
+      </div>
+
+      {/* Who to chase */}
+      {(item.partyName || item.contactPhone || item.contactEmail) && (
+        <div style={{ padding: "12px 12px 2px" }}>
+          <span style={PH_LABEL}>Who to chase</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
+            <ContactAvatar contact={{ name: item.partyName || "Buyer", roleType: "purchaser" }} size={30} sideTint="purchaser" />
+            <div style={{ minWidth: 0 }}>
+              {item.partyName && <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)" }}>{item.partyName}</div>}
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                {item.contactPhone && <a href={`tel:${item.contactPhone.replace(/[^\d+]/g, "")}`} onClick={(e) => e.stopPropagation()} style={{ fontSize: 12, color: "var(--agent-text-secondary)", textDecoration: "none", fontVariantNumeric: "tabular-nums" }}>{item.contactPhone}</a>}
+                {item.contactEmail && <span style={{ fontSize: 12, color: "var(--agent-text-secondary)" }}>{item.contactEmail}</span>}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Convert */}
+      {item.onConvert && (
+        <div style={{ display: "flex", justifyContent: "flex-end", padding: "14px 12px" }} onClick={(e) => e.stopPropagation()}>
+          <Button variant="primary" size="sm" onClick={item.onConvert}>They&rsquo;ve found a property <ArrowRight size={13} weight="bold" /></Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ChainMapPanel({
   items,
   selectedId,
@@ -592,15 +737,25 @@ export function ChainMapPanel({
             </TreeRow>
           )}
           <TreeRow depth={it.depth} railCap={it.branchTop && it.depth > 0 ? "top" : undefined}>
-            <PanelRow
-              item={it}
-              selected={it.id === selectedId}
-              innerRef={it.id === selectedId ? selRef : undefined}
-              busyInviteId={busyInviteId}
-              onSelect={onSelect}
-              onInvite={onInvite}
-              actions={actions}
-            />
+            {it.isPlaceholder ? (
+              <PlaceholderRow
+                item={it}
+                selected={it.id === selectedId}
+                innerRef={it.id === selectedId ? selRef : undefined}
+                onSelect={onSelect}
+                actions={actions}
+              />
+            ) : (
+              <PanelRow
+                item={it}
+                selected={it.id === selectedId}
+                innerRef={it.id === selectedId ? selRef : undefined}
+                busyInviteId={busyInviteId}
+                onSelect={onSelect}
+                onInvite={onInvite}
+                actions={actions}
+              />
+            )}
           </TreeRow>
         </Fragment>
       ))}

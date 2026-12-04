@@ -14,6 +14,7 @@ import {
   type ChainSolicitorInput,
   saveChainIntelSvc,
   setChainNodeTagsSvc,
+  setPlaceholderSearchSvc,
   addChainEntrySvc,
   toggleChainStepSvc,
   setChainExchangeReadySvc,
@@ -42,6 +43,13 @@ export async function saveChainIntelAction(linkId: string, input: ChainNodeIntel
 
 export async function setChainNodeTagsAction(linkId: string, tags: string[]): Promise<{ ok: true; tags: string[] }> {
   return setChainNodeTagsSvc(await actor(), linkId, tags);
+}
+
+export async function setPlaceholderSearchAction(
+  linkId: string,
+  input: { searchStatus?: string | null; searchBrief?: string | null; partyName?: string | null; contactPhone?: string | null; contactEmail?: string | null },
+): Promise<{ ok: true }> {
+  return setPlaceholderSearchSvc(await actor(), linkId, input);
 }
 
 export async function addChainEntryAction(linkId: string, body: string, contextTransactionId?: string): Promise<{ id: string; body: string; authorName: string | null; createdAt: string }> {

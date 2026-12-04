@@ -163,6 +163,10 @@ export type ChainLinkV2 = {
   stubAgentName: string | null;
   stubAgentPhone: string | null;
   stubNotes: string | null;
+  // Searching-party placeholder (own-side, same gate as the contact fields): where
+  // the buyer is up to in their search, and a light brief of what they're after.
+  stubSearchStatus?: string | null;
+  stubSearchBrief?: string | null;
   // Signed URL (1h) for this link's property photo, resolved at query time: the
   // claimed transaction's photo when claimed, else the internal stub photo set on
   // an unclaimed link. Null → the card shows the house placeholder. Optional so
@@ -395,6 +399,8 @@ const LINK_V2_SELECT = {
   stubAgentName: true,
   stubAgentPhone: true,
   stubNotes: true,
+  stubSearchStatus: true,
+  stubSearchBrief: true,
   stubPhotoStoragePath: true,
   shareToken: true,
   inviteStatus: true,
@@ -953,6 +959,8 @@ export async function getChainV2(
         stubAgentName,
         stubAgentPhone,
         stubNotes,
+        stubSearchStatus,
+        stubSearchBrief,
         transaction: rawTx,
         createdBy: rawCreatedBy,
         ...linkRest
@@ -1049,8 +1057,8 @@ export async function getChainV2(
       // here; stripping it for an editor (e.g. an outsourced progressor who can edit
       // but isn't in the stricter view-intel set) made "Save" wipe the real email.
       const stubPrivate = (intelVisible || canEditStub)
-        ? { stubAgentEmail, stubAgentName, stubAgentPhone, stubNotes }
-        : { stubAgentEmail: null, stubAgentName: null, stubAgentPhone: null, stubNotes: null };
+        ? { stubAgentEmail, stubAgentName, stubAgentPhone, stubNotes, stubSearchStatus, stubSearchBrief }
+        : { stubAgentEmail: null, stubAgentName: null, stubAgentPhone: null, stubNotes: null, stubSearchStatus: null, stubSearchBrief: null };
       // Own-side gate for price / onward / stuck-step: the SAME rule as intel, so
       // the whole owning agency (creator, assigned neg, director) + internal staff
       // see them; another agency never does. Legacy callers without viewer context
