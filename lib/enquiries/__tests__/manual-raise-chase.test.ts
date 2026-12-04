@@ -16,7 +16,7 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 jest.mock("@/lib/email", () => ({ sendChainEmail: jest.fn() }));
-jest.mock("@/lib/services/solicitor-cc", () => ({ solicitorCcForAgency: jest.fn() }));
+jest.mock("@/lib/services/solicitor-cc", () => ({ solicitorCcForAgency: jest.fn(), resolveSolicitorContactForAgency: jest.fn() }));
 jest.mock("@/lib/email/agency-sender", () => ({
   resolveAgencySenderForTransaction: jest.fn().mockResolvedValue({ from: "A <a@x>", replyTo: "a@x" }),
 }));

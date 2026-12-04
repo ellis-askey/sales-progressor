@@ -21,7 +21,7 @@ import { prisma } from "@/lib/prisma";
 import { loadBusinessChaseGate, businessChaseAllows } from "@/lib/services/progressor-chase-prefs";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { sendChainEmail, buildOutboundMessageId } from "@/lib/email";
-import { solicitorCcForAgency } from "@/lib/services/solicitor-cc";
+import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { resolveAgentSignatureForFile } from "@/lib/email/agent-signature-for-file";
 import { resolveClientSignoff } from "@/lib/email/client-signoff";
@@ -222,7 +222,8 @@ export async function runEnquiryChaseCron(now: Date): Promise<{
     }
 
     const solicitorContact = seller ? tx.vendorSolicitorContact : tx.purchaserSolicitorContact;
-    const email = solicitorContact?.email;
+    const effSol = await resolveSolicitorContactForAgency(solicitorContact, tx.agencyId);
+    const email = effSol?.email ?? solicitorContact?.email;
     const pausedFlag = seller ? tx.vendorSolicitorEmailsPaused : tx.purchaserSolicitorEmailsPaused;
     const pausedUntil = seller ? tx.vendorSolicitorEmailsPausedUntil : tx.purchaserSolicitorEmailsPausedUntil;
     const paused = pausedFlag || (pausedUntil != null && pausedUntil > new Date());
@@ -251,7 +252,7 @@ export async function runEnquiryChaseCron(now: Date): Promise<{
     const clientNames = tx.contacts
       .filter((c) => c.roleType === (seller ? "vendor" : "purchaser") && isActiveRoundContact(c, tx.activeBuyerRoundId))
       .map((c) => c.name);
-    const handlerName = solicitorContact?.name ?? undefined;
+    const handlerName = effSol?.name ?? solicitorContact?.name ?? undefined;
     // Self-managed → the agent's own signature; outsourced (internal owner) →
     // the standardised in-house block (bold name, agency, phone), matching
     // manual internal sends. Never "The Sales Progressor" — we're white label.
@@ -299,7 +300,7 @@ export async function runEnquiryChaseCron(now: Date): Promise<{
       `enq-${tx.id}-${seller ? "v" : "p"}-${now.getTime()}`,
     );
     try {
-      await sendChainEmail({ to: email, cc: await solicitorCcForAgency(solicitorContact, tx.agencyId), subject: finalSubject, text: finalText, html: finalHtml, from, replyTo, messageId: outboundMessageId });
+      await sendChainEmail({ to: email, cc: effSol?.secondaryEmail ? [effSol.secondaryEmail] : undefined, subject: finalSubject, text: finalText, html: finalHtml, from, replyTo, messageId: outboundMessageId });
       await prisma.enquiryTracker.update({
         where: { id: t.id },
         data: { lastChasedAt: now, lastTouchAt: null, chaseCount: { increment: 1 } },

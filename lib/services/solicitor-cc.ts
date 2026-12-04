@@ -123,9 +123,10 @@ export async function setAgencySolicitorCc(
 // so a progression business editing on an agency's behalf writes that agency's
 // row — same ownership rule as the CC override and the send paths.
 
-// phone is optional so send paths (which select only id/name/email/secondaryEmail)
-// can resolve too — they don't need phone, and a missing phone reads as null.
-export type HandlerDetailInput = { id: string; name: string; phone?: string | null; email: string | null; secondaryEmail: string | null };
+// name/phone/email are optional so any send/display select can resolve — some
+// selects omit phone (sends) or name (the confirmation digest, which greets by
+// firm). A missing field reads as null; the effective name defaults to "".
+export type HandlerDetailInput = { id: string; name?: string | null; phone?: string | null; email?: string | null; secondaryEmail: string | null };
 export type ResolvedSolicitorContact = { id: string; name: string; phone: string | null; email: string | null; secondaryEmail: string | null };
 
 function trimOrNull(v: string | null | undefined): string | null {
@@ -152,7 +153,7 @@ export async function resolveSolicitorContactForAgency(
 ): Promise<ResolvedSolicitorContact | null> {
   if (!handler) return null;
   const secondaryEmail = await resolveSolicitorCc(handler, agencyId);
-  const base: ResolvedSolicitorContact = { id: handler.id, name: handler.name, phone: trimOrNull(handler.phone), email: trimOrNull(handler.email), secondaryEmail };
+  const base: ResolvedSolicitorContact = { id: handler.id, name: handler.name ?? "", phone: trimOrNull(handler.phone), email: trimOrNull(handler.email), secondaryEmail };
   if (!agencyId) return base;
   try {
     const o = await prisma.solicitorContactAgencyOverride.findUnique({
@@ -162,7 +163,7 @@ export async function resolveSolicitorContactForAgency(
     if (!o) return base;
     return {
       id: handler.id,
-      name: trimOrNull(o.name) ?? handler.name,
+      name: trimOrNull(o.name) ?? handler.name ?? "",
       phone: trimOrNull(o.phone) ?? trimOrNull(handler.phone),
       email: trimOrNull(o.email) ?? trimOrNull(handler.email),
       secondaryEmail,
@@ -200,7 +201,7 @@ export async function resolveSolicitorContactsForAgency(
     const cc = clean(h.secondaryEmail) ?? clean(o?.secondaryEmail);
     out.set(h.id, {
       id: h.id,
-      name: trimOrNull(o?.name) ?? h.name,
+      name: trimOrNull(o?.name) ?? h.name ?? "",
       phone: trimOrNull(o?.phone) ?? trimOrNull(h.phone),
       email: trimOrNull(o?.email) ?? trimOrNull(h.email),
       secondaryEmail: cc,

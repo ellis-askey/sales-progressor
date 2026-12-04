@@ -13,7 +13,7 @@
 import { prisma } from "@/lib/prisma";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { sendChainEmail } from "@/lib/email";
-import { solicitorCcForAgency } from "@/lib/services/solicitor-cc";
+import { solicitorCcForAgency, resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { resolveAgentSignatureForFile } from "@/lib/email/agent-signature-for-file";
@@ -117,7 +117,8 @@ export type ManualRaiseChaseDraft =
 export async function loadManualRaiseChaseDraft(transactionId: string): Promise<ManualRaiseChaseDraft> {
   const a = await assemble(transactionId);
   if (!a) return { ok: false, reason: "not_found" };
-  const email = a.tx.purchaserSolicitorContact?.email;
+  const eff = await resolveSolicitorContactForAgency(a.tx.purchaserSolicitorContact, a.tx.agencyId);
+  const email = eff?.email ?? a.tx.purchaserSolicitorContact?.email;
   if (!email) return { ok: false, reason: "no_solicitor_email" };
 
   const [cc, chase] = await Promise.all([
@@ -130,7 +131,7 @@ export async function loadManualRaiseChaseDraft(transactionId: string): Promise<
 
   return {
     ok: true,
-    recipientName: a.tx.purchaserSolicitorContact?.name ?? null,
+    recipientName: eff?.name ?? a.tx.purchaserSolicitorContact?.name ?? null,
     recipientEmail: email,
     firmName: a.tx.purchaserSolicitorFirm?.name ?? null,
     cc: cc ?? [],
@@ -156,7 +157,8 @@ export async function sendManualRaiseChase(
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const a = await assemble(transactionId);
   if (!a) return { ok: false, reason: "not_found" };
-  const email = a.tx.purchaserSolicitorContact?.email;
+  const eff = await resolveSolicitorContactForAgency(a.tx.purchaserSolicitorContact, a.tx.agencyId);
+  const email = eff?.email ?? a.tx.purchaserSolicitorContact?.email;
   if (!email) return { ok: false, reason: "no_solicitor_email" };
 
   const { from, replyTo } = await resolveAgencySenderForTransaction(transactionId, { persona: "personal" });

@@ -4,7 +4,7 @@ import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { solRowIsStale } from "@/lib/chase/solicitor-round";
 import { isExchangeDayActive } from "@/lib/services/exchange-day";
 import { sendChainEmail, buildOutboundMessageId } from "@/lib/email";
-import { solicitorCcForAgency } from "@/lib/services/solicitor-cc";
+import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { resolveAgentSignatureForFile } from "@/lib/email/agent-signature-for-file";
 import { resolveClientSignoff } from "@/lib/email/client-signoff";
@@ -448,7 +448,8 @@ async function sendDigestForGroup(group: DueGroup, now: Date): Promise<boolean> 
 
   const side = group.side;
   const solicitorContact = side === "vendor" ? tx.vendorSolicitorContact : tx.purchaserSolicitorContact;
-  const email = solicitorContact?.email;
+  const effSol = await resolveSolicitorContactForAgency(solicitorContact, tx.agencyId);
+  const email = effSol?.email ?? solicitorContact?.email;
   if (!email) return false;
 
   const firmName = side === "vendor" ? tx.vendorSolicitorFirm?.name ?? null : tx.purchaserSolicitorFirm?.name ?? null;
@@ -583,7 +584,7 @@ async function sendDigestForGroup(group: DueGroup, now: Date): Promise<boolean> 
     });
   }
 
-  await sendChainEmail({ to: email, cc: await solicitorCcForAgency(solicitorContact, tx.agencyId), subject: finalSubject, text: finalText, html: finalHtml, from, replyTo, messageId: outboundMessageId });
+  await sendChainEmail({ to: email, cc: effSol?.secondaryEmail ? [effSol.secondaryEmail] : undefined, subject: finalSubject, text: finalText, html: finalHtml, from, replyTo, messageId: outboundMessageId });
 
   // Effectiveness log for the Chasing hub — one ChaseSend per digest send,
   // stamped opened/responded when the solicitor uses their /s/ link (opens via

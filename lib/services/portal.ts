@@ -6,7 +6,7 @@ import { preheader } from "@/lib/email/preheader";
 import { extractPostcode } from "@/lib/services/property-intel";
 import { sendEmail, isSuppressed } from "@/lib/email";
 import { resolveFileBucketByTransaction } from "@/lib/email/bucket-toggles";
-import { resolveSolicitorCc } from "@/lib/services/solicitor-cc";
+import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { sendAgentEmail } from "@/lib/email/agent-log";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { clientFacingIdentity, whatsappLink } from "@/lib/progression/identity";
@@ -788,14 +788,15 @@ export async function getPortalTeam(
     // Email-your-conveyancer mailto. Only built when the solicitor's email is on
     // file; otherwise the card shows the firm name alone.
     const solicitorContact = side === "vendor" ? tx.vendorSolicitorContact : tx.purchaserSolicitorContact;
-    const solicitorEmail = solicitorContact?.email?.trim() || null;
+    const effSol = await resolveSolicitorContactForAgency(solicitorContact, tx.agencyId);
+    const solicitorEmail = effSol?.email?.trim() || solicitorContact?.email?.trim() || null;
     let solicitorMailto: string | null = null;
     if (solicitorEmail) {
       // CC whoever manages the file so solicitor replies reach them — the assigned
       // progressor (2+-progressor agency) or the agency's verified sender — plus the
       // solicitor's assistant when on file. No clean managing address → no agency CC,
       // rather than surfacing our platform updates@ or an unverified raw business email.
-      const assistant = await resolveSolicitorCc(solicitorContact, tx.agencyId);
+      const assistant = effSol?.secondaryEmail ?? null;
       const ccList = [managingEmail, assistant].filter((e): e is string => !!e);
       const dealWord = side === "purchaser" ? "Purchase" : "Sale";
       const names = tx.contacts

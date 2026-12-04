@@ -13,7 +13,7 @@
 import { prisma } from "@/lib/prisma";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { sendChainEmail } from "@/lib/email";
-import { solicitorCcForAgency } from "@/lib/services/solicitor-cc";
+import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { resolveAgentSignatureForFile } from "@/lib/email/agent-signature-for-file";
@@ -268,7 +268,8 @@ export async function runRaiseChaseCron(now: Date): Promise<{
           }
         }
       } else {
-        const email = tx.purchaserSolicitorContact?.email;
+        const eff = await resolveSolicitorContactForAgency(tx.purchaserSolicitorContact, tx.agencyId);
+        const email = eff?.email ?? tx.purchaserSolicitorContact?.email;
         const psPaused = tx.purchaserSolicitorEmailsPaused || (tx.purchaserSolicitorEmailsPausedUntil != null && tx.purchaserSolicitorEmailsPausedUntil > new Date());
         if (email && !psPaused) {
           const token = signSolicitorToken(tx.id, "purchaser");
@@ -277,7 +278,7 @@ export async function runRaiseChaseCron(now: Date): Promise<{
             address: tx.propertyAddress,
             clientNames,
             sellerFirmName: tx.vendorSolicitorFirm?.name ?? undefined,
-            recipientFirstName: tx.purchaserSolicitorContact?.name ? firstNameOf(tx.purchaserSolicitorContact.name) : undefined,
+            recipientFirstName: eff?.name ? firstNameOf(eff.name) : undefined,
             senderName,
             agencyName,
             provideUpdateUrl: `${baseUrl()}/s/${token}`,
@@ -288,7 +289,7 @@ export async function runRaiseChaseCron(now: Date): Promise<{
           const outSubject = override?.subjectOverride ?? mail.subject;
           const outText = editedBody ?? mail.text;
           const outHtml = editedBody ? wrapEditedBody(editedBody) : mail.html;
-          await sendChainEmail({ to: email, cc: await solicitorCcForAgency(tx.purchaserSolicitorContact, tx.agencyId), subject: outSubject, text: outText, html: outHtml, from, replyTo });
+          await sendChainEmail({ to: email, cc: eff?.secondaryEmail ? [eff.secondaryEmail] : undefined, subject: outSubject, text: outText, html: outHtml, from, replyTo });
           await logChaseSend({ transactionId: tx.id, kind: "raise", recipient: "buyer_solicitor", recipientName: tx.purchaserSolicitorFirm?.name ?? null }).catch(() => {});
           await logEnquiryChaseComm({
             transactionId: tx.id,
