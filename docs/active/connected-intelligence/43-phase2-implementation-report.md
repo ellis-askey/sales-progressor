@@ -378,3 +378,99 @@ is a behaviour-preserving extraction of its own private gate into the shared eva
   file-owner push fired (prod) / was held (staging) — matching get_sale_tasks escalatedBy/escalatedAt.
 - [ ] **Automation pauses (UI):** set a solicitor pause-until and a contact chases-paused-until in the
   future; confirm get_automation_state reports them effective-paused while chasing is otherwise active.
+
+---
+
+## Acceptance A — continuation findings (classification + resolution, local, unpushed)
+
+The native Acceptance A continuation (against staging `4f0c7ef1`) confirmed the discovery/read-back
+remediation works. It raised further findings, investigated below and verified read-only against the
+staging fixtures. **No staging data was mutated; no fixture reset.**
+
+### F1 — independent DB verification (read-only, 11/11 passed)
+
+14 Vendor Lane (`cmsz055e7007y3gwu6in3paz3`), actor Emily Chen, window ~16:16–16:20 UTC:
+manual task `cmx92ekfv0017dkvxw4vrd4vs` assigned → Playwright Baseline then reassigned → Emily (audit
+shows both legs); file + vendor + purchaser + contact pauses all resumed (flags false), with
+`pausedAt`/`pausedById` **retained** as the historical trail (intended); **VM7 client lane held to
+2026-12-07** (reason "Next chase moved by Emily Chen"); no external delivery (0 sent), no cross-tenant
+writes, no milestone completed in the window.
+
+### F2 — pause attribution + file-master scope → INTENDED CANONICAL + presentation gap (resolved)
+
+`pausedAt`/`pausedById` are stamped by the SAME canonical setters on BOTH a **file** pause and a
+**party** pause (`chase-automation.ts`), and are deliberately left in place on resume — so they are
+"the last automation pause operation of any kind (file or party)", a historical trail, **not** a
+file-wide-only field. This is canonical (the UI uses the same setters). **Resolution (MCP presentation
+only):** `get_automation_state` moves them out of `file:` into a top-level `lastAutomationPause { at,
+by, note }` that states exactly this; `file:` now carries just `clientEmailsPaused` + `enquiryChasePaused`.
+
+**File-master scope, verified against the crons (not assumed):** `clientEmailsPaused` gates **client**
+chasing (`client-chase-cron.ts`), **solicitor** chasing (`solicitor-confirm/chase.ts` — "off = no
+chasing at all, clients OR solicitors") and the **enquiry raise** loop (`raise-chase.ts`). **Broker**
+pause flags are read by **no** chase cron, so the master does not gate them. **Resolution:**
+`get_automation_state.parties` now lists only the four master-gated, MCP-pausable audiences (vendor,
+purchaser, vendor/purchaser solicitor); the broker audiences were removed rather than assert an
+unverified effective state, and `coverage` documents the exact scope.
+
+### F3 — enquiry lane hold refusal → INTENDED CANONICAL + presentation/discovery gap (resolved)
+
+9 Enquiry Court (`cmsz053vw006c3gwudijyxk86`): `hold_lane` enquiry/raise/PM20 → "This chase has already
+finished." **Verified correct:** the raise lane is anchored to **PM14** (`rescheduleChaseThread` ignores
+the passed `milestoneCode` for the enquiry lane), and PM14 is **complete** on that sale (completedAt
+2026-07-29) — enquiries have been raised, so the raise chase genuinely finished. The tracker is still
+open (`currentlyWith: buyer_solicitor`), so a **reply**-scope hold would have been valid. Validation is
+correct and unchanged. **Resolutions (MCP presentation/discovery only):** `milestoneCode` is now required
+only for the client/solicitor lanes and is documented as **not used** by the enquiry lane (raise is
+PM14-anchored; reply targets the reply-loop); the terse refusal is mapped to a lane-aware, actionable
+message (e.g. for raise: "anchored to PM14 … PM14 is complete, enquiries raised, no raise lane to hold").
+
+### F4 — manual-chase activity presentation → presentation gap (resolved)
+
+A manually-recorded chase (`recordManualChase`, shared with the UI) writes an outbound row bound to a
+chaseTask with the fixed marker and no delivery stamps. `get_sale_activity` now detects that exact shape
+and emits `provenance:"manual_chase_record"` with **no `delivery` object** and a summary that says no
+email was sent and the channel is not recorded — so it never reads as a sent/delivered email, and no
+channel is inferred without evidence. The previously-accepted canonical recording and work-queue
+calculation are unchanged; `get_work_queue` exposes `lastClientContactDays` as deployed.
+
+### F5 — task-management
+
+- **Assign wording** (defect, fixed): `manage_task assign` returned "Reassigned the task."; it now
+  returns "Assigned the task." for `assign` and "Reassigned the task." for `reassign`.
+- **Unassign** (product limitation, documented): there is **no** canonical UI capability to unassign a
+  single ManualTask back to nobody — `assignedToId` is cleared only by agency user-removal cleanup
+  (`progression-clients.ts`) and defaults to unassigned on create. MCP therefore has no unassign op by
+  design; not a parity gap. Could be added later if the founder wants explicit per-task unassign.
+- **Release-lane-hold** (partial parity, documented): the **client** lane already has an explicit release
+  — `wake` (clears the reminder snooze), matching the UI's `wakeUpReminderLog`. Solicitor and enquiry
+  lane holds **auto-resume** canonically (solicitor gives a date / enquiry flips / pack arrives); neither
+  the UI nor MCP has a dedicated manual "release" for them beyond rescheduling. Proposed (not built, out
+  of scope): an optional `release_lane` action reusing `rescheduleChaseThread` with a clear, if explicit
+  cross-lane release is wanted.
+
+### F6 — existing staging fixtures (read-only discovery)
+
+- **Solicitor lane holds:** 18 Oakfield Road, Surbiton (`cmpehuzpa005t2ebfz4hexr6b`) — active
+  SolicitorChaseState rows (vendor VM9/VM10/VM12/VM13/VM15/VM16/VM17, purchaser PM7).
+- **Open enquiry (reply lane):** 9 Enquiry Court (`cmsz053vw006c3gwudijyxk86`, with=buyer_solicitor),
+  plus Flat 2 Royal York Crescent, 3 Cutover Lane, 40 Maple Mews, and others.
+- **Open (blocking) checkpoint:** 63 Coldharbour Road (`cmpxsczkh00tzxcezz4gelb1r`, "Probate granted").
+
+### Classification summary
+
+| Finding | Classification | Action |
+|---|---|---|
+| F1 | Verification | 11/11 read-only checks passed |
+| F2 pause attribution | Intended canonical + presentation gap | `lastAutomationPause` trail; `file:` trimmed |
+| F2 file-master scope | Intended canonical | parties = 4 gated audiences; broker removed; scope documented |
+| F3 enquiry hold refusal | Intended canonical + presentation/discovery gap | milestoneCode optional for enquiry; lane-aware refusals; schema clarified |
+| F4 manual-chase presentation | Presentation gap | `provenance:"manual_chase_record"`, no delivery |
+| F5 assign wording | MCP defect | "Assigned"/"Reassigned" by action |
+| F5 unassign | Product limitation (no UI either) | documented |
+| F5 release-lane-hold | Partial parity (client=wake; others auto-resume) | documented + optional proposal |
+| F6 fixtures | Discovery | fixtures identified (read-only) |
+
+Canonical validation, tenant security and business logic are unchanged. All fixes are contained MCP
+presentation/discovery changes plus one wording defect. Regression added to `mcp:canonical-verify`
+(F2 ×2, F3 ×2, F4 ×2, F5 ×1); `tsc` clean; corr-action + persist suites pass.
