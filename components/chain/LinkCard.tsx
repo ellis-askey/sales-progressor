@@ -929,13 +929,21 @@ export function LinkCard({
   }
 
   const addressRaw = link.transaction?.propertyAddress ?? link.stubPropertyAddress ?? "";
+  // A true "looking for a property" placeholder: an unclaimed node with no
+  // property typed yet (added via "+ Add placeholder"). Renders dashed with its
+  // own copy + an "Add details" action to fill it in.
+  const isSearchingPlaceholder = isUnclaimed && !addressRaw.trim();
   const agencyName = link.claimedBy?.firmName ?? link.stubAgencyName ?? "";
   // Use the same parser the edit form uses (strips postcode + town off the end,
   // keeps the rest as the street) so a comma inside the street line — e.g.
   // "46, across Oak Road" — no longer truncates line 1 to just "46".
   const parsedAddress = parseAddressForEdit(addressRaw);
-  const address1 = parsedAddress.streetAddress.trim() || addressRaw.split(",")[0]?.trim() || "Sale to be added";
-  const address2 = [parsedAddress.city, parsedAddress.postcode].map((s) => s.trim()).filter(Boolean).join(", ");
+  const address1 = isSearchingPlaceholder
+    ? "Looking for a property"
+    : parsedAddress.streetAddress.trim() || addressRaw.split(",")[0]?.trim() || "Sale to be added";
+  const address2 = isSearchingPlaceholder
+    ? "No property yet"
+    : [parsedAddress.city, parsedAddress.postcode].map((s) => s.trim()).filter(Boolean).join(", ");
 
   // Real weighted progress (pooled vendor + purchaser, applicable-only) computed
   // server-side in getChainV2. Falls back to 0 only when there's no claimed
@@ -981,7 +989,7 @@ export function LinkCard({
   if (status.kind === "invited") meta = relativeTime(link.inviteSentAt);
   else if (status.kind === "bounced") meta = "Email bounced";
   else if (status.kind === "declined") meta = `Agent declined · ${relativeTime(link.inviteDeclinedAt)}`;
-  else if (status.kind === "unclaimed_no_email") meta = "Email needed";
+  else if (status.kind === "unclaimed_no_email") meta = isSearchingPlaceholder ? "" : "Email needed";
   else if (status.kind === "claimed_other") meta = link.claimedBy?.name ? `Claimed by ${link.claimedBy.name}` : "Claimed";
   else if (status.kind === "claimed_own" || status.kind === "your_transaction") meta = "Your file";
 
@@ -1003,7 +1011,7 @@ export function LinkCard({
       {...cardTag.props}
       className={`chain-card${isYourFile ? " chain-card-you" : ""}${expanded ? " steps-open" : ""} ${cardTag.className}`}
       onClick={expandable ? handleCardToggle : undefined}
-      style={expandable ? { cursor: "pointer" } : undefined}
+      style={{ ...(expandable ? { cursor: "pointer" } : {}), ...(isSearchingPlaceholder ? { borderStyle: "dashed" } : {}) }}
     >
       {/* Property photo — signed URL (claimed file or internal stub photo), else
           the chain placeholder illustration. On unclaimed links the originator /
@@ -1149,7 +1157,7 @@ export function LinkCard({
               <div className={`chain-price${price == null ? " chain-price-tbc" : ""}`}>{priceLabel}</div>
             )}
             <div style={{ display: "flex", alignItems: "center", gap: 4, justifyContent: "flex-end" }}>
-              <ChainStatusBadge status={status} label={label} />
+              <ChainStatusBadge status={status} label={isSearchingPlaceholder ? "Searching" : label} />
               {canEditTags && (
                 <button
                   type="button"
@@ -1251,7 +1259,12 @@ export function LinkCard({
               the stub's creator, or a director in the creating agency); fall back
               to the old originator check for hand-built demo/legacy links that
               carry no canEditStub flag. */}
-          {(link.canEditStub ?? (isOriginator && isUnclaimed)) && (
+          {isSearchingPlaceholder && (link.canEditStub ?? (isOriginator && isUnclaimed)) && onEditStub && (
+            <button onClick={() => onEditStub(link)} className="chain-act-link chain-act-primary">
+              Add details
+            </button>
+          )}
+          {!isSearchingPlaceholder && (link.canEditStub ?? (isOriginator && isUnclaimed)) && (
             <>
               {status.kind === "unclaimed_no_email" && onEditStub && (
                 <button onClick={() => onEditStub(link)} className="chain-act-link chain-act-primary">

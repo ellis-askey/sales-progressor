@@ -1541,12 +1541,17 @@ function stubFields(stub: {
   stubAgentPhone?: string | null;
   stubNotes?: string | null;
 }) {
+  // Empty address / agency → null: a true "looking for a property" placeholder
+  // node (added via "+ Add placeholder") carries no property or agency yet. Real
+  // stubs still title-case + normalise as before.
+  const addr = (stub.stubPropertyAddress ?? "").trim();
+  const agency = (stub.stubAgencyName ?? "").trim();
   return {
     // titleCase handles street + town casing; normaliseAddressString then
     // uppercases the postcode segment which titleCase leaves mixed-case
     // ("lu7 0rz" → "Lu7 0rz" via titleCase → "LU7 0RZ" via normaliser).
-    stubPropertyAddress: normaliseAddressString(titleCase(stub.stubPropertyAddress)),
-    stubAgencyName: titleCaseKeepAcronyms(stub.stubAgencyName),
+    stubPropertyAddress: addr ? normaliseAddressString(titleCase(addr)) : null,
+    stubAgencyName: agency ? titleCaseKeepAcronyms(agency) : null,
     stubAgentEmail: stub.stubAgentEmail?.toLowerCase().trim() ?? null,
     stubAgentName: stub.stubAgentName?.trim() ?? null,
     stubAgentPhone: stub.stubAgentPhone?.trim() ?? null,

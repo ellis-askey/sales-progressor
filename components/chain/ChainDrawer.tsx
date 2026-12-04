@@ -663,6 +663,29 @@ export function ChainView({
     await fetchChainAndRefresh();
   }
 
+  // One-click "+ Add placeholder": create an empty "looking for a property" node
+  // (no property/agency yet) at the given position, then refetch. Details are
+  // filled in later via the node's "Add details" / Edit.
+  async function handleAddPlaceholder(position: { direction?: "above" | "below"; aboveOfLinkId?: string }) {
+    if (!chain) return;
+    try {
+      const res = await fetch(`/api/chains/${chain.id}/links`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ placeholder: true, ...position }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        toast.error(d.error ?? "Couldn't add placeholder");
+        return;
+      }
+      toast.success("Placeholder added");
+      await fetchChainAndRefresh();
+    } catch {
+      toast.error("Couldn't add placeholder");
+    }
+  }
+
   async function handleAddEntry(linkId: string, body: string) {
     // Server action re-checks edit permission + stamps lastChainCheckAt; throws
     // on failure so the log surfaces the inline error. Pass the file we're
@@ -1204,13 +1227,23 @@ export function ChainView({
       return (
         <div key={link.id}>
           {canAddTop && (
-            <button
-              {...addTag.props}
-              onClick={() => onOpenAddNode?.("above", chainId, undefined, undefined, link.id)}
-              className={`chain-addbtn chain-addbtn-above ${addTag.className}`}
-            >
-              + Add sale above
-            </button>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <button
+                {...addTag.props}
+                onClick={() => onOpenAddNode?.("above", chainId, undefined, undefined, link.id)}
+                className={`chain-addbtn chain-addbtn-above ${addTag.className}`}
+              >
+                + Add sale above
+              </button>
+              <button
+                onClick={() => handleAddPlaceholder({ aboveOfLinkId: link.id })}
+                className="chain-addbtn chain-addbtn-above"
+                style={{ borderStyle: "dashed" }}
+                title="Add an empty 'looking for a property' slot to fill in later"
+              >
+                + Add placeholder
+              </button>
+            </div>
           )}
           {card}
         </div>
@@ -1829,13 +1862,23 @@ export function ChainView({
 
               {/* Add below button */}
               {showAddBelow && (
-                <button
-                  {...addTag.props}
-                  onClick={() => onOpenAddNode?.("below", chain.id)}
-                  className={`chain-addbtn chain-addbtn-below ${addTag.className}`}
-                >
-                  + Add sale below
-                </button>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  <button
+                    {...addTag.props}
+                    onClick={() => onOpenAddNode?.("below", chain.id)}
+                    className={`chain-addbtn chain-addbtn-below ${addTag.className}`}
+                  >
+                    + Add sale below
+                  </button>
+                  <button
+                    onClick={() => handleAddPlaceholder({ direction: "below" })}
+                    className="chain-addbtn chain-addbtn-below"
+                    style={{ borderStyle: "dashed" }}
+                    title="Add an empty 'looking for a property' slot to fill in later"
+                  >
+                    + Add placeholder
+                  </button>
+                </div>
               )}
               </>)}
               </div>

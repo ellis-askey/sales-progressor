@@ -60,6 +60,9 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
   const body = await req.json() as {
     direction?: "above" | "below";
+    // Empty "looking for a property" placeholder — skip the stub required-fields
+    // check and create a node with no property/agency yet (filled in later via Edit).
+    placeholder?: boolean;
     forkFromLinkId?: string;
     aboveOfLinkId?: string;
     // Insert-between mode: slot a new sale at a specific interior position next to
@@ -157,7 +160,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ chain: linkResult.chain, inviteSent: false }, { status: 201 });
   }
 
-  if (!body.stubPropertyAddress || !body.stubAgencyName) {
+  if (!body.placeholder && (!body.stubPropertyAddress || !body.stubAgencyName)) {
     return NextResponse.json(
       { error: "stubPropertyAddress and stubAgencyName are required" },
       { status: 400 },
@@ -204,8 +207,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       chainId,
       userId: session.user.id,
       aboveLinkId: body.aboveOfLinkId,
-      stubPropertyAddress: normaliseAddressString(body.stubPropertyAddress),
-      stubAgencyName: body.stubAgencyName,
+      stubPropertyAddress: body.placeholder ? "" : normaliseAddressString(body.stubPropertyAddress),
+      stubAgencyName: body.placeholder ? "" : body.stubAgencyName,
       stubAgentEmail: body.stubAgentEmail ?? null,
       stubAgentName: body.stubAgentName ?? null,
       stubAgentPhone: body.stubAgentPhone ?? null,
@@ -259,8 +262,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     chainId,
     userId: session.user.id,
     direction: body.direction,
-    stubPropertyAddress: normaliseAddressString(body.stubPropertyAddress),
-    stubAgencyName: body.stubAgencyName,
+    stubPropertyAddress: body.placeholder ? "" : normaliseAddressString(body.stubPropertyAddress),
+    stubAgencyName: body.placeholder ? "" : body.stubAgencyName,
     stubAgentEmail: body.stubAgentEmail ?? null,
     stubAgentName: body.stubAgentName ?? null,
     stubAgentPhone: body.stubAgentPhone ?? null,
