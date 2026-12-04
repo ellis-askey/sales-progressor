@@ -246,7 +246,7 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
       // internal_note | outbound | inbound); reading it unfiltered + projecting the
       // direction gives complete authorised inbound AND outbound correspondence, not
       // only sent mail. internal_note rows are the logActivity mirror → surfaced as notes.
-      tx.outboundMessage.findMany({ where: { transactionId: ref, ...olderThan }, select: { id: true, subject: true, recipientName: true, content: true, createdAt: true, type: true, method: true, sentAt: true, deliveredAt: true, openedAt: true, failedAt: true, failureReason: true }, orderBy: { createdAt: "desc" }, take: take + 1 }),
+      tx.outboundMessage.findMany({ where: { transactionId: ref, ...olderThan }, select: { id: true, subject: true, recipientName: true, content: true, createdAt: true, type: true, method: true, chaseTaskId: true, sentAt: true, deliveredAt: true, openedAt: true, failedAt: true, failureReason: true }, orderBy: { createdAt: "desc" }, take: take + 1 }),
       // Milestone CONFIRMATIONS — the canonical completion rows, surfaced here (and in the
       // milestone read) so a confirmation appears on the activity timeline WITH its human name,
       // event date, confirmation timestamp and who confirmed it. No duplicate record is written;
@@ -268,22 +268,37 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
     };
     const items = [
       ...notes.map((n) => ({ id: n.id, at: n.createdAt.toISOString(), type: "note" as const, summary: n.content.slice(0, 280) })),
-      ...messages.map((m) =>
-        m.type === "internal_note"
-          ? { id: m.id, at: m.createdAt.toISOString(), type: "note" as const, summary: (m.content ?? "").slice(0, 280) }
-          : {
-              id: m.id,
-              at: m.createdAt.toISOString(),
-              type: "correspondence" as const,
-              direction: m.type === "inbound" ? ("inbound" as const) : ("outbound" as const),
-              method: m.method ?? undefined,
-              subject: m.subject ?? undefined,
-              recipient: m.recipientName ?? undefined,
-              summary: (m.content ?? "").slice(0, 280),
-              // delivery state applies only to outbound mail we sent; inbound has none.
-              ...(m.type !== "inbound" ? { delivery: deliveryOf(m) } : {}),
-            },
-      ),
+      ...messages.map((m) => {
+        if (m.type === "internal_note") return { id: m.id, at: m.createdAt.toISOString(), type: "note" as const, summary: (m.content ?? "").slice(0, 280) };
+        // A manually-recorded chase (recordManualChase / the UI "↻ Chased" button) writes an
+        // outbound row bound to a chaseTask with the fixed marker content and NO delivery stamps.
+        // It is an INTERNAL record that a chase happened (e.g. a phone call) — NOT a sent email.
+        // Surface that provenance explicitly and omit the delivery object (delivery semantics do
+        // not apply): never let it read as an email that was sent or whose delivery is pending.
+        const isManualChaseRecord = m.type === "outbound" && m.chaseTaskId != null && (m.content ?? "") === "Manual chase recorded." && !m.sentAt && !m.deliveredAt && !m.openedAt && !m.failedAt;
+        if (isManualChaseRecord) {
+          return {
+            id: m.id,
+            at: m.createdAt.toISOString(),
+            type: "correspondence" as const,
+            direction: "outbound" as const,
+            provenance: "manual_chase_record" as const,
+            summary: "Manual chase recorded (internal log that someone chased, e.g. by phone). No email was sent or attempted; channel not recorded.",
+          };
+        }
+        return {
+          id: m.id,
+          at: m.createdAt.toISOString(),
+          type: "correspondence" as const,
+          direction: m.type === "inbound" ? ("inbound" as const) : ("outbound" as const),
+          method: m.method ?? undefined,
+          subject: m.subject ?? undefined,
+          recipient: m.recipientName ?? undefined,
+          summary: (m.content ?? "").slice(0, 280),
+          // delivery state applies only to outbound mail we sent; inbound has none.
+          ...(m.type !== "inbound" ? { delivery: deliveryOf(m) } : {}),
+        };
+      }),
       ...confirmations.map((mc) => {
         const who = confirmerLabelFor(mc, confirmerNames);
         return {
@@ -307,7 +322,7 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
       hasMore,
       nextCursor,
       items: page,
-      note: "Notes, inbound + outbound correspondence, AND milestone confirmations, newest first. More may exist: if hasMore is true, call again with cursor=nextCursor to page older items. type:'milestone' items carry milestoneName, confirmedBy, confirmedAt and (where set) eventDate. Each OUTBOUND correspondence item carries delivery.state. delivered/opened = externally CONFIRMED (verified:true); sent = ACCEPTED by the mail system but NOT confirmed delivered (verified:false); failed = bounced/blocked; unknown = no signal yet. A recorded or 'sent' item is NOT proof the client received it.",
+      note: "Notes, inbound + outbound correspondence, AND milestone confirmations, newest first. More may exist: if hasMore is true, call again with cursor=nextCursor to page older items. type:'milestone' items carry milestoneName, confirmedBy, confirmedAt and (where set) eventDate. A SENT outbound correspondence item carries delivery.state: delivered/opened = externally CONFIRMED (verified:true); sent = ACCEPTED by the mail system but NOT confirmed delivered (verified:false); failed = bounced/blocked; unknown = no signal yet. An item with provenance:'manual_chase_record' is an INTERNAL record that a chase happened (e.g. a phone call) with NO email sent — it has no delivery object; do not treat it as a sent/delivered email or infer the channel. A recorded or 'sent' item is NOT proof the client received anything.",
     };
   });
 }
@@ -414,8 +429,6 @@ export async function canonicalAutomationState(mcp: McpPrisma, scope: AccessScop
         vendorEmailsPaused: true, purchaserEmailsPaused: true,
         vendorSolicitorEmailsPaused: true, vendorSolicitorEmailsPausedUntil: true,
         purchaserSolicitorEmailsPaused: true, purchaserSolicitorEmailsPausedUntil: true,
-        buyerBrokerEmailsPaused: true, buyerBrokerEmailsPausedUntil: true,
-        onwardBrokerEmailsPaused: true, onwardBrokerEmailsPausedUntil: true,
         agency: { select: { name: true, chaseEmailsEnabled: true } },
       },
     });
@@ -440,14 +453,18 @@ export async function canonicalAutomationState(mcp: McpPrisma, scope: AccessScop
       t.pausedById ? tx.user.findUnique({ where: { id: t.pausedById }, select: { id: true, name: true } }) : Promise.resolve(null),
     ]);
 
-    // Party audiences the MCP can pause/resume, each with configured + effective state.
+    // Party audiences the MCP can pause/resume AND that the file master actually gates, each
+    // with configured + effective state. Scope verified against the crons: clientEmailsPaused
+    // (the file master) suppresses CLIENT chasing (client-chase-cron.ts), SOLICITOR chasing
+    // (solicitor-confirm/chase.ts: "off = no chasing at all, clients OR solicitors") and the
+    // ENQUIRY raise loop (raise-chase.ts). Broker audiences are deliberately NOT listed: no
+    // chase cron reads the broker pause flags, so the master does not gate them and asserting
+    // an effective state for them would be an unverified assumption.
     const partyDef: Array<{ audience: string; configuredPaused: boolean; pausedUntil: Date | null }> = [
       { audience: "vendor", configuredPaused: t.vendorEmailsPaused, pausedUntil: null },
       { audience: "purchaser", configuredPaused: t.purchaserEmailsPaused, pausedUntil: null },
       { audience: "vendorSolicitor", configuredPaused: t.vendorSolicitorEmailsPaused, pausedUntil: t.vendorSolicitorEmailsPausedUntil },
       { audience: "purchaserSolicitor", configuredPaused: t.purchaserSolicitorEmailsPaused, pausedUntil: t.purchaserSolicitorEmailsPausedUntil },
-      { audience: "buyerBroker", configuredPaused: t.buyerBrokerEmailsPaused, pausedUntil: t.buyerBrokerEmailsPausedUntil },
-      { audience: "onwardBroker", configuredPaused: t.onwardBrokerEmailsPaused, pausedUntil: t.onwardBrokerEmailsPausedUntil },
     ];
     // A party audience is EFFECTIVELY paused if its flag is set OR a pausedUntil is still in
     // the future (solicitor/broker auto-resume) — the exact rule the solicitor chase cron
@@ -488,9 +505,16 @@ export async function canonicalAutomationState(mcp: McpPrisma, scope: AccessScop
     return {
       file: {
         clientEmailsPaused: t.clientEmailsPaused,
-        pausedAt: t.pausedAt?.toISOString() ?? null,
-        pausedBy: pausedBy ? { ref: pausedBy.id, name: pausedBy.name } : null,
         enquiryChasePaused: t.enquiryChasePaused,
+      },
+      // Canonical attribution trail: pausedAt/pausedById are stamped by the SAME setters on BOTH
+      // a file pause AND a party pause (chase-automation.ts), and are intentionally LEFT in place
+      // on resume. So this is "the last automation pause operation of any kind" (file or party),
+      // NOT specifically the last file-wide pause — and it persists after a resume as history.
+      lastAutomationPause: {
+        at: t.pausedAt?.toISOString() ?? null,
+        by: pausedBy ? { ref: pausedBy.id, name: pausedBy.name } : null,
+        note: "Last pause op (file OR party); retained after resume as a historical trail — not necessarily the current state.",
       },
       agency: { chaseEmailsEnabled: t.agency?.chaseEmailsEnabled ?? null, name: t.agency?.name ?? null },
       global: { chaseDisabled: globalChaseDisabled },
@@ -502,7 +526,7 @@ export async function canonicalAutomationState(mcp: McpPrisma, scope: AccessScop
         solicitor: solHolds.map((s) => ({ side: s.side, milestoneCode: s.milestoneCode, snoozeUntil: s.snoozeUntil?.toISOString() ?? null })),
         enquiry: enquiry ? { snoozedUntil: enquiry.snoozedUntil?.toISOString() ?? null, awaitingPackAt: enquiry.awaitingPackAt?.toISOString() ?? null } : null,
       },
-      coverage: "configured vs effective pause state for the file, each party audience and each contact; client/solicitor/enquiry lane holds; effective precedence mirrors the canonical chase gate global>agency>file",
+      coverage: "configured vs effective pause state. The file master (clientEmailsPaused) governs CLIENT, SOLICITOR and ENQUIRY-raise chasing (verified against the crons); broker emails are NOT chase-gated by it and are out of scope here. parties lists only the master-gated, MCP-pausable audiences (vendor, purchaser, vendor/purchaser solicitor). lastAutomationPause is a historical trail (file or party), not the live state — read clientEmailsPaused + parties/contacts for that. effective precedence mirrors the shared canonical gate global>agency>file.",
     };
   });
 }

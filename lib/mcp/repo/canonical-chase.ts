@@ -54,6 +54,17 @@ function agencyOf(scope: AccessScope): string {
   return scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : "";
 }
 
+// hold_lane refusals from rescheduleChaseThread are a terse "This chase has already finished."
+// Make them lane-aware + actionable so the caller knows WHY and where to look — without
+// weakening the canonical validation (the refusal itself is unchanged).
+function holdLaneRefusal(target: ChaseLaneTarget, milestoneCode: string | undefined, rawError: string): string {
+  if (!/already finished/i.test(rawError)) return rawError;
+  if (target.kind === "client") return `No active client chase for milestone ${milestoneCode ?? "?"} on this file, so there is nothing to hold. Check get_sale_tasks for a live chase/reminder on that milestone (a completed, cancelled or snoozed-away chase cannot be held).`;
+  if (target.kind === "solicitor") return `No active ${target.side} solicitor chase for milestone ${milestoneCode ?? "?"} on this file, so there is nothing to hold. Check get_automation_state / get_sale_milestones for a live solicitor step on that side.`;
+  if (target.scope === "raise") return `The initial-enquiries RAISE chase is anchored to PM14 (the milestoneCode you pass is ignored for the enquiry lane). It has already finished — PM14 is complete, so enquiries have been raised and there is no raise lane left to hold.`;
+  return `The enquiry reply-loop is closed on this file, so there is nothing to hold.`;
+}
+
 const CHASE_ACTIONS = [
   "record", "snooze", "wake", "escalate", "hold_lane",
   "pause_file", "resume_file", "pause_party", "resume_party", "pause_contact", "resume_contact",
@@ -72,7 +83,7 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
         "Perform an INTERNAL chase operation on a sale in your scope. This NEVER emails or pushes a client. " +
         "Actions: record (log that you chased, e.g. by phone - bumps the chase count, no send; it captures NO free-text note - the record always reads 'Manual chase recorded.' and any note you supply is ignored, so add context with add_sale_note instead); snooze (pause a chase task for `days` or until `dateISO`); " +
         "wake (un-snooze a reminder `logId` now); escalate (flag a chase task to the file owner - notifies internal staff only, held on staging); " +
-        "hold_lane (move ONE chase lane's next send to `dateISO` - lane chosen by target: client needs `contactId`, solicitor needs `side`, enquiry needs `enquiryScope`, plus `milestoneCode`); " +
+        "hold_lane (move ONE chase lane's next send to `dateISO` - lane chosen by target: client needs `contactId` + `milestoneCode`, solicitor needs `side` + `milestoneCode`, enquiry needs `enquiryScope` only - the enquiry raise lane is anchored to PM14 automatically so `milestoneCode` is NOT used there; a lane whose chase has already finished can't be held); " +
         "pause_file/resume_file (the file-wide Automatic-chasing master); pause_party/resume_party (`audience`: vendor | purchaser | vendorSolicitor | purchaserSolicitor); pause_contact/resume_contact (`contactId`). " +
         "To actually SEND a chase email to a client or solicitor, use preview_email then send_email with the chaseTaskId bound (that path is approval-gated and advances the chase safely). " +
         "Canonical write through the restricted role; idempotent via idempotencyKey; audited. State the consequence to the user.",
@@ -85,7 +96,7 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
         audience: z.enum(["vendor", "purchaser", "vendorSolicitor", "purchaserSolicitor"]).optional().describe("Party (pause_party / resume_party)"),
         side: z.enum(["vendor", "purchaser"]).optional().describe("Solicitor side (hold_lane solicitor lane)"),
         enquiryScope: z.enum(["raise", "reply"]).optional().describe("Enquiry lane (hold_lane enquiry lane)"),
-        milestoneCode: z.string().optional().describe("Milestone code (hold_lane)"),
+        milestoneCode: z.string().optional().describe("Milestone code for a client/solicitor hold_lane - the chase to hold, from get_sale_tasks. NOT used by the enquiry lane (raise is anchored to PM14 automatically; reply targets the reply-loop)."),
         dateISO: z.string().optional().describe("yyyy-mm-dd (hold_lane, or snooze until a date)"),
         days: z.number().int().min(1).max(365).optional().describe("Snooze: working days from today"),
         reason: z.string().optional().describe("Snooze / escalate reason (optional)"),
@@ -165,18 +176,24 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
             return out(`Escalated to the file owner. The owner notification was ${pushOutcome}.`, { pushOutcome });
           }
           case "hold_lane": {
-            if (!a.transactionId || !a.milestoneCode || !a.dateISO) return out("hold_lane needs transactionId, milestoneCode and dateISO (yyyy-mm-dd).");
+            if (!a.transactionId || !a.dateISO) return out("hold_lane needs transactionId and dateISO (yyyy-mm-dd).");
             if (!/^\d{4}-\d{2}-\d{2}$/.test(String(a.dateISO))) return out("hold_lane needs dateISO as yyyy-mm-dd.");
             let target: ChaseLaneTarget;
             if (a.contactId) target = { kind: "client", contactId: String(a.contactId) };
             else if (a.side) target = { kind: "solicitor", side: a.side as "vendor" | "purchaser" };
             else if (a.enquiryScope) target = { kind: "enquiry", scope: a.enquiryScope as "raise" | "reply" };
             else return out("hold_lane needs a lane: pass contactId (client), side (solicitor), or enquiryScope (enquiry).");
+            // milestoneCode identifies WHICH client/solicitor chase to hold; the enquiry lane is not
+            // milestone-keyed (raise is anchored to PM14 automatically, reply targets the reply-loop),
+            // so it is neither required nor used there.
+            if ((target.kind === "client" || target.kind === "solicitor") && !a.milestoneCode) {
+              return out(`hold_lane on the ${target.kind} lane needs a milestoneCode (the chase to hold, from get_sale_tasks).`);
+            }
             const movedBy = (await mcp.readIdentity(actor.userId))?.name ?? "the team";
             const { result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, (tx) =>
-              rescheduleChaseThread({ transactionId: String(a.transactionId), target, milestoneCode: String(a.milestoneCode), dateISO: String(a.dateISO) }, movedBy, tx),
+              rescheduleChaseThread({ transactionId: String(a.transactionId), target, milestoneCode: String(a.milestoneCode ?? ""), dateISO: String(a.dateISO) }, movedBy, tx),
             );
-            if (result && !result.ok) return out(result.error);
+            if (result && !result.ok) return out(holdLaneRefusal(target, a.milestoneCode ? String(a.milestoneCode) : undefined, result.error));
             await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_chase", action, saleId: String(a.transactionId), outcome: "completed", resultSummary: `lane held to ${a.dateISO}` }).catch(() => {});
             return out(`Moved that one chase lane's next send to ${a.dateISO}. Only this lane on this file is affected; it resumes by itself then.`);
           }
@@ -288,7 +305,7 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
           return updateInternalManualTask(taskId, scope, actor.userId, { assignedToId: assigneeId }, tx);
         });
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_task", action, saleId: result?.transactionId ?? null, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : `assigned to ${assigneeId}` }).catch(() => {});
-        return out(duplicate ? "Already applied - nothing changed." : "Reassigned the task.", { taskId, assignedToId: assigneeId, duplicate });
+        return out(duplicate ? "Already applied - nothing changed." : action === "assign" ? "Assigned the task." : "Reassigned the task.", { taskId, assignedToId: assigneeId, duplicate });
       } catch (err) {
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_task", action, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
         return out(`Could not ${action} that task: ${(err as Error).message}`);
