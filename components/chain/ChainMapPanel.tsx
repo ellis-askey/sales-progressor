@@ -21,12 +21,16 @@ import { MorphConfirm } from "@/components/chain/LinkCard";
 import type { ChainNodeSolicitors } from "@/lib/services/chains";
 import { ChainStepTicks } from "@/components/chain/ChainStepTicks";
 import { chainStepsPercent } from "@/lib/chain/check-in-steps";
-import { User, Phone, EnvelopeSimple, Briefcase, PencilSimple, Plus, Tag, MagnifyingGlass, Check, ArrowRight, Note } from "@phosphor-icons/react";
+import { User, Phone, EnvelopeSimple, Briefcase, PencilSimple, Plus, Tag, MagnifyingGlass, Check, ArrowRight } from "@phosphor-icons/react";
 import { useAiEnabled } from "@/components/ai/AiEnabledProvider";
 import { SolicitorPicker, type SolicitorSelection } from "@/components/solicitors/SolicitorPicker";
 import { TagInput } from "@/components/ui/TagInput";
+import { LabelInput } from "@/components/ui/LabelInput";
+import { FieldStack } from "@/components/ui/FieldStack";
 import { ContactAvatar, UserAvatar } from "@/components/ui/Avatar";
+import { BrandMark } from "@/components/brand/BrandMark";
 import { Button } from "@/components/arc/button/button";
+import { isValidEmail } from "@/lib/utils";
 import type { ChainLinkEntryView } from "@/lib/services/chains";
 
 // The primary call-to-action for a row, mirroring the Timeline's status-driven
@@ -95,6 +99,14 @@ export type ChainMapPanelItem = {
   // A "looking for a property" placeholder node — created with no address yet.
   // Rendered as a SEARCHING PARTY (distinct card), not a blank property.
   isPlaceholder: boolean;
+  // Where the placeholder sits — top of the chain (a party buying onward) or
+  // bottom (a party selling to proceed). Drives the whole card's framing: title,
+  // status-track labels, preset tags, convert CTA, email subject. Defaults "top".
+  placeholderPosition?: "top" | "bottom";
+  // Best-effort who-to-chase prefill from the adjacent sale (top → the seller of
+  // the sale below; bottom → the buyers of the sale above). Shown as a ready
+  // contact until the team saves their own. null when nothing derivable.
+  prefillContact?: { name: string | null; phone: string | null; email: string | null } | null;
   // Searching-party fields (used when isPlaceholder). Contact lives on the stub's
   // own fields (no agent to invite on a placeholder). onSaveSearch persists them.
   searchStatus: string | null;
@@ -566,12 +578,45 @@ function PanelRow({
 // it renders distinctly: a search identity, a search-status track (not property
 // milestones), proceedability tags, a light brief, who to chase, and one action to
 // convert it into a real property node when they find somewhere.
-const PLACEHOLDER_STATUSES = ["Not yet looking", "Actively looking", "Viewing · offers out", "Found a property"];
-// Tappable prompts in the empty tags state — the common ways a searching buyer is
-// placed. Tapping one seeds the tag editor so the team can add more before saving.
-const PLACEHOLDER_SUGGESTED_TAGS = ["Chain-free", "Cash buyer", "Mortgage approved", "First-time buyer", "Sold STC", "Under offer elsewhere"];
+// A placeholder means a different thing at each end of the chain, so its whole
+// framing is position-aware (founder-confirmed 2026-12-04):
+//   • top    — a party buying onward; we track their SEARCH, chase the seller of
+//              the sale below (who's buying up).
+//   • bottom — a party selling to proceed; we track their SALE, chase the buyers
+//              of the sale above (who need to sell to complete above them).
+// Tag groups are single-select: picking one fades the conflicting siblings.
+type PhConfig = {
+  defaultTitle: string;
+  subtitle: string;
+  statuses: string[];
+  terminalStatus: string;
+  convertIdle: string;
+  convertReady: string;
+  tagGroups: string[][];
+  chaseRole: "vendor" | "purchaser";
+};
+const PH_TOP: PhConfig = {
+  defaultTitle: "Looking for a property",
+  subtitle: "Their onward purchase",
+  statuses: ["Not yet looking", "Actively looking", "Viewing · offers out", "Found a property"],
+  terminalStatus: "Found a property",
+  convertIdle: "They've found a property",
+  convertReady: "Add the property",
+  tagGroups: [["Looking locally", "Looking out of area"], ["AIP in place", "Cash buyer", "Funded by sale proceeds"]],
+  chaseRole: "vendor",
+};
+const PH_BOTTOM: PhConfig = {
+  defaultTitle: "Selling to proceed",
+  subtitle: "Selling their home to complete the purchase above",
+  statuses: ["Not yet on market", "On the market", "Under offer", "Sold STC"],
+  terminalStatus: "Sold STC",
+  convertIdle: "They've sold",
+  convertReady: "Add the sale",
+  tagGroups: [["AIP in place", "Cash buyer", "Funded by sale proceeds"]],
+  chaseRole: "purchaser",
+};
+const phConfig = (pos: "top" | "bottom" | undefined): PhConfig => (pos === "bottom" ? PH_BOTTOM : PH_TOP);
 const PH_CHIP: CSSProperties = { display: "inline-flex", alignItems: "center", minHeight: 28, boxSizing: "border-box", padding: "0 12px", borderRadius: 999, border: "1px solid var(--agent-border-default)", background: "var(--agent-hover-shade)", color: "var(--agent-text-primary)", fontSize: 13, whiteSpace: "nowrap" };
-const PH_ADDLINK: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5, fontWeight: 600, color: "var(--agent-coral-deep)", background: "none", border: "none", cursor: "pointer", padding: 0 };
 const PH_LABEL: CSSProperties = { fontSize: 11, fontWeight: 600, letterSpacing: 0, color: "var(--agent-text-muted)" };
 function fmtNoteDate(d: Date | string): string {
   const dt = typeof d === "string" ? new Date(d) : d;
@@ -601,7 +646,11 @@ function PhAddLink({ children, onClick }: { children: React.ReactNode; onClick: 
   );
 }
 
-const PH_INPUT: CSSProperties = { width: "100%", boxSizing: "border-box", borderRadius: 9, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated)", padding: "7px 10px", fontSize: 12.5, color: "var(--agent-text-primary)", fontFamily: "inherit", outline: "none" };
+// Recolour the arc primary Button to the user's set accent (the hex they pick in
+// the Colour Studio IS --agent-coral-deep). The arc primary is ink-on-slab by
+// default; overriding its own --foreground/--background vars keeps its sizing and
+// morph while tying it to their brand (critique #7).
+const CORAL_PRIMARY = { "--foreground": "var(--agent-coral-deep)", "--background": "#ffffff" } as CSSProperties;
 
 function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
   item: ChainMapPanelItem;
@@ -610,8 +659,10 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
   actions: ChainMapActions;
   innerRef?: Ref<HTMLDivElement>;
 }) {
+  const cfg = phConfig(item.placeholderPosition);
   const canEdit = item.canEditTags;
   const accent = "var(--agent-info)";
+  // Tags — grouped preset toggles (single-select per group) + custom TagInput.
   const [tagEditing, setTagEditing] = useState(false);
   const [tagDraft, setTagDraft] = useState<string[]>(item.nodeTags);
   const [tagSaving, setTagSaving] = useState(false);
@@ -619,28 +670,73 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
   function openTags() { setTagDraft(item.nodeTags); setTagEditing(true); }
   function closeTags() { setTagDraft(item.nodeTags); setTagEditing(false); }
   async function saveTags() { if (!item.onSaveTags || tagSaving) return; setTagSaving(true); try { await item.onSaveTags(tagDraft); setTagEditing(false); } finally { setTagSaving(false); } }
-  const [editingBrief, setEditingBrief] = useState(false);
+  // Toggle a preset tag; within its single-select group a new pick replaces the
+  // group's current one (so the conflicting siblings fall away).
+  function toggleTag(tag: string) {
+    const group = cfg.tagGroups.find((g) => g.includes(tag));
+    setTagDraft((prev) => {
+      if (prev.includes(tag)) return prev.filter((t) => t !== tag);
+      const base = group ? prev.filter((t) => !group.includes(t)) : prev;
+      return [...base, tag];
+    });
+    setTagEditing(true);
+  }
+  // Enter on an empty tag field acts like the tick (saves the whole editor); a
+  // field with text still lets TagInput tokenise it first (critique #5).
+  function tagsKeyDown(e: React.KeyboardEvent) {
+    if (e.key !== "Enter") return;
+    const el = e.target as HTMLInputElement;
+    if (el.value && el.value.trim()) return;
+    e.preventDefault(); e.stopPropagation();
+    if (tagsDirty) void saveTags(); else closeTags();
+  }
+
+  // What they're after — inline, always present; a Save morphs in once it changes.
   const [briefDraft, setBriefDraft] = useState(item.searchBrief ?? "");
+  const [briefSaving, setBriefSaving] = useState(false);
+  useEffect(() => { setBriefDraft(item.searchBrief ?? ""); }, [item.searchBrief]);
+  const briefDirty = briefDraft.trim() !== (item.searchBrief ?? "").trim();
+  async function saveBrief() { if (briefSaving) return; setBriefSaving(true); try { await item.onSaveSearch?.({ searchBrief: briefDraft.trim() || null }); } finally { setBriefSaving(false); } }
+
   // Search notes
   const [noteAdding, setNoteAdding] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
   const noteRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (noteAdding) noteRef.current?.focus(); }, [noteAdding]);
   async function saveNote() { const b = noteDraft.trim(); if (b && item.onAddNote) await item.onAddNote(b); setNoteDraft(""); setNoteAdding(false); }
-  // Who to chase (party name + contact)
+
+  // Who to chase — canonical LabelInputs, validated + animated save.
   const [editingContact, setEditingContact] = useState(false);
   const [cName, setCName] = useState(item.partyName ?? "");
   const [cPhone, setCPhone] = useState(item.contactPhone ?? "");
   const [cEmail, setCEmail] = useState(item.contactEmail ?? "");
-  function openContact() { setCName(item.partyName ?? ""); setCPhone(item.contactPhone ?? ""); setCEmail(item.contactEmail ?? ""); setEditingContact(true); }
-  function saveContact() { item.onSaveSearch?.({ partyName: cName, contactPhone: cPhone, contactEmail: cEmail }); setEditingContact(false); }
+  const [contactSaving, setContactSaving] = useState(false);
+  function openContact(seed?: { name?: string | null; phone?: string | null; email?: string | null }) {
+    setCName(seed?.name ?? item.partyName ?? "");
+    setCPhone(seed?.phone ?? item.contactPhone ?? "");
+    setCEmail(seed?.email ?? item.contactEmail ?? "");
+    setEditingContact(true);
+  }
+  const emailValid = !cEmail.trim() || isValidEmail(cEmail);
+  const contactDirty = cName.trim() !== (item.partyName ?? "").trim() || cPhone.trim() !== (item.contactPhone ?? "").trim() || cEmail.trim().toLowerCase() !== (item.contactEmail ?? "").trim().toLowerCase();
+  const contactValid = emailValid && !!(cName.trim() || cPhone.trim() || cEmail.trim());
+  async function saveContact() {
+    if (!contactValid || contactSaving) return;
+    setContactSaving(true);
+    try { await item.onSaveSearch?.({ partyName: cName.trim() || null, contactPhone: cPhone.trim() || null, contactEmail: cEmail.trim() || null }); setEditingContact(false); }
+    finally { setContactSaving(false); }
+  }
+
   // Status
   const [statusHover, setStatusHover] = useState<number | null>(null);
-  const hasStatus = !!item.searchStatus && PLACEHOLDER_STATUSES.includes(item.searchStatus);
-  const statusIdx = hasStatus ? PLACEHOLDER_STATUSES.indexOf(item.searchStatus!) : -1;
-  const found = item.searchStatus === "Found a property";
+  const hasStatus = !!item.searchStatus && cfg.statuses.includes(item.searchStatus);
+  const statusIdx = hasStatus ? cfg.statuses.indexOf(item.searchStatus!) : -1;
+  const found = item.searchStatus === cfg.terminalStatus;
   const hasContact = !!(item.partyName || item.contactPhone || item.contactEmail);
-  const title = item.partyName || "Looking for a property";
+  // Best-effort prefill from the adjacent sale, shown as a ready contact until the
+  // team saves their own (critique #1, the "two states").
+  const prefill = item.prefillContact && (item.prefillContact.name || item.prefillContact.phone || item.prefillContact.email) ? item.prefillContact : null;
+  const title = item.partyName || cfg.defaultTitle;
   // Most-recent search note → the footer "last update" stamp.
   const lastUpdate = item.entries.length
     ? item.entries.reduce<Date | null>((acc, e) => {
@@ -656,28 +752,34 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
         <span style={{ flexShrink: 0, marginTop: 2, color: "var(--agent-text-secondary)" }}><MagnifyingGlass size={22} weight="bold" /></span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <span style={{ fontSize: 14.5, fontWeight: 700, color: "var(--agent-text-primary)", lineHeight: 1.25 }}>{title}</span>
-          <div style={{ fontSize: 11.5, color: "var(--agent-text-muted)", marginTop: 2 }}>{item.line2 || "Looking for a property"}</div>
+          <div style={{ fontSize: 11.5, color: "var(--agent-text-muted)", marginTop: 2 }}>{item.line2 || cfg.subtitle}</div>
         </div>
         <RowMenu item={item} actions={actions} />
       </div>
 
-      {/* Search-status track (hoverable) */}
+      {/* Status track — labels change with the chain position (search vs sale).
+          Each connector draws its fill left-to-right as the step ahead ticks,
+          mirroring the canonical signup stepper (critique #2). */}
       <div style={{ padding: "0 14px 12px" }}>
         <div style={{ display: "flex", alignItems: "flex-start" }}>
-          {PLACEHOLDER_STATUSES.map((s, i) => {
+          {cfg.statuses.map((s, i) => {
             const done = hasStatus && i < statusIdx;
             const now = hasStatus && i === statusIdx;
             const hot = statusHover === i;
             return (
-              <div key={s} style={{ display: "flex", alignItems: "center", flex: i < PLACEHOLDER_STATUSES.length - 1 ? 1 : "0 0 auto", minWidth: 0 }}>
+              <div key={s} style={{ display: "flex", alignItems: "center", flex: i < cfg.statuses.length - 1 ? 1 : "0 0 auto", minWidth: 0 }}>
                 <button type="button" disabled={!canEdit} onMouseEnter={() => setStatusHover(i)} onMouseLeave={() => setStatusHover((h) => (h === i ? null : h))} onClick={(e) => { stop(e); item.onSaveSearch?.({ searchStatus: s }); }} title={s}
                   style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5, background: "none", border: "none", cursor: canEdit ? "pointer" : "default", padding: 0, flexShrink: 0, width: 78 }}>
-                  <span style={{ width: 20, height: 20, borderRadius: "50%", display: "grid", placeItems: "center", color: "#fff", background: done ? accent : "var(--agent-surface)", border: now ? `2px solid ${accent}` : done ? "none" : `1.5px solid ${hot ? accent : "var(--agent-border-default)"}`, boxShadow: now ? `0 0 0 3px color-mix(in srgb, ${accent} 16%, transparent)` : "none", transition: "border-color .15s ease, transform .15s ease", transform: hot && !now && !done ? "scale(1.1)" : "none" }}>
+                  <span style={{ width: 20, height: 20, borderRadius: "50%", display: "grid", placeItems: "center", color: "#fff", background: done ? accent : "var(--agent-surface)", border: now ? `2px solid ${accent}` : done ? "none" : `1.5px solid ${hot ? accent : "var(--agent-border-default)"}`, boxShadow: now ? `0 0 0 3px color-mix(in srgb, ${accent} 16%, transparent)` : "none", transition: "border-color .15s ease, transform .15s ease, background .2s ease", transform: hot && !now && !done ? "scale(1.1)" : "none" }}>
                     {done ? <Check size={11} weight="bold" /> : now ? <span style={{ width: 6, height: 6, borderRadius: "50%", background: accent }} /> : hot ? <span style={{ width: 5, height: 5, borderRadius: "50%", background: accent }} /> : null}
                   </span>
                   <span style={{ fontSize: 9.5, fontWeight: now ? 700 : 500, color: now ? accent : (done || hot) ? "var(--agent-text-secondary)" : "var(--agent-text-muted)", textAlign: "center", lineHeight: 1.2, transition: "color .15s ease" }}>{s}</span>
                 </button>
-                {i < PLACEHOLDER_STATUSES.length - 1 && <span style={{ flex: 1, height: 2, borderRadius: 2, background: hasStatus && i < statusIdx ? accent : "var(--agent-border-subtle)", margin: "0 -4px", marginBottom: 20 }} />}
+                {i < cfg.statuses.length - 1 && (
+                  <span style={{ flex: 1, height: 2, borderRadius: 2, background: "var(--agent-border-subtle)", margin: "0 -4px", marginBottom: 20, overflow: "hidden", position: "relative" }}>
+                    <span style={{ position: "absolute", inset: 0, borderRadius: 2, background: accent, transformOrigin: "left center", transform: `scaleX(${hasStatus && i < statusIdx ? 1 : 0})`, transition: "transform .45s cubic-bezier(.22,1,.36,1)" }} />
+                  </span>
+                )}
               </div>
             );
           })}
@@ -686,21 +788,22 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
 
       <div style={{ height: 1, background: "var(--agent-border-subtle)", margin: "0 12px" }} />
 
-      {/* How they're placed (tags) */}
+      {/* How they're placed (tags) — position-aware presets, single-select per
+          group so conflicting ones fade when one is picked (critique #3). */}
       <div style={{ padding: "12px 12px 2px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, minHeight: 20 }}>
           <span style={PH_LABEL}>How they&rsquo;re placed</span>
-          {canEdit && !tagEditing && <PhAddLink onClick={(e) => { stop(e); openTags(); }}>Add tag</PhAddLink>}
+          {canEdit && item.onSaveTags && !tagEditing && <PhAddLink onClick={(e) => { stop(e); openTags(); }}>Add tag</PhAddLink>}
         </div>
         {!tagEditing && item.nodeTags.length > 0 && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{item.nodeTags.map((t) => <span key={t} style={PH_CHIP}>{t}</span>)}</div>
         )}
-        {/* Empty state: tappable dashed suggestions. Tapping one opens the editor
-            seeded with that tag so the team can add more before saving. */}
+        {/* Empty prompt: tappable dashed preset chips. Tapping one selects it and
+            opens the editor so more can be added before saving. */}
         {canEdit && item.onSaveTags && !tagEditing && item.nodeTags.length === 0 && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {PLACEHOLDER_SUGGESTED_TAGS.map((s) => (
-              <button key={s} type="button" onClick={(e) => { stop(e); setTagDraft([s]); setTagEditing(true); }}
+            {cfg.tagGroups.flat().map((s) => (
+              <button key={s} type="button" onClick={(e) => { stop(e); toggleTag(s); }}
                 style={{ display: "inline-flex", alignItems: "center", gap: 5, minHeight: 28, boxSizing: "border-box", fontSize: 12.5, fontWeight: 600, padding: "0 12px", borderRadius: 999, background: "transparent", color: "var(--agent-text-muted)", border: "1px dashed var(--agent-border-default)", cursor: "pointer" }}>
                 <Plus size={11} weight="bold" /> {s}
               </button>
@@ -710,30 +813,54 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
         {canEdit && item.onSaveTags && (
           <div style={{ display: "grid", gridTemplateRows: tagEditing ? "1fr" : "0fr", transition: "grid-template-rows .32s cubic-bezier(.22,1,.36,1)" }}>
             <div style={{ overflow: "hidden", minHeight: 0, opacity: tagEditing ? 1 : 0, transition: "opacity .22s ease" }}>
-              <div style={{ display: "flex", gap: 10, alignItems: "center", paddingBottom: 6 }} onClick={stop}>
-                <div style={{ flex: 1, minWidth: 0 }}><TagInput value={tagDraft} onValueChange={setTagDraft} placeholder="Add a tag (chain-free, cash buyer…)" /></div>
-                <MorphConfirm mode={tagsDirty ? "save" : "cancel"} onSave={saveTags} onCancel={closeTags} busy={tagSaving} />
+              <div onClick={stop} onKeyDownCapture={tagsKeyDown}>
+                {/* Grouped preset toggles — selected fill in; within a group where
+                    one is chosen, the siblings fade (single-select / conflict). */}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+                  {cfg.tagGroups.flatMap((group) => group.map((s) => {
+                    const sel = tagDraft.includes(s);
+                    const groupHasSel = group.some((g) => tagDraft.includes(g));
+                    const faded = !sel && groupHasSel;
+                    return (
+                      <button key={s} type="button" onClick={() => toggleTag(s)}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 5, minHeight: 28, boxSizing: "border-box", fontSize: 12.5, fontWeight: 600, padding: "0 12px", borderRadius: 999, cursor: "pointer", opacity: faded ? 0.4 : 1, transition: "opacity .2s ease, background .15s ease, border-color .15s ease",
+                          background: sel ? "var(--agent-coral-bg-tint)" : "transparent",
+                          color: sel ? "var(--agent-coral-deep)" : "var(--agent-text-muted)",
+                          border: `1px ${sel ? "solid" : "dashed"} ${sel ? "var(--agent-coral-deep)" : "var(--agent-border-default)"}` }}>
+                        {sel ? <Check size={11} weight="bold" /> : <Plus size={11} weight="bold" />} {s}
+                      </button>
+                    );
+                  }))}
+                </div>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", paddingBottom: 6 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}><TagInput value={tagDraft} onValueChange={setTagDraft} placeholder="Add a custom tag…" /></div>
+                  <MorphConfirm mode={tagsDirty ? "save" : "cancel"} onSave={saveTags} onCancel={closeTags} busy={tagSaving} />
+                </div>
               </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* What they're after (brief) */}
+      {/* What they're after — always in its container; a Save morphs in only once
+          it's edited, no standing Save button (critiques #6, #15). */}
       <div style={{ padding: "12px 12px 2px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, minHeight: 20 }}>
           <span style={PH_LABEL}>What they&rsquo;re after</span>
-          {canEdit && !editingBrief && item.searchBrief && <button type="button" aria-label="Edit" onClick={(e) => { stop(e); setBriefDraft(item.searchBrief ?? ""); setEditingBrief(true); }} style={{ border: "none", background: "transparent", color: "var(--agent-text-muted)", cursor: "pointer", display: "grid", placeItems: "center" }}><PencilSimple size={13} /></button>}
         </div>
-        {editingBrief ? (
+        {canEdit ? (
           <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }} onClick={stop}>
-            <textarea autoFocus value={briefDraft} onChange={(e) => setBriefDraft(e.target.value)} placeholder="Area · budget · type · timeline" style={{ flex: 1, minHeight: 48, resize: "vertical", borderRadius: 10, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated)", padding: "8px 10px", fontSize: 12.5, color: "var(--agent-text-primary)", fontFamily: "inherit", lineHeight: 1.45, outline: "none" }} />
-            <Button variant="primary" size="sm" onClick={() => { item.onSaveSearch?.({ searchBrief: briefDraft }); setEditingBrief(false); }}>Save</Button>
+            <textarea value={briefDraft} onChange={(e) => setBriefDraft(e.target.value)} placeholder="Area · budget · type · timeline" style={{ flex: 1, minHeight: 44, resize: "vertical", borderRadius: 10, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated)", padding: "8px 10px", fontSize: 12.5, color: "var(--agent-text-primary)", fontFamily: "inherit", lineHeight: 1.45, outline: "none" }} />
+            <div style={{ display: "grid", gridTemplateColumns: briefDirty ? "1fr" : "0fr", transition: "grid-template-columns .28s cubic-bezier(.22,1,.36,1)" }}>
+              <div style={{ overflow: "hidden", opacity: briefDirty ? 1 : 0, transition: "opacity .2s ease" }}>
+                <Button variant="primary" size="sm" style={CORAL_PRIMARY} onClick={() => { void saveBrief(); }} loading={briefSaving}>Save</Button>
+              </div>
+            </div>
           </div>
         ) : item.searchBrief ? (
           <p style={{ margin: 0, fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>{item.searchBrief}</p>
         ) : (
-          canEdit && <PhAddLink onClick={(e) => { stop(e); setEditingBrief(true); }}>Add what they&rsquo;re after</PhAddLink>
+          <p style={{ margin: 0, fontSize: 12.5, color: "var(--agent-text-muted)", fontStyle: "italic" }}>Not captured yet.</p>
         )}
       </div>
 
@@ -749,7 +876,7 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
               <div style={{ display: "flex", gap: 8, alignItems: "stretch", paddingBottom: 12 }} onClick={stop}>
                 <textarea ref={noteRef} value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} placeholder="Where are they up to? (e.g. 'viewed 2 today, offering on the Old Harlow one')" style={{ flex: 1, resize: "none", borderRadius: 10, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated)", padding: "8px 10px", fontSize: 12.5, color: "var(--agent-text-primary)", fontFamily: "inherit", lineHeight: 1.45, outline: "none" }} />
                 <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 8 }}>
-                  <Button variant="primary" size="sm" onClick={() => { void saveNote(); }}>Save</Button>
+                  <Button variant="primary" size="sm" style={CORAL_PRIMARY} onClick={() => { void saveNote(); }}>Save</Button>
                   <Button variant="secondary" size="sm" onClick={() => { setNoteDraft(""); setNoteAdding(false); }}>Cancel</Button>
                 </div>
               </div>
@@ -762,7 +889,7 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
             return (
               <div key={e.id} style={{ padding: "11px 0", borderTop: i === 0 ? "none" : "1px solid var(--agent-border-subtle)" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  <UserAvatar user={{ name: who, image: e.authorImage }} size={20} />
+                  {who === "TSP" ? <BrandMark size={20} /> : <UserAvatar user={{ name: who, image: e.authorImage }} size={20} />}
                   <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)" }}>{who}</span>
                   <span style={{ marginLeft: "auto", fontSize: 11.5, color: "var(--agent-text-muted)" }}>{fmtNoteDate(e.createdAt)}</span>
                 </div>
@@ -773,32 +900,40 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
         </div>
       </div>
 
-      {/* Who to chase */}
+      {/* Who to chase — the saved contact, else the prefill pulled from the
+          adjacent sale (two states, critique #1), else name them. Editing uses
+          the canonical LabelInputs with validation + an animated save. */}
       <div style={{ padding: "12px 12px 2px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, minHeight: 20 }}>
           <span style={PH_LABEL}>Who to chase</span>
-          {canEdit && hasContact && !editingContact && <button type="button" aria-label="Edit" onClick={(e) => { stop(e); openContact(); }} style={{ border: "none", background: "transparent", color: "var(--agent-text-muted)", cursor: "pointer", display: "grid", placeItems: "center" }}><PencilSimple size={13} /></button>}
+          {canEdit && (hasContact || prefill) && !editingContact && <button type="button" aria-label="Edit" onClick={(e) => { stop(e); openContact(hasContact ? undefined : prefill ?? undefined); }} style={{ border: "none", background: "transparent", color: "var(--agent-text-muted)", cursor: "pointer", display: "grid", placeItems: "center" }}><PencilSimple size={13} /></button>}
         </div>
         {editingContact ? (
           <div style={{ display: "grid", gap: 8 }} onClick={stop}>
-            <input value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Party name (who's looking)" style={PH_INPUT} />
-            <input value={cPhone} onChange={(e) => setCPhone(e.target.value)} placeholder="Phone" style={PH_INPUT} />
-            <input value={cEmail} onChange={(e) => setCEmail(e.target.value)} placeholder="Email" style={PH_INPUT} />
-            <div style={{ display: "flex", gap: 8 }}>
-              <Button variant="primary" size="sm" onClick={saveContact}>Save</Button>
-              <Button variant="secondary" size="sm" onClick={() => setEditingContact(false)}>Cancel</Button>
+            <FieldStack gap={14}>
+              <LabelInput field="Party name" value={cName} onChange={(e) => setCName(e.target.value)} size="sm" fullWidth minBoxWidth={140} autoCapitalize="words" accent="var(--agent-coral-deep)" />
+              <LabelInput field="Phone" type="tel" inputMode="tel" value={cPhone} onChange={(e) => setCPhone(e.target.value)} size="sm" fullWidth minBoxWidth={140} accent="var(--agent-coral-deep)" />
+              <LabelInput field="Email" type="email" inputMode="email" value={cEmail} onChange={(e) => setCEmail(e.target.value)} size="sm" fullWidth minBoxWidth={140} accent={emailValid ? "var(--agent-coral-deep)" : "var(--agent-danger)"} />
+            </FieldStack>
+            {!emailValid && <span style={{ fontSize: 11, color: "var(--agent-danger)" }}>Enter a valid email address.</span>}
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <MorphConfirm mode={contactDirty && contactValid ? "save" : "cancel"} onSave={() => { void saveContact(); }} onCancel={() => setEditingContact(false)} busy={contactSaving} />
+              <span style={{ fontSize: 11, color: "var(--agent-text-muted)" }}>{contactDirty && contactValid ? "Save" : "Close"}</span>
             </div>
           </div>
-        ) : hasContact ? (
+        ) : (hasContact || prefill) ? (
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <ContactAvatar contact={{ name: item.partyName || "Buyer", roleType: "purchaser" }} size={30} sideTint="purchaser" />
+            <ContactAvatar contact={{ name: (hasContact ? item.partyName : prefill?.name) || "Party", roleType: cfg.chaseRole }} size={30} sideTint={cfg.chaseRole} />
             <div style={{ minWidth: 0 }}>
-              {item.partyName && <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)" }}>{item.partyName}</div>}
+              <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                {(hasContact ? item.partyName : prefill?.name) && <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)" }}>{hasContact ? item.partyName : prefill?.name}</div>}
+                {!hasContact && prefill && <span style={{ fontSize: 10, fontWeight: 600, color: "var(--agent-text-muted)", background: "var(--agent-hover-shade)", borderRadius: 5, padding: "1px 6px" }}>from the chain</span>}
+              </div>
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                {item.contactPhone && <a href={`tel:${item.contactPhone.replace(/[^\d+]/g, "")}`} onClick={stop} style={{ fontSize: 12, color: "var(--agent-text-secondary)", textDecoration: "none", fontVariantNumeric: "tabular-nums" }}>{item.contactPhone}</a>}
-                {item.contactEmail && (item.onEmailParty
-                  ? <button type="button" onClick={(e) => { stop(e); item.onEmailParty!(); }} style={{ fontSize: 12, color: "var(--agent-text-secondary)", background: "none", border: "none", cursor: "pointer", padding: 0, textAlign: "left" }}>{item.contactEmail}</button>
-                  : <a href={`mailto:${item.contactEmail}`} onClick={stop} style={{ fontSize: 12, color: "var(--agent-text-secondary)", textDecoration: "none" }}>{item.contactEmail}</a>)}
+                {(hasContact ? item.contactPhone : prefill?.phone) && <a href={`tel:${(hasContact ? item.contactPhone! : prefill!.phone!).replace(/[^\d+]/g, "")}`} onClick={stop} style={{ fontSize: 12, color: "var(--agent-text-secondary)", textDecoration: "none", fontVariantNumeric: "tabular-nums" }}>{hasContact ? item.contactPhone : prefill?.phone}</a>}
+                {(hasContact ? item.contactEmail : prefill?.email) && (item.onEmailParty
+                  ? <button type="button" onClick={(e) => { stop(e); item.onEmailParty!(); }} style={{ fontSize: 12, color: "var(--agent-text-secondary)", background: "none", border: "none", cursor: "pointer", padding: 0, textAlign: "left" }}>{hasContact ? item.contactEmail : prefill?.email}</button>
+                  : <a href={`mailto:${hasContact ? item.contactEmail : prefill?.email}`} onClick={stop} style={{ fontSize: 12, color: "var(--agent-text-secondary)", textDecoration: "none" }}>{hasContact ? item.contactEmail : prefill?.email}</a>)}
               </div>
             </div>
           </div>
@@ -807,13 +942,13 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
         )}
       </div>
 
-      {/* Footer — last-update stamp (left) + chase + convert (label flips once
-          they've found somewhere) */}
+      {/* Footer — last-update stamp (left) + chase (opens the composer, critique
+          #14) + convert (label + CTA change with position / status). */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 12px", flexWrap: "wrap" }} onClick={stop}>
         {lastUpdate && <span style={{ fontSize: 11.5, color: "var(--agent-text-muted)" }}>Last update {fmtAgo(lastUpdate)}</span>}
         <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
-          {canEdit && item.onAddNote && <Button variant="secondary" size="sm" onClick={() => setNoteAdding(true)}><Note size={15} /> Chase for an update</Button>}
-          {item.onConvert && <Button variant="primary" size="sm" onClick={item.onConvert}>{found ? "Add the property" : "They've found a property"} <ArrowRight size={13} weight="bold" /></Button>}
+          {canEdit && item.onEmailParty && <Button variant="secondary" size="sm" onClick={() => item.onEmailParty!()}><EnvelopeSimple size={15} /> Chase for an update</Button>}
+          {item.onConvert && <Button variant="primary" size="sm" style={CORAL_PRIMARY} onClick={item.onConvert}>{found ? cfg.convertReady : cfg.convertIdle} <ArrowRight size={13} weight="bold" /></Button>}
         </div>
       </div>
     </div>

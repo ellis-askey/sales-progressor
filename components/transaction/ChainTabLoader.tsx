@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { ChainTabPanel } from "@/components/chain/ChainTabPanel";
+import { getAvatarPublicUrl } from "@/lib/supabase-storage";
 import type { ChainTabPayload } from "@/lib/services/chains";
 
 // Async server wrapper for the property-file Chain tab. Streams under Suspense
@@ -20,7 +21,7 @@ export async function ChainTabLoader({
 }) {
   const user = await prisma.user.findUnique({
     where: { id: currentUserId },
-    select: { chainDeclineNotificationAddress: true, chainDeclineNotificationAt: true },
+    select: { chainDeclineNotificationAddress: true, chainDeclineNotificationAt: true, image: true },
   });
 
   const declineNotification =
@@ -36,6 +37,7 @@ export async function ChainTabLoader({
       transactionId={transactionId}
       currentUserId={currentUserId}
       currentUserRole={currentUserRole}
+      currentUserImage={getAvatarPublicUrl(user?.image ?? null)}
       declineNotification={declineNotification}
       initialChainData={initialChainData ?? null}
     />

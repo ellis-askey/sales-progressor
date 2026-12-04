@@ -9,6 +9,7 @@ type Props = {
   transactionId: string;
   currentUserId: string;
   currentUserRole?: string | null;
+  currentUserImage?: string | null;
   declineNotification?: { address: string; at: string } | null;
   initialChainData?: ChainTabPayload | null;
 };
@@ -16,7 +17,7 @@ type Props = {
 // The chain on the property file's own tab — the same ChainView the slide-over
 // uses, rendered inline. The AddNodeDrawer still opens as an overlay on top (it's
 // a form, not the chain body). Off the file, ViewChainButton opens the drawer.
-export function ChainTabPanel({ transactionId, currentUserId, currentUserRole, declineNotification, initialChainData }: Props) {
+export function ChainTabPanel({ transactionId, currentUserId, currentUserRole, currentUserImage, declineNotification, initialChainData }: Props) {
   const { addNode, openAddNode, closeAddNode, onNodeSaved, refreshKey } = useChainAddNode();
 
   return (
@@ -26,6 +27,7 @@ export function ChainTabPanel({ transactionId, currentUserId, currentUserRole, d
         transactionId={transactionId}
         currentUserId={currentUserId}
         currentUserRole={currentUserRole}
+        currentUserImage={currentUserImage}
         onClose={() => {}}
         onOpenAddNode={openAddNode}
         declineNotification={declineNotification ?? null}

@@ -15,6 +15,7 @@ import { prepareImageForUpload } from "@/lib/images/prepare-upload";
 import type { ChainLinkV2, ChainNodeIntel, ChainSideSummary } from "@/lib/services/chains";
 import type { ChainNodeIntelInput } from "@/lib/chain/intel";
 import { UserAvatar } from "@/components/ui/Avatar";
+import { BrandMark } from "@/components/brand/BrandMark";
 import { ChainNodeSteps } from "@/components/chain/ChainNodeSteps";
 import { ChainStepTicks } from "@/components/chain/ChainStepTicks";
 import { chainStepsPercent } from "@/lib/chain/check-in-steps";
@@ -624,7 +625,7 @@ function ChainChaseLog({
                 {/* Author (avatar + full name) left; date right, same row. */}
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-                    <UserAvatar user={{ name: who, image: e.authorImage }} size={22} />
+                    {who === "TSP" ? <BrandMark size={22} /> : <UserAvatar user={{ name: who, image: e.authorImage }} size={22} />}
                     <span style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{who}</span>
                   </div>
                   <span style={{ fontSize: 10.5, fontWeight: 500, color: "var(--agent-text-muted)", whiteSpace: "nowrap", flexShrink: 0 }}>{formatEntryDate(e.createdAt)}</span>
