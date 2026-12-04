@@ -226,6 +226,56 @@ export function SolicitorPicker({ label, value, onChange, onFirmCreated, transac
     }
   }
 
+  // The agency's OWN variation of the handler's name/phone/email, saved to this
+  // agency's private override (never the shared row, so other agencies are
+  // unaffected). Seeded from the effective values; cleared if the solicitor later
+  // updates their own details in their portal.
+  const [nameDraft, setNameDraft] = useState("");
+  const [phoneDraft, setPhoneDraft] = useState("");
+  const [emailDraft, setEmailDraft] = useState("");
+  const [detailSaving, setDetailSaving] = useState(false);
+  const [detailSaved, setDetailSaved] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  useEffect(() => {
+    setNameDraft(value?.contactName ?? "");
+    setPhoneDraft(value?.phone ?? "");
+    setEmailDraft(value?.email ?? "");
+    setDetailSaved(false);
+    setDetailError(null);
+  }, [value?.contactId]);
+  const detailDirty =
+    (value?.contactName ?? "") !== nameDraft.trim() ||
+    (value?.phone ?? "") !== phoneDraft.trim() ||
+    (value?.email ?? "") !== emailDraft.trim().toLowerCase();
+
+  async function saveDetails() {
+    if (!value?.contactId) return;
+    const name = nameDraft.trim();
+    const email = emailDraft.trim().toLowerCase();
+    if (!name) { setDetailError("A case handler needs a name"); return; }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setDetailError("That email address doesn't look right"); return; }
+    setDetailSaving(true);
+    setDetailError(null);
+    try {
+      const res = await fetch(`/api/solicitor-handlers/${value.contactId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, phone: phoneDraft.trim(), email, transactionId }),
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => null);
+        setDetailError(j?.error ?? "Couldn't save. Try again.");
+        return;
+      }
+      const updated: Handler = await res.json();
+      onChange({ ...value, contactName: updated.name ?? name, phone: updated.phone ?? null, email: updated.email ?? null });
+      setDetailSaved(true);
+      setTimeout(() => setDetailSaved(false), 1600);
+    } finally {
+      setDetailSaving(false);
+    }
+  }
+
   function handleAddFirm() {
     const cased = titleCaseKeepAcronyms(query);
     setQuery(cased);
@@ -451,11 +501,31 @@ export function SolicitorPicker({ label, value, onChange, onFirmCreated, transac
 
             {value?.contactId && (
               <>
-                <div className="grid grid-cols-2 gap-2">
-                  <input readOnly value={value.phone ?? ""} placeholder="Phone"
-                    className="px-3 py-2 text-sm border border-[var(--agent-border-default)] rounded-lg bg-[var(--agent-surface-subtle)] text-[var(--agent-text-muted)] outline-none focus:outline-none" />
-                  <input readOnly value={value.email ?? ""} placeholder="Email"
-                    className="px-3 py-2 text-sm border border-[var(--agent-border-default)] rounded-lg bg-[var(--agent-surface-subtle)] text-[var(--agent-text-muted)] outline-none focus:outline-none" />
+                <div className="space-y-2">
+                  <input type="text" value={nameDraft}
+                    onChange={(e) => { setNameDraft(e.target.value); setDetailError(null); setDetailSaved(false); }}
+                    placeholder="Case handler name"
+                    className="glass-input agent-focus w-full px-3 py-2 text-sm" />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input type="text" value={phoneDraft}
+                      onChange={(e) => { setPhoneDraft(e.target.value); setDetailError(null); setDetailSaved(false); }}
+                      placeholder="Phone" className="glass-input agent-focus px-3 py-2 text-sm" />
+                    <input type="text" value={emailDraft}
+                      onChange={(e) => { setEmailDraft(e.target.value); setDetailError(null); setDetailSaved(false); }}
+                      onBlur={() => setEmailDraft((v) => v.trim().toLowerCase())}
+                      placeholder="Email" className="glass-input agent-focus px-3 py-2 text-sm" />
+                  </div>
+                  {detailError && <p className="agent-helper-error">{detailError}</p>}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {detailDirty && (
+                      <button type="button" onClick={saveDetails} disabled={detailSaving}
+                        className="agent-btn agent-btn-xs agent-btn-primary disabled:opacity-50" style={{ flexShrink: 0 }}>
+                        {detailSaving ? "Saving…" : "Save details"}
+                      </button>
+                    )}
+                    {!detailDirty && detailSaved && <span className="text-[11px] font-medium text-emerald-600" style={{ flexShrink: 0 }}>Saved</span>}
+                    <span className="text-[11px] text-slate-900/40">Your agency&apos;s own copy. If the solicitor updates their own details, theirs take over.</span>
+                  </div>
                 </div>
                 {/* Assistant / secretary — cc'd on every email to this handler */}
                 {!hideAssistant && (
