@@ -9,14 +9,15 @@
 .control {
   box-sizing: content-box; overflow: hidden;
   border: 1px solid var(--agent-border-default); border-radius: 12px;
-  background: var(--agent-surface-elevated); box-shadow: 0 0 0 6px transparent;
-  transition: border-color .15s cubic-bezier(.22,1,.36,1), box-shadow .2s cubic-bezier(.22,1,.36,1);
+  background: var(--agent-surface-elevated);
+  transition: border-color .15s cubic-bezier(.22,1,.36,1);
 }
-@media (hover: hover) and (pointer: fine) { .control:hover:not(:focus-within) { border-color: var(--agent-border-strong); } }
+/* Clean thin borders — no glow ring: the primary coral on hover, a darker coral
+   on focus/click. */
+@media (hover: hover) and (pointer: fine) { .control:hover:not(:focus-within) { border-color: var(--agent-coral-deep); } }
 .control:focus-within {
-  border-color: var(--agent-coral-deep);
-  box-shadow: 0 0 0 3px rgba(var(--agent-coral-rgb), 0.28);
-  outline: 2px solid transparent; outline-offset: 2px;
+  border-color: color-mix(in srgb, var(--agent-coral-deep) 82%, #000);
+  outline: none;
 }
 
 /* Equal 7px padding makes one row fill the minimum height exactly, so existing

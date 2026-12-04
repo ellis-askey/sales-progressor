@@ -17,6 +17,7 @@ import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
 import { CHAIN_STATUS_COLOR, type ChainMapStatus } from "@/components/chain/chain-map-shared";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import type { ChainCardBadge } from "@/components/chain/LinkCard";
+import { MorphConfirm } from "@/components/chain/LinkCard";
 import type { ChainNodeSolicitors } from "@/lib/services/chains";
 import { ChainStepTicks } from "@/components/chain/ChainStepTicks";
 import { chainStepsPercent } from "@/lib/chain/check-in-steps";
@@ -361,6 +362,9 @@ function PanelRow({
   const [tagDraft, setTagDraft] = useState<string[]>(item.nodeTags);
   const [tagSaving, setTagSaving] = useState(false);
   const [tagErr, setTagErr] = useState<string | null>(null);
+  // Dirty = the draft differs from the saved tags → the morph circle shows a tick
+  // (save); otherwise an ✕ (close). Mirrors the Timeline card's editor exactly.
+  const tagsDirty = tagDraft.join("|") !== item.nodeTags.join("|");
   function openTags() { setTagDraft(item.nodeTags); setTagErr(null); setTagEditing(true); }
   function closeTags() { setTagDraft(item.nodeTags); setTagErr(null); setTagEditing(false); }
   async function saveTags() {
@@ -452,26 +456,13 @@ function PanelRow({
         </div>
       </div>
 
-      {/* Node-tag pills (own-side) — shown in the body when not editing. */}
+      {/* Node-tag pills (own-side) — shown in the body when not editing; they stay
+          put when the editor below collapses on save. */}
       {!tagEditing && item.nodeTags.length > 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 5, padding: "2px 2px 0" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 5, padding: "2px 12px 0" }}>
           {item.nodeTags.map((t) => (
             <span key={t} style={{ fontSize: 10.5, fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: "var(--agent-hover-shade)", color: "var(--agent-text-secondary)", border: "0.5px solid var(--agent-border-default)", whiteSpace: "nowrap" }}>{t}</span>
           ))}
-        </div>
-      )}
-
-      {/* Node-tag editor — revealed by the Tag button. TagInput + Save / Cancel. */}
-      {item.canEditTags && item.onSaveTags && tagEditing && (
-        <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 2px 2px" }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <TagInput value={tagDraft} onValueChange={setTagDraft} placeholder="Add a tag (chain-free, cash buyer…)" />
-            {tagErr && <span style={{ fontSize: 11.5, color: "var(--agent-danger)", display: "block", marginTop: 4 }}>{tagErr}</span>}
-          </div>
-          <div style={{ display: "flex", gap: 6, paddingTop: 2, flexShrink: 0 }}>
-            <button type="button" className="agent-btn agent-btn-xs agent-btn-primary" disabled={tagSaving} onClick={saveTags}>{tagSaving ? "Saving…" : "Save"}</button>
-            <button type="button" className="agent-btn agent-btn-xs agent-btn-neutral" onClick={closeTags}>Cancel</button>
-          </div>
         </div>
       )}
 
@@ -482,6 +473,26 @@ function PanelRow({
           onSave={item.onSaveSolicitor}
           onRemove={item.onRemoveSolicitor}
         />
+      )}
+
+      {/* Node-tag editor — sits BELOW the solicitors. Height + opacity spring in/out
+          (0fr↔1fr), so it animates open and, on save, collapses while the pills above
+          remain. Full-width TagInput with the morph ✕↔✓ circle on its right — the
+          exact control the Timeline card + the add-sale form use. */}
+      {item.canEditTags && item.onSaveTags && (
+        <div style={{ margin: "0 12px", display: "grid", gridTemplateRows: tagEditing ? "1fr" : "0fr", transition: "grid-template-rows .32s cubic-bezier(.22,1,.36,1)" }}>
+          <div style={{ overflow: "hidden", minHeight: 0, opacity: tagEditing ? 1 : 0, transition: "opacity .22s ease" }}>
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0 12px" }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <TagInput value={tagDraft} onValueChange={setTagDraft} placeholder="Add a tag (chain-free, cash buyer…)" />
+                {tagErr && <span style={{ fontSize: 11.5, color: "var(--agent-danger)", display: "block", marginTop: 4 }}>{tagErr}</span>}
+              </div>
+              <div style={{ paddingTop: 4, flexShrink: 0 }}>
+                <MorphConfirm mode={tagsDirty ? "save" : "cancel"} onSave={saveTags} onCancel={closeTags} busy={tagSaving} />
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {item.progressPercent != null && (

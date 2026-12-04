@@ -675,8 +675,9 @@ function DrawnCheck({ size = 15 }: { size?: number }) {
 }
 
 // The single circle control beside the tag input: morphs ✕ (nothing to save) ↔
-// ✓ (changes to save). Clicking ✕ closes the editor; clicking ✓ saves.
-function MorphConfirm({ mode, onSave, onCancel, busy }: { mode: "save" | "cancel"; onSave: () => void; onCancel: () => void; busy?: boolean }) {
+// ✓ (changes to save). Clicking ✕ closes the editor; clicking ✓ saves. Exported so
+// the compact Map card's tag editor uses the exact same control (not a second one).
+export function MorphConfirm({ mode, onSave, onCancel, busy }: { mode: "save" | "cancel"; onSave: () => void; onCancel: () => void; busy?: boolean }) {
   const save = mode === "save";
   return (
     <button type="button" disabled={busy} onClick={save ? onSave : onCancel} aria-label={save ? "Save tags" : "Close"} title={save ? "Save" : "Close"}
