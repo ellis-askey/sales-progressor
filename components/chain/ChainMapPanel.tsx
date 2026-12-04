@@ -456,16 +456,6 @@ function PanelRow({
         </div>
       </div>
 
-      {/* Node-tag pills (own-side) — shown in the body when not editing; they stay
-          put when the editor below collapses on save. */}
-      {!tagEditing && item.nodeTags.length > 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 5, padding: "2px 12px 0" }}>
-          {item.nodeTags.map((t) => (
-            <span key={t} style={{ fontSize: 10.5, fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: "var(--agent-hover-shade)", color: "var(--agent-text-secondary)", border: "0.5px solid var(--agent-border-default)", whiteSpace: "nowrap" }}>{t}</span>
-          ))}
-        </div>
-      )}
-
       {item.solicitors && item.onSaveSolicitor && item.onRemoveSolicitor && (
         <SolicitorsRow
           solicitors={item.solicitors}
@@ -475,19 +465,26 @@ function PanelRow({
         />
       )}
 
-      {/* Node-tag editor — sits BELOW the solicitors. Height + opacity spring in/out
-          (0fr↔1fr), so it animates open and, on save, collapses while the pills above
-          remain. Full-width TagInput with the morph ✕↔✓ circle on its right — the
-          exact control the Timeline card + the add-sale form use. */}
+      {/* Node tags — BELOW the solicitors. When not editing the saved tags show
+          in place as chips styled exactly like the ones inside the input. When
+          editing, the input + morph ✕↔✓ circle springs open here; on save/close the
+          input fades out and the chips stay put (tightening up into their place). */}
+      {item.canEditTags && item.onSaveTags && !tagEditing && item.nodeTags.length > 0 && (
+        <div style={{ margin: "0 12px", padding: "10px 0 12px", display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {item.nodeTags.map((t) => (
+            <span key={t} style={{ display: "inline-flex", alignItems: "center", minHeight: 28, boxSizing: "border-box", padding: "0 11px", borderRadius: 999, border: "1px solid var(--agent-border-default)", background: "var(--agent-hover-shade)", color: "var(--agent-text-primary)", fontSize: 13, whiteSpace: "nowrap" }}>{t}</span>
+          ))}
+        </div>
+      )}
       {item.canEditTags && item.onSaveTags && (
         <div style={{ margin: "0 12px", display: "grid", gridTemplateRows: tagEditing ? "1fr" : "0fr", transition: "grid-template-rows .32s cubic-bezier(.22,1,.36,1)" }}>
           <div style={{ overflow: "hidden", minHeight: 0, opacity: tagEditing ? 1 : 0, transition: "opacity .22s ease" }}>
-            <div style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0 12px" }}>
+            <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 0 12px" }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <TagInput value={tagDraft} onValueChange={setTagDraft} placeholder="Add a tag (chain-free, cash buyer…)" />
                 {tagErr && <span style={{ fontSize: 11.5, color: "var(--agent-danger)", display: "block", marginTop: 4 }}>{tagErr}</span>}
               </div>
-              <div style={{ paddingTop: 4, flexShrink: 0 }}>
+              <div style={{ flexShrink: 0 }}>
                 <MorphConfirm mode={tagsDirty ? "save" : "cancel"} onSave={saveTags} onCancel={closeTags} busy={tagSaving} />
               </div>
             </div>

@@ -31,7 +31,7 @@ import { usePropertyPhoto, AddPhotoCircle } from "./HeroPhotoUpload";
 import { Trash } from "@phosphor-icons/react/dist/ssr";
 import { formatDate } from "@/lib/utils";
 import { GlassCard } from "@/components/glass/GlassCard";
-import { UserAvatar, ContactAvatar } from "@/components/ui/Avatar";
+import { UserAvatar, ContactAvatar, AvatarStack } from "@/components/ui/Avatar";
 import { ComposeEmailModal, type ComposePrefill } from "@/components/compose/ComposeEmailModal";
 import { getFileHeroContactsAction, type HeroContactsResult, type HeroSide, type HeroSolicitor } from "@/app/actions/file-hero-contacts";
 import { solicitorEmailSubject } from "@/lib/solicitors/email-subject";
@@ -400,14 +400,14 @@ function useHeroContactDeckCss() {
 .hcd-swap{animation:hcd-swap-in .28s cubic-bezier(.22,1,.36,1);}
 @keyframes hcd-swap-in{from{opacity:0;transform:translateY(7px);}to{opacity:1;transform:none;}}
 @media (prefers-reduced-motion: reduce){.hcd-swap{animation:none;}}
-.hcd-other{display:flex;align-items:center;gap:11px;width:100%;text-align:left;cursor:pointer;padding:9px 11px;border-radius:12px;border:0.5px solid var(--agent-border-default);background:transparent;transition:background .22s ease,border-color .22s ease;}
-.hcd-other:hover{background:var(--hcd-wash);border-color:var(--hcd-border);}
-.hcd-other:focus-visible{outline:none;border-color:var(--hcd-border);box-shadow:0 0 0 3px var(--hcd-wash);}
+/* Solid surface base so the overlapping-avatar rings (also the surface colour)
+   read as clean gaps; the side wash layers OVER it on hover. */
+.hcd-other{display:flex;align-items:center;gap:11px;width:100%;text-align:left;cursor:pointer;padding:9px 11px;border-radius:12px;border:0.5px solid var(--agent-border-default);background:var(--agent-surface-elevated);transition:background .22s ease,border-color .22s ease;}
+.hcd-other:hover{background:linear-gradient(var(--hcd-wash),var(--hcd-wash)),var(--agent-surface-elevated);border-color:var(--hcd-border);}
+.hcd-other:focus-visible{outline:none;border-color:var(--hcd-border);background:linear-gradient(var(--hcd-wash),var(--hcd-wash)),var(--agent-surface-elevated);}
 .hcd-arrows{margin-left:auto;flex-shrink:0;color:var(--agent-text-muted);transition:transform .3s cubic-bezier(.22,1,.36,1),color .22s ease;}
 .hcd-other:hover .hcd-arrows,.hcd-other:focus-visible .hcd-arrows{transform:rotate(180deg);color:var(--hcd-ink);}
 .hcd-other:active .hcd-arrows{transform:rotate(180deg) scale(.88);}
-.hcd-avatars{display:flex;flex-shrink:0;}
-.hcd-avatars>span{border-radius:50%;box-shadow:0 0 0 2px var(--agent-surface-elevated);}
 `;
     document.head.appendChild(el);
   }, []);
@@ -430,12 +430,13 @@ function HeroOtherSideCard({ title, side, tint, onSwap }: {
 }) {
   const count = side.clients.length + (side.solicitor ? 1 : 0);
   if (count === 0) return null;
-  const avatars: { key: string; name: string; roleType: string }[] = [
-    ...side.clients.map((c) => ({ key: c.id, name: c.name, roleType: tint })),
-    ...(side.solicitor ? [{ key: "sol", name: side.solicitor.firm || side.solicitor.handler || "Solicitor", roleType: "solicitor" }] : []),
+  // Overlapping faces via the canonical AvatarStack (clients as side-tinted people,
+  // the solicitor as a side-tinted briefcase). Ring matched to the card surface so
+  // the overlaps read as clean gaps, not mismatched rings.
+  const people: { name: string; roleType: string }[] = [
+    ...side.clients.map((c) => ({ name: c.name, roleType: tint })),
+    ...(side.solicitor ? [{ name: side.solicitor.firm || side.solicitor.handler || "Solicitor", roleType: "solicitor" }] : []),
   ];
-  const shown = avatars.slice(0, 4);
-  const extra = avatars.length - shown.length;
   const t = HERO_SIDE_TINT[tint];
   return (
     <button
@@ -445,16 +446,7 @@ function HeroOtherSideCard({ title, side, tint, onSwap }: {
       aria-label={`Show ${title}`}
       style={{ "--hcd-wash": t.wash, "--hcd-border": t.border, "--hcd-ink": t.ink } as CSSProperties}
     >
-      <div className="hcd-avatars">
-        {shown.map((a, i) => (
-          <span key={a.key} style={{ marginLeft: i === 0 ? 0 : -10, zIndex: shown.length - i, position: "relative" }}>
-            <ContactAvatar contact={{ name: a.name, roleType: a.roleType }} sideTint={tint} size={30} />
-          </span>
-        ))}
-        {extra > 0 && (
-          <span style={{ marginLeft: -10, zIndex: 0, position: "relative", width: 30, height: 30, borderRadius: "50%", background: "var(--agent-surface-muted, rgba(45,24,16,0.06))", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 700, color: "var(--agent-text-secondary)" }}>+{extra}</span>
-        )}
-      </div>
+      <AvatarStack people={people} size={30} max={4} sideTint={tint} ringColor="var(--agent-surface-elevated)" />
       <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
         <span style={{ fontSize: 12.5, fontWeight: 650, color: "var(--agent-text-primary)", lineHeight: 1.3, whiteSpace: "nowrap" }}>{title}</span>
         <span style={{ fontSize: 11, color: "var(--agent-text-muted)", lineHeight: 1.3 }}>{count} other contact{count === 1 ? "" : "s"}</span>

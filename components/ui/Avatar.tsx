@@ -321,21 +321,28 @@ export function ContactAvatar({ contact, size = 32, className, art = true, sideT
 // client-uploaded from the portal) fill the circle; the side-tinted person art
 // is the fallback. Same stack pattern as LogUpdateModal's lum-avai pills and
 // PreviousSalesCard — those predate this primitive and can migrate later.
-export function AvatarStack({ people, size = 20, max = 2 }: {
+export function AvatarStack({ people, size = 20, max = 2, sideTint, ringColor }: {
   people: { name: string; roleType: string; image?: string | null }[];
   size?: number;
   max?: number;
+  // Force every face to a side colour (seller-blue / buyer-green), regardless of
+  // each person's roleType — e.g. a one-colour stack for "the buyer side".
+  sideTint?: "vendor" | "purchaser" | "agent";
+  // The ring colour between overlapping faces. Defaults to the elevated surface;
+  // pass the actual background the stack sits on so the ring blends cleanly.
+  ringColor?: string;
 }) {
   const shown = people.slice(0, max);
   const ov = Math.round(size * 0.35);
+  const ring = ringColor ?? "var(--agent-surface-elevated, #fff)";
   return (
     <span style={{ display: "inline-flex", alignItems: "center", flexShrink: 0 }} aria-hidden>
       {shown.map((p, i) => (
         <span
           key={`${p.name}-${i}`}
-          style={{ display: "inline-flex", position: "relative", marginLeft: i ? -ov : 0, zIndex: shown.length - i, borderRadius: "50%", boxShadow: "0 0 0 1.5px var(--agent-surface-elevated, #fff)" }}
+          style={{ display: "inline-flex", position: "relative", marginLeft: i ? -ov : 0, zIndex: shown.length - i, borderRadius: "50%", boxShadow: `0 0 0 1.5px ${ring}` }}
         >
-          <ContactAvatar contact={{ name: p.name, roleType: p.roleType }} size={size} image={p.image ?? null} />
+          <ContactAvatar contact={{ name: p.name, roleType: p.roleType }} size={size} image={p.image ?? null} sideTint={sideTint} />
         </span>
       ))}
     </span>
