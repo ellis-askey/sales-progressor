@@ -17,7 +17,6 @@ import { ContactAvatar } from "@/components/ui/Avatar";
 import { LinkArrow } from "@/components/ui/LinkArrow";
 import { asRole, roleShortLabel } from "@/components/ui/RoleIcon";
 import { StatusPill } from "@/components/reminders/StatusPill";
-import { Pill } from "@/components/ui/Pill";
 import { CountBadge } from "@/components/ui/CountBadge";
 import { PanelHeader } from "@/components/ui/PanelHeader";
 import { StepDots } from "@/components/ui/StepDots";
@@ -151,14 +150,16 @@ function ChaseRow({ r }: { r: CockpitChaseRow }) {
           </div>
         </div>
 
-        {/* Send-day pill (no chevron, founder) + expand caret. */}
-        {!r.onDefaultRun && (
-          <Pill tone="warning" size="sm" outline>Sends {r.nextLabel}</Pill>
-        )}
+        {/* View file — desktop: top-right (its original home); on mobile it
+            moves down onto the contact line below. Expand caret follows. */}
+        <span className="hidden sm:inline-flex" style={{ flexShrink: 0 }}>
+          <Link href={fileHref(r.txId)} onClick={(e) => e.stopPropagation()} className="agent-btn agent-btn-sm agent-btn-ghost-bordered" style={{ textDecoration: "none" }}>View file</Link>
+        </span>
         <CaretRight size={16} weight="bold" aria-hidden style={{ color: "var(--agent-text-muted)", flexShrink: 0, transition: "transform 150ms ease", transform: open ? "rotate(90deg)" : "none" }} />
 
-        {/* Second line: contact + View file (right), then the chased milestone
-            (left) with its dots + chase N of M (right). */}
+        {/* Second line: contact (+ View file on mobile); then the chased
+            milestone (left) with its dots + chase N of M, and the "Sends {date}"
+            send-day note tucked beneath them on the bottom-right. */}
         <div style={{ flexBasis: "100%", display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 9, minWidth: 0, flex: "1 1 auto" }}>
@@ -168,11 +169,16 @@ function ChaseRow({ r }: { r: CockpitChaseRow }) {
                 {roleWord && <span style={{ fontSize: 11.5, color: "var(--agent-text-muted)" }}>{roleWord}</span>}
               </span>
             </span>
-            <Link href={fileHref(r.txId)} onClick={(e) => e.stopPropagation()} className="agent-btn agent-btn-sm agent-btn-ghost-bordered" style={{ textDecoration: "none", flexShrink: 0 }}>View file</Link>
+            <span className="sm:hidden" style={{ flexShrink: 0 }}>
+              <Link href={fileHref(r.txId)} onClick={(e) => e.stopPropagation()} className="agent-btn agent-btn-sm agent-btn-ghost-bordered" style={{ textDecoration: "none" }}>View file</Link>
+            </span>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12, color: "var(--agent-text-muted)" }}>
-            <span style={{ minWidth: 0 }}>{r.milestone}</span>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, marginLeft: "auto", flexShrink: 0, whiteSpace: "nowrap" }}><Dots n={r.chaseNumber} max={r.chaseMax} /> chase {r.chaseNumber} of {r.chaseMax}</span>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 10, fontSize: 12, color: "var(--agent-text-muted)" }}>
+            <span style={{ minWidth: 0, flex: "1 1 auto" }}>{r.milestone}</span>
+            <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, flexShrink: 0 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}><Dots n={r.chaseNumber} max={r.chaseMax} /> chase {r.chaseNumber} of {r.chaseMax}</span>
+              {!r.onDefaultRun && <span style={{ whiteSpace: "nowrap" }}>Sends {r.nextLabel}</span>}
+            </span>
           </div>
         </div>
       </div>
