@@ -169,11 +169,12 @@ export type ChainLinkV2 = {
   stubSearchStatus?: string | null;
   stubSearchBrief?: string | null;
   // Who-to-chase prefill for a placeholder, taken from the VIEWER'S OWN adjacent
-  // file's real client — the seller of our sale below a top placeholder, the buyer
-  // of our sale above a bottom one. Built only from `ownLinks` and computed per
-  // viewer (mirrors the solicitor prefill), so another agency's client never lands
-  // here. Null when no own-side neighbour supplies it.
-  prefillContact?: { name: string | null; phone: string | null; email: string | null } | null;
+  // file's real client — the seller(s) of our sale below a top placeholder, the
+  // buyer(s) of our sale above a bottom one. Up to the first two principals, so a
+  // joint pair both show. Built only from `ownLinks` and computed per viewer
+  // (mirrors the solicitor prefill), so another agency's client never lands here.
+  // Null when no own-side neighbour supplies it.
+  prefillContact?: { name: string | null; phone: string | null; email: string | null }[] | null;
   // Signed URL (1h) for this link's property photo, resolved at query time: the
   // claimed transaction's photo when claimed, else the internal stub photo set on
   // an unclaimed link. Null → the card shows the house placeholder. Optional so
@@ -767,7 +768,7 @@ export async function getChainV2(
   // and recomputed per viewer, so no other agency's client contact is ever
   // exposed — the multi-tenant gate is structural, not a filter.
   type PrefillContact = { name: string | null; phone: string | null; email: string | null };
-  const contactPrefill = new Map<string, PrefillContact>();
+  const contactPrefill = new Map<string, PrefillContact[]>();
   const prefillTxIds = ownLinks.map((l) => l.transaction?.id).filter((x): x is string => !!x);
   if (prefillTxIds.length > 0) {
     const clientRows = await prisma.contact
@@ -777,12 +778,13 @@ export async function getChainV2(
         orderBy: { createdAt: "asc" },
       })
       .catch(() => []);
-    const clientByTx = new Map<string, { vendor?: PrefillContact; purchaser?: PrefillContact }>();
+    // Up to the first two principals per side, so a joint pair both come through.
+    const clientByTx = new Map<string, { vendor: PrefillContact[]; purchaser: PrefillContact[] }>();
     for (const c of clientRows) {
-      const slot = clientByTx.get(c.propertyTransactionId) ?? {};
+      const slot = clientByTx.get(c.propertyTransactionId) ?? { vendor: [], purchaser: [] };
       const pc: PrefillContact = { name: c.name?.trim() || null, phone: c.phone?.trim() || null, email: c.email?.trim() || null };
-      if (c.roleType === "vendor" && !slot.vendor) slot.vendor = pc;
-      if (c.roleType === "purchaser" && !slot.purchaser) slot.purchaser = pc;
+      if (c.roleType === "vendor" && slot.vendor.length < 2) slot.vendor.push(pc);
+      if (c.roleType === "purchaser" && slot.purchaser.length < 2) slot.purchaser.push(pc);
       clientByTx.set(c.propertyTransactionId, slot);
     }
     const isPlaceholderLink = (x: (typeof chain.links)[number] | undefined): boolean =>
@@ -795,8 +797,8 @@ export async function getChainV2(
       const sameBranch = (x: (typeof chain.links)[number]) => (x.branchKey ?? "") === (own.branchKey ?? "");
       const above = chain.links.find((x) => sameBranch(x) && x.position === own.position - 1);
       const below = chain.links.find((x) => sameBranch(x) && x.position === own.position + 1);
-      if (isPlaceholderLink(above) && client.vendor) contactPrefill.set(above!.id, client.vendor);
-      if (isPlaceholderLink(below) && client.purchaser) contactPrefill.set(below!.id, client.purchaser);
+      if (isPlaceholderLink(above) && client.vendor.length) contactPrefill.set(above!.id, client.vendor);
+      if (isPlaceholderLink(below) && client.purchaser.length) contactPrefill.set(below!.id, client.purchaser);
     }
   }
 

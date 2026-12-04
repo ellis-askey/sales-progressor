@@ -103,10 +103,11 @@ export type ChainMapPanelItem = {
   // bottom (a party selling to proceed). Drives the whole card's framing: title,
   // status-track labels, preset tags, convert CTA, email subject. Defaults "top".
   placeholderPosition?: "top" | "bottom";
-  // Best-effort who-to-chase prefill from the adjacent sale (top → the seller of
-  // the sale below; bottom → the buyers of the sale above). Shown as a ready
-  // contact until the team saves their own. null when nothing derivable.
-  prefillContact?: { name: string | null; phone: string | null; email: string | null } | null;
+  // Best-effort who-to-chase prefill from the adjacent sale (top → the seller(s) of
+  // the sale below; bottom → the buyer(s) of the sale above). Up to the first two
+  // principals. Shown as a ready contact until the team saves their own. null when
+  // nothing derivable.
+  prefillContact?: { name: string | null; phone: string | null; email: string | null }[] | null;
   // Searching-party fields (used when isPlaceholder). Contact lives on the stub's
   // own fields (no agent to invite on a placeholder). onSaveSearch persists them.
   searchStatus: string | null;
@@ -597,7 +598,7 @@ type PhConfig = {
 };
 const PH_TOP: PhConfig = {
   defaultTitle: "Looking for a property",
-  subtitle: "Their onward purchase",
+  subtitle: "Looking for their onward purchase",
   statuses: ["Not yet looking", "Actively looking", "Viewing · offers out", "Found a property"],
   terminalStatus: "Found a property",
   convertIdle: "They've found a property",
@@ -606,8 +607,8 @@ const PH_TOP: PhConfig = {
   chaseRole: "vendor",
 };
 const PH_BOTTOM: PhConfig = {
-  defaultTitle: "Selling to proceed",
-  subtitle: "Selling their home to complete the purchase above",
+  defaultTitle: "Selling their property",
+  subtitle: "Trying to sell to proceed",
   statuses: ["Not yet on market", "On the market", "Under offer", "Sold STC"],
   terminalStatus: "Sold STC",
   convertIdle: "They've sold",
@@ -691,11 +692,14 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
     if (tagsDirty) void saveTags(); else closeTags();
   }
 
-  // What they're after — inline, always present; a Save morphs in once it changes.
+  // What they're after — a right-aligned "Add" link until there's something, then
+  // an inline field whose Save morphs in on change (critiques #2, #6, #15).
+  const [briefEditing, setBriefEditing] = useState(false);
   const [briefDraft, setBriefDraft] = useState(item.searchBrief ?? "");
   const [briefSaving, setBriefSaving] = useState(false);
   useEffect(() => { setBriefDraft(item.searchBrief ?? ""); }, [item.searchBrief]);
   const briefDirty = briefDraft.trim() !== (item.searchBrief ?? "").trim();
+  const showBriefField = canEdit && (briefEditing || !!item.searchBrief || briefDirty);
   async function saveBrief() { if (briefSaving) return; setBriefSaving(true); try { await item.onSaveSearch?.({ searchBrief: briefDraft.trim() || null }); } finally { setBriefSaving(false); } }
 
   // Search notes
@@ -727,16 +731,38 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
     finally { setContactSaving(false); }
   }
 
-  // Status
+  // Status — line streams to the target, THEN the circle ticks (critique #5). Two
+  // local indices drive the visual so the animation plays independently of the
+  // save+refetch: `lineIdx` fills first, `dotIdx` catches up a beat later. An
+  // `animatingRef` ignores the refetch echo mid-flight so the stagger survives.
   const [statusHover, setStatusHover] = useState<number | null>(null);
   const hasStatus = !!item.searchStatus && cfg.statuses.includes(item.searchStatus);
   const statusIdx = hasStatus ? cfg.statuses.indexOf(item.searchStatus!) : -1;
+  const [dotIdx, setDotIdx] = useState(statusIdx);
+  const [lineIdx, setLineIdx] = useState(statusIdx);
+  const animatingRef = useRef(false);
+  useEffect(() => { if (!animatingRef.current) { setDotIdx(statusIdx); setLineIdx(statusIdx); } }, [statusIdx]);
+  function pickStatus(i: number, s: string) {
+    if (i === dotIdx) return;
+    // Advancing: stream the line first, then tick the dot a beat later — but only
+    // when a connector actually fills (clicking the first step has none to stream).
+    if (i > dotIdx) {
+      setLineIdx(i);
+      if (i - Math.max(dotIdx, 0) > 0) { animatingRef.current = true; window.setTimeout(() => { setDotIdx(i); animatingRef.current = false; }, 420); }
+      else setDotIdx(i);
+    } else { setDotIdx(i); setLineIdx(i); }
+    void item.onSaveSearch?.({ searchStatus: s });
+  }
   const found = item.searchStatus === cfg.terminalStatus;
   const hasContact = !!(item.partyName || item.contactPhone || item.contactEmail);
-  // Best-effort prefill from the adjacent sale, shown as a ready contact until the
-  // team saves their own (critique #1, the "two states").
-  const prefill = item.prefillContact && (item.prefillContact.name || item.prefillContact.phone || item.prefillContact.email) ? item.prefillContact : null;
-  const title = item.partyName || cfg.defaultTitle;
+  // Best-effort prefill from the adjacent sale — up to two people — shown as a
+  // ready contact until the team saves their own (critique #1, the "two states").
+  const prefill = (item.prefillContact ?? []).filter((p) => p.name || p.phone || p.email);
+  const hasPrefill = prefill.length > 0;
+  // Known names make the title (saved party first, else the prefilled client(s));
+  // otherwise a position default stands in for the name (critique: title/subtext).
+  const prefillNames = prefill.map((p) => p.name).filter((n): n is string => !!n);
+  const title = item.partyName?.trim() || (prefillNames.length ? prefillNames.slice(0, 2).join(" & ") : cfg.defaultTitle);
   // Most-recent search note → the footer "last update" stamp.
   const lastUpdate = item.entries.length
     ? item.entries.reduce<Date | null>((acc, e) => {
@@ -763,21 +789,21 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
       <div style={{ padding: "0 14px 12px" }}>
         <div style={{ display: "flex", alignItems: "flex-start" }}>
           {cfg.statuses.map((s, i) => {
-            const done = hasStatus && i < statusIdx;
-            const now = hasStatus && i === statusIdx;
+            const done = dotIdx >= 0 && i < dotIdx;
+            const now = i === dotIdx;
             const hot = statusHover === i;
             return (
               <div key={s} style={{ display: "flex", alignItems: "center", flex: i < cfg.statuses.length - 1 ? 1 : "0 0 auto", minWidth: 0 }}>
-                <button type="button" disabled={!canEdit} onMouseEnter={() => setStatusHover(i)} onMouseLeave={() => setStatusHover((h) => (h === i ? null : h))} onClick={(e) => { stop(e); item.onSaveSearch?.({ searchStatus: s }); }} title={s}
+                <button type="button" disabled={!canEdit} onMouseEnter={() => setStatusHover(i)} onMouseLeave={() => setStatusHover((h) => (h === i ? null : h))} onClick={(e) => { stop(e); pickStatus(i, s); }} title={s}
                   style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5, background: "none", border: "none", cursor: canEdit ? "pointer" : "default", padding: 0, flexShrink: 0, width: 78 }}>
-                  <span style={{ width: 20, height: 20, borderRadius: "50%", display: "grid", placeItems: "center", color: "#fff", background: done ? accent : "var(--agent-surface)", border: now ? `2px solid ${accent}` : done ? "none" : `1.5px solid ${hot ? accent : "var(--agent-border-default)"}`, boxShadow: now ? `0 0 0 3px color-mix(in srgb, ${accent} 16%, transparent)` : "none", transition: "border-color .15s ease, transform .15s ease, background .2s ease", transform: hot && !now && !done ? "scale(1.1)" : "none" }}>
+                  <span style={{ width: 20, height: 20, borderRadius: "50%", display: "grid", placeItems: "center", color: "#fff", background: done ? accent : "var(--agent-surface)", border: now ? `2px solid ${accent}` : done ? "none" : `1.5px solid ${hot ? accent : "var(--agent-border-default)"}`, boxShadow: now ? `0 0 0 3px color-mix(in srgb, ${accent} 16%, transparent)` : "none", transition: "border-color .2s ease, transform .15s ease, background .2s ease", transform: hot && !now && !done ? "scale(1.1)" : "none" }}>
                     {done ? <Check size={11} weight="bold" /> : now ? <span style={{ width: 6, height: 6, borderRadius: "50%", background: accent }} /> : hot ? <span style={{ width: 5, height: 5, borderRadius: "50%", background: accent }} /> : null}
                   </span>
                   <span style={{ fontSize: 9.5, fontWeight: now ? 700 : 500, color: now ? accent : (done || hot) ? "var(--agent-text-secondary)" : "var(--agent-text-muted)", textAlign: "center", lineHeight: 1.2, transition: "color .15s ease" }}>{s}</span>
                 </button>
                 {i < cfg.statuses.length - 1 && (
                   <span style={{ flex: 1, height: 2, borderRadius: 2, background: "var(--agent-border-subtle)", margin: "0 -4px", marginBottom: 20, overflow: "hidden", position: "relative" }}>
-                    <span style={{ position: "absolute", inset: 0, borderRadius: 2, background: accent, transformOrigin: "left center", transform: `scaleX(${hasStatus && i < statusIdx ? 1 : 0})`, transition: "transform .45s cubic-bezier(.22,1,.36,1)" }} />
+                    <span style={{ position: "absolute", inset: 0, borderRadius: 2, background: accent, transformOrigin: "left center", transform: `scaleX(${i < lineIdx ? 1 : 0})`, transition: "transform .4s cubic-bezier(.4,0,.2,1)" }} />
                   </span>
                 )}
               </div>
@@ -842,26 +868,26 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
         )}
       </div>
 
-      {/* What they're after — always in its container; a Save morphs in only once
-          it's edited, no standing Save button (critiques #6, #15). */}
+      {/* What they're after — a right-aligned "Add" link (in line with the header,
+          like Add tag / Add a note) until there's something; then an inline field
+          whose Save morphs in on change (critiques #2, #6, #15). */}
       <div style={{ padding: "12px 12px 2px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, minHeight: 20 }}>
           <span style={PH_LABEL}>What they&rsquo;re after</span>
+          {canEdit && !showBriefField && <PhAddLink onClick={(e) => { stop(e); setBriefEditing(true); }}>Add what they&rsquo;re after</PhAddLink>}
         </div>
-        {canEdit ? (
+        {showBriefField ? (
           <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }} onClick={stop}>
-            <textarea value={briefDraft} onChange={(e) => setBriefDraft(e.target.value)} placeholder="Area · budget · type · timeline" style={{ flex: 1, minHeight: 44, resize: "vertical", borderRadius: 10, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated)", padding: "8px 10px", fontSize: 12.5, color: "var(--agent-text-primary)", fontFamily: "inherit", lineHeight: 1.45, outline: "none" }} />
+            <textarea autoFocus={briefEditing && !item.searchBrief} value={briefDraft} onChange={(e) => setBriefDraft(e.target.value)} placeholder="Area · budget · type · timeline" style={{ flex: 1, minHeight: 44, resize: "vertical", borderRadius: 10, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated)", padding: "8px 10px", fontSize: 12.5, color: "var(--agent-text-primary)", fontFamily: "inherit", lineHeight: 1.45, outline: "none" }} />
             <div style={{ display: "grid", gridTemplateColumns: briefDirty ? "1fr" : "0fr", transition: "grid-template-columns .28s cubic-bezier(.22,1,.36,1)" }}>
               <div style={{ overflow: "hidden", opacity: briefDirty ? 1 : 0, transition: "opacity .2s ease" }}>
-                <Button variant="primary" size="sm" style={CORAL_PRIMARY} onClick={() => { void saveBrief(); }} loading={briefSaving}>Save</Button>
+                <Button variant="primary" size="sm" style={CORAL_PRIMARY} onClick={() => { void saveBrief(); setBriefEditing(false); }} loading={briefSaving}>Save</Button>
               </div>
             </div>
           </div>
         ) : item.searchBrief ? (
           <p style={{ margin: 0, fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>{item.searchBrief}</p>
-        ) : (
-          <p style={{ margin: 0, fontSize: 12.5, color: "var(--agent-text-muted)", fontStyle: "italic" }}>Not captured yet.</p>
-        )}
+        ) : null}
       </div>
 
       {/* Search notes */}
@@ -900,13 +926,17 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
         </div>
       </div>
 
-      {/* Who to chase — the saved contact, else the prefill pulled from the
-          adjacent sale (two states, critique #1), else name them. Editing uses
-          the canonical LabelInputs with validation + an animated save. */}
+      {/* Who to chase — the saved contact, else the client(s) pulled from our own
+          adjacent sale (two states, critique #1); lists up to the first two people.
+          Editing uses the canonical LabelInputs with validation + animated save. */}
       <div style={{ padding: "12px 12px 2px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, minHeight: 20 }}>
           <span style={PH_LABEL}>Who to chase</span>
-          {canEdit && (hasContact || prefill) && !editingContact && <button type="button" aria-label="Edit" onClick={(e) => { stop(e); openContact(hasContact ? undefined : prefill ?? undefined); }} style={{ border: "none", background: "transparent", color: "var(--agent-text-muted)", cursor: "pointer", display: "grid", placeItems: "center" }}><PencilSimple size={13} /></button>}
+          {canEdit && !editingContact && (
+            (hasContact || hasPrefill)
+              ? <button type="button" aria-label="Edit" onClick={(e) => { stop(e); openContact(hasContact ? undefined : prefill[0]); }} style={{ border: "none", background: "transparent", color: "var(--agent-text-muted)", cursor: "pointer", display: "grid", placeItems: "center" }}><PencilSimple size={13} /></button>
+              : <PhAddLink onClick={(e) => { stop(e); openContact(); }}>Name the party</PhAddLink>
+          )}
         </div>
         {editingContact ? (
           <div style={{ display: "grid", gap: 8 }} onClick={stop}>
@@ -921,25 +951,24 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
               <span style={{ fontSize: 11, color: "var(--agent-text-muted)" }}>{contactDirty && contactValid ? "Save" : "Close"}</span>
             </div>
           </div>
-        ) : (hasContact || prefill) ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <ContactAvatar contact={{ name: (hasContact ? item.partyName : prefill?.name) || "Party", roleType: cfg.chaseRole }} size={30} sideTint={cfg.chaseRole} />
-            <div style={{ minWidth: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                {(hasContact ? item.partyName : prefill?.name) && <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)" }}>{hasContact ? item.partyName : prefill?.name}</div>}
-                {!hasContact && prefill && <span style={{ fontSize: 10, fontWeight: 600, color: "var(--agent-text-muted)", background: "var(--agent-hover-shade)", borderRadius: 5, padding: "1px 6px" }}>from the chain</span>}
+        ) : (hasContact || hasPrefill) ? (
+          <div style={{ display: "grid", gap: 10 }}>
+            {(hasContact ? [{ name: item.partyName, phone: item.contactPhone, email: item.contactEmail }] : prefill).map((p, idx) => (
+              <div key={idx} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <ContactAvatar contact={{ name: p.name || "Party", roleType: cfg.chaseRole }} size={30} sideTint={cfg.chaseRole} />
+                <div style={{ minWidth: 0 }}>
+                  {p.name && <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)" }}>{p.name}</div>}
+                  <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                    {p.phone && <a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`} onClick={stop} style={{ fontSize: 12, color: "var(--agent-text-secondary)", textDecoration: "none", fontVariantNumeric: "tabular-nums" }}>{p.phone}</a>}
+                    {p.email && (item.onEmailParty
+                      ? <button type="button" onClick={(e) => { stop(e); item.onEmailParty!(); }} style={{ fontSize: 12, color: "var(--agent-text-secondary)", background: "none", border: "none", cursor: "pointer", padding: 0, textAlign: "left" }}>{p.email}</button>
+                      : <a href={`mailto:${p.email}`} onClick={stop} style={{ fontSize: 12, color: "var(--agent-text-secondary)", textDecoration: "none" }}>{p.email}</a>)}
+                  </div>
+                </div>
               </div>
-              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                {(hasContact ? item.contactPhone : prefill?.phone) && <a href={`tel:${(hasContact ? item.contactPhone! : prefill!.phone!).replace(/[^\d+]/g, "")}`} onClick={stop} style={{ fontSize: 12, color: "var(--agent-text-secondary)", textDecoration: "none", fontVariantNumeric: "tabular-nums" }}>{hasContact ? item.contactPhone : prefill?.phone}</a>}
-                {(hasContact ? item.contactEmail : prefill?.email) && (item.onEmailParty
-                  ? <button type="button" onClick={(e) => { stop(e); item.onEmailParty!(); }} style={{ fontSize: 12, color: "var(--agent-text-secondary)", background: "none", border: "none", cursor: "pointer", padding: 0, textAlign: "left" }}>{hasContact ? item.contactEmail : prefill?.email}</button>
-                  : <a href={`mailto:${hasContact ? item.contactEmail : prefill?.email}`} onClick={stop} style={{ fontSize: 12, color: "var(--agent-text-secondary)", textDecoration: "none" }}>{hasContact ? item.contactEmail : prefill?.email}</a>)}
-              </div>
-            </div>
+            ))}
           </div>
-        ) : (
-          canEdit && <PhAddLink onClick={(e) => { stop(e); openContact(); }}>Name the party (and who to chase)</PhAddLink>
-        )}
+        ) : null}
       </div>
 
       {/* Footer — last-update stamp (left) + chase (opens the composer, critique
