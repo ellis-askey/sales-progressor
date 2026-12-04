@@ -48,12 +48,6 @@ const DIARY_STYLES = `
     border-color: var(--agent-coral-darker);
     color: var(--agent-coral-darker);
   }
-  /* Mobile: the count pill steals the header's width and squeezes the
-     subtitle — drop it and let the subtext run the full card width. */
-  @media (max-width: 767px) {
-    .diary-count-pill { display: none; }
-    .diary-sub { text-wrap: initial; }
-  }
 `;
 
 export function DiaryCard({ items }: { items: Item[] }) {
@@ -90,7 +84,7 @@ export function DiaryCard({ items }: { items: Item[] }) {
   return (
     <GlassCard glassId="hub-diary" label="Hub · Today's diary" defaultVariant="v05" style={{ borderRadius: "var(--agent-radius-xl)", overflow: "hidden" }}>
       <style>{DIARY_STYLES}</style>
-      <div className="agent-card-hdr" style={{ padding: "14px 20px" }}>
+      <div className="agent-card-hdr" style={{ padding: "14px 20px", flexDirection: "column", alignItems: "stretch" }}>
         {/* Title + count share one row; the subtext then runs the full card
             width beneath them instead of being squeezed by the pill. */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>

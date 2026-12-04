@@ -368,15 +368,14 @@ export function ChainsWorkspace({
         @media (max-width: 560px) {
           .chain-prop-card .chain-open-top { display: none; }
           .chain-prop-card .chain-open-bottom { display: flex; justify-content: flex-end; }
-          /* #298: on mobile the address no longer shares a row with the links
-             column on its right. The header content stacks (links chip on top,
-             address below) so the address block takes the full width and its
-             town/postcode + sale-agreed·agency lines wrap instead of clipping.
-             column + order:-1 packs both to the top (flex-start) so the address
-             sits directly under the links chip — not pushed down by space-between. */
-          .chain-prop-card .chain-head-content { flex-direction: column; justify-content: flex-start; gap: 6px; }
-          .chain-prop-card .chain-head-addr { align-self: stretch; }
-          .chain-prop-card .chain-head-side { align-self: stretch; order: -1; }
+          /* On mobile the "N links" chip no longer goes full-width on top (which
+             shoved the property address down). The header stays a ROW: address
+             top-left, the links chip compact in the top-right corner. A long
+             first line of the address wraps to two lines so it clears the chip.
+             (founder, after-hours 2026-12-04). */
+          .chain-prop-card .chain-head-content { align-items: flex-start; }
+          .chain-prop-card .chain-head-addr { flex: 1 1 auto; min-width: 0; }
+          .chain-prop-card .chain-head-side { flex-shrink: 0; align-self: flex-start; }
           .chain-prop-card .chain-addr-text { white-space: normal; overflow: visible; text-overflow: clip; }
           /* #299: trim the status notes to the top three on mobile (desktop
              keeps the full set). */

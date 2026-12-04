@@ -17,6 +17,7 @@ import { ContactAvatar } from "@/components/ui/Avatar";
 import { LinkArrow } from "@/components/ui/LinkArrow";
 import { asRole, roleShortLabel } from "@/components/ui/RoleIcon";
 import { StatusPill } from "@/components/reminders/StatusPill";
+import { Pill } from "@/components/ui/Pill";
 import { CountBadge } from "@/components/ui/CountBadge";
 import { PanelHeader } from "@/components/ui/PanelHeader";
 import { StepDots } from "@/components/ui/StepDots";
@@ -141,7 +142,7 @@ function ChaseRow({ r }: { r: CockpitChaseRow }) {
   return (
     <GlassCard glassId="auto-cockpit-row" label="Cockpit · row" className="agent-hover-row" style={CARD_STYLE}>
       <div role="button" tabIndex={0} aria-expanded={open} onClick={toggle} onKeyDown={onKey} style={{ ...ROW_INNER, cursor: "pointer" }}>
-        {/* File identity — the row click expands the email; "View file" navigates. */}
+        {/* File identity (the row click expands the email). */}
         <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0, flex: "1 1 auto" }}>
           <PropertyThumb photoUrl={r.photoUrl} size={40} />
           <div style={{ minWidth: 0 }}>
@@ -150,29 +151,29 @@ function ChaseRow({ r }: { r: CockpitChaseRow }) {
           </div>
         </div>
 
-        {/* Actions: View file, with the send-day pill tucked beneath it. */}
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, flexShrink: 0 }}>
-          <Link href={fileHref(r.txId)} onClick={(e) => e.stopPropagation()} className="agent-btn agent-btn-sm agent-btn-ghost-bordered" style={{ textDecoration: "none" }}>View file</Link>
-          {!r.onDefaultRun && (
-            <StatusPill tone="warning" icon={<CaretRight size={11} weight="bold" />} label={`Sends ${r.nextLabel}`} />
-          )}
-        </div>
-
+        {/* Send-day pill (no chevron, founder) + expand caret. */}
+        {!r.onDefaultRun && (
+          <Pill tone="warning" size="sm" outline>Sends {r.nextLabel}</Pill>
+        )}
         <CaretRight size={16} weight="bold" aria-hidden style={{ color: "var(--agent-text-muted)", flexShrink: 0, transition: "transform 150ms ease", transform: open ? "rotate(90deg)" : "none" }} />
 
-        {/* Recipient (role avatar + name + role subtext) · milestone · chase N of M */}
-        <div style={{ flexBasis: "100%", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 9, minWidth: 0 }}>
-            <ContactAvatar contact={{ name: r.recipientName || "?", roleType: r.recipientRole || undefined }} size={30} />
-            <span style={{ display: "flex", flexDirection: "column", minWidth: 0, lineHeight: 1.25 }}>
-              <span style={{ fontSize: 13, fontWeight: 600, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.recipientName}</span>
-              {roleWord && <span style={{ fontSize: 11.5, color: "var(--agent-text-muted)" }}>{roleWord}</span>}
+        {/* Second line: contact + View file (right), then the chased milestone
+            (left) with its dots + chase N of M (right). */}
+        <div style={{ flexBasis: "100%", display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 9, minWidth: 0, flex: "1 1 auto" }}>
+              <ContactAvatar contact={{ name: r.recipientName || "?", roleType: r.recipientRole || undefined }} size={30} />
+              <span style={{ display: "flex", flexDirection: "column", minWidth: 0, lineHeight: 1.25 }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.recipientName}</span>
+                {roleWord && <span style={{ fontSize: 11.5, color: "var(--agent-text-muted)" }}>{roleWord}</span>}
+              </span>
             </span>
-          </span>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 10, marginLeft: "auto", fontSize: 12, color: "var(--agent-text-muted)", flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <span>{r.milestone}</span>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Dots n={r.chaseNumber} max={r.chaseMax} /> chase {r.chaseNumber} of {r.chaseMax}</span>
-          </span>
+            <Link href={fileHref(r.txId)} onClick={(e) => e.stopPropagation()} className="agent-btn agent-btn-sm agent-btn-ghost-bordered" style={{ textDecoration: "none", flexShrink: 0 }}>View file</Link>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12, color: "var(--agent-text-muted)" }}>
+            <span style={{ minWidth: 0 }}>{r.milestone}</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, marginLeft: "auto", flexShrink: 0, whiteSpace: "nowrap" }}><Dots n={r.chaseNumber} max={r.chaseMax} /> chase {r.chaseNumber} of {r.chaseMax}</span>
+          </div>
         </div>
       </div>
 
@@ -229,7 +230,7 @@ export function BySaleView({ cockpit }: { cockpit: Cockpit }) {
       {/* NEEDS YOU */}
       <div data-bloom>
         <GroupHeader title="Needs you" count={needsYou.length} tone="danger"
-          hint={needsYou.length ? "automation can't proceed until you act" : "all clear, nothing stuck"} />
+          hint={needsYou.length ? <span style={{ color: "var(--agent-text-muted)" }}>automation can&rsquo;t proceed until you act</span> : undefined} />
         {needsYou.length === 0 ? (
           <GlassCard glassId="auto-cockpit-row" label="Cockpit · row" style={CARD_STYLE}>
             <p style={{ ...ROW_INNER, margin: 0, fontSize: 13, color: "var(--agent-text-muted)" }}>Nothing needs you. Every file&rsquo;s automation is running or quiet.</p>
@@ -255,7 +256,9 @@ export function BySaleView({ cockpit }: { cockpit: Cockpit }) {
       {/* CHASING NOW */}
       <div data-bloom>
         <GroupHeader title="Chasing now" count={chasing.length} tone="success"
-          hint={chasing.length ? <>on their own{chasingRunLabel ? <> · next run <b style={{ color: "var(--agent-text-secondary)" }}>{chasingRunLabel}</b></> : null}</> : "no active chases"} />
+          hint={chasing.length
+            ? (chasingRunLabel ? <span style={{ color: "var(--agent-text-muted)" }}>Next run <b style={{ color: "var(--agent-text-secondary)" }}>{chasingRunLabel}</b></span> : undefined)
+            : <span style={{ color: "var(--agent-text-muted)" }}>no active chases</span>} />
         <div className="space-y-2">
           {chasing.map((r) => (
             <ChaseRow key={r.txId} r={r} />
