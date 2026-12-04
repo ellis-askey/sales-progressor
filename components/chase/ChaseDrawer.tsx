@@ -902,6 +902,14 @@ export function ChaseDrawer({
           const emailAttachments = attachments.length
             ? await Promise.all(attachments.map((a) => fileToAttachment(a.file)))
             : undefined;
+          // Only claim the sign-off / signature are in the body when the body
+          // ACTUALLY carries them. The signature is seeded into the body by a
+          // background preview fetch; if that fetch failed, the markers are absent,
+          // so we must NOT set signatureInBody — otherwise the route appends
+          // nothing and the chase goes out unsigned. When absent, the server
+          // re-appends its own resolved signature (the pre-in-body behaviour).
+          const bodyHasSig = message.includes("data-chase-sig=");
+          const bodyHasSignOff = message.includes("data-chase-signoff");
           const emailRes = await fetch("/api/chase/send-email", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -914,11 +922,11 @@ export function ChaseDrawer({
               bodyHtml: message,
               ccEmails: effectiveCc,
               signatureStyle: sigStyle,
-              // Both the sign-off AND the signature are already in the editable
-              // body (seeded + swapped in place), so the route appends neither —
-              // it sends the body as-is, exactly like the New email composer.
-              signOffInBody: true,
-              signatureInBody: true,
+              // The sign-off / signature live in the editable body when present
+              // (seeded + swapped in place); the route appends only what the body
+              // is missing, so a failed preview-seed can't produce an unsigned send.
+              signOffInBody: bodyHasSignOff,
+              signatureInBody: bodyHasSig,
               ...(emailAttachments ? { attachments: emailAttachments } : {}),
             }),
           });
