@@ -48,7 +48,6 @@ import { PhoneInput } from "@/components/arc/phone-input/phone-input";
 import { SearchField } from "@/components/arc/search-field/search-field";
 import { ExpandingSearch } from "@/components/arc/expanding-search/expanding-search";
 import { InlineEdit } from "@/components/arc/inline-edit/inline-edit";
-import { TagInput } from "@/components/arc/tag-input/tag-input";
 import { MentionInput } from "@/components/arc/mention-input/mention-input";
 import { Combobox } from "@/components/arc/combobox/combobox";
 import { MultiSelect } from "@/components/arc/multi-select/multi-select";
@@ -94,7 +93,7 @@ const A = {
   Button, RadioGroup, Avatar, AvatarGroup, Badge, MetricCard, AnimatedCounter, Sparkline, Gauge,
   ActivityHeatmap, Skeleton, Progress, Stepper, Countdown, UsageMeter, OnboardingChecklist, Pagination,
   EmptyState, Alert, AnnouncementBar, CookieConsent, Input, Textarea, PasswordField, OtpInput, NumberField,
-  MoneyInput, PhoneInput, SearchField, ExpandingSearch, InlineEdit, TagInput, MentionInput, Combobox,
+  MoneyInput, PhoneInput, SearchField, ExpandingSearch, InlineEdit, MentionInput, Combobox,
   MultiSelect, MorphSelect, ChipGroup, RadioCards, BillingToggle, ToggleGroup, ToggleGroupItem, Slider,
   ElasticSlider, RulerSlider, Rating, ScrubInput, ActionButton, ExpandingButtonGroup, CopyButton, ConfirmMorph,
   HoldToConfirm, ContextMenu, UserMenu, ThemeSwitch, Breadcrumb, ScrollArea, ExpandableCard, ExpandableText,
@@ -192,7 +191,6 @@ export default function ComponentsPreview() {
               <Demo title="Search field"><A.SearchField label="Search" /></Demo>
               <Demo title="Expanding search"><A.ExpandingSearch label="Search" /></Demo>
               <Demo title="Inline edit"><A.InlineEdit label="Project name" value="Oakfield Drive" onSave={noop} /></Demo>
-              <Demo title="Tag input"><A.TagInput label="Tags" defaultValue={["design", "research"]} /></Demo>
               <Demo title="Mention input"><A.MentionInput label="Comment" people={[{ id: "1", name: "Sarah" }]} /></Demo>
               <Demo title="Combobox"><A.Combobox label="Pick one" options={OPTS} /></Demo>
               <Demo title="Multi-select"><A.MultiSelect label="Pick many" options={OPTS} /></Demo>
