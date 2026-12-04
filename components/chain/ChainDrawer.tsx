@@ -1009,7 +1009,7 @@ export function ChainView({
       canAddOnward: canManageChain && onwardsAbove(l).length < MAX_ONWARDS,
       canUploadPhoto: l.transactionId == null && canEdit,
       chaseDir: chaseDirForLink(l),
-      expand: (isChainCardExpandable(l) || stepsDirForLink(l)) ? <ChainCardExpand link={l} onSaveIntel={handleSaveIntel} onSaveTags={handleSaveTags} onAddEntry={handleAddEntry} stepsDirection={stepsDirForLink(l) ?? undefined} stepsTransactionId={transactionId} /> : null,
+      expand: (isChainCardExpandable(l) || stepsDirForLink(l)) ? <ChainCardExpand link={l} onSaveIntel={handleSaveIntel} onAddEntry={handleAddEntry} stepsDirection={stepsDirForLink(l) ?? undefined} stepsTransactionId={transactionId} /> : null,
       // Hover "+" in the gap ABOVE this card: only where there's a sale directly
       // above in the SAME ladder (a real adjacent pair — a fork boundary isn't an
       // insertion point). Anchors to this (lower) card, placement "above".

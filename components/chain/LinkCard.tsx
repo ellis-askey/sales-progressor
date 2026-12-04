@@ -20,6 +20,8 @@ import { ChainStepTicks } from "@/components/chain/ChainStepTicks";
 import { chainStepsPercent } from "@/lib/chain/check-in-steps";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import { TagInput } from "@/components/ui/TagInput";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { Tag, X } from "@phosphor-icons/react/dist/ssr";
 
 function relativeTime(date: Date | string | null): string {
   if (!date) return "";
@@ -659,44 +661,42 @@ export function isChainCardExpandable(link: ChainLinkV2): boolean {
   return showIntel || !!link.onwardSummary || !!link.relatedSummary || showStubDetails || showNotes || showLog;
 }
 
-// Own-side node tags editor (own-side private, same trust tier as the intel).
-// Rendered in the expand panel only when the viewer may edit; read-only pills are
-// shown at-a-glance on the card body itself. Remounted (keyed on the saved tags)
-// so the draft re-seeds from props without an effect.
-function ChainTagsBody({ link, onSaveTags }: {
-  link: ChainLinkV2;
-  onSaveTags?: (linkId: string, tags: string[]) => Promise<void>;
-}) {
-  const saved = link.nodeTags ?? [];
-  const [draft, setDraft] = useState<string[]>(saved);
-  const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  if (!((link.canEditIntel ?? false) && onSaveTags)) return null;
-  const dirty = draft.join("|") !== saved.join("|");
-  async function save() {
-    if (!onSaveTags || saving) return;
-    setSaving(true);
-    setErr(null);
-    try {
-      await onSaveTags(link.id, draft);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save tags");
-    } finally {
-      setSaving(false);
-    }
-  }
+// The tick draws itself; the X fades. A single circle morphs between them —
+// ported from the /dev/file-desktop prototype (the approved tag interaction).
+function DrawnCheck({ size = 15 }: { size?: number }) {
+  const reduced = useReducedMotion() ?? false;
   return (
-    <div style={{ display: "grid", gap: 6 }}>
-      <div style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-text-muted)" }}>Tags</div>
-      <TagInput value={draft} onValueChange={setDraft} placeholder="Add a tag (chain-free, cash buyer…)" />
-      {err && <span style={{ fontSize: 11.5, color: "var(--agent-danger)" }}>{err}</span>}
-      {dirty && (
-        <div style={{ display: "flex", gap: 8 }}>
-          <button type="button" onClick={save} disabled={saving} className="chain-act-link chain-act-primary">{saving ? "Saving…" : "Save tags"}</button>
-          <button type="button" onClick={() => setDraft(saved)} disabled={saving} className="chain-act-link">Cancel</button>
-        </div>
-      )}
-    </div>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <motion.path d="M4 12.5l5 5L20 6.5"
+        initial={reduced ? false : { pathLength: 0, opacity: 0 }} animate={{ pathLength: 1, opacity: 1 }}
+        transition={{ pathLength: { duration: 0.22, ease: [0.22, 1, 0.36, 1] }, opacity: { duration: 0.05 } }} />
+    </svg>
+  );
+}
+
+// The single circle control beside the tag input: morphs ✕ (nothing to save) ↔
+// ✓ (changes to save). Clicking ✕ closes the editor; clicking ✓ saves.
+function MorphConfirm({ mode, onSave, onCancel, busy }: { mode: "save" | "cancel"; onSave: () => void; onCancel: () => void; busy?: boolean }) {
+  const save = mode === "save";
+  return (
+    <button type="button" disabled={busy} onClick={save ? onSave : onCancel} aria-label={save ? "Save tags" : "Close"} title={save ? "Save" : "Close"}
+      style={{
+        width: 30, height: 30, flexShrink: 0, borderRadius: 999, display: "grid", placeItems: "center", cursor: busy ? "default" : "pointer",
+        border: save ? "1px solid transparent" : "1px solid var(--agent-border-default)",
+        background: save ? "var(--agent-coral-deep)" : "var(--agent-surface-muted, rgba(45,24,16,0.05))",
+        color: save ? "#fff" : "var(--agent-text-secondary)",
+        boxShadow: save ? "0 2px 10px rgba(var(--agent-coral-rgb),0.35)" : "0 1px 3px rgba(45,24,16,0.08)",
+        opacity: busy ? 0.6 : 1,
+        transition: "background .25s cubic-bezier(.22,1,.36,1), border-color .25s, color .2s, box-shadow .25s",
+      }}>
+      <AnimatePresence mode="wait" initial={false}>
+        {save ? (
+          <motion.span key="check" style={{ display: "grid" }} initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={{ duration: 0.14 }}><DrawnCheck /></motion.span>
+        ) : (
+          <motion.span key="x" style={{ display: "grid" }} initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={{ duration: 0.14 }}><X size={15} weight="bold" /></motion.span>
+        )}
+      </AnimatePresence>
+    </button>
   );
 }
 
@@ -707,14 +707,12 @@ function ChainTagsBody({ link, onSaveTags }: {
 export function ChainCardExpand({
   link,
   onSaveIntel,
-  onSaveTags,
   onAddEntry,
   stepsDirection,
   stepsTransactionId,
 }: {
   link: ChainLinkV2;
   onSaveIntel?: (linkId: string, input: ChainNodeIntelInput) => Promise<void>;
-  onSaveTags?: (linkId: string, tags: string[]) => Promise<void>;
   onAddEntry?: (linkId: string, body: string) => Promise<void>;
   // When this node is our onward purchase (above) or related sale (below), the
   // reported-steps tracker can be shown inline (gqu39v) so an agent can tick
@@ -774,9 +772,6 @@ export function ChainCardExpand({
           {showStubDetails && <StubDetailsRows link={link} />}
           {showNotes && <NotesBlock text={notesText} />}
           {showIntel && <ChainIntelBody link={link} onSaveIntel={onSaveIntel} />}
-          {(link.canEditIntel ?? false) && onSaveTags && (
-            <ChainTagsBody key={(link.nodeTags ?? []).join("|")} link={link} onSaveTags={onSaveTags} />
-          )}
         </>
       )}
 
@@ -853,6 +848,31 @@ export function LinkCard({
   // .chain-card's own bg/border, so the frosted surface owns the card. Users can
   // still re-pick in the Design Lab.
   const cardTag = useGlassTag("chain-node-card", "Chain · property card", { light: "cs-b7c9ec28", dark: "cs-053799eb" });
+  // Node tags (prototype parity): the Tag button in the tools reveals this card's
+  // TagInput + the morphing ✕→✓ circle below; pills show in the body when not
+  // editing. Own-side only — gated on canEditIntel + onSaveTags.
+  const canEditTags = (link.canEditIntel ?? false) && !!onSaveTags;
+  const savedTags = link.nodeTags ?? [];
+  const [tagEditing, setTagEditing] = useState(false);
+  const [tagDraft, setTagDraft] = useState<string[]>(savedTags);
+  const [tagSaving, setTagSaving] = useState(false);
+  const [tagErr, setTagErr] = useState<string | null>(null);
+  const tagsDirty = tagDraft.join("|") !== savedTags.join("|");
+  function openTagEditor() { setTagDraft(link.nodeTags ?? []); setTagErr(null); setTagEditing(true); }
+  function cancelTagEditor() { setTagDraft(link.nodeTags ?? []); setTagErr(null); setTagEditing(false); }
+  async function saveTags() {
+    if (!onSaveTags || tagSaving) return;
+    setTagSaving(true);
+    setTagErr(null);
+    try {
+      await onSaveTags(link.id, tagDraft);
+      setTagEditing(false);
+    } catch (e) {
+      setTagErr(e instanceof Error ? e.message : "Couldn't save tags");
+    } finally {
+      setTagSaving(false);
+    }
+  }
   const status = getChainLinkStatus(
     {
       transactionId: link.transactionId,
@@ -1115,7 +1135,7 @@ export function LinkCard({
               )}
             </div>
 
-            {(link.nodeTags?.length ?? 0) > 0 && (
+            {!tagEditing && (link.nodeTags?.length ?? 0) > 0 && (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}>
                 {link.nodeTags!.map((t) => (
                   <span key={t} style={{ fontSize: 10.5, fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: "var(--agent-hover-shade)", color: "var(--agent-text-secondary)", border: "0.5px solid var(--agent-border-default)", whiteSpace: "nowrap" }}>{t}</span>
@@ -1130,6 +1150,22 @@ export function LinkCard({
             )}
             <div style={{ display: "flex", alignItems: "center", gap: 4, justifyContent: "flex-end" }}>
               <ChainStatusBadge status={status} label={label} />
+              {canEditTags && (
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); if (tagEditing) { cancelTagEditor(); } else { openTagEditor(); } }}
+                  aria-pressed={tagEditing}
+                  aria-label="Tags"
+                  title="Tags"
+                  style={{
+                    display: "inline-grid", placeItems: "center", width: 24, height: 24, borderRadius: 6,
+                    border: "none", background: "transparent", cursor: "pointer",
+                    color: tagEditing ? "var(--agent-coral-deep)" : "var(--agent-text-muted)",
+                  }}
+                >
+                  <Tag size={15} weight={tagEditing ? "fill" : "regular"} />
+                </button>
+              )}
               <CardMenu items={menuItems} />
               {expandable && (
                 <button
@@ -1247,6 +1283,24 @@ export function LinkCard({
           )}
         </div>
 
+        {/* Node tags editor — revealed by the Tag button in the tools (prototype
+         *  parity). TagInput + the morphing ✕→✓ circle; height-springs open/shut. */}
+        {canEditTags && (
+          <div style={{ display: "grid", gridTemplateRows: tagEditing ? "1fr" : "0fr", transition: "grid-template-rows .32s cubic-bezier(.22,1,.36,1)" }}>
+            <div style={{ overflow: "hidden", minHeight: 0 }}>
+              <div style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "8px 0 2px" }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <TagInput value={tagDraft} onValueChange={setTagDraft} placeholder="Add a tag (chain-free, cash buyer…)" />
+                  {tagErr && <span style={{ fontSize: 11.5, color: "var(--agent-danger)", display: "block", marginTop: 4 }}>{tagErr}</span>}
+                </div>
+                <div style={{ paddingTop: 4 }}>
+                  <MorphConfirm mode={tagsDirty ? "save" : "cancel"} onSave={saveTags} onCancel={cancelTagEditor} busy={tagSaving} />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Expand: onward summary + own-side chain intel. The chevron lives top-right
          *  (next to the status pill); this is just the panel that draws up/down.
          *  Only present when there's something to show (own sale with details/onward). */}
@@ -1261,7 +1315,7 @@ export function LinkCard({
               }}
             >
               <div style={{ overflow: "hidden", minHeight: 0 }}>
-                <ChainCardExpand link={link} onSaveIntel={onSaveIntel} onSaveTags={onSaveTags} onAddEntry={onAddEntry} stepsDirection={stepsDirection} stepsTransactionId={stepsTransactionId} />
+                <ChainCardExpand link={link} onSaveIntel={onSaveIntel} onAddEntry={onAddEntry} stepsDirection={stepsDirection} stepsTransactionId={stepsTransactionId} />
               </div>
             </div>
           </div>
