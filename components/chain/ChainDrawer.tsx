@@ -1036,10 +1036,10 @@ export function ChainView({
       // Top of the chain = buying onward; bottom = selling to proceed. Drives the
       // whole card's framing (title, statuses, presets, convert CTA, subject).
       placeholderPosition: isPlaceholder ? (l.position === chainMaxPos && chainMaxPos !== chainMinPos ? "bottom" : "top") : undefined,
-      // Prefill the who-to-chase from the adjacent sale's client contact is a
-      // follow-up (needs the neighbour's own-side contact exposed on the link);
-      // null today, so the card falls to its manual-entry state.
-      prefillContact: null,
+      // Prefill the who-to-chase from our own adjacent file's client (seller of
+      // the sale below a top placeholder, buyer of the sale above a bottom one);
+      // resolved own-side-only in getChainV2. null → manual entry.
+      prefillContact: l.prefillContact ?? null,
       // Searching-party fields (used when isPlaceholder). Contact rides the stub's
       // own fields; onSaveSearch persists status/brief/contact; convert opens the
       // edit flow to fill in the found property.
