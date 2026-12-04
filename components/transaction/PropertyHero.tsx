@@ -369,7 +369,7 @@ function HeroSideGroup({ title, side, tint, onEmailSolicitor, onEmailClient }: {
           sideTint={tint}
           phone={c.phone}
           email={c.email}
-          emailTitle={c.email ? (c.optedOut ? "Client has opted out. Send manually with care." : "Email") : undefined}
+          emailTitle={c.email ? "Email" : undefined}
           onEmail={c.email ? () => onEmailClient(c.id) : undefined}
         />
       ))}
@@ -999,6 +999,11 @@ export function PropertyHero({
             initialTransactionId={heroComposeToIds ? transactionId : undefined}
             initialToContactIds={heroComposeToIds}
             prefill={heroComposePrefill}
+            initialSaleHint={{
+              line1: address.split(",")[0]?.trim() || address,
+              location: address.split(",").slice(1).join(",").trim(),
+              photoUrl,
+            }}
           />
         )}
 
