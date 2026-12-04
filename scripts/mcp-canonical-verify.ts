@@ -661,6 +661,84 @@ async function main(): Promise<void> {
     await admin.query(`DELETE FROM "ChaseTask" WHERE id='fic-ct-b1'`);
     await admin.query(`DELETE FROM "ReminderLog" WHERE id='fic-rl-b1'`);
 
+    say("\n=== Phase 2 Batch 2B: manage_enquiry (internal class-D reply-loop ops) ===");
+    const { registerCanonicalEnquiryTools } = await import("@/lib/mcp/repo/canonical-enquiry");
+    const enqHandlers = new Map<string, Handler>();
+    registerCanonicalEnquiryTools(
+      { registerTool: (n: string, _c: unknown, h: Handler) => enqHandlers.set(n, h) } as never,
+      scopeAgencyA, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" }, mcp,
+    );
+    const manageEnq = enqHandlers.get("manage_enquiry")!;
+
+    // Open enquiry trackers: A1 (in scope) + B1 (out of scope).
+    await admin.query(
+      `INSERT INTO "EnquiryTracker" (id, "transactionId", "currentlyWith", "openedAt", "lastMovementAt", "chaseCount", "updatedAt")
+       VALUES ('fic-et2-a1', $1, 'seller_solicitor'::"EnquiryCourt", now() - interval '40 days', now() - interval '30 days', 0, now()),
+              ('fic-et2-b1', $2, 'seller_solicitor'::"EnquiryCourt", now() - interval '40 days', now() - interval '30 days', 0, now())`,
+      [FIC.saleA1, FIC.saleB1],
+    );
+
+    // ── record_chase (EnquiryTracker UPDATE + a 'chased' EnquiryMovement; no send) ──
+    const recEnq = txt(await manageEnq({ action: "record_chase", transactionId: FIC.saleA1, idempotencyKey: "fic-enqrec-1" }));
+    const enqChaseCount = (await admin.query(`SELECT "chaseCount" c FROM "EnquiryTracker" WHERE id='fic-et2-a1'`)).rows[0].c as number;
+    const enqChaseMove = (await admin.query(`SELECT count(*)::int n FROM "EnquiryMovement" WHERE "trackerId"='fic-et2-a1' AND kind='chased'`)).rows[0].n as number;
+    check("manage_enquiry record_chase: chaseCount++ + a 'chased' movement, no send", enqChaseCount === 1 && enqChaseMove === 1 && /Recorded/.test(recEnq));
+    const recEnqDup = txt(await manageEnq({ action: "record_chase", transactionId: FIC.saleA1, idempotencyKey: "fic-enqrec-1" }));
+    const enqChaseCount2 = (await admin.query(`SELECT "chaseCount" c FROM "EnquiryTracker" WHERE id='fic-et2-a1'`)).rows[0].c as number;
+    check("manage_enquiry record_chase: idempotent (same key, no double-apply)", enqChaseCount2 === 1 && /already recorded/i.test(recEnqDup));
+
+    // ── log_movement: internal (update, no echo) + replies-in (echo HELD on staging) ──
+    const mvInternal = txt(await manageEnq({ action: "log_movement", transactionId: FIC.saleA1, kind: "update", note: "Spoke to the solicitor, chasing outstanding items" }));
+    const mvInternalRow = (await admin.query(`SELECT count(*)::int n FROM "EnquiryMovement" WHERE "trackerId"='fic-et2-a1' AND kind='update'`)).rows[0].n as number;
+    check("manage_enquiry log_movement (update): movement recorded, no client mirror", mvInternalRow === 1 && /Client portal mirror: none/.test(mvInternal));
+    const mvReplies = txt(await manageEnq({ action: "log_movement", transactionId: FIC.saleA1, kind: "replies_sent", flipsCourtTo: "buyer_solicitor", note: "Replies received, now with the buyer's solicitor" }));
+    const courtAfter = (await admin.query(`SELECT "currentlyWith" c FROM "EnquiryTracker" WHERE id='fic-et2-a1'`)).rows[0].c as string;
+    check("manage_enquiry log_movement (replies_sent): court flipped + client mirror HELD on staging", courtAfter === "buyer_solicitor" && /HELD on this environment/.test(mvReplies));
+
+    // ── touch (soft signal; lastTouchAt set; no court flip; no echo) ──
+    await manageEnq({ action: "touch", transactionId: FIC.saleA1 });
+    const touchRow = (await admin.query(`SELECT "lastTouchAt" t, "currentlyWith" c FROM "EnquiryTracker" WHERE id='fic-et2-a1'`)).rows[0];
+    check("manage_enquiry touch: lastTouchAt set, court unchanged (buyer_solicitor)", !!touchRow.t && touchRow.c === "buyer_solicitor");
+
+    // ── set_expected + clear ──
+    const future = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
+    await manageEnq({ action: "set_expected", transactionId: FIC.saleA1, dateISO: future });
+    const expSet = (await admin.query(`SELECT "snoozedUntil" s FROM "EnquiryTracker" WHERE id='fic-et2-a1'`)).rows[0].s;
+    check("manage_enquiry set_expected: snoozedUntil set to the expected date", !!expSet);
+    await manageEnq({ action: "set_expected", transactionId: FIC.saleA1 });
+    const expClear = (await admin.query(`SELECT "snoozedUntil" s FROM "EnquiryTracker" WHERE id='fic-et2-a1'`)).rows[0].s;
+    check("manage_enquiry set_expected (clear): snoozedUntil cleared", expClear === null);
+
+    // ── pack_hold on + off (awaitingPackAt + a movement) ──
+    await manageEnq({ action: "pack_hold", transactionId: FIC.saleA1, held: true });
+    const packOn = (await admin.query(`SELECT "awaitingPackAt" a FROM "EnquiryTracker" WHERE id='fic-et2-a1'`)).rows[0].a;
+    check("manage_enquiry pack_hold(true): awaitingPackAt set (loop paused for the pack)", !!packOn);
+    await manageEnq({ action: "pack_hold", transactionId: FIC.saleA1, held: false });
+    const packOff = (await admin.query(`SELECT "awaitingPackAt" a FROM "EnquiryTracker" WHERE id='fic-et2-a1'`)).rows[0].a;
+    check("manage_enquiry pack_hold(false): awaitingPackAt cleared (loop resumes)", packOff === null);
+
+    // ── cross-tenant: B1's loop is invisible under agency A (RLS) → refused, no write ──
+    const enqB1 = txt(await manageEnq({ action: "record_chase", transactionId: FIC.saleB1 }));
+    const b1Moves = (await admin.query(`SELECT count(*)::int n FROM "EnquiryMovement" WHERE "trackerId"='fic-et2-b1'`)).rows[0].n as number;
+    check("manage_enquiry record_chase: cross-tenant (B1) REFUSED — loop not visible, no movement", b1Moves === 0 && /isn't open/i.test(enqB1));
+
+    // ── RLS raw: EnquiryMovement INSERT permit A1 / refuse B1 / no-context ──
+    const emInsA1 = await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, async (tx) => {
+      try { await tx.$executeRaw`INSERT INTO "EnquiryMovement"(id,"trackerId",note,"occurredAt",source,status,kind) VALUES ('fic-em2-a1','fic-et2-a1','raw in-scope',now(),'progressor'::"EnquiryMovementSource",'accepted'::"EnquiryMovementStatus",'update'::"EnquiryMovementKind")`; return "allowed"; } catch (e) { return (e as Error).message; }
+    });
+    check("RLS: EnquiryMovement INSERT PERMITTED for an in-scope loop (A1)", emInsA1 === "allowed");
+    const emInsB1 = await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, async (tx) => {
+      try { await tx.$executeRaw`INSERT INTO "EnquiryMovement"(id,"trackerId",note,"occurredAt",source,status,kind) VALUES ('fic-em2-b1','fic-et2-b1','raw cross-tenant',now(),'progressor'::"EnquiryMovementSource",'accepted'::"EnquiryMovementStatus",'update'::"EnquiryMovementKind")`; return "allowed"; } catch (e) { return (e as Error).message; }
+    });
+    check("RLS: EnquiryMovement INSERT onto a B1 (out-of-scope) loop REFUSED", /row-level security|policy/i.test(emInsB1));
+    let emNoCtx = "";
+    try { await mcp.withoutScope((tx) => tx.$executeRaw`INSERT INTO "EnquiryMovement"(id,"trackerId",note,"occurredAt",source,status,kind) VALUES ('fic-em2-x','fic-et2-a1','no ctx',now(),'progressor'::"EnquiryMovementSource",'accepted'::"EnquiryMovementStatus",'update'::"EnquiryMovementKind")`); } catch (err) { emNoCtx = (err as Error).message; }
+    check("RLS: no-context EnquiryMovement INSERT REFUSED (fail-closed)", /row-level security|policy/i.test(emNoCtx));
+
+    // Batch-2B cleanup.
+    await admin.query(`DELETE FROM "EnquiryMovement" WHERE "trackerId" IN ('fic-et2-a1','fic-et2-b1')`);
+    await admin.query(`DELETE FROM "EnquiryTracker" WHERE id IN ('fic-et2-a1','fic-et2-b1')`);
+
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await admin.end();

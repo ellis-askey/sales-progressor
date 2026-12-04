@@ -535,4 +535,18 @@ WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "Pr
 -- harmless to expose for write; the identity columns (name/email/phone/portalToken/...) stay
 -- un-granted, so MCP can toggle ONLY the pause flag, nothing else on a contact.
 GRANT UPDATE ("emailsPausedAt", "updatedAt") ON "Contact" TO ${MCP_DB_ROLE};
+
+-- == Phase 2 Batch 2B (write): enquiry movement INSERT ==
+-- manage_enquiry (log_movement / touch / record_chase / pack_hold) writes EnquiryMovement rows
+-- and updates EnquiryTracker. EnquiryTracker is ALREADY writable (the I-5b FOR ALL block). The
+-- only missing grant is EnquiryMovement INSERT (Batch 1 granted it SELECT-only) — parent-visible
+-- by joining up through its EnquiryTracker to the PropertyTransaction, exactly like its read
+-- policy. No DELETE/UPDATE (movements are append-only for MCP).
+DROP POLICY IF EXISTS mcp_enquirymovement_insert ON "EnquiryMovement";
+CREATE POLICY mcp_enquirymovement_insert ON "EnquiryMovement" FOR INSERT TO ${MCP_DB_ROLE}
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (
+  SELECT 1 FROM "EnquiryTracker" e JOIN "PropertyTransaction" t ON t.id = e."transactionId"
+  WHERE e.id = "EnquiryMovement"."trackerId"
+));
+GRANT INSERT ON "EnquiryMovement" TO ${MCP_DB_ROLE};
 `;
