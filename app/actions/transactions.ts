@@ -12,6 +12,7 @@ import { recordEvent } from "@/lib/command/events/write";
 import { createTransaction, checkOutsourcedHandoverReadiness, handoverReadinessMessage, buildChaseRuleSnapshot } from "@/lib/services/transactions";
 import { wouldMixOutsourcing, alertOutsourcingMix, type OutsourcingKind } from "@/lib/progression/outsourcing-mix";
 import { progressionBusinessesEnabled, outsourcedIntakeEnabled } from "@/lib/progression/flags";
+import { agencyOutsourcesToTsp } from "@/lib/agency/default-progressed-by";
 import { resolveBusinessOwner, resolveBusinessMember, getInvitingProgressor, getProgressorsForAgency } from "@/lib/services/progression-clients";
 import { parseFeeModel } from "@/lib/progression/client-fees";
 import { resolveSolicitorReferralVat, resolveBrokerReferralVat } from "@/lib/services/referral-vat";
@@ -346,25 +347,37 @@ async function createTransactionImpl(input: {
     }
   }
 
-  // Outsourced-sunset master switch. A new agent->TSP sale is the ONLY path this
-  // gate closes: an agency agent (isAgent) sending a new file to be progressed
-  // (progressedBy=progressor) with no external progressor resolved (clientCreate and
-  // invitingProgressorBusinessId both absent → the destination is TSP, a null
-  // progressionBusinessId). Routing to an EXTERNAL progression business stays open
-  // (that's the kept/grown model); admin migration imports are exempt. This is the
-  // server backstop — the new-sale form hides the "Send to us" option when the switch
-  // is off, so this only catches a crafted or page-was-open-before-the-flip submit.
-  if (
+  // Agent->TSP intake gate. An agency agent (isAgent) sending a new file to be
+  // progressed (progressedBy=progressor) with no external progressor resolved
+  // (clientCreate and invitingProgressorBusinessId both absent → the destination is
+  // TSP's own team, a null progressionBusinessId). That is allowed ONLY when the
+  // outsourced-intake master switch is on AND this agency is one of the legacy
+  // agencies that may send to us (agencyOutsourcesToTsp — the SAME gate the form
+  // uses, so UI and server never disagree). Routing to an EXTERNAL progression
+  // business stays open (the kept/grown model); admin migration imports are exempt.
+  // This is the server backstop for a crafted or page-was-open-before-the-flip
+  // submit, now also closing the handover-style bypass where a non-legacy agency
+  // reached TSP that the form alone couldn't prevent.
+  const agentToTspCreate =
     isAgent &&
     resolvedProgressedBy === "progressor" &&
     !clientCreate &&
     !invitingProgressorBusinessId &&
-    !hasMigrationOverride &&
-    !outsourcedIntakeEnabled()
-  ) {
-    throw new SaleCreateError(
-      "Handing sales to our progression team is no longer available. You can continue to progress sales yourself. Soon, you'll be able to connect with an independent progression partner directly through the platform.",
-    );
+    !hasMigrationOverride;
+  if (agentToTspCreate) {
+    const agencyForGate = session.user.agencyId
+      ? await prisma.agency.findUnique({ where: { id: session.user.agencyId }, select: { name: true, modeProfile: true } })
+      : null;
+    const tspIntakeAllowed =
+      outsourcedIntakeEnabled() &&
+      agencyOutsourcesToTsp({ id: session.user.agencyId, name: agencyForGate?.name, modeProfile: agencyForGate?.modeProfile });
+    if (!tspIntakeAllowed) {
+      throw new SaleCreateError(
+        !outsourcedIntakeEnabled()
+          ? "Handing sales to our progression team is no longer available. You can continue to progress sales yourself. Soon, you'll be able to connect with an independent progression partner directly through the platform."
+          : "Handing sales to our team to progress isn't available for your agency. You can continue to progress sales yourself, or connect an independent progression partner.",
+      );
+    }
   }
 
   // Universal solicitor invariant (founder decision 2026-09-18): a firm may
@@ -2095,18 +2108,29 @@ export async function switchServiceTypeAction(
     handoverAgencyId = session.user.agencyId;
   }
 
-  // Outsourced-sunset master switch. A director handing a file to TSP's own team
+  // Agent->TSP handover gate. A director handing a file to TSP's own team
   // (isAgentHandover with no external progressor resolved → handoverBusinessId null
-  // → TSP) is closed when the switch is off. Handing to an EXTERNAL progressor
-  // (handoverBusinessId set) stays open, and admin servicing switches
-  // (isAdmin → not isAgentHandover) are unaffected. The file-page pill is hidden when
-  // off; this is the server backstop for a crafted/stale request.
-  if (isAgentHandover && target === "outsourced" && !handoverBusinessId && !outsourcedIntakeEnabled()) {
-    return {
-      ok: false,
-      error:
-        "Handing a sale to our team to progress is no longer available. We'll be introducing a way to hand files to a progression partner soon.",
-    };
+  // → TSP) is allowed ONLY when the outsourced-intake master switch is on AND this
+  // agency is a legacy agency that may send to us (agencyOutsourcesToTsp — the SAME
+  // gate the new-sale form uses). This closes the bypass the 24h audit found, where
+  // a non-legacy agency could create a self-managed file then hand it to TSP here.
+  // Handing to an EXTERNAL progressor (handoverBusinessId set) stays open, and admin
+  // servicing switches (isAdmin → not isAgentHandover) are unaffected.
+  if (isAgentHandover && target === "outsourced" && !handoverBusinessId) {
+    const agencyForGate = session.user.agencyId
+      ? await prisma.agency.findUnique({ where: { id: session.user.agencyId }, select: { name: true, modeProfile: true } })
+      : null;
+    const tspHandoverAllowed =
+      outsourcedIntakeEnabled() &&
+      agencyOutsourcesToTsp({ id: session.user.agencyId, name: agencyForGate?.name, modeProfile: agencyForGate?.modeProfile });
+    if (!tspHandoverAllowed) {
+      return {
+        ok: false,
+        error: !outsourcedIntakeEnabled()
+          ? "Handing a sale to our team to progress is no longer available. We'll be introducing a way to hand files to a progression partner soon."
+          : "Handing a sale to our team to progress isn't available for your agency. You can connect an independent progression partner to hand files to instead.",
+      };
+    }
   }
 
   // The progressor must have a rate card for this agency before taking a handed-over

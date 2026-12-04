@@ -21,17 +21,47 @@ const LEGACY_PROGRESSOR_AGENCIES: ReadonlyArray<string> = [
   "Danny Bailey • A Bespoke & Personal Estate Agent",
 ];
 
-const LEGACY_LC = new Set(LEGACY_PROGRESSOR_AGENCIES.map((n) => n.toLowerCase()));
+// Normalise a name for matching: lowercase, strip every non-alphanumeric
+// character (bullets, punctuation, extra spaces) to a single space. So a stray
+// "•" / "&" / punctuation or spacing drift in the stored name no longer flips an
+// agency out of the legacy set — the specific fragility the 24h audit flagged.
+function normName(n: string | null | undefined): string {
+  return (n ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+const LEGACY_NORM = new Set(LEGACY_PROGRESSOR_AGENCIES.map(normName));
+
+// Stable key: an explicit allowlist of the legacy agencies' IDs, configured per
+// environment (LEGACY_TSP_AGENCY_IDS, comma-separated — set in Vercel for staging
+// + prod). An ID never changes on rename, so when this is populated it is the
+// authoritative gate. Until it's set we fall back to the normalised-name /
+// modeProfile derivation below, so behaviour is unchanged out of the box.
+const LEGACY_TSP_AGENCY_IDS = new Set(
+  (process.env.LEGACY_TSP_AGENCY_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+);
 
 export function deriveDefaultProgressedBy(
   agencyName: string | null | undefined,
   modeProfile: string | null | undefined,
 ): "agent" | "progressor" {
-  if (agencyName && LEGACY_LC.has(agencyName.trim().toLowerCase())) {
+  if (agencyName && LEGACY_NORM.has(normName(agencyName))) {
     return "progressor";
   }
   if (modeProfile === "progressor_managed") {
     return "progressor";
   }
   return "agent";
+}
+
+// The single, canonical gate for "may this agency send sales to TSP's own team?".
+// Use this EVERYWHERE the "Send to us" option is offered or enforced (the new-sale
+// form, the create server action, the handover action + its file-page pill) so the
+// UI and the server never disagree. Prefers the stable ID allowlist; falls back to
+// the (now robustly-normalised) name / modeProfile derivation.
+export function agencyOutsourcesToTsp(
+  agency: { id?: string | null; name?: string | null; modeProfile?: string | null } | null | undefined,
+): boolean {
+  if (!agency) return false;
+  if (LEGACY_TSP_AGENCY_IDS.size && agency.id) return LEGACY_TSP_AGENCY_IDS.has(agency.id);
+  return deriveDefaultProgressedBy(agency.name, agency.modeProfile) === "progressor";
 }

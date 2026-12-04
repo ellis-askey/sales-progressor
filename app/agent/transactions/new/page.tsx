@@ -3,7 +3,7 @@ import { requireSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { NewSaleFlow } from "@/components/transactions-v2/NewSaleFlow";
-import { deriveDefaultProgressedBy } from "@/lib/agency/default-progressed-by";
+import { agencyOutsourcesToTsp } from "@/lib/agency/default-progressed-by";
 import { listAssignableAgentsForAgency, listInHouseProgressors } from "@/lib/services/agency-team";
 import { resolveBusinessOwner, resolveBusinessMember, getInvitingProgressor, getClientAgenciesForBusiness, getBusinessMembersForAssign } from "@/lib/services/progression-clients";
 import { getProgressorsForAgency } from "@/lib/progression/inviting";
@@ -109,8 +109,11 @@ export default async function AgentNewSaleV2Page({ searchParams }: { searchParam
   // all, so the form defaults to agent (in-house). (Critique #297.) Still respects
   // the outsourced-sunset master switch, so flipping it off closes TSP for the
   // legacy agencies too (the eventual full sunset).
-  const isLegacyProgressorAgency =
-    deriveDefaultProgressedBy(agencyRow?.name, agencyRow?.modeProfile) === "progressor";
+  const isLegacyProgressorAgency = agencyOutsourcesToTsp({
+    id: session.user.agencyId,
+    name: agencyRow?.name,
+    modeProfile: agencyRow?.modeProfile,
+  });
   const outsourcingToTspAllowed = isLegacyProgressorAgency && outsourcedIntakeEnabled();
   const canOfferOutsourcing =
     isProgressorCreate || !!invitingProgressor || agencyProgressors.length > 0 || outsourcingToTspAllowed;
@@ -120,7 +123,9 @@ export default async function AgentNewSaleV2Page({ searchParams }: { searchParam
     ? "progressor" // a progression business IS the progressor; no self-progress option
     : invitingProgressor
       ? "progressor"
-      : deriveDefaultProgressedBy(agencyRow?.name, agencyRow?.modeProfile);
+      : isLegacyProgressorAgency
+        ? "progressor"
+        : "agent";
   // Earnings-builder fee config. Under the 2026-08 model, sending a sale to us
   // is free when it would be the agency's FIRST outsourced file (D3) — i.e. no
   // prior outsourced sale has exchanged yet. (feeTier="free" comped agencies are

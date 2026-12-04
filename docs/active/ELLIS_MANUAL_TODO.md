@@ -4,7 +4,27 @@
 
 **Maintenance rule:** When CC ships a PR that requires founder action, CC must add the action to this file. When Ellis completes a task, strike it through with `~~` markdown but leave it visible.
 
-Last updated: 2026-12-01
+Last updated: 2026-12-04
+
+---
+
+## Legacy TSP-intake agencies — set the stable ID allowlist (2026-12-04)
+
+The "Send to us" (hand a sale to TSP's own team) option is now enforced on the
+SERVER for the 5 legacy agencies only, on BOTH the new-sale create path AND the
+file-page handover path (the audit found handover let any agency reach TSP). The
+gate (`agencyOutsourcesToTsp`, `lib/agency/default-progressed-by.ts`) prefers a
+stable **agency-ID allowlist** so a rename can't silently drop an agency; until
+that's set it falls back to the (now punctuation-robust) name / `modeProfile`
+match, so behaviour is unchanged out of the box.
+
+- [ ] **Set `LEGACY_TSP_AGENCY_IDS`** in Vercel for **staging AND production**
+      (comma-separated Agency IDs for Meldone, Oplah, Akeman, Via, Danny Bailey).
+      IDs differ per environment — grab each env's 5 IDs from its own DB.
+- [ ] Until set, confirm the 5 stored `Agency.name` values still match the literals
+      in `LEGACY_PROGRESSOR_AGENCIES` (the name fallback is what runs). The match is
+      now punctuation/spacing-insensitive, but a full rename would still need the ID list.
+- [ ] No migration, no schema change — this is config only.
 
 ---
 

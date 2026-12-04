@@ -28,6 +28,7 @@ import { totalHoldMs } from "@/lib/services/hold-duration";
 import { fileProgressorLabel } from "@/lib/progression/identity";
 import { getProgressorsForAgency, resolveBusinessOwner } from "@/lib/services/progression-clients";
 import { progressionBusinessesEnabled, outsourcedIntakeEnabled } from "@/lib/progression/flags";
+import { agencyOutsourcesToTsp } from "@/lib/agency/default-progressed-by";
 import { ReviseExchangeBanner } from "@/components/transaction/ReviseExchangeBanner";
 import { DemoFileMarker } from "@/components/transaction/DemoFileMarker";
 import { AgentDemoHeroControls } from "@/components/transaction/AgentDemoHeroControls";
@@ -254,11 +255,19 @@ async function FileShell({ id, children }: { id: string; children: React.ReactNo
       ? await getProgressorsForAgency(session.user.agencyId)
       : [];
   const handoverProgressorName = handoverProgressors.length === 1 ? handoverProgressors[0].name : null;
-  // Outsourced-sunset master switch: once TSP's own intake is gated off, a director
-  // can no longer hand a file to TSP's team. Handing to an EXTERNAL progressor
-  // (handoverProgressors) stays available; flag ON (default) is unchanged. The
-  // server action re-checks, so this only hides the now-dead pill.
-  const canAgentHandOver = canHandOverBase && (outsourcedIntakeEnabled() || handoverProgressors.length > 0);
+  // Handing a file to TSP's own team is offered ONLY when the outsourced-intake
+  // master switch is on AND this agency is a legacy agency that may send to us
+  // (agencyOutsourcesToTsp — the SAME gate the new-sale form + the server action
+  // use, so the pill never offers a route the server would then refuse). Handing to
+  // an EXTERNAL progressor (handoverProgressors) stays available regardless. The
+  // server action re-checks; this only hides the pill a non-legacy agency shouldn't see.
+  const handoverAgency = canHandOverBase && session.user.agencyId
+    ? await prisma.agency.findUnique({ where: { id: session.user.agencyId }, select: { name: true, modeProfile: true } })
+    : null;
+  const agencyCanSendToTsp =
+    outsourcedIntakeEnabled() &&
+    agencyOutsourcesToTsp({ id: session.user.agencyId, name: handoverAgency?.name, modeProfile: handoverAgency?.modeProfile });
+  const canAgentHandOver = canHandOverBase && (agencyCanSendToTsp || handoverProgressors.length > 0);
 
   // The progression business OWNER that runs this file can hand it back to the
   // agency (outsourced -> self-progress). Agents can't take a file back; only the
