@@ -71,24 +71,34 @@ function originFromReason(reason: string | null): ReviewOrigin {
   return "hold";
 }
 
+// An agency viewer's personal "All files / Just mine" toggle narrows LISTS to
+// files they agreed (agentUserId) or progress (assignedUserId) — the SAME
+// predicate the transaction list applies (lib/services/agent.ts txWhere).
+// ownerUserId is set only when the viewer is on "mine"; it's a view filter, not
+// a permission (they can still OPEN any agency file). Empty for every other
+// scope and for "all". Mirrors countChainsNeedsSetup's ownerUserId narrowing.
+function mineOr(ownerUserId?: string | null): Prisma.PropertyTransactionWhereInput {
+  return ownerUserId ? { OR: [{ agentUserId: ownerUserId }, { assignedUserId: ownerUserId }] } : {};
+}
+
 // The transaction where-clause for hold-based reviews. Mirrors getExpiredHolds'
 // scoping rule: agency viewers only see holds on files they progress themselves;
 // internal staff see their assigned / all files.
-function holdTxFilter(scope: AccessScope): Prisma.PropertyTransactionWhereInput {
+function holdTxFilter(scope: AccessScope, ownerUserId?: string | null): Prisma.PropertyTransactionWhereInput {
   if (scope.kind === "all") return { status: "on_hold", serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
   // Founder lists behave like "all" — god doesn't flood his reviews queue (fix 2026-10-20).
   if (scope.kind === "platform") return { status: "on_hold", serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
   if (scope.kind === "assigned") return { status: "on_hold", serviceType: "outsourced", assignedUserId: scope.userId };
   if (scope.kind === "business") return { status: "on_hold", serviceType: "outsourced", progressionBusinessId: scope.businessId };
   if (scope.kind === "demo") return { id: { in: scope.transactionIds }, isDemo: true };
-  return { status: "on_hold", serviceType: "self_managed", agencyId: { in: scope.agencyIds } };
+  return { status: "on_hold", serviceType: "self_managed", agencyId: { in: scope.agencyIds }, ...mineOr(ownerUserId) };
 }
 
 // The transaction where-clause for manual reviews. A review is always attached
 // to a file, so we scope through the relation (which also forces transactionId
 // to be non-null). No serviceType restriction here — a review the agent
 // deliberately set on any of their files is theirs to see.
-function reviewTxFilter(scope: AccessScope): Prisma.PropertyTransactionWhereInput {
+function reviewTxFilter(scope: AccessScope, ownerUserId?: string | null): Prisma.PropertyTransactionWhereInput {
   // Internal staff (all / assigned) only handle OUTSOURCED files; self-managed
   // files never appear on the internal side. Agency users keep their own.
   if (scope.kind === "all") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
@@ -97,16 +107,16 @@ function reviewTxFilter(scope: AccessScope): Prisma.PropertyTransactionWhereInpu
   if (scope.kind === "assigned") return { serviceType: "outsourced", assignedUserId: scope.userId };
   if (scope.kind === "business") return { progressionBusinessId: scope.businessId };
   if (scope.kind === "demo") return { id: { in: scope.transactionIds }, isDemo: true };
-  return { agencyId: { in: scope.agencyIds } };
+  return { agencyId: { in: scope.agencyIds }, ...mineOr(ownerUserId) };
 }
 
-export async function listReviews(scope: AccessScope): Promise<ReviewsResult> {
+export async function listReviews(scope: AccessScope, ownerUserId?: string | null): Promise<ReviewsResult> {
   const [holdRows, manualRows] = await Promise.all([
     prisma.transactionHoldPeriod.findMany({
       where: {
         endedAt: null,
         plannedEndAt: { not: null },
-        transaction: holdTxFilter(scope),
+        transaction: holdTxFilter(scope, ownerUserId),
       },
       select: {
         transactionId: true,
@@ -119,7 +129,7 @@ export async function listReviews(scope: AccessScope): Promise<ReviewsResult> {
       orderBy: { plannedEndAt: "asc" },
     }),
     prisma.manualTask.findMany({
-      where: { isReview: true, transaction: reviewTxFilter(scope) },
+      where: { isReview: true, transaction: reviewTxFilter(scope, ownerUserId) },
       select: {
         id: true,
         transactionId: true,
@@ -180,8 +190,8 @@ export async function listReviews(scope: AccessScope): Promise<ReviewsResult> {
  * plus open manual reviews due today/earlier). Feeds the To-Do nav badge and
  * the hub's "Reviews due" pointer.
  */
-export async function countReviewsDue(scope: AccessScope): Promise<number> {
-  const { items } = await listReviews(scope);
+export async function countReviewsDue(scope: AccessScope, ownerUserId?: string | null): Promise<number> {
+  const { items } = await listReviews(scope, ownerUserId);
   const todayStr = toUKDateStr(new Date());
   return items.filter((i) => i.reviewDate && toUKDateStr(i.reviewDate) <= todayStr).length;
 }

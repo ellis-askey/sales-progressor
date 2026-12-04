@@ -24,6 +24,13 @@ export default async function AgentTodoPage() {
   // (TSP's own files for admins, this business's files for a progressor), so no
   // internal task ever leaks across businesses or between TSP and a business.
   const scope = getAccessScope(session);
+  // Honour the agency viewer's "All files / Just mine" toggle on the reviews
+  // list (bug: it was ignored here while the file list honoured it). "mine" →
+  // files they agreed/progress; a view filter only. Internal staff: unaffected.
+  const isAgencyUser = role === "director" || role === "negotiator";
+  const mineOwnerUserId = isAgencyUser
+    ? ((await resolveAgentVisibility(session.user.id, session.user.agencyId)).seeAll ? undefined : session.user.id)
+    : undefined;
 
   // Agent-side tasks are agency-scoped; internal staff have agencyId=null
   // so listAllTasksForAgent returns empty for them. Internal self-assigned tasks
@@ -45,7 +52,7 @@ export default async function AgentTodoPage() {
   // "Reviews due" — files on hold with a return date (incl. chain-collapse
   // waits + remarketing) plus hand-typed reviews, scoped to what this user can
   // see. Read straight from the hold periods, so no duplicate rows to sync.
-  const reviews = await listReviews(scope);
+  const reviews = await listReviews(scope, mineOwnerUserId);
   const reviewsDueCount = reviews.items.filter(
     (i) => i.reviewDate && toUKDateStr(i.reviewDate) <= toUKDateStr(new Date()),
   ).length;

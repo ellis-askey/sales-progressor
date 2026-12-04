@@ -3,6 +3,7 @@ import { requireSession } from "@/lib/session";
 import { getAccessScope } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
 import { getOpenEnquiries } from "@/lib/services/enquiries";
+import { resolveAgentVisibility } from "@/lib/services/agent";
 import { agencyUserHasSelfManagedFiles } from "@/lib/agent/self-managed-nav";
 import { getSignedUrlMap } from "@/lib/supabase-storage";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -40,11 +41,19 @@ export default async function EnquiriesPage() {
   }
 
   const scope = getAccessScope(session);
+  // Honour the agency viewer's "All files / Just mine" toggle (bug: it was
+  // ignored here — every director/negotiator saw the whole agency's enquiries
+  // regardless of the toggle). "mine" → files they agreed/progress; a view
+  // filter only. Internal staff are unaffected.
+  const isAgencyUser = role === "director" || role === "negotiator";
+  const mineOwnerUserId = isAgencyUser
+    ? ((await resolveAgentVisibility(session.user.id, session.user.agencyId)).seeAll ? undefined : session.user.id)
+    : undefined;
   // Is the current user's mailbox ingest connected? If so, their sent chase emails
   // are captured automatically, so the Email chip stays one-tap; if not, it opens
   // the logger so they can record the send themselves (critique #6).
   const [rows, outlookCount, imapCount] = await Promise.all([
-    getOpenEnquiries(scope),
+    getOpenEnquiries(scope, { ownerUserId: mineOwnerUserId }),
     prisma.outlookConnection.count({ where: { userId: session.user.id, needsReconnect: false } }),
     prisma.imapConnection.count({ where: { userId: session.user.id } }),
   ]);

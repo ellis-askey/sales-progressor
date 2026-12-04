@@ -765,7 +765,13 @@ async function TriageCardsSlot({ ctx, attentionTxIds, attentionHasReminders, has
   const [mortgage, needsFiling, reviewsResult, filesAtRisk, unassigned, relists, chainSetup] = await Promise.all([
     getUpcomingMortgageExpiries(vis, [...attentionTxIds, ...bookingTxIds]),
     getPendingInboundEmails(),
-    listReviews(getAccessScope(ctx.session)).catch(() => ({ items: [] as Awaited<ReturnType<typeof listReviews>>["items"] })),
+    // Honour the viewer's "Just mine" toggle on the reviews card, like every
+    // other hub card (which already read `vis`) — it alone used the toggle-blind
+    // getAccessScope, so it leaked the whole agency's reviews in "mine".
+    listReviews(
+      getAccessScope(ctx.session),
+      (ctx.session.user.role === "director" || ctx.session.user.role === "negotiator") && !vis.seeAll ? ctx.session.user.id : undefined,
+    ).catch(() => ({ items: [] as Awaited<ReturnType<typeof listReviews>>["items"] })),
     // Files at risk dedupes against attention only — like bookings, a frozen
     // file with a provisional survey booking is two distinct actions.
     getFilesAtRisk(vis, attentionTxIds),

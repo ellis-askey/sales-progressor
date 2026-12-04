@@ -52,15 +52,16 @@ export async function computeNavBadgeCounts(session: Session, hasSelfManagedFile
     ? resolveInternalVisibility(session.user.id, role, isAdmin, session.user.progressionBusinessId, session.user.progressionBusinessRole, session.user.canViewAllFiles)
     : await resolveAgentVisibility(session.user.id, session.user.agencyId);
 
-  // Agency negotiator without see-all → count only their own files' chains, so
-  // the rail badge matches the (now per-member scoped) chains page.
-  const chainsOwnerUserId = isAgencyUser && !vis.seeAll ? session.user.id : undefined;
+  // Agency viewer on "Just mine" (no see-all) → narrow the per-member lists to
+  // their own files, so each rail badge matches its (per-member scoped) page.
+  // Same predicate the transaction list / chains page already apply.
+  const mineOwnerUserId = isAgencyUser && !vis.seeAll ? session.user.id : undefined;
 
   const [todoBase, reviews, enquiries, chains, completions, reminders, userPrefs] = await Promise.all([
     role === "admin" ? Promise.resolve(0) : countAgentDueOrOverdue(session.user.id, session.user.agencyId, role, scope),
-    role === "admin" ? Promise.resolve(0) : countReviewsDue(scope).catch(() => 0),
-    showSelfPages ? countEscalatedEnquiries(scope).catch(() => 0) : Promise.resolve(0),
-    canSeeChains(role, session.user.email, hasSelfManagedFiles) ? countChainsNeedsSetup(scope, chainsOwnerUserId).catch(() => 0) : Promise.resolve(0),
+    role === "admin" ? Promise.resolve(0) : countReviewsDue(scope, mineOwnerUserId).catch(() => 0),
+    showSelfPages ? countEscalatedEnquiries(scope, mineOwnerUserId).catch(() => 0) : Promise.resolve(0),
+    canSeeChains(role, session.user.email, hasSelfManagedFiles) ? countChainsNeedsSetup(scope, mineOwnerUserId).catch(() => 0) : Promise.resolve(0),
     countCompletionsToday(vis).catch(() => 0),
     // The "Reminders" badge links to the Reminders page, which shows reminders
     // only. getHubAttentionItems also carries synthetic "exchange date passed"

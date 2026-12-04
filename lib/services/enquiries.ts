@@ -89,10 +89,16 @@ export type EnquiryHistoryEntry = {
   messageId: string | null;
 };
 
-function enquiryTxWhere(scope: AccessScope): Prisma.PropertyTransactionWhereInput {
+function enquiryTxWhere(scope: AccessScope, ownerUserId?: string | null): Prisma.PropertyTransactionWhereInput {
   const serviceType: Prisma.PropertyTransactionWhereInput =
     scope.kind === "agency" ? { serviceType: { not: "outsourced" } } : { serviceType: "outsourced" };
-  return { ...scopeTransactionWhere(scope), status: "active", isDemo: false, ...serviceType };
+  // Agency viewer on "Just mine": narrow to files they agreed (agentUserId) or
+  // progress (assignedUserId) — same predicate the transaction list uses. Only
+  // ever set for an agency scope; a LIST filter, never a permission. Safe to
+  // spread (scopeTransactionWhere/serviceType carry no top-level OR to clobber).
+  const mine: Prisma.PropertyTransactionWhereInput =
+    scope.kind === "agency" && ownerUserId ? { OR: [{ agentUserId: ownerUserId }, { assignedUserId: ownerUserId }] } : {};
+  return { ...scopeTransactionWhere(scope), status: "active", isDemo: false, ...serviceType, ...mine };
 }
 
 const solicitorName = (
@@ -100,9 +106,9 @@ const solicitorName = (
   contact: { name: string | null } | null,
 ): string | null => firm?.name ?? contact?.name ?? null;
 
-export async function countOpenEnquiries(scope: AccessScope): Promise<number> {
+export async function countOpenEnquiries(scope: AccessScope, ownerUserId?: string | null): Promise<number> {
   return prisma.enquiryTracker.count({
-    where: { closedAt: null, transaction: enquiryTxWhere(scope) },
+    where: { closedAt: null, transaction: enquiryTxWhere(scope, ownerUserId) },
   });
 }
 
@@ -111,19 +117,21 @@ export async function countOpenEnquiries(scope: AccessScope): Promise<number> {
 // counts when it's not resting AND either you chased and the leash elapsed, or it's
 // gone silent past the threshold with nobody chasing. Working-day maths can't run
 // in SQL, so we read the open loops' clock fields and compute in JS (low volume).
-export async function countEscalatedEnquiries(scope: AccessScope, now: Date = new Date()): Promise<number> {
+export async function countEscalatedEnquiries(scope: AccessScope, ownerUserId?: string | null, now: Date = new Date()): Promise<number> {
   const rows = await prisma.enquiryTracker.findMany({
-    where: { closedAt: null, transaction: enquiryTxWhere(scope) },
+    where: { closedAt: null, transaction: enquiryTxWhere(scope, ownerUserId) },
     select: { openedAt: true, lastMovementAt: true, lastChasedAt: true, lastTouchAt: true, escalatedAt: true, snoozedUntil: true, closedAt: true, awaitingPackAt: true },
   });
   return rows.filter((t) => enquiryNeedsAttention(t, now)).length;
 }
 
-export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionId?: string }): Promise<OpenEnquiryRow[]> {
+export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionId?: string; ownerUserId?: string | null }): Promise<OpenEnquiryRow[]> {
   const trackers = await prisma.enquiryTracker.findMany({
     // opts.transactionId narrows to a single file (the always-visible enquiries row
-    // embedded on that file's overview) without fetching the whole book.
-    where: { closedAt: null, transaction: enquiryTxWhere(scope), ...(opts?.transactionId ? { transactionId: opts.transactionId } : {}) },
+    // embedded on that file's overview) without fetching the whole book — that call
+    // passes no ownerUserId, so a director viewing a colleague's file still sees its
+    // enquiries. opts.ownerUserId is the "Just mine" narrowing for the full list.
+    where: { closedAt: null, transaction: enquiryTxWhere(scope, opts?.ownerUserId), ...(opts?.transactionId ? { transactionId: opts.transactionId } : {}) },
     select: {
       currentlyWith: true,
       outstandingNote: true,
