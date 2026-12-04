@@ -474,3 +474,132 @@ calculation are unchanged; `get_work_queue` exposes `lastClientContactDays` as d
 Canonical validation, tenant security and business logic are unchanged. All fixes are contained MCP
 presentation/discovery changes plus one wording defect. Regression added to `mcp:canonical-verify`
 (F2 ×2, F3 ×2, F4 ×2, F5 ×1); `tsc` clean; corr-action + persist suites pass.
+
+---
+
+## Acceptance B — findings (classification + resolution, local, unpushed)
+
+Native Acceptance B (against staging `17bc26c6`) exercised the internal enquiry operations and created
+two approvals (neither approved/executed). Findings investigated below, verified read-only against the
+staging Enquiry Court fixtures. **No staging data was mutated; no fixture reset; neither approval was
+approved or executed.**
+
+### Item 1 (priority) — enquiry chase approval completeness → COMBINATION (response + page disclosure gap), binding was already complete
+
+The effective recipient, CC, sender and reply-to **were already bound** to the approval for drift
+protection — the persisted `stateVersion` on approval `169f71f7…` reads
+`to:ellisaskey+solicitor@…|from:Emily at Hartwell & Partners <updates@…>|rt:emily@hartwellpartners.co.uk`.
+The gap was **disclosure**: neither the MCP preview response nor the human approval-page `display`
+surfaced the recipient **email**, the **sender**, the **CC emails**, or the complete message incl. the
+appended signature/update-link — only the firm name + subject. Classified as **missing MCP response
+information + missing human approval-page information** (not incomplete binding). **Resolution
+(presentation only; exact binding + execution-time drift protection preserved):** `preview_enquiry_chase`
+now discloses, in BOTH the `display.rows` (human page) and the response payload, the effective
+`recipient {name,email}`, `from`, `replyTo`, `cc` (client + solicitor emails), `subject` and `body`, plus
+an explicit note that the signature and a tokenised "Provide an update" button are appended at send —
+the **token is generated at send and is NOT shown** (no secret leaks). Verified the recipient is a
+controlled synthetic test recipient: "Marsh & Whitfield (demo)" → `ellisaskey+solicitor@googlemail.com`
+(the founder's own +alias), not a real third party.
+
+### Item 2 — PM20 preview + counterpart → INTENDED CANONICAL (mirror) + preview-completeness gap (resolved)
+
+The PM20→VM21 completion is a documented **mirror pair** (`milestones.ts` AUTO_COUNTERPART / the
+PM20↔VM21 map): confirming the buyer's "all enquiries satisfied" reflects the same real-world event onto
+the seller side, so VM21 completes **regardless of VM10** — the mirror is a reflection, not an independent
+progression through VM21's prereq chain. This is canonical (the UI confirm path uses the same service);
+eligibility rules are unchanged. The genuine gap: PM20/VM21 are **ENQUIRY_CLOSE_CODES** — confirming
+them **closes the enquiry reply-loop** — and the preview reported "no explicit enquiry tracker
+consequence." **Resolution:** `preview_milestone_confirmation` now computes an `enquiryLoop` consequence
+(mirroring the executor's `syncEnquiryTracker` close): when an open loop exists it reports that confirming
+closes it (no further enquiry chases; reply clock / pack hold stop applying; history kept), and the
+human-facing prose lists it.
+
+### Item 3 — PM20 locked despite PM14 → FIXTURE INCONSISTENCY + presentation/discovery gap (resolved)
+
+PM20's only direct prerequisite is PM14. DB-verified: PM20 is a **persisted `locked` row** on 9 Enquiry
+Court and 8 Enquiry Court TF2 4AA (even though PM14 is complete), but **`available`** on 8 Enquiry Court
+TF1 2AB. So the lock is a **stale persisted state** that was never recomputed after PM14 completed — a
+fixture inconsistency, not an eligibility rule. The MCP intentionally shows the recorded persisted state;
+the gap was that it listed the full prereq list without saying which were outstanding. **Resolution (no
+eligibility change):** `get_sale_milestones` now exposes `outstandingPrerequisites` (the unmet direct
+prereqs — the actual blockers) on every row, and a `lockedReason` on a step that is locked despite all its
+direct prereqs being satisfied (flagging a deeper/recorded gate so the partial prereq list is never
+mistaken for the whole condition). The stale PM20 rows are reported for fixture reconciliation.
+
+### Item 4 — enquiry touch timing → INTENDED CANONICAL (clarified)
+
+`record_chase` sets `lastChasedAt` (the full chase leash); `touch` sets `lastTouchAt` and clears
+`lastChasedAt`, anchoring the next chase on the **shorter** `TOUCH_FOLLOWUP_DAYS` breather
+(`enquiries/tracker.ts`). So a touch legitimately moves the next-chase date **earlier** than a formal
+chase — by design, same functions as the UI. Not a defect. **Resolution:** the `touch` response now
+states it schedules a sooner follow-up than a chase, so the shortening isn't surprising.
+
+### Item 5 — pack-hold lift → INTENDED CANONICAL (clarified)
+
+Lifting the pack hold records a "Management pack received" movement — a genuine event that resets the
+quiet clock to 0 and restarts the chase cadence from now. This is canonical. **Resolution:** the
+`pack_hold` lift response + the action description now state these consequences explicitly.
+
+### Item 6 — enquiry read-back completeness
+
+- **Activity pagination (MCP defect, fixed):** `get_sale_activity` sorted by timestamp only (unstable for
+  ties) with a timestamp-only cursor and `createdAt < cursor` (which skips rows sharing the boundary
+  second). Now ordered by **(timestamp desc, id desc)** with a composite **`<iso>__<id>` keyset cursor**
+  and `lte` + in-memory tuple filter, so ordering is deterministic across page sizes and the cursor
+  neither duplicates nor skips at a timestamp tie. Legacy bare-ISO cursors still parse.
+- **Effective hold / expected-replies date (presentation gap, fixed):** the per-sale `get_enquiries` row
+  now exposes `snoozedUntil` + `expectedRepliesBy` (the dated hold / set_expected date) and
+  `awaitingPackSince` (the open-ended pack hold), so when `nextChaseAt` is null during a hold the
+  effective resume is visible; the note explains it.
+- **Solicitor firms in get_sale_contacts (presentation gap, bounded fix):** solicitor firms live on
+  `PropertyTransaction` FKs, not `Contact`, and `tsp_mcp` has no `SolicitorFirm`/`SolicitorContact` grant.
+  Rather than broaden permissions, `get_sale_contacts` now reports solicitor **presence**
+  (`solicitorsOnFile.{vendor,purchaser}.{onRecord,contactLinked}`) from the FK ids it can already read —
+  enough to know a chase recipient exists — and documents that the firm name/email need a separate
+  SolicitorFirm grant (proposed, not taken).
+- **chaseCount vs history (presentation clarified):** the note now states `chaseCount` is the live
+  reply-loop counter (can differ from the number of historical chase movements after a court-flip reset)
+  and the `history` list is the authoritative record.
+
+### Item 7 — independent DB verification (read-only, 8/8 passed)
+
+Both approvals (`169f71f7…` send_enquiry_chase, `88ba5968…` confirm_milestone) are `proposed`, **not
+executed**. Acceptance B enquiry ops on 8 Enquiry Court TF2 4AA (`cmsz052d80…`) are all audited —
+record_chase, touch, set_expected + clear, pack_hold on + lift, log_movement (replies_sent, portal mirror
+**HELD**); **no externally-sent** enquiry correspondence; no cross-tenant effects. The Acceptance A **PM2
+reminder** (`cmtaq08h9…`) is active + due with **no pending chase task** — still awaiting the reminder
+engine's regeneration, exactly as `get_sale_tasks.awaitingChaseRegeneration` reports.
+
+### Item 8 — fixture readiness (read-only)
+
+- Solicitor lane hold: **18 Oakfield Road, Surbiton** (`cmpehuzpa…`, ~20 active SolicitorChaseState rows).
+- Enquiry chase (controlled recipient): **8 Enquiry Court TF2 4AA** (`cmsz052d80…` → Marsh & Whitfield
+  demo → `ellisaskey+solicitor@…`).
+- PM20 confirmation: **8 Enquiry Court TF1 2AB** (`cmsydwk5f…`, PM20 available).
+- Blocking checkpoint (confirm/nudge/archive): **63 Coldharbour Road** (`cmpxsczkh…`, "Probate granted").
+- **PM14 confirmation: NO suitable fixture** — PM14 is already complete on every Enquiry Court sale, and a
+  PM14-confirmation test needs PM14 *available*. **Proposed (separate authorisation):** a minimal synthetic
+  sale with milestones up to PM14 *available* (PM13 complete, PM14 not yet), or reset PM14 on a spare
+  Enquiry Court sale. Not created here.
+
+### Classification summary
+
+| Item | Classification | Action |
+|---|---|---|
+| 1 approval disclosure | MCP presentation gap (response + page); binding already complete | disclose effective recipient/CC/sender/subject/body + append note (no secrets) |
+| 2 PM20 counterpart mirror | Intended canonical | none (verified; UI identical) |
+| 2 enquiry-loop consequence | Preview-completeness gap | `enquiryLoop` added to preview |
+| 3 PM20 locked | Fixture inconsistency + presentation gap | `outstandingPrerequisites` + `lockedReason`; stale rows reported |
+| 4 touch timing | Intended canonical | response clarified |
+| 5 pack-hold lift | Intended canonical | response + description clarified |
+| 6 activity pagination | MCP defect | deterministic (at,id) keyset cursor |
+| 6 effective hold / expected date | Presentation gap | snoozedUntil / expectedRepliesBy / awaitingPackSince exposed |
+| 6 solicitor firms in contacts | Presentation gap (grant-bounded) | presence exposed; name/email = separate grant (proposed) |
+| 6 chaseCount vs history | Presentation (data nuance) | note clarified |
+| 7 DB verification | Verification | 8/8 passed; approvals unexecuted; PM2 awaiting regen |
+| 8 fixtures | Discovery | identified; PM14-confirmation fixture proposed |
+
+Canonical business logic, tenant isolation, approval security and existing application behaviour are
+unchanged. All code changes are contained MCP presentation/discovery improvements plus one activity-
+pagination defect fix. No new DB grants. Regression added to `mcp:canonical-verify` (Item 3 ×2, Item 6a
+×2, Item 6b ×1); `tsc` clean; corr-action + persist suites pass.
