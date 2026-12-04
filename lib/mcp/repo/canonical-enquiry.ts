@@ -11,13 +11,15 @@
 //     and markEnquiriesSatisfiedAction both delegate to confirmMilestoneAction, so the SHIPPED
 //     preview_milestone_confirmation + confirm_milestone (class C, approval-gated, gate + client
 //     email + evidence) already perform them. Use PM14 to raise, PM20 to satisfy. No parallel tool.
-//   - chase_now (send an enquiry chase to the court solicitor): a distinct EXTERNAL-comms surface
-//     (sendEnquiryChaseAction -> sendChainEmail, which does NOT pass through the MCP OutboundEmailQueue
-//     delivery-intercept). It needs its own class-C preview/approval/intercept story and is deferred
-//     to a dedicated increment (see docs/active/connected-intelligence/42 and the Batch-2B report).
 //
-// The ONLY client-facing effect here is the portal "echo" for replies-in movements; it runs AFTER
-// commit and honours the staging delivery intercept (held, never sent), reported honestly.
+// The class-C enquiry chase SEND to the court solicitor lives in THIS file too:
+// preview_enquiry_chase + send_enquiry_chase (see below). It reuses the canonical sendEnquiryChase
+// (lib/enquiries/manual-chase.ts) via the restricted-role approval + the staging delivery intercept
+// (deliver=false -> HELD); no new queue/worker/subsystem, no new RLS grant (the send + downstream run
+// post-commit on the privileged client, exactly like send_email's recorder).
+//
+// The ONLY client-facing effect in the class-D ops is the portal "echo" for replies-in movements; it
+// runs AFTER commit and honours the staging delivery intercept (held, never sent), reported honestly.
 
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -70,7 +72,7 @@ export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessSc
   // null if out of scope / no open loop / no solicitor email. Also returns the drift signature
   // (court + recipient + cc + sender) that binds the approval to the live circumstances.
   async function resolveForChase(saleId: string): Promise<
-    | { ok: true; ctx: EnquiryChaseContext; ccEmails: string[]; stateVersion: string }
+    | { ok: true; ctx: EnquiryChaseContext; toEmail: string; solCc: string[]; stateVersion: string }
     | { ok: false; reason: string }
   > {
     const owned = await mcp.withScope(scope, (tx) => tx.propertyTransaction.findFirst({ where: scopeOwnershipWhere(scope, saleId), select: { id: true } })).catch(() => null);
@@ -80,12 +82,24 @@ export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessSc
     if (!ctx) return { ok: false, reason: "this enquiry loop is no longer open" };
     const solEmail = ctx.solContact?.email;
     if (!solEmail) return { ok: false, reason: `no ${ctx.seller ? "seller's" : "buyer's"} solicitor email is on file yet` };
-    // Drift signature (binds the approval to the live circumstances): court + recipient + sender.
-    // A court flip, a changed solicitor email, or a changed sender identity => a different version
-    // => consumeAndExecute refuses the stale approval. (The chosen CC ids are hashed in the payload.)
-    const stateVersion = `enq:${ctx.court}|${solEmail}|from:${ctx.from}|rt:${ctx.replyTo ?? ""}`;
-    return { ok: true, ctx, ccEmails: ctx.clients.map((c) => c.email), stateVersion };
+    // Resolve the EFFECTIVE recipient + solicitor CC exactly as sendEnquiryChase does (agency-override
+    // aware, via resolveSolicitorContactForAgency), so the approval binds what will ACTUALLY be sent —
+    // not the base contact email. This matters because an agency can override the solicitor's recipient
+    // email + CC, and a change to that override (or the court / sender) MUST refuse a stale approval.
+    const { resolveSolicitorContactForAgency } = await import("@/lib/services/solicitor-cc");
+    const eff = await resolveSolicitorContactForAgency(ctx.solContact, ctx.agencyId);
+    const toEmail = eff?.email ?? solEmail;
+    const solCc = eff?.secondaryEmail ? [eff.secondaryEmail] : [];
+    // Drift signature (binds the approval to the live circumstances): court + EFFECTIVE recipient +
+    // solicitor CC + sender. The chosen client CC ids are in the payload hash; the resolved client CC
+    // emails are appended by the caller (so a comms-pref / round change that alters them also drifts).
+    const stateVersion = `enq:${ctx.court}|to:${toEmail}|solcc:${solCc.slice().sort().join(",")}|from:${ctx.from}|rt:${ctx.replyTo ?? ""}`;
+    return { ok: true, ctx, toEmail, solCc, stateVersion };
   }
+  // Append the resolved client-CC emails (for the chosen contact ids) to the drift signature, so a
+  // change to who is actually CC'd refuses the stale approval.
+  const bindWithCc = (base: string, ctx: EnquiryChaseContext, ccIds: string[]): string =>
+    `${base}|clientcc:${ctx.clients.filter((c) => ccIds.includes(c.contactId)).map((c) => c.email).slice().sort().join(",")}`;
 
   server.registerTool(
     "manage_enquiry",
@@ -241,7 +255,7 @@ export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessSc
         body,
         bodyLabel: "Message (the update button + your signature are added on send)",
       };
-      const binding = { action: "send_enquiry_chase", agencyId, saleId, payloadHash, stateVersion: r.stateVersion };
+      const binding = { action: "send_enquiry_chase", agencyId, saleId, payloadHash, stateVersion: bindWithCc(r.stateVersion, ctx, ccIds) };
       const appr = await createPersistentApproval(mcp, actor.userId, binding, display, undefined, actor.grantId);
       const url = approvalUrl(appr.ref);
       const note = `This will chase the ${sideLabel} (${ctx.solFirm?.name ?? ctx.solContact?.email})${ccNames.length ? `, CC ${ccNames.join(", ")}` : ""}. Nothing is sent yet.${url ? ` Give the user this approval link as a Markdown link labelled "Open for approval" (they confirm it in TSP):\n[Open for approval](${url})` : ""}\nAfter they approve, call send_enquiry_chase with this approvalRef and the SAME subject, body and ccContactIds.`;
@@ -277,7 +291,7 @@ export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessSc
       const body = String(a.body);
       const ccIds = (((a.ccContactIds as string[] | undefined) ?? []).slice()).sort();
       const payloadHash = hashPayload({ subject, body, ccContactIds: ccIds, correspondenceRef: a.correspondenceRef ? String(a.correspondenceRef) : null });
-      const binding = { action: "send_enquiry_chase", agencyId, saleId, payloadHash, stateVersion: r.stateVersion };
+      const binding = { action: "send_enquiry_chase", agencyId, saleId, payloadHash, stateVersion: bindWithCc(r.stateVersion, ctx, ccIds) };
       const correlationId = `send_enquiry_chase:${saleId}:${approvalRef}`;
       await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: "send_enquiry_chase", action: "send_enquiry_chase", saleId, outcome: "attempted" }).catch(() => {});
       try {

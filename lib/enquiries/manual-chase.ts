@@ -304,8 +304,11 @@ export async function sendEnquiryChase(
   await logChaseSend({ transactionId: ctx.tx.id, kind: "reply_loop", recipient: ctx.court, recipientName: ctx.solFirm?.name ?? null }).catch(() => {});
   await logEnquiryChaseComm({
     transactionId: ctx.tx.id, agencyId: ctx.agencyId, subject, body: text, html,
-    fromEmail: ctx.from, recipientEmail: solEmail, recipientName: ctx.solFirm?.name ?? ctx.solContact?.name ?? null,
+    fromEmail: ctx.from, recipientEmail: toEmail, recipientName: ctx.solFirm?.name ?? ctx.solContact?.name ?? null,
     createdById: actor.userId, sentAt: now, internetMessageId: deliver ? outboundMessageId : null,
+    // Held (MCP staging intercept): record as "queued" (held in the pipeline), never "sent", so the
+    // chase history + delivery records don't claim an external delivery that didn't happen.
+    status: deliver ? "sent" : "queued",
   }).catch(() => {});
 
   return { ok: true, outcome: deliver ? "sent" : "held" };

@@ -4,7 +4,7 @@
 // break a send or a page render.
 
 import { prisma } from "@/lib/prisma";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient, OutboundStatus } from "@prisma/client";
 
 type Db = Prisma.TransactionClient | PrismaClient;
 type Kind = "raise" | "reply_loop" | "milestone";
@@ -57,6 +57,10 @@ export async function logEnquiryChaseComm(
     // Deterministic outbound Message-ID set as the send's Message-ID header, so an
     // inbound reply can be matched to this chase. Capture-only; null when absent.
     internetMessageId?: string | null;
+    // Delivery status to record. Defaults to "sent" (the ordinary live send). The MCP path passes
+    // "queued" when a staging-intercepted send was HELD (nothing left for SendGrid), so correspondence
+    // + chase history represent it accurately without claiming an external delivery that never happened.
+    status?: OutboundStatus;
   },
   db: Db = prisma,
 ): Promise<void> {
@@ -69,7 +73,7 @@ export async function logEnquiryChaseComm(
       method: "email",
       channel: "email",
       purpose: "chase",
-      status: "sent",
+      status: args.status ?? "sent",
       isAutomated: true,
       visibleToClient: false, // internal record only — never on the client portal
       recipientEmail: args.recipientEmail,

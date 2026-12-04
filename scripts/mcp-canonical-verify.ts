@@ -804,9 +804,45 @@ async function main(): Promise<void> {
     try { await mcp.withoutScope((tx) => tx.$executeRaw`INSERT INTO "Checkpoint"(id,"transactionId",label,"showTo","blocksExchange","updatedAt") VALUES ('fic-cp-y',${FIC.saleA1},'y','none'::"CheckpointAudience",false,now())`); } catch (e) { cpNoCtx = (e as Error).message; }
     check("RLS: no-context Checkpoint INSERT REFUSED (fail-closed)", /row-level security|policy/i.test(cpNoCtx));
 
+    // ── Class-C APPROVAL-CONSUMPTION machinery (shared by EVERY class-C tool) ──
+    // The tool-specific approved EXECUTE bodies (checkpoint gate via milestones.ts; enquiry/email
+    // sends via the email stack) import `server-only` modules that load ONLY in a server runtime, so
+    // they cannot run in this node harness — the full approved execute + gate/send is a
+    // native-acceptance item (the same reason confirm_milestone's execute is native-only). What IS
+    // automated here is the shared machinery every class-C tool depends on: consumeAndExecute's
+    // unapproved-refuse / approved-execute / single-use-replay-refuse / stale-stateVersion-refuse,
+    // driven with a trivial restricted-tx apply (a granted Checkpoint INSERT — no server-only).
+    // The human approval is simulated via the ADMIN (superuser, non-tsp_mcp) connection — the DB
+    // trigger blocks tsp_mcp from self-approving, mirroring the real out-of-band confirm-page step.
+    const approve = async (ref: string): Promise<void> => {
+      await admin.query(`UPDATE "McpApproval" SET status='approved', confirmed_at=now(), confirmed_by_user_id=$1 WHERE id=$2 AND status='proposed'`, [FIC.userADirector, ref]);
+    };
+    const { createPersistentApproval, consumeAndExecute } = await import("@/lib/mcp/actions/persistence");
+    const mBind = { action: "fic_machinery", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: "ph-1", stateVersion: "sv-1" };
+    const trivialApply = (id: string) => async (tx: import("@prisma/client").Prisma.TransactionClient) => {
+      await tx.$executeRaw`INSERT INTO "Checkpoint"(id,"transactionId",label,"showTo","blocksExchange","updatedAt") VALUES (${id},${FIC.saleA1},'machinery','none'::"CheckpointAudience",false,now())`;
+      return { result: "ok" as const, summary: "machinery apply" };
+    };
+    const mA = await createPersistentApproval(mcp, FIC.userADirector, mBind, { kind: "test" });
+    let mUnapproved = "";
+    try { await consumeAndExecute(mcp, scopeAgencyA, FIC.userADirector, { ref: mA.ref, expected: mBind, idempotencyKey: `m:${mA.ref}` }, trivialApply("fic-cp-m0")); } catch (e) { mUnapproved = (e as Error).message; }
+    check("class-C machinery: an UNAPPROVED (proposed) approval cannot execute", /awaiting independent user confirmation/i.test(mUnapproved) && (await admin.query(`SELECT count(*)::int n FROM "Checkpoint" WHERE id='fic-cp-m0'`)).rows[0].n === 0);
+    await approve(mA.ref);
+    const mExec = await consumeAndExecute(mcp, scopeAgencyA, FIC.userADirector, { ref: mA.ref, expected: mBind, idempotencyKey: `m:${mA.ref}` }, trivialApply("fic-cp-m1"));
+    check("class-C machinery: APPROVED execute runs the apply atomically on the restricted tx", mExec === "ok" && (await admin.query(`SELECT count(*)::int n FROM "Checkpoint" WHERE id='fic-cp-m1'`)).rows[0].n === 1);
+    let mReplay = "";
+    try { await consumeAndExecute(mcp, scopeAgencyA, FIC.userADirector, { ref: mA.ref, expected: mBind, idempotencyKey: `m:${mA.ref}` }, trivialApply("fic-cp-m2")); } catch (e) { mReplay = (e as Error).message; }
+    check("class-C machinery: replay of a consumed approval REFUSED (single-use), no second apply", /already used|replay/i.test(mReplay) && (await admin.query(`SELECT count(*)::int n FROM "Checkpoint" WHERE id='fic-cp-m2'`)).rows[0].n === 0);
+    const mB = await createPersistentApproval(mcp, FIC.userADirector, mBind, { kind: "test" });
+    await approve(mB.ref);
+    let mStale = "";
+    try { await consumeAndExecute(mcp, scopeAgencyA, FIC.userADirector, { ref: mB.ref, expected: { ...mBind, stateVersion: "sv-DRIFTED" }, idempotencyKey: `m3:${mB.ref}` }, trivialApply("fic-cp-m3")); } catch (e) { mStale = (e as Error).message; }
+    check("class-C machinery: a DRIFTED stateVersion REFUSES execution (stale approval)", /stale|authority state changed/i.test(mStale) && (await admin.query(`SELECT count(*)::int n FROM "Checkpoint" WHERE id='fic-cp-m3'`)).rows[0].n === 0);
+
     // Batch-2C cleanup.
-    await admin.query(`DELETE FROM "CheckpointConfirmation" WHERE "checkpointId"='fic-cp2-a1'`);
-    await admin.query(`DELETE FROM "Checkpoint" WHERE "transactionId"=$1 AND (label LIKE 'FIC %' OR id='fic-cp2-a1')`, [FIC.saleA1]);
+    await admin.query(`DELETE FROM "CheckpointConfirmation" WHERE "checkpointId" IN (SELECT id FROM "Checkpoint" WHERE "transactionId"=$1 AND (label LIKE 'FIC %' OR label='machinery' OR id LIKE 'fic-cp%'))`, [FIC.saleA1]);
+    await admin.query(`DELETE FROM "Checkpoint" WHERE "transactionId"=$1 AND (label LIKE 'FIC %' OR label='machinery' OR id LIKE 'fic-cp%')`, [FIC.saleA1]);
+    await admin.query(`DELETE FROM "McpApproval" WHERE action='fic_machinery'`).catch(() => {});
 
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
