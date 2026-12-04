@@ -8,7 +8,7 @@ import { useAiEnabled } from "@/components/ai/AiEnabledProvider";
 import { setChainCompleteAction } from "@/app/actions/chain-intel";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { DrawerEmptyState } from "@/components/ui/DrawerEmptyState";
-import { LinkCard, ChainConnector, ChainCardExpand, isChainCardExpandable, chainStatusMeta, chainChasedMeta, chainWithdrawalBadges } from "@/components/chain/LinkCard";
+import { ChainCardExpand, isChainCardExpandable, chainStatusMeta, chainChasedMeta, chainWithdrawalBadges } from "@/components/chain/LinkCard";
 import { ChaseNeighbourDrawer } from "@/components/chase/ChaseNeighbourDrawer";
 import type { NeighbourChaseDirection } from "@/lib/services/neighbour-chase";
 import { saveChainIntelAction, setChainNodeTagsAction, addChainEntryAction, toggleChainStepAction, setChainNodeSolicitorAction, removeChainNodeSolicitorAction, type ChainSolicitorInput } from "@/app/actions/chain-intel";
@@ -21,7 +21,7 @@ import { copyToClipboard } from "@/lib/utils/clipboard";
 import { isChainBroken } from "@/lib/chain/is-broken";
 import { computeChainBottleneck } from "@/lib/chain/bottleneck";
 import type { EditingLinkData } from "@/components/chain/AddNodeDrawer";
-import { canAddBelow, canEditLink, isInternalStaff } from "@/lib/chain/permissions";
+import { canEditLink, isInternalStaff } from "@/lib/chain/permissions";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { ChainEmailModal } from "@/components/chain/ChainEmailModal";
 import { buildChainEmailDraft, type ChainEmailDraft } from "@/app/actions/chain-email";
@@ -90,55 +90,6 @@ function ChainIcon() {
       <path strokeLinecap="round" strokeLinejoin="round"
         d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244" />
     </svg>
-  );
-}
-
-// The fork connector: lines fanning from the fork-node card (bottom centre) up
-// to each onward column above it — a V for 2, a trident for 3. The SVG stretches
-// to the columns' width (preserveAspectRatio none), and non-scaling strokes keep
-// the lines crisp at any width.
-function ForkConnector({
-  count,
-  legs,
-  onInsert,
-}: {
-  count: number;
-  // One entry per leg (same order as the columns above), so a "+" can be placed
-  // on each. Omitted / no onInsert = a plain connector.
-  legs?: { onwardId: string }[];
-  onInsert?: (anchorOnwardId: string) => void;
-}) {
-  const H = 26;
-  return (
-    <div className="chain-fork-connector">
-      <svg width="100%" height={H} viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" aria-hidden style={{ display: "block", overflow: "visible" }}>
-        {Array.from({ length: count }).map((_, i) => {
-          const x = ((i + 0.5) / count) * 100;
-          return (
-            <line key={i} x1={50} y1={H} x2={x} y2={0} stroke="var(--agent-border-strong)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-          );
-        })}
-      </svg>
-      {/* Insert-between "+" per leg, sitting at the 50% midpoint of each diagonal
-          (the leg runs from the fork node at x=50 up to x=((i+0.5)/count)*100). */}
-      {onInsert && legs?.map((leg, i) => {
-        const x = ((i + 0.5) / count) * 100;
-        const midX = (50 + x) / 2;
-        return (
-          <button
-            key={leg.onwardId}
-            type="button"
-            onClick={() => onInsert(leg.onwardId)}
-            className="chain-fork-insert"
-            style={{ left: `${midX}%`, top: "50%" }}
-            aria-label="Insert a sale here"
-            title="Insert a sale here"
-          >
-            +
-          </button>
-        );
-      })}
-    </div>
   );
 }
 
@@ -241,7 +192,6 @@ export function ChainView({
   // Internal staff progress files they didn't originate — they get the same
   // edit reach the server now grants (mirrors canViewChain).
   const isInternal = isInternalStaff(currentUserRole);
-  const addTag = useGlassTag("chain-add-btn", "Chain · add sale button", { dark: "v05" });
   // View switch (Timeline / Map) — registered in the Design Lab and baked to the
   // SAME baseline as the Focus / To-Do tab selector (TodoTabs: bar v04, active
   // pill v03/v04) so the two read identically. Tunable per-id in the Lab.
@@ -789,12 +739,6 @@ export function ChainView({
   };
   const bottomLink = links[links.length - 1] ?? null;
 
-  // Widest fan-out anywhere in the chain: 1 = a linear ladder, 2 = a V split,
-  // 3 = a trident. Drives the drawer width so side-by-side onward columns never
-  // bunch up — the more branches from one sale, the wider the drawer, up to
-  // almost full width for a trident.
-  const maxFanout = allChainLinks.reduce((m, l) => Math.max(m, onwardsAbove(l).length), 1);
-
   // Move up/down is offered only while the chain is entirely the creator's own
   // unclaimed stubs — the initial agent can fix the order before others join,
   // and it locks the moment one other sale is claimed.
@@ -949,6 +893,10 @@ export function ChainView({
   const panelItems: ChainMapPanelItem[] = orderedPanelLinks.map(({ link: l, depth, branchTop, hasLadderUp, forkParent }) => {
     const a = l.transaction?.propertyAddress ?? l.stubPropertyAddress ?? "";
     const ci = a.indexOf(",");
+    // A "looking for a property" placeholder: an unclaimed node with no address
+    // yet (the "+ Add placeholder" flow, and legacy relist stubs). Rendered with a
+    // friendly label + "Add details" CTA rather than a blank, nameless card.
+    const isPlaceholder = l.transactionId === null && !a.trim();
     const mine = l.isOwnFile || l.claimedByUserId === currentUserId || l.transactionId === transactionId;
     const isSpineLink = (l.branchKey ?? "") === "";
     const spineIdx = links.findIndex((x) => x.id === l.id);
@@ -971,7 +919,8 @@ export function ChainView({
     // Primary CTA — identical wording/gating to the Timeline LinkCard.
     let cta: ChainMapCta | null = null;
     if (canEdit) {
-      if (st.kind === "unclaimed_no_email") cta = { label: "Add email to invite", kind: "edit", tone: "primary" };
+      if (isPlaceholder) cta = { label: "Add details", kind: "edit-details", tone: "primary" };
+      else if (st.kind === "unclaimed_no_email") cta = { label: "Add email to invite", kind: "edit", tone: "primary" };
       else if (st.kind === "unclaimed_unsent") cta = { label: "Send invite", kind: "invite", tone: "primary" };
       else if (st.kind === "invited") cta = { label: "Resend invite", kind: "invite", tone: "normal" };
       else if (st.kind === "bounced") cta = { label: "Update email & resend", kind: "edit", tone: "warn" };
@@ -987,12 +936,12 @@ export function ChainView({
       // each column in the Timeline. The spine top is depth-0 branchTop and uses
       // the same control, so there's one add-above per column and no duplicate.
       canColumnAdd: branchTop && canManageChain,
-      line1: ci === -1 ? a : a.slice(0, ci),
-      line2: ci === -1 ? "" : a.slice(ci + 1).trim(),
+      line1: isPlaceholder ? "Looking for a property" : (ci === -1 ? a : a.slice(0, ci)),
+      line2: isPlaceholder ? "No property yet" : (ci === -1 ? "" : a.slice(ci + 1).trim()),
       agency: l.claimedBy?.firmName ?? l.stubAgencyName ?? null,
       photoUrl: l.photoUrl ?? l.transaction?.photoUrl ?? null,
       status,
-      statusLabel: chainLinkStatusLabel(st),
+      statusLabel: isPlaceholder ? "Searching" : chainLinkStatusLabel(st),
       statusDanger,
       // Signals ported from the Timeline card (parity for the drawer swap).
       claimedByName: st.kind === "claimed_other" ? (l.claimedBy?.name ?? null) : null,
@@ -1037,6 +986,12 @@ export function ChainView({
       // above in the SAME ladder (a real adjacent pair — a fork boundary isn't an
       // insertion point). Anchors to this (lower) card, placement "above".
       canInsertAbove: hasLadderUp && canManageChain,
+      // Own-side node tags (prototype parity) — same edit gate as the intel, and
+      // writes through the same server action (handleSaveTags re-checks own-side).
+      nodeTags: l.nodeTags ?? [],
+      canEditTags: l.canEditIntel ?? false,
+      onSaveTags: (l.canEditIntel ?? false) ? (tags: string[]) => handleSaveTags(l.id, tags) : undefined,
+      isPlaceholder,
     };
   });
 
@@ -1077,233 +1032,12 @@ export function ChainView({
     },
   };
 
-  // Internal staff own no link on an outsourced file, so they can't anchor an
-  // add on "their" link — allow them to add at the chain's bottom directly.
-  // ("Add above" now lives at the top of each column in renderNode.)
-  const showAddBelow =
-    !!onOpenAddNode &&
-    (isInternal
-      ? !!bottomLink
-      : !!userLink &&
-        (canManageChain || canAddBelow(userLink, currentUserId, currentUserRole)) &&
-        (bottomLink === null || bottomLink.id === userLink.id || bottomLink.transactionId === null));
-
-  // Renders one link (the inline delete-confirm row, or the card). Shared by the
-  // spine list and the branch groups so both behave identically. chainId is
-  // passed in because `chain` is only narrowed to non-null inside the JSX below.
-  const renderChainLink = (
-    link: ChainV2["links"][number],
-    chainId: string,
-    opts: { edge?: "top" | "bottom"; totalLinks: number; positionLabel?: string; onMoveUp?: () => void; onMoveDown?: () => void; onAddOnward?: () => void },
-  ) => {
-    const mayEditStub = link.canEditStub ?? canEditLink(link, currentUserId, currentUserRole);
-    if (confirmingDeleteId === link.id) {
-      return (
-        <div style={{
-          display: "flex", alignItems: "center", gap: 12, padding: "12px 14px",
-          background: "var(--agent-surface-elevated)",
-          border: "1px solid var(--agent-danger-border)", borderRadius: 14,
-          boxShadow: "var(--agent-glass-shadow)",
-        }}>
-          <p style={{ flex: 1, margin: 0, fontSize: 13, color: "var(--agent-text-primary)" }}>
-            Remove this sale from the chain?
-          </p>
-          <button
-            onClick={() => { void doDeleteConfirmed(link.id); }}
-            className="chain-act-link"
-            style={{ color: "var(--agent-danger)", fontWeight: 600 }}
-          >
-            Remove
-          </button>
-          <button onClick={() => setConfirmingDeleteId(null)} className="chain-act-link">
-            Cancel
-          </button>
-        </div>
-      );
-    }
-    return (
-      <LinkCard
-        link={link}
-        totalLinks={opts.totalLinks}
-        positionLabelOverride={opts.positionLabel}
-        currentUserId={currentUserId}
-        edge={opts.edge}
-        directional={directional[link.id]}
-        isYourFile={
-          link.claimedByUserId === currentUserId ||
-          (link.transactionId !== null && link.createdByUserId === currentUserId)
-        }
-        onResendInvite={
-          mayEditStub && !!link.stubAgentEmail
-            ? (id) => { void handleResendInvite(id); }
-            : undefined
-        }
-        onEditStub={mayEditStub ? (l) => { onOpenAddNode?.("above", chainId, l); } : undefined}
-        onDeleteStub={mayEditStub ? (id) => setConfirmingDeleteId(id) : undefined}
-        onCopyShareLink={
-          mayEditStub
-            ? (id) => { void handleCopyShareLink(id); }
-            : undefined
-        }
-        onRevokeShareLink={
-          mayEditStub
-            ? (id) => { void handleRevokeShareLink(id); }
-            : undefined
-        }
-        onSaveIntel={handleSaveIntel}
-        onSaveTags={handleSaveTags}
-        onAddEntry={handleAddEntry}
-        onToggleCheckInStep={
-          // Check-in ticks are the manual "what we've heard" tracker — only useful
-          // for an UNCLAIMED placeholder we have no real progress for. Any claimed
-          // or linked file (ours, the team's, a progressor's, another agency's who
-          // accepted the invite) already carries a real progress bar, so the ticks
-          // would just be noise. Ticks on unclaimed stubs only (2026-11-09, founder).
-          link.transactionId !== null ? undefined : handleToggleStep
-        }
-        checkInStepBusy={stepBusy}
-        stepsDirection={stepsDirForLink(link) ?? undefined}
-        stepsTransactionId={transactionId}
-        onMoveUp={opts.onMoveUp}
-        onMoveDown={opts.onMoveDown}
-        onAddOnward={opts.onAddOnward}
-        onChaseNeighbour={
-          (() => {
-            const dir = chaseDirForLink(link);
-            return dir
-              ? () => setChaseNeighbour({ direction: dir, address: link.stubPropertyAddress ?? null })
-              : undefined;
-          })()
-        }
-        onUploadPhoto={
-          mayEditStub
-            ? (id, file) => handleUploadPhoto(id, file)
-            : undefined
-        }
-      />
-    );
-  };
-
-  // Recursive tree render: a sale with its onward purchase(s) above it.
-  //   0 onwards → just the card (top of a line)
-  //   1 onward  → linear: onward stacked above + connector + card
-  //   2-3       → a fork: the onward columns side by side, a fanning connector,
-  //               then the card. Nested forks fall out because each column is
-  //               itself a renderNode. Walk starts at the spine bottom.
-  const renderNode = (link: ChainV2["links"][number], chainId: string): React.ReactNode => {
-    const onwards = onwardsAbove(link);
-    const isSpine = (link.branchKey ?? "") === "";
-    const spineIdx = isSpine ? links.findIndex((l) => l.id === link.id) : -1;
-    const canAddBranch =
-      onwards.length >= 1 &&
-      onwards.length < MAX_ONWARDS &&
-      canManageChain;
-
-    const card = (
-      <div className={newLinkIds.has(link.id) ? "agent-reveal-in" : undefined}>
-        {renderChainLink(link, chainId, {
-          totalLinks: isSpine ? links.length : 1,
-          positionLabel: isSpine ? undefined : "Onward purchase",
-          edge:
-            link.id === spineBottom?.id
-              ? "bottom"
-              : isSpine && onwards.length === 0
-                ? "top"
-                : undefined,
-          onMoveUp: isSpine && canReorder && spineIdx > 0 ? () => { void handleMove(link.id, "up"); } : undefined,
-          onMoveDown: isSpine && canReorder && spineIdx >= 0 && spineIdx < links.length - 1 ? () => { void handleMove(link.id, "down"); } : undefined,
-          onAddOnward: canAddBranch ? () => onOpenAddNode?.("above", chainId, undefined, link.id) : undefined,
-        })}
-      </div>
-    );
-
-    if (onwards.length === 0) {
-      // A bare column top (spine or branch): offer "Add sale above" here so each
-      // column grows upward independently. Gated per-link — you can only add
-      // above a sale you originated or claimed (internal staff always may).
-      const canAddTop =
-        !!onOpenAddNode &&
-        canManageChain;
-      return (
-        <div key={link.id}>
-          {canAddTop && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <button
-                {...addTag.props}
-                onClick={() => onOpenAddNode?.("above", chainId, undefined, undefined, link.id)}
-                className={`chain-addbtn chain-addbtn-above ${addTag.className}`}
-              >
-                + Add sale above
-              </button>
-              <button
-                onClick={() => handleAddPlaceholder({ aboveOfLinkId: link.id })}
-                className="chain-addbtn chain-addbtn-above"
-                style={{ borderStyle: "dashed" }}
-                title="Add an empty 'looking for a property' slot to fill in later"
-              >
-                + Add placeholder
-              </button>
-            </div>
-          )}
-          {card}
-        </div>
-      );
-    }
-    if (onwards.length === 1) {
-      // Offer insert-between only when the single onward is the sale stacked
-      // directly above in the SAME ladder (a true adjacent pair). When it's a
-      // fork (a different branch), "between" is ambiguous — the connector there
-      // is a fork relationship, not an insertion point.
-      const upperInSameLadder = (onwards[0].branchKey ?? "") === (link.branchKey ?? "");
-      const canInsertHere =
-        !!onOpenAddNode &&
-        canManageChain;
-      return (
-        <div key={link.id}>
-          {renderNode(onwards[0], chainId)}
-          <ChainConnector
-            onInsert={
-              canInsertHere && upperInSameLadder
-                ? () => onOpenAddNode?.("above", chainId, undefined, undefined, undefined, { anchorLinkId: link.id, placement: "above" })
-                : undefined
-            }
-          />
-          {card}
-        </div>
-      );
-    }
-    return (
-      // data-fanout drives the container-query stacking thresholds in
-      // globals.css — a trident needs more room than a V before it stacks.
-      <div key={link.id} className="chain-fork" data-fanout={onwards.length}>
-        <div className="chain-fork-cols">
-          {onwards.map((o) => (
-            <div key={o.id} className="chain-fork-col">
-              {renderNode(o, chainId)}
-            </div>
-          ))}
-        </div>
-        <ForkConnector
-          count={onwards.length}
-          legs={onwards.map((o) => ({ onwardId: o.id }))}
-          onInsert={
-            !!onOpenAddNode && canManageChain
-              ? (anchorOnwardId) => onOpenAddNode?.("above", chainId, undefined, undefined, undefined, { anchorLinkId: anchorOnwardId, placement: "below" })
-              : undefined
-          }
-        />
-        {card}
-      </div>
-    );
-  };
-
   const isMap = view === "map";
   const reduceMotion = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-  // Drawer swap: the compact card is now the Timeline (and the property-file chain
-  // tab) too, not just the Map panel. The old LinkCard column tree is kept below
-  // behind this flag — flip to false to restore it. (Remove once confirmed.)
-  const USE_COMPACT_TIMELINE = true;
+  // The compact card panel is the chain everywhere now — the Map view, the drawer
+  // Timeline, and the property-file chain tab all render it. (The old LinkCard
+  // column tree it replaced has been removed.)
   const chainPanel = (
     <ChainMapPanel
       items={panelItems}
@@ -1311,6 +1045,7 @@ export function ChainView({
       onSelect={setSelectedNodeId}
       onInvite={(id) => { void handleResendInvite(id); }}
       onAddBelow={onOpenAddNode && chain ? () => onOpenAddNode("below", chain.id) : undefined}
+      onAddPlaceholder={chain && canManageChain ? () => { void handleAddPlaceholder({ direction: "below" }); } : undefined}
       busyInviteId={sendingInvites}
       actions={mapPanelActions}
     />
@@ -1344,10 +1079,8 @@ export function ChainView({
               // .resp-drawer-wide commits to full-screen below 900 (audit E2 —
               // the old 96vw/100vw left an 8px strip at 768).
               // Compact timeline needs no fork-column room — a single, comfortable
-              // width. (Old fan-out-scaled width kept for the flag's false branch.)
-              width: USE_COMPACT_TIMELINE
-                ? "min(600px, calc(100vw - 48px))"
-                : maxFanout >= 3 ? "min(1440px, calc(100vw - 48px))" : maxFanout === 2 ? "min(1120px, calc(100vw - 48px))" : "min(760px, calc(100vw - 48px))",
+              // width.
+              width: "min(600px, calc(100vw - 48px))",
               transition: "width 260ms cubic-bezier(0.25,0,0,1)",
               background: "var(--agent-surface-elevated)",
               borderLeft: "0.5px solid rgba(0,0,0,0.08)",
@@ -1849,38 +1582,8 @@ export function ChainView({
                 );
               })()}
 
-              {USE_COMPACT_TIMELINE ? (
-                // The compact card tree — same component the Map view uses.
-                <div className="cmp-scroll cmp-scroll--flush">{chainPanel}</div>
-              ) : (<>
-              {/* The chain as a tree: walk from the spine bottom up. A sale with
-                  2-3 onward purchases renders them side by side (V / trident)
-                  above it; linear runs stay a single column. "Add sale above"
-                  now lives at the top of each column (see renderNode), so a
-                  split can grow every branch independently. */}
-              {spineBottom && renderNode(spineBottom, chain.id)}
-
-              {/* Add below button */}
-              {showAddBelow && (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                  <button
-                    {...addTag.props}
-                    onClick={() => onOpenAddNode?.("below", chain.id)}
-                    className={`chain-addbtn chain-addbtn-below ${addTag.className}`}
-                  >
-                    + Add sale below
-                  </button>
-                  <button
-                    onClick={() => handleAddPlaceholder({ direction: "below" })}
-                    className="chain-addbtn chain-addbtn-below"
-                    style={{ borderStyle: "dashed" }}
-                    title="Add an empty 'looking for a property' slot to fill in later"
-                  >
-                    + Add placeholder
-                  </button>
-                </div>
-              )}
-              </>)}
+              {/* The compact card tree — the same component the Map view uses. */}
+              <div className="cmp-scroll cmp-scroll--flush">{chainPanel}</div>
               </div>
 
               </>)}

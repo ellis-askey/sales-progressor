@@ -20,15 +20,16 @@ import type { ChainCardBadge } from "@/components/chain/LinkCard";
 import type { ChainNodeSolicitors } from "@/lib/services/chains";
 import { ChainStepTicks } from "@/components/chain/ChainStepTicks";
 import { chainStepsPercent } from "@/lib/chain/check-in-steps";
-import { User, Phone, EnvelopeSimple, Briefcase, PencilSimple, Plus } from "@phosphor-icons/react";
+import { User, Phone, EnvelopeSimple, Briefcase, PencilSimple, Plus, Tag } from "@phosphor-icons/react";
 import { useAiEnabled } from "@/components/ai/AiEnabledProvider";
 import { SolicitorPicker, type SolicitorSelection } from "@/components/solicitors/SolicitorPicker";
+import { TagInput } from "@/components/ui/TagInput";
 
 // The primary call-to-action for a row, mirroring the Timeline's status-driven
 // buttons. `kind` tells the panel which handler to call: "invite" → onInvite
 // (send/resend), "edit" → actions.onEdit (opens the edit drawer to add/fix the
 // agent email).
-export type ChainMapCta = { label: string; kind: "invite" | "edit"; tone: "primary" | "normal" | "warn" };
+export type ChainMapCta = { label: string; kind: "invite" | "edit" | "edit-details"; tone: "primary" | "normal" | "warn" };
 
 export type ChainMapPanelItem = {
   id: string;
@@ -81,6 +82,15 @@ export type ChainMapPanelItem = {
   // A hover "+" may appear in the gap above this card to insert a sale between
   // it and the one above (same-ladder pairs only).
   canInsertAbove: boolean;
+  // Own-side node tags — short private labels the owning agency / internal team
+  // add ("Chain-free", "Cash buyer", "FTB"). Surfaced + editable own-side only
+  // (ChainView decides canEditTags); never another agency, never the client.
+  nodeTags: string[];
+  canEditTags: boolean;
+  onSaveTags?: (tags: string[]) => void | Promise<void>;
+  // A "looking for a property" placeholder node — created with no address yet.
+  // Rendered with a friendly label + "Add details" CTA rather than a blank card.
+  isPlaceholder: boolean;
 };
 
 // ── Solicitors row (info-only neighbour-solicitor notes) ─────────────────────
@@ -339,8 +349,33 @@ function PanelRow({
   const runCta = () => {
     if (!item.cta) return;
     if (item.cta.kind === "invite") onInvite?.(item.id);
+    // "Add details" on a placeholder opens the full edit drawer, not the
+    // email-focused one the invite-flow "edit" CTA uses.
+    else if (item.cta.kind === "edit-details") actions.onEdit?.(item.id);
     else (actions.onEditEmail ?? actions.onEdit)?.(item.id);
   };
+
+  // Own-side node tags. The Tag button (in the row tools) reveals the inline
+  // editor; pills show in the card body when not editing. Own-side only.
+  const [tagEditing, setTagEditing] = useState(false);
+  const [tagDraft, setTagDraft] = useState<string[]>(item.nodeTags);
+  const [tagSaving, setTagSaving] = useState(false);
+  const [tagErr, setTagErr] = useState<string | null>(null);
+  function openTags() { setTagDraft(item.nodeTags); setTagErr(null); setTagEditing(true); }
+  function closeTags() { setTagDraft(item.nodeTags); setTagErr(null); setTagEditing(false); }
+  async function saveTags() {
+    if (!item.onSaveTags || tagSaving) return;
+    setTagSaving(true);
+    setTagErr(null);
+    try {
+      await item.onSaveTags(tagDraft);
+      setTagEditing(false);
+    } catch (e) {
+      setTagErr(e instanceof Error ? e.message : "Couldn't save tags");
+    } finally {
+      setTagSaving(false);
+    }
+  }
   const acts = !!item.href || !!item.cta;
   // Check-in ticks: always visible for a confirmable neighbour. The weighted % of
   // what you've confirmed drives the bar's overshoot (coral past the green real %).
@@ -389,6 +424,19 @@ function PanelRow({
           </span>
         </button>
         <div className="cmp-rowtools">
+          {item.canEditTags && item.onSaveTags && (
+            <button
+              type="button"
+              className="cmp-chevron"
+              aria-pressed={tagEditing}
+              aria-label="Tags"
+              title="Tags"
+              onClick={() => (tagEditing ? closeTags() : openTags())}
+              style={{ color: tagEditing ? "var(--agent-coral-deep)" : undefined }}
+            >
+              <Tag size={14} weight={tagEditing ? "fill" : "regular"} />
+            </button>
+          )}
           {item.expand && (
             <button
               type="button"
@@ -403,6 +451,29 @@ function PanelRow({
           <RowMenu item={item} actions={actions} />
         </div>
       </div>
+
+      {/* Node-tag pills (own-side) — shown in the body when not editing. */}
+      {!tagEditing && item.nodeTags.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 5, padding: "2px 2px 0" }}>
+          {item.nodeTags.map((t) => (
+            <span key={t} style={{ fontSize: 10.5, fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: "var(--agent-hover-shade)", color: "var(--agent-text-secondary)", border: "0.5px solid var(--agent-border-default)", whiteSpace: "nowrap" }}>{t}</span>
+          ))}
+        </div>
+      )}
+
+      {/* Node-tag editor — revealed by the Tag button. TagInput + Save / Cancel. */}
+      {item.canEditTags && item.onSaveTags && tagEditing && (
+        <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 2px 2px" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <TagInput value={tagDraft} onValueChange={setTagDraft} placeholder="Add a tag (chain-free, cash buyer…)" />
+            {tagErr && <span style={{ fontSize: 11.5, color: "var(--agent-danger)", display: "block", marginTop: 4 }}>{tagErr}</span>}
+          </div>
+          <div style={{ display: "flex", gap: 6, paddingTop: 2, flexShrink: 0 }}>
+            <button type="button" className="agent-btn agent-btn-xs agent-btn-primary" disabled={tagSaving} onClick={saveTags}>{tagSaving ? "Saving…" : "Save"}</button>
+            <button type="button" className="agent-btn agent-btn-xs agent-btn-neutral" onClick={closeTags}>Cancel</button>
+          </div>
+        </div>
+      )}
 
       {item.solicitors && item.onSaveSolicitor && item.onRemoveSolicitor && (
         <SolicitorsRow
@@ -462,6 +533,7 @@ export function ChainMapPanel({
   onSelect,
   onInvite,
   onAddBelow,
+  onAddPlaceholder,
   busyInviteId,
   actions = {},
 }: {
@@ -470,6 +542,8 @@ export function ChainMapPanel({
   onSelect: (id: string) => void;
   onInvite?: (linkId: string) => void;
   onAddBelow?: () => void;
+  // Add an empty "looking for a property" placeholder node at the chain bottom.
+  onAddPlaceholder?: () => void;
   busyInviteId?: string | null;
   actions?: ChainMapActions;
 }) {
@@ -523,7 +597,22 @@ export function ChainMapPanel({
         </Fragment>
       ))}
 
-      {onAddBelow && <button type="button" {...addTag.props} className={`chain-addbtn chain-addbtn-below ${addTag.className}`} onClick={onAddBelow}>+ Add sale below</button>}
+      {(onAddBelow || onAddPlaceholder) && (
+        <div style={onAddBelow && onAddPlaceholder ? { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 } : undefined}>
+          {onAddBelow && <button type="button" {...addTag.props} className={`chain-addbtn chain-addbtn-below ${addTag.className}`} onClick={onAddBelow}>+ Add sale below</button>}
+          {onAddPlaceholder && (
+            <button
+              type="button"
+              className="chain-addbtn chain-addbtn-below"
+              style={{ borderStyle: "dashed" }}
+              onClick={onAddPlaceholder}
+              title="Add an empty 'looking for a property' slot to fill in later"
+            >
+              + Add placeholder
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

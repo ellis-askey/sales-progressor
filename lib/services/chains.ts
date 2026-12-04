@@ -1075,6 +1075,11 @@ export async function getChainV2(
           entries,
           steps,
           solicitors,
+          // Own-side node tags on an unclaimed/placeholder stub (same visibility
+          // gate as the intel). Was previously dropped here, so a tag saved on a
+          // stub persisted but never came back — surfaced + survives a later claim
+          // (the tags live on the ChainLink, which the claim flow keeps).
+          nodeTags: intelVisible ? nodeTags : [],
           canEditIntel,
           canEditStub,
           hasShareLink,
