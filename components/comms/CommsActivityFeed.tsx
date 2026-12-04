@@ -156,7 +156,7 @@ function TxCard({ tx }: { tx: TxGroup }) {
   const exchanged = tx.status === "completed" || tx.status === "withdrawn" || snap?.stage === "Post-exchange";
   const exchange = exchanged ? null : exchangeLabel(tx.expectedExchangeIso);
 
-  const tag = useGlassTag("updates-tx-card", "Updates · file card", { light: "cs-b7c9ec28", dark: "cs-053799eb" });
+  const tag = useGlassTag("updates-tx-card", "Updates · file card", { light: "cs-501d00a1", dark: "cs-501d00c3" });
   return (
     <div className={`agent-glass overflow-hidden rounded-[12px] ${tag.className}`} {...tag.props} style={{ border: "0.5px solid var(--agent-border-subtle)" }}>
       {/* Header: photo + address, with a light file snapshot on the right */}
@@ -271,7 +271,7 @@ export function CommsActivityFeed({ days }: { days: DayBucket[] }) {
   // hydrated gates the URL sync until we've read the URL. (The rail's own open
   // state lives inside the canonical FilterRail.)
   const hydrated = useRef(false);
-  const railTag = useGlassTag("updates-filter-rail", "Updates · filter rail", { dark: "v05" });
+  const railTag = useGlassTag("updates-filter-rail", "Updates · filter rail", { light: "cs-501d00b2", dark: "cs-501d00d4" });
 
   function toggleIn<T>(setter: Dispatch<SetStateAction<Set<T>>>) {
     return (k: T) => setter((prev) => {

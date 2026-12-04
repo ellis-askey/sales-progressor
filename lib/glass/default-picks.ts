@@ -11,8 +11,11 @@ import type { GlassPicks } from "./variants";
 // Ellis sends more pages of picks. Typed as GlassPicks so every id is
 // compile-checked against the variant catalog. 2026-08-10.
 export const DEFAULT_PICKS: GlassPicks = {
-  // Hub cards — Ellis's export, 2026-10-25 (frosted main everywhere).
-  "hub-wins": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
+  // Hub cards — Ellis's export, 2026-12-04 (solid cards: white Card/Hero in
+  // light, true-black Card/Hero in dark — the move off frosted glass that washed
+  // out over the aurora, see lib/glass/custom.ts). Hero depth on the two header
+  // cards (pipeline-glance, wins / activity-ribbon use Solid Black · Hero on dark).
+  "hub-wins": { light: "cs-501d00a1", dark: "cs-501d00d4" },
   "todo-main": { light: "v05", dark: "v05" },
   "nav-topbar": { light: "v19", dark: "v19" },
   "nav-sidebar": { light: "v19", dark: "v19" },
@@ -29,62 +32,78 @@ export const DEFAULT_PICKS: GlassPicks = {
   "updates-day": { light: "v05", dark: "v05" },
   "sidebar-fees": { light: "v06", dark: "v05" },
   "contacts-card": { light: "v05", dark: "v04" },
-  "hub-attention": { light: "v28", dark: "v05" },
-  "hub-diary": { light: "v27", dark: "v11" },
+  "hub-attention": { light: "cs-501d00a1", dark: "cs-501d00c3" },
+  "hub-diary": { light: "cs-501d00b2", dark: "cs-501d00d4" },
+  // Business-owner-only "Your clients" card — not in Ellis's export; matched to the
+  // solid Card family (white light / true-black dark) so it reads with the rest of
+  // the hub. 2026-12-04.
+  "hub-your-clients": { light: "cs-501d00a1", dark: "cs-501d00c3" },
   "myfiles-table": { light: "v05", dark: "v05" },
   // My Files · Pipeline / Forecast / Map — these views were left off the glass
   // phase (hardcoded translucent-white surfaces that washed out in dark mode).
-  // Matched to the house frosted default (v05) so they read consistently in both
-  // modes; Ellis re-picks per card in the Design Lab. 2026-10-04.
-  "files-pipeline-column": { light: "v05", dark: "v05" },
-  "files-pipeline-card": { light: "v05", dark: "v05" },
+  // Light moved to solid per Ellis's export (2026-12-04: column on Solid White ·
+  // Card, card on Solid White · Inset); dark keeps the frosted default (v05).
+  "files-pipeline-column": { light: "cs-501d00a1", dark: "v05" },
+  "files-pipeline-card": { light: "cs-501d00e5", dark: "v05" },
   "files-forecast": { light: "v05", dark: "v05" },
   "files-map-patches": { light: "v05", dark: "v05" },
   "overview-risk": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
-  "property-hero": { light: "v08", dark: "cs-9049173a" },
+  // Property hero — light to Solid White · Hero per Ellis's export (2026-12-04);
+  // dark keeps the Dark Property Hero (cs-9049173a).
+  "property-hero": { light: "cs-501d00b2", dark: "cs-9049173a" },
   "sidebar-agent": { light: "v06", dark: "v05" },
   "steps-section": { light: "v05", dark: "v05" },
   "todo-internal": { light: "v05", dark: "v05" },
   "myfiles-search": { light: "v25", dark: "v07" },
   "overview-notes": { light: "v23", dark: "v11" },
-  "steps-progress": { light: "v05", dark: "v05" },
+  // Steps · Exchange progress + Checklist — light to the Light Main Card per
+  // Ellis's export (2026-12-04); dark keeps the frosted default (v05).
+  "steps-progress": { light: "cs-b7c9ec28", dark: "v05" },
+  "steps-list": { light: "cs-b7c9ec28" },
   "auto-emails-row": { light: "v08", dark: "v05" },
-  // "By sale" cockpit — Ellis's export, 2026-10-25 (the frosted main card, same
-  // as the reminders file card). The quiet summary cards (All set / Paused)
-  // aren't in the export; matched to the row so the cockpit reads as one piece.
-  "auto-cockpit-row": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
-  "auto-cockpit-quiet": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
+  // "By sale" cockpit — Ellis's export, 2026-12-04 (solid cards: white Card in
+  // light, true-black Card in dark). Row + quiet summary cards (All set / Paused)
+  // both on Solid · Card so the cockpit reads as one piece.
+  "auto-cockpit-row": { light: "cs-501d00a1", dark: "cs-501d00c3" },
+  "auto-cockpit-quiet": { light: "cs-501d00a1", dark: "cs-501d00c3" },
   "reminders-group": { light: "v05", dark: "v05" },
-  // To-Do task group (GlassCard) — Ellis's export, 2026-10-26 (light moved to the
-  // frosted main card to match the dark side and the rest of the To-Do page).
-  "todo-page-group": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
-  // Updates page — Ellis's export, 2026-10-26. The file card, search and filter
-  // rail are useGlassTag surfaces, so their baked look is passed as a baseline at
-  // their call sites in CommsActivityFeed (NOT here — a DEFAULT_PICKS entry is
-  // inert for a useGlassTag tag). Only the day bar is a GlassCard.
-  "updates-day-bar": { dark: "v05" },
-  // Completions page — Ellis's export, 2026-10-26. File card + completed row are
-  // useGlassTag (baselines live at their call sites); the section / completed bars
-  // are GlassCard dark-only v05; momentum keeps its v05 defaultVariant on dark.
+  // To-Do page (GlassCard / usePickForCard) — Ellis's export, 2026-12-04 (solid
+  // cards). Task group on Solid · Card; the add-task composer (todo-add-form, a
+  // <form> that reads usePickForCard) on Solid White · Card in light.
+  "todo-page-group": { light: "cs-501d00a1", dark: "cs-501d00c3" },
+  "todo-add-form": { light: "cs-501d00a1" },
+  // Updates page — Ellis's export, 2026-12-04 (solid cards). The file card
+  // (updates-tx-card) and filter rail (updates-filter-rail) are useGlassTag
+  // surfaces, so their baked look is passed as a baseline at their call sites in
+  // CommsActivityFeed (NOT here — a DEFAULT_PICKS entry is inert for a useGlassTag
+  // tag). The day bar is a GlassCard: Solid · Card in both modes.
+  "updates-day-bar": { light: "cs-501d00a1", dark: "cs-501d00c3" },
+  // Completions page — Ellis's export, 2026-12-04 (solid cards). Search & tabs card
+  // and the workspace list are GlassCards on Solid · Card in both modes. The
+  // section / completed bars keep dark-only v05; momentum keeps its v05 on dark.
+  "completions-search": { light: "cs-501d00a1", dark: "cs-501d00c3" },
+  "completions-workspace-list": { light: "cs-501d00a1", dark: "cs-501d00c3" },
   "completions-section-bar": { dark: "v05" },
   "completions-completed-bar": { dark: "v05" },
   "completions-momentum": { light: "v03" },
-  "hub-service-split": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
+  "hub-service-split": { light: "cs-501d00a1", dark: "cs-501d00c3" },
   "sidebar-key-dates": { light: "v06", dark: "v05" },
-  "milestone-timeline": { light: "v29", dark: "cs-9049173a" },
+  // Milestone timeline strip — light to the Light Main Card per Ellis's export
+  // (2026-12-04); dark keeps the Dark Property Hero (cs-9049173a).
+  "milestone-timeline": { light: "cs-b7c9ec28", dark: "cs-9049173a" },
   "overview-reminders": { light: "v04", dark: "v04" },
   "steps-not-required": { light: "v05", dark: "v10" },
   "analytics-list-card": { light: "v05", dark: "v05" },
   "analytics-stat-card": { light: "v05", dark: "v26" },
   "analytics-counts": { dark: "v14" },
-  "hub-activity-ribbon": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
-  "hub-pipeline-glance": { light: "v26", dark: "v14" },
-  "hub-pipeline-health": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
+  "hub-activity-ribbon": { light: "cs-501d00a1", dark: "cs-501d00d4" },
+  "hub-pipeline-glance": { light: "cs-501d00b2", dark: "cs-501d00d4" },
+  "hub-pipeline-health": { light: "cs-501d00a1", dark: "cs-501d00c3" },
   "overview-ai-summary": { light: "v27", dark: "v05" },
   "overview-solicitors": { light: "v05", dark: "v05" },
   "reminders-completed": { light: "v05", dark: "v05" },
-  // Reminders file card (GlassCard) — Ellis's export, 2026-10-25.
-  "reminders-file-card": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
+  // Reminders file card (GlassCard) — Ellis's export, 2026-12-04 (solid cards).
+  "reminders-file-card": { light: "cs-501d00a1", dark: "cs-501d00c3" },
   // Enquiries · summary card (GlassCard). Light v03 per Ellis's export, 2026-10-25;
   // dark keeps its v05 defaultVariant. Other Enquiries surfaces are useGlassTag so
   // their baked look is passed as a baseline in EnquiriesTriageList, not here.
@@ -94,8 +113,8 @@ export const DEFAULT_PICKS: GlassPicks = {
   "todo-agent-requests": { light: "v05", dark: "v05" },
   "activity-comms-entry": { light: "v22", dark: "v22" },
   "overview-next-action": { light: "v18", dark: "v19" },
-  "reminders-filter-bar": { light: "v06", dark: "v02" },
-  "hub-exchange-forecast": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
+  "reminders-filter-bar": { light: "cs-501d00a1", dark: "cs-501d00c3" },
+  "hub-exchange-forecast": { light: "cs-501d00a1", dark: "cs-501d00c3" },
   "activity-compose-email": { light: "v08", dark: "v08" },
   "reminders-alerts-strip": { light: "v27", dark: "v25" },
   "overview-property-intel": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
@@ -193,10 +212,13 @@ export const DEFAULT_PICKS: GlassPicks = {
   // DEFAULT_PICKS entry is inert for a useGlassTag tag).
   "file-setup": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
   "sidebar-property": { dark: "v05" },
-  "todo-completed-bar": { dark: "v05" },
-  "auto-emails-banner": { dark: "cs-9049173a" },
-  "auto-emails-activity": { dark: "cs-9049173a" },
-  "auto-emails-coverage": { dark: "v05" },
-  "auto-emails-attention": { dark: "v05" },
-  "auto-emails-sending-today": { dark: "v05" },
+  // To-Do completed bar + Auto-emails cockpit — Ellis's export, 2026-12-04 (solid
+  // cards). Banner + activity on Solid · Hero; completed bar, coverage, attention
+  // and sending-today on Solid · Card. Both modes.
+  "todo-completed-bar": { light: "cs-501d00a1", dark: "cs-501d00c3" },
+  "auto-emails-banner": { light: "cs-501d00b2", dark: "cs-501d00d4" },
+  "auto-emails-activity": { light: "cs-501d00b2", dark: "cs-501d00d4" },
+  "auto-emails-coverage": { light: "cs-501d00a1", dark: "cs-501d00c3" },
+  "auto-emails-attention": { light: "cs-501d00a1", dark: "cs-501d00c3" },
+  "auto-emails-sending-today": { light: "cs-501d00a1", dark: "cs-501d00c3" },
 };

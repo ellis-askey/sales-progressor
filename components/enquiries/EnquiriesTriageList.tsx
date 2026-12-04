@@ -174,7 +174,7 @@ export function EnquiriesTriageList({
   // current look (no variant class until a pick exists). The two filter selects
   // share one id so the Lab shows a single "filters" row that drives both.
   // Baked Enquiries defaults (Ellis's export, 2026-10-25); all Lab-overridable.
-  const cardTag = useGlassTag("enquiries-card", "Enquiries · enquiry card", { light: "cs-b7c9ec28", dark: "cs-053799eb" });
+  const cardTag = useGlassTag("enquiries-card", "Enquiries · enquiry card", { light: "cs-501d00a1", dark: "cs-501d00c3" });
 
   // FLIP the list: actioned rows glide to their new sorted slot (with a lift)
   // and the rows between reflow to fill the gap. Animation is paused while the

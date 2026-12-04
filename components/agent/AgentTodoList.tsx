@@ -254,7 +254,7 @@ export function AgentTodoList({ initialTasks, role, hasOutsourced = false, photo
     {/* #292: on mobile, render the Add button up in the page header (via the slot);
         on desktop it stays on the tabs row. */}
     {isMobile && headerSlot && addAction ? createPortal(addAction, headerSlot) : null}
-    <TodoTabs tabs={tabs} active={safeActive} onChange={changeTab} action={isMobile ? null : addAction} glassId="todo-tabs" glassLabel="To-Do · tabs" glassBaseline={{ light: "v04", dark: "v04" }} glassPillBaseline={{ light: "v03", dark: "v04" }}>
+    <TodoTabs tabs={tabs} active={safeActive} onChange={changeTab} action={isMobile ? null : addAction} glassId="todo-tabs" glassLabel="To-Do · tabs" glassBaseline={{ light: "v04", dark: "cs-501d00f6" }} glassPillBaseline={{ light: "cs-501d00a1", dark: "cs-501d00c3" }}>
       {/* Lets the Reviews slot's add-form share this tab-row's open state, so the
           top-right "Add a review" button drives the review composer. */}
       <ReviewAddContext.Provider value={{ open: addOpen, setOpen: setAddOpen }}>
