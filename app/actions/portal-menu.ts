@@ -16,6 +16,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 import { writeClientChainStub } from "@/lib/services/chains";
 import { filePeopleIds, dayToDayUserId } from "@/lib/services/file-people";
 import { createNotification, addPortalClientSelfNote } from "@/lib/services/notifications";
@@ -96,18 +97,20 @@ export async function getMyPortalDetailsAction(token: string): Promise<MyPortalD
   const tx = await prisma.propertyTransaction.findUnique({
     where: { id: contact.propertyTransactionId },
     select: {
+      agencyId:                    true,
       vendorSolicitorFirmId:       true,
       vendorSolicitorContactId:    true,
       purchaserSolicitorFirmId:    true,
       purchaserSolicitorContactId: true,
       vendorSolicitorFirm:      { select: { id: true, name: true } },
-      vendorSolicitorContact:   { select: { id: true, name: true, email: true, phone: true } },
+      vendorSolicitorContact:   { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
       purchaserSolicitorFirm:   { select: { id: true, name: true } },
-      purchaserSolicitorContact:{ select: { id: true, name: true, email: true, phone: true } },
+      purchaserSolicitorContact:{ select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
       propertyAddress:          true,
       bookedSurveyorName:       true,
     },
   });
+  if (tx) await applyAgencySolicitorOverrides(tx);
   const side = contact.roleType === "vendor" ? "vendor" : "purchaser";
   const firm    = side === "vendor" ? tx?.vendorSolicitorFirm    : tx?.purchaserSolicitorFirm;
   const solCtc  = side === "vendor" ? tx?.vendorSolicitorContact : tx?.purchaserSolicitorContact;
