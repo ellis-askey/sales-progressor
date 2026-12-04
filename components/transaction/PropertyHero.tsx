@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode, type CSSProperties } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { resolveBackTarget, readFileOrigin, FILE_ORIGIN_EVENT } from "@/lib/agent/back-nav";
 import dynamic from "next/dynamic";
 import type { TransactionStatus, Tenure, PurchaseType, ServiceType } from "@prisma/client";
-import { HouseSimple, CurrencyGbp, UserCircle, CalendarBlank, Clock, ArrowLeft, Camera } from "@phosphor-icons/react/dist/ssr";
+import { HouseSimple, CurrencyGbp, UserCircle, CalendarBlank, Clock, ArrowLeft, Camera, ArrowsDownUp } from "@phosphor-icons/react/dist/ssr";
 
 // Location-visual backdrop for the empty (no-photo) hero state. Lazy + client-
 // only so maplibre stays out of the initial bundle and the server render.
@@ -388,19 +388,114 @@ function HeroSideGroup({ title, side, tint, onEmailSolicitor, onEmailClient }: {
   );
 }
 
+// Injected once: the contact-deck motion — the swap fade-up, the hover colour
+// wash, the swap-arrow rotate — plus the overlapping-avatar rings. Keyframes and
+// pseudo-states can't be expressed inline, so they live here (scoped by class).
+function useHeroContactDeckCss() {
+  useEffect(() => {
+    if (typeof document === "undefined" || document.getElementById("hero-contact-deck-css")) return;
+    const el = document.createElement("style");
+    el.id = "hero-contact-deck-css";
+    el.textContent = `
+.hcd-swap{animation:hcd-swap-in .28s cubic-bezier(.22,1,.36,1);}
+@keyframes hcd-swap-in{from{opacity:0;transform:translateY(7px);}to{opacity:1;transform:none;}}
+@media (prefers-reduced-motion: reduce){.hcd-swap{animation:none;}}
+.hcd-other{display:flex;align-items:center;gap:11px;width:100%;text-align:left;cursor:pointer;padding:9px 11px;border-radius:12px;border:0.5px solid var(--agent-border-default);background:transparent;transition:background .22s ease,border-color .22s ease;}
+.hcd-other:hover{background:var(--hcd-wash);border-color:var(--hcd-border);}
+.hcd-other:focus-visible{outline:none;border-color:var(--hcd-border);box-shadow:0 0 0 3px var(--hcd-wash);}
+.hcd-arrows{margin-left:auto;flex-shrink:0;color:var(--agent-text-muted);transition:transform .3s cubic-bezier(.22,1,.36,1),color .22s ease;}
+.hcd-other:hover .hcd-arrows,.hcd-other:focus-visible .hcd-arrows{transform:rotate(180deg);color:var(--hcd-ink);}
+.hcd-other:active .hcd-arrows{transform:rotate(180deg) scale(.88);}
+.hcd-avatars{display:flex;flex-shrink:0;}
+.hcd-avatars>span{border-radius:50%;box-shadow:0 0 0 2px var(--agent-surface-elevated);}
+`;
+    document.head.appendChild(el);
+  }, []);
+}
+
+// Seller = blue (info), buyer = green (success) — the app-wide side convention.
+const HERO_SIDE_TINT: Record<"vendor" | "purchaser", { ink: string; wash: string; border: string }> = {
+  vendor:    { ink: "var(--agent-info)",    wash: "color-mix(in srgb, var(--agent-info) 13%, transparent)",    border: "color-mix(in srgb, var(--agent-info) 42%, transparent)" },
+  purchaser: { ink: "var(--agent-success)", wash: "color-mix(in srgb, var(--agent-success) 13%, transparent)", border: "color-mix(in srgb, var(--agent-success) 42%, transparent)" },
+};
+
+// The collapsed "other side" preview pinned at the foot of the rail: overlapping
+// avatars (clients + solicitor, photo-with-shimmer or colour-coded fallback), a
+// count, and the swap glyph. Click swaps which side the rail shows.
+function HeroOtherSideCard({ title, side, tint, onSwap }: {
+  title: string;
+  side: HeroSide;
+  tint: "vendor" | "purchaser";
+  onSwap: () => void;
+}) {
+  const count = side.clients.length + (side.solicitor ? 1 : 0);
+  if (count === 0) return null;
+  const avatars: { key: string; name: string; roleType: string }[] = [
+    ...side.clients.map((c) => ({ key: c.id, name: c.name, roleType: tint })),
+    ...(side.solicitor ? [{ key: "sol", name: side.solicitor.firm || side.solicitor.handler || "Solicitor", roleType: "solicitor" }] : []),
+  ];
+  const shown = avatars.slice(0, 4);
+  const extra = avatars.length - shown.length;
+  const t = HERO_SIDE_TINT[tint];
+  return (
+    <button
+      type="button"
+      onClick={onSwap}
+      className="hcd-other"
+      aria-label={`Show ${title}`}
+      style={{ "--hcd-wash": t.wash, "--hcd-border": t.border, "--hcd-ink": t.ink } as CSSProperties}
+    >
+      <div className="hcd-avatars">
+        {shown.map((a, i) => (
+          <span key={a.key} style={{ marginLeft: i === 0 ? 0 : -10, zIndex: shown.length - i, position: "relative" }}>
+            <ContactAvatar contact={{ name: a.name, roleType: a.roleType }} sideTint={tint} size={30} />
+          </span>
+        ))}
+        {extra > 0 && (
+          <span style={{ marginLeft: -10, zIndex: 0, position: "relative", width: 30, height: 30, borderRadius: "50%", background: "var(--agent-surface-muted, rgba(45,24,16,0.06))", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 700, color: "var(--agent-text-secondary)" }}>+{extra}</span>
+        )}
+      </div>
+      <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
+        <span style={{ fontSize: 12.5, fontWeight: 650, color: "var(--agent-text-primary)", lineHeight: 1.3, whiteSpace: "nowrap" }}>{title}</span>
+        <span style={{ fontSize: 11, color: "var(--agent-text-muted)", lineHeight: 1.3 }}>{count} other contact{count === 1 ? "" : "s"}</span>
+      </div>
+      <ArrowsDownUp className="hcd-arrows" size={16} weight="bold" aria-hidden />
+    </button>
+  );
+}
+
+// Two-sided contact deck: one side's contacts shown at a time (default seller),
+// the other previewed as a swap card at the foot. Keeps every row exactly as the
+// single-side rail presented it — the deck only adds the switch.
 function HeroContactsRail({ data, onEmailSolicitor, onEmailClient }: {
   data: HeroContactsResult;
   onEmailSolicitor: (solicitor: NonNullable<HeroSolicitor>, clientNames: string[]) => void;
   onEmailClient: (contactId: string) => void;
 }) {
+  useHeroContactDeckCss();
+  const [side, setSide] = useState<"vendor" | "purchaser">("vendor");
   if (!data) return null;
   const hasAny = data.seller.clients.length || data.buyer.clients.length || data.seller.solicitor || data.buyer.solicitor;
   if (!hasAny) return null;
+
+  const isSeller = side === "vendor";
+  const active = isSeller ? data.seller : data.buyer;
+  const otherKey: "vendor" | "purchaser" = isSeller ? "purchaser" : "vendor";
+  const other = isSeller ? data.buyer : data.seller;
+  const activeTitle = isSeller ? "Seller side" : "Buyer side";
+  const otherTitle = isSeller ? "Buyer side" : "Seller side";
+
   return (
     <div style={{ flexGrow: 0, flexShrink: 0, flexBasis: 300, alignSelf: "stretch", borderLeft: "0.5px solid var(--agent-border-default)", padding: "18px 20px 20px", display: "flex", flexDirection: "column", gap: 16, position: "relative", zIndex: 1 }}>
       <span className="agent-eyebrow">Key contacts</span>
-      <HeroSideGroup title="Seller side" side={data.seller} tint="vendor" onEmailSolicitor={onEmailSolicitor} onEmailClient={onEmailClient} />
-      <HeroSideGroup title="Buyer side" side={data.buyer} tint="purchaser" onEmailSolicitor={onEmailSolicitor} onEmailClient={onEmailClient} />
+      {/* Active side — re-mounts on swap so the fade-up plays. */}
+      <div key={side} className="hcd-swap" style={{ display: "flex", flexDirection: "column" }}>
+        <HeroSideGroup title={activeTitle} side={active} tint={side} onEmailSolicitor={onEmailSolicitor} onEmailClient={onEmailClient} />
+      </div>
+      {/* Opposite side — pinned to the foot of the rail. */}
+      <div style={{ marginTop: "auto" }}>
+        <HeroOtherSideCard title={otherTitle} side={other} tint={otherKey} onSwap={() => setSide(otherKey)} />
+      </div>
     </div>
   );
 }
