@@ -1901,6 +1901,9 @@ select {
   display: flex; flex-direction: column; box-sizing: border-box;
   border: 1px solid var(--agent-border-subtle); border-radius: 13px;
   background: var(--agent-surface);
+  /* Lets the placeholder card below read its OWN width for the two-column switch,
+     so a wide inline tab goes two-up while the narrow drawer stays stacked. */
+  container-type: inline-size;
   /* Soft resting shadow so a white card doesn't read flat on the white body. */
   box-shadow: 0 1px 2px rgba(var(--agent-shadow-rgb), 0.06), 0 3px 10px rgba(var(--agent-shadow-rgb), 0.07);
   transition: border-color 140ms ease, box-shadow 160ms ease, transform 160ms ease;
@@ -1915,6 +1918,16 @@ select {
 }
 /* A branched onward purchase reads slightly quieter than the spine trunk. */
 .cmp-rowwrap--branch { background: var(--agent-surface-subtle, var(--agent-surface)); }
+
+/* Placeholder "searching party" card — two columns on a wide card (desktop inline
+   tab): details (tags / brief / who-to-chase) left, search notes right. One grid,
+   two children, so a narrow card stacks them in source order with no duplicated
+   DOM. The @container query reads the card's own width (see container-type above). */
+.ph-grid { display: grid; grid-template-columns: 1fr; }
+@container (min-width: 600px) {
+  .ph-grid { grid-template-columns: 1.15fr 1fr; align-items: start; }
+  .ph-col-notes { border-left: 1px solid var(--agent-border-subtle); }
+}
 /* Rail-through: a thin add/insert row between a fork sale and its branches draws
    the rail straight through itself (collinear at +8px into the body), so the rail
    is one continuous line — every row contributes its own segment — down to the

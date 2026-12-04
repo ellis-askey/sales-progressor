@@ -773,12 +773,14 @@ export async function getChainV2(
   if (prefillTxIds.length > 0) {
     const clientRows = await prisma.contact
       .findMany({
-        where: { propertyTransactionId: { in: prefillTxIds }, isPrincipal: true, roleType: { in: ["vendor", "purchaser"] } },
+        where: { propertyTransactionId: { in: prefillTxIds }, roleType: { in: ["vendor", "purchaser"] } },
         select: { propertyTransactionId: true, name: true, phone: true, email: true, roleType: true },
-        orderBy: { createdAt: "asc" },
+        // Principals first (the real clients), then helpers/representatives, so the
+        // first two we keep are the clients when present but a helper fills a spot.
+        orderBy: [{ isPrincipal: "desc" }, { createdAt: "asc" }],
       })
       .catch(() => []);
-    // Up to the first two principals per side, so a joint pair both come through.
+    // Up to the first two people per side, so a joint pair both come through.
     const clientByTx = new Map<string, { vendor: PrefillContact[]; purchaser: PrefillContact[] }>();
     for (const c of clientRows) {
       const slot = clientByTx.get(c.propertyTransactionId) ?? { vendor: [], purchaser: [] };
