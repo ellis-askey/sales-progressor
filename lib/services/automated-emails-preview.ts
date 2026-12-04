@@ -16,6 +16,7 @@ import { prisma } from "@/lib/prisma";
 import { getMilestoneCopy } from "@/lib/portal-copy";
 import { CLIENT_CHASE_COUNT_CAP, CLIENT_CHASE_GRACE_FLOOR_DAYS } from "@/lib/services/client-chase-cron";
 import { setUkChaseTime } from "@/lib/services/reminders";
+import { getChaseGlobalDisabled, resolveChasePauseReason } from "@/lib/services/chase-gate";
 import { isClientChaseable } from "@/lib/chase/chaseable-milestones";
 import { assembleMilestoneDigest, type MilestoneDigestPayload } from "@/lib/email/milestone-digest";
 import { forRound, milestoneScopeWhere } from "@/lib/services/milestone-scope";
@@ -95,11 +96,9 @@ export type AutomatedEmailsPreview = {
   pauseState: PauseState;
 };
 
-// Strict-equals match for the chase cron's own gate (lib/api/cron/client-chase).
-// Anything other than the literal string "true" leaves chases globally dormant.
-function getChaseGlobalDisabled(): boolean {
-  return process.env.CLIENT_CHASE_ENABLED !== "true";
-}
+// getChaseGlobalDisabled + the global>agency>file precedence now live in the shared
+// evaluator lib/services/chase-gate.ts, consumed here and by the MCP automation-state
+// read so the two never drift.
 
 const UPCOMING_WINDOW_DAYS = 14;
 
@@ -624,11 +623,11 @@ export async function getAutomatedEmailsForTransaction(
   const globalDisabled = getChaseGlobalDisabled();
   const agencyDisabled = transaction?.agency?.chaseEmailsEnabled === false;
   const fileDisabled = transaction?.clientEmailsPaused === true;
-  const activePauseReason: PauseState["activePauseReason"] =
-    globalDisabled ? "global"
-    : agencyDisabled ? "agency"
-    : fileDisabled ? "file"
-    : null;
+  const activePauseReason: PauseState["activePauseReason"] = resolveChasePauseReason({
+    globalDisabled,
+    agencyChaseDisabled: agencyDisabled,
+    fileClientEmailsPaused: fileDisabled,
+  });
   const pauseState: PauseState = {
     globalDisabled,
     agencyDisabled,

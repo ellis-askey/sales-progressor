@@ -179,7 +179,7 @@ export function registerReadTools(
     "get_sale_tasks",
     {
       title: "Get tasks, reminders & chase history",
-      description: "Outstanding tasks, reminders and chase history for a sale. Each chase row carries the state needed to verify a chase op: priority/escalated (+escalatedAt/reason), chaseCount vs manualChaseCount, snoozedUntil and its logId. Manual tasks carry assignedTo + status/completedAt (verify assign/reassign/reopen). assignableTeammates lists this file's agency reassign pool (ref + name + role) so a valid assignee can be discovered. For pause/resume (automation) state use get_automation_state.",
+      description: "Outstanding tasks, reminders and chase history for a sale. Each chase row carries the state needed to verify a chase op: priority/escalated (+escalatedAt/reason/escalatedBy), chaseCount vs manualChaseCount, snoozedUntil, dueNow and its logId. Manual tasks carry assignedTo + status/completedAt (verify assign/reassign/reopen). Snooze→wake lifecycle: snooze CANCELS the chase task and pushes the reminder; wake makes the reminder due again immediately but does NOT re-create the task — the reminder engine re-materialises a fresh pending chase on its next run, so a due reminder with a cancelled chase is the normal woken state (see the awaitingChaseRegeneration list). assignableTeammates lists this file's agency reassign pool (ref + name + role) so a valid assignee can be discovered. For pause/resume (automation) state use get_automation_state.",
       inputSchema: saleRefSchema,
     },
     auditHandler(actor, "get_sale_tasks", async (a) => {

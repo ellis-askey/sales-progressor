@@ -8,7 +8,7 @@
 //     renders) plus the SAME work-queue alerts the agent surface shows
 //     (computeWorkQueueAlerts, extracted verbatim) plus cross-feature signals (open
 //     enquiry needing attention, open / blocking checkpoints, active holds, overdue /
-//     escalated chases, last client email). Organised into named attention LENSES.
+//     escalated chases, last recorded client contact). Organised into named attention LENSES.
 //   • get_enquiries   — per-sale open reply-loop + history, OR an agency-wide triage of
 //     open loops (needs-you first). Reuses the pure enquiry tracker rules.
 //   • get_checkpoints — per-sale "things to confirm", OR an agency-wide list of the OPEN
@@ -133,7 +133,7 @@ export async function canonicalWorkQueue(mcp: McpPrisma, scope: AccessScope, opt
     checkpoints: { open: number; openBlocking: number };
     holds: number;
     chases: { overdue: number; escalated: number };
-    lastClientEmailDays: number | null;
+    lastClientContactDays: number | null;
     lenses: string[];
     _sev: number;
   };
@@ -143,7 +143,7 @@ export async function canonicalWorkQueue(mcp: McpPrisma, scope: AccessScope, opt
   const lensWhy: Record<string, (i: Item) => string> = {
     at_risk: (i) => `risk ${i.risk.level} (${i.risk.score})${i.risk.topFactors[0] ? ` (${i.risk.topFactors[0]})` : ""}`,
     quiet: () => `no progress for ${STALE_DAYS}+ days`,
-    no_comms: () => "no client email recorded on the file",
+    no_comms: () => "no outbound client contact recorded (no email sent and no chase/contact logged)",
     no_solicitor: (i) => (i.alerts.includes("missing_vendor_solicitor") && i.alerts.includes("missing_purchaser_solicitor") ? "both solicitors unreachable" : i.alerts.includes("missing_vendor_solicitor") ? "seller's solicitor unreachable" : "buyer's solicitor unreachable"),
     exchanging: (i) => (i.exchange.daysToExchange != null ? `exchange in ${i.exchange.daysToExchange}d` : "exchanging soon"),
   };
@@ -279,12 +279,12 @@ export async function canonicalWorkQueue(mcp: McpPrisma, scope: AccessScope, opt
         const openCheckpoints = cps.filter(checkpointOpen).length;
         const openBlockingCheckpoints = cps.filter((c) => c.blocksExchange && checkpointOpen(c)).length;
         const activeHolds = (holdByTx.get(r.id) ?? []).length;
-        const lastClientEmailDays = daysAgo(lastOutboundByTx.get(r.id), opts.nowMs);
+        const lastClientContactDays = daysAgo(lastOutboundByTx.get(r.id), opts.nowMs);
 
         const my: string[] = [];
         const atRisk = risk.level === "high";
         const quiet = alerts.includes("stale");
-        const noComms = lastClientEmailDays === null;
+        const noComms = lastClientContactDays === null;
         const noSolicitor = alerts.includes("missing_vendor_solicitor") || alerts.includes("missing_purchaser_solicitor");
         if (atRisk) { my.push("at_risk"); counts.atRisk++; }
         if (quiet) { my.push("quiet"); counts.quiet++; }
@@ -310,7 +310,7 @@ export async function canonicalWorkQueue(mcp: McpPrisma, scope: AccessScope, opt
           checkpoints: { open: openCheckpoints, openBlocking: openBlockingCheckpoints },
           holds: activeHolds,
           chases: { overdue: riskInput.overdueTaskCount, escalated: riskInput.escalatedTaskCount },
-          lastClientEmailDays,
+          lastClientContactDays,
           lenses: my,
           _sev: severity,
         };
@@ -344,8 +344,8 @@ export async function canonicalWorkQueue(mcp: McpPrisma, scope: AccessScope, opt
     note:
       `Agency-wide attention queue over the LIVE book (active + on_hold) via the restricted tsp_mcp role, swept in per-chunk scoped transactions. ${totalLive} live file(s) considered. ` +
       `COUNTS are EXACT across the whole live book (counts + lensTotals); the prioritised list is the top ${take} by severity${lens ? `, and lensFiles is the top ${take} for the '${lens}' lens` : ""}. ` +
-      `To retrieve a specific attention lens's highest-priority files (which may not be in the overall prioritised list), call again with lens=<at_risk|quiet|no_comms|no_solicitor|exchanging> (and an optional limit up to ${MAX_WQ_LIMIT}). Each file carries its canonical fall-through RISK (the same engine the app renders), the work-queue alerts the agent surface shows, and cross-feature signals (open enquiry, open/blocking checkpoints, active holds, overdue/escalated chases, days since the last client email); each prioritised item's own lens memberships are in its lenses[]. ` +
-      `Lenses: at_risk = risk level high; quiet = no milestone progress in ${STALE_DAYS}+ days; no_comms = no client email ever recorded on the file; no_solicitor = a live solicitor step with no reachable solicitor; exchanging = exchange date within 7 days. ` +
+      `To retrieve a specific attention lens's highest-priority files (which may not be in the overall prioritised list), call again with lens=<at_risk|quiet|no_comms|no_solicitor|exchanging> (and an optional limit up to ${MAX_WQ_LIMIT}). Each file carries its canonical fall-through RISK (the same engine the app renders), the work-queue alerts the agent surface shows, and cross-feature signals (open enquiry, open/blocking checkpoints, active holds, overdue/escalated chases, lastClientContactDays = days since the last RECORDED outbound client touch — an email send, a logged email, or a manually-recorded chase — which is NOT proof an email was sent or delivered; use get_sale_activity delivery.state for that); each prioritised item's own lens memberships are in its lenses[]. ` +
+      `Lenses: at_risk = risk level high; quiet = no milestone progress in ${STALE_DAYS}+ days; no_comms = no outbound client contact ever recorded (no email sent AND no chase/contact logged); no_solicitor = a live solicitor step with no reachable solicitor; exchanging = exchange date within 7 days. ` +
       `Completed/withdrawn sales are excluded here (operational surface) but remain fully inspectable per-sale. Not round-scoped for relisted files (a known fidelity gap vs the app board).`,
   };
 }
@@ -578,7 +578,7 @@ export function registerCanonicalAttentionTools(server: McpServer, scope: Access
     {
       title: "Agency-wide attention queue (risk + cross-feature signals)",
       description:
-        "The whole LIVE book's ATTENTION queue in one call: every live file's canonical fall-through risk (the same engine the app renders), the work-queue alerts the agent surface shows (overdue exchange, no progress 14+ days, solicitor unreachable), and cross-feature signals (open enquiry needing attention, open/blocking checkpoints, active holds, overdue/escalated chases, days since the last client email). COUNTS are EXACT over the whole live book (counts + lensTotals for at_risk/quiet/no_comms/no_solicitor/exchanging); the prioritised list is the top ~30 by severity (each item lists its own lens memberships). To get a SPECIFIC lens's highest-priority files (which may not be in the overall prioritised list), call again with lens=<key> (+ optional limit). Completed/withdrawn sales are excluded (operational surface). Complementary to get_pipeline_overview (stage/exchange/chain). Signals prioritise; they do not replace reviewing a file.",
+        "The whole LIVE book's ATTENTION queue in one call: every live file's canonical fall-through risk (the same engine the app renders), the work-queue alerts the agent surface shows (overdue exchange, no progress 14+ days, solicitor unreachable), and cross-feature signals (open enquiry needing attention, open/blocking checkpoints, active holds, overdue/escalated chases, lastClientContactDays = days since the last RECORDED outbound client touch: an email send, a logged email, or a manually-recorded chase — NOT proof of delivery). COUNTS are EXACT over the whole live book (counts + lensTotals for at_risk/quiet/no_comms/no_solicitor/exchanging); the prioritised list is the top ~30 by severity (each item lists its own lens memberships). To get a SPECIFIC lens's highest-priority files (which may not be in the overall prioritised list), call again with lens=<key> (+ optional limit). Completed/withdrawn sales are excluded (operational surface). Complementary to get_pipeline_overview (stage/exchange/chain). Signals prioritise; they do not replace reviewing a file.",
       inputSchema: {
         lens: z.enum(["at_risk", "quiet", "no_comms", "no_solicitor", "exchanging"]).optional().describe("Drill into one lens: return its highest-priority files (may not be in the overall prioritised list). Omit for the default triage."),
         limit: z.number().int().min(1).max(200).optional().describe("Size of the prioritised list / per-lens drill-down (default 30, cap 200). Counts are exact regardless."),

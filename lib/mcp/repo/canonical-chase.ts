@@ -70,7 +70,7 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
       title: "Manage a chase (internal, no send)",
       description:
         "Perform an INTERNAL chase operation on a sale in your scope. This NEVER emails or pushes a client. " +
-        "Actions: record (log that you chased, e.g. by phone - bumps the chase count, no send); snooze (pause a chase task for `days` or until `dateISO`); " +
+        "Actions: record (log that you chased, e.g. by phone - bumps the chase count, no send; it captures NO free-text note - the record always reads 'Manual chase recorded.' and any note you supply is ignored, so add context with add_sale_note instead); snooze (pause a chase task for `days` or until `dateISO`); " +
         "wake (un-snooze a reminder `logId` now); escalate (flag a chase task to the file owner - notifies internal staff only, held on staging); " +
         "hold_lane (move ONE chase lane's next send to `dateISO` - lane chosen by target: client needs `contactId`, solicitor needs `side`, enquiry needs `enquiryScope`, plus `milestoneCode`); " +
         "pause_file/resume_file (the file-wide Automatic-chasing master); pause_party/resume_party (`audience`: vendor | purchaser | vendorSolicitor | purchaserSolicitor); pause_contact/resume_contact (`contactId`). " +
