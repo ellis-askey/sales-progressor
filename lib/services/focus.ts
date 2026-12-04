@@ -311,7 +311,10 @@ function enquiryRank(e: OpenEnquiryRow): number {
 
 export async function getFocusRight(scope: AccessScope, vis: AgentVisibility): Promise<FocusRight> {
   const [openEnquiries, searches] = await Promise.all([
-    getOpenEnquiries(scope),
+    // Honour the All / Just-mine toggle on the enquiries rail, exactly as the
+    // sibling searches call does — otherwise "Just mine" still surfaced the whole
+    // agency's enquiry loops. ownerUserId only narrows for agency scopes.
+    getOpenEnquiries(scope, { ownerUserId: vis.seeAll ? undefined : vis.userId }),
     getSearchesOutstanding(vis),
   ]);
 
