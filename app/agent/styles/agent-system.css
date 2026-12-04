@@ -3165,6 +3165,11 @@
   .enq-embedded .enq-actions2 { margin-left: auto; }
   .enq-embedded .enq-a-desktop { display: none !important; }
   .enq-embedded .enq-a-mobile { display: inline-flex; }
+  /* On a file's OWN overview we're already on the property, so the photo + address
+     + tenure/price identity is redundant. Hide it and let the status + actions +
+     court slider move left and tighten up (founder, 2026-12-04). */
+  .enq-embedded .enq-idlink { display: none; }
+  .enq-embedded .enq-row2 { gap: 10px 14px; }
   .enq-embedded .enq-detail { grid-template-columns: repeat(2, 1fr); padding-left: 16px; }
   @container (max-width: 560px) {
     .enq-embedded .enq-detail { grid-template-columns: 1fr; }
