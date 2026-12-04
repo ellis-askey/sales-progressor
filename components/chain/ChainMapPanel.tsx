@@ -618,7 +618,7 @@ const PH_BOTTOM: PhConfig = {
 };
 const phConfig = (pos: "top" | "bottom" | undefined): PhConfig => (pos === "bottom" ? PH_BOTTOM : PH_TOP);
 const PH_CHIP: CSSProperties = { display: "inline-flex", alignItems: "center", minHeight: 28, boxSizing: "border-box", padding: "0 12px", borderRadius: 999, border: "1px solid var(--agent-border-default)", background: "var(--agent-hover-shade)", color: "var(--agent-text-primary)", fontSize: 13, whiteSpace: "nowrap" };
-const PH_LABEL: CSSProperties = { fontSize: 11, fontWeight: 600, letterSpacing: 0, color: "var(--agent-text-muted)" };
+const PH_LABEL: CSSProperties = { fontSize: 11, fontWeight: 500, letterSpacing: 0, color: "var(--agent-text-muted)" };
 function fmtNoteDate(d: Date | string): string {
   const dt = typeof d === "string" ? new Date(d) : d;
   return dt.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -773,11 +773,11 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
   const stop = (e: React.MouseEvent) => e.stopPropagation();
 
   return (
-    <div ref={innerRef} className={`cmp-rowwrap${selected ? " on" : ""}`} onClick={() => onSelect(item.id)}>
+    <div ref={innerRef} className={`cmp-rowwrap${selected ? " on" : ""}`} style={{ letterSpacing: "-0.01em" }} onClick={() => onSelect(item.id)}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: 11, padding: "14px 12px 10px" }}>
         <span style={{ flexShrink: 0, marginTop: 2, color: "var(--agent-text-secondary)" }}><MagnifyingGlass size={22} weight="bold" /></span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <span style={{ fontSize: 14.5, fontWeight: 700, color: "var(--agent-text-primary)", lineHeight: 1.25 }}>{title}</span>
+          <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--agent-text-primary)", lineHeight: 1.25 }}>{title}</span>
           <div style={{ fontSize: 11.5, color: "var(--agent-text-muted)", marginTop: 2 }}>{item.line2 || cfg.subtitle}</div>
         </div>
         <RowMenu item={item} actions={actions} />
@@ -799,7 +799,7 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
                   <span style={{ width: 20, height: 20, borderRadius: "50%", display: "grid", placeItems: "center", color: "#fff", background: done ? accent : "var(--agent-surface)", border: now ? `2px solid ${accent}` : done ? "none" : `1.5px solid ${hot ? accent : "var(--agent-border-default)"}`, boxShadow: now ? `0 0 0 3px color-mix(in srgb, ${accent} 16%, transparent)` : "none", transition: "border-color .2s ease, transform .15s ease, background .2s ease", transform: hot && !now && !done ? "scale(1.1)" : "none" }}>
                     {done ? <Check size={11} weight="bold" /> : now ? <span style={{ width: 6, height: 6, borderRadius: "50%", background: accent }} /> : hot ? <span style={{ width: 5, height: 5, borderRadius: "50%", background: accent }} /> : null}
                   </span>
-                  <span style={{ fontSize: 9.5, fontWeight: now ? 700 : 500, color: now ? accent : (done || hot) ? "var(--agent-text-secondary)" : "var(--agent-text-muted)", textAlign: "center", lineHeight: 1.2, transition: "color .15s ease" }}>{s}</span>
+                  <span style={{ fontSize: 9.5, fontWeight: now ? 600 : 500, color: now ? accent : (done || hot) ? "var(--agent-text-secondary)" : "var(--agent-text-muted)", textAlign: "center", lineHeight: 1.2, transition: "color .15s ease" }}>{s}</span>
                 </button>
                 {i < cfg.statuses.length - 1 && (
                   <span style={{ flex: 1, height: 2, borderRadius: 2, background: "var(--agent-border-subtle)", margin: "0 -4px", marginBottom: 20, overflow: "hidden", position: "relative" }}>
@@ -835,7 +835,7 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {cfg.tagGroups.flat().map((s) => (
               <button key={s} type="button" onClick={(e) => { stop(e); toggleTag(s); }}
-                style={{ display: "inline-flex", alignItems: "center", gap: 5, minHeight: 28, boxSizing: "border-box", fontSize: 12.5, fontWeight: 600, padding: "0 12px", borderRadius: 999, background: "transparent", color: "var(--agent-text-muted)", border: "1px dashed var(--agent-border-default)", cursor: "pointer" }}>
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, minHeight: 28, boxSizing: "border-box", fontSize: 12.5, fontWeight: 500, padding: "0 12px", borderRadius: 999, background: "transparent", color: "var(--agent-text-muted)", border: "1px dashed var(--agent-border-default)", cursor: "pointer" }}>
                 <Plus size={11} weight="bold" /> {s}
               </button>
             ))}
@@ -854,7 +854,7 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
                     const faded = !sel && groupHasSel;
                     return (
                       <button key={s} type="button" onClick={() => toggleTag(s)}
-                        style={{ display: "inline-flex", alignItems: "center", gap: 5, minHeight: 28, boxSizing: "border-box", fontSize: 12.5, fontWeight: 600, padding: "0 12px", borderRadius: 999, cursor: "pointer", opacity: faded ? 0.4 : 1, transition: "opacity .2s ease, background .15s ease, border-color .15s ease",
+                        style={{ display: "inline-flex", alignItems: "center", gap: 5, minHeight: 28, boxSizing: "border-box", fontSize: 12.5, fontWeight: 500, padding: "0 12px", borderRadius: 999, cursor: "pointer", opacity: faded ? 0.4 : 1, transition: "opacity .2s ease, background .15s ease, border-color .15s ease",
                           background: sel ? "var(--agent-coral-bg-tint)" : "transparent",
                           color: sel ? "var(--agent-coral-deep)" : "var(--agent-text-muted)",
                           border: `1px ${sel ? "solid" : "dashed"} ${sel ? "var(--agent-coral-deep)" : "var(--agent-border-default)"}` }}>
@@ -926,7 +926,7 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
               <div key={idx} style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <ContactAvatar contact={{ name: p.name || "Party", roleType: cfg.chaseRole }} size={30} sideTint={cfg.chaseRole} />
                 <div style={{ minWidth: 0 }}>
-                  {p.name && <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)" }}>{p.name}</div>}
+                  {p.name && <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--agent-text-primary)" }}>{p.name}</div>}
                   <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                     {p.phone && <a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`} onClick={stop} style={{ fontSize: 12, color: "var(--agent-text-secondary)", textDecoration: "none", fontVariantNumeric: "tabular-nums" }}>{p.phone}</a>}
                     {p.email && (item.onEmailParty
@@ -971,7 +971,7 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
                     <div key={e.id} style={{ padding: "11px 0", borderTop: i === 0 ? "none" : "1px solid var(--agent-border-subtle)" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
                         {who === "TSP" ? <BrandMark size={20} /> : <UserAvatar user={{ name: who, image: e.authorImage }} size={20} />}
-                        <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)" }}>{who}</span>
+                        <span style={{ fontSize: 12.5, fontWeight: 500, color: "var(--agent-text-primary)" }}>{who}</span>
                         <span style={{ marginLeft: "auto", fontSize: 11.5, color: "var(--agent-text-muted)" }}>{fmtNoteDate(e.createdAt)}</span>
                       </div>
                       <p style={{ margin: 0, paddingLeft: 28, fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{e.body}</p>
