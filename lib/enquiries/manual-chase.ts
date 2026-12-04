@@ -14,6 +14,12 @@ import { resolveClientSignoff } from "@/lib/email/client-signoff";
 import { signSolicitorToken } from "@/lib/solicitor-confirm/token";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import type { EnquiryCourt } from "@/lib/enquiries/tracker";
+import { sendChainEmail, buildOutboundMessageId, type EmailAttachment } from "@/lib/email";
+import { solicitorCcForAgency } from "@/lib/services/solicitor-cc";
+import { resolveEmailSignature } from "@/lib/email/signature";
+import { sanitizeChaseBodyHtml } from "@/lib/email/sanitize-signature";
+import { markEnquiryChased } from "@/lib/enquiries/tracker";
+import { logChaseSend, logEnquiryChaseComm } from "@/lib/enquiries/chase-log";
 
 export type EnquiryChaseContext = {
   tx: { id: string; propertyAddress: string; agencyId: string | null };
@@ -177,4 +183,128 @@ export function enquiryChaseTextToHtml(text: string): string {
     })
     .join("\n");
   return `<div style="${WRAP}">${paras}</div>`;
+}
+
+// The enquiry-tail button + reply line, appended to every manual chase (same as the
+// cron). The tokenised /s/ update link is appended HERE at send time, never part of
+// the agent-composed body — so a bound MCP approval (which hashes the agent's content,
+// not the system tail) is stable across preview -> execute even though signSolicitorToken
+// stamps a fresh timestamp each call.
+const CHASE_BTN = "display:inline-block;background:#111;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:600;";
+const CHASE_REPLY_LINE = "Alternatively, simply reply to this email and it will come directly to me.";
+
+export type SendEnquiryChaseInput = {
+  transactionId: string;
+  subject: string;
+  bodyHtml: string;
+  bodyText: string;
+  ccContactIds: string[];
+  attachments?: EmailAttachment[];
+  logOnly?: boolean;
+};
+
+export type SendEnquiryChaseResult = {
+  ok: boolean;
+  error?: string;
+  mailto?: { to: string; cc: string[]; subject: string; body: string };
+  outcome?: "sent" | "held" | "logged" | "failed";
+};
+
+// The canonical core of the manual enquiry chase send, shared by the UI server action
+// (sendEnquiryChaseAction) and the MCP send_enquiry_chase execute path. The CALLER is
+// responsible for access-scope ownership (the action via the session; MCP via the
+// restricted-role check + the bound approval). `opts.deliver` governs the external send:
+// the UI always delivers (default true); the MCP path passes deliver=false under the
+// staging delivery intercept, which HOLDS the email (nothing sent) but still records the
+// chase + resets the quiet clock, reported as held. The downstream (quiet-clock reset +
+// ChaseSend + comm) runs ONLY after a successful send or a deliberate hold — NEVER after a
+// failed send (so a failed delivery can't misleadingly advance the chase).
+export async function sendEnquiryChase(
+  input: SendEnquiryChaseInput,
+  actor: { userId: string; name: string | null },
+  opts?: { deliver?: boolean },
+): Promise<SendEnquiryChaseResult> {
+  const deliver = opts?.deliver ?? true;
+  const ctx = await resolveEnquiryChaseContext(input.transactionId);
+  if (!ctx) return { ok: false, error: "This enquiry loop is no longer open." };
+
+  const solEmail = ctx.solContact?.email;
+  if (!solEmail) return { ok: false, error: `No ${ctx.seller ? "seller's" : "buyer's"} solicitor email on file yet.` };
+  const subject = (input.subject || ctx.mail.subject).trim();
+  const bodyText = (input.bodyText ?? "").trim();
+  if (!bodyText) return { ok: false, error: "Add a message before sending." };
+
+  // CC = chosen recipient-side clients (validated against the file) + the solicitor's
+  // assistant / agency CC (always, as the cron does).
+  const chosen = new Set(input.ccContactIds ?? []);
+  const clientCc = ctx.clients.filter((c) => chosen.has(c.contactId)).map((c) => c.email);
+  const solCc = (await solicitorCcForAgency(ctx.solContact, ctx.agencyId)) ?? [];
+  const cc = [...new Set([...clientCc, ...solCc])];
+
+  const escUrl = (u: string) => u.replace(/"/g, "&quot;");
+  const tailHtml = `<p style="margin:16px 0;"><a href="${escUrl(ctx.updateUrl)}" style="${CHASE_BTN}">Provide an update</a></p><p style="margin:0 0 16px;">${CHASE_REPLY_LINE}</p>`;
+  const tailText = `\n\n${ctx.updateUrl}\n\n${CHASE_REPLY_LINE}`;
+
+  // Log-only (UI "Open in my email"): log a faithful record + reset, hand back the mailto.
+  if (input.logOnly) {
+    const now = new Date();
+    const loggedText = `${bodyText}${tailText}`;
+    await markEnquiryChased({ transactionId: ctx.tx.id, recordMovement: false });
+    await logChaseSend({ transactionId: ctx.tx.id, kind: "reply_loop", recipient: ctx.court, recipientName: ctx.solFirm?.name ?? null }).catch(() => {});
+    await logEnquiryChaseComm({
+      transactionId: ctx.tx.id, agencyId: ctx.agencyId, subject, body: loggedText, html: enquiryChaseTextToHtml(loggedText),
+      fromEmail: ctx.from, recipientEmail: solEmail, recipientName: ctx.solFirm?.name ?? ctx.solContact?.name ?? null,
+      createdById: actor.userId, sentAt: now,
+    }).catch(() => {});
+    return { ok: true, mailto: { to: solEmail, cc, subject, body: loggedText }, outcome: "logged" };
+  }
+
+  // Sender's own selected signature — same resolver + preview the chase drawer uses.
+  const agency = ctx.agencyId
+    ? await prisma.agency.findUnique({
+        where: { id: ctx.agencyId },
+        select: { name: true, logoPath: true, logoTileColor: true, logoScale: true, logoAlign: true },
+      })
+    : null;
+  const sig = await resolveEmailSignature({ userId: actor.userId, agency, fallbackName: actor.name });
+
+  const renderedBody = sanitizeChaseBodyHtml(input.bodyHtml ?? "");
+  const html = `<div style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:#111827;line-height:1.6;">${renderedBody}${tailHtml}${sig.html}</div>`;
+  const text = `${bodyText}${tailText}\n\n${sig.text}`;
+
+  const now = new Date();
+  const outboundMessageId = buildOutboundMessageId(`enq-${ctx.tx.id}-${ctx.seller ? "v" : "p"}-${now.getTime()}`);
+
+  // External send — ONLY when delivering (the staging MCP intercept passes deliver=false,
+  // holding it). NEVER inside a DB transaction. A genuine send failure returns early and
+  // does NOT advance the chase.
+  if (deliver) {
+    try {
+      await sendChainEmail({
+        to: solEmail,
+        cc: cc.length ? cc : undefined,
+        subject,
+        text,
+        html,
+        from: ctx.from,
+        replyTo: ctx.replyTo,
+        messageId: outboundMessageId,
+        ...(input.attachments && input.attachments.length ? { attachments: input.attachments } : {}),
+      });
+    } catch (err) {
+      console.error(`[enquiry-chase] manual send failed for ${ctx.tx.id}:`, err);
+      return { ok: false, error: "Couldn't send. Try again.", outcome: "failed" };
+    }
+  }
+
+  // Downstream (success or deliberate hold): quiet-clock reset + ChaseSend + comm.
+  await markEnquiryChased({ transactionId: ctx.tx.id, recordMovement: false });
+  await logChaseSend({ transactionId: ctx.tx.id, kind: "reply_loop", recipient: ctx.court, recipientName: ctx.solFirm?.name ?? null }).catch(() => {});
+  await logEnquiryChaseComm({
+    transactionId: ctx.tx.id, agencyId: ctx.agencyId, subject, body: text, html,
+    fromEmail: ctx.from, recipientEmail: solEmail, recipientName: ctx.solFirm?.name ?? ctx.solContact?.name ?? null,
+    createdById: actor.userId, sentAt: now, internetMessageId: deliver ? outboundMessageId : null,
+  }).catch(() => {});
+
+  return { ok: true, outcome: deliver ? "sent" : "held" };
 }

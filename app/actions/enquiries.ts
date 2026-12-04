@@ -25,7 +25,7 @@ import { sendChainEmail, buildOutboundMessageId, type EmailAttachment } from "@/
 import { solicitorCcForAgency } from "@/lib/services/solicitor-cc";
 import { resolveEmailSignature } from "@/lib/email/signature";
 import { sanitizeChaseBodyHtml } from "@/lib/email/sanitize-signature";
-import { resolveEnquiryChaseContext, enquiryChaseTextToHtml } from "@/lib/enquiries/manual-chase";
+import { resolveEnquiryChaseContext, enquiryChaseTextToHtml, sendEnquiryChase } from "@/lib/enquiries/manual-chase";
 import {
   logEnquiryMovement,
   markEnquiryChased,
@@ -599,101 +599,15 @@ export async function sendEnquiryChaseAction(input: {
     select: { id: true },
   });
   if (!owned) return { ok: false, error: "Not found." };
-  const userId = session.user.id;
 
-  const ctx = await resolveEnquiryChaseContext(input.transactionId);
-  if (!ctx) return { ok: false, error: "This enquiry loop is no longer open." };
-
-  const solEmail = ctx.solContact?.email;
-  if (!solEmail) {
-    return { ok: false, error: `No ${ctx.seller ? "seller's" : "buyer's"} solicitor email on file yet.` };
-  }
-  const subject = (input.subject || ctx.mail.subject).trim();
-  const bodyText = (input.bodyText ?? "").trim();
-  if (!bodyText) return { ok: false, error: "Add a message before sending." };
-
-  // CC = the chosen recipient-side clients (validated against the file) + the
-  // solicitor's own assistant / the agency CC (always, as the cron does).
-  const chosen = new Set(input.ccContactIds ?? []);
-  const clientCc = ctx.clients.filter((c) => chosen.has(c.contactId)).map((c) => c.email);
-  const solCc = (await solicitorCcForAgency(ctx.solContact, ctx.agencyId)) ?? [];
-  const cc = [...new Set([...clientCc, ...solCc])];
-
-  // The enquiry tail: the tokenised "Provide an update" button + the reply line.
-  const escUrl = (u: string) => u.replace(/"/g, "&quot;");
-  const tailHtml = `<p style="margin:16px 0;"><a href="${escUrl(ctx.updateUrl)}" style="${CHASE_BTN}">Provide an update</a></p><p style="margin:0 0 16px;">${CHASE_REPLY_LINE}</p>`;
-  const tailText = `\n\n${ctx.updateUrl}\n\n${CHASE_REPLY_LINE}`;
-
-  // Log-only (Open in my email): log a faithful plain record + reset, hand back
-  // the mailto payload. The agent's own mail app adds their client-side signature.
-  if (input.logOnly) {
-    const now = new Date();
-    const loggedText = `${bodyText}${tailText}`;
-    // Chase leash (critique #2/#10): quiet for the short window, keep the long
-    // silence clock running, re-surface as a number after. The chase comm below
-    // is the history entry, so no movement row here.
-    await markEnquiryChased({ transactionId: ctx.tx.id, recordMovement: false });
-    await logChaseSend({ transactionId: ctx.tx.id, kind: "reply_loop", recipient: ctx.court, recipientName: ctx.solFirm?.name ?? null }).catch(() => {});
-    await logEnquiryChaseComm({
-      transactionId: ctx.tx.id, agencyId: ctx.agencyId, subject, body: loggedText, html: enquiryChaseTextToHtml(loggedText),
-      fromEmail: ctx.from,
-      recipientEmail: solEmail, recipientName: ctx.solFirm?.name ?? ctx.solContact?.name ?? null,
-      createdById: userId, sentAt: now,
-    }).catch(() => {});
+  // One implementation, shared with the MCP send_enquiry_chase path (lib/enquiries/manual-chase.ts).
+  // The UI always delivers (deliver defaults true), so native enquiry chasing is unchanged.
+  const res = await sendEnquiryChase(input, { userId: session.user.id, name: session.user.name ?? null });
+  if (res.ok) {
     revalidatePath("/agent/enquiries");
     revalidatePath("/agent/hub");
-    revalidatePath(`/agent/transactions/${ctx.tx.id}`);
-    revalidatePath(`/transactions/${ctx.tx.id}`);
-    return { ok: true, mailto: { to: solEmail, cc, subject, body: loggedText } };
+    revalidatePath(`/agent/transactions/${input.transactionId}`);
+    revalidatePath(`/transactions/${input.transactionId}`);
   }
-
-  // Sender's own selected signature — same resolver + preview the chase drawer uses.
-  const agency = ctx.agencyId
-    ? await prisma.agency.findUnique({
-        where: { id: ctx.agencyId },
-        select: { name: true, logoPath: true, logoTileColor: true, logoScale: true, logoAlign: true },
-      })
-    : null;
-  const sig = await resolveEmailSignature({ userId, agency, fallbackName: session.user.name });
-
-  const renderedBody = sanitizeChaseBodyHtml(input.bodyHtml ?? "");
-  const html = `<div style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:#111827;line-height:1.6;">${renderedBody}${tailHtml}${sig.html}</div>`;
-  const text = `${bodyText}${tailText}\n\n${sig.text}`;
-
-  const now = new Date();
-  const outboundMessageId = buildOutboundMessageId(`enq-${ctx.tx.id}-${ctx.seller ? "v" : "p"}-${now.getTime()}`);
-  try {
-    await sendChainEmail({
-      to: solEmail,
-      cc: cc.length ? cc : undefined,
-      subject,
-      text,
-      html,
-      from: ctx.from,
-      replyTo: ctx.replyTo,
-      messageId: outboundMessageId,
-      ...(input.attachments && input.attachments.length ? { attachments: input.attachments } : {}),
-    });
-  } catch (err) {
-    console.error(`[enquiry-chase] manual send failed for ${ctx.tx.id}:`, err);
-    return { ok: false, error: "Couldn't send. Try again." };
-  }
-
-  // Chase leash (critique #2/#10): quiet for the short window, keep the long
-  // silence clock running so a long-chased loop floats to the top, and re-surface
-  // as a "needs you" number once it elapses. (Was a full clock reset.)
-  await markEnquiryChased({ transactionId: ctx.tx.id, recordMovement: false });
-  await logChaseSend({ transactionId: ctx.tx.id, kind: "reply_loop", recipient: ctx.court, recipientName: ctx.solFirm?.name ?? null }).catch(() => {});
-  await logEnquiryChaseComm({
-    transactionId: ctx.tx.id, agencyId: ctx.agencyId, subject, body: text, html,
-    fromEmail: ctx.from,
-    recipientEmail: solEmail, recipientName: ctx.solFirm?.name ?? ctx.solContact?.name ?? null,
-    createdById: userId, sentAt: now, internetMessageId: outboundMessageId,
-  }).catch(() => {});
-
-  revalidatePath("/agent/enquiries");
-  revalidatePath("/agent/hub");
-  revalidatePath(`/agent/transactions/${ctx.tx.id}`);
-  revalidatePath(`/transactions/${ctx.tx.id}`);
-  return { ok: true };
+  return res.mailto ? { ok: res.ok, error: res.error, mailto: res.mailto } : { ok: res.ok, error: res.error };
 }
