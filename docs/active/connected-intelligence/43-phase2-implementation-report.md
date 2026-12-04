@@ -273,3 +273,108 @@ registered; get_sale_tasks description) · `lib/mcp/repo/canonical-attention.ts`
 lastNudgedAt) · `scripts/mcp-canonical-verify.ts` (Acceptance-A coverage).
 
 No new RLS. No pushes / deployments / staging-DB / production changes.
+
+---
+
+## Acceptance A — partial-run findings (classification + resolution, local, unpushed)
+
+A partial native Acceptance A run (before the read/discovery corrections above) surfaced four
+findings plus three review items. Each was investigated against the canonical code and verified
+read-only against the staging fixture (14 Vendor Lane, saleRef cmsz055e7007y3gwu6in3paz3, actor
+Emily Chen, window 2026-12-04 14:13:43–14:14:29 UTC). **No staging data was mutated.**
+
+### Finding A — snooze/wake lifecycle → INTENDED CANONICAL + MCP presentation gap (resolved)
+
+`snoozeReminderLog` / `wakeUpReminderLog` (lib/services/reminders.ts) are the SAME functions the UI
+calls (app/actions/tasks.ts). Snooze cancels the ChaseTask and pushes the reminder; **wake makes the
+reminder due immediately but does NOT re-create the task** — a fresh pending chase is re-materialised
+by the reminder engine on its next run (createPendingChaseTaskSafe). So "cancelled chase + due active
+reminder" is the correct woken interim state; the reminder is the source of truth, the ChaseTask its
+materialised instance. The MCP merely did not EXPLAIN this. **Resolution (presentation only):**
+get_sale_tasks now exposes `dueNow` on chase + reminder rows and an `awaitingChaseRegeneration` list
+(due active reminders with no open chase task), and the tool description spells out the
+snooze→wake→regenerate lifecycle. DB-verified: PM2 chase `cancelled`; reminder `snoozedUntil` null,
+`statusReason` null, `nextDueDate` 2026-12-04T06:00Z, status `active`.
+
+### Finding B — manual chase record + correspondence/freshness → INTENDED CANONICAL (record) + MCP presentation gap (labelling)
+
+`recordManualChase` (shared by the UI "↻ Chased" button and the MCP `record`) writes an
+`OutboundMessage{ type:"outbound", content:"Manual chase recorded." }` with no delivery stamps. This is
+canonical and byte-identical on both paths. DB-verified: PM1 chaseCount + manualChaseCount incremented,
+priority de-escalated to normal, lastChasedAt 14:13:43.155Z; the record row has `type outbound`,
+`sentAt`/`deliveredAt`/`openedAt`/`failedAt` all null → delivery "unknown". The supplied free-text was
+**not persisted** (record captures none — content is the fixed string). The MCP issues were naming:
+`lastClientEmailDays` / `no_comms`="no client email recorded" over-claimed "email" + implied delivery
+for what is actually "last recorded outbound touch" (which includes a logged email or a manually-recorded
+chase). **Resolutions (MCP presentation only — canonical WQ behaviour unchanged):** `lastClientEmailDays`
+→ `lastClientContactDays`; the lens + note now read "last RECORDED outbound client contact (email send,
+logged email, or recorded chase) — NOT proof of delivery; use get_sale_activity delivery.state"; the
+`manage_chase` `record` description states it captures no free-text (use add_sale_note). The clock
+legitimately reflects a recorded chase as client contact, but no longer implies a sent/delivered email.
+
+### Finding C — escalation → verified correct; MCP read-back gap (attribution) resolved
+
+DB-verified: PM5 priority `escalated`, escalationReason persisted, escalatedAt 14:14:07.316Z,
+escalatedById = Emily, and the escalation note is an `internal_note` with `sentAt` null (push HELD on
+staging). The extended read already exposed state/reason/timestamp; **resolution:** added `escalatedBy`
+(ref + name) attribution to the get_sale_tasks chase row. No duplication of the earlier read work.
+
+### Manual-task lifecycle — verified, no issues
+
+DB-verified: cmx92ekfv0017dkvxw4vrd4vs final status `open`, `completedAt` null (create → complete →
+reopen). Audit trail shows the matching create_task / complete_task / manage_task(reopen) pairs.
+
+### Run-wide independent DB verification (read-only, 19/19 checks passed)
+
+Correct chase counts + timestamps; escalation state + attribution correct; 14 McpIntegrationAudit rows
+(attempted+completed per op, incl. the escalate "push HELD"); **no external delivery** (every
+OutboundMessage Emily created in the window has sentAt null); **no cross-tenant writes** (every such row
+is on the fixture sale); **no milestone completed** in the window (chase ops do not advance milestones);
+tenant match confirmed. The verification script was a throwaway (not committed); no fixture
+reset/cleanup was performed.
+
+### Review items
+
+1. **Shared gate evaluator** — extracted `lib/services/chase-gate.ts` (`getChaseGlobalDisabled` +
+   `resolveChasePauseReason`, pure, no queries). Both the UI reminders preview
+   (automated-emails-preview.ts, behaviour-preserving refactor) and the MCP `get_automation_state`
+   now consume it — the global > agency > file precedence lives in ONE place and cannot drift.
+   **Effective-state** now also mirrors the narrower canonical lane rules: a party is effective-paused
+   when its flag is set OR its `pausedUntil` is still in the future (solicitor/broker auto-resume, per
+   lib/solicitor-confirm/chase.ts); a contact when `emailsPausedAt` is set OR `chasesPausedUntil` is in
+   the future (per lib/services/client-chase-cron.ts) — not just the global/agency/file master pause.
+2. **Tool inventory** — the "48→49" in the earlier section was wrong on both counts. Authoritative
+   registered-tool count is **56**: 48 at Phase 1 closure + 7 Phase 2 writes (manage_chase, manage_task,
+   manage_enquiry, preview_enquiry_chase, send_enquiry_chase, preview_checkpoint, manage_checkpoint) = 55,
+   + the Acceptance-A read `get_automation_state` = 56. (Count = unique `server.registerTool("…")` names
+   across lib/mcp.)
+3. **Concurrent Git safety** — continued explicit file-scoped `git commit --only <paths>`; other
+   sessions' staged/unstaged/untracked work preserved; the shared index is not manipulated beyond the
+   named paths.
+
+### Classification summary
+
+| Finding | Classification | Action |
+|---|---|---|
+| A — snooze/wake | Intended canonical + MCP presentation gap | dueNow + awaitingChaseRegeneration + lifecycle explanation |
+| B — manual record row | Intended canonical (UI identical) | none to app |
+| B — freshness labelling | MCP presentation gap | rename lastClientContactDays + honest lens/note |
+| B — supplied free-text | MCP presentation gap | record says "no note; use add_sale_note" |
+| C — escalation persistence | Intended canonical (verified correct) | none |
+| C — attribution read-back | MCP read-back gap | added escalatedBy |
+| Manual-task lifecycle | Verified correct | none |
+
+No application functionality was changed. The one edit to existing app code (automated-emails-preview.ts)
+is a behaviour-preserving extraction of its own private gate into the shared evaluator.
+
+### Added to the mandatory running-application acceptance checklist (doc 41 §8.5)
+
+- [ ] **Snooze→wake (UI):** snooze a chase, confirm the task shows cancelled + the reminder pushes; wake,
+  confirm the reminder is due again and a fresh pending chase appears after the reminder engine runs
+  (not instantly) — matching get_sale_tasks `dueNow` / `awaitingChaseRegeneration`.
+- [ ] **Manual chase record (UI ↻ Chased):** confirm chaseCount++ and a non-client-visible record with
+  NO email sent; confirm the file comms-freshness updates but no delivery is implied.
+- [ ] **Escalation (UI):** confirm priority→escalated, reason, who/when, the internal note, and that the
+  file-owner push fired (prod) / was held (staging) — matching get_sale_tasks escalatedBy/escalatedAt.
+- [ ] **Automation pauses (UI):** set a solicitor pause-until and a contact chases-paused-until in the
+  future; confirm get_automation_state reports them effective-paused while chasing is otherwise active.
