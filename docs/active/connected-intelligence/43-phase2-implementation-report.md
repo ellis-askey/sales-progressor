@@ -200,3 +200,76 @@ eligibility + privilege proofs · `e35964a1` enquiry tracker injectable · `eabd
 - The tool-specific class-C *approved execute* (gate open/close; actual sends; nudge push) is verified by
   **native acceptance**, not the node harness (those paths import `server-only` / app-client modules that
   only load in a server runtime) — the shared approval machinery + write grants ARE automated.
+
+---
+
+## Acceptance A — read / discovery completeness (local, unpushed)
+
+Native Acceptance A found that Phase 2 shipped the **write** side but left **discovery + read-back**
+gaps: a connected assistant must be able to discover valid targets, read current state, act, and
+verify the result. The writes worked; the reads could not establish targets or confirm outcomes for
+all of them. Resolved locally by **extending the existing reads** (one new read tool), reusing canonical
+logic, no new DB permissions.
+
+### What changed
+
+- **GAP 1 — teammate discovery.** `get_sale_tasks` now returns `assignableTeammates` — the file's
+  agency reassign pool via the canonical `listAssignableAgentsForAgency`, under the existing
+  `mcp_user_teammate` RLS. Minimised to `{ ref, name, role }` (no email, no credentials, no
+  out-of-agency users). The MCP could already *validate* an assignee; now it can *discover* one.
+- **GAP 2 — automation-state visibility.** New read **`get_automation_state`** exposes the canonical
+  pause/hold state so a pause/resume can be discovered before and verified after: the file pause
+  (+ who/when), `enquiryChasePaused`, each party audience, each contact, and the client / solicitor /
+  enquiry lane holds. It distinguishes **CONFIGURED** state (the raw flags a user set) from
+  **EFFECTIVE** state (what actually fires) — a party or contact not individually paused is still
+  effectively silenced by a file-wide / agency-wide / global pause, and `effectiveReason` says which.
+  The precedence **mirrors** the canonical chase gate (global > agency > file) used by
+  `automated-emails-preview.ts` / `chase-timeline.ts` / the client-chase cron — it re-reads the same
+  flags, it does not re-decide chasing. The one global env gate (`CLIENT_CHASE_ENABLED !== "true"`) is
+  mirrored inline (one read) rather than static-importing the cron+prisma graph into the MCP read path.
+- **GAP 3 — chase + checkpoint read-back.** `get_sale_tasks` chase rows now carry
+  `priority`/`escalated` (+ `escalatedAt`/`escalationReason`), `manualChaseCount` vs `chaseCount`,
+  `snoozedUntil` and the `logId` — enough to verify `record` / `escalate` / `snooze` / `wake` /
+  `hold_lane`. Manual-task rows carry `assignedTo` + `completedAt` (verify `assign` / `reassign` /
+  `reopen`). `get_checkpoints` now returns the checkpoint **`ref`** (previously omitted — the
+  confirm/nudge/archive target could not be discovered) and `lastNudgedAt` (verify a nudge).
+
+### Full Phase-2 write → read matrix (audited)
+
+| Write | Discover target | Verify result |
+|---|---|---|
+| `manage_chase` record/escalate/snooze/wake | `get_sale_tasks` (task + `logId`) | `get_sale_tasks` chaseCount / priority / snoozedUntil |
+| `manage_chase` hold_lane (solicitor/enquiry) | `get_sale_tasks` milestoneCode | `get_automation_state` laneHolds |
+| `manage_chase` pause/resume (file/party/contact) | `get_automation_state` + `get_sale_contacts` | `get_automation_state` configured + effective |
+| `manage_task` assign/reassign | `get_sale_tasks.assignableTeammates` | `get_sale_tasks.tasks[].assignedTo` |
+| `manage_task` reopen | `get_sale_tasks` | `get_sale_tasks` status / completedAt |
+| `manage_enquiry` (all 5 ops) | `get_enquiries` | `get_enquiries` currentlyWith / counts / snoozedUntil / awaitingPackAt / history |
+| `send_enquiry_chase`, `send_email` | `preview_*` + `get_enquiries` | `get_sale_activity` (comm + delivery.state) + `get_enquiries` counts |
+| `manage_checkpoint` create/confirm/nudge/archive | `get_checkpoints.ref` | `get_checkpoints` confirmations / lastNudgedAt / (archive = removed) |
+
+### Verification
+
+- **Canonical parity** — reuses `listAssignableAgentsForAgency` + the same pause/hold flags + the
+  canonical global>agency>file precedence; no parallel business logic, no behavioural change to the
+  shipped reads (all additions are new fields).
+- **Tenant isolation** — `get_automation_state(B1)` returns null under agency-A scope (RLS); the
+  teammate pool exposes only the caller's agency (agency-B users invisible).
+- **Data minimisation** — teammate pool is `ref`+`name`+`role` only; no new column/table grants
+  (all reads use existing SELECT grants: PropertyTransaction, Agency, Contact, ReminderLog,
+  SolicitorChaseState, EnquiryTracker, User teammate columns, Checkpoint).
+- **Bounded + cost** — all reads are single-file (`WHERE transactionId = ref`) or the already-bounded
+  agency pool; no N+1, no new infra, no polling.
+- **Role** — teammate pool follows the canonical director/negotiator eligibility (demo + TSP-oversight
+  accounts excluded) exactly as the UI assign dropdown.
+
+`npm run mcp:canonical-verify` — ALL PASS (12 new Acceptance-A checks: GAP1 ×2, GAP2 ×5, GAP3 ×5).
+`mcp:corr-action-verify` + `mcp:persist-verify` — ALL PASS. `tsc` clean.
+
+### Files
+
+`lib/mcp/repo/canonical-detail.ts` (canonicalTasks extended + new canonicalAutomationState) ·
+`lib/mcp/repo/sale-reader.ts` (interface + both impls) · `lib/mcp/tools.ts` (get_automation_state
+registered; get_sale_tasks description) · `lib/mcp/repo/canonical-attention.ts` (checkpoint ref +
+lastNudgedAt) · `scripts/mcp-canonical-verify.ts` (Acceptance-A coverage).
+
+No new RLS. No pushes / deployments / staging-DB / production changes.
