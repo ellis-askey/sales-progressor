@@ -323,13 +323,14 @@ function HeroStatCell({
 // Mirrors the /dev/file-desktop prototype: seller + buyer sides, each with its
 // client(s) (name + phone) and the side's solicitor (firm + handler + number +
 // email). The email opens the in-app composer pre-addressed to the solicitor.
-function HeroContactRow({ name, roleType, sideTint, handler, phone, email, onEmail }: {
+function HeroContactRow({ name, roleType, sideTint, handler, phone, email, emailTitle, onEmail }: {
   name: string;
   roleType: string;
   sideTint: "vendor" | "purchaser";
   handler?: string | null;
   phone?: string | null;
   email?: string | null;
+  emailTitle?: string;
   onEmail?: () => void;
 }) {
   const digits = (phone ?? "").replace(/[^\d+]/g, "");
@@ -341,26 +342,36 @@ function HeroContactRow({ name, roleType, sideTint, handler, phone, email, onEma
         {handler && <span style={{ fontSize: 11.5, color: "var(--agent-text-muted)", lineHeight: 1.35 }}>{handler}</span>}
         {phone && <a href={`tel:${digits}`} style={{ fontSize: 12.5, color: "var(--agent-text-secondary)", textDecoration: "none", fontVariantNumeric: "tabular-nums", lineHeight: 1.45, width: "fit-content" }}>{phone}</a>}
         {email && onEmail && (
-          <button type="button" onClick={onEmail} style={{ textAlign: "left", background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.45, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{email}</button>
+          <button type="button" onClick={onEmail} title={emailTitle} style={{ textAlign: "left", background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.45, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{email}</button>
         )}
       </div>
     </div>
   );
 }
 
-function HeroSideGroup({ title, side, tint, onEmailSolicitor }: {
+function HeroSideGroup({ title, side, tint, onEmailSolicitor, onEmailClient }: {
   title: string;
   side: HeroSide;
   tint: "vendor" | "purchaser";
   onEmailSolicitor: (solicitor: NonNullable<HeroSolicitor>, clientNames: string[]) => void;
+  onEmailClient: (contactId: string) => void;
 }) {
   if (!side.clients.length && !side.solicitor) return null;
   const sol = side.solicitor;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <span className="agent-eyebrow" style={{ opacity: 0.85 }}>{title}</span>
-      {side.clients.map((c, i) => (
-        <HeroContactRow key={`c${i}`} name={c.name} roleType={tint} sideTint={tint} phone={c.phone} />
+      {side.clients.map((c) => (
+        <HeroContactRow
+          key={c.id}
+          name={c.name}
+          roleType={tint}
+          sideTint={tint}
+          phone={c.phone}
+          email={c.email}
+          emailTitle={c.email ? (c.optedOut ? "Client has opted out. Send manually with care." : "Email") : undefined}
+          onEmail={c.email ? () => onEmailClient(c.id) : undefined}
+        />
       ))}
       {sol && (
         <HeroContactRow
@@ -377,9 +388,10 @@ function HeroSideGroup({ title, side, tint, onEmailSolicitor }: {
   );
 }
 
-function HeroContactsRail({ data, onEmailSolicitor }: {
+function HeroContactsRail({ data, onEmailSolicitor, onEmailClient }: {
   data: HeroContactsResult;
   onEmailSolicitor: (solicitor: NonNullable<HeroSolicitor>, clientNames: string[]) => void;
+  onEmailClient: (contactId: string) => void;
 }) {
   if (!data) return null;
   const hasAny = data.seller.clients.length || data.buyer.clients.length || data.seller.solicitor || data.buyer.solicitor;
@@ -387,8 +399,8 @@ function HeroContactsRail({ data, onEmailSolicitor }: {
   return (
     <div style={{ flexGrow: 0, flexShrink: 0, flexBasis: 300, alignSelf: "stretch", borderLeft: "0.5px solid var(--agent-border-default)", padding: "18px 20px 20px", display: "flex", flexDirection: "column", gap: 16, position: "relative", zIndex: 1 }}>
       <span className="agent-eyebrow">Key contacts</span>
-      <HeroSideGroup title="Seller side" side={data.seller} tint="vendor" onEmailSolicitor={onEmailSolicitor} />
-      <HeroSideGroup title="Buyer side" side={data.buyer} tint="purchaser" onEmailSolicitor={onEmailSolicitor} />
+      <HeroSideGroup title="Seller side" side={data.seller} tint="vendor" onEmailSolicitor={onEmailSolicitor} onEmailClient={onEmailClient} />
+      <HeroSideGroup title="Buyer side" side={data.buyer} tint="purchaser" onEmailSolicitor={onEmailSolicitor} onEmailClient={onEmailClient} />
     </div>
   );
 }
@@ -485,6 +497,7 @@ export function PropertyHero({
     getFileHeroContactsAction(transactionId).then(setHeroContacts).catch(() => {});
   }, [heroWide, transactionId]);
   const [heroComposePrefill, setHeroComposePrefill] = useState<ComposePrefill | null>(null);
+  const [heroComposeToIds, setHeroComposeToIds] = useState<string[] | null>(null);
   // Every small screen (tablet + mobile, i.e. below the 768px desktop break)
   // now uses the kebab menu for the hero actions, so the 3-dot control is
   // present on tablet too and the standalone photo pills can hide below 768px.
@@ -975,11 +988,18 @@ export function PropertyHero({
                 subject: solicitorEmailSubject(address, clientNames),
                 bodyHtml: "",
               })}
+              onEmailClient={(contactId) => setHeroComposeToIds([contactId])}
             />
           )}
         </div>
-        {heroComposePrefill && (
-          <ComposeEmailModal open onClose={() => setHeroComposePrefill(null)} prefill={heroComposePrefill} />
+        {(heroComposePrefill || heroComposeToIds) && (
+          <ComposeEmailModal
+            open
+            onClose={() => { setHeroComposePrefill(null); setHeroComposeToIds(null); }}
+            initialTransactionId={heroComposeToIds ? transactionId : undefined}
+            initialToContactIds={heroComposeToIds}
+            prefill={heroComposePrefill}
+          />
         )}
 
         {/* Back link — floats over the photo corner. Glass pill so it
