@@ -40,6 +40,7 @@ import {
   type EmailAudience,
 } from "@/lib/services/chase-automation";
 import { updateInternalManualTask } from "@/lib/services/manual-tasks";
+import { listAssignableAgentsForAgency } from "@/lib/services/agency-team";
 import { touchLastActivity } from "@/lib/services/activity";
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
@@ -257,18 +258,33 @@ export function registerCanonicalChaseTools(server: McpServer, scope: AccessScop
         if (!a.assigneeUserId) return out(`${action} needs an assigneeUserId.`);
         const assigneeId = String(a.assigneeUserId);
         const { duplicate, result } = await executeIdempotentWrite(mcp, scope, actor.userId, { idempotencyKey, agencyId }, async (tx) => {
-          // Assignee ELIGIBILITY (requirement 4: not merely "the id exists"). The restricted
-          // role can read a User row ONLY via mcp_user_self or mcp_user_sender (a user who is the
-          // owner/progressor of an in-scope transaction) - so an invisible row means they are not
-          // a teammate working your files. Also require an ACTIVE account and a matching tenant.
-          const assignee = await tx.user.findFirst({
-            where: { id: assigneeId },
-            select: { id: true, deactivatedAt: true, agencyId: true, progressionBusinessId: true },
-          });
-          if (!assignee) throw new Error("that person isn't an eligible assignee in your scope (they must be an active teammate who already works files you can see)");
-          if (assignee.deactivatedAt) throw new Error("that teammate's account is deactivated");
-          if (scope.kind === "agency" && !(assignee.agencyId && scope.agencyIds.includes(assignee.agencyId))) throw new Error("that teammate is in a different agency");
-          if (scope.kind === "business" && assignee.progressionBusinessId !== scope.businessId) throw new Error("that teammate is in a different business");
+          // Assignee ELIGIBILITY (requirement 4: not merely "the id exists"), matching the ordinary
+          // application's canonical rule.
+          if (scope.kind === "agency") {
+            // Agency scope: the canonical assignable pool is listAssignableAgentsForAgency (same
+            // agency, director/negotiator, non-demo, non-@tsp). Reused verbatim on the scoped tx
+            // (visible via mcp_user_teammate), so an otherwise-eligible teammate is NOT excluded
+            // just because they do not currently work a file the actor can see. Plus an active-
+            // membership check (deactivated accounts can never be assigned work).
+            const pool = await listAssignableAgentsForAgency(scope.agencyIds[0], tx);
+            if (!pool.some((u) => u.id === assigneeId)) {
+              throw new Error("that person isn't an assignable member of your agency (an active director or negotiator in your agency)");
+            }
+            const row = await tx.user.findFirst({ where: { id: assigneeId }, select: { deactivatedAt: true } });
+            if (row?.deactivatedAt) throw new Error("that teammate's account is deactivated");
+          } else {
+            // Business / assigned (internal) scope: no same-agency roster policy applies, so keep the
+            // bounded visibility check - the assignee must be visible via mcp_user_sender (an
+            // owner/progressor of an in-scope file), active, and in the same tenant. No User-visibility
+            // widening for non-agency callers.
+            const assignee = await tx.user.findFirst({
+              where: { id: assigneeId },
+              select: { id: true, deactivatedAt: true, progressionBusinessId: true },
+            });
+            if (!assignee) throw new Error("that person isn't an eligible assignee in your scope (an active teammate who already works files you can see)");
+            if (assignee.deactivatedAt) throw new Error("that teammate's account is deactivated");
+            if (scope.kind === "business" && assignee.progressionBusinessId !== scope.businessId) throw new Error("that teammate is in a different business");
+          }
           return updateInternalManualTask(taskId, scope, actor.userId, { assignedToId: assigneeId }, tx);
         });
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_task", action, saleId: result?.transactionId ?? null, outcome: "completed", resultSummary: duplicate ? "idempotent replay" : `assigned to ${assigneeId}` }).catch(() => {});

@@ -5,6 +5,7 @@
 // / superadmin / viewer) are excluded.
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma, PrismaClient } from "@prisma/client";
 
 export type AssignableAgent = {
   id: string;
@@ -13,9 +14,15 @@ export type AssignableAgent = {
   role: "director" | "negotiator";
 };
 
-export async function listAssignableAgentsForAgency(agencyId: string): Promise<AssignableAgent[]> {
+// I-1B injectable db: the UI calls with the app singleton (unchanged); the MCP task-
+// assignment eligibility check passes its scoped restricted-role tx so the SAME canonical
+// pool rule runs under the mcp_user_teammate RLS policy (same-agency staff only).
+export async function listAssignableAgentsForAgency(
+  agencyId: string,
+  db: Prisma.TransactionClient | PrismaClient = prisma,
+): Promise<AssignableAgent[]> {
   if (!agencyId) return [];
-  const users = await prisma.user.findMany({
+  const users = await db.user.findMany({
     where: {
       agencyId,
       role: { in: ["director", "negotiator"] },

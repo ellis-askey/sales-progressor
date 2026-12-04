@@ -527,9 +527,10 @@ async function main(): Promise<void> {
     await admin.query(`INSERT INTO "ChaseTask"(id,"transactionId","reminderLogId",status,"dueDate","chaseCount","manualChaseCount","updatedAt") VALUES ('fic-ct-b1',$1,'fic-rl-b1','pending','2026-12-01',0,0,now()) ON CONFLICT (id) DO NOTHING`, [FIC.saleB1]);
     const a1Contact = (await admin.query(`SELECT id FROM "Contact" WHERE "propertyTransactionId"=$1 AND "roleType" IN ('vendor','purchaser') LIMIT 1`, [FIC.saleA1])).rows[0].id as string;
     const b1Contact = (await admin.query(`SELECT id FROM "Contact" WHERE "propertyTransactionId"=$1 AND "roleType" IN ('vendor','purchaser') LIMIT 1`, [FIC.saleB1])).rows[0]?.id as string | undefined;
-    // Make the agency-A director the agent owner of A1 so they are BOTH visible (mcp_user_sender)
-    // AND same-agency — the only shape that is an eligible assignee under an agency-scope caller.
-    await admin.query(`UPDATE "PropertyTransaction" SET "agentUserId"=$1 WHERE id=$2`, [FIC.userADirector, FIC.saleA1]);
+    // NOTE (point 1): userADirector is NOT the agent/assigned user on ANY agency-A file
+    // (A1.assignedUserId = userTspProgressor, agentUserId null). So assigning to them exercises the
+    // canonical-pool eligibility (same-agency director/negotiator) rather than the old "works a file
+    // I can see" proxy — the very teammate the old mcp_user_sender check would have wrongly excluded.
 
     // ── record (ChaseTask UPDATE + internal OutboundMessage INSERT; no send) ──
     const beforeCount = (await admin.query(`SELECT "chaseCount" c FROM "ChaseTask" WHERE id=$1`, [a1Chase.task])).rows[0].c as number;
@@ -610,6 +611,23 @@ async function main(): Promise<void> {
     const contactB1Upd = b1Contact ? await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`UPDATE "Contact" SET "emailsPausedAt"=now() WHERE id=${b1Contact}`) : 0;
     check("RLS: Contact UPDATE on a B1 contact writes NOTHING (DB-filtered)", contactB1Upd === 0);
 
+    // ── point 2: EFFECTIVE privileges are exactly the intended ops/columns (negative proofs) ──
+    // The hold_lane test above left an in-scope SolicitorChaseState on A1; DELETE must be refused
+    // (the FOR ALL policy does NOT grant DELETE — the table privilege is SELECT/INSERT/UPDATE only).
+    let scsDelRejected = "";
+    try { await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`DELETE FROM "SolicitorChaseState" WHERE "transactionId"=${FIC.saleA1}`); } catch (err) { scsDelRejected = (err as Error).message; }
+    const scsStillThere = (await admin.query(`SELECT count(*)::int n FROM "SolicitorChaseState" WHERE "transactionId"=$1`, [FIC.saleA1])).rows[0].n as number;
+    check("point-2: SolicitorChaseState DELETE REFUSED despite FOR ALL policy (no DELETE privilege), row intact", /permission denied|denied for/i.test(scsDelRejected) && scsStillThere >= 1);
+    // OutboundMessage is INSERT-only for MCP — UPDATE of an in-scope row is refused.
+    let omUpdRejected = "";
+    try { await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`UPDATE "OutboundMessage" SET content='tamper' WHERE "chaseTaskId"=${a1Chase.task}`); } catch (err) { omUpdRejected = (err as Error).message; }
+    check("point-2: OutboundMessage is INSERT-only (UPDATE refused)", /permission denied|denied for/i.test(omUpdRejected));
+    // Contact UPDATE is column-limited to emailsPausedAt (+ updatedAt) — a write to `name` is refused.
+    let contactNameRejected = "";
+    try { await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`UPDATE "Contact" SET name='tamper' WHERE id=${a1Contact}`); } catch (err) { contactNameRejected = (err as Error).message; }
+    const contactNameKept = (await admin.query(`SELECT name FROM "Contact" WHERE id=$1`, [a1Contact])).rows[0].name as string;
+    check("point-2: Contact UPDATE is column-limited (write to `name` refused, name unchanged)", /permission denied|denied for/i.test(contactNameRejected) && contactNameKept !== "tamper");
+
     // ── manage_task: reopen + assign (eligibility validated) ──
     const mt = (await admin.query(`SELECT id FROM "ManualTask" WHERE "transactionId"=$1 AND "isInternalSelfAssigned"=true LIMIT 1`, [FIC.saleA1])).rows[0]?.id as string | undefined;
     if (mt) {
@@ -617,10 +635,13 @@ async function main(): Promise<void> {
       const reopenRes = txt(await manageTask({ action: "reopen", taskId: mt }));
       const reopened = (await admin.query(`SELECT status s, "completedAt" c FROM "ManualTask" WHERE id=$1`, [mt])).rows[0];
       check("manage_task reopen: done -> open, completedAt cleared", reopened.s === "open" && reopened.c === null && /Reopened/.test(reopenRes));
-      // assign to the eligible director (visible via mcp_user_sender + same agency + active)
+      // assign to the eligible same-agency director who works NO visible file (point-1 canonical pool)
       const assignOk = txt(await manageTask({ action: "assign", taskId: mt, assigneeUserId: FIC.userADirector }));
       const assigned = (await admin.query(`SELECT "assignedToId" a FROM "ManualTask" WHERE id=$1`, [mt])).rows[0].a;
-      check("manage_task assign: eligible same-agency active teammate PERMITTED", assigned === FIC.userADirector && /Reassigned/.test(assignOk));
+      check("manage_task assign: eligible same-agency teammate NOT on any visible file is PERMITTED (canonical pool, point 1)", assigned === FIC.userADirector && /Reassigned/.test(assignOk));
+      // point-1 negative security: the teammate lookup never leaks ANOTHER agency's users.
+      const teammateLeak = await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "User" WHERE "agencyId" = ${FIC.agencyB}`);
+      check("point-1 security: mcp_user_teammate exposes ONLY the caller's agency (agency B users invisible)", teammateLeak[0].n === 0);
       // reassign to a DIFFERENT-agency user (B's director) → refused (eligibility, not mere existence)
       const assignBad = txt(await manageTask({ action: "reassign", taskId: mt, assigneeUserId: FIC.userBDirector }));
       const stillA = (await admin.query(`SELECT "assignedToId" a FROM "ManualTask" WHERE id=$1`, [mt])).rows[0].a;

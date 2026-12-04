@@ -386,7 +386,12 @@ GRANT SELECT ON "ProgressionBusiness" TO ${MCP_DB_ROLE};
 -- when building the agency's outbound "From". It is a sender-config address, NOT a
 -- credential; the sensitive columns (password / totpSecret / backup codes) remain
 -- un-granted and therefore unreadable even on the own row.
-GRANT SELECT (id, name, email, role, "agencyId", "progressionBusinessId", "progressionBusinessRole", "canViewAllFiles", "deactivatedAt", "sessionVersion", "preferredSenderEmail") ON "User" TO ${MCP_DB_ROLE};
+-- isDemo is granted (Phase 2 Batch 2A) so the canonical assignable-pool rule
+-- (listAssignableAgentsForAgency, which filters isDemo=false) can be REUSED verbatim on the
+-- restricted role for task-assignment eligibility — referencing it in a WHERE needs column SELECT.
+-- It is a non-sensitive showcase flag; the credential columns (password/totpSecret/backup codes)
+-- stay un-granted and unreadable.
+GRANT SELECT (id, name, email, role, "agencyId", "progressionBusinessId", "progressionBusinessRole", "canViewAllFiles", "deactivatedAt", "sessionVersion", "preferredSenderEmail", "isDemo") ON "User" TO ${MCP_DB_ROLE};
 ALTER TABLE "User" ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS mcp_user_self ON "User";
 CREATE POLICY mcp_user_self ON "User" FOR SELECT TO ${MCP_DB_ROLE}
@@ -408,6 +413,20 @@ USING (
     SELECT 1 FROM "PropertyTransaction" t
     WHERE t."agentUserId" = "User".id OR t."assignedUserId" = "User".id
   )
+);
+-- Teammate lookup (Phase 2 Batch 2A, point 1): the restricted role may read a User row for a
+-- member of the caller's OWN agency, so task assignment matches the ordinary application's
+-- canonical eligibility (listAssignableAgentsForAgency) instead of the narrower "works a file I
+-- can see" proxy. Strictly AGENCY-scope + the caller's own agency_ids — a business / assigned /
+-- internal caller does NOT widen through this policy, and another agency's users stay invisible.
+-- Only the already-granted non-credential columns are exposed (password/totpSecret/backup codes
+-- remain un-granted). This is the SAME agency roster a director already sees in Settings.
+DROP POLICY IF EXISTS mcp_user_teammate ON "User";
+CREATE POLICY mcp_user_teammate ON "User" FOR SELECT TO ${MCP_DB_ROLE}
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND current_setting('app.scope_kind', true) = 'agency'
+  AND "agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ','))
 );
 
 -- D4 (Connected Intelligence): the correspondence -> action attribution ledger. The

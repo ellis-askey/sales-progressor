@@ -108,3 +108,55 @@ After extraction, for EACH op verify (harness + reasoning):
 Commits: **(1)** canonical refactor (lib extraction + action delegation + manual-tasks assignee) —
 independently reviewable, UI-only behaviour unchanged; **(2)** MCP integration (manage_chase + manage_task
 tools, RLS grants, harness). File-scoped.
+
+## E. Post-acceptance resolutions (founder directives, 2026-12-04)
+
+**Point 1 — task-assignment eligibility now matches the ordinary application.** The first cut gated an
+assignee on `mcp_user_sender` (visible only if they already work a file the actor can see), which wrongly
+excluded an otherwise-eligible teammate. Fixed by reusing the canonical pool
+`listAssignableAgentsForAgency` (same agency, director/negotiator, non-demo, non-@tsp) verbatim on the
+restricted role, plus an active-membership (`deactivatedAt null`) check. Enabled by ONE minimal, scoped
+addition: the `mcp_user_teammate` RLS policy — SELECT on the caller's OWN agency's users, **agency scope
+only**, exposing only the already-granted non-credential columns (+ `isDemo`, needed by the pool filter).
+This is the same team roster a director already sees in Settings; it exposes no other agency's users, no
+credentials/auth data, and does not widen business/assigned (internal) callers, which keep the bounded
+`mcp_user_sender` check. Verified positive (a same-agency teammate on NO visible file is now assignable),
+negative (another agency's users stay invisible; cross-agency + deactivated assignees refused).
+
+**Point 2 — effective privileges confirmed by explicit negative tests.** A `FOR ALL` RLS *policy* does not
+grant DELETE: Postgres requires BOTH the table privilege AND the policy, and the GRANTs withhold DELETE.
+Proven on the restricted role: `SolicitorChaseState` DELETE is REFUSED (row intact) despite its FOR ALL
+policy; `OutboundMessage` is INSERT-only (UPDATE refused); `Contact` UPDATE is column-limited to
+`emailsPausedAt` (+ its `@updatedAt`) — a write to `name` is refused. (The pre-existing I-5b FOR ALL
+tables likewise have no DELETE grant.)
+
+**Point 3 — running-application regression is a MANDATORY Phase-2 acceptance gate** (recorded in
+[`41-phase2-plan.md`](41-phase2-plan.md) §8.5). `tsc` + delegation review do not independently establish
+functional parity. The ordinary UI surfaces to re-exercise at the phase-end staging deploy:
+- **Chase/reminders tab + work queue:** record a manual chase (↻ / drawer), snooze + wake a reminder,
+  escalate a chase (and verify the owner push + activity note), move a lane's next send (reschedule).
+- **Automation controls (file email-settings drawer):** pause/resume the file master, a party audience,
+  and a single contact — confirm each scope's exact blast radius + the pause-stamps/resume-leaves audit.
+- **To-do tab:** reopen a completed task; reassign a task to a teammate.
+Each must match the pre-refactor behaviour (writes the same columns, same revalidation, same post-commit
+effects). Gating for closure.
+
+## F. Point 4 — chase_now parity of the shipped send_email + chaseTaskId path (confirmed)
+
+`send_email` with a bound `chaseTaskId` records correspondence via the SAME canonical
+`createCommunicationRecord` the UI chase-send uses (through `ensureMcpCorrespondence`, claim-once). It
+therefore preserves **all** canonical chase-now outcomes, not merely "send + count++":
+- `applyChaseToTask` (origin manual): `chaseCount++`, `manualChaseCount++` (arms escalation),
+  `nextDueDate` rescheduled by the rule's working-day cadence, the escalation trio cleared, `lastChasedAt`.
+- The **first-chase portal echo** (`postChaseEcho`) — the client-portal mirror + push — fires on the first
+  chase of a step, exactly as the UI ↻/drawer send does.
+- Canonical correspondence recorded; `lastActivityAt` touched; delivery intercepted on staging (held);
+  durable `send_chase` audit; **idempotent exactly-once** (claim + approval single-use) so a retry never
+  double-sends or double-advances.
+
+**Intentional difference (documented):** `send_email + chaseTaskId` requires an EXISTING `chaseTaskId`
+(from `get_sale_tasks`). The UI `chaseNowFromLogAction` additionally *creates* a pending `ChaseTask` and
+wakes the log when none exists yet; the MCP path does not auto-create one. If a step has no chase task,
+the agent uses the normal reminder/milestone flow rather than a chase send. This is why Batch 2A adds no
+separate chase-send tool — a second send path would risk the double-send/double-advance requirement 3
+forbids; the proven class-C `send_email` IS chase-now-with-send.

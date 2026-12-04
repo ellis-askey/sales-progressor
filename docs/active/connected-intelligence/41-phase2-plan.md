@@ -313,8 +313,19 @@ Per family, per batch:
    side-effects exist and match; nothing cross-tenant mutated; the audit trail resolves; held sends left
    no delivered artifact.
 4. **Delivery-honesty + no-collateral-mutation** checks.
+5. **Running-application regression (MANDATORY — founder directive 2026-12-04).** For every canonical
+   service extracted into an injectable shape (Batch 2A: chase record/snooze/wake/escalate, hold_lane,
+   pause/resume file·party·contact, task assign/reopen; and the equivalent enquiry extractions in 2B),
+   the ORDINARY APPLICATION path must be exercised on a running app + DB and confirmed to behave exactly
+   as before the extraction — the server action still authenticates, scope-guards, writes the identical
+   columns, revalidates, and fires its post-commit effects. **`tsc` + delegation review do NOT
+   independently establish functional parity** and are explicitly insufficient on their own. This runs at
+   the single phase-end staging deployment (the only point a running app + DB exists in our cadence),
+   alongside the native acceptance, and is a gating item for phase closure. The affected UI surfaces to
+   re-exercise are listed per batch in [`42-phase2-batch2a-baseline.md`](42-phase2-batch2a-baseline.md) §D.
 
-One staging deployment at phase end, then the acceptance exercise + DB verification, then formal closure.
+One staging deployment at phase end, then the acceptance exercise + DB verification + the mandatory
+running-application regression, then formal closure.
 
 ---
 
