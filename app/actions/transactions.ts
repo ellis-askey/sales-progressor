@@ -35,7 +35,7 @@ import { sendCompletionSurveys } from "@/lib/services/survey";
 import { cascadeChainWithdrawal, cascadeChainBuyerFound } from "@/lib/chain/withdrawal";
 import { splitChainAtBoundary } from "@/lib/chain/split";
 import { fireChainCascadeNotifications } from "@/lib/email/chainNotifications";
-import { DIRECT_PREREQUISITES } from "@/lib/milestone-prerequisites";
+import { DIRECT_PREREQUISITES, RETIRED_ENQUIRY_CODES } from "@/lib/milestone-prerequisites";
 import { computeAutoNrCodes, PURCHASE_TYPE_NR_CODES, FREEHOLD_NR_CODES } from "@/lib/milestone-auto-nr";
 import { pushFileAssigned } from "@/lib/agent/push-events";
 import { normaliseAddressString } from "@/lib/utils/address";
@@ -4316,7 +4316,12 @@ export async function relistTransactionImpl(
     const now = new Date();
     await ptx.milestoneCompletion.createMany({
       data: allDefs
-        .filter((d) => d.side === "purchaser")
+        // Exclude the retired intermediate enquiry milestones (PM15-19 / VM11-15) on relist, exactly
+        // as the canonical initializeMilestoneCompletions does — the enquiries tracker owns everything
+        // between raised/received and satisfied, so a relisted file must NOT re-create these inert
+        // codes (they are superseded; recreating them is the "retired milestone recreated on init"
+        // defect). Vendor-side retired rows are preserved untouched (not in this purchaser createMany).
+        .filter((d) => d.side === "purchaser" && !RETIRED_ENQUIRY_CODES.has(d.code))
         .map((def) => {
           const isNr = autoNrCodes.has(def.code);
           const isAvail = initialAvailable.has(def.code);
