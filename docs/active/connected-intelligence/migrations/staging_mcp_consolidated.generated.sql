@@ -826,3 +826,62 @@ WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (
 ));
 GRANT INSERT ON "CheckpointConfirmation" TO tsp_mcp;
 
+-- -- Solicitor discovery (Acceptance B, Part 1) - TRANSACTION-DERIVED, READ-ONLY ----------
+-- A SolicitorFirm / SolicitorContact row is readable ONLY when an IN-SCOPE, non-demo
+-- PropertyTransaction references it as either side's firm/contact. This exposes the firm
+-- name + handler name/business-email/phone/role for the sale's ACTUAL solicitors (the same
+-- records the canonical chase-recipient resolver uses) WITHOUT any directory browsing (no
+-- row is visible unless attached to one of the caller's own sales), WITHOUT write access,
+-- and WITHOUT cross-tenant leakage (the EXISTS inlines the SAME scope predicate the base
+-- PropertyTransaction policy applies). Column-minimised SELECT grants only.
+ALTER TABLE "SolicitorFirm" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_solicitorfirm_read ON "SolicitorFirm";
+CREATE POLICY mcp_solicitorfirm_read ON "SolicitorFirm" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (
+    SELECT 1 FROM "PropertyTransaction" pt
+    WHERE (pt."vendorSolicitorFirmId" = "SolicitorFirm".id OR pt."purchaserSolicitorFirmId" = "SolicitorFirm".id)
+      AND pt."isDemo" = false
+      AND (
+           (current_setting('app.scope_kind', true) = 'agency'   AND pt."agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ',')))
+        OR (current_setting('app.scope_kind', true) = 'assigned' AND pt."assignedUserId" = current_setting('app.user_id', true))
+        OR (current_setting('app.scope_kind', true) = 'business' AND pt."progressionBusinessId" = current_setting('app.business_id', true))
+      )
+  )
+);
+GRANT SELECT (id, name, "isDemo") ON "SolicitorFirm" TO tsp_mcp;
+
+ALTER TABLE "SolicitorContact" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_solicitorcontact_read ON "SolicitorContact";
+CREATE POLICY mcp_solicitorcontact_read ON "SolicitorContact" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (
+    SELECT 1 FROM "PropertyTransaction" pt
+    WHERE (pt."vendorSolicitorContactId" = "SolicitorContact".id OR pt."purchaserSolicitorContactId" = "SolicitorContact".id)
+      AND pt."isDemo" = false
+      AND (
+           (current_setting('app.scope_kind', true) = 'agency'   AND pt."agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ',')))
+        OR (current_setting('app.scope_kind', true) = 'assigned' AND pt."assignedUserId" = current_setting('app.user_id', true))
+        OR (current_setting('app.scope_kind', true) = 'business' AND pt."progressionBusinessId" = current_setting('app.business_id', true))
+      )
+  )
+);
+-- Handler fields the chase actually uses: name, business email, phone, assistant CC, role. No image.
+GRANT SELECT (id, "firmId", name, phone, email, "secondaryEmail", role, "isDemo") ON "SolicitorContact" TO tsp_mcp;
+
+-- Agency-specific handler override (the canonical resolveSolicitorContactForAgency precedence):
+-- an agency sees ONLY its own override rows (never another agency's handler variations).
+ALTER TABLE "SolicitorContactAgencyOverride" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_solcontactoverride_read ON "SolicitorContactAgencyOverride";
+CREATE POLICY mcp_solcontactoverride_read ON "SolicitorContactAgencyOverride" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND current_setting('app.scope_kind', true) = 'agency'
+  AND "agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ','))
+);
+-- Full-table SELECT: this table holds ONLY an agency's own handler-override fields (no
+-- credentials); the RLS above already restricts it to the caller's own agency rows.
+GRANT SELECT ON "SolicitorContactAgencyOverride" TO tsp_mcp;
+

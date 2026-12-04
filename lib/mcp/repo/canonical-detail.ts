@@ -424,25 +424,54 @@ export async function canonicalContacts(mcp: McpPrisma, scope: AccessScope, ref:
     const t = await readTx(tx, ref);
     if (!t) return null;
     const contacts = await tx.contact.findMany({ where: { propertyTransactionId: ref }, select: { id: true, name: true, roleType: true, email: true, phone: true, isPrincipal: true } });
-    // Solicitor firms live on PropertyTransaction FKs (vendor/purchaserSolicitorFirmId + …ContactId),
-    // NOT in Contact — so they were invisible here even though the chase recipient resolver finds them.
-    // Surface PRESENCE from the FK ids (PropertyTransaction is already SELECT-granted) so the assistant
-    // knows a solicitor is on file and the chase/hold lane is reachable. The firm NAME + email are
-    // deliberately NOT exposed: that would need a new SolicitorFirm/SolicitorContact SELECT grant
-    // (broader permissions), which is out of scope here — see doc 43 (proposed, separate decision).
+    // Solicitor firms/handlers live on PropertyTransaction FKs (vendor/purchaser Firm + Contact),
+    // NOT in Contact. Part 1 (authorised): read them through the new TRANSACTION-DERIVED RLS grants
+    // (SolicitorFirm / SolicitorContact / SolicitorContactAgencyOverride — a row is only visible when
+    // attached to THIS in-scope sale; no directory browsing, read-only). We apply the SAME
+    // agency-override precedence the canonical chase uses (resolveSolicitorContactForAgency: the
+    // agency's own override wins over the shared handler value), so the disclosed handler matches the
+    // EFFECTIVE recipient the communication services would use. Minimised to firm name + handler
+    // name/business-email/phone/role/assistant-CC + represented party (no image, no ids beyond ref).
     const sol = await tx.propertyTransaction.findUnique({
       where: { id: ref },
-      select: { vendorSolicitorFirmId: true, vendorSolicitorContactId: true, purchaserSolicitorFirmId: true, purchaserSolicitorContactId: true },
+      select: {
+        vendorSolicitorFirm: { select: { name: true } },
+        vendorSolicitorContact: { select: { id: true, name: true, phone: true, email: true, secondaryEmail: true, role: true } },
+        purchaserSolicitorFirm: { select: { name: true } },
+        purchaserSolicitorContact: { select: { id: true, name: true, phone: true, email: true, secondaryEmail: true, role: true } },
+      },
     });
+    const solContactIds = [sol?.vendorSolicitorContact?.id, sol?.purchaserSolicitorContact?.id].filter((x): x is string => !!x);
+    const overrides = solContactIds.length && t.agencyId
+      ? await tx.solicitorContactAgencyOverride.findMany({ where: { agencyId: t.agencyId, solicitorContactId: { in: solContactIds } }, select: { solicitorContactId: true, name: true, phone: true, email: true, secondaryEmail: true } })
+      : [];
+    const ovBy = new Map(overrides.map((o) => [o.solicitorContactId, o]));
+    type SolContact = { id: string; name: string; phone: string | null; email: string | null; secondaryEmail: string | null; role: string | null };
+    const handlerFor = (party: "vendor" | "purchaser", firm: { name: string } | null | undefined, c: SolContact | null | undefined) => {
+      if (!firm && !c) return null;
+      const ov = c ? ovBy.get(c.id) : undefined;
+      return {
+        representedParty: party,
+        firm: firm?.name ?? null,
+        handler: c ? {
+          name: ov?.name ?? c.name,
+          email: ov?.email ?? c.email ?? null, // the EFFECTIVE business email the chase would use
+          phone: ov?.phone ?? c.phone ?? null,
+          role: c.role ?? null,
+          assistantCc: ov?.secondaryEmail ?? c.secondaryEmail ?? null,
+        } : null,
+      };
+    };
+    const solicitors = [
+      handlerFor("vendor", sol?.vendorSolicitorFirm, sol?.vendorSolicitorContact),
+      handlerFor("purchaser", sol?.purchaserSolicitorFirm, sol?.purchaserSolicitorContact),
+    ].filter((x): x is NonNullable<typeof x> => x !== null);
     return {
       count: contacts.length,
       // Minimised (P-E): booleans for presence, NOT raw email/phone.
       contacts: contacts.map((c) => ({ ref: c.id, kind: c.roleType, name: c.name, isPrincipal: c.isPrincipal, hasEmail: !!c.email, hasPhone: !!c.phone })),
-      solicitorsOnFile: {
-        vendor: { onRecord: !!sol?.vendorSolicitorFirmId, contactLinked: !!sol?.vendorSolicitorContactId },
-        purchaser: { onRecord: !!sol?.purchaserSolicitorFirmId, contactLinked: !!sol?.purchaserSolicitorContactId },
-      },
-      coverage: "Contact rows (vendor/purchaser/broker/other principals), minimised. solicitorsOnFile reports whether each side's solicitor FIRM + chase CONTACT are on record (presence only) — the firm name/email are not exposed here (that needs a separate SolicitorFirm grant); use the enquiry-chase preview to see the effective solicitor recipient.",
+      solicitors,
+      coverage: "Contact principals (vendor/purchaser/broker/other) minimised to presence booleans. solicitors lists each side's firm + handler (name, effective business email/phone, role, assistant CC) with the agency's own override applied — matching the effective recipient the canonical chase uses; only solicitors attached to THIS sale are visible (no directory browsing).",
     };
   });
 }
