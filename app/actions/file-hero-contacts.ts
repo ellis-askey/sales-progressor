@@ -10,7 +10,7 @@ import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope
 import { prisma } from "@/lib/prisma";
 
 export type HeroClient = { name: string; phone: string | null };
-export type HeroSolicitor = { firm: string; handler: string | null; phone: string | null; email: string | null } | null;
+export type HeroSolicitor = { firm: string; handler: string | null; phone: string | null; email: string | null; secondaryEmail: string | null } | null;
 export type HeroSide = { clients: HeroClient[]; solicitor: HeroSolicitor };
 export type HeroContactsResult = { seller: HeroSide; buyer: HeroSide } | null;
 
@@ -22,9 +22,9 @@ export async function getFileHeroContactsAction(transactionId: string): Promise<
     select: {
       contacts: { select: { name: true, phone: true, roleType: true } },
       vendorSolicitorFirm: { select: { name: true } },
-      vendorSolicitorContact: { select: { name: true, phone: true, email: true } },
+      vendorSolicitorContact: { select: { name: true, phone: true, email: true, secondaryEmail: true } },
       purchaserSolicitorFirm: { select: { name: true } },
-      purchaserSolicitorContact: { select: { name: true, phone: true, email: true } },
+      purchaserSolicitorContact: { select: { name: true, phone: true, email: true, secondaryEmail: true } },
     },
   });
   if (!tx) return null;
@@ -33,10 +33,10 @@ export async function getFileHeroContactsAction(transactionId: string): Promise<
     tx.contacts.filter((c) => c.roleType === role).map((c) => ({ name: c.name, phone: c.phone }));
   const solicitor = (
     firm: { name: string } | null,
-    contact: { name: string; phone: string | null; email: string | null } | null,
+    contact: { name: string; phone: string | null; email: string | null; secondaryEmail: string | null } | null,
   ): HeroSolicitor =>
     firm || contact
-      ? { firm: firm?.name ?? "", handler: contact?.name ?? null, phone: contact?.phone ?? null, email: contact?.email ?? null }
+      ? { firm: firm?.name ?? "", handler: contact?.name ?? null, phone: contact?.phone ?? null, email: contact?.email ?? null, secondaryEmail: contact?.secondaryEmail ?? null }
       : null;
 
   return {

@@ -13,6 +13,7 @@ import { CommsButton } from "@/components/ui/CommsButton";
 import { ContactAvatar } from "@/components/ui/Avatar";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { ComposeEmailModal, type ComposePrefill } from "@/components/compose/ComposeEmailModal";
+import { solicitorEmailSubject } from "@/lib/solicitors/email-subject";
 
 type SolicitorIntel = {
   totalFiles: number;
@@ -76,15 +77,6 @@ function toSelection(info: SolicitorInfo): SolicitorSelection | null {
     email: info.contact?.email ?? null,
     secondaryEmail: info.contact?.secondaryEmail ?? null,
   };
-}
-
-function solicitorEmailSubject(address: string, clientNames: string[]): string {
-  if (clientNames.length === 0) return `Sale of ${address} - Sale Progression`;
-  const joined =
-    clientNames.length === 1
-      ? clientNames[0]
-      : clientNames.slice(0, -1).join(", ") + " & " + clientNames[clientNames.length - 1];
-  return `Sale of ${address} - Clients: ${joined}`;
 }
 
 const RATING_LABEL: Record<string, string> = {

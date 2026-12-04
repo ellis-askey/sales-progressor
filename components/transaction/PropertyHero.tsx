@@ -33,7 +33,8 @@ import { formatDate } from "@/lib/utils";
 import { GlassCard } from "@/components/glass/GlassCard";
 import { UserAvatar, ContactAvatar } from "@/components/ui/Avatar";
 import { ComposeEmailModal, type ComposePrefill } from "@/components/compose/ComposeEmailModal";
-import { getFileHeroContactsAction, type HeroContactsResult, type HeroSide } from "@/app/actions/file-hero-contacts";
+import { getFileHeroContactsAction, type HeroContactsResult, type HeroSide, type HeroSolicitor } from "@/app/actions/file-hero-contacts";
+import { solicitorEmailSubject } from "@/lib/solicitors/email-subject";
 
 type Props = {
   address: string;
@@ -351,7 +352,7 @@ function HeroSideGroup({ title, side, tint, onEmailSolicitor }: {
   title: string;
   side: HeroSide;
   tint: "vendor" | "purchaser";
-  onEmailSolicitor: (email: string, name: string) => void;
+  onEmailSolicitor: (solicitor: NonNullable<HeroSolicitor>, clientNames: string[]) => void;
 }) {
   if (!side.clients.length && !side.solicitor) return null;
   const sol = side.solicitor;
@@ -369,7 +370,7 @@ function HeroSideGroup({ title, side, tint, onEmailSolicitor }: {
           handler={sol.handler}
           phone={sol.phone}
           email={sol.email}
-          onEmail={sol.email ? () => onEmailSolicitor(sol.email!, sol.handler || sol.firm || "") : undefined}
+          onEmail={sol.email ? () => onEmailSolicitor(sol, side.clients.map((c) => c.name)) : undefined}
         />
       )}
     </div>
@@ -378,7 +379,7 @@ function HeroSideGroup({ title, side, tint, onEmailSolicitor }: {
 
 function HeroContactsRail({ data, onEmailSolicitor }: {
   data: HeroContactsResult;
-  onEmailSolicitor: (email: string, name: string) => void;
+  onEmailSolicitor: (solicitor: NonNullable<HeroSolicitor>, clientNames: string[]) => void;
 }) {
   if (!data) return null;
   const hasAny = data.seller.clients.length || data.buyer.clients.length || data.seller.solicitor || data.buyer.solicitor;
@@ -967,7 +968,13 @@ export function PropertyHero({
           {transactionId && heroWide && (
             <HeroContactsRail
               data={heroContacts}
-              onEmailSolicitor={(email, name) => setHeroComposePrefill({ transactionId, to: [{ email, name: name || undefined }], subject: line1, bodyHtml: "" })}
+              onEmailSolicitor={(sol, clientNames) => setHeroComposePrefill({
+                transactionId,
+                to: [{ email: sol.email ?? "", name: sol.handler || sol.firm || undefined }],
+                cc: sol.secondaryEmail ? [{ email: sol.secondaryEmail }] : undefined,
+                subject: solicitorEmailSubject(address, clientNames),
+                bodyHtml: "",
+              })}
             />
           )}
         </div>
