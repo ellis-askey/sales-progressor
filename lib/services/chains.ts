@@ -1087,7 +1087,7 @@ export async function getChainV2(
           // gate as the intel). Was previously dropped here, so a tag saved on a
           // stub persisted but never came back — surfaced + survives a later claim
           // (the tags live on the ChainLink, which the claim flow keeps).
-          nodeTags: intelVisible ? nodeTags : [],
+          nodeTags: (intelVisible || canEditIntel) ? nodeTags : [],
           canEditIntel,
           canEditStub,
           hasShareLink,
@@ -1168,7 +1168,7 @@ export async function getChainV2(
         predictedExchangeDate: canSeeOwn ? prediction.predictedExchangeDate : null,
         isEarlyEstimate: canSeeOwn ? prediction.isEarlyEstimate : false,
         stuckMilestoneLabel,
-        nodeTags: intelVisible ? nodeTags : [],
+        nodeTags: (intelVisible || canEditIntel) ? nodeTags : [],
         intel,
         entries,
         steps,
