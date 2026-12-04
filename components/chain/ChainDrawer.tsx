@@ -1007,7 +1007,9 @@ export function ChainView({
       partyName: l.stubAgentName ?? null,
       contactPhone: l.stubAgentPhone ?? null,
       contactEmail: l.stubAgentEmail ?? null,
+      entries: l.entries ?? [],
       onSaveSearch: (l.canEditIntel ?? false) ? (input) => handleSaveSearch(l.id, input) : undefined,
+      onAddNote: (l.canEditIntel ?? false) ? (body: string) => handleAddEntry(l.id, body) : undefined,
       onConvert: canEdit && onOpenAddNode && chain ? () => onOpenAddNode("above", chain.id, l) : undefined,
     };
   });
@@ -1029,6 +1031,7 @@ export function ChainView({
     // Grow a column upward — add a sale at the top of this link's own ladder
     // (spine or a branch), via the aboveOfLinkId add path.
     onColumnAdd: (id) => { if (onOpenAddNode && chain) onOpenAddNode("above", chain.id, undefined, undefined, id); },
+    onColumnAddPlaceholder: canManageChain ? (id) => { void handleAddPlaceholder({ aboveOfLinkId: id }); } : undefined,
     onInsert: (id, placement) => { if (onOpenAddNode && chain) onOpenAddNode("above", chain.id, undefined, undefined, undefined, { anchorLinkId: id, placement }); },
     onMoveUp: (id) => { void handleMove(id, "up"); },
     onMoveDown: (id) => { void handleMove(id, "down"); },
@@ -1063,6 +1066,7 @@ export function ChainView({
       onInvite={(id) => { void handleResendInvite(id); }}
       onAddBelow={onOpenAddNode && chain ? () => onOpenAddNode("below", chain.id) : undefined}
       onAddPlaceholder={chain && canManageChain ? () => { void handleAddPlaceholder({ direction: "below" }); } : undefined}
+      chainComplete={chain?.complete ?? false}
       busyInviteId={sendingInvites}
       actions={mapPanelActions}
     />
