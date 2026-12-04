@@ -15,7 +15,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
-import { solicitorCcForAgency } from "@/lib/services/solicitor-cc";
+import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { greetingFirstName } from "@/lib/contacts/displayName";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { isExchangeDayActive } from "@/lib/services/exchange-day";
@@ -127,23 +127,27 @@ export async function sendDueExchangeDayEmails(now: Date = new Date()): Promise<
       touchedFile = true;
 
       for (const sol of recipients) {
+        // The sale agency's own variation of this handler (name/email/CC) if set.
+        const eff = await resolveSolicitorContactForAgency(sol, tx.agencyId);
+        const toEmail = eff?.email ?? sol.email;
+        const greetName = eff?.name ?? sol.name;
         const { subject, text, html } = buildExchangeDaySolicitorEmail(s.slot, {
-          firstName: firstName(sol.name), address: tx.propertyAddress, addressShort, completionDate, senderName, agencyName,
+          firstName: firstName(greetName), address: tx.propertyAddress, addressShort, completionDate, senderName, agencyName,
         });
         try {
-          await sendEmail({ to: sol.email, cc: await solicitorCcForAgency(sol, tx.agencyId), from, replyTo, subject, text, html, emailType: "EXCHANGE_DAY" });
+          await sendEmail({ to: toEmail, cc: eff?.secondaryEmail ? [eff.secondaryEmail] : undefined, from, replyTo, subject, text, html, emailType: "EXCHANGE_DAY" });
           emails++;
           await prisma.outboundMessage.create({
             data: {
               transactionId: tx.id, type: "outbound", channel: "email", method: "email",
               purpose: "chase", status: "sent", isAutomated: true,
-              recipientName: sol.name, recipientEmail: sol.email, subject, content: text,
+              recipientName: greetName, recipientEmail: toEmail, subject, content: text,
               sentEmailHtml: html, sentFromEmail: from,
               contactIds: [], createdById, createdByRole: "director",
             },
           }).catch(() => {});
         } catch (err) {
-          console.error(`[exchange-day] send failed tx=${tx.id} slot=${s.slot} to=${sol.email}:`, err);
+          console.error(`[exchange-day] send failed tx=${tx.id} slot=${s.slot} to=${toEmail}:`, err);
         }
       }
     }

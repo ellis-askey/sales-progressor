@@ -10,6 +10,7 @@ import { logEnquiryMovement, setEnquirySnoozeUntil } from "@/lib/enquiries/track
 import { markChaseResponded, recipientForSide } from "@/lib/enquiries/chase-log";
 import { checkSolicitorConfirmLimit } from "@/lib/ratelimit";
 import { validateHandlerContact } from "@/lib/utils";
+import { clearAgencyHandlerDetailOverrides } from "@/lib/services/solicitor-cc";
 import { maybeSendReadyToExchangeEmail } from "@/lib/email/ready-to-exchange";
 import {
   sendAdminMilestoneNotificationToPortal,
@@ -332,6 +333,11 @@ export async function solicitorUpdateMyDetailsAction(
       secondaryEmail: input.secondaryEmail.trim() || null,
     },
   });
+  // The solicitor has just set their own details — their value is gospel, so
+  // clear any per-agency name/phone/email variations for this handler (every
+  // agency falls back to the fresh shared value). The CC override is left as-is
+  // (it has its own gospel precedence).
+  await clearAgencyHandlerDetailOverrides(contactId);
   return { ok: true };
 }
 

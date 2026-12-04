@@ -1986,19 +1986,34 @@ model SolicitorContact {
   agencyCcOverrides        SolicitorContactAgencyOverride[]
 }
 
-// Per-agency override of a shared solicitor handler's assistant/CC email.
+// Per-agency override of a shared solicitor handler's details.
 //
-// secondaryEmail on SolicitorContact is the SOLICITOR's own value (set in their
-// own portal) and is GOSPEL: when present it is used for every agency and cannot
-// be overridden. This table holds an AGENCY's own fallback CC, used ONLY when the
-// solicitor has not set one. Precedence + resolution live in
-// lib/services/solicitor-cc.ts. Keyed per (agency, handler) so one agency's value
-// never affects another's — closing the shared-directory cross-agency issue.
+// A SolicitorContact is a SHARED directory row. An agency often needs to correct
+// a handler's name / phone / email (or add an assistant CC) for its own files
+// WITHOUT changing the shared row for every other agency. This table holds that
+// agency's own variation, private to it and never seen by another agency.
+//
+// Precedence (resolution in lib/services/solicitor-cc.ts):
+//   · secondaryEmail (assistant CC) — the solicitor's own SolicitorContact value
+//     is GOSPEL; this override is only a fallback when they haven't set one.
+//   · name / phone / email — the agency's override wins for that agency's files;
+//     when the SOLICITOR next saves their own details in their portal, these
+//     override columns are CLEARED (restoring the solicitor's value as gospel),
+//     so an agency can fix stale/missing info but can't permanently overrule a
+//     solicitor who is actively maintaining their record.
+// Keyed per (agency, handler); the owning agency is the SALE's agency, so a
+// progression business editing on an agency's behalf writes that agency's row.
 model SolicitorContactAgencyOverride {
   id                 String   @id @default(cuid())
   agencyId           String
   solicitorContactId String
+  // Assistant/CC email override (the original use — "Fix 1", 2026-09-13).
   secondaryEmail     String?
+  // Per-agency variation of the handler's own details. Null = fall back to the
+  // shared SolicitorContact value.
+  name               String?
+  phone              String?
+  email              String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

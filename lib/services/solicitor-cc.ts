@@ -111,3 +111,173 @@ export async function setAgencySolicitorCc(
   });
   return value;
 }
+
+// ── Full per-agency handler override (name / phone / email) ──────────────────
+// Extends the CC override above to the handler's own details. A SolicitorContact
+// is a SHARED row; this lets an agency keep its OWN variation of a handler's
+// name / phone / email for its files, private to it, without changing the shared
+// row for everyone else. The agency's value wins where set, else the shared
+// value. When the SOLICITOR next saves their own details in their portal the
+// overrides are CLEARED (see clearAgencyHandlerDetailOverrides), so the solicitor
+// stays gospel. Always resolve against the SALE's agencyId (the owning agency),
+// so a progression business editing on an agency's behalf writes that agency's
+// row — same ownership rule as the CC override and the send paths.
+
+// phone is optional so send paths (which select only id/name/email/secondaryEmail)
+// can resolve too — they don't need phone, and a missing phone reads as null.
+export type HandlerDetailInput = { id: string; name: string; phone?: string | null; email: string | null; secondaryEmail: string | null };
+export type ResolvedSolicitorContact = { id: string; name: string; phone: string | null; email: string | null; secondaryEmail: string | null };
+
+function trimOrNull(v: string | null | undefined): string | null {
+  const s = v?.trim();
+  return s ? s : null;
+}
+// Forward-compatible: the name/phone/email columns land on deploy, so tolerate a
+// missing table (P2021) or column (P2022) by degrading to the shared values —
+// identical to today's behaviour — rather than throwing on a live read path.
+function isMissingColumn(err: unknown): boolean {
+  const code = (err as { code?: string })?.code;
+  return code === "P2021" || code === "P2022";
+}
+
+/**
+ * Resolve a handler's EFFECTIVE details for an agency's files: the agency's own
+ * variation (name/phone/email) where set, else the shared SolicitorContact value.
+ * secondaryEmail follows the CC precedence (solicitor gospel → agency → none).
+ * Call with the SALE's agencyId.
+ */
+export async function resolveSolicitorContactForAgency(
+  handler: HandlerDetailInput | null | undefined,
+  agencyId: string | null | undefined,
+): Promise<ResolvedSolicitorContact | null> {
+  if (!handler) return null;
+  const secondaryEmail = await resolveSolicitorCc(handler, agencyId);
+  const base: ResolvedSolicitorContact = { id: handler.id, name: handler.name, phone: trimOrNull(handler.phone), email: trimOrNull(handler.email), secondaryEmail };
+  if (!agencyId) return base;
+  try {
+    const o = await prisma.solicitorContactAgencyOverride.findUnique({
+      where: { agencyId_solicitorContactId: { agencyId, solicitorContactId: handler.id } },
+      select: { name: true, phone: true, email: true },
+    });
+    if (!o) return base;
+    return {
+      id: handler.id,
+      name: trimOrNull(o.name) ?? handler.name,
+      phone: trimOrNull(o.phone) ?? trimOrNull(handler.phone),
+      email: trimOrNull(o.email) ?? trimOrNull(handler.email),
+      secondaryEmail,
+    };
+  } catch (err) {
+    if (isMissingColumn(err)) return base;
+    throw err;
+  }
+}
+
+/**
+ * Batch form for lists (directory / partner pages): one override query for all
+ * handlers, merged in memory. Returns a map keyed by handler id.
+ */
+export async function resolveSolicitorContactsForAgency(
+  handlers: HandlerDetailInput[],
+  agencyId: string | null | undefined,
+): Promise<Map<string, ResolvedSolicitorContact>> {
+  const out = new Map<string, ResolvedSolicitorContact>();
+  let overrides = new Map<string, { name: string | null; phone: string | null; email: string | null; secondaryEmail: string | null }>();
+  if (agencyId && handlers.length) {
+    try {
+      const rows = await prisma.solicitorContactAgencyOverride.findMany({
+        where: { agencyId, solicitorContactId: { in: handlers.map((h) => h.id) } },
+        select: { solicitorContactId: true, name: true, phone: true, email: true, secondaryEmail: true },
+      });
+      overrides = new Map(rows.map((r) => [r.solicitorContactId, r]));
+    } catch (err) {
+      if (!isMissingColumn(err)) throw err;
+    }
+  }
+  for (const h of handlers) {
+    const o = overrides.get(h.id);
+    // CC gospel: the solicitor's own secondaryEmail wins; else this agency's override.
+    const cc = clean(h.secondaryEmail) ?? clean(o?.secondaryEmail);
+    out.set(h.id, {
+      id: h.id,
+      name: trimOrNull(o?.name) ?? h.name,
+      phone: trimOrNull(o?.phone) ?? trimOrNull(h.phone),
+      email: trimOrNull(o?.email) ?? trimOrNull(h.email),
+      secondaryEmail: cc,
+    });
+  }
+  return out;
+}
+
+/**
+ * Set (or clear) an agency's own name/phone/email variation for a handler.
+ * An undefined field is left untouched; a blank/empty one clears that override
+ * (falls back to the shared value). Does NOT touch the shared SolicitorContact.
+ * `agencyId` must be the SALE's agency (derived by the caller).
+ */
+export async function setAgencyHandlerDetails(
+  handlerId: string,
+  agencyId: string,
+  fields: { name?: string | null; phone?: string | null; email?: string | null },
+): Promise<void> {
+  const data: { name?: string | null; phone?: string | null; email?: string | null } = {};
+  if (fields.name !== undefined) data.name = trimOrNull(fields.name);
+  if (fields.phone !== undefined) data.phone = trimOrNull(fields.phone);
+  if (fields.email !== undefined) data.email = clean(fields.email);
+  await prisma.solicitorContactAgencyOverride.upsert({
+    where: { agencyId_solicitorContactId: { agencyId, solicitorContactId: handlerId } },
+    create: { agencyId, solicitorContactId: handlerId, ...data },
+    update: data,
+  });
+}
+
+/**
+ * Clear EVERY agency's name/phone/email override for a handler — called when the
+ * solicitor saves their own details in their portal, so their fresh value becomes
+ * gospel again for all agencies. secondaryEmail (CC) overrides are left intact,
+ * since CC has its own gospel precedence.
+ */
+export async function clearAgencyHandlerDetailOverrides(handlerId: string): Promise<void> {
+  try {
+    await prisma.solicitorContactAgencyOverride.updateMany({
+      where: { solicitorContactId: handlerId },
+      data: { name: null, phone: null, email: null },
+    });
+  } catch (err) {
+    if (isMissingColumn(err)) return;
+    throw err;
+  }
+}
+
+/**
+ * Overlay a loaded transaction's vendor + purchaser solicitor contacts with the
+ * SALE agency's own variations, in place, so every downstream display/send that
+ * reads these relations sees the effective name/phone/email/secondaryEmail. Use
+ * at the transaction load sites (the contacts must be selected with
+ * id/name/phone/email/secondaryEmail). Returns the same object for chaining.
+ */
+export async function applyAgencySolicitorOverrides<
+  T extends {
+    agencyId: string;
+    vendorSolicitorContact: HandlerDetailInput | null;
+    purchaserSolicitorContact: HandlerDetailInput | null;
+  },
+>(tx: T): Promise<T> {
+  const [v, p] = await Promise.all([
+    resolveSolicitorContactForAgency(tx.vendorSolicitorContact, tx.agencyId),
+    resolveSolicitorContactForAgency(tx.purchaserSolicitorContact, tx.agencyId),
+  ]);
+  if (tx.vendorSolicitorContact && v) {
+    tx.vendorSolicitorContact.name = v.name;
+    tx.vendorSolicitorContact.phone = v.phone;
+    tx.vendorSolicitorContact.email = v.email;
+    tx.vendorSolicitorContact.secondaryEmail = v.secondaryEmail;
+  }
+  if (tx.purchaserSolicitorContact && p) {
+    tx.purchaserSolicitorContact.name = p.name;
+    tx.purchaserSolicitorContact.phone = p.phone;
+    tx.purchaserSolicitorContact.email = p.email;
+    tx.purchaserSolicitorContact.secondaryEmail = p.secondaryEmail;
+  }
+  return tx;
+}

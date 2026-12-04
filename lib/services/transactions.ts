@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import type { Tenure, PurchaseType } from "@prisma/client";
+import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 import { getAvatarPublicUrl } from "@/lib/supabase-storage";
 import { rollToBusinessDay, calculateProgressionFeePence } from "@/lib/services/fees";
 import { parseFeeModel, calculateClientFee, type ClientFeeModel } from "@/lib/progression/client-fees";
@@ -530,7 +531,7 @@ export async function getTransaction(id: string, agencyId: string) {
       },
     },
   });
-  return tx ? scopeContactsToActiveRound(tx) : null;
+  return tx ? applyAgencySolicitorOverrides(scopeContactsToActiveRound(tx)) : null;
 }
 
 export async function getTransactionByScope(id: string, scope: AccessScope) {
@@ -565,7 +566,7 @@ export async function getTransactionByScope(id: string, scope: AccessScope) {
       },
     },
   });
-  return tx ? scopeContactsToActiveRound(tx) : null;
+  return tx ? applyAgencySolicitorOverrides(scopeContactsToActiveRound(tx)) : null;
 }
 
 export async function countTransactionsByStatus(
