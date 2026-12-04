@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useEffect, useRef, Fragment, type CSSProperties, type MouseEvent as ReactMouseEvent, type ChangeEvent as ReactChangeEvent } from "react";
+import { useState, useEffect, useRef, Fragment, type ReactNode, type CSSProperties, type MouseEvent as ReactMouseEvent, type ChangeEvent as ReactChangeEvent } from "react";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
 import { getChainLinkStatus, chainLinkStatusLabel } from "@/lib/chain/status";
 import { displayChainPosition } from "@/lib/chain/positions";
@@ -22,7 +22,7 @@ import { chainStepsPercent } from "@/lib/chain/check-in-steps";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import { TagInput } from "@/components/ui/TagInput";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
-import { Tag, X } from "@phosphor-icons/react/dist/ssr";
+import { Tag, X, User, EnvelopeSimple, Phone } from "@phosphor-icons/react/dist/ssr";
 
 function relativeTime(date: Date | string | null): string {
   if (!date) return "";
@@ -315,20 +315,23 @@ function IntelReadRows({ intel }: { intel: ChainNodeIntel }) {
 // Edit. Only rendered to whoever may edit the stub — these are private to the
 // creator (the notes field is "only you see this"). 2026-09-01.
 function StubDetailsRows({ link }: { link: ChainLinkV2 }) {
-  const rows: { label: string; value: string }[] = [];
-  if (link.stubAgentName) rows.push({ label: "Agent", value: link.stubAgentName });
-  if (link.stubAgentEmail) rows.push({ label: "Email", value: link.stubAgentEmail });
-  if (link.stubAgentPhone) rows.push({ label: "Phone", value: link.stubAgentPhone });
-  if (rows.length === 0) return null;
+  // The agent's name / email / phone, iconified. A flex-wrap row sits them on one
+  // line when there's width (desktop) and stacks them when there isn't (founder
+  // request 2026-12-04) — no media query needed, the wrap does it.
+  const items: { key: string; icon: ReactNode; value: string }[] = [];
+  if (link.stubAgentName) items.push({ key: "agent", icon: <User size={13} weight="bold" />, value: link.stubAgentName });
+  if (link.stubAgentEmail) items.push({ key: "email", icon: <EnvelopeSimple size={13} weight="bold" />, value: link.stubAgentEmail });
+  if (link.stubAgentPhone) items.push({ key: "phone", icon: <Phone size={13} weight="bold" />, value: link.stubAgentPhone });
+  if (items.length === 0) return null;
   return (
-    <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: 0, fontSize: 12 }}>
-      {rows.map((r) => (
-        <Fragment key={r.label}>
-          <dt style={{ color: "var(--agent-text-muted)", fontWeight: 600 }}>{r.label}</dt>
-          <dd style={{ margin: 0, color: "var(--agent-text-primary)", whiteSpace: "pre-wrap" }}>{r.value}</dd>
-        </Fragment>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 18px", fontSize: 12 }}>
+      {items.map((it) => (
+        <span key={it.key} style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0, color: "var(--agent-text-primary)" }}>
+          <span style={{ color: "var(--agent-text-muted)", flexShrink: 0, display: "grid", placeItems: "center" }}>{it.icon}</span>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{it.value}</span>
+        </span>
       ))}
-    </dl>
+    </div>
   );
 }
 
@@ -448,8 +451,8 @@ function ChainIntelBody({
   // Save). Chase-log entries have their own dates and don't touch this.
   const lastUpdated = intel?.lastChainCheckAt ? formatCheckDate(intel.lastChainCheckAt) : null;
   const header = (
-    <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
-      <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".05em", textTransform: "uppercase", color: "var(--agent-text-muted)" }}>
+    <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, paddingBottom: 6, marginBottom: 2, borderBottom: "1px solid var(--agent-border-subtle)" }}>
+      <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--agent-text-primary)" }}>
         Chain details
       </span>
       {lastUpdated && (
@@ -586,7 +589,7 @@ function ChainChaseLog({
 
   return (
     <div style={{ display: "grid", gap: 8, paddingTop: 8, marginTop: 2, borderTop: "0.5px solid var(--agent-border-subtle)" }}>
-      <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".05em", textTransform: "uppercase", color: "var(--agent-text-muted)" }}>
+      <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--agent-text-primary)", paddingBottom: 6, borderBottom: "1px solid var(--agent-border-subtle)" }}>
         Chase log
       </div>
 

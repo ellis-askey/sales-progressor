@@ -21,7 +21,7 @@ import { MorphConfirm } from "@/components/chain/LinkCard";
 import type { ChainNodeSolicitors } from "@/lib/services/chains";
 import { ChainStepTicks } from "@/components/chain/ChainStepTicks";
 import { chainStepsPercent } from "@/lib/chain/check-in-steps";
-import { User, Phone, EnvelopeSimple, Briefcase, PencilSimple, Plus, Tag, MagnifyingGlass, Check, ArrowRight } from "@phosphor-icons/react";
+import { User, Phone, EnvelopeSimple, Briefcase, PencilSimple, Plus, Tag, MagnifyingGlass, Check, ArrowRight, Note } from "@phosphor-icons/react";
 import { useAiEnabled } from "@/components/ai/AiEnabledProvider";
 import { SolicitorPicker, type SolicitorSelection } from "@/components/solicitors/SolicitorPicker";
 import { TagInput } from "@/components/ui/TagInput";
@@ -814,6 +814,11 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
 
       <div style={{ height: 1, background: "var(--agent-border-subtle)", margin: "0 12px" }} />
 
+      {/* Details (left) + search notes (right) — two columns on a wide card, stacked
+          when narrow via the .ph-grid container query. */}
+      <div className="ph-grid">
+        <div className="ph-col-main">
+
       {/* How they're placed (tags) — position-aware presets, single-select per
           group so conflicting ones fade when one is picked (critique #3). */}
       <div style={{ padding: "12px 12px 2px" }}>
@@ -890,42 +895,6 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
         ) : null}
       </div>
 
-      {/* Search notes */}
-      <div style={{ padding: "12px 12px 2px" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, minHeight: 20 }}>
-          <span style={PH_LABEL}>Search notes</span>
-          {canEdit && item.onAddNote && !noteAdding && <PhAddLink onClick={(e) => { stop(e); setNoteAdding(true); }}>Add a note</PhAddLink>}
-        </div>
-        {canEdit && item.onAddNote && (
-          <div style={{ display: "grid", gridTemplateRows: noteAdding ? "1fr" : "0fr", transition: "grid-template-rows .3s cubic-bezier(.22,1,.36,1)" }}>
-            <div style={{ overflow: "hidden", minHeight: 0, opacity: noteAdding ? 1 : 0, transition: "opacity .22s ease" }}>
-              <div style={{ display: "flex", gap: 8, alignItems: "stretch", paddingBottom: 12 }} onClick={stop}>
-                <textarea ref={noteRef} value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} placeholder="Where are they up to? (e.g. 'viewed 2 today, offering on the Old Harlow one')" style={{ flex: 1, resize: "none", borderRadius: 10, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated)", padding: "8px 10px", fontSize: 12.5, color: "var(--agent-text-primary)", fontFamily: "inherit", lineHeight: 1.45, outline: "none" }} />
-                <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 8 }}>
-                  <Button variant="primary" size="sm" style={CORAL_PRIMARY} onClick={() => { void saveNote(); }}>Save</Button>
-                  <Button variant="secondary" size="sm" onClick={() => { setNoteDraft(""); setNoteAdding(false); }}>Cancel</Button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-        <div>
-          {item.entries.map((e, i) => {
-            const who = e.authorName?.trim() || "Progression team";
-            return (
-              <div key={e.id} style={{ padding: "11px 0", borderTop: i === 0 ? "none" : "1px solid var(--agent-border-subtle)" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  {who === "TSP" ? <BrandMark size={20} /> : <UserAvatar user={{ name: who, image: e.authorImage }} size={20} />}
-                  <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)" }}>{who}</span>
-                  <span style={{ marginLeft: "auto", fontSize: 11.5, color: "var(--agent-text-muted)" }}>{fmtNoteDate(e.createdAt)}</span>
-                </div>
-                <p style={{ margin: 0, paddingLeft: 28, fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{e.body}</p>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Who to chase — the saved contact, else the client(s) pulled from our own
           adjacent sale (two states, critique #1); lists up to the first two people.
           Editing uses the canonical LabelInputs with validation + animated save. */}
@@ -970,6 +939,56 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
           </div>
         ) : null}
       </div>
+
+        </div>{/* .ph-col-main */}
+
+        <div className="ph-col-notes">
+          {/* Search notes — the right column on a wide card; stacks under the
+              details when narrow. */}
+          <div style={{ padding: "12px 12px 2px" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, minHeight: 20 }}>
+              <span style={PH_LABEL}>Search notes</span>
+              {canEdit && item.onAddNote && !noteAdding && <PhAddLink onClick={(e) => { stop(e); setNoteAdding(true); }}>Add a note</PhAddLink>}
+            </div>
+            {canEdit && item.onAddNote && (
+              <div style={{ display: "grid", gridTemplateRows: noteAdding ? "1fr" : "0fr", transition: "grid-template-rows .3s cubic-bezier(.22,1,.36,1)" }}>
+                <div style={{ overflow: "hidden", minHeight: 0, opacity: noteAdding ? 1 : 0, transition: "opacity .22s ease" }}>
+                  <div style={{ display: "flex", gap: 8, alignItems: "stretch", paddingBottom: 12 }} onClick={stop}>
+                    <textarea ref={noteRef} value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} placeholder="Where are they up to? (e.g. 'viewed 2 today, offering on the Old Harlow one')" style={{ flex: 1, resize: "none", borderRadius: 10, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated)", padding: "8px 10px", fontSize: 12.5, color: "var(--agent-text-primary)", fontFamily: "inherit", lineHeight: 1.45, outline: "none" }} />
+                    <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 8 }}>
+                      <Button variant="primary" size="sm" style={CORAL_PRIMARY} onClick={() => { void saveNote(); }}>Save</Button>
+                      <Button variant="secondary" size="sm" onClick={() => { setNoteDraft(""); setNoteAdding(false); }}>Cancel</Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+            {item.entries.length > 0 ? (
+              <div>
+                {item.entries.map((e, i) => {
+                  const who = e.authorName?.trim() || "Progression team";
+                  return (
+                    <div key={e.id} style={{ padding: "11px 0", borderTop: i === 0 ? "none" : "1px solid var(--agent-border-subtle)" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                        {who === "TSP" ? <BrandMark size={20} /> : <UserAvatar user={{ name: who, image: e.authorImage }} size={20} />}
+                        <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)" }}>{who}</span>
+                        <span style={{ marginLeft: "auto", fontSize: 11.5, color: "var(--agent-text-muted)" }}>{fmtNoteDate(e.createdAt)}</span>
+                      </div>
+                      <p style={{ margin: 0, paddingLeft: 28, fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{e.body}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : !noteAdding ? (
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", padding: "22px 10px 10px", color: "var(--agent-text-muted)" }}>
+                <Note size={24} weight="duotone" />
+                <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-secondary)", marginTop: 8 }}>No search notes yet</div>
+                <div style={{ fontSize: 11.5, marginTop: 2 }}>Keep track of their property search here.</div>
+              </div>
+            ) : null}
+          </div>
+        </div>{/* .ph-col-notes */}
+      </div>{/* .ph-grid */}
 
       {/* Footer — last-update stamp (left) + chase (opens the composer, critique
           #14) + convert (label + CTA change with position / status). */}
