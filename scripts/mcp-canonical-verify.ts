@@ -498,8 +498,10 @@ async function main(): Promise<void> {
     check("get_reporting: liveFiles EXACT == DB live count, risk distribution sums to it", rep.liveFiles === adminLiveA && riskSum === rep.liveFiles && typeof rep.fees.pipelinePence === "number");
 
     // get_chain_workspace — our chained files; counterpart B1 is a member/count, never an entry.
-    const cw = (await canonicalChainWorkspace(mcp, scopeAgencyA, { nowMs })) as { totalChainedFiles: number; chains: Array<{ saleRef: string; chainSize: number }> };
+    const cw = (await canonicalChainWorkspace(mcp, scopeAgencyA, { nowMs })) as { totalChainedFiles: number; chains: Array<{ saleRef: string; chainSize: number; checkInStale: boolean | null; freshnessKnown: boolean }> };
     check("get_chain_workspace: lists A1 (chained) with chainSize>=2; B1 is a counterpart, not an entry", cw.chains.some((c) => c.saleRef === FIC.saleA1 && c.chainSize >= 2) && !cw.chains.some((c) => c.saleRef === FIC.saleB1));
+    // Unavailable freshness must read as UNKNOWN (null), never as a stale check-in.
+    check("get_chain_workspace: unknown check-in freshness is null (never misreported as stale)", cw.chains.every((c) => (c.freshnessKnown === false ? c.checkInStale === null : (c.checkInStale === true || c.checkInStale === false))));
 
     await admin.query(`DELETE FROM "InvoiceLine" WHERE id IN ('fic-il-a','fic-il-b')`);
     await admin.query(`DELETE FROM "Invoice" WHERE id IN ('fic-inv-a','fic-inv-b')`);

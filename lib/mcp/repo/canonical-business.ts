@@ -177,7 +177,7 @@ export async function canonicalReporting(mcp: McpPrisma, scope: AccessScope, opt
 export async function canonicalChainWorkspace(mcp: McpPrisma, scope: AccessScope, opts: { nowMs: number; limit?: number }) {
   const take = Math.min(Math.max(Math.trunc(opts.limit ?? MAX_LIST) || 1, 1), MAX_LIST);
   let totalChainedFiles = 0, staleCheckIns = 0, atRiskChains = 0;
-  const kept: Array<{ saleRef: string; address: string; chainId: string; chainSize: number; positionFromTop: number; atRiskNeighbour: boolean; lastCheckedDays: number | null; checkInStale: boolean; _sev: number }> = [];
+  const kept: Array<{ saleRef: string; address: string; chainId: string; chainSize: number; positionFromTop: number; atRiskNeighbour: boolean; lastCheckedDays: number | null; checkInStale: boolean | null; freshnessKnown: boolean; _sev: number }> = [];
   const daysAgo = (d: Date | null | undefined): number | null => (d ? Math.floor((opts.nowMs - new Date(d).getTime()) / DAY_MS) : null);
 
   await sweepByChunks(
@@ -206,9 +206,12 @@ export async function canonicalChainWorkspace(mcp: McpPrisma, scope: AccessScope
         : [];
       // Own-side check-in freshness — privileged bridge, own ids only, fail-soft.
       const { prisma } = await import("@/lib/prisma");
+      // null (NOT []) signals the freshness source was UNAVAILABLE → report "unknown" rather
+      // than misreporting a missing check-in as a stale one.
       const freshness = await prisma.chainLink
         .findMany({ where: { transactionId: { in: ids } }, select: { transactionId: true, lastChainCheckAt: true, lastAgentChasedAt: true } })
-        .catch(() => [] as { transactionId: string; lastChainCheckAt: Date | null; lastAgentChasedAt: Date | null }[]);
+        .catch(() => null as { transactionId: string; lastChainCheckAt: Date | null; lastAgentChasedAt: Date | null }[] | null);
+      const freshnessAvailable = freshness !== null;
 
       const bySizeChain = new Map<string, number>();
       const atRiskChain = new Map<string, boolean>();
@@ -216,7 +219,7 @@ export async function canonicalChainWorkspace(mcp: McpPrisma, scope: AccessScope
         bySizeChain.set(m.chainId, (bySizeChain.get(m.chainId) ?? 0) + 1);
         if (AT_RISK.has(String(m.status))) atRiskChain.set(m.chainId, true);
       }
-      const freshByTx = new Map(freshness.map((f) => [f.transactionId, f]));
+      const freshByTx = new Map((freshness ?? []).map((f) => [f.transactionId, f]));
       const addrByTx = new Map(chunk.map((r) => [r.id, r.propertyAddress]));
 
       for (const o of ours) {
@@ -224,12 +227,14 @@ export async function canonicalChainWorkspace(mcp: McpPrisma, scope: AccessScope
         // At-risk NEIGHBOUR = an at-risk member that is NOT our own file.
         const neighbourAtRisk = members.some((m) => m.chainId === o.chainId && m.id !== o.id && AT_RISK.has(String(m.status)));
         const fr = freshByTx.get(o.id);
-        const lastCheckedDays = daysAgo(fr?.lastChainCheckAt);
-        const checkInStale = lastCheckedDays === null || lastCheckedDays >= 14;
-        if (checkInStale) staleCheckIns++;
+        const lastCheckedDays = freshnessAvailable ? daysAgo(fr?.lastChainCheckAt) : null;
+        // null = freshness UNKNOWN (source unavailable), distinct from true (we KNOW no check-in
+        // in 14+ days). Missing freshness is never reported as stale, and never counted as stale.
+        const checkInStale: boolean | null = freshnessAvailable ? (lastCheckedDays === null || lastCheckedDays >= 14) : null;
+        if (checkInStale === true) staleCheckIns++;
         if (neighbourAtRisk) atRiskChains++;
-        const sev = (neighbourAtRisk ? 1_000_000 : 0) + (checkInStale ? 500_000 : 0) + (lastCheckedDays ?? 0);
-        kept.push({ saleRef: o.id, address: addrByTx.get(o.id) ?? "", chainId: o.chainId, chainSize, positionFromTop: o.position + 1, atRiskNeighbour: neighbourAtRisk, lastCheckedDays, checkInStale, _sev: sev });
+        const sev = (neighbourAtRisk ? 1_000_000 : 0) + (checkInStale === true ? 500_000 : 0) + (lastCheckedDays ?? 0);
+        kept.push({ saleRef: o.id, address: addrByTx.get(o.id) ?? "", chainId: o.chainId, chainSize, positionFromTop: o.position + 1, atRiskNeighbour: neighbourAtRisk, lastCheckedDays, checkInStale, freshnessKnown: freshnessAvailable, _sev: sev });
       }
       trimTopK(kept, take);
     },
@@ -242,7 +247,7 @@ export async function canonicalChainWorkspace(mcp: McpPrisma, scope: AccessScope
     atRiskChains,
     returned: chains.length,
     chains,
-    note: `Your live chained files, grouped by chain, most-needing-attention first (an at-risk neighbour, then a stale check-in). Counts (totalChainedFiles/staleCheckIns/atRiskChains) are EXACT. chainSize + positionFromTop + atRiskNeighbour come from the shared chain view (only permitted shared fields — never a counterpart's private file); lastCheckedDays is your own-side check-in freshness (checkInStale = no check-in in 14+ days — a push-to-exchange nudge signal). Use get_chain_status on a saleRef for that chain's full detail + blockers.`,
+    note: `Your live chained files, grouped by chain, most-needing-attention first (an at-risk neighbour, then a stale check-in). Counts (totalChainedFiles/staleCheckIns/atRiskChains) are EXACT. chainSize + positionFromTop + atRiskNeighbour come from the shared chain view (only permitted shared fields — never a counterpart's private file); lastCheckedDays is your own-side check-in freshness (checkInStale true = we KNOW there has been no check-in in 14+ days — a push-to-exchange nudge signal). checkInStale null (freshnessKnown false) means the freshness source was UNAVAILABLE this call, so check-in recency is UNKNOWN — NOT stale; staleCheckIns counts only known-stale. Use get_chain_status on a saleRef for that chain's full detail + blockers.`,
   };
 }
 

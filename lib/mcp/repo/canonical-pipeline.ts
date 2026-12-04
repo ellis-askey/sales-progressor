@@ -94,7 +94,7 @@ export async function canonicalPipelineOverview(mcp: McpPrisma, scope: AccessSco
     stage: { key: string; name: string };
     exchangeDate: string | null; daysToExchange: number | null;
     flags: { overdue: boolean; stalled: boolean; onHold: boolean; chainRisk: boolean; exchangingThisWeek: boolean; exchangingThisMonth: boolean };
-    chain: { size: number; positionFromTop: number; positionFromBottom: number; lastCheckedDays: number | null; lastChasedDays: number | null; checkInStale: boolean } | null;
+    chain: { size: number; positionFromTop: number; positionFromBottom: number; lastCheckedDays: number | null; lastChasedDays: number | null; checkInStale: boolean | null; freshnessKnown: boolean } | null;
     needsAttention: boolean; reasons: string[]; _severity: number;
   };
   const prioritisedAcc: Item[] = [];
@@ -155,7 +155,9 @@ export async function canonicalPipelineOverview(mcp: McpPrisma, scope: AccessSco
           WHERE me.id = ANY(${ids})`,
         prisma.chainLink
           .findMany({ where: { transactionId: { in: ids } }, select: { transactionId: true, lastChainCheckAt: true, lastAgentChasedAt: true } })
-          .catch(() => [] as { transactionId: string; lastChainCheckAt: Date | null; lastAgentChasedAt: Date | null }[]),
+          // null (NOT []) signals the freshness source was UNAVAILABLE, so we can report
+          // "unknown" rather than misreporting a missing check-in as stale.
+          .catch(() => null as { transactionId: string; lastChainCheckAt: Date | null; lastAgentChasedAt: Date | null }[] | null),
       ]);
 
       const stageByTx = new Map<string, MilestoneRowForStages[]>();
@@ -168,7 +170,8 @@ export async function canonicalPipelineOverview(mcp: McpPrisma, scope: AccessSco
       const holdSet = new Set(holdRows.map((r) => r.transactionId));
       const chainRiskSet = new Set(chainRiskRows.map((r) => r.id));
       const chainMetaByTx = new Map(chainMetaRows.map((r) => [r.id, { size: r.size, position: r.position }]));
-      const freshnessByTx = new Map(freshnessRows.map((r) => [r.transactionId!, { checkedAt: r.lastChainCheckAt, chasedAt: r.lastAgentChasedAt }]));
+      const freshnessAvailable = freshnessRows !== null;
+      const freshnessByTx = new Map((freshnessRows ?? []).map((r) => [r.transactionId!, { checkedAt: r.lastChainCheckAt, chasedAt: r.lastAgentChasedAt }]));
 
       for (const r of rows) {
         processed++;
@@ -203,15 +206,19 @@ export async function canonicalPipelineOverview(mcp: McpPrisma, scope: AccessSco
         // spot stale chains without a per-file tool call. Null when the sale is not in a chain.
         const cm = chainMetaByTx.get(r.id);
         const fr = freshnessByTx.get(r.id);
-        const lastCheckedDays = daysAgo(fr?.checkedAt);
+        const lastCheckedDays = freshnessAvailable ? daysAgo(fr?.checkedAt) : null;
         const chain = cm
           ? {
               size: cm.size,
               positionFromTop: cm.position + 1, // 1 = top of chain
               positionFromBottom: cm.size - cm.position, // 1 = bottom of chain
               lastCheckedDays,
-              lastChasedDays: daysAgo(fr?.chasedAt),
-              checkInStale: lastCheckedDays === null || lastCheckedDays >= 14,
+              lastChasedDays: freshnessAvailable ? daysAgo(fr?.chasedAt) : null,
+              // null = check-in freshness UNKNOWN (the freshness source was unavailable) — distinct
+              // from true (we KNOW there has been no check-in in 14+ days). Never infer "stale" from
+              // missing data; freshnessKnown:false says the source could not be read this call.
+              checkInStale: freshnessAvailable ? (lastCheckedDays === null || lastCheckedDays >= 14) : null,
+              freshnessKnown: freshnessAvailable,
             }
           : null;
         if (needsAttention) {
