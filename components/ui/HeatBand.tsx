@@ -88,6 +88,9 @@ export function HeatBand({
           return (
             <button
               key={w.label}
+              // Attach the tracking ref to the currently-open cell so the
+              // scroll/resize handler can re-read its rect and keep the popup glued.
+              ref={openIdx === i ? openElRef : null}
               type="button"
               aria-label={w.ariaLabel}
               onMouseEnter={canHover ? (e) => { setOpenIdx(i); setAnchor(e.currentTarget.getBoundingClientRect()); } : undefined}
