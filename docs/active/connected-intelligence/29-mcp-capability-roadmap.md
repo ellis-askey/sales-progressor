@@ -331,6 +331,16 @@ extend `manage_task` (assign/delete), `manage_enquiry` (movement/raise/satisfy/c
 28 WS-B, WS-C; corrects the "can't chase" error — this phase completes the loop around the already-shipped
 email-chase)*
 
+> **Reconciled + approved for build 2026-12-04 — see [`41-phase2-plan.md`](41-phase2-plan.md) for the final,
+> code-grounded Phase-2 scope.** Refinements the plan locked in: `manage_checkpoint` = **create + confirm +
+> nudge + archive** (all class C, un-confirm deferred); `manage_task` extend = **assign/reassign/reopen only**
+> — **task removal is deferred** (native `ManualTaskStatus={open,done}` + hard-delete only; soft-remove needs a
+> separately-approved schema change); every "chase"/"send" is **split into record (class D) vs send (class C)**.
+> **Deferred out of Phase 2 (recorded here so they are not lost, candidates for a later phase):** chase
+> **edit-next-send-copy / skip / reset**; chase **batch variants** (snooze-all / mark-all / advance-many);
+> enquiry **set-outstanding-note**; **WhatsApp possible-promise** promote/dismiss. **File-ownership / progressor
+> assignment stays Phase 3** (distinct from the Phase-2 ManualTask-assignee op).
+
 ### Phase 3 — Transaction & relationship management
 Sale creation + MOS ingestion + initial setup; contact create/edit; solicitor/broker assignment; file/task
 assignment & delegation; chain structure (create/add/move/stub); chain neighbour + portal invitations (⚙ external);
