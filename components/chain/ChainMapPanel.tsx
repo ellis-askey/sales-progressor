@@ -567,11 +567,26 @@ function PanelRow({
 // milestones), proceedability tags, a light brief, who to chase, and one action to
 // convert it into a real property node when they find somewhere.
 const PLACEHOLDER_STATUSES = ["Not yet looking", "Actively looking", "Viewing · offers out", "Found a property"];
+// Tappable prompts in the empty tags state — the common ways a searching buyer is
+// placed. Tapping one seeds the tag editor so the team can add more before saving.
+const PLACEHOLDER_SUGGESTED_TAGS = ["Chain-free", "Cash buyer", "Mortgage approved", "First-time buyer", "Sold STC", "Under offer elsewhere"];
 const PH_CHIP: CSSProperties = { display: "inline-flex", alignItems: "center", minHeight: 28, boxSizing: "border-box", padding: "0 12px", borderRadius: 999, border: "1px solid var(--agent-border-default)", background: "var(--agent-hover-shade)", color: "var(--agent-text-primary)", fontSize: 13, whiteSpace: "nowrap" };
 const PH_ADDLINK: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5, fontWeight: 600, color: "var(--agent-coral-deep)", background: "none", border: "none", cursor: "pointer", padding: 0 };
 const PH_LABEL: CSSProperties = { fontSize: 11, fontWeight: 600, letterSpacing: 0, color: "var(--agent-text-muted)" };
 function fmtNoteDate(d: Date | string): string {
   const dt = typeof d === "string" ? new Date(d) : d;
+  return dt.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+// Relative "last update" for the placeholder footer (just now / N hours / N days / a date).
+function fmtAgo(d: Date | string): string {
+  const dt = typeof d === "string" ? new Date(d) : d;
+  const mins = Math.floor((Date.now() - dt.getTime()) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min${mins === 1 ? "" : "s"} ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs} hour${hrs === 1 ? "" : "s"} ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days} day${days === 1 ? "" : "s"} ago`;
   return dt.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
@@ -626,6 +641,13 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
   const found = item.searchStatus === "Found a property";
   const hasContact = !!(item.partyName || item.contactPhone || item.contactEmail);
   const title = item.partyName || "Looking for a property";
+  // Most-recent search note → the footer "last update" stamp.
+  const lastUpdate = item.entries.length
+    ? item.entries.reduce<Date | null>((acc, e) => {
+        const d = typeof e.createdAt === "string" ? new Date(e.createdAt) : e.createdAt;
+        return !acc || d > acc ? d : acc;
+      }, null)
+    : null;
   const stop = (e: React.MouseEvent) => e.stopPropagation();
 
   return (
@@ -672,6 +694,18 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
         </div>
         {!tagEditing && item.nodeTags.length > 0 && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{item.nodeTags.map((t) => <span key={t} style={PH_CHIP}>{t}</span>)}</div>
+        )}
+        {/* Empty state: tappable dashed suggestions. Tapping one opens the editor
+            seeded with that tag so the team can add more before saving. */}
+        {canEdit && item.onSaveTags && !tagEditing && item.nodeTags.length === 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {PLACEHOLDER_SUGGESTED_TAGS.map((s) => (
+              <button key={s} type="button" onClick={(e) => { stop(e); setTagDraft([s]); setTagEditing(true); }}
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, minHeight: 28, boxSizing: "border-box", fontSize: 12.5, fontWeight: 600, padding: "0 12px", borderRadius: 999, background: "transparent", color: "var(--agent-text-muted)", border: "1px dashed var(--agent-border-default)", cursor: "pointer" }}>
+                <Plus size={11} weight="bold" /> {s}
+              </button>
+            ))}
+          </div>
         )}
         {canEdit && item.onSaveTags && (
           <div style={{ display: "grid", gridTemplateRows: tagEditing ? "1fr" : "0fr", transition: "grid-template-rows .32s cubic-bezier(.22,1,.36,1)" }}>
@@ -762,7 +796,9 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
               {item.partyName && <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)" }}>{item.partyName}</div>}
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                 {item.contactPhone && <a href={`tel:${item.contactPhone.replace(/[^\d+]/g, "")}`} onClick={stop} style={{ fontSize: 12, color: "var(--agent-text-secondary)", textDecoration: "none", fontVariantNumeric: "tabular-nums" }}>{item.contactPhone}</a>}
-                {item.contactEmail && <a href={`mailto:${item.contactEmail}`} onClick={stop} style={{ fontSize: 12, color: "var(--agent-text-secondary)", textDecoration: "none" }}>{item.contactEmail}</a>}
+                {item.contactEmail && (item.onEmailParty
+                  ? <button type="button" onClick={(e) => { stop(e); item.onEmailParty!(); }} style={{ fontSize: 12, color: "var(--agent-text-secondary)", background: "none", border: "none", cursor: "pointer", padding: 0, textAlign: "left" }}>{item.contactEmail}</button>
+                  : <a href={`mailto:${item.contactEmail}`} onClick={stop} style={{ fontSize: 12, color: "var(--agent-text-secondary)", textDecoration: "none" }}>{item.contactEmail}</a>)}
               </div>
             </div>
           </div>
@@ -771,10 +807,14 @@ function PlaceholderRow({ item, selected, onSelect, actions, innerRef }: {
         )}
       </div>
 
-      {/* Footer — chase + convert (label flips once they've found somewhere) */}
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, padding: "14px 12px", flexWrap: "wrap" }} onClick={stop}>
-        {canEdit && item.onAddNote && <Button variant="secondary" size="sm" onClick={() => setNoteAdding(true)}><Note size={15} /> Chase for an update</Button>}
-        {item.onConvert && <Button variant="primary" size="sm" onClick={item.onConvert}>{found ? "Add the property" : "They've found a property"} <ArrowRight size={13} weight="bold" /></Button>}
+      {/* Footer — last-update stamp (left) + chase + convert (label flips once
+          they've found somewhere) */}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 12px", flexWrap: "wrap" }} onClick={stop}>
+        {lastUpdate && <span style={{ fontSize: 11.5, color: "var(--agent-text-muted)" }}>Last update {fmtAgo(lastUpdate)}</span>}
+        <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+          {canEdit && item.onAddNote && <Button variant="secondary" size="sm" onClick={() => setNoteAdding(true)}><Note size={15} /> Chase for an update</Button>}
+          {item.onConvert && <Button variant="primary" size="sm" onClick={item.onConvert}>{found ? "Add the property" : "They've found a property"} <ArrowRight size={13} weight="bold" /></Button>}
+        </div>
       </div>
     </div>
   );

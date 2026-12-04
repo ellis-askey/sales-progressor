@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { DrawerEmptyState } from "@/components/ui/DrawerEmptyState";
 import { ChainCardExpand, isChainCardExpandable, chainStatusMeta, chainChasedMeta, chainWithdrawalBadges } from "@/components/chain/LinkCard";
 import { ChaseNeighbourDrawer } from "@/components/chase/ChaseNeighbourDrawer";
+import { ComposeEmailModal } from "@/components/compose/ComposeEmailModal";
 import type { NeighbourChaseDirection } from "@/lib/services/neighbour-chase";
 import { saveChainIntelAction, setChainNodeTagsAction, setPlaceholderSearchAction, addChainEntryAction, toggleChainStepAction, setChainNodeSolicitorAction, removeChainNodeSolicitorAction, type ChainSolicitorInput } from "@/app/actions/chain-intel";
 import { saveSolicitorsAction } from "@/app/actions/transactions";
@@ -893,6 +894,9 @@ export function ChainView({
     return null;
   };
   const [chaseNeighbour, setChaseNeighbour] = useState<{ direction: NeighbourChaseDirection; address: string | null } | null>(null);
+  // Email a placeholder's searching party (their email lives on the stub). Opens
+  // the normal composer, pre-addressed to them against this file.
+  const [emailParty, setEmailParty] = useState<{ email: string; name: string } | null>(null);
 
   // Panel rows with per-row capabilities (edit / remove / reorder / chase /
   // add-onward / photo), using the same gating the Timeline's LinkCard uses.
@@ -1010,6 +1014,7 @@ export function ChainView({
       entries: l.entries ?? [],
       onSaveSearch: (l.canEditIntel ?? false) ? (input) => handleSaveSearch(l.id, input) : undefined,
       onAddNote: (l.canEditIntel ?? false) ? (body: string) => handleAddEntry(l.id, body) : undefined,
+      onEmailParty: l.stubAgentEmail ? () => setEmailParty({ email: l.stubAgentEmail!, name: l.stubAgentName ?? "" }) : undefined,
       onConvert: canEdit && onOpenAddNode && chain ? () => onOpenAddNode("above", chain.id, l) : undefined,
     };
   });
@@ -1645,6 +1650,22 @@ export function ChainView({
     />
   ) : null;
 
+  // Composer pre-addressed to a placeholder's searching party (email their buyer
+  // directly against this file). Layers above the drawer like the chain email.
+  const emailPartyModal = (
+    <ComposeEmailModal
+      open={!!emailParty}
+      onClose={() => setEmailParty(null)}
+      elevated
+      prefill={emailParty ? {
+        transactionId,
+        to: [{ email: emailParty.email, name: emailParty.name || undefined }],
+        subject: "",
+        bodyHtml: "<p></p>",
+      } : null}
+    />
+  );
+
   // Inline (tab) mode: render the body flat, no portal / backdrop / scroll-lock.
   // The Map view lives inside the shell (below the switcher), so the switcher
   // never moves and stays reachable.
@@ -1653,6 +1674,7 @@ export function ChainView({
       <div data-theme={theme} data-night={isNight ? "" : undefined}>
         {shell}
         {chaseNeighbourDrawer}
+        {emailPartyModal}
       </div>
     );
   }
@@ -1681,6 +1703,7 @@ export function ChainView({
         shell
       )}
       {chaseNeighbourDrawer}
+      {emailPartyModal}
     </div>,
     document.body,
   );
