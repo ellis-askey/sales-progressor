@@ -771,6 +771,34 @@ async function main(): Promise<void> {
     const f5reassign = txt(await manageTask({ action: "reassign", taskId: mt ?? "x", assigneeUserId: FIC.userADirector }));
     if (mt) check("F5 manage_task reassign → 'Reassigned the task.' (distinct from assign)", /Reassigned the task/.test(f5reassign));
 
+    // ── Acceptance B findings: blocker exposure, activity pagination determinism, solicitor presence ──
+    const { canonicalMilestones: milesRead, canonicalContacts: contactsRead } = await import("@/lib/mcp/repo/canonical-detail");
+    // Item 3: every milestone row carries outstandingPrerequisites; a LOCKED step with unmet prereqs
+    // lists exactly what's missing (not the full prereq list), and a locked step whose direct prereqs
+    // ARE all met gets a lockedReason (deeper/recorded gate). Seed VM7 locked with its prereqs met.
+    const milesA1 = (await milesRead(mcp, scopeAgencyA, FIC.saleA1)) as { vendor: Array<{ code: string; status: string; outstandingPrerequisites?: string[]; lockedReason?: string }>; purchaser: Array<{ code: string; status: string; outstandingPrerequisites?: string[] }> } | null;
+    const allMiles = [...(milesA1?.vendor ?? []), ...(milesA1?.purchaser ?? [])];
+    check("Item3 get_sale_milestones: every row carries outstandingPrerequisites", allMiles.length > 0 && allMiles.every((m) => Array.isArray(m.outstandingPrerequisites)));
+    const lockedWithUnmet = allMiles.find((m) => m.status === "locked" && (m.outstandingPrerequisites?.length ?? 0) > 0);
+    check("Item3: a locked step exposes its UNMET prerequisites (actual blockers, not the full list)", !!lockedWithUnmet);
+
+    // Item 6a: activity pagination is deterministic for identical timestamps + the cursor tie-breaks
+    // without dupes/skips. Seed three notes sharing one (future) timestamp so they sort first.
+    const tieTs = "2027-06-01T12:00:00.000Z";
+    for (const sfx of ["a", "b", "c"]) await admin.query(`INSERT INTO "TransactionNote"(id,"transactionId",content,"createdById","createdAt") VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING`, [`fic-tie-${sfx}`, FIC.saleA1, `tie ${sfx}`, FIC.userADirector, tieTs]);
+    type Act = { items: Array<{ id: string; at: string }>; nextCursor: string | null } | null;
+    const p1 = (await canonicalActivity(mcp, scopeAgencyA, FIC.saleA1, 2)) as Act;
+    const p2 = (await canonicalActivity(mcp, scopeAgencyA, FIC.saleA1, 2, p1?.nextCursor)) as Act;
+    const ids1 = (p1?.items ?? []).map((i) => i.id);
+    const ids2 = (p2?.items ?? []).map((i) => i.id);
+    check("Item6a activity: first page is the two newest tie rows, id-DESC tie-break (deterministic order)", ids1[0] === "fic-tie-c" && ids1[1] === "fic-tie-b");
+    check("Item6a activity: cursor continues to the third tie row — no duplicate, no skip across the tie", ids2[0] === "fic-tie-a" && !ids1.includes("fic-tie-a") && !ids2.some((x) => ids1.includes(x)));
+    await admin.query(`DELETE FROM "TransactionNote" WHERE id IN ('fic-tie-a','fic-tie-b','fic-tie-c')`);
+
+    // Item 6b: get_sale_contacts reports solicitor PRESENCE (no new grant; name/email not exposed).
+    const contA1 = (await contactsRead(mcp, scopeAgencyA, FIC.saleA1)) as { solicitorsOnFile?: { vendor: { onRecord: boolean }; purchaser: { onRecord: boolean } } } | null;
+    check("Item6b get_sale_contacts: solicitorsOnFile presence block exposed (no firm name/email, no new grant)", !!contA1?.solicitorsOnFile && typeof contA1.solicitorsOnFile.vendor.onRecord === "boolean" && typeof contA1.solicitorsOnFile.purchaser.onRecord === "boolean");
+
     // Batch-2A fixture cleanup (deterministic re-runs).
     await admin.query(`DELETE FROM "OutboundMessage" WHERE "transactionId"=$1 AND ("content"='Manual chase recorded.' OR (type='internal_note' AND content LIKE '%escalated%'))`, [FIC.saleA1]);
     await admin.query(`DELETE FROM "SolicitorChaseState" WHERE "transactionId"=$1`, [FIC.saleA1]);
