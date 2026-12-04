@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeChaseTaskWhere, scopeReminderLogWhere, TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
-import { completeChaseTask, advanceChaseTask, advanceChasesForMilestones, snoozeReminderLog, wakeUpReminderLog, runReminderEngine, evaluateTransactionReminders, setUkChaseTime, isUniqueViolation, type SnoozeWake, type SnoozeResult } from "@/lib/services/reminders";
+import { completeChaseTask, advanceChaseTask, advanceChasesForMilestones, snoozeReminderLog, wakeUpReminderLog, recordManualChase, escalateChaseTask, runReminderEngine, evaluateTransactionReminders, setUkChaseTime, isUniqueViolation, type SnoozeWake, type SnoozeResult } from "@/lib/services/reminders";
 import { completeMilestone, maybeAutoCompleteTransaction } from "@/lib/services/milestones";
 import { sendMilestoneConfirmationNotifications } from "@/lib/services/milestone-confirm-notify";
 import { createCommunicationRecord } from "@/lib/services/comms";
@@ -427,33 +427,10 @@ export async function markStepsChasedAction(
 export async function recordManualChaseAction(taskId: string, pathname: string) {
   const session = await requireSession();
   const scope = getAccessScope(session);
-  const task = await prisma.chaseTask.findFirst({
-    where: scopeChaseTaskWhere(scope, taskId),
-    select: { id: true, chaseCount: true, manualChaseCount: true, transactionId: true },
-  });
-  if (!task) throw new Error("Task not found");
-  await prisma.chaseTask.update({
-    where: { id: taskId },
-    data: {
-      chaseCount: task.chaseCount + 1,
-      // Manual "I chased them" — a human chase, so it counts toward escalation.
-      manualChaseCount: task.manualChaseCount + 1,
-      lastChasedAt: new Date(),
-      priority: "normal",
-    },
-  });
-  await prisma.outboundMessage.create({
-    data: {
-      transactionId: task.transactionId,
-      chaseTaskId: taskId,
-      createdById: session.user.id,
-      type: "outbound",
-      contactIds: [],
-      content: "Manual chase recorded.",
-    },
-  });
+  // One implementation, shared with the MCP write path (lib/services/reminders.ts).
+  const { transactionId } = await recordManualChase(taskId, scope, session.user.id);
   after(async () => {
-    await touchLastActivity(task.transactionId).catch(() => {});
+    await touchLastActivity(transactionId).catch(() => {});
   });
   revalidateReminderSurfaces(pathname);
 }
@@ -461,39 +438,22 @@ export async function recordManualChaseAction(taskId: string, pathname: string) 
 export async function escalateTaskAction(taskId: string, pathname: string, reason?: string) {
   const session = await requireSession();
   const scope = getAccessScope(session);
-  const task = await prisma.chaseTask.findFirst({
-    where: scopeChaseTaskWhere(scope, taskId),
-    select: {
-      id: true,
-      priority: true,
-      transactionId: true,
-      reminderLog: { select: { reminderRule: { select: { name: true } } } },
-    },
-  });
-  if (!task) throw new Error("Task not found");
-  const wasEscalated = task.priority === "escalated";
   // 2026-07-13 (Chunk 6d): store the reason + who + when on the ChaseTask
   // so the escalated chip can surface it on hover. reason is optional -
   // callers that don't collect one (bulk actions, keyboard-shortcut path)
   // still work; reason stays null.
   const trimmedReason = reason?.trim() || null;
-  await prisma.chaseTask.update({
-    where: { id: taskId },
-    data: {
-      priority: "escalated",
-      escalationReason: trimmedReason,
-      escalatedAt: new Date(),
-      escalatedById: session.user.id,
-    },
-  });
+  // One implementation, shared with the MCP write path (lib/services/reminders.ts).
+  // The lib service writes only the ChaseTask state; the notification effects below
+  // stay the caller's post-commit concern (never inside the write transaction).
+  const { wasEscalated, transactionId, milestoneLabel } = await escalateChaseTask(taskId, scope, trimmedReason, session.user.id);
 
   // Fire push + activity-feed entry only on the transition
   // non-escalated → escalated. Skipping when already escalated avoids
   // double-notify if the user clicks Escalate twice on the same row.
   if (!wasEscalated) {
-    const milestoneLabel = task.reminderLog?.reminderRule?.name?.replace(/^Chase:\s*/i, "") ?? null;
     after(async () => {
-      await pushChaseEscalation(task.transactionId, milestoneLabel).catch(() => {});
+      await pushChaseEscalation(transactionId, milestoneLabel).catch(() => {});
 
       // 2026-07-13 (Chunk 6e): write to the activity feed so the file owner
       // can see the escalation happened (with who + why) even if the chip
@@ -503,7 +463,7 @@ export async function escalateTaskAction(taskId: string, pathname: string, reaso
       const suffix = trimmedReason ? ` Reason: ${trimmedReason}` : "";
       await prisma.outboundMessage.create({
         data: {
-          transactionId: task.transactionId,
+          transactionId,
           type: "internal_note",
           contactIds: [],
           content: `"${label}" escalated.${suffix}`,

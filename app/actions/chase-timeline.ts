@@ -11,7 +11,7 @@ import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
-import { rollToWorkingDay } from "@/lib/emails/working-hours";
+import { rescheduleChaseThread } from "@/lib/services/chase-reschedule";
 import { setChaseOverride, clearChaseOverride, targetKeyFor } from "@/lib/services/chase-overrides";
 import { assembleDigestPayload, renderEditedChaseEmailHtml } from "@/lib/email/client-chase-digest";
 import { buildContactPauseUrl } from "@/lib/email/unsubscribe";
@@ -115,72 +115,13 @@ export async function rescheduleChaseThreadAction(input: {
   if (input.dateISO <= toUKDateStr(new Date())) {
     return { ok: false, error: "Pick a date from tomorrow onwards." };
   }
-  const hold = rollToWorkingDay(new Date(`${input.dateISO}T00:00:00Z`));
-  const movedBy = `Next chase moved by ${session.user.name ?? "the team"}`;
-  const target = input.target;
-
-  if (target.kind === "client") {
-    const tx = await prisma.propertyTransaction.findUnique({
-      where: { id: input.transactionId },
-      select: { activeBuyerRoundId: true },
-    });
-    const log = await prisma.reminderLog.findFirst({
-      where: {
-        transactionId: input.transactionId,
-        status: "active",
-        reminderRule: { targetMilestoneCode: input.milestoneCode },
-        OR: [{ buyerRoundId: null }, { buyerRoundId: tx?.activeBuyerRoundId ?? null }],
-      },
-      orderBy: { createdAt: "desc" },
-      select: { id: true },
-    });
-    if (!log) return { ok: false, error: "This chase has already finished." };
-    await prisma.reminderLog.update({
-      where: { id: log.id },
-      data: { snoozedUntil: hold, statusReason: movedBy },
-    });
-  } else if (target.kind === "solicitor") {
-    await prisma.solicitorChaseState.upsert({
-      where: {
-        transactionId_side_milestoneCode: {
-          transactionId: input.transactionId, side: target.side, milestoneCode: input.milestoneCode,
-        },
-      },
-      create: {
-        transactionId: input.transactionId, side: target.side, milestoneCode: input.milestoneCode,
-        snoozeUntil: hold, statusReason: movedBy,
-      },
-      update: { snoozeUntil: hold, statusReason: movedBy },
-    });
-  } else if (target.scope === "raise") {
-    // The raise chaser holds behind PM14's expected date — the same field the
-    // enquiries page's date control writes. Nudges AND escalation pause, then
-    // resume by themselves once the chosen day arrives. Round-scoped to the
-    // active buyer so a relisted file never parks a previous buyer's row.
-    const tx = await prisma.propertyTransaction.findUnique({
-      where: { id: input.transactionId },
-      select: { activeBuyerRoundId: true },
-    });
-    const updated = await prisma.milestoneCompletion.updateMany({
-      where: {
-        transactionId: input.transactionId,
-        buyerRoundId: tx?.activeBuyerRoundId ?? null,
-        milestoneDefinition: { is: { code: "PM14" } },
-        state: { not: "complete" },
-      },
-      data: { expectedDate: hold },
-    });
-    if (updated.count === 0) return { ok: false, error: "This chase has already finished." };
-  } else {
-    const updated = await prisma.enquiryTracker.updateMany({
-      where: { transactionId: input.transactionId, closedAt: null },
-      data: { snoozedUntil: hold },
-    });
-    if (updated.count === 0) return { ok: false, error: "This chase has already finished." };
-  }
-
-  revalidate(input.transactionId);
-  return { ok: true };
+  // One implementation, shared with the MCP write path (lib/services/chase-reschedule.ts).
+  const result = await rescheduleChaseThread(
+    { transactionId: input.transactionId, target: input.target, milestoneCode: input.milestoneCode, dateISO: input.dateISO },
+    session.user.name ?? "the team",
+  );
+  if (result.ok) revalidate(input.transactionId);
+  return result;
 }
 
 // Remove any edit/skip — revert the next chase to the standard copy + cadence.

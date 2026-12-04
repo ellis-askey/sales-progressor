@@ -188,7 +188,13 @@ export async function updateInternalManualTask(
   id: string,
   scope: AccessScope,
   viewerId: string,
-  data: Partial<{ title: string; notes: string | null; status: "open" | "done"; dueDate: string | null; isPossible: boolean }>,
+  // `assignedToId` is additive (2026-12-04, Phase-2 Batch 2A): existing UI callers
+  // never pass it, so their behaviour is unchanged. It enables task reassignment on
+  // the single update path. ASSIGNEE ELIGIBILITY (active / same-tenant / visible) is
+  // the CALLER's responsibility — the MCP write path validates it against the
+  // restricted role's user visibility BEFORE calling this; the UI relies on its
+  // same-team member picker, exactly as updateManualTask already does.
+  data: Partial<{ title: string; notes: string | null; status: "open" | "done"; dueDate: string | null; isPossible: boolean; assignedToId: string }>,
   // Injectable client (I-1B): the restricted MCP transaction passes its `tx` so the
   // ownership read, the update, and the lastActivity touch all commit atomically on
   // ONE pinned connection under RLS. Defaults to the app singleton (unchanged for the UI).
@@ -207,6 +213,7 @@ export async function updateInternalManualTask(
       ...(data.notes   !== undefined && { notes: data.notes }),
       ...(data.dueDate !== undefined && { dueDate: data.dueDate ? new Date(data.dueDate) : null }),
       ...(data.isPossible !== undefined && { isPossible: data.isPossible }),
+      ...(data.assignedToId !== undefined && { assignedToId: data.assignedToId }),
     },
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },

@@ -20,6 +20,7 @@ import { requireSession } from "@/lib/session";
 import { hasAdminPowers } from "@/lib/agent-session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
+import { setFileClientEmailsPaused, setAudienceEmailsPaused, setContactChaseEmailsPaused, type EmailAudience } from "@/lib/services/chase-automation";
 import { renderEditedEmailHtml } from "@/lib/email/milestone-digest";
 import { agencyLogoBand } from "@/lib/email/agency-logo-band";
 import { renderEditedChaseEmailHtml } from "@/lib/email/client-chase-digest";
@@ -38,25 +39,11 @@ type ActionResult<T = void> =
 export async function pauseClientEmails(transactionId: string): Promise<ActionResult> {
   const session = await requireSession();
   const scope = getAccessScope(session);
-  const where = scopeOwnershipWhere(scope, transactionId);
-
-  const tx = await prisma.propertyTransaction.findFirst({ where, select: { id: true, status: true } });
-  if (!tx) return { ok: false, error: "Not found" };
-
-  // No serviceType gate — the resume-from-hold modal lets users pick
-  // "keep emails paused" regardless of tier, and the AutomationControls
-  // toggle is now surfaced on outsourced files too so they have a way to
-  // flip it back. The clientEmailsPaused flag is honoured by the chase
-  // cron whether or not the file is self-managed.
-  await prisma.propertyTransaction.update({
-    where: { id: tx.id },
-    data: {
-      clientEmailsPaused: true,
-      pausedAt: new Date(),
-      pausedById: session.user.id,
-    },
-  });
-
+  // One implementation, shared with the MCP write path (lib/services/chase-automation.ts).
+  // No serviceType gate — the resume-from-hold modal lets users pick "keep emails
+  // paused" regardless of tier, and the toggle is surfaced on outsourced files too.
+  const r = await setFileClientEmailsPaused(transactionId, true, scope, session.user.id);
+  if (!r.ok) return { ok: false, error: r.error ?? "Not found" };
   revalidatePath(`/agent/transactions/${transactionId}`);
   revalidatePath(`/transactions/${transactionId}`);
   return { ok: true };
@@ -65,19 +52,9 @@ export async function pauseClientEmails(transactionId: string): Promise<ActionRe
 export async function resumeClientEmails(transactionId: string): Promise<ActionResult> {
   const session = await requireSession();
   const scope = getAccessScope(session);
-  const where = scopeOwnershipWhere(scope, transactionId);
-
-  const tx = await prisma.propertyTransaction.findFirst({ where, select: { id: true } });
-  if (!tx) return { ok: false, error: "Not found" };
-
-  // Leave pausedAt + pausedById in place — they're the audit trail of the
-  // last pause event, not the current state. clientEmailsPaused=false alone
-  // resumes the chase pass on the next cron run.
-  await prisma.propertyTransaction.update({
-    where: { id: tx.id },
-    data: { clientEmailsPaused: false },
-  });
-
+  // Resume leaves pausedAt/pausedById in place (last-pause audit trail, not state).
+  const r = await setFileClientEmailsPaused(transactionId, false, scope, session.user.id);
+  if (!r.ok) return { ok: false, error: r.error ?? "Not found" };
   revalidatePath(`/agent/transactions/${transactionId}`);
   revalidatePath(`/transactions/${transactionId}`);
   return { ok: true };
@@ -88,21 +65,10 @@ export async function resumeClientEmails(transactionId: string): Promise<ActionR
 // independent, and independent of the file-wide "Automatic chasing" master
 // (clientEmailsPaused) — a per-side pause never writes the master flag.
 // See docs/active/solicitor-confirm/scope.md.
-export type EmailAudience = "vendor" | "purchaser" | "vendorSolicitor" | "purchaserSolicitor";
-
-const AUDIENCE_FIELD: Record<EmailAudience, keyof PauseFlags> = {
-  vendor: "vendorEmailsPaused",
-  purchaser: "purchaserEmailsPaused",
-  vendorSolicitor: "vendorSolicitorEmailsPaused",
-  purchaserSolicitor: "purchaserSolicitorEmailsPaused",
-};
-
-type PauseFlags = {
-  vendorEmailsPaused: boolean;
-  purchaserEmailsPaused: boolean;
-  vendorSolicitorEmailsPaused: boolean;
-  purchaserSolicitorEmailsPaused: boolean;
-};
+// The per-party pause write now lives in lib/services/chase-automation.ts
+// (shared with the MCP write path); re-export keeps the action's public
+// `EmailAudience` type stable for existing UI callers (imported above).
+export type { EmailAudience };
 
 export type EmailAudienceState = {
   vendorEmailsPaused: boolean;
@@ -154,40 +120,9 @@ export async function setEmailAudiencePaused(
 ): Promise<ActionResult> {
   const session = await requireSession();
   const scope = getAccessScope(session);
-  const where = scopeOwnershipWhere(scope, transactionId);
-
-  const tx = await prisma.propertyTransaction.findFirst({
-    where,
-    select: {
-      id: true,
-      vendorEmailsPaused: true,
-      purchaserEmailsPaused: true,
-      vendorSolicitorEmailsPaused: true,
-      purchaserSolicitorEmailsPaused: true,
-    },
-  });
-  if (!tx) return { ok: false, error: "Not found" };
-
-  const next: PauseFlags = {
-    vendorEmailsPaused: tx.vendorEmailsPaused,
-    purchaserEmailsPaused: tx.purchaserEmailsPaused,
-    vendorSolicitorEmailsPaused: tx.vendorSolicitorEmailsPaused,
-    purchaserSolicitorEmailsPaused: tx.purchaserSolicitorEmailsPaused,
-  };
-  next[AUDIENCE_FIELD[audience]] = paused;
-
-  await prisma.propertyTransaction.update({
-    where: { id: tx.id },
-    data: {
-      ...next,
-      // clientEmailsPaused is NOT derived here. It's the independent "Automatic
-      // chasing" master (owned by pause/resumeClientEmails). A per-side toggle
-      // must never clobber it, or pausing both client sides would silently flip
-      // the whole master off underneath the agent.
-      ...(paused ? { pausedAt: new Date(), pausedById: session.user.id } : {}),
-    },
-  });
-
+  // One implementation, shared with the MCP write path (lib/services/chase-automation.ts).
+  const r = await setAudienceEmailsPaused(transactionId, audience, paused, scope, session.user.id);
+  if (!r.ok) return { ok: false, error: r.error ?? "Not found" };
   revalidatePath(`/agent/transactions/${transactionId}`);
   revalidatePath(`/transactions/${transactionId}`);
   return { ok: true };
@@ -363,38 +298,11 @@ export async function setContactEmailsPaused(
 ): Promise<ActionResult> {
   const session = await requireSession();
   const scope = getAccessScope(session);
-  const where = scopeOwnershipWhere(scope, transactionId);
-
-  const tx = await prisma.propertyTransaction.findFirst({
-    where,
-    select: { id: true, activeBuyerRoundId: true },
-  });
-  if (!tx) return { ok: false, error: "Not found" };
-
-  // Ownership guard: the contact must belong to THIS transaction and be a
-  // client-side contact (solicitor firms pause via their own flags).
-  const contact = await prisma.contact.findFirst({
-    where: {
-      id: contactId,
-      propertyTransactionId: tx.id,
-      roleType: { in: ["vendor", "purchaser"] },
-    },
-    select: { id: true },
-  });
-  if (!contact) return { ok: false, error: "Not found" };
-
-  await prisma.contact.update({
-    where: { id: contact.id },
-    data: { emailsPausedAt: paused ? new Date() : null },
-  });
-
-  // clientEmailsPaused is NOT re-derived from per-contact state. It's the
-  // independent "Automatic chasing" master (owned by pause/resumeClientEmails).
-  // Pausing every client individually must not flip the master off underneath,
-  // and the master must not be undone by a single contact toggle. The two live
-  // side by side: the master suppresses everything; the per-contact flags take
-  // effect only while the master is on.
-
+  // One implementation, shared with the MCP write path (lib/services/chase-automation.ts).
+  // The per-contact flag is independent of the file master (clientEmailsPaused):
+  // pausing every client individually never flips the master, and vice versa.
+  const r = await setContactChaseEmailsPaused(transactionId, contactId, paused, scope);
+  if (!r.ok) return { ok: false, error: r.error ?? "Not found" };
   revalidatePath(`/agent/transactions/${transactionId}`);
   revalidatePath(`/transactions/${transactionId}`);
   return { ok: true };

@@ -3,7 +3,14 @@
 
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import type { ReminderLogStatus, ChaseTaskStatus, TaskPriority } from "@prisma/client";
+import type { ReminderLogStatus, ChaseTaskStatus, TaskPriority, PrismaClient } from "@prisma/client";
+
+// I-1B injectable-db contract (shared by the UI server actions and the restricted
+// MCP transaction). A function taking `db` defaults to the app singleton (so the
+// ordinary application path is byte-identical) and, when the MCP write path passes
+// its scoped `tx`, runs every statement on that one pinned restricted-role
+// connection under RLS. Mirrors createNote / updateInternalManualTask.
+type InjectableDb = Prisma.TransactionClient | PrismaClient;
 import { TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
 import { createCommunicationRecord } from "@/lib/services/comms";
 import type { AgentVisibility } from "@/lib/services/agent";
@@ -1695,8 +1702,12 @@ export async function snoozeReminderLog(
   wake: SnoozeWake,
   reason: string | null,
   scope: AccessScope,
+  // I-1B: defaults to the app singleton (UI path unchanged). The MCP write path
+  // passes its scoped restricted-role tx so the cancel + log update commit
+  // atomically on one pinned connection under RLS.
+  db: InjectableDb = prisma,
 ): Promise<SnoozeResult> {
-  const task = await prisma.chaseTask.findFirst({
+  const task = await db.chaseTask.findFirst({
     where: scopeChaseTaskWhere(scope, taskId),
     select: {
       id: true,
@@ -1724,14 +1735,14 @@ export async function snoozeReminderLog(
     : addWorkingDays(new Date(), quickDays);
   const snoozedUntil = setUkChaseTime(rollToWorkingDay(base));
 
-  await prisma.chaseTask.update({
+  await db.chaseTask.update({
     where: { id: taskId },
     data: { status: "cancelled" },
   });
 
   // The reason rides on statusReason so it shows on the snoozed row. Cleared on
   // wake (wakeUpReminderLog / chaseNowFromLogAction) so it can't go stale.
-  await prisma.reminderLog.update({
+  await db.reminderLog.update({
     where: { id: task.reminderLogId },
     data: { snoozedUntil, nextDueDate: snoozedUntil, statusReason: reason },
   });
@@ -1741,17 +1752,103 @@ export async function snoozeReminderLog(
   return { transactionId: task.reminderLog.transactionId, milestoneName, wakeDate: snoozedUntil };
 }
 
-export async function wakeUpReminderLog(logId: string, scope: AccessScope) {
-  const log = await prisma.reminderLog.findFirst({
+export async function wakeUpReminderLog(logId: string, scope: AccessScope, db: InjectableDb = prisma) {
+  const log = await db.reminderLog.findFirst({
     where: scopeReminderLogWhere(scope, logId),
     select: { id: true },
   });
   if (!log) throw new Error("Reminder log not found");
 
-  await prisma.reminderLog.update({
+  await db.reminderLog.update({
     where: { id: logId },
     data: { snoozedUntil: null, nextDueDate: setUkChaseTime(new Date()), statusReason: null },
   });
+}
+
+// ─── Record a manual chase ("I phoned / chased them") — NO send ──────────────
+//
+// The canonical body of recordManualChaseAction (app/actions/tasks.ts), extracted
+// so the UI action and the MCP write path share ONE implementation. Bumps the
+// chase + manual counters, stamps lastChasedAt, de-escalates the row's priority,
+// and writes an INTERNAL OutboundMessage record (contactIds:[], not client-visible,
+// no email/push). Purely internal state — no cadence reschedule, no portal echo.
+// Scope-guarded (scopeChaseTaskWhere) on both paths; under MCP the restricted-role
+// RLS is the DB-level guard and `db` is the scoped tx. The lastActivity touch is
+// the caller's post-commit concern (UI: after(); MCP: in-tx), matching the action.
+export async function recordManualChase(
+  taskId: string,
+  scope: AccessScope,
+  actorUserId: string,
+  db: InjectableDb = prisma,
+): Promise<{ transactionId: string }> {
+  const task = await db.chaseTask.findFirst({
+    where: scopeChaseTaskWhere(scope, taskId),
+    select: { id: true, chaseCount: true, manualChaseCount: true, transactionId: true },
+  });
+  if (!task) throw new Error("Task not found");
+  await db.chaseTask.update({
+    where: { id: taskId },
+    data: {
+      chaseCount: task.chaseCount + 1,
+      // Manual "I chased them" — a human chase, so it counts toward escalation.
+      manualChaseCount: task.manualChaseCount + 1,
+      lastChasedAt: new Date(),
+      priority: "normal",
+    },
+  });
+  await db.outboundMessage.create({
+    data: {
+      transactionId: task.transactionId,
+      chaseTaskId: taskId,
+      createdById: actorUserId,
+      type: "outbound",
+      contactIds: [],
+      content: "Manual chase recorded.",
+    },
+  });
+  return { transactionId: task.transactionId };
+}
+
+// ─── Escalate a chase to the file owner (internal) ───────────────────────────
+//
+// The DB-write core of escalateTaskAction (app/actions/tasks.ts), extracted so the
+// UI action and the MCP write path share ONE implementation. Writes ONLY the
+// ChaseTask state change (priority → escalated + reason/when/by). The NOTIFICATION
+// EFFECTS (the internal-staff push + the internal activity note) are the CALLER's
+// post-commit concern — never inside a DB transaction (requirement: no external
+// sends in a tx) — and are fired only on the non-escalated → escalated transition,
+// which `wasEscalated` reports. Returns the label/transaction so the caller can
+// compose that note + push. Scope-guarded; `db` is the scoped restricted tx under MCP.
+export async function escalateChaseTask(
+  taskId: string,
+  scope: AccessScope,
+  reason: string | null,
+  actorUserId: string,
+  db: InjectableDb = prisma,
+): Promise<{ wasEscalated: boolean; transactionId: string; milestoneLabel: string | null }> {
+  const task = await db.chaseTask.findFirst({
+    where: scopeChaseTaskWhere(scope, taskId),
+    select: {
+      id: true,
+      priority: true,
+      transactionId: true,
+      reminderLog: { select: { reminderRule: { select: { name: true } } } },
+    },
+  });
+  if (!task) throw new Error("Task not found");
+  const wasEscalated = task.priority === "escalated";
+  const trimmedReason = reason?.trim() || null;
+  await db.chaseTask.update({
+    where: { id: taskId },
+    data: {
+      priority: "escalated",
+      escalationReason: trimmedReason,
+      escalatedAt: new Date(),
+      escalatedById: actorUserId,
+    },
+  });
+  const milestoneLabel = task.reminderLog?.reminderRule?.name?.replace(/^Chase:\s*/i, "") ?? null;
+  return { wasEscalated, transactionId: task.transactionId, milestoneLabel };
 }
 
 export async function autoCompleteRemindersForMilestone(
