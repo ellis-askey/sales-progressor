@@ -168,6 +168,12 @@ export type ChainLinkV2 = {
   // the buyer is up to in their search, and a light brief of what they're after.
   stubSearchStatus?: string | null;
   stubSearchBrief?: string | null;
+  // Who-to-chase prefill for a placeholder, taken from the VIEWER'S OWN adjacent
+  // file's real client — the seller of our sale below a top placeholder, the buyer
+  // of our sale above a bottom one. Built only from `ownLinks` and computed per
+  // viewer (mirrors the solicitor prefill), so another agency's client never lands
+  // here. Null when no own-side neighbour supplies it.
+  prefillContact?: { name: string | null; phone: string | null; email: string | null } | null;
   // Signed URL (1h) for this link's property photo, resolved at query time: the
   // claimed transaction's photo when claimed, else the internal stub photo set on
   // an unclaimed link. Null → the card shows the house placeholder. Optional so
@@ -752,6 +758,48 @@ export async function getChainV2(
     if (below && !ownLinkIds.has(below.id) && purchaserNote) solPrefill.set(below.id, { ...(solPrefill.get(below.id) ?? {}), seller: purchaserNote });
   }
 
+  // Who-to-chase prefill for ADJACENT PLACEHOLDERS, same own-side-only pattern as
+  // the solicitor prefill above (founder-confirmed 2026-12-04). A placeholder is a
+  // party with no file yet, so we lend it the real client from OUR neighbouring
+  // file: the node ABOVE us is our seller's onward purchase → its party is our
+  // VENDOR; the node BELOW is our buyer's related sale → its party is our
+  // PURCHASER. Built only from `ownLinks` (our own files) reading our own clients,
+  // and recomputed per viewer, so no other agency's client contact is ever
+  // exposed — the multi-tenant gate is structural, not a filter.
+  type PrefillContact = { name: string | null; phone: string | null; email: string | null };
+  const contactPrefill = new Map<string, PrefillContact>();
+  const prefillTxIds = ownLinks.map((l) => l.transaction?.id).filter((x): x is string => !!x);
+  if (prefillTxIds.length > 0) {
+    const clientRows = await prisma.contact
+      .findMany({
+        where: { propertyTransactionId: { in: prefillTxIds }, isPrincipal: true, roleType: { in: ["vendor", "purchaser"] } },
+        select: { propertyTransactionId: true, name: true, phone: true, email: true, roleType: true },
+        orderBy: { createdAt: "asc" },
+      })
+      .catch(() => []);
+    const clientByTx = new Map<string, { vendor?: PrefillContact; purchaser?: PrefillContact }>();
+    for (const c of clientRows) {
+      const slot = clientByTx.get(c.propertyTransactionId) ?? {};
+      const pc: PrefillContact = { name: c.name?.trim() || null, phone: c.phone?.trim() || null, email: c.email?.trim() || null };
+      if (c.roleType === "vendor" && !slot.vendor) slot.vendor = pc;
+      if (c.roleType === "purchaser" && !slot.purchaser) slot.purchaser = pc;
+      clientByTx.set(c.propertyTransactionId, slot);
+    }
+    const isPlaceholderLink = (x: (typeof chain.links)[number] | undefined): boolean =>
+      !!x && x.transactionId === null && !((x.stubPropertyAddress ?? "").trim());
+    for (const own of ownLinks) {
+      const otx = own.transaction;
+      if (!otx?.id) continue;
+      const client = clientByTx.get(otx.id);
+      if (!client) continue;
+      const sameBranch = (x: (typeof chain.links)[number]) => (x.branchKey ?? "") === (own.branchKey ?? "");
+      const above = chain.links.find((x) => sameBranch(x) && x.position === own.position - 1);
+      const below = chain.links.find((x) => sameBranch(x) && x.position === own.position + 1);
+      if (isPlaceholderLink(above) && client.vendor) contactPrefill.set(above!.id, client.vendor);
+      if (isPlaceholderLink(below) && client.purchaser) contactPrefill.set(below!.id, client.purchaser);
+    }
+  }
+
   // Closed-loop chain arc (2026-06-05): detect "this chain used to be
   // bigger" by looking for ChainLink rows stamped with detachedFromChainId
   // = our id. If found, build the detachedSegment summary so the drawer
@@ -1089,6 +1137,9 @@ export async function getChainV2(
           // stub persisted but never came back — surfaced + survives a later claim
           // (the tags live on the ChainLink, which the claim flow keeps).
           nodeTags: (intelVisible || canEditIntel) ? nodeTags : [],
+          // Who-to-chase prefill from our own adjacent file's client (own-side only;
+          // contactPrefill is built solely from the viewer's own links above).
+          prefillContact: (intelVisible || canEditStub) ? (contactPrefill.get(l.id) ?? null) : null,
           canEditIntel,
           canEditStub,
           hasShareLink,
