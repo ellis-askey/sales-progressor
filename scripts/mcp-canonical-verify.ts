@@ -657,7 +657,7 @@ async function main(): Promise<void> {
     // A connected assistant must discover valid targets, read current state, act, and verify.
     // These prove the reads expose exactly that for the chase/task/automation/checkpoint writes.
     const { canonicalTasks, canonicalAutomationState } = await import("@/lib/mcp/repo/canonical-detail");
-    const { canonicalCheckpoints: cpRead } = await import("@/lib/mcp/repo/canonical-attention");
+    const { canonicalCheckpoints: cpRead, canonicalWorkQueue: wqRead } = await import("@/lib/mcp/repo/canonical-attention");
 
     // get_sale_tasks read-back: teammates discoverable (minimised, no email), chase row carries
     // the escalate/record/snooze state + its logId, the manual task carries its assignee.
@@ -701,6 +701,49 @@ async function main(): Promise<void> {
     check("GAP3 get_checkpoints: checkpoint ref is discoverable (target for confirm/nudge/archive)", !!cp0 && typeof cp0.ref === "string" && cp0.ref.length > 0);
     check("GAP3 get_checkpoints: lastNudgedAt exposed + populated (verify nudge)", !!cp0 && typeof cp0.lastNudgedAt === "string");
     await admin.query(`DELETE FROM "Checkpoint" WHERE id='fic-cp-readback'`);
+
+    // ── Acceptance A (2nd pass) findings: lifecycle, attribution, freshness label, lane-aware effective ──
+    type FullTasks = {
+      tasks: Array<{ id: string; kind: string; logId?: string; dueNow?: boolean; escalatedBy?: { ref: string; name: string } | null }>;
+      awaitingChaseRegeneration: Array<{ logId: string }>;
+    } | null;
+    const fullTasks = (await canonicalTasks(mcp, scopeAgencyA, FIC.saleA1)) as FullTasks;
+    // Finding A: a1Chase was snoozed then woken earlier — chase stays cancelled; the woken reminder
+    // is due now and appears in awaitingChaseRegeneration (regenerates on the engine's next run).
+    const wokenReminder = fullTasks?.tasks.find((t) => t.kind === "reminder" && t.logId === a1Chase.log);
+    check("FindingA get_sale_tasks: woken reminder is dueNow (actionable immediately)", !!wokenReminder && wokenReminder.dueNow === true);
+    check("FindingA get_sale_tasks: awaitingChaseRegeneration lists the woken log (cancelled chase, due reminder — engine re-materialises)", !!fullTasks && fullTasks.awaitingChaseRegeneration.some((r) => r.logId === a1Chase.log));
+    // Finding C: escalation attribution is exposed on the read-back.
+    const escChase = fullTasks?.tasks.find((t) => t.id === a1Chase.task);
+    check("FindingC get_sale_tasks: escalatedBy attribution exposed (ref+name)", !!escChase?.escalatedBy && typeof escChase.escalatedBy.ref === "string" && typeof escChase.escalatedBy.name === "string");
+
+    // Finding B: the manual-chase record is an INTERNAL outbound record with NO delivery artifact —
+    // it legitimately affects contact-freshness but must NEVER imply a sent/delivered email.
+    const recRow = (await admin.query(`SELECT type, "sentAt" s, "deliveredAt" d FROM "OutboundMessage" WHERE "chaseTaskId"=$1 AND content='Manual chase recorded.' LIMIT 1`, [a1Chase.task])).rows[0];
+    check("FindingB record is type 'outbound' with NO delivery (sentAt/deliveredAt null) — contact recorded, not an email sent", !!recRow && recRow.type === "outbound" && recRow.s === null && recRow.d === null);
+    const wqFreshness = await wqRead(mcp, scopeAgencyA, { nowMs: Date.now() });
+    const wqFreshnessJson = JSON.stringify(wqFreshness);
+    check("FindingB get_work_queue: misleading 'lastClientEmailDays' is GONE (renamed to the honest lastClientContactDays)", !wqFreshnessJson.includes("lastClientEmailDays") && wqFreshnessJson.includes("lastClientContactDays"));
+    check("FindingB get_work_queue: note states the contact clock is NOT proof of delivery", /NOT proof/i.test(wqFreshnessJson));
+
+    // Review 1: effective-state honours party pausedUntil-expiry + contact chasesPausedUntil (not just master).
+    process.env.CLIENT_CHASE_ENABLED = "true";
+    await admin.query(`UPDATE "Agency" SET "chaseEmailsEnabled"=true WHERE id=$1`, [FIC.agencyA]);
+    type AutoFull = { parties: Array<{ audience: string; configuredPaused: boolean; effectivePaused: boolean; effectiveReason: string | null }>; contacts: Array<{ ref: string; effectivePaused: boolean; effectiveReason: string | null }> } | null;
+    // Solicitor audience paused only via a FUTURE pausedUntil (flag false) → effectively paused.
+    await admin.query(`UPDATE "PropertyTransaction" SET "vendorSolicitorEmailsPaused"=false, "vendorSolicitorEmailsPausedUntil"=now() + interval '3 days' WHERE id=$1`, [FIC.saleA1]);
+    const autoSol = (await canonicalAutomationState(mcp, scopeAgencyA, FIC.saleA1)) as AutoFull;
+    const vSol = autoSol?.parties.find((p) => p.audience === "vendorSolicitor");
+    check("Review1 effective: solicitor party with FUTURE pausedUntil (flag false) is EFFECTIVE-paused (mirrors cron)", !!vSol && vSol.configuredPaused === false && vSol.effectivePaused === true && vSol.effectiveReason === "party");
+    await admin.query(`UPDATE "PropertyTransaction" SET "vendorSolicitorEmailsPausedUntil"=NULL WHERE id=$1`, [FIC.saleA1]);
+    // Contact paused only via a FUTURE chasesPausedUntil (emailsPausedAt null) → effectively paused, reason contact.
+    await admin.query(`UPDATE "Contact" SET "chasesPausedUntil"=now() + interval '2 days' WHERE id=$1`, [a1Contact]);
+    const autoCt = (await canonicalAutomationState(mcp, scopeAgencyA, FIC.saleA1)) as AutoFull;
+    const ctEff = autoCt?.contacts.find((c) => c.ref === a1Contact);
+    check("Review1 effective: contact with FUTURE chasesPausedUntil (emailsPausedAt null) is EFFECTIVE-paused, reason 'contact'", !!ctEff && ctEff.effectivePaused === true && ctEff.effectiveReason === "contact");
+    await admin.query(`UPDATE "Contact" SET "chasesPausedUntil"=NULL WHERE id=$1`, [a1Contact]);
+    process.env.CLIENT_CHASE_ENABLED = origChaseEnv;
+    if (origAgencyFlag !== undefined) await admin.query(`UPDATE "Agency" SET "chaseEmailsEnabled"=$2 WHERE id=$1`, [FIC.agencyA, origAgencyFlag]);
 
     // Batch-2A fixture cleanup (deterministic re-runs).
     await admin.query(`DELETE FROM "OutboundMessage" WHERE "transactionId"=$1 AND ("content"='Manual chase recorded.' OR (type='internal_note' AND content LIKE '%escalated%'))`, [FIC.saleA1]);
