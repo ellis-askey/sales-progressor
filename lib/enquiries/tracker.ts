@@ -4,7 +4,15 @@
 // actions) enforce access scope before invoking these.
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { addWorkingDays } from "@/lib/emails/working-hours";
+
+// I-1B injectable-db contract (shared by the UI server actions and the restricted MCP
+// transaction). Defaults to the app singleton so the ordinary application path is
+// byte-identical; the MCP write path passes its scoped restricted-role tx so the tenant-
+// scoped writes run under RLS. System side effects that the UI fires fire-and-forget on the
+// app client (reminder recompute, lastActivity) are deliberately left on `prisma`.
+type InjectableDb = Prisma.TransactionClient | PrismaClient;
 import {
   ENQUIRY_FIRST_CHASE_WORKING_DAYS as FIRST_CHASE_DAYS,
   ENQUIRY_REPEAT_CHASE_WORKING_DAYS as REPEAT_CHASE_DAYS,
@@ -280,8 +288,8 @@ export async function logEnquiryMovement(args: {
   mode?: EnquiryMovementMode;
   // Event type for the triage page's pills + history. Defaults to "update".
   kind?: EnquiryMovementKind;
-}): Promise<boolean> {
-  const tracker = await prisma.enquiryTracker.findUnique({
+}, db: InjectableDb = prisma): Promise<boolean> {
+  const tracker = await db.enquiryTracker.findUnique({
     where: { transactionId: args.transactionId },
     select: { id: true, closedAt: true, openedAt: true },
   });
@@ -305,50 +313,55 @@ export async function logEnquiryMovement(args: {
   const isPartial = args.kind === "partial_replies";
   const flips = args.flipsCourtTo ?? null;
 
-  await prisma.$transaction([
-    prisma.enquiryMovement.create({
-      data: {
-        trackerId: tracker.id,
-        note: args.note.trim(),
-        occurredAt: anchorAt,
-        source: args.source ?? "progressor",
-        kind: args.kind ?? "update",
-        flipsCourtTo: flips,
-        status: "accepted",
-        createdByUserId: args.createdByUserId ?? null,
-      },
-    }),
-    prisma.enquiryTracker.update({
-      where: { id: tracker.id },
-      data: relabel
-        ? // Correction only: move the court, leave the cadence + stall alone.
-          { ...(flips ? { currentlyWith: flips } : {}) }
-        : touch
-          ? // Soft signal (still with them / solicitors spoken): a short breather
-            // only. Leaves lastMovementAt + escalatedAt exactly where they are
-            // (honest escalation) and never flips the court. (critique #282)
-            {
-              lastTouchAt: anchorAt,
-              lastChasedAt: null, // the touch breather now governs the next chase
-            }
-          : {
-              lastMovementAt: anchorAt,
-              lastChasedAt: null, // any movement clears the chase leash (they responded)
-              lastTouchAt: null, // a genuine reply supersedes any earlier soft touch
-              escalatedAt: null, // no longer stalled
-              // The solicitor's promised date means "ALL replies by then". Clear it
-              // only when the court FLIPS — full replies moving to the buyer, or a
-              // fresh round raised — not on a same-side partial, which still
-              // owes the rest by that date. (critique #4)
-              ...(flips ? { snoozedUntil: null } : {}),
-              ...(flips ? { currentlyWith: flips } : {}),
-              // Partial-flag lifecycle: a partial movement raises it; a movement
-              // that FLIPS the court (full replies across / fresh round) clears
-              // it; a same-side partial leaves it as it was.
-              ...(isPartial ? { partialRepliesAt: anchorAt } : flips ? { partialRepliesAt: null } : {}),
-            },
-    }),
-  ]);
+  const movementData: Prisma.EnquiryMovementUncheckedCreateInput = {
+    trackerId: tracker.id,
+    note: args.note.trim(),
+    occurredAt: anchorAt,
+    source: args.source ?? "progressor",
+    kind: args.kind ?? "update",
+    flipsCourtTo: flips,
+    status: "accepted",
+    createdByUserId: args.createdByUserId ?? null,
+  };
+  const trackerData: Prisma.EnquiryTrackerUncheckedUpdateInput = relabel
+    ? // Correction only: move the court, leave the cadence + stall alone.
+      { ...(flips ? { currentlyWith: flips } : {}) }
+    : touch
+      ? // Soft signal (still with them / solicitors spoken): a short breather
+        // only. Leaves lastMovementAt + escalatedAt exactly where they are
+        // (honest escalation) and never flips the court. (critique #282)
+        {
+          lastTouchAt: anchorAt,
+          lastChasedAt: null, // the touch breather now governs the next chase
+        }
+      : {
+          lastMovementAt: anchorAt,
+          lastChasedAt: null, // any movement clears the chase leash (they responded)
+          lastTouchAt: null, // a genuine reply supersedes any earlier soft touch
+          escalatedAt: null, // no longer stalled
+          // The solicitor's promised date means "ALL replies by then". Clear it
+          // only when the court FLIPS — full replies moving to the buyer, or a
+          // fresh round raised — not on a same-side partial, which still
+          // owes the rest by that date. (critique #4)
+          ...(flips ? { snoozedUntil: null } : {}),
+          ...(flips ? { currentlyWith: flips } : {}),
+          // Partial-flag lifecycle: a partial movement raises it; a movement
+          // that FLIPS the court (full replies across / fresh round) clears
+          // it; a same-side partial leaves it as it was.
+          ...(isPartial ? { partialRepliesAt: anchorAt } : flips ? { partialRepliesAt: null } : {}),
+        };
+  // UI path (singleton): keep the atomic $transaction byte-for-byte. MCP path
+  // (injected tx): the two writes run on the caller's restricted tx (already atomic;
+  // Prisma forbids a nested interactive transaction).
+  if (db === prisma) {
+    await prisma.$transaction([
+      prisma.enquiryMovement.create({ data: movementData }),
+      prisma.enquiryTracker.update({ where: { id: tracker.id }, data: trackerData }),
+    ]);
+  } else {
+    await db.enquiryMovement.create({ data: movementData });
+    await db.enquiryTracker.update({ where: { id: tracker.id }, data: trackerData });
+  }
 
   // A court flip changes whether the PM20 "enquiries satisfied" chase may run
   // (#63): defers it while the ball is with the seller, un-defers it once full
@@ -389,36 +402,38 @@ export async function markEnquiryChased(args: {
   createdByUserId?: string | null;
   recordMovement?: boolean;
   note?: string;
-}): Promise<boolean> {
-  const tracker = await prisma.enquiryTracker.findUnique({
+}, db: InjectableDb = prisma): Promise<boolean> {
+  const tracker = await db.enquiryTracker.findUnique({
     where: { transactionId: args.transactionId },
     select: { id: true, closedAt: true },
   });
   if (!tracker || tracker.closedAt) return false;
   const now = new Date();
-  await prisma.$transaction([
-    ...(args.recordMovement
-      ? [prisma.enquiryMovement.create({
-          data: {
-            trackerId: tracker.id,
-            note: (args.note ?? "Chased, awaiting a reply").trim(),
-            occurredAt: now,
-            source: "progressor",
-            kind: "chased",
-            status: "accepted",
-            createdByUserId: args.createdByUserId ?? null,
-          },
-        })]
-      : []),
-    prisma.enquiryTracker.update({
-      where: { id: tracker.id },
-      data: {
-        lastChasedAt: now,
-        lastTouchAt: null, // a chase we made supersedes any earlier soft touch
-        chaseCount: { increment: 1 },
-      },
-    }),
-  ]);
+  const movementData: Prisma.EnquiryMovementUncheckedCreateInput | null = args.recordMovement
+    ? {
+        trackerId: tracker.id,
+        note: (args.note ?? "Chased, awaiting a reply").trim(),
+        occurredAt: now,
+        source: "progressor",
+        kind: "chased",
+        status: "accepted",
+        createdByUserId: args.createdByUserId ?? null,
+      }
+    : null;
+  const trackerData: Prisma.EnquiryTrackerUncheckedUpdateInput = {
+    lastChasedAt: now,
+    lastTouchAt: null, // a chase we made supersedes any earlier soft touch
+    chaseCount: { increment: 1 },
+  };
+  if (db === prisma) {
+    await prisma.$transaction([
+      ...(movementData ? [prisma.enquiryMovement.create({ data: movementData })] : []),
+      prisma.enquiryTracker.update({ where: { id: tracker.id }, data: trackerData }),
+    ]);
+  } else {
+    if (movementData) await db.enquiryMovement.create({ data: movementData });
+    await db.enquiryTracker.update({ where: { id: tracker.id }, data: trackerData });
+  }
   return true;
 }
 
@@ -428,19 +443,19 @@ export async function setEnquiryOutstandingNote(transactionId: string, note: str
 }
 
 // Snooze the chase for N working days (or clear the snooze with null).
-export async function setEnquirySnooze(transactionId: string, workingDays: number | null): Promise<void> {
+export async function setEnquirySnooze(transactionId: string, workingDays: number | null, db: InjectableDb = prisma): Promise<void> {
   const until = workingDays && workingDays > 0 ? addWorkingDays(new Date(), workingDays) : null;
-  await prisma.enquiryTracker.updateMany({ where: { transactionId }, data: { snoozedUntil: until } });
+  await db.enquiryTracker.updateMany({ where: { transactionId }, data: { snoozedUntil: until } });
 }
 
 // Snooze the chase until a specific calendar date. Used when a solicitor gives
 // an expected date via /s/<token> — we hold the chase off until then rather
 // than nudging over a date they've already committed to. Past/blank dates are
 // ignored (no-op) so a mistaken value can't silently disable the chase forever.
-export async function setEnquirySnoozeUntil(transactionId: string, date: Date | null): Promise<void> {
+export async function setEnquirySnoozeUntil(transactionId: string, date: Date | null, db: InjectableDb = prisma): Promise<void> {
   const until = date && date.getTime() > Date.now() ? date : null;
   if (!until) return;
-  await prisma.enquiryTracker.updateMany({ where: { transactionId, closedAt: null }, data: { snoozedUntil: until } });
+  await db.enquiryTracker.updateMany({ where: { transactionId, closedAt: null }, data: { snoozedUntil: until } });
 }
 
 // Put an open loop on hold "waiting on the management pack" (held = true), or lift
@@ -448,8 +463,8 @@ export async function setEnquirySnoozeUntil(transactionId: string, date: Date | 
 // it's set and the loop drops out of the needs-you count. Only touches an open
 // loop. Clearing also happens automatically when the pack is logged received
 // (VM9/PM12) via the milestone-confirm auto-wake. (Stage 3)
-export async function setEnquiryPackHold(transactionId: string, held: boolean): Promise<void> {
-  await prisma.enquiryTracker.updateMany({
+export async function setEnquiryPackHold(transactionId: string, held: boolean, db: InjectableDb = prisma): Promise<void> {
+  await db.enquiryTracker.updateMany({
     where: { transactionId, closedAt: null },
     data: { awaitingPackAt: held ? new Date() : null },
   });
