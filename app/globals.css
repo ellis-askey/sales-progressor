@@ -1928,6 +1928,21 @@ select {
   .ph-grid { grid-template-columns: 1.15fr 1fr; align-items: start; }
   .ph-col-notes { border-left: 1px solid var(--agent-border-subtle); }
 }
+
+/* The real sale card's expand body goes two-column on a wide card too: the
+   details (summaries / agent / chain details) left, the chase log right. Same
+   container-query pattern, reading the card's own width. */
+.chain-expand-wrap { container-type: inline-size; }
+.chain-expand-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+/* The chase log carries its own top separator when it's stacked below the details
+   (narrow details view, or steps mode). */
+.chain-chaselog { padding-top: 8px; margin-top: 2px; border-top: 0.5px solid var(--agent-border-subtle); }
+@container (min-width: 600px) {
+  .chain-expand-grid { grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  /* Two-column: the column's left border is the divider, so drop the log's top one. */
+  .chain-expand-log { border-left: 1px solid var(--agent-border-subtle); padding-left: 18px; }
+  .chain-expand-log .chain-chaselog { border-top: none; padding-top: 0; margin-top: 0; }
+}
 /* Rail-through: a thin add/insert row between a fork sale and its branches draws
    the rail straight through itself (collinear at +8px into the body), so the rail
    is one continuous line — every row contributes its own segment — down to the
