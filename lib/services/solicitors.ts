@@ -311,16 +311,20 @@ async function solicitorFirmDetailFromWhere(
     }),
   );
 
-  const contacts: FirmContactRow[] = firm.handlers.map((h) => ({
-    id: h.id,
-    name: h.name,
-    phone: h.phone,
-    email: h.email,
-    secondaryEmail: h.secondaryEmail,
-    image: h.image,
-    role: h.role,
-    activeFileCount: activeByContact.get(h.id) ?? 0,
-  }));
+  const effMap = await resolveSolicitorContactsForAgency(firm.handlers, agencyId);
+  const contacts: FirmContactRow[] = firm.handlers.map((h) => {
+    const eff = effMap.get(h.id);
+    return {
+      id: h.id,
+      name: eff?.name ?? h.name,
+      phone: eff?.phone ?? h.phone,
+      email: eff?.email ?? h.email,
+      secondaryEmail: eff?.secondaryEmail ?? h.secondaryEmail,
+      image: h.image,
+      role: h.role,
+      activeFileCount: activeByContact.get(h.id) ?? 0,
+    };
+  });
 
   return { id: firm.id, name: firm.name, contacts, files };
 }

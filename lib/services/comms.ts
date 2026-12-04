@@ -4,6 +4,7 @@
 //           and chaseCount increment on outbound chase comms.
 
 import { prisma } from "@/lib/prisma";
+import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import type { CommType, CommMethod, OutboundStatus, Prisma } from "@prisma/client";
 import type { EmailSuggestion } from "@/lib/services/email-read";
 import { pushToTransaction } from "@/lib/services/push";
@@ -345,6 +346,7 @@ export async function getActivityTimeline(
     where: agencyId ? { id: transactionId, agencyId } : { id: transactionId },
     select: {
       id: true,
+      agencyId: true,
       activeBuyerRoundId: true,
       // Pass 3 B2: relist-clean timeline. NULL-stamped rows (status-change
       // internal_notes, pre-Phase-0 unstamped rows) that pre-date the active
@@ -376,10 +378,13 @@ export async function getActivityTimeline(
     tx.contacts.map((c) => [c.id, { name: c.name, roleType: c.roleType ?? null, image: c.image ?? null }]),
   );
   // Solicitor contacts are a separate model (no roleType/image) — grey avatar.
+  // Solicitor display names honour the sale agency's own variation.
+  const effVendorSol = await resolveSolicitorContactForAgency(tx.vendorSolicitorContact, tx.agencyId);
+  const effPurchaserSol = await resolveSolicitorContactForAgency(tx.purchaserSolicitorContact, tx.agencyId);
   if (tx.vendorSolicitorContact)
-    contactInfo.set(tx.vendorSolicitorContact.id, { name: tx.vendorSolicitorContact.name, roleType: "solicitor", image: null });
+    contactInfo.set(tx.vendorSolicitorContact.id, { name: effVendorSol?.name ?? tx.vendorSolicitorContact.name, roleType: "solicitor", image: null });
   if (tx.purchaserSolicitorContact)
-    contactInfo.set(tx.purchaserSolicitorContact.id, { name: tx.purchaserSolicitorContact.name, roleType: "solicitor", image: null });
+    contactInfo.set(tx.purchaserSolicitorContact.id, { name: effPurchaserSol?.name ?? tx.purchaserSolicitorContact.name, roleType: "solicitor", image: null });
 
   // ── Sender resolution for inbound emails (Email redesign Phase 1) ──
   // Map a sender's email address to the person on this file, so an inbound email
@@ -395,17 +400,20 @@ export async function getActivityTimeline(
   const solicitorByEmail = new Map<string, SolActor>();
   const addSolicitor = (
     sc: { name: string; email: string | null; secondaryEmail: string | null; image: string | null; firm: { name: string } | null } | null,
+    eff: { name: string; email: string | null; secondaryEmail: string | null } | null,
     side: "Buyer" | "Seller",
   ) => {
     if (!sc) return;
-    const entry: SolActor = { name: sc.name, image: sc.image ?? null, firm: sc.firm?.name ?? null, side };
-    const e1 = normEmail(sc.email);
-    const e2 = normEmail(sc.secondaryEmail);
-    if (e1) solicitorByEmail.set(e1, entry);
-    if (e2) solicitorByEmail.set(e2, entry);
+    // Display name = the agency's variation; MATCH on BOTH the shared and the
+    // agency's email so an inbound reply from either address still resolves.
+    const entry: SolActor = { name: eff?.name ?? sc.name, image: sc.image ?? null, firm: sc.firm?.name ?? null, side };
+    for (const e of [sc.email, sc.secondaryEmail, eff?.email, eff?.secondaryEmail]) {
+      const k = normEmail(e);
+      if (k) solicitorByEmail.set(k, entry);
+    }
   };
-  addSolicitor(tx.vendorSolicitorContact, "Seller");
-  addSolicitor(tx.purchaserSolicitorContact, "Buyer");
+  addSolicitor(tx.vendorSolicitorContact, effVendorSol, "Seller");
+  addSolicitor(tx.purchaserSolicitorContact, effPurchaserSol, "Buyer");
   const agencyName = tx.agency?.name ?? null;
 
   const scope = milestoneScope ?? forRound(tx.activeBuyerRoundId, transactionId);
