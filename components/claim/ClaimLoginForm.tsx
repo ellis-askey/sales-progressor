@@ -86,7 +86,12 @@ export function ClaimLoginForm({ token, stubEmail, milestoneDefinitions, initial
     const pre = await loginPrecheck({ email: email.trim(), password });
     if (!pre.ok) {
       setLoading(false);
-      setError("Incorrect email or password.");
+      // Distinguish a rate-limit lockout from bad credentials, matching the main
+      // login (WarmLoginForm) so a locked-out user is told to wait, not that their
+      // password is wrong.
+      setError(pre.rateLimited
+        ? `Too many sign-in attempts. Please wait ${pre.retryMinutes ?? 15} minutes and try again.`
+        : "Incorrect email or password.");
       return;
     }
     if (pre.needs2fa) {
