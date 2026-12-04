@@ -796,8 +796,31 @@ async function main(): Promise<void> {
     await admin.query(`DELETE FROM "TransactionNote" WHERE id IN ('fic-tie-a','fic-tie-b','fic-tie-c')`);
 
     // Item 6b: get_sale_contacts reports solicitor PRESENCE (no new grant; name/email not exposed).
-    const contA1 = (await contactsRead(mcp, scopeAgencyA, FIC.saleA1)) as { solicitorsOnFile?: { vendor: { onRecord: boolean }; purchaser: { onRecord: boolean } } } | null;
-    check("Item6b get_sale_contacts: solicitorsOnFile presence block exposed (no firm name/email, no new grant)", !!contA1?.solicitorsOnFile && typeof contA1.solicitorsOnFile.vendor.onRecord === "boolean" && typeof contA1.solicitorsOnFile.purchaser.onRecord === "boolean");
+    // Part 1 (solicitor discovery): seed an in-scope solicitor on A1, an out-of-scope one on B1,
+    // and an agency-A override, then verify transaction-derived access + isolation + override + minimisation.
+    await admin.query(`INSERT INTO "SolicitorFirm"(id,name,"updatedAt") VALUES ('fic-solfirm-a','Hartwell Conveyancing (fixture)',now()) ON CONFLICT (id) DO NOTHING`);
+    await admin.query(`INSERT INTO "SolicitorContact"(id,"firmId",name,email,phone,role,"secondaryEmail","updatedAt") VALUES ('fic-solc-a','fic-solfirm-a','Dana Handler','dana@hartwellconv.example','020 7000 0000','Conveyancer','assistant@hartwellconv.example',now()) ON CONFLICT (id) DO NOTHING`);
+    await admin.query(`UPDATE "PropertyTransaction" SET "purchaserSolicitorFirmId"='fic-solfirm-a', "purchaserSolicitorContactId"='fic-solc-a' WHERE id=$1`, [FIC.saleA1]);
+    await admin.query(`INSERT INTO "SolicitorFirm"(id,name,"updatedAt") VALUES ('fic-solfirm-b','Rival Legal (fixture, out of scope)',now()) ON CONFLICT (id) DO NOTHING`);
+    await admin.query(`INSERT INTO "SolicitorContact"(id,"firmId",name,email,"updatedAt") VALUES ('fic-solc-b','fic-solfirm-b','Bee Handler','bee@rival.example',now()) ON CONFLICT (id) DO NOTHING`);
+    await admin.query(`UPDATE "PropertyTransaction" SET "purchaserSolicitorFirmId"='fic-solfirm-b', "purchaserSolicitorContactId"='fic-solc-b' WHERE id=$1`, [FIC.saleB1]);
+    await admin.query(`INSERT INTO "SolicitorContactAgencyOverride"(id,"agencyId","solicitorContactId",email,"updatedAt") VALUES ('fic-ov-a',$1,'fic-solc-a','dana.override@hartwell.example',now()) ON CONFLICT (id) DO NOTHING`, [FIC.agencyA]);
+    type SolOut = { solicitors?: Array<{ representedParty: string; firm: string | null; handler: { name: string; email: string | null; phone: string | null; role: string | null; assistantCc: string | null } | null }> } | null;
+    const contA1 = (await contactsRead(mcp, scopeAgencyA, FIC.saleA1)) as SolOut;
+    const vSolDisc = contA1?.solicitors?.find((s) => s.representedParty === "purchaser");
+    check("Part1 get_sale_contacts: in-scope solicitor firm + handler discovered (transaction-derived)", vSolDisc?.firm === "Hartwell Conveyancing (fixture)" && vSolDisc?.handler?.name === "Dana Handler" && vSolDisc?.handler?.phone === "020 7000 0000" && vSolDisc?.handler?.role === "Conveyancer");
+    check("Part1: agency override wins (effective email = override, matching canonical chase precedence)", vSolDisc?.handler?.email === "dana.override@hartwell.example");
+    check("Part1: isolation — A1's solicitors do NOT include the out-of-scope B1 firm/handler", !JSON.stringify(contA1?.solicitors ?? []).includes("Rival Legal") && !JSON.stringify(contA1?.solicitors ?? []).includes("Bee Handler"));
+    check("Part1: minimisation — no profile image field exposed on the handler", !JSON.stringify(contA1?.solicitors ?? []).includes("image"));
+    const leakFirm = await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int n FROM "SolicitorFirm" WHERE id='fic-solfirm-b'`);
+    check("Part1: cross-tenant/unrelated denial — a firm attached only to an out-of-scope sale is INVISIBLE (RLS)", leakFirm[0].n === 0);
+    let solWriteRejected = "";
+    try { await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`UPDATE "SolicitorFirm" SET name='tamper' WHERE id='fic-solfirm-a'`); } catch (e) { solWriteRejected = (e as Error).message; }
+    check("Part1: no write — SolicitorFirm UPDATE under the restricted role is REFUSED (SELECT-only grant)", /permission denied|denied for/i.test(solWriteRejected));
+    await admin.query(`UPDATE "PropertyTransaction" SET "purchaserSolicitorFirmId"=NULL,"purchaserSolicitorContactId"=NULL WHERE id IN ($1,$2)`, [FIC.saleA1, FIC.saleB1]);
+    await admin.query(`DELETE FROM "SolicitorContactAgencyOverride" WHERE id='fic-ov-a'`);
+    await admin.query(`DELETE FROM "SolicitorContact" WHERE id IN ('fic-solc-a','fic-solc-b')`);
+    await admin.query(`DELETE FROM "SolicitorFirm" WHERE id IN ('fic-solfirm-a','fic-solfirm-b')`);
 
     // Batch-2A fixture cleanup (deterministic re-runs).
     await admin.query(`DELETE FROM "OutboundMessage" WHERE "transactionId"=$1 AND ("content"='Manual chase recorded.' OR (type='internal_note' AND content LIKE '%escalated%'))`, [FIC.saleA1]);
