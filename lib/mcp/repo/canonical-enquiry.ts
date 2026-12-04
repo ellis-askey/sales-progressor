@@ -24,7 +24,13 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
-import { executeIdempotentWrite, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
+import { executeIdempotentWrite, recordPersistentAudit, createPersistentApproval, consumeAndExecute, hashPayload } from "@/lib/mcp/actions/persistence";
+import { scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { loadEvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
+// manual-chase pulls server-only email deps (@/lib/email etc.), so it is DYNAMICALLY imported
+// inside the handlers (like confirm_milestone's chain) to keep it out of the MCP server's static
+// import graph. Only the TYPE is imported statically (erased at runtime).
+import type { EnquiryChaseContext } from "@/lib/enquiries/manual-chase";
 import {
   logEnquiryMovement,
   markEnquiryChased,
@@ -50,9 +56,36 @@ type EnqAction = (typeof ENQ_ACTIONS)[number];
 // Kinds that mirror to the client portal (replies-in). The others stay internal.
 const ECHO_KINDS = new Set<EnquiryMovementKind>(["replies_sent", "partial_replies", "raised"]);
 
-export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma): void {
+export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string): void {
   const idem = { idempotencyKey: z.string().optional().describe("Pass so a retry cannot double-apply") };
   const agencyId = agencyOf(scope);
+  const approvalUrl = (ref: string): string | null => {
+    if (!baseUrl) return null;
+    const u = new URL("/confirm-action", baseUrl);
+    u.searchParams.set("ref", ref);
+    return u.href;
+  };
+  // Resolve the enquiry chase context under the restricted role's OWNERSHIP first (so an
+  // out-of-scope sale never reaches the app-client resolver), then on the app client. Returns
+  // null if out of scope / no open loop / no solicitor email. Also returns the drift signature
+  // (court + recipient + cc + sender) that binds the approval to the live circumstances.
+  async function resolveForChase(saleId: string): Promise<
+    | { ok: true; ctx: EnquiryChaseContext; ccEmails: string[]; stateVersion: string }
+    | { ok: false; reason: string }
+  > {
+    const owned = await mcp.withScope(scope, (tx) => tx.propertyTransaction.findFirst({ where: scopeOwnershipWhere(scope, saleId), select: { id: true } })).catch(() => null);
+    if (!owned) return { ok: false, reason: "no sale in your scope" };
+    const { resolveEnquiryChaseContext } = await import("@/lib/enquiries/manual-chase");
+    const ctx = await resolveEnquiryChaseContext(saleId);
+    if (!ctx) return { ok: false, reason: "this enquiry loop is no longer open" };
+    const solEmail = ctx.solContact?.email;
+    if (!solEmail) return { ok: false, reason: `no ${ctx.seller ? "seller's" : "buyer's"} solicitor email is on file yet` };
+    // Drift signature (binds the approval to the live circumstances): court + recipient + sender.
+    // A court flip, a changed solicitor email, or a changed sender identity => a different version
+    // => consumeAndExecute refuses the stale approval. (The chosen CC ids are hashed in the payload.)
+    const stateVersion = `enq:${ctx.court}|${solEmail}|from:${ctx.from}|rt:${ctx.replyTo ?? ""}`;
+    return { ok: true, ctx, ccEmails: ctx.clients.map((c) => c.email), stateVersion };
+  }
 
   server.registerTool(
     "manage_enquiry",
@@ -163,6 +196,119 @@ export function registerCanonicalEnquiryTools(server: McpServer, scope: AccessSc
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_enquiry", action, saleId: transactionId, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
         return out(`Could not ${action}: ${(err as Error).message}`);
       }
+    },
+  );
+
+  // ── preview_enquiry_chase (class C): mint a bound approval for the solicitor send ──
+  server.registerTool(
+    "preview_enquiry_chase",
+    {
+      title: "Preview an enquiry chase to the court solicitor",
+      description:
+        "Show exactly the enquiry chase that would go to whichever solicitor currently holds the enquiries (the 'court'), WITHOUT sending. Resolves the recipient from the live court, the CC'd recipient-side clients + agency CC, and the sender identity; the tokenised 'Provide an update' button + your signature are appended at send. If confirmable, mints a bound, persistent approval the user must independently confirm in TSP. Optionally pass correspondenceRef to ground it in an inbound email. Nothing is sent here.",
+      inputSchema: {
+        saleRef: z.string().min(1).describe("The sale id"),
+        body: z.string().min(1).describe("The chase message (plain text; the update button + signature are appended at send)"),
+        subject: z.string().optional().describe("Override the default enquiry-chase subject"),
+        ccContactIds: z.array(z.string()).optional().describe("Recipient-side client contact ids to CC"),
+        correspondenceRef: z.string().optional().describe("An inbound email that grounds this chase (from search_inbound_correspondence)"),
+      },
+    },
+    async (a) => {
+      const saleId = String(a.saleRef);
+      const r = await resolveForChase(saleId);
+      if (!r.ok) return out(`Can't prepare an enquiry chase: ${r.reason}.`);
+      const ctx = r.ctx;
+      const evidence = a.correspondenceRef ? await loadEvidenceSource(mcp, scope, String(a.correspondenceRef)) : null;
+      if (a.correspondenceRef && !evidence) return out("I won't bind this to evidence I can't see: that correspondenceRef isn't an inbound email on one of your sales. Open it with get_correspondence first, or omit it.");
+      const subject = (a.subject ? String(a.subject) : ctx.mail.subject).trim();
+      const body = String(a.body);
+      const ccIds = (((a.ccContactIds as string[] | undefined) ?? []).slice()).sort();
+      const payloadHash = hashPayload({ subject, body, ccContactIds: ccIds, correspondenceRef: a.correspondenceRef ? String(a.correspondenceRef) : null });
+      const sideLabel = ctx.seller ? "seller's solicitor" : "buyer's solicitor";
+      const ccNames = ctx.clients.filter((c) => ccIds.includes(c.contactId)).map((c) => c.name);
+      const display = {
+        kind: "enquiry_chase" as const,
+        propertyAddress: ctx.tx.propertyAddress,
+        heading: `Chase the ${sideLabel}`,
+        rows: [
+          { label: "To", value: ctx.solFirm?.name ?? ctx.solContact?.name ?? sideLabel },
+          { label: "Side", value: ctx.seller ? "Seller's solicitor" : "Buyer's solicitor" },
+          ...(ccNames.length ? [{ label: "CC", value: ccNames.join(", ") }] : []),
+          { label: "Subject", value: subject },
+          ...(evidence ? [{ label: "Evidence", value: `Email from ${evidence.sender ?? "unknown sender"}${evidence.subject ? ` ("${evidence.subject}")` : ""}` }] : []),
+        ],
+        body,
+        bodyLabel: "Message (the update button + your signature are added on send)",
+      };
+      const binding = { action: "send_enquiry_chase", agencyId, saleId, payloadHash, stateVersion: r.stateVersion };
+      const appr = await createPersistentApproval(mcp, actor.userId, binding, display, undefined, actor.grantId);
+      const url = approvalUrl(appr.ref);
+      const note = `This will chase the ${sideLabel} (${ctx.solFirm?.name ?? ctx.solContact?.email})${ccNames.length ? `, CC ${ccNames.join(", ")}` : ""}. Nothing is sent yet.${url ? ` Give the user this approval link as a Markdown link labelled "Open for approval" (they confirm it in TSP):\n[Open for approval](${url})` : ""}\nAfter they approve, call send_enquiry_chase with this approvalRef and the SAME subject, body and ccContactIds.`;
+      return out(note, { approvalRef: appr.ref, approvalUrl: url, recipient: ctx.solFirm?.name ?? null, court: ctx.court, requiresUserConfirmation: true });
+    },
+  );
+
+  // ── send_enquiry_chase (class C): send ONLY after the user confirmed this exact chase ──
+  server.registerTool(
+    "send_enquiry_chase",
+    {
+      title: "Send an approved enquiry chase",
+      description:
+        "Send the previewed enquiry chase using its approvalRef. Succeeds only if the USER independently confirmed this exact chase in TSP, and is REFUSED if the enquiry court, recipient, sender, subject, body or CC changed since preview (re-preview required). On staging, delivery is INTERCEPTED (held, not sent). The chase record + quiet-clock reset happen only on a successful send OR a held send, never on a failed send. Durable + idempotent: a retry cannot send twice or double-advance the chase. Acceptance is NOT delivery.",
+      inputSchema: {
+        saleRef: z.string().min(1),
+        body: z.string().min(1),
+        subject: z.string().optional(),
+        ccContactIds: z.array(z.string()).optional(),
+        correspondenceRef: z.string().optional(),
+        approvalRef: z.string().min(1).describe("From preview_enquiry_chase (must be user-confirmed)"),
+      },
+    },
+    async (a) => {
+      const saleId = String(a.saleRef);
+      const approvalRef = String(a.approvalRef);
+      const r = await resolveForChase(saleId);
+      if (!r.ok) return out(`Can't send the enquiry chase: ${r.reason}.`, { sent: false });
+      const ctx = r.ctx;
+      const evidence = a.correspondenceRef ? await loadEvidenceSource(mcp, scope, String(a.correspondenceRef)) : null;
+      if (a.correspondenceRef && !evidence) return out("I won't attribute this to evidence I can't see. Nothing was sent.", { sent: false });
+      const subject = (a.subject ? String(a.subject) : ctx.mail.subject).trim();
+      const body = String(a.body);
+      const ccIds = (((a.ccContactIds as string[] | undefined) ?? []).slice()).sort();
+      const payloadHash = hashPayload({ subject, body, ccContactIds: ccIds, correspondenceRef: a.correspondenceRef ? String(a.correspondenceRef) : null });
+      const binding = { action: "send_enquiry_chase", agencyId, saleId, payloadHash, stateVersion: r.stateVersion };
+      const correlationId = `send_enquiry_chase:${saleId}:${approvalRef}`;
+      await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: "send_enquiry_chase", action: "send_enquiry_chase", saleId, outcome: "attempted" }).catch(() => {});
+      try {
+        // Single-use approval claim: validates the payload hash AND the live drift signature
+        // (court / recipient / sender). Any material change => stale => this throws. No external
+        // I/O inside the claim transaction.
+        await consumeAndExecute(mcp, scope, actor.userId, { ref: approvalRef, expected: binding, idempotencyKey: `enqchase:${approvalRef}`, executingGrantId: actor.grantId }, async () => ({ result: null, summary: "approved enquiry chase" }));
+      } catch (err) {
+        await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: "send_enquiry_chase", action: "send_enquiry_chase", saleId, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
+        return out(`Not sent: ${(err as Error).message}. If the enquiry court or recipient has moved on since you previewed, preview again.`, { sent: false });
+      }
+      // Post-commit external send, honouring the staging delivery intercept. NEVER in a DB tx.
+      const { getMcpDeliveryMode } = await import("@/lib/services/mcp-controls");
+      const mode = await getMcpDeliveryMode().catch(() => "intercept");
+      const name = (await mcp.readIdentity(actor.userId))?.name ?? null;
+      const { sendEnquiryChase, enquiryChaseTextToHtml } = await import("@/lib/enquiries/manual-chase");
+      const res = await sendEnquiryChase(
+        { transactionId: saleId, subject, bodyHtml: enquiryChaseTextToHtml(body), bodyText: body, ccContactIds: ccIds, logOnly: false },
+        { userId: actor.userId, name },
+        { deliver: mode === "live" },
+      );
+      const outcome = res.outcome ?? (res.ok ? "sent" : "failed");
+      await recordPersistentAudit(mcp, { correlationId, actorUserId: actor.userId, agencyId, tool: "send_enquiry_chase", action: "send_enquiry_chase", saleId, outcome: res.ok ? "completed" : "failed", resultSummary: `${outcome}${evidence ? " evidenced" : ""}` }).catch(() => {});
+      if (!res.ok) return out(`The approval was consumed but the send failed: ${res.error}. Preview again to retry.`, { sent: false, outcome });
+      const side = ctx.seller ? "seller's" : "buyer's";
+      return out(
+        outcome === "held"
+          ? `Prepared the enquiry chase to the ${side} solicitor and recorded it, but delivery is INTERCEPTED on this environment — the email is HELD and was NOT sent. The quiet clock was reset.`
+          : `Sent the enquiry chase to the ${side} solicitor and recorded it; the quiet clock was reset. This is acceptance, not confirmed delivery.`,
+        { outcome, court: ctx.court, sent: outcome === "sent", held: outcome === "held" },
+      );
     },
   );
 }

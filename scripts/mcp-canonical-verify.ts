@@ -666,7 +666,7 @@ async function main(): Promise<void> {
     const enqHandlers = new Map<string, Handler>();
     registerCanonicalEnquiryTools(
       { registerTool: (n: string, _c: unknown, h: Handler) => enqHandlers.set(n, h) } as never,
-      scopeAgencyA, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" }, mcp,
+      scopeAgencyA, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" }, mcp, "https://staging.example",
     );
     const manageEnq = enqHandlers.get("manage_enquiry")!;
 
@@ -734,6 +734,24 @@ async function main(): Promise<void> {
     let emNoCtx = "";
     try { await mcp.withoutScope((tx) => tx.$executeRaw`INSERT INTO "EnquiryMovement"(id,"trackerId",note,"occurredAt",source,status,kind) VALUES ('fic-em2-x','fic-et2-a1','no ctx',now(),'progressor'::"EnquiryMovementSource",'accepted'::"EnquiryMovementStatus",'update'::"EnquiryMovementKind")`); } catch (err) { emNoCtx = (err as Error).message; }
     check("RLS: no-context EnquiryMovement INSERT REFUSED (fail-closed)", /row-level security|policy/i.test(emNoCtx));
+
+    // ── Enquiry chase SEND (class C) — restricted-role scope gate ──
+    // The full preview -> approve -> send flow uses the app client (resolveEnquiryChaseContext +
+    // sendEnquiryChase), verified in native acceptance (like send_email). Here we prove the
+    // restricted-role OWNERSHIP gate that both tools apply before any compose/send.
+    const previewEnqChase = enqHandlers.get("preview_enquiry_chase")!;
+    const sendEnqChase = enqHandlers.get("send_enquiry_chase")!;
+    const pecB1 = txt(await previewEnqChase({ saleRef: FIC.saleB1, body: "Please send the outstanding replies." }));
+    check("preview_enquiry_chase: out-of-scope (B1) REFUSED before any compose/send", /no sale in your scope/i.test(pecB1));
+    const secB1 = txt(await sendEnqChase({ saleRef: FIC.saleB1, body: "x", approvalRef: "bogus-ref" }));
+    check("send_enquiry_chase: out-of-scope (B1) REFUSED", /no sale in your scope/i.test(secB1));
+
+    // ── Additional security check (founder): the teammate RLS exposes same-agency ROWS, but the
+    // User grant is COLUMN-level — a non-granted column must be refused even on a visible teammate
+    // row (RLS restricts rows; GRANT restricts columns). Proven for `password`.
+    let pwCol = "";
+    try { await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw`SELECT password FROM "User" WHERE "agencyId" = ${FIC.agencyA} LIMIT 1`); } catch (e) { pwCol = (e as Error).message; }
+    check("security: teammate rows cannot expose a non-granted User column (password SELECT refused)", /permission denied/i.test(pwCol));
 
     // Batch-2B cleanup.
     await admin.query(`DELETE FROM "EnquiryMovement" WHERE "trackerId" IN ('fic-et2-a1','fic-et2-b1')`);
