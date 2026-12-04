@@ -31,7 +31,9 @@ import { usePropertyPhoto, AddPhotoCircle } from "./HeroPhotoUpload";
 import { Trash } from "@phosphor-icons/react/dist/ssr";
 import { formatDate } from "@/lib/utils";
 import { GlassCard } from "@/components/glass/GlassCard";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar, ContactAvatar } from "@/components/ui/Avatar";
+import { ComposeEmailModal, type ComposePrefill } from "@/components/compose/ComposeEmailModal";
+import { getFileHeroContactsAction, type HeroContactsResult, type HeroSide } from "@/app/actions/file-hero-contacts";
 
 type Props = {
   address: string;
@@ -316,6 +318,80 @@ function HeroStatCell({
   );
 }
 
+// ── "Key contacts" rail (#293) — shown only at the wide desktop breakpoint.
+// Mirrors the /dev/file-desktop prototype: seller + buyer sides, each with its
+// client(s) (name + phone) and the side's solicitor (firm + handler + number +
+// email). The email opens the in-app composer pre-addressed to the solicitor.
+function HeroContactRow({ name, roleType, sideTint, handler, phone, email, onEmail }: {
+  name: string;
+  roleType: string;
+  sideTint: "vendor" | "purchaser";
+  handler?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  onEmail?: () => void;
+}) {
+  const digits = (phone ?? "").replace(/[^\d+]/g, "");
+  return (
+    <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minWidth: 0 }}>
+      <ContactAvatar contact={{ name, roleType }} sideTint={sideTint} size={34} />
+      <div style={{ minWidth: 0, flex: 1, display: "flex", flexDirection: "column" }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)", lineHeight: 1.3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
+        {handler && <span style={{ fontSize: 11.5, color: "var(--agent-text-muted)", lineHeight: 1.35 }}>{handler}</span>}
+        {phone && <a href={`tel:${digits}`} style={{ fontSize: 12.5, color: "var(--agent-text-secondary)", textDecoration: "none", fontVariantNumeric: "tabular-nums", lineHeight: 1.45, width: "fit-content" }}>{phone}</a>}
+        {email && onEmail && (
+          <button type="button" onClick={onEmail} style={{ textAlign: "left", background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.45, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{email}</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function HeroSideGroup({ title, side, tint, onEmailSolicitor }: {
+  title: string;
+  side: HeroSide;
+  tint: "vendor" | "purchaser";
+  onEmailSolicitor: (email: string, name: string) => void;
+}) {
+  if (!side.clients.length && !side.solicitor) return null;
+  const sol = side.solicitor;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <span className="agent-eyebrow" style={{ opacity: 0.85 }}>{title}</span>
+      {side.clients.map((c, i) => (
+        <HeroContactRow key={`c${i}`} name={c.name} roleType={tint} sideTint={tint} phone={c.phone} />
+      ))}
+      {sol && (
+        <HeroContactRow
+          name={sol.firm || sol.handler || "Solicitor"}
+          roleType="solicitor"
+          sideTint={tint}
+          handler={sol.handler}
+          phone={sol.phone}
+          email={sol.email}
+          onEmail={sol.email ? () => onEmailSolicitor(sol.email!, sol.handler || sol.firm || "") : undefined}
+        />
+      )}
+    </div>
+  );
+}
+
+function HeroContactsRail({ data, onEmailSolicitor }: {
+  data: HeroContactsResult;
+  onEmailSolicitor: (email: string, name: string) => void;
+}) {
+  if (!data) return null;
+  const hasAny = data.seller.clients.length || data.buyer.clients.length || data.seller.solicitor || data.buyer.solicitor;
+  if (!hasAny) return null;
+  return (
+    <div style={{ flexGrow: 0, flexShrink: 0, flexBasis: 300, alignSelf: "stretch", borderLeft: "0.5px solid var(--agent-border-default)", padding: "18px 20px 20px", display: "flex", flexDirection: "column", gap: 16, position: "relative", zIndex: 1 }}>
+      <span className="agent-eyebrow">Key contacts</span>
+      <HeroSideGroup title="Seller side" side={data.seller} tint="vendor" onEmailSolicitor={onEmailSolicitor} />
+      <HeroSideGroup title="Buyer side" side={data.buyer} tint="purchaser" onEmailSolicitor={onEmailSolicitor} />
+    </div>
+  );
+}
+
 export function PropertyHero({
   address, agencyName, status, tenure, purchaseType, purchasePrice, exchangeDate, percent, onTrack, serviceType, backHref = "/dashboard", flagSlot, roundChipSlot, demoControls, assignedUserName, assignedUserImage = null, inHouseProgressor = false, inHouseProgressorName = null, inHouseProgressorImage = null, managedByName = null, managedByFullName = null, createdAt, transactionId, hideServiceTypeBadge = false, inChain = false, isAdminViewer = false, canAgentHandOver = false, canProgressorHandBack = false, handoverProgressorName = null, handoverProgressors = [], photoUrl = null, overridePredictedDate = null, exchangedDate = null, topRightSlot, exchanged = false, isShareOfFreehold = false, hasManagementPack = false,
 }: Props) {
@@ -389,6 +465,25 @@ export function PropertyHero({
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
   }, []);
+  // "Key contacts" rail — only at >=1500px (below that the hero facts fill the
+  // width). Contacts are fetched lazily the first time the rail is shown, so
+  // narrow views never run the query. The solicitor email opens the composer.
+  const [heroWide, setHeroWide] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1500px)");
+    const update = () => setHeroWide(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  const [heroContacts, setHeroContacts] = useState<HeroContactsResult>(null);
+  const heroContactsLoadedRef = useRef(false);
+  useEffect(() => {
+    if (!heroWide || !transactionId || heroContactsLoadedRef.current) return;
+    heroContactsLoadedRef.current = true;
+    getFileHeroContactsAction(transactionId).then(setHeroContacts).catch(() => {});
+  }, [heroWide, transactionId]);
+  const [heroComposePrefill, setHeroComposePrefill] = useState<ComposePrefill | null>(null);
   // Every small screen (tablet + mobile, i.e. below the 768px desktop break)
   // now uses the kebab menu for the hero actions, so the 3-dot control is
   // present on tablet too and the standalone photo pills can hide below 768px.
@@ -869,7 +964,16 @@ export function PropertyHero({
 
           {flagSlot}
           </div>
+          {transactionId && heroWide && (
+            <HeroContactsRail
+              data={heroContacts}
+              onEmailSolicitor={(email, name) => setHeroComposePrefill({ transactionId, to: [{ email, name: name || undefined }], subject: line1, bodyHtml: "" })}
+            />
+          )}
         </div>
+        {heroComposePrefill && (
+          <ComposeEmailModal open onClose={() => setHeroComposePrefill(null)} prefill={heroComposePrefill} />
+        )}
 
         {/* Back link — floats over the photo corner. Glass pill so it
             stays readable over any photo; darker treatment when a real
