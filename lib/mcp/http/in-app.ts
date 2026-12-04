@@ -18,6 +18,7 @@ import { registerCanonicalClientTools } from "@/lib/mcp/repo/canonical-client";
 import { registerCanonicalBusinessTools } from "@/lib/mcp/repo/canonical-business";
 import { registerCanonicalChaseTools } from "@/lib/mcp/repo/canonical-chase";
 import { registerCanonicalEnquiryTools } from "@/lib/mcp/repo/canonical-enquiry";
+import { registerCanonicalCheckpointTools } from "@/lib/mcp/repo/canonical-checkpoint";
 import { registerCanonicalWriteTools } from "@/lib/mcp/write-tools-canonical";
 import { registerCanonicalCommsTools } from "@/lib/mcp/comms-tools-canonical";
 import { registerCanonicalChainTools } from "@/lib/mcp/chain-tools-canonical";
@@ -71,6 +72,7 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
   registerCanonicalBusinessTools(server, scope, actor, mcpDb);
   registerCanonicalChaseTools(server, scope, actor, mcpDb);
   registerCanonicalEnquiryTools(server, scope, actor, mcpDb, baseUrl);
+  registerCanonicalCheckpointTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalWriteTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalCommsTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalChainTools(server, scope, actor, mcpDb, baseUrl);

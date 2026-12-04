@@ -310,13 +310,11 @@ async function main(): Promise<void> {
     check("RLS: Checkpoint readable for A1, refused for B1", cpA1Raw[0].n >= 1 && cpB1Raw[0].n === 0);
     const cpcB1Raw = await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "CheckpointConfirmation" c JOIN "Checkpoint" k ON k.id = c."checkpointId" WHERE k."transactionId" = ${FIC.saleB1}`);
     check("RLS: CheckpointConfirmation refused for B1 (join-through parent visibility)", cpcB1Raw[0].n === 0);
-    // These are SELECT-only grants — a write must be DB-refused.
-    let cpWriteRejected = "";
-    try {
-      await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`UPDATE "Checkpoint" SET label = 'tamper' WHERE id = 'fic-cp-a1'`);
-    } catch (err) { cpWriteRejected = (err as Error).message; }
-    const cpLabel = (await admin.query(`SELECT label FROM "Checkpoint" WHERE id='fic-cp-a1'`)).rows[0].label;
-    check("Checkpoint is SELECT-only for tsp_mcp (write refused, row unchanged)", cpLabel === "Probate grant received", cpWriteRejected.split("\n")[0]?.slice(0, 60));
+    // Checkpoint is WRITABLE in-scope as of Batch 2C (manage_checkpoint); the protection is
+    // parent-visible RLS. A cross-tenant UPDATE (B1 under agency A) must write NOTHING (DB-filtered).
+    const cpXUpd = await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`UPDATE "Checkpoint" SET label = 'tamper' WHERE id = 'fic-cp-b1'`);
+    const cpB1Label = (await admin.query(`SELECT label FROM "Checkpoint" WHERE id='fic-cp-b1'`)).rows[0].label;
+    check("Checkpoint UPDATE is parent-visible (cross-tenant B1 writes NOTHING)", cpXUpd === 0 && cpB1Label !== "tamper", `rows=${cpXUpd}`);
 
     // get_work_queue — agency-wide risk + cross-feature signals, fully isolated.
     const wq = (await canonicalWorkQueue(mcp, scopeAgencyA, { nowMs })) as {
@@ -756,6 +754,59 @@ async function main(): Promise<void> {
     // Batch-2B cleanup.
     await admin.query(`DELETE FROM "EnquiryMovement" WHERE "trackerId" IN ('fic-et2-a1','fic-et2-b1')`);
     await admin.query(`DELETE FROM "EnquiryTracker" WHERE id IN ('fic-et2-a1','fic-et2-b1')`);
+
+    say("\n=== Phase 2 Batch 2C: manage_checkpoint (class C, exchange-gate ops) ===");
+    const { registerCanonicalCheckpointTools } = await import("@/lib/mcp/repo/canonical-checkpoint");
+    const cpHandlers = new Map<string, Handler>();
+    registerCanonicalCheckpointTools(
+      { registerTool: (n: string, _c: unknown, h: Handler) => cpHandlers.set(n, h) } as never,
+      scopeAgencyA, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" }, mcp, "https://staging.example",
+    );
+    const previewCp = cpHandlers.get("preview_checkpoint")!;
+    const manageCp = cpHandlers.get("manage_checkpoint")!;
+    const refOf = (r: { content: Array<{ type: string; text: string }> }): string | null => {
+      try { return JSON.parse(r.content[r.content.length - 1].text).approvalRef ?? null; } catch { return null; }
+    };
+    // NOTE: the full approved-execute of a class-C checkpoint op needs the HUMAN approval step
+    // (the confirm-page flips the approval pending -> approved), which the harness can't perform —
+    // exactly like confirm_milestone / send_email / the enquiry chase send. So the harness proves
+    // (a) preview mints a bound approval, (b) execute REFUSES an unapproved/bogus ref, (c) the
+    // restricted-role WRITE GRANTS behave (permit in-scope, refuse cross-tenant + no-context). The
+    // gate open/re-lock/unblock + nudge-held + confirm/archive effects are native-acceptance items.
+
+    // ── preview mints a bound approval (create, in scope) ──
+    const cpCreatePrev = await previewCp({ action: "create", saleRef: FIC.saleA1, label: "FIC team cp", showTo: "none", blocksExchange: true });
+    check("preview_checkpoint create: mints a bound approval + previews the gate re-lock", !!refOf(cpCreatePrev) && /RE-LOCKED/i.test(txt(cpCreatePrev)));
+    // ── preview out-of-scope (B1) refused before minting ──
+    const cpB1Prev = txt(await previewCp({ action: "create", saleRef: FIC.saleB1, label: "x", showTo: "none" }));
+    check("preview_checkpoint create: out-of-scope (B1) REFUSED (no approval minted)", /No sale found/i.test(cpB1Prev));
+    // ── execute refuses an unapproved / bogus ref ──
+    const cpBogus = txt(await manageCp({ action: "create", saleRef: FIC.saleA1, label: "FIC team cp", showTo: "none", blocksExchange: true, approvalRef: "bogus-ref" }));
+    const cpBogusRow = (await admin.query(`SELECT count(*)::int n FROM "Checkpoint" WHERE "transactionId"=$1 AND label='FIC team cp'`, [FIC.saleA1])).rows[0].n as number;
+    check("manage_checkpoint create: an unapproved/bogus approvalRef is REFUSED (no checkpoint created)", cpBogusRow === 0 && /Not done/i.test(cpBogus));
+
+    // ── restricted-role WRITE GRANTS (the new 2C surface) proven directly ──
+    // Checkpoint INSERT permitted in-scope (A1), refused cross-tenant (B1) + no-context.
+    const cpInsA1 = await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, async (tx) => {
+      try { await tx.$executeRaw`INSERT INTO "Checkpoint"(id,"transactionId",label,"showTo","blocksExchange","updatedAt") VALUES ('fic-cp2-a1',${FIC.saleA1},'raw in-scope','none'::"CheckpointAudience",false,now())`; return "allowed"; } catch (e) { return (e as Error).message; }
+    });
+    check("RLS: Checkpoint INSERT PERMITTED for an in-scope sale (A1)", cpInsA1 === "allowed");
+    // CheckpointConfirmation INSERT permitted on that in-scope checkpoint.
+    const cpcInsA1 = await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, async (tx) => {
+      try { await tx.$executeRaw`INSERT INTO "CheckpointConfirmation"(id,"checkpointId",party,"confirmedByName","createdAt") VALUES ('fic-cpc2-a1','fic-cp2-a1','agent'::"CheckpointParty",'team',now())`; return "allowed"; } catch (e) { return (e as Error).message; }
+    });
+    check("RLS: CheckpointConfirmation INSERT PERMITTED for an in-scope checkpoint (A1)", cpcInsA1 === "allowed");
+    const cpInsB1 = await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, async (tx) => {
+      try { await tx.$executeRaw`INSERT INTO "Checkpoint"(id,"transactionId",label,"showTo","blocksExchange","updatedAt") VALUES ('fic-cp-x',${FIC.saleB1},'x','none'::"CheckpointAudience",false,now())`; return "allowed"; } catch (e) { return (e as Error).message; }
+    });
+    check("RLS: Checkpoint INSERT onto a B1 (out-of-scope) parent REFUSED", /row-level security|policy/i.test(cpInsB1));
+    let cpNoCtx = "";
+    try { await mcp.withoutScope((tx) => tx.$executeRaw`INSERT INTO "Checkpoint"(id,"transactionId",label,"showTo","blocksExchange","updatedAt") VALUES ('fic-cp-y',${FIC.saleA1},'y','none'::"CheckpointAudience",false,now())`); } catch (e) { cpNoCtx = (e as Error).message; }
+    check("RLS: no-context Checkpoint INSERT REFUSED (fail-closed)", /row-level security|policy/i.test(cpNoCtx));
+
+    // Batch-2C cleanup.
+    await admin.query(`DELETE FROM "CheckpointConfirmation" WHERE "checkpointId"='fic-cp2-a1'`);
+    await admin.query(`DELETE FROM "Checkpoint" WHERE "transactionId"=$1 AND (label LIKE 'FIC %' OR id='fic-cp2-a1')`, [FIC.saleA1]);
 
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {

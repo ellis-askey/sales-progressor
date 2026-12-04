@@ -549,4 +549,30 @@ WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (
   WHERE e.id = "EnquiryMovement"."trackerId"
 ));
 GRANT INSERT ON "EnquiryMovement" TO ${MCP_DB_ROLE};
+
+-- == Phase 2 Batch 2C (write): checkpoint operations ==
+-- manage_checkpoint (create / confirm / archive / nudge) writes Checkpoint + CheckpointConfirmation
+-- and opens/re-locks the exchange gate (MilestoneCompletion — already FOR ALL from I-5b). Batch 1
+-- granted both SELECT-only; add the writes, parent-transaction-visible WITH CHECK, NO DELETE
+-- (archive is a soft archivedAt UPDATE; un-confirm is not exposed). The cross-user bell
+-- Notification + the client push run POST-COMMIT on the privileged client (they can't run as the
+-- restricted role), so no Notification/push grant is added here.
+--   • Checkpoint: INSERT (create) + UPDATE (archive archivedAt, nudge lastNudgedAt).
+--   • CheckpointConfirmation: INSERT (confirm), parent-visible by joining up through its Checkpoint.
+DROP POLICY IF EXISTS mcp_checkpoint_insert ON "Checkpoint";
+CREATE POLICY mcp_checkpoint_insert ON "Checkpoint" FOR INSERT TO ${MCP_DB_ROLE}
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Checkpoint"."transactionId"));
+DROP POLICY IF EXISTS mcp_checkpoint_update ON "Checkpoint";
+CREATE POLICY mcp_checkpoint_update ON "Checkpoint" FOR UPDATE TO ${MCP_DB_ROLE}
+USING      (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Checkpoint"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Checkpoint"."transactionId"));
+GRANT INSERT, UPDATE ON "Checkpoint" TO ${MCP_DB_ROLE};
+
+DROP POLICY IF EXISTS mcp_checkpointconfirmation_insert ON "CheckpointConfirmation";
+CREATE POLICY mcp_checkpointconfirmation_insert ON "CheckpointConfirmation" FOR INSERT TO ${MCP_DB_ROLE}
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (
+  SELECT 1 FROM "Checkpoint" c JOIN "PropertyTransaction" t ON t.id = c."transactionId"
+  WHERE c.id = "CheckpointConfirmation"."checkpointId"
+));
+GRANT INSERT ON "CheckpointConfirmation" TO ${MCP_DB_ROLE};
 `;
