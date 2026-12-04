@@ -320,7 +320,7 @@ async function main(): Promise<void> {
 
     // get_work_queue — agency-wide risk + cross-feature signals, fully isolated.
     const wq = (await canonicalWorkQueue(mcp, scopeAgencyA, { nowMs })) as {
-      totalLive: number; counts: Record<string, number>; lensTotals: Record<string, number>; lenses: Record<string, unknown[]>;
+      totalLive: number; counts: Record<string, number>; lensTotals: Record<string, number>; lenses?: unknown;
       prioritised: Array<{ saleRef: string; risk: { level: string }; enquiry: { needsAttention: boolean }; checkpoints: { openBlocking: number } }>;
     };
     const wqJson = JSON.stringify(wq);
@@ -328,8 +328,11 @@ async function main(): Promise<void> {
     check("get_work_queue: every file carries a canonical risk level", wq.prioritised.every((p) => typeof p.risk.level === "string"));
     const a1Item = wq.prioritised.find((p) => p.saleRef === FIC.saleA1);
     check("get_work_queue: A1 surfaces its cross-feature signals (enquiry needs-attention + blocking checkpoint)", !!a1Item && a1Item.enquiry.needsAttention === true && a1Item.checkpoints.openBlocking >= 1);
-    check("get_work_queue: lenses + counts present", typeof wq.counts.atRisk === "number" && !!wq.lenses.at_risk && !!wq.lenses.no_solicitor);
+    check("get_work_queue: exact lensTotals present + NO redundant per-lens lists by default", typeof wq.counts.atRisk === "number" && typeof wq.lensTotals.no_solicitor === "number" && wq.lenses === undefined);
     check("get_work_queue NEVER leaks B1/B2 (cross-tenant isolation)", !wqJson.includes(FIC.saleB1) && !wqJson.includes(FIC.saleB2));
+    // Lens drill-down: a specific lens returns its own highest-priority files on demand.
+    const wqLens = (await canonicalWorkQueue(mcp, scopeAgencyA, { nowMs, lens: "no_solicitor", limit: 5 })) as { lens?: string; lensFiles?: Array<{ saleRef: string }>; counts: Record<string, number> };
+    check("get_work_queue(lens=no_solicitor): returns that lens's files, bounded by limit, counts still exact", wqLens.lens === "no_solicitor" && Array.isArray(wqLens.lensFiles) && wqLens.lensFiles.length <= 5 && typeof wqLens.counts.noSolicitor === "number");
 
     // Assigned (sales-progressor) scope: sees only A1 — the attention queue must narrow too.
     const wqAssigned = (await canonicalWorkQueue(mcp, scopeAssigned, { nowMs })) as { prioritised: Array<{ saleRef: string }>; totalLive: number };
@@ -370,7 +373,7 @@ async function main(): Promise<void> {
     const t0 = Date.now();
     const wqScale = (await canonicalWorkQueue(mcp, scopeAgencyA, { nowMs })) as {
       totalLive: number; counts: Record<string, number>; lensTotals: Record<string, number>;
-      lenses: Record<string, unknown[]>; prioritised: unknown[];
+      lenses?: unknown; prioritised: unknown[];
     };
     const elapsedMs = Date.now() - t0;
     say(`  (swept ${wqScale.totalLive} live files in ${elapsedMs}ms)`);
@@ -378,9 +381,8 @@ async function main(): Promise<void> {
     check(`scale: totalLive EXACT == DB live count (${adminLive}) despite >10k rows`, wqScale.totalLive === adminLive && adminLive >= SCALE_N);
     // Counts accumulate across ALL chunks, NOT capped at the itemisation threshold.
     check("scale: a lens count exceeds the 500 cap (quiet counted across the whole book)", wqScale.counts.quiet >= SCALE_N && wqScale.lensTotals.quiet === wqScale.counts.quiet);
-    // Returned LISTS stay bounded (top-K) regardless of how many match.
-    check("scale: prioritised list bounded (<= 60) while counts are whole-book", wqScale.prioritised.length <= 60);
-    check("scale: every lens list bounded (<= 60)", Object.values(wqScale.lenses).every((l) => l.length <= 60));
+    // Returned LIST stays bounded (default ~30) regardless of how many match; no redundant lens lists.
+    check("scale: prioritised list bounded (<= 30 default) while counts are whole-book", wqScale.prioritised.length <= 30 && wqScale.lenses === undefined);
     // Completed within a sane budget (no timeout / no unbounded scan). Generous ceiling
     // for a loaded CI box; the real guard is that it terminates + stays bounded.
     check(`scale: whole-book sweep completed in bounded time (${elapsedMs}ms < 60s)`, elapsedMs < 60_000);

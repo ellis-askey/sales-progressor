@@ -462,18 +462,24 @@ export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref:
     // Task statuses are typed Prisma enums (different per table), so count "open" in JS
     // against the shared CLOSED set (as canonicalTasks does) rather than a typed notIn.
     const CLOSED = new Set(["completed", "cancelled", "inactive", "done", "resolved"]);
-    const [manualStatuses, chaseStatuses, reminderStatuses, recentNote, recentMsg, chainRows] = await Promise.all([
+    const [manualStatuses, chaseStatuses, reminderStatuses, recentNote, recentMsg, recentConfirmation, chainRows] = await Promise.all([
       tx.manualTask.findMany({ where: { transactionId: ref }, select: { status: true } }),
       tx.chaseTask.findMany({ where: { transactionId: ref }, select: { status: true } }),
       tx.reminderLog.findMany({ where: { transactionId: ref }, select: { status: true } }),
       tx.transactionNote.findFirst({ where: { transactionId: ref }, select: { content: true, createdAt: true }, orderBy: { createdAt: "desc" } }),
       tx.outboundMessage.findFirst({ where: { transactionId: ref }, select: { subject: true, content: true, createdAt: true, type: true }, orderBy: { createdAt: "desc" } }),
+      // The latest milestone CONFIRMATION — a recorded activity event (same source
+      // get_sale_activity surfaces), so the overview's most-recent-activity agrees with the
+      // activity feed on a file whose only events are confirmations (keeps canonical semantics:
+      // a real recorded confirmation, time-keyed on completedAt, not a fabricated event).
+      tx.milestoneCompletion.findFirst({ where: { transactionId: ref, state: "complete", completedAt: { not: null } }, select: { completedAt: true, milestoneDefinition: { select: { name: true } } }, orderBy: { completedAt: "desc" } }),
       tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM mcp_chain_shared WHERE "chainId" = (SELECT "chainId" FROM mcp_chain_shared WHERE id = ${ref} LIMIT 1)`,
     ]);
     const openTaskCount = [...manualStatuses, ...chaseStatuses, ...reminderStatuses].filter((r) => !CLOSED.has(String(r.status))).length;
     const cands: Array<{ at: Date; type: string; summary: string }> = [];
     if (recentNote) cands.push({ at: recentNote.createdAt, type: "note", summary: recentNote.content.slice(0, 160) });
     if (recentMsg) cands.push({ at: recentMsg.createdAt, type: recentMsg.type === "inbound" ? "inbound" : recentMsg.type === "internal_note" ? "note" : "outbound", summary: (recentMsg.subject ?? recentMsg.content ?? "").slice(0, 160) });
+    if (recentConfirmation?.completedAt) cands.push({ at: recentConfirmation.completedAt, type: "milestone", summary: `${recentConfirmation.milestoneDefinition.name} confirmed` });
     cands.sort((a, b) => (a.at < b.at ? 1 : -1));
     const mostRecentActivity = cands[0] ? { at: cands[0].at.toISOString(), type: cands[0].type, summary: cands[0].summary } : null;
     const chainLength = Number(chainRows[0]?.n ?? 1);

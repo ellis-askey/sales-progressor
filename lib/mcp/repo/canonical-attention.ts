@@ -58,8 +58,9 @@ import { sweepByChunks } from "@/lib/mcp/repo/sweep";
 const DAY_MS = 86_400_000;
 const STALE_DAYS = 14;
 const NEW_FILE_GRACE_DAYS = 3;
-const MAX_LENS = 60; // bounded per-lens example list (counts carry the exact totals)
-const MAX_PRIORITISED = 60; // bounded drill-down list
+const DEFAULT_WQ_LIMIT = 30; // default prioritised / per-lens list size (counts carry the exact totals)
+const MAX_WQ_LIMIT = 200; // upper bound on the opt-in limit
+const WQ_LENS_KEYS = ["at_risk", "quiet", "no_comms", "no_solicitor", "exchanging"] as const;
 const MAX_AGENCY_ENQUIRIES = 200;
 const MAX_AGENCY_CHECKPOINTS = 200;
 const MAX_MOVEMENTS = 40;
@@ -94,10 +95,17 @@ function checkpointOpen(c: { showTo: string; confirmations: { party: string }[] 
 
 export interface WorkQueueOpts {
   nowMs: number;
+  // Drill into ONE attention lens: return that lens's highest-priority files (up to `limit`),
+  // which may NOT appear in the overall prioritised list. Omit for the default book triage.
+  lens?: string | null;
+  // Bounded size for the prioritised list AND the per-lens drill-down (default 30, cap 200).
+  limit?: number;
 }
 
 export async function canonicalWorkQueue(mcp: McpPrisma, scope: AccessScope, opts: WorkQueueOpts) {
   const now = new Date(opts.nowMs);
+  const take = Math.min(Math.max(Math.trunc(opts.limit ?? DEFAULT_WQ_LIMIT) || 1, 1), MAX_WQ_LIMIT);
+  const lens = opts.lens && (WQ_LENS_KEYS as readonly string[]).includes(opts.lens) ? opts.lens : null;
   const staleThreshold = new Date(opts.nowMs - STALE_DAYS * DAY_MS);
   const newFileGrace = new Date(opts.nowMs - NEW_FILE_GRACE_DAYS * DAY_MS);
   const in7 = new Date(opts.nowMs + 7 * DAY_MS);
@@ -310,30 +318,35 @@ export async function canonicalWorkQueue(mcp: McpPrisma, scope: AccessScope, opt
         for (const key of my) lensAcc[key].push({ saleRef: item.saleRef, address: item.address, why: lensWhy[key](item), _sev: severity });
       }
 
-      // Trim the bounded lists after each chunk.
-      trimTopK(prioritisedAcc, MAX_PRIORITISED);
-      for (const key of Object.keys(lensAcc)) trimTopK(lensAcc[key], MAX_LENS);
+      // Trim the bounded lists after each chunk. prioritised + each per-lens top-K are kept at
+      // `take` (so a specific-lens drill-down can return up to `take` of its highest-priority files).
+      trimTopK(prioritisedAcc, take);
+      for (const key of Object.keys(lensAcc)) trimTopK(lensAcc[key], take);
     },
   );
 
-  const lenses: Record<string, Array<{ saleRef: string; address: string; why: string }>> = {};
-  for (const [key, list] of Object.entries(lensAcc)) lenses[key] = list.map(({ _sev, ...rest }) => rest);
   const prioritised = prioritisedAcc.map(({ _sev, ...rest }) => rest);
   const lensTotals = { at_risk: counts.atRisk, quiet: counts.quiet, no_comms: counts.noComms, no_solicitor: counts.noSolicitor, exchanging: counts.exchangingThisWeek };
 
+  // Lens drill-down: when a lens is requested, return ITS highest-priority files (which may
+  // not appear in the overall prioritised list). Otherwise we DON'T emit the five per-lens
+  // lists (they duplicated prioritised[].lenses + lensTotals) — the default response stays lean;
+  // pass lens=<key> to retrieve a specific lens's top files on demand.
+  const lensFiles = lens ? lensAcc[lens].map(({ _sev, ...rest }) => rest) : undefined;
+
   return {
     totalLive,
-    counts,
-    lensTotals,
-    returned: { prioritised: prioritised.length, perLens: Object.fromEntries(Object.entries(lenses).map(([k, v]) => [k, v.length])) },
-    lenses,
-    prioritised,
+    counts, // EXACT whole-book totals for every signal
+    lensTotals, // EXACT per-lens totals (at_risk/quiet/no_comms/no_solicitor/exchanging)
+    returned: { prioritised: prioritised.length, ...(lens ? { lensFiles: lensFiles!.length } : {}) },
+    prioritised, // top `take` by severity (default 30)
+    ...(lens ? { lens, lensFiles } : {}),
     note:
       `Agency-wide attention queue over the LIVE book (active + on_hold) via the restricted tsp_mcp role, swept in per-chunk scoped transactions. ${totalLive} live file(s) considered. ` +
-      `COUNTS are EXACT across the whole live book; the lens LISTS and prioritised list are the top ${MAX_LENS}/${MAX_PRIORITISED} by severity (see returned.* for how many were returned vs the exact totals in counts/lensTotals). ` +
-      `Each file carries its canonical fall-through RISK (the same engine the app renders), the work-queue alerts the agent surface shows, and cross-feature signals (open enquiry, open/blocking checkpoints, active holds, overdue/escalated chases, days since the last client email). ` +
+      `COUNTS are EXACT across the whole live book (counts + lensTotals); the prioritised list is the top ${take} by severity${lens ? `, and lensFiles is the top ${take} for the '${lens}' lens` : ""}. ` +
+      `To retrieve a specific attention lens's highest-priority files (which may not be in the overall prioritised list), call again with lens=<at_risk|quiet|no_comms|no_solicitor|exchanging> (and an optional limit up to ${MAX_WQ_LIMIT}). Each file carries its canonical fall-through RISK (the same engine the app renders), the work-queue alerts the agent surface shows, and cross-feature signals (open enquiry, open/blocking checkpoints, active holds, overdue/escalated chases, days since the last client email); each prioritised item's own lens memberships are in its lenses[]. ` +
       `Lenses: at_risk = risk level high; quiet = no milestone progress in ${STALE_DAYS}+ days; no_comms = no client email ever recorded on the file; no_solicitor = a live solicitor step with no reachable solicitor; exchanging = exchange date within 7 days. ` +
-      `Completed/withdrawn sales are excluded here (operational surface) but remain fully inspectable per-sale. Use this to TRIAGE, then drill into a file with get_sale_details / get_sale_activity / get_enquiries / get_checkpoints / get_chain_status. Not round-scoped for relisted files (a known fidelity gap vs the app board).`,
+      `Completed/withdrawn sales are excluded here (operational surface) but remain fully inspectable per-sale. Not round-scoped for relisted files (a known fidelity gap vs the app board).`,
   };
 }
 
@@ -559,10 +572,17 @@ export function registerCanonicalAttentionTools(server: McpServer, scope: Access
     {
       title: "Agency-wide attention queue (risk + cross-feature signals)",
       description:
-        "The whole LIVE book's ATTENTION queue in one call: every live file's canonical fall-through risk (the same engine the app renders), the work-queue alerts the agent surface shows (overdue exchange, no progress 14+ days, solicitor unreachable), and cross-feature signals (open enquiry needing attention, open/blocking checkpoints, active holds, overdue/escalated chases, days since the last client email). Organised into attention LENSES (at_risk, quiet, no_comms, no_solicitor, exchanging). COUNTS are exact over the whole live book; the lens lists and prioritised list are the top items by severity (returned.* says how many were returned vs the exact totals in counts/lensTotals). Completed/withdrawn sales are excluded (operational surface). Complementary to get_pipeline_overview (stage/exchange/chain). Signals prioritise; they do not replace reviewing a file.",
-      inputSchema: {},
+        "The whole LIVE book's ATTENTION queue in one call: every live file's canonical fall-through risk (the same engine the app renders), the work-queue alerts the agent surface shows (overdue exchange, no progress 14+ days, solicitor unreachable), and cross-feature signals (open enquiry needing attention, open/blocking checkpoints, active holds, overdue/escalated chases, days since the last client email). COUNTS are EXACT over the whole live book (counts + lensTotals for at_risk/quiet/no_comms/no_solicitor/exchanging); the prioritised list is the top ~30 by severity (each item lists its own lens memberships). To get a SPECIFIC lens's highest-priority files (which may not be in the overall prioritised list), call again with lens=<key> (+ optional limit). Completed/withdrawn sales are excluded (operational surface). Complementary to get_pipeline_overview (stage/exchange/chain). Signals prioritise; they do not replace reviewing a file.",
+      inputSchema: {
+        lens: z.enum(["at_risk", "quiet", "no_comms", "no_solicitor", "exchanging"]).optional().describe("Drill into one lens: return its highest-priority files (may not be in the overall prioritised list). Omit for the default triage."),
+        limit: z.number().int().min(1).max(200).optional().describe("Size of the prioritised list / per-lens drill-down (default 30, cap 200). Counts are exact regardless."),
+      },
     },
-    async (a: Record<string, unknown>) => run("get_work_queue", a ?? {}, () => canonicalWorkQueue(mcp, scope, { nowMs: Date.now() }), (d) => `${d.totalLive} live, ${d.counts.atRisk} at-risk, ${d.counts.noSolicitor} no-solicitor, ${d.prioritised.length} returned`),
+    async (a: Record<string, unknown>) => {
+      const lens = typeof a.lens === "string" ? a.lens : null;
+      const limit = typeof a.limit === "number" ? a.limit : undefined;
+      return run("get_work_queue", a ?? {}, () => canonicalWorkQueue(mcp, scope, { nowMs: Date.now(), lens, limit }), (d) => `${d.totalLive} live, ${d.counts.atRisk} at-risk, ${d.counts.noSolicitor} no-solicitor, ${d.prioritised.length} returned${(d as { lens?: string }).lens ? ` (+${(d as { returned: { lensFiles?: number } }).returned.lensFiles ?? 0} ${(d as { lens?: string }).lens})` : ""}`);
+    },
   );
 
   server.registerTool(
