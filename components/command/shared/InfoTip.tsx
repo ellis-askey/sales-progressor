@@ -1,10 +1,12 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /**
- * Small hover/focus info tip for the Command Centre. Reveals on hover and on
- * keyboard focus of the trigger. Reusable across every command page.
+ * Small click info tip for the Command Centre. Toggles open on click (tap) and
+ * closes on an outside click or Escape — the one canonical info-affordance
+ * interaction across the app (matches components/ui/InfoTip). Reusable across
+ * every command page.
  *
  * The popover is rendered with position: fixed and positioned from the trigger's
  * on-screen box, so it escapes BOTH the screen edge and any ancestor with
@@ -49,6 +51,27 @@ export default function InfoTip({
 
   const show = () => { place(); setOpen(true); };
   const hide = () => setOpen(false);
+  const toggle = () => (open ? hide() : show());
+
+  // Click-to-toggle: close on an outside click or Escape, and reposition on
+  // scroll/resize while open so the fixed tip tracks its trigger.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!btnRef.current?.contains(e.target as Node) && !tipRef.current?.contains(e.target as Node)) hide();
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") hide(); };
+    window.addEventListener("mousedown", onDown, true);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [open]);
 
   return (
     <span className="relative inline-flex align-middle">
@@ -56,11 +79,9 @@ export default function InfoTip({
         ref={btnRef}
         type="button"
         aria-label={label ?? "More information"}
-        onMouseEnter={show}
-        onMouseLeave={hide}
-        onFocus={show}
-        onBlur={hide}
-        className="w-3.5 h-3.5 inline-flex items-center justify-center rounded-full border border-neutral-700 text-neutral-500 text-[9px] font-bold leading-none cursor-help transition-colors hover:border-neutral-500 hover:text-neutral-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
+        aria-expanded={open}
+        onClick={toggle}
+        className="w-3.5 h-3.5 inline-flex items-center justify-center rounded-full border border-neutral-700 text-neutral-500 text-[9px] font-bold leading-none cursor-pointer transition-colors hover:border-neutral-500 hover:text-neutral-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
       >
         i
       </button>
