@@ -139,11 +139,14 @@ export type ComposeSaleHint = { line1: string; location: string; photoUrl?: stri
 
 export function ComposeEmailModal({
   open, onClose, onCloseStart, elevated = false, shareSummaryHtml, onComposeFullChain, initialTransactionId, initialToContactIds, prefill, initialSaleHint,
-  chainAgents, chainSolicitors, onNeedAgentEmail, autoPlace,
+  chainAgents, chainSolicitors, onNeedAgentEmail, autoPlace, onSent,
   frame = "modal", minimized = false, stackIndex = 0, onMinimize, onRestore,
   devSeed,
 }: {
   open: boolean; onClose: () => void; initialTransactionId?: string | null;
+  // Fired after a successful send/schedule with what went out — lets a launcher
+  // log the message (e.g. onto a chain placeholder's chase log).
+  onSent?: (sent: { subject: string; bodyHtml: string; to: string[] }) => void;
   // Chrome: "modal" (centred dialog, the default everywhere) or "floating" (a
   // draggable, non-backdrop window — the founder quick-action dock). In floating
   // mode the composer suppresses its own backdrop + coral header and renders
@@ -698,7 +701,7 @@ export function ComposeEmailModal({
         // the agent armed the whisper. Null → a brand-new thread (the default).
         continueFromMessageId: continueArmed && continueCandidate ? continueCandidate.inReplyTo : null,
       });
-      if (res.ok) { toast.success(when ? `Scheduled for ${fmtWhen(when)}` : "Email sent"); requestClose(); }
+      if (res.ok) { toast.success(when ? `Scheduled for ${fmtWhen(when)}` : "Email sent"); onSent?.({ subject, bodyHtml: body, to: tokens.to.map((t) => t.email) }); requestClose(); }
       else setError(res.error);
     });
   }

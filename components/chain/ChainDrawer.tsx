@@ -51,6 +51,27 @@ const ChainGeoMap = dynamic(() => import("@/components/chain/ChainGeoMap").then(
 //   - variant="inline": the same body rendered flat into a page, used by the
 //     Chain tab on the property file (ChainTabPanel). No portal, no backdrop, no
 //     close button, no scroll-lock.
+// Turn a sent email into a chase-log note: strip the HTML to text, then cut the
+// sign-off + signature (everything from the first "Kind regards / Best wishes /
+// Many thanks / Regards" onward) so the log keeps the substance, not the
+// boilerplate (critique #13).
+function buildSentEmailNote(subject: string, bodyHtml: string): string {
+  const text = bodyHtml
+    .replace(/<\s*br\s*\/?\s*>/gi, "\n")
+    .replace(/<\/\s*(p|div|li|h[1-6])\s*>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const signOff = text.search(/\n\s*(kind regards|best regards|best wishes|many thanks|warm regards|regards|thanks),?\s*\n/i);
+  const bodyOnly = (signOff >= 0 ? text.slice(0, signOff) : text).trim();
+  const header = `Emailed the party${subject ? ` — "${subject}"` : ""}.`;
+  return bodyOnly ? `${header}\n\n${bodyOnly}` : header;
+}
+
 // One source of truth so the tab and the drawer never drift apart.
 type ChainViewProps = {
   transactionId: string;
@@ -58,6 +79,9 @@ type ChainViewProps = {
   // Session role — lets internal staff (admin / superadmin / sales_progressor)
   // edit chains on outsourced files they progress but didn't originate.
   currentUserRole?: string | null;
+  // The viewer's live avatar (session image). Used to show their own picture on
+  // chase-log notes they authored, even when their User.image row is unset.
+  currentUserImage?: string | null;
   // Called when the drawer chrome closes. Ignored in inline (tab) mode.
   onClose: () => void;
   // "drawer" = portal slide-over (default). "inline" = flat page tab.
@@ -181,6 +205,7 @@ export function ChainView({
   transactionId,
   currentUserId,
   currentUserRole,
+  currentUserImage,
   onClose,
   variant = "drawer",
   onOpenAddNode,
@@ -895,12 +920,17 @@ export function ChainView({
   };
   const [chaseNeighbour, setChaseNeighbour] = useState<{ direction: NeighbourChaseDirection; address: string | null } | null>(null);
   // Email a placeholder's searching party (their email lives on the stub). Opens
-  // the normal composer, pre-addressed to them against this file.
-  const [emailParty, setEmailParty] = useState<{ email: string; name: string } | null>(null);
+  // the normal composer, pre-addressed to them against this file; what's sent is
+  // logged back onto the placeholder's chase log (critique #13).
+  const [emailParty, setEmailParty] = useState<{ linkId: string; email: string; name: string; position: "top" | "bottom" } | null>(null);
 
   // Panel rows with per-row capabilities (edit / remove / reorder / chase /
   // add-onward / photo), using the same gating the Timeline's LinkCard uses.
   // Kept out of the map memo so this render-time gating doesn't churn map data.
+  // Chain extremes, to tell a top placeholder (buying onward) from a bottom one
+  // (selling to proceed) — lower position = higher up the chain.
+  const chainMinPos = links.length ? Math.min(...links.map((l) => l.position)) : 0;
+  const chainMaxPos = links.length ? Math.max(...links.map((l) => l.position)) : 0;
   const panelItems: ChainMapPanelItem[] = orderedPanelLinks.map(({ link: l, depth, branchTop, hasLadderUp, forkParent }) => {
     const a = l.transaction?.propertyAddress ?? l.stubPropertyAddress ?? "";
     const ci = a.indexOf(",");
@@ -1003,6 +1033,13 @@ export function ChainView({
       canEditTags: l.canEditIntel ?? false,
       onSaveTags: (l.canEditIntel ?? false) ? (tags: string[]) => handleSaveTags(l.id, tags) : undefined,
       isPlaceholder,
+      // Top of the chain = buying onward; bottom = selling to proceed. Drives the
+      // whole card's framing (title, statuses, presets, convert CTA, subject).
+      placeholderPosition: isPlaceholder ? (l.position === chainMaxPos && chainMaxPos !== chainMinPos ? "bottom" : "top") : undefined,
+      // Prefill the who-to-chase from the adjacent sale's client contact is a
+      // follow-up (needs the neighbour's own-side contact exposed on the link);
+      // null today, so the card falls to its manual-entry state.
+      prefillContact: null,
       // Searching-party fields (used when isPlaceholder). Contact rides the stub's
       // own fields; onSaveSearch persists status/brief/contact; convert opens the
       // edit flow to fill in the found property.
@@ -1011,10 +1048,16 @@ export function ChainView({
       partyName: l.stubAgentName ?? null,
       contactPhone: l.stubAgentPhone ?? null,
       contactEmail: l.stubAgentEmail ?? null,
-      entries: l.entries ?? [],
+      // Show the viewer their own live avatar on notes they wrote, even when their
+      // User.image row is unset (the nav uses the session image; mirror it here).
+      entries: currentUserImage
+        ? (l.entries ?? []).map((e) => (e.authorId && e.authorId === currentUserId ? { ...e, authorImage: currentUserImage } : e))
+        : (l.entries ?? []),
       onSaveSearch: (l.canEditIntel ?? false) ? (input) => handleSaveSearch(l.id, input) : undefined,
       onAddNote: (l.canEditIntel ?? false) ? (body: string) => handleAddEntry(l.id, body) : undefined,
-      onEmailParty: l.stubAgentEmail ? () => setEmailParty({ email: l.stubAgentEmail!, name: l.stubAgentName ?? "" }) : undefined,
+      onEmailParty: isPlaceholder && (l.canEditIntel ?? false)
+        ? () => setEmailParty({ linkId: l.id, email: l.stubAgentEmail ?? "", name: l.stubAgentName ?? "", position: l.position === chainMaxPos && chainMaxPos !== chainMinPos ? "bottom" : "top" })
+        : undefined,
       onConvert: canEdit && onOpenAddNode && chain ? () => onOpenAddNode("above", chain.id, l) : undefined,
     };
   });
@@ -1652,6 +1695,9 @@ export function ChainView({
 
   // Composer pre-addressed to a placeholder's searching party (email their buyer
   // directly against this file). Layers above the drawer like the chain email.
+  // Subject is seeded by chain position (top = their onward purchase; bottom =
+  // getting their property sold — critique #12), and what's sent is logged back
+  // to the placeholder's chase log, minus the sign-off + signature (critique #13).
   const emailPartyModal = (
     <ComposeEmailModal
       open={!!emailParty}
@@ -1659,10 +1705,15 @@ export function ChainView({
       elevated
       prefill={emailParty ? {
         transactionId,
-        to: [{ email: emailParty.email, name: emailParty.name || undefined }],
-        subject: "",
+        to: emailParty.email ? [{ email: emailParty.email, name: emailParty.name || undefined }] : [],
+        subject: emailParty.position === "bottom" ? "Getting your property sold" : "An update on your onward purchase",
         bodyHtml: "<p></p>",
       } : null}
+      onSent={emailParty ? ({ subject, bodyHtml }) => {
+        const linkId = emailParty.linkId;
+        const note = buildSentEmailNote(subject, bodyHtml);
+        void addChainEntryAction(linkId, note, transactionId).then(() => fetchChainAndRefresh());
+      } : undefined}
     />
   );
 

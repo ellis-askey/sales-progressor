@@ -116,6 +116,7 @@ export type ChainNodeSolicitors = {
 export type ChainLinkEntryView = {
   id: string;
   body: string;
+  authorId: string | null; // own-side only; lets the client show the current user's live avatar
   authorName: string | null;
   authorImage: string | null; // resolved avatar URL, null → branded fallback art
   createdAt: Date;
@@ -1010,7 +1011,7 @@ export async function getChainV2(
           const key = e.authorSideKey ?? e.authorAgencyId ?? e.authorBusinessId ?? null;
           return key != null ? key === viewerSideKey : intelVisible;
         })
-        .map((e) => ({ id: e.id, body: e.body, authorName: e.authorName, authorImage: e.authorId ? authorImageById.get(e.authorId) ?? null : null, createdAt: e.createdAt }));
+        .map((e) => ({ id: e.id, body: e.body, authorId: e.authorId ?? null, authorName: e.authorName, authorImage: e.authorId ? authorImageById.get(e.authorId) ?? null : null, createdAt: e.createdAt }));
       // The viewer's own confirmed check-in steps for this link — only their side
       // key, same rule as the check-ins tab (never another side's marks on the wire).
       const steps: string[] = viewerSideKey
@@ -2074,7 +2075,17 @@ export async function updateChainLinkStub(
   // "Add email to invite" instead of a "Resend invite" that would reach nobody.
   const clearingEmail = data.stubAgentEmail !== undefined && !data.stubAgentEmail?.trim();
 
-  return prisma.chainLink.update({
+  // A "looking for a property" placeholder is converted the moment it first gains
+  // an address. Capture its prior search state so we can transfer "what they're
+  // after" into a TSP chase-log entry and clear the now-stale search fields
+  // (founder-confirmed 2026-12-04, critique #16).
+  const nextAddress = data.stubPropertyAddress?.trim();
+  const prior = nextAddress
+    ? await prisma.chainLink.findUnique({ where: { id: linkId }, select: { stubPropertyAddress: true, stubSearchStatus: true, stubSearchBrief: true } })
+    : null;
+  const isConversion = !!prior && !prior.stubPropertyAddress?.trim() && (!!prior.stubSearchStatus || !!prior.stubSearchBrief);
+
+  const link = await prisma.chainLink.update({
     where: { id: linkId },
     data: {
       stubPropertyAddress: data.stubPropertyAddress
@@ -2096,8 +2107,28 @@ export async function updateChainLinkStub(
       stubNotes: data.stubNotes !== undefined
         ? data.stubNotes?.trim() ?? null
         : undefined,
+      // Shed the placeholder's search state once it's a real sale.
+      ...(isConversion ? { stubSearchStatus: null, stubSearchBrief: null } : {}),
     },
   });
+
+  if (isConversion) {
+    // A bottom placeholder was selling (sell-side statuses); a top one was buying.
+    const selling = ["Not yet on market", "On the market", "Under offer", "Sold STC"].includes(prior!.stubSearchStatus ?? "");
+    const brief = prior!.stubSearchBrief?.trim();
+    const header = `Placeholder turned into a ${selling ? "sale" : "purchase"}.${brief ? " What they were after, transferred:" : ""}`;
+    await prisma.chainLinkEntry.create({
+      data: {
+        chainLinkId: linkId,
+        body: brief ? `${header}\n\n${brief}` : header,
+        // Authored by TSP (no user) — rendered with the TSP mark in the chase log.
+        authorId: null,
+        authorName: "TSP",
+      },
+    });
+  }
+
+  return link;
 }
 
 export async function removeChainLink(linkId: string, chainId: string): Promise<void> {

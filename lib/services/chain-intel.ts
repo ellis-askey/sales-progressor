@@ -18,6 +18,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 // full PrismaClient is assignable to Prisma.TransactionClient (it has all the delegate methods).
 type TxClient = Prisma.TransactionClient;
 import { scopeOwnershipWhere, scopeTransactionWhere } from "@/lib/security/access-scope";
+import { titleCaseKeepAcronyms, normalizePhone } from "@/lib/utils";
 import { canEditNodeIntel, noteSideKey, agencySideKey, type IntelViewer, type ChainNodeOwnership, type ChainNodeIntelInput } from "@/lib/chain/intel";
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS, checkInConfirmationLine, checkInCorrectionLine, checkInRetentionLine, checkInUnconfirmationLine, checkInReadyConfirmationLine, checkInRevertReadyLine } from "@/lib/chain/check-in-steps";
 import { logActivity } from "@/lib/services/activity";
@@ -145,7 +146,9 @@ function normalizeNodeTags(tags: string[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const raw of tags ?? []) {
-    const t = (raw ?? "").trim().slice(0, 40);
+    // Clean-cased so a tag never saves as the user happened to type it: title-case
+    // but keep runs of caps (SSTC, AIP, FTB) and name prefixes intact.
+    const t = titleCaseKeepAcronyms((raw ?? "").trim().slice(0, 40));
     if (!t) continue;
     const k = t.toLowerCase();
     if (seen.has(k)) continue;
@@ -183,8 +186,10 @@ export async function setPlaceholderSearchSvc(
   const data: Record<string, string | null> = {};
   if (input.searchStatus !== undefined) data.stubSearchStatus = trim(input.searchStatus) ?? null;
   if (input.searchBrief !== undefined) data.stubSearchBrief = trim(input.searchBrief) ?? null;
-  if (input.partyName !== undefined) data.stubAgentName = trim(input.partyName) ?? null;
-  if (input.contactPhone !== undefined) data.stubAgentPhone = trim(input.contactPhone) ?? null;
+  // Clean-cased on save, same rules as everywhere else: name title-cased (acronyms
+  // kept), phone normalised to UK format, email trimmed + lowercased.
+  if (input.partyName !== undefined) { const n = trim(input.partyName); data.stubAgentName = n ? titleCaseKeepAcronyms(n) : null; }
+  if (input.contactPhone !== undefined) { const p = trim(input.contactPhone); data.stubAgentPhone = p ? normalizePhone(p) : null; }
   if (input.contactEmail !== undefined) data.stubAgentEmail = (typeof input.contactEmail === "string" ? input.contactEmail.trim().toLowerCase() || null : null);
   if (Object.keys(data).length) await prisma.chainLink.update({ where: { id: linkId }, data });
   return { ok: true };
