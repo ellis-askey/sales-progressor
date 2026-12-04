@@ -31,7 +31,7 @@ The catalog is the contract between the assistant and the founder: when the assi
 
 | Metric | Count |
 |---|---|
-| Canonical primitives in `components/ui/` | 9 |
+| Canonical primitives in `components/ui/` | 10 |
 | Bespoke components in domain folders | 273 |
 | Ratio bespoke : canonical | 30 : 1 |
 | Files using the `glass-card` utility class | 56 |
@@ -154,6 +154,13 @@ The 9 components that already exist as primitives. Each gets the same row in thi
 
 - **Purpose:** the staggered "bloom reveal" on expand — when a disclosure opens, its rows/cards cascade in with the `agent-bloom` blur+rise (the page load-in, fired on reveal) instead of a bare height-slide. `useRevealStagger(open)` ([lib/agent/use-reveal-stagger.ts](../../lib/agent/use-reveal-stagger.ts)) returns a ref for the element whose direct children should stagger; it skips first mount (page entrance owns that) and clears itself after so nothing lingers to sever glass. `useMergedRefs` combines it with an existing ref (e.g. auto-animate). `AccordionBody` ([components/ui/AccordionBody.tsx](../../components/ui/AccordionBody.tsx)) is a drop-in for the hand-rolled `<div class="agent-acc"><div class="agent-acc-in">…</div></div>` that bakes the reveal in and is safe inside `.map()`.
 - **Status:** canonical. `SectionDisclosure` uses the hook directly; `AccordionBody` is used by MilestonePanel, ManualTaskList, EmailSettingsDrawer; Reviews uses the hook via `useMergedRefs`. Replaces bare `agent-acc` where a reveal animation is wanted.
+
+### 1.13 `TagInput` ✓ canonical (new 2026-12-04)
+
+- **Purpose:** THE tag-entry field — type to add, Enter/comma to commit, Backspace/arrows to pick a tag (a ring glides to it) then remove; a duplicate pulses the tag that already exists. Tags blur in where typed and the field follows its wrapped rows on a spring. `label` is optional — omit it for a bare control that has its own external affordance (e.g. a tag bar).
+- **Theme-aware:** token-based (light + dark). Promoted 2026-12-04 from the arc prototype (uiarc.dev, MIT) and re-themed onto `--agent-*` tokens ([components/ui/TagInput.module.css](../../components/ui/TagInput.module.css)); motion presets in [lib/motion-tokens.ts](../../lib/motion-tokens.ts). Lives at [components/ui/TagInput.tsx](../../components/ui/TagInput.tsx).
+- **Used by:** chain node tags (prototype at `/dev/file-desktop`; first production consumer lands with the chain-tags build).
+- **Status:** canonical.
 
 ---
 
