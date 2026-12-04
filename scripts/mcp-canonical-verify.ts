@@ -636,7 +636,7 @@ async function main(): Promise<void> {
       // assign to the eligible same-agency director who works NO visible file (point-1 canonical pool)
       const assignOk = txt(await manageTask({ action: "assign", taskId: mt, assigneeUserId: FIC.userADirector }));
       const assigned = (await admin.query(`SELECT "assignedToId" a FROM "ManualTask" WHERE id=$1`, [mt])).rows[0].a;
-      check("manage_task assign: eligible same-agency teammate NOT on any visible file is PERMITTED (canonical pool, point 1)", assigned === FIC.userADirector && /Reassigned/.test(assignOk));
+      check("manage_task assign: eligible same-agency teammate NOT on any visible file is PERMITTED (canonical pool, point 1)", assigned === FIC.userADirector && /Assigned the task/.test(assignOk) && !/Reassigned/.test(assignOk));
       // point-1 negative security: the teammate lookup never leaks ANOTHER agency's users.
       const teammateLeak = await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM "User" WHERE "agencyId" = ${FIC.agencyB}`);
       check("point-1 security: mcp_user_teammate exposes ONLY the caller's agency (agency B users invisible)", teammateLeak[0].n === 0);
@@ -744,6 +744,32 @@ async function main(): Promise<void> {
     await admin.query(`UPDATE "Contact" SET "chasesPausedUntil"=NULL WHERE id=$1`, [a1Contact]);
     process.env.CLIENT_CHASE_ENABLED = origChaseEnv;
     if (origAgencyFlag !== undefined) await admin.query(`UPDATE "Agency" SET "chaseEmailsEnabled"=$2 WHERE id=$1`, [FIC.agencyA, origAgencyFlag]);
+
+    // ── Acceptance A (3rd pass) findings: attribution scope, enquiry-lane clarity, provenance, wording ──
+    const { canonicalActivity } = await import("@/lib/mcp/repo/canonical-detail");
+    // F2: parties lists ONLY the 4 master-gated, MCP-pausable audiences (no broker); attribution
+    // is the historical lastAutomationPause trail (file OR party), not a file-specific field.
+    type AutoShape = { file: Record<string, unknown>; lastAutomationPause?: { at: string | null; by: unknown }; parties: Array<{ audience: string }> } | null;
+    const autoF2 = (await canonicalAutomationState(mcp, scopeAgencyA, FIC.saleA1)) as AutoShape;
+    const auds = (autoF2?.parties ?? []).map((p) => p.audience).sort();
+    check("F2 get_automation_state: parties = the 4 master-gated audiences only (no broker)", JSON.stringify(auds) === JSON.stringify(["purchaser", "purchaserSolicitor", "vendor", "vendorSolicitor"]));
+    check("F2 get_automation_state: attribution is lastAutomationPause (trail), NOT file.pausedBy", !!autoF2 && "lastAutomationPause" in autoF2 && !("pausedBy" in autoF2.file) && !("pausedAt" in autoF2.file));
+
+    // F3: milestoneCode required for the CLIENT lane, NOT for the enquiry lane; refusals are lane-aware.
+    const f3client = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleA1, contactId: a1Contact, dateISO: "2027-01-20" }));
+    check("F3 hold_lane client WITHOUT milestoneCode → asks for a milestoneCode", /needs a milestoneCode/i.test(f3client));
+    const f3enq = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleA1, enquiryScope: "raise", dateISO: "2027-01-20" }));
+    check("F3 hold_lane enquiry raise WITHOUT milestoneCode → NOT rejected for missing milestoneCode (optional there), lane-aware outcome", !/needs a milestoneCode/i.test(f3enq) && /(PM14|raise|Moved that one chase lane)/i.test(f3enq));
+
+    // F4: a manual-chase record surfaces with provenance + no delivery (never reads as a sent email).
+    const actF4 = (await canonicalActivity(mcp, scopeAgencyA, FIC.saleA1, 50)) as { items: Array<{ id: string; provenance?: string; delivery?: unknown; summary?: string }> } | null;
+    const rec = actF4?.items.find((i) => i.provenance === "manual_chase_record");
+    check("F4 get_sale_activity: manual-chase record carries provenance 'manual_chase_record'", !!rec);
+    check("F4 get_sale_activity: that record has NO delivery object (not a sent email)", !!rec && rec.delivery === undefined);
+
+    // F5: reassign wording distinct from assign.
+    const f5reassign = txt(await manageTask({ action: "reassign", taskId: mt ?? "x", assigneeUserId: FIC.userADirector }));
+    if (mt) check("F5 manage_task reassign → 'Reassigned the task.' (distinct from assign)", /Reassigned the task/.test(f5reassign));
 
     // Batch-2A fixture cleanup (deterministic re-runs).
     await admin.query(`DELETE FROM "OutboundMessage" WHERE "transactionId"=$1 AND ("content"='Manual chase recorded.' OR (type='internal_note' AND content LIKE '%escalated%'))`, [FIC.saleA1]);
