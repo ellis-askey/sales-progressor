@@ -3152,6 +3152,28 @@
     .enq-a-mobile { display: inline-flex; }
   }
 
+  /* Embedded single-file enquiries row (critique #295): dropped onto a file's
+     overview above the contacts. That column is always narrower than the full
+     enquiries page, and the page's breakpoints are VIEWPORT-based — so drive the
+     embedded layout off the CONTAINER instead. Default to the wrapped row + the
+     compact "Update" menu (never the wide desktop split, which would overflow),
+     and switch the expanded detail to two columns, then one when tight. */
+  .enq-embedded { container-type: inline-size; }
+  .enq-embedded .enq-row2 { flex-wrap: wrap; }
+  .enq-embedded .enq-idcol, .enq-embedded .enq-statuscol { width: auto; }
+  .enq-embedded .enq-slider { flex-basis: 100%; order: 5; }
+  .enq-embedded .enq-actions2 { margin-left: auto; }
+  .enq-embedded .enq-a-desktop { display: none !important; }
+  .enq-embedded .enq-a-mobile { display: inline-flex; }
+  .enq-embedded .enq-detail { grid-template-columns: repeat(2, 1fr); padding-left: 16px; }
+  @container (max-width: 560px) {
+    .enq-embedded .enq-detail { grid-template-columns: 1fr; }
+    .enq-embedded .enq-idlink { flex-basis: 100%; order: 1; }
+    .enq-embedded .enq-statuscol { order: 2; flex: 1 1 auto; min-width: 0; }
+    .enq-embedded .enq-actions2 { order: 3; flex-wrap: nowrap; }
+    .enq-embedded .enq-slider { order: 4; flex-basis: 100%; }
+  }
+
   /* Menu on top: while a row's dropdown or backdate popover is open, let it
      escape the card's overflow clip and lift the card above its siblings. */
   .enq-card--menu { overflow: visible; position: relative; z-index: 30; }

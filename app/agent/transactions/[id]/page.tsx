@@ -10,9 +10,12 @@ import { prisma } from "@/lib/prisma";
 import { getAvatarPublicUrl } from "@/lib/supabase-storage";
 import { loadFilePageContext } from "@/lib/services/file-page-context";
 import { OverviewPanel } from "@/components/transaction/OverviewPanel";
-import { EnquiryTrackerSection } from "@/components/transaction/EnquiryTrackerSection";
 import { ClientMortgageExpiryCard } from "@/components/transaction/ClientMortgageExpiryCard";
 import { TabEnter } from "@/components/transaction/TabEnter";
+import { EnquiriesTriageList } from "@/components/enquiries/EnquiriesTriageList";
+import { getAccessScope } from "@/lib/security/access-scope";
+import { getOpenEnquiries } from "@/lib/services/enquiries";
+import { getSignedUrlMap } from "@/lib/supabase-storage";
 
 export const unstable_dynamicStaleTime = 300;
 
@@ -47,10 +50,27 @@ export default async function AgentTransactionOverviewPage({
   // their photo immediately (with the avatar's shimmer) rather than the SVG
   // fallback until refresh. Superadmins are masked to "the team" with no photo
   // server-side (comms.ts resolveCommActor), so mirror that: no photo here.
-  const me = session.user.role === "superadmin"
-    ? null
-    : await prisma.user.findUnique({ where: { id: session.user.id }, select: { image: true } }).catch(() => null);
+  // Parallel: the viewer's avatar + this file's open enquiry loop (for the
+  // always-visible enquiries row, critique #295) + mailbox-connected flags.
+  const scope = getAccessScope(session);
+  const [me, enqRows, outlookCount, imapCount] = await Promise.all([
+    session.user.role === "superadmin"
+      ? Promise.resolve(null)
+      : prisma.user.findUnique({ where: { id: session.user.id }, select: { image: true } }).catch(() => null),
+    getOpenEnquiries(scope, { transactionId: id }).catch(() => []),
+    prisma.outlookConnection.count({ where: { userId: session.user.id, needsReconnect: false } }).catch(() => 0),
+    prisma.imapConnection.count({ where: { userId: session.user.id } }).catch(() => 0),
+  ]);
   const currentUserImage = getAvatarPublicUrl(me?.image);
+
+  // Enquiries row (#295): the single open loop for this file, embedded above the
+  // contacts. Empty → null slot → nothing renders (the file isn't at enquiries).
+  const enqSigned = enqRows.length
+    ? await getSignedUrlMap(enqRows.map((r) => r.photoStoragePath).filter((p): p is string => !!p)).catch(() => new Map<string, string>())
+    : new Map<string, string>();
+  const enquiriesSlot = enqRows.length
+    ? <EnquiriesTriageList rows={enqRows} signedPhotos={Object.fromEntries(enqSigned)} emailConnected={outlookCount + imapCount > 0} embedded />
+    : null;
 
   return (
     <TabEnter stage>
@@ -67,10 +87,8 @@ export default async function AgentTransactionOverviewPage({
         recommendedFirms={null}
         isEllis={isEllis}
         viewerIsExternalProgressor={session.user.role === "sales_progressor" && !!session.user.progressionBusinessId}
+        enquiriesSlot={enquiriesSlot}
       />
-      <div className="mt-5">
-        <EnquiryTrackerSection transactionId={transaction.id} />
-      </div>
       <div className="mt-5">
         <ClientMortgageExpiryCard transactionId={transaction.id} />
       </div>

@@ -131,6 +131,7 @@ export function EnquiriesTriageList({
   rows,
   signedPhotos,
   emailConnected = false,
+  embedded = false,
 }: {
   rows: OpenEnquiryRow[];
   signedPhotos: Record<string, string>;
@@ -138,6 +139,11 @@ export function EnquiriesTriageList({
   // whether the Email chip logs one-tap (connected: sent email auto-captured) or
   // opens the logger (not connected). See critique #6.
   emailConnected?: boolean;
+  // Embedded single-file mode (critique #295): dropped onto a file's overview above
+  // the contacts, showing just that file's row with the full page behaviour. Hides
+  // the page chrome (summary tiles, search/filter toolbar, footer count) and lets
+  // the expanded detail lay out to the narrower container (container queries, CSS).
+  embedded?: boolean;
 }) {
   const { toast } = useAgentToast();
   const [, startTransition] = useTransition();
@@ -277,8 +283,9 @@ export function EnquiriesTriageList({
   }
 
   return (
-    <div>
-      {/* Summary overview — individual cards via the shared StatCards primitive */}
+    <div className={embedded ? "enq-embedded" : undefined}>
+      {/* Summary tiles — hidden in embedded (single-file) mode. */}
+      {!embedded && (
       <div style={{ marginBottom: 16 }}>
         <StatCards
           ariaLabel="Enquiries summary"
@@ -300,8 +307,10 @@ export function EnquiriesTriageList({
           ]}
         />
       </div>
+      )}
 
-      {/* Toolbar */}
+      {/* Toolbar — hidden in embedded (single-file) mode. */}
+      {!embedded && (
       <div className="enq-toolbar" data-bloom>
         {/* Canonical agent-input search (leading magnifier). */}
         <div style={{ position: "relative", flex: "1 1 260px", minWidth: 200 }}>
@@ -317,6 +326,7 @@ export function EnquiriesTriageList({
           <Select value={sort} onChange={(v) => setSort(v as SortKey)} fullWidth={false} height={38} radius={10} options={[{ value: "attention", label: "Needs attention" }, { value: "quietest", label: "Quietest first" }, { value: "recent", label: "Recently updated" }]} />
         </div>
       </div>
+      )}
 
       {/* Rows */}
       <div className="enq-list" ref={listRef} data-bloom>
@@ -426,7 +436,7 @@ export function EnquiriesTriageList({
         )}
       </div>
 
-      {rows.length > 0 && <p className="enq-foot">Showing {shown.length} of {rows.length} {rows.length === 1 ? "enquiry" : "enquiries"}</p>}
+      {!embedded && rows.length > 0 && <p className="enq-foot">Showing {shown.length} of {rows.length} {rows.length === 1 ? "enquiry" : "enquiries"}</p>}
 
       {dragConfirm && (() => {
         const id = dragConfirm.row.transactionId;

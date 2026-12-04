@@ -119,9 +119,11 @@ export async function countEscalatedEnquiries(scope: AccessScope, now: Date = ne
   return rows.filter((t) => enquiryNeedsAttention(t, now)).length;
 }
 
-export async function getOpenEnquiries(scope: AccessScope): Promise<OpenEnquiryRow[]> {
+export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionId?: string }): Promise<OpenEnquiryRow[]> {
   const trackers = await prisma.enquiryTracker.findMany({
-    where: { closedAt: null, transaction: enquiryTxWhere(scope) },
+    // opts.transactionId narrows to a single file (the always-visible enquiries row
+    // embedded on that file's overview) without fetching the whole book.
+    where: { closedAt: null, transaction: enquiryTxWhere(scope), ...(opts?.transactionId ? { transactionId: opts.transactionId } : {}) },
     select: {
       currentlyWith: true,
       outstandingNote: true,

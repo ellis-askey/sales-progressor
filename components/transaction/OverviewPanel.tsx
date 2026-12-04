@@ -38,7 +38,7 @@ import type { MilestoneSideState } from "@/components/transaction/NextMilestoneW
 import { NextActionCardConsumer } from "@/components/transaction/NextActionCardConsumer";
 import { ActivityNotesCard } from "@/components/transaction/ActivityNotesCard";
 import { CheckpointsCard } from "@/components/transaction/CheckpointsCard";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { PropertyChainCard } from "@/components/transaction/PropertyChainCard";
 import { ExchangePushPanel } from "@/components/transaction/ExchangePushPanel";
 import { getOnwardTrackerView, getOnwardSignalForFile, getRelatedSaleSignalForFile } from "@/lib/services/onward";
@@ -135,6 +135,10 @@ type Props = {
   // sales_progressor WITH a progressionBusinessId). Lets them attach a broker on
   // a file they run, while the referral FEE stays agency-only (canEditFee below).
   viewerIsExternalProgressor?: boolean;
+  // Always-visible enquiries row (critique #295): rendered above the contacts while
+  // the file is at the enquiries stage. Null/absent otherwise. Passed in from the
+  // Overview page (it fetches the single-file enquiry row server-side).
+  enquiriesSlot?: ReactNode;
 };
 
 const EXCHANGE_MILESTONES = new Set(["VM19", "PM26"]);
@@ -185,6 +189,7 @@ export async function OverviewPanel({
   recommendedFirms,
   isEllis = false,
   viewerIsExternalProgressor = false,
+  enquiriesSlot,
 }: Props) {
   // Pass 3c: pre-load the active round's createdAt so progress + risk
   // calculations can anchor on the active sale's start. Without this the
@@ -572,6 +577,11 @@ export async function OverviewPanel({
       {transaction.chainReconnectPending && (
         <ChainReconnectPrompt transactionId={transaction.id} />
       )}
+
+      {/* Enquiries (critique #295): the always-visible enquiries row, sitting above
+          the contacts while the file is at the enquiries stage. Null when there's
+          no open loop, so it simply disappears off-stage. */}
+      {enquiriesSlot}
 
       {/* People: Clients (contacts) + Professionals (solicitors) in one card
           with a header toggle, so the solicitor is one tap away. The id anchors
