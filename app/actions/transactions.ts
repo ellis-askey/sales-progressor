@@ -366,11 +366,9 @@ async function createTransactionImpl(input: {
     !hasMigrationOverride;
   if (agentToTspCreate) {
     const agencyForGate = session.user.agencyId
-      ? await prisma.agency.findUnique({ where: { id: session.user.agencyId }, select: { name: true, modeProfile: true } })
+      ? await prisma.agency.findUnique({ where: { id: session.user.agencyId }, select: { connectedToTsp: true } })
       : null;
-    const tspIntakeAllowed =
-      outsourcedIntakeEnabled() &&
-      agencyOutsourcesToTsp({ id: session.user.agencyId, name: agencyForGate?.name, modeProfile: agencyForGate?.modeProfile });
+    const tspIntakeAllowed = outsourcedIntakeEnabled() && agencyOutsourcesToTsp(agencyForGate);
     if (!tspIntakeAllowed) {
       throw new SaleCreateError(
         !outsourcedIntakeEnabled()
@@ -2118,11 +2116,9 @@ export async function switchServiceTypeAction(
   // servicing switches (isAdmin → not isAgentHandover) are unaffected.
   if (isAgentHandover && target === "outsourced" && !handoverBusinessId) {
     const agencyForGate = session.user.agencyId
-      ? await prisma.agency.findUnique({ where: { id: session.user.agencyId }, select: { name: true, modeProfile: true } })
+      ? await prisma.agency.findUnique({ where: { id: session.user.agencyId }, select: { connectedToTsp: true } })
       : null;
-    const tspHandoverAllowed =
-      outsourcedIntakeEnabled() &&
-      agencyOutsourcesToTsp({ id: session.user.agencyId, name: agencyForGate?.name, modeProfile: agencyForGate?.modeProfile });
+    const tspHandoverAllowed = outsourcedIntakeEnabled() && agencyOutsourcesToTsp(agencyForGate);
     if (!tspHandoverAllowed) {
       return {
         ok: false,

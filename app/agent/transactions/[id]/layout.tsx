@@ -262,11 +262,9 @@ async function FileShell({ id, children }: { id: string; children: React.ReactNo
   // an EXTERNAL progressor (handoverProgressors) stays available regardless. The
   // server action re-checks; this only hides the pill a non-legacy agency shouldn't see.
   const handoverAgency = canHandOverBase && session.user.agencyId
-    ? await prisma.agency.findUnique({ where: { id: session.user.agencyId }, select: { name: true, modeProfile: true } })
+    ? await prisma.agency.findUnique({ where: { id: session.user.agencyId }, select: { connectedToTsp: true } })
     : null;
-  const agencyCanSendToTsp =
-    outsourcedIntakeEnabled() &&
-    agencyOutsourcesToTsp({ id: session.user.agencyId, name: handoverAgency?.name, modeProfile: handoverAgency?.modeProfile });
+  const agencyCanSendToTsp = outsourcedIntakeEnabled() && agencyOutsourcesToTsp(handoverAgency);
   const canAgentHandOver = canHandOverBase && (agencyCanSendToTsp || handoverProgressors.length > 0);
 
   // The progression business OWNER that runs this file can hand it back to the

@@ -84,7 +84,7 @@ export default async function AgentNewSaleV2Page({ searchParams }: { searchParam
   const agencyRow = session.user.agencyId
     ? await prisma.agency.findUnique({
         where: { id: session.user.agencyId },
-        select: { name: true, modeProfile: true, feeTier: true, legacyOutsourcedFeePence: true, inHouseProgressionEnabled: true },
+        select: { name: true, modeProfile: true, feeTier: true, legacyOutsourcedFeePence: true, inHouseProgressionEnabled: true, connectedToTsp: true },
       })
     : null;
   // Invited-agent routing: if this agency was set up by a progression business,
@@ -109,11 +109,7 @@ export default async function AgentNewSaleV2Page({ searchParams }: { searchParam
   // all, so the form defaults to agent (in-house). (Critique #297.) Still respects
   // the outsourced-sunset master switch, so flipping it off closes TSP for the
   // legacy agencies too (the eventual full sunset).
-  const isLegacyProgressorAgency = agencyOutsourcesToTsp({
-    id: session.user.agencyId,
-    name: agencyRow?.name,
-    modeProfile: agencyRow?.modeProfile,
-  });
+  const isLegacyProgressorAgency = agencyOutsourcesToTsp({ connectedToTsp: agencyRow?.connectedToTsp });
   const outsourcingToTspAllowed = isLegacyProgressorAgency && outsourcedIntakeEnabled();
   const canOfferOutsourcing =
     isProgressorCreate || !!invitingProgressor || agencyProgressors.length > 0 || outsourcingToTspAllowed;

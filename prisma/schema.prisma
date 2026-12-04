@@ -29,6 +29,12 @@ model Agency {
   // flow, unchanged. See docs/active/in-house-progression/00-spec.md.
   inHouseProgressionEnabled Boolean @default(false)
   mcpEnabled                Boolean @default(false) // MCP (Connected Intelligence) enabled for this agency (ADR-020, default-deny)
+  // This agency is connected to TSP's OWN progression team: it may hand sales to us
+  // and its new sales default to "send to us". The explicit per-agency marker for
+  // the legacy "send to us" relationship — replaces the old hardcoded name list.
+  // Toggled in the Command Centre; external-progressor clients use their own
+  // marketplace connection instead, never this.
+  connectedToTsp            Boolean @default(false)
 
   // Director-edited welcome-call script (the numbered talking points on a file's
   // intro-call drawer). JSON array of { title, body, note }. Null = the platform

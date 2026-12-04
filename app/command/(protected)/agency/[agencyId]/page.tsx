@@ -19,6 +19,7 @@ import { AgencyDataControls } from "@/components/command/agency-file/AgencyDataC
 import { ParamTabs } from "@/components/command/ui/primitives";
 import { getAgencyRevenueDetail } from "@/lib/command/revenue";
 import { AgencyBillingPanel } from "@/components/command/agency/AgencyBillingPanel";
+import { ConnectedToTspControl } from "@/components/command/agency/ConnectedToTspControl";
 
 export const dynamic = "force-dynamic";
 
@@ -329,6 +330,8 @@ export default async function AgencyFilePage({
                 <Row label="CTA" value={s.signupCtaLocation ?? "—"} />
                 <Row label="Signed up" value={fmtDate(s.signupAt)} />
               </SettingsGroup>
+
+              <ConnectedToTspControl agencyId={data.id} initialValue={s.connectedToTsp} />
             </div>
           </section>
 

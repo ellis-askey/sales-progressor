@@ -45,6 +45,8 @@ export type AgencySettingsSnapshot = {
   showPortalProgressPercent: boolean;
   showPortalWelcomeSheet: boolean;
   autoInviteClientsOnAdd: boolean;
+  // Connected to TSP's own progression team (the "send to us" relationship).
+  connectedToTsp: boolean;
   // Branding.
   hasLogo: boolean;
   hasEmailTheme: boolean;
@@ -104,6 +106,7 @@ export async function getAgencyFileHeader(agencyId: string): Promise<AgencyFileH
       logoPath: true, emailTheme: true, logoTileColor: true,
       quoteSenderEmail: true, quoteSenderVerified: true,
       feeTier: true, legacyOutsourcedFeePence: true, monthlyFeeTargetPence: true,
+      connectedToTsp: true,
       stripeCustomerId: true, paymentFailedAt: true, newFileCreationBlockedAt: true,
       vatRegisteredAt: true,
       signupSource: true, signupMedium: true, signupCampaign: true, signupTier: true,
@@ -164,6 +167,7 @@ export async function getAgencyFileHeader(agencyId: string): Promise<AgencyFileH
       showPortalProgressPercent: agency.showPortalProgressPercent,
       showPortalWelcomeSheet: agency.showPortalWelcomeSheet,
       autoInviteClientsOnAdd: agency.autoInviteClientsOnAdd,
+      connectedToTsp: agency.connectedToTsp,
       hasLogo: !!agency.logoPath,
       hasEmailTheme: agency.emailTheme != null,
       logoTileColor: agency.logoTileColor,

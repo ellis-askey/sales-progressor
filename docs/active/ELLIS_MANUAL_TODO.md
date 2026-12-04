@@ -8,23 +8,31 @@ Last updated: 2026-12-04
 
 ---
 
-## Legacy TSP-intake agencies — set the stable ID allowlist (2026-12-04)
+## "Connected to TSP" — apply the migration (2026-12-04)
 
-The "Send to us" (hand a sale to TSP's own team) option is now enforced on the
-SERVER for the 5 legacy agencies only, on BOTH the new-sale create path AND the
-file-page handover path (the audit found handover let any agency reach TSP). The
-gate (`agencyOutsourcesToTsp`, `lib/agency/default-progressed-by.ts`) prefers a
-stable **agency-ID allowlist** so a rename can't silently drop an agency; until
-that's set it falls back to the (now punctuation-robust) name / `modeProfile`
-match, so behaviour is unchanged out of the box.
+The "Send to us" (hand a sale to TSP's own team) relationship is now a real
+per-agency setting — `Agency.connectedToTsp` — toggled in the Command Centre
+(agency → Settings tab → "Connected to TSP"). This REPLACES the old hardcoded
+agency-name list / env var. The gate is enforced on the SERVER on BOTH the new-sale
+create path AND the file-page handover path (the audit found handover let any agency
+reach TSP), and the new-sale form + handover pill read the same flag so UI and server
+never disagree. External-progressor agencies keep using their own marketplace
+connection; this flag is TSP-only.
 
-- [ ] **Set `LEGACY_TSP_AGENCY_IDS`** in Vercel for **staging AND production**
-      (comma-separated Agency IDs for Meldone, Oplah, Akeman, Via, Danny Bailey).
-      IDs differ per environment — grab each env's 5 IDs from its own DB.
-- [ ] Until set, confirm the 5 stored `Agency.name` values still match the literals
-      in `LEGACY_PROGRESSOR_AGENCIES` (the name fallback is what runs). The match is
-      now punctuation/spacing-insensitive, but a full rename would still need the ID list.
-- [ ] No migration, no schema change — this is config only.
+Migration `20261204160000_agency_connected_to_tsp` (additive, NOT NULL default
+false) also **backfills** the flag to true for the 5 legacy agencies by name at
+apply-time (Meldone, Oplah, Akeman, VIA, Danny Bailey). After that the flag is the
+source of truth and renames don't matter.
+
+- [ ] **Staging:** `prisma db push` (or `migrate deploy`), then confirm the right
+      agencies show "Connected to TSP" on in the Command Centre (staging has only
+      Akeman of the five).
+- [ ] **Prod:** `prisma migrate deploy` (migration FILE already committed — do NOT
+      hand-apply). Then verify the 5 legacy agencies are toggled on, and that the
+      ~8 `progressor_managed` EXTERNAL-progressor agencies (Fearn Malone, Knights,
+      Hopcroft, Naked., Matt Vann, Joshua Burn, Lyss, Hopcroft…) are correctly OFF.
+- [ ] Deploy the code WITH/after the migration (the code selects the new column).
+      No new env vars.
 
 ---
 
