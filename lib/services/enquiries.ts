@@ -9,6 +9,7 @@
 // Spec: docs/active/enquiries-triage/00-spec.md.
 
 import { prisma } from "@/lib/prisma";
+import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import type { Prisma } from "@prisma/client";
 import type { AccessScope } from "@/lib/security/access-scope";
@@ -148,6 +149,7 @@ export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionI
       transaction: {
         select: {
           id: true,
+          agencyId: true,
           propertyAddress: true,
           photoStoragePath: true,
           purchasePrice: true,
@@ -156,9 +158,9 @@ export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionI
           activeBuyerRoundId: true,
           contacts: { select: { id: true, name: true, roleType: true, email: true, buyerRoundId: true } },
           vendorSolicitorFirm: { select: { name: true } },
-          vendorSolicitorContact: { select: { name: true, email: true } },
+          vendorSolicitorContact: { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
           purchaserSolicitorFirm: { select: { name: true } },
-          purchaserSolicitorContact: { select: { name: true, email: true } },
+          purchaserSolicitorContact: { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
         },
       },
       movements: {
@@ -169,6 +171,9 @@ export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionI
       },
     },
   });
+
+  // Apply each sale agency's own solicitor variation (name/email) to the rows.
+  await Promise.all(trackers.map((t) => applyAgencySolicitorOverrides(t.transaction)));
 
   // Resolve the "last update" author names in one batch.
   const userIds = [...new Set(trackers.map((t) => t.movements[0]?.createdByUserId).filter((id): id is string => !!id))];

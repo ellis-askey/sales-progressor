@@ -10,6 +10,7 @@ import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
+import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { rescheduleChaseThread } from "@/lib/services/chase-reschedule";
 import { setChaseOverride, clearChaseOverride, targetKeyFor } from "@/lib/services/chase-overrides";
@@ -173,12 +174,13 @@ export async function previewChaseEmailAction(input: {
       assignedUser: { select: { name: true, phone: true, image: true } },
       vendorSolicitorFirm: { select: { name: true } },
       purchaserSolicitorFirm: { select: { name: true } },
-      vendorSolicitorContact: { select: { name: true } },
-      purchaserSolicitorContact: { select: { name: true } },
+      vendorSolicitorContact: { select: { id: true, name: true, phone: true, email: true, secondaryEmail: true } },
+      purchaserSolicitorContact: { select: { id: true, name: true, phone: true, email: true, secondaryEmail: true } },
       contacts: { select: { id: true, name: true, portalToken: true, roleType: true, buyerRoundId: true } },
     },
   });
   if (!tx) return { ok: false, error: "Transaction not found" };
+  await applyAgencySolicitorOverrides(tx);
   const brand = tx.agency?.name ?? "Sales Progressor";
 
   // Enquiry chases: compose the upcoming email exactly as the enquiry crons do

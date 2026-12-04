@@ -10,6 +10,7 @@
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeReminderLogWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
+import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { isClientChaseable } from "@/lib/chase/chaseable-milestones";
 import { nextCronRun, CLIENT_CRON } from "@/lib/services/reminder-autopilot";
@@ -85,9 +86,9 @@ async function buildAutoChasePreview(
           assignedUser: { select: { name: true, phone: true, image: true } },
           contacts: { select: { id: true, name: true, roleType: true, portalToken: true, buyerRoundId: true } },
           vendorSolicitorFirm: { select: { name: true } },
-          vendorSolicitorContact: { select: { name: true, email: true } },
+          vendorSolicitorContact: { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
           purchaserSolicitorFirm: { select: { name: true } },
-          purchaserSolicitorContact: { select: { name: true, email: true } },
+          purchaserSolicitorContact: { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
         },
       },
     },
@@ -96,6 +97,7 @@ async function buildAutoChasePreview(
   const code = log?.reminderRule.targetMilestoneCode;
   const tx = log?.transaction;
   if (!log || !tx || !code) return { ok: false, error: "This reminder can't be previewed." };
+  await applyAgencySolicitorOverrides(tx);
 
   const side = sideForCode(code);
   const brand = tx.agency?.name ?? "Sales Progressor";

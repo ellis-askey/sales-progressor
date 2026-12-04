@@ -5,6 +5,7 @@ import { aiEnabled } from "@/lib/ai/enabled";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { checkAiLimit, rateLimitJson } from "@/lib/ratelimit";
 import { getMilestoneContext } from "@/lib/chase/milestone-glossary";
@@ -79,8 +80,8 @@ export async function POST(req: NextRequest) {
           contacts: true,
           // Real solicitors for CC / solicitor-recipient generation (they aren't
           // Contact rows). Side = which FK column they sit in.
-          vendorSolicitorContact: { select: { id: true, name: true } },
-          purchaserSolicitorContact: { select: { id: true, name: true } },
+          vendorSolicitorContact: { select: { id: true, name: true, phone: true, email: true, secondaryEmail: true } },
+          purchaserSolicitorContact: { select: { id: true, name: true, phone: true, email: true, secondaryEmail: true } },
           vendorSolicitorFirm: { select: { name: true } },
           purchaserSolicitorFirm: { select: { name: true } },
           agency: { select: { name: true } },
@@ -109,6 +110,7 @@ export async function POST(req: NextRequest) {
   if (!canReadTransaction(scope, primaryTask.transaction)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+  await applyAgencySolicitorOverrides(primaryTask.transaction);
 
   const extraTasks =
     isMulti && chaseTaskIds.length > 1
