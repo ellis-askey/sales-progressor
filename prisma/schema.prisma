@@ -3467,6 +3467,11 @@ model ChainLink {
   breakChainConditions       String?
   expectedTimescale          String?
   chainNotes                 String?
+  // Own-side tags on this node (2026-12-04) — short private labels the owning
+  // agency / internal team add ("Chain-free", "Cash buyer", "Mortgage approved",
+  // "FTB"). Same trust tier as the intel above: surfaced + editable own-side only
+  // (lib/chain/intel.ts), never another agency in the chain, never the client.
+  nodeTags                   String[] @default([])
   lastChainCheckAt           DateTime?
   // When our team last chased this neighbour's agent for an update (the manual
   // chain-neighbour chase). Powers the "chased X ago" hint + a resend dedup guard.

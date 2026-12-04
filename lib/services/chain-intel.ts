@@ -139,6 +139,36 @@ export async function saveChainIntelSvc(actor: ChainActor, linkId: string, input
   }
 }
 
+// Normalise user-entered node tags: trim, drop empties, dedupe case-insensitively
+// (keeping first-seen casing), cap each tag to 40 chars and the whole set to 12.
+function normalizeNodeTags(tags: string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of tags ?? []) {
+    const t = (raw ?? "").trim().slice(0, 40);
+    if (!t) continue;
+    const k = t.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+// A2, save this node's own-side tags (short private labels — "Chain-free", "Cash
+// buyer", "Mortgage approved", "FTB"). Same strict own-side guard as the intel
+// save; mirrors a one-line audit note onto the working file when claimed.
+export async function setChainNodeTagsSvc(actor: ChainActor, linkId: string, tags: string[]): Promise<{ ok: true; tags: string[] }> {
+  const link = await requireChainNodeEditSvc(actor, linkId);
+  const clean = normalizeNodeTags(tags);
+  await prisma.chainLink.update({ where: { id: linkId }, data: { nodeTags: clean } });
+  if (link.transactionId) {
+    await prisma.outboundMessage.create({ data: { transactionId: link.transactionId, type: "internal_note", contactIds: [], content: `Chain node tags updated.`, createdById: actor.userId, isAuditNote: true } });
+  }
+  return { ok: true, tags: clean };
+}
+
 // B, add a dated chase-log entry (the free-text "spoke to the agent" log). Mirrors to the working
 // file's Activity tab exactly as the native action does.
 export async function addChainEntrySvc(actor: ChainActor, linkId: string, body: string, contextTransactionId?: string, db: TxClient = prisma): Promise<{ id: string; body: string; authorName: string | null; createdAt: string }> {

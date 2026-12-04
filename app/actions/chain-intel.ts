@@ -13,6 +13,7 @@ import {
   type ChainActor,
   type ChainSolicitorInput,
   saveChainIntelSvc,
+  setChainNodeTagsSvc,
   addChainEntrySvc,
   toggleChainStepSvc,
   setChainExchangeReadySvc,
@@ -37,6 +38,10 @@ async function actor(): Promise<ChainActor> {
 
 export async function saveChainIntelAction(linkId: string, input: ChainNodeIntelInput): Promise<void> {
   return saveChainIntelSvc(await actor(), linkId, input);
+}
+
+export async function setChainNodeTagsAction(linkId: string, tags: string[]): Promise<{ ok: true; tags: string[] }> {
+  return setChainNodeTagsSvc(await actor(), linkId, tags);
 }
 
 export async function addChainEntryAction(linkId: string, body: string, contextTransactionId?: string): Promise<{ id: string; body: string; authorName: string | null; createdAt: string }> {

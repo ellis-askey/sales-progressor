@@ -174,6 +174,10 @@ export type ChainLinkV2 = {
   inviteResendCount: number;
   withdrawalStatus: string | null;
   withdrawalRespondedAt: Date | null;
+  // Own-side node tags — short private labels on this node, surfaced only to the
+  // owning agency + internal staff (nulled to [] for anyone else in getChainV2).
+  // Optional so hand-built demo/dev link objects are unaffected (treated as []).
+  nodeTags?: string[];
   // When our team last chased this neighbour's agent for an update. Not private
   // (a working timestamp), so it rides the default wire shape. Optional so
   // hand-built demo/dev link objects are unaffected; getChainV2 always populates it.
@@ -405,6 +409,7 @@ const LINK_V2_SELECT = {
   breakChainConditions: true,
   expectedTimescale: true,
   chainNotes: true,
+  nodeTags: true,
   lastChainCheckAt: true,
   // Per-side confirmed check-in steps (ChainNodeStepMark). Fetched for every side
   // so the viewer's own set can be filtered in memory; only the viewer-side keys
@@ -918,6 +923,7 @@ export async function getChainV2(
         breakChainConditions,
         expectedTimescale,
         chainNotes,
+        nodeTags,
         lastChainCheckAt,
         entries: rawEntries,
         stepMarks: rawStepMarks,
@@ -1133,6 +1139,7 @@ export async function getChainV2(
         predictedExchangeDate: canSeeOwn ? prediction.predictedExchangeDate : null,
         isEarlyEstimate: canSeeOwn ? prediction.isEarlyEstimate : false,
         stuckMilestoneLabel,
+        nodeTags: intelVisible ? nodeTags : [],
         intel,
         entries,
         steps,

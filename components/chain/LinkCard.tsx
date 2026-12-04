@@ -19,6 +19,7 @@ import { ChainNodeSteps } from "@/components/chain/ChainNodeSteps";
 import { ChainStepTicks } from "@/components/chain/ChainStepTicks";
 import { chainStepsPercent } from "@/lib/chain/check-in-steps";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
+import { TagInput } from "@/components/ui/TagInput";
 
 function relativeTime(date: Date | string | null): string {
   if (!date) return "";
@@ -133,6 +134,9 @@ type LinkCardProps = {
   /** Save this node's private chain intel. Present only where the viewer may
    *  edit; the card also gates on link.canEditIntel. */
   onSaveIntel?: (linkId: string, input: ChainNodeIntelInput) => Promise<void>;
+  /** Save this node's own-side tags. Present only where the viewer may edit; the
+   *  card also gates on link.canEditIntel. */
+  onSaveTags?: (linkId: string, tags: string[]) => Promise<void>;
   /** Add a dated chase-log entry to this node (b1ey9l). Present only where the
    *  viewer may edit; the card also gates on link.canEditIntel. */
   onAddEntry?: (linkId: string, body: string) => Promise<void>;
@@ -655,6 +659,47 @@ export function isChainCardExpandable(link: ChainLinkV2): boolean {
   return showIntel || !!link.onwardSummary || !!link.relatedSummary || showStubDetails || showNotes || showLog;
 }
 
+// Own-side node tags editor (own-side private, same trust tier as the intel).
+// Rendered in the expand panel only when the viewer may edit; read-only pills are
+// shown at-a-glance on the card body itself. Remounted (keyed on the saved tags)
+// so the draft re-seeds from props without an effect.
+function ChainTagsBody({ link, onSaveTags }: {
+  link: ChainLinkV2;
+  onSaveTags?: (linkId: string, tags: string[]) => Promise<void>;
+}) {
+  const saved = link.nodeTags ?? [];
+  const [draft, setDraft] = useState<string[]>(saved);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!((link.canEditIntel ?? false) && onSaveTags)) return null;
+  const dirty = draft.join("|") !== saved.join("|");
+  async function save() {
+    if (!onSaveTags || saving) return;
+    setSaving(true);
+    setErr(null);
+    try {
+      await onSaveTags(link.id, draft);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't save tags");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div style={{ display: "grid", gap: 6 }}>
+      <div style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-text-muted)" }}>Tags</div>
+      <TagInput value={draft} onValueChange={setDraft} placeholder="Add a tag (chain-free, cash buyer…)" />
+      {err && <span style={{ fontSize: 11.5, color: "var(--agent-danger)" }}>{err}</span>}
+      {dirty && (
+        <div style={{ display: "flex", gap: 8 }}>
+          <button type="button" onClick={save} disabled={saving} className="chain-act-link chain-act-primary">{saving ? "Saving…" : "Save tags"}</button>
+          <button type="button" onClick={() => setDraft(saved)} disabled={saving} className="chain-act-link">Cancel</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // The card's expandable detail body: onward summary, stub contact rows, notes,
 // and own-side chain intel (read rows or the inline edit form). Rendered by both
 // the Timeline LinkCard and the compact Map card so they never diverge. The
@@ -662,12 +707,14 @@ export function isChainCardExpandable(link: ChainLinkV2): boolean {
 export function ChainCardExpand({
   link,
   onSaveIntel,
+  onSaveTags,
   onAddEntry,
   stepsDirection,
   stepsTransactionId,
 }: {
   link: ChainLinkV2;
   onSaveIntel?: (linkId: string, input: ChainNodeIntelInput) => Promise<void>;
+  onSaveTags?: (linkId: string, tags: string[]) => Promise<void>;
   onAddEntry?: (linkId: string, body: string) => Promise<void>;
   // When this node is our onward purchase (above) or related sale (below), the
   // reported-steps tracker can be shown inline (gqu39v) so an agent can tick
@@ -727,6 +774,9 @@ export function ChainCardExpand({
           {showStubDetails && <StubDetailsRows link={link} />}
           {showNotes && <NotesBlock text={notesText} />}
           {showIntel && <ChainIntelBody link={link} onSaveIntel={onSaveIntel} />}
+          {(link.canEditIntel ?? false) && onSaveTags && (
+            <ChainTagsBody key={(link.nodeTags ?? []).join("|")} link={link} onSaveTags={onSaveTags} />
+          )}
         </>
       )}
 
@@ -784,6 +834,7 @@ export function LinkCard({
   onCopyShareLink,
   onRevokeShareLink,
   onSaveIntel,
+  onSaveTags,
   onAddEntry,
   onToggleCheckInStep,
   checkInStepBusy,
@@ -1063,6 +1114,14 @@ export function LinkCard({
                 )
               )}
             </div>
+
+            {(link.nodeTags?.length ?? 0) > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}>
+                {link.nodeTags!.map((t) => (
+                  <span key={t} style={{ fontSize: 10.5, fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: "var(--agent-hover-shade)", color: "var(--agent-text-secondary)", border: "0.5px solid var(--agent-border-default)", whiteSpace: "nowrap" }}>{t}</span>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="chain-cright">
@@ -1202,7 +1261,7 @@ export function LinkCard({
               }}
             >
               <div style={{ overflow: "hidden", minHeight: 0 }}>
-                <ChainCardExpand link={link} onSaveIntel={onSaveIntel} onAddEntry={onAddEntry} stepsDirection={stepsDirection} stepsTransactionId={stepsTransactionId} />
+                <ChainCardExpand link={link} onSaveIntel={onSaveIntel} onSaveTags={onSaveTags} onAddEntry={onAddEntry} stepsDirection={stepsDirection} stepsTransactionId={stepsTransactionId} />
               </div>
             </div>
           </div>

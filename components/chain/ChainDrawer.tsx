@@ -11,7 +11,7 @@ import { DrawerEmptyState } from "@/components/ui/DrawerEmptyState";
 import { LinkCard, ChainConnector, ChainCardExpand, isChainCardExpandable, chainStatusMeta, chainChasedMeta, chainWithdrawalBadges } from "@/components/chain/LinkCard";
 import { ChaseNeighbourDrawer } from "@/components/chase/ChaseNeighbourDrawer";
 import type { NeighbourChaseDirection } from "@/lib/services/neighbour-chase";
-import { saveChainIntelAction, addChainEntryAction, toggleChainStepAction, setChainNodeSolicitorAction, removeChainNodeSolicitorAction, type ChainSolicitorInput } from "@/app/actions/chain-intel";
+import { saveChainIntelAction, setChainNodeTagsAction, addChainEntryAction, toggleChainStepAction, setChainNodeSolicitorAction, removeChainNodeSolicitorAction, type ChainSolicitorInput } from "@/app/actions/chain-intel";
 import { saveSolicitorsAction } from "@/app/actions/transactions";
 import type { ChainNodeIntelInput } from "@/lib/chain/intel";
 import { ChainActivityCard } from "@/components/chain/ChainActivityCard";
@@ -656,6 +656,13 @@ export function ChainView({
     await fetchChainAndRefresh();
   }
 
+  async function handleSaveTags(linkId: string, tags: string[]) {
+    // Same strict own-side permission re-check server-side; throws so the card
+    // surfaces the inline error. Refetch to show the normalised saved tags.
+    await setChainNodeTagsAction(linkId, tags);
+    await fetchChainAndRefresh();
+  }
+
   async function handleAddEntry(linkId: string, body: string) {
     // Server action re-checks edit permission + stamps lastChainCheckAt; throws
     // on failure so the log surfaces the inline error. Pass the file we're
@@ -1002,7 +1009,7 @@ export function ChainView({
       canAddOnward: canManageChain && onwardsAbove(l).length < MAX_ONWARDS,
       canUploadPhoto: l.transactionId == null && canEdit,
       chaseDir: chaseDirForLink(l),
-      expand: (isChainCardExpandable(l) || stepsDirForLink(l)) ? <ChainCardExpand link={l} onSaveIntel={handleSaveIntel} onAddEntry={handleAddEntry} stepsDirection={stepsDirForLink(l) ?? undefined} stepsTransactionId={transactionId} /> : null,
+      expand: (isChainCardExpandable(l) || stepsDirForLink(l)) ? <ChainCardExpand link={l} onSaveIntel={handleSaveIntel} onSaveTags={handleSaveTags} onAddEntry={handleAddEntry} stepsDirection={stepsDirForLink(l) ?? undefined} stepsTransactionId={transactionId} /> : null,
       // Hover "+" in the gap ABOVE this card: only where there's a sale directly
       // above in the SAME ladder (a real adjacent pair — a fork boundary isn't an
       // insertion point). Anchors to this (lower) card, placement "above".
@@ -1121,6 +1128,7 @@ export function ChainView({
             : undefined
         }
         onSaveIntel={handleSaveIntel}
+        onSaveTags={handleSaveTags}
         onAddEntry={handleAddEntry}
         onToggleCheckInStep={
           // Check-in ticks are the manual "what we've heard" tracker — only useful
