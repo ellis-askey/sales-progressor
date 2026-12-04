@@ -603,3 +603,117 @@ Canonical business logic, tenant isolation, approval security and existing appli
 unchanged. All code changes are contained MCP presentation/discovery improvements plus one activity-
 pagination defect fix. No new DB grants. Regression added to `mcp:canonical-verify` (Item 3 ×2, Item 6a
 ×2, Item 6b ×1); `tsc` clean; corr-action + persist suites pass.
+
+---
+
+## Phase 2 pre-deployment work package (Acceptance B follow-up) — local, unpushed
+
+### Part 1 — solicitor discovery (IMPLEMENTED + verified; grants NOT applied to staging)
+
+New **transaction-derived, read-only** access so `get_sale_contacts` exposes the sale's actual
+solicitors. `SolicitorFirm` + `SolicitorContact` are visible ONLY when an in-scope, non-demo
+PropertyTransaction references them (the RLS `EXISTS` inlines the SAME agency/assigned/business scope
+predicate as the base policy) — no directory browsing, no cross-tenant leakage, no writes.
+Column-minimised grants (firm: id/name/isDemo; contact: name/phone/email/secondaryEmail/role — no image).
+`SolicitorContactAgencyOverride` is readable only for the caller's own agency. `get_sale_contacts` now
+returns, per side, the firm + handler (name, EFFECTIVE business email/phone, role, assistant CC) +
+represented party, applying the canonical agency-override precedence so the disclosed handler matches
+the recipient the communication services actually use. Harness-verified: positive access, override
+precedence, out-of-scope isolation, cross-tenant/unrelated denial, minimisation (no image), SELECT-only
+(write refused). Consolidated staging RLS SQL regenerated (6 solicitor policy/grant statements) for the
+next authorised deployment — **not applied to staging**. Commits: `35322158` (RLS + reader + SQL),
+`06af3a1d` (regression).
+
+### Part 3 — retired enquiry milestones: audit + one active fix
+
+Retired codes: **PM15, PM16, PM17, PM18, PM19, VM11, VM12, VM13, VM14, VM15** (the intermediate
+initial/additional reply steps). Current architecture = raised/received (PM14/VM10) -> the **enquiries
+tracker** -> satisfied (PM20/VM21), with the automatic PM↔VM counterpart on both the raised/received and
+satisfied pairs. Audit result (operational references):
+
+| Area | Status |
+|---|---|
+| DIRECT_PREREQUISITES (dependency map) | CLEAN — no retired code is a key or a prereq value |
+| AUTO_COUNTERPART / CONFIRM_PAIRS | CLEAN — no retired code |
+| Canonical new-sale init (`initializeMilestoneCompletions`) | Filters `RETIRED_ENQUIRY_CODES` — never created |
+| Availability calc | Filters retired (weight 0 anyway) |
+| Weights / blocksExchange (DB) | All 10 retired defs: weight 0, blocksExchange false |
+| Progress %, stage, exchange readiness | Unaffected (weight 0 + filtered) |
+| Reminder/chase GENERATION | 0 active reminder logs on retired-anchored rules |
+| MCP reads / work-queue / attention | Filter `RETIRED_ENQUIRY_CODES` |
+| **Relist / reset path** (`app/actions/transactions.ts`) | **DEFECT (fixed)** — recreated retired PM15-19 on the new buyer round; now filtered (commit `d7f56672`) |
+
+**Active obsolete reference found + fixed:** the relist/reset path recreated the retired purchaser
+milestones because its `createMany` didn't exclude `RETIRED_ENQUIRY_CODES` (unlike the canonical init).
+Fixed to match the canonical init; vendor-side historical rows untouched. Regression added to the harness
+(Item 3 blocker exposure already proves retired codes don't block PM20).
+
+**Latent remnants (inert, not operational — proposed for the reconciliation, not fixed here):**
+- **10 `ReminderRule` rows anchored on retired codes** exist but have **0 active reminder logs** — dormant
+  (new sales don't create retired milestone rows, so no logs form). Recommend disabling/archiving them in
+  the reconciliation so they can never be re-activated.
+- **1,180 historical persisted retired `MilestoneCompletion` rows** on old-architecture sales — all
+  `complete`/`not_required` (none `locked`, so none block anything). Inert; preserved as history.
+
+### Part 3.4 — stale PM20 root cause: HISTORICAL FIXTURE SEEDING (not a defect)
+
+9 Enquiry Court + 8 Enquiry Court TF2 4AA have PM14 `complete` but PM20 persisted `locked`; 8 Enquiry
+Court TF1 2AB has PM20 `available`. DB evidence: the two locked ones were seeded `2026-08-18T18:34`, the
+available one `2026-08-18T08:11` — different seeding batches; the 18:34 batch persisted PM20 as `locked`
+despite PM14 being complete. Retired codes are NOT the cause (weight 0, not prereqs; PM20's only prereq is
+PM14, which is complete). The availability engine computes `available` for this state (8EC TF1 2AB proves
+it). **Conclusion: stale historical synthetic data**, not retired-milestone dependency and not a current
+application defect. Confirmed the current rule holds: PM14 complete + no stale persisted row ⇒ PM20
+available, with the PM20↔VM21 counterpart + enquiry-loop close on confirm.
+
+### Part 5 — PM2 reminder regeneration: STAGING SCHEDULING (not a defect)
+
+14 Vendor Lane PM2 reminder (`cmtaq08h9…`) is active + due (nextDueDate 06:00, snoozedUntil null) and the
+file is not paused — so it IS eligible for regeneration. But **0 ChaseTasks have been created anywhere on
+staging since the wake** (most recent staging-wide: 2026-12-01). The reminder engine is the Vercel cron
+`/api/reminders/run` (4am weekdays), and **Vercel crons execute against the PRODUCTION deployment only,
+not the staging preview alias** — so the engine never runs on staging automatically. The woken, eligible
+reminder therefore stays un-regenerated on staging indefinitely; on production (or a manual
+`/api/reminders/run`) it would re-materialise. `get_sale_tasks` describes this accurately
+(`dueNow` + `awaitingChaseRegeneration`). No defect; no new scheduler; no mutation made.
+
+### Historical data reconciliation — PROPOSAL (NOT executed)
+
+A single idempotent, transactional, staging-first reconciliation (prepared for separate authorisation):
+
+1. **Stale PM20 locks** — for sales where PM20 is persisted `locked` but PM14 is `complete` and no other
+   legitimate blocker applies, recompute PM20 via the canonical availability path to `available`.
+   Affected (staging, observed): 9 Enquiry Court, 8 Enquiry Court TF2 4AA. Count to be re-confirmed
+   immediately before running. Dependent records: none (PM20 has no persisted dependents in this state).
+2. **Retired-anchored ReminderRules** — mark the 10 retired-code `ReminderRule` rows inactive/archived so
+   they can never spawn logs. 0 active logs today, so no chase behaviour changes.
+3. **Historical retired MilestoneCompletion rows (1,180)** — **PRESERVE** (do not delete). They are inert
+   (weight 0, not prereqs) and are completion history. No action beyond leaving them.
+
+Safety: staging-first, one transaction per concern, exact before/after counts captured, rollback = the
+pre-image snapshot; NO historical activity/correspondence/evidence/audit deleted. Verification: re-read
+PM20 availability + reminder-rule active counts before and after. **Not executed against staging or
+production; awaiting authorisation.**
+
+### Part 4 — approval + pagination regression
+
+- **Activity pagination determinism** (equal timestamps across page boundaries, no dup/skip): covered by
+  the Acceptance-B harness (`Item6a`, committed earlier).
+- **Enquiry-chase preview + approval-page completeness** (effective recipient/CC/sender/reply-to/subject/
+  message + signature/update-link disclosure + MCP↔page parity + drift rejection + no secrets + intercept
+  wording) and the **PM20/VM21 enquiry-loop** preview consequence: implemented (prior Acceptance-B
+  commits) and code-verified; full automated coverage needs a complete enquiry-chase fixture (open
+  tracker + solicitor), which the acceptance fixture suite (doc 44) provides — so this is scheduled as a
+  **native-acceptance step once the fixtures are approved + created**. Flagged as outstanding, not
+  silently skipped.
+
+### Current enquiry milestone architecture (reference — so this is not reintroduced)
+
+- **Entry:** PM14 "enquiries raised" (buyer) / VM10 "enquiries received" (seller) — automatic counterpart.
+- **Middle:** the **enquiries tracker** is the SOLE mechanism for all movement, replies, further
+  enquiries, chasing, holds and activity between entry and satisfied. There are NO intermediate milestones.
+- **Exit:** PM20 "all enquiries satisfied" (buyer) / VM21 (seller) — automatic counterpart whichever side
+  confirms; confirming EITHER closes the enquiry tracker.
+- **Retired + inert (never recreate):** PM15, PM16, PM17, PM18, PM19, VM11, VM12, VM13, VM14, VM15. Their
+  `MilestoneDefinition` rows are left inert (weight 0, not prereqs, filtered everywhere, never created on
+  new/relisted sales). Do not resurrect them or add them to DIRECT_PREREQUISITES / counterpart maps.
