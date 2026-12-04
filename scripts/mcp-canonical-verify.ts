@@ -653,6 +653,55 @@ async function main(): Promise<void> {
       check("manage_task reopen/assign fixture present", false, "no ManualTask on A1 to exercise");
     }
 
+    // ── Acceptance A: discovery + read-back completeness for the Phase 2 writes ──
+    // A connected assistant must discover valid targets, read current state, act, and verify.
+    // These prove the reads expose exactly that for the chase/task/automation/checkpoint writes.
+    const { canonicalTasks, canonicalAutomationState } = await import("@/lib/mcp/repo/canonical-detail");
+    const { canonicalCheckpoints: cpRead } = await import("@/lib/mcp/repo/canonical-attention");
+
+    // get_sale_tasks read-back: teammates discoverable (minimised, no email), chase row carries
+    // the escalate/record/snooze state + its logId, the manual task carries its assignee.
+    type TaskRow = { id: string; kind: string; logId?: string; priority?: string; escalated?: boolean; manualChaseCount?: number; snoozedUntil?: string | null; assignedTo?: { ref: string; name: string } | null };
+    const tasksA1 = (await canonicalTasks(mcp, scopeAgencyA, FIC.saleA1)) as { tasks: TaskRow[]; assignableTeammates: Array<{ ref: string; name: string; role: string }> } | null;
+    const teammates = tasksA1?.assignableTeammates ?? [];
+    check("GAP1 get_sale_tasks: assignableTeammates discoverable (same-agency pool, non-empty)", teammates.length > 0 && teammates.some((u) => u.ref === FIC.userADirector));
+    check("GAP1 get_sale_tasks: teammate pool is MINIMISED (ref+name+role only — no email/credentials)", teammates.every((u) => Object.keys(u).sort().join(",") === "name,ref,role"));
+    const chaseRow = tasksA1?.tasks.find((t) => t.id === a1Chase.task);
+    check("GAP3 get_sale_tasks: chase row carries priority/escalated + manualChaseCount + logId (verify escalate/record)", !!chaseRow && chaseRow.priority === "escalated" && chaseRow.escalated === true && typeof chaseRow.manualChaseCount === "number" && chaseRow.logId === a1Chase.log);
+    check("GAP3 get_sale_tasks: chase row exposes snoozedUntil (verify snooze/wake — null after wake above)", !!chaseRow && chaseRow.snoozedUntil === null);
+    const mtRow = mt ? tasksA1?.tasks.find((t) => t.id === mt) : undefined;
+    if (mt) check("GAP3 get_sale_tasks: manual task carries assignedTo (verify assign — set to userADirector above)", !!mtRow && mtRow.assignedTo?.ref === FIC.userADirector);
+
+    // get_automation_state: CONFIGURED vs EFFECTIVE, mirroring the canonical global>agency>file gate.
+    const origChaseEnv = process.env.CLIENT_CHASE_ENABLED;
+    const origAgencyFlag = (await admin.query(`SELECT "chaseEmailsEnabled" e FROM "Agency" WHERE id=$1`, [FIC.agencyA])).rows[0]?.e as boolean | undefined;
+    process.env.CLIENT_CHASE_ENABLED = "true"; // isolate file-level precedence from the global gate
+    await admin.query(`UPDATE "Agency" SET "chaseEmailsEnabled"=true WHERE id=$1`, [FIC.agencyA]);
+    type AutoState = { file: { clientEmailsPaused: boolean }; effective: { chasingActive: boolean; pausedReason: string | null }; contacts: Array<{ ref: string; configured: { emailsPausedAt: string | null }; effectivePaused: boolean; effectiveReason: string | null }>; laneHolds: unknown } | null;
+    const autoBase = (await canonicalAutomationState(mcp, scopeAgencyA, FIC.saleA1)) as AutoState;
+    check("GAP2 get_automation_state: baseline (nothing paused) EFFECTIVE chasing active", !!autoBase && autoBase.effective.chasingActive === true && autoBase.effective.pausedReason === null);
+    await manageChase({ action: "pause_file", transactionId: FIC.saleA1 });
+    const autoFile = (await canonicalAutomationState(mcp, scopeAgencyA, FIC.saleA1)) as AutoState;
+    const cA1Auto = autoFile?.contacts.find((c) => c.ref === a1Contact);
+    check("GAP2 get_automation_state: file pause flips EFFECTIVE chasing off with reason 'file'", !!autoFile && autoFile.effective.chasingActive === false && autoFile.effective.pausedReason === "file");
+    check("GAP2 get_automation_state: CONFIGURED≠EFFECTIVE — a contact NOT individually paused is EFFECTIVE-paused by the file-wide pause", !!cA1Auto && cA1Auto.configured.emailsPausedAt === null && cA1Auto.effectivePaused === true && cA1Auto.effectiveReason === "file");
+    await manageChase({ action: "resume_file", transactionId: FIC.saleA1 });
+    process.env.CLIENT_CHASE_ENABLED = "false"; // prove the global gate mirror wins
+    const autoGlobal = (await canonicalAutomationState(mcp, scopeAgencyA, FIC.saleA1)) as AutoState;
+    check("GAP2 get_automation_state: global chase-disabled mirror → EFFECTIVE reason 'global' (precedence)", !!autoGlobal && autoGlobal.effective.chasingActive === false && autoGlobal.effective.pausedReason === "global");
+    process.env.CLIENT_CHASE_ENABLED = origChaseEnv; // restore
+    if (origAgencyFlag !== undefined) await admin.query(`UPDATE "Agency" SET "chaseEmailsEnabled"=$2 WHERE id=$1`, [FIC.agencyA, origAgencyFlag]);
+    check("GAP2 get_automation_state: cross-tenant (B1) is null (RLS isolation)", (await canonicalAutomationState(mcp, scopeAgencyA, FIC.saleB1)) === null);
+
+    // get_checkpoints: the checkpoint id (ref) must be discoverable to confirm/nudge/archive it,
+    // and lastNudgedAt must be exposed to verify a nudge. Seed one on A1 (nudged) for the read.
+    await admin.query(`INSERT INTO "Checkpoint"(id,"transactionId",label,"showTo","blocksExchange","lastNudgedAt","updatedAt") VALUES ('fic-cp-readback',$1,'readback','none'::"CheckpointAudience",false,now(),now()) ON CONFLICT (id) DO UPDATE SET "lastNudgedAt"=now()`, [FIC.saleA1]);
+    const cpReadA1 = (await cpRead(mcp, scopeAgencyA, { saleRef: FIC.saleA1 })) as { checkpoints: Array<{ ref?: string; lastNudgedAt?: string | null }> } | null;
+    const cp0 = cpReadA1?.checkpoints.find((c) => c.ref === "fic-cp-readback");
+    check("GAP3 get_checkpoints: checkpoint ref is discoverable (target for confirm/nudge/archive)", !!cp0 && typeof cp0.ref === "string" && cp0.ref.length > 0);
+    check("GAP3 get_checkpoints: lastNudgedAt exposed + populated (verify nudge)", !!cp0 && typeof cp0.lastNudgedAt === "string");
+    await admin.query(`DELETE FROM "Checkpoint" WHERE id='fic-cp-readback'`);
+
     // Batch-2A fixture cleanup (deterministic re-runs).
     await admin.query(`DELETE FROM "OutboundMessage" WHERE "transactionId"=$1 AND ("content"='Manual chase recorded.' OR (type='internal_note' AND content LIKE '%escalated%'))`, [FIC.saleA1]);
     await admin.query(`DELETE FROM "SolicitorChaseState" WHERE "transactionId"=$1`, [FIC.saleA1]);
