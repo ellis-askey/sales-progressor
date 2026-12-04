@@ -324,20 +324,37 @@ export async function solicitorUpdateMyDetailsAction(
   // details every automated chase and client email button rely on.
   const contactError = validateHandlerContact(input.phone, input.email);
   if (contactError) throw new Error(contactError);
+  // Snapshot the current shared values so we can tell which fields the solicitor
+  // actually changed (the name is never blanked, so an empty name = no change).
+  const before = await prisma.solicitorContact.findUnique({
+    where: { id: contactId },
+    select: { name: true, phone: true, email: true },
+  });
+  const newName = input.name.trim();
+  const newPhone = input.phone.trim();
+  const newEmail = input.email.trim().toLowerCase();
   await prisma.solicitorContact.update({
     where: { id: contactId },
     data: {
-      name: input.name.trim() || undefined,
-      phone: input.phone.trim(),
-      email: input.email.trim().toLowerCase(),
+      name: newName || undefined,
+      phone: newPhone,
+      email: newEmail,
       secondaryEmail: input.secondaryEmail.trim() || null,
     },
   });
-  // The solicitor has just set their own details — their value is gospel, so
-  // clear any per-agency name/phone/email variations for this handler (every
-  // agency falls back to the fresh shared value). The CC override is left as-is
-  // (it has its own gospel precedence).
-  await clearAgencyHandlerDetailOverrides(contactId);
+  // The solicitor's own value is gospel — but only for the fields they actually
+  // CHANGED. Clearing an untouched field would wrongly wipe an agency's own
+  // correction of a detail the solicitor left exactly as it was (because it was
+  // right). So clear only the changed name/phone/email overrides, per agency; a
+  // field left unchanged keeps each agency's variation. CC is left as-is.
+  const changed = {
+    name: !!newName && newName !== (before?.name ?? ""),
+    phone: newPhone !== (before?.phone ?? ""),
+    email: newEmail !== (before?.email ?? ""),
+  };
+  if (changed.name || changed.phone || changed.email) {
+    await clearAgencyHandlerDetailOverrides(contactId, changed);
+  }
   return { ok: true };
 }
 

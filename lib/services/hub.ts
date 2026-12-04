@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
+import { applyAgencySolicitorOverrides, resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import type { Prisma, ClientType, FeeVatTreatment } from "@prisma/client";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import type { AgentVisibility } from "./agent";
@@ -1359,13 +1359,14 @@ export async function getStalledEnquiries(vis: AgentVisibility): Promise<Stalled
       transaction: {
         select: {
           id: true,
+          agencyId: true, // owning agency — keys the per-agency handler override
           propertyAddress: true,
           photoStoragePath: true,
           activeBuyerRoundId: true,
           vendorSolicitorFirm: { select: { name: true } },
           purchaserSolicitorFirm: { select: { name: true } },
-          vendorSolicitorContact: { select: { email: true } },
-          purchaserSolicitorContact: { select: { email: true } },
+          vendorSolicitorContact: { select: { id: true, email: true, secondaryEmail: true } },
+          purchaserSolicitorContact: { select: { id: true, email: true, secondaryEmail: true } },
           contacts: { select: { id: true, name: true, roleType: true, email: true, buyerRoundId: true } },
         },
       },
@@ -1390,6 +1391,10 @@ export async function getStalledEnquiries(vis: AgentVisibility): Promise<Stalled
     const ccCandidates = tx.contacts
       .filter((c) => c.roleType === (seller ? "vendor" : "purchaser") && !!c.name && isActiveRoundContact(c, tx.activeBuyerRoundId))
       .map((c) => ({ contactId: c.id, name: c.name as string, email: c.email ?? null }));
+    // Show the EFFECTIVE solicitor email (the agency's override wins), so the card
+    // matches the address the chase from it actually sends to — not the stale shared value.
+    const sideContact = seller ? tx.vendorSolicitorContact : tx.purchaserSolicitorContact;
+    const solicitorEmail = (await resolveSolicitorContactForAgency(sideContact, tx.agencyId))?.email ?? null;
     out.push({
       transactionId: tx.id,
       address: tx.propertyAddress,
@@ -1399,7 +1404,7 @@ export async function getStalledEnquiries(vis: AgentVisibility): Promise<Stalled
       kind: stalled ? "stalled" : "chase_again",
       solicitorName: seller ? (tx.vendorSolicitorFirm?.name ?? null) : (tx.purchaserSolicitorFirm?.name ?? null),
       ccCandidates,
-      solicitorEmail: seller ? (tx.vendorSolicitorContact?.email ?? null) : (tx.purchaserSolicitorContact?.email ?? null),
+      solicitorEmail,
       chaseCount: r.chaseCount,
     });
   }

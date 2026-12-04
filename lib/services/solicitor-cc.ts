@@ -233,16 +233,27 @@ export async function setAgencyHandlerDetails(
 }
 
 /**
- * Clear EVERY agency's name/phone/email override for a handler — called when the
+ * Clear EVERY agency's override for the given handler fields — called when the
  * solicitor saves their own details in their portal, so their fresh value becomes
- * gospel again for all agencies. secondaryEmail (CC) overrides are left intact,
- * since CC has its own gospel precedence.
+ * gospel again for all agencies. Pass `fields` to clear ONLY the fields the
+ * solicitor actually changed (an untouched field keeps each agency's correction,
+ * since the solicitor leaving it means it was already right); omit `fields` to
+ * clear all three. secondaryEmail (CC) overrides are always left intact, since CC
+ * has its own gospel precedence.
  */
-export async function clearAgencyHandlerDetailOverrides(handlerId: string): Promise<void> {
+export async function clearAgencyHandlerDetailOverrides(
+  handlerId: string,
+  fields: { name?: boolean; phone?: boolean; email?: boolean } = { name: true, phone: true, email: true },
+): Promise<void> {
+  const data: { name?: null; phone?: null; email?: null } = {};
+  if (fields.name) data.name = null;
+  if (fields.phone) data.phone = null;
+  if (fields.email) data.email = null;
+  if (Object.keys(data).length === 0) return;
   try {
     await prisma.solicitorContactAgencyOverride.updateMany({
       where: { solicitorContactId: handlerId },
-      data: { name: null, phone: null, email: null },
+      data,
     });
   } catch (err) {
     if (isMissingColumn(err)) return;

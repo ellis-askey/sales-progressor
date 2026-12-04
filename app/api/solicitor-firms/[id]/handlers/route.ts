@@ -5,7 +5,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { titleCase, validateHandlerContact } from "@/lib/utils";
-import { setAgencySolicitorCc, getSolicitorCcForEditing } from "@/lib/services/solicitor-cc";
+import { setAgencySolicitorCc, resolveSolicitorContactsForAgency } from "@/lib/services/solicitor-cc";
+import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 
 // GET /api/solicitor-firms/[id]/handlers
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -23,17 +24,38 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     select: { id: true, name: true, phone: true, email: true, secondaryEmail: true },
   });
 
-  // Return the EFFECTIVE CC for the caller's agency (solicitor gospel → this
-  // agency's override → none) plus whether the agent may edit it. ccEditable is
-  // false when the solicitor's own value is gospel — the picker shows it
-  // read-only in that case. (Fix 1.)
-  const agencyId = session.user.agencyId;
-  const withCc = await Promise.all(
-    handlers.map(async (h) => {
-      const cc = await getSolicitorCcForEditing(h, agencyId);
-      return { ...h, secondaryEmail: cc.value, ccEditable: cc.editable };
-    }),
-  );
+  // Resolve the EFFECTIVE details for the caller's agency so the picker shows (and
+  // captures) the agency's own corrected name/phone/email, not the stale shared
+  // values. Agency users key to their own agency; internal staff / a progression
+  // business key to the SALE's agency when editing on its behalf (an in-scope,
+  // outsourced file), mirroring the PATCH route — hence the optional transactionId.
+  let agencyId = session.user.agencyId;
+  if (!agencyId) {
+    const transactionId = new URL(req.url).searchParams.get("transactionId");
+    const scope = getAccessScope(session);
+    if (scope.kind !== "agency" && transactionId) {
+      const tx = await prisma.propertyTransaction.findFirst({
+        where: scopeOwnershipWhere(scope, transactionId),
+        select: { agencyId: true, serviceType: true },
+      });
+      if (tx && tx.serviceType === "outsourced" && tx.agencyId) agencyId = tx.agencyId;
+    }
+  }
+
+  const effMap = await resolveSolicitorContactsForAgency(handlers, agencyId);
+  // CC is editable by the agent only when the solicitor hasn't set their own
+  // gospel value (and we have an agency to store the override against).
+  const withCc = handlers.map((h) => {
+    const eff = effMap.get(h.id);
+    return {
+      id: h.id,
+      name: eff?.name ?? h.name,
+      phone: eff?.phone ?? h.phone,
+      email: eff?.email ?? h.email,
+      secondaryEmail: eff?.secondaryEmail ?? null,
+      ccEditable: !(h.secondaryEmail && h.secondaryEmail.trim()) && !!agencyId,
+    };
+  });
 
   return NextResponse.json(withCc);
 }

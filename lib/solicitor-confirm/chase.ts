@@ -256,14 +256,15 @@ export async function findDueSolicitorChases(now: Date, global: GlobalCadence): 
       exchangeDayStartedAt: true,
       exchangeDayCancelledAt: true,
       exchangedAt: true,
+      agencyId: true, // owning agency — keys the per-agency handler override
       vendorSolicitorContactId: true,
       vendorSolicitorEmailsPaused: true,
       vendorSolicitorEmailsPausedUntil: true,
-      vendorSolicitorContact: { select: { email: true } },
+      vendorSolicitorContact: { select: { id: true, email: true, secondaryEmail: true } },
       purchaserSolicitorContactId: true,
       purchaserSolicitorEmailsPaused: true,
       purchaserSolicitorEmailsPausedUntil: true,
-      purchaserSolicitorContact: { select: { email: true } },
+      purchaserSolicitorContact: { select: { id: true, email: true, secondaryEmail: true } },
       milestoneCompletions: {
         select: {
           state: true,
@@ -323,7 +324,15 @@ export async function findDueSolicitorChases(now: Date, global: GlobalCadence): 
 
     for (const side of ["vendor", "purchaser"] as SolicitorSide[]) {
       const contactId = side === "vendor" ? tx.vendorSolicitorContactId : tx.purchaserSolicitorContactId;
-      const email = side === "vendor" ? tx.vendorSolicitorContact?.email : tx.purchaserSolicitorContact?.email;
+      const contact = side === "vendor" ? tx.vendorSolicitorContact : tx.purchaserSolicitorContact;
+      // Reachability must use the EFFECTIVE email (the send does, via effSol). A
+      // handler with no shared email but an agency-supplied override email would
+      // otherwise be wrongly treated as unreachable and never chased. Only resolve
+      // when the shared email is missing, so the common path stays query-free.
+      let email = contact?.email ?? null;
+      if (!email && contactId) {
+        email = (await resolveSolicitorContactForAgency(contact, tx.agencyId))?.email ?? null;
+      }
       const pausedFlag = side === "vendor" ? tx.vendorSolicitorEmailsPaused : tx.purchaserSolicitorEmailsPaused;
       const pausedUntil = side === "vendor" ? tx.vendorSolicitorEmailsPausedUntil : tx.purchaserSolicitorEmailsPausedUntil;
       const paused = pausedFlag || (pausedUntil != null && pausedUntil > new Date());

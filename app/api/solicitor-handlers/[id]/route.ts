@@ -43,10 +43,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (emailTrimmed && !EMAIL_RE.test(emailTrimmed)) {
     return NextResponse.json({ error: "That email address doesn't look right" }, { status: 400 });
   }
+  // An empty name clears the agency's own name override and falls back to the
+  // shared handler's name (consistent with phone/email) — so a mistyped name
+  // override can be undone, not left stuck. The shared SolicitorContact always
+  // carries a name, so the effective name never goes blank.
   const nameTrimmed = typeof name === "string" ? name.trim() : undefined;
-  if (name !== undefined && !nameTrimmed) {
-    return NextResponse.json({ error: "A case handler needs a name" }, { status: 400 });
-  }
 
   const handler = await prisma.solicitorContact.findUnique({
     where: { id },

@@ -87,7 +87,9 @@ export function SolicitorPicker({ label, value, onChange, onFirmCreated, transac
   useEffect(() => {
     if (!value?.firmId) { setHandlers([]); return; }
     setLoadingHandlers(true);
-    fetch(`/api/solicitor-firms/${value.firmId}/handlers`, { cache: "no-store" })
+    // Pass the file's transactionId so internal staff / a progression business get
+    // the sale-agency's corrected details resolved (agency users use their own).
+    fetch(`/api/solicitor-firms/${value.firmId}/handlers${transactionId ? `?transactionId=${encodeURIComponent(transactionId)}` : ""}`, { cache: "no-store" })
       .then(r => r.ok ? r.json() : [])
       .then(data => setHandlers(Array.isArray(data) ? data : []))
       .catch(() => setHandlers([]))

@@ -4,6 +4,7 @@ import type { TransactionStatus, Prisma } from "@prisma/client";
 import { roundScopedOR, loadActiveRoundIds } from "@/lib/services/round-scope";
 import { TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
 import { VENDOR_SOLICITOR_CODES, PURCHASER_SOLICITOR_CODES } from "@/lib/solicitor-confirm/codes";
+import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 
 const DRAFT = "draft" as TransactionStatus;
 
@@ -97,14 +98,15 @@ export async function getWorkQueueItems(vis: AgentVisibility): Promise<WorkQueue
     },
     select: {
       id: true,
+      agencyId: true, // owning agency — keys the per-agency handler override
       propertyAddress: true,
       status: true,
       expectedExchangeDate: true,
       overridePredictedDate: true,
       vendorSolicitorFirmId: true,
       purchaserSolicitorFirmId: true,
-      vendorSolicitorContact: { select: { email: true } },
-      purchaserSolicitorContact: { select: { email: true } },
+      vendorSolicitorContact: { select: { id: true, email: true, secondaryEmail: true } },
+      purchaserSolicitorContact: { select: { id: true, email: true, secondaryEmail: true } },
       createdAt: true,
       agentUser: { select: { id: true, name: true } },
       contacts: { select: { name: true, roleType: true } },
@@ -160,14 +162,22 @@ export async function getWorkQueueItems(vis: AgentVisibility): Promise<WorkQueue
     // Solicitor unreachable fires ONLY once that side has a solicitor step live AND
     // we still can't reach a solicitor there (recomputed live, self-clears).
     const solicitorStage = solicitorStageByTx.get(tx.id) ?? { vendor: false, purchaser: false };
+    // The "solicitor unreachable" alert must judge reachability on the EFFECTIVE
+    // email (the agency's override wins), so a handler the agency supplied an email
+    // for doesn't raise a false "can't reach the solicitor" flag. Only resolve when
+    // the shared email is missing, keeping the common path query-free.
+    const vendorSolicitorEmail = tx.vendorSolicitorContact?.email
+      ?? (tx.vendorSolicitorContact ? (await resolveSolicitorContactForAgency(tx.vendorSolicitorContact, tx.agencyId))?.email ?? null : null);
+    const purchaserSolicitorEmail = tx.purchaserSolicitorContact?.email
+      ?? (tx.purchaserSolicitorContact ? (await resolveSolicitorContactForAgency(tx.purchaserSolicitorContact, tx.agencyId))?.email ?? null : null);
     const alerts = computeWorkQueueAlerts(tx, {
       now,
       staleThreshold,
       newFileGrace,
       exchangeDefIds,
       solicitorStage,
-      vendorSolicitorEmail: tx.vendorSolicitorContact?.email,
-      purchaserSolicitorEmail: tx.purchaserSolicitorContact?.email,
+      vendorSolicitorEmail,
+      purchaserSolicitorEmail,
     });
 
     if (alerts.length === 0) continue;

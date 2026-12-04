@@ -134,6 +134,44 @@ export async function buildIndex(emails: string[], scope: AccessScope, restrictA
     }
   }
 
+  // Per-agency handler EMAIL overrides: a solicitor may reply from an address an
+  // agency set as its own correction (held on SolicitorContactAgencyOverride, not
+  // the shared SolicitorContact), so the queries above miss it. Match those too,
+  // pinned to the file whose agency set the override AND whose solicitor handler is
+  // that contact — so an overridden reply still threads onto the file, and never
+  // onto another agency's.
+  const overrides = await prisma.solicitorContactAgencyOverride.findMany({
+    where: { OR: orConds },
+    select: { agencyId: true, solicitorContactId: true, email: true },
+  });
+  if (overrides.length) {
+    const overrideTx = await prisma.propertyTransaction.findMany({
+      where: {
+        AND: [
+          txScope,
+          {
+            OR: overrides.map((o) => ({
+              agencyId: o.agencyId,
+              OR: [
+                { vendorSolicitorContactId: o.solicitorContactId },
+                { purchaserSolicitorContactId: o.solicitorContactId },
+              ],
+            })),
+          },
+        ],
+      },
+      select: { id: true, agencyId: true, vendorSolicitorContactId: true, purchaserSolicitorContactId: true },
+    });
+    for (const t of overrideTx) {
+      for (const o of overrides) {
+        const handlerOnFile = o.solicitorContactId === t.vendorSolicitorContactId || o.solicitorContactId === t.purchaserSolicitorContactId;
+        if (o.agencyId === t.agencyId && handlerOnFile && o.email && lowerSet.has(o.email.toLowerCase())) {
+          add(o.email, t.id);
+        }
+      }
+    }
+  }
+
   const txIds = [...new Set([...emailToTx.values()].flatMap((s) => [...s]))];
   const txChainAddresses = new Map<string, string[]>();
   if (txIds.length) {

@@ -66,6 +66,7 @@ async function solicitorDirectoryFromWhere(
     where: txFilter,
     select: {
       id: true,
+      agencyId: true,
       propertyAddress: true,
       vendorSolicitorFirmId: true,
       purchaserSolicitorFirmId: true,
@@ -74,6 +75,17 @@ async function solicitorDirectoryFromWhere(
       referredFirmId: true,
     },
   });
+
+  // When the caller didn't pin an agency (internal staff / a progression business
+  // browse the directory with no single agency of their own), derive it from the
+  // in-scope files: if every file belongs to ONE agency, resolve that agency's own
+  // corrections; if the view spans multiple agencies there is no single override to
+  // apply, so fall back to the shared values (the correction still shows on files).
+  let resolveAgencyId = agencyId;
+  if (!resolveAgencyId) {
+    const agencies = new Set(transactions.map((t) => t.agencyId).filter((a): a is string => !!a));
+    if (agencies.size === 1) resolveAgencyId = [...agencies][0];
+  }
 
   const firmIds = new Set<string>();
   for (const tx of transactions) {
@@ -121,7 +133,7 @@ async function solicitorDirectoryFromWhere(
 
   // Overlay each handler with this agency's own variation (name/phone/email) so
   // the directory shows the agency's corrected details, like the file does.
-  const effMap = await resolveSolicitorContactsForAgency(firms.flatMap((f) => f.handlers), agencyId);
+  const effMap = await resolveSolicitorContactsForAgency(firms.flatMap((f) => f.handlers), resolveAgencyId);
 
   return firms.map((firm) => ({
     id: firm.id,
@@ -232,6 +244,7 @@ async function solicitorFirmDetailFromWhere(
       orderBy: { createdAt: "desc" },
       select: {
         id: true,
+        agencyId: true,
         propertyAddress: true,
         status: true,
         createdAt: true,
@@ -251,6 +264,16 @@ async function solicitorFirmDetailFromWhere(
   ]);
 
   if (!firm || transactions.length === 0) return null;
+
+  // Resolve against the agency when it's unambiguous: the caller's own agency, or
+  // (for internal staff / a progression business) the single agency owning this
+  // firm's in-scope files. If the files span multiple agencies there's no single
+  // override, so shared values show (the correction still shows on each file).
+  let resolveAgencyId = agencyId;
+  if (!resolveAgencyId) {
+    const agencies = new Set(transactions.map((t) => t.agencyId).filter((a): a is string => !!a));
+    if (agencies.size === 1) resolveAgencyId = [...agencies][0];
+  }
 
   // Sign property thumbnails in one batch (null paths pass through as null).
   const photoMap = await getSignedUrlMap(transactions.map((t) => t.photoStoragePath));
@@ -311,7 +334,7 @@ async function solicitorFirmDetailFromWhere(
     }),
   );
 
-  const effMap = await resolveSolicitorContactsForAgency(firm.handlers, agencyId);
+  const effMap = await resolveSolicitorContactsForAgency(firm.handlers, resolveAgencyId);
   const contacts: FirmContactRow[] = firm.handlers.map((h) => {
     const eff = effMap.get(h.id);
     return {
