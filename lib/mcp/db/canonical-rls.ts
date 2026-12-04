@@ -479,4 +479,41 @@ USING (current_setting('app.mcp', true) = '1' AND "targetKind" = 'transaction'
 CREATE POLICY mcp_evidence_decision_ins ON "EvidencePositionDecision" FOR INSERT TO ${MCP_DB_ROLE}
 WITH CHECK (current_setting('app.mcp', true) = '1' AND "targetKind" = 'transaction'
   AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "EvidencePositionDecision"."targetId"));
+
+-- == Phase 2 Batch 2A (write): chase + pause operational writes ==
+-- manage_chase (record / snooze / wake / escalate / hold_lane / pause+resume) and
+-- manage_task (assign / reopen) call the canonical chase/pause/task services on the
+-- restricted role. MOST target tables are ALREADY writable, parent-transaction-visible:
+--   ChaseTask / ReminderLog / MilestoneCompletion / EnquiryTracker -> the I-5b FOR ALL block;
+--   ManualTask -> SELECT+INSERT+UPDATE (above); the pause flags are COLUMNS on
+--   PropertyTransaction, covered by mcp_pt_all + the write-guard trigger (an UPDATE that
+--   leaves agencyId/assignedUserId/progressionBusinessId unchanged passes the guard).
+-- These add the THREE still-missing grants, each parent-transaction-visible WITH CHECK,
+-- NO DELETE, minimal (column-scoped where practical):
+--   • SolicitorChaseState — the solicitor hold lane (hold_lane upserts snoozeUntil). New table.
+--   • OutboundMessage INSERT — the internal "Manual chase recorded." record + the escalate
+--     internal_note. SELECT is already granted (I-3 read); add INSERT only.
+--   • Contact UPDATE (emailsPausedAt only) — pause_contact. SELECT already granted; the
+--     column-level grant means MCP can toggle ONLY the pause field, nothing else on a contact.
+ALTER TABLE "SolicitorChaseState" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_solicitorchasestate_rw ON "SolicitorChaseState";
+CREATE POLICY mcp_solicitorchasestate_rw ON "SolicitorChaseState" FOR ALL TO ${MCP_DB_ROLE}
+USING      (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "SolicitorChaseState"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "SolicitorChaseState"."transactionId"));
+GRANT SELECT, INSERT, UPDATE ON "SolicitorChaseState" TO ${MCP_DB_ROLE};
+
+DROP POLICY IF EXISTS mcp_outboundmessage_insert ON "OutboundMessage";
+CREATE POLICY mcp_outboundmessage_insert ON "OutboundMessage" FOR INSERT TO ${MCP_DB_ROLE}
+WITH CHECK (current_setting('app.mcp', true) = '1' AND "transactionId" IS NOT NULL AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "OutboundMessage"."transactionId"));
+GRANT INSERT ON "OutboundMessage" TO ${MCP_DB_ROLE};
+
+DROP POLICY IF EXISTS mcp_contact_update ON "Contact";
+CREATE POLICY mcp_contact_update ON "Contact" FOR UPDATE TO ${MCP_DB_ROLE}
+USING      (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Contact"."propertyTransactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Contact"."propertyTransactionId"));
+-- emailsPausedAt is the pause field; updatedAt is Prisma's auto @updatedAt stamp written on
+-- every update (so it must be grantable or the whole UPDATE is permission-denied). Both are
+-- harmless to expose for write; the identity columns (name/email/phone/portalToken/...) stay
+-- un-granted, so MCP can toggle ONLY the pause flag, nothing else on a contact.
+GRANT UPDATE ("emailsPausedAt", "updatedAt") ON "Contact" TO ${MCP_DB_ROLE};
 `;

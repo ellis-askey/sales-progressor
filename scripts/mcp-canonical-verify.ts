@@ -508,6 +508,138 @@ async function main(): Promise<void> {
     await admin.query(`DELETE FROM "InvoiceLine" WHERE id IN ('fic-il-a','fic-il-b')`);
     await admin.query(`DELETE FROM "Invoice" WHERE id IN ('fic-inv-a','fic-inv-b')`);
 
+    say("\n=== Phase 2 Batch 2A: manage_chase + manage_task (internal class-D writes) ===");
+    const { registerCanonicalChaseTools } = await import("@/lib/mcp/repo/canonical-chase");
+    const chaseHandlers = new Map<string, Handler>();
+    registerCanonicalChaseTools(
+      { registerTool: (n: string, _c: unknown, h: Handler) => chaseHandlers.set(n, h) } as never,
+      scopeAgencyA, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" }, mcp,
+    );
+    const manageChase = chaseHandlers.get("manage_chase")!;
+    const manageTask = chaseHandlers.get("manage_task")!;
+    const txt = (r: { content: Array<{ type: string; text: string }> }) => r.content.map((c) => c.text).join("\n");
+
+    // Fixtures: A1's seeded chase (ReminderLog + ChaseTask, PM5) + a matching one on B1
+    // for cross-tenant refusal; A1's + B1's client contacts; A1 agent owner for assignee eligibility.
+    const a1Chase = (await admin.query(`SELECT ct.id AS task, ct."reminderLogId" AS log FROM "ChaseTask" ct WHERE ct."transactionId"=$1 LIMIT 1`, [FIC.saleA1])).rows[0] as { task: string; log: string };
+    const ruleId = (await admin.query(`SELECT id FROM "ReminderRule" WHERE name='PM5 chase (fictitious)' LIMIT 1`)).rows[0].id as string;
+    await admin.query(`INSERT INTO "ReminderLog"(id,"transactionId","reminderRuleId",status,"nextDueDate","updatedAt") VALUES ('fic-rl-b1',$1,$2,'active','2026-12-01',now()) ON CONFLICT (id) DO NOTHING`, [FIC.saleB1, ruleId]);
+    await admin.query(`INSERT INTO "ChaseTask"(id,"transactionId","reminderLogId",status,"dueDate","chaseCount","manualChaseCount","updatedAt") VALUES ('fic-ct-b1',$1,'fic-rl-b1','pending','2026-12-01',0,0,now()) ON CONFLICT (id) DO NOTHING`, [FIC.saleB1]);
+    const a1Contact = (await admin.query(`SELECT id FROM "Contact" WHERE "propertyTransactionId"=$1 AND "roleType" IN ('vendor','purchaser') LIMIT 1`, [FIC.saleA1])).rows[0].id as string;
+    const b1Contact = (await admin.query(`SELECT id FROM "Contact" WHERE "propertyTransactionId"=$1 AND "roleType" IN ('vendor','purchaser') LIMIT 1`, [FIC.saleB1])).rows[0]?.id as string | undefined;
+    // Make the agency-A director the agent owner of A1 so they are BOTH visible (mcp_user_sender)
+    // AND same-agency — the only shape that is an eligible assignee under an agency-scope caller.
+    await admin.query(`UPDATE "PropertyTransaction" SET "agentUserId"=$1 WHERE id=$2`, [FIC.userADirector, FIC.saleA1]);
+
+    // ── record (ChaseTask UPDATE + internal OutboundMessage INSERT; no send) ──
+    const beforeCount = (await admin.query(`SELECT "chaseCount" c FROM "ChaseTask" WHERE id=$1`, [a1Chase.task])).rows[0].c as number;
+    const recRes = txt(await manageChase({ action: "record", taskId: a1Chase.task, idempotencyKey: "fic-rec-1" }));
+    const afterCount = (await admin.query(`SELECT "chaseCount" c FROM "ChaseTask" WHERE id=$1`, [a1Chase.task])).rows[0].c as number;
+    const recMsg = (await admin.query(`SELECT count(*)::int n FROM "OutboundMessage" WHERE "chaseTaskId"=$1 AND content='Manual chase recorded.'`, [a1Chase.task])).rows[0].n as number;
+    check("manage_chase record: in-scope PERMITTED — chaseCount++ and an internal record written, no send", afterCount === beforeCount + 1 && recMsg === 1 && /Recorded/.test(recRes));
+    const recDup = txt(await manageChase({ action: "record", taskId: a1Chase.task, idempotencyKey: "fic-rec-1" }));
+    const afterDup = (await admin.query(`SELECT "chaseCount" c FROM "ChaseTask" WHERE id=$1`, [a1Chase.task])).rows[0].c as number;
+    check("manage_chase record: idempotent — same key does not double-apply", afterDup === afterCount && /already recorded/i.test(recDup));
+    const recB1 = txt(await manageChase({ action: "record", taskId: "fic-ct-b1" }));
+    const b1CountAfter = (await admin.query(`SELECT "chaseCount" c FROM "ChaseTask" WHERE id='fic-ct-b1'`)).rows[0].c as number;
+    check("manage_chase record: cross-tenant (B1 task) REFUSED — nothing changed", b1CountAfter === 0 && /Could not|not found/i.test(recB1));
+
+    // ── escalate (post-commit push HELD under intercept; internal note written) ──
+    const escRes = txt(await manageChase({ action: "escalate", taskId: a1Chase.task, reason: "no reply after 3 chases", idempotencyKey: "fic-esc-1" }));
+    const escRow = (await admin.query(`SELECT priority, "escalationReason" r FROM "ChaseTask" WHERE id=$1`, [a1Chase.task])).rows[0];
+    const escNote = (await admin.query(`SELECT count(*)::int n FROM "OutboundMessage" WHERE "transactionId"=$1 AND type='internal_note' AND content LIKE '%escalated%'`, [FIC.saleA1])).rows[0].n as number;
+    check("manage_chase escalate: priority=escalated + reason stored + internal note written", escRow.priority === "escalated" && escRow.r === "no reply after 3 chases" && escNote >= 1);
+    check("manage_chase escalate: the file-owner push is HELD on this environment (nothing sent)", /HELD/i.test(escRes));
+
+    // ── snooze + wake ──
+    const snoozeRes = txt(await manageChase({ action: "snooze", taskId: a1Chase.task, days: 5, reason: "awaiting pack" }));
+    const snoozeRow = (await admin.query(`SELECT ct.status s, rl."snoozedUntil" su FROM "ChaseTask" ct JOIN "ReminderLog" rl ON rl.id=ct."reminderLogId" WHERE ct.id=$1`, [a1Chase.task])).rows[0];
+    check("manage_chase snooze: chase task cancelled + reminder snoozedUntil set", snoozeRow.s === "cancelled" && !!snoozeRow.su && /Snoozed/.test(snoozeRes));
+    await manageChase({ action: "wake", logId: a1Chase.log });
+    const wokeRow = (await admin.query(`SELECT "snoozedUntil" su FROM "ReminderLog" WHERE id=$1`, [a1Chase.log])).rows[0];
+    check("manage_chase wake: reminder snoozedUntil cleared (chase live again)", wokeRow.su === null);
+
+    // ── hold_lane (solicitor lane → SolicitorChaseState upsert, a NEW write grant) ──
+    const holdRes = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleA1, side: "vendor", milestoneCode: "VM7", dateISO: "2027-01-15" }));
+    const scsRow = (await admin.query(`SELECT "snoozeUntil" su FROM "SolicitorChaseState" WHERE "transactionId"=$1 AND side='vendor' AND "milestoneCode"='VM7'`, [FIC.saleA1])).rows[0];
+    check("manage_chase hold_lane (solicitor): SolicitorChaseState upserted with the hold date", !!scsRow && !!scsRow.su && /Moved that one chase lane/.test(holdRes));
+    const holdB1 = txt(await manageChase({ action: "hold_lane", transactionId: FIC.saleB1, side: "vendor", milestoneCode: "VM7", dateISO: "2027-01-15" }));
+    const scsB1 = (await admin.query(`SELECT count(*)::int n FROM "SolicitorChaseState" WHERE "transactionId"=$1`, [FIC.saleB1])).rows[0].n as number;
+    check("manage_chase hold_lane: cross-tenant (B1) REFUSED — no SolicitorChaseState row", scsB1 === 0 && /Could not|not found|finished/i.test(holdB1));
+
+    // ── pause/resume: file (master) ── symmetry + isolation ──
+    await manageChase({ action: "pause_file", transactionId: FIC.saleA1 });
+    const pfOn = (await admin.query(`SELECT "clientEmailsPaused" p, "pausedById" b FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0];
+    check("manage_chase pause_file: file master paused + pausedById stamped", pfOn.p === true && pfOn.b === FIC.userADirector);
+    await manageChase({ action: "resume_file", transactionId: FIC.saleA1 });
+    const pfOff = (await admin.query(`SELECT "clientEmailsPaused" p, "pausedById" b FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0];
+    check("manage_chase resume_file: master cleared, pausedById audit trail LEFT in place (symmetry)", pfOff.p === false && pfOff.b === FIC.userADirector);
+    const pfB1 = txt(await manageChase({ action: "pause_file", transactionId: FIC.saleB1 }));
+    const b1Paused = (await admin.query(`SELECT "clientEmailsPaused" p FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleB1])).rows[0].p as boolean;
+    check("manage_chase pause_file: cross-tenant (B1) REFUSED — B1 not paused", b1Paused === false && /Not found/i.test(pfB1));
+
+    // ── pause/resume: party (audience) ── ONE flag only, master + other parties untouched ──
+    await manageChase({ action: "pause_party", transactionId: FIC.saleA1, audience: "vendor" });
+    const ppOn = (await admin.query(`SELECT "vendorEmailsPaused" v, "purchaserEmailsPaused" p, "clientEmailsPaused" m FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0];
+    check("manage_chase pause_party(vendor): ONLY vendorEmailsPaused set; purchaser + file master untouched (isolation)", ppOn.v === true && ppOn.p === false && ppOn.m === false);
+    await manageChase({ action: "resume_party", transactionId: FIC.saleA1, audience: "vendor" });
+    const ppOff = (await admin.query(`SELECT "vendorEmailsPaused" v FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0];
+    check("manage_chase resume_party(vendor): vendor flag cleared (symmetry)", ppOff.v === false);
+
+    // ── pause/resume: contact (Contact.emailsPausedAt — a NEW column-level UPDATE grant) ──
+    await manageChase({ action: "pause_contact", transactionId: FIC.saleA1, contactId: a1Contact });
+    const pcOn = (await admin.query(`SELECT "emailsPausedAt" e FROM "Contact" WHERE id=$1`, [a1Contact])).rows[0].e;
+    check("manage_chase pause_contact: Contact.emailsPausedAt set (new column-level grant)", !!pcOn);
+    await manageChase({ action: "resume_contact", transactionId: FIC.saleA1, contactId: a1Contact });
+    const pcOff = (await admin.query(`SELECT "emailsPausedAt" e FROM "Contact" WHERE id=$1`, [a1Contact])).rows[0].e;
+    check("manage_chase resume_contact: Contact.emailsPausedAt cleared (symmetry)", pcOff === null);
+    if (b1Contact) {
+      const pcB1 = txt(await manageChase({ action: "pause_contact", transactionId: FIC.saleB1, contactId: b1Contact }));
+      const b1cPaused = (await admin.query(`SELECT "emailsPausedAt" e FROM "Contact" WHERE id=$1`, [b1Contact])).rows[0].e;
+      check("manage_chase pause_contact: cross-tenant (B1 contact) REFUSED — not paused", b1cPaused === null && /Not found/i.test(pcB1));
+    }
+
+    // ── raw-level RLS for the three NEW write grants + no-context fail-closed ──
+    let scsNoCtx = "";
+    try { await mcp.withoutScope((tx) => tx.$executeRaw`INSERT INTO "SolicitorChaseState"(id,"transactionId",side,"milestoneCode","snoozeUntil") VALUES ('fic-scs-x',${FIC.saleA1},'vendor','VM7','2027-01-01')`); } catch (err) { scsNoCtx = (err as Error).message; }
+    check("RLS: no-context write to SolicitorChaseState REFUSED (fail-closed)", /row-level security|policy/i.test(scsNoCtx));
+    const omB1 = await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, async (tx) => {
+      try { await tx.$executeRaw`INSERT INTO "OutboundMessage"(id,"transactionId","contactIds",type,content) VALUES ('fic-om-x',${FIC.saleB1},ARRAY[]::text[],'outbound','x')`; return "allowed"; } catch (e) { return (e as Error).message; }
+    });
+    check("RLS: OutboundMessage INSERT onto a B1 (out-of-scope) parent REFUSED", /row-level security|policy/i.test(omB1));
+    const contactB1Upd = b1Contact ? await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`UPDATE "Contact" SET "emailsPausedAt"=now() WHERE id=${b1Contact}`) : 0;
+    check("RLS: Contact UPDATE on a B1 contact writes NOTHING (DB-filtered)", contactB1Upd === 0);
+
+    // ── manage_task: reopen + assign (eligibility validated) ──
+    const mt = (await admin.query(`SELECT id FROM "ManualTask" WHERE "transactionId"=$1 AND "isInternalSelfAssigned"=true LIMIT 1`, [FIC.saleA1])).rows[0]?.id as string | undefined;
+    if (mt) {
+      await admin.query(`UPDATE "ManualTask" SET status='done', "completedAt"=now() WHERE id=$1`, [mt]);
+      const reopenRes = txt(await manageTask({ action: "reopen", taskId: mt }));
+      const reopened = (await admin.query(`SELECT status s, "completedAt" c FROM "ManualTask" WHERE id=$1`, [mt])).rows[0];
+      check("manage_task reopen: done -> open, completedAt cleared", reopened.s === "open" && reopened.c === null && /Reopened/.test(reopenRes));
+      // assign to the eligible director (visible via mcp_user_sender + same agency + active)
+      const assignOk = txt(await manageTask({ action: "assign", taskId: mt, assigneeUserId: FIC.userADirector }));
+      const assigned = (await admin.query(`SELECT "assignedToId" a FROM "ManualTask" WHERE id=$1`, [mt])).rows[0].a;
+      check("manage_task assign: eligible same-agency active teammate PERMITTED", assigned === FIC.userADirector && /Reassigned/.test(assignOk));
+      // reassign to a DIFFERENT-agency user (B's director) → refused (eligibility, not mere existence)
+      const assignBad = txt(await manageTask({ action: "reassign", taskId: mt, assigneeUserId: FIC.userBDirector }));
+      const stillA = (await admin.query(`SELECT "assignedToId" a FROM "ManualTask" WHERE id=$1`, [mt])).rows[0].a;
+      check("manage_task reassign: ineligible (cross-agency / not-visible) assignee REFUSED, unchanged", stillA === FIC.userADirector && /not an eligible assignee|different agency|Could not/i.test(assignBad));
+      // deactivated assignee → refused (active-membership check)
+      await admin.query(`UPDATE "User" SET "deactivatedAt"=now() WHERE id=$1`, [FIC.userADirector]);
+      const assignDeact = txt(await manageTask({ action: "assign", taskId: mt, assigneeUserId: FIC.userADirector }));
+      check("manage_task assign: a DEACTIVATED teammate is REFUSED (active-membership check)", /deactivated|Could not/i.test(assignDeact));
+      await admin.query(`UPDATE "User" SET "deactivatedAt"=NULL WHERE id=$1`, [FIC.userADirector]);
+    } else {
+      check("manage_task reopen/assign fixture present", false, "no ManualTask on A1 to exercise");
+    }
+
+    // Batch-2A fixture cleanup (deterministic re-runs).
+    await admin.query(`DELETE FROM "OutboundMessage" WHERE "transactionId"=$1 AND ("content"='Manual chase recorded.' OR (type='internal_note' AND content LIKE '%escalated%'))`, [FIC.saleA1]);
+    await admin.query(`DELETE FROM "SolicitorChaseState" WHERE "transactionId"=$1`, [FIC.saleA1]);
+    await admin.query(`DELETE FROM "ChaseTask" WHERE id='fic-ct-b1'`);
+    await admin.query(`DELETE FROM "ReminderLog" WHERE id='fic-rl-b1'`);
+
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await admin.end();
