@@ -546,3 +546,11 @@ Grandfathered scripts do **NOT** need individual entries in this registry. They 
 ### scripts/connect-boardwalk-mbw.ts · scripts/import-boardwalk-mbw-migration.ts — REMOVED 2026-12-03
 
 One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link + silent-import 20 sales). Their deletion criteria were met — the link + all 20 files are live and verified on prod — so both were deleted per Law 15.
+
+### scripts/acceptance-fixtures.ts
+
+- **Purpose:** create + maintain the permanent, labelled synthetic Phase-2 MCP acceptance dataset (solicitor lane holds, enquiry chase, PM14/PM20 confirmation, blocking checkpoints) with controlled test-alias recipients. See docs/active/connected-intelligence/44-acceptance-fixtures.md.
+- **Lifetime:** `ongoing` (permanent acceptance tooling)
+- **Author:** Claude (MCP Phase 2), 2026-12-04
+- **Deletion criteria:** permanent while the MCP acceptance suite is maintained; delete only if the acceptance programme is retired.
+- **Justification:** acceptance fixtures must be reproducible + idempotent across many acceptance runs/phases and carry staging-identity + production-refusal guards; that is a guarded script, not a feature or admin action. STAGING-ONLY; refuses production. PREPARED, not yet executed (awaiting approval of doc 44 + an authorised validation run).
