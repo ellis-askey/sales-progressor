@@ -588,7 +588,7 @@ function ChainChaseLog({
   }
 
   return (
-    <div style={{ display: "grid", gap: 8, paddingTop: 8, marginTop: 2, borderTop: "0.5px solid var(--agent-border-subtle)" }}>
+    <div className="chain-chaselog" style={{ display: "grid", gap: 8 }}>
       <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--agent-text-primary)", paddingBottom: 6, borderBottom: "1px solid var(--agent-border-subtle)" }}>
         Chase log
       </div>
@@ -739,7 +739,7 @@ export function ChainCardExpand({
   const showingSteps = canShowSteps && mode === "steps";
 
   return (
-    <div style={{ display: "grid", gap: 10, paddingTop: 8, marginTop: 4, borderTop: "0.5px solid var(--agent-border-subtle)" }}>
+    <div className="chain-expand-wrap" style={{ display: "grid", gap: 10, paddingTop: 8, marginTop: 4, borderTop: "0.5px solid var(--agent-border-subtle)" }}>
       {/* Details / Their-steps toggle — only on the onward/related neighbour. */}
       {canShowSteps && (
         <div style={{ display: "inline-flex", width: "fit-content", padding: 3, borderRadius: 9, gap: 2, background: "var(--agent-surface-nested, rgba(15,23,42,0.05))", border: "1px solid var(--agent-border-subtle)" }} role="tablist" aria-label="Node view">
@@ -765,23 +765,28 @@ export function ChainCardExpand({
       )}
 
       {showingSteps ? (
-        <ChainNodeSteps
-          transactionId={stepsTransactionId!}
-          direction={stepsDirection!}
-          address={link.stubPropertyAddress ?? link.transaction?.propertyAddress ?? null}
-        />
-      ) : (
         <>
-          {onwardForCard && <SideSummaryLine kind="onward" summary={onwardForCard} fileId={link.transaction?.id ?? null} />}
-          {relatedForCard && <SideSummaryLine kind="related" summary={relatedForCard} fileId={link.transaction?.id ?? null} />}
-          {showStubDetails && <StubDetailsRows link={link} />}
-          {showNotes && <NotesBlock text={notesText} />}
-          {showIntel && <ChainIntelBody link={link} onSaveIntel={onSaveIntel} />}
+          <ChainNodeSteps
+            transactionId={stepsTransactionId!}
+            direction={stepsDirection!}
+            address={link.stubPropertyAddress ?? link.transaction?.propertyAddress ?? null}
+          />
+          {/* In steps mode the chase log stays full-width at the bottom. */}
+          {showLog && <ChainChaseLog link={link} onAddEntry={onAddEntry} />}
         </>
+      ) : (
+        // Details left, chase log right on a wide card (stacks when narrow).
+        <div className={showLog ? "chain-expand-grid" : undefined}>
+          <div className="chain-expand-main" style={{ display: "grid", gap: 10, alignContent: "start" }}>
+            {onwardForCard && <SideSummaryLine kind="onward" summary={onwardForCard} fileId={link.transaction?.id ?? null} />}
+            {relatedForCard && <SideSummaryLine kind="related" summary={relatedForCard} fileId={link.transaction?.id ?? null} />}
+            {showStubDetails && <StubDetailsRows link={link} />}
+            {showNotes && <NotesBlock text={notesText} />}
+            {showIntel && <ChainIntelBody link={link} onSaveIntel={onSaveIntel} />}
+          </div>
+          {showLog && <div className="chain-expand-log"><ChainChaseLog link={link} onAddEntry={onAddEntry} /></div>}
+        </div>
       )}
-
-      {/* Chase log always sits at the bottom — log + tick in one place (gqu39v). */}
-      {showLog && <ChainChaseLog link={link} onAddEntry={onAddEntry} />}
     </div>
   );
 }
