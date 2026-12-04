@@ -8,6 +8,7 @@
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { prisma } from "@/lib/prisma";
+import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 
 export type HeroClient = { id: string; name: string; phone: string | null; email: string | null };
 export type HeroSolicitor = { firm: string; handler: string | null; phone: string | null; email: string | null; secondaryEmail: string | null } | null;
@@ -20,14 +21,16 @@ export async function getFileHeroContactsAction(transactionId: string): Promise<
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, transactionId),
     select: {
+      agencyId: true,
       contacts: { select: { id: true, name: true, phone: true, email: true, roleType: true } },
       vendorSolicitorFirm: { select: { name: true } },
-      vendorSolicitorContact: { select: { name: true, phone: true, email: true, secondaryEmail: true } },
+      vendorSolicitorContact: { select: { id: true, name: true, phone: true, email: true, secondaryEmail: true } },
       purchaserSolicitorFirm: { select: { name: true } },
-      purchaserSolicitorContact: { select: { name: true, phone: true, email: true, secondaryEmail: true } },
+      purchaserSolicitorContact: { select: { id: true, name: true, phone: true, email: true, secondaryEmail: true } },
     },
   });
   if (!tx) return null;
+  await applyAgencySolicitorOverrides(tx);
 
   const clientsFor = (role: string): HeroClient[] =>
     tx.contacts

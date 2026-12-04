@@ -15,6 +15,7 @@
 
 import { requireSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 import { getAvatarPublicUrl } from "@/lib/supabase-storage";
 import { getAccessScope } from "@/lib/security/access-scope";
 import { canAgentAccessFile } from "@/lib/security/agent-file-access";
@@ -207,14 +208,16 @@ export async function getFilePreviewExtras(id: string, opts?: { contactsOnly?: b
     const sol = await prisma.propertyTransaction.findUnique({
       where: { id },
       select: {
+        agencyId: true,
         vendorSolicitorFirm:       { select: { name: true } },
         purchaserSolicitorFirm:    { select: { name: true } },
-        vendorSolicitorContact:    { select: { name: true, email: true, phone: true, secondaryEmail: true } },
-        purchaserSolicitorContact: { select: { name: true, email: true, phone: true, secondaryEmail: true } },
+        vendorSolicitorContact:    { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
+        purchaserSolicitorContact: { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
       },
     });
     const solicitors: PreviewSolicitor[] = [];
     if (sol) {
+      await applyAgencySolicitorOverrides(sol);
       const vFirm = sol.vendorSolicitorFirm?.name ?? null, vC = sol.vendorSolicitorContact;
       if (vFirm || vC) solicitors.push({ side: "vendor", firmName: vFirm ?? vC?.name ?? null, name: vC?.name ?? null, email: vC?.email ?? null, phone: vC?.phone ?? null, secondaryEmail: vC?.secondaryEmail ?? null });
       const pFirm = sol.purchaserSolicitorFirm?.name ?? null, pC = sol.purchaserSolicitorContact;

@@ -2,6 +2,7 @@
 
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
+import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
 import { TransactionStatus, ServiceType } from "@prisma/client";
 import { shiftPositionsUp, repackPositions } from "@/lib/chain/positions";
@@ -449,9 +450,9 @@ const LINK_V2_SELECT = {
       // nodes. Only ever read for the viewer's OWN link in getChainV2; never put
       // on the wire for any link (another agency's solicitors stay private).
       vendorSolicitorFirm: { select: { id: true, name: true } },
-      vendorSolicitorContact: { select: { id: true, name: true, phone: true, email: true } },
+      vendorSolicitorContact: { select: { id: true, name: true, phone: true, email: true, secondaryEmail: true } },
       purchaserSolicitorFirm: { select: { id: true, name: true } },
-      purchaserSolicitorContact: { select: { id: true, name: true, phone: true, email: true } },
+      purchaserSolicitorContact: { select: { id: true, name: true, phone: true, email: true, secondaryEmail: true } },
       // Active buyer round — used to round-scope the chain progress % so a
       // relisted file doesn't count the previous buyer's steps (audit DATA-005).
       activeBuyerRoundId: true,
@@ -906,6 +907,20 @@ export async function getChainV2(
   const myCompletion = sideForComplete ? completions.find((c) => c.sideKey === sideForComplete) ?? null : null;
   const complete = !!myCompletion && myCompletion.topConfirmedLinkId === topSpineLinkId && !anyWithdrawn;
 
+  // Resolve each OWN link's solicitors against the sale agency's own variation
+  // once up front (the sync .map below can't await). Keyed by link id.
+  const ownSolByLink = new Map<string, { seller: Awaited<ReturnType<typeof resolveSolicitorContactForAgency>>; buyer: Awaited<ReturnType<typeof resolveSolicitorContactForAgency>> }>();
+  await Promise.all(
+    chain.links.filter((l) => ownLinkIds.has(l.id)).map(async (l) => {
+      const t = l.transaction;
+      const [seller, buyer] = await Promise.all([
+        resolveSolicitorContactForAgency(t?.vendorSolicitorContact, t?.agencyId),
+        resolveSolicitorContactForAgency(t?.purchaserSolicitorContact, t?.agencyId),
+      ]);
+      ownSolByLink.set(l.id, { seller, buyer });
+    }),
+  );
+
   return {
     ...chainRest,
     complete,
@@ -1000,6 +1015,7 @@ export async function getChainV2(
       const toSolNote = (s: (typeof savedSol)[number]): ChainNodeSolicitorNote => ({ firmId: s.firmId ?? null, contactId: s.contactId ?? null, firm: s.firmName, handler: s.handlerName ?? null, phone: s.handlerPhone ?? null, email: s.handlerEmail ?? null, prefilled: false });
       const pf = solPrefill.get(l.id);
       const isOwnLink = ownLinkIds.has(l.id);
+      const effOwn = ownSolByLink.get(l.id);
       // Our OWN node now shows our REAL file solicitors (critique #296) — vendor =
       // seller, purchaser = buyer — so the card isn't blank next to the neighbours.
       // prefilled:false marks them as the live record, not a suggestion; they edit
@@ -1017,8 +1033,8 @@ export async function getChainV2(
         ? { buyer: null, seller: null }
         : isOwnLink
           ? {
-              buyer: ownNote(rawTx?.purchaserSolicitorFirm, rawTx?.purchaserSolicitorContact),
-              seller: ownNote(rawTx?.vendorSolicitorFirm, rawTx?.vendorSolicitorContact),
+              buyer: ownNote(rawTx?.purchaserSolicitorFirm, effOwn?.buyer ? { id: effOwn.buyer.id, name: effOwn.buyer.name, phone: effOwn.buyer.phone, email: effOwn.buyer.email } : rawTx?.purchaserSolicitorContact),
+              seller: ownNote(rawTx?.vendorSolicitorFirm, effOwn?.seller ? { id: effOwn.seller.id, name: effOwn.seller.name, phone: effOwn.seller.phone, email: effOwn.seller.email } : rawTx?.vendorSolicitorContact),
             }
           : {
               buyer: (() => { const r = savedSol.find((s) => s.side === "buyer"); return r ? toSolNote(r) : (pf?.buyer ?? null); })(),

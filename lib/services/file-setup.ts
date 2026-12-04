@@ -11,6 +11,7 @@
 // (lib/services/handover-readiness.ts): a name plus a phone OR email.
 
 import { prisma } from "@/lib/prisma";
+import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 import { validateHandlerContact } from "@/lib/utils";
 import { getPortalLinkSentByContact } from "@/lib/services/comms";
 import type { PeopleOpenForm } from "@/lib/transaction/people-open-intent";
@@ -177,8 +178,9 @@ export async function getFileSetup(transactionId: string): Promise<FileSetupSumm
       completionDate: true,
       brokerFirmId: true,
       brokerFirm: { select: { name: true } },
-      vendorSolicitorContact: { select: { name: true, image: true, phone: true, email: true } },
-      purchaserSolicitorContact: { select: { name: true, image: true, phone: true, email: true } },
+      agencyId: true,
+      vendorSolicitorContact: { select: { id: true, name: true, image: true, phone: true, email: true, secondaryEmail: true } },
+      purchaserSolicitorContact: { select: { id: true, name: true, image: true, phone: true, email: true, secondaryEmail: true } },
       vendorSolicitorFirm: { select: { name: true } },
       purchaserSolicitorFirm: { select: { name: true } },
       contacts: {
@@ -200,6 +202,7 @@ export async function getFileSetup(transactionId: string): Promise<FileSetupSumm
     },
   });
   if (!tx) return EMPTY;
+  await applyAgencySolicitorOverrides(tx);
 
   // Which contacts have genuinely been sent their portal link (an automated
   // client email or the manual invite) — powers the truthful "Invited" state.
