@@ -8,7 +8,17 @@ import { requiredParties } from "@/lib/checkpoints/blocking";
 // single serviceType-switched "overseer", which cut the in-house progressor
 // out of checkpoint confirms on self-managed files).
 import { filePeopleIds } from "@/lib/services/file-people";
-import type { CheckpointAudience, CheckpointParty } from "@prisma/client";
+import type { CheckpointAudience, CheckpointParty, Prisma, PrismaClient } from "@prisma/client";
+
+// I-1B injectable-db contract (shared by the UI server actions and the restricted MCP
+// transaction). Defaults to the app singleton so the ordinary application path is
+// byte-identical; the MCP write path passes its scoped restricted-role tx so the row
+// write AND the exchange-gate effect commit atomically under RLS (the gate helpers already
+// accept a tx). Cross-user notifications (file-people bell) + the client push can't run on
+// the restricted role, so they are the CALLER's post-commit concern (see each fn).
+type InjectableDb = Prisma.TransactionClient | PrismaClient;
+// Pass the injected tx straight through to the gate helpers; undefined on the singleton path.
+const gateTx = (db: InjectableDb): Prisma.TransactionClient | undefined => (db === prisma ? undefined : (db as Prisma.TransactionClient));
 
 // Per-file "Checkpoints" (client-facing: "Things to confirm") — critique #21+#23.
 // The team creates them; anyone can be confirmed by the team at any time, and a
@@ -92,10 +102,10 @@ export async function createCheckpoint(input: {
   targetDate?: string | null;
   blocksExchange?: boolean;
   createdById: string | null;
-}): Promise<{ id: string }> {
+}, db: InjectableDb = prisma): Promise<{ id: string }> {
   const label = input.label.trim();
   if (!label) throw new Error("A checkpoint needs a label");
-  const cp = await prisma.checkpoint.create({
+  const cp = await db.checkpoint.create({
     data: {
       transactionId: input.transactionId,
       label,
@@ -108,30 +118,46 @@ export async function createCheckpoint(input: {
   });
   // A fresh "must be done before exchange" checkpoint can re-shut an open gate.
   if (cp.blocksExchange) {
-    await maybeLockExchangeGate(input.transactionId, "vendor");
-    await maybeLockExchangeGate(input.transactionId, "purchaser");
+    await maybeLockExchangeGate(input.transactionId, "vendor", gateTx(db));
+    await maybeLockExchangeGate(input.transactionId, "purchaser", gateTx(db));
   }
   return { id: cp.id };
 }
+
+export type ConfirmCheckpointResult = {
+  // false when the checkpoint was missing/archived or the party had already confirmed (no-op).
+  changed: boolean;
+  nowComplete: boolean;
+  blocksExchange: boolean;
+  gateOpened: boolean;
+  // Populated only when a CONTACT confirmed AND notifications were deferred (opts.deferNotifications):
+  // the file-people bell targets the caller must fire post-commit (cross-user writes can't run on
+  // the restricted role). Null otherwise.
+  pendingClientNotify: { userIds: string[]; contactName: string; label: string; transactionId: string } | null;
+};
 
 export async function confirmCheckpoint(input: {
   checkpointId: string;
   party: CheckpointParty;
   by: CheckpointConfirmer;
   eventDate?: string | null;
-}): Promise<void> {
-  const cp = await prisma.checkpoint.findUnique({
+}, db: InjectableDb = prisma, opts?: { deferNotifications?: boolean }): Promise<ConfirmCheckpointResult> {
+  const cp = await db.checkpoint.findUnique({
     where: { id: input.checkpointId },
     include: {
       confirmations: { select: { party: true } },
       transaction: { select: { id: true, serviceType: true, assignedUserId: true, agentUserId: true } },
     },
   });
-  if (!cp || cp.archivedAt) return;
+  if (!cp || cp.archivedAt) return { changed: false, nowComplete: false, blocksExchange: false, gateOpened: false, pendingClientNotify: null };
   // One confirmation per party — idempotent no-op if already there.
-  if (cp.confirmations.some((c) => c.party === input.party)) return;
+  if (cp.confirmations.some((c) => c.party === input.party)) {
+    const req0 = requiredParties(cp.showTo);
+    const done0 = new Set<string>(cp.confirmations.map((c) => c.party));
+    return { changed: false, nowComplete: req0.every((p) => done0.has(p)), blocksExchange: cp.blocksExchange, gateOpened: false, pendingClientNotify: null };
+  }
 
-  await prisma.checkpointConfirmation.create({
+  await db.checkpointConfirmation.create({
     data: {
       checkpointId: cp.id,
       party: input.party,
@@ -147,16 +173,26 @@ export async function confirmCheckpoint(input: {
   done.add(input.party);
   const nowComplete = req.every((p) => done.has(p));
 
-  // Completing a blocking checkpoint may open the exchange gate.
+  // Completing a blocking checkpoint may open the exchange gate. Runs on the SAME db (the MCP
+  // path passes its restricted tx, so the gate decision sees this just-written confirmation and
+  // commits atomically with it; the gate helper itself still accounts for every OTHER blocker).
+  let gateOpened = false;
   if (nowComplete && cp.blocksExchange) {
     const actor = input.by.kind === "user" ? input.by.id : null;
-    await maybeUnlockExchangeGate(cp.transaction.id, "vendor", actor);
-    await maybeUnlockExchangeGate(cp.transaction.id, "purchaser", actor);
+    await maybeUnlockExchangeGate(cp.transaction.id, "vendor", actor, gateTx(db));
+    await maybeUnlockExchangeGate(cp.transaction.id, "purchaser", actor, gateTx(db));
+    gateOpened = true;
   }
 
-  // A client confirming rings the bell of both the file's people (Rule B).
+  // A client confirming rings the bell of both the file's people (Rule B). On the restricted
+  // path this is DEFERRED (a cross-user Notification write can't run as tsp_mcp) — returned so the
+  // caller fires it post-commit via the same canonical createNotification.
   if (input.by.kind === "contact") {
-    for (const uid of filePeopleIds(cp.transaction)) {
+    const userIds = filePeopleIds(cp.transaction);
+    if (opts?.deferNotifications) {
+      return { changed: true, nowComplete, blocksExchange: cp.blocksExchange, gateOpened, pendingClientNotify: { userIds, contactName: input.by.name, label: cp.label, transactionId: cp.transaction.id } };
+    }
+    for (const uid of userIds) {
       await createNotification({
         userId: uid,
         type: "checkpoint_confirmed",
@@ -165,6 +201,7 @@ export async function confirmCheckpoint(input: {
       });
     }
   }
+  return { changed: true, nowComplete, blocksExchange: cp.blocksExchange, gateOpened, pendingClientNotify: null };
 }
 
 export async function unconfirmCheckpoint(input: { checkpointId: string; party: CheckpointParty }): Promise<void> {
@@ -181,18 +218,19 @@ export async function unconfirmCheckpoint(input: { checkpointId: string; party: 
   }
 }
 
-export async function archiveCheckpoint(checkpointId: string): Promise<void> {
-  const cp = await prisma.checkpoint.findUnique({
+export async function archiveCheckpoint(checkpointId: string, db: InjectableDb = prisma): Promise<{ archived: boolean; blocksExchange: boolean }> {
+  const cp = await db.checkpoint.findUnique({
     where: { id: checkpointId },
     select: { transactionId: true, blocksExchange: true },
   });
-  if (!cp) return;
-  await prisma.checkpoint.update({ where: { id: checkpointId }, data: { archivedAt: new Date() } });
+  if (!cp) return { archived: false, blocksExchange: false };
+  await db.checkpoint.update({ where: { id: checkpointId }, data: { archivedAt: new Date() } });
   // Removing a blocking checkpoint may unblock the gate.
   if (cp.blocksExchange) {
-    await maybeUnlockExchangeGate(cp.transactionId, "vendor", null);
-    await maybeUnlockExchangeGate(cp.transactionId, "purchaser", null);
+    await maybeUnlockExchangeGate(cp.transactionId, "vendor", null, gateTx(db));
+    await maybeUnlockExchangeGate(cp.transactionId, "purchaser", null, gateTx(db));
   }
+  return { archived: true, blocksExchange: cp.blocksExchange };
 }
 
 // Nudge a client to confirm — push only, for now. Returns delivered=0 when the
@@ -201,22 +239,32 @@ export async function archiveCheckpoint(checkpointId: string): Promise<void> {
 export async function nudgeCheckpoint(input: {
   checkpointId: string;
   side: "vendor" | "purchaser";
-}): Promise<{ delivered: number }> {
-  const cp = await prisma.checkpoint.findUnique({
+}, db: InjectableDb = prisma, opts?: { deliver?: boolean }): Promise<{ delivered: number; held?: boolean; hadSubscription?: boolean }> {
+  const deliver = opts?.deliver ?? true;
+  const cp = await db.checkpoint.findUnique({
     where: { id: input.checkpointId },
     select: { id: true, label: true, transactionId: true },
   });
   if (!cp) return { delivered: 0 };
-  const contact = await prisma.contact.findFirst({
+  const contact = await db.contact.findFirst({
     where: { propertyTransactionId: cp.transactionId, roleType: input.side, portalToken: { not: null } },
     select: { id: true, portalToken: true },
   });
-  if (!contact?.portalToken) return { delivered: 0 };
-  const res = await pushToContact(contact.id, {
-    title: "Confirmation needed",
-    body: `Please confirm: ${cp.label}`,
-    url: `/portal/${contact.portalToken}`,
-  });
-  await prisma.checkpoint.update({ where: { id: cp.id }, data: { lastNudgedAt: new Date() } });
-  return { delivered: res.delivered };
+  if (!contact?.portalToken) return { delivered: 0, hadSubscription: false };
+  // The push is EXTERNAL — the MCP path passes deliver=false under the staging intercept, holding
+  // it (nothing sent). The lastNudgedAt stamp still records the nudge either way.
+  let delivered = 0;
+  let held = false;
+  if (deliver) {
+    const res = await pushToContact(contact.id, {
+      title: "Confirmation needed",
+      body: `Please confirm: ${cp.label}`,
+      url: `/portal/${contact.portalToken}`,
+    });
+    delivered = res.delivered;
+  } else {
+    held = true;
+  }
+  await db.checkpoint.update({ where: { id: cp.id }, data: { lastNudgedAt: new Date() } });
+  return { delivered, held, hadSubscription: true };
 }
