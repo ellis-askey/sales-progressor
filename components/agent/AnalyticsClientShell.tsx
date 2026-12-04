@@ -421,8 +421,8 @@ export function AnalyticsClientShell({
         action={<div className="md:hidden"><AnalyticsNotifCta /></div>}
         glassId="analytics-period-tabs"
         glassLabel="Analytics · period tabs"
-        glassBaseline={{ light: "v04", dark: "v04" }}
-        glassPillBaseline={{ light: "v03", dark: "v04" }}
+        glassBaseline={{ light: "cs-501d00e5", dark: "cs-501d00f6" }}
+        glassPillBaseline={{ light: "cs-501d00a1", dark: "cs-501d00d4" }}
       >
       <div className="flex flex-col gap-[18px]">
 

@@ -38,15 +38,14 @@ export const DEFAULT_PICKS: GlassPicks = {
   // solid Card family (white light / true-black dark) so it reads with the rest of
   // the hub. 2026-12-04.
   "hub-your-clients": { light: "cs-501d00a1", dark: "cs-501d00c3" },
-  "myfiles-table": { light: "v05", dark: "v05" },
-  // My Files · Pipeline / Forecast / Map — these views were left off the glass
-  // phase (hardcoded translucent-white surfaces that washed out in dark mode).
-  // Light moved to solid per Ellis's export (2026-12-04: column on Solid White ·
-  // Card, card on Solid White · Inset); dark keeps the frosted default (v05).
-  "files-pipeline-column": { light: "cs-501d00a1", dark: "v05" },
-  "files-pipeline-card": { light: "cs-501d00e5", dark: "v05" },
-  "files-forecast": { light: "v05", dark: "v05" },
-  "files-map-patches": { light: "v05", dark: "v05" },
+  "myfiles-table": { light: "cs-501d00a1", dark: "v05" },
+  // My Files · Pipeline / Forecast / Map — Ellis's export, 2026-12-04 (solid cards,
+  // both modes): pipeline column on Solid · Card, pipeline card on Solid · Inset,
+  // forecast + map on Solid · Hero.
+  "files-pipeline-column": { light: "cs-501d00a1", dark: "cs-501d00c3" },
+  "files-pipeline-card": { light: "cs-501d00e5", dark: "cs-501d00f6" },
+  "files-forecast": { light: "cs-501d00b2", dark: "cs-501d00d4" },
+  "files-map-patches": { light: "cs-501d00b2", dark: "cs-501d00d4" },
   "overview-risk": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
   // Property hero — light to Solid White · Hero per Ellis's export (2026-12-04);
   // dark keeps the Dark Property Hero (cs-9049173a).
@@ -54,7 +53,9 @@ export const DEFAULT_PICKS: GlassPicks = {
   "sidebar-agent": { light: "v06", dark: "v05" },
   "steps-section": { light: "v05", dark: "v05" },
   "todo-internal": { light: "v05", dark: "v05" },
-  "myfiles-search": { light: "v25", dark: "v07" },
+  // My Files table + search — light to Solid White · Card per Ellis's export
+  // (2026-12-04); dark kept (table v05, search v07).
+  "myfiles-search": { light: "cs-501d00a1", dark: "v07" },
   "overview-notes": { light: "v23", dark: "v11" },
   // Steps · Exchange progress + Checklist — light to the Light Main Card per
   // Ellis's export (2026-12-04); dark keeps the frosted default (v05).
@@ -93,9 +94,12 @@ export const DEFAULT_PICKS: GlassPicks = {
   "milestone-timeline": { light: "cs-b7c9ec28", dark: "cs-9049173a" },
   "overview-reminders": { light: "v04", dark: "v04" },
   "steps-not-required": { light: "v05", dark: "v10" },
-  "analytics-list-card": { light: "v05", dark: "v05" },
-  "analytics-stat-card": { light: "v05", dark: "v26" },
-  "analytics-counts": { dark: "v14" },
+  // Analytics page — Ellis's export, 2026-12-04 (solid cards). List card on Solid ·
+  // Card; stat card + counts banner on Solid · Hero on dark. Period tabs + pill are
+  // TodoTabs props baked in AnalyticsClientShell, not here.
+  "analytics-list-card": { light: "cs-501d00a1", dark: "cs-501d00c3" },
+  "analytics-stat-card": { light: "cs-501d00a1", dark: "cs-501d00d4" },
+  "analytics-counts": { light: "cs-501d00b2", dark: "cs-501d00d4" },
   "hub-activity-ribbon": { light: "cs-501d00a1", dark: "cs-501d00d4" },
   "hub-pipeline-glance": { light: "cs-501d00b2", dark: "cs-501d00d4" },
   "hub-pipeline-health": { light: "cs-501d00a1", dark: "cs-501d00c3" },
@@ -140,13 +144,12 @@ export const DEFAULT_PICKS: GlassPicks = {
   "new-sale-file-worth": { light: "v06", dark: "v07" },
   "new-sale-notes": { light: "v06", dark: "v04" },
 
-  // Chains page (GlassCard) — Ellis's export, 2026-10-29. The chain card takes the
-  // Dark Property Hero (cs-9049173a) on dark, keeping its v05 look on light; the
-  // needs-setup card takes the frosted main card. The search bar, check-in row
-  // and push-to-exchange card are useGlassTag, so their baselines are passed at
-  // their call sites, not here.
-  "chains-card": { light: "v05", dark: "cs-9049173a" },
-  "chains-nochain-card": { light: "cs-b7c9ec28", dark: "cs-053799eb" },
+  // Chains page (GlassCard) — Ellis's export, 2026-12-04 (solid cards). Chain card +
+  // needs-setup card on Solid · Card (both modes). The search bar, check-in row and
+  // push-to-exchange card are useGlassTag, so their baselines are passed at their
+  // call sites (CheckInsList etc.), not here.
+  "chains-card": { light: "cs-501d00a1", dark: "cs-501d00c3" },
+  "chains-nochain-card": { light: "cs-501d00a1", dark: "cs-501d00c3" },
 
   // Onboarding empty states (Hub / Completions / To-Do / Updates / All Files /
   // Analytics). Mostly dark-only picks — light stays v00 baseline. 2026-08-31.
