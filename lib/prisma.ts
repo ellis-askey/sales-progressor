@@ -27,7 +27,14 @@ function resolveDatabaseUrl(): string | undefined {
   const url = process.env.DATABASE_URL;
   if (!url) return undefined;
   if (url.includes("pgbouncer=true") && !url.includes("connection_limit=")) {
-    return url + (url.includes("?") ? "&" : "?") + "connection_limit=3";
+    // PROD caps at 3 to stay under the pooler's 200-client ceiling across the many
+    // serverless instances (instances x limit). LOCAL DEV is a SINGLE instance, so
+    // 3 starves the Hub's ~20 parallel queries and they pool-timeout — give dev a
+    // roomier pool + longer wait. 15 from one dev box is nothing against the 200
+    // cap. An explicit env connection_limit still wins (added only when absent).
+    const dev = process.env.NODE_ENV === "development";
+    const extra = dev ? "connection_limit=15&pool_timeout=20" : "connection_limit=3";
+    return url + (url.includes("?") ? "&" : "?") + extra;
   }
   return url;
 }
