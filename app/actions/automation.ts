@@ -66,9 +66,11 @@ export async function resumeClientEmails(transactionId: string): Promise<ActionR
 // (clientEmailsPaused) — a per-side pause never writes the master flag.
 // See docs/active/solicitor-confirm/scope.md.
 // The per-party pause write now lives in lib/services/chase-automation.ts
-// (shared with the MCP write path); re-export keeps the action's public
-// `EmailAudience` type stable for existing UI callers (imported above).
-export type { EmailAudience };
+// (shared with the MCP write path); re-export DIRECTLY from the source so the bundler
+// reliably erases it. A two-step `export type { EmailAudience };` of a locally
+// type-imported name can be mis-emitted as a runtime `export { EmailAudience }` (an
+// undefined value) by turbopack/SWC — which broke the build. This form is type-only + erased.
+export type { EmailAudience } from "@/lib/services/chase-automation";
 
 export type EmailAudienceState = {
   vendorEmailsPaused: boolean;
