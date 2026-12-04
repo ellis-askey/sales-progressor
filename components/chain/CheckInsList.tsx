@@ -131,10 +131,11 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  // Baked default (Ellis's export, 2026-10-29): the frosted main card on both
-  // modes (light cs-b7c9ec28 / dark cs-053799eb). Per-call baseline; the inline
-  // bg/border below drop out via rowTag.picked so the glass owns the surface.
-  const rowTag = useGlassTag("chains-checkin-row", "Chains · check-in row", { light: "cs-501d00a1", dark: "cs-501d00a1" });
+  // Baked default (Ellis's export, 2026-12-04, solid cards): Solid White · Card in
+  // light, Solid Black · Card in dark. Per-call baseline; the inline bg/border
+  // below drop out via rowTag.picked so the glass owns the surface. (Dark was
+  // briefly a white card in the export — a slip that hid the dark-mode text.)
+  const rowTag = useGlassTag("chains-checkin-row", "Chains · check-in row", { light: "cs-501d00a1", dark: "cs-501d00c3" });
   // "View chain" opens the shared ChainDrawer anchored on our own file in that
   // chain (ourTransactionId — guaranteed access), falling back to the neighbour's.
   const [openChainTxId, setOpenChainTxId] = useState<string | null>(null);
