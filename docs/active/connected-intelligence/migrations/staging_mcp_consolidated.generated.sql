@@ -636,7 +636,12 @@ GRANT SELECT ON "ProgressionBusiness" TO tsp_mcp;
 -- when building the agency's outbound "From". It is a sender-config address, NOT a
 -- credential; the sensitive columns (password / totpSecret / backup codes) remain
 -- un-granted and therefore unreadable even on the own row.
-GRANT SELECT (id, name, email, role, "agencyId", "progressionBusinessId", "progressionBusinessRole", "canViewAllFiles", "deactivatedAt", "sessionVersion", "preferredSenderEmail") ON "User" TO tsp_mcp;
+-- isDemo is granted (Phase 2 Batch 2A) so the canonical assignable-pool rule
+-- (listAssignableAgentsForAgency, which filters isDemo=false) can be REUSED verbatim on the
+-- restricted role for task-assignment eligibility — referencing it in a WHERE needs column SELECT.
+-- It is a non-sensitive showcase flag; the credential columns (password/totpSecret/backup codes)
+-- stay un-granted and unreadable.
+GRANT SELECT (id, name, email, role, "agencyId", "progressionBusinessId", "progressionBusinessRole", "canViewAllFiles", "deactivatedAt", "sessionVersion", "preferredSenderEmail", "isDemo") ON "User" TO tsp_mcp;
 ALTER TABLE "User" ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS mcp_user_self ON "User";
 CREATE POLICY mcp_user_self ON "User" FOR SELECT TO tsp_mcp
@@ -658,6 +663,20 @@ USING (
     SELECT 1 FROM "PropertyTransaction" t
     WHERE t."agentUserId" = "User".id OR t."assignedUserId" = "User".id
   )
+);
+-- Teammate lookup (Phase 2 Batch 2A, point 1): the restricted role may read a User row for a
+-- member of the caller's OWN agency, so task assignment matches the ordinary application's
+-- canonical eligibility (listAssignableAgentsForAgency) instead of the narrower "works a file I
+-- can see" proxy. Strictly AGENCY-scope + the caller's own agency_ids — a business / assigned /
+-- internal caller does NOT widen through this policy, and another agency's users stay invisible.
+-- Only the already-granted non-credential columns are exposed (password/totpSecret/backup codes
+-- remain un-granted). This is the SAME agency roster a director already sees in Settings.
+DROP POLICY IF EXISTS mcp_user_teammate ON "User";
+CREATE POLICY mcp_user_teammate ON "User" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND current_setting('app.scope_kind', true) = 'agency'
+  AND "agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ','))
 );
 
 -- D4 (Connected Intelligence): the correspondence -> action attribution ledger. The
@@ -729,4 +748,81 @@ USING (current_setting('app.mcp', true) = '1' AND "targetKind" = 'transaction'
 CREATE POLICY mcp_evidence_decision_ins ON "EvidencePositionDecision" FOR INSERT TO tsp_mcp
 WITH CHECK (current_setting('app.mcp', true) = '1' AND "targetKind" = 'transaction'
   AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "EvidencePositionDecision"."targetId"));
+
+-- == Phase 2 Batch 2A (write): chase + pause operational writes ==
+-- manage_chase (record / snooze / wake / escalate / hold_lane / pause+resume) and
+-- manage_task (assign / reopen) call the canonical chase/pause/task services on the
+-- restricted role. MOST target tables are ALREADY writable, parent-transaction-visible:
+--   ChaseTask / ReminderLog / MilestoneCompletion / EnquiryTracker -> the I-5b FOR ALL block;
+--   ManualTask -> SELECT+INSERT+UPDATE (above); the pause flags are COLUMNS on
+--   PropertyTransaction, covered by mcp_pt_all + the write-guard trigger (an UPDATE that
+--   leaves agencyId/assignedUserId/progressionBusinessId unchanged passes the guard).
+-- These add the THREE still-missing grants, each parent-transaction-visible WITH CHECK,
+-- NO DELETE, minimal (column-scoped where practical):
+--   • SolicitorChaseState — the solicitor hold lane (hold_lane upserts snoozeUntil). New table.
+--   • OutboundMessage INSERT — the internal "Manual chase recorded." record + the escalate
+--     internal_note. SELECT is already granted (I-3 read); add INSERT only.
+--   • Contact UPDATE (emailsPausedAt only) — pause_contact. SELECT already granted; the
+--     column-level grant means MCP can toggle ONLY the pause field, nothing else on a contact.
+ALTER TABLE "SolicitorChaseState" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_solicitorchasestate_rw ON "SolicitorChaseState";
+CREATE POLICY mcp_solicitorchasestate_rw ON "SolicitorChaseState" FOR ALL TO tsp_mcp
+USING      (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "SolicitorChaseState"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "SolicitorChaseState"."transactionId"));
+GRANT SELECT, INSERT, UPDATE ON "SolicitorChaseState" TO tsp_mcp;
+
+DROP POLICY IF EXISTS mcp_outboundmessage_insert ON "OutboundMessage";
+CREATE POLICY mcp_outboundmessage_insert ON "OutboundMessage" FOR INSERT TO tsp_mcp
+WITH CHECK (current_setting('app.mcp', true) = '1' AND "transactionId" IS NOT NULL AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "OutboundMessage"."transactionId"));
+GRANT INSERT ON "OutboundMessage" TO tsp_mcp;
+
+DROP POLICY IF EXISTS mcp_contact_update ON "Contact";
+CREATE POLICY mcp_contact_update ON "Contact" FOR UPDATE TO tsp_mcp
+USING      (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Contact"."propertyTransactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Contact"."propertyTransactionId"));
+-- emailsPausedAt is the pause field; updatedAt is Prisma's auto @updatedAt stamp written on
+-- every update (so it must be grantable or the whole UPDATE is permission-denied). Both are
+-- harmless to expose for write; the identity columns (name/email/phone/portalToken/...) stay
+-- un-granted, so MCP can toggle ONLY the pause flag, nothing else on a contact.
+GRANT UPDATE ("emailsPausedAt", "updatedAt") ON "Contact" TO tsp_mcp;
+
+-- == Phase 2 Batch 2B (write): enquiry movement INSERT ==
+-- manage_enquiry (log_movement / touch / record_chase / pack_hold) writes EnquiryMovement rows
+-- and updates EnquiryTracker. EnquiryTracker is ALREADY writable (the I-5b FOR ALL block). The
+-- only missing grant is EnquiryMovement INSERT (Batch 1 granted it SELECT-only) — parent-visible
+-- by joining up through its EnquiryTracker to the PropertyTransaction, exactly like its read
+-- policy. No DELETE/UPDATE (movements are append-only for MCP).
+DROP POLICY IF EXISTS mcp_enquirymovement_insert ON "EnquiryMovement";
+CREATE POLICY mcp_enquirymovement_insert ON "EnquiryMovement" FOR INSERT TO tsp_mcp
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (
+  SELECT 1 FROM "EnquiryTracker" e JOIN "PropertyTransaction" t ON t.id = e."transactionId"
+  WHERE e.id = "EnquiryMovement"."trackerId"
+));
+GRANT INSERT ON "EnquiryMovement" TO tsp_mcp;
+
+-- == Phase 2 Batch 2C (write): checkpoint operations ==
+-- manage_checkpoint (create / confirm / archive / nudge) writes Checkpoint + CheckpointConfirmation
+-- and opens/re-locks the exchange gate (MilestoneCompletion — already FOR ALL from I-5b). Batch 1
+-- granted both SELECT-only; add the writes, parent-transaction-visible WITH CHECK, NO DELETE
+-- (archive is a soft archivedAt UPDATE; un-confirm is not exposed). The cross-user bell
+-- Notification + the client push run POST-COMMIT on the privileged client (they can't run as the
+-- restricted role), so no Notification/push grant is added here.
+--   • Checkpoint: INSERT (create) + UPDATE (archive archivedAt, nudge lastNudgedAt).
+--   • CheckpointConfirmation: INSERT (confirm), parent-visible by joining up through its Checkpoint.
+DROP POLICY IF EXISTS mcp_checkpoint_insert ON "Checkpoint";
+CREATE POLICY mcp_checkpoint_insert ON "Checkpoint" FOR INSERT TO tsp_mcp
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Checkpoint"."transactionId"));
+DROP POLICY IF EXISTS mcp_checkpoint_update ON "Checkpoint";
+CREATE POLICY mcp_checkpoint_update ON "Checkpoint" FOR UPDATE TO tsp_mcp
+USING      (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Checkpoint"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Checkpoint"."transactionId"));
+GRANT INSERT, UPDATE ON "Checkpoint" TO tsp_mcp;
+
+DROP POLICY IF EXISTS mcp_checkpointconfirmation_insert ON "CheckpointConfirmation";
+CREATE POLICY mcp_checkpointconfirmation_insert ON "CheckpointConfirmation" FOR INSERT TO tsp_mcp
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (
+  SELECT 1 FROM "Checkpoint" c JOIN "PropertyTransaction" t ON t.id = c."transactionId"
+  WHERE c.id = "CheckpointConfirmation"."checkpointId"
+));
+GRANT INSERT ON "CheckpointConfirmation" TO tsp_mcp;
 

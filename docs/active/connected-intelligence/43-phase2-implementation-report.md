@@ -82,17 +82,121 @@ performed in the harness) — i.e. an actually-sent (intercepted) enquiry chase,
 opening/holding the exchange gate + its bell notification + the nudge push. These run on the privileged
 app client post-approval and are exercised in the single native-acceptance pass after the phase-end deploy.
 
+## Pre-deployment hardening (findings resolved locally, 2026-12-04)
+
+1. **Enquiry chase durability (lifecycle trace).** approval-consume (restricted tx, single-use +
+   `McpIdempotencyKey`) → post-commit `sendEnquiryChase` (app client): `sendChainEmail` → then, ONLY on a
+   successful or deliberately-held send, the downstream (quiet-clock `markEnquiryChased` + `logChaseSend` +
+   `logEnquiryChaseComm`). Crash recovery: (a) after consume, before delivery → approval burned, nothing
+   sent, chase NOT advanced → recover by re-preview (no double-send, no false advance); (b) after provider
+   acceptance, before recording → same exposure as the **canonical UI manual chase** (both use the direct
+   `sendChainEmail` path, which has no durable queue for a SOLICITOR recipient — the client-contact queue
+   can't hold it); (c) after recording, before the fire-and-forget `logChaseSend`/comm → canonical parity
+   (those are `.catch` best-effort). **Conclusion:** durability == the canonical UI chase; a durable
+   solicitor-send queue would be NEW INFRASTRUCTURE (forbidden) and would diverge from canonical, so it is
+   NOT added. Double-send is prevented by the single-use approval; a failed send never advances the chase.
+   **Checkpoint:** the consequential effect (the exchange-gate lock/unlock) commits ATOMICALLY in the
+   restricted tx (better than the chase); only the courtesy file-people bell + the client push are
+   post-commit (lossy best-effort, canonical parity; the push honours the intercept).
+2. **Exact approval binding (fix applied).** The enquiry chase approval now binds the EFFECTIVE recipient
+   (`toEmail`, agency-override-aware via `resolveSolicitorContactForAgency`) + solicitor CC + resolved
+   client-CC emails + court + sender in the drift `stateVersion`, and subject/body/cc-selection/evidence in
+   the payload hash. A change to recipient / CC / comms-pref / sender / court / subject / body between
+   preview and execute REFUSES the stale approval. The tokenised `/s/` link is stateless HMAC, appended at
+   send, bound by transaction+side (its destination/scope/purpose cannot differ from the approved preview),
+   and is deliberately NOT in the hash (its per-call timestamp would otherwise false-drift).
+3. **Held represented accurately (fix applied).** A staging-held enquiry chase records the correspondence
+   with status `queued` (held in the pipeline), never `sent`; `internetMessageId` null; no SendGrid send →
+   no delivery webhook → delivery records never claim delivery. The MCP reply says HELD.
+4. **Concurrent-commit reconciliation (`ddbd2f1c`, solicitor CC variation).** It made the manual enquiry
+   chase resolve the agency-overridden solicitor recipient (`toEmail`) + CC; my MCP send DELEGATES to that
+   same `sendEnquiryChase`, so it inherits the behaviour (not merely compiles) — and item 2 updates my
+   binding to match. Their change is preserved; nothing reverted.
+
+## Consolidated verification (final combined committed state)
+
+- **Automated suites ALL PASS:** `mcp:canonical-verify` (restricted role + RLS, every Phase-2 action
+  variant: permit in-scope / refuse cross-tenant / refuse no-context; idempotency; pause/resume symmetry +
+  isolation; assignee eligibility; enquiry court-flip + echo-held; the class-C approval machinery
+  —unapproved/approved/replay/stale— via `consumeAndExecute`; the new write grants), `mcp:corr-action-verify`
+  (D3+D4 evidence + chronology + ABA/stale), `mcp:persist-verify` (approval revocation/refresh/grant). `tsc`
+  clean. Negative privilege proofs: `FOR ALL` grants no DELETE; `OutboundMessage` INSERT-only;
+  `Contact` UPDATE column-limited; teammate RLS exposes rows not columns.
+- **Effective restricted-role privileges:** exactly the intended ops/columns (proven above); no DELETE
+  anywhere added; `commandDb`/privileged clients never reachable from the MCP layer.
+- **Schema + env compatibility:** NO schema change (all grants are on existing tables/columns); NO new env
+  var. The additive MCP tables/flags from Phase 0/1 already exist; MCP stays dark-by-default.
+- **Response size / query efficiency / tx duration:** each write is one short scoped transaction (a handful
+  of indexed `find`/`update`s + the gate helper); class-C adds a preview + a consume (two short txns, the
+  shipped 3-call pattern). Responses are proportionate summaries (no file dumps). No N+1, no unbounded scan,
+  no oversized IN.
+- **Infra cost at 1× / 10× / 100×:** writes are user-driven + rare, linear with active connections, each a
+  single short tx; no new polling/worker/queue/projection. The dominant scale risk is unchanged from Phase 1
+  — the restricted-role connection-pool ceiling (sized in Phase 6), NOT tool count or token cost.
+- **No unintended ordinary-application behaviour change:** every canonical service kept its signature with
+  `db = prisma` defaulting, so the UI server actions (which call without `db`) write byte-identically;
+  return types only widened (ignored by existing callers). Confirmed by `tsc` + delegation review + the
+  harness proving the shared services on the restricted role. The running-application regression (below) is
+  the final confirmation and is a phase-end gate.
+
+## Staging deployment package (PREPARED — not executed)
+
+- **RLS SQL:** regenerated from the authoritative source into
+  [`migrations/staging_mcp_consolidated.generated.sql`](migrations/staging_mcp_consolidated.generated.sql)
+  (emitter verified: no `tsp_app` role, no dev passwords, `tsp_mcp` created password-less). It is idempotent
+  and includes all Phase-2 grants: `SolicitorChaseState` FOR ALL; `OutboundMessage` INSERT;
+  `Contact` UPDATE(`emailsPausedAt`,`updatedAt`); `EnquiryMovement` INSERT; `Checkpoint` INSERT+UPDATE;
+  `CheckpointConfirmation` INSERT; `User` SELECT(+`isDemo`) + `mcp_user_teammate`.
+- **Apply order (Law 3 — staging first):** (1) push the branch so `prisma db push` creates any additive
+  Prisma-modelled objects (none new in Phase 2); (2) ensure `tsp_mcp` password is set out-of-band;
+  (3) run the generated SQL (idempotent) in the Supabase SQL editor against **staging**. Enabling RLS is
+  inert for the BYPASSRLS app role; the policies only gate `tsp_mcp`.
+- **Push contents:** all committed `staging` work (Phase 2 commits below + every other session's committed
+  work, e.g. `ddbd2f1c` solicitors). Build from the committed state; one build, repoint the stable staging
+  alias only after candidate verification; leave unrelated staged/unstaged/untracked work untouched.
+
+## Deployment-day checklists (PREPARED)
+
+- **Candidate verify:** `/api/healthz` commitSha matches the pushed HEAD; MCP tool list includes the new
+  `manage_chase`, `manage_task`, `manage_enquiry`, `preview_enquiry_chase`, `send_enquiry_chase`,
+  `preview_checkpoint`, `manage_checkpoint` (and the Phase-1 reads); OAuth handshake works; restricted role
+  = `tsp_mcp` (NOBYPASSRLS); `mcpDeliveryMode` forced **intercept** on non-prod.
+- **Native acceptance (one conversation):** record/snooze/wake/escalate/hold_lane + pause/resume
+  file·party·contact; task assign/reassign/reopen; enquiry movement/touch/record_chase/set_expected/pack_hold;
+  raise (PM14) + satisfy (PM20) via confirm_milestone; an enquiry chase send (preview → approve → send,
+  **held** reported as held); checkpoint create/confirm/nudge/archive (preview → approve → execute, gate
+  consequence correct, nudge held). Every external send reported HELD.
+- **Independent DB verification:** each action's row(s) + side-effects exist and match; the exchange gate
+  moved exactly when it should (and NOT when another blocker remained); nothing cross-tenant mutated; the
+  `McpIntegrationAudit` trail resolves; held sends left no delivered artifact (status `queued`, no webhook).
+- **Mandatory running-application regression (doc 41 §8.5 / doc 42 §D):** the affected UI surfaces — chase
+  record/snooze/wake/escalate/reschedule; automation pause/resume (file/party/contact); to-do reopen/assign;
+  enquiry movement/pack-hold; the manual enquiry chase send; checkpoint create/confirm/nudge/archive — behave
+  exactly as before the extractions. (Cannot be run locally without a running app + DB; the local `.env`
+  points at the staging pooler, so a local run is deferred to the staging candidate to avoid touching staging
+  data pre-authorisation.)
+
 ## Commits (file-scoped, on `staging`, unpushed)
 
 `acec2710` chase/task injectable refactor · `f49bf2ac` manage_chase + manage_task · `033e5314` task-assign
 eligibility + privilege proofs · `e35964a1` enquiry tracker injectable · `eabd1bde` manage_enquiry ·
 `067c1548` sendEnquiryChase extract · `9bb82c4a` enquiry chase send (C) · `176bc10d` checkpoints injectable ·
-`3ee5e772` manage_checkpoint (C).
+`3ee5e772` manage_checkpoint (C) · `f2184b51` report (doc 43) · `3f6cd8f6` pre-deployment hardening ·
+`<this>` deployment package (regenerated RLS + doc 43 update).
 
-## Remaining (phase-end, per cadence)
+## Remaining AFTER the founder authorises the push
 
-1. One consolidated staging deployment (with the approved MCP RLS applied to staging).
-2. Comprehensive **native acceptance** (one conversation exercising every new action + the class-C
-   approve→execute paths, with held sends reported as held) + **independent DB verification**.
-3. The **mandatory running-application regression** of the affected UI surfaces (doc 41 §8.5 / doc 42 §D).
-4. Formal Phase 2 closure.
+1. Push all committed `staging` work (ours + other sessions'); one build; repoint the stable staging alias
+   after candidate verification.
+2. Apply the regenerated MCP RLS to the **staging** DB (per the apply order above).
+3. Run the native acceptance + independent DB verification + the mandatory running-application regression.
+4. Then — and only then — formal Phase 2 closure. **Phase 2 is NOT closed until those three pass.**
+
+## Genuine limitations (none blocking)
+
+- The enquiry chase send has no durable-queue recovery for a crash mid-send — this is **canonical parity**
+  with the UI manual chase (solicitor recipients don't fit the client-contact queue); adding one is new
+  infra (out of scope). Double-send + false-advance are prevented.
+- The tool-specific class-C *approved execute* (gate open/close; actual sends; nudge push) is verified by
+  **native acceptance**, not the node harness (those paths import `server-only` / app-client modules that
+  only load in a server runtime) — the shared approval machinery + write grants ARE automated.
