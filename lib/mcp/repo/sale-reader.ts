@@ -14,7 +14,7 @@ import { visibleSales, readableSaleByRef } from "@/lib/mcp/scope";
 import { buildMilestoneChecklist } from "@/lib/mcp/synthetic/milestone-catalog";
 import { getRecordedMilestones, getTasks, getActivity, getChain, getContacts } from "@/lib/mcp/synthetic/detail";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
-import { canonicalMilestones, canonicalActivity, canonicalTasks, canonicalContacts, canonicalChain, canonicalOverview, type MilestoneReadOpts } from "@/lib/mcp/repo/canonical-detail";
+import { canonicalMilestones, canonicalActivity, canonicalTasks, canonicalContacts, canonicalChain, canonicalOverview, canonicalAutomationState, type MilestoneReadOpts } from "@/lib/mcp/repo/canonical-detail";
 
 export interface SaleListPage { sales: unknown[]; hasMore: boolean; nextCursor: string | null }
 export interface SaleReader {
@@ -28,6 +28,7 @@ export interface SaleReader {
   getTasks(ref: string): Promise<unknown | null>;
   getChain(ref: string): Promise<unknown | null>;
   getContacts(ref: string): Promise<unknown | null>;
+  getAutomationState(ref: string): Promise<unknown | null>;
 }
 
 // ── Synthetic projections (unchanged shapes — the synthetic path is preserved) ──
@@ -109,6 +110,22 @@ export class SyntheticSaleReader implements SaleReader {
     const contacts = getContacts(s.id);
     return { count: contacts.length, contacts };
   }
+  async getAutomationState(ref: string) {
+    // Synthetic demo data carries no pause/hold state; report an honest "chasing active,
+    // nothing paused" shape so the tool degrades rather than erroring on the demo path.
+    const s = readableSaleByRef(this.scope, this.sales, ref);
+    if (!s) return null;
+    return {
+      file: { clientEmailsPaused: false, pausedAt: null, pausedBy: null, enquiryChasePaused: false },
+      agency: { chaseEmailsEnabled: null, name: null },
+      global: { chaseDisabled: false },
+      effective: { chasingActive: true, pausedReason: null },
+      parties: [],
+      contacts: [],
+      laneHolds: { client: [], solicitor: [], enquiry: null },
+      coverage: "synthetic demo sale — no pause/hold state recorded",
+    };
+  }
 }
 
 // ── Canonical projection (real PropertyTransaction via the restricted tsp_mcp role) ──
@@ -156,4 +173,5 @@ export class CanonicalSaleReader implements SaleReader {
   getTasks(ref: string) { return canonicalTasks(this.db, this.scope, ref); }
   getChain(ref: string) { return canonicalChain(this.db, this.scope, ref); }
   getContacts(ref: string) { return canonicalContacts(this.db, this.scope, ref); }
+  getAutomationState(ref: string) { return canonicalAutomationState(this.db, this.scope, ref); }
 }

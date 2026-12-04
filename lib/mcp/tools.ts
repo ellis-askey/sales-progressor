@@ -179,13 +179,30 @@ export function registerReadTools(
     "get_sale_tasks",
     {
       title: "Get tasks, reminders & chase history",
-      description: "Outstanding tasks, reminders and chase history for a sale: due dates, status (open/overdue/done), owner, and chase count/last-chased where applicable.",
+      description: "Outstanding tasks, reminders and chase history for a sale. Each chase row carries the state needed to verify a chase op: priority/escalated (+escalatedAt/reason), chaseCount vs manualChaseCount, snoozedUntil and its logId. Manual tasks carry assignedTo + status/completedAt (verify assign/reassign/reopen). assignableTeammates lists this file's agency reassign pool (ref + name + role) so a valid assignee can be discovered. For pause/resume (automation) state use get_automation_state.",
       inputSchema: saleRefSchema,
     },
     auditHandler(actor, "get_sale_tasks", async (a) => {
       const data = (await reader.getTasks(String(a.saleRef))) as { count: number; open: number } | null;
       if (!data) return notFound(String(a.saleRef));
       return { output: out(`${data.count} task/reminder/chase item(s) (${data.open} open, ${reader.backing}). ${provenance(reader.backing)}`, data), outcome: "ok", summary: `${data.open} open (${reader.backing})` };
+    }),
+  );
+
+  server.registerTool(
+    "get_automation_state",
+    {
+      title: "Get pause / hold (automation) state",
+      description: "The current automated-chase pause and hold state for a sale, so a pause/resume can be discovered before and verified after. Reports CONFIGURED state (the raw pause flags a user set) and EFFECTIVE state (what actually fires): a party or contact not individually paused is still effectively silenced by a file-wide, agency-wide or global pause, and effectiveReason says which. Covers the file pause (+who/when), each party audience, each contact, and the client/solicitor/enquiry lane holds. Read-only.",
+      inputSchema: saleRefSchema,
+    },
+    auditHandler(actor, "get_automation_state", async (a) => {
+      const data = (await reader.getAutomationState(String(a.saleRef))) as { effective?: { chasingActive: boolean; pausedReason: string | null }; parties?: unknown[]; contacts?: unknown[] } | null;
+      if (!data) return notFound(String(a.saleRef));
+      const active = data.effective?.chasingActive;
+      const reason = data.effective?.pausedReason;
+      const state = active ? "chasing active" : `chasing paused${reason ? ` (${reason})` : ""}`;
+      return { output: out(`Automation: ${state}; ${Array.isArray(data.parties) ? data.parties.length : 0} party audience(s), ${Array.isArray(data.contacts) ? data.contacts.length : 0} contact(s). Configured vs effective state distinguished. ${provenance(reader.backing)}`, data), outcome: "ok", summary: state };
     }),
   );
 

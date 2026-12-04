@@ -17,6 +17,7 @@ import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { computeAutoNrCodes } from "@/lib/milestone-auto-nr";
 import { mechanismOf } from "@/lib/services/milestone-transition";
 import { DIRECT_PREREQUISITES, RETIRED_ENQUIRY_CODES } from "@/lib/milestone-prerequisites";
+import { listAssignableAgentsForAgency } from "@/lib/services/agency-team";
 import { fmtCurrencyPence } from "@/lib/utils";
 import {
   resolveDisplayStages,
@@ -28,8 +29,8 @@ import {
 
 // Resolve the sale under scope; null => not-found / out of scope (RLS-enforced).
 async function readTx(tx: Prisma.TransactionClient, ref: string) {
-  const rows = await tx.$queryRaw<Array<{ id: string; tenure: string | null; purchaseType: string | null; hasManagementPack: boolean; isSharedOwnership: boolean; propertyAddress: string; status: string; purchasePrice: number | null; updatedAt: Date }>>`
-    SELECT id, tenure, "purchaseType", "hasManagementPack", "isSharedOwnership", "propertyAddress", status, "purchasePrice", "updatedAt"
+  const rows = await tx.$queryRaw<Array<{ id: string; agencyId: string | null; tenure: string | null; purchaseType: string | null; hasManagementPack: boolean; isSharedOwnership: boolean; propertyAddress: string; status: string; purchasePrice: number | null; updatedAt: Date }>>`
+    SELECT id, "agencyId", tenure, "purchaseType", "hasManagementPack", "isSharedOwnership", "propertyAddress", status, "purchasePrice", "updatedAt"
     FROM "PropertyTransaction" WHERE id = ${ref}`;
   return rows[0] ?? null;
 }
@@ -320,25 +321,40 @@ export async function canonicalTasks(mcp: McpPrisma, scope: AccessScope, ref: st
     // context). The join is null-safe: if the rule isn't readable the entry degrades to
     // its notes, never an error.
     const ruleSelect = { select: { name: true, description: true, targetMilestoneCode: true } } as const;
-    const [chases, reminders, manual] = await Promise.all([
-      tx.chaseTask.findMany({ where: { transactionId: ref }, select: { id: true, dueDate: true, status: true, chaseCount: true, lastChasedAt: true, notes: true, reminderLog: { select: { reminderRule: ruleSelect } } }, orderBy: { dueDate: "asc" } }),
-      tx.reminderLog.findMany({ where: { transactionId: ref }, select: { id: true, nextDueDate: true, status: true, reminderRule: ruleSelect }, orderBy: { nextDueDate: "asc" } }),
-      tx.manualTask.findMany({ where: { transactionId: ref }, select: { id: true, title: true, dueDate: true, status: true, notes: true }, orderBy: { createdAt: "desc" } }),
+    const [chases, reminders, manual, teammates] = await Promise.all([
+      // Chase read-back (Acceptance A, GAP 3): priority/escalatedAt/escalationReason verify
+      // `escalate`; manualChaseCount vs chaseCount verify `record`; reminderLog.snoozedUntil +
+      // reminderLogId verify `snooze`/`wake`/`hold_lane` (the client lane hold lives on the log).
+      tx.chaseTask.findMany({ where: { transactionId: ref }, select: { id: true, reminderLogId: true, dueDate: true, status: true, priority: true, chaseCount: true, manualChaseCount: true, lastChasedAt: true, escalatedAt: true, escalationReason: true, notes: true, reminderLog: { select: { snoozedUntil: true, reminderRule: ruleSelect } } }, orderBy: { dueDate: "asc" } }),
+      tx.reminderLog.findMany({ where: { transactionId: ref }, select: { id: true, nextDueDate: true, status: true, snoozedUntil: true, reminderRule: ruleSelect }, orderBy: { nextDueDate: "asc" } }),
+      // assignedTo verifies `assign`/`reassign`; completedAt + status verify `reopen`.
+      tx.manualTask.findMany({ where: { transactionId: ref }, select: { id: true, title: true, dueDate: true, status: true, completedAt: true, notes: true, assignedTo: { select: { id: true, name: true } } }, orderBy: { createdAt: "desc" } }),
+      // Teammate discovery (GAP 1): the canonical assignable pool for THIS file's agency, so a
+      // reassign target can be discovered — not just validated. Reuses listAssignableAgentsForAgency
+      // under the same-agency mcp_user_teammate RLS; minimised to ref + name + role (no email).
+      t.agencyId ? listAssignableAgentsForAgency(t.agencyId, tx) : Promise.resolve([]),
     ]);
     const tasks = [
-      ...manual.map((m) => ({ id: m.id, kind: "task" as const, title: m.title, dueDate: m.dueDate?.toISOString().slice(0, 10) ?? null, status: m.status, summary: m.notes ?? null, milestoneCode: null as string | null })),
+      ...manual.map((m) => ({ id: m.id, kind: "task" as const, title: m.title, dueDate: m.dueDate?.toISOString().slice(0, 10) ?? null, status: m.status, completedAt: m.completedAt?.toISOString() ?? null, assignedTo: m.assignedTo ? { ref: m.assignedTo.id, name: m.assignedTo.name } : null, summary: m.notes ?? null, milestoneCode: null as string | null })),
       ...chases.map((c) => {
         const rule = c.reminderLog?.reminderRule;
-        return { id: c.id, kind: "chase" as const, dueDate: c.dueDate.toISOString().slice(0, 10), status: c.status, chaseCount: c.chaseCount, lastChasedAt: c.lastChasedAt?.toISOString() ?? null, summary: rule?.description ?? rule?.name ?? c.notes ?? null, milestoneCode: rule?.targetMilestoneCode ?? null };
+        return { id: c.id, kind: "chase" as const, logId: c.reminderLogId, dueDate: c.dueDate.toISOString().slice(0, 10), status: c.status, priority: c.priority, escalated: c.priority !== "normal", escalatedAt: c.escalatedAt?.toISOString() ?? null, escalationReason: c.escalationReason ?? null, chaseCount: c.chaseCount, manualChaseCount: c.manualChaseCount, lastChasedAt: c.lastChasedAt?.toISOString() ?? null, snoozedUntil: c.reminderLog?.snoozedUntil?.toISOString() ?? null, summary: rule?.description ?? rule?.name ?? c.notes ?? null, milestoneCode: rule?.targetMilestoneCode ?? null };
       }),
       ...reminders.map((r) => {
         const rule = r.reminderRule;
-        return { id: r.id, kind: "reminder" as const, dueDate: r.nextDueDate.toISOString().slice(0, 10), status: r.status, summary: rule?.description ?? rule?.name ?? null, milestoneCode: rule?.targetMilestoneCode ?? null };
+        return { id: r.id, kind: "reminder" as const, dueDate: r.nextDueDate.toISOString().slice(0, 10), status: r.status, snoozedUntil: r.snoozedUntil?.toISOString() ?? null, summary: rule?.description ?? rule?.name ?? null, milestoneCode: rule?.targetMilestoneCode ?? null };
       }),
     ];
     const CLOSED = new Set(["completed", "cancelled", "inactive", "done", "resolved"]);
     const open = tasks.filter((t2) => !CLOSED.has(String(t2.status))).length;
-    return { count: tasks.length, open, tasks, coverage: "manual tasks + chase tasks + reminders; chase/reminder description + milestoneCode come from the reminder rule" };
+    return {
+      count: tasks.length,
+      open,
+      tasks,
+      // Minimised pool for assign/reassign (GAP 1): no email, no out-of-agency users (RLS-enforced).
+      assignableTeammates: teammates.map((u) => ({ ref: u.id, name: u.name, role: u.role })),
+      coverage: "manual tasks + chase tasks + reminders; chase/reminder description + milestoneCode come from the reminder rule; chase rows carry priority/escalated/chaseCount/manualChaseCount/snoozedUntil for chase-op verification; assignableTeammates is the file-agency reassign pool",
+    };
   });
 }
 
@@ -351,6 +367,109 @@ export async function canonicalContacts(mcp: McpPrisma, scope: AccessScope, ref:
       count: contacts.length,
       // Minimised (P-E): booleans for presence, NOT raw email/phone.
       contacts: contacts.map((c) => ({ ref: c.id, kind: c.roleType, name: c.name, isPrincipal: c.isPrincipal, hasEmail: !!c.email, hasPhone: !!c.phone })),
+    };
+  });
+}
+
+// Automation / pause-and-hold state for a sale (Acceptance A, GAP 2). The MCP can
+// pause/resume (manage_chase) but could not READ what is paused — so it could neither
+// discover an existing pause nor verify its own write. This surfaces the canonical
+// current state and, crucially, distinguishes CONFIGURED state (the raw flags a user
+// set) from EFFECTIVE state (what actually fires), because a contact or party that is
+// not individually paused is still effectively silenced by a file-wide / agency-wide /
+// global pause. The precedence mirrors the canonical chase gate (global > agency > file)
+// used by automated-emails-preview.ts + chase-timeline.ts + the client-chase cron — it
+// re-reads the same flags, it does not re-decide chasing. Read-only; no writes.
+export async function canonicalAutomationState(mcp: McpPrisma, scope: AccessScope, ref: string) {
+  // Canonical global gate (lib/services/automated-emails-preview.ts getChaseGlobalDisabled
+  // / lib/api/cron/client-chase): anything other than the literal "true" leaves chases
+  // globally dormant. Mirrored (one env read), not re-implemented — importing the preview
+  // module would pull the cron + prisma graph into the MCP read path.
+  const globalChaseDisabled = process.env.CLIENT_CHASE_ENABLED !== "true";
+  return mcp.withScope(scope, async (tx) => {
+    const t = await tx.propertyTransaction.findUnique({
+      where: { id: ref },
+      select: {
+        clientEmailsPaused: true, pausedAt: true, pausedById: true, enquiryChasePaused: true,
+        vendorEmailsPaused: true, purchaserEmailsPaused: true,
+        vendorSolicitorEmailsPaused: true, vendorSolicitorEmailsPausedUntil: true,
+        purchaserSolicitorEmailsPaused: true, purchaserSolicitorEmailsPausedUntil: true,
+        buyerBrokerEmailsPaused: true, buyerBrokerEmailsPausedUntil: true,
+        onwardBrokerEmailsPaused: true, onwardBrokerEmailsPausedUntil: true,
+        agency: { select: { name: true, chaseEmailsEnabled: true } },
+      },
+    });
+    if (!t) return null; // out of scope / not found (RLS-enforced)
+
+    const agencyChaseDisabled = t.agency?.chaseEmailsEnabled === false;
+    // Most-global reason wins (canonical precedence). File-level is clientEmailsPaused.
+    const masterReason: "global" | "agency" | "file" | null =
+      globalChaseDisabled ? "global" : agencyChaseDisabled ? "agency" : t.clientEmailsPaused ? "file" : null;
+    const chasingActive = masterReason === null;
+
+    const [contacts, clientHolds, solHolds, enquiry, pausedBy] = await Promise.all([
+      tx.contact.findMany({ where: { propertyTransactionId: ref }, select: { id: true, name: true, roleType: true, emailsPausedAt: true, chasesPausedUntil: true } }),
+      // Client lane holds — reminder logs snoozed into the future (a "set a date" hold).
+      tx.reminderLog.findMany({ where: { transactionId: ref, snoozedUntil: { not: null } }, select: { snoozedUntil: true, reminderRule: { select: { targetMilestoneCode: true, name: true } } }, orderBy: { snoozedUntil: "asc" } }),
+      // Solicitor lane holds — SolicitorChaseState.snoozeUntil (expected-date suppression).
+      tx.solicitorChaseState.findMany({ where: { transactionId: ref, snoozeUntil: { not: null }, resolvedAt: null }, select: { side: true, milestoneCode: true, snoozeUntil: true } }),
+      // Enquiry lane hold — reply-clock snooze + awaiting-pack open-ended hold.
+      tx.enquiryTracker.findFirst({ where: { transactionId: ref }, select: { snoozedUntil: true, awaitingPackAt: true } }),
+      t.pausedById ? tx.user.findUnique({ where: { id: t.pausedById }, select: { id: true, name: true } }) : Promise.resolve(null),
+    ]);
+
+    // Party audiences the MCP can pause/resume, each with configured + effective state.
+    const partyDef: Array<{ audience: string; configuredPaused: boolean; pausedUntil: Date | null }> = [
+      { audience: "vendor", configuredPaused: t.vendorEmailsPaused, pausedUntil: null },
+      { audience: "purchaser", configuredPaused: t.purchaserEmailsPaused, pausedUntil: null },
+      { audience: "vendorSolicitor", configuredPaused: t.vendorSolicitorEmailsPaused, pausedUntil: t.vendorSolicitorEmailsPausedUntil },
+      { audience: "purchaserSolicitor", configuredPaused: t.purchaserSolicitorEmailsPaused, pausedUntil: t.purchaserSolicitorEmailsPausedUntil },
+      { audience: "buyerBroker", configuredPaused: t.buyerBrokerEmailsPaused, pausedUntil: t.buyerBrokerEmailsPausedUntil },
+      { audience: "onwardBroker", configuredPaused: t.onwardBrokerEmailsPaused, pausedUntil: t.onwardBrokerEmailsPausedUntil },
+    ];
+    const parties = partyDef.map((p) => {
+      const effectiveReason = masterReason ?? (p.configuredPaused ? "party" : null);
+      return { audience: p.audience, configuredPaused: p.configuredPaused, pausedUntil: p.pausedUntil?.toISOString() ?? null, effectivePaused: effectiveReason !== null, effectiveReason };
+    });
+
+    // Map a client contact to its party flag so party-level masking is honest.
+    const partyFlagFor = (roleType: string): boolean => {
+      const r = String(roleType).toLowerCase();
+      if (r.includes("solicitor")) return r.includes("purchaser") || r.includes("buyer") ? t.purchaserSolicitorEmailsPaused : t.vendorSolicitorEmailsPaused;
+      if (r.includes("purchaser") || r.includes("buyer")) return t.purchaserEmailsPaused;
+      if (r.includes("vendor") || r.includes("seller")) return t.vendorEmailsPaused;
+      return false;
+    };
+    const contactState = contacts.map((c) => {
+      const ownPaused = c.emailsPausedAt !== null;
+      const partyPaused = partyFlagFor(c.roleType);
+      const effectiveReason = masterReason ?? (partyPaused ? "party" : ownPaused ? "contact" : null);
+      return {
+        ref: c.id, name: c.name, kind: c.roleType,
+        configured: { emailsPausedAt: c.emailsPausedAt?.toISOString() ?? null, chasesPausedUntil: c.chasesPausedUntil?.toISOString() ?? null },
+        effectivePaused: effectiveReason !== null,
+        effectiveReason,
+      };
+    });
+
+    return {
+      file: {
+        clientEmailsPaused: t.clientEmailsPaused,
+        pausedAt: t.pausedAt?.toISOString() ?? null,
+        pausedBy: pausedBy ? { ref: pausedBy.id, name: pausedBy.name } : null,
+        enquiryChasePaused: t.enquiryChasePaused,
+      },
+      agency: { chaseEmailsEnabled: t.agency?.chaseEmailsEnabled ?? null, name: t.agency?.name ?? null },
+      global: { chaseDisabled: globalChaseDisabled },
+      effective: { chasingActive, pausedReason: masterReason },
+      parties,
+      contacts: contactState,
+      laneHolds: {
+        client: clientHolds.map((h) => ({ milestoneCode: h.reminderRule?.targetMilestoneCode ?? null, rule: h.reminderRule?.name ?? null, snoozedUntil: h.snoozedUntil?.toISOString() ?? null })),
+        solicitor: solHolds.map((s) => ({ side: s.side, milestoneCode: s.milestoneCode, snoozeUntil: s.snoozeUntil?.toISOString() ?? null })),
+        enquiry: enquiry ? { snoozedUntil: enquiry.snoozedUntil?.toISOString() ?? null, awaitingPackAt: enquiry.awaitingPackAt?.toISOString() ?? null } : null,
+      },
+      coverage: "configured vs effective pause state for the file, each party audience and each contact; client/solicitor/enquiry lane holds; effective precedence mirrors the canonical chase gate global>agency>file",
     };
   });
 }

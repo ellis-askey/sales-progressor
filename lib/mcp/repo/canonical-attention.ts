@@ -465,6 +465,7 @@ type CheckpointRow = {
   showTo: string;
   targetDate: Date | null;
   blocksExchange: boolean;
+  lastNudgedAt: Date | null;
   confirmations: { party: string; confirmedByName: string; confirmedByContactId: string | null; eventDate: Date | null; createdAt: Date }[];
 };
 
@@ -472,6 +473,9 @@ const checkpointOut = (c: CheckpointRow) => {
   const req = requiredParties(c.showTo);
   const done = new Set(c.confirmations.map((x) => x.party));
   return {
+    // ref (Acceptance A): the checkpoint id a manage_checkpoint confirm/nudge/archive
+    // must target — previously omitted, so the target could not be discovered.
+    ref: c.id,
     label: c.label,
     showTo: c.showTo,
     blocksExchange: c.blocksExchange,
@@ -479,6 +483,8 @@ const checkpointOut = (c: CheckpointRow) => {
     requiredParties: req,
     isComplete: req.every((p) => done.has(p)),
     outstandingParties: req.filter((p) => !done.has(p)),
+    // lastNudgedAt lets a nudge be verified (it stamps on push); null = never nudged.
+    lastNudgedAt: c.lastNudgedAt ? c.lastNudgedAt.toISOString() : null,
     confirmations: c.confirmations.map((x) => ({ party: x.party, by: x.confirmedByName, byKind: x.confirmedByContactId ? "client" : "team", eventDate: x.eventDate ? x.eventDate.toISOString().slice(0, 10) : null, at: x.createdAt.toISOString() })),
   };
 };
@@ -495,7 +501,7 @@ export async function canonicalCheckpoints(mcp: McpPrisma, scope: AccessScope, o
       const cps = await tx.checkpoint.findMany({
         where: { transactionId: saleRef, archivedAt: null },
         orderBy: { createdAt: "desc" },
-        select: { id: true, label: true, showTo: true, targetDate: true, blocksExchange: true, confirmations: { select: { party: true, confirmedByName: true, confirmedByContactId: true, eventDate: true, createdAt: true } } },
+        select: { id: true, label: true, showTo: true, targetDate: true, blocksExchange: true, lastNudgedAt: true, confirmations: { select: { party: true, confirmedByName: true, confirmedByContactId: true, eventDate: true, createdAt: true } } },
       });
       const out = cps.map(checkpointOut);
       return {
@@ -522,7 +528,7 @@ export async function canonicalCheckpoints(mcp: McpPrisma, scope: AccessScope, o
     (tx, after, size) =>
       tx.checkpoint.findMany({
         where: { archivedAt: null, transaction: liveScopeWhere(scope), ...(after ? { id: { gt: after } } : {}) },
-        select: { id: true, label: true, showTo: true, targetDate: true, blocksExchange: true, transactionId: true, confirmations: { select: { party: true, confirmedByName: true, confirmedByContactId: true, eventDate: true, createdAt: true } }, transaction: { select: { propertyAddress: true } } },
+        select: { id: true, label: true, showTo: true, targetDate: true, blocksExchange: true, lastNudgedAt: true, transactionId: true, confirmations: { select: { party: true, confirmedByName: true, confirmedByContactId: true, eventDate: true, createdAt: true } }, transaction: { select: { propertyAddress: true } } },
         orderBy: { id: "asc" },
         take: size,
       }),
