@@ -14,6 +14,7 @@ import type { Session } from "next-auth";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { resolveSenderForTransaction } from "@/lib/email";
 import { solicitorToRecipient, recipientRoleLabel, type ChaseContact } from "@/lib/services/chase-recipients";
+import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 
 export type ComposeRecipientKind = "vendor" | "purchaser" | "broker" | "solicitor" | "team" | "agent";
 
@@ -104,6 +105,7 @@ export async function getComposeContext(
     },
   });
   if (!tx) return null;
+  await applyAgencySolicitorOverrides(tx);
 
   const recipients: ComposeRecipient[] = [];
 

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 import type { Prisma, ClientType, FeeVatTreatment } from "@prisma/client";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import type { AgentVisibility } from "./agent";
@@ -2913,6 +2914,10 @@ export async function getHubAttentionItems(
       },
     },
   });
+
+  // Apply each sale agency's own solicitor-detail variations so the hub chase
+  // drawer's solicitor recipients carry the corrected name/email/CC.
+  await Promise.all(logs.map((l) => applyAgencySolicitorOverrides(l.transaction)));
 
   // Hand-over schedule (compute-on-read) — mirror the work queue so a chased-out
   // step surfaces here on the day it's due to a person, even if the hand-over

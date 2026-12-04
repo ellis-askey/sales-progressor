@@ -2,6 +2,7 @@
 // Updated engine: graceDays, repeatEveryDays, escalateAfterChases, priority, chaseCount
 
 import { prisma } from "@/lib/prisma";
+import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 import { Prisma } from "@prisma/client";
 import type { ReminderLogStatus, ChaseTaskStatus, TaskPriority, PrismaClient } from "@prisma/client";
 
@@ -473,6 +474,9 @@ export async function getAgentReminderLogs(vis: AgentVisibility, opts?: { transa
   // round filter — the cross-file query can't express "= this tx's active round"
   // in Prisma, so we filter in memory using the activeBuyerRoundId we already
   // selected per log.
+  // Apply each sale agency's own solicitor-detail variations so the drawer's
+  // solicitor recipients carry the corrected name/email/CC (not the shared row).
+  await Promise.all(allLogs.map((l) => applyAgencySolicitorOverrides(l.transaction)));
   const logs = allLogs.filter(
     (l) => l.buyerRoundId == null || l.buyerRoundId === l.transaction.activeBuyerRoundId,
   );

@@ -10,7 +10,7 @@
 import { prisma } from "@/lib/prisma";
 import { addWorkingDays } from "@/lib/emails/working-hours";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
-import { resolveSolicitorCc } from "@/lib/services/solicitor-cc";
+import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { FOLLOWUP_STEPS, type FollowupSide } from "./step-responsibility";
 import { buildFollowupDraft, buildRequestUpdateDraft, type FollowupTone } from "./followup-copy";
@@ -95,8 +95,10 @@ export async function getFollowupNudge(args: {
   });
   if (!tx || tx.followupNudgesDisabled || tx.status !== "active") return null;
 
-  const sol = side === "vendor" ? tx.vendorSolicitorContact : tx.purchaserSolicitorContact;
-  if (!sol?.email) return null; // no conveyancer email → team card shows the "add" prompt
+  const solRaw = side === "vendor" ? tx.vendorSolicitorContact : tx.purchaserSolicitorContact;
+  if (!solRaw?.email) return null; // no conveyancer email → team card shows the "add" prompt
+  const sol = await resolveSolicitorContactForAgency(solRaw, tx.agencyId);
+  if (!sol?.email) return null;
 
   const contact = await prisma.contact.findUnique({ where: { id: contactId }, select: { email: true } });
   // CC whoever manages the file so replies land back with them — the resolver's
@@ -106,7 +108,7 @@ export async function getFollowupNudge(args: {
   const sender = await resolveAgencySenderForTransaction(transactionId).catch(() => null);
   const PLATFORM_ADDRESS = "updates@thesalesprogressor.co.uk";
   const agencyCc = sender?.canReply && sender.replyTo && sender.replyTo !== PLATFORM_ADDRESS ? sender.replyTo : null;
-  const assistantCc = await resolveSolicitorCc(sol, tx.agencyId);
+  const assistantCc = sol.secondaryEmail;
   const ccEmail = [agencyCc, assistantCc].filter(Boolean).join(",") || null;
 
   // "I" vs "we" by how many clients are on this side; the other side's solicitor

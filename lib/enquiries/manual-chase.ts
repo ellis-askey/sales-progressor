@@ -15,7 +15,7 @@ import { signSolicitorToken } from "@/lib/solicitor-confirm/token";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import type { EnquiryCourt } from "@/lib/enquiries/tracker";
 import { sendChainEmail, buildOutboundMessageId, type EmailAttachment } from "@/lib/email";
-import { solicitorCcForAgency } from "@/lib/services/solicitor-cc";
+import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { resolveEmailSignature } from "@/lib/email/signature";
 import { sanitizeChaseBodyHtml } from "@/lib/email/sanitize-signature";
 import { markEnquiryChased } from "@/lib/enquiries/tracker";
@@ -238,7 +238,9 @@ export async function sendEnquiryChase(
   // assistant / agency CC (always, as the cron does).
   const chosen = new Set(input.ccContactIds ?? []);
   const clientCc = ctx.clients.filter((c) => chosen.has(c.contactId)).map((c) => c.email);
-  const solCc = (await solicitorCcForAgency(ctx.solContact, ctx.agencyId)) ?? [];
+  const eff = await resolveSolicitorContactForAgency(ctx.solContact, ctx.agencyId);
+  const toEmail = eff?.email ?? solEmail;
+  const solCc = eff?.secondaryEmail ? [eff.secondaryEmail] : [];
   const cc = [...new Set([...clientCc, ...solCc])];
 
   const escUrl = (u: string) => u.replace(/"/g, "&quot;");
@@ -256,7 +258,7 @@ export async function sendEnquiryChase(
       fromEmail: ctx.from, recipientEmail: solEmail, recipientName: ctx.solFirm?.name ?? ctx.solContact?.name ?? null,
       createdById: actor.userId, sentAt: now,
     }).catch(() => {});
-    return { ok: true, mailto: { to: solEmail, cc, subject, body: loggedText }, outcome: "logged" };
+    return { ok: true, mailto: { to: toEmail, cc, subject, body: loggedText }, outcome: "logged" };
   }
 
   // Sender's own selected signature — same resolver + preview the chase drawer uses.
@@ -281,7 +283,7 @@ export async function sendEnquiryChase(
   if (deliver) {
     try {
       await sendChainEmail({
-        to: solEmail,
+        to: toEmail,
         cc: cc.length ? cc : undefined,
         subject,
         text,

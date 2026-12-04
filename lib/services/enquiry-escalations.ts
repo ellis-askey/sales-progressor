@@ -12,6 +12,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { txWhereWorkQueue } from "@/lib/services/work-queue";
+import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import type { AgentVisibility } from "@/lib/services/agent";
 import { withSolicitorRecipients, type ChaseContact, type SolicitorRef } from "@/lib/services/chase-recipients";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
@@ -58,6 +59,7 @@ export async function getEscalatedEnquiryReminders(
           photoStoragePath: true,
           activeBuyerRoundId: true,
           assignedUserId: true,
+          agencyId: true,
           contacts: { select: { id: true, name: true, roleType: true, email: true, phone: true, buyerRoundId: true } },
           purchaserSolicitorFirm: { select: { id: true, name: true } },
           purchaserSolicitorContact: { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
@@ -85,8 +87,9 @@ export async function getEscalatedEnquiryReminders(
     // Build the buyer-side recipients the way the normal reminder path does:
     // round-scoped buyer client(s) + the injected buyer's solicitor (pre-selected
     // via preferRole="solicitor" on the card).
+    const effPurch = tx.purchaserSolicitorContact ? await resolveSolicitorContactForAgency(tx.purchaserSolicitorContact, tx.agencyId) : null;
     const purchaserSolicitor: SolicitorRef | null = tx.purchaserSolicitorContact
-      ? { ...tx.purchaserSolicitorContact, firm: tx.purchaserSolicitorFirm ?? null }
+      ? { ...tx.purchaserSolicitorContact, ...(effPurch ? { name: effPurch.name, email: effPurch.email, phone: effPurch.phone, secondaryEmail: effPurch.secondaryEmail } : {}), firm: tx.purchaserSolicitorFirm ?? null }
       : null;
     const buyerContacts = tx.contacts.filter(
       (c) => ["purchaser", "broker"].includes(c.roleType) && isActiveRoundContact(c, tx.activeBuyerRoundId),

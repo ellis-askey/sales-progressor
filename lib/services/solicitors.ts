@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { resolveSolicitorContactsForAgency } from "@/lib/services/solicitor-cc";
 import type { AgentVisibility } from "./agent";
 import type { Prisma, TransactionStatus } from "@prisma/client";
 import { scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
@@ -45,17 +46,21 @@ export async function getSolicitorDirectoryForAgent(vis: AgentVisibility): Promi
       ? { agencyId: vis.agencyId, agentUser: { firmName: vis.firmName }, status: { in: activeStatuses } }
       : { agencyId: vis.agencyId, status: { in: activeStatuses } }
     : { OR: [{ agentUserId: vis.userId }, { assignedUserId: vis.userId }], status: { in: activeStatuses } };
-  return solicitorDirectoryFromWhere(txFilter);
+  return solicitorDirectoryFromWhere(txFilter, vis.agencyId);
 }
 
 /** Returns solicitor firms scoped for internal staff (access-scope aware). */
 export async function getSolicitorDirectoryForScope(scope: AccessScope): Promise<SolicitorFirmWithStats[]> {
   const activeStatuses = ["active", "on_hold"] as TransactionStatus[];
-  return solicitorDirectoryFromWhere({ ...scopeTransactionWhere(scope), status: { in: activeStatuses } });
+  return solicitorDirectoryFromWhere(
+    { ...scopeTransactionWhere(scope), status: { in: activeStatuses } },
+    scope.kind === "agency" ? scope.agencyIds[0] ?? null : null,
+  );
 }
 
 async function solicitorDirectoryFromWhere(
   txFilter: Prisma.PropertyTransactionWhereInput,
+  agencyId: string | null,
 ): Promise<SolicitorFirmWithStats[]> {
   const transactions = await prisma.propertyTransaction.findMany({
     where: txFilter,
@@ -114,6 +119,10 @@ async function solicitorDirectoryFromWhere(
     include: { handlers: { orderBy: { name: "asc" } } },
   });
 
+  // Overlay each handler with this agency's own variation (name/phone/email) so
+  // the directory shows the agency's corrected details, like the file does.
+  const effMap = await resolveSolicitorContactsForAgency(firms.flatMap((f) => f.handlers), agencyId);
+
   return firms.map((firm) => ({
     id: firm.id,
     name: firm.name,
@@ -122,18 +131,21 @@ async function solicitorDirectoryFromWhere(
       ...(purchaserByFirm.get(firm.id) ?? []),
     ]).size,
     referralActiveFiles: referralByFirm.get(firm.id)?.size ?? 0,
-    contacts: firm.handlers.map((h) => ({
-      id: h.id,
-      name: h.name,
-      phone: h.phone,
-      email: h.email,
-      activeFiles: (filesByContact.get(h.id) ?? []).map((f) => ({
-        id: f.id,
-        propertyAddress: f.propertyAddress,
-        role: f.role,
-        isReferral: f.referredFirmId === firm.id,
-      })),
-    })),
+    contacts: firm.handlers.map((h) => {
+      const eff = effMap.get(h.id);
+      return {
+        id: h.id,
+        name: eff?.name ?? h.name,
+        phone: eff?.phone ?? h.phone,
+        email: eff?.email ?? h.email,
+        activeFiles: (filesByContact.get(h.id) ?? []).map((f) => ({
+          id: f.id,
+          propertyAddress: f.propertyAddress,
+          role: f.role,
+          isReferral: f.referredFirmId === firm.id,
+        })),
+      };
+    }),
   }));
 }
 
