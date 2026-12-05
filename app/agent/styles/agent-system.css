@@ -729,12 +729,14 @@
   /* Canonical eyebrow (2026-11-20): sentence case, 600, no tracking — the shouty
      uppercase + wide tracking are retired app-wide (matches .glass-section-label). */
   .agent-eyebrow {
-    font-size: var(--agent-text-eyebrow);
-    /* Label role: 500, not 600 — a quiet caption, hierarchy from colour + size
-       (founder, 2026-12-05). Shared across 36+ surfaces. */
-    font-weight: 500;
+    /* A proper section LABEL, not a tiny eyebrow (founder, 2026-12-05). The old
+       10px/muted sat SMALLER than its own subtitle — inverted. Now 12.5px / 600 /
+       secondary so the label leads and the subtitle reads as its quiet description.
+       Shared across 36+ surfaces. */
+    font-size: 12.5px;
+    font-weight: 600;
     letter-spacing: 0;
-    color: var(--agent-text-muted);
+    color: var(--agent-text-secondary);
     line-height: var(--agent-line-tight);
   }
 
@@ -1503,6 +1505,12 @@
    * they don't double up. Plain (arrow-less) links keep the underline.
    * Agent/internal only (this stylesheet). 2026-09-03. */
   .agent-link:has(.agent-arrow-i)::after {
+    content: none;
+  }
+  /* Address links (photo + address → file): the coral hover on the address IS the
+     affordance — suppress the spreading underline so it doesn't read as a text link
+     (founder, 2026-12-05). The colour hover (.agent-link:hover .rem-addr) stays. */
+  .agent-link:has(.rem-addr)::after {
     content: none;
   }
   .agent-link:focus-visible {
@@ -5454,9 +5462,11 @@ body[data-demo-file] [data-onboarding-checklist] {
   /* Address stacks: street on line 1, town/postcode smaller beneath. */
   .attn-addr { flex-direction: column; align-items: flex-start; gap: 1px; padding-top: 1px; }
   .attn-addr-full { display: none; }
-  .attn-addr-street { display: block; font-size: 14px; font-weight: 700; color: var(--agent-text-primary);
+  /* Title role, matching the reminders card: 500, not 700 (founder, 2026-12-05). */
+  .attn-addr-street { display: block; font-size: 14px; font-weight: 500; color: var(--agent-text-primary);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-  .attn-addr-loc { display: block; font-size: 12px; font-weight: 400; color: var(--agent-text-muted);
+  /* Body role: secondary, matching the reminders town/postcode. */
+  .attn-addr-loc { display: block; font-size: 12px; font-weight: 400; color: var(--agent-text-secondary);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .attn-pill-d { display: none; }
   /* The pill's label as a very small toned header, sat directly above the

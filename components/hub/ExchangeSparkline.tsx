@@ -22,7 +22,7 @@ export function ExchangeSparkline({
         const label = i === n - 1 ? "This week" : i === n - 2 ? "Last week" : `${n - 1 - i} weeks ago`;
         return (
           <>
-            <strong style={{ fontWeight: 700 }}>{label}</strong>
+            <strong style={{ fontWeight: 600 }}>{label}</strong>
             <br />
             <span style={{ color: "var(--agent-coral-deep)" }}>{value}</span> exchange{value === 1 ? "" : "s"}
           </>

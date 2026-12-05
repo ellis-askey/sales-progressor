@@ -174,7 +174,7 @@ export function NeedsFilingCard({ rows, defaultCollapsed = false }: { rows: Pend
       label="Hub · Needs filing"
       icon={<Envelope size={24} weight="regular" />}
       iconColor="var(--agent-coral-deep)"
-      title={<><span style={{ color: "var(--agent-coral-deep)", fontWeight: 700 }}>{visible.length}</span> email{visible.length !== 1 ? "s" : ""} to file</>}
+      title={<><span style={{ color: "var(--agent-coral-deep)", fontWeight: 600 }}>{visible.length}</span> email{visible.length !== 1 ? "s" : ""} to file</>}
       subtitle="Emails to place on a file."
       collapsed={collapsed}
       onToggleCollapse={() => setCollapsed((c) => !c)}
