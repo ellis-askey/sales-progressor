@@ -3,14 +3,22 @@
 // /dev/futureglass — a throwaway showroom for the "Liquid Glass" UI kit
 // (liquidglass.onemorethink.dev), vendored VERBATIM into ./liquid-glass per the
 // kit's one rule ("copy the files verbatim"). Every one of the 19 components the
-// docs page shows is mounted here, live, in the way the docs demo each.
+// docs page shows is mounted here, live, in the way the docs demo each — plus a
+// 20th cell for this page's own Tile container (Tile.tsx).
 //
 // This is a /dev prototype (Law 22): throwaway, logged for deletion. It is the
 // ONLY place this kit lives; it is distinct from the repo's own components/liquid/.
 // Delete trigger: once we decide whether to adopt the kit (or not), remove this
 // folder and the two @ui-sdk/* deps.
+//
+// Light/dark follows OUR app theme: AppBackground + [data-theme] + --agent-* tokens
+// (the same mechanism the agent app uses), toggled on <html> below.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import "@/app/agent/styles/themes.css";
+import "@/app/agent/styles/agent-system.css";
+import { AppBackground } from "@/components/decor/AppBackground";
+import { Tile } from "./Tile";
 
 // The 7 the kit re-exports from its index, + the shared GlassStyles injector.
 import {
@@ -107,40 +115,35 @@ const Person = () => (
     <circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" />
   </svg>
 );
+const Sun = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+  </svg>
+);
+const Moon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+  </svg>
+);
 
-// ---- tile frame -------------------------------------------------------------
-function Tile({
-  n,
-  name,
-  verb,
-  blurb,
-  children,
-  className = "",
-}: {
-  n: number;
-  name: string;
-  verb: string;
-  blurb: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <section className="flex flex-col overflow-hidden rounded-[22px] border border-black/[0.07] bg-white/50 shadow-[0_1px_3px_rgba(0,0,0,0.04)] backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.03]">
-      <div className={`relative grid min-h-[220px] flex-1 place-items-center p-7 ${className}`}>{children}</div>
-      <footer className="border-t border-black/[0.06] px-5 py-3.5 dark:border-white/10">
-        <div className="flex items-baseline gap-2">
-          <span className="text-[11px] font-semibold tabular-nums text-neutral-400 dark:text-neutral-500">{String(n).padStart(2, "0")}</span>
-          <h3 className="text-[15px] font-semibold text-neutral-900 dark:text-white">{name}</h3>
-          <span className="text-[11px] font-medium uppercase tracking-wide text-[#3291FF]">{verb}</span>
-        </div>
-        <p className="mt-0.5 text-[13px] leading-snug text-neutral-500 dark:text-neutral-400">{blurb}</p>
-      </footer>
-    </section>
-  );
-}
+// agent-token helpers for this page's own (non-glass) scaffolding text
+const MUTED = { color: "var(--agent-text-muted)" } as const;
+const SECONDARY = { color: "var(--agent-text-secondary)" } as const;
 
 // ---------------------------------------------------------------------------
 export default function FutureGlassPage() {
+  // Our light/dark, driven onto <html data-theme> like the agent app.
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  useEffect(() => {
+    const html = document.documentElement;
+    const prev = html.getAttribute("data-theme");
+    html.setAttribute("data-theme", theme);
+    return () => {
+      if (prev) html.setAttribute("data-theme", prev);
+      else html.removeAttribute("data-theme");
+    };
+  }, [theme]);
+
   // Tabs
   const [range, setRange] = useState<"day" | "week" | "month" | "year">("week");
   // Controls
@@ -163,25 +166,35 @@ export default function FutureGlassPage() {
       <GlassStyles />
       <GlassToaster title="Notifications" />
 
-      <main className="min-h-screen bg-[#f5f5f7] text-neutral-900 dark:bg-[#0a0a0a] dark:text-white">
-        {/* a soft, colourful field so the glass has something to bend */}
-        <div
-          aria-hidden
-          className="pointer-events-none fixed inset-0 -z-0 opacity-70"
-          style={{
-            background:
-              "radial-gradient(60rem 40rem at 12% 8%, #ffd9a8 0%, transparent 55%), radial-gradient(55rem 42rem at 88% 20%, #b7c6ff 0%, transparent 55%), radial-gradient(60rem 50rem at 70% 95%, #ffc4e6 0%, transparent 55%), radial-gradient(50rem 44rem at 20% 90%, #bff0d8 0%, transparent 55%)",
-          }}
-        />
+      <main data-theme={theme} className="relative min-h-screen" style={{ color: "var(--agent-text-primary)" }}>
+        {/* Our real app background — iridescent in light, deep in dark — so the glass has
+            something of ours to bend, and the page follows the toggle below. */}
+        <AppBackground />
 
         <div className="relative mx-auto max-w-[1200px] px-6 py-16">
-          <header className="mb-12">
-            <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-[#3291FF]">/dev · futureglass</p>
-            <h1 className="mt-2 text-4xl font-bold tracking-tight">Liquid Glass</h1>
-            <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-neutral-600 dark:text-neutral-300">
-              Every component from liquidglass.onemorethink.dev, vendored verbatim and mounted live. One WebGL2 engine draws
-              every glass surface. Point, press, drag and open them. Without WebGL2 each keeps a plain frosted CSS look.
-            </p>
+          <header className="mb-12 flex items-start justify-between gap-6">
+            <div>
+              <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-[#3291FF]">/dev · futureglass</p>
+              <h1 className="mt-2 text-4xl font-bold tracking-tight">Liquid Glass</h1>
+              <p className="mt-3 max-w-2xl text-[15px] leading-relaxed" style={SECONDARY}>
+                Every component from liquidglass.onemorethink.dev, vendored verbatim and mounted live. One WebGL2 engine draws
+                every glass surface. Point, press, drag and open them. Without WebGL2 each keeps a plain frosted CSS look.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              aria-label="Toggle light and dark"
+              className="inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-[13px] font-semibold [&_svg]:size-4"
+              style={{
+                borderColor: "var(--agent-border-default)",
+                background: "var(--agent-surface-elevated)",
+                color: "var(--agent-text-primary)",
+              }}
+            >
+              {theme === "dark" ? <Sun /> : <Moon />}
+              {theme === "dark" ? "Light" : "Dark"}
+            </button>
           </header>
 
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -214,7 +227,7 @@ export default function FutureGlassPage() {
               <div className="flex flex-col items-center gap-4">
                 <div className="text-center">
                   <div className="text-4xl font-bold tracking-tight">52.1 km</div>
-                  <div className="text-[13px] text-neutral-500 dark:text-neutral-400">Distance this {range}</div>
+                  <div className="text-[13px]" style={MUTED}>Distance this {range}</div>
                 </div>
                 <GlassTabs
                   aria-label="Range"
@@ -245,7 +258,7 @@ export default function FutureGlassPage() {
             <Tile n={5} name="Slide to Confirm" verb="drag" blurb="Drag the glass thumb to the end to confirm.">
               <div className="flex w-full max-w-[260px] flex-col items-center gap-4">
                 <div className="text-center">
-                  <div className="flex items-center justify-center gap-1.5 text-[13px] text-neutral-500 dark:text-neutral-400">
+                  <div className="flex items-center justify-center gap-1.5 text-[13px]" style={MUTED}>
                     Time to wake up
                   </div>
                   <div className="text-5xl font-bold tracking-tight tabular-nums">17:19</div>
@@ -269,14 +282,14 @@ export default function FutureGlassPage() {
               <GlassCard className="w-56 p-5">
                 <div className="flex items-start justify-between">
                   <div>
-                    <div className="text-[13px] font-medium text-neutral-500 dark:text-neutral-300">Istanbul</div>
+                    <div className="text-[13px] font-medium" style={SECONDARY}>Istanbul</div>
                     <div className="mt-1 text-5xl font-semibold tracking-tight">16°</div>
                   </div>
-                  <svg viewBox="0 0 24 24" className="size-9 text-neutral-400" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <svg viewBox="0 0 24 24" className="size-9" style={MUTED} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.3-2A4.5 4.5 0 0 0 6.5 19Z" />
                   </svg>
                 </div>
-                <div className="mt-3 text-[13px] text-neutral-500 dark:text-neutral-300">Cloudy · H:19° L:13°</div>
+                <div className="mt-3 text-[13px]" style={SECONDARY}>Cloudy · H:19° L:13°</div>
               </GlassCard>
             </Tile>
 
@@ -513,12 +526,31 @@ export default function FutureGlassPage() {
                 >
                   Turn the page
                 </GlassButton>
-                <span className="text-[13px] tabular-nums text-neutral-500 dark:text-neutral-400">Turned {turned}×</span>
+                <span className="text-[13px] tabular-nums" style={MUTED}>Turned {turned}×</span>
               </div>
+            </Tile>
+
+            {/* 20 — Container (this page's own frame, as its own component) */}
+            <Tile
+              n={20}
+              name="Container"
+              verb="frame"
+              blurb="The surface every tile here sits in: a standalone component (Tile.tsx) skinned with our --agent tokens, so it follows this toggle. Bespoke to this showroom, not a card-lab surface."
+            >
+              {/* The bare surface itself: no content, no footer, no caption. */}
+              <div
+                className="w-full max-w-[240px] rounded-[22px] border backdrop-blur-sm"
+                style={{
+                  minHeight: 180,
+                  background: "var(--agent-surface-glass, rgba(255,255,255,0.55))",
+                  borderColor: "var(--agent-border-subtle, rgba(0,0,0,0.07))",
+                  boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
+                }}
+              />
             </Tile>
           </div>
 
-          <footer className="mt-14 border-t border-black/[0.08] pt-6 text-[13px] text-neutral-500 dark:border-white/10 dark:text-neutral-400">
+          <footer className="mt-14 border-t pt-6 text-[13px]" style={{ borderColor: "var(--agent-border-subtle)", color: "var(--agent-text-muted)" }}>
             Vendored verbatim from liquidglass.onemorethink.dev (MIT). Behaviour comes from @ui-sdk/core + @ui-sdk/react; the
             material is the kit's own dependency-free WebGL2 engine.
           </footer>
