@@ -101,6 +101,11 @@ The 9 components that already exist as primitives. Each gets the same row in thi
 - **Theme-aware:** token-based (light + dark). Label uses `agent-section-label agent-section-label-plain` (canonical, not uppercased).
 - **Used by:** `ChaseDrawer`. Other send/compose drawers with a property + recipient header can adopt it.
 
+### 1.3e `MultiSelectDropdown` ✓ canonical (new 2026-12-05)
+
+- **Purpose:** a toolbar filter control that looks like the single `Select` (hairline trigger, coral on hover, caret, caller-set height) but opens a checklist so the user can pick several values. Composed from canonical primitives only — `Popover` surface + `FilterCheckbox` rows + a Clear footer. Controlled: caller owns the `string[]` value (URL-driven on the pages that use it); empty array = "all", shown as the placeholder.
+- **Used by:** the Automated-emails toolbar (type / recipient / status filters). Any toolbar needing per-field multi-select can adopt it instead of rolling a bespoke dropdown.
+
 ### 1.4 `PageHeader` ✓ canonical
 
 - **Purpose:** title + subtitle + optional actions slot at the top of a route.

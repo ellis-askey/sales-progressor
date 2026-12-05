@@ -6,12 +6,18 @@
 // one hand-coloured copy) and the row lived privately inside the list view.
 
 import { Pill } from "@/components/ui/Pill";
-import { FeedRowShell } from "@/components/ui/FeedRowShell";
+import { GlassCard } from "@/components/glass/GlassCard";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
+import { ContactAvatar } from "@/components/ui/Avatar";
 import { StatusDot } from "@/components/ui/StatusDot";
-import { RoleIcon, asRole, roleLabel } from "@/components/ui/RoleIcon";
+import { asRole, roleLabel } from "@/components/ui/RoleIcon";
 import { deliveryStatusMeta } from "./deliveryStatus";
 import type { EmailRow } from "@/lib/services/automated-emails-list";
+
+function splitAddress(a: string): { line: string; location: string } {
+  const i = a.indexOf(",");
+  return i < 0 ? { line: a, location: "" } : { line: a.slice(0, i).trim(), location: a.slice(i + 1).trim() };
+}
 
 export const timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Europe/London" });
 
@@ -56,50 +62,72 @@ export function CategoryChip({ category }: { category: "chase" | "notification" 
   );
 }
 
-// One compact, scannable email row. Real rows wear their delivery state;
-// predicted rows (status "upcoming") wear a dashed accent + "Predicted" so
-// they never read as queued records.
+// One email as a glass card, matching the By-sale cockpit rows: property photo +
+// address title, the recipient on a role-tinted ContactAvatar, a quiet category
+// dot (warning = chase, info = notification), the delivery state and the time.
+// The whole card is the control — clicking (or Enter/Space) opens the detail
+// drawer, which shows the exact email byte-for-byte. Predicted rows (status
+// "upcoming") wear a "Predicted" pill + a soft dashed edge so they never read as
+// a real sent record. Responsive: the file identity holds the top line and the
+// recipient + status wrap beneath it on narrow screens.
 export function CompactRow({ row, onOpen, timeText }: { row: EmailRow; onOpen: (row: EmailRow) => void; timeText?: string }) {
   const meta = deliveryStatusMeta(row.deliveryStatus);
   const role = asRole(row.recipientRole);
   const t = rowTime(row);
   const predicted = row.status === "upcoming";
+  const { line, location } = splitAddress(row.transactionAddress);
+  const open = () => onOpen(row);
   return (
-    <FeedRowShell
-      onClick={() => onOpen(row)}
-      predicted={predicted}
-      className="w-full text-left flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3"
+    <GlassCard
+      glassId="auto-feed-row"
+      label="Automated emails · feed row"
+      className="agent-hover-row"
+      style={{ borderRadius: 14, ...(predicted ? { borderStyle: "dashed" as const } : {}) }}
     >
-      <span className="hidden sm:block" style={{ fontSize: 11, color: "var(--agent-text-muted)", fontVariantNumeric: "tabular-nums", width: 42, flexShrink: 0 }}>
-        {timeText ?? timeLabel(t)}
-      </span>
-      <PropertyThumb photoUrl={row.photoUrl ?? null} size={36} />
-      <CategoryChip category={row.category} />
-      <div className="min-w-0 flex-1">
-        <span style={{ fontSize: 12, fontWeight: 500, color: "var(--agent-text-primary)", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {row.transactionAddress}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={open}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
+        aria-label={`Open email: ${row.subject}`}
+        style={{ padding: "10px 14px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", cursor: "pointer", opacity: predicted ? 0.92 : 1 }}
+      >
+        {/* File identity — photo + address title + subject line. */}
+        <PropertyThumb photoUrl={row.photoUrl ?? null} size={40} />
+        <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+            <span aria-hidden style={{ width: 7, height: 7, borderRadius: 999, flexShrink: 0, background: row.category === "chase" ? "var(--agent-warning)" : "var(--agent-info)" }} />
+            <span style={{ fontSize: 13.5, fontWeight: 500, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{line}</span>
+            {location && <span style={{ fontSize: 12, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flexShrink: 2 }}>{location}</span>}
+          </span>
+          <span style={{ display: "block", fontSize: 12, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>
+            {row.subject}
+            {row.bundleCount && row.bundleCount > 1 && (
+              <span style={{ color: "var(--agent-text-muted)" }}> · +{row.bundleCount - 1} more update{row.bundleCount - 1 === 1 ? "" : "s"}</span>
+            )}
+          </span>
+        </div>
+        {/* Recipient — role-tinted avatar + name, like the cockpit. */}
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 9, minWidth: 0, flex: "0 1 auto" }}>
+          <ContactAvatar contact={{ name: row.recipientName || "?", roleType: row.recipientRole || undefined }} size={28} />
+          <span style={{ display: "flex", flexDirection: "column", minWidth: 0, lineHeight: 1.25 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.recipientName}</span>
+            {role && <span style={{ fontSize: 11, color: "var(--agent-text-muted)" }}>{roleLabel(role)}</span>}
+          </span>
         </span>
-        <span style={{ fontSize: 12, color: "var(--agent-text-secondary)", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {row.subject}
-          {row.bundleCount && row.bundleCount > 1 && (
-            <span style={{ color: "var(--agent-text-muted)", fontWeight: 600 }}> · +{row.bundleCount - 1} more update{row.bundleCount - 1 === 1 ? "" : "s"}</span>
+        {/* Status + time. */}
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 10, flexShrink: 0, marginLeft: "auto" }}>
+          {predicted ? (
+            <>
+              {row.chaseNumber ? <span style={{ fontSize: 11, color: "var(--agent-text-muted)" }}>chase {row.chaseNumber}</span> : null}
+              <Pill tone="muted" size="sm" outline>Predicted</Pill>
+            </>
+          ) : (
+            <StatusDot tone={meta.tone} label={meta.label} />
           )}
+          <span style={{ fontSize: 11, color: "var(--agent-text-muted)", fontVariantNumeric: "tabular-nums", minWidth: 42, textAlign: "right" }}>{timeText ?? timeLabel(t)}</span>
         </span>
       </div>
-      <span className="hidden md:inline-flex" style={{ alignItems: "center", gap: 4, fontSize: 11, color: "var(--agent-text-muted)", minWidth: 0, maxWidth: 160 }}>
-        {role && <RoleIcon role={role} size={11} />}
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.recipientName}{role ? ` · ${roleLabel(role)}` : ""}</span>
-      </span>
-      <span style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 6 }}>
-        {predicted ? (
-          <>
-            {row.chaseNumber ? <span style={{ fontSize: 11, color: "var(--agent-text-muted)" }}>chase {row.chaseNumber}</span> : null}
-            <Pill tone="muted" size="sm" outline>Predicted</Pill>
-          </>
-        ) : (
-          <StatusDot tone={meta.tone} label={meta.label} />
-        )}
-      </span>
-    </FeedRowShell>
+    </GlassCard>
   );
 }

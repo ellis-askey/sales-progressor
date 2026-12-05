@@ -58,11 +58,12 @@ export async function GET(request: Request) {
   const mineOnly = sp.get("mine") === "1";
   const fileId = sp.get("fileId") || undefined;
   const search = sp.get("q")?.trim() || undefined;
-  const categoryRaw = sp.get("category");
-  const category = categoryRaw === "chase" || categoryRaw === "notification" ? categoryRaw : undefined;
-  const recipientRole = sp.get("role") || undefined;
-  const statusRaw = sp.get("status");
-  const deliveryStatus = statusRaw && DELIVERY_STATUSES.includes(statusRaw) ? (statusRaw as EmailDeliveryStatus) : undefined;
+  // Multi-select filters mirror the page: comma-joined, validated, deduped.
+  const parseMulti = (raw: string | null, valid: readonly string[]): string[] =>
+    [...new Set((raw?.split(",") ?? []).map((v) => v.trim()).filter((v) => valid.includes(v)))];
+  const categories = parseMulti(sp.get("category"), ["chase", "notification"]) as ("chase" | "notification")[];
+  const recipientRoles = parseMulti(sp.get("role"), ["vendor", "purchaser", "solicitor", "broker"]);
+  const deliveryStatuses = parseMulti(sp.get("status"), DELIVERY_STATUSES) as EmailDeliveryStatus[];
   const fromRaw = sp.get("from");
   const fromDate = fromRaw && !Number.isNaN(Date.parse(fromRaw)) ? new Date(fromRaw) : undefined;
 
@@ -95,7 +96,7 @@ export async function GET(request: Request) {
     filename = `automated-emails-files-${today}.csv`;
   } else {
     const { rows } = await listAutomatedEmails({
-      ...scopeBase, tab, search, category, recipientRole, deliveryStatus, fromDate, limit: EXPORT_LIMIT,
+      ...scopeBase, tab, search, categories, recipientRoles, deliveryStatuses, fromDate, limit: EXPORT_LIMIT,
     });
     csv = toCsv(
       ["Time", "Type", "File", "Subject", "Recipient", "Role", "Status"],

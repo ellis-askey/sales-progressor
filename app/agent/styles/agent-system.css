@@ -1635,6 +1635,10 @@
   .agent-input-sm { height: 32px; font-size: var(--agent-text-body-sm); }
   .agent-input-lg { height: 48px; font-size: var(--agent-text-h4); }
 
+  /* Canonical MultiSelectDropdown trigger — coral border on hover, matching the
+     single Select. Open-state (coral-deep) is set inline by the component. */
+  .ms-dd-trigger:hover { border-color: var(--agent-coral); }
+
   /* ── Field — thin, token-based input (size left to the consumer) ──────────── */
   /* The MemberManageDrawer `.mm-input` treatment as a reusable class: solid
    * token surface, 0.5px token border, coral on hover, coral-deep on focus.

@@ -62,11 +62,11 @@ export type EmailDeliveryStatus =
 // always ANDed on top of the caller's scope so they can only ever narrow what
 // the viewer is already allowed to see — never widen it.
 export type EmailFilters = {
-  search?: string;                        // address / recipient / email / subject
-  category?: "chase" | "notification";    // email type
-  recipientRole?: string;                 // vendor / purchaser / solicitor / ...
-  deliveryStatus?: EmailDeliveryStatus;   // delivered / bounced / ...
-  fromDate?: Date;                        // records created on or after
+  search?: string;                           // address / recipient / email / subject
+  categories?: ("chase" | "notification")[]; // email type — OR within the group
+  recipientRoles?: string[];                 // vendor / purchaser / solicitor / ... — OR within
+  deliveryStatuses?: EmailDeliveryStatus[];  // delivered / bounced / ... — OR within
+  fromDate?: Date;                           // records created on or after
 };
 
 export type EmailListInput = EmailScopeInput & EmailFilters & {
@@ -342,10 +342,18 @@ function buildQueueFilter(f: EmailFilters): Prisma.OutboundEmailQueueWhereInput 
       ],
     });
   }
-  if (f.category === "chase") and.push({ emailType: "CLIENT_CHASE" });
-  if (f.category === "notification") and.push({ emailType: { not: "CLIENT_CHASE" } });
-  if (f.recipientRole) and.push({ recipientContact: { roleType: f.recipientRole as ContactRole } });
-  if (f.deliveryStatus) and.push(queueStatusWhere(f.deliveryStatus));
+  if (f.categories?.length) {
+    // OR within the Type group: Chase ⇒ CLIENT_CHASE, Notification ⇒ everything else.
+    const cats: Prisma.OutboundEmailQueueWhereInput[] = [];
+    if (f.categories.includes("chase")) cats.push({ emailType: "CLIENT_CHASE" });
+    if (f.categories.includes("notification")) cats.push({ emailType: { not: "CLIENT_CHASE" } });
+    if (cats.length) and.push(cats.length === 1 ? cats[0]! : { OR: cats });
+  }
+  if (f.recipientRoles?.length) and.push({ recipientContact: { roleType: { in: f.recipientRoles as ContactRole[] } } });
+  if (f.deliveryStatuses?.length) {
+    const sts = f.deliveryStatuses.map(queueStatusWhere);
+    and.push(sts.length === 1 ? sts[0]! : { OR: sts });
+  }
   if (f.fromDate) and.push({ createdAt: { gte: f.fromDate } });
   return and.length ? { AND: and } : {};
 }
@@ -353,8 +361,10 @@ function buildQueueFilter(f: EmailFilters): Prisma.OutboundEmailQueueWhereInput 
 // AND-able filter clause for solicitor sends, or null to exclude the source
 // entirely (e.g. filtering to notifications, or a non-solicitor recipient role).
 function buildSolicitorFilter(f: EmailFilters): Prisma.OutboundMessageWhereInput | null {
-  if (f.category === "notification") return null;
-  if (f.recipientRole && f.recipientRole !== "solicitor") return null;
+  // Solicitor sends are always a chase, to a solicitor. Exclude the source when
+  // the Type filter excludes chases, or the recipient filter excludes solicitors.
+  if (f.categories?.length && !f.categories.includes("chase")) return null;
+  if (f.recipientRoles?.length && !f.recipientRoles.includes("solicitor")) return null;
   const and: Prisma.OutboundMessageWhereInput[] = [];
   if (f.search) {
     const s = f.search.trim();
@@ -367,10 +377,12 @@ function buildSolicitorFilter(f: EmailFilters): Prisma.OutboundMessageWhereInput
       ],
     });
   }
-  if (f.deliveryStatus) {
-    const w = messageStatusWhere(f.deliveryStatus);
-    if (!w) return null; // status not representable for solicitor sends
-    and.push(w);
+  if (f.deliveryStatuses?.length) {
+    // OR the representable statuses; if none of the selected apply to a
+    // solicitor send, the source drops out entirely.
+    const ws = f.deliveryStatuses.map(messageStatusWhere).filter((w): w is Prisma.OutboundMessageWhereInput => w !== null);
+    if (!ws.length) return null;
+    and.push(ws.length === 1 ? ws[0]! : { OR: ws });
   }
   if (f.fromDate) and.push({ createdAt: { gte: f.fromDate } });
   return and.length ? { AND: and } : {};
@@ -594,10 +606,11 @@ async function buildUpcomingRows(
   txAddressById: Map<string, string>,
   f: EmailFilters,
 ): Promise<EmailRow[]> {
-  // Predictions are pending client chases; any incompatible filter short-circuits.
-  if (f.category === "notification") return [];
-  if (f.deliveryStatus && f.deliveryStatus !== "pending") return [];
-  if (f.recipientRole && f.recipientRole !== "vendor" && f.recipientRole !== "purchaser") return [];
+  // Predictions are pending client chases to a vendor/purchaser; any filter that
+  // excludes that shape short-circuits the whole synthetic set.
+  if (f.categories?.length && !f.categories.includes("chase")) return [];
+  if (f.deliveryStatuses?.length && !f.deliveryStatuses.includes("pending")) return [];
+  if (f.recipientRoles?.length && !f.recipientRoles.some((r) => r === "vendor" || r === "purchaser")) return [];
 
   // Bounded fan-out (upgrade phase 5): same file cap + wave size as the
   // forecast, so a huge book can't stampede the database from the export path.
@@ -613,7 +626,7 @@ async function buildUpcomingRows(
     const txId = boundedTxIds[idx];
     const address = txAddressById.get(txId) ?? "(unknown file)";
     return preview.upcoming
-      .filter((u) => !f.recipientRole || u.contactRole === f.recipientRole)
+      .filter((u) => !f.recipientRoles?.length || f.recipientRoles.includes(u.contactRole))
       .filter((u) => {
         if (!search) return true;
         return (
