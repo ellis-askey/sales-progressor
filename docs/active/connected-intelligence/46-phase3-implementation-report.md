@@ -274,48 +274,71 @@ Full tool-handler end-to-end + the live push remain phase-end native-acceptance.
 already served by `get_sale_tasks.assignableTeammates`); v1 validates whatever `userRef` is given and
 the guard refuses an invalid/cross-business one.
 
-## Batch 3E — sale creation (`preview_create_sale` → `create_sale`), class C — HIGHEST RISK
+## Batch 3E — sale creation — INVESTIGATION COMPLETE; extraction PAUSED (founder decision needed)
 
-**Do the investigations BEFORE claiming safe (plan §2.1, §12 stop-conditions):**
-1. **Concurrency/TOCTOU.** There is **no DB uniqueness on normalised address** (`PropertyTransaction`
-   unique keys = `replyToken`, `migrationIdempotencyKey` only). The duplicate scan
-   (`app/actions/transactions.ts:509-571`) is an in-memory per-agency scan → a TOCTOU window the
-   idempotency key does NOT close (two MCP creates with different idempotency keys, or UI+MCP racing,
-   can both create the same address). **If closing it needs a schema change (normalised-address unique
-   index + advisory lock) → STOP and report** (outside the no-schema-change scope).
-2. **Crash/retry atomicity.** The core create is one `prisma.$transaction`, but milestones/reminders/
-   chain seed + emails run POST-commit. Trace a crash after core-commit before seed + a retry: must not
-   create a second file or a second `businessPerSaleChargedAt` stamp. Idempotency key = caller token +
-   resolved address + agency. Confirm the MCP retry converges to the same state as
-   `recoverSaleSetupAction`, or report the gap.
+Per the founder directive, the concurrency + crash/retry investigations were done BEFORE any
+extraction. Findings are conclusive and surface a genuine §12 standing stop-condition, so the
+`createTransactionImpl` extraction + `create_sale` write are NOT implemented pending a decision.
 
-**Build (decision 2, approved).** Behaviour-preserving extract `createTransactionImpl`
-(`app/actions/transactions.ts:168`, ~680 lines) → `createSaleFlow(actor, input, { approvedDuplicateId? })`
-in `lib/services/` (verbatim move; `requireSession()`→injected actor; the thin action stays a
-session→actor wrapper + `revalidatePath`). `create_sale` calls the same flow. **Extraction, not a
-rewrite** — escalate only on a genuinely material architectural decision.
+### Finding 1 — concurrency / TOCTOU (STOP-CONDITION)
+The canonical create path does NOT protect against two simultaneous DISTINCT creates of the same
+normalised address. Evidence (verified in code this session):
+- The duplicate guard (`app/actions/transactions.ts:511-573`) is an in-memory `findMany` → `.find`
+  that runs OUTSIDE the create transaction, BEFORE `createTransaction`.
+- There is NO DB uniqueness on address: `PropertyTransaction`'s only unique keys are `replyToken`,
+  `migrationIdempotencyKey`, `chainLinkId`, `activeBuyerRoundId` (schema-confirmed). No
+  `pg_advisory_lock` anywhere in the create path.
+- So two creates racing (ordinary UI + MCP, or two MCP creates with DIFFERENT idempotency keys) both
+  pass the scan (neither sees the other's uncommitted row) and both insert → two legal files at the
+  same address, each (for an external-business file) stamping its own £5 `businessPerSaleChargedAt`.
+- The MCP `McpIdempotencyKey` dedups only a SINGLE caller's RETRY (same key); it does NOT close the
+  concurrent-distinct-create race. Revalidating the scan at execute NARROWS the window to the
+  scan→insert gap but does NOT close it. **Idempotency alone does not solve this** (as the plan
+  warned, §2.1).
+- This is a PRE-EXISTING property of the canonical path (the UI has the same race today); MCP adds
+  another concurrent caller but does not change its kind.
 
-**Mandatory `preview_create_sale`:** re-runs the duplicate scan + reports readiness
-(`checkOutsourcedHandoverReadiness`) + the **£5-at-add billing consequence for an external business
-file** (decision 1). A duplicate match → report it, do NOT proceed without an explicit human
-decision that binds the specific `duplicateId` into the approval. **Revalidate the duplicate scan at
-EXECUTE**, not only preview; a new/different match invalidates the approval (fresh approval needed).
-Never pass `forceCreate` silently. **Relist is Phase 4 — removed from 3E** (preview may report
-`relistable:true`, never relists).
+Closing it PROPERLY needs a material change OUTSIDE the approved 'no schema change / no new infra'
+scope — hence the stop:
+- a **per-agency normalised-address partial unique index** (a stored `normalisedAddress` column or a
+  functional/expression index on the normalised form, scoped to the active-ish statuses the guard
+  checks), and/or a **Postgres advisory lock** keyed on (agency, normalised address) wrapping the
+  scan+insert in ONE transaction so the loser is DB-rejected and routed to the duplicate path.
 
-**Compound external sends** (outsource-intro email + chain-invite emails fired by create) come under
-the exact 3B approval/intercept story: the preview identifies the real recipients/branding, execute
-revalidates, delivery held on staging.
+### Finding 2 — crash/retry atomicity (SAFE for double-file/double-charge; seed needs convergence)
+- The CORE insert is atomic: `createTransaction` (`lib/services/transactions.ts:1183`) wraps the
+  `PropertyTransaction.create` + the `businessPerSaleChargedAt` stamp + trial state in ONE
+  `prisma.$transaction`. The £5 stamp is a DB column write co-committed with the file (`:1232`),
+  NEVER a Stripe call — it lands exactly once per file (billing-dark verified: no Stripe call fires).
+- The SEED runs POST-COMMIT, best-effort (`.catch`), NOT atomic with the core: milestone init, MOS
+  auto-confirm, `createInitialRemindersInline`, the outsource-intro email, `createChainV2` +
+  `sendChainInvite`, self-link. A crash after core-commit before the seed leaves a committed-but-
+  unseeded file; the canonical recovery is `recoverSaleSetupAction` (`app/actions/transactions.ts:2164`).
+- MCP retry story (sound): a retry keyed on (caller token + resolved address + agency) conflicts on
+  the idempotency-key insert → refused → NO second file, NO second £5 stamp. The first file, if its
+  seed was interrupted, must be converged via `recoverSaleSetupAction` (or the response must report
+  it needs recovery). Post-commit external emails are intercepted/held on staging.
+- So crash/retry does NOT risk a double file or double charge; the only residual is seed convergence,
+  which the canonical recovery already handles and the MCP path can reuse.
 
-**MOS v1 (decision 3):** structured fields only; `create_sale` from structured fields does NOT
-auto-confirm VM2/PM2 and must say so. Never represent a memorandum as stored when it isn't.
+### Decision needed (founder) — pick one before 3E implements
+- **A. Close the gap (schema + architectural).** Add the per-agency normalised-address partial unique
+  index + the advisory lock around scan+insert (staging-first migration + a change to the core create
+  transaction). Closes it for BOTH the UI and MCP. Outside the approved no-schema-change scope →
+  needs sign-off. Recommended if a hard duplicate-prevention guarantee under concurrency is required.
+- **B. Ship `create_sale` accepting the PRE-EXISTING TOCTOU as a known limitation.** MCP previews the
+  mandatory duplicate check + revalidates at execute (window = milliseconds), idempotency closes the
+  retry case, and the concurrent-distinct-create race is accepted as the SAME behaviour the UI already
+  has. Documented. No schema change. Does NOT meet a hard duplicate-prevention guarantee under true
+  concurrency.
+- **C. Defer `create_sale`; nothing shipped for 3E now** (current state). Avoids a dangling
+  preview-without-execute (Law 13). Resume once A or B is chosen.
 
-**Verification:** heaviest. Harness: no duplicate charge / no second file on retry; billing stamp
-lands exactly once + NO Stripe call fires (billing dark); seeded milestones/reminders/contacts/chain
-match; held sends leave no delivered artifact; tenancy (ownership resolved server-side, never from
-args; `TSP_ONLY_TX_WHERE`). **Running-app regression on the new-sale wizard is the gating closure item**
-— needs the safe local app + local DB (external side-effects hard-disabled) that §9 says to stand up
-at phase start; if it can't be stood up, that is a blocker to report.
+When the decision is A or B, the extraction plan is unchanged from the original handover below
+(behaviour-preserving `createTransactionImpl` → `createSaleFlow(actor, input, {approvedDuplicateId?})`;
+mandatory duplicate + readiness + £5-at-add preview; revalidate-at-execute; compound external sends
+under the approval/intercept story; MOS v1 structured-fields-only, never 'stored'; relist = Phase 4).
+The heaviest-verified batch + the new-sale-wizard running-app regression remain its closure gates.
 
 ## Phase-end (all batches, before closure)
 
