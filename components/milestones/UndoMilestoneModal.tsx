@@ -1,9 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { usePortalTheme } from "@/lib/agent/use-portal-theme";
-import { Modal } from "@/components/ui/Modal";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import type { UndoImpact } from "@/app/actions/milestones";
 
 type UndoMode = "target_only" | "cascade";
@@ -25,7 +23,6 @@ export function UndoMilestoneModal({
   onConfirm,
   onCancel,
 }: UndoMilestoneModalProps) {
-  const { theme } = usePortalTheme();
   const [undoMode, setUndoMode] = useState<UndoMode>("target_only");
   const [cascadeExpanded, setCascadeExpanded] = useState(false);
 
@@ -47,26 +44,34 @@ export function UndoMilestoneModal({
   }
 
   return (
-    <Modal
+    <GlassDrawer
       open={true}
       onClose={onCancel}
-      ariaLabel="Undo step"
-      size="md"
-      dismissOnBackdrop={false}
-      closeTone="onDark"
+      mode="modal"
       zLayer="escalated"
+      dismissOnBackdrop={false}
+      title="Undo step"
+      subtitle={hasCascade ? `${milestoneName}. What next?` : `Undo "${milestoneName}"?`}
+      footer={
+        <>
+          <button onClick={onCancel} disabled={isPending} className="agent-btn agent-btn-neutral flex-1">
+            Cancel
+          </button>
+          <button
+            onClick={() => onConfirm(undoMode)}
+            disabled={isPending}
+            className="agent-btn-color-primary"
+            style={{ flex: 1, padding: "10px 16px", borderRadius: 12, fontWeight: 600, fontSize: 14, border: "none", cursor: isPending ? "not-allowed" : "pointer", transition: "filter 150ms ease, box-shadow 150ms ease, transform 150ms ease" }}
+          >
+            {isPending
+              ? "Undoing…"
+              : undoMode === "cascade" && undoData.cascade.length > 0
+              ? `Undo step and ${undoData.cascade.length} linked step${undoData.cascade.length !== 1 ? "s" : ""}`
+              : "Undo step"}
+          </button>
+        </>
+      }
     >
-      <div data-theme={theme} style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-        <Modal.Header style={SHEET_BAND_STYLE}>
-          <SheetBandHeader
-            title="Undo step"
-            subtitle={hasCascade
-              ? `${milestoneName}. What next?`
-              : `Undo "${milestoneName}"?`}
-          />
-        </Modal.Header>
-
-        <Modal.Body>
           {!hasCascade ? (
             /* No cascade — simple confirmation */
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -173,45 +178,6 @@ export function UndoMilestoneModal({
               </label>
             </div>
           )}
-        </Modal.Body>
-
-        {/* Footer overrides Modal.Footer's default flex-end + gap-8 with a
-            two-button-equal-width layout (flex-1 on each child + gap 12).
-            Both buttons keep their bespoke variants - Cancel uses
-            agent-btn-ghost-bordered (Button primitive doesn't expose the
-            variant; grandfathered in POLISH_TBD) and Undo keeps its
-            orange-500 -> orange-600 inline pair. */}
-        <Modal.Footer style={{ padding: "12px 24px 20px", gap: 12, justifyContent: undefined }}>
-          <button
-            onClick={onCancel}
-            disabled={isPending}
-            className="agent-btn agent-btn-neutral flex-1"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={() => onConfirm(undoMode)}
-            disabled={isPending}
-            className="agent-btn-color-primary"
-            style={{
-              flex: 1,
-              padding: "10px 16px",
-              borderRadius: 12,
-              fontWeight: 600,
-              fontSize: 14,
-              border: "none",
-              cursor: isPending ? "not-allowed" : "pointer",
-              transition: "filter 150ms ease, box-shadow 150ms ease, transform 150ms ease",
-            }}
-          >
-            {isPending
-              ? "Undoing…"
-              : undoMode === "cascade" && undoData.cascade.length > 0
-              ? `Undo step and ${undoData.cascade.length} linked step${undoData.cascade.length !== 1 ? "s" : ""}`
-              : "Undo step"}
-          </button>
-        </Modal.Footer>
-      </div>
-    </Modal>
+    </GlassDrawer>
   );
 }

@@ -2,9 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { CheckCircle } from "@/components/icons/ph";
-import { usePortalTheme } from "@/lib/agent/use-portal-theme";
-import { Modal } from "@/components/ui/Modal";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { titleCaseKeepAcronyms, normalizePhone } from "@/lib/utils";
 import { SavingPulse } from "@/components/ui/SavingPulse";
 
@@ -23,7 +21,6 @@ type Props = {
 };
 
 export function AddFirmModal({ prefillName, onClose, onCreated, lockFirm = false }: Props) {
-  const { theme, isNight } = usePortalTheme();
   const [firmName, setFirmName] = useState(prefillName);
   const [handlerName, setHandlerName] = useState("");
   const [handlerPhone, setHandlerPhone] = useState("");
@@ -151,30 +148,32 @@ export function AddFirmModal({ prefillName, onClose, onCreated, lockFirm = false
   // which may sit inside RelistFileModal or ArchivedRoundDrawer (both at
   // 1500). Same fix as AddBrokerModal (Ellis bug report 2026-06-05).
   return (
-    <Modal
+    <GlassDrawer
       open={true}
       onClose={onClose}
-      ariaLabel={lockFirm ? "Add case handler" : "Add solicitor firm"}
-      size="md"
+      mode="modal"
       zLayer="deep"
       dismissOnBackdrop={false}
-      closeTone="onDark"
+      title={lockFirm ? "Add case handler" : "Add solicitor firm"}
+      subtitle={lockFirm ? "Another contact at this firm." : "The firm and case handler acting on this sale."}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="agent-btn agent-btn-neutral agent-btn-md">
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="add-firm-form"
+            disabled={!firmName.trim() || !handlerName.trim() || !handlerPhone.trim() || !handlerEmail.trim() || loading}
+            className="flex-1 py-2.5 agent-btn-color-primary text-sm font-semibold rounded-xl disabled:opacity-50 transition-colors"
+            style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}
+          >
+            {loading ? <SavingPulse label="Saving…" tone="muted" /> : <>Save firm</>}
+          </button>
+        </>
+      }
     >
-      <div
-        data-theme={theme}
-        data-night={isNight ? "" : undefined}
-        className="nv2-night"
-        style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
-      >
-        <Modal.Header style={SHEET_BAND_STYLE}>
-          <SheetBandHeader
-            title={lockFirm ? "Add case handler" : "Add solicitor firm"}
-            subtitle={lockFirm ? "Another contact at this firm." : "The firm and case handler acting on this sale."}
-          />
-        </Modal.Header>
-
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-          <Modal.Body>
+        <form id="add-firm-form" onSubmit={handleSubmit}>
             <div className="space-y-5">
               {/* Firm name */}
               <div>
@@ -283,31 +282,7 @@ export function AddFirmModal({ prefillName, onClose, onCreated, lockFirm = false
 
               {error && <p className="agent-helper-error" style={{ fontSize: 12 }}>{error}</p>}
             </div>
-          </Modal.Body>
-
-          <Modal.Footer style={{ padding: "16px 24px 20px", gap: 12, justifyContent: undefined }}>
-            <button
-              type="button"
-              onClick={onClose}
-              className="agent-btn agent-btn-neutral agent-btn-md"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!firmName.trim() || !handlerName.trim() || !handlerPhone.trim() || !handlerEmail.trim() || loading}
-              className="flex-1 py-2.5 agent-btn-color-primary text-sm font-semibold rounded-xl disabled:opacity-50 transition-colors"
-              style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}
-            >
-              {loading ? (
-                <SavingPulse label="Saving…" tone="muted" />
-              ) : (
-                <>Save firm</>
-              )}
-            </button>
-          </Modal.Footer>
         </form>
-      </div>
-    </Modal>
+    </GlassDrawer>
   );
 }
