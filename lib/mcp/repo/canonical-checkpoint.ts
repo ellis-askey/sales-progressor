@@ -25,6 +25,7 @@ import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { createPersistentApproval, consumeAndExecute, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { describeCreateGate, describeConfirmGate, describeArchiveGate } from "@/lib/mcp/response-accuracy";
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
 function out(note: string, payload?: unknown): ToolOutput {
@@ -75,6 +76,23 @@ export function registerCanonicalCheckpointTools(server: McpServer, scope: Acces
   }
   async function ownsSale(saleId: string): Promise<boolean> {
     return !!(await mcp.withScope(scope, (tx) => tx.propertyTransaction.findFirst({ where: scopeOwnershipWhere(scope, saleId), select: { id: true } })).catch(() => null));
+  }
+  // The CANONICAL exchange-readiness context for a sale: the gate milestone states (VM18 vendor /
+  // PM25 purchaser) and whether any blocking checkpoint is still unconfirmed (the shared
+  // hasOpenBlockingCheckpoints helper). Read before/after a checkpoint op so the response reports the
+  // ACTUAL outcome — reading canonical state, NOT recomputing the gate rule. gateLocked = exchange is
+  // not ready because at least one side's gate milestone is still locked.
+  async function gateContext(saleId: string): Promise<{ gateLocked: boolean; openBlockingCheckpoints: boolean }> {
+    const { hasOpenBlockingCheckpoints } = await import("@/lib/checkpoints/blocking");
+    return mcp.withScope(scope, async (tx) => {
+      const gates = await tx.milestoneCompletion.findMany({
+        where: { transactionId: saleId, milestoneDefinition: { code: { in: ["VM18", "PM25"] } } },
+        select: { state: true },
+      });
+      const gateLocked = gates.some((g) => g.state === "locked");
+      const openBlockingCheckpoints = await hasOpenBlockingCheckpoints(saleId, tx);
+      return { gateLocked, openBlockingCheckpoints };
+    }).catch(() => ({ gateLocked: false, openBlockingCheckpoints: false }));
   }
   // The live state signature bound into the approval; a drift (another party confirmed, blocking
   // toggled, archived) changes it -> consumeAndExecute refuses the stale approval.
@@ -181,12 +199,17 @@ export function registerCanonicalCheckpointTools(server: McpServer, scope: Acces
           const blocks = Boolean(a.blocksExchange);
           const payloadHash = hashPayload({ label: String(a.label).trim(), showTo: String(a.showTo), blocksExchange: blocks, targetDate: a.targetDate ? String(a.targetDate) : null });
           const binding = { action: "checkpoint_create", agencyId, saleId: String(a.saleRef), payloadHash, stateVersion: "create" };
+          // Capture the gate state BEFORE so we can report whether this checkpoint actually re-locked
+          // the gate or merely added a restriction to an already-locked gate.
+          const beforeCtx = blocks ? await gateContext(String(a.saleRef)) : null;
           const res = await consumeAndExecute(mcp, scope, actor.userId, { ref: approvalRef, expected: binding, idempotencyKey: `cp:create:${approvalRef}`, executingGrantId: actor.grantId }, async (tx) => {
             const r = await svc.createCheckpoint({ transactionId: String(a.saleRef), label: String(a.label), showTo: a.showTo as never, blocksExchange: blocks, targetDate: a.targetDate ? String(a.targetDate) : null, createdById: actor.userId }, tx);
             return { result: r, summary: `checkpoint ${r.id}` };
           });
-          await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_checkpoint", action, saleId: String(a.saleRef), outcome: "completed", resultSummary: `created ${(res as { id: string }).id}${blocks ? " (blocking -> gate re-locked)" : ""}` }).catch(() => {});
-          return out(`Created the checkpoint${blocks ? " and re-locked the exchange gate until it is confirmed" : ""}.`, { checkpointId: (res as { id: string }).id, blocksExchange: blocks });
+          const afterCtx = blocks ? await gateContext(String(a.saleRef)) : null;
+          const { line: gateLine, summary: gateSummary } = describeCreateGate(blocks, beforeCtx, afterCtx);
+          await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_checkpoint", action, saleId: String(a.saleRef), outcome: "completed", resultSummary: `created ${(res as { id: string }).id}${gateSummary}` }).catch(() => {});
+          return out(`Created the checkpoint.${gateLine}`, { checkpointId: (res as { id: string }).id, blocksExchange: blocks, exchangeGateLocked: afterCtx?.gateLocked ?? null, outstandingBlockingCheckpoints: afterCtx?.openBlockingCheckpoints ?? null });
         }
         if (action === "confirm") {
           if (!a.checkpointId || !a.party) return out("confirm needs checkpointId and party.");
@@ -209,9 +232,13 @@ export function registerCanonicalCheckpointTools(server: McpServer, scope: Acces
               await createNotification({ userId: uid, type: "checkpoint_confirmed", transactionId: res.pendingClientNotify.transactionId, payload: { contactName: res.pendingClientNotify.contactName, checkpointLabel: res.pendingClientNotify.label } }).catch(() => {});
             }
           }
-          await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_checkpoint", action, saleId: cp.transactionId, outcome: "completed", resultSummary: `${res.changed ? "confirmed" : "already confirmed"}${res.gateOpened ? " -> exchange gate opened" : res.nowComplete && res.blocksExchange ? " (complete; gate left shut by another blocker)" : ""}` }).catch(() => {});
+          // When this completed the checkpoint but the gate did NOT open, read the canonical context
+          // to say WHY it stays locked: another blocking checkpoint, or milestone prerequisites.
+          const stuckCtx = res.nowComplete && res.blocksExchange && !res.gateOpened ? await gateContext(cp.transactionId) : null;
+          const { line: gateMsg, summary: gateSummary } = describeConfirmGate(res.nowComplete, res.blocksExchange, res.gateOpened, stuckCtx);
+          await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_checkpoint", action, saleId: cp.transactionId, outcome: "completed", resultSummary: `${res.changed ? "confirmed" : "already confirmed"}${gateSummary}` }).catch(() => {});
           if (!res.changed) return out("That party had already confirmed this checkpoint - nothing changed.", { changed: false });
-          return out(`Confirmed ${party} on "${cp.label}".${res.nowComplete ? " The checkpoint is now complete." : ""}${res.gateOpened ? " The exchange gate was opened (no other blocker remained)." : res.nowComplete && res.blocksExchange ? " The exchange gate stays shut - another blocker remains." : ""}`, { changed: true, nowComplete: res.nowComplete, gateOpened: res.gateOpened });
+          return out(`Confirmed ${party} on "${cp.label}".${res.nowComplete ? " The checkpoint is now complete." : ""}${gateMsg}`, { changed: true, nowComplete: res.nowComplete, gateOpened: res.gateOpened, exchangeGateLocked: res.gateOpened ? false : stuckCtx ? stuckCtx.gateLocked : null, outstandingBlockingCheckpoints: stuckCtx?.openBlockingCheckpoints ?? null });
         }
         if (action === "archive") {
           if (!a.checkpointId) return out("archive needs a checkpointId.");
@@ -219,12 +246,15 @@ export function registerCanonicalCheckpointTools(server: McpServer, scope: Acces
           if (!cp) return out("No open checkpoint found for that checkpointId within your permitted scope.");
           const payloadHash = hashPayload({ checkpointId: cp.id });
           const binding = { action: "checkpoint_archive", agencyId, saleId: cp.transactionId, payloadHash, stateVersion: cpStateVersion(cp) };
+          const beforeCtx = cp.blocksExchange ? await gateContext(cp.transactionId) : null;
           const res = await consumeAndExecute(mcp, scope, actor.userId, { ref: approvalRef, expected: binding, idempotencyKey: `cp:archive:${approvalRef}`, executingGrantId: actor.grantId }, async (tx) => {
             const r = await svc.archiveCheckpoint(cp.id, tx);
             return { result: r, summary: `archived ${cp.id}` };
           }) as Awaited<ReturnType<typeof svc.archiveCheckpoint>>;
-          await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_checkpoint", action, saleId: cp.transactionId, outcome: "completed", resultSummary: `archived${res.blocksExchange ? " (blocking -> gate may have unblocked)" : ""}` }).catch(() => {});
-          return out(`Archived "${cp.label}".${res.blocksExchange ? " It was a blocking checkpoint, so the exchange gate may have unblocked (if it was the last blocker)." : ""}`, { archived: res.archived });
+          const afterCtx = res.blocksExchange ? await gateContext(cp.transactionId) : null;
+          const { line: gateLine, summary: gateSummary } = describeArchiveGate(res.blocksExchange, beforeCtx, afterCtx);
+          await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "manage_checkpoint", action, saleId: cp.transactionId, outcome: "completed", resultSummary: `archived${gateSummary}` }).catch(() => {});
+          return out(`Archived "${cp.label}".${res.blocksExchange ? " Removed its blocking-checkpoint restriction." : ""}${gateLine}`, { archived: res.archived, blocksExchange: res.blocksExchange, exchangeGateLocked: afterCtx?.gateLocked ?? null, outstandingBlockingCheckpoints: afterCtx?.openBlockingCheckpoints ?? null });
         }
         // nudge — approval claimed on the restricted role; the push runs POST-COMMIT (external),
         // honouring the staging intercept. Never inside a DB tx.

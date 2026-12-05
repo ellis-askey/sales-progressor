@@ -1134,6 +1134,26 @@ async function main(): Promise<void> {
       const histSends = (enq3?.history ?? []).filter((h) => h.source === "chase_send");
       check("defect 3 enquiry history: the chase SENDS appear in history (persisted as OutboundMessage; previously not retrieved)", histSends.length === 2, `chase_send rows=${histSends.length}`);
       check("defect 3 enquiry history: the held chase is marked delivery 'held' (never sent), the sent one 'sent'", histSends.some((h) => h.delivery === "held") && histSends.some((h) => h.delivery === "sent"));
+
+      // ── Closure item 3 — closing an enquiry tracker PRESERVES existing chase + movement history ──
+      // Native Acceptance Rise had no enquiry history before PM20 closed its tracker; this proves the
+      // CLOSE operation (the exact canonical updateMany syncEnquiryTracker runs on PM20/VM21) does not
+      // drop pre-existing movements OR chase sends, and the per-sale read still returns the full history.
+      const trk = await adminPrisma.enquiryTracker.findFirst({ where: { transactionId: FIC.saleA2 }, select: { id: true } });
+      await adminPrisma.enquiryMovement.create({ data: { trackerId: trk!.id, note: "Replies received, under review", kind: "replies_received", source: "solicitor_reply", status: "accepted" } });
+      await adminPrisma.enquiryMovement.create({ data: { trackerId: trk!.id, note: "Chased the seller's solicitor by phone", kind: "chased", source: "progressor", status: "accepted" } });
+      type HistOut = { open?: boolean; history?: Array<{ source: string; kind: string }> } | null;
+      const beforeClose = (await canonicalEnquiries(mcp, scopeAgencyA, { saleRef: FIC.saleA2, nowMs: Date.now() })) as HistOut;
+      const beforeMovements = (beforeClose?.history ?? []).filter((h) => h.source !== "chase_send").length;
+      const beforeChases = (beforeClose?.history ?? []).filter((h) => h.source === "chase_send").length;
+      check("item3 pre-close: history has the 2 movements + 2 chase sends", beforeMovements === 2 && beforeChases === 2, `movements=${beforeMovements} chases=${beforeChases}`);
+      // Close via the EXACT canonical close operation (updateMany closedAt) — what syncEnquiryTracker does.
+      await adminPrisma.enquiryTracker.updateMany({ where: { transactionId: FIC.saleA2, closedAt: null }, data: { closedAt: new Date() } });
+      const afterClose = (await canonicalEnquiries(mcp, scopeAgencyA, { saleRef: FIC.saleA2, nowMs: Date.now() })) as HistOut;
+      const afterMovements = (afterClose?.history ?? []).filter((h) => h.source !== "chase_send").length;
+      const afterChases = (afterClose?.history ?? []).filter((h) => h.source === "chase_send").length;
+      check("item3 CLOSE preserves history: same 2 movements + 2 chase sends still returned after the tracker is closed", afterClose?.open === false && afterMovements === 2 && afterChases === 2, `open=${afterClose?.open} movements=${afterMovements} chases=${afterChases}`);
+
       await adminPrisma.outboundMessage.deleteMany({ where: { transactionId: FIC.saleA2, isEnquiryChase: true } });
       await adminPrisma.enquiryTracker.deleteMany({ where: { transactionId: FIC.saleA2 } });
     } finally {

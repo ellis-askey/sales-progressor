@@ -18,6 +18,8 @@ import { canonicalAddNote, canonicalCreateTask, canonicalMilestonePreview, canon
 import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
 import { consumeAndExecute, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { loadEvidenceSource, insertMilestoneEvidenceInTx, attributionLine } from "@/lib/mcp/repo/canonical-correspondence-action";
+import { AUTO_COUNTERPART_OF } from "@/lib/services/exchange-completion-rules";
+import { milestoneCounterpartOutcome, enquiryLoopOutcome } from "@/lib/mcp/response-accuracy";
 
 type MRow = { code: string; status: string; title: string; side: string; prerequisites: string[] };
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
@@ -219,7 +221,9 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
         // instead of being rejected forever as a "duplicate" of the first confirmation. (obs: 22 Elm Grove.)
         const confirmationKey = `confirm:${saleId}:${code}:${String(a.approvalRef)}`;
         const CONFIRM_PAIRS: Record<string, string> = { VM19: "PM26", PM26: "VM19", VM20: "PM27", PM27: "VM20" };
-        const result = (await consumeAndExecute(mcp, scope, actor.userId, { ref: String(a.approvalRef), expected: binding, idempotencyKey: confirmationKey, executingGrantId: actor.grantId }, async (tx) => {
+        // We AWAIT the canonical execution for its effects; the counterpart + enquiry-loop outcomes
+        // reported below are derived from canonical before/after state (not this return value).
+        await consumeAndExecute(mcp, scope, actor.userId, { ref: String(a.approvalRef), expected: binding, idempotencyKey: confirmationKey, executingGrantId: actor.grantId }, async (tx) => {
           const def = await tx.milestoneDefinition.findFirst({ where: { code }, select: { id: true } });
           if (!def) throw new Error(`milestone ${code} not found`);
           // Pass the VALIDATED evidence key so the canonical milestone decision records basisKind='evidence'
@@ -248,7 +252,7 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
             });
           }
           return { result: core, summary: `confirmed ${core.code}${core.counterpartCompleted ? " + counterpart" : ""}` };
-        })) as { code: string; counterpartCompleted: boolean };
+        });
 
         // Normal execution path: run the queued effects IMMEDIATELY after commit
         // (privileged, confirmation-specific). Best-effort — any effect left pending or
@@ -275,11 +279,31 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
           const sale = await tx.$queryRaw<Array<{ a: string }>>`SELECT "propertyAddress" AS a FROM "PropertyTransaction" WHERE id = ${saleId}`;
           const reminder = await tx.reminderLog.findFirst({ where: { transactionId: saleId, reminderRule: { targetMilestoneCode: code } }, select: { status: true } });
           const chase = await tx.chaseTask.findFirst({ where: { transactionId: saleId, reminderLog: { reminderRule: { targetMilestoneCode: code } } }, orderBy: { updatedAt: "desc" }, select: { status: true, chaseCount: true } });
-          return { reminder, chase, address: sale[0]?.a ?? saleId };
-        }).catch(() => ({ reminder: null as { status: string } | null, chase: null as { status: string; chaseCount: number } | null, address: saleId }));
+          // Re-read the enquiry tracker so the summary reports the ACTUAL open/close outcome this
+          // confirm produced (PM14/VM10 open it, PM20/VM21 close it — via completeMilestone's
+          // syncEnquiryTracker), not merely the preview's projection.
+          const tracker = await tx.enquiryTracker.findFirst({ where: { transactionId: saleId }, select: { closedAt: true } });
+          return { reminder, chase, address: sale[0]?.a ?? saleId, tracker };
+        }).catch(() => ({ reminder: null as { status: string } | null, chase: null as { status: string; chaseCount: number } | null, address: saleId, tracker: null as { closedAt: Date | null } | null }));
+
+        // Counterpart outcome derived from CANONICAL before/after state, not confirmMilestoneCore's
+        // `counterpartCompleted` (which is set only for the exchange/completion bilateral pairs —
+        // PM14→VM10 and PM20→VM21 complete via completeMilestone's reflection, so that flag is false
+        // for them and the response wrongly read null). AUTO_COUNTERPART_OF is the same canonical
+        // auto-counterpart map the preview uses. We distinguish a NEWLY completed counterpart from one
+        // that was ALREADY complete before this confirm (idempotent re-confirm / out-of-order ticks).
+        const counterpartCode = AUTO_COUNTERPART_OF[code] ?? null;
+        const cpBefore = counterpartCode ? [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === counterpartCode)?.status : undefined;
+        const cpAfter = counterpartCode && after ? [...after.vendor, ...after.purchaser].find((m) => m.code === counterpartCode)?.status : undefined;
+        const { newlyCompleted: counterpartNewly, alreadyComplete: counterpartAlready } = milestoneCounterpartOutcome(cpBefore, cpAfter);
+        const enquiryLoop = enquiryLoopOutcome(code, rc.tracker?.closedAt ?? null, !!rc.tracker);
 
         const lines: string[] = [`Confirmed "${entry.title}" on ${rc.address}${eventDate ? ` dated ${eventDate}` : ""}.`];
-        if (result.counterpartCompleted) lines.push(`• Also completed "${nameOf(CONFIRM_PAIRS[code] ?? "")}" (the matching step on the other side).`);
+        if (counterpartCode && counterpartNewly) lines.push(`• Also completed its automatic counterpart "${nameOf(counterpartCode)}" (the matching step on the other side).`);
+        else if (counterpartCode && counterpartAlready) lines.push(`• Its automatic counterpart "${nameOf(counterpartCode)}" was already complete — no change.`);
+        // Enquiry reply-loop: report the ACTUAL tracker transition this confirm produced.
+        if (enquiryLoop === "opened") lines.push(`• Opened the enquiry reply-loop (the ball is with the seller's solicitor; the pre-loop "get enquiries raised" chase is closed).`);
+        else if (enquiryLoop === "closed") lines.push(`• Closed the enquiry reply-loop (no further enquiry chases; its reply clock / pack hold stop applying — movement history kept).`);
         if (rc.reminder?.status === "completed") lines.push(`• This step's reminder was marked complete${rc.chase?.status === "cancelled" ? ` and its active chase cancelled (${rc.chase.chaseCount} sent, history kept)` : ""}.`);
         else if (rc.chase?.status === "cancelled") lines.push(`• The active chase for this step was cancelled (${rc.chase.chaseCount} sent, history kept).`);
         if (newlyAvailable.length) lines.push(`• Now available: ${newlyAvailable.join(", ")}.`);
@@ -294,14 +318,20 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
         lines.push(`• The step now shows as complete on the client portal.`);
         if (evidence) lines.push(`• ${attributionLine(evidence)}`);
 
-        await recordPersistentAudit(mcp, { correlationId: auditCorrelationId, actorUserId: actor.userId, agencyId, tool: "confirm_milestone", action: "confirm_milestone", saleId, outcome: "completed", resultSummary: `confirmed ${code}${result.counterpartCompleted ? " + counterpart" : ""}${evidence ? ` evidenced by ${evidence.sender ?? "correspondence"}` : ""}` }).catch(() => {});
+        await recordPersistentAudit(mcp, { correlationId: auditCorrelationId, actorUserId: actor.userId, agencyId, tool: "confirm_milestone", action: "confirm_milestone", saleId, outcome: "completed", resultSummary: `confirmed ${code}${counterpartNewly ? ` + counterpart ${counterpartCode}` : ""}${enquiryLoop ? ` (enquiry loop ${enquiryLoop})` : ""}${evidence ? ` evidenced by ${evidence.sender ?? "correspondence"}` : ""}` }).catch(() => {});
         return out(lines.join("\n"), {
           executed: true,
           evidence: evidence ? { from: evidence.sender, subject: evidence.subject, receivedAt: evidence.receivedAt?.toISOString() ?? null } : null,
           milestone: entry.title,
           side: side === "vendor" ? "seller" : "buyer",
           eventDate: eventDate ?? null,
-          counterpartCompleted: result.counterpartCompleted ? nameOf(CONFIRM_PAIRS[code] ?? "") : null,
+          // The ACTUAL counterpart outcome from canonical state: name + whether THIS confirm
+          // completed it (newlyCompleted) or it was already complete (alreadyComplete). null when the
+          // step has no auto-counterpart.
+          counterpartCompleted: counterpartCode
+            ? { name: nameOf(counterpartCode), newlyCompleted: counterpartNewly, alreadyComplete: counterpartAlready && !counterpartNewly }
+            : null,
+          enquiryLoop,
           nowAvailable: newlyAvailable,
           reminderCompleted: rc.reminder?.status === "completed",
           chaseCancelled: rc.chase?.status === "cancelled" ? { count: rc.chase.chaseCount } : null,

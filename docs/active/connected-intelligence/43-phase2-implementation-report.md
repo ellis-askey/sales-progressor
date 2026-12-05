@@ -717,3 +717,105 @@ production; awaiting authorisation.**
 - **Retired + inert (never recreate):** PM15, PM16, PM17, PM18, PM19, VM11, VM12, VM13, VM14, VM15. Their
   `MilestoneDefinition` rows are left inert (weight 0, not prereqs, filtered everywhere, never created on
   new/relisted sales). Do not resurrect them or add them to DIRECT_PREREQUISITES / counterpart maps.
+
+---
+
+## Phase 2 CLOSURE (staging build `abe75d77`; `EnquiryRaiseChase` grant applied; local, unpushed)
+
+Native functional acceptance PASSED against staging `abe75d77` on every outstanding operation (persisted
+business outcome); no approvals remain pending. This closure exercise = final response-accuracy
+corrections + independent DB verification + targeted + ordinary-application regression. NOT a new audit or
+phase. **Corrections are local file-scoped commits; NOT yet pushed/deployed — Phase 2 is NOT formally
+closed until they are deployed + re-verified.**
+
+### 1. Response accuracy corrections (code)
+
+- **Milestone execution response (`confirm_milestone`).** `confirmMilestoneCore.counterpartCompleted` is
+  set ONLY for the exchange/completion bilateral pairs; PM14->VM10 and PM20->VM21 complete via
+  `completeMilestone`'s reflection, so the response read `counterpartCompleted: null`. Now derived from
+  CANONICAL before/after state via `AUTO_COUNTERPART_OF` (the map the preview uses): reports the actual
+  counterpart, **distinguishing newly-completed from already-complete**, and reports the enquiry tracker
+  **opening** (PM14/VM10) / **closing** (PM20/VM21) from the re-read tracker state. Milestone business
+  logic unchanged.
+- **Checkpoint execution responses (`manage_checkpoint` create/confirm/archive).** Now read a canonical
+  gate context (`VM18`/`PM25` states + `hasOpenBlockingCheckpoints`) before/after and report precisely:
+  whether the checkpoint-specific restriction was introduced/retained/removed, whether OVERALL exchange
+  readiness actually changed, and when still locked WHY (another blocking checkpoint vs milestone
+  prerequisites). Fixes: C2-confirm (last checkpoint cleared but gate held by prereqs), C3-create (no false
+  "re-locked" when already locked), C3-archive (no speculative "may have unblocked"). Reads canonical
+  state only; no parallel MCP gate rule. UI consumers ignore these fields, so no UI behaviour change.
+- Both derivations extracted to the pure, unit-tested `lib/mcp/response-accuracy.ts` so response wording
+  can never drift from the canonical outcome.
+
+### 2. Independent DB verification (read-only, staging `etidawkbqctarmsdjoxp`)
+
+- **Rise** (`cmx9kf72i0002u4pege08px69`): PM14+VM10 complete (07:09:20, same instant = counterpart),
+  PM20+VM21 complete (07:10:50), **PM21 available**; enquiry tracker opened 07:09:20 then closed 07:10:50;
+  **0 movements** (no enquiry activity on Rise); **NO `EnquiryRaiseChase` ever existed** (PM8 not completed
+  here) so nothing was closed (the PM14 close is a 0-row no-op) — reported accurately; decision history
+  present; **no external delivery** (0 `OutboundMessage`). Confirmed with/without-solicitor is not
+  applicable on Rise (no solicitor chase).
+- **Chase** (`cmx9khdxc002ou4peucfnkdlm`): `chaseCount` 2; two `isEnquiryChase` OutboundMessages — the
+  earlier one carries the **historical pre-fix `sentAt`** (left as-is, no migration), the NEW one is
+  `status:queued`, **`sentAt` NULL, `internetMessageId` NULL** (correctly held, no provider acceptance —
+  validates the defect-3 fix end to end); 2 `ChaseSend`; `SolicitorChaseState` hold to 2026-12-11; no
+  duplicates.
+- **Court** (`cmx9klcgp005pu4penhimsuqs`): C1 confirmed; C2 confirmed + nudged (`lastNudgedAt` 23:20:32);
+  C3 created then **archived** (07:12:34); **0 outstanding blocking checkpoints**; `VM18`/`PM25` **locked**
+  (milestone prerequisites outstanding); all 7 checkpoint approvals `executed`; no external delivery.
+- **Attribution observation (reported, not redesigned):** `PM14`/`PM20` decision rows carry the
+  `approvalRef`; their counterparts `VM10`/`VM21` do NOT — the counterpart completes via
+  `completeMilestone`'s reflection, which does not thread `decisionApprovalRef`. This is the existing audit
+  model: the counterpart is reliably attributable by same-actor + same-transaction + same-instant + the
+  `AUTO_COUNTERPART_OF` mapping to the primary that carries the approvalRef, but there is **no direct
+  approvalRef FK on the counterpart decision**. Minor attribution gap; no redesign.
+- **One lingering approval:** `9eaa7922-93b9-461d-aa61-3b56830fe0b9` (the ORIGINAL pre-fix PM14 approval
+  that 25P02'd) is `status:approved` but `executed_at` null, **expired** (`expires_at` 2026-12-04 23:24,
+  long past) and **stale** (`state_version available@0`; PM14 now complete) — inert, `consumeAndExecute`
+  would refuse it. The successful PM14/PM20 used fresh approvals (`6703ce98`, `4f203dea`). Nothing
+  executable is pending. Not executed.
+
+### 3. Targeted + ordinary-application regression
+
+- **Tracker-close preserves history** (closure item 3; Rise had none before closure): new harness check
+  seeds 2 movements + 2 chase sends, runs the exact canonical close (`updateMany closedAt`), and the
+  per-sale read STILL returns all 4 (open:false) — history preserved. PASS.
+- **Corrected responses vs canonical outcomes:** `__tests__/mcp/response-accuracy.test.ts` (18 tests)
+  covers milestone counterpart (newly/already/none), enquiry-loop (open/close/none), and the checkpoint
+  create/confirm/archive gate wording for BOTH gate-changes and gate-unchanged (held by another checkpoint
+  vs by milestone prerequisites). PASS.
+- **Ordinary (non-MCP) canonical behaviour:** `npm run mcp:confirm-jest` exercises the REAL canonical
+  services against a real DB on the ORDINARY baseline path (+ portal confirm, system-effects,
+  failure-handling, notify, task-mgmt) as well as the MCP path: **51/54 pass**. The 3 failures
+  (`comms-tools` prepare_email/send_email, `approval-web` confirm-page copy) are **PRE-EXISTING** —
+  reproduced identically with the closure changes reverted, in code paths this work never touched.
+- The shared-service changes are inert on the ordinary path by construction and this is now exercised, not
+  merely inspected: `completeMilestone`'s MCP error-surfacing is guarded by `skipSystemSideEffects` (false
+  on the app path); `maybeUnlockExchangeGate`'s new boolean return is ignored by every app caller;
+  `logEnquiryChaseComm`'s `sentAt`-null applies only to a held (`queued`) chase (the app always sends).
+
+### 4. Final verification
+
+`tsc` clean · `mcp:canonical-verify` 206 PASS / 0 FAIL (the two `FindingA` reminder checks are a
+time-of-day artifact and pass outside the small hours) · `mcp:corr-action-verify` + `mcp:persist-verify`
+ALL PASS · `mcp:confirm-jest` 51/54 (3 pre-existing) · full `jest` 1981 pass / 15 pre-existing failures
+(8 unchanged suites: title-case, handover-readiness, exchange-day, command consolidation x2, note-privacy,
+access-scope-coverage, create-for-client — all reproduce at baseline) + 18 new response-accuracy tests
+pass. No new regressions introduced by Phase 2 / closure.
+
+### 5. Accepted limitations / deferred observations
+
+- **HTTP + UI running-application regression (doc 41 §8.5) could NOT be safely exercised in this session**
+  and remains the native/manual phase-end gate: there is no safe local app+DB (local `.env` points at the
+  staging pooler), deployment is not authorised here, and the ordinary application's email/push is NOT
+  behind the MCP staging intercept, so driving UI write-flows against staging risks real sends + data
+  mutation. The integration suite above exercises the SAME canonical server logic the UI drives (minus the
+  HTTP/React layer) on a disposable DB; the UI-surface pass is deferred to a running candidate.
+- VM10/VM21 counterpart decisions have no direct `approvalRef` FK (see §2) — reported, not redesigned.
+- The first Chase enquiry-chase OutboundMessage keeps its historical pre-fix `sentAt` — deliberately NOT
+  migrated.
+- Approval `9eaa7922` is an inert expired/stale leftover (see §2) — left in place, not executed.
+
+**Remaining to formally close Phase 2:** deploy the closure corrections (one further consolidated staging
+deploy), re-run the native acceptance spot-checks on the corrected responses, and complete the UI-surface
+running-application regression on the running candidate.
