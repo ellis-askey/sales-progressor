@@ -15,7 +15,7 @@ import type { RegEntry } from "./registry";
 
 export type MenuItem = { label: string; icon?: ReactNode; danger?: boolean; onSelect?: () => void };
 
-function useDismiss(open: boolean, onClose: () => void, floatRef: RefObject<HTMLElement>, anchorRef?: RefObject<HTMLElement>, restoreFocus = true) {
+function useDismiss(open: boolean, onClose: () => void, floatRef: RefObject<HTMLElement | null>, anchorRef?: RefObject<HTMLElement | null>, restoreFocus = true) {
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: PointerEvent) => { const t = e.target as Node; if (floatRef.current?.contains(t) || anchorRef?.current?.contains(t)) return; onClose(); };

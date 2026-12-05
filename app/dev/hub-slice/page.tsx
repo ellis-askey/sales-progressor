@@ -46,7 +46,7 @@ function Portal({ children }: { children: ReactNode }) {
   useEffect(() => { setM(true); }, []);
   return m ? createPortal(<div className="lg-ds hs-portal" data-theme={theme}>{children}</div>, document.body) : null;
 }
-function useAnchored(open: boolean, anchorRef: RefObject<HTMLElement>, floatRef: RefObject<HTMLElement>, opts: { side?: "top" | "bottom"; align?: "start" | "center" | "end"; gap?: number }) {
+function useAnchored(open: boolean, anchorRef: RefObject<HTMLElement | null>, floatRef: RefObject<HTMLElement | null>, opts: { side?: "top" | "bottom"; align?: "start" | "center" | "end"; gap?: number }) {
   const { side = "bottom", align = "start", gap = 8 } = opts;
   const [pos, setPos] = useState({ top: -9999, left: -9999 });
   useLayoutEffect(() => {
@@ -260,7 +260,7 @@ function Avatar({ role, name }: { role: "staff" | "sol" | "buyer"; name: string 
 
 /* ── frosted portalled menu (spring enter) ────────────────────────────────── */
 type MItem = { label: string; run: () => void; icon?: ReactNode };
-function Menu({ open, anchorRef, onClose, items }: { open: boolean; anchorRef: RefObject<HTMLElement>; onClose: () => void; items: MItem[] }) {
+function Menu({ open, anchorRef, onClose, items }: { open: boolean; anchorRef: RefObject<HTMLElement | null>; onClose: () => void; items: MItem[] }) {
   const floatRef = useRef<HTMLDivElement>(null);
   const pos = useAnchored(open, anchorRef, floatRef, { side: "top", align: "end", gap: 8 });
   const v = useEnter(0.42, 0.3);

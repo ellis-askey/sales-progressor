@@ -22,7 +22,7 @@ import { Camera, CircleNotch } from "@phosphor-icons/react";
 const CLEAR_AFTER_MS = 640;
 
 export type PropertyPhotoController = {
-  inputRef: React.RefObject<HTMLInputElement>;
+  inputRef: React.RefObject<HTMLInputElement | null>;
   onFile: (e: React.ChangeEvent<HTMLInputElement>) => void;
   triggerUpload: () => void;
   remove: () => void;

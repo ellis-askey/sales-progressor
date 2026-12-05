@@ -137,7 +137,7 @@ export function Textarea({ error, className = "", ...rest }: TextareaHTMLAttribu
 }
 
 /* ── small inline popover used by Select + DatePicker (reuses lib overlay) ───── */
-function usePopover(anchorRef: RefObject<HTMLElement>) {
+function usePopover(anchorRef: RefObject<HTMLElement | null>) {
   const [open, setOpen] = useState(false);
   const floatRef = useRef<HTMLDivElement>(null);
   const pos = useAnchored(open, anchorRef, floatRef, { side: "bottom", align: "start", gap: 6 });

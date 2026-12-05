@@ -73,7 +73,7 @@ export function Portal({ children }: { children: ReactNode }) {
   useEffect(() => { setM(true); }, []);
   return m ? createPortal(<div className="lg-ds tl-portal" data-theme={theme}>{children}</div>, document.body) : null;
 }
-export function useAnchored(open: boolean, anchorRef: RefObject<HTMLElement>, floatRef: RefObject<HTMLElement>, opts: { side?: "top" | "bottom"; align?: "start" | "center" | "end"; gap?: number } = {}) {
+export function useAnchored(open: boolean, anchorRef: RefObject<HTMLElement | null>, floatRef: RefObject<HTMLElement | null>, opts: { side?: "top" | "bottom"; align?: "start" | "center" | "end"; gap?: number } = {}) {
   const { side = "bottom", align = "start", gap = 8 } = opts;
   const [pos, setPos] = useState({ top: -9999, left: -9999 });
   useLayoutEffect(() => {

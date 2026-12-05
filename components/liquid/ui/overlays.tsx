@@ -43,7 +43,7 @@ function trapTab(e: React.KeyboardEvent, container: HTMLElement | null) {
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 }
-function useEscClose(open: boolean, onClose: () => void, ref: RefObject<HTMLElement>, focusFirst = true) {
+function useEscClose(open: boolean, onClose: () => void, ref: RefObject<HTMLElement | null>, focusFirst = true) {
   useEffect(() => {
     if (!open) return;
     if (focusFirst) setTimeout(() => ref.current?.querySelector<HTMLElement>("button,input,textarea")?.focus(), 20);

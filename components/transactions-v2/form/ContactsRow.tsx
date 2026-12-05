@@ -21,7 +21,7 @@ type Props = {
   onVendorsChange: (v: ContactEntry[]) => void;
   onPurchasersChange: (v: ContactEntry[]) => void;
   onEdit: (field: string) => void;
-  scrollRef?: React.RefObject<HTMLDivElement>;
+  scrollRef?: React.RefObject<HTMLDivElement | null>;
 };
 
 const glassCardStyle: React.CSSProperties = { borderRadius: 16, padding: "18px" };

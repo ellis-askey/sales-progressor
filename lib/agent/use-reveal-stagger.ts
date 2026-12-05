@@ -35,7 +35,7 @@ export function useMergedRefs<T>(...refs: Array<Ref<T> | null | undefined>): Ref
 export function useRevealStagger<T extends HTMLElement = HTMLDivElement>(
   open: boolean,
   opts?: { step?: number; cap?: number },
-): RefObject<T> {
+): RefObject<T | null> {
   const ref = useRef<T>(null);
   const mounted = useRef(false);
   const step = opts?.step ?? 45;

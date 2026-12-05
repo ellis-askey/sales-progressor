@@ -53,7 +53,7 @@ function Portal({ children }: { children: ReactNode }) {
   return m ? createPortal(<div className="lg-ds v3-portal" data-theme={theme}>{children}</div>, document.body) : null;
 }
 
-function useAnchored(open: boolean, anchorRef: RefObject<HTMLElement>, floatRef: RefObject<HTMLElement>, opts: { side?: "top" | "bottom"; align?: "start" | "center" | "end"; gap?: number }) {
+function useAnchored(open: boolean, anchorRef: RefObject<HTMLElement | null>, floatRef: RefObject<HTMLElement | null>, opts: { side?: "top" | "bottom"; align?: "start" | "center" | "end"; gap?: number }) {
   const { side = "bottom", align = "start", gap = 8 } = opts;
   const [pos, setPos] = useState<{ top: number; left: number }>({ top: -9999, left: -9999 });
   useLayoutEffect(() => {
@@ -79,7 +79,7 @@ function useAnchored(open: boolean, anchorRef: RefObject<HTMLElement>, floatRef:
 }
 
 /* interactive portalled popover (click-open): outside-pointerdown + Esc close */
-function Pop({ open, anchorRef, onClose, align = "start", side = "bottom", width, children }: { open: boolean; anchorRef: RefObject<HTMLElement>; onClose: () => void; align?: "start" | "center" | "end"; side?: "top" | "bottom"; width?: number; children: ReactNode }) {
+function Pop({ open, anchorRef, onClose, align = "start", side = "bottom", width, children }: { open: boolean; anchorRef: RefObject<HTMLElement | null>; onClose: () => void; align?: "start" | "center" | "end"; side?: "top" | "bottom"; width?: number; children: ReactNode }) {
   const floatRef = useRef<HTMLDivElement>(null);
   const pos = useAnchored(open, anchorRef, floatRef, { side, align, gap: 8 });
   useEffect(() => {
@@ -105,7 +105,7 @@ function Pop({ open, anchorRef, onClose, align = "start", side = "bottom", width
 }
 
 /* hover tooltip-style popover (non-interactive), portalled */
-function HoverPop({ open, anchorRef, children }: { open: boolean; anchorRef: RefObject<HTMLElement>; children: ReactNode }) {
+function HoverPop({ open, anchorRef, children }: { open: boolean; anchorRef: RefObject<HTMLElement | null>; children: ReactNode }) {
   const floatRef = useRef<HTMLDivElement>(null);
   const pos = useAnchored(open, anchorRef, floatRef, { side: "top", align: "center", gap: 8 });
   if (!open) return null;
@@ -119,7 +119,7 @@ function HoverPop({ open, anchorRef, children }: { open: boolean; anchorRef: Ref
 }
 
 /* portalled glass menu (click-open), keyboard + outside close */
-function Menu({ open, anchorRef, onClose, items, onPick }: { open: boolean; anchorRef: RefObject<HTMLElement>; onClose: () => void; items: WorkAction[]; onPick: (a: WorkAction) => void }) {
+function Menu({ open, anchorRef, onClose, items, onPick }: { open: boolean; anchorRef: RefObject<HTMLElement | null>; onClose: () => void; items: WorkAction[]; onPick: (a: WorkAction) => void }) {
   const floatRef = useRef<HTMLDivElement>(null);
   const pos = useAnchored(open, anchorRef, floatRef, { side: "bottom", align: "end", gap: 6 });
   useEffect(() => {

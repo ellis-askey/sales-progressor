@@ -49,7 +49,7 @@ function getServerSnapshot(): PeopleOpenForm | null { return null; }
 // open state; this only decides the moment.
 export function usePeopleOpenIntent(
   form: PeopleOpenForm,
-  ref: RefObject<HTMLElement>,
+  ref: RefObject<HTMLElement | null>,
   open: () => void,
   delay = 450,
 ) {

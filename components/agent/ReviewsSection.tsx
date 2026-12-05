@@ -511,7 +511,7 @@ function AddressLink({ href, address }: { href: string; address: string }) {
 function PortalMenu({
   anchorRef, open, onClose, children, width = 236,
 }: {
-  anchorRef: React.RefObject<HTMLElement>;
+  anchorRef: React.RefObject<HTMLElement | null>;
   open: boolean;
   onClose: () => void;
   children: React.ReactNode;

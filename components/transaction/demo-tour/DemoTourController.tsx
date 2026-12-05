@@ -392,7 +392,7 @@ function SpotlightOverlay({
   total: number;
   isMobile: boolean;
   reducedMotion: boolean;
-  cardRef: React.RefObject<HTMLDivElement>;
+  cardRef: React.RefObject<HTMLDivElement | null>;
   onAdvance: () => void;
   onSkip: () => void;
 }) {

@@ -60,7 +60,7 @@ export function Segmented<T extends string>({ value, onChange, options, size = "
   return <TravellingSelection variant="segmented" size={size} ariaLabel={ariaLabel} value={value} onChange={onChange} items={options.map((o) => ({ value: o.value, label: o.label }))} />;
 }
 
-function usePopover(anchorRef: RefObject<HTMLElement>) {
+function usePopover(anchorRef: RefObject<HTMLElement | null>) {
   const [open, setOpen] = useState(false);
   const floatRef = useRef<HTMLDivElement>(null);
   const pos = useAnchored(open, anchorRef, floatRef, { side: "bottom", align: "start", gap: 6 });
