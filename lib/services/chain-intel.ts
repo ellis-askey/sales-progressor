@@ -20,6 +20,7 @@ type TxClient = Prisma.TransactionClient;
 import { scopeOwnershipWhere, scopeTransactionWhere } from "@/lib/security/access-scope";
 import { titleCaseKeepAcronyms, normalizePhone } from "@/lib/utils";
 import { canEditNodeIntel, viewerProgressesChainFromTxs, noteSideKey, agencySideKey, type IntelViewer, type ChainNodeOwnership, type ChainNodeIntelInput } from "@/lib/chain/intel";
+import { isInternalStaff, agencyManagesChain } from "@/lib/chain/permissions";
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS, checkInConfirmationLine, checkInCorrectionLine, checkInRetentionLine, checkInUnconfirmationLine, checkInReadyConfirmationLine, checkInRevertReadyLine } from "@/lib/chain/check-in-steps";
 import { logActivity } from "@/lib/services/activity";
 import { decisionsActive, decideEvidenceTransition, insertDecision, positionKeyOf, readChainDecisionHistory, type EvidenceTransition, type DecisionHistoryRow } from "@/lib/mcp/repo/evidence-decisions";
@@ -167,6 +168,52 @@ export async function requireActorStubManage(actor: ChainActor, linkId: string, 
   }
   if (!canEditNodeIntel(viewerOf(actor), ownership, ctx)) throw new Error("You don't have permission to manage this chain placeholder.");
   return link;
+}
+
+// Actor-built equivalent of the links-route `canManageChain` + `externalMemberChainAccess`
+// (app/api/chains/[id]/links/route.ts): the agency-aware "can work this chain" gate used for
+// add / create-on / self-link / insert / move. Internal staff always; a customer-agency actor
+// whose agency owns or created a link in the chain; a business actor that runs a claimed sale in
+// the chain. Built ENTIRELY from the authenticated actor (never from tool args). Returns false for
+// an empty/unknown chain. THROW at the call site with a human reason when false.
+export async function canActorManageChain(actor: ChainActor, chainId: string, db: TxClient = prisma): Promise<boolean> {
+  if (isInternalStaff(actor.role)) return true;
+  const links = await db.chainLink.findMany({
+    where: { chainId },
+    select: { createdBy: { select: { agencyId: true } }, transaction: { select: { agencyId: true, progressionBusinessId: true } } },
+  });
+  if (!links.length) return false;
+  // Business actor: participates when any claimed node runs under its business.
+  if (actor.scope.kind === "business" && actor.businessId) {
+    return links.some((l) => l.transaction?.progressionBusinessId === actor.businessId);
+  }
+  // Agency actor: the agency owns or created a link.
+  return agencyManagesChain(
+    links.map((l) => ({ txAgencyId: l.transaction?.agencyId ?? null, createdByAgencyId: l.createdBy?.agencyId ?? null })),
+    actor.agencyId ?? undefined,
+  );
+}
+
+/**
+ * Does this chain contain a CLAIMED node owned by a DIFFERENT party than the actor — i.e. is the
+ * structure SHARED (another participating business can see/relies on it)? Drives the dynamic
+ * class-D-vs-C split (plan §2.6/§4): a structural change touching shared/claimed structure is
+ * class C (approval), a change within a wholly-unclaimed (or actor-only-claimed) structure is
+ * class D. Fail-safe: ambiguous ownership counts as foreign (→ class C, MORE human oversight).
+ */
+export async function chainHasForeignClaimedNode(actor: ChainActor, chainId: string, db: TxClient = prisma): Promise<boolean> {
+  const links = await db.chainLink.findMany({
+    where: { chainId, transactionId: { not: null } },
+    select: { transaction: { select: { agencyId: true, progressionBusinessId: true } } },
+  });
+  if (!links.length) return false; // wholly unclaimed → never shared
+  return links.some((l) => {
+    const t = l.transaction;
+    if (!t) return true; // claimed but unreadable ownership → treat as foreign (fail-safe)
+    if (actor.scope.kind === "business") return t.progressionBusinessId !== actor.businessId;
+    if (actor.agencyId) return t.agencyId !== actor.agencyId;
+    return true; // internal/platform actor: any claimed node is another party's → shared (fail-safe)
+  });
 }
 
 // Read-back (doc 31 v2): the full append-only decision history for a set of chain nodes, scoped to the

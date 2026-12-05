@@ -85,16 +85,29 @@ export async function renderPortalInviteByToken(token: string, origin: string, d
 
 /**
  * Record the portal-invite OutboundMessage on the file — the "Portal invite" marker the
- * link-sent signal reads (status 'sent'), or a truthful 'failed' row. Shared by the UI send
- * path and the MCP bridge (which writes it inside the approval-consume transaction). The
- * hidden subject "Portal invite" is load-bearing; don't change it without the signal.
+ * link-sent signal reads. Three truthful states, so read-back never misrepresents delivery:
+ *   - "sent"   — the email was handed to the mail system (sentAt stamped); accepted, not yet
+ *                confirmed delivered. The real UI/MCP-live send records this.
+ *   - "held"   — the invitation was RECORDED + the credential is live, but delivery was
+ *                INTERCEPTED (staging / non-production MCP). Status 'queued', NO sentAt, so the
+ *                canonical delivery reader (deliveryOf in canonical-detail.ts) reports it as
+ *                HELD, never "sent"/"accepted"/"delivered", and getLastContactedByContact
+ *                (which counts only sent/delivered/opened/clicked) does NOT read it as contacted.
+ *   - "failed" — the send threw (surfaced as "Couldn't send").
+ * Shared by the UI send path and the MCP bridge (which writes it inside the approval-consume
+ * transaction). The hidden subject "Portal invite" is load-bearing; don't change it.
  */
 export async function recordPortalInviteOutbound(
   db: Db,
   r: RenderedPortalInvite,
-  opts: { status: "sent" | "failed"; actingUserId: string | null; actingUserRole: string | null },
+  opts: { status: "sent" | "held" | "failed"; actingUserId: string | null; actingUserRole: string | null },
 ): Promise<void> {
   const { contact } = r;
+  const dbStatus = opts.status === "held" ? "queued" : opts.status; // 'queued' + no sentAt => reads HELD
+  const content =
+    opts.status === "sent" ? `Portal invitation sent to ${r.firstName} (${contact.email}).`
+    : opts.status === "held" ? `Portal invitation to ${r.firstName} (${contact.email}) recorded; delivery held on this environment (not sent).`
+    : `Portal invitation to ${r.firstName} (${contact.email}) could not be sent.`;
   await db.outboundMessage.create({
     data: {
       transactionId: contact.transaction.id,
@@ -103,16 +116,17 @@ export async function recordPortalInviteOutbound(
       channel: "email",
       method: "email",
       purpose: "notification",
-      status: opts.status,
+      status: dbStatus,
       isAutomated: false,
       subject: "Portal invite",
-      content: opts.status === "sent"
-        ? `Portal invitation sent to ${r.firstName} (${contact.email}).`
-        : `Portal invitation to ${r.firstName} (${contact.email}) could not be sent.`,
+      content,
       contactIds: [contact.id],
       recipientName: contact.name,
       recipientEmail: contact.email,
-      ...(opts.status === "sent" ? { sentEmailHtml: r.html, sentAt: new Date() } : {}),
+      // Keep the rendered HTML on the record for held + sent (the content IS known); only a
+      // genuine send stamps sentAt (the "accepted by the mail system" signal).
+      ...(opts.status !== "failed" ? { sentEmailHtml: r.html } : {}),
+      ...(opts.status === "sent" ? { sentAt: new Date() } : {}),
       sentFromEmail: r.fromAddr,
       createdById: opts.actingUserId,
       createdByRole: opts.actingUserRole,

@@ -25,8 +25,9 @@ import type { PrismaClient } from "@prisma/client";
 import { scopeOwnershipWhere, type AccessScope } from "@/lib/security/access-scope";
 import { consumeApprovalOnTx, type ApprovalBinding } from "@/lib/mcp/actions/persistence";
 import { renderPortalInviteByToken, recordPortalInviteOutbound, sendPortalInviteByToken } from "@/lib/services/portal-invite";
-import { requireActorStubManage, type ChainActor } from "@/lib/services/chain-intel";
+import { requireActorStubManage, canActorManageChain, type ChainActor } from "@/lib/services/chain-intel";
 import { markChainLinkInvited, loadChainLinkForInvite, dispatchChainInviteEmail } from "@/lib/chain/invite";
+import { removeChainLink, updateChainLinkStub, moveChainLinkAdjacent } from "@/lib/services/chains";
 
 export interface PortalInviteExecParams {
   ref: string;
@@ -67,11 +68,12 @@ export async function executePortalInviteWithApproval(params: PortalInviteExecPa
       tx,
       { ref: params.ref, expected: params.expected, idempotencyKey: params.idempotencyKey, actorUserId: params.actorUserId, executingGrantId: params.grantId },
       async (innerTx) => {
-        // INTERCEPT: record the issuance bookkeeping now so read-back works; delivery is held.
-        // LIVE: record nothing here — the canonical send path records its own OutboundMessage
-        // post-commit (no double record), with its truthful sent/failed status.
+        // INTERCEPT: record the issuance bookkeeping now so read-back works, as HELD (status
+        // 'queued', no sentAt) so the canonical delivery reader reports it HELD, never
+        // "sent"/"accepted"/"delivered". LIVE: record nothing here — the canonical send path
+        // records its own OutboundMessage post-commit (no double record) with sentAt stamped.
         if (!params.deliveryLive) {
-          await recordPortalInviteOutbound(innerTx, rendered, { status: "sent", actingUserId: params.actorUserId, actingUserRole: params.actorRole });
+          await recordPortalInviteOutbound(innerTx, rendered, { status: "held", actingUserId: params.actorUserId, actingUserRole: params.actorRole });
         }
       },
     ),
@@ -156,4 +158,85 @@ export async function executeChainInviteWithApproval(params: ChainInviteExecPara
     held = false;
   }
   return { ok: true, shareUrl: res.result.shareUrl, held };
+}
+
+// ── Chain STRUCTURE management (edit_stub / move / remove) ──
+// ChainLink is not granted to the restricted role, so this runs on the app client (the chain
+// bridge). The actor-built permission gate is re-applied INSIDE the write path (never trusting the
+// tool's earlier read). Dynamic class split (plan §2.6/§4): `remove` is always class C (it changes
+// shared/claimed structure other participants rely on); `edit_stub` is class C when the chain holds
+// a foreign claimed node, else class D; `move` is class D (the canonical service LOCKS it the moment
+// any other party has claimed, so it can never touch shared structure). Class C runs atomically
+// (approval consume + the structure write co-commit in ONE transaction); class D is approval-free
+// like the other internal chain writes. `db` is injected in tests (the embedded DB).
+
+export type ChainStructureAction = "edit_stub" | "move" | "remove";
+export interface ChainStructureStub {
+  stubPropertyAddress?: string;
+  stubAgencyName?: string;
+  stubAgentEmail?: string | null;
+  stubAgentName?: string | null;
+  stubAgentPhone?: string | null;
+  stubNotes?: string | null;
+}
+export interface ChainStructureExecParams {
+  actor: ChainActor;
+  nodeRef: string;
+  action: ChainStructureAction;
+  stub?: ChainStructureStub;
+  direction?: "up" | "down";
+  // Present for class-C actions (remove always; edit_stub when the structure is shared). Absent for
+  // class-D actions (move; edit_stub on a wholly-unclaimed / actor-only structure).
+  approval?: { ref: string; expected: ApprovalBinding; idempotencyKey: string; grantId?: string | null };
+}
+export type ChainStructureExecResult =
+  | { ok: true; note: string }
+  | { replay: true }
+  | { locked: true }
+  | { noNeighbour: true }
+  | { error: string };
+
+// The gate + the canonical write, re-gating from the actor INSIDE the given client/transaction.
+async function applyChainStructure(db: PrismaClient | import("@prisma/client").Prisma.TransactionClient, params: ChainStructureExecParams): Promise<ChainStructureExecResult> {
+  const { actor, nodeRef, action } = params;
+  if (action === "remove") {
+    const link = await requireActorStubManage(actor, nodeRef, db); // stub-only + permission, re-checked here
+    await removeChainLink(nodeRef, (link as { chainId: string }).chainId, db);
+    return { ok: true, note: "Removed the placeholder from the chain and repacked the positions." };
+  }
+  if (action === "edit_stub") {
+    await requireActorStubManage(actor, nodeRef, db);
+    await updateChainLinkStub(nodeRef, params.stub ?? {}, db);
+    return { ok: true, note: "Updated the placeholder's details." };
+  }
+  // move: agency-aware manage gate + the canonical locked-once-claimed rule.
+  const link = await db.chainLink.findUnique({ where: { id: nodeRef }, select: { chainId: true } });
+  if (!link) throw new Error("That chain node was not found.");
+  if (!(await canActorManageChain(actor, link.chainId, db))) throw new Error("You don't have permission to reorder this chain.");
+  // move opens its own swap $transaction, so it needs a full client (class-D path always passes one).
+  const r = await moveChainLinkAdjacent(link.chainId, nodeRef, params.direction ?? "up", actor.userId, db as PrismaClient);
+  if (!r.ok) {
+    if (r.reason === "locked") return { locked: true };
+    if (r.reason === "no_neighbour") return { noNeighbour: true };
+    throw new Error("That chain node was not found.");
+  }
+  return { ok: true, note: `Moved the placeholder one step ${params.direction === "down" ? "down" : "up"} the chain.` };
+}
+
+export async function executeChainStructureChange(params: ChainStructureExecParams, db: PrismaClient = prisma): Promise<ChainStructureExecResult> {
+  if (params.approval) {
+    // Class C: atomic — the approval consume + the structure write co-commit in ONE transaction, so a
+    // write failure rolls the approval back (retryable) and a replay never re-applies.
+    const res = await db.$transaction((tx) =>
+      consumeApprovalOnTx(
+        tx,
+        { ref: params.approval!.ref, expected: params.approval!.expected, idempotencyKey: params.approval!.idempotencyKey, actorUserId: params.actor.userId, executingGrantId: params.approval!.grantId },
+        (t) => applyChainStructure(t, params),
+      ),
+    );
+    if ("replay" in res) return { replay: true };
+    return res.result;
+  }
+  // Class D: approval-free internal write (like the other chain writes), gate applied in applyChainStructure.
+  return applyChainStructure(db, params);
 }

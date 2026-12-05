@@ -13,7 +13,7 @@ import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { mcpChainCheckins, mcpChainAssessment, mcpChainActor, saleInScope } from "@/lib/mcp/repo/canonical-chain-intel";
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS } from "@/lib/chain/check-in-steps";
 import { recordPersistentAudit, createPersistentApproval, consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
-import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc, resolveChainNodeEditScope, resolveChainConflictSvc, resolveChainRetainSvc, requireActorStubManage } from "@/lib/services/chain-intel";
+import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc, resolveChainNodeEditScope, resolveChainConflictSvc, resolveChainRetainSvc, requireActorStubManage, canActorManageChain } from "@/lib/services/chain-intel";
 import { freshChainInviteToken } from "@/lib/chain/invite";
 import { loadEvidenceSource, recordChainEvidenceAtomic, attributionLine, evidenceSourceName, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
 
@@ -627,6 +627,123 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
             : `Sent the chain invite and recorded it on the placeholder. This is acceptance, not confirmed delivery.`,
           payload: { recorded: true, delivery: res.held ? "intercepted_held" : "queued", delivered: false, sentExternally: !res.held },
         };
+      }),
+  );
+
+  // ── Phase 3 Batch 3C: chain STRUCTURE management (edit_stub / move / remove) ──
+  // Dynamic class split determined SERVER-SIDE from actual chain state (plan §2.6/§4):
+  //   • remove  -> always class C (removing a node changes shared/claimed structure others rely on)
+  //   • edit_stub -> class C when the chain holds a foreign claimed node, else class D
+  //   • move    -> class D (the canonical service LOCKS it the moment any other party claims, so it
+  //                can never touch shared structure; a shared/claimed chain returns "locked")
+  // Human approval never overrides a canonical restriction: the gate (requireActorStubManage for
+  // edit_stub/remove, canActorManageChain for move) is re-checked at preview AND inside the execute
+  // transaction. Permissions, claim state and consequences are revalidated at execute (the approval's
+  // stateVersion binds the shared flag + the node's claim/invite state, so a change makes it stale).
+  // Private chain intel is untouched: these ops only move/remove/edit the actor's own placeholders;
+  // side-key-walled intel (C1-C3) is never read or written here.
+  //
+  // Adding nodes (add_above/below/branch/insert), standalone chain create, and self-link/merge are a
+  // bounded Phase-3 follow-up (doc 46): their canonical fns need transaction-injection (incl. the
+  // large getChainV2 read-back and the selfLinkOwnSale merge) to keep a class-C approval atomic.
+  const structureAction = z.enum(["edit_stub", "move", "remove"]);
+  const stubShape = {
+    stubPropertyAddress: z.string().optional(),
+    stubAgencyName: z.string().optional(),
+    stubAgentEmail: z.string().nullable().optional(),
+    stubAgentName: z.string().nullable().optional(),
+    stubAgentPhone: z.string().nullable().optional(),
+    stubNotes: z.string().nullable().optional(),
+  };
+  // Load the node's chain + claim/invite state (app client) for class determination + stateVersion.
+  async function loadStructureNode(nodeRefVal: string): Promise<{ chainId: string; transactionId: string | null; inviteStatus: string | null } | null> {
+    const l = await prisma.chainLink.findUnique({ where: { id: nodeRefVal }, select: { chainId: true, transactionId: true, inviteStatus: true } });
+    return l ? { chainId: l.chainId, transactionId: l.transactionId, inviteStatus: l.inviteStatus } : null;
+  }
+  // Is this a class-C change given the action + live chain state? remove: always; edit_stub: when shared.
+  async function structureIsClassC(act: NonNullable<Awaited<ReturnType<typeof chainActor>>>, action: "edit_stub" | "move" | "remove", chainId: string): Promise<boolean> {
+    if (action === "remove") return true;
+    if (action === "move") return false; // locked when shared → never class C
+    const { chainHasForeignClaimedNode } = await import("@/lib/services/chain-intel");
+    return chainHasForeignClaimedNode(act, chainId, prisma);
+  }
+  const structureStateVersion = (shared: boolean, node: { transactionId: string | null; inviteStatus: string | null }): string =>
+    `${shared ? "shared" : "private"}:${node.transactionId ?? "stub"}:${node.inviteStatus ?? ""}`;
+  const structurePayloadHash = (action: string, nodeRefVal: string, stub: unknown, direction: unknown): string =>
+    hashPayload({ action, nodeRef: nodeRefVal, stub: stub ?? null, direction: direction ?? null });
+
+  server.registerTool(
+    "preview_manage_chain_structure",
+    {
+      title: "Preview a class-C chain-structure change + mint an approval",
+      description:
+        "Preview a chain-structure change that AFFECTS SHARED/CLAIMED structure and mint a bound approval the user must confirm. Use this for action:remove (always), and for action:edit_stub when the chain contains a claimed sale owned by another party. For a change to a wholly-unclaimed structure (your own placeholders only), or action:move, NO approval is needed — call manage_chain_structure directly. Give the nodeRef (from get_chain_checkins/get_chain_workspace). Nothing changes here. Refused if you can't manage that node.",
+      inputSchema: { ...saleRef, ...nodeRef, action: structureAction, direction: z.enum(["up", "down"]).optional(), ...stubShape },
+    },
+    async (a) => {
+      if (!(await saleInScope(mcp, scope, String(a.saleRef)))) return out(`No sale found for "${a.saleRef}" within your permitted scope. No approval issued.`);
+      const act = await chainActor();
+      if (!act) return out("Could not resolve your identity. No approval issued.");
+      const action = String(a.action) as "edit_stub" | "move" | "remove";
+      const nodeRefVal = String(a.nodeRef);
+      const node = await loadStructureNode(nodeRefVal);
+      if (!node) return out("That chain node was not found. No approval issued.");
+      // Re-check the manage gate NOW (approval never granted for a node the actor can't manage).
+      try {
+        if (action === "move") { if (!(await canActorManageChain(act, node.chainId, prisma))) throw new Error("You don't have permission to reorder this chain."); }
+        else { await requireActorStubManage(act, nodeRefVal, prisma); }
+      } catch (e) { return out(`${(e as Error).message} No approval issued.`); }
+      const shared = await structureIsClassC(act, action, node.chainId);
+      if (!shared) return out(`This change doesn't affect shared/claimed structure (${action === "move" ? "reordering is only possible while the whole chain is your own unclaimed work" : "no other party has a claimed sale in this chain"}), so no approval is needed. Call manage_chain_structure directly with the same arguments.`);
+      const stub = action === "edit_stub" ? { stubPropertyAddress: a.stubPropertyAddress, stubAgencyName: a.stubAgencyName, stubAgentEmail: a.stubAgentEmail, stubAgentName: a.stubAgentName, stubAgentPhone: a.stubAgentPhone, stubNotes: a.stubNotes } : undefined;
+      const consequence = action === "remove"
+        ? "Removes this placeholder from a chain that includes another party's claimed sale, and repacks the positions. Other participants' view of the chain changes."
+        : "Edits this placeholder's details in a chain that includes another party's claimed sale. Other participants see the updated placeholder.";
+      const payloadHash = structurePayloadHash(action, nodeRefVal, stub, a.direction);
+      const display = { kind: "generic" as const, heading: action === "remove" ? "Remove a chain placeholder" : "Edit a chain placeholder", rows: [{ label: "Action", value: action }, { label: "Node", value: nodeRefVal }], body: consequence, bodyLabel: "Consequence" };
+      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, { action: "manage_chain_structure", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: structureStateVersion(shared, node) }, display, undefined, actor.grantId);
+      const url = approvalUrl(ref);
+      return out(`${consequence} Nothing is changed yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call manage_chain_structure with the same arguments and this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true });
+    },
+  );
+
+  server.registerTool(
+    "manage_chain_structure",
+    {
+      title: "Edit, reorder or remove a chain placeholder",
+      description:
+        "Manage an existing chain placeholder: action:edit_stub (change its address/agency/agent details), action:move (reorder it one step up/down — only while the whole chain is your own unclaimed work), or action:remove (take it out). Give the nodeRef from get_chain_checkins/get_chain_workspace. A change to a wholly-unclaimed structure (and any move) runs immediately; a change that affects shared/claimed structure (remove always, or edit_stub when another party has a claimed sale in the chain) needs an approvalRef from preview_manage_chain_structure first. Only placeholders you may manage; a claimed sale is not a placeholder. Adding new nodes or linking your own sale is not yet available here (use the app).",
+      inputSchema: { ...saleRef, ...nodeRef, action: structureAction, direction: z.enum(["up", "down"]).optional(), ...stubShape, approvalRef: z.string().optional().describe("Required for a class-C change (remove, or edit_stub on a shared chain) — from preview_manage_chain_structure") },
+    },
+    async (a) =>
+      runWrite(String(a.saleRef), "manage_chain_structure", async () => {
+        const act = await chainActor();
+        if (!act) throw new Error("Could not resolve your identity.");
+        const action = String(a.action) as "edit_stub" | "move" | "remove";
+        const nodeRefVal = String(a.nodeRef);
+        const node = await loadStructureNode(nodeRefVal);
+        if (!node) throw new Error("That chain node was not found.");
+        const shared = await structureIsClassC(act, action, node.chainId);
+        const stub = action === "edit_stub" ? { stubPropertyAddress: a.stubPropertyAddress, stubAgencyName: a.stubAgencyName, stubAgentEmail: a.stubAgentEmail, stubAgentName: a.stubAgentName, stubAgentPhone: a.stubAgentPhone, stubNotes: a.stubNotes } : undefined;
+        const direction = a.direction ? (String(a.direction) as "up" | "down") : undefined;
+        const { executeChainStructureChange } = await import("@/lib/services/mcp-invite");
+
+        let res;
+        if (shared) {
+          // Class C: an approvalRef is mandatory; execute atomically with the bound approval.
+          if (!a.approvalRef) throw new Error("This change affects shared/claimed structure, so it needs approval. Call preview_manage_chain_structure first, then pass its approvalRef.");
+          const payloadHash = structurePayloadHash(action, nodeRefVal, stub, direction);
+          const binding = { action: "manage_chain_structure", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: structureStateVersion(shared, node) };
+          res = await executeChainStructureChange({ actor: act, nodeRef: nodeRefVal, action, stub, direction, approval: { ref: String(a.approvalRef), expected: binding, idempotencyKey: `chainstruct:${String(a.approvalRef)}`, grantId: actor.grantId } });
+        } else {
+          // Class D: approval-free internal write (the actor gate is applied inside the executor).
+          res = await executeChainStructureChange({ actor: act, nodeRef: nodeRefVal, action, stub, direction });
+        }
+        if ("error" in res) throw new Error(res.error);
+        if ("replay" in res) return { note: "That change was already applied — nothing changed.", payload: { duplicate: true } };
+        if ("locked" in res) return { note: "That chain can't be reordered: it's locked because another party has claimed their sale (reordering is only possible while the whole chain is your own unclaimed work).", payload: { locked: true } };
+        if ("noNeighbour" in res) return { note: "There's no adjacent placeholder to swap with in that direction.", payload: { noNeighbour: true } };
+        return { note: res.note, payload: { action, shared } };
       }),
   );
 }

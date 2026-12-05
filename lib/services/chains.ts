@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
 import { TransactionStatus, ServiceType } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { shiftPositionsUp, repackPositions } from "@/lib/chain/positions";
 import {
   calculatePhaseAwarePrediction,
@@ -2124,6 +2125,10 @@ export async function updateChainLinkStub(
     stubAgentPhone?: string | null;
     stubNotes?: string | null;
   },
+  // db-injectable so the MCP chain-structure bridge can run the stub edit inside its
+  // approval-consume transaction (and the embedded test DB). Default = app singleton; every
+  // existing caller passes nothing and is unchanged.
+  db: Prisma.TransactionClient | typeof prisma = prisma,
 ) {
   // Clearing the email voids any pending invite: an invite can only have gone to
   // an address that's now gone. Reset the invite state so the card falls back to
@@ -2136,11 +2141,11 @@ export async function updateChainLinkStub(
   // (founder-confirmed 2026-12-04, critique #16).
   const nextAddress = data.stubPropertyAddress?.trim();
   const prior = nextAddress
-    ? await prisma.chainLink.findUnique({ where: { id: linkId }, select: { stubPropertyAddress: true, stubSearchStatus: true, stubSearchBrief: true } })
+    ? await db.chainLink.findUnique({ where: { id: linkId }, select: { stubPropertyAddress: true, stubSearchStatus: true, stubSearchBrief: true } })
     : null;
   const isConversion = !!prior && !prior.stubPropertyAddress?.trim() && (!!prior.stubSearchStatus || !!prior.stubSearchBrief);
 
-  const link = await prisma.chainLink.update({
+  const link = await db.chainLink.update({
     where: { id: linkId },
     data: {
       stubPropertyAddress: data.stubPropertyAddress
@@ -2172,7 +2177,7 @@ export async function updateChainLinkStub(
     const selling = ["Not yet on market", "On the market", "Under offer", "Sold STC"].includes(prior!.stubSearchStatus ?? "");
     const brief = prior!.stubSearchBrief?.trim();
     const header = `Placeholder turned into a ${selling ? "sale" : "purchase"}.${brief ? " What they were after, transferred:" : ""}`;
-    await prisma.chainLinkEntry.create({
+    await db.chainLinkEntry.create({
       data: {
         chainLinkId: linkId,
         body: brief ? `${header}\n\n${brief}` : header,
@@ -2186,15 +2191,17 @@ export async function updateChainLinkStub(
   return link;
 }
 
-export async function removeChainLink(linkId: string, chainId: string): Promise<void> {
+export async function removeChainLink(linkId: string, chainId: string, db: Prisma.TransactionClient | typeof prisma = prisma): Promise<void> {
   // Repack only the branch the removed link belonged to (spine = ""), so removing
-  // a branch stub never renumbers the spine or another branch.
-  const link = await prisma.chainLink.findUnique({
+  // a branch stub never renumbers the spine or another branch. db-injectable so the MCP
+  // chain-structure bridge can run the remove inside its approval-consume transaction
+  // (and the embedded test DB); every existing caller passes nothing and is unchanged.
+  const link = await db.chainLink.findUnique({
     where: { id: linkId },
     select: { branchKey: true },
   });
-  await prisma.chainLink.delete({ where: { id: linkId } });
-  await repackPositions(chainId, link?.branchKey ?? "");
+  await db.chainLink.delete({ where: { id: linkId } });
+  await repackPositions(chainId, link?.branchKey ?? "", db);
 }
 
 /**
@@ -2210,8 +2217,11 @@ export async function moveChainLinkAdjacent(
   linkId: string,
   direction: "up" | "down",
   userId: string,
+  // db-injectable (full client — it opens its own swap $transaction) so the MCP chain-structure
+  // path can run it on the embedded test DB. Existing callers pass nothing and are unchanged.
+  db: PrismaClient = prisma,
 ): Promise<{ ok: true } | { ok: false; reason: "not_found" | "locked" | "no_neighbour" }> {
-  const links = await prisma.chainLink.findMany({
+  const links = await db.chainLink.findMany({
     where: { chainId },
     select: { id: true, position: true, branchKey: true, createdByUserId: true, claimedByUserId: true },
   });
@@ -2234,10 +2244,10 @@ export async function moveChainLinkAdjacent(
 
   // Swap via a temporary position (-1) so the (chainId, branchKey, position)
   // unique index is never transiently violated.
-  await prisma.$transaction([
-    prisma.chainLink.update({ where: { id: moving.id }, data: { position: -1 } }),
-    prisma.chainLink.update({ where: { id: neighbour.id }, data: { position: moving.position } }),
-    prisma.chainLink.update({ where: { id: moving.id }, data: { position: neighbour.position } }),
+  await db.$transaction([
+    db.chainLink.update({ where: { id: moving.id }, data: { position: -1 } }),
+    db.chainLink.update({ where: { id: neighbour.id }, data: { position: moving.position } }),
+    db.chainLink.update({ where: { id: moving.id }, data: { position: neighbour.position } }),
   ]);
   return { ok: true };
 }

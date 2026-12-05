@@ -3,9 +3,13 @@
 // Positions are 0-indexed, top of chain = 0.
 // All shift operations must be wrapped in a DB transaction by the caller.
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 type PositionedLink = { id: string; position: number };
+// Optional injected client (default: app singleton) so a caller can repack inside its own
+// transaction — e.g. the MCP chain-structure bridge's approval-consume tx, or the embedded test DB.
+type PositionsDb = Prisma.TransactionClient | typeof prisma;
 
 // Display convention: bottom of chain = #1, counting upward to the top.
 // DB position 0 (top of chain) displays as #N. DB position N-1 (bottom) displays as #1.
@@ -58,15 +62,15 @@ export async function shiftPositionsUp(
 // Repack positions in ONE branch after a deletion so they stay contiguous.
 // branchKey scopes it to a single ladder (default "" = the main spine).
 // (Optional — only needed if contiguity is relied on elsewhere.)
-export async function repackPositions(chainId: string, branchKey = ""): Promise<void> {
-  const links = await prisma.chainLink.findMany({
+export async function repackPositions(chainId: string, branchKey = "", db: PositionsDb = prisma): Promise<void> {
+  const links = await db.chainLink.findMany({
     where: { chainId, branchKey },
     orderBy: { position: "asc" },
   });
 
   for (let i = 0; i < links.length; i++) {
     if (links[i].position !== i) {
-      await prisma.chainLink.update({
+      await db.chainLink.update({
         where: { id: links[i].id },
         data: { position: i },
       });

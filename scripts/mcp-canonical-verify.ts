@@ -1410,8 +1410,14 @@ async function main(): Promise<void> {
       check("invite_to_portal: UNAPPROVED approval cannot execute (no invite recorded)", ppUnapproved && ppMsgBefore === 0);
       await approve(ppRef!);
       const ppExec = await executePortalInviteWithApproval(ppParams, ep);
-      const ppMsg = (await admin.query(`SELECT status FROM "OutboundMessage" WHERE "transactionId"=$1 AND subject='Portal invite'`, [FIC.saleA1])).rows as Array<{ status: string }>;
-      check("invite_to_portal: APPROVED execute RECORDS the invite (bookkeeping persists) + delivery HELD under interception", "ok" in ppExec && (ppExec as { held: boolean }).held === true && ppMsg.length === 1 && ppMsg[0].status === "sent");
+      const ppMsg = (await admin.query(`SELECT status, "sentAt" FROM "OutboundMessage" WHERE "transactionId"=$1 AND subject='Portal invite'`, [FIC.saleA1])).rows as Array<{ status: string; sentAt: Date | null }>;
+      check("invite_to_portal: APPROVED execute RECORDS the invite (bookkeeping persists) under interception", "ok" in ppExec && (ppExec as { held: boolean }).held === true && ppMsg.length === 1);
+      // Read-back honesty (founder clarification): a HELD invite must NOT misrepresent delivery.
+      // Stored as 'queued' with NO sentAt, so the canonical delivery reader reports it HELD, never 'sent'.
+      check("invite_to_portal: HELD invite stored as 'queued' + no sentAt (never 'sent' under interception)", ppMsg.length === 1 && ppMsg[0].status === "queued" && ppMsg[0].sentAt === null);
+      const ppAct = (await readerA.getActivity(FIC.saleA1, 50)) as { items: Array<{ subject?: string; delivery?: { state: string; verified: boolean } }> } | null;
+      const ppInviteItem = ppAct?.items.find((i) => i.subject === "Portal invite");
+      check("invite_to_portal: get_sale_activity reports the HELD invite delivery.state='held' (NOT sent/accepted/delivered)", !!ppInviteItem && ppInviteItem.delivery?.state === "held" && ppInviteItem.delivery?.verified === false, ppInviteItem ? `state=${ppInviteItem.delivery?.state}` : "item not found");
       const ppReplay = await executePortalInviteWithApproval(ppParams, ep);
       const ppMsg2 = (await admin.query(`SELECT count(*)::int n FROM "OutboundMessage" WHERE "transactionId"=$1 AND subject='Portal invite'`, [FIC.saleA1])).rows[0].n as number;
       check("invite_to_portal: replay of a consumed approval is a no-op (no second invite record)", "replay" in ppReplay && ppMsg2 === 1);
@@ -1470,6 +1476,74 @@ async function main(): Promise<void> {
       await admin.query(`DELETE FROM "McpApproval" WHERE action IN ('invite_to_portal','invite_chain_neighbour')`).catch(() => {});
     } finally {
       await ep.$disconnect();
+    }
+
+    // ───────────────────────────────────────────────────────────────────────
+    // Phase 3 Batch 3C — chain STRUCTURE management (edit_stub / move / remove).
+    //   • Dynamic class split proven from live chain state: shared (a foreign claimed node) → class C;
+    //     wholly-own/unclaimed → class D. move is class D + LOCKED on a shared chain.
+    //   • Class C runs atomically through the injectable executor on the embedded DB (approval consume
+    //     + the structure write co-commit). Class D is approval-free. The preview/execute TOOL
+    //     HANDLERS use the module client (native-acceptance, like the chain C1-C3 writes); here we
+    //     prove the gates, the D/C determination and the executor end-to-end.
+    //   • Private chain intel is untouched (these ops only move/remove/edit placeholders).
+    // ───────────────────────────────────────────────────────────────────────
+    say("\n=== Phase 3 Batch 3C: manage_chain_structure (edit_stub D/C, move D+locked, remove C) ===");
+    const { PrismaClient: EP3C } = await import("@prisma/client");
+    const ep3c = new EP3C({ datasources: { db: { url: pg.superuserUrl } } });
+    try {
+      const { executeChainStructureChange } = await import("@/lib/services/mcp-invite");
+      const { chainHasForeignClaimedNode, canActorManageChain } = await import("@/lib/services/chain-intel");
+      const { mcpChainActor } = await import("@/lib/mcp/repo/canonical-chain-intel");
+      const { createPersistentApproval, hashPayload } = await import("@/lib/mcp/actions/persistence");
+      const act3c = (await mcpChainActor(mcp, scopeAgencyA, FIC.userADirector))!;
+
+      // Seed: a stub owned by A in the SHARED chain C1 (A1 claimed by A, B1 claimed by B); and an
+      // all-A, wholly-unclaimed MOVE chain with two A-owned stubs.
+      await ep3c.chainLink.create({ data: { id: "fic-p3c-c1stub", chainId: FIC.chainC1, position: 3, createdByUserId: FIC.userADirector, stubPropertyAddress: "1 Shared Row", stubAgencyName: "Alderney", inviteStatus: "NOT_SENT" } }).catch(() => {});
+      await ep3c.propertyChain.create({ data: { id: "fic-p3c-mvchain", agencyId: FIC.agencyA, createdByUserId: FIC.userADirector, status: "ACTIVE" } }).catch(() => {});
+      await ep3c.chainLink.create({ data: { id: "fic-p3c-mv1", chainId: "fic-p3c-mvchain", position: 0, createdByUserId: FIC.userADirector, stubPropertyAddress: "Top Stub", stubAgencyName: "Alderney", inviteStatus: "NOT_SENT" } }).catch(() => {});
+      await ep3c.chainLink.create({ data: { id: "fic-p3c-mv2", chainId: "fic-p3c-mvchain", position: 1, createdByUserId: FIC.userADirector, stubPropertyAddress: "Bottom Stub", stubAgencyName: "Alderney", inviteStatus: "NOT_SENT" } }).catch(() => {});
+
+      // D/C determination (the server-side authority for whether approval is required).
+      check("3C chainHasForeignClaimedNode: TRUE when another agency has a claimed sale in the chain (C1 → class C)", (await chainHasForeignClaimedNode(act3c, FIC.chainC1, ep3c)) === true);
+      check("3C chainHasForeignClaimedNode: FALSE for a wholly-own, unclaimed chain (→ class D)", (await chainHasForeignClaimedNode(act3c, "fic-p3c-mvchain", ep3c)) === false);
+      check("3C canActorManageChain: TRUE for the actor's own chain (agency A owns A1 in C1)", (await canActorManageChain(act3c, FIC.chainC1, ep3c)) === true);
+
+      // edit_stub — class D (unshared chain): approval-free update lands.
+      const edRes = await executeChainStructureChange({ actor: act3c, nodeRef: "fic-p3c-mv1", action: "edit_stub", stub: { stubAgentName: "Edited Agent" } }, ep3c);
+      const edName = (await admin.query(`SELECT "stubAgentName" n FROM "ChainLink" WHERE id='fic-p3c-mv1'`)).rows[0].n as string | null;
+      check("3C manage_chain_structure edit_stub (class D, unshared): approval-free update lands", "ok" in edRes && edName === "Edited Agent");
+
+      // move — class D (all-own unclaimed): reorders.
+      const mvRes = await executeChainStructureChange({ actor: act3c, nodeRef: "fic-p3c-mv1", action: "move", direction: "down" }, ep3c);
+      const mvPos = (await admin.query(`SELECT position FROM "ChainLink" WHERE id='fic-p3c-mv1'`)).rows[0].position as number;
+      check("3C manage_chain_structure move (class D): reorders within an all-own unclaimed chain", "ok" in mvRes && mvPos === 1);
+
+      // move — LOCKED on a shared/claimed chain (canonical lock, never touches shared structure).
+      const mvLock = await executeChainStructureChange({ actor: act3c, nodeRef: "fic-p3c-c1stub", action: "move", direction: "up" }, ep3c);
+      check("3C manage_chain_structure move: LOCKED on a shared/claimed chain (refused, not applied)", "locked" in mvLock);
+
+      // remove — class C (shared chain): unapproved refused; approved execute removes atomically; replay no-op.
+      const rmBinding = { action: "manage_chain_structure", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: hashPayload({ action: "remove", nodeRef: "fic-p3c-c1stub", stub: null, direction: null }), stateVersion: "shared:stub:NOT_SENT" };
+      const rmAppr = await createPersistentApproval(mcp, FIC.userADirector, rmBinding, { kind: "test" });
+      const rmParams = { actor: act3c, nodeRef: "fic-p3c-c1stub", action: "remove" as const, approval: { ref: rmAppr.ref, expected: rmBinding, idempotencyKey: `cs:${rmAppr.ref}` } };
+      let rmUn = false; try { await executeChainStructureChange(rmParams, ep3c); } catch { rmUn = true; }
+      const rmBefore = (await admin.query(`SELECT count(*)::int n FROM "ChainLink" WHERE id='fic-p3c-c1stub'`)).rows[0].n as number;
+      check("3C manage_chain_structure remove (class C): UNAPPROVED cannot execute (node still present)", rmUn && rmBefore === 1);
+      await approve(rmAppr.ref);
+      const rmRes = await executeChainStructureChange(rmParams, ep3c);
+      const rmAfter = (await admin.query(`SELECT count(*)::int n FROM "ChainLink" WHERE id='fic-p3c-c1stub'`)).rows[0].n as number;
+      check("3C manage_chain_structure remove (class C): APPROVED execute removes the node atomically", "ok" in rmRes && rmAfter === 0);
+      const rmReplay = await executeChainStructureChange(rmParams, ep3c);
+      check("3C manage_chain_structure remove (class C): replay of a consumed approval is a no-op", "replay" in rmReplay);
+
+      // Batch-3C cleanup.
+      await admin.query(`DELETE FROM "ChainLink" WHERE id IN ('fic-p3c-c1stub','fic-p3c-mv1','fic-p3c-mv2')`).catch(() => {});
+      await admin.query(`DELETE FROM "PropertyChain" WHERE id='fic-p3c-mvchain'`).catch(() => {});
+      await admin.query(`DELETE FROM "McpApproval" WHERE action='manage_chain_structure'`).catch(() => {});
+    } finally {
+      await ep3c.$disconnect();
     }
 
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
