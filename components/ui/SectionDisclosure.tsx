@@ -93,7 +93,7 @@ export function SectionDisclosure({
             className={labelClassName}
             style={{
               fontSize: 12.5,
-              fontWeight: 700,
+              fontWeight: 600,
               letterSpacing: "-0.01em",
               ...(labelClassName ? {} : { color: "var(--agent-text-secondary)" }),
             }}

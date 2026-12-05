@@ -175,11 +175,11 @@ function TxCard({ tx }: { tx: TxGroup }) {
         >
           <PropertyThumb photoUrl={tx.photoUrl} size={48} />
           <span style={{ minWidth: 0 }}>
-            <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <span style={{ display: "block", fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {line1}
             </span>
             {line2 && (
-              <span style={{ display: "block", fontSize: 11, color: "var(--agent-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span style={{ display: "block", fontSize: 12, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {line2}
               </span>
             )}
@@ -190,7 +190,7 @@ function TxCard({ tx }: { tx: TxGroup }) {
         <div className="hidden sm:flex" style={{ flexDirection: "column", alignItems: "flex-end", gap: 4, flexShrink: 0, minWidth: 150 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             {status && <Pill glass tone={status.tone} size="sm">{status.label}</Pill>}
-            {snap && <span style={{ fontSize: 12, fontWeight: 700, color: "var(--agent-text-primary)", fontVariantNumeric: "tabular-nums" }}>{snap.percent}%</span>}
+            {snap && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-text-primary)", fontVariantNumeric: "tabular-nums" }}>{snap.percent}%</span>}
           </div>
           {snap && <ProgressBar percent={snap.percent} width={132} />}
           <span style={{ fontSize: "var(--agent-text-micro)", color: "var(--agent-text-muted)", textAlign: "right" }}>
