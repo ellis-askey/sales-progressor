@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useTransition, useMemo } from "react";
+import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { EnvelopeSimple, DotsThree, MagnifyingGlass, FunnelSimple, Eye, EyeSlash, CaretRight, ArrowBendDownRight, Check, NotePencil, Phone, ChatText, Minus, Megaphone, Globe, WhatsappLogo, Smiley } from "@phosphor-icons/react";
 import { formatTimestamp, ordinal, relativeDate } from "@/lib/utils";
@@ -984,6 +985,15 @@ export function ActivityTimeline({ entries, transactionId, mosDocUrl, beforeEntr
   const [search, setSearch]         = useState("");
   const [showPortalVisits, setShowPortalVisits] = useState(initialShowPortalVisits);
   const [entriesKey, setEntriesKey] = useState(0);
+  // Deep-link scroll (critique #268): a hub "Recent activity" row links here with
+  // ?activity=<entryId>. On arrival, scroll that entry into view and briefly ring
+  // it, so landing on the timeline (which sits below Steps) doesn't feel like the
+  // wrong page. Paginated/filtered-out targets are handled in the effect below.
+  const searchParams = useSearchParams();
+  const deepLinkRouter = useRouter();
+  const deepLinkPathname = usePathname();
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const deepLinkFired = useRef(false);
   // Narrow-screen flag: shortens the search placeholder so it fits the mobile
   // search bar rather than truncating mid-word (critique #243).
   const [isNarrow, setIsNarrow] = useState(false);
@@ -1120,6 +1130,31 @@ export function ActivityTimeline({ entries, transactionId, mosDocUrl, beforeEntr
     return () => io.disconnect();
   }, [hasMore, filtered.length, limit]);
 
+  // Scroll to and highlight the entry a hub row deep-linked (?activity=<id>).
+  // Fires once; if the entry isn't in the feed yet (entries still loading) it
+  // simply retries on the next render. If the target sits past the current page,
+  // grow the limit first so it's actually in the DOM before scrolling.
+  useEffect(() => {
+    if (deepLinkFired.current) return;
+    const targetId = searchParams.get("activity");
+    if (!targetId) return;
+    const idx = filtered.findIndex((e) => e.id === targetId);
+    if (idx === -1) return; // not on this file / filtered out — leave the URL alone
+    deepLinkFired.current = true;
+    if (idx >= limit) setLimit(idx + 1);
+    const reduce = typeof window !== "undefined"
+      && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const t = window.setTimeout(() => {
+      document.getElementById(`activity-${targetId}`)
+        ?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+      setHighlightId(targetId);
+      window.setTimeout(() => setHighlightId((cur) => (cur === targetId ? null : cur)), 2200);
+    }, 220);
+    // Consume the param so a refresh doesn't re-scroll and the URL stays clean.
+    deepLinkRouter.replace(deepLinkPathname, { scroll: false });
+    return () => window.clearTimeout(t);
+  }, [searchParams, filtered, limit, deepLinkPathname, deepLinkRouter]);
+
   function startEdit(entry: Extract<ActivityEntry, { kind: "comm" }>) {
     const override = localEdits[entry.id];
     setEditingId(entry.id);
@@ -1193,12 +1228,21 @@ export function ActivityTimeline({ entries, transactionId, mosDocUrl, beforeEntr
     return (
       <div
         key={entry.id}
+        // Anchor for hub deep-links (#268): matches ?activity=<id> → scroll target.
+        id={`activity-${entry.id}`}
         // Cascade blur-in on load (the canonical agent-bloom: blurred + dropped →
         // sharpens and rises). Staggered by index for the first handful so the
         // feed cascades; later rows (incl. "show more") bloom with the capped
         // delay. A row that's exiting runs the exit animation instead.
         className={`relative flex gap-3 ${exitingId === entry.id ? "agent-row-exit" : "agent-bloom"}`}
-        style={exitingId === entry.id ? undefined : { animationDelay: `${Math.min(idx, 7) * 45}ms` }}
+        style={{
+          ...(exitingId === entry.id ? {} : { animationDelay: `${Math.min(idx, 7) * 45}ms` }),
+          // Deep-link arrival ring — a coral outline that fades out (not a fill),
+          // so the scrolled-to entry is obvious for a moment then settles.
+          borderRadius: 12,
+          boxShadow: highlightId === entry.id ? "0 0 0 2px var(--agent-coral)" : "0 0 0 0 transparent",
+          transition: "box-shadow .6s ease",
+        }}
       >
         {/* Timeline node — the actor's avatar sits on the rail, with a small
             channel badge on its corner (Direction B). */}

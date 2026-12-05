@@ -3473,6 +3473,10 @@ export async function getHubDiary(vis: AgentVisibility): Promise<DiaryItem[]> {
 
 export type RecentActivityItem = {
   kind: "comm" | "milestone";
+  // Stable id of the underlying entry (OutboundMessage / MilestoneCompletion) —
+  // matches ActivityEntry.id on the file's activity timeline, so a hub row can
+  // deep-link to and scroll the exact entry (critique #268).
+  id: string;
   description: string;
   context: string;
   transactionId: string;
@@ -3514,6 +3518,7 @@ export async function getHubRecentActivityFeed(
       orderBy: { createdAt: "desc" },
       take: limit,
       select: {
+        id: true,
         type: true,
         method: true,
         content: true,
@@ -3530,6 +3535,7 @@ export async function getHubRecentActivityFeed(
       orderBy: { completedAt: "desc" },
       take: limit,
       select: {
+        id: true,
         completedAt: true,
         summaryText: true,
         transaction: { select: { id: true, propertyAddress: true } },
@@ -3543,6 +3549,7 @@ export async function getHubRecentActivityFeed(
     if (!c.transaction) continue;
     items.push({
       kind: "comm",
+      id: c.id,
       description: commDescription(c.type, c.method, c.content),
       context: c.transaction.propertyAddress,
       transactionId: c.transaction.id,
@@ -3553,6 +3560,7 @@ export async function getHubRecentActivityFeed(
     if (!m.completedAt || !m.transaction) continue;
     items.push({
       kind: "milestone",
+      id: m.id,
       description: m.summaryText ?? m.milestoneDefinition.name,
       context: m.transaction.propertyAddress,
       transactionId: m.transaction.id,
