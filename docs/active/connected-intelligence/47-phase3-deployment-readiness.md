@@ -258,6 +258,31 @@ dev-server lock). This gate stays OPEN until that browser wizard regression runs
 (or a clean environment). **No write regression is run against staging** beyond the approval-gated,
 delivery-intercepted native acceptance itself.
 
+## 6h. DEPLOYMENT REQUIREMENT — staging deploys MUST preserve the git branch (incident 2026-12-05)
+
+**Never deploy staging from a branchless `git archive` export.** The staging MCP env vars
+(`MCP_TOKEN_SECRET`, `MCP_DATABASE_URL`, `MCP_PUBLIC_BASE_URL`, the staging `EMAIL_SANDBOX_MODE`) are
+scoped in Vercel to **Preview (staging)** — i.e. they are only injected into deployments Vercel
+associates with the `staging` **git branch**. A `vercel deploy` from a `git archive` dir (no `.git`)
+produces a **branchless** Preview deployment (`branch:""`), so those vars are **absent**, and
+`lib/mcp/oauth/mcp-token.ts` `secret()` (fail-closed) then throws → `/oauth/token` 400 + every
+authenticated `POST /api/mcp` 401 → "Claude couldn't finish connecting." (Root-caused from Vercel
+runtime logs 2026-12-05; OAuth front-half + grants/RLS + enablement were all healthy — it was purely
+the missing branch-scoped secrets.)
+
+**Correct committed-tree staging deploy** (preserves committed-only AND the branch context):
+1. `git clone` the repo to a temp dir (committed tree + `.git`, no working-tree changes), `git checkout
+   staging`, `git remote set-url origin <github-url>`, copy `.vercel/`.
+2. `vercel deploy` from the clone → Vercel detects `branch=staging` → injects the Preview (staging) env.
+3. **Before repointing the stable alias, verify** `vercel inspect <url>` shows the correct branch /
+   the deployment is a `staging` deployment. Then `vercel alias set <url>
+   salesprogressor-git-staging-ellis-askeys-projects.vercel.app`.
+4. The established `npm run deploy:staging` also preserves the branch (it runs from the real repo on
+   `staging`) but uploads the working tree — only use it when the tree is clean.
+
+Do NOT fix this by un-scoping the secrets (keep them branch-scoped — that isolation is correct). The
+fix is always "deploy with the branch", never "weaken the scoping".
+
 ## 7. Resume pointer (for the next session)
 
 Read this doc + doc 46 + doc 45 §12 (founder decisions + stop-conditions). The approved implementation is
