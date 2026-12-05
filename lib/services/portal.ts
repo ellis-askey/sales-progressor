@@ -2781,12 +2781,16 @@ async function sendRichMilestoneEmails(
     }
 
     // 2026-08-09 review-tray change: exchange/completion no longer
-    // bypass the queue. They now enqueue with a SHORTER 60-second
-    // delay (vs the 5-minute standard window) so the agent's review
-    // tray still gets a chance to intercept a mis-timed exchange
-    // notification, but clients still get near-realtime confirmation
-    // of these big-deal moments. Staleness suppression preserved — if
-    // suppressed, we skip enqueue entirely.
+    // bypass the queue — they enqueue like every other step. 2026-12-04
+    // (critique #239): they now also share the SAME 5-minute review
+    // window as every other step, rather than the old shorter 60-second
+    // delay. The 60s window was too short to review in practice — the
+    // full-screen exchange celebration covered the pill and the email
+    // fired before the agent could open the review modal. Unifying the
+    // window gives confirming exchange / completed the identical review
+    // flow (pill → byte-for-byte modal → edit → hold-then-send) as any
+    // routine step. Staleness suppression preserved — if suppressed, we
+    // skip enqueue entirely.
     if (customerSuppressedByStaleness) {
       // Backfill (the recorded date is already in the past): the celebratory
       // client email is suppressed AND we no longer write a comms-log entry for
@@ -2798,9 +2802,9 @@ async function sendRichMilestoneEmails(
       // (transactionId, milestoneCode) is unique per confirmation and
       // stable under retry. The unique index on (emailType, sourceId,
       // recipientContactId) makes the enqueue idempotent; a re-confirm
-      // within the window silently no-ops. Delay differs per code:
-      // exchange/completion = 60s (still discrete-feeling), everything
-      // else = 5 minutes (batching window for the review tray).
+      // within the window silently no-ops. Every code — including
+      // exchange/completion — shares the same 5-minute batching window
+      // so the review tray can intercept it (critique #239).
       const sourceId = `${transactionId}:${milestoneCode}`;
       const payload: MilestoneDigestPayload = {
         subject,
@@ -2814,7 +2818,7 @@ async function sendRichMilestoneEmails(
         // Who confirmed this step → source-aware digest heading (critique #161).
         confirmerRoute,
       };
-      const delayMs = isExchangeCompletion ? 60 * 1000 : 5 * 60 * 1000;
+      const delayMs = 5 * 60 * 1000;
       enqueueEmail({
         emailType: "MILESTONE_CONFIRMATION",
         sourceId,
