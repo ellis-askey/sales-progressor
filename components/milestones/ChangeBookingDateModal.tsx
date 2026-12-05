@@ -8,9 +8,7 @@
 
 import { useRef, useState } from "react";
 import { CalendarBlank } from "@/components/icons/ph";
-import { usePortalTheme } from "@/lib/agent/use-portal-theme";
-import { Modal } from "@/components/ui/Modal";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 const DATE_FMT = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 function fmtDate(v: string): string {
@@ -58,34 +56,21 @@ export function ChangeBookingDateModal({
   onConfirm: (newDate: string) => void;
   onCancel: () => void;
 }) {
-  const { theme, isNight } = usePortalTheme();
   const [date, setDate] = useState<string>(currentDate);
 
   const canSave = !!date && date !== currentDate && !saving;
 
   return (
-    <Modal open onClose={onCancel} ariaLabel={`Change the ${noun} date`} size="sm" dismissOnBackdrop={!saving} showCloseButton={false} closeTone="onDark">
-      <div
-        data-theme={theme}
-        data-night={isNight ? "" : undefined}
-        className="nv2-night"
-        style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
-      >
-        <Modal.Header style={SHEET_BAND_STYLE}>
-          <SheetBandHeader title={`Change the ${noun} date`} subtitle="We'll let the agent know it's moved." />
-        </Modal.Header>
-
-        <Modal.Body>
-          <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "var(--agent-text-secondary)", marginBottom: 6 }}>
-            New date
-          </label>
-          <DateField value={date} onChange={setDate} />
-          <p style={{ fontSize: 12, color: "var(--agent-text-muted)", margin: "10px 0 0", lineHeight: 1.5 }}>
-            The morning-of reminder will move with it. Nothing is re-sent to the client.
-          </p>
-        </Modal.Body>
-
-        <Modal.Footer style={{ padding: "16px 20px 20px", gap: 12, justifyContent: undefined }}>
+    <GlassDrawer
+      open
+      onClose={onCancel}
+      mode="modal"
+      dismissOnBackdrop={!saving}
+      showClose={false}
+      title={`Change the ${noun} date`}
+      subtitle="We'll let the agent know it's moved."
+      footer={
+        <>
           <button type="button" onClick={onCancel} disabled={saving} className="agent-btn agent-btn-neutral agent-btn-md">
             Cancel
           </button>
@@ -98,8 +83,16 @@ export function ChangeBookingDateModal({
           >
             {saving ? "Saving…" : "Change date"}
           </button>
-        </Modal.Footer>
-      </div>
+        </>
+      }
+    >
+          <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "var(--agent-text-secondary)", marginBottom: 6 }}>
+            New date
+          </label>
+          <DateField value={date} onChange={setDate} />
+          <p style={{ fontSize: 12, color: "var(--agent-text-muted)", margin: "10px 0 0", lineHeight: 1.5 }}>
+            The morning-of reminder will move with it. Nothing is re-sent to the client.
+          </p>
 
       <style>{`
         .cbd-datefield {
@@ -114,6 +107,6 @@ export function ChangeBookingDateModal({
         .cbd-datefield:hover { border-color: var(--agent-coral); }
         .cbd-datefield:focus-visible { outline: none; border-color: var(--agent-coral-deep); }
       `}</style>
-    </Modal>
+    </GlassDrawer>
   );
 }

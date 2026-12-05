@@ -8,9 +8,7 @@
 
 import { useRef, useState } from "react";
 import { CalendarBlank } from "@/components/icons/ph";
-import { usePortalTheme } from "@/lib/agent/use-portal-theme";
-import { Modal } from "@/components/ui/Modal";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import type { SurveyBookingOption, SurveyBookingChoice } from "@/lib/services/survey-booking";
 
 type Selection = { kind: "our_firm"; quoteRequestId: string } | { kind: "someone_else" } | { kind: "unknown" };
@@ -74,7 +72,6 @@ export function SurveyBookingModal({
   onConfirm: (surveyDate: string, choice: SurveyBookingChoice, keyCollectionRequired: boolean, surveyLevel: "level_2" | "level_3" | null, surveyorPhone: string | null, surveyorEmail: string | null) => void;
   onCancel: () => void;
 }) {
-  const { theme, isNight } = usePortalTheme();
   const [surveyDate, setSurveyDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [otherFirmName, setOtherFirmName] = useState("");
@@ -87,18 +84,37 @@ export function SurveyBookingModal({
   const canConfirm = !!surveyDate && selection !== null && !saving;
 
   return (
-    <Modal open onClose={onCancel} ariaLabel="Confirm the survey booking" size="sm" dismissOnBackdrop={false} showCloseButton={false} closeTone="onDark">
-      <div
-        data-theme={theme}
-        data-night={isNight ? "" : undefined}
-        className="nv2-night"
-        style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
-      >
-        <Modal.Header style={SHEET_BAND_STYLE}>
-          <SheetBandHeader title="Confirm the survey booking" subtitle="Record the survey date and who the buyer booked." />
-        </Modal.Header>
-
-        <Modal.Body>
+    <GlassDrawer
+      open
+      onClose={onCancel}
+      mode="modal"
+      dismissOnBackdrop={false}
+      showClose={false}
+      title="Confirm the survey booking"
+      subtitle="Record the survey date and who the buyer booked."
+      footer={
+        <>
+          <button type="button" onClick={onCancel} className="agent-btn agent-btn-neutral agent-btn-md">
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!selection) return;
+              const choice: SurveyBookingChoice = selection.kind === "someone_else"
+                ? { kind: "someone_else", firmName: otherFirmName.trim() || undefined }
+                : selection;
+              onConfirm(surveyDate, choice, keyCollection, surveyLevel || null, surveyorPhone.trim() || null, surveyorEmail.trim() || null);
+            }}
+            disabled={!canConfirm}
+            className="agent-btn agent-btn-primary agent-btn-md"
+            style={{ flex: 1 }}
+          >
+            {saving ? "Confirming…" : "Confirm survey booked"}
+          </button>
+        </>
+      }
+    >
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div>
               <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "var(--agent-text-secondary)", marginBottom: 6 }}>
@@ -206,29 +222,6 @@ export function SurveyBookingModal({
               <span style={{ fontSize: 14, color: "var(--agent-text-primary)" }}>Surveyor collecting keys from us</span>
             </label>
           </div>
-        </Modal.Body>
-
-        <Modal.Footer style={{ padding: "16px 20px 20px", gap: 12, justifyContent: undefined }}>
-          <button type="button" onClick={onCancel} className="agent-btn agent-btn-neutral agent-btn-md">
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (!selection) return;
-              const choice: SurveyBookingChoice = selection.kind === "someone_else"
-                ? { kind: "someone_else", firmName: otherFirmName.trim() || undefined }
-                : selection;
-              onConfirm(surveyDate, choice, keyCollection, surveyLevel || null, surveyorPhone.trim() || null, surveyorEmail.trim() || null);
-            }}
-            disabled={!canConfirm}
-            className="agent-btn agent-btn-primary agent-btn-md"
-            style={{ flex: 1 }}
-          >
-            {saving ? "Confirming…" : "Confirm survey booked"}
-          </button>
-        </Modal.Footer>
-      </div>
 
       <style>{`
         .sb-datefield {
@@ -293,6 +286,6 @@ export function SurveyBookingModal({
           .sb-check svg { transition: opacity 120ms ease; }
         }
       `}</style>
-    </Modal>
+    </GlassDrawer>
   );
 }

@@ -6,9 +6,7 @@
 // schedule. Saves WhatsApping the buyer and surveyor separately.
 
 import { useEffect, useState } from "react";
-import { usePortalTheme } from "@/lib/agent/use-portal-theme";
-import { Modal } from "@/components/ui/Modal";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { ComposeEmailModal, type ComposePrefill } from "@/components/compose/ComposeEmailModal";
 import { buildSurveyorEmailDraft, type SurveyAccessChoice } from "@/app/actions/survey-email";
 
@@ -28,7 +26,6 @@ export function SurveyEmailModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const { theme, isNight } = usePortalTheme();
   const [access, setAccess] = useState<SurveyAccessChoice>("seller");
   const [otherNote, setOtherNote] = useState("");
   const [loading, setLoading] = useState(false);
@@ -63,18 +60,31 @@ export function SurveyEmailModal({
   if (!open) return null;
 
   return (
-    <Modal open onClose={onClose} ariaLabel="Email the surveyor" size="sm" dismissOnBackdrop={false} showCloseButton={false} closeTone="onDark">
-      <div
-        data-theme={theme}
-        data-night={isNight ? "" : undefined}
-        className="nv2-night"
-        style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
-      >
-        <Modal.Header style={SHEET_BAND_STYLE}>
-          <SheetBandHeader title="Email the surveyor" subtitle="We'll pre-fill it and copy in the buyer. You can edit before sending." />
-        </Modal.Header>
-
-        <Modal.Body>
+    <GlassDrawer
+      open
+      onClose={onClose}
+      mode="modal"
+      dismissOnBackdrop={false}
+      showClose={false}
+      title="Email the surveyor"
+      subtitle="We'll pre-fill it and copy in the buyer. You can edit before sending."
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="agent-btn agent-btn-neutral agent-btn-md">
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={compose}
+            disabled={loading}
+            className="agent-btn agent-btn-primary agent-btn-md"
+            style={{ flex: 1 }}
+          >
+            {loading ? "Preparing…" : "Compose email"}
+          </button>
+        </>
+      }
+    >
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div>
               <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "var(--agent-text-secondary)", marginBottom: 8 }}>
@@ -112,23 +122,6 @@ export function SurveyEmailModal({
 
             {error && <p style={{ fontSize: 12.5, color: "var(--agent-danger, #dc2626)", margin: 0 }}>{error}</p>}
           </div>
-        </Modal.Body>
-
-        <Modal.Footer style={{ padding: "16px 20px 20px", gap: 12, justifyContent: undefined }}>
-          <button type="button" onClick={onClose} className="agent-btn agent-btn-neutral agent-btn-md">
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={compose}
-            disabled={loading}
-            className="agent-btn agent-btn-primary agent-btn-md"
-            style={{ flex: 1 }}
-          >
-            {loading ? "Preparing…" : "Compose email"}
-          </button>
-        </Modal.Footer>
-      </div>
 
       <style>{`
         .sve-opt {
@@ -150,6 +143,6 @@ export function SurveyEmailModal({
         .sve-input:hover { border-color: var(--agent-coral); }
         .sve-input:focus { border-color: var(--agent-coral-deep); }
       `}</style>
-    </Modal>
+    </GlassDrawer>
   );
 }
