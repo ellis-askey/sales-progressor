@@ -56,7 +56,7 @@ beforeEach(() => {
   p.user.update.mockResolvedValue({ id: "agencyUser1" });
 });
 
-describe("PATCH /api/admin/users — Law 7 cross-agency fix", () => {
+describe("PATCH /api/admin/users: Law 7 cross-agency fix", () => {
   it("authorised admin (agencyId null) looks up the user WITHOUT an agency filter", async () => {
     gss.mockResolvedValue(ADMIN);
     scope.mockReturnValue({ kind: "all", userId: "admin1" });
@@ -89,7 +89,7 @@ describe("PATCH /api/admin/users — Law 7 cross-agency fix", () => {
   });
 });
 
-describe("saveAgentFeeSettingsAction — Law 7 cross-agency fix", () => {
+describe("saveAgentFeeSettingsAction: Law 7 cross-agency fix", () => {
   it("authorised admin (agencyId null) updates by id without an agency filter", async () => {
     rs.mockResolvedValue(ADMIN);
     scope.mockReturnValue({ kind: "all", userId: "admin1" });
