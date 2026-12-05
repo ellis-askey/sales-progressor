@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { randomUUID } from "crypto";
 import { requireSession } from "@/lib/session";
+import type { Session } from "next-auth";
 import { hasAdminPowers } from "@/lib/agent-session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { signSolicitorToken } from "@/lib/solicitor-confirm/token";
@@ -142,20 +143,25 @@ async function buildChainSnapshotForWithdrawal(
 }
 
 export async function createTransactionAction(
-  input: Parameters<typeof createTransactionImpl>[0],
+  input: Parameters<typeof createSaleFlow>[1],
 ) {
-  // Action boundary. Expected validation failures (SaleCreateError) are
-  // RETURNED as { error } so the real reason reaches the user (Next.js redacts
-  // thrown server-action messages in production). The normal non-error returns
-  // from the impl ({ duplicate }, { id, ... }) pass straight through unchanged.
-  // Any other (unexpected) error is captured in Sentry with its full stack and
-  // the user sees a generic message — no raw internal detail is leaked.
-  //
-  // Note: createTransactionImpl does not call redirect()/notFound() (it returns
-  // the new id and the client navigates), so there is no control-flow throw to
-  // re-raise here.
+  // Action boundary. Resolves the authenticated session (the login/needs-signup gates + applyViewAs
+  // live in requireSession) and hands it to the canonical createSaleFlow — the same flow the MCP
+  // create_sale bridge calls with a session-shaped actor. Expected validation failures
+  // (SaleCreateError) are RETURNED as { error } so the real reason reaches the user (Next.js redacts
+  // thrown server-action messages in production). The normal non-error returns ({ duplicate },
+  // { id, ... }) pass straight through. createSaleFlow does not redirect()/notFound().
   try {
-    return await createTransactionImpl(input);
+    const session = await requireSession();
+    const result = await createSaleFlow(session, input);
+    // Revalidate ONLY on a successful create (a { duplicate } / { contact } return skips it, exactly
+    // as the old inline revalidate — which sat after the early duplicate returns — did).
+    if (result && typeof result === "object" && "id" in result) {
+      revalidatePath("/transactions");
+      revalidatePath("/agent/transactions");
+      revalidatePath("/dashboard");
+    }
+    return result;
   } catch (err) {
     if (err instanceof SaleCreateError) {
       return { error: err.message };
@@ -169,7 +175,7 @@ export async function createTransactionAction(
 
 // The canonical duplicate-address payload for the new-sale flow (the "already exists" / relist
 // routing the UI modal reads). Shared by the pre-scan and the race path (createTransaction's in-tx
-// advisory-lock guard throws DuplicateAddressError, caught in createTransactionImpl), so both return
+// advisory-lock guard throws DuplicateAddressError, caught in createSaleFlow), so both return
 // the identical shape. Expected failure — RETURNED, not thrown (production redacts thrown
 // server-action messages). The file* fields let the catch flow show the tenure / seller
 // keep-or-replace cards only when what the agent entered differs from the file.
@@ -210,7 +216,18 @@ async function buildAddressDuplicatePayload(duplicateId: string) {
   };
 }
 
-async function createTransactionImpl(input: {
+// createSaleFlow — the canonical sale-creation orchestration (dedupe + readiness + ownership
+// resolution + the core insert + MOS auto-confirm + milestone/reminder seed + outsource intro +
+// chain seed + setup note). Extracted from the former createTransactionImpl by taking the already
+// RESOLVED session/actor as a parameter instead of calling requireSession() internally, so BOTH the
+// UI server action (session → actor) and the MCP create_sale bridge (authenticated MCP actor → a
+// session-shaped actor) run ONE implementation. BEHAVIOUR-PRESERVING: the body is unchanged (it still
+// reads session.user.*, hasAdminPowers(session), getAccessScope(session), resolveBusinessMember(session),
+// all of which derive correctly from the resolved session). The auth GATES (requireSession's
+// login/needs-signup redirects + applyViewAs) and the Next-only revalidatePath stay in the thin
+// callers, which is why they are no longer here. Returns the duplicate/contact-conflict payloads or
+// { id, mosAutoConfirmed, chainFailed } on success (never redirects/notFound).
+export async function createSaleFlow(session: Session, input: {
   propertyAddress: string;
   purchasePrice: number | null;
   tenure: Tenure | null;
@@ -287,7 +304,9 @@ async function createTransactionImpl(input: {
     sendInvites: boolean;
   };
 }) {
-  const session = await requireSession();
+  // `session` is the already-resolved, authenticated actor (passed in by the caller) — NOT fetched
+  // here. UI: requireSession() (post login/signup gates + applyViewAs). MCP: a session-shaped actor
+  // built from the authenticated OAuth identity. The body below is unchanged from createTransactionImpl.
   const isAgent = session.user.role === "negotiator" || session.user.role === "director";
   const isAdmin = hasAdminPowers(session);
   const resolvedProgressedBy = isAgent ? input.progressedBy : "progressor";
@@ -860,10 +879,8 @@ async function createTransactionImpl(input: {
     }).catch((err) => console.error("Sale-setup note write failed:", err));
   }
 
-  revalidatePath("/transactions");
-  revalidatePath("/agent/transactions");
-  revalidatePath("/dashboard");
-
+  // revalidatePath moved to the thin caller (createTransactionAction) — it is Next-request-only and
+  // must not run on the MCP path; createSaleFlow returns the result and the caller revalidates on success.
   return { id: tx.id, mosAutoConfirmed, chainFailed };
 }
 

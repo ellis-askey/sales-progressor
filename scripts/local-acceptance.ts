@@ -147,7 +147,53 @@ async function main(): Promise<void> {
     check("captureSaleOutcome returns the full persisted-effect shape for a seeded sale", !!sample.id && !!sample.ownership && Array.isArray(sample.contacts) && typeof sample.milestones.total === "number" && Array.isArray(sample.intendedComms));
     say("  sample outcome (FIC.saleA1):\n" + JSON.stringify(sample, null, 2).split("\n").map((l) => "    " + l).join("\n"));
 
-    say(`\n${failures === 0 ? "LOCAL ACCEPTANCE ENVIRONMENT READY (isolated, external side-effects off, capture verified)" : `${failures} CHECK(S) FAILED`}`);
+    // ── Exercise the REAL new-sale create flow (createSaleFlow) against the isolated env ──
+    // This is the running-app regression for the 3E extraction: the SAME canonical flow the new-sale
+    // wizard triggers (the UI action is now a thin requireSession→createSaleFlow wrapper), driven here
+    // with a session-shaped actor for a seeded director — exactly how the MCP create_sale bridge drives
+    // it. We capture the full persisted outcome and assert the canonical expectations (ownership,
+    // milestones, reminders, contacts, billing, dedupe, forceCreate). Behaviour-preserving extraction
+    // ⇒ these outcomes ARE the pre-extraction behaviour; the capture is the empirical before/after.
+    say("\n=== New-sale create flow (createSaleFlow) against the isolated env ===");
+    const { createSaleFlow } = await import("@/app/actions/transactions");
+    type Sess = import("next-auth").Session;
+    const director = { user: { id: FIC.userADirector, name: "Dana Alderney", email: "dana@alderney.example", role: "director", agencyId: FIC.agencyA, progressionBusinessId: null, progressionBusinessRole: null, canViewAllFiles: false } } as unknown as Sess;
+    const addr = "7 Acceptance Grove, Alderford";
+    const baseInput = {
+      propertyAddress: addr, purchasePrice: 350000, tenure: "freehold" as const, purchaseType: "mortgage" as const, notes: null,
+      progressedBy: "agent" as const,
+      contacts: [
+        { name: "Sam Seller", roleType: "vendor" as const, email: "sam-seller@fic.example", phone: "07700900100" },
+        { name: "Bella Buyer", roleType: "purchaser" as const, email: "bella-buyer@fic.example" },
+      ],
+      vendorSolicitorFirmId: null, vendorSolicitorContactId: null, purchaserSolicitorFirmId: null, purchaserSolicitorContactId: null,
+    };
+    const created = await createSaleFlow(director, baseInput);
+    const createdId = created && typeof created === "object" && "id" in created ? (created as { id: string }).id : null;
+    check("createSaleFlow: a new self-managed sale is created (returns an id)", !!createdId, JSON.stringify(created).slice(0, 120));
+    if (createdId) {
+      const o = await captureSaleOutcome(app, createdId);
+      check("create: ownership — agency file owned by the acting director, self-managed, no business", o.ownership.agencyId === FIC.agencyA && o.ownership.agentUserId === FIC.userADirector && o.ownership.serviceType === "self_managed" && o.ownership.progressionBusinessId === null);
+      check("create: billing — agency self-managed file is NOT per-sale charged at add (no £5 stamp)", o.billing.businessPerSaleChargedAt === null);
+      check("create: contacts — both principals persisted (vendor + purchaser)", o.contacts.length === 2 && o.contacts.some((c) => c.roleType === "vendor") && o.contacts.some((c) => c.roleType === "purchaser"));
+      check("create: milestones initialised for freehold/mortgage", o.milestones.total > 0);
+      check("create: reminders seeded (inline + engine)", o.reminders.reminderLogs > 0 || o.reminders.chaseTasks > 0);
+      check("create: no external email fired (self-managed → no outsource intro; comms are internal only)", o.intendedComms.every((m) => m.type === "internal_note" || m.sentAt === null));
+      say("  created-sale outcome:\n" + JSON.stringify(o, null, 2).split("\n").map((l) => "    " + l).join("\n"));
+    }
+    // DEDUPE through the real flow: the same address again returns the duplicate payload, no 2nd file.
+    const dupTry = await createSaleFlow(director, baseInput);
+    const normAddr = addr.toLowerCase().replace(/\s+/g, " ").trim();
+    const countAtAddr = async (): Promise<number> => {
+      const rows = await app.propertyTransaction.findMany({ where: { agencyId: FIC.agencyA }, select: { propertyAddress: true } });
+      return rows.filter((r) => r.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim() === normAddr).length;
+    };
+    check("create: re-creating the SAME address returns the duplicate payload, no second file", dupTry && typeof dupTry === "object" && "duplicate" in dupTry && (await countAtAddr()) === 1);
+    // forceCreate: a legitimate forced duplicate DOES create a second file (behaviour preserved).
+    const forced = await createSaleFlow(director, { ...baseInput, forceCreate: true });
+    check("create: forceCreate makes a second file (legitimate forced duplicate preserved)", forced && typeof forced === "object" && "id" in forced && (await countAtAddr()) === 2);
+
+    say(`\n${failures === 0 ? "LOCAL ACCEPTANCE ENVIRONMENT READY + new-sale create flow verified (isolated, external side-effects off)" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await app.$disconnect();
     await pg.stop();
