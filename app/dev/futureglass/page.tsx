@@ -19,9 +19,11 @@ import "@/app/agent/styles/themes.css";
 import "@/app/agent/styles/agent-system.css";
 import "./futureglass.css";
 import "./nav/nav.css";
+import "./topbar/topbar.css";
 import { AppBackground } from "@/components/decor/AppBackground";
 import { Tile } from "./Tile";
 import { NavShowcase } from "./nav/NavShowcase";
+import { TopBarShowcase } from "./topbar/TopBarShowcase";
 
 // The 7 the kit re-exports from its index, + the shared GlassStyles injector.
 import {
@@ -212,6 +214,9 @@ export default function FutureGlassPage() {
               {theme === "dark" ? "Light" : "Dark"}
             </button>
           </header>
+
+          {/* Contextual top bar prototype — at the very top, above the component demos. */}
+          <TopBarShowcase />
 
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {/* 01 — Button */}
