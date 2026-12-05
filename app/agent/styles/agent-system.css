@@ -2709,11 +2709,11 @@
     transition: box-shadow var(--agent-transition-fast), border-color var(--agent-transition-fast);
   }
   .pipe-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .pipe-card-label { font-size: 13px; font-weight: 700; color: var(--agent-text-primary); letter-spacing: -0.01em; }
+  .pipe-card-label { font-size: 13px; font-weight: 600; color: var(--agent-text-primary); letter-spacing: -0.01em; }
   /* Bare glyph — the faded 26px chip behind the icon was dropped
    * (Ellis, 2026-09-17); the icon renders directly in the stage accent. */
   .pipe-icon { display: flex; align-items: center; flex-shrink: 0; }
-  .pipe-count { font-size: 30px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; color: var(--agent-text-primary); font-variant-numeric: tabular-nums; }
+  .pipe-count { font-size: 30px; font-weight: 600; line-height: 1; letter-spacing: -0.02em; color: var(--agent-text-primary); font-variant-numeric: tabular-nums; }
   .pipe-sub { font-size: 11px; color: var(--agent-text-muted); margin-top: -2px; }
   .pipe-empty { font-size: 11.5px; color: var(--agent-text-muted); margin-top: auto; }
 
@@ -2846,7 +2846,7 @@
     border: 1px dashed rgba(var(--agent-coral-rgb), 0.35);
   }
   .pipe-upnext-body { display: flex; flex-direction: column; gap: 6px; margin-top: auto; }
-  .pipe-upnext-badge { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; font-size: 11px; font-weight: 700; color: var(--agent-coral-deep); background: rgba(var(--agent-coral-rgb), 0.12); border-radius: 999px; padding: 3px 9px; }
+  .pipe-upnext-badge { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; font-size: 11px; font-weight: 600; color: var(--agent-coral-deep); background: rgba(var(--agent-coral-rgb), 0.12); border-radius: 999px; padding: 3px 9px; }
   .pipe-upnext-hint { margin: 0; font-size: 11px; color: var(--agent-text-muted); line-height: 1.45; }
 
   /* Not reached yet — quiet, ghosted. */
@@ -5380,14 +5380,14 @@ body[data-demo-file] [data-onboarding-checklist] {
 }
 .hub-health-stats { display: flex; gap: 22px; flex: 0 0 auto; }
 .hub-health-stat { display: flex; flex-direction: column; gap: 1px; }
-.hub-health-stat-n { font-size: 15px; font-weight: 800; color: var(--agent-text-primary); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.hub-health-stat-n { font-size: 15px; font-weight: 600; color: var(--agent-text-primary); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 .hub-health-stat-l { font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--agent-text-muted); }
 .hub-health-divider { width: 1px; align-self: stretch; background: var(--agent-border-subtle); flex: 0 0 auto; }
 .hub-health-hero { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: row; align-items: center; gap: 18px; }
 /* Number + label as a compact block on the LEFT, so the trend fills the space
    to its right instead of stacking under it and leaving the row half-empty. */
 .hub-health-hero-head { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; flex: 0 0 auto; }
-.hub-health-hero-n { font-size: 22px; font-weight: 800; color: var(--agent-coral-deep); letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+.hub-health-hero-n { font-size: 22px; font-weight: 600; color: var(--agent-coral-deep); letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
 .hub-health-trend { display: flex; align-items: center; gap: 12px; flex: 1 1 auto; min-width: 0; }
 .hub-health-trend > :first-child { flex: 1 1 auto; min-width: 0; }
 .hub-health-trend-tag { font-size: 8.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--agent-text-muted); text-align: right; flex: 0 0 auto; line-height: 1.2; }
@@ -5446,7 +5446,7 @@ body[data-demo-file] [data-onboarding-checklist] {
 /* Toned word in its own grid row (critique #295); the inline pill is gone. */
 .attn-label-m {
   grid-area: label; display: block; align-self: end;
-  font-size: 10.5px; font-weight: 750; line-height: 1.3;
+  font-size: 10.5px; font-weight: 600; line-height: 1.3;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .attn-pill-d { display: none; }
@@ -5489,7 +5489,7 @@ body[data-demo-file] [data-onboarding-checklist] {
      right, vertically centred, so the block sits level. */
   .attn-label-m {
     grid-area: label; display: block; align-self: end;
-    margin-top: 7px; font-size: 10.5px; font-weight: 750; line-height: 1.3;
+    margin-top: 7px; font-size: 10.5px; font-weight: 600; line-height: 1.3;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .attn-chev { display: inline-flex; }
@@ -5531,7 +5531,7 @@ body[data-demo-file] [data-onboarding-checklist] {
    tab/mobile treatment, promoted to the default because it feels cleaner). The
    word keeps the tone colour via its inline style, so the at-a-glance signal
    stays. */
-.hub-label-m { display: block; font-size: 10.5px; font-weight: 750; line-height: 1.3; margin-bottom: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-label-m { display: block; font-size: 10.5px; font-weight: 600; line-height: 1.3; margin-bottom: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hub-pill-d { display: none; }
 /* Subtext 2-line clamp lives in CSS (not inline) so the breakpoints can control
    it — an inline display would win and leak the line onto mobile (#255 follow-up). */
