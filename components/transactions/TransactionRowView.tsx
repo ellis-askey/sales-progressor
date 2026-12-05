@@ -280,7 +280,7 @@ function ActivityVerbChip({ tx, mobile = false }: { tx: TransactionRow; mobile?:
     <span style={{ display: "flex", gap: 9, minWidth: 0, alignItems: "flex-start" }}>
       <Icon size={sz} weight="regular" style={{ flexShrink: 0, marginTop: 2, color: "var(--agent-text-secondary)" }} />
       <span style={{ minWidth: 0 }}>
-        {verb && <span style={{ display: "block", fontSize: 13, fontWeight: 650, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{verb}</span>}
+        {verb && <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{verb}</span>}
         {lastAt && <span style={{ display: "block", fontSize: 11.5, color: "var(--agent-text-muted)", marginTop: 1, fontVariantNumeric: "tabular-nums" }}>{dateTime(lastAt)}</span>}
         {next && <span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: NEXT_TONE[next.tone], marginTop: 2 }}>{next.text}</span>}
       </span>
@@ -300,7 +300,7 @@ function PaceLine({ pace }: { pace: NonNullable<NonNullable<TransactionRow["heal
   }[pace];
   const PI = cfg.Icon;
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 650, color: cfg.color, marginTop: 4 }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 600, color: cfg.color, marginTop: 4 }}>
       <PI size={14} weight="bold" /> {cfg.label}
     </span>
   );
@@ -318,7 +318,7 @@ function JourneyStages({ stage }: { stage: DisplayStageKey }) {
   const upcomingDot = isNight ? "rgba(255,255,255,0.10)" : "rgba(15,23,42,0.08)";
   return (
     <div>
-      <p style={{ margin: "0 0 11px", fontSize: 10, fontWeight: 700, color: mutedColor }}>
+      <p style={{ margin: "0 0 11px", fontSize: 10, fontWeight: 600, color: mutedColor }}>
         {idx + 1} of {DISPLAY_STAGES.length} steps
       </p>
       <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 9 }}>
@@ -381,7 +381,7 @@ function WithdrawnCell({ tx }: { tx: TransactionRow }) {
           placement="bottom-start"
           content={
             <>
-              <p style={{ margin: 0, fontSize: 10, fontWeight: 700, color: "var(--agent-text-muted)" }}>Why it was withdrawn</p>
+              <p style={{ margin: 0, fontSize: 10, fontWeight: 600, color: "var(--agent-text-muted)" }}>Why it was withdrawn</p>
               <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--agent-text-primary)", lineHeight: 1.4 }}>{reason}</p>
             </>
           }
@@ -480,8 +480,8 @@ function ExchangeCell({ tx, preview }: { tx: TransactionRow; preview?: boolean }
   if (tx.exchangedAt) {
     return (
       <div>
-        <p style={{ margin: "0 0 2px", fontSize: 11, fontWeight: 700, color: "var(--agent-text-muted)" }}>Completion scheduled</p>
-        <span style={{ fontSize: 14, fontWeight: 700, color: "var(--agent-text-primary)" }}>
+        <p style={{ margin: "0 0 2px", fontSize: 11, fontWeight: 600, color: "var(--agent-text-muted)" }}>Completion scheduled</p>
+        <span style={{ fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)" }}>
           {tx.completionDate ? longDateOrdinal(new Date(tx.completionDate)) : "To be confirmed"}
         </span>
       </div>
@@ -514,7 +514,7 @@ function ReviewCell({ tx, label }: { tx: TransactionRow; label?: string }) {
   const router = useRouter();
   const { toast } = useAgentToast();
   const caption = label && h ? (
-    <p style={{ margin: "0 0 2px", fontSize: 11, fontWeight: 700, color: "var(--agent-text-muted)" }}>{label}</p>
+    <p style={{ margin: "0 0 2px", fontSize: 11, fontWeight: 600, color: "var(--agent-text-muted)" }}>{label}</p>
   ) : null;
 
   if (!h) return <div>{caption}<span style={{ fontSize: 13, color: "var(--agent-text-muted)" }}>—</span></div>;
@@ -522,8 +522,8 @@ function ReviewCell({ tx, label }: { tx: TransactionRow; label?: string }) {
   const current = h.review ? new Date(h.review).toISOString().split("T")[0] : "";
   const value = h.review
     ? (h.reviewOverdue
-        ? (<><span style={{ fontSize: 14, fontWeight: 700, color: "var(--agent-danger)" }}>Overdue</span><span style={{ display: "block", fontSize: 11.5, color: "var(--agent-danger)" }}>was {formatDate(new Date(h.review))}</span></>)
-        : <span style={{ fontSize: 14, fontWeight: 700, color: "var(--agent-text-primary)" }}>{formatDate(new Date(h.review))}</span>)
+        ? (<><span style={{ fontSize: 14, fontWeight: 600, color: "var(--agent-danger)" }}>Overdue</span><span style={{ display: "block", fontSize: 11.5, color: "var(--agent-danger)" }}>was {formatDate(new Date(h.review))}</span></>)
+        : <span style={{ fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)" }}>{formatDate(new Date(h.review))}</span>)
     : <span style={{ fontSize: 13, fontWeight: 600, color: "var(--agent-coral-deep)" }}>Not set</span>;
 
   return (
@@ -658,7 +658,7 @@ function PausedReason({ txId, reason: initial }: { txId: string; reason: string 
 function SoldForCell({ tx }: { tx: TransactionRow }) {
   const pence = tx.priceAtExchange ?? tx.purchasePrice ?? null;
   const txt = pence != null ? `£${Math.round(pence / 100).toLocaleString("en-GB")}` : "—";
-  return <span style={{ fontSize: 15, fontWeight: 700, color: "var(--agent-text-primary)", fontVariantNumeric: "tabular-nums" }}>{txt}</span>;
+  return <span style={{ fontSize: 15, fontWeight: 600, color: "var(--agent-text-primary)", fontVariantNumeric: "tabular-nums" }}>{txt}</span>;
 }
 
 function DateCell({ d }: { d?: Date | null }) {
@@ -678,7 +678,7 @@ function ReasonCell({ tx }: { tx: TransactionRow }) {
   if (!catLabel && !text) return <span style={{ fontSize: 12, color: "var(--agent-text-muted)" }}>No reason recorded</span>;
   return (
     <div>
-      {catLabel && <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, fontWeight: 700, color: catColor }}><span style={{ width: 6, height: 6, borderRadius: 999, background: catColor, flexShrink: 0 }} />{catLabel}</span>}
+      {catLabel && <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, fontWeight: 600, color: catColor }}><span style={{ width: 6, height: 6, borderRadius: 999, background: catColor, flexShrink: 0 }} />{catLabel}</span>}
       {text && <p style={{ margin: catLabel ? "3px 0 0" : 0, fontSize: 12, color: "var(--agent-text-secondary)", lineHeight: 1.4 }}>{text}</p>}
     </div>
   );
@@ -783,7 +783,7 @@ function ReachedCell({ tx }: { tx: TransactionRow }) {
 // status for non-active rows, else the risk cue.
 function RowMarker({ tx, activeTab, preview }: { tx: TransactionRow; activeTab?: FilesTab; preview?: boolean }) {
   const mark = (color: string, Icon: typeof PauseCircle, label: string) => (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 700, color }}><Icon size={13} weight="fill" /> {label}</span>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 600, color }}><Icon size={13} weight="fill" /> {label}</span>
   );
   // Founder preview: every status (risk + on hold / completed / withdrawn) now
   // reads under the stage bar (rowStatusNode in StageCell), so nothing shows
@@ -994,7 +994,7 @@ export function TransactionRowView({
                 </div>
                 {bodyCols.map((col) => (
                   <div key={col}>
-                    <p style={{ margin: "0 0 5px", fontSize: 11, fontWeight: 700, color: "var(--agent-text-muted)" }}>{colLabel(col, preview)}</p>
+                    <p style={{ margin: "0 0 5px", fontSize: 11, fontWeight: 600, color: "var(--agent-text-muted)" }}>{colLabel(col, preview)}</p>
                     {renderCell(col, tx, preview)}
                   </div>
                 ))}

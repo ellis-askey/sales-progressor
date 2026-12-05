@@ -526,17 +526,17 @@ const FFP_CSS = `
 .ffp-photo{ width:100%; height:188px; border-radius:16px; object-fit:cover; display:block; flex-shrink:0; }
 .ffp-head{ display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
 .ffp-head-main{ min-width:0; }
-.ffp-addr{ margin:0; font-size:21px; font-weight:700; letter-spacing:-0.02em; line-height:1.15; color:var(--agent-text-primary); }
+.ffp-addr{ margin:0; font-size:21px; font-weight:500; letter-spacing:-0.02em; line-height:1.15; color:var(--agent-text-primary); }
 .ffp-town{ margin:3px 0 0; font-size:13px; color:var(--agent-text-secondary); }
-.ffp-price{ margin:1px 0 0; font-size:18px; font-weight:700; color:var(--agent-text-primary); white-space:nowrap; letter-spacing:-0.01em; flex-shrink:0; }
+.ffp-price{ margin:1px 0 0; font-size:18px; font-weight:600; color:var(--agent-text-primary); white-space:nowrap; letter-spacing:-0.01em; flex-shrink:0; }
 
 .ffp-stage{ display:flex; align-items:center; gap:11px; padding-bottom:16px; border-bottom:0.5px solid var(--agent-border-subtle); }
 .ffp-stage-ic{ color:var(--agent-text-muted); flex-shrink:0; }
 .ffp-stage-bar{ flex:1; min-width:0; }
-.ffp-track{ display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; flex-shrink:0;
+.ffp-track{ display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:600; flex-shrink:0;
   padding:4px 10px; border-radius:999px; border:1px solid currentColor; line-height:1; }
 .ffp-muted{ font-size:11.5px; color:var(--agent-text-muted); }
-.ffp-stage-status{ display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:700; }
+.ffp-stage-status{ display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600; }
 
 /* When the note overflows, the whole card becomes a toggle. */
 .ffp-note-x{ cursor:pointer; margin:-8px -12px; padding:8px 12px; border-radius:14px; transition:background .16s; }
@@ -554,7 +554,7 @@ const FFP_CSS = `
   mask-image:linear-gradient(180deg,#000 62%,transparent); }
 .ffp-note-auth{ margin:7px 0 0; font-size:11px; font-weight:600; color:var(--agent-text-muted); }
 .ffp-note-more{ display:inline-flex; align-items:center; gap:4px; margin:7px 0 0;
-  font-size:11.5px; font-weight:700; color:var(--agent-coral-deep); }
+  font-size:11.5px; font-weight:600; color:var(--agent-coral-deep); }
 .ffp-note-chev{ transition:transform .34s cubic-bezier(.22,1,.36,1); }
 .ffp-note.open .ffp-note-chev{ transform:rotate(180deg); }
 @media (prefers-reduced-motion:reduce){ .ffp-note-body,.ffp-note-chev{ transition:none } }
@@ -566,7 +566,7 @@ const FFP_CSS = `
 .ffp-reminder{ display:flex; flex-direction:column; gap:4px; padding:12px 13px; border-radius:13px; margin-bottom:10px;
   background:var(--agent-surface-nested, rgba(15,23,42,0.035)); border:0.5px solid var(--agent-border-subtle); }
 .ffp-reminder-top{ display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
-.ffp-reminder-date{ font-size:11.5px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.ffp-reminder-date{ font-size:11.5px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .ffp-reminder-ask{ font-size:12px; color:var(--agent-text-muted); line-height:1.4; }
 .ffp-reminder-muted{ color:var(--agent-text-muted); font-weight:600; }
 .ffp-card-lab{ display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:600; color:var(--agent-text-muted); }
@@ -595,7 +595,7 @@ const FFP_CSS = `
   background:var(--agent-surface-elevated, rgba(255,255,255,0.4)); }
 .ffp-root[data-night] .ffp-actions{ background:rgba(20,27,42,0.5); }
 .ffp-open{ flex:1; display:inline-flex; align-items:center; justify-content:center; gap:8px; height:44px; border-radius:12px;
-  text-decoration:none; font-size:14px; font-weight:700; color:#fff; cursor:pointer; border:none;
+  text-decoration:none; font-size:14px; font-weight:600; color:#fff; cursor:pointer; border:none;
   background:linear-gradient(180deg, var(--agent-coral,#FF8A65), var(--agent-coral-deep,#FF6B4A)); box-shadow:0 2px 8px rgba(var(--agent-coral-rgb),0.3); }
 .ffp-open:hover{ filter:brightness(1.03); }
 .ffp-act{ width:44px; height:44px; display:inline-flex; align-items:center; justify-content:center; border-radius:12px; cursor:pointer;

@@ -5807,12 +5807,12 @@ body[data-demo-file] [data-onboarding-checklist] {
 .pboard-ic--contracts  { color: var(--agent-coral-deep); }
 .pboard-ic--exchange   { color: var(--agent-success); }
 .pboard-ic--completion { color: var(--agent-text-muted); }
-.pboard-ch-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 700; letter-spacing: -0.01em;
+.pboard-ch-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; letter-spacing: -0.01em;
   color: var(--agent-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pboard-ch-count { flex: 0 0 auto; font-size: 23px; font-weight: 750; letter-spacing: -0.03em; line-height: 1; color: var(--agent-text-primary); }
+.pboard-ch-count { flex: 0 0 auto; font-size: 23px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; color: var(--agent-text-primary); }
 .pboard-ch-meta { display: flex; align-items: center; gap: 8px; margin-top: 9px; min-height: 20px; }
 .pboard-fees { font-size: 12px; font-weight: 600; color: var(--agent-text-muted); }
-.pboard-fees b { color: var(--agent-text-secondary); font-weight: 700; }
+.pboard-fees b { color: var(--agent-text-secondary); font-weight: 600; }
 .pboard-atrisk { font-size: 11.5px; font-weight: 600; color: var(--agent-danger); display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .pboard-atrisk .d { width: 6px; height: 6px; border-radius: 50%; background: var(--agent-danger); }
 .pboard-busy {
@@ -5843,12 +5843,12 @@ body[data-demo-file] [data-onboarding-checklist] {
 .pboard-card-id { display: flex; align-items: center; gap: 9px; }
 .pboard-card-txt { min-width: 0; display: flex; flex-direction: column; }
 .pboard-card-addr {
-  font-size: 12.5px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25;
+  font-size: 12.5px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.25;
   color: var(--agent-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   transition: color 140ms ease;
 }
 .pboard-card:hover .pboard-card-addr { color: var(--agent-coral-deep); }
-.pboard-card-town { font-size: 10.5px; color: var(--agent-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pboard-card-town { font-size: 12px; color: var(--agent-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pboard-card-foot { display: flex; align-items: center; gap: 6px; margin-top: 9px; }
 /* Risk marker — no pill: just the coloured dot + word, sitting inline. */
 .pboard-pill { font-size: 10.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; letter-spacing: 0.01em; }
@@ -5858,7 +5858,7 @@ body[data-demo-file] [data-onboarding-checklist] {
 .pboard-pill--watch { color: var(--agent-warning); }
 .pboard-pill--watch .d { background: var(--agent-warning); }
 .pboard-card-sub { font-size: 11px; font-weight: 600; color: var(--agent-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
-.pboard-card-fee { font-size: 11.5px; font-weight: 650; color: var(--agent-text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pboard-card-fee { font-size: 11.5px; font-weight: 600; color: var(--agent-text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pboard-fee-lab { font-size: 10.5px; font-weight: 600; color: var(--agent-text-muted); margin-right: 1px; }
 
 .pboard-empty { padding: 40px 24px; text-align: center; border-radius: var(--agent-radius-xl); }
@@ -5915,7 +5915,7 @@ body[data-demo-file] [data-onboarding-checklist] {
 /* Sections — Your team / Needs attention / Service / Agency. Hairline between
    groups; a small sentence-case caption heads each one. */
 .fm-section + .fm-section { margin-top: 4px; padding-top: 6px; border-top: 0.5px solid var(--agent-border-subtle); }
-.fm-section-title { margin: 2px 0 3px; padding: 0 10px; font-size: 11px; font-weight: 700; letter-spacing: 0; color: var(--agent-text-muted); }
+.fm-section-title { margin: 2px 0 3px; padding: 0 10px; font-size: 11px; font-weight: 600; letter-spacing: 0; color: var(--agent-text-muted); }
 
 .fm-row {
   display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 10px; border-radius: 9px;
@@ -6017,11 +6017,11 @@ body[data-demo-file] [data-onboarding-checklist] {
    the journey bar carries its stage name. See TransactionRowView / JourneyBar. */
 .files-id { min-width: 0; }
 .files-line1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.files-addr { min-width: 0; flex-shrink: 1; font-size: 14px; font-weight: 600; line-height: 1.35;
+.files-addr { min-width: 0; flex-shrink: 1; font-size: 14px; font-weight: 500; line-height: 1.35;
   color: var(--agent-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 140ms ease; }
 .files-id:hover .files-addr { color: var(--agent-coral-deep); }
 .files-pill { flex-shrink: 0; display: inline-flex; }
-.files-town { display: block; margin-top: 2px; font-size: 11px; color: var(--agent-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-town { display: block; margin-top: 2px; font-size: 12px; color: var(--agent-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .files-agency { display: block; margin-top: 2px; font-size: 11px; font-weight: 600; color: var(--agent-text-muted); }
 .files-waiting { display: block; margin-top: 6px; font-size: 11px; color: var(--agent-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .files-waiting b { color: var(--agent-coral-deep); font-weight: 700; }
@@ -6108,7 +6108,7 @@ body[data-demo-file] [data-onboarding-checklist] {
      in dark mode). */ }
 .fc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
   padding: 16px 18px; border-bottom: 0.5px solid var(--agent-border-subtle); }
-.fc-title { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; color: var(--agent-text-primary); }
+.fc-title { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--agent-text-primary); }
 .fc-sub { margin: 3px 0 0; font-size: 12px; color: var(--agent-text-muted); max-width: 56ch; line-height: 1.45; }
 .fc-total { display: flex; flex-direction: column; align-items: flex-end; text-align: right; flex-shrink: 0; }
 .fc-total-v { display: block; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: var(--agent-coral-deep); }
@@ -6118,7 +6118,7 @@ body[data-demo-file] [data-onboarding-checklist] {
 .fc-row.now { background: rgba(var(--agent-coral-rgb), 0.06); }
 .fc-row.hot { background: rgba(var(--agent-coral-rgb), 0.09); }
 .fc-month { font-size: 12.5px; font-weight: 600; color: var(--agent-text-primary); display: flex; flex-direction: column; gap: 1px; }
-.fc-now-tag { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--agent-coral-deep); }
+.fc-now-tag { font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--agent-coral-deep); }
 .fc-bar-cell { position: relative; }
 .fc-bar-wrap { height: 8px; border-radius: 4px; background: var(--agent-border-subtle); overflow: hidden; display: flex; }
 .fc-bar-likely, .fc-bar-risk { height: 100%; display: block; transition: width 400ms cubic-bezier(0.22, 0.61, 0.36, 1); }
@@ -6128,7 +6128,7 @@ body[data-demo-file] [data-onboarding-checklist] {
 .fc-target-line { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 2px; background: var(--agent-text-primary); opacity: 0.55; }
 .fc-count { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
 .fc-count-v { font-size: 12px; font-weight: 600; color: var(--agent-text-secondary); white-space: nowrap; }
-.fc-delta { font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.fc-delta { font-size: 10.5px; font-weight: 600; white-space: nowrap; }
 .fc-delta.ahead { color: var(--agent-success); }
 .fc-delta.short { color: var(--agent-danger); }
 
@@ -6152,13 +6152,13 @@ body[data-demo-file] [data-onboarding-checklist] {
 .fc-curve-svg { display: block; }
 .fc-curve-cap { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 2px 8px; }
 .fc-curve-cap > span:first-child { font-size: 12.5px; color: var(--agent-text-secondary); }
-.fc-cap-lo { color: var(--agent-success); font-weight: 700; }
-.fc-cap-hi { color: var(--agent-coral-deep); font-weight: 700; }
+.fc-cap-lo { color: var(--agent-success); font-weight: 600; }
+.fc-cap-hi { color: var(--agent-coral-deep); font-weight: 600; }
 .fc-cap-sep { color: var(--agent-text-muted); margin: 0 6px; }
 .fc-curve-end { font-size: 11.5px; color: var(--agent-text-muted); }
 
 /* Header range (confident–optimistic) + Fees/Files toggle */
-.fc-range { display: block; font-size: 21px; font-weight: 780; letter-spacing: -0.02em; line-height: 1; }
+.fc-range { display: block; font-size: 21px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
 .fc-range-lo { color: var(--agent-success); }
 .fc-range-hi { color: var(--agent-coral-deep); }
 .fc-range-sep { color: var(--agent-text-muted); font-weight: 500; margin: 0 3px; }
@@ -6181,13 +6181,13 @@ body[data-demo-file] [data-onboarding-checklist] {
   backdrop-filter: blur(30px) saturate(200%); -webkit-backdrop-filter: blur(30px) saturate(200%);
   border: 1px solid var(--agent-border-default); box-shadow: 0 12px 30px rgba(20, 12, 6, 0.16); }
 :root[data-theme="dark"] .fc-tip { background: rgba(20, 26, 36, 0.30); border-color: rgba(255, 255, 255, 0.12); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); }
-.fc-tip-h { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 700; margin-bottom: 6px; color: var(--agent-text-primary); }
+.fc-tip-h { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 600; margin-bottom: 6px; color: var(--agent-text-primary); }
 .fc-tip-h span { font-weight: 500; color: var(--agent-text-muted); }
 .fc-tip-r { display: flex; align-items: center; gap: 7px; font-size: 11.5px; margin-top: 3px; color: var(--agent-text-secondary); }
 .fc-tip-r i { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
 .fc-tip-r i.lk { background: var(--agent-success); }
 .fc-tip-r i.rk { background: rgba(var(--agent-warning-rgb), 0.9); }
-.fc-tip-r b { margin-left: auto; font-weight: 700; color: var(--agent-text-primary); }
+.fc-tip-r b { margin-left: auto; font-weight: 600; color: var(--agent-text-primary); }
 .fc-tip-d { font-size: 10px; color: var(--agent-text-muted); margin-top: 7px; padding-top: 6px; border-top: 0.5px solid var(--agent-border-subtle); }
 
 /* Confidence legend */
@@ -6198,7 +6198,7 @@ body[data-demo-file] [data-onboarding-checklist] {
 .fc-sw-risk { background: repeating-linear-gradient(45deg, rgba(var(--agent-warning-rgb), 0.5) 0 4px, rgba(var(--agent-warning-rgb), 0.22) 4px 8px); }
 .fc-sw-band { background: rgba(var(--agent-coral-rgb), 0.16); border: 0.5px solid var(--agent-coral-deep); }
 .fc-sw-line { height: 0; border-top: 2px dashed var(--agent-success); border-radius: 0; opacity: 0.8; }
-.fc-open { font-size: 11.5px; font-weight: 650; color: var(--agent-coral-deep); text-decoration: none; text-align: center; padding: 3px 8px; border-radius: 6px; }
+.fc-open { font-size: 11.5px; font-weight: 600; color: var(--agent-coral-deep); text-decoration: none; text-align: center; padding: 3px 8px; border-radius: 6px; }
 .fc-open:hover { background: rgba(var(--agent-coral-rgb), 0.1); }
 
 /* ── All Files · Map view (phase 1 — book by area; pins land later) ──────────── */
@@ -6256,14 +6256,14 @@ body[data-demo-file] [data-onboarding-checklist] {
   /* Surface owned by the glass variant — Design Lab pickable
      (glassId="files-map-patches"). Was a hardcoded translucent white
      (washed-out in dark mode). */ }
-.map-panel-t { margin: 0 0 3px; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; color: var(--agent-text-primary); }
+.map-panel-t { margin: 0 0 3px; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--agent-text-primary); }
 .map-panel-s { margin: 0 0 12px; font-size: 11.5px; color: var(--agent-text-muted); line-height: 1.4; }
 .map-board { display: flex; flex-direction: column; gap: 1px; overflow-y: auto; max-height: 470px; }
 .map-lead { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 10px; padding: 9px 8px; border-radius: 10px; background: none; border: none; font: inherit; text-align: left; cursor: pointer; transition: background 150ms ease; }
 .map-lead:hover { background: var(--agent-hover-shade); }
 .map-lead.on { background: rgba(var(--agent-coral-rgb), 0.1); }
-.map-rk { font-size: 11px; font-weight: 700; color: var(--agent-text-muted); text-align: center; }
-.map-pc { min-width: 0; font-size: 12.5px; font-weight: 650; color: var(--agent-text-primary); }
+.map-rk { font-size: 11px; font-weight: 600; color: var(--agent-text-muted); text-align: center; }
+.map-pc { min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--agent-text-primary); }
 .map-pc small { display: block; font-weight: 500; color: var(--agent-text-muted); font-size: 10.5px; margin-top: 1px; }
 .map-share { display: flex; align-items: center; gap: 8px; }
 .map-sb { width: 56px; height: 7px; border-radius: 4px; background: var(--agent-border-subtle); overflow: hidden; }
@@ -6278,7 +6278,7 @@ body[data-demo-file] [data-onboarding-checklist] {
 @media (prefers-reduced-motion: reduce) {
   .map-sb--load { animation: none; }
 }
-.map-pct { font-size: 11px; font-weight: 700; color: var(--agent-text-secondary); font-variant-numeric: tabular-nums; min-width: 30px; text-align: right; }
+.map-pct { font-size: 11px; font-weight: 600; color: var(--agent-text-secondary); font-variant-numeric: tabular-nums; min-width: 30px; text-align: right; }
 .map-pct-muted { color: var(--agent-text-muted); font-weight: 500; }
 .map-attr { margin: 12px 0 0; padding-top: 10px; border-top: 0.5px solid var(--agent-border-subtle); font-size: 10px; color: var(--agent-text-muted); line-height: 1.4; }
 
@@ -6319,9 +6319,9 @@ body[data-demo-file] [data-onboarding-checklist] {
 .map-pin-thumb--empty { display: grid; place-items: center; color: var(--agent-coral-deep); }
 .map-pin-thumb--empty svg { width: 22px; height: 22px; }
 .map-pin-txt { display: flex; flex-direction: column; min-width: 0; }
-.map-pin-l1 { font-size: 13px; font-weight: 650; line-height: 1.25; color: var(--agent-text-primary);
+.map-pin-l1 { font-size: 13px; font-weight: 500; line-height: 1.25; color: var(--agent-text-primary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.map-pin-l2 { font-size: 11px; color: var(--agent-text-muted); margin-top: 1px;
+.map-pin-l2 { font-size: 12px; color: var(--agent-text-secondary); margin-top: 1px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-modal {
   width: min(560px, 100%); border-radius: var(--agent-radius-xl, 20px); overflow: hidden;
@@ -6334,11 +6334,11 @@ body[data-demo-file] [data-onboarding-checklist] {
 .map-legend2 .d.agreed { background: #FF6B4A; margin-left: 4px; } /* matches the hardcoded #FF6B4A pin in PropertyMap.tsx — the WebGL layer can't read CSS tokens, so the legend uses the same literal */
 .map-legend2 .d.completed { background: var(--agent-success); margin-left: 8px; }
 .map-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 0.5px solid var(--agent-border-subtle); }
-.map-modal-addr { font-size: 14px; font-weight: 650; color: var(--agent-text-primary); }
+.map-modal-addr { font-size: 14px; font-weight: 500; color: var(--agent-text-primary); }
 .map-modal-x { font: inherit; font-size: 15px; color: var(--agent-text-muted); background: none; border: none; cursor: pointer; padding: 0 4px; }
 .map-sv { width: 100%; height: 300px; border: none; display: block; }
 .map-sv-off { height: 120px; display: grid; place-items: center; text-align: center; padding: 0 24px; font-size: 12.5px; color: var(--agent-text-muted); }
-.map-modal-cta { display: block; text-align: center; padding: 12px; font-size: 13px; font-weight: 650; color: var(--agent-coral-deep); text-decoration: none; border-top: 0.5px solid var(--agent-border-subtle); }
+.map-modal-cta { display: block; text-align: center; padding: 12px; font-size: 13px; font-weight: 600; color: var(--agent-coral-deep); text-decoration: none; border-top: 0.5px solid var(--agent-border-subtle); }
 .map-modal-cta:hover { background: rgba(var(--agent-coral-rgb), 0.06); }
 
 /* Property intel — planning designation rows (PropertyIntelCard). Label + value

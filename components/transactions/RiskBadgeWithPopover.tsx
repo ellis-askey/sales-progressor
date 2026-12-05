@@ -126,7 +126,7 @@ export function RiskBadgeWithPopover({ raw }: { raw: HealthRaw }) {
         className="inline-flex items-center"
         style={{ cursor: "default", background: "none", border: "none", padding: 0, color: mk.color }}
       >
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 700, color: mk.color }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 600, color: mk.color }}>
           <MkIcon size={13} weight="fill" /> {cfg.label}
         </span>
       </button>
