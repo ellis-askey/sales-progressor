@@ -229,7 +229,7 @@ function FileCardShell({
               <LinkArrow />
             </span>
             {location && (
-              <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--agent-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>
+              <p className="t-body" style={{ margin: "2px 0 0", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>
             )}
           </div>
         </Link>
@@ -324,7 +324,7 @@ function SnoozedFileCard({
             {/* Title gets the full width; the side already reads from the title,
                 so no separate Buyer/Seller label (critique #258). */}
             <div style={{ minWidth: 0 }}>
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)", lineHeight: 1.35 }}>{name}</p>
+              <p className="t-label" style={{ margin: 0, fontSize: 13, lineHeight: 1.35 }}>{name}</p>
               {solFirm && (
                 <Link
                   href={`/agent/partners/solicitor/${solFirm.id}`}
@@ -427,7 +427,7 @@ function EnquiryEscalationCard({
       >
         <div className="rem-row-needs" style={{ padding: "10px 12px", display: "flex", alignItems: "stretch", gap: 8 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)", lineHeight: 1.35 }}>
+            <p className="t-label" style={{ margin: 0, fontSize: 13, lineHeight: 1.35 }}>
               Initial enquiries raised by {who}
             </p>
             <p style={{ margin: "7px 0 0", fontSize: 11.5, lineHeight: 1.5, color: "var(--agent-text-muted)", background: "var(--agent-surface-glass)", borderRadius: 8, padding: "6px 10px", boxShadow: "0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.05)" }}>
@@ -665,7 +665,7 @@ function SplitFileCard({
               <LinkArrow />
             </span>
             {location && (
-              <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--agent-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>
+              <p className="t-body" style={{ margin: "2px 0 0", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>
             )}
           </div>
         </Link>
@@ -800,7 +800,7 @@ function SplitFileCard({
               {/* Title first; the side + urgency pills live in the header on a
                   single-reminder file. Desktop: fuller sentence step name;
                   mobile: the terse milestone name (CSS toggles). */}
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)", lineHeight: 1.35 }}>
+              <p className="t-label" style={{ margin: 0, fontSize: 13, lineHeight: 1.35 }}>
                 <span className="rem-step-desktop">
                   {linkFirmInTitle && solFirm ? (() => {
                     const idx = desktopTitle.indexOf(solFirm.name);
@@ -836,7 +836,7 @@ function SplitFileCard({
                 </p>
               )}
               {(copy?.line ?? info?.outstanding) && (
-                <p style={{ margin: "7px 0 0", fontSize: 11.5, lineHeight: 1.5, color: "var(--agent-text-muted)", background: "var(--agent-surface-glass)", borderRadius: 8, padding: "6px 10px", boxShadow: "0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.05)" }}>
+                <p className="t-meta" style={{ margin: "7px 0 0", fontSize: 11.5, lineHeight: 1.5, background: "var(--agent-surface-glass)", borderRadius: 8, padding: "6px 10px", boxShadow: "0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.05)" }}>
                   {copy?.line ?? info?.outstanding}
                 </p>
               )}
@@ -1029,7 +1029,7 @@ function SplitFileCard({
             >
               {isSingle ? (
                 <div style={{ minWidth: 0 }}>
-                  <p style={{ margin: 0, fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)", lineHeight: 1.35 }}>{name}</p>
+                  <p className="t-label" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.35 }}>{name}</p>
                   {supporting && (
                     // Same explanation container as the needs-you rows (line ~867):
                     // all-four-corners radius + soft shadow, no left accent bar.
@@ -1052,7 +1052,7 @@ function SplitFileCard({
                 // the date), and so is the plain side line that used to sit here.
                 <div style={{ minWidth: 0 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <p style={{ margin: 0, fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)", lineHeight: 1.35 }}>{name}</p>
+                    <p className="t-label" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.35 }}>{name}</p>
                     {supporting && (
                       // Same explanation container as the needs-you rows so every
                       // row's copy sits in an identical box, single- or multi-file.
