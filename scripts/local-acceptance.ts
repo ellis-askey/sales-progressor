@@ -38,6 +38,9 @@ process.env.VAPID_PUBLIC_KEY = "";
 process.env.WHATSAPP_ACCESS_TOKEN = "";
 process.env.MCP_GLOBAL_DISABLE = "true"; // MCP suspended + delivery intercept forced
 process.env.MCP_DELIVERY_MODE = "intercept";
+// External progression-business feature ON so the outsourced create-for-client path is exercisable;
+// billing COLLECTION stays OFF (default) so the £5-at-add is a DB record (no Stripe), exactly as in prod dark.
+process.env.PROGRESSION_BUSINESSES_ENABLED = "true";
 // A placeholder DB url so module-eval doesn't bind a real one; replaced with the embedded url below.
 process.env.DATABASE_URL ??= "postgresql://synthetic:synthetic@127.0.0.1:5999/synthetic?schema=public";
 process.env.DIRECT_URL ??= process.env.DATABASE_URL;
@@ -250,6 +253,67 @@ async function main(): Promise<void> {
       // MANDATORY DUPLICATE at preview: re-previewing an existing address surfaces the duplicate (no approval).
       const dupPv = await previewCreate(argsA);
       check("preview_create_sale: an existing address is surfaced as a DUPLICATE (not silently created), no approval", /DUPLICATE/i.test(txt(dupPv)) && payloadOf(dupPv).duplicate === true);
+
+      // ── OUTSOURCED / external-business create (£5-at-add + intro email under the held seam) ──
+      // A progression-business OWNER creates a file FOR a client agency. The £5 per-sale charge is a DB
+      // record co-committed with the file (no Stripe here); the white-labelled intro email is HELD on
+      // this (intercept) environment and NEVER enqueued/sent. Same createSaleFlow + coreTxHook.
+      say("\n=== MCP create_sale (OUTSOURCED / external-business: £5-at-add once + intro HELD) ===");
+      const extBizId = "acc-extbiz", clientAg = "acc-client-agency", ownerU = "acc-biz-owner";
+      // The platform (TSP) ProgressionBusiness row — the fallback identity for null-business files;
+      // production seeds it in the Phase 1 migration. isTspBusiness()/getTspBusiness() need it present.
+      if ((await app.progressionBusiness.count({ where: { isTsp: true } })) === 0) {
+        await app.progressionBusiness.create({ data: { id: "acc-tsp-biz", name: "The Sales Progressor", isTsp: true } }).catch(() => {});
+      }
+      await app.progressionBusiness.create({ data: { id: extBizId, name: "Acceptance Progression Co", isTsp: false } }).catch(() => {});
+      await app.agency.create({ data: { id: clientAg, name: "Client Agency (acceptance)" } }).catch(() => {});
+      await app.user.create({ data: { id: ownerU, name: "Olive Owner", email: "olive-owner@acc.example", role: "sales_progressor", progressionBusinessId: extBizId, progressionBusinessRole: "owner" } }).catch(() => {});
+      await app.user.create({ data: { id: "acc-client-dir", name: "Dennis Client", email: "dennis-client@acc.example", role: "director", agencyId: clientAg } }).catch(() => {});
+      await app.progressionBusinessClient.create({ data: { id: "acc-pbc", progressionBusinessId: extBizId, agencyId: clientAg, feeModel: { type: "flat", pence: 15000 }, provisionedByBusiness: true } }).catch(() => {});
+
+      // Register the sale tools under the BUSINESS scope + the owner identity.
+      const bizHandlers = new Map<string, H>();
+      registerCanonicalSaleTools({ registerTool: (n: string, _c: unknown, h: H) => bizHandlers.set(n, h) } as never, { kind: "business", businessId: extBizId } as never, { userId: ownerU, agency: null, scopeKind: "business" } as never, mcpDb, "https://local.example");
+      const previewBiz = bizHandlers.get("preview_create_sale")!;
+      const createBiz = bizHandlers.get("create_sale")!;
+      const chargedCount = async (address: string): Promise<number> => {
+        const rows = await app.propertyTransaction.findMany({ where: { agencyId: clientAg }, select: { propertyAddress: true, businessPerSaleChargedAt: true } });
+        const n = address.toLowerCase().replace(/\s+/g, " ").trim();
+        return rows.filter((r) => r.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim() === n && r.businessPerSaleChargedAt !== null).length;
+      };
+      const clientFileCount = async (address: string): Promise<number> => {
+        const rows = await app.propertyTransaction.findMany({ where: { agencyId: clientAg }, select: { propertyAddress: true } });
+        const n = address.toLowerCase().replace(/\s+/g, " ").trim();
+        return rows.filter((r) => r.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim() === n).length;
+      };
+
+      const addrO = "9 Outsourced Terrace, Clientville";
+      const argsO = { propertyAddress: addrO, tenure: "freehold", purchaseType: "mortgage", clientAgencyId: clientAg, vendorName: "Vera Vendor", vendorEmail: "vera@acc.example", purchaserName: "Peter Purchaser", purchaserEmail: "peter@acc.example" };
+      const pvO = await previewBiz(argsO);
+      const refO = String(payloadOf(pvO).approvalRef ?? "");
+      check("preview_create_sale (outsourced): discloses the £5-at-add + intro HELD, mints an approval", !!refO && /£5 per-sale/i.test(txt(pvO)) && /HELD/i.test(txt(pvO)));
+      // UNAPPROVED refused — no file, no charge, approval still proposed.
+      const unapprO = await createBiz({ ...argsO, approvalRef: refO });
+      check("create_sale (outsourced): UNAPPROVED refused — no file, no £5 charge", /Not created/i.test(txt(unapprO)) && (await clientFileCount(addrO)) === 0 && (await chargedCount(addrO)) === 0 && (await apprStatus(refO)) === "proposed");
+      await approve(refO);
+      const createdO = await createBiz({ ...argsO, approvalRef: refO });
+      check("create_sale (outsourced): APPROVED execute creates ONE file + records the £5 EXACTLY ONCE (atomic)", /Created the sale/i.test(txt(createdO)) && (await clientFileCount(addrO)) === 1 && (await chargedCount(addrO)) === 1 && (await apprStatus(refO)) === "executed");
+      check("create_sale (outsourced): the response reports the intro email HELD (never 'sent')", payloadOf(createdO).introHeld === true && payloadOf(createdO).introSent === false && /HELD/i.test(txt(createdO)));
+      const saleOId = String(payloadOf(createdO).saleRef ?? "");
+      if (saleOId) {
+        const oO = await captureSaleOutcome(app, saleOId);
+        check("create_sale (outsourced): file owned by the CLIENT agency, tagged to the business, serviceType outsourced", oO.ownership.agencyId === clientAg && oO.ownership.progressionBusinessId === extBizId && oO.ownership.serviceType === "outsourced");
+        check("create_sale (outsourced): the £5 stamp (businessPerSaleChargedAt) is present on the file", oO.billing.businessPerSaleChargedAt !== null);
+      }
+      // Intro email is HELD: no OutboundEmailQueue row was enqueued under interception (suppressed).
+      const queuedIntro = (await admin.query(`SELECT count(*)::int n FROM "OutboundEmailQueue" WHERE "sourceId" LIKE $1`, [`${saleOId}:%`])).rows[0]?.n as number ?? 0;
+      check("create_sale (outsourced): intro email was NOT enqueued (held under interception; drain can never send it)", queuedIntro === 0);
+      // RETRY same approval ⇒ no second file, no second £5 charge (idempotent).
+      const retryO = await createBiz({ ...argsO, approvalRef: refO });
+      check("create_sale (outsourced): retry of the SAME approval does NOT create a second file or a second £5 charge", (await clientFileCount(addrO)) === 1 && (await chargedCount(addrO)) === 1 && /already carried out/i.test(txt(retryO)));
+      // DUPLICATE at preview for the client agency: an existing address is surfaced, not silently charged again.
+      const dupO = await previewBiz(argsO);
+      check("preview_create_sale (outsourced): an existing client-agency address is surfaced as a DUPLICATE (no approval, no charge)", /DUPLICATE/i.test(txt(dupO)) && payloadOf(dupO).duplicate === true);
 
       // Cleanup.
       await admin.query(`DELETE FROM "McpApproval" WHERE action='create_sale'`).catch(() => {});

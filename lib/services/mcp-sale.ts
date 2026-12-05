@@ -48,15 +48,19 @@ export interface CreateSaleExecParams {
   mcp: McpPrisma;
   actorUserId: string;
   grantId?: string | null;
-  agencyId: string;
+  agencyId: string; // the EFFECTIVE (file-owning) agency — the client agency for an external-business create
   identity: SaleIdentity;
   input: CreateSaleInput; // forceCreate already set per the approval's bound duplicate decision
   approval: { ref: string; expected: ApprovalBinding; idempotencyKey: string };
   normalisedAddress: string; // agency-scoped dedupe form, for the post-failure file lookup
+  // Delivery mode for the post-commit external send on an OUTSOURCED create (the white-labelled
+  // intro email). Non-production is always intercept (held); live only on production. The file +
+  // its £5-at-add stamp commit regardless; this governs the EMAIL, never the business operation.
+  deliveryLive?: boolean;
 }
 
 export type CreateSaleExecResult =
-  | { kind: "created"; id: string; setupComplete: true; mosAutoConfirmed: boolean; chainFailed: boolean }
+  | { kind: "created"; id: string; setupComplete: true; mosAutoConfirmed: boolean; chainFailed: boolean; introHeld: boolean; introSent: boolean }
   | { kind: "created_setup_incomplete"; id: string; setupComplete: false; error: string } // file exists; needs MANUAL recovery
   | { kind: "duplicate"; payload: Record<string, unknown> } // a live file at this address already exists; approval NOT consumed
   | { kind: "already_executed"; id: string | null } // this approval already created the sale (idempotent)
@@ -83,10 +87,25 @@ export async function executeCreateSaleWithApproval(params: CreateSaleExecParams
     if ("replay" in res) throw new Error("approval already consumed (concurrent create); refused");
   };
 
+  // The MCP path governs the post-commit external sends itself (suppressPostCommitSends), so the
+  // outsourced white-labelled intro email is NEVER fired by the flow — it is dispatched here only on
+  // production-live, and HELD (not enqueued, not sent) on every other environment. The £5-at-add
+  // stamp co-commits with the file inside the core transaction regardless (it is a DB write, not a
+  // Stripe call), so billing is unaffected by the delivery mode.
+  const isOutsourced = params.input.progressedBy === "progressor";
   try {
-    const result = await createSaleFlow(actor, params.input, { coreTxHook });
+    const result = await createSaleFlow(actor, params.input, { coreTxHook, suppressPostCommitSends: true });
     if (result && typeof result === "object" && "id" in result) {
-      return { kind: "created", id: (result as { id: string }).id, setupComplete: true, mosAutoConfirmed: !!(result as { mosAutoConfirmed?: boolean }).mosAutoConfirmed, chainFailed: !!(result as { chainFailed?: boolean }).chainFailed };
+      const id = (result as { id: string }).id;
+      let introSent = false;
+      if (isOutsourced && params.deliveryLive) {
+        // Production-live only: dispatch the EXACT canonical intro (enqueue → drain), byte-identical
+        // to the UI outsourced create. Fire-and-forget (the canonical trigger is fire-and-forget too).
+        const { sendOutsourceIntroForTransaction } = await import("@/lib/emails/send-outsource-intro");
+        await sendOutsourceIntroForTransaction(id, params.actorUserId).catch(() => {});
+        introSent = true;
+      }
+      return { kind: "created", id, setupComplete: true, mosAutoConfirmed: !!(result as { mosAutoConfirmed?: boolean }).mosAutoConfirmed, chainFailed: !!(result as { chainFailed?: boolean }).chainFailed, introHeld: isOutsourced && !introSent, introSent };
     }
     // A { duplicate } / { contact } return: the insert never happened (dedupeGuard / conflict), the
     // hook never ran, the approval is still unused — surface the duplicate for a fresh decision.

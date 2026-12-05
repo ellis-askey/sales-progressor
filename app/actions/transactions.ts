@@ -308,6 +308,11 @@ export async function createSaleFlow(session: Session, input: {
   // + idempotency key atomically with the new file). Threaded to createTransaction.coreTxHook. The UI
   // caller passes nothing.
   coreTxHook?: (tx: import("@prisma/client").Prisma.TransactionClient, createdId: string) => Promise<void>;
+  // MCP create_sale only: SUPPRESS the post-commit external sends (the outsourced white-labelled
+  // intro email + any chain invites) so the MCP bridge governs them under the delivery-intercept
+  // story (held on staging, dispatched post-commit only on production-live). The UI passes nothing,
+  // so its behaviour is byte-identical. The file + its £5-at-add stamp still commit exactly as before.
+  suppressPostCommitSends?: boolean;
 }) {
   // `session` is the already-resolved, authenticated actor (passed in by the caller) — NOT fetched
   // here. UI: requireSession() (post login/signup gates + applyViewAs). MCP: a session-shaped actor
@@ -758,7 +763,7 @@ export async function createSaleFlow(session: Session, input: {
   // queue / DB hiccup doesn't fail the new-sale response. The orchestrator
   // gates on serviceType internally too as a belt-and-braces check, but
   // the trigger guard here keeps the call path narrow.
-  if (resolvedProgressedBy === "progressor" && !tx.heldPendingCardAt) {
+  if (resolvedProgressedBy === "progressor" && !tx.heldPendingCardAt && !opts?.suppressPostCommitSends) {
     const { sendOutsourceIntroForTransaction } = await import("@/lib/emails/send-outsource-intro");
     void sendOutsourceIntroForTransaction(tx.id, session.user.id).catch(console.error);
   }
@@ -806,7 +811,9 @@ export async function createSaleFlow(session: Session, input: {
         });
         autoSendInvites = invBiz?.autoChainInvitesEnabled ?? true;
       }
-      if (autoSendInvites) {
+      // suppressPostCommitSends (MCP): the chain structure is still created; only the external
+      // invite emails are withheld so the bridge governs delivery under the intercept story.
+      if (autoSendInvites && !opts?.suppressPostCommitSends) {
         const invitableLinks = createdChain.links.filter(
           (l) =>
             l.transactionId === null &&
