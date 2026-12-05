@@ -173,9 +173,9 @@ async function main(): Promise<void> {
     check("createSaleFlow: a new self-managed sale is created (returns an id)", !!createdId, JSON.stringify(created).slice(0, 120));
     if (createdId) {
       const o = await captureSaleOutcome(app, createdId);
-      check("create: ownership — agency file owned by the acting director, self-managed, no business", o.ownership.agencyId === FIC.agencyA && o.ownership.agentUserId === FIC.userADirector && o.ownership.serviceType === "self_managed" && o.ownership.progressionBusinessId === null);
-      check("create: billing — agency self-managed file is NOT per-sale charged at add (no £5 stamp)", o.billing.businessPerSaleChargedAt === null);
-      check("create: contacts — both principals persisted (vendor + purchaser)", o.contacts.length === 2 && o.contacts.some((c) => c.roleType === "vendor") && o.contacts.some((c) => c.roleType === "purchaser"));
+      check("create: ownership - agency file owned by the acting director, self-managed, no business", o.ownership.agencyId === FIC.agencyA && o.ownership.agentUserId === FIC.userADirector && o.ownership.serviceType === "self_managed" && o.ownership.progressionBusinessId === null);
+      check("create: billing - agency self-managed file is NOT per-sale charged at add (no £5 stamp)", o.billing.businessPerSaleChargedAt === null);
+      check("create: contacts - both principals persisted (vendor + purchaser)", o.contacts.length === 2 && o.contacts.some((c) => c.roleType === "vendor") && o.contacts.some((c) => c.roleType === "purchaser"));
       check("create: milestones initialised for freehold/mortgage", o.milestones.total > 0);
       check("create: reminders seeded (inline + engine)", o.reminders.reminderLogs > 0 || o.reminders.chaseTasks > 0);
       check("create: no external email fired (self-managed → no outsource intro; comms are internal only)", o.intendedComms.every((m) => m.type === "internal_note" || m.sentAt === null));
