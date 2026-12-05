@@ -20,6 +20,7 @@
 // agent-modal-in animation, escape-to-close, X button.
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { createPortal } from "react-dom";
 import { X, Pencil } from "@/components/icons/ph";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
@@ -54,6 +55,7 @@ export function EmailPreviewModal({ emailId, onClose, onSaved }: Props) {
   const { theme, isNight } = usePortalTheme();
   const { toast } = useAgentToast();
   const [data, setData] = useState<PreviewData | null>(null);
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the modal body (#292)
   const [loadError, setLoadError] = useState<string | null>(null);
   const [mode, setMode] = useState<"view" | "edit">("view");
   const [subject, setSubject] = useState("");
@@ -176,7 +178,7 @@ export function EmailPreviewModal({ emailId, onClose, onSaved }: Props) {
         </div>
 
         {/* Body */}
-        <div style={{ padding: "16px 20px", overflowY: "auto", flex: 1 }}>
+        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ padding: "16px 20px", overflowY: "auto", flex: 1, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
           {loadError && (
             <p style={{ fontSize: 13, color: "var(--agent-danger)", margin: 0 }}>
               {loadError}

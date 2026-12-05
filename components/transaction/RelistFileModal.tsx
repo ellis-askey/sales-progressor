@@ -18,6 +18,7 @@
 // + Escape-to-dismiss + agent-modal-in animation.
 
 import { useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { createPortal } from "react-dom";
 import { X, ArrowLeft, CurrencyGbp, UploadSimple, CheckCircle, WarningCircle, House, Buildings, User } from "@/components/icons/ph-ssr";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
@@ -221,6 +222,7 @@ export function RelistFileModal({
 }: Props) {
   const { theme, isNight } = usePortalTheme();
   const [stage, setStage] = useState<Stage>("form");
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the relist form body (#292)
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -678,8 +680,9 @@ export function RelistFileModal({
           * step pushed total height past ~700px on shorter monitors). */}
         {stage === "form" ? (
           <div
+            ref={bodyFade.ref} onScroll={bodyFade.onScroll}
             className="px-5 py-5 space-y-4 overflow-y-auto"
-            style={{ flex: 1, minHeight: 0 }}
+            style={{ flex: 1, minHeight: 0, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}
             onDragOver={(e) => { if (!isPending) { e.preventDefault(); setMemoDragOver(true); } }}
             onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setMemoDragOver(false); }}
             onDrop={(e) => {
@@ -1240,8 +1243,9 @@ function ConfirmStage({
   error: string | null;
 }) {
   const priceChanged = newPrice !== null && previousPrice !== null && newPrice !== previousPrice;
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the confirm-stage body (#292)
   return (
-    <div className="px-5 py-5 space-y-4 overflow-y-auto" style={{ flex: 1, minHeight: 0 }}>
+    <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} className="px-5 py-5 space-y-4 overflow-y-auto" style={{ flex: 1, minHeight: 0, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
       <p className="text-sm" style={{ color: "var(--agent-text-primary, #1a1d29)" }}>
         
         You're relisting this sale with <strong>{buyerName}</strong>

@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { Bell } from "@/components/icons/ph";
 import { Popover } from "@/components/ui/Popover";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { UserAvatar, ActorAvatar, type ActorRole } from "@/components/ui/Avatar";
 import { LinkArrow } from "@/components/ui/LinkArrow";
 import { Pill } from "@/components/ui/Pill";
@@ -70,6 +71,7 @@ function relativeTime(iso: string): string {
 }
 
 export function AgentBell({ initialClearedAt }: { initialClearedAt: string | null }) {
+  const feedFade = useVerticalEdgeFade(); // soft edge on the updates feed (#292)
   const [count, setCount] = useState(0);
   const [items, setItems] = useState<BellItem[]>([]);
   // The unread baseline, server-sourced. A ref (not state) so the 30s poll
@@ -160,7 +162,7 @@ export function AgentBell({ initialClearedAt }: { initialClearedAt: string | nul
               <span style={{ fontSize: 11, color: "var(--agent-text-muted)" }}>Latest steps across your files</span>
             </div>
 
-            <div style={{ overflowY: "auto", flex: 1 }}>
+            <div ref={feedFade.ref} onScroll={feedFade.onScroll} style={{ overflowY: "auto", flex: 1, maskImage: feedFade.mask, WebkitMaskImage: feedFade.mask }}>
               {items.length === 0 ? (
                 <p style={{ margin: 0, padding: "28px 16px", textAlign: "center", fontSize: 12, color: "var(--agent-text-muted)" }}>
                   No recent updates.

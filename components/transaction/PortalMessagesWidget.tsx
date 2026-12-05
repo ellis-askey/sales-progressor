@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { replyPortalMessageAction } from "@/app/actions/portal";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import type { ContactThread } from "@/lib/services/portal-messages";
@@ -78,6 +79,7 @@ export function PortalMessagesWidget({
   threads: ContactThread[];
 }) {
   const [activeContact, setActiveContact] = useState(threads[0]?.contactId ?? null);
+  const threadFade = useVerticalEdgeFade(); // soft edge on the message thread (#292)
 
   if (threads.length === 0) return null;
 
@@ -122,7 +124,7 @@ export function PortalMessagesWidget({
       )}
 
       {/* Message thread */}
-      <div className="px-4 pt-3 pb-2 max-h-72 overflow-y-auto space-y-2.5">
+      <div ref={threadFade.ref} onScroll={threadFade.onScroll} className="px-4 pt-3 pb-2 max-h-72 overflow-y-auto space-y-2.5" style={{ maskImage: threadFade.mask, WebkitMaskImage: threadFade.mask }}>
         {activeThread.messages.map((msg) => {
           const isClient = msg.fromClient;
           return (

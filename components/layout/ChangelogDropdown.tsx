@@ -3,12 +3,14 @@
 import { useState, useEffect } from "react";
 import changelog from "@/lib/changelog.json";
 import { Popover } from "@/components/ui/Popover";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 
 const SEEN_KEY = "sp_changelog_seen";
 const latestDate = changelog[0]?.date ?? "";
 
 export function ChangelogDropdown() {
   const [hasUnread, setHasUnread] = useState(false);
+  const listFade = useVerticalEdgeFade(); // soft edge on the "what's new" list (#292)
 
   useEffect(() => {
     const seen = localStorage.getItem(SEEN_KEY);
@@ -47,7 +49,7 @@ export function ChangelogDropdown() {
         <p className="text-xs font-bold uppercase tracking-widest text-slate-900/40">What&apos;s new</p>
       </div>
 
-      <div className="px-4 py-3 space-y-4 max-h-80 overflow-y-auto">
+      <div ref={listFade.ref} onScroll={listFade.onScroll} className="px-4 py-3 space-y-4 max-h-80 overflow-y-auto" style={{ maskImage: listFade.mask, WebkitMaskImage: listFade.mask }}>
         {changelog.map((entry) => (
           <div key={entry.version}>
             <div className="flex items-center gap-2 mb-2">

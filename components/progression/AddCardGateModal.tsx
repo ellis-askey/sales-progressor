@@ -9,6 +9,7 @@
 // card the page refreshes, billing goes active, and the sale can be added.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { createPortal } from "react-dom";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { X } from "@/components/icons/ph";
@@ -58,6 +59,7 @@ export function AddCardGateModal({
 }) {
   const { theme, isNight } = usePortalTheme();
   const [closing, setClosing] = useState(false);
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the modal body (#292)
   const cardRef = useRef<HTMLDivElement>(null);
 
   // Animate out, THEN tell the parent to unmount (via onAnimationEnd). Reduced
@@ -174,7 +176,7 @@ export function AddCardGateModal({
       >
         <button type="button" className="acg-x" onClick={requestClose} aria-label="Close"><X size={16} weight="bold" /></button>
 
-        <div className="acg-body">
+        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} className="acg-body" style={{ maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
           {notice ? (
             <>
               <span style={{ display: "block", fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--agent-coral-deep)", marginBottom: 7 }}>Billing</span>

@@ -37,6 +37,7 @@ import type { ReactNode, HTMLAttributes } from "react";
 import { useEffect, useRef, useCallback, useState, createContext, useContext } from "react";
 import { createPortal } from "react-dom";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
+import { ScrollFade } from "@/components/ui/ScrollFade";
 import { X } from "@/components/icons/ph";
 import { classFor, type GlassVariantId } from "@/lib/glass/variants";
 import { glassFooterStyle } from "./Drawer";
@@ -323,19 +324,16 @@ export function ModalBody({
   style,
   ...rest
 }: HTMLAttributes<HTMLDivElement>) {
+  // Soft top/bottom fade so a scrolling modal body dissolves into the modal
+  // surface behind it instead of a hard cut (critique #292).
   return (
-    <div
+    <ScrollFade
       className={className}
-      style={{
-        flex: 1,
-        overflowY: "auto",
-        padding: "20px 24px",
-        ...style,
-      }}
+      style={{ flex: 1, padding: "20px 24px", ...style }}
       {...rest}
     >
       {children}
-    </div>
+    </ScrollFade>
   );
 }
 

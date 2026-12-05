@@ -8,6 +8,7 @@
 // their surfaces are next touched (Law 19).
 
 import { useState } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { createPortal } from "react-dom";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
@@ -41,6 +42,7 @@ export function ResumeFileModal({ address, onCancel, onResume }: {
   // standard) instead of popping. Resume actions close instantly (they navigate
   // the file forward).
   const [exiting, setExiting] = useState(false);
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the modal body (#292)
   const handleCancel = () => { if (exiting) return; setExiting(true); setTimeout(onCancel, 200); };
   return createPortal(
     <div
@@ -65,7 +67,7 @@ export function ResumeFileModal({ address, onCancel, onResume }: {
         <div style={{ ...SHEET_BAND_STYLE, flexShrink: 0 }}>
           <SheetBandHeader kicker="Reactivate" title="Take off hold" subtitle={address} />
         </div>
-        <div className="px-6 py-5 space-y-3" style={{ overflowY: "auto", minHeight: 0 }}>
+        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} className="px-6 py-5 space-y-3" style={{ overflowY: "auto", minHeight: 0, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
           <p style={{ fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: 0 }}>
             Pick one — you can always change later.
           </p>

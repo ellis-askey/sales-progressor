@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { createPortal } from "react-dom";
 import { X, CalendarBlank } from "@phosphor-icons/react";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
@@ -168,6 +169,7 @@ export function ReconciliationDrawer({
 }: ReconciliationDrawerProps) {
   const { theme, isNight } = usePortalTheme();
   const [closing, setClosing] = useState(false);
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the drawer/modal body (#292)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (closeTimer.current) clearTimeout(closeTimer.current); }, []);
   function doClose() {
@@ -264,7 +266,7 @@ export function ReconciliationDrawer({
         </div>
 
         {/* Body — scrollable */}
-        <div style={{ ...(asModal ? {} : { flex: 1 }), overflowY: "auto", padding: "22px 24px 24px" }}>
+        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ ...(asModal ? {} : { flex: 1 }), overflowY: "auto", padding: "22px 24px 24px", maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
 
           {/* Dates — 2-up on desktop/tablet, stacks on mobile */}
           <div

@@ -8,6 +8,7 @@
 // promote to a ui/ primitive if a second consumer appears. 2026-08-31.
 
 import { useEffect, useRef, useState, useCallback } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { createPortal } from "react-dom";
 import { X } from "@/components/icons/ph";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
@@ -33,6 +34,7 @@ export function PartnerPopup({
   // Keep the node mounted through the exit animation: render stays true until
   // the closing animation has played.
   const [render, setRender] = useState(open);
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the popup body (#292)
   const [closing, setClosing] = useState(false);
   const previouslyFocused = useRef<HTMLElement | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -140,7 +142,7 @@ export function PartnerPopup({
         </div>
 
         {/* Body (scrolls) */}
-        <div style={{ flex: 1, overflowY: "auto", padding: "18px 22px 22px" }}>
+        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ flex: 1, overflowY: "auto", padding: "18px 22px 22px", maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
           {children}
         </div>
       </div>

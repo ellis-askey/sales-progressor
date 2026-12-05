@@ -9,6 +9,7 @@
 // behaviour is byte-identical to before the extraction.
 
 import { useState } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
@@ -76,6 +77,7 @@ export function WithdrawFileModal({
 }) {
   const { theme, isNight } = usePortalTheme();
   const [pickedReason, setPickedReason] = useState<WithdrawalReason | "">("");
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the modal body (#292)
   const [detailText, setDetailText] = useState("");
 
   function confirmWithdrawal() {
@@ -107,7 +109,7 @@ export function WithdrawFileModal({
           <SheetBandHeader kicker={kicker} title={title} subtitle={subtitle} />
         </div>
 
-        <div className="p-6" style={{ overflowY: "auto", minHeight: 0 }}>
+        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} className="p-6" style={{ overflowY: "auto", minHeight: 0, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
           {/* Question 1 — Who pulled out? Drives chain cascade direction
             * via WithdrawalReason. See closed-loop arc 2026-06-05. */}
           <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">

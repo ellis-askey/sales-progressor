@@ -2,6 +2,7 @@
 // components/transaction/StatusControl.tsx
 
 import { useState, useEffect, useTransition } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { createPortal } from "react-dom";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
 import { changeStatusAction } from "@/app/actions/transactions";
@@ -58,6 +59,7 @@ export function StatusControl({ transactionId, currentStatus, inChain = false }:
   // Phase 2 (2026-09-17): the trigger is gated on ack-scoped `saving` only —
   // isPending would keep it disabled through the whole post-ack re-render.
   const [, startTransition] = useTransition();
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the modal body(s) (#292)
   const { toast } = useAgentToast();
   // Modals are portal'd to document.body — the agent CSS variables
   // (--agent-surface-elevated, --agent-text-primary, etc.) are scoped
@@ -277,7 +279,7 @@ export function StatusControl({ transactionId, currentStatus, inChain = false }:
               >×</button>
             </div>
 
-            <div className="px-6 py-5" style={{ overflowY: "auto", minHeight: 0 }}>
+            <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} className="px-6 py-5" style={{ overflowY: "auto", minHeight: 0, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
               <p style={{ fontSize: 12, color: "var(--agent-text-muted)", margin: "0 0 16px", lineHeight: 1.5 }}>
                 Pick a return date and we&apos;ll surface this file on the hub when it&apos;s due — so it doesn&apos;t get forgotten.
               </p>
@@ -386,7 +388,7 @@ export function StatusControl({ transactionId, currentStatus, inChain = false }:
               >×</button>
             </div>
 
-            <div className="px-6 py-5 space-y-3" style={{ overflowY: "auto", minHeight: 0 }}>
+            <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} className="px-6 py-5 space-y-3" style={{ overflowY: "auto", minHeight: 0, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
               <p style={{ fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: 0 }}>
                 Pick one — you can always change later.
               </p>

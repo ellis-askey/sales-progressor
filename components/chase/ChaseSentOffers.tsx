@@ -12,6 +12,7 @@
 // docs/active/keep-other-side-posted/00-spec.md.
 
 import { useEffect, useRef, useState } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { CheckCircle, CircleNotch } from "@phosphor-icons/react";
 import { useAiEnabled } from "@/components/ai/AiEnabledProvider";
 import { useAgentToast } from "@/components/agent/AgentToaster";
@@ -43,6 +44,7 @@ function joinFirstNames(ts: Target[]): string {
 export function ChaseSentOffers({ ctx, onFinish }: { ctx: SentOffersCtx; onFinish: () => void }) {
   const { toast } = useAgentToast();
   const [loading, setLoading] = useState(true);
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the body (#292)
   const [failed, setFailed] = useState(false);
   const [same, setSame] = useState<SideData>(null);
   const [opposite, setOpposite] = useState<SideData>(null);
@@ -202,7 +204,7 @@ export function ChaseSentOffers({ ctx, onFinish }: { ctx: SentOffersCtx; onFinis
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: "18px 20px 8px", overflowY: "auto", minHeight: 0 }}>
+      <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ flex: 1, display: "flex", flexDirection: "column", padding: "18px 20px 8px", overflowY: "auto", minHeight: 0, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
         {/* Confirmation */}
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, flexShrink: 0 }}>
           <CheckCircle size={22} weight="fill" color="#16a34a" />

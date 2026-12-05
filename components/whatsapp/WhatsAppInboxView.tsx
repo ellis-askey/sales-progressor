@@ -6,6 +6,7 @@
 // tab — one history, two doors. Unlinked from the nav until go-live.
 
 import { useEffect, useState } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import Link from "next/link";
 import { CloudConversation } from "@/components/whatsapp/CloudConversation";
 import { listThreadMessagesAction } from "@/app/actions/whatsapp-cloud";
@@ -24,6 +25,7 @@ type Filter = "all" | "unread" | "awaiting";
 
 export function WhatsAppInboxView({ threads }: { threads: ThreadSummary[] }) {
   const [filter, setFilter] = useState<Filter>("all");
+  const listFade = useVerticalEdgeFade(); // soft edge on the thread list (#292)
   const [active, setActive] = useState<{ thread: ThreadSummary; messages: ThreadMessage[] } | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [isNarrow, setIsNarrow] = useState(false);
@@ -76,7 +78,7 @@ export function WhatsAppInboxView({ threads }: { threads: ThreadSummary[] }) {
           </button>
         ))}
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6, overflowY: "auto" }}>
+      <div ref={listFade.ref} onScroll={listFade.onScroll} style={{ display: "flex", flexDirection: "column", gap: 6, overflowY: "auto", maskImage: listFade.mask, WebkitMaskImage: listFade.mask }}>
         {visible.length === 0 && (
           <p style={{ margin: "18px 4px", fontSize: 13, color: "var(--agent-text-muted)" }}>
             {threads.length === 0

@@ -9,6 +9,7 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { resendQueuedEmailAction } from "@/app/actions/resend-queued-email";
 import { GlassCard } from "@/components/glass/GlassCard";
 import { CountBadge } from "@/components/ui/CountBadge";
@@ -29,6 +30,7 @@ const NEEDS_ATTENTION_PANEL_CAP = 25;
 const CARD_STYLE = { padding: "18px 20px", borderRadius: "var(--agent-radius-xl)" } as const;
 
 export function NeedsAttentionPanel({ data }: { data: NeedsAttention }) {
+  const listFade = useVerticalEdgeFade(); // soft edge on the needs-attention list (#292)
   if (data.total === 0) {
     return (
       <GlassCard glassId="auto-emails-attention" label="Auto emails · Needs attention" defaultVariant="v05" style={CARD_STYLE}>
@@ -53,7 +55,7 @@ export function NeedsAttentionPanel({ data }: { data: NeedsAttention }) {
       {/* Highest-priority affected files, as typed cards. The list scrolls
           inside a capped viewport so a bad day can't stretch the whole page
           (founder feedback 2026-10-21); the Problems tab shows everything. */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 12, maxHeight: 420, overflowY: "auto", paddingRight: 6 }}>
+      <div ref={listFade.ref} onScroll={listFade.onScroll} style={{ display: "flex", flexDirection: "column", gap: 12, maxHeight: 420, overflowY: "auto", paddingRight: 6, maskImage: listFade.mask, WebkitMaskImage: listFade.mask }}>
         {data.items.slice(0, NEEDS_ATTENTION_PANEL_CAP).map((item) => (
           <IssueCard key={`${item.source}-${item.status}-${item.emailId}`} item={item} />
         ))}

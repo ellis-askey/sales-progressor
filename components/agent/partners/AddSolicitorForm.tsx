@@ -10,6 +10,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { NumericFormat } from "react-number-format";
 import { AnchoredPanel } from "@/components/ui/Popover";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { titleCaseKeepAcronyms } from "@/lib/utils";
 import { cleanPhone, formatUKPhone } from "@/lib/utils/address";
 import { addRecommendedSolicitorWithContactAction, getSolicitorFirmHandlersAction } from "@/app/actions/solicitors";
@@ -42,6 +43,7 @@ export function AddSolicitorForm({
   onCancel: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const listFade = useVerticalEdgeFade(); // soft edge on the firm-search list (#292)
   const [showList, setShowList] = useState(false);
   const [firm, setFirm] = useState<SelectedFirm | null>(initialFirm ?? null);
   const [handlers, setHandlers] = useState<Handler[] | null>(null); // null = loading
@@ -168,7 +170,7 @@ export function AddSolicitorForm({
               bare
               placement="bottom-start"
             >
-              <div style={{ maxHeight: 220, overflowY: "auto" }}>
+              <div ref={listFade.ref} onScroll={listFade.onScroll} style={{ maxHeight: 220, overflowY: "auto", maskImage: listFade.mask, WebkitMaskImage: listFade.mask }}>
                 {filtered.map((f) => (
                   <button
                     key={f.id}

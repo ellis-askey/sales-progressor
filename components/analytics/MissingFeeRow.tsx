@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { saveAgentFeeAction } from "@/app/actions/transactions";
 import { PriceInput } from "@/components/ui/PriceInput";
+import { ScrollFade } from "@/components/ui/ScrollFade";
 import { LinkArrow } from "@/components/ui/LinkArrow";
 import { Popover } from "@/components/ui/Popover";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
@@ -222,7 +223,7 @@ export function MissingFeeRow({ id, propertyAddress, ownerLine, awaitingAssignme
             style={{
               position: "absolute", bottom: 0, left: 0, right: 0,
               background: "white", borderRadius: "20px 20px 0 0",
-              maxHeight: "80vh", overflowY: "auto", overflowX: "hidden",
+              maxHeight: "80vh", overflow: "hidden", display: "flex", flexDirection: "column",
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -230,9 +231,9 @@ export function MissingFeeRow({ id, propertyAddress, ownerLine, awaitingAssignme
               <div style={{ width: 40, height: 4, borderRadius: 2, background: "rgba(255,255,255,0.6)", margin: "0 auto 12px" }} />
               <SheetBandHeader kicker="Fee" title="Set agent fee" subtitle={propertyAddress} />
             </div>
-            <div style={{ padding: "16px 24px 36px" }}>
+            <ScrollFade style={{ padding: "16px 24px 36px", flex: 1, minHeight: 0 }}>
               {feeForm(closeSheet)}
-            </div>
+            </ScrollFade>
           </div>
         </div>,
         document.body

@@ -14,6 +14,7 @@
 // Spec: docs/active/chain-agent-chase/00-spec.md Part C.
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { createPortal } from "react-dom";
 import { X, PaperPlaneTilt, CircleNotch, WarningCircle, ArrowsClockwise, ArrowSquareOut, CaretDown, CaretUp, ChatText, EnvelopeSimple, Sparkle } from "@/components/icons/ph";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
@@ -145,6 +146,7 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
   const linkMode = !!chainLinkId;
   const dir: NeighbourChaseDirection = direction ?? "onward";
   const [markingChased, setMarkingChased] = useState(false);
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the drawer body (#292)
   const [closing, setClosing] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (closeTimer.current) clearTimeout(closeTimer.current); }, []);
@@ -389,7 +391,7 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} className="flex-1 overflow-y-auto px-6 py-5 space-y-4" style={{ maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
           {loadingContext ? (
             <div className="flex items-center justify-center gap-2 py-10" style={{ color: "var(--agent-text-muted)" }}>
               <CircleNotch size={16} className="animate-spin" /> <span className="text-sm">Loading…</span>

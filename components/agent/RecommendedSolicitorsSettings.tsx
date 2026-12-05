@@ -5,6 +5,7 @@ import { NumericFormat } from "react-number-format";
 import { Scales, FolderSimple, MagnifyingGlass, Plus } from "@phosphor-icons/react";
 import { titleCaseKeepAcronyms } from "@/lib/utils";
 import { cleanPhone, formatUKPhone } from "@/lib/utils/address";
+import { ScrollFade } from "@/components/ui/ScrollFade";
 import {
   upsertRecommendedSolicitorAction,
   removeRecommendedSolicitorAction,
@@ -168,10 +169,11 @@ export function RecommendedSolicitorsSettings({
       {showSearch && (query.length > 0 || filtered.length > 0) && (
         <div style={{
           position: "absolute", zIndex: 30, left: 0, right: 0, marginTop: 6,
-          borderRadius: 12, overflow: "hidden", maxHeight: 220, overflowY: "auto",
+          borderRadius: 12, overflow: "hidden",
           background: "var(--agent-surface-elevated)", border: "1px solid var(--agent-border-default)",
           boxShadow: "0 12px 30px rgba(15,23,42,0.14)",
         }}>
+          <ScrollFade maxHeight={220}>
           {filtered.map((f) => (
             <button
               key={f.id}
@@ -196,6 +198,7 @@ export function RecommendedSolicitorsSettings({
           {filtered.length === 0 && !query.trim() && (
             <p style={{ margin: 0, padding: "12px 14px", fontSize: 13, color: "var(--agent-text-muted)", fontStyle: "italic" }}>All known firms already added.</p>
           )}
+          </ScrollFade>
         </div>
       )}
     </div>

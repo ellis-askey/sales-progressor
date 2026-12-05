@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback, type CSSProperties, type ReactNode } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { createPortal } from "react-dom";
 import { X, CheckCircle, Plus, CaretLeft, Phone, EnvelopeSimple } from "@phosphor-icons/react";
 import { UserAvatar } from "@/components/ui/Avatar";
@@ -335,6 +336,8 @@ export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focus
   // The server actions still persist; this keeps the in-drawer view in sync
   // without waiting for a refetch.
   const [data, setData] = useState<IntroCallData>(initialData);
+  const scriptFade = useVerticalEdgeFade();    // soft edge on the script page (#292)
+  const questionsFade = useVerticalEdgeFade(); // soft edge on the questions page (#292)
   const { theme, isNight } = usePortalTheme();
   const [page, setPage] = useState<"script" | "questions">("script");
   // Welcome-call script for THIS viewer (personal → agency → default). Starts on
@@ -543,7 +546,7 @@ export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focus
         <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
           <div style={{ display: "flex", width: "200%", height: "100%", transform: page === "script" ? "translateX(0)" : "translateX(-50%)", transition: "transform 0.28s cubic-bezier(0.25,0,0,1)" }}>
             {/* Page 1 — script */}
-            <div style={{ width: "50%", height: "100%", overflowY: "auto", padding: "22px 24px" }}>
+            <div ref={scriptFade.ref} onScroll={scriptFade.onScroll} style={{ width: "50%", height: "100%", overflowY: "auto", padding: "22px 24px", maskImage: scriptFade.mask, WebkitMaskImage: scriptFade.mask }}>
               <WelcomeCallScriptEditor
                 key={wcLoaded ? "loaded" : "init"}
                 initialPoints={wcScript.points}
@@ -587,7 +590,7 @@ export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focus
               </div>
 
               {/* Scrollable sections */}
-              <div style={{ flex: 1, overflowY: "auto", padding: "20px 24px 18px" }}>
+              <div ref={questionsFade.ref} onScroll={questionsFade.onScroll} style={{ flex: 1, overflowY: "auto", padding: "20px 24px 18px", maskImage: questionsFade.mask, WebkitMaskImage: questionsFade.mask }}>
                 <p style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "var(--agent-text-primary)" }}>{isBuyerSide ? "Buyer" : "Seller"}</p>
                 <p style={{ margin: "2px 0 18px", fontSize: 12.5, color: "var(--agent-text-muted)" }}>
                   {isBuyerSide ? "Their position, funding and plans." : "Their onward position, timing and logistics."}

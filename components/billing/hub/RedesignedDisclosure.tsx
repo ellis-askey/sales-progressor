@@ -12,6 +12,7 @@
 // server-side gate as PR 6 — only the UI shape and the checkbox are new.
 
 import { useState, useTransition } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { useRouter } from "next/navigation";
 import { termsDisplayName, type TermsSection } from "@/lib/billing/terms-sections";
 
@@ -23,6 +24,7 @@ export type RedesignedDisclosureProps = {
 
 export function RedesignedDisclosure({ termsVersionId, termsVersionTag, termsSections }: RedesignedDisclosureProps) {
   const router = useRouter();
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the terms body (#292)
   const [agreed, setAgreed] = useState(false);
   const [submitting, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -70,12 +72,14 @@ export function RedesignedDisclosure({ termsVersionId, termsVersionTag, termsSec
 
       {/* Section-headed body — actual typographic structure */}
       <div
+        ref={bodyFade.ref} onScroll={bodyFade.onScroll}
         style={{
           display: "flex",
           flexDirection: "column",
           gap: 14,
           maxHeight: 420,
           overflowY: "auto",
+          maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask,
           padding: "16px 18px",
           background: "var(--agent-readonly-bg, rgba(0,0,0,0.025))",
           border: "1px solid var(--agent-border-subtle, rgba(0,0,0,0.06))",

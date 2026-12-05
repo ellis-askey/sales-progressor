@@ -9,6 +9,7 @@
 // edited copy is passed to the send action.
 
 import { useEffect, useMemo, useRef, useCallback, useState, useTransition } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { createPortal } from "react-dom";
 import { X } from "@/components/icons/ph";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
@@ -54,6 +55,7 @@ export function OnwardNudgeModal({ transactionId, contactId, direction, mode, on
   const { theme, isNight } = usePortalTheme();
   const { toast } = useAgentToast();
   const [data, setData] = useState<OnwardNudgePreview | null>(null);
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the modal body (#292)
   const [loadError, setLoadError] = useState<string | null>(null);
   const [subject, setSubject] = useState("");
   const [lead, setLead] = useState("");
@@ -164,7 +166,7 @@ export function OnwardNudgeModal({ transactionId, contactId, direction, mode, on
         </div>
 
         {/* Body */}
-        <div style={{ padding: "16px 20px", overflowY: "auto", flex: 1 }}>
+        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ padding: "16px 20px", overflowY: "auto", flex: 1, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
           {loadError && <p style={{ fontSize: 13, color: "var(--agent-danger)", margin: 0 }}>{loadError}</p>}
           {!data && !loadError && <p style={{ fontSize: 13, color: "var(--agent-text-muted)", margin: 0, fontStyle: "italic" }}>Loading…</p>}
 

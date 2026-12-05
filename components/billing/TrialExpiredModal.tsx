@@ -34,6 +34,7 @@
 // .agent-reveal-in on the step container so each step transition replays.
 
 import { useEffect, useState, useTransition } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { useRouter } from "next/navigation";
 import { CardCaptureForm } from "./CardCaptureForm";
 import { termsDisplayName, type TermsSection } from "@/lib/billing/terms-sections";
@@ -200,6 +201,7 @@ function TermsStep({
 }) {
   const [submitting, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the terms body (#292)
 
   function handleAccept() {
     setError(null);
@@ -234,12 +236,14 @@ function TermsStep({
       {/* Scrollable terms body. Smaller fonts than the settings-page
           surface so the modal feels proportional. */}
       <div
+        ref={bodyFade.ref} onScroll={bodyFade.onScroll}
         style={{
           display: "flex",
           flexDirection: "column",
           gap: 12,
           maxHeight: 260,
           overflowY: "auto",
+          maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask,
           padding: "14px 16px",
           background: "rgba(0,0,0,0.025)",
           border: "0.5px solid rgba(0,0,0,0.06)",
