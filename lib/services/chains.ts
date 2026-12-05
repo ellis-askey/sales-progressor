@@ -1549,7 +1549,12 @@ export type CreateChainInput = {
 
 // Creates a new chain, sets the originating transaction as the first claimed link,
 // and optionally creates stub links above/below.
-export async function createChainV2(input: CreateChainInput): Promise<ChainV2> {
+// Behaviour-preserving extraction of createChainV2's inner create body, operating on a given tx
+// client. The MCP chain-growth bridge (lib/services/mcp-invite.ts) calls this INSIDE its
+// approval-consume transaction so the new chain + the approval consume co-commit atomically; the
+// public createChainV2 below wraps it in its own $transaction + getChainV2 read-back exactly as
+// before (UI + every other caller unchanged). Returns the new chain id.
+export async function applyCreateChainV2(tx: Prisma.TransactionClient, input: CreateChainInput): Promise<string> {
   const { transactionId, agencyId, userId, stubs = [] } = input;
 
   // Stubs above are at positions 0..n-1; originator at n; stubs below at n+1..
@@ -1557,7 +1562,7 @@ export async function createChainV2(input: CreateChainInput): Promise<ChainV2> {
   const belowStubs = stubs.filter((s) => s.direction === "below");
   const originatorPosition = aboveStubs.length;
 
-  const chain = await prisma.$transaction(async (tx) => {
+  {
     const newChain = await tx.propertyChain.create({
       data: { agencyId, createdByUserId: userId, status: "ACTIVE" },
     });
@@ -1606,7 +1611,11 @@ export async function createChainV2(input: CreateChainInput): Promise<ChainV2> {
     }
 
     return newChain.id;
-  }, {
+  }
+}
+
+export async function createChainV2(input: CreateChainInput): Promise<ChainV2> {
+  const chainId = await prisma.$transaction((tx) => applyCreateChainV2(tx, input), {
     // Raise the interactive-transaction limit from Prisma's 5s default. The work
     // here is only a few small inserts, but on serverless the Supabase pooler can
     // briefly be slow to respond, and the 5s default was timing out legitimate
@@ -1616,7 +1625,7 @@ export async function createChainV2(input: CreateChainInput): Promise<ChainV2> {
     maxWait: 10_000,
   });
 
-  return (await getChainV2(chain))!;
+  return (await getChainV2(chainId))!;
 }
 
 function stubFields(stub: {
@@ -1658,10 +1667,10 @@ export type AddLinkInput = {
   stubNotes?: string | null;
 };
 
-export async function addChainLink(input: AddLinkInput): Promise<ChainV2> {
+// Behaviour-preserving extraction (see applyCreateChainV2): the inner body on a given tx client.
+export async function applyAddChainLink(tx: Prisma.TransactionClient, input: AddLinkInput): Promise<void> {
   const { chainId, userId, direction, ...stub } = input;
-
-  await prisma.$transaction(async (tx) => {
+  {
     // addChainLink extends the MAIN SPINE (branchKey ""). Branch links are added
     // via the branch flow (step 2), so we scope positioning to the spine and
     // never renumber a branch when a spine node is inserted above.
@@ -1694,9 +1703,12 @@ export async function addChainLink(input: AddLinkInput): Promise<ChainV2> {
         ...stubFields(stub),
       },
     });
-  });
+  }
+}
 
-  return (await getChainV2(chainId))!;
+export async function addChainLink(input: AddLinkInput): Promise<ChainV2> {
+  await prisma.$transaction((tx) => applyAddChainLink(tx, input));
+  return (await getChainV2(input.chainId))!;
 }
 
 // Max onward purchases a single sale can fork into (Ellis, 2026-09-01).
@@ -1795,7 +1807,7 @@ export async function addAboveLink(input: {
 // anchor and everything below it down); "below" inserts just beneath the anchor.
 // Works on the spine (branchKey "") or any branch ladder. This is what lets you
 // slot a discovered middle link in without deleting and re-adding the ends.
-export async function insertLinkAdjacent(input: {
+export type InsertLinkInput = {
   chainId: string;
   userId: string;
   anchorLinkId: string;
@@ -1806,10 +1818,12 @@ export async function insertLinkAdjacent(input: {
   stubAgentName?: string | null;
   stubAgentPhone?: string | null;
   stubNotes?: string | null;
-}): Promise<{ ok: true; chain: ChainV2 } | { ok: false; reason: "not_found" }> {
-  const { chainId, userId, anchorLinkId, placement, ...stub } = input;
+};
 
-  const result = await prisma.$transaction(async (tx) => {
+// Behaviour-preserving extraction (see applyCreateChainV2): the inner body on a given tx client.
+export async function applyInsertLinkAdjacent(tx: Prisma.TransactionClient, input: InsertLinkInput): Promise<{ ok: true } | { ok: false; reason: "not_found" }> {
+  const { chainId, userId, anchorLinkId, placement, ...stub } = input;
+  {
     const anchor = await tx.chainLink.findFirst({
       where: { id: anchorLinkId, chainId },
       select: { id: true, branchKey: true, position: true, forkFromLinkId: true },
@@ -1856,10 +1870,13 @@ export async function insertLinkAdjacent(input: {
       await tx.chainLink.update({ where: { id: anchor.id }, data: { forkFromLinkId: null } });
     }
     return { ok: true as const };
-  });
+  }
+}
 
+export async function insertLinkAdjacent(input: InsertLinkInput): Promise<{ ok: true; chain: ChainV2 } | { ok: false; reason: "not_found" }> {
+  const result = await prisma.$transaction((tx) => applyInsertLinkAdjacent(tx, input));
   if (!result.ok) return result;
-  return { ok: true, chain: (await getChainV2(chainId))! };
+  return { ok: true, chain: (await getChainV2(input.chainId))! };
 }
 
 // Add an extra onward purchase (a branch) above a sale. The first onward is a
@@ -1867,12 +1884,10 @@ export async function insertLinkAdjacent(input: {
 // the same node. Each branch is its own ladder (unique branchKey), starting at
 // position 0. Enforces MAX_ONWARD_BRANCHES. Throws on a bad/duplicate request so
 // the caller surfaces a clean error.
-export async function addChainBranch(
-  input: AddBranchInput,
-): Promise<{ ok: true; chain: ChainV2 } | { ok: false; reason: "not_found" | "at_limit" }> {
+// Behaviour-preserving extraction (see applyCreateChainV2): the inner body on a given tx client.
+export async function applyAddChainBranch(tx: Prisma.TransactionClient, input: AddBranchInput): Promise<{ ok: true } | { ok: false; reason: "not_found" | "at_limit" }> {
   const { chainId, forkFromLinkId, userId, ...stub } = input;
-
-  const result = await prisma.$transaction(async (tx) => {
+  {
     // A fork can now hang off ANY sale, not just the spine — that's what lets a
     // branch fork again (a nested onward). The new branch is still its own
     // ladder (fresh branchKey), anchored to this node via forkFromLinkId.
@@ -1896,10 +1911,15 @@ export async function addChainBranch(
       },
     });
     return { ok: true as const };
-  });
+  }
+}
 
+export async function addChainBranch(
+  input: AddBranchInput,
+): Promise<{ ok: true; chain: ChainV2 } | { ok: false; reason: "not_found" | "at_limit" }> {
+  const result = await prisma.$transaction((tx) => applyAddChainBranch(tx, input));
   if (!result.ok) return result;
-  return { ok: true, chain: (await getChainV2(chainId))! };
+  return { ok: true, chain: (await getChainV2(input.chainId))! };
 }
 
 // Where in the chain a self-linked own sale should slot. Mirrors the three stub
@@ -1941,7 +1961,7 @@ export type SelfLinkFailReason =
 // (chain_shared), and the chosen sale must sit on its chain's spine
 // (chain_shape). The route is responsible for the agency-scope check on the
 // chosen file itself (Law 7); `scope` here is the backstop for its companions.
-export async function selfLinkOwnSale(input: {
+export type SelfLinkInput = {
   chainId: string;
   userId: string;
   transactionId: string;
@@ -1949,10 +1969,13 @@ export async function selfLinkOwnSale(input: {
   // Caller's access scope — required to authorise a merge's companion sales.
   // Without it, any merge with a second joined sale is refused (fail closed).
   scope?: AccessScope;
-}): Promise<{ ok: true; chain: ChainV2 } | { ok: false; reason: SelfLinkFailReason }> {
-  const { chainId, userId, transactionId, context, scope } = input;
+};
 
-  const result = await prisma.$transaction(async (tx) => {
+// Behaviour-preserving extraction (see applyCreateChainV2): the inner body on a given tx client,
+// INCLUDING the chain-merge. The MCP chain-growth bridge co-commits this with the approval consume.
+export async function applySelfLinkOwnSale(tx: Prisma.TransactionClient, input: SelfLinkInput): Promise<{ ok: true } | { ok: false; reason: SelfLinkFailReason }> {
+  const { chainId, userId, transactionId, context, scope } = input;
+  {
     const txn = await tx.propertyTransaction.findFirst({
       where: { id: transactionId },
       select: { id: true, chainLinkId: true, chainLink: { select: { id: true, chainId: true, branchKey: true } } },
@@ -2109,10 +2132,13 @@ export async function selfLinkOwnSale(input: {
       data: { chainLinkId: created.id },
     });
     return { ok: true as const };
-  });
+  }
+}
 
+export async function selfLinkOwnSale(input: SelfLinkInput): Promise<{ ok: true; chain: ChainV2 } | { ok: false; reason: SelfLinkFailReason }> {
+  const result = await prisma.$transaction((tx) => applySelfLinkOwnSale(tx, input));
   if (!result.ok) return result;
-  return { ok: true, chain: (await getChainV2(chainId))! };
+  return { ok: true, chain: (await getChainV2(input.chainId))! };
 }
 
 export async function updateChainLinkStub(

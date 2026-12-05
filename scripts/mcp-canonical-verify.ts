@@ -1547,6 +1547,106 @@ async function main(): Promise<void> {
     }
 
     // ───────────────────────────────────────────────────────────────────────
+    // Phase 3 Batch 3C (follow-up) — chain GROWTH + self-link/merge + standalone create.
+    //   • create     → class D (new chain around the actor's OWN sale)
+    //   • add_node / add_branch / insert → class D on a wholly-own/unclaimed chain; class C on a
+    //     chain holding another party's claimed sale
+    //   • self_link  → ALWAYS class C (joins/merges into an existing chain; merge disclosed)
+    // The gate (canActorManageChain) is re-applied in-tx; class C co-commits approval + write; a
+    // replay never re-applies. Private chain intel is untouched. Proven on the embedded DB via the
+    // injectable executeChainGrowth (handler end-to-end stays native-acceptance, like the C1-C3 reads).
+    // ───────────────────────────────────────────────────────────────────────
+    say("\n=== Phase 3 Batch 3C (follow-up): grow_chain (create D / add_* D-or-C / self_link C + merge) ===");
+    const { PrismaClient: EP3CG } = await import("@prisma/client");
+    const ep3cg = new EP3CG({ datasources: { db: { url: pg.superuserUrl } } });
+    try {
+      const { executeChainGrowth } = await import("@/lib/services/mcp-invite");
+      const { chainHasForeignClaimedNode, canActorManageChain } = await import("@/lib/services/chain-intel");
+      const { mcpChainActor } = await import("@/lib/mcp/repo/canonical-chain-intel");
+      const { createPersistentApproval, hashPayload } = await import("@/lib/mcp/actions/persistence");
+      const actg = (await mcpChainActor(mcp, scopeAgencyA, FIC.userADirector))!;
+      const linkCount = async (chainId: string): Promise<number> => (await admin.query(`SELECT count(*)::int n FROM "ChainLink" WHERE "chainId"=$1`, [chainId])).rows[0].n as number;
+      const growBind = (action: string, saleId: string, nodeRef: string | null, direction: string | null, chainId: string, fp: string) => ({ action: "grow_chain", agencyId: FIC.agencyA, saleId, payloadHash: hashPayload({ action, saleRef: saleId, nodeRef, direction, stub: null }), stateVersion: `grow-v1:${action}:${chainId}:${fp}` });
+
+      // Seed throwaway agency-A sales (no chain) + a B-only stub chain for the gate test.
+      await ep3cg.propertyTransaction.create({ data: { id: "fic-p3cg-s1", propertyAddress: "1 Growth Way, Alderford", agencyId: FIC.agencyA, status: "active", isDemo: false } }).catch(() => {});
+      await ep3cg.propertyTransaction.create({ data: { id: "fic-p3cg-s2", propertyAddress: "2 Growth Way, Alderford", agencyId: FIC.agencyA, status: "active", isDemo: false } }).catch(() => {});
+      await ep3cg.propertyTransaction.create({ data: { id: "fic-p3cg-s3", propertyAddress: "3 Growth Way, Alderford", agencyId: FIC.agencyA, status: "active", isDemo: false } }).catch(() => {});
+      await ep3cg.propertyChain.create({ data: { id: "fic-p3cg-bchain", agencyId: FIC.agencyB, createdByUserId: FIC.userBDirector, status: "ACTIVE" } }).catch(() => {});
+      await ep3cg.chainLink.create({ data: { id: "fic-p3cg-bstub", chainId: "fic-p3cg-bchain", position: 0, createdByUserId: FIC.userBDirector, stubPropertyAddress: "B only", stubAgencyName: "Brightwater", inviteStatus: "NOT_SENT" } }).catch(() => {});
+
+      // CREATE (class D): a new chain around the actor's own sale, no approval.
+      check("3C-grow create: class D (growthIsClassC false — nothing shared yet)", (await chainHasForeignClaimedNode(actg, FIC.chainCX, ep3cg)) === false);
+      const crRes = await executeChainGrowth({ actor: actg, op: { kind: "create", saleId: "fic-p3cg-s1" } }, ep3cg);
+      const s1Chain = (await admin.query(`SELECT cl."chainId" c FROM "PropertyTransaction" t JOIN "ChainLink" cl ON cl.id=t."chainLinkId" WHERE t.id='fic-p3cg-s1'`)).rows[0]?.c as string | undefined;
+      check("3C-grow create (class D): creates a new chain and claims the sale into it", "ok" in crRes && !!s1Chain && (await linkCount(s1Chain!)) === 1);
+      const originLink = (await admin.query(`SELECT id FROM "ChainLink" WHERE "transactionId"='fic-p3cg-s1'`)).rows[0]?.id as string;
+
+      // ADD_NODE (class D) on the wholly-own new chain: a spine placeholder.
+      const addRes = await executeChainGrowth({ actor: actg, op: { kind: "add_node", chainId: s1Chain!, direction: "above", stub: { stubPropertyAddress: "Top placeholder", stubAgencyName: "Alderney" } } }, ep3cg);
+      check("3C-grow add_node (class D): adds a spine placeholder (chain now 2 links)", "ok" in addRes && (await linkCount(s1Chain!)) === 2);
+
+      // ADD_BRANCH (class D): fork an onward purchase off the origin node.
+      const brRes = await executeChainGrowth({ actor: actg, op: { kind: "add_branch", chainId: s1Chain!, forkFromLinkId: originLink, stub: { stubPropertyAddress: "Onward branch", stubAgencyName: "Alderney" } } }, ep3cg);
+      check("3C-grow add_branch (class D): forks an onward-purchase branch (chain now 3 links)", "ok" in brRes && (await linkCount(s1Chain!)) === 3);
+
+      // INSERT (class D): slot a placeholder below the origin node.
+      const insRes = await executeChainGrowth({ actor: actg, op: { kind: "insert", chainId: s1Chain!, anchorLinkId: originLink, placement: "below", stub: { stubPropertyAddress: "Middle", stubAgencyName: "Alderney" } } }, ep3cg);
+      check("3C-grow insert (class D): inserts a placeholder beside the anchor (chain now 4 links)", "ok" in insRes && (await linkCount(s1Chain!)) === 4);
+
+      // GATE: an add to a chain the actor can't manage is REFUSED (B-only chain).
+      check("3C-grow gate: canActorManageChain FALSE for a chain the actor doesn't participate in", (await canActorManageChain(actg, "fic-p3cg-bchain", ep3cg)) === false);
+      const gateRes = await executeChainGrowth({ actor: actg, op: { kind: "add_node", chainId: "fic-p3cg-bchain", direction: "above", stub: { stubPropertyAddress: "x", stubAgencyName: "y" } } }, ep3cg);
+      check("3C-grow gate: add to an unmanageable chain is REFUSED (no write)", "error" in gateRes && /permission/i.test(gateRes.error) && (await linkCount("fic-p3cg-bchain")) === 1);
+
+      // SELF_LINK (class C): join the actor's own sale s2 into s1's chain, beside the origin. Approval required.
+      const slFp = `n${await linkCount(s1Chain!)}`;
+      const slBind = growBind("self_link", "fic-p3cg-s2", originLink, "down", s1Chain!, slFp);
+      const slAppr = await createPersistentApproval(mcp, FIC.userADirector, slBind, { kind: "test" });
+      const slParams = { actor: actg, op: { kind: "self_link" as const, chainId: s1Chain!, saleId: "fic-p3cg-s2", anchorLinkId: originLink, placement: "down" as const }, approval: { ref: slAppr.ref, expected: slBind, idempotencyKey: `gc:${slAppr.ref}` } };
+      const slUn = await executeChainGrowth(slParams, ep3cg);
+      const s2Chained = (await admin.query(`SELECT "chainLinkId" c FROM "PropertyTransaction" WHERE id='fic-p3cg-s2'`)).rows[0]?.c as string | null;
+      check("3C-grow self_link (class C): UNAPPROVED cannot execute (sale not linked)", "error" in slUn && !s2Chained);
+      await approve(slAppr.ref);
+      const slRes = await executeChainGrowth(slParams, ep3cg);
+      const s2After = (await admin.query(`SELECT cl."chainId" c FROM "PropertyTransaction" t JOIN "ChainLink" cl ON cl.id=t."chainLinkId" WHERE t.id='fic-p3cg-s2'`)).rows[0]?.c as string | undefined;
+      check("3C-grow self_link (class C): APPROVED execute links the sale into the chain (atomic)", "ok" in slRes && s2After === s1Chain);
+      const slReplay = await executeChainGrowth(slParams, ep3cg);
+      check("3C-grow self_link (class C): replay of a consumed approval is a no-op", "replay" in slReplay);
+
+      // SELF_LINK MERGE (class C): s3 already heads its own chain → self_link folds its chain in.
+      await executeChainGrowth({ actor: actg, op: { kind: "create", saleId: "fic-p3cg-s3" } }, ep3cg);
+      const s3Chain = (await admin.query(`SELECT cl."chainId" c FROM "PropertyTransaction" t JOIN "ChainLink" cl ON cl.id=t."chainLinkId" WHERE t.id='fic-p3cg-s3'`)).rows[0]?.c as string;
+      const mgFp = `n${await linkCount(s1Chain!)}`;
+      const mgBind = growBind("self_link", "fic-p3cg-s3", originLink, "down", s1Chain!, mgFp);
+      const mgAppr = await createPersistentApproval(mcp, FIC.userADirector, mgBind, { kind: "test" });
+      await approve(mgAppr.ref);
+      const mgRes = await executeChainGrowth({ actor: actg, op: { kind: "self_link", chainId: s1Chain!, saleId: "fic-p3cg-s3", anchorLinkId: originLink, placement: "down" }, approval: { ref: mgAppr.ref, expected: mgBind, idempotencyKey: `gc:${mgAppr.ref}` } }, ep3cg);
+      const s3Gone = (await admin.query(`SELECT count(*)::int n FROM "PropertyChain" WHERE id=$1`, [s3Chain])).rows[0].n as number;
+      const s3Moved = (await admin.query(`SELECT cl."chainId" c FROM "PropertyTransaction" t JOIN "ChainLink" cl ON cl.id=t."chainLinkId" WHERE t.id='fic-p3cg-s3'`)).rows[0]?.c as string | undefined;
+      check("3C-grow self_link MERGE (class C): the incoming chain is folded in and its row deleted", "ok" in mgRes && s3Gone === 0 && s3Moved === s1Chain);
+
+      // SHARED-CHAIN ADD (class C): add_node to chainC1 (holds agency B's claimed sale) needs approval.
+      check("3C-grow shared add: class C on a chain with a foreign claimed node (chainC1)", (await chainHasForeignClaimedNode(actg, FIC.chainC1, ep3cg)) === true);
+      const c1Before = await linkCount(FIC.chainC1);
+      const shBind = growBind("add_node", FIC.saleA1, null, "above", FIC.chainC1, `n${c1Before}`);
+      const shAppr = await createPersistentApproval(mcp, FIC.userADirector, shBind, { kind: "test" });
+      await approve(shAppr.ref);
+      const shRes = await executeChainGrowth({ actor: actg, op: { kind: "add_node", chainId: FIC.chainC1, direction: "above", stub: { stubPropertyAddress: "Shared top", stubAgencyName: "Alderney" } }, approval: { ref: shAppr.ref, expected: shBind, idempotencyKey: `gc:${shAppr.ref}` } }, ep3cg);
+      check("3C-grow shared add (class C): APPROVED execute adds to the shared chain (atomic)", "ok" in shRes && (await linkCount(FIC.chainC1)) === c1Before + 1);
+
+      // Cleanup: drop the throwaway chains/links/sales + approvals, restore chainC1.
+      await admin.query(`DELETE FROM "ChainLink" WHERE "chainId"=$1 AND "stubPropertyAddress"='Shared top'`, [FIC.chainC1]).catch(() => {});
+      await admin.query(`UPDATE "PropertyTransaction" SET "chainLinkId"=NULL WHERE id IN ('fic-p3cg-s1','fic-p3cg-s2','fic-p3cg-s3')`).catch(() => {});
+      await admin.query(`DELETE FROM "ChainLink" WHERE "chainId" IN ($1,'fic-p3cg-bchain')`, [s1Chain]).catch(() => {});
+      await admin.query(`DELETE FROM "PropertyChain" WHERE id IN ($1,'fic-p3cg-bchain')`, [s1Chain]).catch(() => {});
+      await admin.query(`DELETE FROM "PropertyTransaction" WHERE id IN ('fic-p3cg-s1','fic-p3cg-s2','fic-p3cg-s3')`).catch(() => {});
+      await admin.query(`DELETE FROM "McpApproval" WHERE action='grow_chain'`).catch(() => {});
+    } finally {
+      await ep3cg.$disconnect();
+    }
+
+    // ───────────────────────────────────────────────────────────────────────
     // Phase 3 Batch 3D — file assignment (assign_file). Class C. The security story is NEGATIVE
     // tests: owner-reassign is director-only + same-agency; progressor-assign honours the
     // cross-business boundary + the admin/owner/in-house permission gate. The extracted services +

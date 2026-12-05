@@ -27,7 +27,7 @@ import { consumeApprovalOnTx, type ApprovalBinding } from "@/lib/mcp/actions/per
 import { renderPortalInviteByToken, recordPortalInviteOutbound, sendPortalInviteByToken } from "@/lib/services/portal-invite";
 import { requireActorStubManage, canActorManageChain, type ChainActor } from "@/lib/services/chain-intel";
 import { markChainLinkInvited, loadChainLinkForInvite, dispatchChainInviteEmail } from "@/lib/chain/invite";
-import { removeChainLink, updateChainLinkStub, moveChainLinkAdjacent } from "@/lib/services/chains";
+import { removeChainLink, updateChainLinkStub, moveChainLinkAdjacent, applyCreateChainV2, applyAddChainLink, applyInsertLinkAdjacent, applyAddChainBranch, applySelfLinkOwnSale, MAX_ONWARD_BRANCHES, type SelfLinkFailReason } from "@/lib/services/chains";
 
 export interface PortalInviteExecParams {
   ref: string;
@@ -239,4 +239,120 @@ export async function executeChainStructureChange(params: ChainStructureExecPara
   }
   // Class D: approval-free internal write (like the other chain writes), gate applied in applyChainStructure.
   return applyChainStructure(db, params);
+}
+
+// ── Chain STRUCTURE growth (create / add_node / add_branch / insert / self_link) ──
+// Growing a chain (adding placeholders, forking a branch, inserting a middle node), creating a
+// brand-new chain around the actor's own sale, and linking/merging the actor's own sale into an
+// existing chain. ChainLink is not granted to the restricted role, so this runs on the app client
+// (the chain bridge), with the actor-built permission gate re-applied INSIDE the write path (never
+// trusting the tool's earlier read, plan §7). Dynamic class split (plan §2.6/§4):
+//   • create      -> class D (a wholly-new chain around the actor's own sale; nothing shared yet)
+//   • add_node / add_branch / insert -> class D on a wholly-unclaimed/actor-only chain; class C when
+//                    the chain already holds a foreign claimed node (shared structure others rely on)
+//   • self_link   -> ALWAYS class C (joins/merges into an existing chain other parties may see)
+// Class C co-commits the approval consume + the structure write in ONE transaction; class D is
+// approval-free. The apply-core extractions (applyCreateChainV2 / applyAddChainLink /
+// applyInsertLinkAdjacent / applyAddChainBranch / applySelfLinkOwnSale) run the EXACT canonical
+// mutation on the given tx (no getChainV2 read-back needed here). `db` is injected in tests.
+
+const stubIn = (s?: ChainStructureStub) => ({
+  stubPropertyAddress: s?.stubPropertyAddress ?? "",
+  stubAgencyName: s?.stubAgencyName ?? "",
+  stubAgentEmail: s?.stubAgentEmail ?? null,
+  stubAgentName: s?.stubAgentName ?? null,
+  stubAgentPhone: s?.stubAgentPhone ?? null,
+  stubNotes: s?.stubNotes ?? null,
+});
+
+function selfLinkReason(reason: SelfLinkFailReason): string {
+  switch (reason) {
+    case "same_chain": return "That sale is already in this chain.";
+    case "chain_shared": return "That sale's own chain includes another agent's sale, so it can't be merged in here (we never restructure another agent's chain).";
+    case "chain_shape": return "That sale sits on a branch of its own chain, so it can't be folded in here.";
+    case "at_limit": return `A sale can fork into at most ${MAX_ONWARD_BRANCHES} onward purchases; this one is already at the limit.`;
+    case "not_found": return "The anchor node wasn't found in this chain.";
+    default: return "That sale can't be linked here.";
+  }
+}
+
+export type ChainGrowthOp =
+  | { kind: "create"; saleId: string; stub?: { direction: "above" | "below" } & ChainStructureStub }
+  | { kind: "add_node"; chainId: string; direction: "above" | "below"; stub?: ChainStructureStub }
+  | { kind: "add_branch"; chainId: string; forkFromLinkId: string; stub?: ChainStructureStub }
+  | { kind: "insert"; chainId: string; anchorLinkId: string; placement: "above" | "below"; stub?: ChainStructureStub }
+  | { kind: "self_link"; chainId: string; saleId: string; anchorLinkId: string; placement: "above" | "below" };
+
+export interface ChainGrowthExecParams {
+  actor: ChainActor;
+  op: ChainGrowthOp;
+  // Present for a class-C change (self_link always; add_* when the chain is shared). Absent for class D.
+  approval?: { ref: string; expected: ApprovalBinding; idempotencyKey: string; grantId?: string | null };
+}
+export type ChainGrowthExecResult =
+  | { ok: true; note: string }
+  | { replay: true }
+  | { error: string };
+
+// Gate (built from the actor, re-checked here) + the canonical apply, on the given tx. THROWS on a
+// refusal so a class-C path rolls the approval back (it stays usable) and the tool surfaces the reason.
+async function applyChainGrowth(tx: import("@prisma/client").Prisma.TransactionClient, actor: ChainActor, op: ChainGrowthOp): Promise<{ note: string }> {
+  if (op.kind === "create") {
+    const sale = await tx.propertyTransaction.findFirst({ where: scopeOwnershipWhere(actor.scope, op.saleId), select: { id: true, agencyId: true, chainLinkId: true } });
+    if (!sale) throw new Error("That sale isn't in your scope.");
+    if (sale.chainLinkId) throw new Error("That sale is already in a chain. Add nodes to its existing chain, or use self_link to join it to another chain.");
+    if (!sale.agencyId) throw new Error("That sale has no owning agency, so a chain can't be created for it here.");
+    const hasStub = !!op.stub && !!(op.stub.stubPropertyAddress || op.stub.stubAgencyName || op.stub.stubAgentEmail);
+    const stubs = hasStub ? [{ direction: op.stub!.direction, ...stubIn(op.stub) }] : [];
+    await applyCreateChainV2(tx, { transactionId: sale.id, agencyId: sale.agencyId, userId: actor.userId, stubs });
+    return { note: `Created a new chain for this sale${hasStub ? ` with one placeholder ${op.stub!.direction} it` : ""}.` };
+  }
+  if (op.kind === "add_node") {
+    if (!(await canActorManageChain(actor, op.chainId, tx))) throw new Error("You don't have permission to add to this chain.");
+    await applyAddChainLink(tx, { chainId: op.chainId, userId: actor.userId, direction: op.direction, ...stubIn(op.stub) });
+    return { note: `Added a placeholder ${op.direction === "above" ? "above (up the chain)" : "below (down the chain)"}.` };
+  }
+  if (op.kind === "insert") {
+    if (!(await canActorManageChain(actor, op.chainId, tx))) throw new Error("You don't have permission to add to this chain.");
+    const r = await applyInsertLinkAdjacent(tx, { chainId: op.chainId, userId: actor.userId, anchorLinkId: op.anchorLinkId, placement: op.placement, ...stubIn(op.stub) });
+    if (!r.ok) throw new Error("The anchor node wasn't found in this chain.");
+    return { note: `Inserted a placeholder ${op.placement} the anchor node.` };
+  }
+  if (op.kind === "add_branch") {
+    if (!(await canActorManageChain(actor, op.chainId, tx))) throw new Error("You don't have permission to add to this chain.");
+    const r = await applyAddChainBranch(tx, { chainId: op.chainId, forkFromLinkId: op.forkFromLinkId, userId: actor.userId, ...stubIn(op.stub) });
+    if (!r.ok) throw new Error(r.reason === "at_limit" ? `A sale can fork into at most ${MAX_ONWARD_BRANCHES} onward purchases; this one is already at the limit.` : "That fork node wasn't found in this chain.");
+    return { note: "Added an onward-purchase branch." };
+  }
+  // self_link (always class C): join/merge the actor's OWN sale into an existing chain.
+  const sale = await tx.propertyTransaction.findFirst({ where: scopeOwnershipWhere(actor.scope, op.saleId), select: { id: true, chainLinkId: true } });
+  if (!sale) throw new Error("That sale isn't in your scope.");
+  if (!(await canActorManageChain(actor, op.chainId, tx))) throw new Error("You don't have permission to link into this chain.");
+  const willMerge = !!sale.chainLinkId;
+  const r = await applySelfLinkOwnSale(tx, { chainId: op.chainId, userId: actor.userId, transactionId: op.saleId, context: { kind: "between", anchorLinkId: op.anchorLinkId, placement: op.placement }, scope: actor.scope });
+  if (!r.ok) throw new Error(selfLinkReason(r.reason));
+  return { note: willMerge ? `Merged your sale's chain into this chain, ${op.placement} the anchor node.` : `Linked your sale into this chain, ${op.placement} the anchor node.` };
+}
+
+export async function executeChainGrowth(params: ChainGrowthExecParams, db: PrismaClient = prisma): Promise<ChainGrowthExecResult> {
+  const txOpts = { timeout: 20_000, maxWait: 10_000 } as const;
+  try {
+    if (params.approval) {
+      // Class C: atomic — approval consume + the structure write co-commit in ONE transaction.
+      const res = await db.$transaction((tx) =>
+        consumeApprovalOnTx(
+          tx,
+          { ref: params.approval!.ref, expected: params.approval!.expected, idempotencyKey: params.approval!.idempotencyKey, actorUserId: params.actor.userId, executingGrantId: params.approval!.grantId },
+          (t) => applyChainGrowth(t, params.actor, params.op),
+        ),
+      txOpts);
+      if ("replay" in res) return { replay: true };
+      return { ok: true, note: res.result.note };
+    }
+    // Class D: approval-free internal write; the actor gate is applied inside applyChainGrowth.
+    const r = await db.$transaction((tx) => applyChainGrowth(tx, params.actor, params.op), txOpts);
+    return { ok: true, note: r.note };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
 }

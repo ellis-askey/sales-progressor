@@ -712,7 +712,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     {
       title: "Edit, reorder or remove a chain placeholder",
       description:
-        "Manage an existing chain placeholder: action:edit_stub (change its address/agency/agent details), action:move (reorder it one step up/down, only while the whole chain is your own unclaimed work), or action:remove (take it out). Give the nodeRef from get_chain_checkins/get_chain_workspace. A change to a wholly-unclaimed structure (and any move) runs immediately; a change that affects shared/claimed structure (remove always, or edit_stub when another party has a claimed sale in the chain) needs an approvalRef from preview_manage_chain_structure first. Only placeholders you may manage; a claimed sale is not a placeholder. Adding new nodes or linking your own sale is not yet available here (use the app).",
+        "Manage an existing chain placeholder: action:edit_stub (change its address/agency/agent details), action:move (reorder it one step up/down, only while the whole chain is your own unclaimed work), or action:remove (take it out). Give the nodeRef from get_chain_checkins/get_chain_workspace. A change to a wholly-unclaimed structure (and any move) runs immediately; a change that affects shared/claimed structure (remove always, or edit_stub when another party has a claimed sale in the chain) needs an approvalRef from preview_manage_chain_structure first. Only placeholders you may manage; a claimed sale is not a placeholder. To ADD a new placeholder, fork a branch, insert a middle node, start a brand-new chain, or link one of your own sales into a chain, use grow_chain (preview_grow_chain) instead.",
       inputSchema: { ...saleRef, ...nodeRef, action: structureAction, direction: z.enum(["up", "down"]).optional(), ...stubShape, approvalRef: z.string().optional().describe("Required for a class-C change (remove, or edit_stub on a shared chain); from preview_manage_chain_structure") },
     },
     async (a) =>
@@ -744,6 +744,147 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         if ("locked" in res) return { note: "That chain can't be reordered: it's locked because another party has claimed their sale (reordering is only possible while the whole chain is your own unclaimed work).", payload: { locked: true } };
         if ("noNeighbour" in res) return { note: "There's no adjacent placeholder to swap with in that direction.", payload: { noNeighbour: true } };
         return { note: res.note, payload: { action, shared } };
+      }),
+  );
+
+  // ── Phase 3 Batch 3C (follow-up): chain GROWTH + self-link/merge + standalone create ──
+  // Grows a chain (add a spine placeholder up/down, fork an onward branch, insert a middle node),
+  // creates a brand-new chain around one of your OWN sales, or links/merges one of your own sales
+  // into an existing chain. Same privileged chain bridge (lib/services/mcp-invite.ts → executeChainGrowth),
+  // same actor-built gate (canActorManageChain) re-applied in-tx, same canonical fns (createChainV2 /
+  // addChainLink / insertLinkAdjacent / addChainBranch / selfLinkOwnSale via their apply-core
+  // extractions). Dynamic class split determined SERVER-SIDE from live state:
+  //   • create     -> class D (a new chain around your own sale; nothing is shared yet)
+  //   • add_node / add_branch / insert -> class D on a wholly-unclaimed / your-own chain; class C
+  //     when the chain already holds another party's claimed sale (shared structure)
+  //   • self_link  -> ALWAYS class C (joins/merges into an existing chain other parties may see)
+  // direction/placement is up = above (toward the top of the chain) / down = below (toward the bottom).
+  const growthAction = z.enum(["create", "add_node", "add_branch", "insert", "self_link"]);
+  const upDown = z.enum(["up", "down"]);
+  const toAboveBelow = (d: "up" | "down"): "above" | "below" => (d === "up" ? "above" : "below");
+
+  // Resolve the target chain id + a lightweight fingerprint for the approval stateVersion (so a
+  // material change to the chain between preview and execute makes a class-C approval stale).
+  async function growthTargetChain(action: string, saleRefVal: string, nodeRefVal: string | undefined): Promise<{ chainId: string } | { error: string }> {
+    if (action === "create") return { error: "create builds a new chain and has no target chain id." };
+    if (!nodeRefVal) return { error: "Give the nodeRef of a node in the chain you're adding to (from get_chain_checkins/get_chain_workspace)." };
+    const node = await prisma.chainLink.findUnique({ where: { id: nodeRefVal }, select: { chainId: true } });
+    if (!node) return { error: "That chain node was not found." };
+    return { chainId: node.chainId };
+  }
+  async function growthFingerprint(chainId: string): Promise<string> {
+    const n = await prisma.chainLink.count({ where: { chainId } });
+    return `n${n}`;
+  }
+  // Is an add_* on this chain class C? (self_link always C; create always D.)
+  async function growthIsClassC(act: NonNullable<Awaited<ReturnType<typeof chainActor>>>, action: string, chainId: string | null): Promise<boolean> {
+    if (action === "create") return false;
+    if (action === "self_link") return true;
+    if (!chainId) return false;
+    const { chainHasForeignClaimedNode } = await import("@/lib/services/chain-intel");
+    return chainHasForeignClaimedNode(act, chainId, prisma);
+  }
+  const growthStub = (a: Record<string, unknown>) => ({ stubPropertyAddress: a.stubPropertyAddress as string | undefined, stubAgencyName: a.stubAgencyName as string | undefined, stubAgentEmail: a.stubAgentEmail as string | null | undefined, stubAgentName: a.stubAgentName as string | null | undefined, stubAgentPhone: a.stubAgentPhone as string | null | undefined, stubNotes: a.stubNotes as string | null | undefined });
+  const growthPayloadHash = (action: string, saleRefVal: string, nodeRefVal: string | undefined, direction: string | undefined, stub: unknown): string =>
+    hashPayload({ action, saleRef: saleRefVal, nodeRef: nodeRefVal ?? null, direction: direction ?? null, stub: stub ?? null });
+  // Build the executor op from the tool args (direction up/down → above/below).
+  function buildGrowthOp(action: string, saleRefVal: string, chainId: string | null, nodeRefVal: string | undefined, direction: "up" | "down" | undefined, a: Record<string, unknown>): import("@/lib/services/mcp-invite").ChainGrowthOp | { error: string } {
+    const stub = growthStub(a);
+    if (action === "create") return { kind: "create", saleId: saleRefVal, ...(direction ? { stub: { direction: toAboveBelow(direction), ...stub } } : {}) };
+    if (!chainId) return { error: "No target chain resolved." };
+    if (action === "add_node") { if (!direction) return { error: "add_node needs direction: up (above) or down (below)." }; return { kind: "add_node", chainId, direction: toAboveBelow(direction), stub }; }
+    if (action === "add_branch") { if (!nodeRefVal) return { error: "add_branch needs the nodeRef of the sale to fork the onward purchase above." }; return { kind: "add_branch", chainId, forkFromLinkId: nodeRefVal, stub }; }
+    if (action === "insert") { if (!nodeRefVal || !direction) return { error: "insert needs the anchor nodeRef and direction (up = above it, down = below it)." }; return { kind: "insert", chainId, anchorLinkId: nodeRefVal, placement: toAboveBelow(direction), stub }; }
+    // self_link
+    if (!nodeRefVal || !direction) return { error: "self_link needs the anchor nodeRef in the target chain and direction (up = above it, down = below it)." };
+    return { kind: "self_link", chainId, saleId: saleRefVal, anchorLinkId: nodeRefVal, placement: toAboveBelow(direction) };
+  }
+
+  server.registerTool(
+    "preview_grow_chain",
+    {
+      title: "Preview growing a chain / linking your sale + (if needed) mint an approval",
+      description:
+        "Preview adding to a chain and, when the change affects shared structure, mint a bound approval the user must confirm. action:create starts a new chain around one of your own sales (saleRef; add an optional first placeholder with direction+stub). action:add_node adds a placeholder to the spine (direction up=above/down=below) of the chain nodeRef belongs to. action:add_branch forks an onward purchase above the sale at nodeRef. action:insert slots a placeholder beside nodeRef (direction up=above/down=below). action:self_link links (or merges) one of your OWN sales (saleRef) into the chain containing nodeRef, beside it (direction up/down). create and an add to a wholly-unclaimed/your-own chain need NO approval (call grow_chain directly); self_link always, and any add to a chain that holds another party's claimed sale, need this approval first. Nothing changes here.",
+      inputSchema: { ...saleRef, nodeRef: z.string().optional().describe("A node in the target chain (anchor/fork for add_branch/insert/self_link, or any node to identify the chain for add_node). Omit for create."), action: growthAction, direction: upDown.optional().describe("up = above (toward the top), down = below (toward the bottom)"), ...stubShape },
+    },
+    async (a) => {
+      if (!(await saleInScope(mcp, scope, String(a.saleRef)))) return out(`No sale found for "${a.saleRef}" within your permitted scope. No approval issued.`);
+      const act = await chainActor();
+      if (!act) return out("Could not resolve your identity. No approval issued.");
+      const action = String(a.action);
+      const nodeRefVal = a.nodeRef ? String(a.nodeRef) : undefined;
+      const direction = a.direction ? (String(a.direction) as "up" | "down") : undefined;
+      let chainId: string | null = null;
+      if (action !== "create") {
+        const tc = await growthTargetChain(action, String(a.saleRef), nodeRefVal);
+        if ("error" in tc) return out(`${tc.error} No approval issued.`);
+        chainId = tc.chainId;
+        // Re-check the manage gate NOW (approval is never granted for a chain the actor can't manage).
+        if (!(await canActorManageChain(act, chainId, prisma))) return out("You don't have permission to add to this chain. No approval issued.");
+      }
+      const classC = await growthIsClassC(act, action, chainId);
+      const op = buildGrowthOp(action, String(a.saleRef), chainId, nodeRefVal, direction, a as Record<string, unknown>);
+      if ("error" in op) return out(`${op.error} No approval issued.`);
+      if (!classC) {
+        return out(`This ${action === "create" ? "creates a new chain for your sale" : "change is to a chain that is wholly your own unclaimed work"}, so no approval is needed. Call grow_chain directly with the same arguments.`);
+      }
+      const stub = growthStub(a as Record<string, unknown>);
+      const consequence =
+        action === "self_link"
+          ? `Links your sale into a chain that includes another party's claimed sale, beside the chosen node. If your sale already heads its own chain, that chain is merged in. Other participants' view of the chain changes.`
+          : `Adds a placeholder to a chain that includes another party's claimed sale. Other participants see the updated chain.`;
+      const payloadHash = growthPayloadHash(action, String(a.saleRef), nodeRefVal, direction, stub);
+      const fp = chainId ? await growthFingerprint(chainId) : "none";
+      const stateVersion = `grow-v1:${action}:${chainId ?? "none"}:${fp}`;
+      const display = { kind: "generic" as const, heading: action === "self_link" ? "Link your sale into a chain" : "Add to a shared chain", rows: [{ label: "Action", value: action }, ...(nodeRefVal ? [{ label: "Node", value: nodeRefVal }] : []), ...(direction ? [{ label: "Direction", value: toAboveBelow(direction) }] : [])], body: consequence, bodyLabel: "Consequence" };
+      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, { action: "grow_chain", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion }, display, undefined, actor.grantId);
+      const url = approvalUrl(ref);
+      return out(`${consequence} Nothing is changed yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call grow_chain with the same arguments and this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true });
+    },
+  );
+
+  server.registerTool(
+    "grow_chain",
+    {
+      title: "Add to a chain, start a chain, or link your sale in",
+      description:
+        "Grow a chain or link one of your own sales into it. action:create (new chain around saleRef, optional first placeholder via direction+stub), add_node (spine placeholder, direction up=above/down=below), add_branch (onward purchase forked above the sale at nodeRef), insert (placeholder beside nodeRef, direction up/down), self_link (link/merge your own sale saleRef beside nodeRef, direction up/down). create and an add to a wholly-unclaimed / your-own chain run immediately; self_link always, and an add to a chain holding another party's claimed sale, need an approvalRef from preview_grow_chain first. Idempotent. Only chains you may manage; a claimed sale is not a placeholder you can edit.",
+      inputSchema: { ...saleRef, nodeRef: z.string().optional().describe("A node in the target chain. Omit for create."), action: growthAction, direction: upDown.optional().describe("up = above / down = below"), ...stubShape, approvalRef: z.string().optional().describe("Required for a class-C change (self_link, or an add to a shared chain); from preview_grow_chain") },
+    },
+    async (a) =>
+      runWrite(String(a.saleRef), "grow_chain", async () => {
+        const act = await chainActor();
+        if (!act) throw new Error("Could not resolve your identity.");
+        const action = String(a.action);
+        const nodeRefVal = a.nodeRef ? String(a.nodeRef) : undefined;
+        const direction = a.direction ? (String(a.direction) as "up" | "down") : undefined;
+        let chainId: string | null = null;
+        if (action !== "create") {
+          const tc = await growthTargetChain(action, String(a.saleRef), nodeRefVal);
+          if ("error" in tc) throw new Error(tc.error);
+          chainId = tc.chainId;
+        }
+        const classC = await growthIsClassC(act, action, chainId);
+        const op = buildGrowthOp(action, String(a.saleRef), chainId, nodeRefVal, direction, a as Record<string, unknown>);
+        if ("error" in op) throw new Error(op.error);
+        const { executeChainGrowth } = await import("@/lib/services/mcp-invite");
+
+        let res;
+        if (classC) {
+          if (!a.approvalRef) throw new Error("This change affects shared/claimed structure (or is a self-link), so it needs approval. Call preview_grow_chain first, then pass its approvalRef.");
+          const stub = growthStub(a as Record<string, unknown>);
+          const payloadHash = growthPayloadHash(action, String(a.saleRef), nodeRefVal, direction, stub);
+          const fp = chainId ? await growthFingerprint(chainId) : "none";
+          const stateVersion = `grow-v1:${action}:${chainId ?? "none"}:${fp}`;
+          const binding = { action: "grow_chain", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion };
+          res = await executeChainGrowth({ actor: act, op, approval: { ref: String(a.approvalRef), expected: binding, idempotencyKey: `growchain:${String(a.approvalRef)}`, grantId: actor.grantId } });
+        } else {
+          res = await executeChainGrowth({ actor: act, op });
+        }
+        if ("error" in res) throw new Error(res.error);
+        if ("replay" in res) return { note: "That change was already applied; nothing changed.", payload: { duplicate: true } };
+        return { note: res.note, payload: { action, classC } };
       }),
   );
 }
