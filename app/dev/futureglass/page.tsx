@@ -17,6 +17,7 @@
 import { useEffect, useState } from "react";
 import "@/app/agent/styles/themes.css";
 import "@/app/agent/styles/agent-system.css";
+import "./futureglass.css";
 import { AppBackground } from "@/components/decor/AppBackground";
 import { Tile } from "./Tile";
 
@@ -166,7 +167,16 @@ export default function FutureGlassPage() {
       <GlassStyles />
       <GlassToaster title="Notifications" />
 
-      <main data-theme={theme} className="relative min-h-screen" style={{ color: "var(--agent-text-primary)" }}>
+      {/* data-night under a dark <html> unlocks the app's REAL dark token set
+          (globals.css `:root[data-theme="dark"] [data-night]`) — proper dark
+          surfaces/text/borders, not a translucent-white wash. Same trick the
+          agent app's portaled overlays use to escape the shell scope. */}
+      <main
+        data-theme={theme}
+        {...(theme === "dark" ? { "data-night": "" } : {})}
+        className="relative min-h-screen"
+        style={{ color: "var(--agent-text-primary)" }}
+      >
         {/* Our real app background — iridescent in light, deep in dark — so the glass has
             something of ours to bend, and the page follows the toggle below. */}
         <AppBackground />
@@ -185,12 +195,8 @@ export default function FutureGlassPage() {
               type="button"
               onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
               aria-label="Toggle light and dark"
-              className="inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-[13px] font-semibold [&_svg]:size-4"
-              style={{
-                borderColor: "var(--agent-border-default)",
-                background: "var(--agent-surface-elevated)",
-                color: "var(--agent-text-primary)",
-              }}
+              className="fg-surface inline-flex shrink-0 items-center gap-2 rounded-full px-3.5 py-2 text-[13px] font-semibold [&_svg]:size-4"
+              style={{ color: "var(--agent-text-primary)" }}
             >
               {theme === "dark" ? <Sun /> : <Moon />}
               {theme === "dark" ? "Light" : "Dark"}
@@ -532,15 +538,7 @@ export default function FutureGlassPage() {
 
             {/* 20 — Container: just the bare empty surface, caption floating underneath. */}
             <div className="flex flex-col">
-              <div
-                className="rounded-[22px] border backdrop-blur-sm"
-                style={{
-                  minHeight: 240,
-                  background: "var(--agent-surface-glass, rgba(255,255,255,0.55))",
-                  borderColor: "var(--agent-border-subtle, rgba(0,0,0,0.07))",
-                  boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
-                }}
-              />
+              <div className="fg-surface rounded-[22px]" style={{ minHeight: 240 }} />
               <div className="px-1 pt-3.5">
                 <div className="flex items-baseline gap-2">
                   <span className="text-[11px] font-semibold tabular-nums" style={MUTED}>20</span>

@@ -1,0 +1,25 @@
+/* The surface every showroom tile sits on. Decoupled from the app's
+   --agent-surface-glass token on purpose: in dark that token is the old navy
+   slate, which reads as "basic dark blue". Here dark is a refined NEUTRAL
+   charcoal (equal RGB, not blue, not flat black), lifted with a faint top sheen
+   + hairline + soft drop so it reads as a real elevated card. Light stays a
+   translucent-white glass so the backdrop shows through. */
+
+.fg-surface {
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+[data-theme="dark"] .fg-surface {
+  background: linear-gradient(180deg, #252525 0%, #1b1b1b 100%);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.5),
+    0 12px 32px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

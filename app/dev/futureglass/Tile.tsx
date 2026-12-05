@@ -22,14 +22,7 @@ export type TileProps = {
 
 export function Tile({ n, name, verb, blurb, children, className = "" }: TileProps) {
   return (
-    <section
-      className="flex flex-col overflow-hidden rounded-[22px] border backdrop-blur-sm"
-      style={{
-        background: "var(--agent-surface-glass, rgba(255,255,255,0.55))",
-        borderColor: "var(--agent-border-subtle, rgba(0,0,0,0.07))",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
-      }}
-    >
+    <section className="fg-surface flex flex-col overflow-hidden rounded-[22px]">
       <div className={`relative grid min-h-[220px] flex-1 place-items-center p-7 ${className}`}>{children}</div>
       <footer className="px-5 py-3.5" style={{ borderTop: "1px solid var(--agent-border-subtle, rgba(0,0,0,0.06))" }}>
         <div className="flex items-baseline gap-2">
