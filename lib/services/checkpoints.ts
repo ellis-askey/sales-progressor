@@ -179,9 +179,14 @@ export async function confirmCheckpoint(input: {
   let gateOpened = false;
   if (nowComplete && cp.blocksExchange) {
     const actor = input.by.kind === "user" ? input.by.id : null;
-    await maybeUnlockExchangeGate(cp.transaction.id, "vendor", actor, gateTx(db));
-    await maybeUnlockExchangeGate(cp.transaction.id, "purchaser", actor, gateTx(db));
-    gateOpened = true;
+    // gateOpened reflects whether the canonical gate helper ACTUALLY opened the gate — it returns
+    // false while ANY other blocker remains (another open blocking checkpoint, or an unmet
+    // blocksExchange milestone). Previously this was hardcoded true whenever a blocking checkpoint
+    // completed, so confirming one of several blockers wrongly reported the gate as opened when it
+    // was still held shut (Phase 2 defect 4). Exchange is joint, so either side flipping counts.
+    const openedVendor = await maybeUnlockExchangeGate(cp.transaction.id, "vendor", actor, gateTx(db));
+    const openedPurchaser = await maybeUnlockExchangeGate(cp.transaction.id, "purchaser", actor, gateTx(db));
+    gateOpened = openedVendor || openedPurchaser;
   }
 
   // A client confirming rings the bell of both the file's people (Rule B). On the restricted

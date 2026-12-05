@@ -245,31 +245,47 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
     const take = Math.min(Math.max(Math.trunc(limit) || 1, 1), MAX_ACTIVITY);
     // Deterministic keyset cursor "<iso>__<id>" (id tie-breaks equal timestamps). Back-compat: a
     // legacy bare-ISO cursor parses with curId "" (which sorts before any real id, so a boundary row
-    // is never skipped). We fetch with `lte` on the time column (not `lt`) and then drop everything
-    // at-or-after the cursor TUPLE in-memory, so rows sharing the boundary timestamp are neither
-    // skipped nor duplicated across pages.
+    // is never skipped).
+    //
+    // The keyset is applied IN THE DB per source (not lte + in-memory filter). An earlier version
+    // fetched `lte` on the time column and dropped at-or-after-cursor rows afterwards; that broke
+    // page-by-page traversal two ways (Phase 2 defect 2): (a) a timestamp tie WIDER than take+1 in one
+    // source was unreachable — the per-source query had no id tie-break, so the same take+1 rows came
+    // back every page and the tie's remaining rows were never seen; (b) the in-memory filter removed
+    // the boundary row from the take+1 window, so `hasMore` (derived from the filtered count) went
+    // false while OTHER sources still had older rows — truncating the feed before the oldest items.
+    // Keying strictly-older-than the (time,id) tuple in the DB, with matching [time desc, id desc]
+    // ordering, means each source returns a FULL take+1 window of genuinely-next rows, so ties page
+    // through deterministically and `hasMore` is accurate. Traversing every page now yields exactly the
+    // same ordered records as one large page.
     const [curAtRaw, curIdRaw] = cursor ? cursor.split("__") : [null, null];
     const before = curAtRaw ? new Date(curAtRaw) : null;
     const validBefore = before && !isNaN(before.getTime()) ? before : null;
     const curId = validBefore ? (curIdRaw ?? "") : "";
-    const olderThan = validBefore ? { createdAt: { lte: validBefore } } : {};
-    // Milestone confirmations are time-keyed on completedAt (not createdAt), so they page on
-    // their own time column against the same cursor.
-    const milestoneOlderThan = validBefore ? { completedAt: { lte: validBefore } } : {};
+    // Rows strictly older than the cursor tuple on `createdAt` (notes + correspondence): createdAt
+    // before the cursor's instant, OR the same instant with a strictly-smaller id.
+    const createdKeyset = validBefore
+      ? { OR: [{ createdAt: { lt: validBefore } }, { createdAt: validBefore, id: { lt: curId } }] }
+      : {};
+    // Same keyset on `completedAt` (milestone confirmations page on their own time column).
+    const completedKeyset = validBefore
+      ? { OR: [{ completedAt: { lt: validBefore } }, { completedAt: validBefore, id: { lt: curId } }] }
+      : {};
     // Fetch take+1 from EACH source so the merged page is complete and we can tell whether
-    // more exist (for the cursor) without an unbounded scan.
+    // more exist (for the cursor) without an unbounded scan. The [time desc, id desc] order matches
+    // the merged sort + cursor tuple exactly, so ties are paged deterministically.
     const [notes, messages, confirmations] = await Promise.all([
-      tx.transactionNote.findMany({ where: { transactionId: ref, ...olderThan }, select: { id: true, content: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: take + 1 }),
+      tx.transactionNote.findMany({ where: { transactionId: ref, ...createdKeyset }, select: { id: true, content: true, createdAt: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1 }),
       // The canonical correspondence table carries BOTH directions (CommType =
       // internal_note | outbound | inbound); reading it unfiltered + projecting the
       // direction gives complete authorised inbound AND outbound correspondence, not
       // only sent mail. internal_note rows are the logActivity mirror → surfaced as notes.
-      tx.outboundMessage.findMany({ where: { transactionId: ref, ...olderThan }, select: { id: true, subject: true, recipientName: true, content: true, createdAt: true, type: true, method: true, chaseTaskId: true, sentAt: true, deliveredAt: true, openedAt: true, failedAt: true, failureReason: true }, orderBy: { createdAt: "desc" }, take: take + 1 }),
+      tx.outboundMessage.findMany({ where: { transactionId: ref, ...createdKeyset }, select: { id: true, subject: true, recipientName: true, content: true, createdAt: true, type: true, method: true, chaseTaskId: true, status: true, sentAt: true, deliveredAt: true, openedAt: true, failedAt: true, failureReason: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1 }),
       // Milestone CONFIRMATIONS — the canonical completion rows, surfaced here (and in the
       // milestone read) so a confirmation appears on the activity timeline WITH its human name,
       // event date, confirmation timestamp and who confirmed it. No duplicate record is written;
       // this reads the same MilestoneCompletion the native timeline reads.
-      tx.milestoneCompletion.findMany({ where: { transactionId: ref, state: "complete", completedAt: { not: null }, ...milestoneOlderThan }, select: { id: true, completedAt: true, eventDate: true, completedById: true, confirmedByPortal: true, milestoneDefinition: { select: { name: true, side: true } } }, orderBy: { completedAt: "desc" }, take: take + 1 }),
+      tx.milestoneCompletion.findMany({ where: { transactionId: ref, state: "complete", completedAt: { not: null }, ...completedKeyset }, select: { id: true, completedAt: true, eventDate: true, completedById: true, confirmedByPortal: true, milestoneDefinition: { select: { name: true, side: true } } }, orderBy: [{ completedAt: "desc" }, { id: "desc" }], take: take + 1 }),
     ]);
     const confirmerNames = await confirmerLabels(tx, confirmations);
     // Per-item delivery state for OUTBOUND correspondence (defect #4). Truthful,
@@ -277,11 +293,15 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
     // ACCEPTED by the mail system but NOT proof of delivery; failed = bounced/blocked;
     // unknown = no signal yet (e.g. queued, or a non-tracked method). Acceptance is
     // never reported as delivery.
-    const deliveryOf = (m: { sentAt: Date | null; deliveredAt: Date | null; openedAt: Date | null; failedAt: Date | null; failureReason: string | null }) => {
+    const deliveryOf = (m: { status: string; sentAt: Date | null; deliveredAt: Date | null; openedAt: Date | null; failedAt: Date | null; failureReason: string | null }) => {
       if (m.failedAt) return { state: "failed" as const, at: m.failedAt.toISOString(), verified: true, reason: m.failureReason ?? undefined };
       if (m.openedAt) return { state: "opened" as const, at: m.openedAt.toISOString(), verified: true };
       if (m.deliveredAt) return { state: "delivered" as const, at: m.deliveredAt.toISOString(), verified: true };
       if (m.sentAt) return { state: "sent" as const, at: m.sentAt.toISOString(), verified: false }; // accepted, NOT confirmed delivered
+      // No send/delivery signal. A row still "queued" with no sentAt was HELD in the pipeline and never
+      // left (e.g. the staging MCP delivery intercept) — report it as HELD, never sent/accepted/delivered
+      // (Phase 2 defect 3). Anything else with no signal is genuinely unknown (e.g. a non-tracked method).
+      if (m.status === "queued" && !m.sentAt) return { state: "held" as const, verified: false };
       return { state: "unknown" as const, verified: false };
     };
     const items = [
@@ -333,22 +353,22 @@ export async function canonicalActivity(mcp: McpPrisma, scope: AccessScope, ref:
       }),
     ]
       // Deterministic order: newest-first by timestamp, then id DESC as a stable tie-breaker so the
-      // ordering of equal-timestamp items NEVER changes with page size (Acceptance B finding).
+      // ordering of equal-timestamp items NEVER changes with page size (Acceptance B finding). This
+      // matches each source's [time desc, id desc] DB order and the cursor tuple, so the merge is a
+      // faithful k-way merge of already-sorted streams.
       .sort((a, b) => (a.at !== b.at ? (a.at < b.at ? 1 : -1) : a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
-    // Keyset: drop anything at-or-after the cursor TUPLE (we fetched lte on time, so the boundary
-    // timestamp's rows are present and filtered precisely here — no skip, no duplicate).
-    const afterCursor = validBefore
-      ? items.filter((it) => it.at < curAtRaw! || (it.at === curAtRaw! && it.id < curId))
-      : items;
-    const page = afterCursor.slice(0, take);
-    const hasMore = afterCursor.length > take;
+    // The cursor was applied in each source's DB query (strictly-older-than the tuple), so `items`
+    // already excludes everything at-or-after the cursor — no in-memory filter needed. Each source
+    // returned take+1 genuinely-next rows, so a merged size > take means a real older row remains.
+    const page = items.slice(0, take);
+    const hasMore = items.length > take;
     const nextCursor = hasMore && page.length > 0 ? `${page[page.length - 1].at}__${page[page.length - 1].id}` : null;
     return {
       showing: page.length,
       hasMore,
       nextCursor,
       items: page,
-      note: "Notes, inbound + outbound correspondence, AND milestone confirmations, newest first. More may exist: if hasMore is true, call again with cursor=nextCursor to page older items. type:'milestone' items carry milestoneName, confirmedBy, confirmedAt and (where set) eventDate. A SENT outbound correspondence item carries delivery.state: delivered/opened = externally CONFIRMED (verified:true); sent = ACCEPTED by the mail system but NOT confirmed delivered (verified:false); failed = bounced/blocked; unknown = no signal yet. An item with provenance:'manual_chase_record' is an INTERNAL record that a chase happened (e.g. a phone call) with NO email sent — it has no delivery object; do not treat it as a sent/delivered email or infer the channel. A recorded or 'sent' item is NOT proof the client received anything.",
+      note: "Notes, inbound + outbound correspondence, AND milestone confirmations, newest first. More may exist: if hasMore is true, call again with cursor=nextCursor to page older items. type:'milestone' items carry milestoneName, confirmedBy, confirmedAt and (where set) eventDate. A SENT outbound correspondence item carries delivery.state: delivered/opened = externally CONFIRMED (verified:true); sent = ACCEPTED by the mail system but NOT confirmed delivered (verified:false); failed = bounced/blocked; held = intercepted and NOT sent (held in the pipeline, e.g. the staging delivery intercept) — never treat it as sent/accepted/delivered; unknown = no signal yet. An item with provenance:'manual_chase_record' is an INTERNAL record that a chase happened (e.g. a phone call) with NO email sent — it has no delivery object; do not treat it as a sent/delivered email or infer the channel. A recorded or 'sent' item is NOT proof the client received anything.",
     };
   });
 }

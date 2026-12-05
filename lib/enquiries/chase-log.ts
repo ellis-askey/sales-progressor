@@ -65,6 +65,14 @@ export async function logEnquiryChaseComm(
   db: Db = prisma,
 ): Promise<void> {
   const at = args.sentAt ?? new Date();
+  const status = args.status ?? "sent";
+  // A HELD / queued chase (status "queued" — e.g. the MCP staging delivery intercept) never left the
+  // pipeline, so it has NO send timestamp. Stamping sentAt on it would make the activity feed — which
+  // derives delivery state from sentAt — report an intercepted email as "sent" (Phase 2 defect 3).
+  // Keep createdAt (the record genuinely exists now) but leave sentAt null for anything not actually
+  // sent, so an intercepted send is never represented as sent / accepted / delivered. An ordinary live
+  // send (status "sent", the UI default) is unchanged.
+  const sentAt = status === "sent" ? at : null;
   await db.outboundMessage.create({
     data: {
       transactionId: args.transactionId,
@@ -73,7 +81,7 @@ export async function logEnquiryChaseComm(
       method: "email",
       channel: "email",
       purpose: "chase",
-      status: args.status ?? "sent",
+      status,
       isAutomated: true,
       visibleToClient: false, // internal record only — never on the client portal
       recipientEmail: args.recipientEmail,
@@ -85,7 +93,7 @@ export async function logEnquiryChaseComm(
       contactIds: [],
       createdById: args.createdById ?? undefined,
       createdByRole: "system",
-      sentAt: at,
+      sentAt,
       createdAt: at,
       internetMessageId: args.internetMessageId ?? null,
       // This helper is called only from the enquiry chase paths (raise + reply

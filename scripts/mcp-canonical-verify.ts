@@ -793,6 +793,29 @@ async function main(): Promise<void> {
     const ids2 = (p2?.items ?? []).map((i) => i.id);
     check("Item6a activity: first page is the two newest tie rows, id-DESC tie-break (deterministic order)", ids1[0] === "fic-tie-c" && ids1[1] === "fic-tie-b");
     check("Item6a activity: cursor continues to the third tie row — no duplicate, no skip across the tie", ids2[0] === "fic-tie-a" && !ids1.includes("fic-tie-a") && !ids2.some((x) => ids1.includes(x)));
+
+    // Phase 2 defect 2: page-by-page traversal MUST equal one large page — no omissions, no
+    // duplicates — even when a timestamp tie is WIDER than the page size AND milestone items are
+    // ordered below the tied notes. This is the real multi-source failure the page-size-2 check above
+    // never hit (take+1=3 covered the 3-tie in one fetch, and it stopped before the confirmations).
+    // At page size 1 the OLD lte+in-memory-filter code dropped the third tie row (unreachable within
+    // the tie) AND halted before the milestone confirmations (hasMore went false early) — here saleA1
+    // has the three fic-tie notes PLUS milestone confirmations (VM1/PM1, completedAt set) ordered
+    // after them, exercising both failure modes.
+    type ActFull = { items: Array<{ id: string; at: string }>; nextCursor: string | null } | null;
+    const bigPage = (await canonicalActivity(mcp, scopeAgencyA, FIC.saleA1, 100)) as ActFull;
+    const bigIds = (bigPage?.items ?? []).map((i) => i.id);
+    const walked: string[] = [];
+    let cur: string | null = null;
+    for (let i = 0; i < 500; i++) {
+      const pg = (await canonicalActivity(mcp, scopeAgencyA, FIC.saleA1, 1, cur)) as ActFull;
+      if (!pg || pg.items.length === 0) break;
+      walked.push(pg.items[0].id);
+      if (!pg.nextCursor) break;
+      cur = pg.nextCursor;
+    }
+    check("Item6a (defect 2) page-size-1 traversal returns EVERY item (no omissions — was dropping a tie row + the milestone rows)", bigIds.length > 0 && walked.length === bigIds.length && bigIds.every((id) => walked.includes(id)), `walked ${walked.length} vs single-page ${bigIds.length}`);
+    check("Item6a (defect 2) page-size-1 order == single-page order exactly (no duplicates, no reordering)", JSON.stringify(walked) === JSON.stringify(bigIds) && new Set(walked).size === walked.length);
     await admin.query(`DELETE FROM "TransactionNote" WHERE id IN ('fic-tie-a','fic-tie-b','fic-tie-c')`);
 
     // Item 6b: get_sale_contacts reports solicitor PRESENCE (no new grant; name/email not exposed).
@@ -1012,6 +1035,110 @@ async function main(): Promise<void> {
     await admin.query(`DELETE FROM "CheckpointConfirmation" WHERE "checkpointId" IN (SELECT id FROM "Checkpoint" WHERE "transactionId"=$1 AND (label LIKE 'FIC %' OR label='machinery' OR id LIKE 'fic-cp%'))`, [FIC.saleA1]);
     await admin.query(`DELETE FROM "Checkpoint" WHERE "transactionId"=$1 AND (label LIKE 'FIC %' OR label='machinery' OR id LIKE 'fic-cp%')`, [FIC.saleA1]);
     await admin.query(`DELETE FROM "McpApproval" WHERE action='fic_machinery'`).catch(() => {});
+
+    // ── Phase 2 defect 1 — EnquiryRaiseChase grant + PM14 enquiry-loop OPEN preview ──
+    // Root cause: completeMilestone's in-tx syncRaiseChase OPENS the "get enquiries raised"
+    // chase on PM8 (upsert) and CLOSES it on PM14 (updateMany). EnquiryRaiseChase had no
+    // restricted-role grant, so that write was permission-denied, aborting the confirm tx
+    // and surfacing a masking 25P02 downstream. These checks exercise the EXACT failing
+    // function on the restricted role (not a standalone helper) + prove the grant shape
+    // (parent-visible, SELECT/INSERT/UPDATE, NO DELETE) + the preview now reports the loop
+    // OPENING on PM14 (was null). The full confirm lifecycle (VM10 counterpart, tracker
+    // open-on-confirm, PM20 availability, atomic rollback, cross-tenant denial, with/without
+    // solicitors) remains a native-acceptance item — same boundary as confirm_milestone's
+    // approved execute — because it fires module-`prisma` reflections that only belong in a
+    // server runtime; here we prove the specific step that aborted the transaction.
+    say("\n=== Phase 2 defect 1 — EnquiryRaiseChase grant (restricted role) + PM14 enquiryLoop preview ===");
+    // NOTE: the exact function syncRaiseChase lives in lib/services/milestones.ts, which transitively
+    // imports `server-only` and so cannot load in this node harness (the same reason confirm_milestone's
+    // execute is native-only). We therefore exercise the EXACT database operations syncRaiseChase performs
+    // on the restricted role — the INSERT it does on PM8 (open) and the closedAt UPDATE it does on PM14
+    // (close) — which are the writes that were permission-denied before the grant. The full confirm
+    // lifecycle (VM10 counterpart, tracker open-on-confirm, PM20 availability, atomic rollback) is a
+    // native-acceptance item, called out in the report.
+
+    // (1) OPEN: the INSERT syncRaiseChase(PM8) performs, on the restricted role (was permission-denied).
+    await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, (tx) => tx.$executeRaw`INSERT INTO "EnquiryRaiseChase"(id,"transactionId","openedAt","createdAt","updatedAt") VALUES ('fic-erc-a1',${FIC.saleA1},now(),now(),now())`);
+    const ercOpen = (await admin.query(`SELECT "closedAt" c FROM "EnquiryRaiseChase" WHERE "transactionId"=$1`, [FIC.saleA1])).rows as Array<{ c: Date | null }>;
+    check("EnquiryRaiseChase INSERT (the PM8 open write) PERMITTED on the restricted role (grant present; was permission-denied)", ercOpen.length === 1 && ercOpen[0].c === null);
+
+    // (1b) SELECT visibility under the restricted role (parent-visible read).
+    const ercReadable = await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, (tx) => tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int n FROM "EnquiryRaiseChase" WHERE "transactionId"=${FIC.saleA1}`);
+    check("EnquiryRaiseChase SELECT visible to the restricted role for an in-scope sale", ercReadable[0].n === 1);
+
+    // (2) CLOSE: the exact closedAt UPDATE syncRaiseChase(PM14) performs — the write that aborted the confirm tx.
+    await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, (tx) => tx.$executeRaw`UPDATE "EnquiryRaiseChase" SET "closedAt"=now(),"updatedAt"=now() WHERE "transactionId"=${FIC.saleA1} AND "closedAt" IS NULL`);
+    const ercClosed = (await admin.query(`SELECT "closedAt" c FROM "EnquiryRaiseChase" WHERE "transactionId"=$1`, [FIC.saleA1])).rows as Array<{ c: Date | null }>;
+    check("EnquiryRaiseChase closedAt UPDATE (the PM14 close write) PERMITTED on the restricted role — previously permission-denied, aborting the confirm", ercClosed.length === 1 && ercClosed[0].c !== null);
+
+    // (3) NO DELETE grant.
+    let ercDeleteRefused = false;
+    try { await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, (tx) => tx.$executeRaw`DELETE FROM "EnquiryRaiseChase" WHERE "transactionId"=${FIC.saleA1}`); }
+    catch { ercDeleteRefused = true; }
+    const ercStill = (await admin.query(`SELECT count(*)::int n FROM "EnquiryRaiseChase" WHERE "transactionId"=$1`, [FIC.saleA1])).rows[0].n;
+    check("EnquiryRaiseChase DELETE refused on the restricted role (no DELETE grant); row survives", ercDeleteRefused && ercStill === 1);
+
+    // (4) Cross-tenant INSERT refused by the parent-visible WITH CHECK (saleB1 = agency B).
+    let ercCrossRefused = false;
+    try { await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, (tx) => tx.$executeRaw`INSERT INTO "EnquiryRaiseChase"(id,"transactionId","openedAt","createdAt","updatedAt") VALUES ('fic-erc-x',${FIC.saleB1},now(),now(),now())`); }
+    catch { ercCrossRefused = true; }
+    const ercLeak = (await admin.query(`SELECT count(*)::int n FROM "EnquiryRaiseChase" WHERE "transactionId"=$1`, [FIC.saleB1])).rows[0].n;
+    check("EnquiryRaiseChase cross-tenant INSERT refused (parent-visible WITH CHECK); no row", ercCrossRefused && ercLeak === 0);
+
+    // (5) No-context INSERT refused (fail-closed).
+    let ercNoCtxRefused = false;
+    try { await mcp.withoutScope((tx) => tx.$executeRaw`INSERT INTO "EnquiryRaiseChase"(id,"transactionId","openedAt","createdAt","updatedAt") VALUES ('fic-erc-nc',${FIC.saleA2},now(),now(),now())`); }
+    catch { ercNoCtxRefused = true; }
+    check("EnquiryRaiseChase INSERT with NO MCP context refused (fail-closed)", ercNoCtxRefused);
+
+    // (6) Preview enquiry-loop OPEN consequence (was null for PM14). Make PM14 available by
+    //     completing its only prereq (PM7) via the privileged EMBEDDED client, then preview.
+    const { PrismaClient: AdminPrisma } = await import("@prisma/client");
+    const adminPrisma = new AdminPrisma({ datasources: { db: { url: pg.superuserUrl } } });
+    try {
+      const pm7 = await adminPrisma.milestoneDefinition.findFirst({ where: { code: "PM7" }, select: { id: true } });
+      if (pm7) {
+        await adminPrisma.milestoneCompletion.create({ data: { transactionId: FIC.saleA1, milestoneDefinitionId: pm7.id, state: "complete", completedAt: new Date() } });
+      }
+      const pv14 = (await canonicalMilestonePreview(mcp, scopeAgencyA, actorA, { saleId: FIC.saleA1, milestoneCode: "PM14" })) as
+        | { found: boolean; confirmable: boolean; blockedReason?: string; consequences?: { enquiryLoop: { opens: boolean; closes: boolean } | null } }
+        | null;
+      check("PM14 preview is confirmable once PM7 is complete", !!pv14 && pv14.found && pv14.confirmable === true, pv14?.blockedReason ?? "");
+      check("PM14 preview reports the enquiry reply-loop OPENING (was enquiryLoop:null before the fix)", !!pv14?.consequences?.enquiryLoop && pv14.consequences.enquiryLoop.opens === true && pv14.consequences.enquiryLoop.closes === false);
+
+      // ── Phase 2 defect 3 — held enquiry chase provenance + chase-in-history + snoozed-vs-chasing ──
+      // A HELD (staging-intercepted) enquiry chase is persisted as a status:"queued" OutboundMessage with
+      // NO sentAt, and the canonical send records NO EnquiryMovement. Before the fixes: the held row
+      // carried sentAt=now so activity read it as "sent"; the per-sale `history` (movements only) showed
+      // no chase; and the post-chase leash made status read "snoozed" though snoozedUntil was null. This
+      // seeds exactly that persisted shape on saleA2 and reads it back through the real MCP reads.
+      const { canonicalEnquiries } = await import("@/lib/mcp/repo/canonical-attention");
+      await adminPrisma.outboundMessage.deleteMany({ where: { transactionId: FIC.saleA2, isEnquiryChase: true } });
+      await adminPrisma.enquiryTracker.deleteMany({ where: { transactionId: FIC.saleA2 } });
+      const t3 = new Date();
+      await adminPrisma.enquiryTracker.create({ data: { transactionId: FIC.saleA2, currentlyWith: "seller_solicitor", openedAt: new Date(t3.getTime() - 2 * 3600_000), lastChasedAt: t3, chaseCount: 1 } });
+      const omBase = { transactionId: FIC.saleA2, type: "outbound", method: "email", channel: "email", purpose: "chase", isAutomated: true, visibleToClient: false, recipientEmail: "sol@acc.example", contactIds: [], createdByRole: "system", isEnquiryChase: true } as const;
+      await adminPrisma.outboundMessage.create({ data: { ...omBase, status: "queued", sentAt: null, recipientName: "ACC Sol (held)", subject: "Enquiry chase (held)", content: "held body" } });
+      await adminPrisma.outboundMessage.create({ data: { ...omBase, status: "sent", sentAt: t3, recipientName: "ACC Sol (sent)", subject: "Enquiry chase (sent)", content: "sent body" } });
+
+      type ActItem = { type: string; subject?: string; delivery?: { state: string; verified: boolean } };
+      const act3 = (await canonicalActivity(mcp, scopeAgencyA, FIC.saleA2, 50)) as { items: ActItem[] } | null;
+      const heldItem = act3?.items.find((i) => i.type === "correspondence" && i.subject === "Enquiry chase (held)");
+      const sentItem = act3?.items.find((i) => i.type === "correspondence" && i.subject === "Enquiry chase (sent)");
+      check("defect 3 activity: a HELD (intercepted) enquiry chase reads delivery.state 'held' — NEVER 'sent'", !!heldItem && heldItem.delivery?.state === "held", heldItem ? `state=${heldItem.delivery?.state}` : "item not found");
+      check("defect 3 activity: an actually-SENT enquiry chase still reads delivery.state 'sent' (ordinary behaviour preserved)", !!sentItem && sentItem.delivery?.state === "sent");
+
+      type EnqOut = { status?: string; restingReason?: string | null; snoozedUntil?: string | null; history?: Array<{ source: string; delivery?: string }> } | null;
+      const enq3 = (await canonicalEnquiries(mcp, scopeAgencyA, { saleRef: FIC.saleA2, nowMs: Date.now() })) as EnqOut;
+      check("defect 3 enquiry status: resting on the chase leash reads 'chasing' + restingReason 'chased', NOT 'snoozed' (snoozedUntil is null)", enq3?.status === "chasing" && enq3?.restingReason === "chased" && enq3?.snoozedUntil == null, `status=${enq3?.status} restingReason=${enq3?.restingReason} snoozedUntil=${enq3?.snoozedUntil}`);
+      const histSends = (enq3?.history ?? []).filter((h) => h.source === "chase_send");
+      check("defect 3 enquiry history: the chase SENDS appear in history (persisted as OutboundMessage; previously not retrieved)", histSends.length === 2, `chase_send rows=${histSends.length}`);
+      check("defect 3 enquiry history: the held chase is marked delivery 'held' (never sent), the sent one 'sent'", histSends.some((h) => h.delivery === "held") && histSends.some((h) => h.delivery === "sent"));
+      await adminPrisma.outboundMessage.deleteMany({ where: { transactionId: FIC.saleA2, isEnquiryChase: true } });
+      await adminPrisma.enquiryTracker.deleteMany({ where: { transactionId: FIC.saleA2 } });
+    } finally {
+      await adminPrisma.$disconnect();
+    }
 
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {

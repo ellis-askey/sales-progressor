@@ -579,6 +579,14 @@ USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "Propert
 WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "EnquiryTracker"."transactionId"));
 GRANT SELECT, INSERT, UPDATE ON "EnquiryTracker" TO tsp_mcp;
 
+ALTER TABLE "EnquiryRaiseChase" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_enquiryraisechase_read ON "EnquiryRaiseChase";
+DROP POLICY IF EXISTS mcp_enquiryraisechase_rw ON "EnquiryRaiseChase";
+CREATE POLICY mcp_enquiryraisechase_rw ON "EnquiryRaiseChase" FOR ALL TO tsp_mcp
+USING (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "EnquiryRaiseChase"."transactionId"))
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "EnquiryRaiseChase"."transactionId"));
+GRANT SELECT, INSERT, UPDATE ON "EnquiryRaiseChase" TO tsp_mcp;
+
 ALTER TABLE "Referral" ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS mcp_referral_read ON "Referral";
 DROP POLICY IF EXISTS mcp_referral_rw ON "Referral";

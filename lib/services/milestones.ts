@@ -723,6 +723,12 @@ export async function reconcileAllActiveMilestoneStates(): Promise<{
 // Flips VM18 (vendor) or PM25 (purchaser) from locked → available when every
 // same-side blocksExchange milestone is complete or not_required.
 
+// Returns TRUE only when THIS call actually flipped the gate from locked -> available (every
+// blocker — blocking milestones AND open blocking checkpoints — now clear). Returns FALSE on every
+// early exit (gate already open/not present, a blocker milestone or an open blocking checkpoint
+// remains). Callers that only want the side effect can ignore the result (most do); confirmCheckpoint
+// uses it so it never reports "gate opened" when a blocker (e.g. another checkpoint) still holds it
+// shut (Phase 2 defect 4).
 export async function maybeUnlockExchangeGate(
   transactionId: string,
   side: MilestoneSide,
@@ -730,7 +736,7 @@ export async function maybeUnlockExchangeGate(
   tx?: Prisma.TransactionClient,
   // Optional hint — see unlockDirectDependents. Omitted → read it ourselves.
   activeBuyerRoundId?: string | null,
-): Promise<void> {
+): Promise<boolean> {
   const db = tx ?? prisma;
   const gateCode = side === "vendor" ? "VM18" : "PM25";
 
@@ -738,7 +744,7 @@ export async function maybeUnlockExchangeGate(
     where: { code: gateCode },
     select: { id: true },
   });
-  if (!gateDef) return;
+  if (!gateDef) return false;
 
   // Round-scoped: gate code is side-specific so the OR picks vendor
   // file-level or active round's purchaser correctly.
@@ -750,13 +756,13 @@ export async function maybeUnlockExchangeGate(
     where: { transactionId, milestoneDefinitionId: gateDef.id, ...milestoneScopeWhere(scope) },
     select: { state: true },
   });
-  if (!gateCompletion || gateCompletion.state !== "locked") return;
+  if (!gateCompletion || gateCompletion.state !== "locked") return false;
 
   const blockers = await db.milestoneDefinition.findMany({
     where: { side, blocksExchange: true },
     select: { id: true },
   });
-  if (blockers.length === 0) return;
+  if (blockers.length === 0) return false;
 
   const blockerCompletions = await db.milestoneCompletion.findMany({
     where: {
@@ -772,17 +778,17 @@ export async function maybeUnlockExchangeGate(
     const s = blockerMap.get(b.id);
     return s === "complete" || s === "not_required";
   });
-  if (!allClear) return;
+  if (!allClear) return false;
 
   // A checkpoint marked "must be done before exchange" that isn't fully
   // confirmed also holds the gate shut (both sides — exchange is joint).
-  if (await hasOpenBlockingCheckpoints(transactionId, db)) return;
+  if (await hasOpenBlockingCheckpoints(transactionId, db)) return false;
 
   const gateRow = await db.milestoneCompletion.findFirst({
     where: { transactionId, milestoneDefinitionId: gateDef.id, ...milestoneScopeWhere(scope) },
     select: { id: true, buyerRoundId: true },
   });
-  if (!gateRow) return;
+  if (!gateRow) return false;
   await db.milestoneCompletion.update({
     where: { id: gateRow.id },
     data: { state: "available" },
@@ -817,6 +823,7 @@ export async function maybeUnlockExchangeGate(
     entityId: transactionId,
     metadata: { side },
   });
+  return true; // the gate flipped locked -> available on this call
 }
 
 // ── maybeLockExchangeGate ────────────────────────────────────────────────────
@@ -1633,6 +1640,17 @@ export async function completeMilestone(
   // for CRUD ops, so this cast is safe at runtime.
   const txForHelpers = tx as Prisma.TransactionClient | undefined;
 
+  // MCP restricted-transaction safety (Phase 2 defect 1): the best-effort wraps below
+  // deliberately swallow a failing in-transaction side effect so the ordinary app path
+  // never 500s on a recoverable side effect (added 2026-06-07). But the MCP path runs
+  // completeMilestone inside ONE restricted Postgres transaction; a failing write there
+  // (e.g. a permission-denied on an un-granted table) ABORTS the whole transaction, after
+  // which every later statement — and the commit — fails with a masking 25P02 ("current
+  // transaction is aborted") that hides the genuine cause. We capture the FIRST swallowed
+  // error here and, at the end of the side-effect chain, surface it on the MCP path if the
+  // transaction has actually aborted (probed), so the real error is never obscured.
+  let firstHelperError: unknown = null;
+
   try {
     // Pass the round we already resolved so the helper skips a redundant
     // activeBuyerRoundId read (3a). "prereq_satisfied" is the default cause,
@@ -1640,12 +1658,14 @@ export async function completeMilestone(
     await unlockDirectDependents(input.transactionId, def.code, txForHelpers, "prereq_satisfied", activeBuyerRoundId);
   } catch (err) {
     console.error("[completeMilestone] unlockDirectDependents failed:", err);
+    firstHelperError ??= err;
   }
 
   try {
     await autoCompleteRemindersForMilestone(input.transactionId, def.code, "Milestone completed", txForHelpers);
   } catch (err) {
     console.error("[completeMilestone] autoCompleteRemindersForMilestone failed:", err);
+    firstHelperError ??= err;
   }
 
   // Cancel any active ClientChaseState rows for this milestone. Without this,
@@ -1662,6 +1682,7 @@ export async function completeMilestone(
     });
   } catch (err) {
     console.error("[completeMilestone] cancel ClientChaseState failed:", err);
+    firstHelperError ??= err;
   }
 
   try {
@@ -1669,6 +1690,7 @@ export async function completeMilestone(
     await maybeUnlockExchangeGate(input.transactionId, def.side, completedById, txForHelpers, activeBuyerRoundId);
   } catch (err) {
     console.error("[completeMilestone] maybeUnlockExchangeGate failed:", err);
+    firstHelperError ??= err;
   }
 
   // Command Centre → Proposed updates: any pending "confirm" proposal for this
@@ -1686,6 +1708,7 @@ export async function completeMilestone(
     });
   } catch (err) {
     console.error("[completeMilestone] supersede pending proposals failed:", err);
+    firstHelperError ??= err;
   }
 
   // Enquiries rework: open the enquiries tracker when enquiries are raised /
@@ -1694,6 +1717,7 @@ export async function completeMilestone(
     await syncEnquiryTracker(input.transactionId, def.code, txForHelpers);
   } catch (err) {
     console.error("[completeMilestone] syncEnquiryTracker failed:", err);
+    firstHelperError ??= err;
   }
 
   // Enquiries rework: the pre-loop "get enquiries raised" chase — opens when
@@ -1702,6 +1726,7 @@ export async function completeMilestone(
     await syncRaiseChase(input.transactionId, def.code, txForHelpers);
   } catch (err) {
     console.error("[completeMilestone] syncRaiseChase failed:", err);
+    firstHelperError ??= err;
   }
 
   // Enquiries "satisfied" pair: the buyer's "all enquiries satisfied" (PM20)
@@ -1764,6 +1789,7 @@ export async function completeMilestone(
       }
     } catch (err) {
       console.error("[completeMilestone] PM20<->VM21 reflection failed:", err);
+      firstHelperError ??= err;
     }
   }
 
@@ -1828,6 +1854,7 @@ export async function completeMilestone(
       }
     } catch (err) {
       console.error(`[completeMilestone] ${def.code}→${dcpCounterpart} contract-pack reflection failed:`, err);
+      firstHelperError ??= err;
     }
   }
 
@@ -1861,6 +1888,7 @@ export async function completeMilestone(
       }
     } catch (err) {
       console.error(`[completeMilestone] ${def.code}→${sipNext} signed-in-person reflection failed:`, err);
+      firstHelperError ??= err;
     }
   }
 
@@ -1887,6 +1915,7 @@ export async function completeMilestone(
       }
     } catch (err) {
       console.error("[completeMilestone] PM11 mortgage-offer-expiry auto-set failed:", err);
+      firstHelperError ??= err;
     }
   }
 
@@ -1945,6 +1974,7 @@ export async function completeMilestone(
       }
     } catch (err) {
       console.error(`[completeMilestone] ${def.code}→${enqCounterpart} enquiries reflection failed:`, err);
+      firstHelperError ??= err;
     }
   }
 
@@ -1998,6 +2028,7 @@ export async function completeMilestone(
     }
   } catch (err) {
     console.error("[completeMilestone] out-of-order resolution failed:", err);
+    firstHelperError ??= err;
   }
 
   touchLastActivity(input.transactionId, txForHelpers).catch(() => {});
@@ -2012,6 +2043,7 @@ export async function completeMilestone(
     await maybeStampExchange(input.transactionId, def.code, txForHelpers);
   } catch (err) {
     console.error("[completeMilestone] maybeStampExchange failed:", err);
+    firstHelperError ??= err;
   }
 
   // POST-commit SYSTEM side effects below use the module `prisma` and/or touch
@@ -2087,6 +2119,21 @@ export async function completeMilestone(
     await flipReferralEarnedForMilestone(db, input.transactionId, def.code, activeBuyerRoundId);
   } catch (err) {
     console.error("[completeMilestone] flipReferralEarnedForMilestone failed:", err);
+    firstHelperError ??= err;
+  }
+
+  // MCP restricted-transaction safety (Phase 2 defect 1): if a best-effort side effect above
+  // failed on the MCP path (skipSystemSideEffects is set ONLY by the MCP confirm path), and
+  // that failure ABORTED the restricted Postgres transaction, surface the genuine first error
+  // now — before completeMilestone returns and the caller's next statement (or the commit)
+  // throws a masking 25P02 ("current transaction is aborted"). The abort is probed with a
+  // trivial query rather than inferred from the error shape: on an aborted transaction it
+  // throws 25P02; on a healthy one it succeeds and we preserve the original swallow (so a
+  // non-poisoning failure, e.g. a not-found, still never fails the confirmation). The ordinary
+  // app path (skipSystemSideEffects falsy) is completely unaffected — this block never runs.
+  if (input.skipSystemSideEffects && firstHelperError && txForHelpers) {
+    const aborted = await txForHelpers.$queryRaw`SELECT 1`.then(() => false).catch(() => true);
+    if (aborted) throw firstHelperError;
   }
 
   return completion;

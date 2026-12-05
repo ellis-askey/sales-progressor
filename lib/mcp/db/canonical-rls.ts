@@ -330,6 +330,12 @@ ${[
   // this). Each is parent-transaction-visible, so out-of-scope writes are refused.
   "MilestoneAvailabilityEvent",
   "EnquiryTracker",
+  // EnquiryRaiseChase: syncRaiseChase CLOSES the pre-loop "get enquiries raised" chase when PM14
+  // (enquiries raised) is confirmed, and OPENS it on PM8 (searches ordered) — both are in-transaction
+  // writes from completeMilestone. Without this grant the restricted-role UPDATE was permission-denied,
+  // aborting the confirm transaction (caught in completeMilestone, surfacing downstream as 25P02 on a
+  // fresh sale whose raise chase is still open). Parent-visible via transactionId, FOR ALL, no DELETE.
+  "EnquiryRaiseChase",
   "Referral",
   "ClientMoveInfo",
 ]

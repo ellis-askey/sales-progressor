@@ -358,14 +358,24 @@ const enquiryRowOut = (t: TrackerClockRow, address: string, nowMs: number) => {
   const needsAttention = enquiryNeedsAttention(t, now);
   const stalled = enquiryStalled(t, now);
   const heldForPack = t.awaitingPackAt != null;
-  // Same precedence as the app (getEnquiryTrackerView): closed -> resting(snoozed) ->
-  // stalled -> chasing. resting = held for pack OR a live rest window via enquiryRestingUntil.
-  const resting = heldForPack || !!enquiryRestingUntil(t, now);
-  const status: EnquiryTrackerStatus = t.closedAt ? "closed" : resting ? "snoozed" : stalled ? "stalled" : "chasing";
+  const restingUntil = enquiryRestingUntil(t, now);
+  // Why the loop is resting (if it is): "pack" = held for the management pack; "promise" = an EXPLICIT
+  // dated hold / expected-replies date (snoozedUntil); "chased" = ONLY the short chase leash after a
+  // chase, with no explicit hold. null when it needs attention now.
+  const promiseFuture = !!(t.snoozedUntil && t.snoozedUntil > now);
+  const restingReason: "pack" | "promise" | "chased" | null = heldForPack ? "pack" : restingUntil ? (promiseFuture ? "promise" : "chased") : null;
+  // Mirror the app's precedence (closed -> snoozed -> stalled -> chasing) with ONE correction for the
+  // MCP surface (Phase 2 defect 3): a loop resting PURELY on the chase leash (restingReason "chased",
+  // snoozedUntil null) is reported as "chasing", not "snoozed" — it is being actively chased and
+  // nextChaseAt carries the next date. Reporting "snoozed" with snoozedUntil:null read as an explicit
+  // pause that isn't there. An EXPLICIT hold (a dated snoozedUntil = "promise", or the pack hold) is
+  // still "snoozed". restingReason is surfaced so the distinction is never ambiguous.
+  const status: EnquiryTrackerStatus = t.closedAt ? "closed" : heldForPack || promiseFuture ? "snoozed" : stalled ? "stalled" : "chasing";
   return {
     saleRef: t.transactionId,
     address,
     status,
+    restingReason,
     needsAttention,
     stalled,
     awaitingPack: heldForPack,
@@ -405,6 +415,35 @@ export async function canonicalEnquiries(mcp: McpPrisma, scope: AccessScope, opt
         take: MAX_MOVEMENTS,
         select: { note: true, kind: true, occurredAt: true, source: true, flipsCourtTo: true },
       });
+      // Enquiry CHASE SENDS (reply-loop + raise) are persisted as isEnquiryChase OutboundMessage rows,
+      // NOT as EnquiryMovements — the canonical send path records no movement (recordMovement:false).
+      // Reading only movements therefore dropped every chase from `history` (Phase 2 defect 3: a chase
+      // that was sent/held left no history entry). Merge the chase sends in, delivery-aware so a HELD
+      // (intercepted, status "queued", no sentAt) chase is never shown as sent. OutboundMessage is
+      // already granted to the restricted role (parent-visible); no new grant. These are disjoint from
+      // movements (a send writes no movement; record_chase writes a movement but no OutboundMessage),
+      // so there is no double-count.
+      const chaseSends = await tx.outboundMessage.findMany({
+        where: { transactionId: saleRef, isEnquiryChase: true },
+        orderBy: { createdAt: "desc" },
+        take: MAX_MOVEMENTS,
+        select: { createdAt: true, sentAt: true, status: true, recipientName: true, subject: true },
+      });
+      const movementHistory = movements.map((m) => ({ at: m.occurredAt.toISOString(), kind: m.kind as string, note: m.note as string | null, source: m.source as string, flipsCourtTo: m.flipsCourtTo ?? null, delivery: undefined as "sent" | "held" | undefined }));
+      const chaseHistory = chaseSends.map((c) => {
+        const held = !c.sentAt && c.status === "queued";
+        return {
+          at: c.createdAt.toISOString(),
+          kind: "chased" as string,
+          note: `Enquiry chase ${held ? "held (intercepted — not sent)" : "sent"}${c.recipientName ? ` to ${c.recipientName}` : ""}${c.subject ? ` — "${c.subject}"` : ""}`,
+          source: "chase_send" as string,
+          flipsCourtTo: null as string | null,
+          delivery: (held ? "held" : "sent") as "sent" | "held" | undefined,
+        };
+      });
+      const history = [...movementHistory, ...chaseHistory]
+        .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+        .slice(0, MAX_MOVEMENTS);
       const row = enquiryRowOut(t, sale.propertyAddress, opts.nowMs);
       return {
         hasTracker: true,
@@ -414,9 +453,9 @@ export async function canonicalEnquiries(mcp: McpPrisma, scope: AccessScope, opt
         chaseCount: t.chaseCount,
         partial: t.partialRepliesAt != null,
         ...row,
-        history: movements.map((m) => ({ at: m.occurredAt.toISOString(), kind: m.kind, note: m.note, source: m.source, flipsCourtTo: m.flipsCourtTo ?? null })),
-        historyShown: movements.length,
-        note: "The enquiry reply-loop for this sale. status/needsAttention/stalled/nextChaseAt are DERIVED from the same canonical tracker rules the app uses. When the loop is HELD, nextChaseAt is null — the effective resume is snoozedUntil/expectedRepliesBy (a dated hold, e.g. set_expected) or, for awaitingPack, open-ended until the management pack is logged (awaitingPackSince). chaseCount is the CURRENT reply-loop counter (it can differ from the number of historical chase movements below — e.g. after a court flip resets the clock); the `history` list is the authoritative record of past chases/movements. history is newest-first, bounded; `note` fields are recorded internal staff notes.",
+        history,
+        historyShown: history.length,
+        note: "The enquiry reply-loop for this sale. status/restingReason/needsAttention/stalled/nextChaseAt are DERIVED from the same canonical tracker rules the app uses. status 'chasing' with restingReason 'chased' means we chased and are waiting out the short chase leash — nextChaseAt is the next chase date, and snoozedUntil is null (that is NOT an explicit snooze). status 'snoozed' means an EXPLICIT hold: a dated snoozedUntil/expectedRepliesBy (e.g. set_expected), or awaitingPack (open-ended until the management pack is logged, awaitingPackSince). chaseCount is the CURRENT reply-loop counter (it can differ from the count of history rows — e.g. after a court flip resets the clock). `history` is newest-first, bounded, and includes BOTH tracker movements AND chase sends: a chase-send entry has source 'chase_send' and a delivery of 'sent' or 'held' ('held' = intercepted and NOT actually sent). `note` fields are recorded internal staff notes.",
       };
     });
   }

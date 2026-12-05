@@ -142,15 +142,21 @@ export interface MilestoneConsequences {
   };
   portal: string;
   chainExchangeCompletionBilling: { applies: boolean; certainty: Certainty; summary: string };
-  // Enquiry reply-loop effect (Acceptance B, Item 2): PM20 / VM21 close the loop. null when the
-  // step has no enquiry-loop effect.
-  enquiryLoop: { closes: boolean; certainty: Certainty; summary: string } | null;
+  // Enquiry reply-loop effect: PM14 / VM10 OPEN the loop (tracker created, ball with the seller's
+  // solicitor); PM20 / VM21 CLOSE it. null when the step has no enquiry-loop effect (Acceptance B
+  // Item 2 added close; Phase 2 defect 1 adds open — PM14 previously reported null despite the
+  // tracker being created on confirmation).
+  enquiryLoop: { opens: boolean; closes: boolean; certainty: Certainty; summary: string } | null;
 }
 
 const COMPLETION_CODES = new Set(["VM20", "PM27"]);
 // Mirror of lib/services/milestones.ts ENQUIRY_CLOSE_CODES (not exported): confirming either
 // CLOSES the enquiry reply-loop (buyer "all enquiries satisfied" + its seller reflection).
 const ENQUIRY_CLOSE_CODES = new Set(["PM20", "VM21"]);
+// Mirror of lib/services/milestones.ts ENQUIRY_OPEN_CODES: confirming either OPENS the enquiry
+// reply-loop (buyer "enquiries raised" + its seller "enquiries received" reflection) — the
+// executor's syncEnquiryTracker creates the tracker with the ball on the seller's solicitor.
+const ENQUIRY_OPEN_CODES = new Set(["PM14", "VM10"]);
 
 /**
  * Compute the REAL consequences of a confirmation from the canonical rules (the same checklist,
@@ -224,14 +230,23 @@ async function buildConsequences(
       ? { applies: true, certainty: "guaranteed" as Certainty, summary: "Records completion. Chain parties are notified and, if the whole chain is now complete, the completion celebration may be sent." }
       : { applies: false, certainty: "none" as Certainty, summary: "No exchange, completion, chain or billing effect at this step." };
 
-  // Enquiry reply-loop: PM20 / VM21 close it. Report only when there's an OPEN loop to close
-  // (so the preview reflects actual effect), mirroring the executor's syncEnquiryTracker close.
+  // Enquiry reply-loop: PM14 / VM10 OPEN it, PM20 / VM21 CLOSE it — mirroring the executor's
+  // syncEnquiryTracker. Report the actual effect against the tracker's current state (a loop
+  // already open won't re-open; one already closed won't re-close).
   let enquiryLoop: MilestoneConsequences["enquiryLoop"] = null;
-  if (ENQUIRY_CLOSE_CODES.has(code)) {
+  if (ENQUIRY_OPEN_CODES.has(code)) {
+    const tracker = await tx.enquiryTracker.findFirst({ where: { transactionId: saleId }, select: { closedAt: true } });
+    // syncEnquiryTracker creates a tracker when none exists, and re-opens a previously-closed
+    // one (relist); an already-open loop is a no-op.
+    const willOpen = !tracker || tracker.closedAt !== null;
+    enquiryLoop = willOpen
+      ? { opens: true, closes: false, certainty: "guaranteed" as Certainty, summary: "Opens the enquiry reply-loop: the enquiry tracker is created with the ball on the seller's solicitor (who owes the replies), and the pre-loop \"get enquiries raised\" chase is closed. Enquiry reply chasing runs from here." }
+      : { opens: false, closes: false, certainty: "none" as Certainty, summary: "The enquiry reply-loop is already open — no further effect." };
+  } else if (ENQUIRY_CLOSE_CODES.has(code)) {
     const tracker = await tx.enquiryTracker.findFirst({ where: { transactionId: saleId }, select: { closedAt: true } });
     enquiryLoop = tracker && tracker.closedAt === null
-      ? { closes: true, certainty: "guaranteed" as Certainty, summary: "Closes the enquiry reply-loop: no further enquiry chases are sent, and its reply clock / pack hold stop applying. The movement history is kept." }
-      : { closes: false, certainty: "none" as Certainty, summary: tracker ? "The enquiry reply-loop is already closed — no further effect." : "No enquiry reply-loop has been opened on this sale — nothing to close." };
+      ? { opens: false, closes: true, certainty: "guaranteed" as Certainty, summary: "Closes the enquiry reply-loop: no further enquiry chases are sent, and its reply clock / pack hold stop applying. The movement history is kept." }
+      : { opens: false, closes: false, certainty: "none" as Certainty, summary: tracker ? "The enquiry reply-loop is already closed — no further effect." : "No enquiry reply-loop has been opened on this sale — nothing to close." };
   }
 
   return {
@@ -267,6 +282,7 @@ function consequenceProse(c: MilestoneConsequences): string {
   const suppressed = c.notifications.recipients.filter((r) => r.outcome === "suppressed");
   if (willNotify.length) lines.push(`• notify ${willNotify.join(" and ")}${c.notifications.delivery === "intercepted_held" ? " (held on this test environment, nothing is actually sent)" : ""}`);
   for (const s of suppressed) lines.push(`• not email the ${s.party} (${s.reason})`);
+  if (c.enquiryLoop?.opens) lines.push(`• open the enquiry reply-loop (the seller's solicitor owes the replies; enquiry chasing begins, and the "get enquiries raised" chase is closed)`);
   if (c.enquiryLoop?.closes) lines.push(`• close the enquiry reply-loop (no more enquiry chases; its reply clock / pack hold stop applying — history kept)`);
   lines.push(`• show the step as complete on the client portal`);
   if (c.chainExchangeCompletionBilling.applies) lines.push(`• ${c.chainExchangeCompletionBilling.summary}`);
