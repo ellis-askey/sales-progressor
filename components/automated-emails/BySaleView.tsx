@@ -165,7 +165,7 @@ function ChaseRow({ r }: { r: CockpitChaseRow }) {
             <span style={{ display: "inline-flex", alignItems: "center", gap: 9, minWidth: 0, flex: "1 1 auto" }}>
               <ContactAvatar contact={{ name: r.recipientName || "?", roleType: r.recipientRole || undefined }} size={30} />
               <span style={{ display: "flex", flexDirection: "column", minWidth: 0, lineHeight: 1.25 }}>
-                <span style={{ fontSize: 13, fontWeight: 600, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.recipientName}</span>
+                <span style={{ fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.recipientName}</span>
                 {roleWord && <span style={{ fontSize: 11.5, color: "var(--agent-text-muted)" }}>{roleWord}</span>}
               </span>
             </span>

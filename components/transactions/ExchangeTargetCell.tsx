@@ -101,7 +101,7 @@ export function ExchangeTargetCell({
 
   return (
     <div>
-      <p className="text-sm font-medium" style={{ color: isPast ? "var(--agent-danger)" : "var(--agent-text-secondary)" }}>
+      <p className="text-sm font-semibold" style={{ color: isPast ? "var(--agent-danger)" : "var(--agent-text-primary)" }}>
         W/C {formatDate(weekCommencing(effectiveDate))}
       </p>
       {isPast ? (

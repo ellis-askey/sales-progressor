@@ -133,8 +133,8 @@ function UpdateLine({ u, first }: { u: UpdateRow; first: boolean }) {
   }
 
   const meta =
-    u.kind === "note" ? <p className="agent-eyebrow" style={{ margin: "2px 0 0" }}>Shared with client</p>
-    : u.kind === "notification" && u.pill ? <p className="agent-eyebrow" style={{ margin: "2px 0 0" }}>{u.pill}</p>
+    u.kind === "note" ? <p className="agent-eyebrow" style={{ margin: "2px 0 0", fontWeight: 500 }}>Shared with client</p>
+    : u.kind === "notification" && u.pill ? <p className="agent-eyebrow" style={{ margin: "2px 0 0", fontWeight: 500 }}>{u.pill}</p>
     : null;
 
   return <ActivityRow leading={<Leading u={u} />} main={main} meta={meta} secondary={secondary} time={when} first={first} />;

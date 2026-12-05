@@ -5862,7 +5862,7 @@ body[data-demo-file] [data-onboarding-checklist] {
 .pboard-pill--risk .d { background: var(--agent-danger); }
 .pboard-pill--watch { color: var(--agent-warning); }
 .pboard-pill--watch .d { background: var(--agent-warning); }
-.pboard-card-sub { font-size: 11px; font-weight: 600; color: var(--agent-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.pboard-card-sub { font-size: 11px; font-weight: 500; color: var(--agent-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
 .pboard-card-fee { font-size: 11.5px; font-weight: 600; color: var(--agent-text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pboard-fee-lab { font-size: 10.5px; font-weight: 600; color: var(--agent-text-muted); margin-right: 1px; }
 
@@ -6122,7 +6122,7 @@ body[data-demo-file] [data-onboarding-checklist] {
 .fc-row { display: grid; grid-template-columns: 96px 1fr 116px 46px; align-items: center; gap: 12px; padding: 8px; border-radius: 10px; }
 .fc-row.now { background: rgba(var(--agent-coral-rgb), 0.06); }
 .fc-row.hot { background: rgba(var(--agent-coral-rgb), 0.09); }
-.fc-month { font-size: 12.5px; font-weight: 600; color: var(--agent-text-primary); display: flex; flex-direction: column; gap: 1px; }
+.fc-month { font-size: 12.5px; font-weight: 500; color: var(--agent-text-primary); display: flex; flex-direction: column; gap: 1px; }
 .fc-now-tag { font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--agent-coral-deep); }
 .fc-bar-cell { position: relative; }
 .fc-bar-wrap { height: 8px; border-radius: 4px; background: var(--agent-border-subtle); overflow: hidden; display: flex; }
@@ -6132,7 +6132,7 @@ body[data-demo-file] [data-onboarding-checklist] {
 /* Target line marker — sits on the bar, extends a touch above and below. */
 .fc-target-line { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 2px; background: var(--agent-text-primary); opacity: 0.55; }
 .fc-count { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
-.fc-count-v { font-size: 12px; font-weight: 600; color: var(--agent-text-secondary); white-space: nowrap; }
+.fc-count-v { font-size: 13px; font-weight: 600; color: var(--agent-text-primary); white-space: nowrap; }
 .fc-delta { font-size: 10.5px; font-weight: 600; white-space: nowrap; }
 .fc-delta.ahead { color: var(--agent-success); }
 .fc-delta.short { color: var(--agent-danger); }

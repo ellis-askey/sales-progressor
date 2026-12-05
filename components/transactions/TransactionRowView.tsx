@@ -480,7 +480,7 @@ function ExchangeCell({ tx, preview }: { tx: TransactionRow; preview?: boolean }
   if (tx.exchangedAt) {
     return (
       <div>
-        <p style={{ margin: "0 0 2px", fontSize: 11, fontWeight: 600, color: "var(--agent-text-muted)" }}>Completion scheduled</p>
+        <p style={{ margin: "0 0 2px", fontSize: 11, fontWeight: 500, color: "var(--agent-text-muted)" }}>Completion scheduled</p>
         <span style={{ fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)" }}>
           {tx.completionDate ? longDateOrdinal(new Date(tx.completionDate)) : "To be confirmed"}
         </span>
@@ -706,7 +706,7 @@ function KeyDateCell({ tx, preview, caption = true }: { tx: TransactionRow; prev
   if (!caption) return inner;
   return (
     <div>
-      <p style={{ margin: "0 0 2px", fontSize: 10.5, fontWeight: 600, color: "var(--agent-text-muted)" }}>{keyDateLabel(tx)}</p>
+      <p style={{ margin: "0 0 2px", fontSize: 10.5, fontWeight: 500, color: "var(--agent-text-muted)" }}>{keyDateLabel(tx)}</p>
       {inner}
     </div>
   );
@@ -928,7 +928,7 @@ export function TransactionRowView({
               if (tx.agentUser) people.push({ name: tx.agentUser.name, image: tx.agentUser.image ?? null, role: jobTitleLabel(tx.agentUser.jobTitle) ?? "Agent" });
               if (tx.assignedUser && tx.assignedUser.id !== tx.agentUser?.id) people.push({ name: tx.assignedUser.name, image: tx.assignedUser.image ?? null, role: jobTitleLabel(tx.assignedUser.jobTitle) ?? "Progressor" });
               const eyebrow = (text: string) => (
-                <p style={{ margin: "0 0 2px", fontSize: 11.5, fontWeight: 600, lineHeight: 1.2, color: "var(--agent-text-muted)" }}>{text}</p>
+                <p style={{ margin: "0 0 2px", fontSize: 11.5, fontWeight: 500, lineHeight: 1.2, color: "var(--agent-text-muted)" }}>{text}</p>
               );
               const hasPeople = cols[cols.length - 1] === "people";
               const main = hasPeople ? cols.slice(0, -1) : cols;
