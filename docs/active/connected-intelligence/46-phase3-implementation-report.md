@@ -274,11 +274,38 @@ Full tool-handler end-to-end + the live push remain phase-end native-acceptance.
 already served by `get_sale_tasks.assignableTeammates`); v1 validates whatever `userRef` is given and
 the guard refuses an invalid/cross-business one.
 
-## Batch 3E — sale creation — INVESTIGATION COMPLETE; extraction PAUSED (founder decision needed)
+## Batch 3E — sale creation — CONCURRENCY RESOLVED (committed `3e8abb84`); extraction IN PROGRESS
 
-Per the founder directive, the concurrency + crash/retry investigations were done BEFORE any
-extraction. Findings are conclusive and surface a genuine §12 standing stop-condition, so the
-`createTransactionImpl` extraction + `create_sale` write are NOT implemented pending a decision.
+**Founder decision (2026-12-05): close the gap properly.** Done WITHOUT a schema change — a
+transaction-scoped **advisory lock** on the canonical `createTransaction` was investigated and proven
+sufficient, so no uniqueness constraint was introduced (the smallest robust canonical solution).
+Finding 1's stop-condition is therefore **resolved**; the sub-sections below are retained as the
+investigation record. The `createSaleFlow` extraction + `create_sale` write proceed on this base.
+
+### Concurrency RESOLUTION (committed `3e8abb84`)
+- An **opt-in `dedupeGuard`** on `createTransaction` takes `pg_advisory_xact_lock(hashtext(agency),
+  hashtext(dedupe-normalised address))` as the first act of its create `$transaction`, then re-checks
+  for a live (active/on_hold/withdrawn) file at that address and throws `DuplicateAddressError` unless
+  `forceCreate`. Two concurrent same-address creates serialise on the lock; the loser sees the
+  committed row and is rejected. Applies to the new-sale wizard now and the MCP `create_sale` via the
+  SAME service. `$executeRaw` (the lock's `void` return can't be `$queryRaw`-deserialized).
+- Investigated items, all satisfied: normalised-address consistency (same dedupe form for lock +
+  re-check + pre-scan); agency boundaries (lock keyed per-agency; cross-agency same address →
+  different lock); forceCreate (lock still taken, throw skipped); historical/withdrawn/completed
+  (same status filter — completed never blocks); relisting (unchanged; separate op); every entry
+  point (guard is OPT-IN → migration/seed/import, which dedupe via `migrationIdempotencyKey`, are
+  untouched; UI + MCP opt in); concurrent different actors/keys (lock is address-keyed, not
+  key-keyed → serialises regardless); lock ordering/deadlock (ONE lock per create, released at
+  commit/rollback — no 2-lock ordering, no deadlock; transaction-mode-pool safe).
+- **Empirical proof** (`mcp:canonical-verify`, SIMULTANEOUS requests, not sequential retry): CONTROL
+  two concurrent unguarded same-address creates BOTH land (race is real); GUARDED two concurrent
+  same-address → EXACTLY ONE lands, ONE rejected duplicate; cross-address → both land. All pass.
+- **No schema change applied.** If a belt-and-braces DB uniqueness constraint is later wanted as
+  defence-in-depth, it would be a per-agency partial unique index on the normalised address scoped to
+  active-ish statuses — presented for separate approval before applying; NOT required for correctness
+  given the lock.
+
+### (Investigation record) Finding 1 — concurrency / TOCTOU (now RESOLVED above)
 
 ### Finding 1 — concurrency / TOCTOU (STOP-CONDITION)
 The canonical create path does NOT protect against two simultaneous DISTINCT creates of the same
@@ -321,24 +348,19 @@ scope — hence the stop:
 - So crash/retry does NOT risk a double file or double charge; the only residual is seed convergence,
   which the canonical recovery already handles and the MCP path can reuse.
 
-### Decision needed (founder) — pick one before 3E implements
-- **A. Close the gap (schema + architectural).** Add the per-agency normalised-address partial unique
-  index + the advisory lock around scan+insert (staging-first migration + a change to the core create
-  transaction). Closes it for BOTH the UI and MCP. Outside the approved no-schema-change scope →
-  needs sign-off. Recommended if a hard duplicate-prevention guarantee under concurrency is required.
-- **B. Ship `create_sale` accepting the PRE-EXISTING TOCTOU as a known limitation.** MCP previews the
-  mandatory duplicate check + revalidates at execute (window = milliseconds), idempotency closes the
-  retry case, and the concurrent-distinct-create race is accepted as the SAME behaviour the UI already
-  has. Documented. No schema change. Does NOT meet a hard duplicate-prevention guarantee under true
-  concurrency.
-- **C. Defer `create_sale`; nothing shipped for 3E now** (current state). Avoids a dangling
-  preview-without-execute (Law 13). Resume once A or B is chosen.
+### Decision — RESOLVED (founder: close the gap properly)
+Chosen: **close the gap** — and the investigation found the advisory lock alone suffices, so it was
+done WITHOUT the schema change (option A's goal, achieved by its lighter sub-option). Committed
+`3e8abb84` + proven empirically (above). No uniqueness constraint introduced; a belt-and-braces DB
+index remains available as optional future defence-in-depth (separate approval).
 
-When the decision is A or B, the extraction plan is unchanged from the original handover below
-(behaviour-preserving `createTransactionImpl` → `createSaleFlow(actor, input, {approvedDuplicateId?})`;
-mandatory duplicate + readiness + £5-at-add preview; revalidate-at-execute; compound external sends
-under the approval/intercept story; MOS v1 structured-fields-only, never 'stored'; relist = Phase 4).
-The heaviest-verified batch + the new-sale-wizard running-app regression remain its closure gates.
+Remaining 3E extraction plan (now unblocked): behaviour-preserving `createTransactionImpl` →
+`createSaleFlow(actor, input, {approvedDuplicateId?})`; the preview does the mandatory duplicate +
+readiness + £5-at-add disclosure; execute passes `dedupeGuard` (race closed) + revalidates; compound
+external sends under the approval/intercept story; MOS v1 structured-fields-only, never 'stored';
+relist = Phase 4. Crash/retry hardening (empirical: approval-consume + core insert atomic; idempotency
+same-key; different-key caught by the address lock; seed convergence — distinguish auto vs manual
+recovery). The heaviest-verified batch + the new-sale-wizard running-app regression remain its gates.
 
 ## Phase-end (all batches, before closure)
 
