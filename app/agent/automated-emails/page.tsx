@@ -108,10 +108,15 @@ export default async function AutomatedEmailsPage({
   // Feed search + filters (validated; passed to the service which applies them
   // server-side, ANDed on top of scope so they can only narrow).
   const DELIVERY_STATUSES = ["pending", "sent", "delivered", "deferred", "bounced", "blocked", "errored", "failed"];
+  const RECIPIENT_ROLES = ["vendor", "purchaser", "solicitor", "broker"];
+  // Multi-select filters: comma-joined in the URL, validated to the allowed set,
+  // deduped. An empty result means "no filter" (all).
+  const parseMulti = (raw: string | undefined, valid: readonly string[]): string[] =>
+    [...new Set((raw?.split(",") ?? []).map((v) => v.trim()).filter((v) => valid.includes(v)))];
   const search = sp.q?.trim() || undefined;
-  const category = sp.category === "chase" || sp.category === "notification" ? sp.category : undefined;
-  const recipientRole = sp.role || undefined;
-  const deliveryStatus = sp.status && DELIVERY_STATUSES.includes(sp.status) ? (sp.status as EmailDeliveryStatus) : undefined;
+  const categories = parseMulti(sp.category, ["chase", "notification"]) as ("chase" | "notification")[];
+  const recipientRoles = parseMulti(sp.role, RECIPIENT_ROLES);
+  const deliveryStatuses = parseMulti(sp.status, DELIVERY_STATUSES) as EmailDeliveryStatus[];
   const fromDate = sp.from && !Number.isNaN(Date.parse(sp.from)) ? new Date(sp.from) : undefined;
   const limit = Number(sp.limit) > 0 ? Number(sp.limit) : undefined;
 
@@ -147,7 +152,7 @@ export default async function AutomatedEmailsPage({
   // renders its own views, so the list only supplies counts there.
   const listTab: EmailListTab = tab === "history" ? "sent" : tab === "problems" ? "errored" : "pending";
   const [list, sentTodayRows, overview, needs, coverage, sendingToday, forecast, fileRows, chasePerformance, emailHealth] = await Promise.all([
-    listAutomatedEmails({ ...scopeBase, tab: listTab, search, category, recipientRole, deliveryStatus, fromDate, limit, periodDays: period }),
+    listAutomatedEmails({ ...scopeBase, tab: listTab, search, categories, recipientRoles, deliveryStatuses, fromDate, limit, periodDays: period }),
     tab === "outbox" ? getSentTodayRows(scopeBase).catch(() => []) : Promise.resolve([]),
     getAutomationOverview({ ...scopeBase, periodDays: period }).catch(() => null),
     getNeedsAttention({ ...scopeBase, periodDays: period }).catch(() => null),

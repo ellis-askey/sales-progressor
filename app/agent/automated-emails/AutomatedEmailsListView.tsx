@@ -32,7 +32,7 @@ import { Tray, ChartLineUp, EnvelopeSimple, FolderOpen, DownloadSimple } from "@
 import { Pill } from "@/components/ui/Pill";
 import { GlassTabs } from "@/components/ui/GlassTabs";
 import { FeedRowShell } from "@/components/ui/FeedRowShell";
-import { Select } from "@/components/ui/Select";
+import { MultiSelectDropdown } from "@/components/ui/MultiSelectDropdown";
 import { asRole, roleLabel } from "@/components/ui/RoleIcon";
 import { BySaleView } from "@/components/automated-emails/BySaleView";
 import type { Cockpit } from "@/lib/services/automated-emails-cockpit";
@@ -104,7 +104,15 @@ const CATEGORY_OPTIONS = [
   { value: "chase", label: "Chase" },
   { value: "notification", label: "Notification" },
 ];
+// Multi-select option sets (drop the "All" sentinel — the empty selection IS
+// "all", shown as the placeholder on the dropdown trigger).
+const CATEGORY_MULTI = CATEGORY_OPTIONS.filter((o) => o.value);
+const ROLE_MULTI = ROLE_OPTIONS.filter((o) => o.value);
+const STATUS_MULTI = STATUS_OPTIONS.filter((o) => o.value);
 const FILTER_KEYS = ["q", "category", "role", "status", "from"];
+// A uniform control height so the search, the three filter dropdowns, the date
+// field and Export all sit level in the toolbar.
+const TOOLBAR_H = 40;
 
 // Every countable tab shows its number on every load.
 function countForTab(t: FeedTab, counts: Props["counts"], needsTotal: number, forecast?: UpcomingForecast | null): number | null {
@@ -124,12 +132,14 @@ export function AutomatedEmailsListView(props: Props) {
 
   const current = {
     q: searchParams.get("q") ?? "",
-    category: searchParams.get("category") ?? "",
-    role: searchParams.get("role") ?? "",
-    status: searchParams.get("status") ?? "",
     from: searchParams.get("from") ?? "",
     limit: searchParams.get("limit") ?? "",
   };
+  // Multi-select values are comma-joined in the URL.
+  const toArr = (k: string) => searchParams.get(k)?.split(",").filter(Boolean) ?? [];
+  const cats = toArr("category");
+  const roles = toArr("role");
+  const statuses = toArr("status");
   const anyFilter = FILTER_KEYS.some((k) => searchParams.get(k));
 
   // Build an href from the current params with overrides applied. Changing a
@@ -175,27 +185,26 @@ export function AutomatedEmailsListView(props: Props) {
         >
           <input
             type="search"
-            className="agent-input agent-input-sm"
+            className="agent-input"
             placeholder="Search address, recipient, email, subject"
             value={searchDraft}
             onChange={(e) => setSearchDraft(e.target.value)}
             aria-label="Search emails"
-            style={{ flex: 1, minWidth: 0 }}
+            style={{ flex: 1, minWidth: 0, height: TOOLBAR_H, fontSize: 13.5 }}
           />
         </form>
-        {/* .agent-input defaults to width:100%, which stacked every control on
-            its own full-width row — the filter bar reads as ONE compact row
-            now, wrapping only when it genuinely runs out of space. */}
-        <span style={{ display: "inline-block", flex: "0 1 auto", minWidth: 150 }} aria-label="Email type">
-          <Select options={CATEGORY_OPTIONS} value={current.category || null} onChange={(v) => go({ category: v || null })} placeholder="All types" fullWidth height={40} radius={8} />
+        {/* Canonical multi-select filters — each a checklist dropdown; an empty
+            selection means "all". The whole bar sits at one height (TOOLBAR_H). */}
+        <span style={{ flex: "0 1 auto", minWidth: 150 }}>
+          <MultiSelectDropdown placeholder="All types" ariaLabel="Email type" options={CATEGORY_MULTI} value={cats} onChange={(v) => go({ category: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
         </span>
-        <span style={{ display: "inline-block", flex: "0 1 auto", minWidth: 150 }} aria-label="Recipient role">
-          <Select options={ROLE_OPTIONS} value={current.role || null} onChange={(v) => go({ role: v || null })} placeholder="All recipients" fullWidth height={40} radius={8} />
+        <span style={{ flex: "0 1 auto", minWidth: 160 }}>
+          <MultiSelectDropdown placeholder="All recipients" ariaLabel="Recipient role" options={ROLE_MULTI} value={roles} onChange={(v) => go({ role: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={160} menuWidth={210} />
         </span>
-        <span style={{ display: "inline-block", flex: "0 1 auto", minWidth: 150 }} aria-label="Delivery status">
-          <Select options={STATUS_OPTIONS} value={current.status || null} onChange={(v) => go({ status: v || null })} placeholder="All statuses" fullWidth height={40} radius={8} />
+        <span style={{ flex: "0 1 auto", minWidth: 150 }}>
+          <MultiSelectDropdown placeholder="All statuses" ariaLabel="Delivery status" options={STATUS_MULTI} value={statuses} onChange={(v) => go({ status: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
         </span>
-        <DateField className="agent-input agent-input-sm" aria-label="From date" value={current.from} onChange={(e) => go({ from: e.target.value || null })} style={{ width: 150, flex: "0 1 auto" }} />
+        <DateField className="agent-input" aria-label="From date" value={current.from} onChange={(e) => go({ from: e.target.value || null })} style={{ width: 160, flex: "0 1 auto", height: TOOLBAR_H }} />
         {anyFilter && (
           <button type="button" className="agent-link agent-link-muted" style={{ fontSize: 12 }} onClick={() => { setSearchDraft(""); go({ q: null, category: null, role: null, status: null, from: null }); }}>
             Clear filters
@@ -204,11 +213,11 @@ export function AutomatedEmailsListView(props: Props) {
         <a
           href={exportHref()}
           download
-          className="agent-btn agent-btn-sm agent-btn-ghost-bordered autoemails-export"
+          className="agent-btn agent-btn-ghost-bordered autoemails-export"
           // .autoemails-export drops the auto margin when the toolbar has
           // wrapped (narrow widths) so Export doesn't sit orphaned on its own
           // right-aligned line.
-          style={{ marginLeft: "auto", gap: 6, textDecoration: "none" }}
+          style={{ marginLeft: "auto", gap: 6, textDecoration: "none", height: TOOLBAR_H, display: "inline-flex", alignItems: "center" }}
           aria-label="Export current view as CSV"
         >
           <DownloadSimple size={14} weight="bold" aria-hidden />
@@ -277,7 +286,7 @@ export function AutomatedEmailsListView(props: Props) {
               <p className="agent-eyebrow" style={{ marginBottom: 6 }}>
                 Missing email addresses · {missingItems.length} {missingItems.length === 1 ? "person" : "people"}
               </p>
-              <div className="space-y-1">
+              <div className="space-y-2">
                 {missingItems.map((m) => (
                   <FeedRowShell
                     key={m.id}
@@ -304,13 +313,13 @@ export function AutomatedEmailsListView(props: Props) {
             grouped.map((g) => (
               <div key={g.key}>
                 <p className="agent-eyebrow" style={{ marginBottom: 6 }}>{g.label} · {g.rows.length} {g.rows.length === 1 ? "email" : "emails"}</p>
-                <div className="space-y-1">
+                <div className="space-y-2">
                   {g.rows.map((r) => <CompactRow key={`${r.source}-${r.id}`} row={r} onOpen={setSelected} />)}
                 </div>
               </div>
             ))
           ) : (
-            <div className="space-y-1">
+            <div className="space-y-2">
               {rows.map((r) => <CompactRow key={`${r.source}-${r.id}`} row={r} onOpen={setSelected} />)}
             </div>
           )}

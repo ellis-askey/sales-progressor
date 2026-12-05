@@ -191,7 +191,7 @@ function DayGroup({
   return (
     <div>
       <p className="agent-eyebrow" style={{ marginBottom: 6 }}>{label} · {summary}</p>
-      <div className="space-y-1">
+      <div className="space-y-2">
         {visible.map((r) => (
           <CompactRow
             key={`${r.source}-${r.id}`}
