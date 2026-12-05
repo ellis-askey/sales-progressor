@@ -23,6 +23,7 @@ import { useScrollLock, useMediaQuery, useSwipeDown } from "@/lib/hooks/use-draw
 import { DateMenu } from "@/components/completions/CompletionCardMenus";
 import { completeFileAction } from "@/app/actions/completions";
 import { useCompletionsReviewTray } from "@/components/completions/CompletionsReviewTray";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { ContactAvatar, UserAvatar } from "@/components/ui/Avatar";
 import { AgentFeeInline } from "@/components/transaction/AgentFeeInline";
 import { Popover } from "@/components/ui/Popover";
@@ -103,6 +104,7 @@ export function CompletionDetailPanel({
   const { theme, isNight } = usePortalTheme();
   const router = useRouter();
   const showReviewTray = useCompletionsReviewTray();
+  const bodyFade = useVerticalEdgeFade(); // soft top/bottom edge on the scroll body (#292)
   const panelRef = useRef<HTMLDivElement>(null);
   const prevFocus = useRef<HTMLElement | null>(null);
 
@@ -230,7 +232,7 @@ export function CompletionDetailPanel({
           <button type="button" className="cdp-ic" aria-label="Close panel" onClick={onClose}><X size={16} weight="bold" /></button>
         </div>
 
-        <div className="cdp-scroll">
+        <div className="cdp-scroll" ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
           {/* Hero */}
           {f.photoUrl && !photoFailed
             ? <img className="cdp-photo" src={f.photoUrl} alt="" onError={() => setPhotoFailed(true)} />

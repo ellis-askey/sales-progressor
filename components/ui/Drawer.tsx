@@ -39,6 +39,7 @@ import { useEffect, useRef, useCallback, createContext, useContext, useState } f
 import { createPortal } from "react-dom";
 import { X } from "@/components/icons/ph";
 import { classFor, type GlassVariantId } from "@/lib/glass/variants";
+import { ScrollFade } from "@/components/ui/ScrollFade";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 
 type Size = "sm" | "md" | "lg" | "xl";
@@ -349,19 +350,17 @@ export function DrawerBody({
   style,
   ...rest
 }: HTMLAttributes<HTMLDivElement>) {
+  // Soft top/bottom fade so a scrolling drawer body dissolves into the glass panel
+  // behind it instead of a hard cut (critique #292). The body has no background of
+  // its own, so the mask reveals the drawer surface cleanly.
   return (
-    <div
+    <ScrollFade
       className={className}
-      style={{
-        flex: 1,
-        overflowY: "auto",
-        padding: "20px 24px",
-        ...style,
-      }}
+      style={{ flex: 1, padding: "20px 24px", ...style }}
       {...rest}
     >
       {children}
-    </div>
+    </ScrollFade>
   );
 }
 

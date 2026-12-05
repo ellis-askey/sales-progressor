@@ -12,6 +12,7 @@ import { X } from "@/components/icons/ph";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { useOverlayChrome } from "@/lib/agent/use-overlay-chrome";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { ScrollFade } from "@/components/ui/ScrollFade";
 
 export function AccountDrawer({
   open,
@@ -130,7 +131,7 @@ function AccountDrawerPanel({
           </button>
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: 22 }}>{children}</div>
+        <ScrollFade style={{ flex: 1, minHeight: 0, padding: 22 }}>{children}</ScrollFade>
       </div>
 
       <style>{`

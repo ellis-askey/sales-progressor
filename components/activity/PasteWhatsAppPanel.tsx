@@ -6,6 +6,7 @@
 // from CommsEntry's "more ▾" overflow.
 
 import { useMemo, useState, useTransition } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import {
   parseWhatsAppChat,
   type ParsedMessage,
@@ -96,6 +97,7 @@ function autoMap(sender: string, contacts: ImportableContact[]): SenderResolutio
 
 export function PasteWhatsAppPanel({ transactionId, contacts, onClose }: Props) {
   const [mode, setMode] = useState<Mode>("paste");
+  const previewFade = useVerticalEdgeFade(); // soft edge on the parsed-messages preview (#292)
   const [raw, setRaw] = useState("");
   const [parseError, setParseError] = useState<string | null>(null);
   const [parsed, setParsed] = useState<ParsedMessage[]>([]);
@@ -360,9 +362,10 @@ export function PasteWhatsAppPanel({ transactionId, contacts, onClose }: Props) 
         <p style={{ margin: "0 0 6px", fontSize: 11, fontWeight: 600, color: "var(--agent-text-muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
           Preview
         </p>
-        <div style={{
+        <div ref={previewFade.ref} onScroll={previewFade.onScroll} style={{
           maxHeight: 280, overflowY: "auto", marginBottom: 12,
           border: "0.5px solid var(--agent-border-default)", borderRadius: 6,
+          maskImage: previewFade.mask, WebkitMaskImage: previewFade.mask,
         }}>
           {parsed.map((m, i) => {
             const res = resolutions[m.rawSender];

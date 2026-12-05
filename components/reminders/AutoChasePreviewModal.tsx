@@ -13,6 +13,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import Link from "next/link";
 import { X } from "@/components/icons/ph";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
@@ -36,6 +37,7 @@ export function AutoChasePreviewModal({
   sendLabel: string; // e.g. "tomorrow at 10:30am"
 }) {
   const { theme, isNight } = usePortalTheme();
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the scrollable preview body (#292)
   const [state, setState] = useState<{ status: "loading" } | { status: "done"; data: AutoChasePreview }>({ status: "loading" });
   // Bumped by "Try again" to re-run the load. The preview builds from pure,
   // synchronous composers (no AI, no network) behind a couple of quick DB
@@ -129,7 +131,7 @@ export function AutoChasePreviewModal({
         </div>
 
         {/* Scrollable body */}
-        <div style={{ flex: 1, overflowY: "auto", padding: "0 22px" }}>
+        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ flex: 1, overflowY: "auto", padding: "0 22px", maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
           {state.status === "loading" && (
             <div style={{ padding: "40px 0", textAlign: "center", color: "var(--agent-text-muted)", fontSize: 13 }}>
               Building preview…

@@ -16,6 +16,7 @@ import { PasteWhatsAppPanel, type ImportableContact } from "./PasteWhatsAppPanel
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { logCommAction } from "@/app/actions/comms";
 import { ContactAvatar } from "@/components/ui/Avatar";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { AnchoredPanel } from "@/components/ui/Popover";
 import { LiquidToggle } from "@/components/ui/LiquidToggle";
@@ -96,6 +97,8 @@ export function LogUpdateModal(props: Props) {
   const { transactionId, contacts, solicitors = [], canPasteChat, canMarkPrivate, compactTrigger, onOptimisticAdd, embedded, propertyHeader, onBackToSearch } = props;
 
   const { toast } = useAgentToast();
+  const bodyFade = useVerticalEdgeFade(); // soft edge on the modal body (#292)
+  const whoFade = useVerticalEdgeFade();  // soft edge on the who-to-update picker (#292)
   const [open, setOpen] = useState(false);
   const [screen, setScreen] = useState<Screen>("form");
   const aiOn = useAiEnabled(); // AI master switch (#291): hide the AI "Draft client updates" entry when off
@@ -379,7 +382,7 @@ export function LogUpdateModal(props: Props) {
         <button className="lu-ic lu-ic-x" onClick={close} aria-label="Close" dangerouslySetInnerHTML={{ __html: svg(IC.x, 15, 2.2) }} />
       </div>
 
-      <div className="lu-body">
+      <div className="lu-body" ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
         {screen === "draft" && <DraftForEveryonePanel transactionId={transactionId} contacts={contacts} onClose={close} />}
         {screen === "whatsapp" && <PasteWhatsAppPanel transactionId={transactionId} contacts={whatsappContacts} onClose={() => setScreen("form")} />}
 
@@ -494,7 +497,7 @@ export function LogUpdateModal(props: Props) {
                     <span className="lu-usericon" dangerouslySetInnerHTML={{ __html: svg(IC.chevron, 13, 2.2) }} />
                   </button>
                   <AnchoredPanel anchorRef={whoWrapRef} open={whoOpen} onClose={() => setWhoOpen(false)} placement="bottom-start" matchWidth bare zIndex={1600}>
-                    <div style={{ padding: "4px 6px 2px", overflowY: "auto", maxHeight: 280 }}>
+                    <div ref={whoFade.ref} onScroll={whoFade.onScroll} style={{ padding: "4px 6px 2px", overflowY: "auto", maxHeight: 280, maskImage: whoFade.mask, WebkitMaskImage: whoFade.mask }}>
                       {sellerParticipants.length > 0 && (
                         <div style={{ marginBottom: 4 }}><div className="lu-grouplab">Seller&rsquo;s side</div>{sellerParticipants.map(pickRow)}</div>
                       )}

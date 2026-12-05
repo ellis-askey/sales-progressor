@@ -11,6 +11,7 @@ import { CheckCircle, CaretDown, Check } from "@phosphor-icons/react";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import type { CSSProperties } from "react";
 import { Modal } from "@/components/ui/Modal";
+import { ScrollFade } from "@/components/ui/ScrollFade";
 import { buttonClasses } from "@/components/arc/button/button";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { SavingPulse } from "@/components/ui/SavingPulse";
@@ -135,6 +136,7 @@ export function AddClientEmailModal({
 
                 {menuOpen && multiple && (
                   <div role="listbox" className="ace-menu">
+                    <ScrollFade maxHeight={212}>
                     {contacts.map((c) => (
                       <button
                         key={c.id}
@@ -152,6 +154,7 @@ export function AddClientEmailModal({
                         {c.id === selectedId && <Check size={14} weight="bold" style={{ color: "var(--agent-coral-deep)", flexShrink: 0 }} />}
                       </button>
                     ))}
+                    </ScrollFade>
                   </div>
                 )}
               </div>
@@ -211,7 +214,6 @@ export function AddClientEmailModal({
           border: 1px solid var(--agent-border-default, rgba(0,0,0,0.1));
           border-radius: 12px; padding: 4px; overflow: hidden;
           box-shadow: 0 8px 28px rgba(0,0,0,0.14);
-          max-height: 220px; overflow-y: auto;
         }
         .ace-option {
           display: flex; align-items: center; gap: 10px; width: 100%;

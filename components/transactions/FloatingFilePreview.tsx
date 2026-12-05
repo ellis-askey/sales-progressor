@@ -18,6 +18,7 @@ import {
   CheckCircle, Prohibit, Headset, UsersThree, Scales,
 } from "@phosphor-icons/react";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { withFrom } from "@/lib/agent/back-nav";
 import { useScrollLock, useMediaQuery, useSwipeDown } from "@/lib/hooks/use-drawer-dismiss";
 import { formatDate } from "@/lib/utils";
@@ -69,6 +70,7 @@ export function FloatingFilePreview({
   hasNext: boolean;
 }) {
   const { theme, isNight } = usePortalTheme();
+  const bodyFade = useVerticalEdgeFade(); // soft top/bottom edge on the scroll body (#292)
   const panelRef = useRef<HTMLDivElement>(null);
   const prevFocus = useRef<HTMLElement | null>(null);
 
@@ -227,7 +229,7 @@ export function FloatingFilePreview({
           <button type="button" className="ffp-ic" aria-label="Close preview" onClick={onClose}><X size={16} weight="bold" /></button>
         </div>
 
-        <div className="ffp-scroll">
+        <div className="ffp-scroll" ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
           {/* Hero photo — reuse the shared .property-photo-fallback art on a
               missing OR a failed load, so it never shows a broken image. */}
           {r.photoUrl && !photoFailed

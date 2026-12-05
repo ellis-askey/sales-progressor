@@ -16,6 +16,7 @@
 //   • A per-side date box applies one date to every ticked row at once.
 
 import { useMemo } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { VENDOR_SECTIONS, PURCHASER_SECTIONS } from "@/lib/milestone-sections";
 import { computeAutoNrCodes } from "@/lib/milestone-auto-nr";
 import type { PurchaseType, Tenure } from "@prisma/client";
@@ -109,6 +110,7 @@ function Side({
   onChange: (next: TickMap) => void;
   today: string;
 }) {
+  const gridFade = useVerticalEdgeFade(); // soft edge on the scrollable milestone grid (#292)
   const defByCode = new Map(defs.map((d) => [d.code, d]));
   // Applicable (not auto-NR) defs in progression order — the basis for
   // "complete through here" and the ticked count.
@@ -158,7 +160,7 @@ function Side({
         />
       </div>
 
-      <div style={{ maxHeight: 520, overflowY: "auto" }}>
+      <div ref={gridFade.ref} onScroll={gridFade.onScroll} style={{ maxHeight: 520, overflowY: "auto", maskImage: gridFade.mask, WebkitMaskImage: gridFade.mask }}>
         {sections.map((section) => {
           const sectionDefs = section.codes.map((c) => defByCode.get(c)).filter((d): d is MilestoneDef => !!d);
           if (sectionDefs.length === 0) return null;

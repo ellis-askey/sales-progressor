@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { CaretDown } from "@/components/icons/ph";
 import type { DraftEntry } from "@/components/transactions-v2/types";
 import { useSolidMode } from "@/lib/hooks/useSolidMode";
@@ -26,6 +27,7 @@ export function DraftPanel({ drafts, currentDraftId, onLoad, onDelete }: Props) 
   const isSolid = useSolidMode();
   const [open, setOpen] = useState(false);
   const [pillHovered, setPillHovered] = useState(false);
+  const listFade = useVerticalEdgeFade(); // soft edge on the saved-drafts list (#292)
 
   if (drafts.length === 0) return null;
 
@@ -55,7 +57,7 @@ export function DraftPanel({ drafts, currentDraftId, onLoad, onDelete }: Props) 
               Saved drafts
             </p>
           </div>
-          <div style={{ maxHeight: 260, overflowY: "auto" }}>
+          <div ref={listFade.ref} onScroll={listFade.onScroll} style={{ maxHeight: 260, overflowY: "auto", maskImage: listFade.mask, WebkitMaskImage: listFade.mask }}>
             {drafts.map((draft) => (
               <div
                 key={draft.id}

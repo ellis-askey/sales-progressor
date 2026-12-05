@@ -9,6 +9,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ActorAvatar, type ActorRole } from "@/components/ui/Avatar";
+import { ScrollFade } from "@/components/ui/ScrollFade";
 
 export type MentionPerson = { id: string; name: string; image?: string | null; role?: ActorRole };
 
@@ -114,16 +115,19 @@ export function MentionTextarea({
         onKeyDown={onKeyDown}
       />
       {open && (
-        <ul
-          role="listbox"
-          aria-label="People"
+        <div
           style={{
             position: "absolute", left: 0, right: 0, top: "calc(100% + 4px)", zIndex: 40,
-            margin: 0, padding: 4, listStyle: "none", display: "flex", flexDirection: "column", gap: 1,
             background: "var(--agent-surface-elevated)", border: "1px solid var(--agent-border-default)",
-            borderRadius: 10, boxShadow: "0 8px 24px rgba(var(--agent-shadow-rgb), 0.16)", maxHeight: 220, overflowY: "auto",
+            borderRadius: 10, boxShadow: "0 8px 24px rgba(var(--agent-shadow-rgb), 0.16)", overflow: "hidden",
           }}
         >
+          <ScrollFade maxHeight={220} style={{ padding: 4 }}>
+          <ul
+            role="listbox"
+            aria-label="People"
+            style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 1 }}
+          >
           {suggestions.map((p, i) => (
             <li
               key={p.id}
@@ -142,7 +146,9 @@ export function MentionTextarea({
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span>
             </li>
           ))}
-        </ul>
+          </ul>
+          </ScrollFade>
+        </div>
       )}
     </div>
   );

@@ -69,3 +69,64 @@ export function useEdgeFadeMask() {
 
   return { ref, onScroll: schedule, mask };
 }
+
+// Vertical sibling of useEdgeFadeMask — softens the TOP and BOTTOM edges of a
+// vertical scroller so a long/overflowing list dissolves instead of ending on a
+// hard cut (critique #292). Same dynamic behaviour: at rest only the bottom
+// fades; scroll down and the top fades in; at the very bottom only the top
+// stays; no fade at all when the content isn't overflowing. Background-agnostic
+// (it masks the content to transparent) so it works on any surface, light or
+// dark, unlike a background-coloured overlay.
+//
+// Usage: const { ref, onScroll, mask } = useVerticalEdgeFade();
+//   <div ref={ref} onScroll={onScroll}
+//        style={{ overflowY: "auto", maskImage: mask, WebkitMaskImage: mask }}>…</div>
+const FADE_Y = 24;
+
+export function useVerticalEdgeFade() {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const [mask, setMask] = useState<string>(
+    `linear-gradient(to bottom, black 0px, black ${FADE_Y}px, black calc(100% - ${FADE_Y}px), transparent 100%)`,
+  );
+
+  function update() {
+    const el = ref.current;
+    if (!el) return;
+    const overflowing = el.scrollHeight > el.clientHeight + 1;
+    const atTop = el.scrollTop <= 1;
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+    const topCol = overflowing && !atTop ? "transparent" : "black";
+    const bottomCol = overflowing && !atBottom ? "transparent" : "black";
+    const next = `linear-gradient(to bottom, ${topCol} 0px, black ${FADE_Y}px, black calc(100% - ${FADE_Y}px), ${bottomCol} 100%)`;
+    setMask((prev) => (prev === next ? prev : next));
+  }
+
+  function schedule() {
+    if (rafRef.current != null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      update();
+    });
+  }
+
+  // After every render — catches content-height changes (rows added/filtered).
+  useEffect(update);
+
+  useEffect(() => {
+    update();
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(schedule);
+    ro.observe(el);
+    window.addEventListener("resize", schedule);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", schedule);
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return { ref, onScroll: schedule, mask };
+}

@@ -15,6 +15,12 @@ import { useState, useRef, useEffect, useLayoutEffect, useCallback, type ReactNo
 import { createPortal } from "react-dom";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { useAnchoredPosition, type Placement } from "@/lib/agent/use-anchored-position";
+import { ScrollFade } from "@/components/ui/ScrollFade";
+
+// A listbox picker (Select, broker / solicitor / "who's progressing" pickers)
+// can hold many rows: cap its height and let it scroll, with a soft top/bottom
+// fade so it dissolves into the glass edge instead of a hard cut (critique #292).
+const LISTBOX_MAX_HEIGHT = "min(360px, calc(100dvh - 24px))";
 
 type Preset = "menu" | "popover" | "tooltip";
 
@@ -94,17 +100,16 @@ function FloatLayer({ isNight, theme, preset, bare, closing, floatRef, pos, widt
         // Full-bleed panels (changelog, notifications, pickers) manage their own
         // internal padding and need the surface to clip their edge-to-edge rows.
         ...(bare ? { padding: 0, overflow: "hidden" } : null),
-        // A listbox picker (Select, broker / solicitor pickers) can hold many
-        // rows — cap its height and let it scroll so the bottom entries stay
-        // reachable. Without this the new-sale "who's progressing / assign to"
-        // people lists ran off the bottom of the screen with no scroll. Scoped
-        // to role="listbox" so tooltips, menus and the self-scrolling
-        // notification / changelog panels are untouched; placed after the `bare`
-        // spread so overflowY wins over its `overflow: "hidden"`.
-        ...(role === "listbox" ? { maxHeight: "min(360px, calc(100dvh - 24px))", overflowY: "auto" } : null),
+        // A listbox picker scrolls inside an inner ScrollFade (below) rather than
+        // on the surface itself, so the soft top/bottom fade masks the rows into
+        // the glass edge without revealing what's behind the floating panel.
+        // Clip the inner scroller to the panel's rounded corners.
+        ...(role === "listbox" ? { overflow: "hidden" } : null),
       }}
     >
-      {children}
+      {role === "listbox"
+        ? <ScrollFade maxHeight={LISTBOX_MAX_HEIGHT}>{children}</ScrollFade>
+        : children}
     </div>,
     document.body,
   );

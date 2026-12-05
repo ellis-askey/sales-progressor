@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { usePickForCard } from "@/lib/glass/context";
 import { classFor } from "@/lib/glass/variants";
 import { DateField } from "@/components/ui/DateField";
+import { ScrollFade } from "@/components/ui/ScrollFade";
 import { buttonClasses } from "@/components/arc/button/button";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 
@@ -233,8 +234,7 @@ export function AddManualTaskForm({
                 // flow and colliding with them — the canonical overlay behaviour.
                 <div
                   style={{
-                    display: "flex", flexDirection: "column", gap: 2, padding: 4,
-                    maxHeight: 168, overflowY: "auto",
+                    padding: 4, overflow: "hidden",
                     background: "var(--agent-surface-elevated, #fff)",
                     border: "0.5px solid var(--agent-border-subtle)",
                     borderRadius: 10,
@@ -242,6 +242,7 @@ export function AddManualTaskForm({
                     position: "absolute", top: "calc(100% + 6px)", left: 0, right: 0, zIndex: 30,
                   }}
                 >
+                  <ScrollFade maxHeight={160} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                   {propMatches.map((f) => (
                     <button
                       key={f.id}
@@ -253,6 +254,7 @@ export function AddManualTaskForm({
                       {f.propertyAddress}
                     </button>
                   ))}
+                  </ScrollFade>
                 </div>
               )}
               {propSearch.trim() && propMatches.length === 0 && (
