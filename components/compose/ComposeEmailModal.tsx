@@ -507,16 +507,19 @@ export function ComposeEmailModal({
 
   const allTokens = [...tokens.to, ...tokens.cc, ...tokens.bcc];
   const usedEmails = new Set(allTokens.map((t) => t.email.toLowerCase()));
-  // Once a side-bearing person (seller/buyer/their solicitor/broker) is added,
-  // the sale is locked to that side — the other side drops out of every picker
-  // until all recipients are cleared. Side-less people (agent, team) stay.
+  // Once a side-bearing person (seller/buyer/their broker) is added, the sale is
+  // locked to that side — the other side's clients drop out of every picker until
+  // all recipients are cleared. Solicitors are exempt: you can email both sides'
+  // solicitors together, so neither solicitor is ever hidden by the lock (picking
+  // one side's solicitor still hides the other side's clients, not its solicitor).
+  // Side-less people (agent, team) stay throughout.
   const lockedSide: "vendor" | "purchaser" | null =
     allTokens.map((t) => t.rec?.side).find((s): s is "vendor" | "purchaser" => s === "vendor" || s === "purchaser") ?? null;
   function candidates(): ComposeRecipient[] {
     if (!ctx) return [];
     const q = fieldQuery.trim().toLowerCase();
     return ctx.recipients.filter((r) => !usedEmails.has(r.email.toLowerCase())
-      && (lockedSide === null || r.side === null || r.side === lockedSide)
+      && (lockedSide === null || r.side === null || r.side === lockedSide || r.kind === "solicitor")
       && (!q || r.name.toLowerCase().includes(q) || r.roleLabel.toLowerCase().includes(q) || r.email.toLowerCase().includes(q)));
   }
   function addRecipient(field: Field, rec: ComposeRecipient) {
