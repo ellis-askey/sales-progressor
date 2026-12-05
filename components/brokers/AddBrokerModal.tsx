@@ -1,9 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { usePortalTheme } from "@/lib/agent/use-portal-theme";
-import { Modal } from "@/components/ui/Modal";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { titleCaseKeepAcronyms, normalizePhone } from "@/lib/utils";
 
 type Handler = { id: string; name: string; phone: string | null; email: string | null };
@@ -20,7 +18,6 @@ type Props = {
 };
 
 export function AddBrokerModal({ prefillName, subtitle = "Add the broker helping with this purchase.", onClose, onCreated }: Props) {
-  const { theme } = usePortalTheme();
   const [firmName, setFirmName] = useState(prefillName);
   const [handlerName, setHandlerName] = useState("");
   const [handlerPhone, setHandlerPhone] = useState("");
@@ -88,22 +85,31 @@ export function AddBrokerModal({ prefillName, subtitle = "Add the broker helping
   // inside RelistFileModal which sits at the "escalated" 1500 layer. Bug
   // baseline 2026-06-05 (Ellis).
   return (
-    <Modal
+    <GlassDrawer
       open={true}
       onClose={onClose}
-      ariaLabel="Add mortgage broker"
-      size="md"
+      mode="modal"
       zLayer="deep"
       dismissOnBackdrop={false}
-      closeTone="onDark"
+      title="Add mortgage broker"
+      subtitle={subtitle}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="agent-btn agent-btn-neutral agent-btn-md">
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="add-broker-form"
+            disabled={!firmName.trim() || loading}
+            className="flex-1 py-2.5 agent-btn-color-primary text-sm font-semibold rounded-xl disabled:opacity-50 transition-colors"
+          >
+            {loading ? "Adding…" : "Add broker"}
+          </button>
+        </>
+      }
     >
-      <div data-theme={theme} style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-        <Modal.Header style={SHEET_BAND_STYLE}>
-          <SheetBandHeader title="Add mortgage broker" subtitle={subtitle} />
-        </Modal.Header>
-
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-          <Modal.Body>
+        <form id="add-broker-form" onSubmit={handleSubmit}>
             <div className="space-y-5">
               {/* Brokerage — required */}
               <div>
@@ -164,31 +170,7 @@ export function AddBrokerModal({ prefillName, subtitle = "Add the broker helping
                 <p className="text-sm text-red-500 bg-red-50 border border-red-100 rounded-lg px-4 py-2.5">{error}</p>
               )}
             </div>
-          </Modal.Body>
-
-          {/* Cancel link-style + Save flex-1 primary. Both keep their existing
-              raw classes - the Save button uses agent-btn-color-primary which
-              is the escape-hatch class Button.tsx explicitly grandfathered
-              (cascade-pollution workaround for modal context). Cancel is a
-              ghost link variant the Button primitive doesn't expose. */}
-          <Modal.Footer style={{ padding: "16px 24px 20px", gap: 12, justifyContent: undefined }}>
-            <button
-              type="button"
-              onClick={onClose}
-              className="agent-btn agent-btn-neutral agent-btn-md"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!firmName.trim() || loading}
-              className="flex-1 py-2.5 agent-btn-color-primary text-sm font-semibold rounded-xl disabled:opacity-50 transition-colors"
-            >
-              {loading ? "Adding…" : "Add broker"}
-            </button>
-          </Modal.Footer>
         </form>
-      </div>
-    </Modal>
+    </GlassDrawer>
   );
 }
