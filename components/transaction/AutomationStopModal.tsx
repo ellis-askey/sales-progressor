@@ -15,6 +15,7 @@ import { useState } from "react";
 import { LinkArrow } from "@/components/ui/LinkArrow";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { Modal } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { DateField } from "@/components/ui/DateField";
 import { Pause } from "@/components/icons/ph";
@@ -29,6 +30,9 @@ type Props = {
   // straight on the hold-date step. Used where email pausing is handled
   // elsewhere (the per-party EmailAudienceMenu), so this control is hold-only.
   holdOnly?: boolean;
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; the drawers-compare workspace passes it true.
+  glass?: boolean;
 };
 
 function addDays(days: number): Date {
@@ -46,7 +50,7 @@ function formatDateInput(d: Date): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-export function AutomationStopModal({ onPick, onClose, isPending, holdOnly = false }: Props) {
+export function AutomationStopModal({ onPick, onClose, isPending, holdOnly = false, glass = false }: Props) {
   const { theme, isNight } = usePortalTheme();
   const [step, setStep] = useState<"choose" | "hold-date">(holdOnly ? "hold-date" : "choose");
   const [customDate, setCustomDate] = useState("");
@@ -62,6 +66,161 @@ export function AutomationStopModal({ onPick, onClose, isPending, holdOnly = fal
     onPick("hold", d, reason.trim() || null);
   }
 
+  const headerTitle = step === "choose" ? "Stop automation on this file" : "When should we revisit this sale?";
+  const headerSubtitle = step === "choose" ? undefined : "Pause this sale until you're ready to pick things back up.";
+
+  // Per-step body + footer, shared verbatim by both the legacy Modal and the
+  // forward GlassDrawer so the migration is a pure shell swap.
+  const chooseBody = (
+    <>
+      <p style={{ fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: 0 }}>
+        Pick one. You can always change later.
+      </p>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 12 }}>
+        <ChooserCard
+          title="Pause client emails"
+          description="No automated chases will send. The team still sees reminders so they can chase manually. Chase clock keeps running."
+          onClick={() => onPick("pause", null, null)}
+          disabled={isPending}
+        />
+        <ChooserCard
+          title="Put file on hold"
+          description="Freezes everything: no emails, no reminders, no escalations until you reactivate."
+          onClick={() => setStep("hold-date")}
+          disabled={isPending}
+        />
+      </div>
+    </>
+  );
+
+  const chooseFooter = (
+    <button onClick={onClose} className="agent-btn agent-btn-neutral agent-btn-sm">
+      Cancel
+    </button>
+  );
+
+  const holdBody = (
+    <>
+      {/* The date + reason inputs light their border coral on hover and deepen
+          on focus. Scoped here (and !important) because glass-input's night
+          cascade otherwise holds the resting hairline through hover. */}
+      <style>{`
+        .asm-field:hover:not(:focus):not(:disabled) { border-color: var(--agent-coral) !important; }
+        .asm-field:focus { border-color: var(--agent-coral-deep) !important; }
+      `}</style>
+      <p style={{ fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: 0 }}>
+        We&apos;ll bring this sale back to your hub on the date you choose.
+      </p>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 14 }}>
+        <div>
+          <label style={{ fontSize: 11.5, fontWeight: 600, color: "var(--agent-text-muted)", display: "block", marginBottom: 6 }}>
+            Bring back on
+          </label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <DateField
+              value={customDate}
+              onChange={(e) => setCustomDate(e.target.value)}
+              min={formatDateInput(addDays(1))}
+              className="glass-input asm-field"
+              style={{ flex: 1, padding: "10px 12px", fontSize: 13, width: "100%" }}
+              wrapperStyle={{ flex: 1 }}
+            />
+            <button
+              type="button"
+              onClick={handleHoldCustom}
+              disabled={isPending || !customDate}
+              className="agent-btn agent-btn-sm agent-btn-primary"
+              style={{ alignSelf: "stretch", height: "auto" }}
+            >
+              {holdOnly ? "Pause this sale" : "Put on hold"}
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label style={{ fontSize: 11.5, fontWeight: 600, color: "var(--agent-text-muted)", display: "block", marginBottom: 6 }}>
+            Reason <span style={{ fontWeight: 400 }}>(optional)</span>
+          </label>
+          <input
+            type="text"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            maxLength={500}
+            placeholder="Waiting for searches, probate, chain issues…"
+            className="glass-input"
+            style={{ width: "100%", padding: "10px 12px", fontSize: 13 }}
+          />
+        </div>
+
+        <div style={{ borderTop: "0.5px solid rgba(15,23,42,0.08)", paddingTop: 12, marginTop: 4, display: "flex", alignItems: "center", gap: 14 }}>
+          <button
+            type="button"
+            onClick={handleHoldIndefinite}
+            disabled={isPending}
+            className="agent-btn agent-btn-sm agent-btn-neutral"
+            style={{ flexShrink: 0, gap: 6 }}
+          >
+            <Pause size={13} weight="fill" />
+            {holdOnly ? "Or pause indefinitely" : "Or hold indefinitely"}
+          </button>
+          <span aria-hidden style={{ width: 1, alignSelf: "stretch", background: "var(--agent-border-default)", flexShrink: 0 }} />
+          <span style={{ fontSize: 12, color: "var(--agent-text-muted)", lineHeight: 1.4 }}>
+            {holdOnly ? "This sale won" : "This file won"}&apos;t automatically reappear in your hub.
+          </span>
+        </div>
+      </div>
+    </>
+  );
+
+  const holdFooter = (
+    <>
+      <button
+        type="button"
+        onClick={() => (holdOnly ? onClose() : setStep("choose"))}
+        className="agent-btn agent-btn-neutral agent-btn-sm"
+      >
+        {holdOnly ? "Cancel" : "← Back"}
+      </button>
+      {!holdOnly && (
+        <button
+          type="button"
+          onClick={onClose}
+          className="agent-btn agent-btn-neutral agent-btn-sm"
+        >
+          Cancel
+        </button>
+      )}
+    </>
+  );
+
+  // Forward GlassDrawer surface (critique #271). Header title/subtitle carry the
+  // SheetBand copy; the coral underline draws in on open. The footer is the
+  // step's buttons (glass foot handles its own padding); hold-date lays them
+  // out space-between as before. dismissOnBackdrop stays off for the form step.
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="modal"
+        zLayer="escalated"
+        onClose={onClose}
+        title={headerTitle}
+        subtitle={headerSubtitle}
+        footer={
+          step === "choose" ? (
+            <div style={{ display: "flex", justifyContent: "flex-end", width: "100%" }}>{chooseFooter}</div>
+          ) : (
+            <div style={{ display: "flex", justifyContent: "space-between", width: "100%" }}>{holdFooter}</div>
+          )
+        }
+      >
+        {step === "choose" ? chooseBody : holdBody}
+      </GlassDrawer>
+    );
+  }
+
   // Note: previously Escape on hold-date stepped back to "choose"; the
   // canonical Modal primitive's Escape always closes. Use the explicit
   // "Back" button on the hold-date step for in-modal back nav. Accepted
@@ -70,7 +229,7 @@ export function AutomationStopModal({ onPick, onClose, isPending, holdOnly = fal
     <Modal
       open={true}
       onClose={onClose}
-      ariaLabel={step === "choose" ? "Stop automation on this file" : "When should we revisit this sale?"}
+      ariaLabel={headerTitle}
       size="md"
       zLayer="escalated"
       closeTone="onDark"
@@ -81,139 +240,21 @@ export function AutomationStopModal({ onPick, onClose, isPending, holdOnly = fal
         data-night={isNight ? "" : undefined}
         style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
       >
-        {/* The date + reason inputs light their border coral on hover and
-            deepen on focus. Scoped here (and !important) because glass-input's
-            night cascade otherwise holds the resting hairline through hover. */}
-        <style>{`
-          .asm-field:hover:not(:focus):not(:disabled) { border-color: var(--agent-coral) !important; }
-          .asm-field:focus { border-color: var(--agent-coral-deep) !important; }
-        `}</style>
         <Modal.Header style={SHEET_BAND_STYLE}>
-          <SheetBandHeader
-            title={step === "choose" ? "Stop automation on this file" : "When should we revisit this sale?"}
-            subtitle={step === "choose" ? undefined : "Pause this sale until you're ready to pick things back up."}
-          />
+          <SheetBandHeader title={headerTitle} subtitle={headerSubtitle} />
         </Modal.Header>
 
         {step === "choose" && (
           <>
-            <Modal.Body>
-              <p style={{ fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: 0 }}>
-                Pick one. You can always change later.
-              </p>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 12 }}>
-                <ChooserCard
-                  title="Pause client emails"
-                  description="No automated chases will send. The team still sees reminders so they can chase manually. Chase clock keeps running."
-                  onClick={() => onPick("pause", null, null)}
-                  disabled={isPending}
-                />
-                <ChooserCard
-                  title="Put file on hold"
-                  description="Freezes everything: no emails, no reminders, no escalations until you reactivate."
-                  onClick={() => setStep("hold-date")}
-                  disabled={isPending}
-                />
-              </div>
-            </Modal.Body>
-
-            <Modal.Footer style={{ padding: "14px 20px 20px", justifyContent: "flex-end" }}>
-              <button
-                onClick={onClose}
-                className="agent-btn agent-btn-neutral agent-btn-sm"
-              >
-                Cancel
-              </button>
-            </Modal.Footer>
+            <Modal.Body>{chooseBody}</Modal.Body>
+            <Modal.Footer style={{ padding: "14px 20px 20px", justifyContent: "flex-end" }}>{chooseFooter}</Modal.Footer>
           </>
         )}
 
         {step === "hold-date" && (
           <>
-            <Modal.Body>
-              <p style={{ fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: 0 }}>
-                We&apos;ll bring this sale back to your hub on the date you choose.
-              </p>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 14 }}>
-                <div>
-                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "var(--agent-text-muted)", display: "block", marginBottom: 6 }}>
-                    Bring back on
-                  </label>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <DateField
-                      value={customDate}
-                      onChange={(e) => setCustomDate(e.target.value)}
-                      min={formatDateInput(addDays(1))}
-                      className="glass-input asm-field"
-                      style={{ flex: 1, padding: "10px 12px", fontSize: 13, width: "100%" }}
-                      wrapperStyle={{ flex: 1 }}
-                    />
-                    <button
-                      type="button"
-                      onClick={handleHoldCustom}
-                      disabled={isPending || !customDate}
-                      className="agent-btn agent-btn-sm agent-btn-primary"
-                      style={{ alignSelf: "stretch", height: "auto" }}
-                    >
-                      {holdOnly ? "Pause this sale" : "Put on hold"}
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "var(--agent-text-muted)", display: "block", marginBottom: 6 }}>
-                    Reason <span style={{ fontWeight: 400 }}>(optional)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                    maxLength={500}
-                    placeholder="Waiting for searches, probate, chain issues…"
-                    className="glass-input"
-                    style={{ width: "100%", padding: "10px 12px", fontSize: 13 }}
-                  />
-                </div>
-
-                <div style={{ borderTop: "0.5px solid rgba(15,23,42,0.08)", paddingTop: 12, marginTop: 4, display: "flex", alignItems: "center", gap: 14 }}>
-                  <button
-                    type="button"
-                    onClick={handleHoldIndefinite}
-                    disabled={isPending}
-                    className="agent-btn agent-btn-sm agent-btn-neutral"
-                    style={{ flexShrink: 0, gap: 6 }}
-                  >
-                    <Pause size={13} weight="fill" />
-                    {holdOnly ? "Or pause indefinitely" : "Or hold indefinitely"}
-                  </button>
-                  <span aria-hidden style={{ width: 1, alignSelf: "stretch", background: "var(--agent-border-default)", flexShrink: 0 }} />
-                  <span style={{ fontSize: 12, color: "var(--agent-text-muted)", lineHeight: 1.4 }}>
-                    {holdOnly ? "This sale won" : "This file won"}&apos;t automatically reappear in your hub.
-                  </span>
-                </div>
-              </div>
-            </Modal.Body>
-
-            <Modal.Footer style={{ padding: "14px 20px 20px", justifyContent: "space-between" }}>
-              <button
-                type="button"
-                onClick={() => (holdOnly ? onClose() : setStep("choose"))}
-                className="agent-btn agent-btn-neutral agent-btn-sm"
-              >
-                {holdOnly ? "Cancel" : "← Back"}
-              </button>
-              {!holdOnly && (
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="agent-btn agent-btn-neutral agent-btn-sm"
-                >
-                  Cancel
-                </button>
-              )}
-            </Modal.Footer>
+            <Modal.Body>{holdBody}</Modal.Body>
+            <Modal.Footer style={{ padding: "14px 20px 20px", justifyContent: "space-between" }}>{holdFooter}</Modal.Footer>
           </>
         )}
       </div>
