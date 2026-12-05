@@ -84,7 +84,7 @@ function FileRow({ row: r }: { row: FileAutomationRow }) {
         <Link
           href={`/agent/transactions/${r.txId}`}
           className="agent-link"
-          style={{ fontSize: 13, fontWeight: 650, color: "var(--agent-text-primary)", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+          style={{ fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
         >
           {r.address}
         </Link>

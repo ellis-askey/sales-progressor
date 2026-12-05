@@ -78,7 +78,7 @@ export function AutomationBanner({
             )}
           </span>
           <div style={{ minWidth: 0 }}>
-            <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: "var(--agent-text-primary)" }}>
+            <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600, color: "var(--agent-text-primary)" }}>
               {headline}
             </h2>
             <p style={{ margin: "2px 0 0", fontSize: 13, color: "var(--agent-text-muted)" }}>

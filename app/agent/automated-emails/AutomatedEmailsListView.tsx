@@ -285,7 +285,7 @@ export function AutomatedEmailsListView(props: Props) {
                     style={{ display: "flex", alignItems: "center", gap: 10 }}
                   >
                     <Pill tone="warning" size="sm" outline>Missing</Pill>
-                    <span style={{ fontSize: 12.5, fontWeight: 650, color: "var(--agent-text-primary)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {m.name}{asRole(m.role) ? ` · ${roleLabel(asRole(m.role)!)}` : ""}
                     </span>
                     <span style={{ fontSize: 12, color: "var(--agent-text-muted)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>

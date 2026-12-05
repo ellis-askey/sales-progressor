@@ -20,7 +20,7 @@ export function LegendItem({
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--agent-text-secondary)", ...style }}>
       <span aria-hidden style={{ width: 10, height: 10, borderRadius: 3, background: color, flexShrink: 0 }} />
-      {value != null && <b style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{value}</b>}
+      {value != null && <b style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{value}</b>}
       {label}
     </span>
   );

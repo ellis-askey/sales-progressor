@@ -51,10 +51,10 @@ function PhotoIdentity({ txId, address, photoUrl }: { txId: string; address: str
       <PropertyThumb photoUrl={photoUrl} size={40} />
       <div style={{ minWidth: 0 }}>
         <span style={{ display: "inline-flex", alignItems: "center", maxWidth: "100%" }}>
-          <span className="rem-addr" style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{line}</span>
+          <span className="rem-addr" style={{ fontSize: 13.5, fontWeight: 500, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{line}</span>
           <LinkArrow />
         </span>
-        {location && <p style={{ margin: "1px 0 0", fontSize: 11, color: "var(--agent-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>}
+        {location && <p style={{ margin: "1px 0 0", fontSize: 12, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>}
       </div>
     </Link>
   );
@@ -71,10 +71,10 @@ function PersonIdentity({ txId, address, avatarName, avatarRole, avatarImage }: 
       <ContactAvatar contact={{ name: avatarName || "?", roleType: avatarRole || undefined }} image={avatarImage} size={40} />
       <div style={{ minWidth: 0 }}>
         <span style={{ display: "inline-flex", alignItems: "center", maxWidth: "100%" }}>
-          <span className="rem-addr" style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{line}</span>
+          <span className="rem-addr" style={{ fontSize: 13.5, fontWeight: 500, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{line}</span>
           <LinkArrow />
         </span>
-        {location && <p style={{ margin: "1px 0 0", fontSize: 11, color: "var(--agent-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>}
+        {location && <p style={{ margin: "1px 0 0", fontSize: 12, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>}
       </div>
     </Link>
   );
@@ -145,8 +145,8 @@ function ChaseRow({ r }: { r: CockpitChaseRow }) {
         <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0, flex: "1 1 auto" }}>
           <PropertyThumb photoUrl={r.photoUrl} size={40} />
           <div style={{ minWidth: 0 }}>
-            <span className="rem-addr" style={{ display: "block", fontSize: 13.5, fontWeight: 600, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{line}</span>
-            {location && <p style={{ margin: "1px 0 0", fontSize: 11, color: "var(--agent-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>}
+            <span className="rem-addr" style={{ display: "block", fontSize: 13.5, fontWeight: 500, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{line}</span>
+            {location && <p style={{ margin: "1px 0 0", fontSize: 12, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>}
           </div>
         </div>
 
@@ -189,7 +189,7 @@ function ChaseRow({ r }: { r: CockpitChaseRow }) {
           {email.error && <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "var(--agent-danger)" }}>{email.error}</p>}
           {email.html && (
             <div style={{ border: "1px solid var(--agent-border-strong)", borderRadius: 12, overflow: "hidden", background: "#fff" }}>
-              <div style={{ padding: "10px 14px", borderBottom: "1px solid #e5e7eb", fontSize: 12.5, fontWeight: 700, color: "#111827" }}>{email.subject}</div>
+              <div style={{ padding: "10px 14px", borderBottom: "1px solid #e5e7eb", fontSize: 12.5, fontWeight: 600, color: "#111827" }}>{email.subject}</div>
               <iframe title="Email preview" srcDoc={previewSrcDoc(email.html)} sandbox="" style={{ width: "100%", minHeight: 360, border: "none", background: "#fff", display: "block" }} />
             </div>
           )}
@@ -263,7 +263,7 @@ export function BySaleView({ cockpit }: { cockpit: Cockpit }) {
       <div data-bloom>
         <GroupHeader title="Chasing now" count={chasing.length} tone="success"
           hint={chasing.length
-            ? (chasingRunLabel ? <span style={{ color: "var(--agent-text-muted)" }}>Next run <b style={{ color: "var(--agent-text-secondary)" }}>{chasingRunLabel}</b></span> : undefined)
+            ? (chasingRunLabel ? <span style={{ color: "var(--agent-text-muted)" }}>Next run <b style={{ color: "var(--agent-text-secondary)", fontWeight: 600 }}>{chasingRunLabel}</b></span> : undefined)
             : <span style={{ color: "var(--agent-text-muted)" }}>no active chases</span>} />
         <div className="space-y-2">
           {chasing.map((r) => (

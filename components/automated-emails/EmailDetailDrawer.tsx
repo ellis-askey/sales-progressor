@@ -318,7 +318,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null 
         <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
           <PaperPlaneTilt size={26} weight="regular" style={{ flexShrink: 0, color: "var(--agent-text-on-coral, #fff)" }} aria-hidden />
           <div style={{ minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: 17, fontWeight: 700, color: "var(--agent-text-on-coral, #fff)", lineHeight: 1.25 }}>
+            <p style={{ margin: 0, fontSize: 17, fontWeight: 600, color: "var(--agent-text-on-coral, #fff)", lineHeight: 1.25 }}>
               {headerTitle(row)}
             </p>
             <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "rgba(255,255,255,0.9)", display: "inline-flex", alignItems: "center", gap: 7 }}>
@@ -335,7 +335,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null 
         <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
           <ContactAvatar contact={{ name: row.recipientName, roleType: row.recipientRole }} size={44} />
           <div style={{ minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "var(--agent-text-primary)" }}>{row.recipientName}</p>
+            <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--agent-text-primary)" }}>{row.recipientName}</p>
             <p style={{ margin: "2px 0 0", fontSize: 13, color: "var(--agent-text-secondary)" }}>
               {role ? roleLabel(role) : ""}{role && email ? " · " : ""}{email}
             </p>
@@ -354,7 +354,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null 
           <FileMagnifyingGlass size={32} weight="regular" style={{ flexShrink: 0, marginTop: 1, color: "var(--agent-text-secondary)" }} aria-hidden />
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 15, fontWeight: 700, color: "var(--agent-text-primary)" }}>{preview?.contextLabel ?? automationLabel(row)}</span>
+              <span style={{ fontSize: 15, fontWeight: 600, color: "var(--agent-text-primary)" }}>{preview?.contextLabel ?? automationLabel(row)}</span>
               {(row.chaseNumber ?? preview?.chaseNumber) ? <Pill tone="default" size="md">Chase {row.chaseNumber ?? preview?.chaseNumber} of 2</Pill> : null}
             </div>
             <p style={{ margin: "5px 0 0", fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>{whyText(row)}</p>
@@ -419,10 +419,10 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null 
                         disabled={saving}
                         aria-label="Subject"
                         className="email-detail-subject-input"
-                        style={{ width: "100%", fontSize: 14, fontWeight: 700, color: "#111827", background: "#fff", border: "1px solid #d1d5db", borderRadius: 7, padding: "6px 9px", fontFamily: "inherit" }}
+                        style={{ width: "100%", fontSize: 14, fontWeight: 600, color: "#111827", background: "#fff", border: "1px solid #d1d5db", borderRadius: 7, padding: "6px 9px", fontFamily: "inherit" }}
                       />
                     ) : (
-                      <span style={{ color: "#111827", fontWeight: 700 }}>{preview.subject}</span>
+                      <span style={{ color: "#111827", fontWeight: 600 }}>{preview.subject}</span>
                     )}
                   </MetaRow>
                 </div>
