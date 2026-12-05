@@ -6,8 +6,11 @@
 // branches included. Overlays: a summary strip, a legend, a floating property
 // card on pin-select, and a move card on line-click. Reuses the free My Files
 // stack (MapLibre + Carto keyless tiles, postcodes.io geocoding, localStorage
-// cache). Distances here are straight-line (haversine); Phase 2 swaps in real
-// driving routes + times from OpenRouteService.
+// cache). Journeys are real driving routes + times from OpenRouteService
+// (fetched via /api/chain/routes, cached in PostcodeRoute). The straight-line
+// haversine distance is only a live fallback, shown labelled "straight-line"
+// when a leg has no road route yet (key/geocode/ORS miss, or during the ~4s
+// build-map reveal before the real route arrives); it is never persisted.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
