@@ -228,6 +228,16 @@ body {
   .agent-textarea { font-size: var(--agent-text-body); }
 }
 
+/* ─── Weight recalibration ────────────────────────────────────────────────── */
+/* The canonical ramp (design/tokens.ts) caps at 600 (semibold); 700/800/900 are
+   not in it and read heavy/"cheap". Walk the Tailwind heavy utilities down to the
+   600 ceiling, app-wide, in one place. Unlayered so it beats @layer utilities (no
+   !important needed), same trick as the input font-size above. Inline fontWeight:
+   700/800 in components still override this and are brought down per surface. */
+.font-black,
+.font-extrabold,
+.font-bold { font-weight: 600; }
+
 /* ─── Glass component classes ─────────────────────────────────────────────── */
 
 @layer components {
