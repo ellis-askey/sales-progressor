@@ -583,9 +583,11 @@ export default function FutureGlassPage() {
               </div>
             </div>
 
-            {/* 22 — Inset surface: the recessed, sunken variant. */}
+            {/* 22 — Inset surface: a recessed well nested inside a standard card. */}
             <div className="flex flex-col">
-              <div className="fg-surface-inset rounded-[22px]" style={{ minHeight: 240 }} />
+              <div className="fg-surface rounded-[22px]" style={{ minHeight: 240, padding: 18, display: "flex" }}>
+                <div className="fg-surface-inset" style={{ flex: 1, borderRadius: 14 }} />
+              </div>
               <div className="px-1 pt-3.5">
                 <div className="flex items-baseline gap-2">
                   <span className="text-[11px] font-semibold tabular-nums" style={MUTED}>22</span>
@@ -593,8 +595,8 @@ export default function FutureGlassPage() {
                   <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--fg-accent)]">inset</span>
                 </div>
                 <p className="mt-0.5 text-[13px] leading-snug" style={SECONDARY}>
-                  The same surface recessed into the page: a sunken well with an inner shadow and no outward lift. For nested or
-                  input areas.
+                  The inset surface recessed inside a standard card: a sunken well with an inner shadow, the way it's used for
+                  nested content or input areas.
                 </p>
               </div>
             </div>
