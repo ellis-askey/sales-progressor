@@ -308,7 +308,7 @@ export function ReviewsDueCard({ items: initialItems, defaultCollapsed = false }
                           <Link
                             href={`/agent/transactions/${item.transactionId}`}
                             className="hub-addr"
-                            style={{ fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)", minWidth: 0 }}
+                            style={{ fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)", minWidth: 0 }}
                           >
                             {addr ? (<>
                               <span className="hub-addr-full">{headline}</span>

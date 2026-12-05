@@ -169,7 +169,7 @@ export function HubListCard({
                       <span className="hub-label-m" style={{ color: t.color }}>{row.pillLabel}</span>
                     )}
                     <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                      <Link href={row.href} unstable_dynamicOnHover className="hub-addr" style={{ fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)", minWidth: 0 }}>
+                      <Link href={row.href} unstable_dynamicOnHover className="hub-addr" style={{ fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)", minWidth: 0 }}>
                         <span className="hub-addr-full">{row.address}</span>
                         {(() => { const a = splitAddress(row.address); return (<>
                           <span className="hub-addr-line">{a.line}</span>

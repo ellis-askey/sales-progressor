@@ -109,7 +109,7 @@ export function StalledEnquiriesCard({ rows, signedPhotos, defaultCollapsed = fa
                 }
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                  <Link href={href} className="hub-addr" data-sensitive="true" style={{ fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)", minWidth: 0 }}>
+                  <Link href={href} className="hub-addr" data-sensitive="true" style={{ fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)", minWidth: 0 }}>
                     <span className="hub-addr-full">{row.address}</span>
                     <span className="hub-addr-line">{addr.line}</span>
                     {addr.location && <span className="hub-addr-loc">{addr.location}</span>}

@@ -106,7 +106,7 @@ export function ExchangeOverdueCard({ items: initialItems, defaultCollapsed = fa
                 <Link
                   href={`/agent/transactions/${item.transaction.id}`}
                   className="hub-addr"
-                  style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)", minWidth: 0 }}
+                  style={{ display: "block", fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)", minWidth: 0 }}
                 >
                   {/* Desktop: full address on one line. Mobile (≤450px): first
                       line + town/postcode stacked (CSS toggles the spans). */}

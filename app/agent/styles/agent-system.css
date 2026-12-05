@@ -5432,7 +5432,7 @@ body[data-demo-file] [data-onboarding-checklist] {
 }
 .attn-addr-link {
   min-width: 0; max-width: 100%; text-decoration: none;
-  font-size: 13px; font-weight: 600; color: var(--agent-text-primary);
+  font-size: 13px; font-weight: 500; color: var(--agent-text-primary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .attn-addr-street, .attn-addr-loc { display: none; }
