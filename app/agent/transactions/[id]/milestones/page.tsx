@@ -12,6 +12,7 @@ import { StepsPanel } from "@/components/transaction/StepsPanel";
 import { ActivityPanel } from "@/components/transaction/ActivityPanel";
 import { buildPartyNameContext } from "@/lib/milestones/step-name";
 import { TabEnter } from "@/components/transaction/TabEnter";
+import { ScrollFade } from "@/components/ui/ScrollFade";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 
 export const unstable_dynamicStaleTime = 300;
@@ -62,7 +63,10 @@ export default async function StepsTabPage({ params }: { params: Promise<{ id: s
           {/* pt-3 / px-2 give the filter bar's soft glass shadow room inside the
               scroll box — overflow-y-auto would otherwise clip it at the top and
               sides. */}
-          <div className="min-[1100px]:sticky min-[1100px]:top-4 min-[1100px]:max-h-[calc(100vh-7rem)] min-[1100px]:overflow-y-auto min-[1100px]:pt-3 min-[1100px]:px-2">
+          {/* Soft top/bottom fade on the desktop activity scroll column so the
+              feed dissolves into the page instead of a hard cut (critique #292).
+              The fade only shows at >=1100px where this is a scroll box. */}
+          <ScrollFade className="min-[1100px]:sticky min-[1100px]:top-4 min-[1100px]:max-h-[calc(100vh-7rem)] min-[1100px]:overflow-y-auto min-[1100px]:pt-3 min-[1100px]:px-2">
             <ActivityPanel
               transactionId={transaction.id}
               agencyId={session.user.agencyId}
@@ -77,7 +81,7 @@ export default async function StepsTabPage({ params }: { params: Promise<{ id: s
               vendorSolicitor={transaction.vendorSolicitorContact ?? null}
               purchaserSolicitor={transaction.purchaserSolicitorContact ?? null}
             />
-          </div>
+          </ScrollFade>
         </div>
       </div>
     </TabEnter>
