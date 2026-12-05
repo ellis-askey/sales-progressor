@@ -8,8 +8,7 @@
 // the real settings page, or a representative sample on /dev. The email HTML is
 // rendered in an iframe so its own table/inline styles can't leak into the app.
 
-import { Modal, ModalHeader, ModalBody } from "@/components/ui/Modal";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 export function WeeklyBriefPreviewModal({
   open,
@@ -29,11 +28,12 @@ export function WeeklyBriefPreviewModal({
   empty?: boolean;
 }) {
   return (
-    <Modal open={open} onClose={onClose} ariaLabel="Weekly brief preview" size="xl" closeTone="onDark">
-      <ModalHeader style={SHEET_BAND_STYLE}>
-        <SheetBandHeader kicker="What we email you · every Monday" title={subject?.trim() || "Your week in sales"} />
-      </ModalHeader>
-      <ModalBody>
+    <GlassDrawer
+      open={open}
+      onClose={onClose}
+      mode="modal"
+      title={subject?.trim() || "Your week in sales"}
+    >
         {loading ? (
           <div style={{ padding: "48px 0", textAlign: "center", fontSize: 13.5, color: "var(--agent-text-muted)" }}>
             Building your preview…
@@ -63,7 +63,6 @@ export function WeeklyBriefPreviewModal({
             We couldn&apos;t build the preview just now. Try again in a moment.
           </div>
         )}
-      </ModalBody>
-    </Modal>
+    </GlassDrawer>
   );
 }

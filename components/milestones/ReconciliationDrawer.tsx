@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { X, CalendarBlank } from "@phosphor-icons/react";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { useOverlayChrome } from "@/lib/agent/use-overlay-chrome";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 export type ReconciliationItem = {
   id: string;
@@ -167,9 +167,7 @@ export function ReconciliationDrawer({
   onCancel,
   saving = false,
 }: ReconciliationDrawerProps) {
-  const { theme, isNight } = usePortalTheme();
   const [closing, setClosing] = useState(false);
-  const bodyFade = useVerticalEdgeFade(); // soft edge on the drawer/modal body (#292)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (closeTimer.current) clearTimeout(closeTimer.current); }, []);
   function doClose() {
@@ -212,61 +210,25 @@ export function ReconciliationDrawer({
     { label: "Vendor", items: outstanding.filter((m) => m.side === "vendor") },
   ].filter((g) => g.items.length > 0);
 
-  return createPortal(
-    <div
-      data-theme={theme} data-night={isNight ? "" : undefined}
-      style={{ position: "fixed", inset: 0, zIndex: 1500, display: "flex", justifyContent: asModal ? "center" : "flex-end", alignItems: asModal ? "center" : "stretch", padding: asModal ? 20 : 0 }} /* escalated layer — clears the agent topbar (200), critique #292 */
-    >
-      {/* Backdrop — does not dismiss on click; the agent has entered data */}
-      <div className={`fixed inset-0 agent-backdrop-overlay${closing ? " agent-backdrop-closing" : ""}`} onClick={doClose} />
-
-      {/* Panel — a centred modal when there's nothing to reconcile, otherwise
-          the right-hand drawer (460 on desktop/tablet, full width on mobile). */}
-      <div
-        style={asModal ? {
-          position: "relative", zIndex: 1,
-          width: 460, maxWidth: "calc(100vw - 40px)", maxHeight: "calc(100vh - 40px)",
-          background: "var(--agent-surface-elevated)",
-          border: "0.5px solid rgba(0,0,0,0.08)",
-          borderRadius: 16,
-          boxShadow: "0 24px 60px rgba(0,0,0,0.22)",
-          animation: closing
-            ? "agent-search-out 180ms ease-in both"
-            : "agent-modal-in 240ms cubic-bezier(0.25,0,0,1) both",
-          display: "flex", flexDirection: "column", overflow: "hidden",
-        } : {
-          position: "relative", zIndex: 1, height: "100%", width: 460, maxWidth: "100vw",
-          background: "var(--agent-surface-elevated)",
-          borderLeft: "0.5px solid rgba(0,0,0,0.08)",
-          boxShadow: "-4px 0 24px rgba(0,0,0,0.10)",
-          animation: closing
-            ? "agent-drawer-out 200ms cubic-bezier(0.25,0,0,1) forwards"
-            : "agent-drawer-in 240ms cubic-bezier(0.25,0,0,1) both",
-          display: "flex", flexDirection: "column", overflow: "hidden",
-        }}
-      >
-        {/* Header — no eyebrow */}
-        <div style={{ ...SHEET_BAND_STYLE, display: "flex", alignItems: "center", flexShrink: 0, gap: 12 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <SheetBandHeader
-              title={title}
-              subtitle={isExchangeFlow ? "Record the exchange and update any outstanding milestones." : "Confirm the date this sale completed."}
-            />
-          </div>
-          <button
-            onClick={doClose}
-            aria-label="Close"
-            className="agent-icon-btn agent-icon-btn-sm"
-            style={{ color: "rgba(255,255,255,0.85)", background: "transparent" }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.18)")}
-            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-          >
-            <X size={14} weight="bold" />
+  return (
+    <GlassDrawer
+      open={!closing}
+      mode={asModal ? "modal" : "side"}
+      dismissOnBackdrop={false}
+      title={title}
+      subtitle={isExchangeFlow ? "Record the exchange and update any outstanding milestones." : "Confirm the date this sale completed."}
+      onClose={doClose}
+      footer={
+        <>
+          <button type="button" onClick={doClose} disabled={saving} className="agent-btn agent-btn-neutral" style={{ width: 96, borderRadius: 12, fontSize: 14, ...(saving ? { opacity: 0.5, cursor: "default" } : {}) }}>
+            Cancel
           </button>
-        </div>
-
-        {/* Body — scrollable */}
-        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ ...(asModal ? {} : { flex: 1 }), overflowY: "auto", padding: "22px 24px 24px", maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
+          <button onClick={handleConfirm} disabled={saving} aria-busy={saving || undefined} className="agent-btn-color-primary" style={{ flex: 1, padding: "10px 16px", borderRadius: 12, fontWeight: 600, fontSize: 14, border: "none", cursor: saving ? "default" : "pointer", ...(saving ? { opacity: 0.85 } : {}) }}>
+            {saving ? "Confirming…" : title}
+          </button>
+        </>
+      }
+    >
 
           {/* Dates — 2-up on desktop/tablet, stacks on mobile */}
           <div
@@ -341,30 +303,6 @@ export function ReconciliationDrawer({
               ))}
             </>
           )}
-        </div>
-
-        {/* Footer — paired drawer pattern */}
-        <div style={{ padding: "12px 24px 20px", borderTop: "0.5px solid var(--agent-border-subtle)", display: "flex", gap: 12, flexShrink: 0 }}>
-          <button
-            type="button"
-            onClick={doClose}
-            disabled={saving}
-            className="agent-btn agent-btn-neutral"
-            style={{ width: 96, borderRadius: 12, fontSize: 14, ...(saving ? { opacity: 0.5, cursor: "default" } : {}) }}
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleConfirm}
-            disabled={saving}
-            aria-busy={saving || undefined}
-            className="agent-btn-color-primary"
-            style={{ flex: 1, padding: "10px 16px", borderRadius: 12, fontWeight: 600, fontSize: 14, border: "none", cursor: saving ? "default" : "pointer", ...(saving ? { opacity: 0.85 } : {}) }}
-          >
-            {saving ? "Confirming…" : title}
-          </button>
-        </div>
-      </div>
 
       <style>{`
         .recon-datefield {
@@ -413,7 +351,6 @@ export function ReconciliationDrawer({
         @keyframes recon-chip-in { from { opacity: 0; transform: translateY(2px) scale(0.94); } to { opacity: 1; transform: none; } }
         @media (prefers-reduced-motion: reduce) { .recon-date-chip { animation: none; } }
       `}</style>
-    </div>,
-    document.body
+    </GlassDrawer>
   );
 }
