@@ -1,0 +1,129 @@
+/* comp.css — Spacing, Composition & Visual Rhythm lab. Scoped under .cxlab.
+   Typography is held CONSTANT (the refined E+B foundation from the type review)
+   so the five directions differ in COMPOSITION — spacing, grouping, alignment,
+   boundaries — not font. Semantic spacing tokens make the relationships explicit
+   and are driven by a density control. Production is untouched. */
+
+.cxlab {
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-feature-settings: "ss01" 1, "tnum" 1;
+  color: var(--cx-fg);
+
+  /* refined typography — proposed values from the review (E + B restraint) */
+  --cx-sz-display: 40px;   --cx-w-display: 550;
+  --cx-sz-page: 30px;      --cx-w-page: 600;
+  --cx-sz-section: 20px;   --cx-w-section: 550;
+  --cx-sz-sub: 18px;       --cx-w-sub: 550;
+  --cx-sz-card: 16px;      --cx-w-card: 550;
+  --cx-sz-panel: 15px;     --cx-w-panel: 500;
+  --cx-sz-body: 15px;      --cx-w-body: 430;
+  --cx-sz-secondary: 14px; --cx-w-secondary: 400;
+  --cx-sz-meta: 12px;      --cx-w-meta: 400;
+  --cx-sz-num: 36px;       --cx-w-num: 520;    /* lighter numerals */
+  --cx-sz-num-sm: 17px;    --cx-w-num-sm: 500;
+  --cx-track-display: -0.021em;
+  --cx-track-title: -0.012em;
+  --cx-track-body: -0.004em;
+  --cx-lh-tight: 1.1; --cx-lh-title: 1.2; --cx-lh-body: 1.5;
+
+  /* colour — refined E, improved secondary contrast */
+  --cx-fg: #191c1f;
+  --cx-fg2: #525961;
+  --cx-fg3: #8a9099;
+  --cx-accent: var(--fg-accent, #ff6b4a);
+  --cx-ok: #12855a;
+  --cx-warn: #b2792a;
+
+  /* surfaces (constant across directions) */
+  --cx-surface: #ffffff;
+  --cx-surface-2: #f6f7f9;
+  --cx-sunken: rgba(17,20,24,0.03);
+  --cx-border: rgba(17,20,24,0.08);
+  --cx-hair: rgba(17,20,24,0.06);
+  --cx-canvas: #eceef1;
+
+  /* ── semantic spacing system (balanced density = ×1) ──────────────────── */
+  --sp: 1;                         /* density multiplier */
+  --sp-text: calc(3px * var(--sp));      /* heading → its own supporting line */
+  --sp-tight: calc(6px * var(--sp));     /* closely-related items */
+  --sp-related: calc(11px * var(--sp));  /* related info within a group */
+  --sp-group: calc(22px * var(--sp));    /* between distinct groups */
+  --sp-section: calc(36px * var(--sp));  /* between sections */
+  --sp-card: calc(22px * var(--sp));     /* card interior padding */
+  --sp-row: calc(13px * var(--sp));      /* list-row vertical padding */
+  --sp-gutter: calc(28px * var(--sp));   /* page gutters */
+}
+.cxlab[data-theme="dark"] {
+  --cx-fg: #f1f3f5;
+  --cx-fg2: #aab0b8;
+  --cx-fg3: #787e86;
+  --cx-ok: #34d399;
+  --cx-warn: #e0a85a;
+  --cx-surface: #1f1f21;
+  --cx-surface-2: #19191b;
+  --cx-sunken: rgba(255,255,255,0.04);
+  --cx-border: rgba(255,255,255,0.09);
+  --cx-hair: rgba(255,255,255,0.06);
+  --cx-canvas: #0c0c0e;
+}
+
+/* density presets via data-density */
+.cxlab[data-density="compact"]     { --sp: 0.72; }
+.cxlab[data-density="comfortable"] { --sp: 1.28; }
+
+/* ── type roles (constant foundation) ─────────────────────────────────────── */
+.cx-display   { font-size: var(--cx-sz-display); font-weight: var(--cx-w-display); line-height: var(--cx-lh-tight); letter-spacing: var(--cx-track-display); color: var(--cx-fg); }
+.cx-page      { font-size: var(--cx-sz-page); font-weight: var(--cx-w-page); line-height: var(--cx-lh-tight); letter-spacing: var(--cx-track-title); color: var(--cx-fg); }
+.cx-section   { font-size: var(--cx-sz-section); font-weight: var(--cx-w-section); line-height: var(--cx-lh-title); letter-spacing: var(--cx-track-title); color: var(--cx-fg); }
+.cx-sub       { font-size: var(--cx-sz-sub); font-weight: var(--cx-w-sub); line-height: var(--cx-lh-title); letter-spacing: var(--cx-track-title); color: var(--cx-fg); }
+.cx-card      { font-size: var(--cx-sz-card); font-weight: var(--cx-w-card); line-height: var(--cx-lh-title); letter-spacing: var(--cx-track-title); color: var(--cx-fg); }
+.cx-panel     { font-size: var(--cx-sz-panel); font-weight: var(--cx-w-panel); line-height: var(--cx-lh-title); letter-spacing: var(--cx-track-body); color: var(--cx-fg); }
+.cx-body      { font-size: var(--cx-sz-body); font-weight: var(--cx-w-body); line-height: var(--cx-lh-body); letter-spacing: var(--cx-track-body); color: var(--cx-fg); }
+.cx-secondary { font-size: var(--cx-sz-secondary); font-weight: var(--cx-w-secondary); line-height: var(--cx-lh-body); letter-spacing: var(--cx-track-body); color: var(--cx-fg2); }
+.cx-meta      { font-size: var(--cx-sz-meta); font-weight: var(--cx-w-meta); line-height: 1.4; letter-spacing: var(--cx-track-body); color: var(--cx-fg3); }
+.cx-num       { font-size: var(--cx-sz-num); font-weight: var(--cx-w-num); line-height: 1; letter-spacing: var(--cx-track-title); font-variant-numeric: tabular-nums; color: var(--cx-fg); }
+.cx-num-sm    { font-size: var(--cx-sz-num-sm); font-weight: var(--cx-w-num-sm); line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--cx-fg); }
+.cx-tnum      { font-variant-numeric: tabular-nums; }
+.cx-strong    { font-weight: var(--cx-w-card); color: var(--cx-fg); }
+.cx-link      { color: var(--cx-accent); font-weight: 500; text-decoration: none; cursor: pointer; }
+.cx-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* functional status (a genuine indicator, not decoration) */
+.cx-status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--cx-sz-meta); font-weight: 500; color: var(--cx-fg2); }
+.cx-dot { width: 7px; height: 7px; border-radius: 999px; flex: none; }
+
+/* surfaces */
+.cx-surface { background: var(--cx-surface); border: 1px solid var(--cx-border); border-radius: 16px; }
+.cx-surface-soft { background: var(--cx-surface); border: 1px solid var(--cx-hair); border-radius: 16px; box-shadow: 0 1px 2px rgba(0,0,0,0.04), 0 10px 26px rgba(17,20,24,0.05); }
+.cxlab[data-theme="dark"] .cx-surface-soft { box-shadow: 0 1px 2px rgba(0,0,0,0.5), 0 14px 32px rgba(0,0,0,0.4); }
+.cx-hair { border-top: 1px solid var(--cx-hair); }
+.cx-canvas { background: var(--cx-canvas); border-radius: 18px; }
+.cx-sunken { background: var(--cx-sunken); border-radius: 10px; }
+
+/* buttons (representative, not production) */
+.cx-btn { height: 34px; padding: 0 16px; border-radius: 10px; border: 0; cursor: pointer; font-size: 13px; font-weight: 550; letter-spacing: -0.003em; background: var(--cx-accent); color: #fff; }
+.cx-btn:hover { filter: brightness(1.05); }
+.cx-btn-quiet { height: 34px; padding: 0 12px; border-radius: 10px; border: 0; background: transparent; color: var(--cx-fg2); font-size: 13px; font-weight: 500; cursor: pointer; }
+.cx-btn-quiet:hover { color: var(--cx-fg); background: var(--cx-sunken); }
+.cx-btn-bordered { border: 1px solid var(--cx-border); background: transparent; color: var(--cx-fg); }
+
+/* ── lab chrome (controls use app tokens, outside the composition system) ─── */
+.cx-rolelabel { font-family: var(--font-geist-mono), monospace; font-size: 10.5px; color: var(--cx-accent); letter-spacing: 0.02em; }
+.cx-controls { display: flex; flex-direction: column; gap: 10px; }
+.cx-ctl-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cx-cap { font-family: var(--font-geist-mono), monospace; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--agent-text-muted, #999); margin-right: 4px; }
+.cx-ctl { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--agent-border-default, rgba(0,0,0,0.12)); background: var(--agent-surface-elevated, #fff); color: var(--agent-text-secondary, #555); font-size: 12px; font-weight: 600; cursor: pointer; }
+.cx-ctl:hover { color: var(--agent-text-primary, #111); border-color: var(--fg-accent); }
+.cx-ctl.on { background: var(--fg-accent); color: #fff; border-color: transparent; }
+.cx-seg { height: 28px; padding: 0 11px; border-radius: 999px; border: 0; background: transparent; color: var(--agent-text-secondary, #555); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.cx-seg.on { background: var(--agent-surface-elevated, #fff); color: var(--agent-text-primary, #111); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+.cx-group { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--agent-surface-subtle, rgba(0,0,0,0.05)); flex-wrap: wrap; }
+
+/* separator visibility control — hide hairlines to test "whitespace alone" */
+.cxlab[data-sep="off"] .cx-hair { border-top-color: transparent; }
+
+/* spacing-system visual demo */
+.cx-sp-swatch { background: color-mix(in srgb, var(--cx-accent) 22%, transparent); border-radius: 3px; height: 10px; }
+
+/* fullscreen */
+.cx-fs { position: fixed; inset: 0; z-index: 200; overflow: auto; }
