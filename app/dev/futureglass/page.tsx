@@ -159,6 +159,14 @@ export default function FutureGlassPage() {
   // Sweep demo
   const [turned, setTurned] = useState(0);
 
+  // The WebGL controls (slider/switch/checkbox) take a real hex, not a CSS var,
+  // so resolve --fg-accent (set by the layout from your brand colour) on mount.
+  const [accentHex, setAccentHex] = useState("#FF6B4A");
+  useEffect(() => {
+    const v = getComputedStyle(document.documentElement).getPropertyValue("--fg-accent").trim();
+    if (v) setAccentHex(v);
+  }, []);
+
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   return (
@@ -174,7 +182,7 @@ export default function FutureGlassPage() {
       <main
         data-theme={theme}
         {...(theme === "dark" ? { "data-night": "" } : {})}
-        className="relative min-h-screen"
+        className="fg-root relative min-h-screen"
         style={{ color: "var(--agent-text-primary)" }}
       >
         {/* Our real app background — iridescent in light, deep in dark — so the glass has
@@ -184,7 +192,7 @@ export default function FutureGlassPage() {
         <div className="relative mx-auto max-w-[1200px] px-6 py-16">
           <header className="mb-12 flex items-start justify-between gap-6">
             <div>
-              <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-[#3291FF]">/dev · futureglass</p>
+              <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-[var(--fg-accent)]">/dev · futureglass</p>
               <h1 className="mt-2 text-4xl font-bold tracking-tight">Liquid Glass</h1>
               <p className="mt-3 max-w-2xl text-[15px] leading-relaxed" style={SECONDARY}>
                 Every component from liquidglass.onemorethink.dev, vendored verbatim and mounted live. One WebGL2 engine draws
@@ -207,7 +215,7 @@ export default function FutureGlassPage() {
             {/* 01 — Button */}
             <Tile n={1} name="Button" verb="press" blurb="Swells under the pointer, bends the page behind it.">
               <div className="flex flex-col items-center gap-4">
-                <GlassButton material="tinted" className="bg-[#0071e3] text-white" icon={<Arrow />}>
+                <GlassButton material="tinted" className="bg-[var(--fg-accent)] text-white" icon={<Arrow />}>
                   Deploy to production
                 </GlassButton>
                 <GlassButton icon={<Arrow />}>Get started</GlassButton>
@@ -218,7 +226,7 @@ export default function FutureGlassPage() {
             <Tile n={2} name="Action Button" verb="merge" blurb="The arrow is a droplet: press it and it melts in for good.">
               <GlassActionButton
                 material="tinted"
-                className="bg-neutral-900 text-white"
+                className="bg-[var(--fg-accent)] text-white"
                 pendingLabel="Deploying"
                 successLabel="Deployed"
                 resetAfter={1600}
@@ -256,7 +264,7 @@ export default function FutureGlassPage() {
                   <div className="text-lg font-semibold">Aralık</div>
                   <p className="mt-1 text-[13px] leading-snug text-white/85">Sliders, switches and checkboxes, now in liquid glass.</p>
                 </div>
-                <GlassBadge className="absolute -right-2 -top-2 bg-[#0071e3] text-white">New</GlassBadge>
+                <GlassBadge className="absolute -right-2 -top-2 bg-[var(--fg-accent)] text-white">New</GlassBadge>
               </div>
             </Tile>
 
@@ -273,6 +281,7 @@ export default function FutureGlassPage() {
                   Snooze
                 </GlassButton>
                 <GlassSlideToConfirm
+                  fillClassName="bg-[var(--fg-accent)] text-white"
                   pendingLabel="Stopping"
                   successLabel="Stopped"
                   resetAfter={1800}
@@ -302,20 +311,20 @@ export default function FutureGlassPage() {
             {/* 07 — Slider */}
             <Tile n={7} name="Slider" verb="slide" blurb="The thumb opens into a wide lens that bends and stretches the track.">
               <div className="w-full max-w-[260px]">
-                <RangeSlider value={brightness} onChange={setBrightness} label="Brightness" showValue min={0} max={100} />
+                <RangeSlider value={brightness} onChange={setBrightness} label="Brightness" showValue min={0} max={100} color={accentHex} />
               </div>
             </Tile>
 
             {/* 08 — Switch */}
             <Tile n={8} name="Switch" verb="flip" blurb="The knob swells into clear glass as it crosses, then settles white.">
-              <Switch checked={notifications} onChange={setNotifications} label="Notifications" description="Banners and sounds" />
+              <Switch checked={notifications} onChange={setNotifications} label="Notifications" description="Banners and sounds" color={accentHex} />
             </Tile>
 
             {/* 09 — Checkbox */}
             <Tile n={9} name="Checkbox" verb="tick" blurb="The mark draws itself beneath a clear cap that swells when pressed.">
               <div className="flex flex-col gap-4">
-                <Checkbox checked={remember} onChange={setRemember} label="Remember this device" />
-                <Checkbox checked={circle} onChange={setCircle} shape="circle" label="Subscribe to updates" />
+                <Checkbox checked={remember} onChange={setRemember} label="Remember this device" color={accentHex} />
+                <Checkbox checked={circle} onChange={setCircle} shape="circle" label="Subscribe to updates" color={accentHex} />
               </div>
             </Tile>
 
@@ -520,7 +529,7 @@ export default function FutureGlassPage() {
               <div className="flex flex-col items-center gap-3">
                 <GlassButton
                   material="tinted"
-                  className="bg-neutral-900 text-white"
+                  className="bg-[var(--fg-accent)] text-white"
                   icon={<Arrow />}
                   onClick={(e) =>
                     sweepPage({
@@ -543,7 +552,7 @@ export default function FutureGlassPage() {
                 <div className="flex items-baseline gap-2">
                   <span className="text-[11px] font-semibold tabular-nums" style={MUTED}>20</span>
                   <h3 className="text-[15px] font-semibold" style={{ color: "var(--agent-text-primary)" }}>Container</h3>
-                  <span className="text-[11px] font-medium uppercase tracking-wide text-[#3291FF]">frame</span>
+                  <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--fg-accent)]">frame</span>
                 </div>
                 <p className="mt-0.5 text-[13px] leading-snug" style={SECONDARY}>
                   The surface every tile here sits in: a standalone component (Tile.tsx) skinned with our --agent tokens, so it

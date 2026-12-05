@@ -34,7 +34,7 @@ export function Tile({ n, name, verb, blurb, children, className = "" }: TilePro
           <h3 className="text-[15px] font-semibold" style={{ color: "var(--agent-text-primary)" }}>
             {name}
           </h3>
-          <span className="text-[11px] font-medium uppercase tracking-wide text-[#3291FF]">{verb}</span>
+          <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--fg-accent)]">{verb}</span>
         </div>
         <p className="mt-0.5 text-[13px] leading-snug" style={{ color: "var(--agent-text-secondary)" }}>
           {blurb}

@@ -23,3 +23,11 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+
+/* Link the kit's hardcoded #3291FF focus ring/outline to the brand accent,
+   without editing the vendored files (they stay verbatim) — a cascade override
+   scoped to this page. Wins over Tailwind's non-important ring/outline utility. */
+.fg-root *:focus-visible {
+  outline-color: var(--fg-accent) !important;
+  --tw-ring-color: var(--fg-accent) !important;
+}
