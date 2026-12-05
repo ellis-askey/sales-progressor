@@ -191,3 +191,34 @@ with nothing written. No schema/RLS change, no external comms, no production cha
 **The chain arc (C1+C2+C3) is complete on staging.** Outstanding: the neighbour-chase EMAIL send stays
 excluded (needs the send_email interception treatment); §15 (inbound correspondence as evidence) is the
 recorded future investigation.
+
+## 10. Refinement backlog (founder-observed in native testing, 2026-11-29 — final pass, NOT yet built)
+
+C1-C3 passed native acceptance (pipeline-wide assessment, NL updates, reversing confirmations, solicitor
+updates, chase tracking). Record for a refinement pass:
+
+- **R1 — "never chased" vs "never contacted".** `lastChased: "never chased"` (from `lastAgentChasedAt`
+  null) is being read as "never contacted". These are different: a node can have chase-log entries /
+  check-ins (contacted) with no `mark_chain_chased` stamp. Reword the freshness output so "never chased"
+  can't be mistaken for "never contacted" (surface lastUpdate/lastChecked alongside, and label the chase
+  stamp explicitly).
+- **R2 — two different progress measures.** Clarify in the read output the difference between a connected
+  file's `progressPercent` (milestone-weighted progression of the actual transaction) and the private
+  nine-step check-in progression (`ChainNodeStepMark`, what WE have confirmed hearing). Label each so the
+  assistant never conflates them.
+- **R3 — transaction holds vs chain holds.** Distinguish `TransactionHoldPeriod` (a file's own hold,
+  surfaced by get_chain_status/overview) from a chain-level hold (`PropertyChain.holdStatus` /
+  `ChainHoldStatus`). Name them distinctly wherever surfaced.
+- **R4 — read-but-not-write break-chain intel (INVESTIGATE).** Claude could READ a neighbour's break-chain
+  intel but reported it could only WRITE on our own sale. Expected: `canViewNodeIntel` (read) is broader
+  than `canEditNodeIntel` (write, strict own-side) — so a viewer may see intel on a node (e.g. an
+  own-created stub, or own side) that `save_chain_intel` then refuses. Confirm this is exactly the native
+  gate (no over-exposure on read), and make the tools state the view/edit asymmetry so it isn't surprising.
+  Verify a CLAIMED neighbour (another agency's file) never exposes break-chain intel on read.
+- **R5 — freshness/attention flags after an update.** Verify that after `log_chain_update` /
+  `set_chain_progress`, the freshness + needs-attention flags recompute correctly on the next read (the
+  entry refreshes lastUpdate; `save_chain_intel` refreshes lastChecked; a chase refreshes lastChased) — and
+  that a just-updated node drops out of "needs attention".
+- **R6 — recorded vs actual progress.** Keep reinforcing throughout that confirmed steps are what the
+  agency has RECORDED hearing, not independently verified fact; unconfirmed/missing is "not recorded", not
+  "not done". (Already in the copy; make sure the refinements above don't weaken it.)

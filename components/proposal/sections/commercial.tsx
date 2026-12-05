@@ -1,233 +1,202 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Section } from "./_shell";
-import { SectionHead, Slider, PresetRow, Readout, Drawer, Stepper, Donut, Legend, Note, ResetButton, PButton, cx, gbp, num } from "../ui";
-import {
-  agencyRevenue,
-  mixedPortfolio,
-  gbpCompact,
-  boardwalkMonthlyCost,
-  type PortfolioGroup,
-} from "@/lib/proposal/model";
+import { Chapter } from "./_section";
+import { Eyebrow, Slider, PresetRow, Disclosure, Readout, Donut, Legend, Drawer, Note, ResetButton, PButton, Reveal, CountUp, gbp, num } from "../ui";
+import { agencyRevenue, boardwalkEconomics, fallThrough, combinedModel, gbpCompact, pct, BOARDWALK_AVG_FEE, BOARDWALK_REVENUE_TARGET } from "@/lib/proposal/model";
 import { useBeacon } from "../analytics-client";
 
+const INDIVIDUAL: [number, number, number][] = [[5, 250, 3000], [10, 500, 6000], [15, 750, 9000], [30, 1500, 18000], [60, 3000, 36000], [80, 4000, 48000]];
+const SCALE: [number, number, number, number][] = [[20, 100, 5000, 60000], [50, 500, 25000, 300000], [100, 1000, 50000, 600000], [250, 2500, 125000, 1500000], [500, 5000, 250000, 3000000]];
+const COMBINED: [string, string, number][] = [
+  ["Agency exchanges", "100 agencies × 10/mo at £50", 600000],
+  ["Boardwalk", "80/mo on tiered pricing", 44400],
+  ["Progressor network", "10 progression businesses", 23880],
+  ["Operational software", "30% of 100 agencies on the £49 bundle", 17640],
+];
+const STREAM_COLORS = ["#ff6b4a", "#ff9470", "#3d4b58", "#ffc0a6"];
 const AGENCY_PRESETS = [20, 50, 100, 250, 500, 1000];
-const EXCHANGE_PRESETS = [5, 10, 15, 30, 60, 80];
+const EXCH_PRESETS = [5, 10, 15, 30, 60, 80];
 
-const SCENARIOS = [
-  { id: "small", label: "Smaller established", agencies: 20, exch: 10 },
-  { id: "regional", label: "Regional adoption", agencies: 50, exch: 10 },
-  { id: "national", label: "National growth", agencies: 250, exch: 10 },
-  { id: "large", label: "Larger-scale", agencies: 1000, exch: 10 },
-];
-
-const PORTFOLIO_COLORS = ["#ff6b4a", "#ff9470", "#ffc0a6", "#3d4b58", "#6c7884"];
-
-const DEFAULT_GROUPS: (PortfolioGroup & { desc: string })[] = [
-  { id: "smaller", label: "Smaller agencies", desc: "5 / month", count: 10, avgExchanges: 5 },
-  { id: "established", label: "Established branches", desc: "10 / month", count: 6, avgExchanges: 10 },
-  { id: "busy", label: "Busy branches", desc: "20 / month", count: 3, avgExchanges: 20 },
-  { id: "larger", label: "Larger agencies", desc: "40 / month", count: 1, avgExchanges: 40 },
-];
-
-export function CommercialSection() {
+export function Commercial() {
   const { track } = useBeacon();
   const [agencies, setAgencies] = useState(100);
   const [exch, setExch] = useState(10);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-
+  const [drawer, setDrawer] = useState(false);
   const r = useMemo(() => agencyRevenue({ agencies, exchangesPerAgency: exch }), [agencies, exch]);
 
-  const onOpen = () => track("calculator_open", { detail: "agency-revenue", sectionId: "commercial" });
+  // Boardwalk inline
+  const [bwExch, setBwExch] = useState(80);
+  const bw = useMemo(() => boardwalkEconomics({ exchanges: bwExch, avgFee: BOARDWALK_AVG_FEE, annualRevenueTarget: BOARDWALK_REVENUE_TARGET }), [bwExch]);
 
   return (
-    <Section id="commercial" alt wide>
-      <SectionHead
-        eyebrow="08 — Commercial model"
-        title={
-          <>
-            Revenue grows with successful exchanges<span className="prop-stop">.</span>
-          </>
-        }
-        lead="The standard agency charge is £50 per successful exchange. A relatively small number of customers can represent meaningful, recurring software revenue. Adjust the assumptions — nothing here is a forecast."
-      />
+    <Chapter id="commercial" frame="wide">
+      <header className="prop-head" style={{ maxWidth: "48rem" }}>
+        <Eyebrow num="11">The opportunity</Eyebrow>
+        <p className="prop-statement" style={{ marginTop: "1rem" }}>Revenue grows with successful exchanges.</p>
+        <p className="prop-lede prop-measure" style={{ marginTop: "1.3rem" }}>The commercial opportunity should be clear without touching a single calculator. Every figure here is reproduced from what we&rsquo;ve discussed.</p>
+      </header>
 
-      <div className="prop-comm" onPointerDown={onOpen}>
-        <div className="prop-card prop-card--pad-lg">
-          <div className="prop-between" style={{ marginBottom: "1.4rem" }}>
-            <h3 className="prop-h3">Agency revenue calculator</h3>
-            <ResetButton onClick={() => { setAgencies(100); setExch(10); }} />
-          </div>
-
-          <div className="prop-stack-lg">
-            <div>
-              <Slider label="Agency customers" value={agencies} min={5} max={1000} step={5} onChange={setAgencies} />
-              <div style={{ marginTop: "0.7rem" }}>
-                <PresetRow options={AGENCY_PRESETS} value={AGENCY_PRESETS.includes(agencies) ? agencies : -1} onChange={(v) => setAgencies(v as number)} format={(v) => num(v as number)} />
-              </div>
-            </div>
-            <div>
-              <Slider label="Average monthly exchanges per agency" value={exch} min={1} max={80} step={1} onChange={setExch} />
-              <div style={{ marginTop: "0.7rem" }}>
-                <PresetRow options={EXCHANGE_PRESETS} value={EXCHANGE_PRESETS.includes(exch) ? exch : -1} onChange={(v) => setExch(v as number)} />
-              </div>
-            </div>
-          </div>
-
-          <p className="prop-caption" style={{ marginTop: "1.5rem" }}>
-            {num(agencies)} agencies averaging {num(exch)} exchanges each is{" "}
-            <strong style={{ color: "var(--prop-ink)" }}>{num(r.totalMonthlyExchanges)}</strong> monthly exchanges.
-          </p>
-        </div>
-
-        <div className="prop-panel prop-comm-out">
-          <p className="prop-eyebrow" style={{ marginBottom: "1.2rem" }}>At these assumptions</p>
-          <div className="prop-stack-lg">
-            <div>
-              <div className="prop-stat-value" style={{ color: "var(--prop-coral-soft)" }}>{gbp(r.annualRevenue)}</div>
-              <div className="prop-stat-label" style={{ color: "var(--prop-navy-ink-2)" }}>Annualised software revenue</div>
-            </div>
-            <div className="prop-grid prop-grid-2" style={{ gap: "1rem" }}>
-              <div>
-                <div className="prop-h2" style={{ color: "var(--prop-navy-ink)" }}>{gbp(r.monthlyRevenue)}</div>
-                <div className="prop-stat-label" style={{ color: "var(--prop-navy-ink-2)" }}>Monthly revenue</div>
-              </div>
-              <div>
-                <div className="prop-h2" style={{ color: "var(--prop-navy-ink)" }}>{num(r.totalAnnualExchanges)}</div>
-                <div className="prop-stat-label" style={{ color: "var(--prop-navy-ink-2)" }}>Exchanges / year</div>
-              </div>
-            </div>
-          </div>
+      <div className="prop-split">
+        <div className="prop-split-aside"><Eyebrow>£50 per exchange</Eyebrow></div>
+        <div className="prop-flow" style={{ maxWidth: "38rem" }}>
+          <p className="prop-body">The standard agency charge is <strong>£50 per successful exchange</strong> — we charge when a sale exchanges, the point at which it becomes legally committed. (That is distinct from when the agency itself is paid, which can happen at a different time.) Charging on the outcome, rather than on seats or logins, keeps us aligned with what the agency actually cares about.</p>
+          <p className="prop-body">A relatively small number of customers adds up to meaningful revenue through straightforward volume.</p>
         </div>
       </div>
 
-      {/* Scenario comparison */}
-      <div style={{ marginTop: "2.5rem" }}>
-        <h3 className="prop-h3" style={{ marginBottom: "1rem" }}>Compare scenarios</h3>
-        <div className="prop-grid prop-grid-4">
-          {SCENARIOS.map((s) => {
-            const sr = agencyRevenue({ agencies: s.agencies, exchangesPerAgency: s.exch });
-            const activeS = agencies === s.agencies && exch === s.exch;
-            return (
-              <button
-                key={s.id}
-                type="button"
-                className={cx("prop-card", "prop-scenario")}
-                data-active={activeS}
-                onClick={() => { setAgencies(s.agencies); setExch(s.exch); }}
-              >
-                <div className="prop-caption" style={{ marginBottom: 8 }}>{s.label}</div>
-                <div className="prop-stat-value" style={{ fontSize: "clamp(1.4rem, 2.6vw, 1.9rem)" }}>{gbpCompact(sr.annualRevenue)}</div>
-                <div className="prop-stat-label">{num(s.agencies)} agencies · {s.exch}/mo</div>
-              </button>
-            );
-          })}
+      {/* Static tables */}
+      <div className="prop-two" style={{ marginTop: "clamp(2rem, 4vw, 3rem)", alignItems: "start", gap: "clamp(1.25rem,3vw,2.5rem)" }}>
+        <div>
+          <p className="prop-eyebrow" style={{ marginBottom: "0.9rem" }}>One agency, by volume</p>
+          <div className="prop-table-wrap"><table className="prop-table"><thead><tr><th>Exchanges / mo</th><th>Monthly</th><th>Annual</th></tr></thead><tbody>
+            {INDIVIDUAL.map(([e, mo, an]) => <tr key={e}><td>{e}</td><td>{gbp(mo)}</td><td>{gbp(an)}</td></tr>)}
+          </tbody></table></div>
+        </div>
+        <div>
+          <p className="prop-eyebrow" style={{ marginBottom: "0.9rem" }}>Across a customer base</p>
+          <div className="prop-table-wrap"><table className="prop-table"><thead><tr><th>Agencies</th><th>Exch / mo</th><th>Monthly</th><th>Annual</th></tr></thead><tbody>
+            {SCALE.map(([a, t, mo, an]) => <tr key={a} data-hi={a === 100}><td>{num(a)}</td><td>{num(t)}</td><td>{gbp(mo)}</td><td>{gbp(an)}</td></tr>)}
+          </tbody></table></div>
+          <p className="prop-caption" style={{ marginTop: "0.7rem" }}>One hundred agencies averaging ten exchanges a month is a thousand exchanges — £600,000 a year.</p>
         </div>
       </div>
 
-      <div style={{ marginTop: "2rem" }}>
-        <PButton variant="ghost" onClick={() => { setDrawerOpen(true); track("calculator_open", { detail: "mixed-portfolio", sectionId: "commercial" }); }}>
-          Build a mixed customer portfolio
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden>
-            <path d="M3 8h9m0 0L8.5 4.5M12 8l-3.5 3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </PButton>
+      {/* Inline agency calculator */}
+      <Reveal>
+        <div className="prop-comm" style={{ marginTop: "clamp(2.5rem, 5vw, 3.5rem)" }} onPointerDown={() => track("calculator_open", { detail: "agency-revenue", sectionId: "commercial" })}>
+          <div className="prop-card prop-card--pad">
+            <div className="prop-between" style={{ marginBottom: "1.3rem" }}><h3 className="prop-h3">Explore the agency revenue</h3><ResetButton onClick={() => { setAgencies(100); setExch(10); }} /></div>
+            <div className="prop-stack" style={{ gap: "1.4rem" }}>
+              <div><Slider label="Agency customers" value={agencies} min={5} max={1000} step={5} onChange={setAgencies} /><div style={{ marginTop: "0.6rem" }}><PresetRow options={AGENCY_PRESETS} value={AGENCY_PRESETS.includes(agencies) ? agencies : -1} onChange={(v) => setAgencies(v as number)} format={(v) => num(v as number)} /></div></div>
+              <div><Slider label="Average monthly exchanges / agency" value={exch} min={1} max={80} step={1} onChange={setExch} /><div style={{ marginTop: "0.6rem" }}><PresetRow options={EXCH_PRESETS} value={EXCH_PRESETS.includes(exch) ? exch : -1} onChange={(v) => setExch(v as number)} /></div></div>
+            </div>
+            <p className="prop-caption" style={{ marginTop: "1.3rem" }}>{num(agencies)} agencies averaging {num(exch)} exchanges each is <strong style={{ color: "var(--prop-ink)" }}>{num(r.totalMonthlyExchanges)}</strong> monthly exchanges.</p>
+          </div>
+          <div className="prop-feature" style={{ borderRadius: "var(--prop-r-lg)", padding: "clamp(1.5rem,4vw,2.4rem)", display: "flex", flexDirection: "column", justifyContent: "center" }}>
+            <p className="prop-eyebrow" style={{ color: "var(--prop-coral-soft)", marginBottom: "1rem" }}>At these assumptions</p>
+            <div className="prop-figure prop-figure--coral">{gbp(r.annualRevenue)}</div>
+            <div className="prop-figure-label" style={{ color: "var(--prop-night-ink-2)" }}>annualised software revenue · {gbp(r.monthlyRevenue)}/mo</div>
+          </div>
+        </div>
+      </Reveal>
+
+      {/* Boardwalk economics */}
+      <div style={{ marginTop: "clamp(3rem, 6vw, 5rem)" }}>
+        <div className="prop-split">
+          <div className="prop-split-aside"><Eyebrow>Boardwalk&rsquo;s economics</Eyebrow></div>
+          <div className="prop-flow" style={{ maxWidth: "38rem" }}>
+            <p className="prop-body">For Boardwalk specifically, we discussed volume-based pricing: <strong>£50 for the first 60 monthly exchanges, then £35 beyond that</strong>. At 80 exchanges a month that is £3,700 a month, or £44,400 a year.</p>
+            <p className="prop-body">The useful lens is proportion. At 80 exchanges and an average fee of £4,300, those exchanges represent around £4.1m of annual commission — so TSP costs roughly <strong>1.08% of the commission it helps protect</strong>, and around 0.63% of the £7m annual revenue ambition we&rsquo;ve discussed (a separate figure, subject to confirmation). One additional completion that might otherwise have fallen through could more than cover the monthly software cost.</p>
+          </div>
+        </div>
+        <Reveal>
+          <div className="prop-bw-figs">
+            <div><Slider label="Boardwalk monthly exchanges" value={bwExch} min={0} max={120} step={1} onChange={setBwExch} /></div>
+            <div className="prop-bw-stat"><div className="prop-stat-value prop-stat-value--coral">{gbp(bw.monthlyCost)}</div><div className="prop-stat-label">per month · {gbp(bw.annualCost)}/yr</div></div>
+            <div className="prop-bw-stat"><div className="prop-stat-value">{pct(bw.pctOfCommission, 2)}</div><div className="prop-stat-label">of illustrated commission</div></div>
+            <div className="prop-bw-stat"><div className="prop-stat-value">{pct(bw.pctOfTarget, 2)}</div><div className="prop-stat-label">of the £7m ambition</div></div>
+          </div>
+        </Reveal>
+
+        <Disclosure title="Fall-through — the economic sensitivity" onOpen={() => track("calculator_open", { detail: "fall-through", sectionId: "commercial" })}>
+          <FallThrough />
+        </Disclosure>
       </div>
 
-      <Note>
-        Illustrative gross software revenue only — not a forecast or profit. Excludes VAT, discounts, churn, acquisition and
-        operating costs. Agency accounts may be single branches or larger businesses.
-      </Note>
+      {/* Combined scenario */}
+      <div style={{ marginTop: "clamp(3rem, 6vw, 5rem)" }}>
+        <p className="prop-eyebrow" style={{ marginBottom: "0.9rem" }}>The combined picture</p>
+        <p className="prop-body prop-measure" style={{ marginBottom: "1.5rem" }}>These streams complement one another because they come from the same customers and the same activity, without overlapping. As one illustrative combined scenario:</p>
+        <div className="prop-two" style={{ alignItems: "center", gap: "clamp(1.5rem,4vw,3rem)" }}>
+          <div className="prop-table-wrap"><table className="prop-table"><thead><tr><th>Stream</th><th>Assumption</th><th>Annual</th></tr></thead><tbody>
+            {COMBINED.map(([s, a, v]) => <tr key={s}><td>{s}</td><td style={{ color: "var(--prop-ink-3)", fontWeight: 400 }}>{a}</td><td>{gbp(v)}</td></tr>)}
+            <tr data-total="true"><td>Combined annualised gross revenue</td><td></td><td>{gbp(685920)}</td></tr>
+          </tbody></table></div>
+          <div style={{ textAlign: "center" }}>
+            <Donut segments={COMBINED.map(([s, , v], i) => ({ label: s, value: v, color: STREAM_COLORS[i] }))} size={190} centerLabel={gbpCompact(685920)} centerSub="per year" />
+            <div style={{ marginTop: "1.2rem", textAlign: "left", maxWidth: 280, marginInline: "auto" }}><Legend items={COMBINED.map(([s, , v], i) => ({ label: s, color: STREAM_COLORS[i], value: gbp(v) }))} /></div>
+          </div>
+        </div>
+        <Note>Each line is computed separately and nothing is double-counted — Boardwalk is priced once on its own tier. The combined figure assumes separately chargeable agency and progressor activity; it does not assume that the same transaction attracts both pricing models unless that is commercially agreed. Illustrative gross software revenue only — not profit, cash flow, contracted recurring revenue or a valuation.</Note>
+        <div style={{ marginTop: "1.5rem" }}>
+          <PButton variant="ghost" onClick={() => { setDrawer(true); track("calculator_open", { detail: "combined-model", sectionId: "commercial" }); }}>
+            Open the full commercial model
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden><path d="M3 8h9m0 0L8.5 4.5M12 8l-3.5 3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </PButton>
+        </div>
+      </div>
 
-      <PortfolioDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+      <CombinedDrawer open={drawer} onClose={() => setDrawer(false)} />
 
       <style>{`
-        .prop-comm { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: clamp(1rem, 2.5vw, 1.75rem); margin-top: 2rem; align-items: stretch; }
-        .prop-comm-out { display: flex; flex-direction: column; justify-content: center; }
-        .prop-scenario { text-align: left; cursor: pointer; border: 1px solid var(--prop-line); transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease; }
-        .prop-scenario:hover { box-shadow: var(--prop-shadow-md); transform: translateY(-2px); }
-        .prop-scenario[data-active="true"] { border-color: var(--prop-coral); box-shadow: 0 0 0 1px var(--prop-coral); }
-        @media (max-width: 820px) { .prop-comm { grid-template-columns: 1fr; } }
+        .prop-comm { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: clamp(1rem, 2.5vw, 1.75rem); align-items: stretch; }
+        .prop-bw-figs { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: clamp(1rem, 2.5vw, 2rem); align-items: center; margin-top: clamp(1.5rem,3vw,2.5rem); }
+        .prop-bw-stat { text-align: left; }
+        @media (max-width: 860px) { .prop-comm { grid-template-columns: 1fr; } .prop-bw-figs { grid-template-columns: 1fr 1fr; } }
       `}</style>
-    </Section>
+    </Chapter>
   );
 }
 
-function PortfolioDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [groups, setGroups] = useState(DEFAULT_GROUPS);
-  const [includeBoardwalk, setIncludeBoardwalk] = useState(true);
-  const [bwExch, setBwExch] = useState(80);
-
-  const set = (id: string, patch: Partial<PortfolioGroup>) =>
-    setGroups((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)));
-
-  const result = useMemo(
-    () => mixedPortfolio(groups, includeBoardwalk ? { exchanges: bwExch } : undefined),
-    [groups, includeBoardwalk, bwExch],
-  );
-
-  const donut = result.perGroup
-    .filter((g) => g.monthlyRevenue > 0)
-    .map((g, i) => ({ label: g.label, value: g.monthlyRevenue, color: PORTFOLIO_COLORS[i % PORTFOLIO_COLORS.length] }));
-
-  const reset = () => { setGroups(DEFAULT_GROUPS); setIncludeBoardwalk(true); setBwExch(80); };
-
+function FallThrough() {
+  const [agreed, setAgreed] = useState(100);
+  const [base, setBase] = useState(0.3);
+  const [imp, setImp] = useState(0.2);
+  const ft = useMemo(() => fallThrough({ agreedSales: agreed, baselineFalloutPct: base, improvedFalloutPct: imp, avgFee: BOARDWALK_AVG_FEE }), [agreed, base, imp]);
   return (
-    <Drawer open={open} onClose={onClose} title="Mixed customer portfolio" footer={<ResetButton onClick={reset} />}>
-      <p className="prop-body" style={{ marginBottom: "1.4rem" }}>
-        Not every agency has the same volume. Build a blend and see the combined revenue. Boardwalk is priced once on its tiered
-        rate and never double-counted.
-      </p>
-
-      <div className="prop-stack">
-        {groups.map((g) => (
-          <div key={g.id} className="prop-card prop-card--quiet" style={{ padding: "0.9rem 1rem" }}>
-            <div className="prop-between" style={{ marginBottom: "0.7rem" }}>
-              <div>
-                <div className="prop-field-label" style={{ color: "var(--prop-ink)" }}>{g.label}</div>
-                <div className="prop-caption">{g.desc}</div>
-              </div>
-              <Stepper value={g.count} min={0} max={1000} onChange={(v) => set(g.id, { count: v })} ariaLabel={`${g.label} count`} />
-            </div>
-            <Slider label="Avg exchanges / month" value={g.avgExchanges} min={1} max={60} step={1} onChange={(v) => set(g.id, { avgExchanges: v })} />
-          </div>
-        ))}
-
-        <div className="prop-card prop-card--quiet" style={{ padding: "0.9rem 1rem" }}>
-          <label className="prop-between" style={{ cursor: "pointer", marginBottom: includeBoardwalk ? "0.7rem" : 0 }}>
-            <span className="prop-field-label" style={{ color: "var(--prop-ink)" }}>Include Boardwalk (tiered)</span>
-            <input type="checkbox" checked={includeBoardwalk} onChange={(e) => setIncludeBoardwalk(e.target.checked)} />
-          </label>
-          {includeBoardwalk && (
-            <Slider label="Boardwalk monthly exchanges" value={bwExch} min={1} max={120} step={1} onChange={setBwExch} />
-          )}
+    <>
+      <p className="prop-body" style={{ marginBottom: "1.4rem" }}>Take the same number of agreed sales and reduce the proportion that fall through, and the impact is large, because each saved sale carries a full fee. The same agreed-sales base is used in both scenarios; software cost on the extra exchanges is shown separately. This is gross commission, not profit, and the improvement is neither guaranteed nor entirely down to TSP.</p>
+      <div className="prop-two" style={{ gap: "1.5rem" }}>
+        <div className="prop-stack" style={{ gap: "1.4rem" }}>
+          <Slider label="Agreed sales" value={agreed} min={10} max={400} step={5} onChange={setAgreed} />
+          <Slider label="Current fall-through rate" value={base} min={0} max={0.6} step={0.01} onChange={setBase} format={(v) => pct(v, 0)} />
+          <Slider label="Improved fall-through rate" value={imp} min={0} max={0.6} step={0.01} onChange={setImp} format={(v) => pct(v, 0)} />
+        </div>
+        <div className="prop-stack">
+          <Readout label="Additional successful exchanges" value={num(Math.round(ft.additionalExchanges * 10) / 10)} hint={`${ft.baselineExchanges.toFixed(0)} → ${ft.improvedExchanges.toFixed(0)}`} />
+          <Readout label="Additional gross commission" value={gbp(Math.round(ft.additionalGrossCommission))} coral />
+          <Readout label="Additional TSP software charge" value={gbp(Math.round(ft.additionalSoftwareCost))} hint="Shown separately — not netted off" />
         </div>
       </div>
+    </>
+  );
+}
 
-      <div className="prop-card prop-card--pad-lg" style={{ marginTop: "1.4rem" }}>
+const COLORS = ["#ff6b4a", "#ff9470", "#3d4b58", "#ffc0a6"];
+function CombinedDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [agencies, setAgencies] = useState(100);
+  const [exch, setExch] = useState(10);
+  const [incBw, setIncBw] = useState(true);
+  const [bwExch, setBwExch] = useState(80);
+  const [biz, setBiz] = useState(10);
+  const [adopt, setAdopt] = useState(0.3);
+  const r = useMemo(() => combinedModel({ agency: { agencies, exchangesPerAgency: exch }, includeBoardwalk: incBw, boardwalkExchanges: bwExch, progressor: { businesses: biz, directorsPerBusiness: 1, additionalMembersPerBusiness: 2, salesPerBusinessPerMonth: 10, pctViaIntroduction: 0.2, networkExchangeRate: 0.6 }, software: { customers: agencies, adoptionPct: adopt } }), [agencies, exch, incBw, bwExch, biz, adopt]);
+  const donut = r.streams.filter((s) => s.monthly > 0).map((s, i) => ({ label: s.label, value: s.monthly, color: COLORS[i] }));
+  const reset = () => { setAgencies(100); setExch(10); setIncBw(true); setBwExch(80); setBiz(10); setAdopt(0.3); };
+  return (
+    <Drawer open={open} onClose={onClose} title="The full commercial model" footer={<ResetButton onClick={reset} />}>
+      <p className="prop-body" style={{ marginBottom: "1.4rem" }}>Every stream together. Fixed network assumptions: 1 director + 2 members each, 10 sales/business/month, 20% via introduction, 60% of those exchange.</p>
+      <div className="prop-stack" style={{ gap: "1.3rem" }}>
+        <Slider label="Agency customers" value={agencies} min={5} max={1000} step={5} onChange={setAgencies} />
+        <Slider label="Avg exchanges / agency / month" value={exch} min={1} max={60} step={1} onChange={setExch} />
+        <div className="prop-inset" style={{ padding: "0.85rem 1rem" }}>
+          <label className="prop-between" style={{ cursor: "pointer", marginBottom: incBw ? "0.6rem" : 0 }}><span className="prop-field-label" style={{ color: "var(--prop-ink)" }}>Include Boardwalk</span><input type="checkbox" checked={incBw} onChange={(e) => setIncBw(e.target.checked)} /></label>
+          {incBw && <Slider label="Boardwalk exchanges / month" value={bwExch} min={1} max={120} step={1} onChange={setBwExch} />}
+        </div>
+        <Slider label="Progression businesses" value={biz} min={0} max={200} step={1} onChange={setBiz} />
+        <Slider label="Bundle adoption" value={adopt} min={0} max={1} step={0.05} onChange={setAdopt} format={(v) => pct(v, 0)} />
+      </div>
+      <div className="prop-card prop-card--pad" style={{ marginTop: "1.4rem" }}>
         <div style={{ display: "flex", gap: "1.2rem", alignItems: "center", flexWrap: "wrap" }}>
-          <Donut segments={donut} centerLabel={gbpCompact(result.annualRevenue)} centerSub="per year" size={150} />
-          <div style={{ flex: 1, minWidth: 160 }}>
-            <Legend items={donut.map((d) => ({ label: d.label, color: d.color, value: gbp(d.value) }))} />
-          </div>
+          <Donut segments={donut} size={140} centerLabel={gbpCompact(r.annualTotal)} centerSub="per year" />
+          <div style={{ flex: 1, minWidth: 160 }}><Legend items={r.streams.filter((s) => s.monthly > 0).map((s, i) => ({ label: s.label, color: COLORS[i], value: `${gbp(s.annual)}/yr` }))} /></div>
         </div>
         <div className="prop-between" style={{ marginTop: "1.2rem", paddingTop: "1.2rem", borderTop: "1px solid var(--prop-line)" }}>
-          <div>
-            <div className="prop-stat-value prop-stat-value--coral" style={{ fontSize: "1.8rem" }}>{gbp(result.monthlyRevenue)}</div>
-            <div className="prop-stat-label">Combined monthly revenue</div>
-          </div>
-          <div style={{ textAlign: "right" }}>
-            <div className="prop-field-value">{num(result.totalMonthlyExchanges)}</div>
-            <div className="prop-stat-label">monthly exchanges</div>
-          </div>
+          <div><div className="prop-stat-value prop-stat-value--coral" style={{ fontSize: "1.8rem" }}><CountUp to={r.monthlyTotal} format={(n) => gbp(Math.round(n))} /></div><div className="prop-stat-label">combined monthly revenue</div></div>
         </div>
-        {includeBoardwalk && (
-          <p className="prop-caption" style={{ marginTop: "0.8rem" }}>
-            Boardwalk contributes {gbp(boardwalkMonthlyCost(bwExch))}/month on its tier — counted exactly once.
-          </p>
-        )}
       </div>
+      <Note>Illustrative gross revenue, not profit. Boardwalk priced once; no stream double-counts another. Figures stay in your browser.</Note>
     </Drawer>
   );
 }

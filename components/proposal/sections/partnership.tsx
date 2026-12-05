@@ -1,85 +1,64 @@
-import { Section } from "./_shell";
-import { SectionHead, Reveal, Disclosure } from "../ui";
+"use client";
+
+import { Chapter } from "./_section";
+import { Eyebrow, Reveal } from "../ui";
 
 const ROLES = [
-  {
-    who: "Ellis",
-    role: "Product & technology",
-    summary: "Development, design, infrastructure, AI, security and technical direction.",
-    practice:
-      "I would lead the product vision, architecture, integrations and the technical roadmap — translating our operational ideas into reliable software that can scale. My job is to make sure what we build is production-grade, secure and genuinely reusable.",
-  },
-  {
-    who: "Nick & Jack",
-    role: "Commercial growth",
-    summary: "Marketing, customer acquisition, positioning, industry relationships and commercial development.",
-    practice:
-      "You would lead how we reach agencies and how we grow — marketing, positioning, demonstrations, industry relationships and commercial development. Your individual responsibilities are something we would shape around your strengths and interests.",
-  },
-  {
-    who: "Boardwalk",
-    role: "Operational development partner",
-    summary: "Real agency requirements, early access, day-to-day use and structured feedback.",
-    practice:
-      "Boardwalk becomes a flagship customer and our principal operational development partner. You and your team identify the tools and workflows that would genuinely improve the business; I build them to a commercial standard, with Boardwalk getting early access and feeding back through normal use.",
-  },
+  { who: "Ellis", role: "Product & technology", body: "Product vision, development, design, architecture, AI, integrations, infrastructure, security and the technical roadmap — turning our operational ideas into reliable software that scales, and making sure what we build is genuinely reusable rather than a pile of one-offs." },
+  { who: "Nick & Jack", role: "Commercial growth", body: "Marketing, positioning, customer acquisition, industry relationships and commercial development. Your specific responsibilities are something we'd shape around your individual strengths and interests." },
+  { who: "Boardwalk", role: "Operational development partner", body: "Both a flagship customer and our principal operational development partner: you identify the tools and workflows that would genuinely improve a real, growing agency; I build them to a commercial standard; you get early access and feed back through daily use." },
 ];
 
-export function PartnershipSection() {
+export function Partnership() {
   return (
-    <Section id="partnership">
-      <SectionHead
-        eyebrow="03 — The partnership"
-        title={
-          <>
-            Complementary strengths. Shared ambition<span className="prop-stop">.</span>
-          </>
-        }
-        lead="A partnership built on three contributions, not a management hierarchy. We agree the priorities, objectives and budgets together — then each of us has the autonomy to deliver within our own area."
-      />
+    <Chapter id="partnership" alt>
+      <header className="prop-head" style={{ maxWidth: "48rem" }}>
+        <Eyebrow num="05">The partnership</Eyebrow>
+        <p className="prop-statement" style={{ marginTop: "1rem" }}>Complementary strengths. A shared ambition.</p>
+        <p className="prop-lede prop-measure" style={{ marginTop: "1.3rem" }}>This works because the three of us bring genuinely different things. It is a partnership built on three contributions, not a management hierarchy.</p>
+      </header>
 
-      <div className="prop-grid prop-grid-3" style={{ marginTop: "2.25rem" }}>
+      <div className="prop-roles">
         {ROLES.map((r, i) => (
-          <Reveal key={r.who} delay={i * 70}>
-            <div className="prop-card prop-card--pad-lg" style={{ height: "100%", display: "flex", flexDirection: "column" }}>
-              <p className="prop-eyebrow" style={{ marginBottom: "0.7rem" }}>{r.who}</p>
-              <h3 className="prop-h2" style={{ marginBottom: "0.6rem" }}>{r.role}</h3>
-              <p className="prop-body" style={{ flex: 1 }}>{r.summary}</p>
-              <div style={{ marginTop: "1rem" }}>
-                <Disclosure title="What this looks like in practice">
-                  <p className="prop-body" style={{ fontSize: "0.9375rem" }}>{r.practice}</p>
-                </Disclosure>
+          <Reveal key={r.who} delay={i * 80} className="prop-role">
+            <div className="prop-role-head">
+              <span className="prop-role-num prop-tabular">{String(i + 1).padStart(2, "0")}</span>
+              <div>
+                <p className="prop-eyebrow" style={{ marginBottom: "0.35rem" }}>{r.who}</p>
+                <h3 className="prop-h2">{r.role}</h3>
               </div>
             </div>
+            <p className="prop-body" style={{ fontSize: "1rem", marginTop: "0.9rem" }}>{r.body}</p>
           </Reveal>
         ))}
       </div>
 
-      <div className="prop-partner-flow" aria-hidden>
-        {[0, 1, 2].map((i) => (
-          <svg key={i} width="18" height="30" viewBox="0 0 18 30" fill="none">
-            <path d="M9 0v22m0 0l-5-5m5 5l5-5" stroke="var(--prop-coral)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        ))}
-      </div>
-
       <Reveal>
-        <div className="prop-panel" style={{ textAlign: "center" }}>
-          <h3 className="prop-h2" style={{ color: "var(--prop-navy-ink)", margin: 0 }}>
-            Shared strategy and a nationally scalable technology business
-          </h3>
-          <p className="prop-body" style={{ color: "var(--prop-navy-ink-2)", marginTop: "0.8rem", maxWidth: "62ch", marginInline: "auto" }}>
-            The wider strategy, major commercial commitments, recruitment and investment decisions are shaped collectively.
-            Boardwalk&rsquo;s customer relationship stays distinct from Nick and Jack&rsquo;s involvement in TSP as strategic
-            partners and shareholders.
-          </p>
+        <div className="prop-feature" style={{ borderRadius: "var(--prop-r-lg)", padding: "clamp(1.6rem, 4vw, 2.6rem)", marginTop: "clamp(2rem, 4vw, 3rem)", textAlign: "center" }}>
+          <div className="prop-role-arrows" aria-hidden>
+            {[0, 1, 2].map((i) => <svg key={i} width="16" height="22" viewBox="0 0 16 22" fill="none"><path d="M8 0v16m0 0l-4-4m4 4l4-4" stroke="var(--prop-coral-soft)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>)}
+          </div>
+          <p className="prop-h2" style={{ color: "var(--prop-night-ink)", maxWidth: "26ch", marginInline: "auto" }}>A shared strategy, and a nationally scalable technology business.</p>
         </div>
       </Reveal>
 
+      <div className="prop-split" style={{ marginTop: "clamp(2.5rem, 5vw, 3.5rem)" }}>
+        <div className="prop-split-aside"><Eyebrow>How we&rsquo;d work</Eyebrow></div>
+        <div className="prop-flow" style={{ maxWidth: "38rem" }}>
+          <p className="prop-body">The combination is the point. You bring a deep understanding of what makes an agency successful commercially; I bring the ability to translate that into technology that works and scales. Software for this industry is too often built by people who have never run an agency, or stalls because the people who understand the business cannot build the product. This partnership has both.</p>
+          <p className="prop-body">We&rsquo;d agree the wider strategy, the commercial objectives and the budgets together, and each of us would have the autonomy to deliver within our own area. A monthly product and strategy review to agree priorities based on operational value, wider demand, cost and complexity. The larger decisions — major commercial commitments, recruitment, investment — shaped jointly. This is about combining complementary strengths, not creating management layers.</p>
+          <p className="prop-body">One distinction stays crisp throughout, because it matters legally and commercially: <strong>Boardwalk&rsquo;s relationship with TSP as a customer is separate from your potential involvement as shareholders and strategic partners in TSP.</strong> Two different relationships, kept cleanly apart.</p>
+        </div>
+      </div>
+
       <style>{`
-        .prop-partner-flow { display: flex; justify-content: space-around; max-width: 680px; margin: 1.1rem auto; }
-        @media (max-width: 560px) { .prop-partner-flow { max-width: 100%; } }
+        .prop-roles { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(1rem, 2.5vw, 2rem); }
+        .prop-role { border-top: 2px solid var(--prop-coral); padding-top: 1.4rem; }
+        .prop-role-head { display: grid; grid-template-columns: auto 1fr; gap: 0.8rem; align-items: start; }
+        .prop-role-num { font-size: 0.85rem; font-weight: 700; color: var(--prop-ink-3); padding-top: 0.15rem; }
+        .prop-role-arrows { display: flex; justify-content: center; gap: clamp(4rem, 20vw, 10rem); marginBottom: 1rem; margin-bottom: 1.2rem; }
+        @media (max-width: 820px) { .prop-roles { grid-template-columns: 1fr; } .prop-role-arrows { gap: 3rem; } }
       `}</style>
-    </Section>
+    </Chapter>
   );
 }

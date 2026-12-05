@@ -4,27 +4,25 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PROPOSAL_SECTIONS, CLOSING_SECTION_ID } from "@/lib/proposal/config";
 import { ProposalAnalyticsProvider, useBeacon } from "./analytics-client";
 import { ThemeToggle } from "./ThemeToggle";
-import { Drawer } from "./ui";
 
-import { CoverSection } from "./sections/cover";
-import { OpportunitySection } from "./sections/opportunity";
-import { PlatformSection } from "./sections/platform";
-import { PartnershipSection } from "./sections/partnership";
-import { CycleSection } from "./sections/cycle";
-import { FormsSection } from "./sections/forms";
-import { FlywheelSection } from "./sections/flywheel";
-import { ChainSection } from "./sections/chain";
-import { CommercialSection } from "./sections/commercial";
-import { BoardwalkSection } from "./sections/boardwalk";
-import { ProgressorSection } from "./sections/progressor";
-import { SoftwareSection } from "./sections/software";
-import { CombinedSection } from "./sections/combined";
-import { AiSection } from "./sections/ai";
-import { InvestmentSection } from "./sections/investment";
-import { EquitySection } from "./sections/equity";
-import { RoadmapSection } from "./sections/roadmap";
-import { GovernanceSection } from "./sections/governance";
-import { ClosingSection } from "./sections/closing";
+import { Cover } from "./sections/cover";
+import { Opening } from "./sections/opening";
+import { WhyNow } from "./sections/why-now";
+import { Enterprise } from "./sections/enterprise";
+import { Platform } from "./sections/platform";
+import { Partnership } from "./sections/partnership";
+import { BuildOnce } from "./sections/build-once";
+import { Crm } from "./sections/crm";
+import { Flywheel } from "./sections/flywheel";
+import { Chain } from "./sections/chain";
+import { Ai } from "./sections/ai";
+import { Commercial } from "./sections/commercial";
+import { Network } from "./sections/network";
+import { Investment } from "./sections/investment";
+import { Development } from "./sections/development";
+import { Equity } from "./sections/equity";
+import { Roadmap } from "./sections/roadmap";
+import { Closing } from "./sections/closing";
 
 const NAV = PROPOSAL_SECTIONS.filter((s) => s.inNav);
 
@@ -32,30 +30,22 @@ function Shell({ pdfAvailable }: { pdfAvailable: boolean }) {
   const { trackSectionView, track } = useBeacon();
   const [active, setActive] = useState("cover");
   const [progress, setProgress] = useState(0);
+  const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const closeReached = useRef(false);
 
-  // Active section + per-section view beacons via a single observer.
   useEffect(() => {
-    const els = PROPOSAL_SECTIONS.map((s) => document.getElementById(`sec-${s.id}`)).filter(
-      (e): e is HTMLElement => !!e,
-    );
+    const els = PROPOSAL_SECTIONS.map((s) => document.getElementById(`sec-${s.id}`)).filter((e): e is HTMLElement => !!e);
     const io = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
           const id = e.target.id.replace("sec-", "");
           if (e.isIntersecting) {
             trackSectionView(id);
-            if (id === CLOSING_SECTION_ID && !closeReached.current) {
-              closeReached.current = true;
-              track("reached_close", { sectionId: CLOSING_SECTION_ID });
-            }
+            if (id === CLOSING_SECTION_ID && !closeReached.current) { closeReached.current = true; track("reached_close", { sectionId: CLOSING_SECTION_ID }); }
           }
         }
-        // Pick the entry nearest the top of the viewport as "active".
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
         if (visible[0]) setActive(visible[0].target.id.replace("sec-", ""));
       },
       { rootMargin: "-45% 0px -45% 0px", threshold: 0 },
@@ -64,17 +54,25 @@ function Shell({ pdfAvailable }: { pdfAvailable: boolean }) {
     return () => io.disconnect();
   }, [trackSectionView, track]);
 
-  // Scroll progress.
   useEffect(() => {
     const onScroll = () => {
       const h = document.documentElement;
       const max = h.scrollHeight - h.clientHeight;
       setProgress(max > 0 ? Math.min(100, (h.scrollTop / max) * 100) : 0);
+      setScrolled(h.scrollTop > 12);
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    document.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
+  }, [menuOpen]);
 
   const goto = useCallback((id: string) => {
     setMenuOpen(false);
@@ -82,113 +80,80 @@ function Shell({ pdfAvailable }: { pdfAvailable: boolean }) {
   }, []);
 
   const onDownload = () => track("pdf_download", { detail: "topbar" });
+  const activeIndex = PROPOSAL_SECTIONS.find((s) => s.id === active)?.index ?? 0;
 
   return (
     <>
       <div className="prop-progress" style={{ width: `${progress}%` }} aria-hidden />
 
-      <header className="prop-topbar">
-        <button
-          type="button"
-          onClick={() => goto("cover")}
-          style={{ display: "flex", alignItems: "center", gap: 9, background: "none", border: 0, cursor: "pointer", padding: 0 }}
-          aria-label="Back to top"
-        >
-          <span style={{ width: 26, height: 26, borderRadius: 7, background: "var(--prop-coral)", display: "grid", placeItems: "center", color: "#fff", fontWeight: 800, fontSize: 12 }}>
-            T
-          </span>
-          <span style={{ fontSize: 13, fontWeight: 700, color: "var(--prop-ink)", letterSpacing: "0.02em" }}>
-            TSP <span style={{ color: "var(--prop-ink-3)", fontWeight: 600 }}>× Boardwalk</span>
-          </span>
+      <header className="prop-topbar" data-scrolled={scrolled}>
+        <button type="button" onClick={() => goto("cover")} style={{ display: "flex", alignItems: "center", gap: 9, background: "none", border: 0, cursor: "pointer", padding: 0 }} aria-label="Back to top">
+          <span className="prop-brandmark">T</span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: "var(--prop-ink)", letterSpacing: "0.01em" }}>TSP <span style={{ color: "var(--prop-ink-3)", fontWeight: 600 }}>× Boardwalk</span></span>
         </button>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {pdfAvailable ? (
+          {pdfAvailable && (
             <a className="prop-btn prop-btn--ghost prop-btn--sm" href="/api/proposal/pdf" onClick={onDownload} style={{ textDecoration: "none" }}>
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-                <path d="M8 2v8m0 0L5 7m3 3 3-3M3 13h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden><path d="M8 2v8m0 0L5 7m3 3 3-3M3 13h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
               <span className="prop-pdf-label">PDF</span>
             </a>
-          ) : null}
+          )}
           <ThemeToggle />
-          <button
-            type="button"
-            className="prop-iconbtn prop-menu-btn"
-            aria-label="Open contents"
-            onClick={() => setMenuOpen(true)}
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-              <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
+          <button type="button" className="prop-btn prop-btn--ghost prop-btn--sm" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
+            <span className="prop-tabular" style={{ color: "var(--prop-ink-3)", fontSize: "0.78rem" }}>{String(activeIndex).padStart(2, "0")}<span style={{ opacity: 0.5 }}>/{String(NAV.length).padStart(2, "0")}</span></span>
+            <span style={{ marginLeft: 2 }}>Contents</span>
           </button>
         </div>
       </header>
 
-      <div className="prop-shell">
-        <nav className="prop-rail prop-rail-desktop" aria-label="Contents">
-          {NAV.map((s) => (
-            <button key={s.id} type="button" className="prop-rail-item" data-active={active === s.id} onClick={() => goto(s.id)}>
-              <span className="prop-rail-tick" aria-hidden />
-              <span className="prop-rail-num">{String(s.index).padStart(2, "0")}</span>
-              <span>{s.nav}</span>
-            </button>
-          ))}
-        </nav>
+      <main>
+        <Cover onExplore={() => goto("opening")} />
+        <Opening />
+        <WhyNow />
+        <Enterprise />
+        <Platform />
+        <Partnership />
+        <BuildOnce />
+        <Crm />
+        <Flywheel />
+        <Chain />
+        <Ai />
+        <Commercial />
+        <Network />
+        <Investment />
+        <Development />
+        <Equity />
+        <Roadmap />
+        <Closing pdfAvailable={pdfAvailable} onDownload={onDownload} />
+      </main>
 
-        <main className="prop-main">
-          <CoverSection onExplore={() => goto("opportunity")} />
-          <OpportunitySection />
-          <PlatformSection />
-          <PartnershipSection />
-          <CycleSection />
-          <FormsSection />
-          <FlywheelSection />
-          <ChainSection />
-          <CommercialSection />
-          <BoardwalkSection />
-          <ProgressorSection />
-          <SoftwareSection />
-          <CombinedSection />
-          <AiSection />
-          <InvestmentSection />
-          <EquitySection />
-          <RoadmapSection />
-          <GovernanceSection />
-          <ClosingSection pdfAvailable={pdfAvailable} onDownload={onDownload} />
-        </main>
-      </div>
-
-      <Drawer open={menuOpen} onClose={() => setMenuOpen(false)} title="Contents">
-        <nav aria-label="Contents" className="prop-stack-sm">
-          {NAV.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className="prop-rail-item"
-              data-active={active === s.id}
-              onClick={() => goto(s.id)}
-              style={{ padding: "0.6rem 0.5rem", fontSize: "0.9375rem" }}
-            >
-              <span className="prop-rail-num">{String(s.index).padStart(2, "0")}</span>
-              <span>{s.nav}</span>
-            </button>
-          ))}
-        </nav>
-      </Drawer>
+      {menuOpen && (
+        <div className="prop-contents" role="dialog" aria-modal="true" aria-label="Contents">
+          <div className="prop-frame" style={{ paddingTop: "1.4rem", paddingBottom: "3rem", flex: 1, display: "flex", flexDirection: "column" }}>
+            <div className="prop-between" style={{ marginBottom: "2rem" }}>
+              <span className="prop-eyebrow" style={{ color: "var(--prop-coral-soft)" }}>Contents</span>
+              <button className="prop-iconbtn" aria-label="Close contents" onClick={() => setMenuOpen(false)} style={{ background: "rgba(255,255,255,0.06)", borderColor: "var(--prop-night-line)", color: "var(--prop-night-ink)" }}>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+              </button>
+            </div>
+            <ul className="prop-contents-list">
+              {NAV.map((s) => (
+                <li key={s.id}>
+                  <button className="prop-contents-item" data-active={active === s.id} onClick={() => goto(s.id)}>
+                    <span className="prop-contents-num">{String(s.index).padStart(2, "0")}</span>
+                    <span className="prop-contents-label">{s.nav}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
 
       <style>{`
-        .prop-shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 0; max-width: 1380px; margin-inline: auto; }
-        .prop-rail-desktop { padding-left: clamp(1rem, 2vw, 1.75rem); }
-        .prop-main { min-width: 0; border-left: 1px solid var(--prop-line); }
-        .prop-menu-btn { display: none; }
-        @media (max-width: 1023px) {
-          .prop-shell { grid-template-columns: minmax(0, 1fr); }
-          .prop-rail-desktop { display: none; }
-          .prop-main { border-left: 0; }
-          .prop-menu-btn { display: grid; }
-        }
-        @media (max-width: 560px) { .prop-pdf-label { display: none; } }
+        main { padding-top: 0; }
+        @media (max-width: 520px) { .prop-pdf-label { display: none; } }
       `}</style>
     </>
   );

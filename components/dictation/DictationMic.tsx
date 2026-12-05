@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnchoredPanel } from "@/components/ui/Popover";
+import { InfoTip } from "@/components/ui/InfoTip";
 import type { DictationControls } from "./useDictation";
 
 function MicIcon({ size = 18 }: { size?: number }) {
@@ -17,11 +18,35 @@ function MicIcon({ size = 18 }: { size?: number }) {
   );
 }
 
-function InfoIcon({ size = 15 }: { size?: number }) {
+// The blocked mic — the mic glyph with a diagonal line through it, so a refused
+// microphone reads as "off" at a glance rather than looking identical to idle.
+function MicSlashIcon({ size = 18 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" />
+      <rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10a7 7 0 0 0 14 0M12 17v5" /><path d="M4 3l16 18" />
     </svg>
+  );
+}
+
+// Permission refused: a browser will NOT re-prompt once the mic is blocked, so
+// tapping can't re-open the native dialog. Instead the blocked mic opens a short
+// tip pointing the user to the one real way back (the site settings padlock).
+function DeniedMic({ color, size }: { color: string; size: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <span ref={ref} className="dm-wrap">
+      <button type="button" className="dm-mic dm-mic-denied" style={{ color }} aria-label="Microphone blocked" title="Microphone blocked"
+        onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen((v) => !v)}>
+        <MicSlashIcon size={size} />
+      </button>
+      <AnchoredPanel anchorRef={ref} open={open} onClose={() => setOpen(false)} placement="top-end" width={250} bare zIndex={2200}>
+        <div className="dm-tips">
+          <div className="dm-tips-h">Microphone access blocked</div>
+          <p className="dm-tips-p" style={{ margin: 0 }}>To use voice typing, allow microphone access in your browser&rsquo;s site settings, then refresh the page.</p>
+        </div>
+      </AnchoredPanel>
+    </span>
   );
 }
 
@@ -29,25 +54,17 @@ function InfoIcon({ size = 15 }: { size?: number }) {
 // understands these words as punctuation / breaks (see applySpokenPunctuation).
 const TIP_WORDS = ["new line", "new paragraph", "full stop", "comma", "question mark", "exclamation mark"];
 
+// The "i" beside the mic is the canonical InfoTip; only the tip BODY is
+// dictation-specific (the spoken-punctuation cheatsheet).
 function DictationTips() {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [open, setOpen] = useState(false);
   return (
-    <span ref={ref} style={{ display: "inline-flex" }}>
-      <button type="button" className="dm-info" aria-label="Dictation tips" title="Dictation tips"
-        onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen((v) => !v)}>
-        <InfoIcon />
-      </button>
-      <AnchoredPanel anchorRef={ref} open={open} onClose={() => setOpen(false)} placement="top-end" width={244} bare zIndex={2200}>
-        <div className="dm-tips">
-          <div className="dm-tips-h">Speak punctuation and breaks</div>
-          <p className="dm-tips-p">While dictating, just say the word:</p>
-          <ul className="dm-tips-list">
-            {TIP_WORDS.map((t) => <li key={t}>&ldquo;{t}&rdquo;</li>)}
-          </ul>
-        </div>
-      </AnchoredPanel>
-    </span>
+    <InfoTip label="Dictation tips" width={244}>
+      <div className="dm-tips-h">Speak punctuation and breaks</div>
+      <p className="dm-tips-p">While dictating, just say the word:</p>
+      <ul className="dm-tips-list">
+        {TIP_WORDS.map((t) => <li key={t}>&ldquo;{t}&rdquo;</li>)}
+      </ul>
+    </InfoTip>
   );
 }
 
@@ -125,13 +142,13 @@ function Waveform({ analyser, color, width, height }: { analyser: AnalyserNode |
 // One-time stylesheet for the control (keyframe + classes).
 const DM_CSS = `
 .dm-wrap{display:inline-flex;align-items:center;gap:1px;}
-.dm-mic{border:0;background:transparent;cursor:pointer;padding:5px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;transition:background .15s ease;}
+/* Circular hover wash to match the canonical icon button (agent-icon-btn):
+   the icon stays small, the soft circle only appears on hover. */
+.dm-mic{border:0;background:transparent;cursor:pointer;padding:5px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;transition:background .15s ease;}
 .dm-mic:hover{background:color-mix(in srgb, currentColor 12%, transparent);}
-/* The "i" is quiet (muted, 60%), lifting to a neutral shade on hover (not the
-   coral accent) so the control reads calm, not "faded orange". */
-.dm-info{border:0;background:transparent;cursor:pointer;padding:5px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;color:var(--agent-text-muted,#9a8a7f);opacity:.6;transition:background .15s ease,opacity .15s ease,color .15s ease;}
-.dm-info:hover{background:color-mix(in srgb, currentColor 12%, transparent);opacity:1;color:var(--agent-text-primary,#2d1810);}
-/* Tips popover body-portals into .ui-pop (outside --agent-* scope), so colour
+.dm-mic-denied{opacity:.75;}
+/* The "i" button lives in the canonical InfoTip component now (.ui-infotip-btn).
+   Tips popover body-portals into .ui-pop (outside --agent-* scope), so colour
    off --ui-ink like the other popovers do. */
 .dm-tips{padding:11px 13px;}
 .dm-tips-h{font-size:12px;font-weight:700;color:rgb(var(--ui-ink,45,24,16));margin-bottom:5px;}
@@ -181,6 +198,10 @@ export function DictationMic({
   // No SpeechRecognition (e.g. Firefox): hide the control entirely rather than
   // show a dead button.
   if (status === "unsupported") return null;
+
+  // Permission refused: show the blocked mic (slashed) with a tap-to-read tip,
+  // rather than falling through to the idle mic that looks ready to use.
+  if (status === "denied") return <DeniedMic color={color} size={size} />;
 
   if (status === "listening") {
     return (

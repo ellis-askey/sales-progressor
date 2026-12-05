@@ -164,8 +164,9 @@ export function ProgressorWelcomeModal({
             card's resize settles (founder note, 2026-10-13). */}
         {step === 2 && <div className="pw-ready-bg" aria-hidden />}
 
-        <button onClick={close} aria-label="Close" className="pw-close">
-          <X size={14} weight="bold" />
+        {/* Canonical circular icon button (md 28px); positioned in the modal corner. */}
+        <button onClick={close} aria-label="Close" className="agent-icon-btn agent-icon-btn-md" style={{ position: "absolute", top: 14, right: 14, zIndex: 4 }}>
+          <X size={16} weight="bold" />
         </button>
 
         <div className="pw-col" ref={colRef}>

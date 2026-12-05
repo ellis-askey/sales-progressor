@@ -224,11 +224,20 @@
 .ds-entry-meta { margin-top: 16px; display: grid; gap: 8px; }
 .ds-chipline { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .ds-chipline-label { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--dsw-ink-3); margin-right: 4px; }
-.ds-chip { font-size: 12px; color: var(--dsw-ink-2); padding: 4px 10px; border: 1px solid var(--dsw-line); border-radius: 999px; background: var(--dsw-panel-2); }
-/* A step chip is clickable — it drives the preview. The active step is filled coral. */
-button.ds-chip[data-step] { cursor: pointer; font: inherit; font-size: 12px; transition: color .14s ease, background .14s ease, border-color .14s ease; }
-button.ds-chip[data-step]:hover { color: var(--dsw-ink); border-color: var(--dsw-ink-2); }
-button.ds-chip[data-step][data-active="true"] { color: #fff; background: #FF6B4A; border-color: #FF6B4A; }
+/* Passive label chip (a variant/state with no render) — a quiet, flat tag. */
+.ds-chip { font-size: 12px; color: var(--dsw-ink-3); padding: 4px 10px; border: 1px solid var(--dsw-line); border-radius: 999px; background: transparent; }
+/* A step chip is clickable — it drives the preview. It reads as a control at
+   REST (raised white pill, stronger border, pointer cursor), not only on hover,
+   so it never gets mistaken for a passive label. The active step is filled coral. */
+button.ds-chip[data-step] {
+  cursor: pointer; font: inherit; font-size: 12px; color: var(--dsw-ink-2);
+  background: var(--dsw-panel); border-color: var(--dsw-line-strong);
+  box-shadow: 0 1px 2px rgba(20, 22, 28, 0.05);
+  transition: color .14s ease, background .14s ease, border-color .14s ease, box-shadow .14s ease;
+}
+button.ds-chip[data-step]:hover { color: var(--dsw-ink); background: var(--dsw-panel-2); border-color: var(--dsw-accent); box-shadow: 0 2px 6px rgba(20, 22, 28, 0.08); }
+button.ds-chip[data-step]:focus-visible { outline: 2px solid var(--dsw-accent); outline-offset: 2px; }
+button.ds-chip[data-step][data-active="true"] { color: #fff; background: var(--dsw-accent); border-color: var(--dsw-accent); box-shadow: 0 2px 8px rgba(255, 107, 74, 0.32); }
 .ds-entry-sources { margin-top: 14px; }
 .ds-entry-sources ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
 .ds-entry-sources code { font-family: var(--font-geist-mono, ui-monospace, monospace); font-size: 12px; color: var(--dsw-ink); }
@@ -238,6 +247,24 @@ button.ds-chip[data-step][data-active="true"] { color: #fff; background: #FF6B4A
 .ds-badge[data-tone="warning"] { color: #b45309; border-color: rgba(180, 83, 9, 0.35); }
 .ds-badge[data-tone="success"] { color: #15803d; border-color: rgba(21, 128, 61, 0.35); }
 .ds-badge[data-tone="danger"] { color: #b91c1c; border-color: rgba(185, 28, 28, 0.35); }
+
+/* Conformance chip — FILLED (distinct from the outline status chip) so
+   "Canonical" is never mistaken for "Approved". Tones are intentionally
+   non-semantic (what it IS, not whether it's good). */
+.ds-badge.ds-conf { background: var(--dsw-panel-2); color: var(--dsw-ink-3); }
+.ds-badge.ds-conf[data-tone="info"] { background: rgba(37, 99, 235, 0.12); color: #2563eb; border-color: rgba(37, 99, 235, 0.28); }
+.ds-badge.ds-conf[data-tone="warning"] { background: rgba(180, 83, 9, 0.12); color: #b45309; border-color: rgba(180, 83, 9, 0.28); }
+.ds-badge.ds-conf[data-tone="neutral"] { background: var(--dsw-panel-2); color: var(--dsw-ink-3); }
+
+/* Per-variant status + conformance, shown inside a variant/state chip so a
+   discovered alternative never looks approved because its parent is. */
+.ds-chip-tags { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
+.ds-chip-tag { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; padding: 1px 5px; border-radius: 5px; border: 1px solid var(--dsw-line-strong); color: var(--dsw-ink-3); }
+.ds-chip-tag[data-tone="success"] { color: #15803d; border-color: rgba(21, 128, 61, 0.35); }
+.ds-chip-tag[data-tone="info"] { color: #2563eb; border-color: rgba(37, 99, 235, 0.35); }
+.ds-chip-tag[data-tone="warning"] { color: #b45309; border-color: rgba(180, 83, 9, 0.35); }
+.ds-chip-tag[data-tone="danger"] { color: #b91c1c; border-color: rgba(185, 28, 28, 0.35); }
+.ds-chip-tag-conf { background: color-mix(in srgb, currentColor 10%, transparent); }
 
 /* exceptions (collapsed by default) */
 .ds-exceptions { margin-top: 16px; border-top: 1px solid var(--dsw-line); padding-top: 12px; }

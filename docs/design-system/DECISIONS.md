@@ -74,6 +74,31 @@ with a new, dated entry that references the old one.
 - **Still open:** cookie banner's X-close + reopen button are uiarc defaults — no canonical close/icon-button exists yet to reconcile them to.
 - **Process fix adopted:** each component now also gets its sub-elements + every state catalogued, and imported sub-components reconciled against our canonicals (this is how the toggle slipped).
 
+### 2026-11-27 — Exhaustive population audit approved; Phase 0 executed
+- **Area / component:** Programme-level + 11 catalogue-gap primitives.
+- **Status:** **Approved** (the audit approach + the `conformance` axis). The 11 new entries are **`not-reviewed`** — approved to EXIST in the library, NOT approved as canonical.
+- **Decision:** Run an exhaustive, additive audit to stock the library with every implementation across the agent + sales-prog surface, so Ellis can compare and canonicalise himself. Phase 0 delivered: (a) an additive **`conformance`** axis (`canonical` · `reimplementation` · `uncatalogued` · `mixed` · `unknown`), **independent of `status`** — `canonical` ≠ approved; (b) **per-variant `status` + `conformance`**, so a variation beneath an approved entry never inherits its approval (surfaced as per-chip tags); (c) **11 catalogue-gap entries** for shared primitives already built + widely used but never catalogued (Select, DateField, Modal, Drawer, Popover, Tooltip, SegmentedSwitch, NumberedTimeline, PriceField, PriceInput, Avatar family), each with a live preview mounting the real component; (d) one additive category **identity**; (e) a persistent **[AUDIT_MANIFEST.md](AUDIT_MANIFEST.md)** tracking discovery / catalogue / verification separately.
+- **Rationale:** The catalogue had 111 entries, all `approved`/`implemented`, but many shared primitives + whole surfaces were unrepresented. The new axis lets alternatives be told apart from the approved implementation without implying approval.
+- **Conformance calls:** competing primitives (SegmentedSwitch vs arc segmented-control; PriceField vs PriceInput) tagged **`unknown`** — the which-is-canonical decision is deferred to Ellis (Phase 5), not pre-empted.
+- **Scope:** **Design-system only. No production change.** Confined to `app/dev/components/**` + `docs/design-system/**`. Existing 111 entries, approvals, signed-off flows, exceptions and prior decisions are untouched.
+- **Records reconciled:** REGISTRY.md + PROGRESS.md had drifted behind the live code; brought current, history preserved, no approval overwritten.
+
+### 2026-11-27 — Comparisons area added; app-wide population finished (Phases 4–6)
+- **Area / component:** Programme-level — a new `comparisons` IA area + Phases 4–6.
+- **Status:** **Approved** (the population approach, per Ellis's Phase 4/5/6 authorisation). All new entries are **`not-reviewed`**.
+- **Decision:** Completed the app-wide population. Added a sixth IA area **`comparisons`** (18 families) grouping competing implementations side by side for the canonicalisation exercise — each family documents the canonical (where established), the competitors, their status + conformance, sources, usage and the actual differences, with an interactive motion comparator. Added Phase 4 (auth/onboarding residuals) + Phase 6 (real patterns/lifecycle; empty QA-governance categories documented as findings). Hardened the `/dev/components` SafePreviewGuard and verified it with an isolated 20/20 test.
+- **Rationale:** Make every implementation findable, inspectable and directly comparable so Ellis can make informed canonicalisation decisions — the original purpose of the audit.
+- **Decisions explicitly NOT made:** no winners chosen, nothing merged, nothing canonicalised or approved, no production change. The competing-primitive calls (PriceField vs PriceInput; SegmentedSwitch vs arc segmented) remain `conformance: unknown` for Ellis.
+- **Scope:** **Design-system only.** `app/dev/components/**` + `docs/design-system/**`. Existing entries, approvals, signed-off flows, exceptions and prior decisions untouched. Nothing committed.
+
+### 2026-11-27 — Interaction-audit approved patterns catalogued (IA_ENTRIES)
+- **Area / component:** 12 interaction/micro-interaction patterns from the interaction audit.
+- **Status:** approved by Ellis **in the interaction audit** (to proceed); catalogued as **`not-reviewed`** in the library per convention, with the audit approval recorded in each entry's note.
+- **Decision:** After the interaction audit (`/dev/interaction-audit`, report `docs/audits/INTERACTION_UX_AUDIT.md`), Ellis approved 12 of 14 and said to note them in the canonical library like everything else. Added 12 `IA_ENTRIES` to `components.tsx`, each with byte-for-byte `sources` (current behaviour + the approved impl in `app/dev/interaction-audit/_audit/motion-kit.tsx`) and a live preview mounting the real approved primitive. The 2 declined (focus-staging, checkbox-tick) were NOT catalogued — Ellis prefers the current.
+- **Rationale:** A durable, traceable record so the approved improvements can be implemented later and are findable alongside everything else.
+- **Nature:** mostly adaptations of existing canonical pieces (Accordion rotate, agent-row-exit, BusinessInviteMode optimistic, agent-icon-btn circle, grid-rows collapse); a few small new primitives (SuccessButton, Pressable, MorphIcon, named motion scale) built entirely from existing building blocks — no new dependency, no new visual language.
+- **Scope:** **Design-system + dev only.** No production component/token/style changed; nothing committed. Production implementation is a separate, future exercise requiring its own go-ahead.
+
 ---
 
 ## Template

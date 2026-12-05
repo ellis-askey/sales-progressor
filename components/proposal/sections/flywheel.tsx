@@ -1,192 +1,95 @@
 "use client";
 
 import { useState } from "react";
-import { Section } from "./_shell";
-import { SectionHead } from "../ui";
+import { Chapter } from "./_section";
+import { Eyebrow, Reveal } from "../ui";
 import { useBeacon } from "../analytics-client";
 
-interface Stage {
-  id: string;
-  label: string;
-  short: string;
-  why: string;
-  contribution: string;
-  connects: string;
-  measure: string;
-}
-
+interface Stage { id: string; label: string; why: string; contributes: string; connects: string; measure: string }
 const STAGES: Stage[] = [
-  {
-    id: "marketing",
-    label: "Marketing",
-    short: "More agencies discover TSP.",
-    why: "Awareness is where the cycle starts — agencies can't adopt what they haven't found.",
-    contribution: "Direct outreach, demonstrations, events, case studies and chain invitations bring agencies to the platform.",
-    connects: "Every agency that discovers TSP becomes a candidate to adopt it.",
-    measure: "Reach, demo requests, cost per acquisition, conversion.",
-  },
-  {
-    id: "adoption",
-    label: "Adoption",
-    short: "More live transactions.",
-    why: "Live transactions are the raw material for everything downstream.",
-    contribution: "Each agency brings real sales, real chains and genuine day-to-day usage.",
-    connects: "More live sales means more connected chains and more operational data.",
-    measure: "Active agencies, live transactions, activation rate.",
-  },
-  {
-    id: "insight",
-    label: "Insight",
-    short: "Historical data & connected chains.",
-    why: "Historical transaction data and chain relationships take time to accumulate — and aren't quickly copied.",
-    contribution: "Milestone histories, delay reasons and chain structures build up across the network.",
-    connects: "Richer data makes forecasting and automation meaningfully better.",
-    measure: "Data coverage, chain completeness, forecast accuracy.",
-  },
-  {
-    id: "intelligence",
-    label: "Intelligence",
-    short: "Better automation & functionality.",
-    why: "Better software and AI turn accumulated data into an advantage agencies can feel.",
-    contribution: "Improved forecasting, blocker detection and automation built on real patterns.",
-    connects: "Smarter functionality makes the platform more valuable to keep using.",
-    measure: "Feature adoption, time saved, blockers resolved.",
-  },
-  {
-    id: "value",
-    label: "Value",
-    short: "Stronger retention & more reasons to join.",
-    why: "A platform that's more useful is harder to leave and easier to recommend.",
-    contribution: "Stronger retention, more reasons to join, and word of mouth between agencies.",
-    connects: "Retained, growing customers produce more revenue.",
-    measure: "Retention, referrals, account expansion.",
-  },
-  {
-    id: "revenue",
-    label: "Revenue",
-    short: "Reinvest in growth & development.",
-    why: "Revenue funds the next turn of the wheel.",
-    contribution: "Reinvested into marketing and product development.",
-    connects: "More investment brings more agencies — back to the start of the cycle.",
-    measure: "Revenue, gross margin, reinvestment rate.",
-  },
+  { id: "develop", label: "Boardwalk-led development", why: "Real operational requirements produce reusable products.", contributes: "Functionality we can sell to the whole industry.", connects: "More to offer brings in more agencies.", measure: "Reusable features released." },
+  { id: "agencies", label: "More agencies", why: "Awareness and adoption start the cycle.", contributes: "Each brings real sales and genuine daily usage.", connects: "More agencies mean more transactions and chains.", measure: "Active agencies, activation rate." },
+  { id: "transactions", label: "Transactions & chains", why: "The raw material for everything downstream.", contributes: "Live sales and connected property chains.", connects: "Chains introduce further agencies; data accumulates.", measure: "Live transactions, chain coverage." },
+  { id: "insight", label: "Operational insight", why: "A record of how transactions progress and stall takes years to build.", contributes: "A growing, higher-quality dataset.", connects: "Supports better intelligence and automation.", measure: "Data coverage and quality." },
+  { id: "intelligence", label: "Better intelligence", why: "Turns accumulated data into an advantage agencies can feel.", contributes: "Forecasting, blocker detection, automation.", connects: "A more useful platform retains customers.", measure: "Feature adoption, time saved." },
+  { id: "value", label: "Value & retention", why: "A more useful platform is harder to leave and easier to recommend.", contributes: "Retention and word of mouth.", connects: "Lowers the cost of the next customer.", measure: "Retention, referrals." },
+  { id: "revenue", label: "Revenue reinvested", why: "Revenue funds the next turn of the wheel.", contributes: "Reinvested into product and marketing.", connects: "Back to development and acquisition.", measure: "Revenue, reinvestment rate." },
 ];
+const COMBO = ["Technology", "Transaction insight", "Operational expertise", "Customer relationships", "Connected chains", "Professional networks", "Continued development"];
 
-export function FlywheelSection() {
+export function Flywheel() {
   const { track } = useBeacon();
-  const [activeIdx, setActiveIdx] = useState(0);
-  const active = STAGES[activeIdx];
+  const [i, setI] = useState(0);
+  const active = STAGES[i];
+  const pick = (n: number) => { setI(n); track("section_expand", { sectionId: "flywheel", detail: `stage:${STAGES[n].id}` }); };
 
-  const pick = (i: number) => {
-    setActiveIdx(i);
-    track("section_expand", { sectionId: "flywheel", detail: `stage:${STAGES[i].id}` });
-  };
-
-  const size = 340;
-  const cx = size / 2;
-  const cy = size / 2;
-  const R = 128;
-
-  const nodePos = (i: number) => {
-    const angle = (-90 + i * (360 / STAGES.length)) * (Math.PI / 180);
-    return { x: cx + R * Math.cos(angle), y: cy + R * Math.sin(angle) };
-  };
+  const size = 440, cx = 220, cy = 220, R = 150, N = STAGES.length;
+  const node = (k: number) => { const a = (-90 + k * (360 / N)) * (Math.PI / 180); return { x: cx + R * Math.cos(a), y: cy + R * Math.sin(a), a }; };
 
   return (
-    <Section id="flywheel" alt>
-      <SectionHead
-        eyebrow="06 — The growth flywheel"
-        title={
-          <>
-            The advantage that grows with every transaction<span className="prop-stop">.</span>
-          </>
-        }
-        lead="Software is increasingly quick to build. Historical insight, relationships and an active network take time to accumulate. Several parts of this cycle run at once — Boardwalk informs the product, marketing brings in agencies, and those agencies create more connected transactions."
-      />
+    <Chapter id="flywheel" feature frame="wide">
+      <header className="prop-head" style={{ maxWidth: "50rem" }}>
+        <Eyebrow num="08">The flywheel</Eyebrow>
+        <p className="prop-statement" style={{ marginTop: "1rem" }}>The advantage that grows with every transaction.</p>
+        <p className="prop-lede" style={{ marginTop: "1.3rem", maxWidth: "44rem" }}>A competitor could replicate our features. What they cannot replicate quickly is everything that accumulates behind them — and which takes years to build.</p>
+      </header>
 
       <div className="prop-fly">
         <div className="prop-fly-diagram">
-          <svg width="100%" viewBox={`0 0 ${size} ${size}`} style={{ maxWidth: 400 }} role="img" aria-label="Growth flywheel diagram">
-            {/* ring */}
-            <circle cx={cx} cy={cy} r={R} fill="none" stroke="var(--prop-line-strong)" strokeWidth="1.5" strokeDasharray="2 6" />
-            {/* directional arcs between consecutive nodes */}
-            {STAGES.map((_, i) => {
-              const a = nodePos(i);
-              const b = nodePos((i + 1) % STAGES.length);
+          <svg width="100%" viewBox={`0 0 ${size} ${size + 40}`} style={{ maxWidth: 480 }} role="img" aria-label="Growth flywheel">
+            <circle cx={cx} cy={cy} r={R} fill="none" stroke="var(--prop-night-line)" strokeWidth="1.5" strokeDasharray="2 7" />
+            {STAGES.map((_, k) => { const a = node(k), b = node((k + 1) % N); return <path key={k} d={`M ${a.x} ${a.y} A ${R} ${R} 0 0 1 ${b.x} ${b.y}`} fill="none" stroke={k === i ? "var(--prop-coral)" : "var(--prop-night-line)"} strokeWidth={k === i ? 3 : 1.5} />; })}
+            <circle cx={cx} cy={cy} r="62" fill="var(--prop-coral)" opacity="0.14" />
+            <text x={cx} y={cy - 4} textAnchor="middle" fontSize="18" fontWeight="800" fill="var(--prop-night-ink)">TSP</text>
+            <text x={cx} y={cy + 14} textAnchor="middle" fontSize="8.5" fill="var(--prop-night-ink-3)">Compounding value</text>
+            {STAGES.map((s, k) => {
+              const p = node(k); const on = k === i;
+              const lx = cx + (R + 30) * Math.cos(p.a), ly = cy + (R + 30) * Math.sin(p.a);
+              const anchor = Math.abs(Math.cos(p.a)) < 0.3 ? "middle" : Math.cos(p.a) > 0 ? "start" : "end";
               return (
-                <path
-                  key={i}
-                  d={`M ${a.x} ${a.y} A ${R} ${R} 0 0 1 ${b.x} ${b.y}`}
-                  fill="none"
-                  stroke={i === activeIdx ? "var(--prop-coral)" : "var(--prop-line)"}
-                  strokeWidth={i === activeIdx ? 3 : 2}
-                  style={{ transition: "stroke 0.2s ease" }}
-                />
-              );
-            })}
-            {/* centre */}
-            <circle cx={cx} cy={cy} r={58} fill="var(--prop-navy)" />
-            <text x={cx} y={cy - 6} textAnchor="middle" fontSize="20" fontWeight="700" fill="var(--prop-navy-ink)">TSP</text>
-            <text x={cx} y={cy + 13} textAnchor="middle" fontSize="8.5" fill="var(--prop-navy-ink-2)">Compounding value</text>
-            {/* nodes */}
-            {STAGES.map((s, i) => {
-              const p = nodePos(i);
-              const on = i === activeIdx;
-              return (
-                <g key={s.id} style={{ cursor: "pointer" }} onClick={() => pick(i)}>
-                  <circle cx={p.x} cy={p.y} r={on ? 24 : 20} fill={on ? "var(--prop-coral)" : "var(--prop-surface)"} stroke={on ? "var(--prop-coral)" : "var(--prop-line-strong)"} strokeWidth="1.5" style={{ transition: "all 0.18s ease" }} />
-                  <text x={p.x} y={p.y + 1} textAnchor="middle" dominantBaseline="middle" fontSize="13" fontWeight="700" fill={on ? "#fff" : "var(--prop-ink-3)"}>
-                    {i + 1}
+                <g key={s.id} style={{ cursor: "pointer" }} onClick={() => pick(k)}>
+                  <circle cx={p.x} cy={p.y} r={on ? 17 : 13} fill={on ? "var(--prop-coral)" : "var(--prop-night-2)"} stroke={on ? "var(--prop-coral)" : "var(--prop-night-line)"} strokeWidth="1.5" />
+                  <text x={p.x} y={p.y + 1} textAnchor="middle" dominantBaseline="middle" fontSize="11" fontWeight="700" fill={on ? "#fff" : "var(--prop-night-ink-2)"}>{k + 1}</text>
+                  <text x={lx} y={ly} textAnchor={anchor} dominantBaseline="middle" fontSize="9" fontWeight={on ? 700 : 500} fill={on ? "var(--prop-night-ink)" : "var(--prop-night-ink-3)"}>
+                    {s.label.split(" & ").map((w, j, arr) => <tspan key={j} x={lx} dy={j === 0 ? 0 : 10}>{w}{j < arr.length - 1 ? " &" : ""}</tspan>)}
                   </text>
                 </g>
               );
             })}
           </svg>
-          <div className="prop-fly-chips">
-            {STAGES.map((s, i) => (
-              <button key={s.id} type="button" className="prop-seg-btn" data-active={i === activeIdx} onClick={() => pick(i)}
-                style={i === activeIdx ? { background: "var(--prop-coral)", color: "#fff" } : undefined}>
-                {i + 1}. {s.label}
-              </button>
-            ))}
-          </div>
         </div>
 
-        <div className="prop-card prop-card--pad-lg prop-fly-detail" aria-live="polite">
-          <p className="prop-eyebrow" style={{ marginBottom: 6 }}>Stage {activeIdx + 1}</p>
-          <h3 className="prop-h2" style={{ marginBottom: "0.4rem" }}>{active.label}</h3>
-          <p className="prop-lead" style={{ fontSize: "1.05rem", marginBottom: "1.4rem" }}>{active.short}</p>
+        <div className="prop-fly-detail" aria-live="polite">
+          <p className="prop-eyebrow" style={{ color: "var(--prop-coral-soft)", marginBottom: 6 }}>Stage {i + 1}</p>
+          <h3 className="prop-h2" style={{ color: "var(--prop-night-ink)", marginBottom: "1.3rem" }}>{active.label}</h3>
           <dl className="prop-fly-dl">
-            <Row term="Why it matters" desc={active.why} />
-            <Row term="How it contributes" desc={active.contribution} />
-            <Row term="How it connects" desc={active.connects} />
-            <Row term="What we'd measure" desc={active.measure} />
+            {[["Why it matters", active.why], ["How it contributes", active.contributes], ["How it connects", active.connects], ["What we'd measure", active.measure]].map(([t, d]) => (
+              <div key={t}><dt className="prop-eyebrow" style={{ color: "var(--prop-night-ink-3)", marginBottom: 3 }}>{t}</dt><dd className="prop-body" style={{ margin: 0, fontSize: "0.98rem", color: "var(--prop-night-ink)" }}>{d}</dd></div>
+            ))}
           </dl>
         </div>
       </div>
 
-      <p className="prop-fnote" style={{ marginTop: "1.5rem" }}>
-        A potential compounding advantage — not a guarantee. It depends on adoption, data quality and permitted use. The software
-        itself can be replicated; cross-agency benchmarking and product insight require appropriately authorised and, where
-        necessary, effectively anonymised data. Customer data is not unrestricted intellectual property.
-      </p>
+      <div className="prop-split" style={{ marginTop: "clamp(2.5rem, 5vw, 4rem)" }}>
+        <div className="prop-split-aside"><Eyebrow>Why it compounds</Eyebrow></div>
+        <div className="prop-flow" style={{ maxWidth: "38rem" }}>
+          <p className="prop-body">It compounds because each turn makes the next easier. A larger, higher-quality dataset can support better forecasting and automation; a more useful platform retains customers and earns word of mouth; stronger retention and referral lower the cost of the next customer.</p>
+          <p className="prop-body">Two honest boundaries. I am not claiming TSP is impossible to replicate, or that more data automatically produces better forecasting — accuracy depends on data quality and how it is used. And customer data is not ours to use freely: any cross-agency insight must respect permissions, confidentiality, data protection and proper anonymisation.</p>
+          <p className="prop-body">Where the genuine, defensible advantage lies is in the <strong>combination</strong>, built up together over time:</p>
+          <div className="prop-combo">{COMBO.map((c, k) => <span key={c} className="prop-combo-chip">{c}{k < COMBO.length - 1 && <span className="prop-combo-plus" aria-hidden>+</span>}</span>)}</div>
+          <p className="prop-body">That combination is far harder to copy than any single part.</p>
+        </div>
+      </div>
 
       <style>{`
-        .prop-fly { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: clamp(1.25rem, 3vw, 2.5rem); margin-top: 2rem; align-items: center; }
-        .prop-fly-diagram { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
-        .prop-fly-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
-        .prop-fly-dl { display: grid; gap: 1rem; margin: 0; }
-        @media (max-width: 860px) { .prop-fly { grid-template-columns: 1fr; } }
+        .prop-fly { display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 1fr); gap: clamp(1.5rem, 4vw, 3rem); align-items: center; }
+        .prop-fly-diagram { display: flex; justify-content: center; }
+        .prop-fly-dl { display: grid; gap: 1.1rem; margin: 0; }
+        .prop-combo { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.4rem 0; }
+        .prop-combo-chip { font-size: 0.85rem; font-weight: 600; color: var(--prop-night-ink); display: inline-flex; align-items: center; gap: 0.5rem; }
+        .prop-combo-plus { color: var(--prop-coral-soft); font-weight: 700; }
+        @media (max-width: 880px) { .prop-fly { grid-template-columns: 1fr; } }
       `}</style>
-    </Section>
-  );
-}
-
-function Row({ term, desc }: { term: string; desc: string }) {
-  return (
-    <div>
-      <dt className="prop-eyebrow" style={{ color: "var(--prop-ink-3)", marginBottom: 4 }}>{term}</dt>
-      <dd className="prop-body prop-body-ink" style={{ margin: 0, fontSize: "0.9375rem" }}>{desc}</dd>
-    </div>
+    </Chapter>
   );
 }

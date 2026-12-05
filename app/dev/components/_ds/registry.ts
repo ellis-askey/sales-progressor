@@ -34,6 +34,29 @@ export const STATUS_META: Record<DecisionStatus, { label: string; tone: "neutral
   "deprecated": { label: "Deprecated", tone: "danger" },
 };
 
+/* ── Conformance ─────────────────────────────────────────────────────────────
+   An ADDITIVE axis, deliberately DISTINCT from `status` (the review lifecycle).
+   Conformance records what an implementation IS relative to the shared system,
+   so a discovered alternative is told apart from the approved one WITHOUT
+   implying any approval:
+     · canonical        — the shared, single-source implementation
+     · reimplementation — a local re-build of a pattern that has a canonical home
+     · uncatalogued     — a distinct implementation not yet represented here
+     · mixed            — a composite whose constituents mix the above
+     · unknown          — not yet determined (flagged for review)
+   NOTE: `canonical` conformance is NOT approval. A shared primitive can be the
+   canonical implementation AND still be `not-reviewed` in this library — the two
+   axes are read independently (Ellis still approves each on its own merits). */
+export type Conformance = "canonical" | "reimplementation" | "uncatalogued" | "mixed" | "unknown";
+
+export const CONFORMANCE_META: Record<Conformance, { label: string; tone: "neutral" | "info" | "warning" | "success" | "danger" }> = {
+  canonical: { label: "Canonical", tone: "info" },
+  reimplementation: { label: "Reimplementation", tone: "warning" },
+  uncatalogued: { label: "Uncatalogued", tone: "neutral" },
+  mixed: { label: "Mixed", tone: "warning" },
+  unknown: { label: "Conformance TBD", tone: "neutral" },
+};
+
 /* ── Entry shape ────────────────────────────────────────────────────────────
    What a canonical component will carry once reviewed. All optional except the
    identity + status, so an entry can start as a stub the moment we open it. */
@@ -43,12 +66,24 @@ export const STATUS_META: Record<DecisionStatus, { label: string; tone: "neutral
  *  static label. Optional: a chip without one stays a descriptive label. */
 export type EntryRender = (ctx: { theme: "light" | "dark" }) => ReactNode;
 
-/** An intentional difference in size, appearance, density or purpose. */
-export interface EntryVariant { id: string; label: string; note?: string; render?: EntryRender }
+/** An intentional difference in size, appearance, density or purpose — OR a
+ *  discovered alternative implementation grouped beneath an entry for visual
+ *  comparison. A variant carries its OWN review `status` and `conformance`: it
+ *  never inherits the parent entry's approval, so an approved component and the
+ *  un-reviewed alternatives beneath it stay clearly distinguishable. Omit both
+ *  for a parent's own intrinsic variants (size/density), which the parent governs. */
+export interface EntryVariant {
+  id: string; label: string; note?: string; render?: EntryRender;
+  status?: DecisionStatus;
+  conformance?: Conformance;
+  /** A discovered alternative traces to its own source file(s). */
+  sources?: EntrySource[];
+}
 
 /** A relevant state. Not every state applies to every component. When it carries
- *  a `render`, the state becomes a clickable step in the preview. */
-export interface EntryState { id: string; label: string; render?: EntryRender }
+ *  a `render`, the state becomes a clickable step in the preview. May carry its
+ *  own `status`/`conformance` when the state is itself a discovered variation. */
+export interface EntryState { id: string; label: string; render?: EntryRender; status?: DecisionStatus; conformance?: Conformance }
 
 /** A discovered existing implementation in the real app (for the Discover step). */
 export interface EntrySource { path: string; note?: string }
@@ -70,6 +105,9 @@ export interface ComponentEntry {
   /** Category id this entry belongs to. */
   category: string;
   status: DecisionStatus;
+  /** What this implementation IS relative to the shared system (see Conformance).
+   *  Independent of `status` — a `canonical` entry can still be `not-reviewed`. */
+  conformance?: Conformance;
   summary?: string;
   /** Extra descriptive words for search — colours, shapes, synonyms a reviewer
    *  might type to find this ("orange", "arrow", "pill") that aren't already in
@@ -129,6 +167,7 @@ export const AREAS: Area[] = [
       { id: "search", label: "Search & filtering controls" },
       { id: "datetime", label: "Date & time controls" },
       { id: "cards", label: "Cards & surfaces" },
+      { id: "identity", label: "Identity, avatars & pills" },
       { id: "rows", label: "Rows & list items" },
       { id: "tables", label: "Tables & data displays" },
       { id: "badges", label: "Badges & status indicators" },
@@ -194,6 +233,36 @@ export const AREAS: Area[] = [
       { id: "decisions", label: "Approved design decisions" },
       { id: "migration", label: "Migration tracking" },
       { id: "deprecated", label: "Deprecated implementations" },
+    ],
+  },
+  {
+    // Phase 5 (2026-11-27): competing implementations grouped into visually
+    // comparable families so a canonicalisation decision can be made by
+    // inspecting them side by side. Each entry references existing catalogue
+    // entries + renders the competitors together; it does NOT pick a winner,
+    // merge, or approve anything — it enables the decision.
+    id: "comparisons",
+    label: "Comparisons (competing implementations)",
+    blurb: "Related implementations grouped side by side for the canonicalisation decision. Each family names the established canonical (where one exists), the competitors, their review + conformance status, source locations, usage counts, the actual visual/behavioural differences, and protected behaviours. No winners chosen here.",
+    categories: [
+      { id: "cmp-surfaces", label: "Card surfaces" },
+      { id: "cmp-heroes", label: "Empty-state heroes" },
+      { id: "cmp-buttons", label: "Buttons & actions" },
+      { id: "cmp-icons", label: "Iconography" },
+      { id: "cmp-identity", label: "Identity pills & avatars" },
+      { id: "cmp-counts", label: "Count indicators" },
+      { id: "cmp-badges", label: "Badges & statuses" },
+      { id: "cmp-inputs", label: "Inputs & form controls" },
+      { id: "cmp-type", label: "Typography treatments" },
+      { id: "cmp-tabs", label: "Tabs & navigation" },
+      { id: "cmp-modals", label: "Modals & dialogs" },
+      { id: "cmp-drawers", label: "Drawers & sheets" },
+      { id: "cmp-popovers", label: "Popovers & dropdowns" },
+      { id: "cmp-journeys", label: "Journey & progress renderers" },
+      { id: "cmp-motion", label: "Motion & animation" },
+      { id: "cmp-density", label: "Spacing & density" },
+      { id: "cmp-borders", label: "Borders, radii & shadows" },
+      { id: "cmp-responsive", label: "Responsive behaviour" },
     ],
   },
 ];

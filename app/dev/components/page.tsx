@@ -16,8 +16,18 @@
 
 import { notFound } from "next/navigation";
 import { Workspace } from "./_ds/Workspace";
+import { SafePreviewGuard } from "./_ds/SafePreviewGuard";
 
 export default function DesignSystemHQ() {
   if (process.env.NODE_ENV === "production") notFound();
-  return <Workspace />;
+  // The gallery mounts real production components, some wired to real server
+  // actions / APIs. SafePreviewGuard blocks every mutating request in the
+  // browser (server actions, mutating /api, external calls) so clicking Save /
+  // Delete / Invite / Send / Connect in any preview can never touch real data,
+  // regardless of the viewer's auth. See its header for the full rationale.
+  return (
+    <SafePreviewGuard>
+      <Workspace />
+    </SafePreviewGuard>
+  );
 }

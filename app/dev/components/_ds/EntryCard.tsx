@@ -7,12 +7,36 @@
 // time, by review.
 
 import { useState } from "react";
-import type { ComponentEntry } from "./registry";
-import { STATUS_META } from "./registry";
+import type { ComponentEntry, EntryVariant, EntryState } from "./registry";
+import { STATUS_META, CONFORMANCE_META } from "./registry";
 
 export function StatusBadge({ status }: { status: ComponentEntry["status"] }) {
   const meta = STATUS_META[status];
   return <span className="ds-badge" data-tone={meta.tone}>{meta.label}</span>;
+}
+
+/** Conformance chip — a FILLED chip, deliberately distinct from the outline
+ *  status chip, so "Canonical" never reads as "Approved". The two axes sit side
+ *  by side and are read independently. */
+export function ConformanceBadge({ conformance }: { conformance: NonNullable<ComponentEntry["conformance"]> }) {
+  const meta = CONFORMANCE_META[conformance];
+  return <span className="ds-badge ds-conf" data-tone={meta.tone}>{meta.label}</span>;
+}
+
+/** A variant / state chip that surfaces its OWN status + conformance when it
+ *  carries them (a discovered alternative beneath an entry), so it never looks
+ *  approved just because its parent is. Intrinsic variants (no status) stay plain. */
+function VariantChip({ item, step, active, onClick }: { item: EntryVariant | EntryState; step: boolean; active: boolean; onClick: () => void }) {
+  const tags = (item.status || item.conformance) ? (
+    <span className="ds-chip-tags">
+      {item.status && <span className="ds-chip-tag" data-tone={STATUS_META[item.status].tone} title="Review status">{STATUS_META[item.status].label}</span>}
+      {item.conformance && <span className="ds-chip-tag ds-chip-tag-conf" data-tone={CONFORMANCE_META[item.conformance].tone} title="Conformance">{CONFORMANCE_META[item.conformance].label}</span>}
+    </span>
+  ) : null;
+  const inner = <>{item.label}{tags}</>;
+  return step
+    ? <button type="button" className="ds-chip" data-step data-active={active} onClick={onClick}>{inner}</button>
+    : <span className="ds-chip">{inner}</span>;
 }
 
 function ExceptionsSection({ entry }: { entry: ComponentEntry }) {
@@ -45,17 +69,18 @@ function ExceptionsSection({ entry }: { entry: ComponentEntry }) {
 }
 
 export function EntryCard({ entry, theme }: { entry: ComponentEntry; theme: "light" | "dark" }) {
-  // Stepping: a state or variant that carries its own render becomes a clickable
-  // step that drives the preview. States take precedence over variants when both
-  // step. Chips without a render stay descriptive labels (no dead controls).
-  const stepStates = entry.states?.some((s) => s.render) ? entry.states! : null;
-  const stepVariants = !stepStates && entry.variants?.some((v) => v.render) ? entry.variants! : null;
-  const steps = stepStates ?? stepVariants ?? null;
-  const [activeStep, setActiveStep] = useState<string | null>(
-    steps ? (steps.find((s) => s.render)?.id ?? null) : null,
-  );
+  // Stepping: any variant OR state that carries its own render becomes a clickable
+  // step that drives the preview. Variants and states step INDEPENDENTLY — both
+  // lines stay interactive at once (giving one a render no longer disables the
+  // other). Composite keys (`v:`/`s:`) keep a variant id from clashing with a
+  // state id. Chips without a render stay descriptive labels (no dead controls).
+  const stepItems = [
+    ...(entry.variants ?? []).filter((v) => v.render).map((v) => ({ key: `v:${v.id}`, render: v.render! })),
+    ...(entry.states ?? []).filter((s) => s.render).map((s) => ({ key: `s:${s.id}`, render: s.render! })),
+  ];
+  const [activeKey, setActiveKey] = useState<string | null>(stepItems[0]?.key ?? null);
 
-  const activeRender = steps?.find((s) => s.id === activeStep)?.render;
+  const activeRender = stepItems.find((i) => i.key === activeKey)?.render;
   const preview = activeRender ? activeRender({ theme }) : entry.render ? entry.render({ theme }) : null;
 
   return (
@@ -64,6 +89,7 @@ export function EntryCard({ entry, theme }: { entry: ComponentEntry; theme: "lig
         <div className="ds-entry-id">
           <h3>{entry.name}</h3>
           <StatusBadge status={entry.status} />
+          {entry.conformance && <ConformanceBadge conformance={entry.conformance} />}
         </div>
         {entry.summary && <p className="ds-entry-summary">{entry.summary}</p>}
       </header>
@@ -77,25 +103,17 @@ export function EntryCard({ entry, theme }: { entry: ComponentEntry; theme: "lig
           {entry.variants?.length ? (
             <div className="ds-chipline">
               <span className="ds-chipline-label">Variants</span>
-              {entry.variants.map((v) =>
-                stepVariants && v.render ? (
-                  <button key={v.id} type="button" className="ds-chip" data-step data-active={activeStep === v.id} onClick={() => setActiveStep(v.id)}>{v.label}</button>
-                ) : (
-                  <span key={v.id} className="ds-chip">{v.label}</span>
-                ),
-              )}
+              {entry.variants.map((v) => (
+                <VariantChip key={v.id} item={v} step={!!v.render} active={activeKey === `v:${v.id}`} onClick={() => setActiveKey(`v:${v.id}`)} />
+              ))}
             </div>
           ) : null}
           {entry.states?.length ? (
             <div className="ds-chipline">
               <span className="ds-chipline-label">States</span>
-              {entry.states.map((s) =>
-                stepStates && s.render ? (
-                  <button key={s.id} type="button" className="ds-chip" data-step data-active={activeStep === s.id} onClick={() => setActiveStep(s.id)}>{s.label}</button>
-                ) : (
-                  <span key={s.id} className="ds-chip">{s.label}</span>
-                ),
-              )}
+              {entry.states.map((s) => (
+                <VariantChip key={s.id} item={s} step={!!s.render} active={activeKey === `s:${s.id}`} onClick={() => setActiveKey(`s:${s.id}`)} />
+              ))}
             </div>
           ) : null}
         </div>

@@ -1,10 +1,28 @@
 # Component registry
 
-Every component as it moves through the lifecycle. **Empty** — populated one
-entry at a time, by review. Mirrors the code registry in
-`app/dev/components/_ds/registry.ts` (which is the live, rendered source).
+Every component as it moves through the lifecycle. Populated one entry at a time,
+by review. The **live, rendered source is the code** — `app/dev/components/_ds/`
+(`registry.ts` + `components.tsx`); this markdown is a human-readable companion.
+
+> **Reconciliation (2026-11-27).** This table drifted behind the code. The live
+> catalogue now holds **122 entries** (111 approved/implemented from the signed-off
+> flows below + **11 `not-reviewed`** catalogue-gap primitives added in the Phase 0
+> population audit). The authoritative per-entry record is the code; the
+> **[AUDIT_MANIFEST.md](AUDIT_MANIFEST.md)** tracks live coverage figures. The
+> original first-batch table below is **preserved as history** — not rewritten.
+>
+> **Signed-off flows** (in `registry.ts` `SIGNED_OFF`, ~17): Login, Sign-up 1–2,
+> Welcome modal, 11 empty states, App shell, Automated emails, Updates/Comms,
+> Reminders, Enquiries, Hub, All Files, Chains, Password reset, Invitations,
+> Claim landing, Terms/legal, Quote request.
+>
+> **Phase 0 additions (2026-11-27, all `not-reviewed`):** Select, Date field,
+> Modal, Drawer, Popover, Tooltip, Segmented switch *(conformance `unknown`)*,
+> Numbered timeline, Price field + Price input *(both `unknown`)*, Avatar family.
+> Plus the additive `conformance` axis and the new `identity` category.
 
 Status: `Not reviewed` · `Proposed` · `Under review` · `Approved` · `Implemented` · `Deprecated`
+Conformance (independent of status): `canonical` · `reimplementation` · `uncatalogued` · `mixed` · `unknown`
 
 | Component | Area / category | Status | Source | Variants | Notes |
 |---|---|---|---|---|---|
