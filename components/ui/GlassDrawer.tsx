@@ -87,6 +87,7 @@ export function GlassDrawer({
   onClose,
   onMinimise,
   footer,
+  flush = false,
   dismissOnBackdrop = true,
   showClose = true,
   inline = false,
@@ -105,6 +106,9 @@ export function GlassDrawer({
    *  state (render <GlassDrawerChip> while minimised), mirroring FloatingWindow. */
   onMinimise?: () => void;
   footer?: ReactNode;
+  /** Remove the body's default padding (for bodies that manage their own, e.g.
+   *  full-bleed section lists). */
+  flush?: boolean;
   /** When false, clicking the backdrop does not dismiss (forms with data). */
   dismissOnBackdrop?: boolean;
   /** When false, hides the X (Escape still closes). */
@@ -198,7 +202,7 @@ export function GlassDrawer({
         <GlassDrawerHeader title={title} subtitle={subtitle} />
         <div className="gdw-bodywrap">
           <div className={`gdw-fade gdw-fade--top ${atTop ? "" : "is-on"}`} aria-hidden />
-          <div className="gdw-body" ref={bodyRef} onScroll={measure}>{children}</div>
+          <div className="gdw-body" ref={bodyRef} onScroll={measure} style={flush ? { padding: 0 } : undefined}>{children}</div>
           <div className={`gdw-fade gdw-fade--bottom ${atBottom ? "" : "is-on"}`} aria-hidden />
         </div>
         {footer != null && <div className={`gdw-foot ${atBottom ? "" : "is-divided"}`}>{footer}</div>}

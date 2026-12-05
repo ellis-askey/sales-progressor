@@ -13,8 +13,7 @@
 
 import { useState } from "react";
 import { Calculator, ArrowRight, CaretDown } from "@/components/icons/ph";
-import { Drawer } from "@/components/ui/Drawer";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { calculateSdlt } from "@/lib/sdlt";
 
@@ -72,17 +71,15 @@ export function StampDutyQuickAction({ priceGBP }: { priceGBP: number }) {
         </span>
       </button>
 
-      <Drawer open={open} onClose={() => setOpen(false)} ariaLabel="Stamp duty calculator" size="sm" closeTone="onDark">
-        <Drawer.Header style={SHEET_BAND_STYLE}>
-          <SheetBandHeader
-            title="Stamp duty calculator"
-            subtitle="What the buyer pays. Same figures they see in their portal."
-          />
-        </Drawer.Header>
-        <Drawer.Body>
-          <SdltCalc priceGBP={priceGBP} />
-        </Drawer.Body>
-      </Drawer>
+      <GlassDrawer
+        open={open}
+        onClose={() => setOpen(false)}
+        mode="side"
+        title="Stamp duty calculator"
+        subtitle="What the buyer pays. Same figures they see in their portal."
+      >
+        <SdltCalc priceGBP={priceGBP} />
+      </GlassDrawer>
 
       <style>{`
         .sdlt-quicklink .sdlt-arrow-spin {

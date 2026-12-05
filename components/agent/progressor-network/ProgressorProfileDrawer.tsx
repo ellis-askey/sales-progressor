@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Check, PaperPlaneTilt, BookmarkSimple, Info } from "@phosphor-icons/react";
-import { Drawer, DrawerHeader, DrawerBody, DrawerFooter } from "@/components/ui/Drawer";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { Button } from "@/components/ui/Button";
 import { Pill } from "@/components/ui/Pill";
 import { StatNumber } from "@/components/ui/StatNumber";
@@ -49,33 +49,29 @@ export function ProgressorProfileDrawer({
   ];
 
   return (
-    <Drawer open={open} onClose={onClose} ariaLabel={`${b.name} profile`} size="md">
-      <DrawerHeader>
-        <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-          {b.logoPath ? (
-            <div
-              aria-hidden
-              style={{ width: 48, height: 48, flexShrink: 0, borderRadius: "var(--agent-radius-md)", background: "#fff", border: "1px solid var(--agent-border-subtle)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={b.logoPath} alt="" style={{ maxWidth: "82%", maxHeight: "82%", objectFit: "contain" }} />
-            </div>
+    <GlassDrawer
+      open={open}
+      onClose={onClose}
+      mode="side"
+      title={b.name}
+      subtitle={b.kind}
+      footer={
+        <>
+          <Button variant="secondary" size="md" onClick={() => onToggleSave(b.id)}>
+            <BookmarkSimple size={15} weight={b.saved ? "fill" : "regular"} /> {b.saved ? "Saved" : "Save"}
+          </Button>
+          {b.connectionStatus === "none" ? (
+            <Button variant="primary" size="md" onClick={() => onConnect(b.id)}>
+              <PaperPlaneTilt size={15} weight="bold" /> Request to connect
+            </Button>
+          ) : b.connectionStatus === "requested" ? (
+            <Button variant="secondary" size="md" disabled>Request sent</Button>
           ) : (
-            <div
-              aria-hidden
-              style={{ width: 48, height: 48, flexShrink: 0, borderRadius: "var(--agent-radius-md)", background: b.brandColor, color: tileText, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 17, fontWeight: 700 }}
-            >
-              {b.monogram}
-            </div>
+            <Button variant="secondary" size="md" disabled><Check size={15} weight="bold" /> Connected</Button>
           )}
-          <div style={{ minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: 17, fontWeight: 700, color: "var(--agent-text-primary)" }}>{b.name}</p>
-            <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--agent-text-muted)" }}>{b.kind}</p>
-          </div>
-        </div>
-      </DrawerHeader>
-
-      <DrawerBody>
+        </>
+      }
+    >
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
           {b.availability === "accepting" && (
             <Pill tone="success" glass size="md"><Check size={12} weight="bold" /> Accepting new instructions</Pill>
@@ -121,22 +117,6 @@ export function ProgressorProfileDrawer({
             Connecting adds {b.name} to your agency&apos;s progressors. You decide which sales to hand to them, one by one.
           </p>
         </div>
-      </DrawerBody>
-
-      <DrawerFooter>
-        <Button variant="secondary" size="md" onClick={() => onToggleSave(b.id)}>
-          <BookmarkSimple size={15} weight={b.saved ? "fill" : "regular"} /> {b.saved ? "Saved" : "Save"}
-        </Button>
-        {b.connectionStatus === "none" ? (
-          <Button variant="primary" size="md" onClick={() => onConnect(b.id)}>
-            <PaperPlaneTilt size={15} weight="bold" /> Request to connect
-          </Button>
-        ) : b.connectionStatus === "requested" ? (
-          <Button variant="secondary" size="md" disabled>Request sent</Button>
-        ) : (
-          <Button variant="secondary" size="md" disabled><Check size={15} weight="bold" /> Connected</Button>
-        )}
-      </DrawerFooter>
-    </Drawer>
+    </GlassDrawer>
   );
 }
