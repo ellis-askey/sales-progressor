@@ -223,7 +223,7 @@ function FileCardShell({
           <div style={{ minWidth: 0 }}>
             <span style={{ display: "inline-flex", alignItems: "flex-end", maxWidth: "100%" }}>
               {/* 2-line clamp (audit A8) — the address is the card's identity. */}
-              <span className="rem-addr" style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.35, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", minWidth: 0 }}>
+              <span className="rem-addr" style={{ fontSize: 14, fontWeight: 500, lineHeight: 1.35, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", minWidth: 0 }}>
                 {line}
               </span>
               <LinkArrow />
@@ -324,7 +324,7 @@ function SnoozedFileCard({
             {/* Title gets the full width; the side already reads from the title,
                 so no separate Buyer/Seller label (critique #258). */}
             <div style={{ minWidth: 0 }}>
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 660, color: "var(--agent-text-primary)", lineHeight: 1.35 }}>{name}</p>
+              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)", lineHeight: 1.35 }}>{name}</p>
               {solFirm && (
                 <Link
                   href={`/agent/partners/solicitor/${solFirm.id}`}
@@ -427,7 +427,7 @@ function EnquiryEscalationCard({
       >
         <div className="rem-row-needs" style={{ padding: "10px 12px", display: "flex", alignItems: "stretch", gap: 8 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: 13, fontWeight: 660, color: "var(--agent-text-primary)", lineHeight: 1.35 }}>
+            <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)", lineHeight: 1.35 }}>
               Initial enquiries raised by {who}
             </p>
             <p style={{ margin: "7px 0 0", fontSize: 11.5, lineHeight: 1.5, color: "var(--agent-text-muted)", background: "var(--agent-surface-glass)", borderRadius: 8, padding: "6px 10px", boxShadow: "0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.05)" }}>
@@ -659,7 +659,7 @@ function SplitFileCard({
           <div style={{ minWidth: 0 }}>
             <span style={{ display: "inline-flex", alignItems: "flex-end", maxWidth: "100%" }}>
               {/* 2-line clamp (audit A8) — the address is the card's identity. */}
-              <span className="rem-addr" style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.35, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", minWidth: 0 }}>
+              <span className="rem-addr" style={{ fontSize: 14, fontWeight: 500, lineHeight: 1.35, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", minWidth: 0 }}>
                 {line}
               </span>
               <LinkArrow />
@@ -800,7 +800,7 @@ function SplitFileCard({
               {/* Title first; the side + urgency pills live in the header on a
                   single-reminder file. Desktop: fuller sentence step name;
                   mobile: the terse milestone name (CSS toggles). */}
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 660, color: "var(--agent-text-primary)", lineHeight: 1.35 }}>
+              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)", lineHeight: 1.35 }}>
                 <span className="rem-step-desktop">
                   {linkFirmInTitle && solFirm ? (() => {
                     const idx = desktopTitle.indexOf(solFirm.name);
@@ -1193,9 +1193,12 @@ export function AgentRemindersList({ logs, photoByTx, milestoneInfo, autopilot, 
   const [sideFilter, setSideFilter] = useState<"all" | "seller" | "buyer">("all");
   const [statusFilter, setStatusFilter] = useState<"active" | "snoozed">("active");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ "needs-you": false, "coming-up": true, chased: true, autopilot: true });
-  // Baked Reminders default (Ellis's export, 2026-10-25); Lab-overridable.
-  const sectionBarTag = useGlassTag("work-queue-section-bar", "Work queue · section bar", { dark: "v05" });
-  const searchTag = useGlassTag("work-queue-search", "Work queue · search bar");
+  // Baked Reminders default (Ellis's export, 2026-12-04 — solid cards). These are
+  // useGlassTag surfaces, so the baked look is a per-call baseline here (a
+  // DEFAULT_PICKS entry is inert for a tag). Section bar = Solid Card; the search
+  // bar = Inset (a control nested in the page, not a standalone card). Lab-overridable.
+  const sectionBarTag = useGlassTag("work-queue-section-bar", "Work queue · section bar", { light: "cs-501d00a1", dark: "cs-501d00c3" });
+  const searchTag = useGlassTag("work-queue-search", "Work queue · search bar", { light: "cs-501d00e5", dark: "cs-501d00f6" });
   const sideFilterTag = useGlassTag("work-queue-side-filter", "Work queue · side filter");
   // Deferred-draw for collapsed groups (perf follow-up 2026-10-12): a
   // collapsed group's cards aren't visible, so building them on arrival
