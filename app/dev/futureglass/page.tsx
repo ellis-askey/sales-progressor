@@ -530,24 +530,29 @@ export default function FutureGlassPage() {
               </div>
             </Tile>
 
-            {/* 20 — Container (this page's own frame, as its own component) */}
-            <Tile
-              n={20}
-              name="Container"
-              verb="frame"
-              blurb="The surface every tile here sits in: a standalone component (Tile.tsx) skinned with our --agent tokens, so it follows this toggle. Bespoke to this showroom, not a card-lab surface."
-            >
-              {/* The bare surface itself: no content, no footer, no caption. */}
+            {/* 20 — Container: just the bare empty surface, caption floating underneath. */}
+            <div className="flex flex-col">
               <div
-                className="w-full max-w-[240px] rounded-[22px] border backdrop-blur-sm"
+                className="rounded-[22px] border backdrop-blur-sm"
                 style={{
-                  minHeight: 180,
+                  minHeight: 240,
                   background: "var(--agent-surface-glass, rgba(255,255,255,0.55))",
                   borderColor: "var(--agent-border-subtle, rgba(0,0,0,0.07))",
                   boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
                 }}
               />
-            </Tile>
+              <div className="px-1 pt-3.5">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-[11px] font-semibold tabular-nums" style={MUTED}>20</span>
+                  <h3 className="text-[15px] font-semibold" style={{ color: "var(--agent-text-primary)" }}>Container</h3>
+                  <span className="text-[11px] font-medium uppercase tracking-wide text-[#3291FF]">frame</span>
+                </div>
+                <p className="mt-0.5 text-[13px] leading-snug" style={SECONDARY}>
+                  The surface every tile here sits in: a standalone component (Tile.tsx) skinned with our --agent tokens, so it
+                  follows this toggle. Bespoke to this showroom, not a card-lab surface.
+                </p>
+              </div>
+            </div>
           </div>
 
           <footer className="mt-14 border-t pt-6 text-[13px]" style={{ borderColor: "var(--agent-border-subtle)", color: "var(--agent-text-muted)" }}>
