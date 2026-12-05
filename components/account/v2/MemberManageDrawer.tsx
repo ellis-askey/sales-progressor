@@ -11,6 +11,7 @@
 
 import { useRef, useState } from "react";
 import { Camera, Lock } from "@/components/icons/ph";
+import { UserAvatar } from "@/components/ui/Avatar";
 import { AccountDrawer } from "@/components/account/chrome/AccountDrawer";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { titleCaseKeepAcronyms } from "@/lib/utils";
@@ -130,13 +131,10 @@ export function MemberManageDrawer({
               className="mm-avatar-btn"
               aria-label={image ? "Change photo" : "Upload photo"}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={image ?? "/agent-avatar-fallback.png"}
-                alt=""
-                aria-hidden
-                style={{ objectPosition: `${member.imageFocusX ?? 50}% ${image ? (member.imageFocusY ?? 50) : 32}%` }}
-              />
+              {/* Canonical avatar: shimmer-until-loaded, self-healing retry, and
+                  the branded art fallback only when there's genuinely no photo
+                  (critique #252). Live `name` so the fallback initials track edits. */}
+              <UserAvatar user={{ name, image, imageFocusX: member.imageFocusX, imageFocusY: member.imageFocusY }} size={80} />
               <span className="mm-avatar-cam" aria-hidden>
                 <span className="mm-avatar-cam-badge"><Camera size={17} weight="fill" /></span>
               </span>
