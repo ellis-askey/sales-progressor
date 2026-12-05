@@ -11,8 +11,7 @@
 // animation, or any judgement call. Keep it honest: do NOT leave it empty for
 // anything that materially changed the experience.
 
-import type { ReactNode } from "react";
-import type { RenderCtx } from "@/app/dev/sheets/_registry/types";
+import type { ProposedEntry } from "./types";
 import { EnquiryEmailPreview } from "@/components/enquiries/EnquiryEmailPreview";
 import { AutomationStopModal } from "@/components/transaction/AutomationStopModal";
 import { EmailDetailDrawer } from "@/components/automated-emails/EmailDetailDrawer";
@@ -25,20 +24,22 @@ import {
 } from "@/app/dev/sheets/_registry/drawers";
 import { DEMO_TX_ID, DATE_TODAY } from "@/app/dev/sheets/_registry/fixtures";
 
-export type ProposedEntry = {
-  /** The real intended GlassDrawer implementation, same fixture as current. */
-  render: (ctx: RenderCtx) => ReactNode;
-  /** Intended production width in px for a side/modal drawer (if non-default). */
-  width?: number;
-  /** Meaningful differences from the current implementation, for review. */
-  differences?: string[];
-  /** Bumped whenever this proposed implementation changes after an approval, so
-   *  the workspace resets that drawer's approval to "revised" (brief §: reset
-   *  approval when the proposal changes). Start at 1. */
-  version?: number;
-};
+export type { ProposedEntry } from "./types";
 
-export const PROPOSED: Record<string, ProposedEntry> = {
+// Per-group fragments (built in parallel; each owns a disjoint set of ids). The
+// barrel spreads them into one PROPOSED map. Keep BASE for the first hand-built
+// entries; groups are appended as they land.
+import { GROUP_CONFIRMS } from "./groups/confirms";
+import { GROUP_CLIENTS } from "./groups/clients";
+import { GROUP_CHASE } from "./groups/chase";
+import { GROUP_CHAIN } from "./groups/chain";
+import { GROUP_ACCOUNT } from "./groups/account";
+import { GROUP_EMAIL } from "./groups/email";
+import { GROUP_FILE } from "./groups/file";
+import { GROUP_ONBOARDING } from "./groups/onboarding";
+import { GROUP_MISC } from "./groups/misc";
+
+const BASE: Record<string, ProposedEntry> = {
   // Each entry renders the REAL production component with its forward GlassDrawer
   // shell switched on (the `glass`/variant branch), using the SAME fixture as the
   // /dev/sheets "current" entry — so the comparison is byte-for-byte on identical
@@ -108,4 +109,19 @@ export const PROPOSED: Record<string, ProposedEntry> = {
       </div>
     ),
   },
+};
+
+// The composed map the workspace reads. Later ids win on key collision, but the
+// groups are disjoint by construction (each owns its own drawer ids).
+export const PROPOSED: Record<string, ProposedEntry> = {
+  ...BASE,
+  ...GROUP_CONFIRMS,
+  ...GROUP_CLIENTS,
+  ...GROUP_CHASE,
+  ...GROUP_CHAIN,
+  ...GROUP_ACCOUNT,
+  ...GROUP_EMAIL,
+  ...GROUP_FILE,
+  ...GROUP_ONBOARDING,
+  ...GROUP_MISC,
 };
