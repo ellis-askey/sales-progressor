@@ -11,7 +11,7 @@
 // Sending on a side is what resets its clock, so onSent lets the card drop it.
 
 import { useState, useRef } from "react";
-import { Modal } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { Button } from "@/components/ui/Button";
 import { EnvelopeSimple, WhatsappLogo, Phone, PaperPlaneTilt } from "@/components/icons/ph";
 import { DictationMic } from "@/components/dictation/DictationMic";
@@ -102,17 +102,21 @@ export function ReachOutModal({
   const sideLabel = side.side === "vendor" ? "seller" : "buyer";
 
   return (
-    <Modal open onClose={onClose} ariaLabel={`Reach out to the ${sideLabel}`} size="md">
-      <Modal.Header>
-        <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "var(--agent-text-primary)", letterSpacing: "-0.01em" }}>
-          Reach out to {side.name}
-        </p>
-        <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--agent-text-muted)" }}>
-          {sideLabel === "seller" ? "Seller" : "Buyer"} · {address}
-        </p>
-      </Modal.Header>
-
-      <Modal.Body>
+    <GlassDrawer
+      open
+      onClose={onClose}
+      mode="modal"
+      title={`Reach out to ${side.name}`}
+      subtitle={`${sideLabel === "seller" ? "Seller" : "Buyer"} · ${address}`}
+      footer={
+        <>
+          <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" onClick={send} disabled={!canSend} loading={sending}>
+            {isCall ? "Log the call" : channel === "whatsapp" ? "Open WhatsApp" : "Send"}
+          </Button>
+        </>
+      }
+    >
         {/* Channel picker */}
         <div style={{ display: "flex", gap: 6, marginBottom: 14, flexWrap: "wrap" }}>
           {CHANNELS.map(({ key, label, Icon }) => {
@@ -175,14 +179,6 @@ export function ReachOutModal({
             {error && <p style={{ margin: "10px 0 0", fontSize: 12.5, color: "var(--agent-danger, #DC2626)" }}>{error}</p>}
           </>
         )}
-      </Modal.Body>
-
-      <Modal.Footer>
-        <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
-        <Button size="sm" onClick={send} disabled={!canSend} loading={sending}>
-          {isCall ? "Log the call" : channel === "whatsapp" ? "Open WhatsApp" : "Send"}
-        </Button>
-      </Modal.Footer>
-    </Modal>
+    </GlassDrawer>
   );
 }

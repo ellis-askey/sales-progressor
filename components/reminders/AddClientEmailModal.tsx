@@ -8,12 +8,10 @@
 
 import { useState, useRef, useEffect } from "react";
 import { CheckCircle, CaretDown, Check } from "@phosphor-icons/react";
-import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import type { CSSProperties } from "react";
-import { Modal } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { ScrollFade } from "@/components/ui/ScrollFade";
 import { buttonClasses } from "@/components/arc/button/button";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { SavingPulse } from "@/components/ui/SavingPulse";
 import { ContactAvatar } from "@/components/ui/Avatar";
 import { saveContactEmailAction } from "@/app/actions/transactions";
@@ -33,7 +31,6 @@ export function AddClientEmailModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { theme, isNight } = usePortalTheme();
   // Default to the first contact that's missing an email (the one blocking the
   // chase), else the first on the side.
   const initialId = (contacts.find((c) => !c.email) ?? contacts[0])?.id ?? null;
@@ -84,30 +81,30 @@ export function AddClientEmailModal({
   const multiple = contacts.length > 1;
 
   return (
-    <Modal
+    <GlassDrawer
       open={true}
       onClose={onClose}
-      ariaLabel="Add client email"
-      size="sm"
+      mode="modal"
       zLayer="deep"
       dismissOnBackdrop={false}
-      closeTone="onDark"
+      title="Add client email"
+      subtitle={`So we can chase the ${isBuyer ? "buyer" : "seller"} by email and switch this back to autopilot.`}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={buttonClasses({ variant: "secondary", size: "md" })}>Cancel</button>
+          <button
+            type="submit"
+            form="add-client-email-form"
+            disabled={!selected || !emailValid || saving}
+            className={buttonClasses({ variant: "primary", size: "md", className: "flex-1" })}
+            style={{ ["--foreground"]: "#FF6B4A", ["--background"]: "#ffffff" } as CSSProperties}
+          >
+            {saving ? <SavingPulse label="Saving…" tone="muted" /> : "Save email"}
+          </button>
+        </>
+      }
     >
-      <div
-        data-theme={theme}
-        data-night={isNight ? "" : undefined}
-        className="nv2-night"
-        style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
-      >
-        <Modal.Header style={SHEET_BAND_STYLE}>
-          <SheetBandHeader
-            title="Add client email"
-            subtitle={`So we can chase the ${isBuyer ? "buyer" : "seller"} by email and switch this back to autopilot.`}
-          />
-        </Modal.Header>
-
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-          <Modal.Body>
+        <form id="add-client-email-form" onSubmit={handleSubmit}>
             <div className="space-y-5">
               {/* Client picker — avatar + name; a dropdown when the side has more
                   than one contact, otherwise a static row. */}
@@ -183,21 +180,7 @@ export function AddClientEmailModal({
 
               {error && <p className="agent-helper-error" style={{ fontSize: 12 }}>{error}</p>}
             </div>
-          </Modal.Body>
-
-          <Modal.Footer style={{ padding: "16px 24px 20px", gap: 12, justifyContent: undefined }}>
-            <button type="button" onClick={onClose} className={buttonClasses({ variant: "secondary", size: "md" })}>Cancel</button>
-            <button
-              type="submit"
-              disabled={!selected || !emailValid || saving}
-              className={buttonClasses({ variant: "primary", size: "md", className: "flex-1" })}
-              style={{ ["--foreground"]: "#FF6B4A", ["--background"]: "#ffffff" } as CSSProperties}
-            >
-              {saving ? <SavingPulse label="Saving…" tone="muted" /> : "Save email"}
-            </button>
-          </Modal.Footer>
         </form>
-      </div>
 
       <style jsx global>{`
         .ace-picker {
@@ -223,6 +206,6 @@ export function AddClientEmailModal({
         }
         .ace-option:hover { background: var(--agent-hover-tint, rgba(0,0,0,0.04)); }
       `}</style>
-    </Modal>
+    </GlassDrawer>
   );
 }
