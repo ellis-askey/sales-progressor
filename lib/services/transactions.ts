@@ -1012,7 +1012,32 @@ export type CreateTransactionInput = {
   // Property photo path uploaded (to a draft) before the file existed, in the
   // editable new-sale hero. Carried onto the new row so the photo survives submit.
   photoStoragePath?: string | null;
+  // OPT-IN concurrency guard for the ordinary create flows (new-sale wizard + the MCP
+  // create_sale). When present, createTransaction takes a TRANSACTION-SCOPED advisory lock keyed on
+  // (agencyId, the dedupe-normalised address) as the first act of its create transaction, then
+  // RE-CHECKS for an existing active/on_hold/withdrawn file at that normalised address in the agency
+  // and throws DuplicateAddressError (unless forceCreate) — closing the TOCTOU between the caller's
+  // pre-scan and the insert that the in-memory scan + no DB-uniqueness left open. Two concurrent
+  // creates of the same address (any actors / idempotency keys) serialise on the lock; the loser
+  // sees the committed row and is rejected. `normalisedAddress` MUST be the dedupe form the caller's
+  // pre-scan uses (lowercase + collapsed whitespace + trim), so lock + re-check + pre-scan agree.
+  // OMITTED by migration / seed / import callers, so their behaviour is unchanged (they dedupe via
+  // migrationIdempotencyKey, not address). No schema change; `pg_advisory_xact_lock` is released at
+  // commit/rollback and is safe under transaction-mode connection pooling.
+  dedupeGuard?: { normalisedAddress: string; forceCreate: boolean };
 };
+
+// Thrown by createTransaction's in-transaction address guard (dedupeGuard) when a concurrent/earlier
+// create already committed a file at the same normalised address in the agency. Carries the matched
+// file id so the caller (new-sale action / MCP create_sale) can surface the canonical duplicate
+// outcome (the "already exists" / relist routing) instead of a raw error — identical UX to the
+// pre-scan's returned {duplicate} payload, now also covering the race.
+export class DuplicateAddressError extends Error {
+  constructor(public readonly duplicateId: string) {
+    super("A file at this address already exists in this agency.");
+    this.name = "DuplicateAddressError";
+  }
+}
 
 // Build a chaseRuleSnapshot from the current ReminderRule rows. Forward-only
 // semantics: Settings edits to ReminderRule apply to NEW transactions only;
@@ -1181,6 +1206,34 @@ export async function createTransaction(input: CreateTransactionInput) {
   }
 
   const newTx = await prisma.$transaction(async (tx) => {
+    // Concurrency guard (opt-in, ordinary create flows only). FIRST act of the transaction: take a
+    // transaction-scoped advisory lock keyed on (agency, dedupe-normalised address), then re-check
+    // for a live file at that address. This serialises two concurrent same-address creates (any
+    // actors / idempotency keys) so the loser — which blocks here until the winner commits — then
+    // SEES the committed row and is rejected, closing the TOCTOU the pre-scan + no-DB-uniqueness
+    // left open. Released automatically at commit/rollback (safe under transaction-mode pooling).
+    if (input.dedupeGuard) {
+      // Two-int4 advisory-lock overload keyed on hashtext(agency) + hashtext(normalised address).
+      // hashtext(text)->int4 and pg_advisory_xact_lock(int4,int4) are standard built-ins (portable;
+      // no hashtextextended / bigint-cast ambiguity). A hash collision would only ever OVER-serialise
+      // (two unrelated addresses sharing both hashes — astronomically unlikely), never under-serialise.
+      // $executeRaw (not $queryRaw): pg_advisory_xact_lock returns void, which $queryRaw cannot
+      // deserialize; $executeRaw runs the statement for its lock side-effect and returns a count.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.agencyId}), hashtext(${input.dedupeGuard.normalisedAddress}))`;
+      if (!input.dedupeGuard.forceCreate) {
+        // Same status set + same normalisation as the callers' pre-scan, so this is the authoritative
+        // in-lock twin of that check (not a new rule). Compared in JS to match the pre-scan exactly.
+        const existingRows = await tx.propertyTransaction.findMany({
+          where: { agencyId: input.agencyId, status: { in: ["active", "on_hold", "withdrawn"] } },
+          select: { id: true, propertyAddress: true },
+        });
+        const clash = existingRows.find(
+          (t) => t.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim() === input.dedupeGuard!.normalisedAddress,
+        );
+        if (clash) throw new DuplicateAddressError(clash.id);
+      }
+    }
+
     // Payments: refuse new files if the agency has an overdue failed payment
     // (paymentFailedAt + 7d <= now AND newFileCreationBlockedAt set). Throws
     // PaymentBlockedError which the caller surfaces as a "update your card"

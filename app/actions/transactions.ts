@@ -9,7 +9,7 @@ import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope
 import { signSolicitorToken } from "@/lib/solicitor-confirm/token";
 import { prisma } from "@/lib/prisma";
 import { recordEvent } from "@/lib/command/events/write";
-import { createTransaction, checkOutsourcedHandoverReadiness, handoverReadinessMessage, buildChaseRuleSnapshot } from "@/lib/services/transactions";
+import { createTransaction, DuplicateAddressError, checkOutsourcedHandoverReadiness, handoverReadinessMessage, buildChaseRuleSnapshot } from "@/lib/services/transactions";
 import { wouldMixOutsourcing, alertOutsourcingMix, type OutsourcingKind } from "@/lib/progression/outsourcing-mix";
 import { progressionBusinessesEnabled, outsourcedIntakeEnabled } from "@/lib/progression/flags";
 import { agencyOutsourcesToTsp } from "@/lib/agency/default-progressed-by";
@@ -165,6 +165,49 @@ export async function createTransactionAction(
       error: "Something went wrong and the file wasn't created. Try again or contact support.",
     };
   }
+}
+
+// The canonical duplicate-address payload for the new-sale flow (the "already exists" / relist
+// routing the UI modal reads). Shared by the pre-scan and the race path (createTransaction's in-tx
+// advisory-lock guard throws DuplicateAddressError, caught in createTransactionImpl), so both return
+// the identical shape. Expected failure — RETURNED, not thrown (production redacts thrown
+// server-action messages). The file* fields let the catch flow show the tenure / seller
+// keep-or-replace cards only when what the agent entered differs from the file.
+async function buildAddressDuplicatePayload(duplicateId: string) {
+  const file = await prisma.propertyTransaction.findUnique({
+    where: { id: duplicateId },
+    select: {
+      status: true, exchangedAt: true, activeBuyerRoundId: true,
+      tenure: true, isShareOfFreehold: true, purchaseType: true, chainLinkId: true, purchasePrice: true,
+      photoStoragePath: true,
+      agentUser: { select: { name: true } },
+      contacts: { where: { roleType: { in: ["purchaser", "vendor"] } }, select: { name: true, roleType: true } },
+    },
+  });
+  const relistable =
+    !!file &&
+    (file.status === "on_hold" || file.status === "withdrawn") &&
+    file.exchangedAt === null &&
+    file.activeBuyerRoundId !== null &&
+    !!file.tenure &&
+    !!file.purchaseType;
+  const purchaserNames = (file?.contacts ?? []).filter((c) => c.roleType === "purchaser").map((c) => c.name);
+  // Sorted so the seller-conflict compare is order-independent.
+  const vendorNames = (file?.contacts ?? []).filter((c) => c.roleType === "vendor").map((c) => c.name).sort((a, b) => a.localeCompare(b));
+  return {
+    duplicate: "address" as const,
+    duplicateId,
+    assignedTo: file?.agentUser?.name ?? null,
+    status: file?.status ?? null,
+    relistable,
+    previousPurchasePrice: file?.purchasePrice ?? null,
+    inChain: file?.chainLinkId != null,
+    previousBuyerName: purchaserNames.join(" and ") || null,
+    fileTenure: file?.tenure ?? null,
+    fileIsShareOfFreehold: file?.isShareOfFreehold ?? false,
+    fileVendorName: vendorNames.join(" and ") || null,
+    fileHasPhoto: file?.photoStoragePath != null,
+  };
 }
 
 async function createTransactionImpl(input: {
@@ -526,49 +569,10 @@ async function createTransactionImpl(input: {
       (t) => t.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim() === normAddress
     );
     if (duplicate && !input.forceCreate) {
-      // Enrich the matched file so the client can decide how to route: an active
-      // file → the "already exists" notice; an on-hold / withdrawn file that can
-      // take a new buyer (not exchanged, has a buyer round + tenure + purchase
-      // type) → the "add new buyer to this file" catch.
-      const file = await prisma.propertyTransaction.findUnique({
-        where: { id: duplicate.id },
-        select: {
-          status: true, exchangedAt: true, activeBuyerRoundId: true,
-          tenure: true, isShareOfFreehold: true, purchaseType: true, chainLinkId: true, purchasePrice: true,
-          photoStoragePath: true,
-          contacts: { where: { roleType: { in: ["purchaser", "vendor"] } }, select: { name: true, roleType: true } },
-        },
-      });
-      const relistable =
-        !!file &&
-        (file.status === "on_hold" || file.status === "withdrawn") &&
-        file.exchangedAt === null &&
-        file.activeBuyerRoundId !== null &&
-        !!file.tenure &&
-        !!file.purchaseType;
-      const purchaserNames = (file?.contacts ?? []).filter((c) => c.roleType === "purchaser").map((c) => c.name);
-      // Sorted so the seller-conflict compare is order-independent (two sellers
-      // entered in a different order mustn't look like a change — audit 2026).
-      const vendorNames = (file?.contacts ?? []).filter((c) => c.roleType === "vendor").map((c) => c.name).sort((a, b) => a.localeCompare(b));
-      // Expected failure — RETURNED, not thrown. Production redacts thrown
-      // server-action messages (and drops custom props), so the old throw
-      // surfaced raw boilerplate to the user instead of the duplicate modal.
-      // The file* fields let the catch flow show the tenure / seller keep-or-
-      // replace cards only when what the agent entered differs from the file.
-      return {
-        duplicate: "address" as const,
-        duplicateId: duplicate.id,
-        assignedTo: duplicate.agentUser?.name ?? null,
-        status: file?.status ?? null,
-        relistable,
-        previousPurchasePrice: file?.purchasePrice ?? null,
-        inChain: file?.chainLinkId != null,
-        previousBuyerName: purchaserNames.join(" and ") || null,
-        fileTenure: file?.tenure ?? null,
-        fileIsShareOfFreehold: file?.isShareOfFreehold ?? false,
-        fileVendorName: vendorNames.join(" and ") || null,
-        fileHasPhoto: file?.photoStoragePath != null,
-      };
+      // Enrich + return the canonical duplicate payload. Shared with the race path (the in-tx
+      // advisory-lock guard inside createTransaction throws DuplicateAddressError, caught below),
+      // so a pre-scan miss under concurrency still shows the identical duplicate modal.
+      return await buildAddressDuplicatePayload(duplicate.id);
     }
   }
 
@@ -594,7 +598,9 @@ async function createTransactionImpl(input: {
   // so every property-address write goes through identical normalisation.
   const normalisedAddress = normaliseAddressString(input.propertyAddress);
 
-  const tx = await createTransaction({
+  let tx: Awaited<ReturnType<typeof createTransaction>>;
+  try {
+    tx = await createTransaction({
     propertyAddress: normalisedAddress,
     agencyId: effectiveAgencyId,
     assignedUserId: effectiveAssignedUserId,
@@ -630,7 +636,17 @@ async function createTransactionImpl(input: {
     onwardBrokerReferral: input.onwardBrokerReferral ?? false,
     photoStoragePath: input.photoStoragePath ?? null,
     isMigrated: hasMigrationOverride,
+    // Concurrency guard (same gate + normalisation as the pre-scan above): closes the race between
+    // the pre-scan and the insert by serialising same-address creates in-transaction. On a race the
+    // loser throws DuplicateAddressError, caught below and surfaced as the identical duplicate modal.
+    dedupeGuard: effectiveAgencyId
+      ? { normalisedAddress: input.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim(), forceCreate: !!input.forceCreate }
+      : undefined,
   });
+  } catch (err) {
+    if (err instanceof DuplicateAddressError) return await buildAddressDuplicatePayload(err.duplicateId);
+    throw err;
+  }
 
   if (input.contacts.length > 0) {
     // Pairwise phone/email conflicts were already rejected before the

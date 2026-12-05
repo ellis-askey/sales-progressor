@@ -1616,6 +1616,72 @@ async function main(): Promise<void> {
       await ep3d.$disconnect();
     }
 
+    // ───────────────────────────────────────────────────────────────────────
+    // Phase 3 Batch 3E — CONCURRENCY proof (empirical, SIMULTANEOUS requests, not sequential retry).
+    // The canonical createTransaction now takes a transaction-scoped advisory lock keyed on
+    // (agency, dedupe-normalised address) + re-checks inside the create transaction (opt-in
+    // dedupeGuard). Here we exercise that EXACT mechanism on the embedded DB under genuinely
+    // concurrent transactions (createTransaction itself uses the module prisma client, so it can't
+    // run in this node harness — the mechanism is identical SQL/logic). A CONTROL proves the race is
+    // real without the lock; the GUARDED run proves one create lands and the other is rejected.
+    // ───────────────────────────────────────────────────────────────────────
+    say("\n=== Phase 3 Batch 3E: create-sale concurrency (advisory-lock dedupe guard, simultaneous) ===");
+    const { PrismaClient: EPC } = await import("@prisma/client");
+    const epc = new EPC({ datasources: { db: { url: pg.superuserUrl } } });
+    const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+    const dnorm = (a: string) => a.toLowerCase().replace(/\s+/g, " ").trim();
+    try {
+      // UNGUARDED (the OLD behaviour): scan OUTSIDE any tx, pause, then insert — the TOCTOU.
+      const unguardedCreate = async (agencyId: string, addr: string, id: string): Promise<string> => {
+        const rows = await epc.propertyTransaction.findMany({ where: { agencyId, status: { in: ["active", "on_hold", "withdrawn"] } }, select: { id: true, propertyAddress: true } });
+        if (rows.find((t) => dnorm(t.propertyAddress) === dnorm(addr))) throw new Error("DUPLICATE");
+        await sleep(60); // widen the window so two simultaneous requests genuinely interleave
+        await epc.propertyTransaction.create({ data: { id, propertyAddress: addr, agencyId, status: "active", isDemo: false } });
+        return id;
+      };
+      // GUARDED (the fix): advisory lock FIRST, then scan + insert in ONE transaction — the exact
+      // SQL + logic createTransaction's dedupeGuard runs.
+      const guardedCreate = async (agencyId: string, addr: string, id: string): Promise<string> => {
+        return epc.$transaction(async (tx) => {
+          // IDENTICAL lock SQL to createTransaction's dedupeGuard ($executeRaw: void return).
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${agencyId}), hashtext(${dnorm(addr)}))`;
+          const rows = await tx.propertyTransaction.findMany({ where: { agencyId, status: { in: ["active", "on_hold", "withdrawn"] } }, select: { id: true, propertyAddress: true } });
+          if (rows.find((t) => dnorm(t.propertyAddress) === dnorm(addr))) throw new Error("DUPLICATE");
+          await sleep(60); // same window — the lock must hold the loser off until the winner commits
+          // Insert on the TRANSACTION client (tx), never the top-level client, so the insert is under
+          // the same lock + a single connection (the real createTransaction uses tx throughout too).
+          await tx.propertyTransaction.create({ data: { id, propertyAddress: addr, agencyId, status: "active", isDemo: false } });
+          return id;
+        }, { timeout: 15000 });
+      };
+
+      const countAt = async (addr: string): Promise<number> =>
+        (await admin.query(`SELECT count(*)::int n FROM "PropertyTransaction" WHERE "agencyId"=$1 AND lower(regexp_replace(trim("propertyAddress"), '\\s+', ' ', 'g'))=$2`, [FIC.agencyA, dnorm(addr)])).rows[0].n as number;
+
+      // CONTROL — two SIMULTANEOUS unguarded creates at the same address: BOTH land (race is real).
+      const ctrlAddr = "9 Raceway Terrace, Alderford";
+      const ctrl = await Promise.allSettled([unguardedCreate(FIC.agencyA, ctrlAddr, "fic-conc-u1"), unguardedCreate(FIC.agencyA, ctrlAddr, "fic-conc-u2")]);
+      const ctrlLanded = await countAt(ctrlAddr);
+      check("3E CONTROL: two SIMULTANEOUS unguarded same-address creates BOTH succeed (TOCTOU is real)", ctrlLanded === 2 && ctrl.every((r) => r.status === "fulfilled"), `landed=${ctrlLanded}`);
+
+      // GUARDED — two SIMULTANEOUS guarded creates at a fresh same address: EXACTLY ONE lands.
+      const lockAddr = "11 Lockgate Avenue, Alderford";
+      const gd = await Promise.allSettled([guardedCreate(FIC.agencyA, lockAddr, "fic-conc-g1"), guardedCreate(FIC.agencyA, lockAddr, "fic-conc-g2")]);
+      const gdLanded = await countAt(lockAddr);
+      const gdFulfilled = gd.filter((r) => r.status === "fulfilled").length;
+      const gdDup = gd.filter((r) => r.status === "rejected" && /DUPLICATE/.test(String((r as PromiseRejectedResult).reason))).length;
+      check("3E GUARDED: two SIMULTANEOUS same-address creates -> EXACTLY ONE lands, ONE rejected duplicate (advisory lock serialises)", gdLanded === 1 && gdFulfilled === 1 && gdDup === 1, `landed=${gdLanded} ok=${gdFulfilled} dup=${gdDup}`);
+
+      // GUARDED cross-address: two SIMULTANEOUS creates at DIFFERENT addresses both land (no false contention).
+      const gx = await Promise.allSettled([guardedCreate(FIC.agencyA, "1 Separate Way", "fic-conc-x1"), guardedCreate(FIC.agencyA, "2 Separate Way", "fic-conc-x2")]);
+      check("3E GUARDED: two SIMULTANEOUS DIFFERENT-address creates both land (per-address lock, no false contention)", gx.every((r) => r.status === "fulfilled") && (await countAt("1 Separate Way")) === 1 && (await countAt("2 Separate Way")) === 1);
+
+      // Cleanup.
+      await admin.query(`DELETE FROM "PropertyTransaction" WHERE id IN ('fic-conc-u1','fic-conc-u2','fic-conc-g1','fic-conc-g2','fic-conc-x1','fic-conc-x2')`).catch(() => {});
+    } finally {
+      await epc.$disconnect();
+    }
+
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await admin.end();
