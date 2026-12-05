@@ -730,7 +730,9 @@
      uppercase + wide tracking are retired app-wide (matches .glass-section-label). */
   .agent-eyebrow {
     font-size: var(--agent-text-eyebrow);
-    font-weight: var(--agent-weight-semibold);
+    /* Label role: 500, not 600 — a quiet caption, hierarchy from colour + size
+       (founder, 2026-12-05). Shared across 36+ surfaces. */
+    font-weight: 500;
     letter-spacing: 0;
     color: var(--agent-text-muted);
     line-height: var(--agent-line-tight);
@@ -2111,7 +2113,8 @@
 
   .agent-card-title {
     font-size: 12px;
-    font-weight: 600;
+    /* Label role: 500 (was 600) — calmer card header, same register as the eyebrow. */
+    font-weight: 500;
     color: var(--agent-text-secondary);
     margin: 0;
     line-height: 1;

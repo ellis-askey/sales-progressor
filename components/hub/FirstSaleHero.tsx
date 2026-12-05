@@ -37,7 +37,7 @@ export function FirstSaleHero({
     <section className="fsh" data-testid="hub-first-sale-hero">
       {/* Writing (first on mobile) */}
       <div className="fsh-writing">
-        <h2 style={{ margin: 0, fontSize: 34, lineHeight: 1.06, fontWeight: 800, letterSpacing: "-0.02em", color: "var(--agent-text-primary)" }}>
+        <h2 style={{ margin: 0, fontSize: 34, lineHeight: 1.06, fontWeight: 600, letterSpacing: "-0.02em", color: "var(--agent-text-primary)" }}>
           Your first sale <span style={{ color: "var(--agent-coral-deep)" }}>is in.</span>
         </h2>
         <p style={{ margin: "12px 0 0", fontSize: 14, lineHeight: 1.55, color: "var(--agent-text-secondary)", maxWidth: 430 }}>
@@ -59,7 +59,7 @@ export function FirstSaleHero({
         <FirstSalePhoto transactionId={sale.id} photoUrl={photoUrl} />
         <div style={{ padding: "12px 14px 14px" }}>
           <Link href={`/agent/transactions/${sale.id}`} style={{ display: "flex", alignItems: "center", gap: 6, textDecoration: "none" }}>
-            <span data-sensitive="true" style={{ fontSize: 15, fontWeight: 700, color: "var(--agent-text-primary)" }}>{line1}</span>
+            <span data-sensitive="true" style={{ fontSize: 15, fontWeight: 500, color: "var(--agent-text-primary)" }}>{line1}</span>
             <CaretRight size={14} weight="bold" color="var(--agent-coral-deep)" />
           </Link>
           {line2 && (

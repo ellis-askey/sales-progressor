@@ -11,7 +11,8 @@ import { StatNumber } from "@/components/ui/StatNumber";
 const EYEBROW: CSSProperties = {
   margin: "0 0 6px",
   fontSize: "var(--agent-text-eyebrow)",
-  fontWeight: "var(--agent-weight-semibold)",
+  // Label role: 500, not 600 — the quiet caption over the figure (founder, 2026-12-05).
+  fontWeight: 500,
   letterSpacing: 0,
   color: "var(--agent-text-muted)",
   lineHeight: "var(--agent-line-tight)",

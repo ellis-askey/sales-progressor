@@ -226,7 +226,6 @@ function FileCardShell({
               <span className="rem-addr" style={{ fontSize: 14, fontWeight: 500, lineHeight: 1.35, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", minWidth: 0 }}>
                 {line}
               </span>
-              <LinkArrow />
             </span>
             {location && (
               <p className="t-body" style={{ margin: "2px 0 0", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>
@@ -662,7 +661,6 @@ function SplitFileCard({
               <span className="rem-addr" style={{ fontSize: 14, fontWeight: 500, lineHeight: 1.35, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", minWidth: 0 }}>
                 {line}
               </span>
-              <LinkArrow />
             </span>
             {location && (
               <p className="t-body" style={{ margin: "2px 0 0", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>
