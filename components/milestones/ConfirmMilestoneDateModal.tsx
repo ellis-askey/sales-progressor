@@ -11,10 +11,9 @@
 // + date-input pattern as components/milestones/MilestoneRow.tsx.
 
 import { useState } from "react";
-import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import type { CSSProperties } from "react";
 import { Button, buttonClasses } from "@/components/arc/button/button";
-import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { getEventDateLabel } from "@/lib/portal-copy";
 import { DateField } from "@/components/ui/DateField";
 
@@ -45,20 +44,30 @@ export function ConfirmMilestoneDateModal({
   onClose: () => void;
 }) {
   const [date, setDate] = useState(todayStr());
-  const { isNight } = usePortalTheme();
 
   const isExchange = milestoneCode === "VM19" || milestoneCode === "PM26";
   const heading = isExchange ? "Confirm exchange" : "Confirm completion";
   const label = milestoneCode ? getEventDateLabel(milestoneCode) : "Date";
 
   return (
-    <Modal open={open} onClose={onClose} ariaLabel={heading} size="sm" dismissOnBackdrop={!loading}>
-      <div data-night={isNight ? "" : undefined} className="nv2-night" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-      <ModalHeader>
-        <h2 className="text-base font-semibold text-slate-900">{heading}</h2>
-        {milestoneName && <p className="text-xs text-slate-900/50 mt-0.5">{milestoneName}</p>}
-      </ModalHeader>
-      <ModalBody>
+    <GlassDrawer
+      open={open}
+      onClose={onClose}
+      mode="modal"
+      dismissOnBackdrop={!loading}
+      title={heading}
+      subtitle={milestoneName}
+      footer={
+        <>
+          <button type="button" className={buttonClasses({ variant: "secondary", size: "sm" })} onClick={onClose} disabled={loading}>
+            Cancel
+          </button>
+          <Button variant="primary" size="sm" loading={loading} disabled={!date} onClick={() => onConfirm(date)} style={{ ["--foreground"]: "#FF6B4A", ["--background"]: "#ffffff" } as CSSProperties}>
+            Confirm
+          </Button>
+        </>
+      }
+    >
         <label className="block text-xs text-slate-900/50 mb-1">{label}</label>
         <DateField
           value={date}
@@ -72,18 +81,6 @@ export function ConfirmMilestoneDateModal({
             ? "This step will be recorded as completed on the selected date."
             : "Set to today. Change the date if this step was completed earlier."}
         </p>
-      </ModalBody>
-      <ModalFooter>
-        <div className="flex justify-end gap-2">
-          <button type="button" className={buttonClasses({ variant: "secondary", size: "sm" })} onClick={onClose} disabled={loading}>
-            Cancel
-          </button>
-          <Button variant="primary" size="sm" loading={loading} disabled={!date} onClick={() => onConfirm(date)} style={{ ["--foreground"]: "#FF6B4A", ["--background"]: "#ffffff" } as CSSProperties}>
-            Confirm
-          </Button>
-        </div>
-      </ModalFooter>
-      </div>
-    </Modal>
+    </GlassDrawer>
   );
 }
