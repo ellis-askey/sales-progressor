@@ -570,3 +570,11 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
 - **Author:** Claude (MCP Phase 3), 2026-12-05
 - **Deletion criteria:** delete when a shared CI e2e harness supersedes it.
 - **Justification:** a reusable isolated full-app run environment is dev/regression tooling (not a product feature or admin action); it reuses the embedded-postgres + seeds + Playwright (no new infra/subscriptions) and never touches staging/production (loopback-only, verified fail-closed). Local only. Prereq: no other `next dev` running in this repo dir (Next 16 enforces a single dev server per project).
+
+### scripts/acceptance-fixtures-p3.ts (`npm run acceptance:p3-fixtures`)
+
+- **Purpose:** build the PURPOSE-BUILT, labelled synthetic Phase-3 native-acceptance dataset in Hartwell & Partners (the acceptance agency) on STAGING — directory rows (solicitor firm + 2 handlers, broker firm + contact), manage-target sale (contacts), a self-managed-create duplicate pair, an unclaimed chain (origin + invite-stub + stub), grow_chain create/self-link sources, a SHARED chain (a second agency's claimed node), and the external progression business + client + £150 fee + owner. Every sale is canonical (createTransaction + initializeMilestoneCompletions + canonical contacts/chains — 38 milestones each), controlled founder-owned aliases, ZZ3 postcodes, "(ACC P3)" labels.
+- **Lifetime:** `ongoing` (reusable acceptance tooling; idempotent create-if-missing + self-healing)
+- **Author:** Claude (MCP Phase 3), 2026-12-05
+- **Deletion criteria:** delete when the Phase-3 acceptance programme retires.
+- **Justification:** reproducible, idempotent acceptance fixtures (the Phase-2 lesson: purpose-built, not random historical sales) built via the canonical create paths so every fixture is a legitimate application state; STAGING-ONLY with a hard production refusal; no external communication or payment can occur (self-managed creates fire no intro email, chains carry no auto-invite, the £5 path is not triggered). Keyed/idempotent by address (never renames a PK). Run against the staging session pooler with an explicit higher `connection_limit` for the parallel milestone seed.

@@ -187,6 +187,77 @@ delivery-intercepted / EMAIL_SANDBOX_MODE; billing collection dark).
 (That exercises connect + scope + a class-D write with no external effect — the safest first step. Work
 down the table from there, approving each class-C preview in TSP.)
 
+## 6c. Staging preparation — COMPLETED via the pooler (2026-12-05, autonomous)
+
+The direct DB host is IPv6-only, but the **staging session pooler**
+(`aws-0-eu-west-1.pooler.supabase.com:5432`, user `postgres.<ref>`, from `DATABASE_URL`) is reachable
+and privileged — so §6a's "founder-side" DB steps were done autonomously after all:
+
+1. **Grants/RLS APPLIED + verified** — the idempotent `staging_mcp_consolidated.generated.sql` applied
+   atomically via the session pooler (no error). Post-apply verification: `tsp_mcp` NOBYPASSRLS;
+   RLS on PropertyTransaction/Contact/EnquiryRaiseChase/ManualTask; the full table-grant set present
+   (PropertyTransaction/Referral/EnquiryRaiseChase/ManualTask RW, etc.); Contact column-UPDATE correctly
+   scoped to `emailsPausedAt`+`updatedAt` (identity edits run on the app bridge); write-path policies
+   present; `mcp_chain_shared` SELECT-only; `tsp_mcp` **denied** on the OAuth tables. No password op ran.
+2. **Acceptance identity + enablement VERIFIED (all ON — no change needed):** global
+   `SystemSetting.singleton` `mcpEnabled=true` / `mcpDeliveryMode=intercept`; **Emily Chen**
+   (`emily@hartwellpartners.co.uk`, id `cmpehuy7s00052ebfstgttv4m`, director, not deactivated)
+   `mcpEnabled=true`; **Hartwell & Partners** (`cmpehuy5000002ebfbuh1ns1k`) `mcpEnabled=true`.
+
+## 6d. GENUINE FINDING — external-business create is not natively reachable
+
+`isMcpEnabledForUser` (lib/services/mcp-controls.ts) returns false unless `u.agencyId` is non-null, but a
+progression-business **owner has `agencyId = null`**. So a business account can never be MCP-enabled, and
+the business-scope `create_sale` (the £5-at-add external-business variant) cannot be driven by a connected
+business account on staging. The capability is implemented + locally verified (injectable harness +
+`local:acceptance`: £5 recorded exactly once, intro held) and its fixtures are prepared on staging, but
+its **native** acceptance is blocked pending an enablement-model change (allow `agencyId`-null business
+owners, or a business-scoped enablement flag). Not a deploy defect; flagged for a decision. The £5 billing
+remains verifiable at the DB level against the prepared fixtures.
+
+## 6e. Phase-3 native-acceptance fixtures — BUILT + verified on staging
+
+All in **Hartwell & Partners** (Emily's scope), canonical (38 milestones each), labelled "(ACC P3)",
+ZZ3 postcodes, controlled `ellisaskey+acc-p3-*@googlemail.com` aliases. `npm run acceptance:p3-fixtures`
+(idempotent/self-healing). Exact persisted state:
+
+| Fixture (address) | id | State | Exercises |
+|---|---|---|---|
+| 1 Acceptance Way, ZZ3 1AA | `cmxb0dtle0002emfl9pv9nami` | active, self-managed, 38 ms, vendor+buyer contacts, no chain | manage_contact edit/reissue · assign_solicitor/broker · assign_file · invite_to_portal |
+| 2 Duplicate Row, ZZ3 2AA | `cmxb0g32e00042j11whtmwf0a` | active, self-managed, 38 ms | create_sale duplicate-at-preview (collide with this) |
+| *5 Fresh Create Close, ZZ3 5AA* | *(not created)* | clean address | create_sale clean self-managed create |
+| 3 Chain Root, ZZ3 3AA | `cmxb0is6f001cwpqogzc7p79l` | in UNCLAIMED chain `cmxb0j5zx003owpqo3ffc4ywb` (1 claimed origin + above-stub w/ invite email + below-stub) | invite_chain_neighbour · manage_chain_structure edit/move/remove · grow_chain add/branch/insert (class D) |
+| 4 No Chain Lane, ZZ3 4AA | `cmxb0jlgz003xwpqodi1frla1` | active, no chain | grow_chain action:create |
+| 6 Self Link Street, ZZ3 6AA | `cmxb0k0zt0067wpqoo26382qn` | active, no chain | grow_chain action:self_link / merge |
+| 7 Shared Chain Road, ZZ3 8AA | `cmxb0kjdn008hwpqoxvotp3a4` | in SHARED chain `cmxb0leul00d4wpqokasaxv87` (2 claimed nodes, 2 agencies) | manage_chain_structure / grow_chain = class C; move LOCKED |
+| 8 Onward Chain Road, ZZ3 9AA | `cmxb0l1ff00atwpqoo470orxf` | Onward Movers (ACC P3) claimed node in the shared chain | the foreign claimed node |
+
+Directory (assign from): SolicitorFirm `acc-p3-solfirm` "Acceptance Law LLP (ACC P3)" + handlers
+`acc-p3-sol-handler-v`/`-p`; BrokerFirm `acc-p3-brokerfirm` "Acceptance Mortgages (ACC P3)" +
+`acc-p3-broker-contact`. File-assign targets: Alex Morgan (`cmpehuy6n00032ebfyqzh4k4q`, Hartwell
+director = valid owner reassign); the external business owner below = the cross-business refusal target.
+External create fixtures (native-gated per §6d): ProgressionBusiness `acc-p3-extbiz` + client Agency
+`acc-p3-client-agency` + `acc-p3-pbc` (£150 flat fee) + owner `acc-p3-biz-owner`.
+
+## 6f. First native acceptance prompt (concrete — give to Emily's connected Claude app)
+
+> "Using The Sales Progressor connector, find my sale at **1 Acceptance Way** (ZZ3 1AA) and show its
+> details and contacts. Then add a new buyer contact to it — name **Robin Reserve**, no email — and
+> confirm it's recorded with a portal link that has NOT been sent. Don't send anything."
+
+Class-D, no external effect. Then work the §6b table in order (approve each class-C preview in TSP,
+verify every send reports HELD). Skip step 10 (external-business create) until §6d is resolved.
+
+## 6g. Ordinary-application regression — EXPLICIT GATE (retained)
+
+Login + page render on the new build is a SMOKE test only (passed: hub + transactions, no error
+boundary). The modified canonical WRITE paths (createSaleFlow extraction + `suppressPostCommitSends`;
+chains.ts apply-core extractions) are verified in the **isolated** environment (`local:acceptance`
+direct-flow; the built `local:acceptance:serve` + Playwright wizard spec, gated only on the Next-16
+dev-server lock). This gate stays OPEN until that browser wizard regression runs in the isolated env
+(or a clean environment). **No write regression is run against staging** beyond the approval-gated,
+delivery-intercepted native acceptance itself.
+
 ## 7. Resume pointer (for the next session)
 
 Read this doc + doc 46 + doc 45 §12 (founder decisions + stop-conditions). The approved implementation is

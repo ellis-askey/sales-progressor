@@ -33,6 +33,7 @@
     "mcp:canonical-verify": "node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-canonical-verify.ts",
     "local:acceptance": "node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/local-acceptance.ts",
     "local:acceptance:serve": "node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/local-acceptance-serve.ts",
+    "acceptance:p3-fixtures": "node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/acceptance-fixtures-p3.ts",
     "mcp:auth-verify": "tsx scripts/mcp-auth-verify.ts",
     "mcp:persist-verify": "tsx scripts/mcp-persist-verify.ts",
     "mcp:corr-action-verify": "tsx scripts/mcp-corr-action-verify.ts",
