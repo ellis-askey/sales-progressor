@@ -677,7 +677,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     {
       title: "Preview a class-C chain-structure change + mint an approval",
       description:
-        "Preview a chain-structure change that AFFECTS SHARED/CLAIMED structure and mint a bound approval the user must confirm. Use this for action:remove (always), and for action:edit_stub when the chain contains a claimed sale owned by another party. For a change to a wholly-unclaimed structure (your own placeholders only), or action:move, NO approval is needed — call manage_chain_structure directly. Give the nodeRef (from get_chain_checkins/get_chain_workspace). Nothing changes here. Refused if you can't manage that node.",
+        "Preview a chain-structure change that AFFECTS SHARED/CLAIMED structure and mint a bound approval the user must confirm. Use this for action:remove (always), and for action:edit_stub when the chain contains a claimed sale owned by another party. For a change to a wholly-unclaimed structure (your own placeholders only), or action:move, NO approval is needed (call manage_chain_structure directly). Give the nodeRef (from get_chain_checkins/get_chain_workspace). Nothing changes here. Refused if you can't manage that node.",
       inputSchema: { ...saleRef, ...nodeRef, action: structureAction, direction: z.enum(["up", "down"]).optional(), ...stubShape },
     },
     async (a) => {
@@ -712,8 +712,8 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     {
       title: "Edit, reorder or remove a chain placeholder",
       description:
-        "Manage an existing chain placeholder: action:edit_stub (change its address/agency/agent details), action:move (reorder it one step up/down — only while the whole chain is your own unclaimed work), or action:remove (take it out). Give the nodeRef from get_chain_checkins/get_chain_workspace. A change to a wholly-unclaimed structure (and any move) runs immediately; a change that affects shared/claimed structure (remove always, or edit_stub when another party has a claimed sale in the chain) needs an approvalRef from preview_manage_chain_structure first. Only placeholders you may manage; a claimed sale is not a placeholder. Adding new nodes or linking your own sale is not yet available here (use the app).",
-      inputSchema: { ...saleRef, ...nodeRef, action: structureAction, direction: z.enum(["up", "down"]).optional(), ...stubShape, approvalRef: z.string().optional().describe("Required for a class-C change (remove, or edit_stub on a shared chain) — from preview_manage_chain_structure") },
+        "Manage an existing chain placeholder: action:edit_stub (change its address/agency/agent details), action:move (reorder it one step up/down, only while the whole chain is your own unclaimed work), or action:remove (take it out). Give the nodeRef from get_chain_checkins/get_chain_workspace. A change to a wholly-unclaimed structure (and any move) runs immediately; a change that affects shared/claimed structure (remove always, or edit_stub when another party has a claimed sale in the chain) needs an approvalRef from preview_manage_chain_structure first. Only placeholders you may manage; a claimed sale is not a placeholder. Adding new nodes or linking your own sale is not yet available here (use the app).",
+      inputSchema: { ...saleRef, ...nodeRef, action: structureAction, direction: z.enum(["up", "down"]).optional(), ...stubShape, approvalRef: z.string().optional().describe("Required for a class-C change (remove, or edit_stub on a shared chain); from preview_manage_chain_structure") },
     },
     async (a) =>
       runWrite(String(a.saleRef), "manage_chain_structure", async () => {
@@ -740,7 +740,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
           res = await executeChainStructureChange({ actor: act, nodeRef: nodeRefVal, action, stub, direction });
         }
         if ("error" in res) throw new Error(res.error);
-        if ("replay" in res) return { note: "That change was already applied — nothing changed.", payload: { duplicate: true } };
+        if ("replay" in res) return { note: "That change was already applied; nothing changed.", payload: { duplicate: true } };
         if ("locked" in res) return { note: "That chain can't be reordered: it's locked because another party has claimed their sale (reordering is only possible while the whole chain is your own unclaimed work).", payload: { locked: true } };
         if ("noNeighbour" in res) return { note: "There's no adjacent placeholder to swap with in that direction.", payload: { noNeighbour: true } };
         return { note: res.note, payload: { action, shared } };
