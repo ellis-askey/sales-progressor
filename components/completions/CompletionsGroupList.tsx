@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { completeFileAction } from "@/app/actions/completions";
 import { withFrom } from "@/lib/agent/back-nav";
 import { useAgentToast } from "@/components/agent/AgentToaster";
+import { useCompletionsReviewTray } from "@/components/completions/CompletionsReviewTray";
 import {
   CompletionFileRowView,
   GROUP_STYLES,
@@ -38,6 +39,7 @@ export function CompletionsGroupList({ groups }: { groups: CompletionGroup[] }) 
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
   const { toast } = useAgentToast();
+  const showReviewTray = useCompletionsReviewTray();
   const fileCardTag = useGlassTag("completions-file-card", "Completions · file card", { light: "cs-b7c9ec28", dark: "cs-053799eb" });
   const today = new Date().toISOString().split("T")[0];
 
@@ -111,7 +113,7 @@ export function CompletionsGroupList({ groups }: { groups: CompletionGroup[] }) 
                       onClick={() => {
                         startTransition(async () => {
                           const res = await completeFileAction(f.id, completeDate);
-                          if (res.ok) { toast.success(`${f.propertyAddress} completed`); setOpenCompleteId(null); router.refresh(); }
+                          if (res.ok) { showReviewTray(f.id); toast.success(`${f.propertyAddress} completed`); setOpenCompleteId(null); router.refresh(); }
                           else { toast.error(res.error); }
                         });
                       }}
