@@ -562,3 +562,11 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
 - **Author:** Claude (MCP Phase 3), 2026-12-05
 - **Deletion criteria:** delete when a shared CI e2e harness supersedes it.
 - **Justification:** a reusable isolated run environment is dev/regression tooling (not a product feature or admin action); it reuses existing embedded-postgres + seeds (no new infra/subscriptions) and never touches staging/production (loopback-only, verified). Local only.
+
+### scripts/local-acceptance-serve.ts (`npm run local:acceptance:serve`)
+
+- **Purpose:** the BROWSER running-application regression base for Phase 3 — boots the SAME isolated, external-off embedded-postgres as `local-acceptance.ts`, seeds the fictitious pipeline + the TSP ProgressionBusiness row, then spawns the full `next dev` app against it (external side effects hard-disabled) and stays up, so the real new-sale WIZARD can be driven in a browser (e2e/surface-new-sale-wizard-isolated.spec.ts). The founder-required browser-level regression that direct createSaleFlow coverage does not replace.
+- **Lifetime:** `ongoing` (reusable dev/regression tooling; not one-shot)
+- **Author:** Claude (MCP Phase 3), 2026-12-05
+- **Deletion criteria:** delete when a shared CI e2e harness supersedes it.
+- **Justification:** a reusable isolated full-app run environment is dev/regression tooling (not a product feature or admin action); it reuses the embedded-postgres + seeds + Playwright (no new infra/subscriptions) and never touches staging/production (loopback-only, verified fail-closed). Local only. Prereq: no other `next dev` running in this repo dir (Next 16 enforces a single dev server per project).

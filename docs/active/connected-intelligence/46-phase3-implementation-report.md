@@ -421,20 +421,84 @@ under the held-delivery seam (like 3B). Recorded, not deferred out of Phase 3.
   response + docs.
 - Verify in `mcp:canonical-verify` (injectable path) + the acceptance env; no external send fires.
 
+## Batch 3C follow-up — DONE (committed `a38ca7f7`)
+
+Chain growth + self-link/merge + standalone create are now exposed (the bounded follow-up above is
+closed). Behaviour-preserving extraction, no schema change, no new DB grant.
+
+- **`chains.ts`:** extracted `applyCreateChainV2` / `applyAddChainLink` / `applyInsertLinkAdjacent` /
+  `applyAddChainBranch` / `applySelfLinkOwnSale` — each the inner body of its public fn operating on an
+  INJECTED `tx` client. The public fns wrap the apply-core in the EXACT same `$transaction` +
+  `getChainV2` read-back (UI + every caller byte-identical). The MCP class-C path calls the apply-core
+  INSIDE `consumeApprovalOnTx` (atomic), so `getChainV2` is never needed in the atomic path — the big
+  reader stays untouched (simpler + lower-risk than the handover's "make getChainV2 injectable" sketch).
+- **`mcp-invite.ts`:** `executeChainGrowth(params, db)` — the actor-built `canActorManageChain` gate
+  (and `scopeOwnershipWhere` own-sale check for create/self_link) re-applied IN-TX; class C co-commits
+  via `consumeApprovalOnTx`, class D is approval-free; self_link always C (merge disclosed).
+- **`chain-tools-canonical.ts`:** `preview_grow_chain` / `grow_chain` (create · add_node · add_branch ·
+  insert · self_link). Dynamic D/C from live state (`chainHasForeignClaimedNode` → shared = C; self_link
+  = C; create = D). `manage_chain_structure` description points here. Auto-registered via the same
+  `registerCanonicalChainTools`.
+- **Harness (`mcp:canonical-verify`):** 13 new 3C-grow checks (create/add_node/add_branch/insert class D;
+  gate refusal on an unmanageable chain; self_link C unapproved/approved/replay; self_link MERGE folds
+  the incoming chain + deletes its row; shared-chain add class C). **281 pass, ALL CANONICAL-INTEGRATION
+  CHECKS PASSED. tsc clean.** Handler end-to-end + prod-live delivery remain phase-end native-acceptance
+  (same boundary as 3B/3C).
+
+## Batch 3E follow-up — OUTSOURCED / external-business create DONE (committed `326f33f3`)
+
+`create_sale` is now at the full approved scope (plan decision 1). A progression-business OWNER creates
+a file FOR a client agency (business scope + `clientAgencyId`) via the SAME `createSaleFlow` + the SAME
+`coreTxHook` atomic-approval as the self-managed v1.
+
+- **£5-at-add:** stamped inside `createTransaction`'s core `$transaction` (co-commits with the file +
+  the approval consume); a DB billing record, NOT a Stripe call. Verified EXACTLY ONCE, and no second
+  file/charge on retry or concurrent repeat (the canonical `dedupeGuard` advisory lock, per client agency).
+- **Intro email under the held seam (like 3B):** `createSaleFlow` gained an opt-in
+  `suppressPostCommitSends` (UI passes nothing → byte-identical). The MCP bridge always suppresses the
+  flow's post-commit sends and governs the white-labelled intro itself: dispatched (canonical path)
+  ONLY on production-live, HELD otherwise. Verified in the isolated env that the intro is **not even
+  enqueued** under interception (the drain can never send it) and the response reports it HELD, never
+  "sent". All canonical billing gates (card-on-file, dunning, client-link, fee set) inherited.
+- **Acceptance (`npm run local:acceptance`):** 9 new outsourced checks — preview discloses £5 + intro
+  HELD; UNAPPROVED refused (no file, no charge); APPROVED creates ONE file + £5 once (atomic); intro
+  HELD + not enqueued; file owned by the client agency, tagged to the business, serviceType outsourced;
+  retry no double file/charge; duplicate surfaced at preview. **ALL PASS. tsc clean.**
+
+## Browser new-sale wizard regression — HARNESS BUILT; execution gated (committed `89283b87`)
+
+Built the founder-required browser-level regression (direct `createSaleFlow` is integration coverage,
+not a UI substitute):
+- `scripts/local-acceptance-serve.ts` (`npm run local:acceptance:serve`) — boots the SAME isolated
+  embedded DB + external-off env and spawns the full `next dev` app against it (fail-closed isolation
+  verified before start), seeding the pipeline + the TSP ProgressionBusiness row. Stays up.
+- `e2e/surface-new-sale-wizard-isolated.spec.ts` — logs in as the seeded agency-A director, completes
+  the real `NewSaleFlow` manual wizard (address + Freehold + Mortgage), clicks **Create file**, and
+  asserts it lands on a real file-detail page showing the address + the seeded milestone checklist.
+
+**Execution gate (genuine environmental blocker, not an implementation gap):** Next 16 enforces ONE
+`next dev` per project directory. This machine runs a concurrent dev server on `:3001` (the normal dev
+workflow); a second `next dev` exits with "Another next dev server is already running", and `next build`
+would overwrite the `.next` the running server depends on (disrupting active work). So the browser run
+is deferred to **either** a moment when that dev server is stopped (then `npm run local:acceptance:serve`
++ `npx playwright test e2e/surface-new-sale-wizard-isolated.spec.ts`) **or** the phase-end clean
+deployment environment. The harness + spec are complete and run as-is once the lock is free.
+
 ## Phase-end (all batches, before closure)
 
 Local verification base is in place: `npm run local:acceptance` (isolated embedded DB, external-off,
-verified fail-closed) now exercises the real createSaleFlow + the MCP create_sale end-to-end with full
-outcome capture. STILL OUTSTANDING for phase-end:
-- **Ordinary BROWSER-based new-sale wizard regression (founder clarification):** driving createSaleFlow
-  directly is integration coverage but does NOT replace the real UI wizard. Run the wizard in a browser
-  (Playwright) against the isolated env — note the existing e2e suite is wired to STAGING, so this
-  needs `next dev` (or build+start) started with inline env pointing DATABASE_URL at the embedded DB
-  (from a serve variant of `startCanonicalPg`) + external-off, then a focused spec logging in as a
-  seeded director and completing the wizard; capture the persisted outcome via `captureSaleOutcome` and
-  compare to the direct-flow baseline. Lightweight, reuses Playwright + the acceptance env.
-- **3C add-family / self-link / merge / create** (below) completed + verified.
+verified fail-closed) now exercises the real createSaleFlow + the MCP create_sale end-to-end (self-managed
+AND outsourced) with full outcome capture. STILL OUTSTANDING for phase-end:
+- **Ordinary BROWSER-based new-sale wizard regression:** the harness + spec are BUILT (see the section
+  above); the single remaining step is to RUN them once the `next dev` single-instance lock is free
+  (stop the concurrent `:3001` dev server, or the phase-end clean environment). Not a lightweight
+  afterthought anymore — a one-command run, just gated on the lock.
+- **3C add-family / self-link / merge / create** — DONE + verified (section above).
 - One consolidated staging deploy (separate authorisation) → native MCP acceptance + independent DB
   verification + response-accuracy spot-checks + the mandatory running-app regression (§7, §9.7) +
   validate the committed git tree has no untracked-file imports ([[reference_icon_catalogue_uncommitted_dep]]).
 - Phase 2 formal closure remains separately outstanding — do not let Phase 3 obscure it.
+
+See [`47-phase3-deployment-readiness.md`](47-phase3-deployment-readiness.md) for the consolidated
+native-acceptance plan + deployment-readiness report (what is implemented+verified, what awaits native
+acceptance, known limitations, genuine blockers).
