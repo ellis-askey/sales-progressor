@@ -13,7 +13,7 @@ import { createTransaction, checkOutsourcedHandoverReadiness, handoverReadinessM
 import { wouldMixOutsourcing, alertOutsourcingMix, type OutsourcingKind } from "@/lib/progression/outsourcing-mix";
 import { progressionBusinessesEnabled, outsourcedIntakeEnabled } from "@/lib/progression/flags";
 import { agencyOutsourcesToTsp } from "@/lib/agency/default-progressed-by";
-import { resolveBusinessOwner, resolveBusinessMember, getInvitingProgressor, getProgressorsForAgency } from "@/lib/services/progression-clients";
+import { resolveBusinessMember, getInvitingProgressor, getProgressorsForAgency } from "@/lib/services/progression-clients";
 import { parseFeeModel } from "@/lib/progression/client-fees";
 import { resolveSolicitorReferralVat, resolveBrokerReferralVat } from "@/lib/services/referral-vat";
 import { syncReferralRow, isBrokerEarned, applyRelistReferralRules } from "@/lib/services/referrals";
@@ -39,6 +39,7 @@ import { fireChainCascadeNotifications } from "@/lib/email/chainNotifications";
 import { DIRECT_PREREQUISITES, RETIRED_ENQUIRY_CODES } from "@/lib/milestone-prerequisites";
 import { computeAutoNrCodes, PURCHASE_TYPE_NR_CODES, FREEHOLD_NR_CODES } from "@/lib/milestone-auto-nr";
 import { pushFileAssigned } from "@/lib/agent/push-events";
+import { reassignOwnerForScope, assignProgressorForScope, type FileAssignActor } from "@/lib/services/file-assign";
 import { normaliseAddressString } from "@/lib/utils/address";
 import { findFirstPairwiseConflict } from "@/lib/contacts/dedupe";
 import { forRound, milestoneScopeWhere } from "@/lib/services/milestone-scope";
@@ -1810,176 +1811,47 @@ export async function saveAgentFeeAction(input: {
 //   - target user is a director or negotiator in the same agency
 //
 // Writes an activity-feed note so the change is visible on the file timeline.
+// Session→actor helper for the extracted file-assignment services. The permission + guard + write
+// live in lib/services/file-assign.ts (shared verbatim with the MCP assign_file tool); this action
+// stays the thin session wrapper that keeps the activity note + revalidate (+ push, for assign).
+function fileAssignActorFromSession(session: Awaited<ReturnType<typeof requireSession>>): FileAssignActor {
+  return {
+    userId: session.user.id,
+    name: session.user.name ?? null,
+    role: session.user.role,
+    agencyId: session.user.agencyId ?? null,
+    progressionBusinessId: session.user.progressionBusinessId ?? null,
+    progressionBusinessRole: session.user.progressionBusinessRole ?? null,
+    scope: getAccessScope(session),
+  };
+}
+
 export async function reassignAgentAction(transactionId: string, newAgentUserId: string) {
   const session = await requireSession();
-  if (!session.user.agencyId) {
-    throw new Error("Forbidden: caller has no agency");
-  }
-  // Guard: a file must always have an owner — reassigning to "nobody" is what
-  // left files ownerless-and-hidden before. Never allow an empty target.
-  if (!newAgentUserId?.trim()) {
-    throw new Error("Pick an owner to reassign to.");
-  }
-  if (session.user.role !== "director") {
-    // In-house progression agencies let any CM/progressor change the owner (the
-    // originating client manager), per the "anyone can, if it's logged" rule.
-    // Elsewhere this stays director-only.
-    const agency = await prisma.agency.findUnique({
-      where: { id: session.user.agencyId },
-      select: { inHouseProgressionEnabled: true },
-    });
-    const mayReassign = agency?.inHouseProgressionEnabled && session.user.role === "negotiator";
-    if (!mayReassign) {
-      throw new Error("Forbidden: only a director can reassign a file");
-    }
-  }
-
-  const tx = await prisma.propertyTransaction.findFirst({
-    where: { id: transactionId, agencyId: session.user.agencyId },
-    select: { id: true, agentUserId: true, agencyId: true, originalAgentUserId: true },
-  });
-  if (!tx) throw new Error("File not found in your agency");
-
-  const target = await prisma.user.findUnique({
-    where: { id: newAgentUserId },
-    select: { id: true, name: true, agencyId: true, role: true },
-  });
-  if (!target || target.agencyId !== session.user.agencyId) {
-    throw new Error("Cannot assign to a user outside your agency");
-  }
-  if (target.role !== "director" && target.role !== "negotiator") {
-    throw new Error("Cannot assign to a non-agent user");
-  }
-
-  if (tx.agentUserId === newAgentUserId) {
-    return; // no-op
-  }
-
-  await prisma.propertyTransaction.update({
-    where: { id: transactionId },
-    data: {
-      agentUserId: newAgentUserId,
-      // Preserve the original adder. If a legacy row never captured one, pin it to
-      // the owner being replaced now (the closest we have to "who added it").
-      originalAgentUserId: tx.originalAgentUserId ?? tx.agentUserId ?? newAgentUserId,
-    },
-  });
-
-  await logActivity(
-    transactionId,
-    `File reassigned to ${target.name ?? target.id}.`,
-    session.user.id,
-  );
-
+  const r = await reassignOwnerForScope(transactionId, newAgentUserId, fileAssignActorFromSession(session));
+  if (!r.changed) return; // no-op (validated, but already the owner) — unchanged behaviour
+  await logActivity(transactionId, `File reassigned to ${r.targetName ?? newAgentUserId}.`, session.user.id);
   revalidatePath(`/agent/transactions/${transactionId}`);
   revalidatePath(`/agent/transactions`);
 }
 
 export async function assignUserAction(transactionId: string, assignedUserId: string | null) {
   const session = await requireSession();
-  const scope = getAccessScope(session);
+  // Permission (admin / business-owner / in-house-agency) + the cross-business boundary guard + the
+  // write now live in assignProgressorForScope (shared verbatim with the MCP assign_file tool). This
+  // action keeps the activity note, the fire-and-forget push to the new assignee, and revalidate.
+  const r = await assignProgressorForScope(transactionId, assignedUserId, fileAssignActorFromSession(session));
 
-  const tx = await prisma.propertyTransaction.findFirst({
-    where: { id: transactionId },
-    select: { id: true, assignedUserId: true, progressionBusinessId: true, agencyId: true },
-  });
-  if (!tx) throw new Error("Transaction not found");
-
-  // Who may assign: a TSP admin (scope "all") on any file; OR the OWNER of the
-  // external progression business that owns THIS file — they manage their own
-  // team's workload. Regular business members and agency users cannot (owner-only
-  // for now; widening to members is a tracked backlog decision). The owner is
-  // bound to their own business: the check below fails for any file outside it,
-  // and for TSP files (progressionBusinessId = null) only the admin branch passes,
-  // so nothing changes for TSP.
-  // "all" = TSP admin; "platform" = founder/superadmin (a superset of admin —
-  // see getAccessScope, where the platform scope is split out and checked first).
-  // Both may assign any file. Omitting "platform" is what blocked the founder
-  // from assigning after the scope split (2026-10-19).
-  let allowed = scope.kind === "all" || scope.kind === "platform";
-  if (!allowed && tx.progressionBusinessId && progressionBusinessesEnabled()) {
-    const owner = await resolveBusinessOwner(session);
-    allowed = !!owner && owner.businessId === tx.progressionBusinessId;
-  }
-  // In-house progression: any agency user (CM or progressor) may set the
-  // progressor on their own agency's self-managed sale, when the agency has the
-  // workflow enabled. The change is logged below, per the rule that anyone can
-  // assign as long as it's recorded. See docs/active/in-house-progression.
-  let inHouseAgencyAssign = false;
-  if (
-    !allowed && !tx.progressionBusinessId && tx.agencyId &&
-    session.user.agencyId === tx.agencyId &&
-    (session.user.role === "director" || session.user.role === "negotiator")
-  ) {
-    const agency = await prisma.agency.findUnique({
-      where: { id: tx.agencyId },
-      select: { inHouseProgressionEnabled: true },
-    });
-    if (agency?.inHouseProgressionEnabled) {
-      allowed = true;
-      inHouseAgencyAssign = true;
-    }
-  }
-  if (!allowed) throw new Error("Forbidden: only an admin or the file's progression-business owner can assign it");
-
-  // Keep the business boundary intact against a mis-assign (even an admin's):
-  //   - an EXTERNAL business's file may only go to a member of THAT business;
-  //   - a TSP file (progressionBusinessId = null) may only go to a TSP user
-  //     (no business, or the seeded TSP business) — NEVER an external business's
-  //     member. Without this a TSP admin could assign a TSP file to an external
-  //     progressor (the dropdown leak's server-side twin).
-  if (assignedUserId && inHouseAgencyAssign) {
-    // The in-house progressor must belong to this agency and be in its pool.
-    const prog = await prisma.user.findUnique({
-      where: { id: assignedUserId },
-      select: { agencyId: true, isInHouseProgressor: true },
-    });
-    if (!prog || prog.agencyId !== tx.agencyId || !prog.isInHouseProgressor) {
-      throw new Error("Cannot assign: that user is not an in-house progressor in your agency");
-    }
-  } else if (assignedUserId) {
-    const assignee = await prisma.user.findUnique({
-      where: { id: assignedUserId },
-      select: { progressionBusinessId: true, progressionBusiness: { select: { isTsp: true } } },
-    });
-    if (!assignee) throw new Error("Cannot assign this file: user not found");
-    if (tx.progressionBusinessId) {
-      if (assignee.progressionBusinessId !== tx.progressionBusinessId) {
-        throw new Error("Cannot assign this file to a user outside its progression business");
-      }
-    } else {
-      // TSP file: reject any EXTERNAL progression-business member.
-      const assigneeIsExternal = !!assignee.progressionBusinessId && !assignee.progressionBusiness?.isTsp;
-      if (assigneeIsExternal) {
-        throw new Error("Cannot assign a TSP file to an external progression-business user");
-      }
-    }
-  }
-
-  const previousAssigneeId = tx.assignedUserId;
-  const isNewAssignment = !!assignedUserId && assignedUserId !== previousAssigneeId;
-
-  await prisma.propertyTransaction.update({
-    where: { id: transactionId },
-    data: { assignedUserId: assignedUserId || null, assignedAt: assignedUserId ? new Date() : null },
-  });
-
-  const assignee = assignedUserId
-    ? await prisma.user.findFirst({ where: { id: assignedUserId }, select: { name: true } })
-    : null;
   await logActivity(
     transactionId,
-    assignee
-      ? `File assigned to ${assignee.name}.`
-      : `File unassigned.`,
+    r.assigneeName ? `File assigned to ${r.assigneeName}.` : `File unassigned.`,
     session.user.id
   );
 
-  // Push the NEW assignee (not the displaced one). Skipped for unassignment.
-  if (isNewAssignment && assignedUserId) {
+  if (r.isNewAssignment && r.assignedUserId) {
     pushFileAssigned({
       transactionId,
-      assigneeUserId: assignedUserId,
+      assigneeUserId: r.assignedUserId,
       assignerName: session.user.name ?? "Admin",
     }).catch(() => {});
   }

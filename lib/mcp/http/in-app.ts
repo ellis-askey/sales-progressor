@@ -22,6 +22,7 @@ import { registerCanonicalCheckpointTools } from "@/lib/mcp/repo/canonical-check
 import { registerCanonicalContactTools } from "@/lib/mcp/repo/canonical-contact";
 import { registerCanonicalProfessionalTools } from "@/lib/mcp/repo/canonical-professional";
 import { registerCanonicalInviteTools } from "@/lib/mcp/repo/canonical-invite";
+import { registerCanonicalFileAssignTools } from "@/lib/mcp/repo/canonical-file-assign";
 import { registerCanonicalWriteTools } from "@/lib/mcp/write-tools-canonical";
 import { registerCanonicalCommsTools } from "@/lib/mcp/comms-tools-canonical";
 import { registerCanonicalChainTools } from "@/lib/mcp/chain-tools-canonical";
@@ -79,6 +80,7 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
   registerCanonicalContactTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalProfessionalTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalInviteTools(server, scope, actor, mcpDb, baseUrl);
+  registerCanonicalFileAssignTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalWriteTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalCommsTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalChainTools(server, scope, actor, mcpDb, baseUrl);

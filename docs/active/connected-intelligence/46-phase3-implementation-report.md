@@ -241,29 +241,38 @@ follow-up is: make the add-family + `getChainV2` injectable → add the actions 
 (class-D add on unclaimed/unshared via `runWrite`; class-C via `executeChainStructureChange`-style
 bridge when shared or self_link) → extend the harness. Dynamic D/C rule unchanged (shared → C).
 
-## Batch 3D — file assignment (`assign_file`), class C
+## Batch 3D — file assignment (COMPLETE, committed locally)
 
-**Native (verified).** `assignUserAction(txId, assignedUserId|null)` — in-house/SP progressor
-(`assignedUserId`) with the cross-business guard (in-house assignee shares the file's agency +
-`isInHouseProgressor`; external file → assignee's `progressionBusinessId` matches; TSP file → reject
-external) + a fire-and-forget push to the new assignee. `reassignAgentAction(txId, newAgentUserId)` —
-file owner (`agentUserId`), director-only (negotiator only under in-house progression); a file must
-always have an owner. Both in `app/actions/transactions.ts` (~:1877 / ~:1812).
+**Delivered:** `assign_file` + `preview_assign_file` (class C): `owner` (reassign the originating
+client manager / `agentUserId`, director-only), `progressor` (set `assignedUserId`), and
+`unassign_progressor`. Distinct from the Phase-2 manage_task assignee (a to-do assignee).
 
-**Build.** Extract both into injectable `lib/services/file-assign.ts` (`assignProgressorForScope` /
-`reassignOwnerForScope`, `(txId, userId, scope, db)` — verbatim move with `requireSession()`→actor,
-keeping the cross-business guard + director-only inline; the UI actions delegate + keep push +
-`revalidatePath`). `assign_file(saleRef, action: progressor | unassign_progressor | owner, userRef,
-approvalRef)` + preview, all class C, in a new `lib/mcp/repo/canonical-file-assign.ts` (delegates to
-the service; may run restricted — `PropertyTransaction` UPDATE is granted + write-guarded — EXCEPT the
-push is post-commit, like portal-invite's dispatch). Discover the assignable pool via a read: reuse
-`listAssignableAgentsForAgency` (already used by `get_sale_tasks.assignableTeammates`) + add a
-progressor-eligible pool for the cross-business case (minimised: ref + name + role).
+**Architecture (behaviour-preserving extraction; UI paths now delegate):**
+- `lib/services/file-assign.ts` — `reassignOwnerForScope` + `assignProgressorForScope` extracted
+  VERBATIM from `reassignAgentAction` / `assignUserAction` (session→actor), keeping the strong
+  cross-business guard + the director-only / in-house permission inline. db-injectable. Plus the
+  privileged bridge `executeFileAssignWithApproval(params, db)` (consumeApprovalOnTx + the service +
+  a direct audit note, atomic). The actor-side `resolveBusinessOwner` = `progressionBusinessRole`
+  === 'owner'.
+- `app/actions/transactions.ts` — both UI actions now delegate to the services + keep the activity
+  note (logActivity), the fire-and-forget push, and revalidate (unchanged behaviour).
+- `lib/mcp/repo/canonical-file-assign.ts` — the tools (preview on the restricted role; execute via
+  the bridge). Does NOT import @/lib/prisma. The internal push to the new assignee is held on
+  non-production (fired post-commit, live only).
 
-**Harness:** cross-business assignee refused; owner-reassign by a non-director refused; in-scope
-assign sets exactly the right column (`assignedUserId` / `agentUserId`); approval required + replay;
-cross-tenant lands nothing; the push is NOT sent under interception (held). Negative tests are the
-gate (plan §2.4).
+**Security (negative tests are the gate, all harness-proven):** owner-reassign REFUSES a non-director
+and a target in another agency; progressor-assign REFUSES a plain agency director (no admin/owner/
+in-house) and REFUSES a TSP/agency file assigned to an EXTERNAL progression-business member
+(cross-business guard); the class-C approval is required + single-use (unapproved refused, approved
+execute sets exactly the right column, replay no-op). No new DB grant (the write + its User/Agency/
+ProgressionBusiness guard reads run on the app-client bridge).
+
+**Local verification (`mcp:canonical-verify` — ALL PASS; tsc clean).** 8 new 3D checks (above).
+Full tool-handler end-to-end + the live push remain phase-end native-acceptance.
+
+**Minor follow-up:** a discoverable cross-business progressor pool read (the agency-teammate pool is
+already served by `get_sale_tasks.assignableTeammates`); v1 validates whatever `userRef` is given and
+the guard refuses an invalid/cross-business one.
 
 ## Batch 3E — sale creation (`preview_create_sale` → `create_sale`), class C — HIGHEST RISK
 

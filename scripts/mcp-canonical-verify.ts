@@ -1546,6 +1546,76 @@ async function main(): Promise<void> {
       await ep3c.$disconnect();
     }
 
+    // ───────────────────────────────────────────────────────────────────────
+    // Phase 3 Batch 3D — file assignment (assign_file). Class C. The security story is NEGATIVE
+    // tests: owner-reassign is director-only + same-agency; progressor-assign honours the
+    // cross-business boundary + the admin/owner/in-house permission gate. The extracted services +
+    // the approval executor run on the embedded DB via the injectable executor.
+    // ───────────────────────────────────────────────────────────────────────
+    say("\n=== Phase 3 Batch 3D: assign_file (owner director-only + progressor cross-business guard) ===");
+    const { PrismaClient: EP3D } = await import("@prisma/client");
+    const ep3d = new EP3D({ datasources: { db: { url: pg.superuserUrl } } });
+    try {
+      const { reassignOwnerForScope, assignProgressorForScope, executeFileAssignWithApproval } = await import("@/lib/services/file-assign");
+      const { createPersistentApproval, hashPayload } = await import("@/lib/mcp/actions/persistence");
+      type FAActor = import("@/lib/services/file-assign").FileAssignActor;
+      const aDirector: FAActor = { userId: FIC.userADirector, name: "Dana", role: "director", agencyId: FIC.agencyA, progressionBusinessId: null, progressionBusinessRole: null, scope: scopeAgencyA };
+      const aNegotiator: FAActor = { ...aDirector, userId: FIC.user2fa, role: "negotiator" };
+      const adminActor: FAActor = { userId: FIC.userADirector, name: "Admin", role: "admin", agencyId: null, progressionBusinessId: null, progressionBusinessRole: null, scope: { kind: "all" } as AccessScope };
+
+      // Seed an EXTERNAL progression business + member (for the cross-business guard).
+      await ep3d.progressionBusiness.create({ data: { id: "fic-p3d-extbiz", name: "External Progression Co (fixture)", isTsp: false } }).catch(() => {});
+      await ep3d.user.create({ data: { id: "fic-p3d-extuser", name: "Ext Member", email: "fic-p3d-ext@example.com", role: "sales_progressor", progressionBusinessId: "fic-p3d-extbiz" } }).catch(() => {});
+
+      // ── owner reassign (class C) ──
+      // Negative: a non-director (negotiator, agency has no in-house) is REFUSED.
+      let ownNonDir = ""; try { await reassignOwnerForScope(FIC.saleA1, FIC.user2fa, aNegotiator, ep3d); } catch (e) { ownNonDir = (e as Error).message; }
+      check("assign_file owner: a NON-director is REFUSED (director-only)", /only a director/i.test(ownNonDir));
+      // Negative: a target in ANOTHER agency is REFUSED.
+      let ownCross = ""; try { await reassignOwnerForScope(FIC.saleA1, FIC.userBDirector, aDirector, ep3d); } catch (e) { ownCross = (e as Error).message; }
+      const ownerAfterCross = (await admin.query(`SELECT "agentUserId" a FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0].a as string | null;
+      check("assign_file owner: a target in ANOTHER agency is REFUSED (same-agency guard); owner unchanged", /outside your agency/i.test(ownCross) && ownerAfterCross !== FIC.userBDirector);
+
+      // Positive (class-C executor): unapproved refused, approved execute sets agentUserId, replay no-op.
+      const ownBinding = { action: "assign_file", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: hashPayload({ action: "owner", userRef: FIC.user2fa }), stateVersion: "file-assign-v1:owner:" };
+      const curOwner = (await admin.query(`SELECT "agentUserId" a FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0].a as string | null;
+      const ownBind = { ...ownBinding, stateVersion: `file-assign-v1:owner:${curOwner ?? ""}` };
+      const ownAppr = await createPersistentApproval(mcp, FIC.userADirector, ownBind, { kind: "test" });
+      const ownParams = { ref: ownAppr.ref, expected: ownBind, idempotencyKey: `af:${ownAppr.ref}`, actor: aDirector, transactionId: FIC.saleA1, action: "owner" as const, userRef: FIC.user2fa, noteContent: "File owner reassigned." };
+      let ownUn = false; try { await executeFileAssignWithApproval(ownParams, ep3d); } catch { ownUn = true; }
+      const ownBeforeApprove = (await admin.query(`SELECT "agentUserId" a FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0].a as string | null;
+      check("assign_file owner: UNAPPROVED cannot execute (owner unchanged)", ownUn && ownBeforeApprove !== FIC.user2fa);
+      await approve(ownAppr.ref);
+      const ownExec = await executeFileAssignWithApproval(ownParams, ep3d);
+      const ownAfter = (await admin.query(`SELECT "agentUserId" a FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0].a as string | null;
+      check("assign_file owner: APPROVED execute reassigns the owner (agentUserId)", "ok" in ownExec && ownAfter === FIC.user2fa);
+      const ownReplay = await executeFileAssignWithApproval(ownParams, ep3d);
+      check("assign_file owner: replay of a consumed approval is a no-op", "replay" in ownReplay);
+
+      // ── progressor assign (class C) ──
+      // Negative: a plain agency director (not admin / not business-owner / agency has no in-house) is REFUSED.
+      let progPerm = ""; try { await assignProgressorForScope(FIC.saleA1, FIC.userTspProgressor, aDirector, ep3d); } catch (e) { progPerm = (e as Error).message; }
+      check("assign_file progressor: a plain agency director (no admin/owner/in-house) is REFUSED", /only an admin or the file's progression-business owner/i.test(progPerm));
+      // Negative: cross-business — a TSP/agency file assigned to an EXTERNAL progression-business member is REFUSED.
+      let progCross = ""; try { await assignProgressorForScope(FIC.saleA1, "fic-p3d-extuser", adminActor, ep3d); } catch (e) { progCross = (e as Error).message; }
+      const progAfterCross = (await admin.query(`SELECT "assignedUserId" a FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0].a as string | null;
+      check("assign_file progressor: a TSP/agency file to an EXTERNAL business member is REFUSED (cross-business guard)", /external progression-business user/i.test(progCross) && progAfterCross !== "fic-p3d-extuser");
+      // Positive (admin): assign the progressor to a valid (non-external) user.
+      const progRes = await assignProgressorForScope(FIC.saleA1, FIC.user2fa, adminActor, ep3d);
+      const progAfter = (await admin.query(`SELECT "assignedUserId" a FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0].a as string | null;
+      check("assign_file progressor: admin assign to a valid user sets assignedUserId (isNewAssignment)", progRes.isNewAssignment === true && progAfter === FIC.user2fa);
+
+      // Restore A1's owner/progressor to the fixture state + cleanup.
+      await admin.query(`UPDATE "PropertyTransaction" SET "agentUserId"=NULL, "assignedUserId"=$2 WHERE id=$1`, [FIC.saleA1, FIC.userTspProgressor]).catch(() => {});
+      await admin.query(`DELETE FROM "OutboundMessage" WHERE "transactionId"=$1 AND content IN ('File owner reassigned.','Progressor assigned.','Progressor unassigned.')`, [FIC.saleA1]).catch(() => {});
+      await admin.query(`DELETE FROM "TransactionNote" WHERE "transactionId"=$1 AND (content LIKE 'File %' OR content LIKE '%assigned%')`, [FIC.saleA1]).catch(() => {});
+      await admin.query(`DELETE FROM "McpApproval" WHERE action='assign_file'`).catch(() => {});
+      await admin.query(`DELETE FROM "User" WHERE id='fic-p3d-extuser'`).catch(() => {});
+      await admin.query(`DELETE FROM "ProgressionBusiness" WHERE id='fic-p3d-extbiz'`).catch(() => {});
+    } finally {
+      await ep3d.$disconnect();
+    }
+
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await admin.end();
