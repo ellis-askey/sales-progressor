@@ -159,7 +159,7 @@ export function BookingsToConfirmCard({ rows: initialRows, defaultCollapsed = fa
               {(() => {
                 const s = rows.filter((r) => r.kind === "survey").length;
                 const v = rows.length - s;
-                const num = (n: number) => <span style={{ color: "var(--agent-coral-deep)", fontWeight: 700 }}>{n}</span>;
+                const num = (n: number) => <span style={{ color: "var(--agent-coral-deep)", fontWeight: 600 }}>{n}</span>;
                 if (v === 0) return <>{num(s)} survey{s !== 1 ? "s" : ""} to confirm</>;
                 if (s === 0) return <>{num(v)} valuation{v !== 1 ? "s" : ""} to confirm</>;
                 return <>{num(s)} survey{s !== 1 ? "s" : ""} and {num(v)} valuation{v !== 1 ? "s" : ""} to confirm</>;
@@ -236,7 +236,7 @@ export function BookingsToConfirmCard({ rows: initialRows, defaultCollapsed = fa
                       {/* Survey / Valuation as a toned status word on its own line,
                           matching the "Needs assigning" treatment on AttentionCard
                           (critique #295 — the inline pill is gone). */}
-                      <p style={{ margin: "2px 0 0", fontSize: 10.5, fontWeight: 750, color: "var(--agent-coral-deep)", lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <p style={{ margin: "2px 0 0", fontSize: 10.5, fontWeight: 600, color: "var(--agent-coral-deep)", lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {row.pillLabel}
                       </p>
                       <p className="hub-r-meta-d" style={{ margin: "2px 0 0", fontSize: 12, color: "var(--agent-text-secondary)", lineHeight: 1.45, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>

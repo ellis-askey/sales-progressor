@@ -122,7 +122,7 @@ export function HubListCard({
       label={`Hub · ${title}`}
       icon={<HeaderIcon size={24} weight="regular" />}
       iconColor={ht.color}
-      title={<><span style={{ color: ht.color, fontWeight: 700 }}>{rows.length}</span> {rows.length === 1 ? countWord.one : countWord.many}</>}
+      title={<><span style={{ color: ht.color, fontWeight: 600 }}>{rows.length}</span> {rows.length === 1 ? countWord.one : countWord.many}</>}
       subtitle={subtitle}
       collapsed={collapsed}
       onToggleCollapse={() => setCollapsed((c) => !c)}

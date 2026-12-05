@@ -61,7 +61,7 @@ export function StalledEnquiriesCard({ rows, signedPhotos, defaultCollapsed = fa
       label="Hub · Enquiries gone quiet"
       icon={<ChatCircleDots size={24} weight="regular" />}
       iconColor={ICON_COLOR}
-      title={<><span style={{ color: "var(--agent-coral-deep)", fontWeight: 700 }}>{visible.length}</span> {visible.length === 1 ? "enquiry needs" : "enquiries need"} a nudge</>}
+      title={<><span style={{ color: "var(--agent-coral-deep)", fontWeight: 600 }}>{visible.length}</span> {visible.length === 1 ? "enquiry needs" : "enquiries need"} a nudge</>}
       subtitle="Ones to chase again, or that have gone quiet."
       collapsed={collapsed}
       onToggleCollapse={() => setCollapsed((c) => !c)}
@@ -115,7 +115,7 @@ export function StalledEnquiriesCard({ rows, signedPhotos, defaultCollapsed = fa
                     {addr.location && <span className="hub-addr-loc">{addr.location}</span>}
                   </Link>
                 </div>
-                <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: labelColor, marginTop: 2, lineHeight: 1.3 }}>{label}</span>
+                <span style={{ display: "block", fontSize: 11, fontWeight: 600, color: labelColor, marginTop: 2, lineHeight: 1.3 }}>{label}</span>
                 <p className="hub-r-meta-d" style={{ margin: "1px 0 0", fontSize: 12, color: "var(--agent-text-secondary)", lineHeight: 1.45, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} data-sensitive="true">
                   {withText}
                 </p>

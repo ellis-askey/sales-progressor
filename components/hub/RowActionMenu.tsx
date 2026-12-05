@@ -84,7 +84,7 @@ export function RowActionMenu({
       {(close) => (
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           {header && (
-            <p style={{ margin: "2px 4px 7px", fontSize: 12.5, fontWeight: 700, color: "var(--agent-text-primary)", lineHeight: 1.3 }}>
+            <p style={{ margin: "2px 4px 7px", fontSize: 12.5, fontWeight: 600, color: "var(--agent-text-primary)", lineHeight: 1.3 }}>
               {header}
             </p>
           )}

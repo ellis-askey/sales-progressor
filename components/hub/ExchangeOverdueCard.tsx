@@ -66,7 +66,7 @@ export function ExchangeOverdueCard({ items: initialItems, defaultCollapsed = fa
       label="Hub · Exchange dates passed"
       icon={<NotePencil size={24} weight="regular" />}
       iconColor="var(--agent-warning)"
-      title={<><span style={{ color: "var(--agent-warning)", fontWeight: 700 }}>{items.length}</span> exchange date{items.length !== 1 ? "s" : ""} passed</>}
+      title={<><span style={{ color: "var(--agent-warning)", fontWeight: 600 }}>{items.length}</span> exchange date{items.length !== 1 ? "s" : ""} passed</>}
       subtitle="Update the date, recalculate the estimate or snooze while you chase."
       collapsed={collapsed}
       onToggleCollapse={() => setCollapsed((c) => !c)}

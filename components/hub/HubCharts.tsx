@@ -78,7 +78,7 @@ export function ForecastHeatBand({ data }: { data: WeekBucket[] }) {
         const open = data[i];
         return (
           <>
-            <p style={{ margin: 0, fontSize: 12, fontWeight: 700 }}>
+            <p style={{ margin: 0, fontSize: 12, fontWeight: 600 }}>
               {open.feesPence > 0
                 ? `${fmtCurrencyPence(open.feesPence)} in fees due ${weekPhrase(open)}`
                 : `${open.count} ${open.count === 1 ? "exchange" : "exchanges"} ${weekPhrase(open)}`}

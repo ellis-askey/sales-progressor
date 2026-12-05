@@ -9,12 +9,13 @@ import { StatNumber } from "@/components/ui/StatNumber";
 // The number is the canonical StatNumber (30 / 750 / tabular).
 
 const EYEBROW: CSSProperties = {
-  margin: "0 0 6px",
-  fontSize: "var(--agent-text-eyebrow)",
-  // Label role: 500, not 600 — the quiet caption over the figure (founder, 2026-12-05).
+  margin: "0 0 5px",
+  // A readable label over the figure, not a 10px caption (founder, 2026-12-05):
+  // 12px / 500 / secondary so "Active files" reads as a proper label, not a whisper.
+  fontSize: 12,
   fontWeight: 500,
   letterSpacing: 0,
-  color: "var(--agent-text-muted)",
+  color: "var(--agent-text-secondary)",
   lineHeight: "var(--agent-line-tight)",
 } as CSSProperties;
 

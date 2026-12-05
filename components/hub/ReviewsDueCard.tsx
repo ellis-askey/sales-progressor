@@ -150,7 +150,7 @@ export function ReviewsDueCard({ items: initialItems, defaultCollapsed = false }
       label="Hub · Files to review"
       icon={<Eye size={24} weight="regular" />}
       iconColor="var(--agent-info)"
-      title={<><span style={{ color: "var(--agent-info)", fontWeight: 700 }}>{items.length}</span> file{items.length !== 1 ? "s" : ""} to review</>}
+      title={<><span style={{ color: "var(--agent-info)", fontWeight: 600 }}>{items.length}</span> file{items.length !== 1 ? "s" : ""} to review</>}
       subtitle="Return dates have arrived. Decide: wait on, resume, or move on."
       collapsed={collapsed}
       onToggleCollapse={() => setCollapsed((c) => !c)}
@@ -322,7 +322,7 @@ export function ReviewsDueCard({ items: initialItems, defaultCollapsed = false }
                           </p>
                         )}
                       </div>
-                      <p style={{ margin: "2px 0 0", fontSize: 11, fontWeight: 700, color: pillColor, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <p style={{ margin: "2px 0 0", fontSize: 11, fontWeight: 600, color: pillColor, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {pill.label}
                       </p>
                       <p className="hub-r-meta-d" style={{ margin: "2px 0 0", fontSize: 11, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
