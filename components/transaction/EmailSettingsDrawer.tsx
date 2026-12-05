@@ -36,9 +36,8 @@ import {
   CaretDown,
   CalendarBlank,
 } from "@phosphor-icons/react";
-import { Drawer } from "@/components/ui/Drawer";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { AccordionBody } from "@/components/ui/AccordionBody";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { ContactAvatar } from "@/components/ui/Avatar";
 import {
   loadEmailSettings,
@@ -429,17 +428,15 @@ function EmailSettingsDrawer({
       : "Temporarily stop reminders, automatic chases and the file's timers. Nothing will be sent until you resume it.";
 
   return (
-    <Drawer open={open} onClose={onClose} ariaLabel="Client settings for this file" size="md" zLayer="escalated" closeTone="onDark">
-      <Drawer.Header style={SHEET_BAND_STYLE}>
-        <SheetBandHeader
-          icon={<Gear size={26} weight="regular" />}
-          iconBare
-          title="Client settings"
-          subtitle="What this client sees, plus the emails and automatic chasing for this sale."
-        />
-      </Drawer.Header>
-      <Drawer.Body>
-        {!state ? (
+    <GlassDrawer
+      open={open}
+      onClose={onClose}
+      mode="side"
+      zLayer="escalated"
+      title="Client settings"
+      subtitle="What this client sees, plus the emails and automatic chasing for this sale."
+    >
+      {!state ? (
           <p style={{ fontSize: 13, color: "var(--agent-text-muted)", textAlign: "center", padding: "32px 0" }}>
             Loading…
           </p>
@@ -712,8 +709,7 @@ function EmailSettingsDrawer({
             </button>
           </div>
         )}
-      </Drawer.Body>
-    </Drawer>
+    </GlassDrawer>
   );
 }
 
