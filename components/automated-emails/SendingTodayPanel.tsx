@@ -117,7 +117,7 @@ function SendingRow({ row }: { row: SendingTodayRow }) {
       <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
         <span style={{ fontSize: 11, color: "var(--agent-text-muted)", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{timeFmt.format(row.scheduledFor)}</span>
         <CategoryChip category={row.category} />
-        <Link href={`/agent/transactions/${row.transactionId}`} className="agent-link" style={{ fontSize: 12.5, fontWeight: 650, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+        <Link href={`/agent/transactions/${row.transactionId}`} className="agent-link" style={{ fontSize: 12.5, fontWeight: 500, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
           {row.address}
         </Link>
       </div>

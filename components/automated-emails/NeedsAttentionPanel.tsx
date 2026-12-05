@@ -79,7 +79,7 @@ function IssueCard({ item }: { item: NeedsAttentionItem }) {
       <ContactAvatar contact={{ name: item.recipientName || "?", roleType: item.recipientRole || undefined }} image={item.recipientImage} size={38} />
 
       <div style={{ minWidth: 0, flex: 1 }}>
-        <b style={{ display: "block", fontSize: 13.5, fontWeight: 650, color: "var(--agent-text-primary)" }}>{headline(item)}</b>
+        <b style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: "var(--agent-text-primary)" }}>{headline(item)}</b>
         <Link
           href={fileHref}
           className="agent-link"

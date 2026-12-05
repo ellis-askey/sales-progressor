@@ -46,8 +46,8 @@ const FILL: Record<CountTone, string> = {
 };
 
 const SIZES: Record<CountSize, { minWidth: number; height: number; padding: string; fontSize: number; fontWeight: number; borderWidth: number }> = {
-  md: { minWidth: 18, height: 18, padding: "0 6px", fontSize: 11, fontWeight: 700, borderWidth: 1.25 },
-  sm: { minWidth: 15, height: 15, padding: "0 4px", fontSize: 9, fontWeight: 800, borderWidth: 1 },
+  md: { minWidth: 18, height: 18, padding: "0 6px", fontSize: 11, fontWeight: 600, borderWidth: 1.25 },
+  sm: { minWidth: 15, height: 15, padding: "0 4px", fontSize: 9, fontWeight: 600, borderWidth: 1 },
 };
 
 export function CountBadge({

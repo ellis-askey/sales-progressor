@@ -45,7 +45,7 @@ function ChartTooltip({
       {payload.map((p) => (
         <p key={p.name} style={{ margin: "2px 0 0", color: "var(--agent-text-secondary)", display: "flex", alignItems: "center", gap: 6 }}>
           <span style={{ width: 8, height: 8, borderRadius: 2, background: p.color, display: "inline-block" }} />
-          {p.name}: <strong style={{ color: "var(--agent-text-primary)" }}>{p.value}</strong>
+          {p.name}: <strong style={{ color: "var(--agent-text-primary)", fontWeight: 600 }}>{p.value}</strong>
         </p>
       ))}
       <p style={{ margin: "4px 0 0", color: "var(--agent-text-muted)" }}>Total {total}</p>

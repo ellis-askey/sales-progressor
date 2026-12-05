@@ -29,7 +29,7 @@ export function PanelHeader({
 }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, ...style }}>
-      <h2 style={{ margin: 0, fontSize: size === "sm" ? 13 : 15, fontWeight: 700, color: "var(--agent-text-primary)" }}>{title}</h2>
+      <h2 style={{ margin: 0, fontSize: size === "sm" ? 13 : 15, fontWeight: 600, color: "var(--agent-text-primary)" }}>{title}</h2>
       {badge}
       {sub != null && <span style={{ fontSize: 12, color: "var(--agent-text-muted)" }}>{sub}</span>}
       {right != null && <div style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 8 }}>{right}</div>}

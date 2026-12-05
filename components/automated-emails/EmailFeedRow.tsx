@@ -76,7 +76,7 @@ export function CompactRow({ row, onOpen, timeText }: { row: EmailRow; onOpen: (
       <PropertyThumb photoUrl={row.photoUrl ?? null} size={36} />
       <CategoryChip category={row.category} />
       <div className="min-w-0 flex-1">
-        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-text-primary)", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <span style={{ fontSize: 12, fontWeight: 500, color: "var(--agent-text-primary)", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {row.transactionAddress}
         </span>
         <span style={{ fontSize: 12, color: "var(--agent-text-secondary)", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
