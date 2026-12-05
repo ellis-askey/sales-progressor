@@ -362,6 +362,46 @@ relist = Phase 4. Crash/retry hardening (empirical: approval-consume + core inse
 same-key; different-key caught by the address lock; seed convergence — distinguish auto vs manual
 recovery). The heaviest-verified batch + the new-sale-wizard running-app regression remain its gates.
 
+### 3E progress (2026-12-05 pt.2) — env + extraction DONE; MCP tools remain
+
+**Local acceptance environment — DONE (committed `cb7e260d`, `4f045336`).** `npm run local:acceptance`
+(`scripts/local-acceptance.ts`): disposable isolated embedded postgres (loopback), real schema +
+fictitious seed, external side-effects HARD-DISABLED (no SendGrid/Stripe/push/WhatsApp; MCP comms off;
+email→sink) and VERIFIED fail-closed before any mutation (aborts if any DB url isn't loopback or a
+prod/staging host appears). Reusable `captureSaleOutcome` reader. Lightweight; reuses existing
+embedded-postgres tooling; no new infra/subscriptions.
+
+**`createSaleFlow` extraction — DONE + verified (committed `d2574fd0`).** Behaviour-preserving: the
+~650-line body is unchanged; it now takes the already-resolved `session` as a parameter (UI wrapper
+builds it via requireSession + keeps the gates/applyViewAs + revalidate-on-success; MCP will build a
+session-shaped actor). Running-app regression in the isolated env PASSES: a real create produces the
+full correct canonical outcomes (ownership, no-£5 agency billing, both contacts, milestones, reminders,
+no external email); same-address re-create returns the duplicate payload with no second file;
+forceCreate makes a second. The concurrency `dedupeGuard` is wired through this flow.
+
+**REMAINING for 3E — the MCP `preview_create_sale` / `create_sale` tools.** Design worked out:
+- Build a session-shaped actor from `mcp.readIdentity` (id/name/role/agencyId/progressionBusinessId/
+  progressionBusinessRole/canViewAllFiles) and call `createSaleFlow(actor, input)`. The flow is proven.
+- `preview_create_sale` (read-only): the mandatory duplicate scan (restricted-role `scopeTransactionWhere`
+  read, normalised compare) + readiness (`checkOutsourcedHandoverReadiness`) + the **£5-at-add disclosure**
+  for an external-business file; mint a bound approval binding the resolved inputs + the specific
+  `duplicateId` shown (if any). Never auto-proceed on a duplicate.
+- `create_sale` (execute): **atomic approval-consume + core insert** — the chosen design is to add an
+  OPT-IN `coreTxHook?: (tx) => Promise<void>` to the canonical `createTransaction` (the precedent is the
+  opt-in `dedupeGuard`), invoked INSIDE its create `$transaction`; `create_sale` passes a hook that runs
+  `consumeApprovalOnTx` there, so the approval consume and the PropertyTransaction insert + £5 stamp
+  co-commit (a crash rolls back BOTH). `createSaleFlow(session, input, { coreTxHook })` threads it
+  through. Pass `dedupeGuard` (race closed) + `forceCreate` only on an explicit, duplicateId-bound
+  approval; revalidate-at-execute (the dedupeGuard re-check already does this in-tx).
+- **Crash/retry — verify EMPIRICALLY (founder-directed; recoverSaleSetupAction is MANUAL not auto):**
+  in the acceptance env, simulate (a) throw after core-commit before the seed → assert the sale exists
+  but setup is incomplete and the tool REPORTS "created, setup incomplete / needs recovery" (never
+  "success", never "no sale"); (b) retry same idempotency key → no second file/charge; (c) retry
+  different key → the address advisory lock catches it (duplicate); (d) interruption during the
+  post-commit external sends → held, re-run idempotent. Distinguish auto vs human recovery in the
+  response + docs.
+- Verify in `mcp:canonical-verify` (injectable path) + the acceptance env; no external send fires.
+
 ## Phase-end (all batches, before closure)
 
 One consolidated staging deploy (separate authorisation) → native MCP acceptance + independent DB
