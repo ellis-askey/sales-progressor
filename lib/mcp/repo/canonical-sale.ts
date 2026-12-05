@@ -119,7 +119,7 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
     {
       title: "Create a new sale (approved)",
       description:
-        "Create the previewed self-managed sale using an approvalRef from preview_create_sale. The approval is consumed ATOMICALLY with the core file insert (a crash creates neither a half-file nor a consumed-but-no-file). A concurrent/repeat create of the same address is caught by the canonical duplicate guard — no second file. If the file is created but its milestone/reminder setup is interrupted, this reports it as CREATED-BUT-SETUP-INCOMPLETE (needs manual recovery in the app) — never as plain success and never as if no sale was created.",
+        "Create the previewed self-managed sale using an approvalRef from preview_create_sale. The approval is consumed ATOMICALLY with the core file insert (a crash creates neither a half-file nor a consumed-but-no-file). A concurrent/repeat create of the same address is caught by the canonical duplicate guard (no second file). If the file is created but its milestone/reminder setup is interrupted, this reports it as CREATED-BUT-SETUP-INCOMPLETE (needs manual recovery in the app); never as plain success and never as if no sale was created.",
       inputSchema: { ...saleArgs, confirmDuplicate: z.boolean().optional(), approvalRef: z.string().min(1).describe("From preview_create_sale (must be user-confirmed)") },
     },
     async (a) => {
@@ -150,11 +150,11 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
           case "created":
             return out(`Created the sale${res.chainFailed ? " (note: a chain link couldn't be set up)" : ""}. Its milestone checklist and reminders are seeded. No per-sale charge and no client email on this self-managed file.`, { created: true, saleRef: res.id, setupComplete: true });
           case "created_setup_incomplete":
-            return out(`The sale WAS created, but its setup (milestones/reminders) was interrupted and is INCOMPLETE. This needs manual recovery in the app (open the file and confirm its tenure/purchase type to backfill setup) — it will NOT recover automatically. Do not treat this as a clean success.`, { created: true, saleRef: res.id, setupComplete: false, recovery: "manual" });
+            return out(`The sale WAS created, but its setup (milestones/reminders) was interrupted and is INCOMPLETE. This needs manual recovery in the app (open the file and confirm its tenure/purchase type to backfill setup); it will NOT recover automatically. Do not treat this as a clean success.`, { created: true, saleRef: res.id, setupComplete: false, recovery: "manual" });
           case "duplicate":
-            return out(`Not created: a file already exists at this address. ${forceCreate ? "The duplicate changed since you previewed — re-preview to bind the current one." : "Re-preview with confirmDuplicate:true to create anyway, or add the buyer to the existing file in the app."}`, { created: false, ...res.payload });
+            return out(`Not created: a file already exists at this address. ${forceCreate ? "The duplicate changed since you previewed; re-preview to bind the current one." : "Re-preview with confirmDuplicate:true to create anyway, or add the buyer to the existing file in the app."}`, { created: false, ...res.payload });
           case "already_executed":
-            return out(`This create was already carried out earlier (the sale exists) — nothing created again.`, { created: true, saleRef: res.id, duplicate: true });
+            return out(`This create was already carried out earlier (the sale exists); nothing created again.`, { created: true, saleRef: res.id, duplicate: true });
           case "refused":
             return out(`Not created: ${res.error}. If a duplicate appeared since you previewed, preview again.`, { created: false });
         }

@@ -224,7 +224,7 @@ async function main(): Promise<void> {
       const refA = String(payloadOf(pvA).approvalRef ?? "");
       check("preview_create_sale: mints a bound approval + discloses no-charge self-managed billing", !!refA && /no per-sale charge/i.test(txt(pvA)));
       const unappr = await createSale({ ...argsA, approvalRef: refA });
-      check("create_sale: UNAPPROVED is refused — no file created, approval not executed", /Not created/i.test(txt(unappr)) && (await fileCount(addrA)) === 0 && (await apprStatus(refA)) === "proposed");
+      check("create_sale: UNAPPROVED is refused - no file created, approval not executed", /Not created/i.test(txt(unappr)) && (await fileCount(addrA)) === 0 && (await apprStatus(refA)) === "proposed");
       await approve(refA);
       const createdA = await createSale({ ...argsA, approvalRef: refA });
       check("create_sale: APPROVED execute creates the sale (atomic: approval EXECUTED + exactly one file)", /Created the sale/i.test(txt(createdA)) && (await fileCount(addrA)) === 1 && (await apprStatus(refA)) === "executed");
