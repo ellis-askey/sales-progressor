@@ -562,8 +562,39 @@ export default function FutureGlassPage() {
                   <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--fg-accent)]">frame</span>
                 </div>
                 <p className="mt-0.5 text-[13px] leading-snug" style={SECONDARY}>
-                  The surface every tile here sits in: a standalone component (Tile.tsx) skinned with our --agent tokens, so it
-                  follows this toggle. Bespoke to this showroom, not a card-lab surface.
+                  The standard surface every tile here sits in: a standalone component (Tile.tsx) skinned with our --agent tokens,
+                  so it follows this toggle. Bespoke to this showroom, not a card-lab surface.
+                </p>
+              </div>
+            </div>
+
+            {/* 21 — Hero surface: the focal, more-lifted variant. */}
+            <div className="flex flex-col">
+              <div className="fg-surface-hero rounded-[22px]" style={{ minHeight: 240 }} />
+              <div className="px-1 pt-3.5">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-[11px] font-semibold tabular-nums" style={MUTED}>21</span>
+                  <h3 className="text-[15px] font-semibold" style={{ color: "var(--agent-text-primary)" }}>Container</h3>
+                  <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--fg-accent)]">hero</span>
+                </div>
+                <p className="mt-0.5 text-[13px] leading-snug" style={SECONDARY}>
+                  Same material, more presence: brighter, a crisp top sheen and a deeper lift. For the focal card on a page.
+                </p>
+              </div>
+            </div>
+
+            {/* 22 — Inset surface: the recessed, sunken variant. */}
+            <div className="flex flex-col">
+              <div className="fg-surface-inset rounded-[22px]" style={{ minHeight: 240 }} />
+              <div className="px-1 pt-3.5">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-[11px] font-semibold tabular-nums" style={MUTED}>22</span>
+                  <h3 className="text-[15px] font-semibold" style={{ color: "var(--agent-text-primary)" }}>Container</h3>
+                  <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--fg-accent)]">inset</span>
+                </div>
+                <p className="mt-0.5 text-[13px] leading-snug" style={SECONDARY}>
+                  The same surface recessed into the page: a sunken well with an inner shadow and no outward lift. For nested or
+                  input areas.
                 </p>
               </div>
             </div>
