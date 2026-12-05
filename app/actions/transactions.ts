@@ -2719,10 +2719,17 @@ export async function saveIsShareOfFreeholdAction(transactionId: string, isShare
   const scope = getAccessScope(session);
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, transactionId),
-    select: { id: true, isShareOfFreehold: true, isSharedOwnership: true },
+    select: { id: true, tenure: true, isShareOfFreehold: true, isSharedOwnership: true },
   });
   if (!tx) throw new Error("Transaction not found");
   if (tx.isShareOfFreehold === isShareOfFreehold) return;
+  // Invariant: share-of-freehold is a leasehold sub-type. Never let the flag be
+  // turned on while the tenure is freehold — that is the contradictory state
+  // critique #242 surfaced. The UI only shows this toggle on leasehold, but guard
+  // the server path too so no caller can strand the flag.
+  if (isShareOfFreehold && tx.tenure !== "leasehold") {
+    throw new Error("Share of freehold only applies to leasehold properties");
+  }
 
   await prisma.propertyTransaction.update({
     where: { id: transactionId },
@@ -3430,7 +3437,14 @@ export async function confirmSaleDetailsAction(input: {
       // owners of the freehold); turning SO on clears the share flag. Safe for the
       // milestone cascade: share-of-freehold only exists on leasehold, where the
       // pack steps are live regardless, so clearing it never moves a milestone.
-      data: { purchaseType: input.newPurchaseType, tenure: input.newTenure, hasManagementPack: newFlag, isSharedOwnership: newSO, ...(newSO ? { isShareOfFreehold: false } : {}) },
+      //
+      // Share-of-freehold is a LEASEHOLD sub-type, so switching the tenure to
+      // freehold must clear it too — otherwise the flag is left stranded and the
+      // record becomes "freehold + share of freehold", which no surface can render
+      // consistently (critique #242: the agent file hero read the freehold tenure
+      // while the share surfaces read the stray flag). Clearing it on freehold is
+      // milestone-safe for the same reason as the shared-ownership case above.
+      data: { purchaseType: input.newPurchaseType, tenure: input.newTenure, hasManagementPack: newFlag, isSharedOwnership: newSO, ...((newSO || input.newTenure === "freehold") ? { isShareOfFreehold: false } : {}) },
     });
 
     // Phase 1 commit 4e — round scope reused across every find-after-write
