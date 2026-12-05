@@ -1476,11 +1476,13 @@ async function ActivityRibbonSlot({ vis }: { vis: AgentVisibility }) {
             // of these updates (comms AND milestone events) live. The activity
             // feed now lives beside Steps on the merged tab (route still
             // /milestones), so point there directly rather than bouncing through
-            // the /activity redirect (critique #272).
-            const target = `/agent/transactions/${a.transactionId}/milestones`;
+            // the /activity redirect (critique #272). The ?activity=<id> marker
+            // scrolls the timeline to and highlights the exact entry on arrival,
+            // since it can sit well below Steps (critique #268).
+            const target = `/agent/transactions/${a.transactionId}/milestones?activity=${a.id}`;
             return (
               <Link
-                key={`${a.transactionId}-${i}`}
+                key={`${a.transactionId}-${a.id}-${i}`}
                 href={withFrom(target, "/agent/hub")}
                 className="agent-hover-row"
                 style={{
