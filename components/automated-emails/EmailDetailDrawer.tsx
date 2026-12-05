@@ -26,6 +26,7 @@ import {
   PencilSimple,
 } from "@/components/icons/ph";
 import { Drawer } from "@/components/ui/Drawer";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { LinkArrow } from "@/components/ui/LinkArrow";
 import { Pill } from "@/components/ui/Pill";
@@ -130,7 +131,7 @@ function whenDate(row: EmailRow): Date | null {
   return row.scheduledFor;
 }
 
-export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null }: { row: EmailRow | null; onClose: () => void; onChanged?: () => void; seedPreview?: PreviewData | null }) {
+export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null, glass = false }: { row: EmailRow | null; onClose: () => void; onChanged?: () => void; seedPreview?: PreviewData | null; glass?: boolean }) {
   const { toast } = useAgentToast();
   const [preview, setPreview] = useState<PreviewData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -309,28 +310,29 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null 
   const canEdit = preview?.canEdit ?? false;
   const email = preview?.recipientEmail ?? "";
 
-  return (
-    // zLayer="escalated": must clear the fixed agent topbar (z-index 101) —
-    // same precedent as EmailSettingsDrawer, per the DESIGN_TOKENS.md
-    // escalation rule (Raised tier: above a page-level overlay).
-    <Drawer open={!!row} onClose={onClose} ariaLabel={`Email detail: ${row.subject}`} size="xl" closeTone="onDark" zLayer="escalated">
-      <Drawer.Header style={SHEET_BAND_STYLE}>
-        <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
-          <PaperPlaneTilt size={26} weight="regular" style={{ flexShrink: 0, color: "var(--agent-text-on-coral, #fff)" }} aria-hidden />
-          <div style={{ minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: 17, fontWeight: 600, color: "var(--agent-text-on-coral, #fff)", lineHeight: 1.25 }}>
-              {headerTitle(row)}
-            </p>
-            <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "rgba(255,255,255,0.9)", display: "inline-flex", alignItems: "center", gap: 7 }}>
-              <span style={{ width: 7, height: 7, borderRadius: 999, background: DOT_COLOR[statusMeta.tone] ?? "#F5C451", flexShrink: 0 }} aria-hidden />
-              {row.predictedTarget ? "Predicted" : statusMeta.label}
-            </p>
-          </div>
-        </div>
-      </Drawer.Header>
+  // The status line that sits under the title — a coloured dot beside the word.
+  // Shared by both shells (on the coral SheetBand it reads light; in the
+  // GlassDrawer header it rides the frosted surface).
+  const headerStatusLine = (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+      <span style={{ width: 7, height: 7, borderRadius: 999, background: DOT_COLOR[statusMeta.tone] ?? "#F5C451", flexShrink: 0 }} aria-hidden />
+      {row.predictedTarget ? "Predicted" : statusMeta.label}
+    </span>
+  );
 
-      <Drawer.Body>
-        {/* Recipient */}
+  // view/edit/move all live in this one body + footer; shared verbatim across
+  // the legacy Drawer and the forward GlassDrawer so the migration is a pure
+  // shell swap with no behavioural change.
+  const footerStyle = (
+    <style>{`
+      .email-detail-outline-btn:hover:not(:disabled) { background: var(--agent-surface-glass) !important; border-color: var(--agent-text-muted) !important; }
+      .email-detail-outline-btn:disabled { opacity: 0.55; cursor: default; }
+    `}</style>
+  );
+
+  const body = (
+    <>
+      {/* Recipient */}
         <Eyebrow>Recipient</Eyebrow>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
           <ContactAvatar contact={{ name: row.recipientName, roleType: row.recipientRole }} size={44} />
@@ -487,10 +489,11 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null 
             </p>
           </>
         ) : null}
-      </Drawer.Body>
+    </>
+  );
 
-      <Drawer.Footer>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, width: "100%" }}>
+  const footerInner = (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, width: "100%" }}>
           <Link href={`/agent/transactions/${txId}`} className="agent-link agent-link-muted" style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 5 }}>
             View file <LinkArrow />
           </Link>
@@ -556,13 +559,54 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null 
               <button onClick={handleSave} className="agent-btn-color-primary" style={primaryBtn} disabled={saving || !subject.trim() || !text.trim()}>{saving ? "Saving…" : "Save"}</button>
             </span>
           )}
-        </div>
-      </Drawer.Footer>
+    </div>
+  );
 
-      <style>{`
-        .email-detail-outline-btn:hover:not(:disabled) { background: var(--agent-surface-glass) !important; border-color: var(--agent-text-muted) !important; }
-        .email-detail-outline-btn:disabled { opacity: 0.55; cursor: default; }
-      `}</style>
+  // Forward GlassDrawer surface (critique #271). Width preserved at 560 (was
+  // size="xl"); the coral SheetBand + status dot become the frosted header
+  // title + subtitle; the PaperPlaneTilt header icon is dropped (no icon slot).
+  // Body + footer are shared verbatim with the legacy shell.
+  if (glass) {
+    return (
+      <GlassDrawer
+        open={!!row}
+        mode="side"
+        width={560}
+        zLayer="escalated"
+        onClose={onClose}
+        title={headerTitle(row)}
+        subtitle={headerStatusLine}
+        footer={<>{footerInner}{footerStyle}</>}
+      >
+        {body}
+      </GlassDrawer>
+    );
+  }
+
+  return (
+    // zLayer="escalated": must clear the fixed agent topbar (z-index 101) —
+    // same precedent as EmailSettingsDrawer, per the DESIGN_TOKENS.md
+    // escalation rule (Raised tier: above a page-level overlay).
+    <Drawer open={!!row} onClose={onClose} ariaLabel={`Email detail: ${row.subject}`} size="xl" closeTone="onDark" zLayer="escalated">
+      <Drawer.Header style={SHEET_BAND_STYLE}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
+          <PaperPlaneTilt size={26} weight="regular" style={{ flexShrink: 0, color: "var(--agent-text-on-coral, #fff)" }} aria-hidden />
+          <div style={{ minWidth: 0 }}>
+            <p style={{ margin: 0, fontSize: 17, fontWeight: 600, color: "var(--agent-text-on-coral, #fff)", lineHeight: 1.25 }}>
+              {headerTitle(row)}
+            </p>
+            <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "rgba(255,255,255,0.9)" }}>
+              {headerStatusLine}
+            </p>
+          </div>
+        </div>
+      </Drawer.Header>
+
+      <Drawer.Body>{body}</Drawer.Body>
+
+      <Drawer.Footer>{footerInner}</Drawer.Footer>
+
+      {footerStyle}
     </Drawer>
   );
 }

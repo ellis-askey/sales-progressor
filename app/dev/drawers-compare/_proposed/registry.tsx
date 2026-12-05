@@ -13,6 +13,15 @@
 
 import type { ReactNode } from "react";
 import type { RenderCtx } from "@/app/dev/sheets/_registry/types";
+import { EnquiryEmailPreview } from "@/components/enquiries/EnquiryEmailPreview";
+import { AutomationStopModal } from "@/components/transaction/AutomationStopModal";
+import { EmailDetailDrawer } from "@/components/automated-emails/EmailDetailDrawer";
+import {
+  EMAIL_ROW_QUEUE,
+  EMAIL_ROW_MESSAGE,
+  EMAIL_PREVIEW_SEED,
+  EMAIL_MESSAGE_PREVIEW_SEED,
+} from "@/app/dev/sheets/_registry/drawers";
 
 export type ProposedEntry = {
   /** The real intended GlassDrawer implementation, same fixture as current. */
@@ -21,8 +30,59 @@ export type ProposedEntry = {
   width?: number;
   /** Meaningful differences from the current implementation, for review. */
   differences?: string[];
+  /** Bumped whenever this proposed implementation changes after an approval, so
+   *  the workspace resets that drawer's approval to "revised" (brief §: reset
+   *  approval when the proposal changes). Start at 1. */
+  version?: number;
 };
 
 export const PROPOSED: Record<string, ProposedEntry> = {
-  // Filled in bulk — see docs/active/drawers-migration/manifest.json for status.
+  // Each entry renders the REAL production component with its forward GlassDrawer
+  // shell switched on (the `glass`/variant branch), using the SAME fixture as the
+  // /dev/sheets "current" entry — so the comparison is byte-for-byte on identical
+  // data and the proposed side is literally what migrates. Filled in batches; see
+  // docs/active/drawers-migration/manifest.json for status.
+
+  "modal-enquiry-email-preview": {
+    version: 1,
+    width: 480,
+    differences: [
+      "Coral SheetBand header → frosted GlassDrawer header (title + subtitle, coral underline draws in on open)",
+      "Header PaperPlaneTilt icon dropped (GlassDrawer header has no icon slot)",
+      "Kicker 'Chase email' folded into the title; 'Sent …' becomes the subtitle",
+      "Body unchanged (same email-preview card + iframe); width preserved at 480; zLayer escalated preserved",
+    ],
+    render: (ctx) => <EnquiryEmailPreview messageId="demo-msg-0000" onClose={ctx.onClose} glass />,
+  },
+
+  "modal-automation-stop": {
+    version: 1,
+    differences: [
+      "Coral SheetBand header → frosted GlassDrawer header (step-dependent title/subtitle preserved, coral underline draws in on open)",
+      "Two-step chooser/hold-date flow unchanged; footer buttons unchanged (glass foot owns its padding; hold-date stays space-between)",
+      "Body (chooser cards, date + reason fields, 'hold indefinitely') unchanged",
+    ],
+    render: ({ stateId, onClose }) => (
+      <AutomationStopModal onPick={onClose} onClose={onClose} isPending={false} holdOnly={stateId === "hold-only"} glass />
+    ),
+  },
+
+  "drawer-email-detail": {
+    version: 1,
+    width: 560,
+    differences: [
+      "Coral SheetBand header → frosted GlassDrawer header; title unchanged, the status dot + label become the subtitle",
+      "Header PaperPlaneTilt icon dropped (no icon slot)",
+      "Width preserved at 560 (was size=\"xl\"); dual-mode view/edit/move body + mode-dependent footer unchanged",
+      "Email preview iframe + live-edit preview unchanged",
+    ],
+    render: (ctx) => (
+      <EmailDetailDrawer
+        row={ctx.open ? (ctx.stateId === "sent-message" ? EMAIL_ROW_MESSAGE : EMAIL_ROW_QUEUE) : null}
+        seedPreview={ctx.stateId === "sent-message" ? EMAIL_MESSAGE_PREVIEW_SEED : EMAIL_PREVIEW_SEED}
+        onClose={ctx.onClose}
+        glass
+      />
+    ),
+  },
 };

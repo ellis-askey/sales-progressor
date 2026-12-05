@@ -154,7 +154,7 @@ const RECON_MANY: ReconciliationItem[] = [
 ];
 
 // EmailRow fixtures for the automated-email detail drawer.
-const EMAIL_ROW_QUEUE: EmailRow = {
+export const EMAIL_ROW_QUEUE: EmailRow = {
   id: "demo-email-queue",
   source: "queue",
   emailType: "CLIENT_CHASE",
@@ -175,7 +175,7 @@ const EMAIL_ROW_QUEUE: EmailRow = {
 
 // Seeded preview for the queue row so /dev/sheets renders the full email body
 // instead of the "Email not found" backend-miss state.
-const EMAIL_PREVIEW_SEED: PreviewData = {
+export const EMAIL_PREVIEW_SEED: PreviewData = {
   id: "demo-email-queue",
   emailType: "CLIENT_CHASE",
   subject: "A quick nudge on your searches",
@@ -225,7 +225,7 @@ const EMAIL_PREVIEW_SEED: PreviewData = {
   canOpenInNewWindow: true,
 };
 
-const EMAIL_ROW_MESSAGE: EmailRow = {
+export const EMAIL_ROW_MESSAGE: EmailRow = {
   id: "demo-email-message",
   source: "message",
   emailType: "SOLICITOR_CHASE",
@@ -248,7 +248,7 @@ const EMAIL_ROW_MESSAGE: EmailRow = {
 // the actual rendered solicitor digest (navy header, matter block, steps, CTA,
 // signature), the same shape buildSolicitorDigestEmail produces.
 const SOLICITOR_SEED_STEPS = ["Draft contract pack issued to the buyer's solicitor", "Management pack requested"];
-const EMAIL_MESSAGE_PREVIEW_SEED: PreviewData = {
+export const EMAIL_MESSAGE_PREVIEW_SEED: PreviewData = {
   id: "demo-email-message",
   emailType: "SOLICITOR_CHASE",
   subject: "118-124 Cranbrook Road - Client: Whitlock",

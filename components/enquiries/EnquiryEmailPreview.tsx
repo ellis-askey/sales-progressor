@@ -13,6 +13,7 @@
 import { useEffect, useState } from "react";
 import { PaperPlaneTilt, ArrowSquareOut } from "@/components/icons/ph";
 import { Drawer } from "@/components/ui/Drawer";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { getEnquiryChaseEmailAction, type EnquiryChaseEmail } from "@/app/actions/enquiries";
 import { previewSrcDoc } from "@/lib/email/preview-srcdoc";
@@ -21,7 +22,7 @@ const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short
 const timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Europe/London" });
 const fmtWhen = (d: Date | null | undefined) => (d ? `${dateFmt.format(new Date(d))} at ${timeFmt.format(new Date(d))}` : "");
 
-export function EnquiryEmailPreview({ messageId, onClose }: { messageId: string | null; onClose: () => void }) {
+export function EnquiryEmailPreview({ messageId, onClose, glass = false }: { messageId: string | null; onClose: () => void; glass?: boolean }) {
   const [preview, setPreview] = useState<EnquiryChaseEmail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -50,6 +51,67 @@ export function EnquiryEmailPreview({ messageId, onClose }: { messageId: string 
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
+  // The body is identical across both shells — it is the single source of truth,
+  // so the GlassDrawer migration is a pure header swap with no body change.
+  const body = (
+    <>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 10 }}>
+        <p className="agent-eyebrow" style={{ margin: 0 }}>Email preview</p>
+        {preview?.html && (
+          <button
+            type="button"
+            onClick={openInNewWindow}
+            className="agent-link"
+            style={{ fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}
+          >
+            Preview in new window <ArrowSquareOut size={14} weight="bold" />
+          </button>
+        )}
+      </div>
+
+      {loading && <p style={{ fontSize: 13, color: "var(--agent-text-muted)", fontStyle: "italic", margin: 0 }}>Loading…</p>}
+      {error && <p style={{ fontSize: 13, color: "var(--agent-danger)", margin: 0 }}>{error}</p>}
+
+      {preview && (
+        /* One white card — an email is white in both themes, so the To/Subject
+           chrome uses explicit hex rather than agent tokens that would vanish
+           in dark mode. */
+        <div style={{ border: "1px solid var(--agent-border-strong)", borderRadius: 14, overflow: "hidden", background: "#fff" }}>
+          <div style={{ padding: "14px 18px", display: "flex", flexDirection: "column", gap: 7 }}>
+            <Row label="To">{preview.recipientName}{preview.recipientEmail ? ` <${preview.recipientEmail}>` : ""}</Row>
+            <Row label="Subject"><span style={{ color: "#111827", fontWeight: 700 }}>{preview.subject}</span></Row>
+          </div>
+          <div style={{ height: 1, background: "#e5e7eb" }} aria-hidden />
+          <iframe
+            title="Chase email preview"
+            srcDoc={previewSrcDoc(preview.html)}
+            sandbox=""
+            style={{ width: "100%", minHeight: 420, border: "none", background: "#fff", display: "block" }}
+          />
+        </div>
+      )}
+    </>
+  );
+
+  // Forward GlassDrawer surface (critique #271). Title/subtitle carry what the
+  // old coral SheetBand showed; the header icon is dropped per the approved
+  // GlassDrawer header (no icon slot). zLayer="escalated" keeps the same stacking.
+  if (glass) {
+    return (
+      <GlassDrawer
+        open={!!messageId}
+        mode="side"
+        width={480}
+        zLayer="escalated"
+        onClose={onClose}
+        title={preview ? `To ${preview.recipientName}` : "Chase email"}
+        subtitle={preview?.sentAt ? `Sent ${fmtWhen(preview.sentAt)}` : undefined}
+      >
+        {body}
+      </GlassDrawer>
+    );
+  }
+
   return (
     // zLayer="escalated": must clear the fixed agent topbar (z-index 101) —
     // same precedent as EmailSettingsDrawer, per the DESIGN_TOKENS.md
@@ -72,43 +134,7 @@ export function EnquiryEmailPreview({ messageId, onClose }: { messageId: string 
         </div>
       </Drawer.Header>
 
-      <Drawer.Body>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 10 }}>
-          <p className="agent-eyebrow" style={{ margin: 0 }}>Email preview</p>
-          {preview?.html && (
-            <button
-              type="button"
-              onClick={openInNewWindow}
-              className="agent-link"
-              style={{ fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}
-            >
-              Preview in new window <ArrowSquareOut size={14} weight="bold" />
-            </button>
-          )}
-        </div>
-
-        {loading && <p style={{ fontSize: 13, color: "var(--agent-text-muted)", fontStyle: "italic", margin: 0 }}>Loading…</p>}
-        {error && <p style={{ fontSize: 13, color: "var(--agent-danger)", margin: 0 }}>{error}</p>}
-
-        {preview && (
-          /* One white card — an email is white in both themes, so the To/Subject
-             chrome uses explicit hex rather than agent tokens that would vanish
-             in dark mode. */
-          <div style={{ border: "1px solid var(--agent-border-strong)", borderRadius: 14, overflow: "hidden", background: "#fff" }}>
-            <div style={{ padding: "14px 18px", display: "flex", flexDirection: "column", gap: 7 }}>
-              <Row label="To">{preview.recipientName}{preview.recipientEmail ? ` <${preview.recipientEmail}>` : ""}</Row>
-              <Row label="Subject"><span style={{ color: "#111827", fontWeight: 700 }}>{preview.subject}</span></Row>
-            </div>
-            <div style={{ height: 1, background: "#e5e7eb" }} aria-hidden />
-            <iframe
-              title="Chase email preview"
-              srcDoc={previewSrcDoc(preview.html)}
-              sandbox=""
-              style={{ width: "100%", minHeight: 420, border: "none", background: "#fff", display: "block" }}
-            />
-          </div>
-        )}
-      </Drawer.Body>
+      <Drawer.Body>{body}</Drawer.Body>
     </Drawer>
   );
 }
