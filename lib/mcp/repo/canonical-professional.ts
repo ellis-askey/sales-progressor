@@ -187,4 +187,135 @@ export function registerCanonicalProfessionalTools(server: McpServer, scope: Acc
       }
     },
   );
+
+  // ─── Broker (mortgage adviser) — directory discovery + attach-only assignment ───
+  // BrokerFirm is a GLOBAL shared directory (no agencyId), like SolicitorFirm. assign_broker is
+  // ATTACH-ONLY (sets identity, never the agency referral fee; the fee stays director-controlled
+  // in the app) and it runs on the privileged app client via consumeApprovalOnTx, because the
+  // referral-ledger sync reads the global BrokerFirm + writes the Referral ledger, which the
+  // restricted role is not granted (and must not be, to avoid a blanket directory grant). The
+  // app-layer gate is the bound approval re-checked at execute + scopeOwnershipWhere re-applied
+  // inside the service, so a cross-scope sale writes nothing.
+  async function loadSaleBrokers(saleId: string): Promise<{ transactionId: string; propertyAddress: string; buyerBrokerFirmId: string | null; buyerBrokerContactId: string | null; onwardBrokerFirmId: string | null; onwardBrokerContactId: string | null } | null> {
+    return mcp.withScope(scope, async (tx) => {
+      const t = await tx.propertyTransaction.findFirst({
+        where: scopeOwnershipWhere(scope, saleId),
+        select: { id: true, propertyAddress: true, brokerFirmId: true, brokerContactId: true, onwardBrokerFirmId: true, onwardBrokerContactId: true },
+      });
+      if (!t) return null;
+      return { transactionId: t.id, propertyAddress: t.propertyAddress, buyerBrokerFirmId: t.brokerFirmId, buyerBrokerContactId: t.brokerContactId, onwardBrokerFirmId: t.onwardBrokerFirmId, onwardBrokerContactId: t.onwardBrokerContactId };
+    }).catch(() => null);
+  }
+  const brokerSideVersion = (b: NonNullable<Awaited<ReturnType<typeof loadSaleBrokers>>>, side: "purchaser" | "vendor"): string =>
+    side === "vendor" ? `on:${b.onwardBrokerFirmId ?? ""}/${b.onwardBrokerContactId ?? ""}` : `by:${b.buyerBrokerFirmId ?? ""}/${b.buyerBrokerContactId ?? ""}`;
+
+  server.registerTool(
+    "find_broker",
+    {
+      title: "Search the mortgage-broker directory (firms + advisers)",
+      description:
+        "Find an existing mortgage-broker firm or adviser in the shared professional directory, to attach to a sale. " +
+        "Pass `query` (part of the firm name) to search firms; returns up to 10 matches as {firmId, name}. " +
+        "Pass `firmId` to list that firm's advisers; returns {handlerId, name}. Shared directory details only (no " +
+        "private agency CC, preferred-broker flag or fees). A firm can be found even if your agency has never used it.",
+      inputSchema: {
+        query: z.string().optional().describe("Part of the firm name to search (firm search)"),
+        firmId: z.string().optional().describe("A firmId from a firm search, to list that firm's advisers"),
+      },
+    },
+    async (a) => {
+      try {
+        if (a.firmId) {
+          const { listBrokerHandlersDirectory } = await import("@/lib/services/broker-directory");
+          const handlers = await listBrokerHandlersDirectory(String(a.firmId));
+          if (!handlers.length) return out("That broker firm has no advisers on record. The adviser is added in the app before it can be attached.", { handlers: [] });
+          return out(`Found ${handlers.length} adviser(s) for that firm.`, { handlers: handlers.map((h) => ({ handlerId: h.id, name: h.name })) });
+        }
+        const q = a.query ? String(a.query).trim() : "";
+        if (!q) return out("Provide a `query` (part of a firm name) to search, or a `firmId` to list its advisers. I do not list the whole directory.");
+        const { searchBrokerFirmsDirectory } = await import("@/lib/services/broker-directory");
+        const firms = await searchBrokerFirmsDirectory(q);
+        if (!firms.length) return out(`No broker firm in the directory matches "${q}". It may not exist yet.`, { firms: [] });
+        return out(`Found ${firms.length} broker firm(s) matching "${q}". Use find_broker(firmId) to see its advisers, then assign_broker.`, { firms: firms.map((f) => ({ firmId: f.id, name: f.name })) });
+      } catch (err) {
+        return out(`Could not search the broker directory: ${(err as Error).message}`);
+      }
+    },
+  );
+
+  server.registerTool(
+    "preview_assign_broker",
+    {
+      title: "Preview attaching a mortgage broker to a sale + mint an approval",
+      description:
+        "Show the effect of attaching a mortgage broker (buyer's broker, or the seller's onward-purchase broker) to a sale " +
+        "WITHOUT changing anything, and mint a bound approval. Pass firmId + handlerId from find_broker. This sets the broker " +
+        "IDENTITY only (it lights the portal broker card + enables adviser chasing); it NEVER sets or changes the agency " +
+        "referral fee (that stays with a director in the app). To remove a broker, use the app. Nothing is changed here.",
+      inputSchema: {
+        saleRef: z.string().min(1),
+        side: z.enum(["purchaser", "vendor"]).describe("purchaser = the buyer's mortgage broker; vendor = the seller's onward-purchase broker"),
+        firmId: z.string().min(1).describe("Broker firm to attach (from find_broker)"),
+        handlerId: z.string().min(1).describe("Adviser on that firm (from find_broker)"),
+      },
+    },
+    async (a) => {
+      const side = String(a.side) as "purchaser" | "vendor";
+      const firmId = String(a.firmId);
+      const handlerId = String(a.handlerId);
+      const b = await loadSaleBrokers(String(a.saleRef));
+      if (!b) return out("No sale found for that saleRef within your permitted scope.");
+      const label = side === "vendor" ? "seller's onward broker" : "buyer's mortgage broker";
+      const consequence = `Attaches the ${label} to this sale (identity only). It lights the broker on the portal and enables adviser chasing. It does NOT set or change the agency referral fee.`;
+      const payloadHash = hashPayload({ side, firmId, handlerId });
+      const display = { kind: "generic" as const, heading: `Attach the ${label}`, rows: [{ label: "Property", value: b.propertyAddress }, { label: "Side", value: side }, { label: "Firm", value: firmId }, { label: "Adviser", value: handlerId }], body: consequence, bodyLabel: "Consequence" };
+      const appr = await createPersistentApproval(mcp, actor.userId, { action: "assign_broker", agencyId, saleId: b.transactionId, payloadHash, stateVersion: brokerSideVersion(b, side) }, display, undefined, actor.grantId);
+      const url = approvalUrl(appr.ref);
+      return out(`${consequence} Nothing is changed yet.${url ? `\n[Open for approval](${url})` : ""}\nThen call assign_broker with the same saleRef/side/firmId/handlerId and this approvalRef.`, { approvalRef: appr.ref, approvalUrl: url, requiresUserConfirmation: true });
+    },
+  );
+
+  server.registerTool(
+    "assign_broker",
+    {
+      title: "Execute an approved broker attachment",
+      description:
+        "Attach a mortgage broker to a sale using an approvalRef from preview_assign_broker. Identity only (never the fee). " +
+        "Refused if the side's broker changed since preview. Idempotent.",
+      inputSchema: {
+        saleRef: z.string().min(1),
+        side: z.enum(["purchaser", "vendor"]),
+        firmId: z.string().min(1),
+        handlerId: z.string().min(1),
+        approvalRef: z.string().min(1),
+      },
+    },
+    async (a) => {
+      const side = String(a.side) as "purchaser" | "vendor";
+      const firmId = String(a.firmId);
+      const handlerId = String(a.handlerId);
+      const approvalRef = String(a.approvalRef);
+      const corr = `assign_broker:${side}:${approvalRef}`;
+      await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "assign_broker", action: side, outcome: "attempted" }).catch(() => {});
+      try {
+        const b = await loadSaleBrokers(String(a.saleRef));
+        if (!b) return out("No sale found for that saleRef within your permitted scope.");
+        const payloadHash = hashPayload({ side, firmId, handlerId });
+        const binding = { action: "assign_broker", agencyId, saleId: b.transactionId, payloadHash, stateVersion: brokerSideVersion(b, side) };
+        const label = side === "vendor" ? "seller's onward broker" : "buyer's mortgage broker";
+        const { executeBrokerAssignmentWithApproval } = await import("@/lib/services/professional-assign");
+        const res = await executeBrokerAssignmentWithApproval({
+          ref: approvalRef, expected: binding, idempotencyKey: `assignbroker:${approvalRef}`, actorUserId: actor.userId, grantId: actor.grantId,
+          transactionId: b.transactionId, data: { brokerFirmId: firmId, brokerContactId: handlerId, brokerReferralFee: null, brokerReferralFeeReceived: false }, side, scope,
+          noteContent: `${side === "vendor" ? "Seller's onward broker" : "Broker referral"} details updated.`,
+        });
+        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "assign_broker", action: side, saleId: b.transactionId, outcome: "completed", resultSummary: "replay" in res ? "idempotent replay" : "attached" }).catch(() => {});
+        if ("replay" in res) return out("That broker was already attached - nothing changed.", { duplicate: true });
+        return out(`Attached the ${label} to this sale (identity only; no fee changed). The broker now shows on the portal and adviser chasing is enabled.`, { side, firmId, handlerId });
+      } catch (err) {
+        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "assign_broker", action: side, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
+        return out(`Not done: ${(err as Error).message}. If the sale's broker changed since you previewed, preview again.`);
+      }
+    },
+  );
 }

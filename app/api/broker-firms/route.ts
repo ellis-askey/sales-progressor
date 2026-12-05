@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { titleCase } from "@/lib/utils";
+import { searchBrokerFirmsDirectory } from "@/lib/services/broker-directory";
 
 // GET /api/broker-firms?q=smith  — typeahead search
 export async function GET(req: NextRequest) {
@@ -14,12 +15,8 @@ export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams.get("q")?.trim() ?? "";
 
   try {
-    const firms = await prisma.brokerFirm.findMany({
-      where: q ? { name: { contains: q, mode: "insensitive" } } : {},
-      orderBy: { name: "asc" },
-      take: 10,
-      select: { id: true, name: true },
-    });
+    // Shared with the MCP broker-directory bridge so the two can't drift.
+    const firms = await searchBrokerFirmsDirectory(q);
     return NextResponse.json(firms);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Search failed";

@@ -1303,6 +1303,70 @@ async function main(): Promise<void> {
     await admin.query(`DELETE FROM "SolicitorContact" WHERE id='fic-p3-handler'`).catch(() => {});
     await admin.query(`DELETE FROM "SolicitorFirm" WHERE id='fic-p3-firm'`).catch(() => {});
 
+    // ───────────────────────────────────────────────────────────────────────
+    // Phase 3 Batch 3A — assign_broker (class C). BrokerFirm is a GLOBAL directory, so the
+    // referral-ledger write runs on the app client via consumeApprovalOnTx (not the restricted
+    // role). We (1) VERIFY the existing Referral FOR ALL grant exposes NO delete/unintended
+    // mutation to the restricted role (founder ask), (2) confirm BrokerFirm was NOT granted to
+    // the restricted role, and (3) exercise the real broker write + approval-consume +
+    // scopeOwnershipWhere isolation + replay on the embedded DB via the injectable executor.
+    // find_broker + the tool wiring are the privileged directory bridge (native-acceptance).
+    // ───────────────────────────────────────────────────────────────────────
+    say("\n=== Phase 3 Batch 3A: assign_broker (class C) + Referral grant verification ===");
+    // (1) Referral FOR ALL grant verification: INSERT permitted in-scope; DELETE + (no) blanket.
+    let refInsOk = "";
+    try { await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, (tx) => tx.$executeRaw`INSERT INTO "Referral"(id,"transactionId",kind,"firmNameSnapshot",vat,status,"createdAt","updatedAt") VALUES ('fic-p3-ref',${FIC.saleA1},'buyer_broker'::"ReferralKind",'FIC Broker (ACC)','plus'::"FeeVatTreatment",'pending'::"ReferralStatus",now(),now())`); refInsOk = "allowed"; } catch (e) { refInsOk = (e as Error).message; }
+    check("Referral: restricted-role INSERT PERMITTED in-scope (FOR ALL grant)", refInsOk === "allowed");
+    let refDelRefused = "";
+    try { await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, (tx) => tx.$executeRaw`DELETE FROM "Referral" WHERE "transactionId"=${FIC.saleA1}`); } catch (e) { refDelRefused = (e as Error).message; }
+    const refStill = (await admin.query(`SELECT count(*)::int n FROM "Referral" WHERE id='fic-p3-ref'`)).rows[0].n as number;
+    check("Referral: restricted-role DELETE REFUSED (FOR ALL policy grants no DELETE privilege); row intact", /permission denied|denied for/i.test(refDelRefused) && refStill === 1);
+    await admin.query(`DELETE FROM "Referral" WHERE id='fic-p3-ref'`).catch(() => {});
+    // (2) BrokerFirm is NOT granted to the restricted role (no blanket global-directory relaxation).
+    let brokerFirmRead = "";
+    try { await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw`SELECT id FROM "BrokerFirm" LIMIT 1`); brokerFirmRead = "allowed"; } catch (e) { brokerFirmRead = (e as Error).message; }
+    check("BrokerFirm: restricted-role SELECT REFUSED (not granted; directory read stays on the app bridge)", /permission denied|denied for/i.test(brokerFirmRead));
+
+    // (3) Real broker write + approval-consume on the embedded DB via the injectable executor.
+    const { PrismaClient: EmbeddedPrisma } = await import("@prisma/client");
+    const embeddedPrisma = new EmbeddedPrisma({ datasources: { db: { url: pg.superuserUrl } } });
+    try {
+      await admin.query(`INSERT INTO "BrokerFirm"(id,name,"createdAt","updatedAt") VALUES ('fic-p3-bfirm','FIC P3 Mortgages (ACC fixture)',now(),now()) ON CONFLICT (id) DO NOTHING`);
+      await admin.query(`INSERT INTO "BrokerContact"(id,"firmId",name,"createdAt","updatedAt") VALUES ('fic-p3-badviser','fic-p3-bfirm','FIC P3 Adviser',now(),now()) ON CONFLICT (id) DO NOTHING`);
+      const { hashPayload, createPersistentApproval } = await import("@/lib/mcp/actions/persistence");
+      const { executeBrokerAssignmentWithApproval, saveBrokerReferralForScope } = await import("@/lib/services/professional-assign");
+      const bData = { brokerFirmId: "fic-p3-bfirm", brokerContactId: "fic-p3-badviser", brokerReferralFee: null, brokerReferralFeeReceived: false };
+      const bBinding = { action: "assign_broker", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: hashPayload({ side: "purchaser", firmId: "fic-p3-bfirm", handlerId: "fic-p3-badviser" }), stateVersion: "by:/" };
+      const bAppr = await createPersistentApproval(mcp, FIC.userADirector, bBinding, { kind: "test" });
+      // unapproved execute refused.
+      let bUnapproved = "";
+      try { await executeBrokerAssignmentWithApproval({ ref: bAppr.ref, expected: bBinding, idempotencyKey: `b:${bAppr.ref}`, actorUserId: FIC.userADirector, transactionId: FIC.saleA1, data: bData, side: "purchaser", scope: scopeAgencyA, noteContent: "Broker referral details updated." }, embeddedPrisma); } catch (e) { bUnapproved = (e as Error).message; }
+      check("assign_broker: UNAPPROVED approval cannot execute (no broker set)", /independent user confirmation/i.test(bUnapproved) && (await admin.query(`SELECT "brokerFirmId" f FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0].f !== "fic-p3-bfirm");
+      await approve(bAppr.ref);
+      const bExec = await executeBrokerAssignmentWithApproval({ ref: bAppr.ref, expected: bBinding, idempotencyKey: `b:${bAppr.ref}`, actorUserId: FIC.userADirector, transactionId: FIC.saleA1, data: bData, side: "purchaser", scope: scopeAgencyA, noteContent: "Broker referral details updated." }, embeddedPrisma);
+      const bRow = (await admin.query(`SELECT "brokerFirmId" f, "brokerContactId" c, "brokerReferralFee" fee FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0] as { f: string | null; c: string | null; fee: number | null };
+      const bLedger = (await admin.query(`SELECT count(*)::int n FROM "Referral" WHERE "transactionId"=$1 AND kind='buyer_broker' AND "brokerFirmId"='fic-p3-bfirm'`, [FIC.saleA1])).rows[0].n as number;
+      check("assign_broker: APPROVED execute sets the broker identity + dual-writes the ledger, WITHOUT a fee (attach-only)", "ok" in bExec && bRow.f === "fic-p3-bfirm" && bRow.c === "fic-p3-badviser" && bRow.fee === null && bLedger === 1);
+      // replay: a second execute with the same ref is a graceful no-op (single-use).
+      const bReplay = await executeBrokerAssignmentWithApproval({ ref: bAppr.ref, expected: bBinding, idempotencyKey: `b:${bAppr.ref}`, actorUserId: FIC.userADirector, transactionId: FIC.saleA1, data: bData, side: "purchaser", scope: scopeAgencyA, noteContent: "Broker referral details updated." }, embeddedPrisma);
+      const bLedger2 = (await admin.query(`SELECT count(*)::int n FROM "Referral" WHERE "transactionId"=$1 AND kind='buyer_broker'`, [FIC.saleA1])).rows[0].n as number;
+      check("assign_broker: replay of a consumed approval is a graceful no-op (no second ledger row)", "replay" in bReplay && bLedger2 === 1);
+      // isolation: the extracted service refuses a cross-scope transactionId (scopeOwnershipWhere).
+      let bIso = "";
+      try { await saveBrokerReferralForScope(FIC.saleB1, bData, "purchaser", true, scopeAgencyA, embeddedPrisma); } catch (e) { bIso = (e as Error).message; }
+      const bB1 = (await admin.query(`SELECT "brokerFirmId" f FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleB1])).rows[0].f as string | null;
+      check("saveBrokerReferralForScope: cross-scope (B1) transaction REFUSED by scopeOwnershipWhere; nothing written", /Transaction not found/i.test(bIso) && bB1 !== "fic-p3-bfirm");
+      // cleanup
+      await admin.query(`UPDATE "PropertyTransaction" SET "brokerFirmId"=NULL,"brokerContactId"=NULL,"brokerReferralFee"=NULL WHERE id=$1`, [FIC.saleA1]).catch(() => {});
+      await admin.query(`DELETE FROM "Referral" WHERE "transactionId"=$1 AND "brokerFirmId"='fic-p3-bfirm'`, [FIC.saleA1]).catch(() => {});
+      await admin.query(`DELETE FROM "OutboundMessage" WHERE "transactionId"=$1 AND content='Broker referral details updated.'`, [FIC.saleA1]).catch(() => {});
+      await admin.query(`DELETE FROM "McpApproval" WHERE action='assign_broker'`).catch(() => {});
+      await admin.query(`DELETE FROM "BrokerContact" WHERE id='fic-p3-badviser'`).catch(() => {});
+      await admin.query(`DELETE FROM "BrokerFirm" WHERE id='fic-p3-bfirm'`).catch(() => {});
+    } finally {
+      await embeddedPrisma.$disconnect();
+    }
+
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await admin.end();

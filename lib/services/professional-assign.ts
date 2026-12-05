@@ -10,8 +10,10 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { scopeOwnershipWhere, type AccessScope } from "@/lib/security/access-scope";
-import { resolveSolicitorReferralVat } from "@/lib/services/referral-vat";
+import { resolveSolicitorReferralVat, resolveBrokerReferralVat } from "@/lib/services/referral-vat";
+import { syncReferralRow, isBrokerEarned } from "@/lib/services/referrals";
 import { solicitorPairViolation, solicitorHandlerRequiredMessage } from "@/lib/services/handover-readiness";
+import { consumeApprovalOnTx, type ApprovalBinding } from "@/lib/mcp/actions/persistence";
 
 type Db = Prisma.TransactionClient | PrismaClient;
 
@@ -80,4 +82,117 @@ export async function saveSolicitorsForScope(
     data,
   });
   if (result.count === 0) throw new Error("Transaction not found");
+}
+
+export type BrokerPatch = {
+  brokerFirmId: string | null;
+  brokerContactId: string | null;
+  brokerReferralFee: number | null;
+  brokerReferralFeeReceived: boolean;
+  purchaserBrokerReferral?: boolean;
+};
+
+/**
+ * Apply a broker patch to a sale, verbatim from saveBrokerReferralAction: the progressor
+ * fee-write guard (a progressor may set broker IDENTITY but never the agency FEE), the VAT
+ * snapshot on firm change, the per-side onward/buyer columns, and the referral-ledger
+ * dual-write (syncReferralRow). `isProgressor` is passed by the caller (the UI action from the
+ * session role; the MCP assign tool always passes true, so it is attach-only and never writes
+ * the fee). Scope-guarded via the transaction.
+ */
+export async function saveBrokerReferralForScope(
+  transactionId: string,
+  data: BrokerPatch,
+  side: "purchaser" | "vendor",
+  isProgressor: boolean,
+  scope: AccessScope,
+  db: Db = prisma,
+): Promise<void> {
+  const tx = await db.propertyTransaction.findFirst({
+    where: scopeOwnershipWhere(scope, transactionId),
+    select: {
+      id: true, agencyId: true, brokerFirmId: true, onwardBrokerFirmId: true,
+      activeBuyerRoundId: true, brokerReferralFeeVat: true, onwardBrokerReferralFeeVat: true,
+      brokerReferralFee: true, brokerReferralFeeReceived: true,
+      onwardBrokerReferralFee: true, onwardBrokerReferralFeeReceived: true,
+    },
+  });
+  if (!tx) throw new Error("Transaction not found");
+
+  const currentFirmId = side === "vendor" ? tx.onwardBrokerFirmId : tx.brokerFirmId;
+  // A progressor may set identity but never the fee; when a progressor SETS a broker, leave the
+  // fee + VAT columns untouched so an existing agency fee survives.
+  const writeFee = !isProgressor || data.brokerFirmId == null;
+  const brokerReferralVat = writeFee && data.brokerFirmId && data.brokerFirmId !== currentFirmId
+    ? await resolveBrokerReferralVat(tx.agencyId)
+    : undefined;
+
+  const updateData = side === "vendor"
+    ? {
+        onwardBrokerFirmId: data.brokerFirmId,
+        onwardBrokerContactId: data.brokerContactId,
+        ...(writeFee ? { onwardBrokerReferralFee: data.brokerReferralFee, onwardBrokerReferralFeeReceived: data.brokerReferralFeeReceived } : {}),
+        ...(brokerReferralVat ? { onwardBrokerReferralFeeVat: brokerReferralVat } : {}),
+        ...(data.purchaserBrokerReferral !== undefined ? { onwardBrokerReferral: data.purchaserBrokerReferral } : {}),
+      }
+    : {
+        brokerFirmId: data.brokerFirmId,
+        brokerContactId: data.brokerContactId,
+        ...(writeFee ? { brokerReferralFee: data.brokerReferralFee, brokerReferralFeeReceived: data.brokerReferralFeeReceived } : {}),
+        ...(brokerReferralVat ? { brokerReferralFeeVat: brokerReferralVat } : {}),
+        ...(data.purchaserBrokerReferral !== undefined ? { purchaserBrokerReferral: data.purchaserBrokerReferral } : {}),
+      };
+
+  const upd = await db.propertyTransaction.updateMany({ where: scopeOwnershipWhere(scope, transactionId), data: updateData });
+  if (upd.count === 0) throw new Error("Transaction not found");
+
+  await syncReferralRow(db, {
+    transactionId,
+    buyerRoundId: side === "vendor" ? null : tx.activeBuyerRoundId,
+    kind: side === "vendor" ? "onward_broker" : "buyer_broker",
+    firmField: "broker",
+    firmId: data.brokerFirmId,
+    contactId: data.brokerContactId,
+    feePence: writeFee ? data.brokerReferralFee : (side === "vendor" ? tx.onwardBrokerReferralFee : tx.brokerReferralFee),
+    vat: brokerReferralVat ?? (side === "vendor" ? tx.onwardBrokerReferralFeeVat : tx.brokerReferralFeeVat),
+    received: writeFee ? data.brokerReferralFeeReceived : (side === "vendor" ? tx.onwardBrokerReferralFeeReceived : tx.brokerReferralFeeReceived),
+    earned: side === "vendor" ? false : await isBrokerEarned(db, transactionId, tx.activeBuyerRoundId),
+  });
+}
+
+/**
+ * Execute an approved MCP broker assignment on the privileged app client. BrokerFirm is a
+ * global directory and syncReferralRow reads it + writes the Referral ledger, which the
+ * restricted tsp_mcp role is not granted; this runs on the app client exactly as the chain
+ * controlled-reapplication path does. Isolation is the app-layer gate: the approval binding is
+ * re-checked here (consumeApprovalOnTx) AND saveBrokerReferralForScope re-applies
+ * scopeOwnershipWhere, so a cross-scope transactionId writes nothing. Attach-only
+ * (isProgressor=true => never writes the fee). `db` is injected in tests (the embedded DB).
+ */
+export async function executeBrokerAssignmentWithApproval(
+  params: {
+    ref: string;
+    expected: ApprovalBinding;
+    idempotencyKey: string;
+    actorUserId: string;
+    grantId?: string | null;
+    transactionId: string;
+    data: BrokerPatch;
+    side: "purchaser" | "vendor";
+    scope: AccessScope;
+    noteContent: string;
+  },
+  db: PrismaClient = prisma,
+): Promise<{ ok: true } | { replay: true }> {
+  return db.$transaction(async (tx) => {
+    const res = await consumeApprovalOnTx(
+      tx,
+      { ref: params.ref, expected: params.expected, idempotencyKey: params.idempotencyKey, actorUserId: params.actorUserId, executingGrantId: params.grantId },
+      async (innerTx) => {
+        await saveBrokerReferralForScope(params.transactionId, params.data, params.side, true, params.scope, innerTx);
+        await innerTx.outboundMessage.create({ data: { transactionId: params.transactionId, type: "internal_note", contactIds: [], content: params.noteContent, createdById: params.actorUserId, isAuditNote: true } });
+      },
+    );
+    return "replay" in res ? { replay: true } : { ok: true };
+  });
 }

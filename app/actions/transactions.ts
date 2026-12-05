@@ -19,7 +19,7 @@ import { resolveSolicitorReferralVat, resolveBrokerReferralVat } from "@/lib/ser
 import { syncReferralRow, isBrokerEarned, applyRelistReferralRules } from "@/lib/services/referrals";
 import { nameWithoutTitle } from "@/lib/contacts/displayName";
 import { solicitorPairViolation, solicitorHandlerRequiredMessage } from "@/lib/services/handover-readiness";
-import { saveSolicitorsForScope } from "@/lib/services/professional-assign";
+import { saveSolicitorsForScope, saveBrokerReferralForScope } from "@/lib/services/professional-assign";
 import { CURRENT_PRICING_VERSION } from "@/lib/billing/pricing-version";
 import { createChainV2, getManagedChainSiblingIds, selfLinkOwnSale } from "@/lib/services/chains";
 import { sendChainInvite } from "@/lib/chain/invite";
@@ -2527,83 +2527,11 @@ export async function saveBrokerReferralAction(
   // control including the fee.
   const isProgressor = session.user.role === "sales_progressor";
   const scope = getAccessScope(session);
-  const tx = await prisma.propertyTransaction.findFirst({
-    where: scopeOwnershipWhere(scope, transactionId),
-    select: {
-      id: true, agencyId: true, brokerFirmId: true, onwardBrokerFirmId: true,
-      activeBuyerRoundId: true, brokerReferralFeeVat: true, onwardBrokerReferralFeeVat: true,
-      // Preserved fee / received — used for the ledger sync when a progressor
-      // edits the broker identity (writeFee false: we never rewrite the fee).
-      brokerReferralFee: true, brokerReferralFeeReceived: true,
-      onwardBrokerReferralFee: true, onwardBrokerReferralFeeReceived: true,
-    },
-  });
-  if (!tx) throw new Error("Transaction not found");
 
-  // Snapshot the broker referral's VAT treatment (agency-level default) ONLY when
-  // the broker firm on this side changes — frozen at attach time.
-  const currentFirmId = side === "vendor" ? tx.onwardBrokerFirmId : tx.brokerFirmId;
-
-  // A progressor (internal TSP or external progression-business) may attach OR
-  // change the broker firm / contact / referral flag — ungated like the solicitor
-  // + client edit — but never the agency's fee. When a progressor SETS a broker
-  // (firm non-null) we leave the fee + VAT columns untouched so an existing agency
-  // fee survives: the fee UI is hidden for them, so the client just echoes back
-  // the loaded value, and writing it (or forcing null) would clobber the agency's
-  // figure. Removing the broker (firm null) falls through and clears the fee with
-  // the firm, which is correct. Agency / admin keep full control of the fee.
-  const writeFee = !isProgressor || data.brokerFirmId == null;
-
-  const brokerReferralVat = writeFee && data.brokerFirmId && data.brokerFirmId !== currentFirmId
-    ? await resolveBrokerReferralVat(tx.agencyId)
-    : undefined;
-
-  const updateData = side === "vendor"
-    ? {
-        onwardBrokerFirmId:    data.brokerFirmId,
-        onwardBrokerContactId: data.brokerContactId,
-        ...(writeFee ? {
-          onwardBrokerReferralFee:         data.brokerReferralFee,
-          onwardBrokerReferralFeeReceived: data.brokerReferralFeeReceived,
-        } : {}),
-        ...(brokerReferralVat ? { onwardBrokerReferralFeeVat: brokerReferralVat } : {}),
-        ...(data.purchaserBrokerReferral !== undefined
-          ? { onwardBrokerReferral: data.purchaserBrokerReferral }
-          : {}),
-      }
-    : {
-        brokerFirmId:    data.brokerFirmId,
-        brokerContactId: data.brokerContactId,
-        ...(writeFee ? {
-          brokerReferralFee:         data.brokerReferralFee,
-          brokerReferralFeeReceived: data.brokerReferralFeeReceived,
-        } : {}),
-        ...(brokerReferralVat ? { brokerReferralFeeVat: brokerReferralVat } : {}),
-        ...(data.purchaserBrokerReferral !== undefined
-          ? { purchaserBrokerReferral: data.purchaserBrokerReferral }
-          : {}),
-      };
-
-  await prisma.propertyTransaction.update({ where: { id: transactionId }, data: updateData });
-
-  // Dual-write the referral ledger (referral-ledger arc, Option B). The buyer's
-  // broker is round-attributed and earns when the mortgage goes in (PM5); the
-  // seller's onward broker is file-level and carries across a relist.
-  await syncReferralRow(prisma, {
-    transactionId,
-    buyerRoundId: side === "vendor" ? null : tx.activeBuyerRoundId,
-    kind: side === "vendor" ? "onward_broker" : "buyer_broker",
-    firmField: "broker",
-    firmId: data.brokerFirmId,
-    contactId: data.brokerContactId,
-    // Identity always reflects the edit; the fee reflects what was actually
-    // written — the preserved value when a progressor edited (writeFee false),
-    // not the (echoed, possibly stale) client value.
-    feePence: writeFee ? data.brokerReferralFee : (side === "vendor" ? tx.onwardBrokerReferralFee : tx.brokerReferralFee),
-    vat: brokerReferralVat ?? (side === "vendor" ? tx.onwardBrokerReferralFeeVat : tx.brokerReferralFeeVat),
-    received: writeFee ? data.brokerReferralFeeReceived : (side === "vendor" ? tx.onwardBrokerReferralFeeReceived : tx.brokerReferralFeeReceived),
-    earned: side === "vendor" ? false : await isBrokerEarned(prisma, transactionId, tx.activeBuyerRoundId),
-  });
+  // The fee guard, VAT snapshot, per-side columns and referral-ledger dual-write now live in the
+  // shared service (so the MCP assign_broker tool runs the identical logic). The action keeps the
+  // activity log + revalidate.
+  await saveBrokerReferralForScope(transactionId, data, side, isProgressor, scope);
 
   const label = side === "vendor" ? "seller's onward broker" : "broker referral";
   await logActivity(transactionId, `${label.charAt(0).toUpperCase()}${label.slice(1)} details updated.`, session.user.id);
