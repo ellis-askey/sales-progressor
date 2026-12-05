@@ -15,7 +15,7 @@ import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
 import { Button } from "@/components/arc/button/button";
 import { SuccessButton } from "@/components/ui/SuccessButton";
-import { Drawer } from "@/components/ui/Drawer";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { MentionTextarea, MentionText, extractMentions, type MentionPerson } from "@/components/activity/MentionTextarea";
 import { EmailAiSuggestions } from "@/components/activity/EmailAiSuggestions";
 import { EmailContactSuggestion } from "@/components/activity/EmailContactSuggestion";
@@ -425,23 +425,20 @@ function EmailConversationDrawer({
   open, onClose, subject, messages,
 }: { open: boolean; onClose: () => void; subject: string | null; messages: CommEntry[] }) {
   return (
-    <Drawer open={open} onClose={onClose} ariaLabel="Email conversation" size="lg" zLayer="escalated">
-      <Drawer.Header>
-        <h2 style={{ fontSize: 15, fontWeight: 700, color: "var(--agent-text-primary)", paddingRight: 28, lineHeight: 1.35 }}>
-          {subject || "Conversation"}
-        </h2>
-        <p style={{ fontSize: 12, color: "var(--agent-text-muted)", marginTop: 2 }}>
-          {messages.length} message{messages.length === 1 ? "" : "s"}
-        </p>
-      </Drawer.Header>
-      <Drawer.Body>
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          {messages.map((m) => (
-            <ConversationMessage key={m.id} m={m} />
-          ))}
-        </div>
-      </Drawer.Body>
-    </Drawer>
+    <GlassDrawer
+      open={open}
+      onClose={onClose}
+      mode="side"
+      zLayer="escalated"
+      title={subject || "Conversation"}
+      subtitle={`${messages.length} message${messages.length === 1 ? "" : "s"}`}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {messages.map((m) => (
+          <ConversationMessage key={m.id} m={m} />
+        ))}
+      </div>
+    </GlassDrawer>
   );
 }
 

@@ -1,9 +1,7 @@
 "use client";
 
 import { Info } from "@/components/icons/ph";
-import { usePortalTheme } from "@/lib/agent/use-portal-theme";
-import { Modal } from "@/components/ui/Modal";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 interface SurveyNrConfirmModalProps {
   onConfirm: () => void;
@@ -11,29 +9,25 @@ interface SurveyNrConfirmModalProps {
 }
 
 export function SurveyNrConfirmModal({ onConfirm, onCancel }: SurveyNrConfirmModalProps) {
-  const { theme, isNight } = usePortalTheme();
-
   return (
-    <Modal
+    <GlassDrawer
       open={true}
       onClose={onCancel}
-      ariaLabel="Skip the private survey?"
-      size="sm"
-      dismissOnBackdrop={false}
-      closeTone="onDark"
+      mode="modal"
       zLayer="escalated"
+      dismissOnBackdrop={false}
+      title="Skip the private survey?"
+      footer={
+        <>
+          <button type="button" onClick={onCancel} className="agent-btn agent-btn-neutral agent-btn-md">
+            Cancel
+          </button>
+          <button type="button" onClick={onConfirm} className="agent-btn agent-btn-primary agent-btn-md" style={{ flex: 1 }}>
+            Yes, skip these
+          </button>
+        </>
+      }
     >
-      <div
-        data-theme={theme}
-        data-night={isNight ? "" : undefined}
-        className="nv2-night"
-        style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
-      >
-        <Modal.Header style={SHEET_BAND_STYLE}>
-          <SheetBandHeader kicker="Survey" title="Skip the private survey?" />
-        </Modal.Header>
-
-        <Modal.Body>
           <p style={{ fontSize: 13.5, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: "0 0 16px" }}>
             Confirm the buyer isn&apos;t getting a private Level 2 or Level 3 survey. The survey report step will also be skipped.
           </p>
@@ -57,17 +51,6 @@ export function SurveyNrConfirmModal({ onConfirm, onCancel }: SurveyNrConfirmMod
               </p>
             </div>
           </div>
-        </Modal.Body>
-
-        <Modal.Footer style={{ padding: "14px 20px 20px", gap: 12, justifyContent: undefined }}>
-          <button type="button" onClick={onCancel} className="agent-btn agent-btn-neutral agent-btn-md">
-            Cancel
-          </button>
-          <button type="button" onClick={onConfirm} className="agent-btn agent-btn-primary agent-btn-md" style={{ flex: 1 }}>
-            Yes, skip these
-          </button>
-        </Modal.Footer>
-      </div>
-    </Modal>
+    </GlassDrawer>
   );
 }
