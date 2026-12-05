@@ -148,33 +148,60 @@ function contactRoleToSide(roleType: string): Side {
 
 // ─── Avatar photo (shimmer + self-healing retry) ─────────────────────────────
 // A user/contact WHO HAS a photo should never show the browser's broken-image
-// "?" on a flaky connection (critique #296). We retry the fetch with backoff
-// (cache-busted so it doesn't re-read a cached failure) and let the real photo
-// appear the moment the connection recovers. But a permanently unreachable URL
-// (stale/wrong-project storage URL, a throttled OAuth photo) must NOT leave a
-// blank circle forever: after a short grace window with no photo we reveal the
-// branded art / initials UNDERNEATH, while the retries continue on top — so a
-// late photo still swaps in. Net: healthy photo loads clean, slow photo shows
-// branded art for a beat then the photo, dead photo settles on the branded art.
-const MAX_IMG_ATTEMPTS = 6;
-const GRACE_MS = 1200; // how long to wait for the photo before showing the art
+// "?" — and, just as importantly (critique #252), should never flash the branded
+// SVG art while their photo is simply still loading. The art fallback is ONLY for
+// people who genuinely have no photo (handled upstream: AvatarBase renders this
+// component only when an image URL exists). So here:
+//   • while the photo loads → SHIMMER (never the art), however slow the connection;
+//   • when it loads        → the photo fades in;
+//   • only once retries are TRULY exhausted (givenUp) do we settle on the art,
+//     so a dead URL isn't a blank circle forever.
+// Resilience mirrors PropertyThumb: cache-busted retries on a capped backoff, an
+// img.complete check so a cached photo shows instantly, and a reconnect / refocus
+// / tab-visible re-arm so a photo that missed on poor signal heals itself the
+// moment the signal returns — no page refresh needed (the old give-up-until-
+// refresh behaviour was the "shows fallback, needs refresh" half of #252).
+const MAX_IMG_ATTEMPTS = 10;
+const MAX_BACKOFF = 30_000;
 
 function AvatarImage({ src, size, focusX, focusY, fallback }: { src: string; size: number; focusX: number; focusY: number; fallback: ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [grace, setGrace] = useState(false); // grace window elapsed → art may show
+  const [givenUp, setGivenUp] = useState(false); // retries exhausted → show art (re-armable)
   const timer = useRef<number | null>(null);
-  const graceTimer = useRef<number | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
-  // Reset when the photo changes (new user/contact).
+  // Reset when the photo changes (new user/contact, or a fresh ?v= after upload).
   useEffect(() => {
     setLoaded(false);
     setAttempt(0);
-    setGrace(false);
-    graceTimer.current = window.setTimeout(() => setGrace(true), GRACE_MS);
+    setGivenUp(false);
+    return () => { if (timer.current) window.clearTimeout(timer.current); };
+  }, [src]);
+
+  // A cached image can finish before React attaches onLoad — catch it so a cached
+  // photo shows instantly instead of sitting in shimmer.
+  useEffect(() => {
+    if (imgRef.current?.complete && imgRef.current.naturalWidth > 0) setLoaded(true);
+  }, [attempt, src]);
+
+  // Reconnect / tab refocus / tab becomes visible → re-arm a stalled or given-up
+  // photo immediately rather than waiting out the backoff, so it self-heals the
+  // moment the connection returns instead of needing a refresh.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const retry = () => {
+      if (imgRef.current?.complete && imgRef.current.naturalWidth > 0) return; // already loaded
+      setGivenUp(false); setLoaded(false); setAttempt(0);
+    };
+    const onVis = () => { if (document.visibilityState === "visible") retry(); };
+    window.addEventListener("online", retry);
+    window.addEventListener("focus", retry);
+    document.addEventListener("visibilitychange", onVis);
     return () => {
-      if (timer.current) window.clearTimeout(timer.current);
-      if (graceTimer.current) window.clearTimeout(graceTimer.current);
+      window.removeEventListener("online", retry);
+      window.removeEventListener("focus", retry);
+      document.removeEventListener("visibilitychange", onVis);
     };
   }, [src]);
 
@@ -186,29 +213,33 @@ function AvatarImage({ src, size, focusX, focusY, fallback }: { src: string; siz
   return (
     <>
       {!loaded && (
-        // Before the grace window: neutral shimmer (looks like loading).
-        // After it, with no photo yet: the branded art, so it's never a blank
-        // circle. The photo (below) still overlays it the instant it loads.
+        // Still loading → shimmer. Only once retries are exhausted do we reveal
+        // the branded art, so a genuinely dead URL is never a blank circle (and
+        // the re-arm above can still recover it).
         <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }} aria-hidden>
-          {grace ? fallback : <span className="avatar-shimmer" style={{ position: "absolute", inset: 0 }} />}
+          {givenUp ? fallback : <span className="avatar-shimmer" style={{ position: "absolute", inset: 0 }} />}
         </span>
       )}
-      <img
-        key={attempt}
-        src={retrySrc}
-        alt=""
-        width={size}
-        height={size}
-        referrerPolicy="no-referrer"
-        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: `${focusX}% ${focusY}%`, display: "block", opacity: loaded ? 1 : 0 }}
-        onLoad={() => setLoaded(true)}
-        onError={() => {
-          if (attempt >= MAX_IMG_ATTEMPTS) return; // stop retrying; the art fallback (above) stays
-          const next = attempt + 1;
-          const delay = Math.min(30000, 600 * 2 ** attempt); // 0.6s → 1.2s → … capped at 30s
-          timer.current = window.setTimeout(() => setAttempt(next), delay);
-        }}
-      />
+      {!givenUp && (
+        <img
+          ref={imgRef}
+          key={attempt}
+          src={retrySrc}
+          alt=""
+          width={size}
+          height={size}
+          referrerPolicy="no-referrer"
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: `${focusX}% ${focusY}%`, display: "block", opacity: loaded ? 1 : 0, transition: "opacity 240ms ease" }}
+          onLoad={() => setLoaded(true)}
+          onError={() => {
+            setLoaded(false);
+            if (attempt >= MAX_IMG_ATTEMPTS) { setGivenUp(true); return; } // dead URL; reconnect/refocus re-arms
+            const next = attempt + 1;
+            const delay = Math.min(MAX_BACKOFF, 600 * 2 ** attempt); // 0.6s → 1.2s → … capped at 30s
+            timer.current = window.setTimeout(() => setAttempt(next), delay);
+          }}
+        />
+      )}
     </>
   );
 }
