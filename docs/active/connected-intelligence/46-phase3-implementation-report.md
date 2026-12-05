@@ -423,8 +423,18 @@ under the held-delivery seam (like 3B). Recorded, not deferred out of Phase 3.
 
 ## Phase-end (all batches, before closure)
 
-One consolidated staging deploy (separate authorisation) → native MCP acceptance + independent DB
-verification + response-accuracy spot-checks + the mandatory running-app regression (§7, §9.7) +
-validate the committed git tree has no untracked-file imports ([[reference_icon_catalogue_uncommitted_dep]];
-note the other-session `components/ui/ScrollFade.tsx` churn seen this session). Phase 2 formal closure
-remains separately outstanding — do not let Phase 3 obscure it.
+Local verification base is in place: `npm run local:acceptance` (isolated embedded DB, external-off,
+verified fail-closed) now exercises the real createSaleFlow + the MCP create_sale end-to-end with full
+outcome capture. STILL OUTSTANDING for phase-end:
+- **Ordinary BROWSER-based new-sale wizard regression (founder clarification):** driving createSaleFlow
+  directly is integration coverage but does NOT replace the real UI wizard. Run the wizard in a browser
+  (Playwright) against the isolated env — note the existing e2e suite is wired to STAGING, so this
+  needs `next dev` (or build+start) started with inline env pointing DATABASE_URL at the embedded DB
+  (from a serve variant of `startCanonicalPg`) + external-off, then a focused spec logging in as a
+  seeded director and completing the wizard; capture the persisted outcome via `captureSaleOutcome` and
+  compare to the direct-flow baseline. Lightweight, reuses Playwright + the acceptance env.
+- **3C add-family / self-link / merge / create** (below) completed + verified.
+- One consolidated staging deploy (separate authorisation) → native MCP acceptance + independent DB
+  verification + response-accuracy spot-checks + the mandatory running-app regression (§7, §9.7) +
+  validate the committed git tree has no untracked-file imports ([[reference_icon_catalogue_uncommitted_dep]]).
+- Phase 2 formal closure remains separately outstanding — do not let Phase 3 obscure it.
