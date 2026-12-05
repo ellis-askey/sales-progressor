@@ -19,6 +19,7 @@ import { resolveSolicitorReferralVat, resolveBrokerReferralVat } from "@/lib/ser
 import { syncReferralRow, isBrokerEarned, applyRelistReferralRules } from "@/lib/services/referrals";
 import { nameWithoutTitle } from "@/lib/contacts/displayName";
 import { solicitorPairViolation, solicitorHandlerRequiredMessage } from "@/lib/services/handover-readiness";
+import { saveSolicitorsForScope } from "@/lib/services/professional-assign";
 import { CURRENT_PRICING_VERSION } from "@/lib/billing/pricing-version";
 import { createChainV2, getManagedChainSiblingIds, selfLinkOwnSale } from "@/lib/services/chains";
 import { sendChainInvite } from "@/lib/chain/invite";
@@ -2247,61 +2248,10 @@ export async function saveSolicitorsAction(transactionId: string, patch: {
   const session = await requireSession();
   const scope = getAccessScope(session);
 
-  const { referredFirmId, referralFee, ...solicitorPatch } = patch;
-  const data: Record<string, unknown> = { ...solicitorPatch };
-  if (referredFirmId !== undefined) {
-    data.referredFirmId = referredFirmId;
-    data.referralFee = referralFee ?? null;
-  }
-
-  // Universal solicitor invariant (founder decision 2026-09-18): the RESULT
-  // of applying this patch may never leave a firm attached without a named
-  // case handler on either side. Merge the patch over the current row before
-  // checking — a patch that only touches one column still has to land in a
-  // valid pair. Costs one scoped read; correctness over the saved round-trip.
-  const current = await prisma.propertyTransaction.findFirst({
-    where: scopeOwnershipWhere(scope, transactionId),
-    select: {
-      agencyId: true, referredFirmId: true,
-      vendorSolicitorFirmId: true, vendorSolicitorContactId: true,
-      purchaserSolicitorFirmId: true, purchaserSolicitorContactId: true,
-    },
-  });
-  if (!current) throw new Error("Transaction not found");
-
-  // Snapshot the referral VAT from the firm's Partners default ONLY when the
-  // firm actually changes — frozen at attach time.
-  if (referredFirmId && referredFirmId !== current.referredFirmId) {
-    data.referralFeeVat = await resolveSolicitorReferralVat(current.agencyId, referredFirmId);
-  }
-  const merged = (key: keyof typeof current) =>
-    key in solicitorPatch ? (solicitorPatch as Record<string, string | null | undefined>)[key] ?? null : current[key];
-  // Only enforce the firm-needs-a-handler invariant on the side this patch
-  // actually TOUCHES. Re-validating an untouched side let one side's pre-invariant
-  // legacy data (a firm saved before 2026-09-18 with no handler) block edits to
-  // the OTHER side — which trapped Boardwalk's 71 Muller Road: both sides had a
-  // firm but no handler, so every solicitor save threw and the file could never
-  // be fixed. The handover-readiness gate still checks BOTH sides at promotion /
-  // outsource time; this per-side save just shouldn't reject a legal edit because
-  // of stale data it isn't changing.
-  const touchesVendor = "vendorSolicitorFirmId" in solicitorPatch || "vendorSolicitorContactId" in solicitorPatch;
-  const touchesPurchaser = "purchaserSolicitorFirmId" in solicitorPatch || "purchaserSolicitorContactId" in solicitorPatch;
-  if (touchesVendor && solicitorPairViolation(merged("vendorSolicitorFirmId"), merged("vendorSolicitorContactId"))) {
-    throw new Error(solicitorHandlerRequiredMessage("seller"));
-  }
-  if (touchesPurchaser && solicitorPairViolation(merged("purchaserSolicitorFirmId"), merged("purchaserSolicitorContactId"))) {
-    throw new Error(solicitorHandlerRequiredMessage("buyer"));
-  }
-  // Clearing a firm clears its handler too — never leave a contact dangling
-  // without a firm (only for the side being changed).
-  if (touchesVendor && merged("vendorSolicitorFirmId") == null) data.vendorSolicitorContactId = null;
-  if (touchesPurchaser && merged("purchaserSolicitorFirmId") == null) data.purchaserSolicitorContactId = null;
-
-  const result = await prisma.propertyTransaction.updateMany({
-    where: scopeOwnershipWhere(scope, transactionId),
-    data,
-  });
-  if (result.count === 0) throw new Error("Transaction not found");
+  // The merge + firm-needs-a-handler invariant + referral VAT snapshot now live in the shared
+  // service (so the MCP assign_solicitor tool runs the identical logic under the restricted
+  // role). The action keeps the activity log + revalidate.
+  await saveSolicitorsForScope(transactionId, patch, scope);
 
   // Fire-and-forget audit log — the action returns faster, and the audit
   // row lands on the next page render anyway (next revalidation pass).

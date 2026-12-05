@@ -8,6 +8,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { validateHandlerContact } from "@/lib/utils";
 import { setAgencySolicitorCc } from "@/lib/services/solicitor-cc";
+import { searchSolicitorFirmsDirectory } from "@/lib/services/solicitor-directory";
 
 // GET /api/solicitor-firms?q=smith  — typeahead search
 export async function GET(req: NextRequest) {
@@ -17,13 +18,9 @@ export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams.get("q")?.trim() ?? "";
 
   try {
-    const firms = await prisma.solicitorFirm.findMany({
-      // isDemo:false — never surface demo-sale/preview firms in the typeahead.
-      where: { isDemo: false, ...(q ? { name: { contains: q, mode: "insensitive" } } : {}) },
-      orderBy: { name: "asc" },
-      take: 10,
-      select: { id: true, name: true },
-    });
+    // Shared with the MCP solicitor-directory bridge so the two can't drift (same bounded,
+    // non-demo, name-match typeahead).
+    const firms = await searchSolicitorFirmsDirectory(q);
     return NextResponse.json(firms);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Search failed";

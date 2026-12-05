@@ -1246,6 +1246,63 @@ async function main(): Promise<void> {
     await admin.query(`DELETE FROM "Contact" WHERE id=$1`, [createdId]).catch(() => {});
     await admin.query(`DELETE FROM "McpApproval" WHERE action IN ('contact_edit','contact_reissue_link')`).catch(() => {});
 
+    // ───────────────────────────────────────────────────────────────────────
+    // Phase 3 Batch 3A — assign_solicitor (class C, restricted-role write).
+    // find_solicitor is a privileged directory bridge (app client -> real DB), verified by
+    // native acceptance like the chain C1-C3 reads; here we prove the security-critical WRITE:
+    // preview mints a bound approval, a bogus ref is refused, an approved execute sets the
+    // side's FKs on the restricted role, the firm-needs-a-handler invariant holds, and a
+    // cross-tenant write lands nothing.
+    // ───────────────────────────────────────────────────────────────────────
+    say("\n=== Phase 3 Batch 3A: assign_solicitor (class C, restricted write) ===");
+    const { registerCanonicalProfessionalTools } = await import("@/lib/mcp/repo/canonical-professional");
+    const profHandlers = new Map<string, Handler>();
+    registerCanonicalProfessionalTools(
+      { registerTool: (n: string, _c: unknown, h: Handler) => profHandlers.set(n, h) } as never,
+      scopeAgencyA, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" }, mcp, "https://staging.example",
+    );
+    const previewAssignSol = profHandlers.get("preview_assign_solicitor")!;
+    const assignSol = profHandlers.get("assign_solicitor")!;
+    // Seed a non-demo directory firm + handler to assign (FK target only; any firm is valid).
+    await admin.query(`INSERT INTO "SolicitorFirm"(id,name,"isDemo","createdAt","updatedAt") VALUES ('fic-p3-firm','FIC P3 Law (ACC fixture)',false,now(),now()) ON CONFLICT (id) DO NOTHING`);
+    await admin.query(`INSERT INTO "SolicitorContact"(id,"firmId",name,"createdAt","updatedAt") VALUES ('fic-p3-handler','fic-p3-firm','FIC P3 Handler',now(),now()) ON CONFLICT (id) DO NOTHING`);
+
+    // preview mints a bound approval (in scope).
+    const solPrev = await previewAssignSol({ saleRef: FIC.saleA1, side: "vendor", firmId: "fic-p3-firm", handlerId: "fic-p3-handler" });
+    const solRef = refOf(solPrev);
+    check("preview_assign_solicitor: mints a bound approval + states the chase-recipient change", !!solRef && /conveyancing chases/i.test(txt(solPrev)));
+    // a firm with no handler is refused BEFORE minting (invariant surfaced early).
+    const solNoHandler = await previewAssignSol({ saleRef: FIC.saleA1, side: "vendor", firmId: "fic-p3-firm" });
+    check("preview_assign_solicitor: a firm without a named handler is REFUSED (handler-required invariant)", /named case handler/i.test(txt(solNoHandler)));
+    // out-of-scope (B1) refused before minting.
+    const solB1 = await previewAssignSol({ saleRef: FIC.saleB1, side: "vendor", firmId: "fic-p3-firm", handlerId: "fic-p3-handler" });
+    check("preview_assign_solicitor: out-of-scope (B1) REFUSED (no approval minted)", /No sale found/i.test(txt(solB1)));
+    // execute refuses a bogus/unapproved ref.
+    const solBogus = await assignSol({ saleRef: FIC.saleA1, side: "vendor", firmId: "fic-p3-firm", handlerId: "fic-p3-handler", approvalRef: "bogus-ref" });
+    const solAfterBogus = (await admin.query(`SELECT "vendorSolicitorFirmId" f FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0].f as string | null;
+    check("assign_solicitor: an unapproved/bogus approvalRef is REFUSED (FK unchanged)", solAfterBogus !== "fic-p3-firm" && /Not done/i.test(txt(solBogus)));
+    // approved execute sets the side's FKs on the restricted role.
+    await approve(solRef!);
+    const solDone = await assignSol({ saleRef: FIC.saleA1, side: "vendor", firmId: "fic-p3-firm", handlerId: "fic-p3-handler", approvalRef: solRef! });
+    const solRow = (await admin.query(`SELECT "vendorSolicitorFirmId" f, "vendorSolicitorContactId" c FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleA1])).rows[0] as { f: string | null; c: string | null };
+    check("assign_solicitor: APPROVED execute sets the side's firm + handler on the restricted role", solRow.f === "fic-p3-firm" && solRow.c === "fic-p3-handler" && /go to the assigned handler/i.test(txt(solDone)));
+    // the service invariant holds on the restricted role: a firm with no handler throws.
+    let solInvariant = "";
+    try { await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, async (tx) => { const { saveSolicitorsForScope } = await import("@/lib/services/professional-assign"); await saveSolicitorsForScope(FIC.saleA1, { vendorSolicitorFirmId: "fic-p3-firm", vendorSolicitorContactId: null }, scopeAgencyA, tx); }); }
+    catch (e) { solInvariant = (e as Error).message; }
+    check("saveSolicitorsForScope: firm-needs-a-handler invariant enforced on the restricted role", /handler|case handler/i.test(solInvariant));
+    // cross-tenant raw write lands nothing (write guard).
+    await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, (tx) => tx.$executeRaw`UPDATE "PropertyTransaction" SET "vendorSolicitorFirmId"='fic-p3-firm' WHERE id=${FIC.saleB1}`).catch(() => {});
+    const solB1Row = (await admin.query(`SELECT "vendorSolicitorFirmId" f FROM "PropertyTransaction" WHERE id=$1`, [FIC.saleB1])).rows[0].f as string | null;
+    check("assign_solicitor: cross-tenant (B1) solicitor write lands NOTHING (DB-filtered / guarded)", solB1Row !== "fic-p3-firm");
+
+    // Batch-3A solicitor cleanup.
+    await admin.query(`UPDATE "PropertyTransaction" SET "vendorSolicitorFirmId"=NULL,"vendorSolicitorContactId"=NULL WHERE id=$1`, [FIC.saleA1]).catch(() => {});
+    await admin.query(`DELETE FROM "OutboundMessage" WHERE "transactionId"=$1 AND content='Solicitor details updated.'`, [FIC.saleA1]).catch(() => {});
+    await admin.query(`DELETE FROM "McpApproval" WHERE action='assign_solicitor'`).catch(() => {});
+    await admin.query(`DELETE FROM "SolicitorContact" WHERE id='fic-p3-handler'`).catch(() => {});
+    await admin.query(`DELETE FROM "SolicitorFirm" WHERE id='fic-p3-firm'`).catch(() => {});
+
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await admin.end();
