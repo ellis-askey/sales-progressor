@@ -15,6 +15,7 @@ import { CompletionsTimeline, type TimelineDay } from "@/components/completions/
 import { CompletingTodayCard, type TodayFile } from "@/components/completions/CompletingTodayCard";
 import { CompletedSection } from "@/components/completions/CompletedSection";
 import { CompletionsWorkspace, type CompletedCompletionRow } from "@/components/completions/CompletionsWorkspace";
+import { CompletionsReviewTrayProvider } from "@/components/completions/CompletionsReviewTray";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { StatPill } from "@/components/layout/StatPill";
 import type { PillColor } from "@/components/layout/StatPill";
@@ -261,6 +262,7 @@ export default async function AgentCompletionsPage() {
       </PageHeader>
 
       {/* ── Body ─────────────────────────────────────────────────────────────── */}
+      <CompletionsReviewTrayProvider>
       <div className="px-4 md:px-8 pb-4 space-y-7 agent-bloom-stagger">
 
         {/* Empty state — brand-new agency users get the onboarding layout. */}
@@ -384,6 +386,7 @@ export default async function AgentCompletionsPage() {
         />
         )}
       </div>
+      </CompletionsReviewTrayProvider>
     </>
   );
 }

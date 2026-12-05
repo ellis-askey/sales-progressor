@@ -15,6 +15,7 @@ import { GlassCard } from "@/components/glass/GlassCard";
 import { Button } from "@/components/ui/Button";
 import { completeFileAction, setKeysReleasedAction } from "@/app/actions/completions";
 import { useAgentToast } from "@/components/agent/AgentToaster";
+import { useCompletionsReviewTray } from "@/components/completions/CompletionsReviewTray";
 
 export type TodayFile = {
   id: string;
@@ -46,6 +47,7 @@ function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
 export function CompletingTodayCard({ files }: { files: TodayFile[] }) {
   const router = useRouter();
   const { toast } = useAgentToast();
+  const showReviewTray = useCompletionsReviewTray();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [keysBusyId, setKeysBusyId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
@@ -69,7 +71,7 @@ export function CompletingTodayCard({ files }: { files: TodayFile[] }) {
     setBusyId(id);
     startTransition(async () => {
       const res = await completeFileAction(id, today);
-      if (res.ok) { toast.success(`${address} completed`); router.refresh(); }
+      if (res.ok) { showReviewTray(id); toast.success(`${address} completed`); router.refresh(); }
       else { toast.error(res.error); setBusyId(null); }
     });
   }

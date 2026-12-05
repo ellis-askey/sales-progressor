@@ -22,6 +22,7 @@ import { withFrom } from "@/lib/agent/back-nav";
 import { useScrollLock, useMediaQuery, useSwipeDown } from "@/lib/hooks/use-drawer-dismiss";
 import { DateMenu } from "@/components/completions/CompletionCardMenus";
 import { completeFileAction } from "@/app/actions/completions";
+import { useCompletionsReviewTray } from "@/components/completions/CompletionsReviewTray";
 import { ContactAvatar, UserAvatar } from "@/components/ui/Avatar";
 import { AgentFeeInline } from "@/components/transaction/AgentFeeInline";
 import { Popover } from "@/components/ui/Popover";
@@ -101,6 +102,7 @@ export function CompletionDetailPanel({
 }) {
   const { theme, isNight } = usePortalTheme();
   const router = useRouter();
+  const showReviewTray = useCompletionsReviewTray();
   const panelRef = useRef<HTMLDivElement>(null);
   const prevFocus = useRef<HTMLElement | null>(null);
 
@@ -202,7 +204,7 @@ export function CompletionDetailPanel({
   async function doComplete() {
     if (!completeDate) return;
     setSaving(true);
-    try { await completeFileAction(f!.id, completeDate); onClose(); router.refresh(); }
+    try { const res = await completeFileAction(f!.id, completeDate); if (res?.ok) showReviewTray(f!.id); onClose(); router.refresh(); }
     catch { /* visual prototype / scope-guarded in prod — surfaced via toast there */ }
     finally { setSaving(false); }
   }

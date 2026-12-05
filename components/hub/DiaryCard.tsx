@@ -11,6 +11,7 @@ import { useState, useEffect } from "react";
 import { GlassCard } from "@/components/glass/GlassCard";
 import { Pill } from "@/components/ui/Pill";
 import { DiaryEventRow } from "@/components/hub/DiaryEventRow";
+import { ConfirmReviewTray } from "@/components/confirm-review/ConfirmReviewTray";
 import type { DiaryItem } from "@/lib/services/hub";
 
 type Item = DiaryItem & { photoUrl: string | null };
@@ -52,6 +53,10 @@ const DIARY_STYLES = `
 
 export function DiaryCard({ items }: { items: Item[] }) {
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  // The file an exchange/completion was just confirmed on — its client emails are
+  // queued on the 5-minute review window, so surface the same review tray here as
+  // on the file's Steps tab (critique #239).
+  const [reviewTxId, setReviewTxId] = useState<string | null>(null);
 
   // Hydrate today's dismissals on mount, pruning any older days so the store
   // never grows. (Read here, not in useState, to avoid an SSR/CSR mismatch.)
@@ -74,7 +79,9 @@ export function DiaryCard({ items }: { items: Item[] }) {
   }
 
   const visible = items.filter((i) => !dismissed.has(i.transactionId));
-  if (visible.length === 0) return null;
+  // Keep rendering while a review tray is live even if the diary itself empties,
+  // so the queued-email countdown isn't torn down under the user.
+  if (visible.length === 0 && !reviewTxId) return null;
 
   // Pill colour keyed to the day's mix: coral if any exchange, else green.
   const hasExchange = visible.some((i) => i.type === "exchange");
@@ -82,6 +89,8 @@ export function DiaryCard({ items }: { items: Item[] }) {
   const deep = hasExchange ? "var(--agent-coral-deep)" : "var(--agent-success)";
 
   return (
+    <>
+    {visible.length > 0 && (
     <GlassCard glassId="hub-diary" label="Hub · Today's diary" defaultVariant="v05" style={{ borderRadius: "var(--agent-radius-xl)", overflow: "hidden" }}>
       <style>{DIARY_STYLES}</style>
       <div className="agent-card-hdr" style={{ padding: "14px 20px", flexDirection: "column", alignItems: "stretch" }}>
@@ -96,8 +105,11 @@ export function DiaryCard({ items }: { items: Item[] }) {
         <p className="diary-sub" style={{ margin: "3px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>Exchanges and completions scheduled for today</p>
       </div>
       {visible.map((item, i) => (
-        <DiaryEventRow key={item.transactionId} item={item} isFirst={i === 0} onSnooze={snooze} />
+        <DiaryEventRow key={item.transactionId} item={item} isFirst={i === 0} onSnooze={snooze} onConfirmed={setReviewTxId} />
       ))}
     </GlassCard>
+    )}
+    {reviewTxId && <ConfirmReviewTray transactionId={reviewTxId} />}
+    </>
   );
 }

@@ -48,11 +48,15 @@ export function DiaryEventRow({
   basePath = "/agent/transactions",
   isFirst = false,
   onSnooze,
+  onConfirmed,
 }: {
   item: Item;
   basePath?: string;
   isFirst?: boolean;
   onSnooze: (transactionId: string) => void;
+  // Fired after a successful exchange/completion confirm so the parent can
+  // surface the review tray for this file (critique #239).
+  onConfirmed?: (transactionId: string) => void;
 }) {
   const c = COPY[item.type];
   const router = useRouter();
@@ -92,6 +96,7 @@ export function DiaryEventRow({
       setOpen(false);
       setBusy(false);
       toast.success(c.toast, { description: shortAddress });
+      onConfirmed?.(item.transactionId);
       router.refresh();
     } catch {
       setBusy(false);
