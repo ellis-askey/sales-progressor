@@ -554,3 +554,11 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
 - **Author:** Claude (MCP Phase 2), 2026-12-04
 - **Deletion criteria:** permanent while the MCP acceptance suite is maintained; delete only if the acceptance programme is retired.
 - **Justification:** acceptance fixtures must be reproducible + idempotent across many acceptance runs/phases and carry staging-identity + production-refusal guards; that is a guarded script, not a feature or admin action. STAGING-ONLY; refuses production. PREPARED, not yet executed (awaiting approval of doc 44 + an authorised validation run).
+
+### scripts/local-acceptance.ts (`npm run local:acceptance`)
+
+- **Purpose:** the LOCAL ACCEPTANCE ENVIRONMENT for the Phase-3 running-application regression — a disposable, isolated embedded-postgres (loopback) with the real schema + fictitious seed, external side effects HARD-DISABLED (no SendGrid/Stripe/push/WhatsApp creds; MCP comms disabled; email→sink) and VERIFIED fail-closed before any mutation. Exposes `captureSaleOutcome` for the createSaleFlow before/after comparison + future regression.
+- **Lifetime:** `ongoing` (reusable dev/regression tooling; not one-shot)
+- **Author:** Claude (MCP Phase 3), 2026-12-05
+- **Deletion criteria:** delete when a shared CI e2e harness supersedes it.
+- **Justification:** a reusable isolated run environment is dev/regression tooling (not a product feature or admin action); it reuses existing embedded-postgres + seeds (no new infra/subscriptions) and never touches staging/production (loopback-only, verified). Local only.

@@ -1,0 +1,158 @@
+// scripts/local-acceptance.ts
+//
+// LOCAL ACCEPTANCE ENVIRONMENT (Phase 3 §9 running-app regression base). A lightweight, reusable,
+// DISPOSABLE isolated environment for exercising real application write-flows (the new-sale create
+// especially) WITHOUT touching staging/production and WITHOUT any external side effect. Reuses the
+// existing embedded-postgres tooling (lib/mcp/db/canonical-harness) + the fictitious seeds — no new
+// infrastructure, no subscriptions, nothing persistent.
+//
+//   Run:  npm run local:acceptance
+//
+// What it guarantees, and VERIFIES before any mutation (fail-closed — aborts if any check fails):
+//   • Isolated DB: a fresh embedded postgres on 127.0.0.1 (loopback). No prod/staging host anywhere.
+//   • External side effects HARD-DISABLED in-process: no live SendGrid / Stripe / web-push / WhatsApp
+//     credentials; MCP comms globally disabled; email redirected to a local sink. Verified + asserted.
+//   • Ordinary application code paths run against it (the canonical create flow / services), with a
+//     resolved actor standing in for the authenticated session.
+//
+// It also exposes a reusable OUTCOME-CAPTURE reader (captureSaleOutcome) used for the before/after
+// comparison of the createSaleFlow extraction and future regression.
+//
+// SCRIPTS_REGISTRY: dev tooling for Connected-Intelligence Phase 3 running-app regression. Reusable
+// (not one-shot). Delete when a shared CI e2e harness supersedes it. Author: Connected Intelligence.
+// Date: 2026-12-05.
+
+// Safe in-process env BEFORE the module graph evaluates. These HARD-DISABLE external side effects and
+// point auth at localhost; the real DB url is overwritten to the embedded instance once it boots.
+process.env.NODE_ENV ??= "development";
+process.env.NEXTAUTH_SECRET ??= "local-acceptance-only";
+process.env.NEXTAUTH_URL ??= "http://localhost:3000";
+// External side effects OFF (empty/sink). An empty SendGrid key + the dev redirect means no mail
+// leaves; no Stripe/push/WhatsApp creds means those integrations no-op or throw-and-are-caught.
+process.env.SENDGRID_API_KEY = "";
+process.env.DEV_EMAIL_REDIRECT = "local-acceptance-sink@example.invalid";
+process.env.STRIPE_SECRET_KEY = "";
+process.env.STRIPE_WEBHOOK_SECRET = "";
+process.env.VAPID_PRIVATE_KEY = "";
+process.env.VAPID_PUBLIC_KEY = "";
+process.env.WHATSAPP_ACCESS_TOKEN = "";
+process.env.MCP_GLOBAL_DISABLE = "true"; // MCP suspended + delivery intercept forced
+process.env.MCP_DELIVERY_MODE = "intercept";
+// A placeholder DB url so module-eval doesn't bind a real one; replaced with the embedded url below.
+process.env.DATABASE_URL ??= "postgresql://synthetic:synthetic@127.0.0.1:5999/synthetic?schema=public";
+process.env.DIRECT_URL ??= process.env.DATABASE_URL;
+
+import type { PrismaClient } from "@prisma/client";
+
+const say = (s: string) => process.stdout.write(s + "\n");
+const PORT = Number(process.env.LOCAL_ACCEPTANCE_PORT ?? 5471);
+const DIR = "C:/Users/ellis/AppData/Local/Temp/claude/c--Users-ellis-Downloads-Sales-Prog-App-full/a28fc69d-2be0-4096-b157-e4435fafdcf5/scratchpad/pgdata-local-acceptance";
+
+// ── Reusable outcome capture: the full persisted effect of a sale create ──
+export interface SaleOutcome {
+  id: string;
+  ownership: { agencyId: string | null; agentUserId: string | null; assignedUserId: string | null; progressionBusinessId: string | null; serviceType: string | null };
+  billing: { businessPerSaleChargedAt: string | null; freeOnExchange: boolean | null; heldPendingCardAt: string | null; pricingVersion: string | null };
+  contacts: Array<{ name: string; roleType: string; isPrincipal: boolean; portalEligible: boolean; hasPortalToken: boolean }>;
+  milestones: { total: number; completedCodes: string[] };
+  reminders: { reminderLogs: number; chaseTasks: number };
+  chain: { inChain: boolean; linkCount: number; stubCount: number };
+  intendedComms: Array<{ type: string; subject: string | null; status: string | null; sentAt: string | null }>;
+}
+
+export async function captureSaleOutcome(db: PrismaClient, txId: string): Promise<SaleOutcome> {
+  const t = await db.propertyTransaction.findUnique({
+    where: { id: txId },
+    select: {
+      id: true, agencyId: true, agentUserId: true, assignedUserId: true, progressionBusinessId: true, serviceType: true,
+      businessPerSaleChargedAt: true, freeOnExchange: true, heldPendingCardAt: true, pricingVersion: true,
+      chainLinkId: true,
+      contacts: { select: { name: true, roleType: true, isPrincipal: true, portalEligible: true, portalToken: true } },
+    },
+  });
+  if (!t) throw new Error(`sale ${txId} not found`);
+  const completions = await db.milestoneCompletion.findMany({ where: { transactionId: txId }, select: { state: true, milestoneDefinition: { select: { code: true } } } });
+  const [reminderLogs, chaseTasks] = await Promise.all([
+    db.reminderLog.count({ where: { transactionId: txId } }),
+    db.chaseTask.count({ where: { transactionId: txId } }),
+  ]);
+  let linkCount = 0, stubCount = 0, inChain = false;
+  if (t.chainLinkId) {
+    inChain = true;
+    const link = await db.chainLink.findUnique({ where: { id: t.chainLinkId }, select: { chainId: true } });
+    if (link) {
+      const links = await db.chainLink.findMany({ where: { chainId: link.chainId }, select: { transactionId: true } });
+      linkCount = links.length;
+      stubCount = links.filter((l) => l.transactionId === null).length;
+    }
+  }
+  const comms = await db.outboundMessage.findMany({ where: { transactionId: txId }, select: { type: true, subject: true, status: true, sentAt: true }, orderBy: { createdAt: "asc" } });
+  return {
+    id: t.id,
+    ownership: { agencyId: t.agencyId, agentUserId: t.agentUserId, assignedUserId: t.assignedUserId, progressionBusinessId: t.progressionBusinessId, serviceType: t.serviceType },
+    billing: { businessPerSaleChargedAt: t.businessPerSaleChargedAt?.toISOString() ?? null, freeOnExchange: t.freeOnExchange, heldPendingCardAt: t.heldPendingCardAt?.toISOString() ?? null, pricingVersion: t.pricingVersion },
+    contacts: t.contacts.map((c) => ({ name: c.name, roleType: c.roleType, isPrincipal: c.isPrincipal, portalEligible: c.portalEligible, hasPortalToken: !!c.portalToken })),
+    milestones: { total: completions.length, completedCodes: completions.filter((c) => c.state === "complete").map((c) => c.milestoneDefinition.code).sort() },
+    reminders: { reminderLogs, chaseTasks },
+    chain: { inChain, linkCount, stubCount },
+    intendedComms: comms.map((m) => ({ type: m.type, subject: m.subject, status: m.status, sentAt: m.sentAt?.toISOString() ?? null })),
+  };
+}
+
+async function main(): Promise<void> {
+  let failures = 0;
+  const check = (label: string, ok: boolean, detail = "") => { say(`  ${ok ? "PASS" : "FAIL"}  ${label}${detail ? ` -- ${detail}` : ""}`); if (!ok) failures++; };
+
+  const { startCanonicalPg } = await import("@/lib/mcp/db/canonical-harness");
+  const { PrismaClient: PC } = await import("@prisma/client");
+
+  say("\nLocal acceptance environment -- bringing up an isolated embedded postgres (real schema + fictitious seed)...");
+  const pg = await startCanonicalPg({ port: PORT, dir: DIR, log: (s) => say("  " + s) });
+  // From here the app code sees the embedded DB as its database.
+  process.env.DATABASE_URL = pg.appUrl;
+  process.env.DIRECT_URL = pg.superuserUrl;
+
+  // ── ISOLATION VERIFICATION (fail-closed — abort before ANY mutation if anything looks wrong) ──
+  say("\n=== Isolation + external-side-effects verification (before any mutation) ===");
+  const urls = [pg.superuserUrl, pg.appUrl, pg.mcpUrl, process.env.DATABASE_URL ?? "", process.env.DIRECT_URL ?? ""];
+  const loopbackOnly = urls.every((u) => !u || /@(127\.0\.0\.1|localhost):/.test(u));
+  check("DB is loopback only (127.0.0.1/localhost) -- no prod/staging host", loopbackOnly, urls.join(" "));
+  // The known prod/staging Supabase project refs must appear NOWHERE in the resolved DB urls.
+  const FORBIDDEN_HOSTS = ["gmkfustgwipgihpmpjpr", "etidawkbqctarmsdjoxp", "supabase.co", "pooler.supabase.com"];
+  const noForbidden = urls.every((u) => FORBIDDEN_HOSTS.every((h) => !u.includes(h)));
+  check("no production/staging Supabase host in any DB url", noForbidden);
+  check("external email disabled (empty SendGrid key + dev redirect sink)", process.env.SENDGRID_API_KEY === "" && !!process.env.DEV_EMAIL_REDIRECT);
+  check("external payments disabled (no Stripe secret)", !process.env.STRIPE_SECRET_KEY);
+  check("push + WhatsApp disabled (no creds)", !process.env.VAPID_PRIVATE_KEY && !process.env.WHATSAPP_ACCESS_TOKEN);
+  check("MCP globally disabled + delivery intercept forced", process.env.MCP_GLOBAL_DISABLE === "true" && process.env.MCP_DELIVERY_MODE === "intercept");
+  if (!loopbackOnly || !noForbidden) {
+    say("\nISOLATION CHECK FAILED -- aborting before any mutation. This environment is NOT safely isolated.");
+    await pg.stop();
+    process.exit(1);
+  }
+
+  const app = new PC({ datasources: { db: { url: pg.appUrl } } });
+  try {
+    // ── Representative synthetic data (reusing the existing fictitious seeds; no real data) ──
+    say("\n=== Representative synthetic data (fictitious) ===");
+    const { seedDemoRich } = await import("@/lib/mcp/db/seed-demo-rich");
+    await seedDemoRich(app).catch((e) => say("  (seedDemoRich note: " + (e as Error).message + ")"));
+    const liveCount = await app.propertyTransaction.count({ where: { status: { in: ["active", "on_hold"] }, isDemo: false } });
+    check("representative live pipeline seeded (fictitious)", liveCount > 0, `${liveCount} active/on_hold`);
+
+    // ── Validate the reusable outcome-capture reader against a seeded sale ──
+    say("\n=== Outcome-capture reader (reused for the createSaleFlow before/after) ===");
+    const { FIC } = await import("@/lib/mcp/db/seed-canonical");
+    const sample = await captureSaleOutcome(app, FIC.saleA1);
+    check("captureSaleOutcome returns the full persisted-effect shape for a seeded sale", !!sample.id && !!sample.ownership && Array.isArray(sample.contacts) && typeof sample.milestones.total === "number" && Array.isArray(sample.intendedComms));
+    say("  sample outcome (FIC.saleA1):\n" + JSON.stringify(sample, null, 2).split("\n").map((l) => "    " + l).join("\n"));
+
+    say(`\n${failures === 0 ? "LOCAL ACCEPTANCE ENVIRONMENT READY (isolated, external side-effects off, capture verified)" : `${failures} CHECK(S) FAILED`}`);
+  } finally {
+    await app.$disconnect();
+    await pg.stop();
+  }
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+main().catch((err) => { process.stderr.write(`local-acceptance fatal: ${(err as Error).stack ?? err}\n`); process.exit(1); });

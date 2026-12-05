@@ -31,6 +31,7 @@
     "mcp:db-verify": "tsx scripts/mcp-db-verify.ts",
     "mcp:comms-demo": "tsx scripts/mcp-comms-demo.ts",
     "mcp:canonical-verify": "node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/mcp-canonical-verify.ts",
+    "local:acceptance": "node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/local-acceptance.ts",
     "mcp:auth-verify": "tsx scripts/mcp-auth-verify.ts",
     "mcp:persist-verify": "tsx scripts/mcp-persist-verify.ts",
     "mcp:corr-action-verify": "tsx scripts/mcp-corr-action-verify.ts",
