@@ -147,7 +147,7 @@ export type ActorStubLink = Prisma.ChainLinkGetPayload<{ select: typeof STUB_MAN
 export async function requireActorStubManage(actor: ChainActor, linkId: string, db: TxClient = prisma): Promise<ActorStubLink> {
   const link = await db.chainLink.findUnique({ where: { id: linkId }, select: STUB_MANAGE_SELECT });
   if (!link) throw new Error("Chain link not found");
-  if (link.transactionId !== null) throw new Error("That chain node is a claimed sale, not an unclaimed placeholder — invites and share links are for unclaimed placeholders only.");
+  if (link.transactionId !== null) throw new Error("That chain node is a claimed sale, not an unclaimed placeholder; invites and share links are for unclaimed placeholders only.");
   const ownership: ChainNodeOwnership = {
     transactionId: link.transactionId,
     linkCreatedByUserId: link.createdByUserId,

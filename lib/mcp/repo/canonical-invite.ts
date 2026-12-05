@@ -70,7 +70,7 @@ export function registerCanonicalInviteTools(server: McpServer, scope: AccessSco
         "Preview sending (action:invite) or re-sending (action:resend) a client their secure portal link by email, and mint a bound approval the user must independently confirm. Pass the contact's ref (from get_sale_contacts). The contact must already exist and be portal-eligible with an email on record (to add a brand-new client first, use manage_contact create). Nothing is sent here. On staging the send is intercepted (held); the invitation is still recorded so you can read it back.",
       inputSchema: {
         saleRef: z.string().min(1),
-        contactRef: z.string().min(1).describe("The contact id (ref) from get_sale_contacts — the client to invite"),
+        contactRef: z.string().min(1).describe("The contact id (ref) from get_sale_contacts (the client to invite)"),
         action: z.enum(["invite", "resend"]).describe("invite = first send; resend = send the link again"),
       },
     },
@@ -96,7 +96,7 @@ export function registerCanonicalInviteTools(server: McpServer, scope: AccessSco
     {
       title: "Send an approved portal invite",
       description:
-        "Send (or re-send) a client their portal link using an approvalRef from preview_invite_to_portal. Succeeds only if the user independently confirmed this exact invite; refused if the recipient's email changed since preview. On staging delivery is INTERCEPTED (held, never sent) — the invitation is still RECORDED on the file so it reads back. Acceptance is never confirmed delivery. Idempotent: a retry cannot send or record a second invite.",
+        "Send (or re-send) a client their portal link using an approvalRef from preview_invite_to_portal. Succeeds only if the user independently confirmed this exact invite; refused if the recipient's email changed since preview. On staging delivery is INTERCEPTED (held, never sent); the invitation is still RECORDED on the file so it reads back. Acceptance is never confirmed delivery. Idempotent: a retry cannot send or record a second invite.",
       inputSchema: {
         saleRef: z.string().min(1),
         contactRef: z.string().min(1),
