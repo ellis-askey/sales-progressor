@@ -1,7 +1,7 @@
 // lib/services/transactions.ts — Sprint 6: includes tenure/purchaseType/purchasePrice fields
 
 import { prisma } from "@/lib/prisma";
-import type { Tenure, PurchaseType } from "@prisma/client";
+import type { Prisma, Tenure, PurchaseType } from "@prisma/client";
 import { applyAgencySolicitorOverrides } from "@/lib/services/solicitor-cc";
 import { getAvatarPublicUrl } from "@/lib/supabase-storage";
 import { rollToBusinessDay, calculateProgressionFeePence } from "@/lib/services/fees";
@@ -1025,6 +1025,11 @@ export type CreateTransactionInput = {
   // migrationIdempotencyKey, not address). No schema change; `pg_advisory_xact_lock` is released at
   // commit/rollback and is safe under transaction-mode connection pooling.
   dedupeGuard?: { normalisedAddress: string; forceCreate: boolean };
+  // OPT-IN hook run INSIDE the create transaction, after the core insert + BuyerRound, before commit.
+  // The MCP create_sale path uses it to consume its bound approval (+ idempotency key) atomically with
+  // the new file, so approval-consume and core-insert co-commit (crash-safe, exactly-once). Receives
+  // the create transaction client + the new transaction id. Omitted by the UI + every other caller.
+  coreTxHook?: (tx: import("@prisma/client").Prisma.TransactionClient, createdId: string) => Promise<void>;
 };
 
 // Thrown by createTransaction's in-transaction address guard (dedupeGuard) when a concurrent/earlier
@@ -1365,10 +1370,17 @@ export async function createTransaction(input: CreateTransactionInput) {
         brokerContactId: created.brokerContactId,
       },
     });
-    return tx.propertyTransaction.update({
+    const updated = await tx.propertyTransaction.update({
       where: { id: created.id },
       data: { activeBuyerRoundId: round.id },
     });
+    // Opt-in core-transaction hook (MCP create_sale): run INSIDE this create transaction, after the
+    // core insert + round, so a caller's work (consuming the bound MCP approval + its idempotency key)
+    // CO-COMMITS atomically with the new file — a crash rolls BOTH back, and a committed file always
+    // has its approval consumed exactly once. Receives the created id. Omitted by the UI + every other
+    // caller (behaviour unchanged). A throw here rolls the whole create back (the approval stays usable).
+    if (input.coreTxHook) await input.coreTxHook(tx, created.id);
+    return updated;
   });
 
   // Command Centre event log — fires after the $transaction commits. Demo

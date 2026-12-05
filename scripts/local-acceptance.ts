@@ -193,7 +193,73 @@ async function main(): Promise<void> {
     const forced = await createSaleFlow(director, { ...baseInput, forceCreate: true });
     check("create: forceCreate makes a second file (legitimate forced duplicate preserved)", forced && typeof forced === "object" && "id" in forced && (await countAtAddr()) === 2);
 
-    say(`\n${failures === 0 ? "LOCAL ACCEPTANCE ENVIRONMENT READY + new-sale create flow verified (isolated, external side-effects off)" : `${failures} CHECK(S) FAILED`}`);
+    // ── MCP create_sale tool: atomic approval-consume + crash/retry + partial-setup reporting ──
+    say("\n=== MCP create_sale (atomic approval; no double-create; partial-setup reporting) ===");
+    const { McpPrisma } = await import("@/lib/mcp/db/canonical-client");
+    const { Client } = await import("pg");
+    const mcpDb = new McpPrisma(pg.mcpUrl);
+    const admin = new Client({ connectionString: pg.superuserUrl });
+    await admin.connect();
+    try {
+      const { registerCanonicalSaleTools } = await import("@/lib/mcp/repo/canonical-sale");
+      type H = (args: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }> }>;
+      const saleHandlers = new Map<string, H>();
+      registerCanonicalSaleTools({ registerTool: (n: string, _c: unknown, h: H) => saleHandlers.set(n, h) } as never, { kind: "agency", agencyIds: [FIC.agencyA] }, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" } as never, mcpDb, "https://local.example");
+      const previewCreate = saleHandlers.get("preview_create_sale")!;
+      const createSale = saleHandlers.get("create_sale")!;
+      const txt = (r: { content: Array<{ type: string; text: string }> }) => r.content.map((c) => c.text).join("\n");
+      const payloadOf = (r: { content: Array<{ type: string; text: string }> }): Record<string, unknown> => { try { return JSON.parse(r.content[r.content.length - 1].text) as Record<string, unknown>; } catch { return {}; } };
+      const approve = async (ref: string) => { await admin.query(`UPDATE "McpApproval" SET status='approved', confirmed_at=now(), confirmed_by_user_id=$1 WHERE id=$2 AND status='proposed'`, [FIC.userADirector, ref]); };
+      const fileCount = async (address: string): Promise<number> => {
+        const rows = await app.propertyTransaction.findMany({ where: { agencyId: FIC.agencyA }, select: { propertyAddress: true } });
+        const n = address.toLowerCase().replace(/\s+/g, " ").trim();
+        return rows.filter((r) => r.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim() === n).length;
+      };
+      const apprStatus = async (ref: string): Promise<string> => (await admin.query(`SELECT status FROM "McpApproval" WHERE id=$1`, [ref])).rows[0]?.status as string;
+
+      // HAPPY PATH: preview → approve → create_sale ⇒ file + approval EXECUTED atomically, milestones seeded.
+      const addrA = "21 Mcp Create Lane, Alderford";
+      const argsA = { propertyAddress: addrA, tenure: "freehold", purchaseType: "mortgage", vendorName: "Vic Vendor", vendorEmail: "vic@fic.example", purchaserName: "Pat Purchaser" };
+      const pvA = await previewCreate(argsA);
+      const refA = String(payloadOf(pvA).approvalRef ?? "");
+      check("preview_create_sale: mints a bound approval + discloses no-charge self-managed billing", !!refA && /no per-sale charge/i.test(txt(pvA)));
+      const unappr = await createSale({ ...argsA, approvalRef: refA });
+      check("create_sale: UNAPPROVED is refused — no file created, approval not executed", /Not created/i.test(txt(unappr)) && (await fileCount(addrA)) === 0 && (await apprStatus(refA)) === "proposed");
+      await approve(refA);
+      const createdA = await createSale({ ...argsA, approvalRef: refA });
+      check("create_sale: APPROVED execute creates the sale (atomic: approval EXECUTED + exactly one file)", /Created the sale/i.test(txt(createdA)) && (await fileCount(addrA)) === 1 && (await apprStatus(refA)) === "executed");
+      const saleAId = String(payloadOf(createdA).saleRef ?? "");
+      if (saleAId) { const oA = await captureSaleOutcome(app, saleAId); check("create_sale: the created sale has milestones + contacts seeded", oA.milestones.total > 0 && oA.contacts.length === 2); }
+      // RETRY same approval ⇒ already_executed, still ONE file (no double-create).
+      const retryA = await createSale({ ...argsA, approvalRef: refA });
+      check("create_sale: retry of the SAME consumed approval does NOT create a second file (idempotent)", (await fileCount(addrA)) === 1 && /already carried out/i.test(txt(retryA)));
+
+      // PARTIAL SETUP: force the post-core seed (milestone init) to throw via a trigger, so the file is
+      // created (approval consumed) but setup is INCOMPLETE ⇒ reported as such, needing MANUAL recovery.
+      await admin.query(`CREATE OR REPLACE FUNCTION _acc_fail_mc() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected seed failure'; END $$;`);
+      await admin.query(`DROP TRIGGER IF EXISTS _acc_fail_mc_trg ON "MilestoneCompletion"; CREATE TRIGGER _acc_fail_mc_trg BEFORE INSERT ON "MilestoneCompletion" FOR EACH ROW EXECUTE FUNCTION _acc_fail_mc();`);
+      const addrP = "33 Partial Setup Road, Alderford";
+      const argsP = { propertyAddress: addrP, tenure: "freehold", purchaseType: "mortgage", vendorName: "Paula Partial" };
+      const pvP = await previewCreate(argsP);
+      const refP = String(payloadOf(pvP).approvalRef ?? "");
+      await approve(refP);
+      const partial = await createSale({ ...argsP, approvalRef: refP });
+      await admin.query(`DROP TRIGGER IF EXISTS _acc_fail_mc_trg ON "MilestoneCompletion";`).catch(() => {});
+      check("create_sale: core committed but seed failed ⇒ reported CREATED-BUT-SETUP-INCOMPLETE (manual recovery), file exists, approval executed", /setup .* INCOMPLETE|setup \(milestones\/reminders\) was interrupted/i.test(txt(partial)) && (await fileCount(addrP)) === 1 && (await apprStatus(refP)) === "executed" && payloadOf(partial).setupComplete === false);
+
+      // MANDATORY DUPLICATE at preview: re-previewing an existing address surfaces the duplicate (no approval).
+      const dupPv = await previewCreate(argsA);
+      check("preview_create_sale: an existing address is surfaced as a DUPLICATE (not silently created), no approval", /DUPLICATE/i.test(txt(dupPv)) && payloadOf(dupPv).duplicate === true);
+
+      // Cleanup.
+      await admin.query(`DELETE FROM "McpApproval" WHERE action='create_sale'`).catch(() => {});
+      await admin.query(`DROP FUNCTION IF EXISTS _acc_fail_mc() CASCADE`).catch(() => {});
+    } finally {
+      await admin.end();
+      await mcpDb.end();
+    }
+
+    say(`\n${failures === 0 ? "LOCAL ACCEPTANCE ENVIRONMENT READY + new-sale create flow + MCP create_sale verified (isolated, external side-effects off)" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await app.$disconnect();
     await pg.stop();

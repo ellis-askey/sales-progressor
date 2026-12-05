@@ -379,7 +379,26 @@ full correct canonical outcomes (ownership, no-£5 agency billing, both contacts
 no external email); same-address re-create returns the duplicate payload with no second file;
 forceCreate makes a second. The concurrency `dedupeGuard` is wired through this flow.
 
-**REMAINING for 3E — the MCP `preview_create_sale` / `create_sale` tools.** Design worked out:
+**3E MCP tools — DONE + verified (self-managed v1).** `preview_create_sale` + `create_sale`
+(`lib/mcp/repo/canonical-sale.ts`) + the bridge `lib/services/mcp-sale.ts`. Atomic approval-consume
+via the opt-in `coreTxHook` on `createTransaction` (consume + idempotency key co-commit with the core
+insert); the canonical `dedupeGuard` closes the race; the mandatory duplicate is surfaced at preview
+(never silently created); billing disclosure (self-managed ⇒ no per-sale charge, no client email).
+**Empirically proven in the acceptance env** (`npm run local:acceptance`): UNAPPROVED → no file +
+approval not executed; APPROVED → exactly one file + approval EXECUTED (atomic); milestones + contacts
+seeded; retry of the same consumed approval → no second file; **partial-setup** (post-core seed forced
+to fail via an injected `MilestoneCompletion` trigger) → reported CREATED-BUT-SETUP-INCOMPLETE (manual
+recovery), file exists, approval executed — never false success, never false no-sale; duplicate
+surfaced at preview. `tsc` clean. create_sale runs the canonical flow on the app client, so it is
+proven in the running-app acceptance env (not `mcp:canonical-verify`, which can't run module-`prisma`).
+
+**v1 scope note:** self-managed agency creates (no £5-at-add, no outsource-intro email → no external
+money/send on the create path). The OUTSOURCED / external-business create (£5-at-add + the
+white-labelled intro email) is a bounded follow-up — it reuses the SAME createSaleFlow + the SAME
+coreTxHook atomic-approval; it only adds the £5 preview disclosure + verification and the intro email
+under the held-delivery seam (like 3B). Recorded, not deferred out of Phase 3.
+
+**(Original design, now implemented as above):**
 - Build a session-shaped actor from `mcp.readIdentity` (id/name/role/agencyId/progressionBusinessId/
   progressionBusinessRole/canViewAllFiles) and call `createSaleFlow(actor, input)`. The flow is proven.
 - `preview_create_sale` (read-only): the mandatory duplicate scan (restricted-role `scopeTransactionWhere`

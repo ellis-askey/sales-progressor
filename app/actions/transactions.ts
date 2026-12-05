@@ -303,6 +303,11 @@ export async function createSaleFlow(session: Session, input: {
     }>;
     sendInvites: boolean;
   };
+}, opts?: {
+  // MCP create_sale only: a hook run INSIDE the core create transaction (consumes the bound approval
+  // + idempotency key atomically with the new file). Threaded to createTransaction.coreTxHook. The UI
+  // caller passes nothing.
+  coreTxHook?: (tx: import("@prisma/client").Prisma.TransactionClient, createdId: string) => Promise<void>;
 }) {
   // `session` is the already-resolved, authenticated actor (passed in by the caller) — NOT fetched
   // here. UI: requireSession() (post login/signup gates + applyViewAs). MCP: a session-shaped actor
@@ -661,6 +666,8 @@ export async function createSaleFlow(session: Session, input: {
     dedupeGuard: effectiveAgencyId
       ? { normalisedAddress: input.propertyAddress.toLowerCase().replace(/\s+/g, " ").trim(), forceCreate: !!input.forceCreate }
       : undefined,
+    // MCP create_sale: consume the bound approval + idempotency key atomically with the core insert.
+    coreTxHook: opts?.coreTxHook,
   });
   } catch (err) {
     if (err instanceof DuplicateAddressError) return await buildAddressDuplicatePayload(err.duplicateId);
