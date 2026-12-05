@@ -1,9 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { usePortalTheme } from "@/lib/agent/use-portal-theme";
-import { Modal } from "@/components/ui/Modal";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { extractFirstName } from "@/lib/contacts/displayName";
 
 export type MortgageChoice = {
@@ -55,7 +53,6 @@ function RadioDot({ on }: { on: boolean }) {
 }
 
 export function MortgageModal({ buyerNames = [], onConfirm, onCancel }: MortgageModalProps) {
-  const { theme, isNight } = usePortalTheme();
   const [convert, setConvert] = useState(true);
   const [offerReceived, setOfferReceived] = useState(false);
 
@@ -69,29 +66,25 @@ export function MortgageModal({ buyerNames = [], onConfirm, onCancel }: Mortgage
   }
 
   return (
-    <Modal
+    <GlassDrawer
       open={true}
       onClose={onCancel}
-      ariaLabel="Re-open mortgage steps"
-      size="md"
-      dismissOnBackdrop={false}
-      closeTone="onDark"
+      mode="modal"
       zLayer="escalated"
+      dismissOnBackdrop={false}
+      title="Re-open mortgage steps?"
+      subtitle={`${subject} ${verb} previously recorded as not using a mortgage.`}
+      footer={
+        <>
+          <button type="button" onClick={onCancel} className="agent-btn agent-btn-neutral agent-btn-md">
+            Cancel
+          </button>
+          <button type="button" onClick={handleContinue} className="agent-btn agent-btn-primary agent-btn-md" style={{ flex: 1 }}>
+            Continue
+          </button>
+        </>
+      }
     >
-      <div
-        data-theme={theme}
-        data-night={isNight ? "" : undefined}
-        className="nv2-night"
-        style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
-      >
-        <Modal.Header style={SHEET_BAND_STYLE}>
-          <SheetBandHeader
-            title="Re-open mortgage steps?"
-            subtitle={`${subject} ${verb} previously recorded as not using a mortgage.`}
-          />
-        </Modal.Header>
-
-        <Modal.Body>
           <p style={{ fontSize: 13.5, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: "0 0 16px" }}>
             This opens the mortgage steps and updates the buyer&apos;s purchase type. Choose how you&apos;d like to proceed.
           </p>
@@ -145,17 +138,6 @@ export function MortgageModal({ buyerNames = [], onConfirm, onCancel }: Mortgage
               </button>
             </div>
           </div>
-        </Modal.Body>
-
-        <Modal.Footer style={{ padding: "14px 20px 20px", display: "flex", gap: 12, justifyContent: undefined }}>
-          <button type="button" onClick={onCancel} className="agent-btn agent-btn-neutral agent-btn-md">
-            Cancel
-          </button>
-          <button type="button" onClick={handleContinue} className="agent-btn agent-btn-primary agent-btn-md" style={{ flex: 1 }}>
-            Continue
-          </button>
-        </Modal.Footer>
-      </div>
 
       <style>{`
         .mm-opt {
@@ -222,6 +204,6 @@ export function MortgageModal({ buyerNames = [], onConfirm, onCancel }: Mortgage
           .mm-radio-dot, .mm-check svg { transition: opacity 120ms ease; }
         }
       `}</style>
-    </Modal>
+    </GlassDrawer>
   );
 }
