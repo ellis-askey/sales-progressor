@@ -1576,7 +1576,7 @@ async function main(): Promise<void> {
       await ep3cg.chainLink.create({ data: { id: "fic-p3cg-bstub", chainId: "fic-p3cg-bchain", position: 0, createdByUserId: FIC.userBDirector, stubPropertyAddress: "B only", stubAgencyName: "Brightwater", inviteStatus: "NOT_SENT" } }).catch(() => {});
 
       // CREATE (class D): a new chain around the actor's own sale, no approval.
-      check("3C-grow create: class D (growthIsClassC false — nothing shared yet)", (await chainHasForeignClaimedNode(actg, FIC.chainCX, ep3cg)) === false);
+      check("3C-grow create: class D (growthIsClassC false, nothing shared yet)", (await chainHasForeignClaimedNode(actg, FIC.chainCX, ep3cg)) === false);
       const crRes = await executeChainGrowth({ actor: actg, op: { kind: "create", saleId: "fic-p3cg-s1" } }, ep3cg);
       const s1Chain = (await admin.query(`SELECT cl."chainId" c FROM "PropertyTransaction" t JOIN "ChainLink" cl ON cl.id=t."chainLinkId" WHERE t.id='fic-p3cg-s1'`)).rows[0]?.c as string | undefined;
       check("3C-grow create (class D): creates a new chain and claims the sale into it", "ok" in crRes && !!s1Chain && (await linkCount(s1Chain!)) === 1);

@@ -294,7 +294,7 @@ async function main(): Promise<void> {
       check("preview_create_sale (outsourced): discloses the £5-at-add + intro HELD, mints an approval", !!refO && /£5 per-sale/i.test(txt(pvO)) && /HELD/i.test(txt(pvO)));
       // UNAPPROVED refused — no file, no charge, approval still proposed.
       const unapprO = await createBiz({ ...argsO, approvalRef: refO });
-      check("create_sale (outsourced): UNAPPROVED refused — no file, no £5 charge", /Not created/i.test(txt(unapprO)) && (await clientFileCount(addrO)) === 0 && (await chargedCount(addrO)) === 0 && (await apprStatus(refO)) === "proposed");
+      check("create_sale (outsourced): UNAPPROVED refused, no file, no £5 charge", /Not created/i.test(txt(unapprO)) && (await clientFileCount(addrO)) === 0 && (await chargedCount(addrO)) === 0 && (await apprStatus(refO)) === "proposed");
       await approve(refO);
       const createdO = await createBiz({ ...argsO, approvalRef: refO });
       check("create_sale (outsourced): APPROVED execute creates ONE file + records the £5 EXACTLY ONCE (atomic)", /Created the sale/i.test(txt(createdO)) && (await clientFileCount(addrO)) === 1 && (await chargedCount(addrO)) === 1 && (await apprStatus(refO)) === "executed");
