@@ -129,6 +129,64 @@ executors + the isolated running-app env.
   regression; confirm no real Stripe charge fired for the outsourced create (billing dark).
 - **Phase 2 formal closure remains separately outstanding** — do not let Phase 3 obscure it.
 
+## 6a. Staging deployment — founder-side activation steps (I cannot do these from here)
+
+The committed-tree code deploy is safe and MCP is **default-OFF**, so the deploy changes no app
+behaviour. For the Phase-3 MCP tools to actually FUNCTION on staging (for native acceptance), these
+founder-side steps are required — none are executable from this environment (the staging DIRECT DB host
+is IPv6-only/unresolvable here; secrets are not in-repo; enabling is a Command-Centre action):
+
+1. **Apply the grant/RLS SQL** in the Supabase SQL editor against **staging**:
+   `docs/active/connected-intelligence/migrations/staging_mcp_consolidated.generated.sql` (idempotent;
+   `CREATE ROLE tsp_mcp IF NOT EXISTS` with no password; `DROP POLICY IF EXISTS`→`CREATE`; tables
+   `IF NOT EXISTS`). It brings the Phase-2 + Phase-3 grants current (the Contact identity-column grant,
+   the Referral grants, the EnquiryRaiseChase close grant, etc.). RLS is inert for the BYPASSRLS app
+   role, so this only affects `tsp_mcp`. No executable password op in the file.
+2. **Secrets / env (staging Preview):** `tsp_mcp` role password set out-of-band + `MCP_DATABASE_URL`
+   (tsp_mcp DSN, pgbouncer=true, connection_limit=1), `MCP_TOKEN_SECRET` (≠ NEXTAUTH_SECRET),
+   `MCP_PUBLIC_BASE_URL` (stable staging origin), `EMAIL_SANDBOX_MODE=true`, VAPID unset. (Most are from
+   the Phase-1 staging deploy; confirm they're still set.)
+3. **Enable for the test account only** via `/command/mcp`: global ON + the test agency ON + the test
+   user ON. Delivery stays `intercept` (forced by `VERCEL_ENV=preview` regardless of the DB flag).
+
+Verification I CAN run once the deploy is live: HTTP health of the staging origin + the MCP discovery
+endpoints respond; `VERCEL_ENV=preview` structurally forces delivery interception (code-level). The MCP
+auth round-trip + tool registration + an end-to-end tool call need steps 1–3 first.
+
+## 6b. Native Claude acceptance sequence (all Phase-3 capabilities)
+
+Run from the connected Claude app against the staging MCP connector, as the enabled test user. Each
+class-C write is: discover (read) → `preview_*` (mints an approval link) → **approve in TSP** (out of
+band) → execute → read back. **Every external send is HELD on staging** — the tool says so; verify it
+never reports "sent"/"delivered". Independent DB verification (Supabase) confirms each persisted outcome.
+
+| # | Capability | Tools | Expect |
+|---|---|---|---|
+| 1 | Connect + scope | `list_sales` / `get_sale_details` | connector authenticates; only the test agency's sales; cross-tenant invisible |
+| 2 | Contact create (D) | `manage_contact action:create` | contact added + portal token minted, **not** sent; idempotent |
+| 3 | Contact edit / reissue (C) | `manage_contact edit` / `reissue_portal_link` | approval required; edit redirects future comms; reissue invalidates the old link (response says so) |
+| 4 | Solicitor + broker assign (C) | `assign_solicitor`, `assign_broker` | handler-required invariant + progressor fee-write guard hold; chase recipient updates |
+| 5 | File assignment (C) | `assign_file` | owner director-only; progressor cross-business guard refuses; push HELD |
+| 6 | Portal + chain invites (C) | `invite_to_portal`, `invite_chain_neighbour` | preview→approve→execute; **email HELD** (read-back shows held, not sent); share-link mints a claim URL |
+| 7 | Chain structure (D/C) | `manage_chain_structure` | edit/move/remove; class auto-determined; move LOCKED on a shared chain |
+| 8 | Chain growth + merge (D/C) | `grow_chain` | create / add_node / add_branch / insert (D on own chain, C on shared); self_link + MERGE (C) |
+| 9 | Sale create — self-managed (C) | `preview_create_sale` / `create_sale` | mandatory duplicate surfaced; approve→create; milestones+reminders seeded; no charge, no client email |
+| 10 | Sale create — outsourced (C) | same, business user + clientAgencyId | £5-at-add disclosed + recorded ONCE; intro email **HELD**; file owned by the client agency |
+
+Then the **ordinary-application regression** (step 6): drive the equivalent flows through the normal
+staging UI (new-sale wizard, chain drawer, file reassign, solicitor/broker save) against **controlled
+synthetic** staging data, confirming identical behaviour and **no real send/charge** (staging is
+delivery-intercepted / EMAIL_SANDBOX_MODE; billing collection dark).
+
+**First native acceptance prompt (give this to the connected Claude app once steps 1–3 are done):**
+
+> "Using The Sales Progressor connector, list my agency's active sales and pick one. Show its full
+> details and its contacts. Then add a new buyer contact to it (name only, no email) — confirm it's
+> recorded with a portal link that has NOT been sent. Do not send anything."
+
+(That exercises connect + scope + a class-D write with no external effect — the safest first step. Work
+down the table from there, approving each class-C preview in TSP.)
+
 ## 7. Resume pointer (for the next session)
 
 Read this doc + doc 46 + doc 45 §12 (founder decisions + stop-conditions). The approved implementation is
