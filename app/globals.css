@@ -238,6 +238,21 @@ body {
 .font-extrabold,
 .font-bold { font-weight: 600; }
 
+/* ─── Canonical text roles ────────────────────────────────────────────────── */
+/* The semantic type system (founder, 2026-12-05). Each role fixes a WEIGHT +
+   COLOUR; SIZE stays contextual (a title is 14px in a card, 28px on a page).
+   Hierarchy comes from size + colour, never from bold — the cookie-banner register.
+   Apply by MEANING: t-title/t-label for things you scan, t-body for things you
+   read, t-meta for status/captions. Set the font-size at the call site.
+     Title  — card / page heading (name you scan)       → 500, primary
+     Label  — row / field label, sub-heading            → 500, primary
+     Body   — descriptions, running text                → 400, secondary
+     Meta   — status, dates, captions, helper text      → 400, muted            */
+.t-title { font-weight: 500; color: var(--agent-text-primary); }
+.t-label { font-weight: 500; color: var(--agent-text-primary); }
+.t-body  { font-weight: 400; color: var(--agent-text-secondary); }
+.t-meta  { font-weight: 400; color: var(--agent-text-muted); }
+
 /* ─── Glass component classes ─────────────────────────────────────────────── */
 
 @layer components {
