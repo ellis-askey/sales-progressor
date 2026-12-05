@@ -20,10 +20,12 @@ import "@/app/agent/styles/agent-system.css";
 import "./futureglass.css";
 import "./nav/nav.css";
 import "./topbar/topbar.css";
+import "./typography/type.css";
 import { AppBackground } from "@/components/decor/AppBackground";
 import { Tile } from "./Tile";
 import { NavShowcase } from "./nav/NavShowcase";
 import { TopBarShowcase } from "./topbar/TopBarShowcase";
+import { TypeLab } from "./typography/TypeLab";
 
 // The 7 the kit re-exports from its index, + the shared GlassStyles injector.
 import {
@@ -604,6 +606,9 @@ export default function FutureGlassPage() {
 
           {/* Navigation prototype — full-width showcase (after the demos, before the footer). */}
           <NavShowcase />
+
+          {/* Typography & visual hierarchy laboratory. */}
+          <TypeLab />
 
           <footer className="mt-14 border-t pt-6 text-[13px]" style={{ borderColor: "var(--agent-border-subtle)", color: "var(--agent-text-muted)" }}>
             Vendored verbatim from liquidglass.onemorethink.dev (MIT). Behaviour comes from @ui-sdk/core + @ui-sdk/react; the

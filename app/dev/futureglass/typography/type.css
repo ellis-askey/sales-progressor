@@ -1,0 +1,111 @@
+/* type.css — the Typography lab. Scoped under .typelab. Semantic .tl-* roles
+   read the --tl-* variables compiled from the active direction + controls, so
+   nothing here hardcodes a size/weight/colour. Surfaces are theme-constant
+   (only TYPOGRAPHY varies between directions, for fair comparison). */
+
+.typelab {
+  font-family: var(--tl-font, var(--font-geist-sans), system-ui, sans-serif);
+  font-feature-settings: var(--tl-features, normal);
+  color: var(--tl-fg, #19191a);
+  /* theme-constant surfaces */
+  --tl-surface: #ffffff;
+  --tl-surface-2: #f5f6f8;
+  --tl-sunken: rgba(17, 20, 24, 0.035);
+  --tl-border: rgba(17, 20, 24, 0.08);
+  --tl-border-2: rgba(17, 20, 24, 0.05);
+  --tl-canvas: #eef0f3;
+  --tl-accent: var(--fg-accent, #ff6b4a);
+}
+.typelab[data-theme="dark"] {
+  --tl-surface: #1f1f21;
+  --tl-surface-2: #19191b;
+  --tl-sunken: rgba(0, 0, 0, 0.26);
+  --tl-border: rgba(255, 255, 255, 0.09);
+  --tl-border-2: rgba(255, 255, 255, 0.055);
+  --tl-canvas: #0c0c0e;
+}
+
+/* ── Headings ─────────────────────────────────────────────────────────────── */
+.tl-display      { font-size: var(--tl-sz-display); font-weight: var(--tl-w-display); line-height: var(--tl-lh-tight); letter-spacing: var(--tl-track-display); color: var(--tl-fg); }
+.tl-page-title   { font-size: var(--tl-sz-pageTitle); font-weight: var(--tl-w-display); line-height: var(--tl-lh-tight); letter-spacing: var(--tl-track-title); color: var(--tl-fg); }
+.tl-page-sub     { font-size: var(--tl-sz-pageSub); font-weight: var(--tl-w-body); line-height: var(--tl-lh-title); letter-spacing: var(--tl-track-body); color: var(--tl-fg2); }
+.tl-section      { font-size: var(--tl-sz-section); font-weight: var(--tl-w-semi); line-height: var(--tl-lh-title); letter-spacing: var(--tl-track-title); color: var(--tl-fg); }
+.tl-subsection   { font-size: var(--tl-sz-subsection); font-weight: var(--tl-w-semi); line-height: var(--tl-lh-title); letter-spacing: var(--tl-track-title); color: var(--tl-fg); }
+.tl-card-title   { font-size: var(--tl-sz-cardTitle); font-weight: var(--tl-w-semi); line-height: var(--tl-lh-title); letter-spacing: var(--tl-track-title); color: var(--tl-fg); }
+.tl-card-title-sm{ font-size: var(--tl-sz-cardTitleSm); font-weight: var(--tl-w-semi); line-height: var(--tl-lh-title); letter-spacing: var(--tl-track-title); color: var(--tl-fg); }
+.tl-dialog-title { font-size: var(--tl-sz-dialogTitle); font-weight: var(--tl-w-semi); line-height: var(--tl-lh-title); letter-spacing: var(--tl-track-title); color: var(--tl-fg); }
+.tl-panel        { font-size: var(--tl-sz-panel); font-weight: var(--tl-w-semi); line-height: var(--tl-lh-title); letter-spacing: var(--tl-track-body); color: var(--tl-fg); }
+
+/* ── Content ──────────────────────────────────────────────────────────────── */
+.tl-intro        { font-size: var(--tl-sz-intro); font-weight: var(--tl-w-body); line-height: var(--tl-lh-relaxed); letter-spacing: var(--tl-track-body); color: var(--tl-fg2); }
+.tl-body         { font-size: var(--tl-sz-body); font-weight: var(--tl-w-body); line-height: var(--tl-lh-body); letter-spacing: var(--tl-track-body); color: var(--tl-fg); }
+.tl-secondary    { font-size: var(--tl-sz-secondary); font-weight: var(--tl-w-body); line-height: var(--tl-lh-body); letter-spacing: var(--tl-track-body); color: var(--tl-fg2); }
+.tl-support      { font-size: var(--tl-sz-support); font-weight: var(--tl-w-body); line-height: var(--tl-lh-body); letter-spacing: var(--tl-track-body); color: var(--tl-fg3); }
+.tl-compact      { font-size: var(--tl-sz-compact); font-weight: var(--tl-w-body); line-height: var(--tl-lh-body); color: var(--tl-fg2); }
+.tl-longform     { font-size: var(--tl-sz-body); font-weight: var(--tl-w-body); line-height: var(--tl-lh-relaxed); letter-spacing: var(--tl-track-body); color: var(--tl-fg); max-width: 62ch; }
+.tl-instruct     { font-size: var(--tl-sz-secondary); font-weight: var(--tl-w-body); line-height: var(--tl-lh-body); color: var(--tl-fg2); }
+.tl-emphasis     { font-weight: var(--tl-w-semi); color: var(--tl-fg); }
+.tl-link         { color: var(--tl-accent); font-weight: var(--tl-w-medium); text-decoration: none; cursor: pointer; }
+.tl-link:hover   { text-decoration: underline; text-underline-offset: 2px; }
+
+/* ── Interface ────────────────────────────────────────────────────────────── */
+.tl-nav          { font-size: var(--tl-sz-label); font-weight: var(--tl-w-medium); letter-spacing: var(--tl-track-body); color: var(--tl-fg2); }
+.tl-nav-active   { font-size: var(--tl-sz-label); font-weight: var(--tl-w-semi); letter-spacing: var(--tl-track-body); color: var(--tl-fg); }
+.tl-breadcrumb   { font-size: var(--tl-sz-secondary); font-weight: var(--tl-w-body); color: var(--tl-fg2); }
+.tl-action       { font-size: var(--tl-sz-label); font-weight: var(--tl-w-semi); letter-spacing: var(--tl-track-body); }
+.tl-action-2     { font-size: var(--tl-sz-label); font-weight: var(--tl-w-medium); letter-spacing: var(--tl-track-body); color: var(--tl-fg2); }
+.tl-input-label  { font-size: var(--tl-sz-label); font-weight: var(--tl-w-medium); letter-spacing: var(--tl-track-body); color: var(--tl-fg2); }
+.tl-input-value  { font-size: var(--tl-sz-body); font-weight: var(--tl-w-body); color: var(--tl-fg); }
+.tl-placeholder  { font-size: var(--tl-sz-body); font-weight: var(--tl-w-body); color: var(--tl-fg3); }
+.tl-helper       { font-size: var(--tl-sz-helper); font-weight: var(--tl-w-body); line-height: var(--tl-lh-body); color: var(--tl-fg3); }
+.tl-th           { font-size: var(--tl-sz-caption); font-weight: var(--tl-w-medium); letter-spacing: var(--tl-track-caps); text-transform: none; color: var(--tl-fg3); }
+.tl-td           { font-size: var(--tl-sz-secondary); font-weight: var(--tl-w-body); color: var(--tl-fg); }
+.tl-dropdown     { font-size: var(--tl-sz-secondary); font-weight: var(--tl-w-body); color: var(--tl-fg); }
+.tl-tooltip      { font-size: var(--tl-sz-caption); font-weight: var(--tl-w-medium); color: var(--tl-fg); }
+.tl-caption      { font-size: var(--tl-sz-caption); font-weight: var(--tl-w-body); color: var(--tl-fg3); }
+.tl-meta         { font-size: var(--tl-sz-meta); font-weight: var(--tl-w-body); letter-spacing: var(--tl-track-body); color: var(--tl-fg3); }
+.tl-timestamp    { font-size: var(--tl-sz-meta); font-weight: var(--tl-w-body); color: var(--tl-fg3); font-variant-numeric: var(--tl-num); }
+.tl-eyebrow      { font-size: var(--tl-sz-eyebrow); font-weight: var(--tl-w-semi); letter-spacing: var(--tl-track-caps); text-transform: uppercase; color: var(--tl-accent); }
+.tl-status       { font-size: var(--tl-sz-caption); font-weight: var(--tl-w-semi); letter-spacing: var(--tl-track-body); }
+.tl-notification { font-size: var(--tl-sz-secondary); font-weight: var(--tl-w-body); line-height: var(--tl-lh-body); color: var(--tl-fg); }
+.tl-validation   { font-size: var(--tl-sz-helper); font-weight: var(--tl-w-medium); color: #e5484d; }
+
+/* ── Numerals ─────────────────────────────────────────────────────────────── */
+.tl-num-display  { font-size: var(--tl-sz-numDisplay); font-weight: var(--tl-w-display); line-height: 1; letter-spacing: var(--tl-track-display); font-variant-numeric: var(--tl-num); color: var(--tl-fg); }
+.tl-num-compact  { font-size: var(--tl-sz-numCompact); font-weight: var(--tl-w-semi); line-height: 1; letter-spacing: var(--tl-track-title); font-variant-numeric: var(--tl-num); color: var(--tl-fg); }
+.tl-num          { font-variant-numeric: var(--tl-num); }
+.tl-w-medium     { font-weight: var(--tl-w-medium); }
+.tl-w-semi       { font-weight: var(--tl-w-semi); }
+.tl-currency, .tl-percent, .tl-date, .tl-count, .tl-duration, .tl-price { font-variant-numeric: var(--tl-num); }
+.tl-price        { font-size: var(--tl-sz-cardTitle); font-weight: var(--tl-w-semi); letter-spacing: var(--tl-track-title); color: var(--tl-fg); }
+
+/* ── Lab chrome ───────────────────────────────────────────────────────────── */
+.tl-root { border-radius: 22px; }
+
+/* specimen rows */
+.tl-spec { display: flex; flex-direction: column; }
+.tl-spec-row { display: grid; grid-template-columns: 1fr 230px; gap: 20px; align-items: baseline; padding: 14px 0; border-top: 1px solid var(--tl-border-2); }
+.tl-spec-row:first-child { border-top: 0; }
+.tl-annot { font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 11px; line-height: 1.5; color: var(--tl-fg3); white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+.tl-rolelabel { font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 10.5px; color: var(--tl-accent); margin-bottom: 4px; letter-spacing: 0.02em; }
+
+/* surfaces used by the reference card + previews (NON-typographic, constant) */
+.tl-card { background: var(--tl-surface); border: 1px solid var(--tl-border); border-radius: 18px; box-shadow: 0 1px 2px rgba(0,0,0,0.04), 0 10px 30px rgba(17,20,24,0.06); }
+.typelab[data-theme="dark"] .tl-card { box-shadow: 0 1px 2px rgba(0,0,0,0.5), 0 14px 34px rgba(0,0,0,0.4); }
+.tl-sunken { background: var(--tl-sunken); border-radius: 12px; }
+.tl-row-sep { border-top: 1px solid var(--tl-border-2); }
+.tl-pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px; border-radius: 999px; }
+.tl-canvas { background: var(--tl-canvas); border-radius: 18px; }
+
+/* the lab's own controls (use app chrome tokens, outside the typography system) */
+.tl-controls { display: flex; flex-direction: column; gap: 10px; }
+.tl-ctl-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tl-cap { font-family: var(--font-geist-mono), monospace; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--agent-text-muted, #999); margin-right: 4px; }
+.tl-ctl { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--agent-border-default, rgba(0,0,0,0.12)); background: var(--agent-surface-elevated, #fff); color: var(--agent-text-secondary, #555); font-size: 12px; font-weight: 600; cursor: pointer; }
+.tl-ctl:hover { color: var(--agent-text-primary, #111); border-color: var(--fg-accent); }
+.tl-ctl.on { background: var(--fg-accent); color: #fff; border-color: transparent; }
+.tl-seg { height: 28px; padding: 0 11px; border-radius: 999px; border: 0; background: transparent; color: var(--agent-text-secondary, #555); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.tl-seg.on { background: var(--agent-surface-elevated, #fff); color: var(--agent-text-primary, #111); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+.tl-group { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--agent-surface-subtle, rgba(0,0,0,0.05)); flex-wrap: wrap; }
+.tl-slider { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-geist-mono), monospace; font-size: 11px; color: var(--agent-text-secondary, #666); }
+.tl-slider input { accent-color: var(--fg-accent); }
