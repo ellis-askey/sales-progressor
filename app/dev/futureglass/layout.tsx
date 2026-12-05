@@ -1,38 +1,56 @@
-// Server layout for /dev/futureglass. Reads the viewer's chosen brand accent
-// (the same hex the brand/App-Colour picker saves) and exposes it as --fg-accent
-// so the showroom's primaries track it — change your colour in settings and this
-// page follows. No redirect (unlike resolveAgentSession), so /dev stays open;
-// logged-out or on any read failure it falls back to the default brand orange.
+// Server layout for /dev/futureglass. Two jobs, both read-only:
+//  1. Expose the viewer's brand accent as --fg-accent (so the showroom primaries
+//     track their saved App-Colour). No redirect, so /dev stays open.
+//  2. Pass the real signed-in identity to the nav prototype's profile control.
+// Falls back gracefully (default orange, placeholder account) when logged out.
 
 import type { ReactNode } from "react";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getBrandColor } from "@/lib/agent/themes";
+import { FgUserProvider, type FgUser } from "./nav/user-context";
 
 const DEFAULT_ACCENT = "#FF6B4A";
 
+const ROLE_LABEL: Record<string, string> = {
+  superadmin: "Super Admin",
+  admin: "Admin",
+  sales_progressor: "Sales Progressor",
+  director: "Director",
+  negotiator: "Negotiator",
+  viewer: "Viewer",
+};
+
 export default async function FutureGlassLayout({ children }: { children: ReactNode }) {
   let accent = DEFAULT_ACCENT;
+  let fgUser: FgUser = { name: "Your account", email: "", role: "Director", image: "" };
+
   try {
     const session = await getServerSession(authOptions);
-    const userId = (session?.user as { id?: string } | undefined)?.id;
-    if (userId) {
+    const su = session?.user as { id?: string; name?: string; email?: string; image?: string; role?: string } | undefined;
+    if (su?.id) {
       const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { agentPreferences: true },
+        where: { id: su.id },
+        select: { agentPreferences: true, name: true, image: true, email: true },
       });
       accent = getBrandColor(user?.agentPreferences);
+      fgUser = {
+        name: user?.name ?? su.name ?? "Your account",
+        email: user?.email ?? su.email ?? "",
+        role: ROLE_LABEL[su.role ?? ""] ?? "Director",
+        image: user?.image ?? su.image ?? "",
+      };
     }
   } catch {
-    /* no session / read failure: keep the default brand orange */
+    /* no session / read failure: keep defaults */
   }
   const safe = /^#[0-9a-fA-F]{3,8}$/.test(accent) ? accent : DEFAULT_ACCENT;
 
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: `:root{--fg-accent:${safe}}` }} />
-      {children}
+      <FgUserProvider user={fgUser}>{children}</FgUserProvider>
     </>
   );
 }

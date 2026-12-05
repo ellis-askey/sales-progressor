@@ -1,0 +1,343 @@
+/* nav.css — material + layout system for the navigation prototype.
+   Scoped under .nvx so nothing here leaks into the rest of the page or app.
+   Motion lives in JS (motion/react); this file owns the glass material, the
+   spacing/typography, and the four-state geometry. Light + dark are peers:
+   light is a crisp white floating panel; dark is the refined neutral charcoal
+   (matching the showroom's .fg-surface direction), never the old navy slate. */
+
+.nvx {
+  /* geometry */
+  --nvx-rail: 60px;            /* icon-only rail width */
+  --nvx-expanded: 268px;      /* expanded sidebar width */
+  --nvx-ctx: 236px;           /* contextual panel width */
+  --nvx-radius: 20px;         /* outer surface radius */
+  --nvx-item-radius: 10px;    /* nav item radius */
+  --nvx-item-h: 34px;         /* nav item height */
+  --nvx-icon: 18px;           /* icon box */
+  --nvx-gap: 10px;            /* gap between surfaces */
+
+  /* light material */
+  --nvx-surface: rgba(255, 255, 255, 0.82);
+  --nvx-surface-solid: #ffffff;
+  --nvx-border: rgba(17, 20, 24, 0.08);
+  --nvx-border-soft: rgba(17, 20, 24, 0.055);
+  --nvx-shadow:
+    0 1px 1px rgba(17, 20, 24, 0.04),
+    0 8px 20px rgba(17, 20, 24, 0.06),
+    0 24px 48px rgba(17, 20, 24, 0.05);
+  --nvx-text: #1a1d21;
+  --nvx-text-2: #5b6168;
+  --nvx-text-3: #8c929a;
+  --nvx-active-bg: rgba(17, 20, 24, 0.055);
+  --nvx-active-text: #111418;
+  --nvx-hover-bg: rgba(17, 20, 24, 0.035);
+  --nvx-divider: rgba(17, 20, 24, 0.07);
+  --nvx-logo-bg: #17171a;
+  --nvx-logo-fg: #ffffff;
+  --nvx-accent: var(--fg-accent, #ff6b4a);
+  --nvx-tip-bg: #1a1d21;
+  --nvx-tip-fg: #f4f6f8;
+  --nvx-field-bg: rgba(17, 20, 24, 0.04);
+}
+
+/* dark: neutral charcoal, light hairlines, soft lifted shadow.
+   data-theme is set on the .nvx root itself (preview-scoped), so target it
+   directly as well as via an ancestor. */
+.nvx[data-theme="dark"],
+[data-theme="dark"] .nvx {
+  --nvx-surface: rgba(32, 32, 34, 0.9);
+  --nvx-surface-solid: #202022;
+  --nvx-border: rgba(255, 255, 255, 0.09);
+  --nvx-border-soft: rgba(255, 255, 255, 0.06);
+  --nvx-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.5),
+    0 14px 34px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --nvx-text: #ecedef;
+  --nvx-text-2: #a6a9ad;
+  --nvx-text-3: #74777c;
+  --nvx-active-bg: rgba(255, 255, 255, 0.085);
+  --nvx-active-text: #ffffff;
+  --nvx-hover-bg: rgba(255, 255, 255, 0.05);
+  --nvx-divider: rgba(255, 255, 255, 0.08);
+  --nvx-logo-bg: #ffffff;
+  --nvx-logo-fg: #17171a;
+  --nvx-tip-bg: #f4f6f8;
+  --nvx-tip-fg: #1a1d21;
+  --nvx-field-bg: rgba(255, 255, 255, 0.06);
+}
+
+/* ── floating surface ─────────────────────────────────────────────────────── */
+.nvx-surface {
+  position: relative;
+  background: var(--nvx-surface);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
+  border: 1px solid var(--nvx-border);
+  border-radius: var(--nvx-radius);
+  box-shadow: var(--nvx-shadow);
+  color: var(--nvx-text);
+  display: flex;
+  flex-direction: column;
+  /* visible so rail tooltips can escape to the right; the border-radius still
+     rounds the background, and inner content is padded off the corners. */
+  overflow: visible;
+}
+
+/* ── nav item ─────────────────────────────────────────────────────────────── */
+.nvx-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: var(--nvx-item-h);
+  padding: 0 9px;
+  border-radius: var(--nvx-item-radius);
+  color: var(--nvx-text-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  background: transparent;
+  border: 0;
+  width: 100%;
+  text-align: left;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+.nvx-item:hover { background: var(--nvx-hover-bg); color: var(--nvx-text); }
+.nvx-item[data-active="true"] { color: var(--nvx-active-text); font-weight: 600; }
+.nvx-item .nvx-ico {
+  width: var(--nvx-icon);
+  height: var(--nvx-icon);
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: currentColor;
+  position: relative;
+  z-index: 1;
+}
+.nvx-item .nvx-label { position: relative; z-index: 1; flex: 1; overflow: hidden; }
+
+/* rail (icon-only) item: square tap target, centred icon */
+.nvx-item.nvx-rail-item {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  justify-content: center;
+  margin: 0 auto;
+}
+
+/* the gliding active pill sits behind the item content (motion layoutId) */
+.nvx-active-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--nvx-item-radius);
+  background: var(--nvx-active-bg);
+  z-index: 0;
+}
+
+/* ── badges + dots ────────────────────────────────────────────────────────── */
+.nvx-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--nvx-accent);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+}
+.nvx-dot {
+  width: 7px; height: 7px; border-radius: 999px; background: var(--nvx-accent);
+  box-shadow: 0 0 0 2px var(--nvx-surface-solid);
+}
+
+/* ── section label ────────────────────────────────────────────────────────── */
+.nvx-grouplabel {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--nvx-text-3);
+  padding: 0 10px;
+  text-transform: none;
+}
+
+/* ── search field ─────────────────────────────────────────────────────────── */
+.nvx-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--nvx-item-radius);
+  background: var(--nvx-field-bg);
+  color: var(--nvx-text-3);
+  font-size: 13px;
+}
+.nvx-field input {
+  flex: 1; min-width: 0; background: transparent; border: 0; outline: 0;
+  color: var(--nvx-text); font-size: 13px; font-family: inherit;
+}
+.nvx-field input::placeholder { color: var(--nvx-text-3); }
+.nvx-kbd {
+  display: inline-flex; gap: 2px; align-items: center;
+  font-size: 11px; color: var(--nvx-text-3);
+}
+.nvx-kbd span {
+  min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px;
+  background: var(--nvx-active-bg); display: grid; place-items: center; line-height: 1;
+}
+
+/* ── logo / workspace chip ────────────────────────────────────────────────── */
+.nvx-logo {
+  width: 26px; height: 26px; border-radius: 7px; flex: none;
+  background: var(--nvx-logo-bg); color: var(--nvx-logo-fg);
+  display: grid; place-items: center;
+}
+
+/* ── divider ──────────────────────────────────────────────────────────────── */
+.nvx-divider { height: 1px; background: var(--nvx-divider); margin: 7px 2px; }
+
+/* ── icon button (top toggle, +, chevrons) ───────────────────────────────── */
+.nvx-iconbtn {
+  width: 28px; height: 28px; border-radius: 8px; border: 0; background: transparent;
+  color: var(--nvx-text-3); display: grid; place-items: center; cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.nvx-iconbtn:hover { background: var(--nvx-hover-bg); color: var(--nvx-text); }
+
+/* ── tooltip ──────────────────────────────────────────────────────────────── */
+.nvx-tip {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  background: var(--nvx-tip-bg);
+  color: var(--nvx-tip-fg);
+  font-size: 12px;
+  font-weight: 550;
+  padding: 5px 9px;
+  border-radius: 8px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 60;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  transition: opacity 120ms ease, transform 120ms ease;
+  transition-delay: 0ms;
+}
+.nvx-rail-item:hover .nvx-tip,
+.nvx-rail-item:focus-visible .nvx-tip {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+  transition-delay: 220ms; /* a beat before it appears, instant to hide */
+}
+
+/* ── credits meter ────────────────────────────────────────────────────────── */
+.nvx-meter { height: 4px; border-radius: 999px; background: var(--nvx-active-bg); overflow: hidden; }
+.nvx-meter > i { display: block; height: 100%; background: var(--nvx-accent); border-radius: 999px; }
+
+/* ── profile card ─────────────────────────────────────────────────────────── */
+.nvx-profile {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  padding: 7px 8px; border-radius: 12px; border: 1px solid var(--nvx-border-soft);
+  background: transparent; cursor: pointer; text-align: left;
+  transition: background-color 140ms ease;
+}
+.nvx-profile:hover { background: var(--nvx-hover-bg); }
+.nvx-avatar {
+  width: 28px; height: 28px; border-radius: 999px; flex: none; object-fit: cover;
+  background: var(--nvx-active-bg);
+}
+
+/* ── menu (profile / workspace popover) ───────────────────────────────────── */
+.nvx-menu {
+  position: absolute;
+  background: var(--nvx-surface-solid);
+  border: 1px solid var(--nvx-border);
+  border-radius: 14px;
+  box-shadow: var(--nvx-shadow);
+  padding: 6px;
+  min-width: 212px;
+  z-index: 70;
+  color: var(--nvx-text);
+}
+.nvx-menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  height: 34px; padding: 0 9px; border-radius: 9px; border: 0; background: transparent;
+  color: var(--nvx-text-2); font-size: 13px; font-weight: 500; cursor: pointer; text-align: left;
+}
+.nvx-menu-item:hover { background: var(--nvx-hover-bg); color: var(--nvx-text); }
+
+/* ── preview frame (the app workspace around the nav) ─────────────────────── */
+.nvx-preview {
+  position: relative;
+  border-radius: 24px;
+  border: 1px solid var(--nvx-border);
+  overflow: hidden;
+  background:
+    radial-gradient(120% 120% at 0% 0%, rgba(255,255,255,0.5), transparent 40%),
+    var(--nvx-canvas, #eef0f3);
+  min-height: 560px;
+  display: flex;
+  gap: var(--nvx-gap);
+  padding: var(--nvx-gap);
+}
+.nvx[data-theme="dark"] .nvx-preview,
+[data-theme="dark"] .nvx-preview { --nvx-canvas: #111113; }
+
+.nvx-preview.nvx-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  border-radius: 0;
+  min-height: 100vh;
+}
+
+/* workspace content panel */
+.nvx-workspace {
+  flex: 1;
+  min-width: 0;
+  border-radius: 16px;
+  background: var(--nvx-surface-solid);
+  border: 1px solid var(--nvx-border-soft);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* prototype control bar (outside the preview) */
+.nvx-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.nvx-ctl {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 32px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--nvx-border); background: var(--nvx-surface-solid);
+  color: var(--nvx-text-2); font-size: 12.5px; font-weight: 600; cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+.nvx-ctl:hover { color: var(--nvx-text); }
+.nvx-ctl[data-on="true"] { color: #fff; background: var(--nvx-accent); border-color: transparent; }
+.nvx-ctl-group { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--nvx-field-bg); }
+.nvx-ctl-seg {
+  height: 28px; padding: 0 12px; border-radius: 999px; border: 0; background: transparent;
+  color: var(--nvx-text-2); font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.nvx-ctl-seg[data-on="true"] { background: var(--nvx-surface-solid); color: var(--nvx-text); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+
+/* reduced graphical effects: drop the heavy blur/translucency */
+.nvx[data-plain="true"] .nvx-surface,
+.nvx[data-plain="true"] .nvx-menu { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--nvx-surface-solid); }
+
+@media (prefers-reduced-motion: reduce) {
+  .nvx * { scroll-behavior: auto; }
+}
