@@ -7,4 +7,5 @@ module.exports = {
   "no-admin-audit-mutation": require("./eslint-rules/no-admin-audit-mutation"),
   "no-command-import-outside": require("./eslint-rules/no-command-import-outside"),
   "no-naive-name-split": require("./eslint-rules/no-naive-name-split"),
+  "no-adhoc-tenant-ownership-guard": require("./eslint-rules/no-adhoc-tenant-ownership-guard"),
 };

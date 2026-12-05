@@ -1,5 +1,12 @@
 # Modal & Drawer System — Sales Progressor
 
+> **Quick index** (65 KB doc — jump, don't read whole). Grep `^## ` for anchors.
+> TL;DR (read first) · Locked constraints · 1 Shared Primitives · 2 Header
+> Treatments · 3 Footer/CTA Standards · 4 Spacing/Density Tokens · 5 Backdrop ·
+> 6 Animation · 7 Theme Integration · 8 Per-Component Application · 9 Edit Sale
+> Details Drawer (full spec) · 10 Migration Order · Appendix A (CSS additions) ·
+> B (createPortal) · C (deferred decisions).
+
 **Status:** Approved, locked. Body below is the 2026-05-08 design proposal verbatim — moved from `docs/active/drawers-modals/design-proposal.md` to `docs/reference/MODAL_DRAWER_SYSTEM.md` on 2026-06-07 to match its authority (1,224 lines of locked decisions, not a work-in-progress).
 
 **Audit source:** [`docs/DRAWERS_MODALS_AUDIT.md`](../DRAWERS_MODALS_AUDIT.md)

@@ -139,6 +139,64 @@ Observed: chain arc commit `28ac8e8` was hijacked by a parallel session writing 
 
 ---
 
+## Repository file-structure map
+
+Relocated from `CLAUDE.md` (2026-12-05) to keep the always-loaded root lean. This
+is an orientation map, not a rule — the filesystem is authoritative (use `Glob`);
+the binding boundaries it reflects are stated operatively in CLAUDE.md Laws 8/9
+and "Surfaces".
+
+```
+/app                     Next.js App Router routes and API handlers
+  /agent/*               Agent app (director, negotiator; internal staff by visibility mode)
+  /dashboard             Redirects to /agent/hub (internal staff run in /agent/*; AppShell is legacy)
+  /portal/[token]        Buyer/seller portal
+  /boardwalk             Boardwalk suite: Forms (/forms) + To Do (/todo); own login, own tokens
+  /f/[publicId]          Public published forms (no auth; respondent-facing)
+  /command               Command Centre (superadmin only)
+    /(protected)         Auth-gated command centre routes
+  /api                   API route handlers
+    /command             Command Centre API endpoints (superadmin only)
+    /forms               Boardwalk Forms API (own session; public/* endpoints rate-limited)
+    /todo                Boardwalk To Do API (same session; tenant+membership scoped in lib/todo/service.ts)
+    /cron                Scheduled jobs (Vercel cron)
+    /webhooks            External webhooks (Vercel deploy, etc.)
+/components
+  /command               Command Centre components — do not import outside /command
+  /layout
+    AgentShell.tsx       Layout for agent app
+    AppShell.tsx         Layout for internal dashboard (legacy)
+    (Command Centre has no shell file — assembled inline in app/command/(protected)/layout.tsx using CommandSidebar)
+  /milestones            Milestone engine UI (agent app)
+  /transaction           Transaction-related agent UI
+  /portal                Buyer/seller portal UI
+  /boardwalk             Boardwalk Forms UI — own .bw-* visual system; do not import components/ui here or these elsewhere
+  /ui                    Canonical primitives (see docs/reference/COMPONENT_LIBRARY_CATALOG.md)
+/lib                     Server-side utilities, services, helpers
+  /forms                 Boardwalk Forms server core (tenant-scoped service, logic engine, validation, own auth)
+  /todo                  Boardwalk To Do server core (tenant+membership-scoped service, recurrence engine, NL parser)
+  /command               Command-Centre-specific server code
+    /content             Content drafting, voice, image generation
+    /insights            Daily brief, weekly review, signal detectors
+  /services              Cross-cutting business logic
+  /security              Auth helpers, ownership validation
+/prisma
+  /schema.prisma         Single source of truth for data model
+  /migrations            Prisma migrations — apply to staging first
+/docs                    Specs, scope documents, audit reports
+  BUILD_PLAN.md          The discipline-migration roadmap (Phase 0 - Phase 6)
+  POLISH_TBD.md          Deferred polish backlog with tracked decisions
+  LAWS_REFERENCE.md      Per-Law rationale, history + real enforcement status
+  /reference             Always-live guides (design tokens, voice, motion, modal/drawer, component catalog, agent-app internals, AGENT_SECURITY)
+  /active                Open plans + ongoing ops
+  /done                  Shipped work, grouped by feature/arc
+  /meta                  Housekeeping (CLAUDE changelog, migration map) + retired prompts
+  /admin                 Command Centre specifications (ADMIN_01-10)
+.env                     Local secrets — NEVER commit
+```
+
+---
+
 ## What this doc is NOT
 
 - It's not a list of rules — those live in [CLAUDE.md](../CLAUDE.md).

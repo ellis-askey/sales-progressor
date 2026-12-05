@@ -1,5 +1,11 @@
 # Component Library — Catalog
 
+> **Quick index** (46 KB — jump, don't read whole). Grep `^## ` for anchors.
+> What this catalog is · The numbers · 1 Canonical primitives (`components/ui/`) ·
+> 2 To extract (primitives needed) · 3 Domain-specific · 4 Outlier
+> (grandfathered) · 5 Gallery contract · 6 Naming conventions · 7 Migration order ·
+> 8 What gets enforced · 9 Decisions locked at Phase 0 · 10 Footnotes.
+
 > **Scope:** the closed catalogue governs the **current production** system. Per the
 > founder-approved Law 14 amendment (2026-11-02), `components/liquid/**` and
 > `app/dev/**` are the **forward Liquid Glass** system and are catalogued in

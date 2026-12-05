@@ -644,3 +644,31 @@ spikes the Supabase pooler, which already briefly hit its 200-client ceiling on
 2026-11-10), and/or shard mailboxes across runs, and/or move to Graph delta
 queries so each mailbox sync does far less work. Early signal to watch in Sentry:
 `max client connections` errors + outlook-sync cron timeouts.
+
+---
+
+## commandDb tenant-isolation enforcement gap (recorded 2026-12-05, AI-instruction audit)
+
+`commandDb` (`lib/command/prisma.ts`) is a raw full-access `PrismaClient` with NO
+database-level isolation and NO self-enforcement — its safety depends ENTIRELY on
+every caller being superadmin-gated at the app layer. Verified 2026-12-05: the
+boundary currently HOLDS (no `app/agent/**` surface imports it directly, and the
+shared-module paths checked — `lib/services/signals/detectors/content-performance.ts`,
+`lib/outreach`, `lib/prospects` — are not imported by agency surfaces). The ~312
+`no-command-import-outside` hits are superadmin-gated TSP-internal reuse, not
+agency leaks.
+
+**Gap:** a FUTURE import of `@/lib/command/prisma` (or `business-db`) into an
+agency-reachable path would silently bypass tenant isolation, and the existing
+`no-command-import-outside` rule is only `warn` and directory-based (misses
+transitive reach). A precise mechanical guard is hard: legitimate vs dangerous
+callers differ by runtime auth gate / transitive import path, which a
+path-based lint rule cannot see.
+
+**Future work (separate exercise, not now):** either (a) a narrow lint rule
+failing on `@/lib/command/prisma` imports under agency-reachable roots
+(`app/agent/**`, `app/api/agent/**`, non-superadmin `app/actions/*`) — direct
+imports only, with a documented transitive caveat; or (b) a transitive
+import-graph check from agency entry points; and/or (c) make `commandDb`
+fail-closed by construction (wrap it behind a superadmin-session assertion rather
+than exporting a raw client). See docs/LAWS_REFERENCE.md Law 7/8.

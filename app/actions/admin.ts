@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/session";
 import { hasSuperAdminPowers } from "@/lib/agent-session";
 import { prisma } from "@/lib/prisma";
+import { getAccessScope } from "@/lib/security/access-scope";
 import type { ClientType } from "@prisma/client";
 
 // Admin config is founder-facing internal setup. Allow the admin role (its home
@@ -33,8 +34,17 @@ export async function saveAgentFeeSettingsAction(input: {
   const session = await requireSession();
   assertAdminAccess(session);
 
+  // Internal, cross-agency admin setup. Internal staff have agencyId = null, so
+  // the old `agencyId: session.user.agencyId` guard matched null and could never
+  // find the agency users it manages (Law 7). admin ("all") / superadmin
+  // ("platform") reach every agency; anything narrower fails closed.
+  const scope = getAccessScope(session);
+  if (scope.kind !== "all" && scope.kind !== "platform") {
+    throw new Error("Admin only");
+  }
+
   const user = await prisma.user.findFirst({
-    where: { id: input.userId, agencyId: session.user.agencyId },
+    where: { id: input.userId },
     select: { id: true },
   });
   if (!user) throw new Error("User not found");

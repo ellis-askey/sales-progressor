@@ -1,4 +1,8 @@
 # Design Review — Sales Progressor
+
+> **Quick index** (63 KB — jump, don't read whole). Grep `^## ` for anchors.
+> Part 1 Audit · Part 2 Design Principles · Part 3 The System · Part 4 The Hero
+> Moments · Part 5 Rollout Plan · Part 6 The Details That Sell It.
 **Reviewer role:** Senior Product Designer, Apple Human Interface Team (on loan)  
 **Date:** April 2026  
 **Status:** Pre-implementation assessment. Do not ship Phase 1a without sign-off.

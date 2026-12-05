@@ -7,6 +7,15 @@
 #   1. tsc --noEmit        - the Law 2 typecheck
 #   2. jest (full suite)   - includes the Law 7 access-scope coverage test
 #                            and the tenant-isolation suites
+#   3. custom safeguard lint - fails ONLY on this repo's local-rules/* ERRORS
+#                            (no-admin-audit-mutation, no-naive-name-split,
+#                            no-adhoc-tenant-ownership-guard). It runs the full
+#                            ESLint config so inline disable directives resolve,
+#                            then fails only on local-rule errors. It does NOT
+#                            fail on the ~388 pre-existing next/core-web-vitals
+#                            errors (a separate, tracked remediation) nor on
+#                            warn-level local rules (no-command-import-outside;
+#                            the grandfathered ownership guards).
 #
 # Playwright e2e and visual regression need a running app + database and are
 # NOT wired here yet - tracked as the next CI increment in the audit's fix plan.
@@ -41,3 +50,8 @@ jobs:
 
       - name: Tests
         run: npx jest --ci --silent
+
+      - name: Custom safeguard lint rules
+        run: |
+          npx eslint "app/**/*.{ts,tsx}" "lib/**/*.{ts,tsx}" "components/**/*.{ts,tsx}" -f json > eslint-report.json || true
+          node -e "const fs=require('fs');const d=JSON.parse(fs.readFileSync('eslint-report.json','utf8'));const e=d.flatMap(f=>f.messages.filter(m=>m.severity===2&&String(m.ruleId||'').startsWith('local-rules/')).map(m=>({file:f.filePath,line:m.line,rule:m.ruleId})));if(e.length){console.error('Custom safeguard rule violations ('+e.length+'):');for(const x of e){console.error('  '+x.rule+'  '+x.file+':'+x.line);}process.exit(1);}console.log('Custom safeguard lint rules clean ('+d.length+' files scanned).');"
