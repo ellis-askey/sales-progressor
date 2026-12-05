@@ -16,10 +16,16 @@ function revalidateTx(id: string) {
 }
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
-import { createContact, deleteContact } from "@/lib/services/contacts";
+import {
+  createContact,
+  deleteContact,
+  createContactForScope,
+  updateContactForScope,
+  reissuePortalTokenForScope,
+} from "@/lib/services/contacts";
 import { prisma } from "@/lib/prisma";
 import { logActivity } from "@/lib/services/activity";
-import { findContactConflict, type ContactConflict } from "@/lib/contacts/dedupe";
+import { type ContactConflict } from "@/lib/contacts/dedupe";
 import type { ContactRole } from "@prisma/client";
 
 // A duplicate phone/email on the same transaction is an EXPECTED failure, so
@@ -49,40 +55,19 @@ export async function createContactAction(input: {
   const session = await requireSession();
   const scope = getAccessScope(session);
 
-  // Dedupe: refuse to insert if another contact on this transaction
-  // already has the same phone (canonical digits) or email (lowercased).
-  const others = await prisma.contact.findMany({
-    where: {
-      propertyTransactionId: input.propertyTransactionId,
-      transaction: scopeOwnershipWhere(scope, input.propertyTransactionId),
-    },
-    select: { name: true, phone: true, email: true },
-  });
-  const conflict = findContactConflict(input, others);
-  if (conflict) return { ok: false, duplicate: conflict };
+  // Dedupe + purchaser round-stamping now live in the shared service (so the MCP
+  // contact tool runs the identical logic under the restricted role). The action keeps
+  // the activity log (with its god-mode branch) + revalidate.
+  const result = await createContactForScope(input, scope);
+  if (!result.ok) return result;
 
-  // Pass 3 B1: stamp purchaser contacts to the active round at insert.
-  // Vendor / solicitor / broker stay NULL (file-level). Mirrors the
-  // pattern used by createTransactionAction when the buyer is seeded
-  // alongside the file, and by relistTransactionImpl STEP 7 for the new
-  // buyer on a relist.
-  let buyerRoundId: string | null = null;
-  if (input.roleType === "purchaser") {
-    const tx = await prisma.propertyTransaction.findFirst({
-      where: scopeOwnershipWhere(scope, input.propertyTransactionId),
-      select: { activeBuyerRoundId: true },
-    });
-    buyerRoundId = tx?.activeBuyerRoundId ?? null;
-  }
-
-  const contact = await createContact({ ...input, buyerRoundId }, scope);
   await logActivity(
     input.propertyTransactionId,
     `${input.name} added as ${input.roleType.replace(/_/g, " ")}.`,
     session.user.id
   );
   revalidateTx(input.propertyTransactionId);
-  return { ok: true, contact };
+  return { ok: true, contact: result.contact };
 }
 
 export async function updateContactAction(input: {
@@ -98,46 +83,12 @@ export async function updateContactAction(input: {
 }): Promise<{ ok: true } | { ok: false; duplicate: ContactConflict }> {
   const session = await requireSession();
   const scope = getAccessScope(session);
-  const txWhere = scopeOwnershipWhere(scope, input.transactionId);
-  const existing = await prisma.contact.findFirst({
-    where: { id: input.id, transaction: txWhere },
-    select: { id: true },
-  });
-  if (!existing) throw new Error("Contact not found");
+  const result = await updateContactForScope(input, scope);
+  if (!result.ok) return result;
 
-  // Dedupe: refuse if another contact (excluding self) already has the
-  // same phone or email.
-  const others = await prisma.contact.findMany({
-    where: {
-      propertyTransactionId: input.transactionId,
-      transaction: txWhere,
-      id: { not: input.id },
-    },
-    select: { name: true, phone: true, email: true },
-  });
-  const conflict = findContactConflict({ name: input.name, phone: input.phone, email: input.email }, others);
-  if (conflict) return { ok: false, duplicate: conflict };
-
-  // Helper/portal edits (Note B). A principal is always portal-eligible; a
-  // helper's access follows the tickbox. Only touched when provided.
-  const roleData =
-    input.isPrincipal === undefined
-      ? {}
-      : {
-          isPrincipal: input.isPrincipal,
-          portalEligible: input.isPrincipal ? true : (input.portalEligible ?? false),
-        };
-  const bizData =
-    input.isBusiness === undefined
-      ? {}
-      : { isBusiness: input.isBusiness, companyName: input.isBusiness ? (input.companyName?.trim() || null) : null };
-  await prisma.contact.update({
-    where: { id: input.id },
-    data: { name: input.name.trim(), phone: input.phone?.trim() || null, email: input.email?.trim() || null, ...roleData, ...bizData },
-  });
   await logActivity(
     input.transactionId,
-    `${input.name.trim()}'s contact details updated.`,
+    `${result.name}'s contact details updated.`,
     session.user.id
   );
   revalidateTx(input.transactionId);
@@ -190,22 +141,12 @@ export async function reissuePortalTokenAction(
 ): Promise<{ portalToken: string }> {
   const session = await requireSession();
   const scope = getAccessScope(session);
-  const txWhere = scopeOwnershipWhere(scope, transactionId);
-  const contact = await prisma.contact.findFirst({
-    where: { id: contactId, transaction: txWhere },
-    select: { id: true, name: true },
-  });
-  if (!contact) throw new Error("Contact not found");
-  const token = randomUUID();
-  await prisma.contact.update({
-    where: { id: contactId },
-    data: { portalToken: token },
-  });
+  const { portalToken, name } = await reissuePortalTokenForScope(contactId, transactionId, scope);
   await logActivity(
     transactionId,
-    `Portal access link reset for ${contact.name}.`,
+    `Portal access link reset for ${name}.`,
     session.user.id,
   );
   revalidateTx(transactionId);
-  return { portalToken: token };
+  return { portalToken };
 }

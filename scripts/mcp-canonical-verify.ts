@@ -620,11 +620,16 @@ async function main(): Promise<void> {
     let omUpdRejected = "";
     try { await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`UPDATE "OutboundMessage" SET content='tamper' WHERE "chaseTaskId"=${a1Chase.task}`); } catch (err) { omUpdRejected = (err as Error).message; }
     check("point-2: OutboundMessage is INSERT-only (UPDATE refused)", /permission denied|denied for/i.test(omUpdRejected));
-    // Contact UPDATE is column-limited to emailsPausedAt (+ updatedAt) — a write to `name` is refused.
-    let contactNameRejected = "";
-    try { await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`UPDATE "Contact" SET name='tamper' WHERE id=${a1Contact}`); } catch (err) { contactNameRejected = (err as Error).message; }
-    const contactNameKept = (await admin.query(`SELECT name FROM "Contact" WHERE id=$1`, [a1Contact])).rows[0].name as string;
-    check("point-2: Contact UPDATE is column-limited (write to `name` refused, name unchanged)", /permission denied|denied for/i.test(contactNameRejected) && contactNameKept !== "tamper");
+    // Contact UPDATE is column-SCOPED. Phase 3 Batch 3A broadened the grant to the identity + portal
+    // fields (name/phone/email/isPrincipal/portalEligible/isBusiness/companyName/portalToken) for
+    // manage_contact edit/reissue, so `name` is now writable — but roleType stays UN-granted, so MCP
+    // can never reclassify a contact's side. (The in-scope manage_contact edit of name/email is proven
+    // end-to-end in the Batch 3A section below; here we prove the column scope still holds.)
+    const contactRoleBefore = (await admin.query(`SELECT "roleType" r FROM "Contact" WHERE id=$1`, [a1Contact])).rows[0].r as string;
+    let contactRoleRejected = "";
+    try { await mcp.withScope(scopeAgencyA, (tx) => tx.$executeRaw`UPDATE "Contact" SET "roleType"='purchaser'::"ContactRole" WHERE id=${a1Contact}`); } catch (err) { contactRoleRejected = (err as Error).message; }
+    const contactRoleAfter = (await admin.query(`SELECT "roleType" r FROM "Contact" WHERE id=$1`, [a1Contact])).rows[0].r as string;
+    check("point-2: Contact UPDATE stays column-scoped (roleType ungranted => refused, side unchanged)", /permission denied|denied for/i.test(contactRoleRejected) && contactRoleAfter === contactRoleBefore);
 
     // ── manage_task: reopen + assign (eligibility validated) ──
     const mt = (await admin.query(`SELECT id FROM "ManualTask" WHERE "transactionId"=$1 AND "isInternalSelfAssigned"=true LIMIT 1`, [FIC.saleA1])).rows[0]?.id as string | undefined;
@@ -1159,6 +1164,87 @@ async function main(): Promise<void> {
     } finally {
       await adminPrisma.$disconnect();
     }
+
+    // ───────────────────────────────────────────────────────────────────────
+    // Phase 3 Batch 3A — manage_contact (create = class D; edit + reissue = class C)
+    // Full lifecycle runs in the harness because the execute bodies are plain Prisma
+    // services (no `server-only` imports), unlike checkpoint/milestone.
+    // ───────────────────────────────────────────────────────────────────────
+    say("\n=== Phase 3 Batch 3A: manage_contact (create D / edit C / reissue C) ===");
+    const { registerCanonicalContactTools } = await import("@/lib/mcp/repo/canonical-contact");
+    const contactHandlers = new Map<string, Handler>();
+    registerCanonicalContactTools(
+      { registerTool: (n: string, _c: unknown, h: Handler) => contactHandlers.set(n, h) } as never,
+      scopeAgencyA, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" }, mcp, "https://staging.example",
+    );
+    const manageContact = contactHandlers.get("manage_contact")!;
+    const previewContact = contactHandlers.get("preview_contact_change")!;
+    const payloadOf = (r: { content: Array<{ type: string; text: string }> }): Record<string, unknown> => {
+      try { return JSON.parse(r.content[r.content.length - 1].text) as Record<string, unknown>; } catch { return {}; }
+    };
+
+    // create (D): in-scope PERMITTED — a vendor contact lands + an internal note, no send.
+    const createRes = await manageContact({ action: "create", transactionId: FIC.saleA1, role: "vendor", name: "FIC P3 Vendor", phone: "07700900333", email: "fic-p3-vendor@example.com", idempotencyKey: "p3-contact-1" });
+    const createdId = String(payloadOf(createRes).contactId ?? "");
+    const createdRow = (await admin.query(`SELECT "roleType", "portalToken", "portalEligible" FROM "Contact" WHERE id=$1`, [createdId])).rows[0] as { roleType: string; portalToken: string | null; portalEligible: boolean } | undefined;
+    check("manage_contact create: in-scope PERMITTED — contact row created with a portal token (not sent)", !!createdRow && createdRow.roleType === "vendor" && !!createdRow.portalToken && /NOT sent/i.test(txt(createRes)));
+    const createdNote = (await admin.query(`SELECT count(*)::int n FROM "OutboundMessage" WHERE "transactionId"=$1 AND content='FIC P3 Vendor added as vendor.' AND type='internal_note'`, [FIC.saleA1])).rows[0].n as number;
+    check("manage_contact create: writes an internal activity note (no external send)", createdNote === 1);
+
+    // create (D): idempotent — same key does not create a second row.
+    const createDup = await manageContact({ action: "create", transactionId: FIC.saleA1, role: "vendor", name: "FIC P3 Vendor", phone: "07700900333", email: "fic-p3-vendor@example.com", idempotencyKey: "p3-contact-1" });
+    const vendorCount = (await admin.query(`SELECT count(*)::int n FROM "Contact" WHERE "propertyTransactionId"=$1 AND email='fic-p3-vendor@example.com'`, [FIC.saleA1])).rows[0].n as number;
+    check("manage_contact create: idempotent — same key does not double-create", vendorCount === 1 && /already added/i.test(txt(createDup)));
+
+    // create (D): DEDUPE — a second contact with the same email is REFUSED and the existing one is NOT replaced.
+    const createDedupe = await manageContact({ action: "create", transactionId: FIC.saleA1, role: "purchaser", name: "Someone Else", email: "fic-p3-vendor@example.com", idempotencyKey: "p3-contact-dedupe" });
+    const dedupeRows = (await admin.query(`SELECT count(*)::int n FROM "Contact" WHERE "propertyTransactionId"=$1 AND email='fic-p3-vendor@example.com'`, [FIC.saleA1])).rows[0].n as number;
+    check("manage_contact create: a duplicate email is REFUSED and never replaces the existing principal", dedupeRows === 1 && /already has that email/i.test(txt(createDedupe)));
+
+    // create (D): cross-tenant (B1) REFUSED — no row on B1.
+    const createB1 = await manageContact({ action: "create", transactionId: FIC.saleB1, role: "vendor", name: "x", email: "fic-p3-x@example.com", idempotencyKey: "p3-contact-b1" });
+    const b1Contacts = (await admin.query(`SELECT count(*)::int n FROM "Contact" WHERE "propertyTransactionId"=$1 AND email='fic-p3-x@example.com'`, [FIC.saleB1])).rows[0].n as number;
+    check("manage_contact create: cross-tenant (B1) REFUSED — nothing created", b1Contacts === 0 && /No sale found/i.test(txt(createB1)));
+
+    // edit (C): preview mints an approval; an unapproved ref is REFUSED; approved execute changes the email.
+    const editPrev = await previewContact({ action: "edit", contactId: createdId, email: "fic-p3-vendor-new@example.com" });
+    const editRef = refOf(editPrev);
+    check("preview_contact_change edit: mints a bound approval + discloses the comms redirect", !!editRef && /redirect/i.test(txt(editPrev)));
+    const editUnapproved = await manageContact({ action: "edit", contactId: createdId, email: "fic-p3-vendor-new@example.com", approvalRef: editRef! });
+    const emailAfterUnapproved = (await admin.query(`SELECT email FROM "Contact" WHERE id=$1`, [createdId])).rows[0].email as string;
+    check("manage_contact edit: an UNAPPROVED approval is REFUSED — email unchanged", emailAfterUnapproved === "fic-p3-vendor@example.com" && /Not done/i.test(txt(editUnapproved)));
+    await approve(editRef!);
+    const editDone = await manageContact({ action: "edit", contactId: createdId, email: "fic-p3-vendor-new@example.com", approvalRef: editRef! });
+    const emailAfter = (await admin.query(`SELECT email FROM "Contact" WHERE id=$1`, [createdId])).rows[0].email as string;
+    check("manage_contact edit: APPROVED execute updates the email + states the comms redirect", emailAfter === "fic-p3-vendor-new@example.com" && /new address/i.test(txt(editDone)));
+
+    // reissue (C): preview → approve → execute rotates the portal token (old link invalidated).
+    const tokenBefore = createdRow?.portalToken ?? "";
+    const reissuePrev = await previewContact({ action: "reissue_portal_link", contactId: createdId });
+    const reissueRef = refOf(reissuePrev);
+    await approve(reissueRef!);
+    const reissueDone = await manageContact({ action: "reissue_portal_link", contactId: createdId, approvalRef: reissueRef! });
+    const tokenAfter = (await admin.query(`SELECT "portalToken" FROM "Contact" WHERE id=$1`, [createdId])).rows[0].portalToken as string;
+    check("manage_contact reissue_portal_link: APPROVED execute rotates the portal token (old link dead)", !!tokenAfter && tokenAfter !== tokenBefore && /no longer works/i.test(txt(reissueDone)));
+
+    // RLS: the broadened Contact UPDATE grant is COLUMN-SCOPED — roleType stays un-granted, so MCP
+    // can never reclassify a contact's side even though it can edit its details.
+    let roleTypeRefused = false;
+    try { await mcp.withScopeAndActor(scopeAgencyA, FIC.userADirector, (tx) => tx.$executeRaw`UPDATE "Contact" SET "roleType"='purchaser'::"ContactRole" WHERE id=${createdId}`); }
+    catch { roleTypeRefused = true; }
+    const roleStill = (await admin.query(`SELECT "roleType" FROM "Contact" WHERE id=$1`, [createdId])).rows[0].roleType as string;
+    check("RLS: Contact.roleType UPDATE REFUSED on the restricted role (column not granted); side unchanged", roleTypeRefused && roleStill === "vendor");
+
+    // RLS: no-context Contact INSERT refused (fail-closed).
+    let contactNoCtx = false;
+    try { await mcp.withoutScope((tx) => tx.$executeRaw`INSERT INTO "Contact"(id,"propertyTransactionId",name,"roleType","portalToken","portalEligible","isPrincipal","isBusiness","updatedAt") VALUES ('fic-p3-nc',${FIC.saleA1},'nc','vendor'::"ContactRole",'tok-nc',true,true,false,now())`); }
+    catch { contactNoCtx = true; }
+    check("RLS: no-context Contact INSERT REFUSED (fail-closed)", contactNoCtx);
+
+    // Batch-3A cleanup.
+    await admin.query(`DELETE FROM "OutboundMessage" WHERE "transactionId"=$1 AND (content LIKE 'FIC P3 Vendor%' OR content LIKE 'Portal access link reset for FIC P3%')`, [FIC.saleA1]).catch(() => {});
+    await admin.query(`DELETE FROM "Contact" WHERE id=$1`, [createdId]).catch(() => {});
+    await admin.query(`DELETE FROM "McpApproval" WHERE action IN ('contact_edit','contact_reissue_link')`).catch(() => {});
 
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {

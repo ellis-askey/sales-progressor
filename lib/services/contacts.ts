@@ -5,8 +5,15 @@
 
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
-import type { ContactRole } from "@prisma/client";
+import type { ContactRole, Prisma, PrismaClient } from "@prisma/client";
 import { scopeOwnershipWhere, TSP_ONLY_TX_WHERE, type AccessScope } from "@/lib/security/access-scope";
+import { findContactConflict, type ContactConflict } from "@/lib/contacts/dedupe";
+
+// Injectable client contract (Phase 2 I-1B / Phase 3): every DB access defaults to the app
+// singleton, so the UI server actions call these with no `db` and write byte-identically; the
+// MCP bridge passes the restricted `tsp_mcp` transaction so the SAME canonical logic runs under
+// RLS. No parallel implementation.
+type Db = Prisma.TransactionClient | PrismaClient;
 
 export type CreateContactInput = {
   propertyTransactionId: string;
@@ -37,8 +44,8 @@ export type CreateContactInput = {
  * Add a contact to a transaction.
  * scope enforces ownership: assignedUserId for SP, agencyId for agents, bare id for admin.
  */
-export async function createContact(input: CreateContactInput, scope: AccessScope) {
-  const transaction = await prisma.propertyTransaction.findFirst({
+export async function createContact(input: CreateContactInput, scope: AccessScope, db: Db = prisma) {
+  const transaction = await db.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, input.propertyTransactionId),
     select: { id: true },
   });
@@ -48,7 +55,7 @@ export async function createContact(input: CreateContactInput, scope: AccessScop
   }
 
   const isPrincipal = input.isPrincipal ?? true;
-  return prisma.contact.create({
+  return db.contact.create({
     data: {
       propertyTransactionId: input.propertyTransactionId,
       name: input.name,
@@ -67,7 +74,7 @@ export async function createContact(input: CreateContactInput, scope: AccessScop
 }
 
 /** Delete a contact (scope-verified via transaction join) */
-export async function deleteContact(contactId: string, scope: AccessScope) {
+export async function deleteContact(contactId: string, scope: AccessScope, db: Db = prisma) {
   const where =
     scope.kind === "all"      ? { id: contactId, transaction: TSP_ONLY_TX_WHERE } :
     scope.kind === "platform" ? { id: contactId } :
@@ -75,11 +82,141 @@ export async function deleteContact(contactId: string, scope: AccessScope) {
     scope.kind === "business" ? { id: contactId, transaction: { progressionBusinessId: scope.businessId } } :
     scope.kind === "demo"     ? { id: contactId, transaction: { id: { in: scope.transactionIds }, isDemo: true } } :
                                 { id: contactId, transaction: { agencyId: scope.agencyIds[0] } };
-  const contact = await prisma.contact.findFirst({ where, select: { id: true } });
+  const contact = await db.contact.findFirst({ where, select: { id: true } });
 
   if (!contact) {
     throw new Error("Contact not found or access denied");
   }
 
-  return prisma.contact.delete({ where: { id: contactId } });
+  return db.contact.delete({ where: { id: contactId } });
+}
+
+// ---------------------------------------------------------------------------
+// Scope+db-injectable services (Phase 3 Batch 3A) — extracted verbatim from the
+// server actions in app/actions/contacts.ts so BOTH the UI action (session -> scope)
+// and the MCP contact tool (actor -> scope, restricted tx) run ONE implementation.
+// The services do the scoped read + dedupe + write and RETURN; the CALLER owns the
+// side effects that differ by entry point: the UI action keeps logActivity (with its
+// god-mode branch) + revalidatePath; the MCP tool writes an inline audit note under the
+// restricted tx + records the durable integration audit (the manage_chase precedent).
+// No logActivity / revalidate here, so neither path's behaviour changes.
+// ---------------------------------------------------------------------------
+
+export type CreateContactActionInput = {
+  propertyTransactionId: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  roleType: ContactRole;
+  isPrincipal?: boolean;
+  portalEligible?: boolean;
+  isBusiness?: boolean;
+  companyName?: string | null;
+};
+
+/**
+ * Create a contact with the same dedupe + purchaser round-stamping the UI action applies.
+ * Returns the duplicate conflict (never throws it) so callers surface it intact.
+ */
+export async function createContactForScope(
+  input: CreateContactActionInput,
+  scope: AccessScope,
+  db: Db = prisma,
+): Promise<{ ok: true; contact: Awaited<ReturnType<typeof createContact>> } | { ok: false; duplicate: ContactConflict }> {
+  // Dedupe: refuse if another contact on this transaction already has the same
+  // canonical phone or lowercased email. Scoped so an out-of-scope tx reveals nothing.
+  const others = await db.contact.findMany({
+    where: {
+      propertyTransactionId: input.propertyTransactionId,
+      transaction: scopeOwnershipWhere(scope, input.propertyTransactionId),
+    },
+    select: { name: true, phone: true, email: true },
+  });
+  const conflict = findContactConflict(input, others);
+  if (conflict) return { ok: false, duplicate: conflict };
+
+  // Purchaser rows are stamped to the active round at insert; vendor / solicitor /
+  // broker stay NULL (file-level), exactly as createContactAction does.
+  let buyerRoundId: string | null = null;
+  if (input.roleType === "purchaser") {
+    const tx = await db.propertyTransaction.findFirst({
+      where: scopeOwnershipWhere(scope, input.propertyTransactionId),
+      select: { activeBuyerRoundId: true },
+    });
+    buyerRoundId = tx?.activeBuyerRoundId ?? null;
+  }
+
+  const contact = await createContact({ ...input, buyerRoundId }, scope, db);
+  return { ok: true, contact };
+}
+
+export type UpdateContactActionInput = {
+  id: string;
+  transactionId: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  isPrincipal?: boolean;
+  portalEligible?: boolean;
+  isBusiness?: boolean;
+  companyName?: string | null;
+};
+
+/**
+ * Edit a contact's details with the same existence + dedupe guard the UI action applies.
+ * Returns the new name on success so the caller can log it. Never rotates the portal token.
+ */
+export async function updateContactForScope(
+  input: UpdateContactActionInput,
+  scope: AccessScope,
+  db: Db = prisma,
+): Promise<{ ok: true; name: string } | { ok: false; duplicate: ContactConflict }> {
+  const txWhere = scopeOwnershipWhere(scope, input.transactionId);
+  const existing = await db.contact.findFirst({
+    where: { id: input.id, transaction: txWhere },
+    select: { id: true },
+  });
+  if (!existing) throw new Error("Contact not found");
+
+  const others = await db.contact.findMany({
+    where: { propertyTransactionId: input.transactionId, transaction: txWhere, id: { not: input.id } },
+    select: { name: true, phone: true, email: true },
+  });
+  const conflict = findContactConflict({ name: input.name, phone: input.phone, email: input.email }, others);
+  if (conflict) return { ok: false, duplicate: conflict };
+
+  const roleData =
+    input.isPrincipal === undefined
+      ? {}
+      : { isPrincipal: input.isPrincipal, portalEligible: input.isPrincipal ? true : (input.portalEligible ?? false) };
+  const bizData =
+    input.isBusiness === undefined
+      ? {}
+      : { isBusiness: input.isBusiness, companyName: input.isBusiness ? (input.companyName?.trim() || null) : null };
+  const name = input.name.trim();
+  await db.contact.update({
+    where: { id: input.id },
+    data: { name, phone: input.phone?.trim() || null, email: input.email?.trim() || null, ...roleData, ...bizData },
+  });
+  return { ok: true, name };
+}
+
+/**
+ * Rotate a contact's portal link: mints a fresh token so the previous link stops working
+ * immediately. Returns the new token + the contact name. Scope-verified via the transaction.
+ */
+export async function reissuePortalTokenForScope(
+  contactId: string,
+  transactionId: string,
+  scope: AccessScope,
+  db: Db = prisma,
+): Promise<{ portalToken: string; name: string }> {
+  const contact = await db.contact.findFirst({
+    where: { id: contactId, transaction: scopeOwnershipWhere(scope, transactionId) },
+    select: { id: true, name: true },
+  });
+  if (!contact) throw new Error("Contact not found");
+  const token = randomUUID();
+  await db.contact.update({ where: { id: contactId }, data: { portalToken: token } });
+  return { portalToken: token, name: contact.name };
 }
