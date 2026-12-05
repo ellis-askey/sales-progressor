@@ -13,6 +13,7 @@ import { SectionDisclosure } from "@/components/ui/SectionDisclosure";
 import { FilterRail, FilterDropdowns, type FilterRailGroup } from "@/components/ui/FilterRail";
 import { IconChip } from "@/components/ui/IconChip";
 import { ActivityRow } from "@/components/ui/ActivityRow";
+import { PropertyAddress } from "@/components/ui/PropertyAddress";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import { DISPLAY_STAGES, type DisplayStageKey } from "@/lib/milestones/display-stages";
 
@@ -27,13 +28,6 @@ function relativeDate(iso: string) {
   if (days === 1) return "Yesterday";
   if (days < 7) return `${days}d ago`;
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-}
-
-// Split "15 Bushy Avenue, Broxbourne, EN10 6QE" into the street line and the
-// town + postcode line so the header reads like the rest of the app.
-function splitAddress(addr: string): { line1: string; line2: string } {
-  const [first, ...rest] = addr.split(",");
-  return { line1: first.trim(), line2: rest.join(",").trim() };
 }
 
 function formatPrice(pence: number): string {
@@ -147,7 +141,6 @@ function UpdateLine({ u, first }: { u: UpdateRow; first: boolean }) {
 }
 
 function TxCard({ tx }: { tx: TxGroup }) {
-  const { line1, line2 } = splitAddress(tx.transactionAddress);
   const status = STATUS_META[tx.status];
   const snap = tx.snapshot;
   // The exchange forecast is only meaningful before exchange. Once a file has
@@ -174,16 +167,7 @@ function TxCard({ tx }: { tx: TxGroup }) {
           style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 0, textDecoration: "none" }}
         >
           <PropertyThumb photoUrl={tx.photoUrl} size={48} />
-          <span style={{ minWidth: 0 }}>
-            <span style={{ display: "block", fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {line1}
-            </span>
-            {line2 && (
-              <span style={{ display: "block", fontSize: 12, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {line2}
-              </span>
-            )}
-          </span>
+          <PropertyAddress address={tx.transactionAddress} />
         </Link>
         {/* File snapshot: status + progress, stage · exchange, next step.
             Hidden on the narrowest screens so the address keeps its room. */}

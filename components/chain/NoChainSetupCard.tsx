@@ -88,7 +88,7 @@ export function NoChainSetupCard({
             <span
               data-sensitive="true"
               className="ncs-addr-text"
-              style={{ fontSize: 13.5, fontWeight: 500, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}
+              style={{ fontSize: 14, fontWeight: 500, lineHeight: 1.35, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}
             >
               {line1}
             </span>
@@ -101,7 +101,7 @@ export function NoChainSetupCard({
             )}
           </div>
           {line2 && (
-            <div data-sensitive="true" className="ncs-addr-text" style={{ fontSize: 12, color: "var(--agent-text-secondary)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <div data-sensitive="true" className="ncs-addr-text" style={{ fontSize: 11, color: "var(--agent-text-secondary)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {line2}
             </div>
           )}

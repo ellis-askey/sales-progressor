@@ -22,12 +22,12 @@ import { PanelHeader } from "@/components/ui/PanelHeader";
 import { StepDots } from "@/components/ui/StepDots";
 import { previewChaseEmailAction } from "@/app/actions/chase-timeline";
 import { previewSrcDoc } from "@/lib/email/preview-srcdoc";
+import { splitPropertyAddress } from "@/lib/utils";
 import type { Cockpit, CockpitNeedKind, CockpitChaseRow } from "@/lib/services/automated-emails-cockpit";
 
-function splitAddress(a: string): { line: string; location: string } {
-  const i = a.indexOf(",");
-  return i < 0 ? { line: a, location: "" } : { line: a.slice(0, i).trim(), location: a.slice(i + 1).trim() };
-}
+// Canonical split (last two comma parts = town/postcode), so the area stays with
+// the street line — matching the Reminders baseline.
+const splitAddress = splitPropertyAddress;
 
 function fileHref(txId: string) { return `/agent/transactions/${txId}`; }
 
@@ -51,10 +51,10 @@ function PhotoIdentity({ txId, address, photoUrl }: { txId: string; address: str
       <PropertyThumb photoUrl={photoUrl} size={40} />
       <div style={{ minWidth: 0 }}>
         <span style={{ display: "inline-flex", alignItems: "center", maxWidth: "100%" }}>
-          <span className="rem-addr" style={{ fontSize: 13.5, fontWeight: 500, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{line}</span>
+          <span className="rem-addr" style={{ fontSize: 14, fontWeight: 500, lineHeight: 1.35, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{line}</span>
           <LinkArrow />
         </span>
-        {location && <p style={{ margin: "1px 0 0", fontSize: 12, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>}
+        {location && <p style={{ margin: "1px 0 0", fontSize: 11, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>}
       </div>
     </Link>
   );
@@ -71,10 +71,10 @@ function PersonIdentity({ txId, address, avatarName, avatarRole, avatarImage }: 
       <ContactAvatar contact={{ name: avatarName || "?", roleType: avatarRole || undefined }} image={avatarImage} size={40} />
       <div style={{ minWidth: 0 }}>
         <span style={{ display: "inline-flex", alignItems: "center", maxWidth: "100%" }}>
-          <span className="rem-addr" style={{ fontSize: 13.5, fontWeight: 500, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{line}</span>
+          <span className="rem-addr" style={{ fontSize: 14, fontWeight: 500, lineHeight: 1.35, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{line}</span>
           <LinkArrow />
         </span>
-        {location && <p style={{ margin: "1px 0 0", fontSize: 12, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>}
+        {location && <p style={{ margin: "1px 0 0", fontSize: 11, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>}
       </div>
     </Link>
   );
@@ -145,8 +145,8 @@ function ChaseRow({ r }: { r: CockpitChaseRow }) {
         <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0, flex: "1 1 auto" }}>
           <PropertyThumb photoUrl={r.photoUrl} size={40} />
           <div style={{ minWidth: 0 }}>
-            <span className="rem-addr" style={{ display: "block", fontSize: 13.5, fontWeight: 500, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{line}</span>
-            {location && <p style={{ margin: "1px 0 0", fontSize: 12, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>}
+            <span className="rem-addr" style={{ display: "block", fontSize: 14, fontWeight: 500, lineHeight: 1.35, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{line}</span>
+            {location && <p style={{ margin: "1px 0 0", fontSize: 11, color: "var(--agent-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{location}</p>}
           </div>
         </div>
 

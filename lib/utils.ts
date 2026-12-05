@@ -140,6 +140,20 @@ export function getFirstName(fullName: string): string {
 }
 
 /**
+ * Canonical UK-address split for the two-line property identity used across the
+ * app (the Reminders baseline). The last two comma parts are the town +
+ * postcode; everything before them is the street line, so an area stays with
+ * the street ("44 Leonard Road, Redfield" / "Bristol, BS5 9NR"). One/two-part
+ * addresses degrade gracefully. Replaces ~15 bespoke splitAddress copies.
+ */
+export function splitPropertyAddress(address: string): { line: string; location: string } {
+  const parts = (address ?? "").split(",").map((p) => p.trim()).filter(Boolean);
+  if (parts.length <= 1) return { line: (address ?? "").trim(), location: "" };
+  if (parts.length === 2) return { line: parts[0]!, location: parts[1]! };
+  return { line: parts.slice(0, -2).join(", "), location: parts.slice(-2).join(", ") };
+}
+
+/**
  * Returns the name to address a contact by in a greeting.
  *   "Mrs Mary Parsons" → "Mary"
  *   "Mary Parsons"     → "Mary"

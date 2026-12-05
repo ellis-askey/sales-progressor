@@ -10,6 +10,7 @@ import { CaretDown } from "@phosphor-icons/react";
 import { ExchangeChecklist } from "@/components/chain/ExchangeChecklist";
 import { Pill } from "@/components/ui/Pill";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
+import { PropertyAddress } from "@/components/ui/PropertyAddress";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import type { ExchangePushSummary } from "@/lib/services/exchange-push";
 
@@ -44,8 +45,6 @@ export function ExchangePushList({ files }: { files: ExchangePushSummary[] }) {
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {files.map((f) => {
           const isOpen = open.has(f.transactionId);
-          const line1 = f.address.split(",")[0];
-          const rest = f.address.split(",").slice(1).join(",").trim();
           return (
             <div
               key={f.transactionId}
@@ -62,10 +61,7 @@ export function ExchangePushList({ files }: { files: ExchangePushSummary[] }) {
               >
                 <PropertyThumb photoUrl={f.push.rows.find((r) => r.isUs)?.photoUrl ?? null} size={40} />
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 14, fontWeight: 500, color: "var(--agent-text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{line1}</span>
-                  <span style={{ display: "block", fontSize: 12, color: "var(--agent-text-secondary)", marginTop: 1 }}>
-                    {rest}
-                  </span>
+                  <PropertyAddress address={f.address} />
                 </span>
                 {f.allReady && (
                   <Pill tone="success" outline>Ready to book</Pill>

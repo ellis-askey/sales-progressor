@@ -10,6 +10,7 @@ import { Fragment } from "react";
 import { CaretUp, CaretDown, UsersThree, Warning, CheckCircle, LinkSimpleHorizontal, XCircle } from "@phosphor-icons/react";
 import { GlassCard } from "@/components/glass/GlassCard";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
+import { PropertyAddress } from "@/components/ui/PropertyAddress";
 import { CountChip } from "@/components/ui/CountChip";
 import { MetaStatItem, MetaStatDivider } from "@/components/ui/MetaStatRow";
 import { ChainMiniMap } from "@/components/chain/ChainMiniMap";
@@ -132,20 +133,8 @@ export function ChainCard({
               stacked column and push the address down off the top. */}
           <div className="chain-head-content" style={{ flex: 1, minWidth: 0, display: "flex", gap: 12, alignItems: "flex-start" }}>
             <div className="chain-head-addr" style={{ minWidth: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-                <span
-                  data-sensitive="true"
-                  className="chain-addr-text"
-                  style={{ fontSize: 14, fontWeight: 500, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}
-                >
-                  {addrLine1}
-                </span>
-              </div>
-              {addrLine2 && (
-                <div data-sensitive="true" className="chain-addr-text" style={{ fontSize: 12, color: "var(--agent-text-secondary)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {addrLine2}
-                </div>
-              )}
+              <PropertyAddress line={addrLine1} location={addrLine2} sensitive />
+
               {(agreed || agencyName) && (
                 <div className="chain-addr-text" style={{ fontSize: 10.5, color: "var(--agent-text-muted)", marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {[agreed, agencyName].filter(Boolean).join("  ·  ")}
