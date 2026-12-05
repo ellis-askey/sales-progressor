@@ -16,12 +16,14 @@ import type { RenderCtx } from "@/app/dev/sheets/_registry/types";
 import { EnquiryEmailPreview } from "@/components/enquiries/EnquiryEmailPreview";
 import { AutomationStopModal } from "@/components/transaction/AutomationStopModal";
 import { EmailDetailDrawer } from "@/components/automated-emails/EmailDetailDrawer";
+import { ExchangeDayControl } from "@/components/transaction/ExchangeDayControl";
 import {
   EMAIL_ROW_QUEUE,
   EMAIL_ROW_MESSAGE,
   EMAIL_PREVIEW_SEED,
   EMAIL_MESSAGE_PREVIEW_SEED,
 } from "@/app/dev/sheets/_registry/drawers";
+import { DEMO_TX_ID, DATE_TODAY } from "@/app/dev/sheets/_registry/fixtures";
 
 export type ProposedEntry = {
   /** The real intended GlassDrawer implementation, same fixture as current. */
@@ -83,6 +85,27 @@ export const PROPOSED: Record<string, ProposedEntry> = {
         onClose={ctx.onClose}
         glass
       />
+    ),
+  },
+
+  "modal-exchange-day-control": {
+    version: 1,
+    differences: [
+      "Both confirms (start / end exchange day) move from canonical Modal to GlassDrawer modal",
+      "Coral SheetBand header → frosted GlassDrawer header; 'Exchange' kicker dropped (no kicker slot), title + subtitle preserved",
+      "Modal width → GlassDrawer modal default (start was size md, end was size sm); body + footer buttons unchanged",
+      "Trigger (button / active chip / locked / closed-day) is unchanged — click 'Start exchange day' or 'Not today' to open",
+    ],
+    render: ({ stateId }) => (
+      <div style={{ display: "flex", justifyContent: "center", paddingTop: 120 }}>
+        <ExchangeDayControl
+          transactionId={DEMO_TX_ID}
+          active={stateId === "active"}
+          completionDate={DATE_TODAY}
+          authority={stateId === "active" ? { seller: "given", buyer: "waiting" } : null}
+          glass
+        />
+      </div>
     ),
   },
 };
