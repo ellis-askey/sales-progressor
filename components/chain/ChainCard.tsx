@@ -136,13 +136,13 @@ export function ChainCard({
                 <span
                   data-sensitive="true"
                   className="chain-addr-text"
-                  style={{ fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}
+                  style={{ fontSize: 14, fontWeight: 500, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}
                 >
                   {addrLine1}
                 </span>
               </div>
               {addrLine2 && (
-                <div data-sensitive="true" className="chain-addr-text" style={{ fontSize: 11.5, color: "var(--agent-text-muted)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <div data-sensitive="true" className="chain-addr-text" style={{ fontSize: 12, color: "var(--agent-text-secondary)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {addrLine2}
                 </div>
               )}

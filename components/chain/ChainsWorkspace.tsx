@@ -120,7 +120,7 @@ function FilterPopover({
 
 function FilterGroupLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--agent-text-muted)", padding: "4px 10px 6px" }}>
+    <div style={{ fontSize: 10, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--agent-text-muted)", padding: "4px 10px 6px" }}>
       {children}
     </div>
   );

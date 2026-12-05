@@ -62,8 +62,8 @@ export function ExchangePushList({ files }: { files: ExchangePushSummary[] }) {
               >
                 <PropertyThumb photoUrl={f.push.rows.find((r) => r.isUs)?.photoUrl ?? null} size={40} />
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 14, fontWeight: 680, color: "var(--agent-text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{line1}</span>
-                  <span style={{ display: "block", fontSize: 12, color: "var(--agent-text-muted)", marginTop: 1 }}>
+                  <span style={{ display: "block", fontSize: 14, fontWeight: 500, color: "var(--agent-text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{line1}</span>
+                  <span style={{ display: "block", fontSize: 12, color: "var(--agent-text-secondary)", marginTop: 1 }}>
                     {rest}
                   </span>
                 </span>

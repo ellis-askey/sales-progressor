@@ -416,10 +416,10 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
       .ciq-bar:hover { background: var(--agent-hover-shade, rgba(45,24,16,0.025)); }
       .ciq-bar:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px rgba(var(--agent-coral-rgb), 0.5); }
       .ciq-bar.ciq-open { border-radius: 0; }
-      .ciq-barlabel { font-size: 11.5px; font-weight: 700; color: var(--agent-text-secondary); white-space: nowrap; }
-      .ciq-ready { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--agent-success); white-space: nowrap; }
+      .ciq-barlabel { font-size: 11.5px; font-weight: 600; color: var(--agent-text-secondary); white-space: nowrap; }
+      .ciq-ready { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--agent-success); white-space: nowrap; }
       .ciq-rdot { width: 6px; height: 6px; border-radius: 99px; background: var(--agent-success); }
-      .ciq-hint { font-size: 11px; font-weight: 650; color: var(--agent-text-muted); white-space: nowrap; }
+      .ciq-hint { font-size: 11px; font-weight: 600; color: var(--agent-text-muted); white-space: nowrap; }
       .ciq-chev { flex: 0 0 auto; color: var(--agent-text-muted); display: grid; place-items: center; }
       .ciq-chev svg { transition: transform 200ms ease; display: block; }
       .ciq-chev.open svg { transform: rotate(180deg); }
@@ -470,9 +470,9 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
         box-shadow: 0 2px 7px rgba(var(--agent-coral-rgb), 0.32);
         animation: ciq-pop 200ms ease;
       }
-      .ciq-lbl { font-size: 10px; font-weight: 650; color: var(--agent-text-muted); line-height: 1.25; text-align: center; max-width: 76px; }
-      .ciq-step.done .ciq-lbl { color: var(--agent-coral-darker); font-weight: 700; }
-      .ciq-step.fin .ciq-lbl { font-weight: 750; color: var(--agent-text-secondary); }
+      .ciq-lbl { font-size: 10px; font-weight: 600; color: var(--agent-text-muted); line-height: 1.25; text-align: center; max-width: 76px; }
+      .ciq-step.done .ciq-lbl { color: var(--agent-coral-darker); font-weight: 600; }
+      .ciq-step.fin .ciq-lbl { font-weight: 600; color: var(--agent-text-secondary); }
       .ciq-step.fin .ciq-node { border-style: double; border-width: 3px; }
       .ciq-step.fin.done .ciq-node { border-style: solid; border-width: 1.5px; }
       @keyframes ciq-pop { 0% { transform: scale(0.9); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
@@ -510,7 +510,7 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
         return (
         <section key={group.chainId} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap", padding: "0 2px" }}>
-            <h3 className="ciq-chainname" style={{ margin: 0, fontSize: 12, fontWeight: 700, color: "var(--agent-text-primary)" }}>
+            <h3 className="ciq-chainname" style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--agent-text-primary)" }}>
               {group.chainName ?? "Chain"}{salesLabel ? ":" : ""}
             </h3>
             {salesLabel && (
@@ -548,7 +548,7 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
 
               {/* Property + who */}
               <div style={{ flex: "1 1 220px", minWidth: 0 }}>
-                <p style={{ margin: 0, fontSize: 14, fontWeight: 650, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <p style={{ margin: 0, fontSize: 14, fontWeight: 500, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {row.address}
                 </p>
                 <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--agent-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -563,7 +563,7 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
                   <div style={{ flex: 1 }}>
                     <ProgressBar percent={pct} height={6} />
                   </div>
-                  <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--agent-text-secondary)", minWidth: 30, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--agent-text-secondary)", minWidth: 30, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
                     {pct}%
                   </span>
                 </div>
