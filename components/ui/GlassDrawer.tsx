@@ -88,6 +88,7 @@ export function GlassDrawer({
   onMinimise,
   footer,
   flush = false,
+  width,
   dismissOnBackdrop = true,
   showClose = true,
   inline = false,
@@ -109,6 +110,9 @@ export function GlassDrawer({
   /** Remove the body's default padding (for bodies that manage their own, e.g.
    *  full-bleed section lists). */
   flush?: boolean;
+  /** Override the side-drawer / modal panel width in px (default side=380,
+   *  modal=380). For wide-content drawers (e.g. a script workspace). */
+  width?: number;
   /** When false, clicking the backdrop does not dismiss (forms with data). */
   dismissOnBackdrop?: boolean;
   /** When false, hides the X (Escape still closes). */
@@ -193,6 +197,7 @@ export function GlassDrawer({
         tabIndex={-1}
         className={`gdw-panel gdw-panel--${mode}`}
         data-closing={closing}
+        style={width ? { width, maxWidth: "calc(100% - 32px)" } : undefined}
         role="dialog"
         aria-modal="true"
         aria-label={typeof title === "string" ? title : undefined}
