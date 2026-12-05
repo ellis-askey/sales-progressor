@@ -10,6 +10,7 @@ Automated enforcement of a subset of the 21 Laws (see [CLAUDE.md](../../CLAUDE.m
 | Em-dash in strings | [Law 21](../../CLAUDE.md#law-21--voice-gate-on-user-facing-strings) | Scan staged `.ts`/`.tsx` for `—` inside double-quoted strings. Comments excluded. |
 | SCRIPTS_REGISTRY entry | [Law 15](../../CLAUDE.md#law-15--scripts-must-justify) | If a new file was added under `scripts/` (excluding `_archive/`), require an entry in `docs/SCRIPTS_REGISTRY.md`. |
 | Input focus-ring glow | [HOVER_STATES](../reference/HOVER_STATES.md) | HARD BLOCK. Flags a `:focus` / `:focus-within` / `:focus-visible` rule on an input-like selector that paints a `0 0 0 Npx` box-shadow glow. Inputs focus with a border, not a halo. Boardwalk + `/dev` excluded. |
+| Font-weight 600 ceiling | design-system weight rule | Scans staged ADDITIONS in `.css`/`.tsx`/`.ts` for `font-weight:` / `fontWeight:` at 650-900 (the global Tailwind cap only reaches utility classes, so hand-written weights slip through). Added-lines-only, so the large legacy body doesn't block edits. Prefer the canonical primitives (StatNumber / PanelHeader / CountBadge) or ≤600; escape a genuine exception with a `weight-ok` comment on the line. Boardwalk + `/dev` excluded. Warn-only; blocks under `PHASE5_ENFORCE`. |
 
 ## Install
 

@@ -2,12 +2,13 @@
 #
 # Sales Progressor pre-commit hook — Phase 5 MVP.
 #
-# Runs five checks against the staged files:
+# Runs six checks against the staged files:
 #   1. tsc --noEmit (Law 2: verify before claiming done)
 #   2. em-dash sweep in user-facing strings (Law 21: voice gate)
 #   3. new scripts/ file must have a SCRIPTS_REGISTRY.md entry (Law 15)
 #   4. naive name-split guard — HARD BLOCK (see Check 4)
 #   5. input focus-ring glow guard — HARD BLOCK (see Check 5)
+#   6. font-weight 600-ceiling guard on staged additions (see Check 6)
 #
 # Checks 1-3 ship in WARN-ONLY mode until 2026-07-15 (2 weeks after
 # install). During warn-only, their failures print but the commit
@@ -143,6 +144,41 @@ if [ -n "$ring_files" ]; then
     printf "%sBLOCKED%s [focus-ring] input focus glow ring found. Inputs use a border-only focus (see .agent-input); replace with box-shadow: none:\n" "$RED" "$RESET" >&2
     printf "%s\n" "$ring_hits" >&2
     HARDFAIL=1
+  fi
+fi
+
+# ── Check 6: font-weight 600-ceiling guard (added lines only) ──────────
+# Nothing ships above the 600 weight ceiling (the design-system rule the
+# reminders/hub/all-files passes established). The global cap in globals.css
+# only reaches Tailwind utility classes (font-bold etc.); a hand-written
+# `font-weight:` (CSS) or `fontWeight:` (inline JSX) at 650-900 slips through
+# — which is how the hub stage-card numbers sat at 800 unnoticed.
+#
+# Scans staged ADDITIONS only. The tree still carries a large body of legacy
+# heavy weights (hundreds of files), so a full-content scan would block
+# unrelated edits; added-lines-only catches NEW drift and lines you're
+# actively touching, without demanding an upfront sweep. Prefer the canonical
+# primitives (StatNumber / PanelHeader / CountBadge / the role classes) or a
+# weight <= 600. Genuine exception: put a `weight-ok` comment on the line.
+# Boardwalk (own brand) + /dev mocks are out of scope. Warn-only like checks
+# 1-3; flips to BLOCK under PHASE5_ENFORCE=1.
+weight_files=$(git diff --cached --name-only --diff-filter=ACMR \
+  | grep -E '\.(css|tsx|ts)$' \
+  | grep -vE '^(app/boardwalk/|app/dev/|scripts/_archive/)' || true)
+if [ -n "$weight_files" ]; then
+  weight_hits=$(printf "%s\n" "$weight_files" | while read -r f; do
+    [ -f "$f" ] || continue
+    # Added lines (not the +++ header) carrying a heavy weight, minus escapes.
+    git diff --cached -U0 -- "$f" \
+      | grep -E '^\+[^+]' \
+      | grep -iE 'font-?weight:[[:space:]]*(650|700|750|800|900)' \
+      | grep -vi 'weight-ok' \
+      | while IFS= read -r hit; do printf "%s: %s\n" "$f" "$(printf '%s' "$hit" | sed 's/^+[[:space:]]*//')"; done
+  done)
+  if [ -n "$weight_hits" ]; then
+    printf "%s\n" "$weight_hits" | while IFS= read -r line; do
+      report_failure "type-weight-cap" "$line"
+    done
   fi
 fi
 
