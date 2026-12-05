@@ -1,6 +1,7 @@
 // lib/chain/invite.ts
 // Chain invite email sending, decline, and bounce handling.
 
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { extractFirstName } from "@/lib/contacts/displayName";
@@ -39,21 +40,31 @@ export type SendChainInviteInput = {
   sentByName: string;
 };
 
-// Generates a fresh invite token, updates the link, and sends the email.
-export async function sendChainInvite(input: SendChainInviteInput): Promise<void> {
-  const { link, sentByUserId } = input;
-  if (!link.stubAgentEmail) throw new Error("No email on stub — cannot send invite");
+type Db = Prisma.TransactionClient | PrismaClient;
 
-  const token = crypto.randomBytes(32).toString("hex");
-  const isResend = link.inviteResendCount > 0;
+// A fresh invite token (32 random bytes, hex). Shared so the UI send path and the MCP
+// bridge mint the credential identically.
+export function freshChainInviteToken(): string {
+  return crypto.randomBytes(32).toString("hex");
+}
+
+// Record the invite as SENT on the ChainLink — the STATE CHANGE (the claim credential is
+// minted and the link moves to SENT). Extracted so it can run INSIDE the MCP
+// approval-consume transaction (the invite bookkeeping must persist even when external
+// delivery is intercepted on staging — it is not an email dispatch). db-injectable; the UI
+// path passes the app singleton. See docs/active/chain-invite-conversion.
+export async function markChainLinkInvited(
+  db: Db,
+  linkId: string,
+  token: string,
+  sentByUserId: string,
+): Promise<void> {
   // Long window so a busy agent doesn't lose the invite just because they were
   // away for a week. Was 7 days (14 on resend), which quietly binned invites.
-  // See docs/active/chain-invite-conversion — Phase 2.
   const EXPIRY_DAYS = 60;
   const inviteTokenExpiresAt = new Date(Date.now() + EXPIRY_DAYS * 24 * 60 * 60 * 1000);
-
-  await prisma.chainLink.update({
-    where: { id: link.id },
+  await db.chainLink.update({
+    where: { id: linkId },
     data: {
       inviteToken: token,
       inviteTokenExpiresAt,
@@ -63,6 +74,17 @@ export async function sendChainInvite(input: SendChainInviteInput): Promise<void
       inviteResendCount: { increment: 1 },
     },
   });
+}
+
+// Generates a fresh invite token, updates the link, and sends the email.
+export async function sendChainInvite(input: SendChainInviteInput): Promise<void> {
+  const { link, sentByUserId } = input;
+  if (!link.stubAgentEmail) throw new Error("No email on stub — cannot send invite");
+
+  const token = freshChainInviteToken();
+  const isResend = link.inviteResendCount > 0;
+
+  await markChainLinkInvited(prisma, link.id, token, sentByUserId);
 
   await sendInviteEmail({ link, token, sentByName: input.sentByName });
 
@@ -116,14 +138,21 @@ export async function resolveChainInviteSender(
   return { from, replyTo, displayFirstName: firstOf(fallback.name), displayAgency: fallback.agencyName };
 }
 
-// Looks up any extra context needed and sends the HTML + plain-text invite email.
-async function sendInviteEmail(input: {
-  link: LinkForInvite;
-  token: string;
-  sentByName: string;
-}): Promise<void> {
-  const { link, token, sentByName } = input;
-  if (!link.stubAgentEmail) return;
+export interface RenderedChainInvite {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  from: string;
+  replyTo: string;
+  originatorAgency: string;
+}
+
+// Resolve + render the chain-invite email WITHOUT sending it — the SINGLE render both the UI
+// send path (sendInviteEmail below) and the MCP bridge use, so the branded email can never
+// drift. Returns null when the stub has no email. Pure read; no DB write, no send.
+export async function renderChainInviteEmail(link: LinkForInvite, token: string, sentByName: string): Promise<RenderedChainInvite | null> {
+  if (!link.stubAgentEmail) return null;
 
   const base = process.env.NEXTAUTH_URL ?? "https://portal.thesalesprogressor.co.uk";
   const claimUrl = `${base}/claim?token=${token}`;
@@ -137,14 +166,10 @@ async function sendInviteEmail(input: {
       })
     : null;
 
-  // Fallback identity, used only if there's no originating file to brand from.
   const fallbackName = originator?.name ?? sentByName;
   const fallbackAgency = originator?.firmName ?? sentByName;
 
   const originatorLink = link.chain.links.find((l) => l.transactionId !== null);
-  // Render-time postcode normalisation — write-time normalisation catches
-  // anything new; this catches historical rows persisted before the fix
-  // so existing chains still render with canonical UK postcode form.
   const originatorAddress = normaliseAddressString(
     originatorLink?.transaction?.propertyAddress ?? "a property",
   );
@@ -161,8 +186,6 @@ async function sendInviteEmail(input: {
   const totalLinks = link.chain.links.length;
   const claimedCount = link.chain.links.filter((l) => l.transactionId !== null).length;
 
-  // Redesigned lifecycle template ("See the whole chain"). TSP header, agency
-  // sender; the old agency logo band is dropped in favour of the illustrated hero.
   const { subject, html, text } = buildChainOverview({
     saleAddress: stubAddress,
     originatingAddress: originatorAddress,
@@ -172,14 +195,57 @@ async function sendInviteEmail(input: {
     declineUrl,
   });
 
+  return { to: link.stubAgentEmail, subject, html, text, from: sender.from, replyTo: sender.replyTo, originatorAgency: sender.displayAgency };
+}
+
+// Load the LinkForInvite shape for a chain link (for render/dispatch). Returns null when the
+// link is missing. Shared so the MCP bridge renders the invite from the same data the UI does.
+export async function loadChainLinkForInvite(linkId: string): Promise<LinkForInvite | null> {
+  const link = await prisma.chainLink.findUnique({
+    where: { id: linkId },
+    select: {
+      id: true,
+      stubAgentEmail: true,
+      stubAgentName: true,
+      stubPropertyAddress: true,
+      stubAgencyName: true,
+      inviteStatus: true,
+      inviteResendCount: true,
+      chain: {
+        select: {
+          createdByUserId: true,
+          links: { select: { position: true, transactionId: true, transaction: { select: { propertyAddress: true } }, stubPropertyAddress: true } },
+        },
+      },
+    },
+  });
+  return link;
+}
+
+// Render + DISPATCH the invite email (no DB bookkeeping — markChainLinkInvited does that). The
+// SINGLE dispatch path both the UI send (sendInviteEmail) and the MCP bridge use; on the MCP path
+// it runs POST-COMMIT and only when delivery is live (held on staging).
+export async function dispatchChainInviteEmail(link: LinkForInvite, token: string, sentByName: string): Promise<void> {
+  const rendered = await renderChainInviteEmail(link, token, sentByName);
+  if (!rendered) return;
   // External agent (unclaimed stub): no recipient user id, so userId stays null
   // and we key the log off the email address only. Send from the originator
   // agency's authenticated address (Reply-To matching), SP fallback when none.
-  await sendAgentEmail({ to: link.stubAgentEmail, subject, html, text, from: sender.from, replyTo: sender.replyTo, kind: "chain_invite", meta: { originatorAgency: sender.displayAgency } });
+  await sendAgentEmail({ to: rendered.to, subject: rendered.subject, html: rendered.html, text: rendered.text, from: rendered.from, replyTo: rendered.replyTo, kind: "chain_invite", meta: { originatorAgency: rendered.originatorAgency } });
 }
 
-// The invite email is now the redesigned buildChainOverview template
-// (lib/emails/chain-overview.ts), wired in sendInviteEmail above.
+// Looks up any extra context needed and sends the HTML + plain-text invite email.
+async function sendInviteEmail(input: {
+  link: LinkForInvite;
+  token: string;
+  sentByName: string;
+}): Promise<void> {
+  await dispatchChainInviteEmail(input.link, input.token, input.sentByName);
+}
+
+// The invite email is the redesigned buildChainOverview template
+// (lib/emails/chain-overview.ts), rendered in renderChainInviteEmail + dispatched in
+// sendInviteEmail above.
 
 // Called by the SendGrid bounce webhook when a hard bounce is received.
 // Updates the link status and notifies the originator.

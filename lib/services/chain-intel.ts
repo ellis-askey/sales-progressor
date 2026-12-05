@@ -19,7 +19,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 type TxClient = Prisma.TransactionClient;
 import { scopeOwnershipWhere, scopeTransactionWhere } from "@/lib/security/access-scope";
 import { titleCaseKeepAcronyms, normalizePhone } from "@/lib/utils";
-import { canEditNodeIntel, noteSideKey, agencySideKey, type IntelViewer, type ChainNodeOwnership, type ChainNodeIntelInput } from "@/lib/chain/intel";
+import { canEditNodeIntel, viewerProgressesChainFromTxs, noteSideKey, agencySideKey, type IntelViewer, type ChainNodeOwnership, type ChainNodeIntelInput } from "@/lib/chain/intel";
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS, checkInConfirmationLine, checkInCorrectionLine, checkInRetentionLine, checkInUnconfirmationLine, checkInReadyConfirmationLine, checkInRevertReadyLine } from "@/lib/chain/check-in-steps";
 import { logActivity } from "@/lib/services/activity";
 import { decisionsActive, decideEvidenceTransition, insertDecision, positionKeyOf, readChainDecisionHistory, type EvidenceTransition, type DecisionHistoryRow } from "@/lib/mcp/repo/evidence-decisions";
@@ -114,6 +114,59 @@ async function resolveNodeWriteScope(actor: ChainActor, linkId: string, contextT
 export async function resolveChainNodeEditScope(actor: ChainActor, linkId: string, contextTransactionId: string, db: TxClient = prisma): Promise<{ sideKey: string }> {
   const { sideKey } = await resolveNodeWriteScope(actor, linkId, contextTransactionId, db);
   return { sideKey };
+}
+
+// The link fields a stub-management decision needs (= StubLinkRow, resolved actor-side).
+const STUB_MANAGE_SELECT = {
+  id: true,
+  chainId: true,
+  transactionId: true,
+  createdByUserId: true,
+  shareToken: true,
+  inviteStatus: true,
+  inviteResendCount: true,
+  stubAgentEmail: true,
+  stubAgentName: true,
+  stubPropertyAddress: true,
+  stubAgencyName: true,
+  createdBy: { select: { agencyId: true } },
+  transaction: { select: { agencyId: true, assignedUserId: true, agentUserId: true, progressionBusinessId: true } },
+} as const;
+
+export type ActorStubLink = Prisma.ChainLinkGetPayload<{ select: typeof STUB_MANAGE_SELECT }>;
+
+/**
+ * Actor-side equivalent of `canManageStub` + `loadChainEditContext` (lib/chain/stub-permissions.ts),
+ * built ENTIRELY from the authenticated MCP actor (never from tool args): a link is manageable only
+ * when it is an UNCLAIMED stub (transactionId === null) AND the actor could edit it under the exact
+ * `canEditNodeIntel` rule the UI routes apply — internal team, the stub's creator, a director in the
+ * creating agency, or (business scope) a progression business that runs a claimed sale in the chain.
+ * THROWS with a human reason otherwise. This is the independent per-write re-gate the privileged
+ * chain-invite / share bridge requires (plan §7): it never relies on a check a tool did earlier.
+ */
+export async function requireActorStubManage(actor: ChainActor, linkId: string, db: TxClient = prisma): Promise<ActorStubLink> {
+  const link = await db.chainLink.findUnique({ where: { id: linkId }, select: STUB_MANAGE_SELECT });
+  if (!link) throw new Error("Chain link not found");
+  if (link.transactionId !== null) throw new Error("That chain node is a claimed sale, not an unclaimed placeholder — invites and share links are for unclaimed placeholders only.");
+  const ownership: ChainNodeOwnership = {
+    transactionId: link.transactionId,
+    linkCreatedByUserId: link.createdByUserId,
+    linkCreatedByAgencyId: link.createdBy?.agencyId ?? null,
+    txAgencyId: null,
+    txAssignedUserId: null,
+    txAgentUserId: null,
+    txProgressionBusinessId: null,
+  };
+  // Business scope: a progression business may manage any placeholder in a chain where it runs a
+  // claimed sale (critique #300) — the SAME context the UI's loadChainEditContext computes.
+  let ctx: { viewerProgressesChain?: boolean } = {};
+  if (actor.scope.kind === "business") {
+    const links = await db.chainLink.findMany({ where: { chainId: link.chainId }, select: { transaction: { select: { agencyId: true, progressionBusinessId: true } } } });
+    const claimedTxs = links.map((l) => l.transaction).filter((t): t is NonNullable<typeof t> => t != null);
+    ctx = { viewerProgressesChain: viewerProgressesChainFromTxs(viewerOf(actor), claimedTxs) };
+  }
+  if (!canEditNodeIntel(viewerOf(actor), ownership, ctx)) throw new Error("You don't have permission to manage this chain placeholder.");
+  return link;
 }
 
 // Read-back (doc 31 v2): the full append-only decision history for a set of chain nodes, scoped to the

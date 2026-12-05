@@ -1367,6 +1367,111 @@ async function main(): Promise<void> {
       await embeddedPrisma.$disconnect();
     }
 
+    // ───────────────────────────────────────────────────────────────────────
+    // Phase 3 Batch 3B — invitations (portal + chain), all class C.
+    //   • The DELIVERY-vs-STATE-CHANGE split (founder's particular attention): under interception
+    //     (the harness is non-prod → deliveryLive:false) the invitation BOOKKEEPING + credential
+    //     STATE CHANGES must still persist (read-back), while external email is HELD.
+    //   • Share-link mint/revoke are state changes (no email) — fully executed under interception.
+    //   • The send + ChainLink writes run on the app client (restricted role isn't granted
+    //     OutboundMessage-with-send / ChainLink), exercised here via the injectable executors
+    //     (executePortalInviteWithApproval / executeChainInviteWithApproval) on the embedded DB,
+    //     exactly like the Batch-3A broker executor. The preview paths run on the restricted role.
+    // ───────────────────────────────────────────────────────────────────────
+    say("\n=== Phase 3 Batch 3B: invite_to_portal + invite_chain_neighbour (class C) ===");
+    const { PrismaClient: EmbeddedPrisma3B } = await import("@prisma/client");
+    const ep = new EmbeddedPrisma3B({ datasources: { db: { url: pg.superuserUrl } } });
+    try {
+      const { createPersistentApproval, hashPayload } = await import("@/lib/mcp/actions/persistence");
+      const { executePortalInviteWithApproval, executeChainInviteWithApproval } = await import("@/lib/services/mcp-invite");
+      const { requireActorStubManage } = await import("@/lib/services/chain-intel");
+      const { mcpChainActor } = await import("@/lib/mcp/repo/canonical-chain-intel");
+
+      // ── Portal invite ──
+      await ep.contact.create({ data: { id: "fic-p3b-pc", propertyTransactionId: FIC.saleA1, name: "Portal Client", roleType: "purchaser", email: "fic-p3b-pc@example.com", portalToken: "fic-p3b-token", portalEligible: true, isPrincipal: true } }).catch(() => {});
+      await ep.contact.create({ data: { id: "fic-p3b-b1c", propertyTransactionId: FIC.saleB1, name: "B1 Client", roleType: "purchaser", email: "fic-p3b-b1@example.com", portalToken: "fic-p3b-b1token", portalEligible: true, isPrincipal: true } }).catch(() => {});
+
+      const { registerCanonicalInviteTools } = await import("@/lib/mcp/repo/canonical-invite");
+      const inviteHandlers = new Map<string, Handler>();
+      registerCanonicalInviteTools({ registerTool: (n: string, _c: unknown, h: Handler) => inviteHandlers.set(n, h) } as never, scopeAgencyA, { userId: FIC.userADirector, agency: FIC.agencyA, scopeKind: "agency" }, mcp, "https://staging.example");
+      const previewPortal = inviteHandlers.get("preview_invite_to_portal")!;
+
+      const ppPrev = await previewPortal({ saleRef: FIC.saleA1, contactRef: "fic-p3b-pc", action: "invite" });
+      const ppRef = refOf(ppPrev);
+      check("preview_invite_to_portal: mints a bound approval + discloses recipient + held-on-staging", !!ppRef && /HELD/i.test(txt(ppPrev)));
+      const ppB1 = await previewPortal({ saleRef: FIC.saleB1, contactRef: "fic-p3b-b1c", action: "invite" });
+      check("preview_invite_to_portal: out-of-scope (B1) REFUSED (no approval)", /No such client/i.test(txt(ppB1)));
+
+      const ppBinding = { action: "invite_to_portal", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: hashPayload({ contactId: "fic-p3b-pc", action: "invite" }), stateVersion: "invite-portal-v1:fic-p3b-pc@example.com" };
+      const ppParams = { ref: ppRef!, expected: ppBinding, idempotencyKey: `ip:${ppRef}`, actorUserId: FIC.userADirector, actorRole: "director", token: "fic-p3b-token", saleId: FIC.saleA1, scope: scopeAgencyA, origin: "https://portal.example", deliveryLive: false };
+      let ppUnapproved = false;
+      try { await executePortalInviteWithApproval(ppParams, ep); } catch { ppUnapproved = true; }
+      const ppMsgBefore = (await admin.query(`SELECT count(*)::int n FROM "OutboundMessage" WHERE "transactionId"=$1 AND subject='Portal invite'`, [FIC.saleA1])).rows[0].n as number;
+      check("invite_to_portal: UNAPPROVED approval cannot execute (no invite recorded)", ppUnapproved && ppMsgBefore === 0);
+      await approve(ppRef!);
+      const ppExec = await executePortalInviteWithApproval(ppParams, ep);
+      const ppMsg = (await admin.query(`SELECT status FROM "OutboundMessage" WHERE "transactionId"=$1 AND subject='Portal invite'`, [FIC.saleA1])).rows as Array<{ status: string }>;
+      check("invite_to_portal: APPROVED execute RECORDS the invite (bookkeeping persists) + delivery HELD under interception", "ok" in ppExec && (ppExec as { held: boolean }).held === true && ppMsg.length === 1 && ppMsg[0].status === "sent");
+      const ppReplay = await executePortalInviteWithApproval(ppParams, ep);
+      const ppMsg2 = (await admin.query(`SELECT count(*)::int n FROM "OutboundMessage" WHERE "transactionId"=$1 AND subject='Portal invite'`, [FIC.saleA1])).rows[0].n as number;
+      check("invite_to_portal: replay of a consumed approval is a no-op (no second invite record)", "replay" in ppReplay && ppMsg2 === 1);
+      // Independent re-gate: a contact on an OUT-OF-SCOPE sale (B1) is refused even with a bound-looking call.
+      const ppCross = await executePortalInviteWithApproval({ ref: "irrelevant", expected: ppBinding, idempotencyKey: "x", actorUserId: FIC.userADirector, actorRole: "director", token: "fic-p3b-b1token", saleId: FIC.saleB1, scope: scopeAgencyA, origin: "https://portal.example", deliveryLive: false }, ep);
+      check("executePortalInviteWithApproval: a contact on an out-of-scope sale (B1) is REFUSED before any write (independent re-gate)", "error" in ppCross);
+
+      // ── Chain invite + share ──
+      await ep.chainLink.create({ data: { id: "fic-p3b-stub-a", chainId: FIC.chainC1, position: 3, createdByUserId: FIC.userADirector, stubAgentEmail: "neighbour@fic.example", stubAgentName: "Nia Neighbour", stubPropertyAddress: "9 Chain Road, Alderford", inviteStatus: "NOT_SENT" } }).catch(() => {});
+      await ep.chainLink.create({ data: { id: "fic-p3b-stub-b", chainId: FIC.chainC1, position: 4, createdByUserId: FIC.userBDirector, stubAgentEmail: "other@fic.example", stubPropertyAddress: "11 Chain Road", inviteStatus: "NOT_SENT" } }).catch(() => {});
+      const chActor = await mcpChainActor(mcp, scopeAgencyA, FIC.userADirector);
+
+      // requireActorStubManage (the independent, actor-built canManageStub gate).
+      let ownStub = false; try { await requireActorStubManage(chActor!, "fic-p3b-stub-a", ep); ownStub = true; } catch { /* */ }
+      check("requireActorStubManage: own-agency unclaimed stub PERMITTED", ownStub);
+      let claimedRef = ""; try { await requireActorStubManage(chActor!, "fic-link-a1", ep); } catch (e) { claimedRef = (e as Error).message; }
+      check("requireActorStubManage: a CLAIMED node is REFUSED (placeholders only)", /claimed sale/i.test(claimedRef));
+      let crossRef = ""; try { await requireActorStubManage(chActor!, "fic-p3b-stub-b", ep); } catch (e) { crossRef = (e as Error).message; }
+      check("requireActorStubManage: a stub owned by ANOTHER agency is REFUSED (independent re-gate)", /permission/i.test(crossRef));
+
+      // email_invite: unapproved refused, approved execute mints the credential + moves to SENT, held, replay no-op.
+      const ciBinding = { action: "invite_chain_neighbour", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: hashPayload({ nodeRef: "fic-p3b-stub-a", action: "email_invite" }), stateVersion: "invite:NOT_SENT:0" };
+      const ciAppr = await createPersistentApproval(mcp, FIC.userADirector, ciBinding, { kind: "test" });
+      const ciParams = { ref: ciAppr.ref, expected: ciBinding, idempotencyKey: `ci:${ciAppr.ref}`, actorUserId: FIC.userADirector, actor: chActor!, nodeRef: "fic-p3b-stub-a", action: "email_invite" as const, inviteToken: "fic-p3b-itok", deliveryLive: false, shareBaseUrl: "https://portal.example" };
+      let ciUn = false; try { await executeChainInviteWithApproval(ciParams, ep); } catch { ciUn = true; }
+      const ciBefore = (await admin.query(`SELECT "inviteStatus" s, "inviteToken" t FROM "ChainLink" WHERE id='fic-p3b-stub-a'`)).rows[0] as { s: string; t: string | null };
+      check("invite_chain_neighbour email_invite: UNAPPROVED cannot execute (link still NOT_SENT, no token)", ciUn && ciBefore.s === "NOT_SENT" && !ciBefore.t);
+      await approve(ciAppr.ref);
+      const ciExec = await executeChainInviteWithApproval(ciParams, ep);
+      const ciAfter = (await admin.query(`SELECT "inviteStatus" s, "inviteToken" t, "inviteResendCount" c FROM "ChainLink" WHERE id='fic-p3b-stub-a'`)).rows[0] as { s: string; t: string | null; c: number };
+      check("invite_chain_neighbour email_invite: APPROVED execute mints the credential + moves to SENT (state persists; delivery HELD)", "ok" in ciExec && (ciExec as { held: boolean }).held === true && ciAfter.s === "SENT" && ciAfter.t === "fic-p3b-itok" && ciAfter.c === 1);
+      const ciReplay = await executeChainInviteWithApproval(ciParams, ep);
+      const ciReplayRow = (await admin.query(`SELECT "inviteResendCount" c FROM "ChainLink" WHERE id='fic-p3b-stub-a'`)).rows[0] as { c: number };
+      check("invite_chain_neighbour email_invite: replay is a no-op (resend count unchanged)", "replay" in ciReplay && ciReplayRow.c === 1);
+
+      // share_link: mint a claimable token (NO email), fully executed under interception.
+      const shBinding = { action: "invite_chain_neighbour", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: hashPayload({ nodeRef: "fic-p3b-stub-a", action: "share_link" }), stateVersion: "share:none" };
+      const shAppr = await createPersistentApproval(mcp, FIC.userADirector, shBinding, { kind: "test" });
+      await approve(shAppr.ref);
+      const shExec = await executeChainInviteWithApproval({ ref: shAppr.ref, expected: shBinding, idempotencyKey: `sh:${shAppr.ref}`, actorUserId: FIC.userADirector, actor: chActor!, nodeRef: "fic-p3b-stub-a", action: "share_link", inviteToken: null, deliveryLive: false, shareBaseUrl: "https://portal.example" }, ep);
+      const shTok = (await admin.query(`SELECT "shareToken" t FROM "ChainLink" WHERE id='fic-p3b-stub-a'`)).rows[0].t as string | null;
+      check("invite_chain_neighbour share_link: mints a shareToken (state change, no email) + returns the claim URL under interception", "ok" in shExec && !!shTok && typeof (shExec as { shareUrl: string | null }).shareUrl === "string" && ((shExec as { shareUrl: string }).shareUrl).includes(shTok!));
+
+      // revoke_share: clear the token, fully executed under interception.
+      const rvBinding = { action: "invite_chain_neighbour", agencyId: FIC.agencyA, saleId: FIC.saleA1, payloadHash: hashPayload({ nodeRef: "fic-p3b-stub-a", action: "revoke_share" }), stateVersion: `share:${shTok}` };
+      const rvAppr = await createPersistentApproval(mcp, FIC.userADirector, rvBinding, { kind: "test" });
+      await approve(rvAppr.ref);
+      const rvExec = await executeChainInviteWithApproval({ ref: rvAppr.ref, expected: rvBinding, idempotencyKey: `rv:${rvAppr.ref}`, actorUserId: FIC.userADirector, actor: chActor!, nodeRef: "fic-p3b-stub-a", action: "revoke_share", inviteToken: null, deliveryLive: false, shareBaseUrl: "https://portal.example" }, ep);
+      const rvTok = (await admin.query(`SELECT "shareToken" t FROM "ChainLink" WHERE id='fic-p3b-stub-a'`)).rows[0].t as string | null;
+      check("invite_chain_neighbour revoke_share: clears the shareToken (fully executed under interception)", "ok" in rvExec && rvTok === null);
+
+      // Batch-3B cleanup.
+      await admin.query(`DELETE FROM "OutboundMessage" WHERE "transactionId"=$1 AND subject='Portal invite'`, [FIC.saleA1]).catch(() => {});
+      await admin.query(`DELETE FROM "ChainLink" WHERE id IN ('fic-p3b-stub-a','fic-p3b-stub-b')`).catch(() => {});
+      await admin.query(`DELETE FROM "Contact" WHERE id IN ('fic-p3b-pc','fic-p3b-b1c')`).catch(() => {});
+      await admin.query(`DELETE FROM "McpApproval" WHERE action IN ('invite_to_portal','invite_chain_neighbour')`).catch(() => {});
+    } finally {
+      await ep.$disconnect();
+    }
+
     say(`\n${failures === 0 ? "ALL CANONICAL-INTEGRATION CHECKS PASSED" : `${failures} CHECK(S) FAILED`}`);
   } finally {
     await admin.end();

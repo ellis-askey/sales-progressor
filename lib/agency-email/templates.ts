@@ -17,6 +17,7 @@
 //           exchange_day_client (variant morning|authority).
 
 import "server-only";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   onwardNudgeDefaultCopy,
@@ -317,8 +318,13 @@ export async function resolveOnwardNudgeContent(
 
 // ─── Generic storage ──────────────────────────────────────────────────────────
 
-async function getRow(agencyId: string, templateKey: string, variant: string): Promise<unknown | null> {
-  const row = await prisma.agencyEmailTemplate.findUnique({
+// Optional injected client (default: app singleton) so a resolver can read on an
+// alternative connection (e.g. the MCP bridge's embedded/restricted transaction). Every
+// existing caller passes nothing and is unchanged.
+type TemplateDb = Prisma.TransactionClient | typeof prisma;
+
+async function getRow(agencyId: string, templateKey: string, variant: string, db: TemplateDb = prisma): Promise<unknown | null> {
+  const row = await db.agencyEmailTemplate.findUnique({
     where: { agencyId_templateKey_variant: { agencyId, templateKey, variant } },
     select: { content: true },
   });
@@ -327,8 +333,8 @@ async function getRow(agencyId: string, templateKey: string, variant: string): P
 
 // Sales Progressor's own edited default for a template (Command Centre). null =
 // no edit, so the built-in code default applies.
-async function getPlatformRow(templateKey: string, variant: string): Promise<unknown | null> {
-  const row = await prisma.platformEmailTemplate.findUnique({
+async function getPlatformRow(templateKey: string, variant: string, db: TemplateDb = prisma): Promise<unknown | null> {
+  const row = await db.platformEmailTemplate.findUnique({
     where: { templateKey_variant: { templateKey, variant } },
     select: { content: true },
   });
@@ -336,8 +342,8 @@ async function getPlatformRow(templateKey: string, variant: string): Promise<unk
 }
 
 // A progression business's own override (the business counterpart to getRow).
-async function getBusinessRow(progressionBusinessId: string, templateKey: string, variant: string): Promise<unknown | null> {
-  const row = await prisma.businessEmailTemplate.findUnique({
+async function getBusinessRow(progressionBusinessId: string, templateKey: string, variant: string, db: TemplateDb = prisma): Promise<unknown | null> {
+  const row = await db.businessEmailTemplate.findUnique({
     where: { progressionBusinessId_templateKey_variant: { progressionBusinessId, templateKey, variant } },
     select: { content: true },
   });
@@ -353,9 +359,10 @@ async function scopedRow(
   progressionBusinessId: string | null | undefined,
   templateKey: string,
   variant: string,
+  db: TemplateDb = prisma,
 ): Promise<unknown | null> {
-  if (progressionBusinessId) return getBusinessRow(progressionBusinessId, templateKey, variant);
-  if (agencyId) return getRow(agencyId, templateKey, variant);
+  if (progressionBusinessId) return getBusinessRow(progressionBusinessId, templateKey, variant, db);
+  if (agencyId) return getRow(agencyId, templateKey, variant, db);
   return null;
 }
 
@@ -425,10 +432,10 @@ function validatePortalInvite(raw: unknown): PortalInviteContent | null {
   return { subject, headline, body, note, cta };
 }
 
-export async function resolvePortalInviteContent(agencyId: string | null, progressionBusinessId?: string | null): Promise<PortalInviteContent> {
-  const raw = await scopedRow(agencyId, progressionBusinessId, "portal_invite", "default");
+export async function resolvePortalInviteContent(agencyId: string | null, progressionBusinessId?: string | null, db: TemplateDb = prisma): Promise<PortalInviteContent> {
+  const raw = await scopedRow(agencyId, progressionBusinessId, "portal_invite", "default", db);
   if (raw) return coalescePortalInvite(raw);
-  const platform = await getPlatformRow("portal_invite", "default");
+  const platform = await getPlatformRow("portal_invite", "default", db);
   return platform ? coalescePortalInvite(platform) : PORTAL_INVITE_DEFAULT;
 }
 

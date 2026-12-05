@@ -13,7 +13,8 @@ import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { mcpChainCheckins, mcpChainAssessment, mcpChainActor, saleInScope } from "@/lib/mcp/repo/canonical-chain-intel";
 import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS } from "@/lib/chain/check-in-steps";
 import { recordPersistentAudit, createPersistentApproval, consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
-import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc, resolveChainNodeEditScope, resolveChainConflictSvc, resolveChainRetainSvc } from "@/lib/services/chain-intel";
+import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc, resolveChainNodeEditScope, resolveChainConflictSvc, resolveChainRetainSvc, requireActorStubManage } from "@/lib/services/chain-intel";
+import { freshChainInviteToken } from "@/lib/chain/invite";
 import { loadEvidenceSource, recordChainEvidenceAtomic, attributionLine, evidenceSourceName, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
 
 // Canonical UK human-readable date for approval-page evidence (e.g. "6 December 2026"), not raw ISO.
@@ -529,6 +530,103 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         const position = res.result.retainedState === "done" ? "confirmed" : "not confirmed";
         const confirmedOnNode = res.result.steps.length;
         return { note: `Kept the current position on "${a.step}": it remains ${position} on your side, and the contradicting email from ${evidenceSourceName(corr)} has been dismissed. No position changed. This node has ${confirmedOnNode} of ${CHECK_IN_STEPS.length} steps confirmed. ${attributionLine(corr)}`, payload: { resolved: true, alreadyApplied: false, mutatedPosition: false, currentPosition: position, confirmedStepsOnNode: confirmedOnNode, stepsNote: `confirmedStepsOnNode = how many of the ${CHECK_IN_STEPS.length} check-in steps are confirmed on this node` } };
+      }),
+  );
+
+  // ── Phase 3 Batch 3B: chain-neighbour invitations (class C) ──
+  // email_invite / resend  -> brand + send the chain invite to an UNCLAIMED placeholder's agent
+  //                           (mints the 60-day inviteToken + moves the link to SENT = a STATE
+  //                           CHANGE that persists even when external delivery is intercepted).
+  // share_link             -> mint a claimable manual share link (NO email). A claim-path grant.
+  // revoke_share           -> revoke that share link.
+  // All run on the app client (ChainLink is NOT granted to the restricted role) with the bound
+  // approval re-checked in-tx AND the actor-built canManageStub gate (requireActorStubManage)
+  // re-applied per write — never trusting a check a tool did earlier (plan §7). Share mint/revoke
+  // are pure state changes (no email), so they are fully executed + verifiable under interception.
+  const chainInviteAction = z.enum(["email_invite", "resend", "share_link", "revoke_share"]);
+  const shareBase = () => process.env.NEXTAUTH_URL ?? "https://portal.thesalesprogressor.co.uk";
+  const inviteStateVersion = (l: { inviteStatus: string | null; inviteResendCount: number; shareToken: string | null }, action: string): string =>
+    action === "share_link" || action === "revoke_share" ? `share:${l.shareToken ?? "none"}` : `invite:${l.inviteStatus ?? "none"}:${l.inviteResendCount}`;
+
+  server.registerTool(
+    "preview_invite_chain_neighbour",
+    {
+      title: "Preview inviting a chain neighbour (or minting a share link) + mint an approval",
+      description:
+        "Preview a chain-placeholder invitation and mint a bound approval the user must confirm. Give the nodeRef of an UNCLAIMED placeholder (from get_chain_checkins/get_chain_workspace). " +
+        "action:email_invite or resend brands + emails the other agent an invite to connect their sale (held on staging; the invite record still persists). " +
+        "action:share_link mints a claimable link to copy to the other agent yourself (no email sent). action:revoke_share revokes that link. " +
+        "Only an unclaimed placeholder your agency may manage can be invited. Nothing changes here.",
+      inputSchema: { ...saleRef, ...nodeRef, action: chainInviteAction },
+    },
+    async (a) => {
+      if (!(await saleInScope(mcp, scope, String(a.saleRef)))) return out(`No sale found for "${a.saleRef}" within your permitted scope. No approval issued.`);
+      const act = await chainActor();
+      if (!act) return out("Could not resolve your identity. No approval issued.");
+      const action = String(a.action) as "email_invite" | "resend" | "share_link" | "revoke_share";
+      let link: Awaited<ReturnType<typeof requireActorStubManage>>;
+      try { link = await requireActorStubManage(act, String(a.nodeRef), prisma); } catch (e) { return out(`${(e as Error).message} No approval issued.`); }
+      const addr = link.stubPropertyAddress ?? link.stubAgencyName ?? "this chain placeholder";
+      if (action === "email_invite" || action === "resend") {
+        if (!link.stubAgentEmail) return out("That placeholder has no agent email recorded, so an invite can't be emailed. Add the agent's email on the chain first (or use share_link to mint a link you send yourself). No approval issued.");
+        if (action === "resend" && link.inviteResendCount >= 6) return out("This invite has already been re-sent the maximum number of times. No approval issued.");
+      }
+      if (action === "revoke_share" && !link.shareToken) return out("There's no share link on this placeholder to revoke. No approval issued.");
+      const consequence =
+        action === "share_link" ? `Mints a claimable share link for ${addr}. Anyone you give the link to can use it to connect their sale into your chain. No email is sent.`
+        : action === "revoke_share" ? `Revokes the share link for ${addr}. Anyone still holding it can no longer use it to connect.`
+        : `Emails ${link.stubAgentName ?? "the other agent"} (${link.stubAgentEmail}) a branded invite to connect their sale for ${addr}. On staging the email is HELD (not delivered); the invite is still recorded.`;
+      const payloadHash = hashPayload({ nodeRef: String(a.nodeRef), action });
+      const display = { kind: "generic" as const, heading: action === "share_link" ? "Mint a chain share link" : action === "revoke_share" ? "Revoke a chain share link" : `${action === "resend" ? "Re-send" : "Send"} a chain invite`, rows: [{ label: "Placeholder", value: addr }, ...(action === "email_invite" || action === "resend" ? [{ label: "To", value: `${link.stubAgentName ?? "agent"} <${link.stubAgentEmail}>` }] : [])], body: consequence, bodyLabel: "Consequence" };
+      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, { action: "invite_chain_neighbour", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: inviteStateVersion(link, action) }, display, undefined, actor.grantId);
+      const url = approvalUrl(ref);
+      return out(`${consequence} Nothing is done yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call invite_chain_neighbour with the same saleRef/nodeRef/action and this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true });
+    },
+  );
+
+  server.registerTool(
+    "invite_chain_neighbour",
+    {
+      title: "Execute an approved chain-neighbour invitation / share-link action",
+      description:
+        "Carry out a chain-placeholder invitation using an approvalRef from preview_invite_chain_neighbour. email_invite/resend mint the invite credential + record the invite (email HELD on staging, never sent there); share_link returns a claimable URL; revoke_share removes it. Succeeds only if the user independently confirmed this exact action; refused if the placeholder changed since preview. Idempotent.",
+      inputSchema: { ...saleRef, ...nodeRef, action: chainInviteAction, approvalRef: z.string().min(1).describe("From preview_invite_chain_neighbour (must be user-confirmed)") },
+    },
+    async (a) =>
+      runWrite(String(a.saleRef), "invite_chain_neighbour", async () => {
+        const act = await chainActor();
+        if (!act) throw new Error("Could not resolve your identity.");
+        const action = String(a.action) as "email_invite" | "resend" | "share_link" | "revoke_share";
+        const nodeRefVal = String(a.nodeRef);
+        const approvalRef = String(a.approvalRef);
+        // Load current state for the binding (must match preview's stateVersion) + the gate.
+        let preLink: Awaited<ReturnType<typeof requireActorStubManage>>;
+        try { preLink = await requireActorStubManage(act, nodeRefVal, prisma); } catch (e) { throw new Error((e as Error).message); }
+        const payloadHash = hashPayload({ nodeRef: nodeRefVal, action });
+        const binding = { action: "invite_chain_neighbour", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: inviteStateVersion(preLink, action) };
+
+        // Delivery mode (email actions only). Non-production is always intercept (held).
+        const { getMcpDeliveryMode } = await import("@/lib/services/mcp-controls");
+        const deliveryLive = (action === "email_invite" || action === "resend") ? (await getMcpDeliveryMode().catch(() => "intercept")) === "live" : false;
+        const inviteToken = (action === "email_invite" || action === "resend") ? freshChainInviteToken() : null;
+
+        // Atomic approval-consume + state change + (live-only) post-commit dispatch, on the app
+        // client with the actor-built stub gate re-applied in-tx (lib/services/mcp-invite.ts).
+        const { executeChainInviteWithApproval } = await import("@/lib/services/mcp-invite");
+        const res = await executeChainInviteWithApproval({ ref: approvalRef, expected: binding, idempotencyKey: `invitechain:${approvalRef}`, actorUserId: actor.userId, grantId: actor.grantId, actor: act, nodeRef: nodeRefVal, action, inviteToken, deliveryLive, shareBaseUrl: shareBase() });
+        if ("error" in res) throw new Error(res.error);
+        if ("replay" in res) {
+          if (action === "share_link") return { note: `That share link was already minted — nothing changed.`, payload: { shareUrl: res.shareUrl, duplicate: true } };
+          return { note: `That action was already carried out — nothing changed.`, payload: { duplicate: true } };
+        }
+        if (action === "share_link") return { note: `Minted a claimable share link for this placeholder. Copy it to the other agent — anyone with it can connect their sale into your chain.`, payload: { shareUrl: res.shareUrl } };
+        if (action === "revoke_share") return { note: `Revoked the share link for this placeholder. Anyone still holding it can no longer connect.`, payload: {} };
+        return {
+          note: res.held
+            ? `Recorded the chain invite (the placeholder now shows "invited" and the claim link is live). Delivery is INTERCEPTED on this environment — the email is HELD and has NOT been sent. Never report it as sent/delivered.`
+            : `Sent the chain invite and recorded it on the placeholder. This is acceptance, not confirmed delivery.`,
+          payload: { recorded: true, delivery: res.held ? "intercepted_held" : "queued", delivered: false, sentExternally: !res.held },
+        };
       }),
   );
 }
