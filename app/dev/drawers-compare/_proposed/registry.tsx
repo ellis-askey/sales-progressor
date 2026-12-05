@@ -94,7 +94,7 @@ export const PROPOSED: Record<string, ProposedEntry> = {
       "Both confirms (start / end exchange day) move from canonical Modal to GlassDrawer modal",
       "Coral SheetBand header → frosted GlassDrawer header; 'Exchange' kicker dropped (no kicker slot), title + subtitle preserved",
       "Modal width → GlassDrawer modal default (start was size md, end was size sm); body + footer buttons unchanged",
-      "Trigger (button / active chip / locked / closed-day) is unchanged — click 'Start exchange day' or 'Not today' to open",
+      "Trigger (button / active chip / locked / closed-day) is unchanged; click 'Start exchange day' or 'Not today' to open",
     ],
     render: ({ stateId }) => (
       <div style={{ display: "flex", justifyContent: "center", paddingTop: 120 }}>
