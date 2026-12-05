@@ -2909,9 +2909,11 @@
   .enq-thumb { width: 52px; height: 52px; border-radius: 10px; object-fit: cover; flex-shrink: 0; border: 0.5px solid var(--agent-border-subtle); display: block; transition: filter var(--agent-transition-fast); }
   .enq-idlink:hover .enq-thumb { filter: brightness(0.96); }
   .enq-idcol { width: 190px; flex-shrink: 0; min-width: 0; }
-  .enq-addr { font-size: 14px; font-weight: 700; color: var(--agent-text-primary); text-decoration: none; letter-spacing: -0.01em; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--agent-transition-fast); }
+  /* Title role, matching the reminders + hub address: 500, not 700 (founder, 2026-12-05). */
+  .enq-addr { font-size: 14px; font-weight: 500; color: var(--agent-text-primary); text-decoration: none; letter-spacing: -0.01em; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--agent-transition-fast); }
   .enq-idlink:hover .enq-addr { color: var(--agent-coral-deep); }
-  .enq-town { font-size: 11.5px; color: var(--agent-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Body role: secondary, matching the reminders town/postcode. */
+  .enq-town { font-size: 12px; color: var(--agent-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .enq-idmain { min-width: 0; }
   .enq-meta2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; font-size: 11.5px; color: var(--agent-text-secondary); margin-top: 3px; }
   .enq-metadot { color: var(--agent-text-muted); }
@@ -2932,13 +2934,17 @@
   .enq-ball.is-draggable:hover { box-shadow: 0 0 0 4px rgba(var(--agent-coral-rgb), 0.16), 0 1px 4px rgba(var(--agent-shadow-rgb), 0.30); }
   .enq-ball.is-dragging { cursor: grabbing; transition: background 250ms ease; box-shadow: 0 0 0 5px rgba(var(--agent-coral-rgb), 0.20), 0 2px 8px rgba(var(--agent-shadow-rgb), 0.35); }
   .enq-ends { display: flex; justify-content: space-between; font-size: 10.5px; }
+  /* End labels: the active side carries emphasis by colour + a 600 (not 700)
+     weight, the other stays quiet — hierarchy from colour, capped at 600. */
+  .enq-end { color: var(--agent-text-muted); font-weight: 500; transition: color var(--agent-transition-fast); }
+  .enq-end.is-active { color: var(--agent-coral-deep); font-weight: 600; }
   .enq-forwd { font-size: 11px; color: var(--agent-text-muted); margin-top: 4px; }
 
   /* Drag-confirm modal (critique #20b). Quick centered dialog; stacked full-width
      actions so it reads the same on desktop and mobile. */
   .enq-modal-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15,5,0,0.35); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
   .enq-modal { width: 100%; max-width: 380px; padding: 20px; border-radius: 16px; background: var(--agent-surface-elevated); border: 0.5px solid var(--agent-border-default); box-shadow: 0 20px 60px rgba(15,5,0,0.28); animation: agent-dropdown-in 160ms ease both; }
-  .enq-modal-title { margin: 0 0 6px; font-size: 15px; font-weight: 700; color: var(--agent-text-primary); }
+  .enq-modal-title { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--agent-text-primary); }
   .enq-modal-body { margin: 0 0 16px; font-size: 13px; line-height: 1.5; color: var(--agent-text-secondary); }
   .enq-modal-actions { display: flex; flex-direction: column; gap: 8px; }
   .enq-modal-actions .enq-btn { width: 100%; justify-content: center; }
@@ -2953,7 +2959,7 @@
   .enq-sheet-grip { display: none; }
   .enq-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
   .enq-sheet-headtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .enq-sheet-title { font-size: 15px; font-weight: 700; color: var(--agent-text-primary); }
+  .enq-sheet-title { font-size: 15px; font-weight: 600; color: var(--agent-text-primary); }
   .enq-sheet-subtitle { font-size: 12px; color: var(--agent-text-muted); }
   .enq-sheet-x { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; border: none; background: none; color: var(--agent-text-muted); cursor: pointer; }
   .enq-sheet-x:hover { background: var(--agent-hover-tint); color: var(--agent-text-primary); }
@@ -2992,7 +2998,7 @@
   .enq-statuscol { width: 150px; flex-shrink: 0; }
   /* Status: plain coloured text + icon, no pill chrome — the colour alone carries
      the state (critique #20a/#4, all variants incl. overdue). */
-  .enq-pill2 { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; }
+  .enq-pill2 { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; }
   .enq-pill-danger { color: var(--agent-coral-deep); }
   .enq-pill-amber  { color: var(--agent-warning); }
   .enq-pill-green  { color: var(--agent-success); }

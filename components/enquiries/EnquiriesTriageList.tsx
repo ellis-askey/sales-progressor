@@ -382,8 +382,8 @@ export function EnquiriesTriageList({
                 <div className="enq-slider">
                   <ChaseBar stage={r.chaseBar.stage} progress={r.chaseBar.progress} isSeller={isSeller} onDragCommit={(dir) => setDragConfirm({ row: r, dir })} />
                   <div className="enq-ends">
-                    <span style={{ color: isSeller ? "var(--agent-coral-deep)" : "var(--agent-text-muted)", fontWeight: isSeller ? 700 : 500 }}>Seller&apos;s solicitor</span>
-                    <span style={{ color: !isSeller ? "var(--agent-coral-deep)" : "var(--agent-text-muted)", fontWeight: !isSeller ? 700 : 500 }}>Buyer&apos;s solicitor</span>
+                    <span className={`enq-end${isSeller ? " is-active" : ""}`}>Seller&apos;s solicitor</span>
+                    <span className={`enq-end${!isSeller ? " is-active" : ""}`}>Buyer&apos;s solicitor</span>
                   </div>
                   <div className="enq-forwd">With the {courtLabel(r.currentlyWith)} for {r.quietDays} {r.quietDays === 1 ? "day" : "days"}</div>
                 </div>
