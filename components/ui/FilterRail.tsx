@@ -30,7 +30,7 @@ const CSS = `
   .filter-rail { background:var(--agent-surface-glass); border:1px solid var(--agent-border-subtle); border-radius:14px; padding:5px; }
   .filter-rail-sec { border-bottom:1px solid var(--agent-border-subtle); }
   .filter-rail-sec:last-child { border-bottom:none; }
-  .filter-rail-hdr { display:flex; align-items:center; justify-content:space-between; padding:11px 10px; cursor:pointer; font-size:12px; font-weight:700; color:var(--agent-text-primary); border-radius:8px; transition:background-color .14s ease; user-select:none; }
+  .filter-rail-hdr { display:flex; align-items:center; justify-content:space-between; padding:11px 10px; cursor:pointer; font-size:12px; font-weight:600; color:var(--agent-text-primary); border-radius:8px; transition:background-color .14s ease; user-select:none; }
   .filter-rail-hdr:hover { background-color:var(--agent-hover-shade); }
   .filter-rail-caret { color:var(--agent-text-muted); transition:transform .22s cubic-bezier(.4,0,.2,1); }
   .filter-rail-sec.open .filter-rail-caret { transform:rotate(180deg); }
