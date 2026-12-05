@@ -77,6 +77,10 @@ body {
   background: transparent;
   color: #0d1117;
   font-family: var(--font-geist-sans, ui-sans-serif, system-ui, -apple-system, sans-serif);
+  /* Canonical default tracking (design/tokens.ts → type.tracking.tight). The whole
+     app inherits this calmer, Apple-ish −0.01em; eyebrows / tabular figures / any
+     element that sets its own letter-spacing override it, so they're untouched. */
+  letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
