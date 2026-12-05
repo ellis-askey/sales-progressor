@@ -12,8 +12,7 @@
 // See docs/active/three-notes-distilled-2026-08-26.md (Note 1, Scenario D).
 
 import { useState, useTransition } from "react";
-import { Modal } from "@/components/ui/Modal";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import type { CSSProperties } from "react";
 import { Button } from "@/components/arc/button/button";
 import { reviseOverdueExchangeDateAction } from "@/app/actions/transactions";
@@ -57,19 +56,25 @@ export function ReviseExchangeDateModal({
   }
 
   return (
-    <Modal
+    <GlassDrawer
       open
       onClose={close}
-      ariaLabel="Revise expected exchange date"
-      size="md"
+      mode="modal"
       dismissOnBackdrop={false}
-      closeTone="onDark"
       zLayer="escalated"
+      title="Give this a realistic new date"
+      subtitle={address}
+      footer={
+        <>
+          <Button variant="ghost" onClick={close} disabled={pending}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={save} disabled={!canSave} style={{ ["--foreground"]: "#FF6B4A", ["--background"]: "#ffffff" } as CSSProperties}>
+            {pending ? "Saving" : "Save new date"}
+          </Button>
+        </>
+      }
     >
-      <Modal.Header style={SHEET_BAND_STYLE}>
-        <SheetBandHeader kicker="Exchange" title="Give this a realistic new date" subtitle={address} />
-      </Modal.Header>
-      <Modal.Body>
         <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--agent-text-secondary)" }}>
           The exchange date passed and this file has gone quiet. Set where you now expect it to exchange.
         </p>
@@ -107,17 +112,6 @@ export function ReviseExchangeDateModal({
             {error}
           </p>
         )}
-      </Modal.Body>
-      <Modal.Footer>
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button variant="ghost" onClick={close} disabled={pending}>
-            Cancel
-          </Button>
-          <Button variant="primary" onClick={save} disabled={!canSave} style={{ ["--foreground"]: "#FF6B4A", ["--background"]: "#ffffff" } as CSSProperties}>
-            {pending ? "Saving" : "Save new date"}
-          </Button>
-        </div>
-      </Modal.Footer>
-    </Modal>
+    </GlassDrawer>
   );
 }

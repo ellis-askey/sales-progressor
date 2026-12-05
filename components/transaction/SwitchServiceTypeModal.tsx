@@ -8,9 +8,7 @@
 // decide the button renders) and inside switchServiceTypeAction (role re-checks).
 
 import { useEffect, useState, useTransition } from "react";
-import { usePortalTheme } from "@/lib/agent/use-portal-theme";
-import { Modal } from "@/components/ui/Modal";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { switchServiceTypeAction } from "@/app/actions/transactions";
 import { ProgressorPicker, type ProgressorOption } from "@/components/transactions-v2/ProgressorPicker";
 
@@ -38,7 +36,6 @@ type Props = {
 };
 
 export function SwitchServiceTypeModal({ open, transactionId, current, progressorName = null, progressors = [], pricePence = null, onClose }: Props) {
-  const { theme, isNight } = usePortalTheme();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [pickedId, setPickedId] = useState<string>("");
@@ -107,25 +104,34 @@ export function SwitchServiceTypeModal({ open, transactionId, current, progresso
   if (!open) return null;
 
   return (
-    <Modal
+    <GlassDrawer
       open={open}
       onClose={safeClose}
-      ariaLabel={title}
-      size="md"
+      mode="modal"
       zLayer="escalated"
-      closeTone="onDark"
+      title={title}
+      subtitle={subtitle}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={safeClose}
+            disabled={isPending}
+            className="agent-btn agent-btn-neutral agent-btn-md"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirm}
+            disabled={confirmDisabled}
+            className="agent-btn agent-btn-primary agent-btn-md"
+          >
+            {isPending ? "Switching…" : confirmLabel}
+          </button>
+        </>
+      }
     >
-      <div
-        data-theme={theme}
-        data-night={isNight ? "" : undefined}
-        className="nv2-night"
-        style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
-      >
-        <Modal.Header style={SHEET_BAND_STYLE}>
-          <SheetBandHeader title={title} subtitle={subtitle} />
-        </Modal.Header>
-
-        <Modal.Body>
           {body && (
             <p className="text-sm leading-relaxed" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
               {body}
@@ -143,27 +149,6 @@ export function SwitchServiceTypeModal({ open, transactionId, current, progresso
               {error}
             </p>
           )}
-        </Modal.Body>
-
-        <Modal.Footer style={{ padding: "12px 20px 16px" }}>
-          <button
-            type="button"
-            onClick={safeClose}
-            disabled={isPending}
-            className="agent-btn agent-btn-neutral agent-btn-md"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            disabled={confirmDisabled}
-            className="agent-btn agent-btn-primary agent-btn-md"
-          >
-            {isPending ? "Switching…" : confirmLabel}
-          </button>
-        </Modal.Footer>
-      </div>
-    </Modal>
+    </GlassDrawer>
   );
 }

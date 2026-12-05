@@ -8,8 +8,7 @@
 // work is the one consequence an agent must not miss.
 
 import { Warning } from "@/components/icons/ph";
-import { Modal } from "@/components/ui/Modal";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { SaleDetailsDeltaPreview } from "./SaleDetailsDeltaPreview";
 import type { SaleDetailsDelta } from "@/app/actions/transactions";
 
@@ -37,12 +36,36 @@ export function SaleDetailChangeModal({
   const hasStepChanges = !!delta && (delta.becomingNr.length > 0 || delta.becomingRequired.length > 0);
 
   return (
-    <Modal open={open} onClose={onClose} ariaLabel={title} size="md" dismissOnBackdrop={!confirming} closeTone="onDark">
-      <Modal.Header style={SHEET_BAND_STYLE}>
-        <SheetBandHeader title={title} subtitle="We'll skip the steps that no longer apply and bring back any that do." />
-      </Modal.Header>
-
-      <Modal.Body>
+    <GlassDrawer
+      open={open}
+      onClose={onClose}
+      mode="modal"
+      dismissOnBackdrop={!confirming}
+      title={title}
+      subtitle="We'll skip the steps that no longer apply and bring back any that do."
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={confirming}
+            className="agent-btn agent-btn-neutral"
+            style={{ padding: "8px 16px", borderRadius: 10, fontSize: 13, fontWeight: 600, opacity: confirming ? 0.5 : 1 }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={loading || confirming}
+            className="agent-btn-color-primary"
+            style={{ padding: "8px 16px", borderRadius: 10, fontSize: 13, fontWeight: 600, opacity: loading || confirming ? 0.6 : 1 }}
+          >
+            {confirming ? "Saving…" : "Confirm change"}
+          </button>
+        </>
+      }
+    >
         {loading ? (
           <p style={{ margin: 0, fontSize: 13, color: "var(--agent-text-secondary)" }}>Checking what this changes…</p>
         ) : (
@@ -80,28 +103,6 @@ export function SaleDetailChangeModal({
             )}
           </>
         )}
-      </Modal.Body>
-
-      <Modal.Footer>
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={confirming}
-          className="agent-btn agent-btn-neutral"
-          style={{ padding: "8px 16px", borderRadius: 10, fontSize: 13, fontWeight: 600, opacity: confirming ? 0.5 : 1 }}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={onConfirm}
-          disabled={loading || confirming}
-          className="agent-btn-color-primary"
-          style={{ padding: "8px 16px", borderRadius: 10, fontSize: 13, fontWeight: 600, opacity: loading || confirming ? 0.6 : 1 }}
-        >
-          {confirming ? "Saving…" : "Confirm change"}
-        </button>
-      </Modal.Footer>
-    </Modal>
+    </GlassDrawer>
   );
 }
