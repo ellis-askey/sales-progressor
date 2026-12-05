@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ArrowRight, ShieldCheck } from "@phosphor-icons/react";
-import { Modal } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { AgencyMeshMark } from "@/components/progression/AgencyMeshMark";
 import { Button } from "@/components/ui/Button";
 
@@ -31,11 +31,23 @@ export function NetworkConnectModal({
   }, [open]);
 
   return (
-    <Modal open={open} onClose={onClose} ariaLabel="Request a connection" size="md" dismissOnBackdrop={false}>
-      <Modal.Header>
-        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600, letterSpacing: "-0.01em", color: "var(--agent-text-primary)" }}>Request a connection</h2>
-      </Modal.Header>
-      <Modal.Body>
+    <GlassDrawer
+      open={open}
+      onClose={onClose}
+      mode="modal"
+      dismissOnBackdrop={false}
+      title="Request a connection"
+      footer={
+        <>
+          <Button variant="secondary" size="md" onClick={onClose} disabled={sending}>
+            Cancel
+          </Button>
+          <Button variant="primary" size="md" onClick={() => onSend(note)} loading={sending}>
+            Send connection request
+          </Button>
+        </>
+      }
+    >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 22, padding: "4px 0 20px" }}>
           <Party name={agencyName} caption="Your agency" />
           <span aria-hidden style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, borderRadius: 999, flexShrink: 0, background: "rgba(var(--agent-coral-rgb),0.12)", color: "var(--agent-coral-deep)" }}>
@@ -66,16 +78,7 @@ export function NetworkConnectModal({
           <ShieldCheck size={15} style={{ flexShrink: 0, marginTop: 1 }} />
           Connecting on its own shares no sales or client information. You choose what to assign, and when.
         </p>
-      </Modal.Body>
-      <Modal.Footer>
-        <Button variant="secondary" size="md" onClick={onClose} disabled={sending}>
-          Cancel
-        </Button>
-        <Button variant="primary" size="md" onClick={() => onSend(note)} loading={sending}>
-          Send connection request
-        </Button>
-      </Modal.Footer>
-    </Modal>
+    </GlassDrawer>
   );
 }
 

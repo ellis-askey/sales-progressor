@@ -9,8 +9,7 @@
 // falls back to the normal forceCreate path.
 
 import { ArrowUDownLeft } from "@/components/icons/ph";
-import { Modal } from "@/components/ui/Modal";
-import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { Pill } from "@/components/ui/Pill";
 
@@ -47,11 +46,24 @@ export function RelistCatchModal({
   const statusTone = status === "withdrawn" ? "danger" : "warning";
 
   return (
-    <Modal open={open} onClose={onClose} ariaLabel="You already have a file for this address" size="md" closeTone="onDark" dismissOnBackdrop={false}>
-      <Modal.Header style={SHEET_BAND_STYLE}>
-        <SheetBandHeader title="You already have a file for this address" subtitle="We found an existing file for this property." />
-      </Modal.Header>
-      <Modal.Body>
+    <GlassDrawer
+      open={open}
+      onClose={onClose}
+      mode="modal"
+      dismissOnBackdrop={false}
+      title="You already have a file for this address"
+      subtitle="We found an existing file for this property."
+      footer={
+        <>
+          <button type="button" className="agent-btn agent-btn-sm agent-btn-secondary" onClick={onCreateSeparate}>
+            No, create a separate file
+          </button>
+          <button type="button" className="agent-btn agent-btn-sm agent-btn-primary" onClick={onAddNewBuyer} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <ArrowUDownLeft size={14} weight="bold" /> Add new buyer to this file
+          </button>
+        </>
+      }
+    >
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div
             style={{
@@ -76,15 +88,6 @@ export function RelistCatchModal({
             you&rsquo;ve entered so far.
           </p>
         </div>
-      </Modal.Body>
-      <Modal.Footer>
-        <button type="button" className="agent-btn agent-btn-sm agent-btn-secondary" onClick={onCreateSeparate}>
-          No, create a separate file
-        </button>
-        <button type="button" className="agent-btn agent-btn-sm agent-btn-primary" onClick={onAddNewBuyer} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <ArrowUDownLeft size={14} weight="bold" /> Add new buyer to this file
-        </button>
-      </Modal.Footer>
-    </Modal>
+    </GlassDrawer>
   );
 }

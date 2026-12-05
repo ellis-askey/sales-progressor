@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, House } from "@phosphor-icons/react";
-import { Modal } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { Button } from "@/components/ui/Button";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { switchServiceTypeAction } from "@/app/actions/transactions";
@@ -53,11 +53,25 @@ export function AssignSaleModal({
   }
 
   return (
-    <Modal open={open} onClose={onClose} ariaLabel={`Assign a sale to ${businessName}`} size="md" dismissOnBackdrop={!pending}>
-      <Modal.Header>
-        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600, letterSpacing: "-0.01em", color: "var(--agent-text-primary)" }}>Assign a sale to {businessName}</h2>
-      </Modal.Header>
-      <Modal.Body>
+    <GlassDrawer
+      open={open}
+      onClose={onClose}
+      mode="modal"
+      dismissOnBackdrop={!pending}
+      title={`Assign a sale to ${businessName}`}
+      footer={
+        <>
+          <Button variant="secondary" size="md" onClick={onClose} disabled={pending}>
+            {sales.length === 0 ? "Close" : "Cancel"}
+          </Button>
+          {sales.length > 0 && (
+            <Button variant="primary" size="md" onClick={assign} disabled={!picked} loading={pending}>
+              Assign sale
+            </Button>
+          )}
+        </>
+      }
+    >
         {sales.length === 0 ? (
           <div style={{ padding: "22px 4px", textAlign: "center" }}>
             <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)" }}>No sales ready to hand over</p>
@@ -84,17 +98,6 @@ export function AssignSaleModal({
             </div>
           </>
         )}
-      </Modal.Body>
-      <Modal.Footer>
-        <Button variant="secondary" size="md" onClick={onClose} disabled={pending}>
-          {sales.length === 0 ? "Close" : "Cancel"}
-        </Button>
-        {sales.length > 0 && (
-          <Button variant="primary" size="md" onClick={assign} disabled={!picked} loading={pending}>
-            Assign sale
-          </Button>
-        )}
-      </Modal.Footer>
 
       <style>{`
         .asm-list { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; }
@@ -108,6 +111,6 @@ export function AssignSaleModal({
         .asm-addr { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; color: var(--agent-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .asm-check { color: var(--agent-coral-deep); flex-shrink: 0; }
       `}</style>
-    </Modal>
+    </GlassDrawer>
   );
 }
