@@ -44,3 +44,35 @@ export const HUB_PIPELINE: { stage: string; count: number }[] = [
   { stage: "At exchange", count: 5 },
   { stage: "Completing", count: 3 },
 ];
+
+// Milestone timeline for the property file
+export const MILESTONES: { title: string; date: string; done: boolean }[] = [
+  { title: "Contracts exchanged", date: "9 Dec", done: true },
+  { title: "Replies to enquiries received", date: "2 Dec", done: true },
+  { title: "Searches returned", date: "28 Nov", done: true },
+  { title: "Mortgage offer issued", date: "19 Nov", done: true },
+  { title: "Completion", date: "12 Dec", done: false },
+];
+
+export const ACTIVITY: { who: string; what: string; when: string }[] = [
+  { who: "Oakfield Legal", what: "replied about the lease enquiries", when: "2 hours ago" },
+  { who: "You", what: "sent a completion-date update to Sarah Mitchell", when: "yesterday" },
+  { who: "Bramley & Co", what: "confirmed the buyer's funds are in place", when: "2 days ago" },
+];
+
+export const PARTIES: { role: string; name: string }[] = [
+  { role: "Seller", name: "Sarah Mitchell" },
+  { role: "Seller's solicitor", name: "Oakfield Legal" },
+  { role: "Buyer's solicitor", name: "Bramley & Co" },
+];
+
+// All Files list
+export type FileRow = { address: string; locality: string; stage: string; completion: string; price: string; onTrack: boolean };
+export const FILES: FileRow[] = [
+  { address: "14 Maple Court", locality: "Chelmsford", stage: "At exchange", completion: "12 Dec", price: "£485,000", onTrack: true },
+  { address: "8 Harbour View", locality: "Maldon", stage: "Enquiries", completion: "–", price: "£329,950", onTrack: true },
+  { address: "Flat 2, Elm House", locality: "Colchester", stage: "Searches", completion: "–", price: "£214,000", onTrack: true },
+  { address: "Rose Cottage", locality: "Dedham", stage: "At exchange", completion: "15 Dec", price: "£612,000", onTrack: false },
+  { address: "27 Kingfisher Road", locality: "Witham", stage: "Instructed", completion: "–", price: "£398,000", onTrack: true },
+  { address: "The Old Granary, Mill Lane", locality: "Coggeshall", stage: "Completing", completion: "10 Dec", price: "£1,250,000", onTrack: true },
+];

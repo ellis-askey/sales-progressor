@@ -23,14 +23,13 @@ function CurrentHub() {
       <div style={{ marginTop: "var(--sp-section)", display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
         {HUB_STATS.map((s) => (
           <div key={s.label} className="cx-surface" style={{ padding: 16 }}>
-            <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--cx-accent)" }}>Live</span>
-            <div className="cx-num cx-tnum" style={{ fontSize: 28, marginTop: 8 }}>{s.value}</div>
-            <div className="cx-meta" style={{ marginTop: 4 }}>{s.label}</div>
+            <div className="cx-num cx-tnum" style={{ fontSize: 28 }}>{s.value}</div>
+            <div className="cx-meta" style={{ marginTop: 6 }}>{s.label}</div>
           </div>
         ))}
       </div>
 
-      <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--cx-fg3)", marginTop: "var(--sp-section)", marginBottom: 12 }}>Needs your attention</p>
+      <h3 className="cx-section" style={{ marginTop: "var(--sp-section)", marginBottom: 12 }}>Needs your attention</h3>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         {HUB_ATTENTION.map((it) => (
           <div key={it.address} className="cx-surface" style={{ padding: 16 }}>
@@ -73,17 +72,21 @@ function SignatureHub() {
         <h3 className="cx-section">Needs you today</h3>
         <div className="cx-surface-soft" style={{ marginTop: "var(--sp-related)", overflow: "hidden" }}>
           {HUB_ATTENTION.map((it, i) => (
-            <div key={it.address} className={i ? "cx-hair" : ""} style={{ padding: "var(--sp-card)", display: "flex", alignItems: "flex-start", gap: 14 }}>
-              <span style={{ marginTop: 6 }}><Dot ok={it.onTrack} /></span>
+            <div key={it.address} className={i ? "cx-hair" : ""} style={{ padding: "var(--sp-row) var(--sp-card)", display: "flex", alignItems: "flex-start", gap: 13 }}>
+              <span style={{ marginTop: 5 }}><Dot ok={it.onTrack} /></span>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 9, flexWrap: "wrap" }}>
                   <span className="cx-card">{it.address}</span>
                   <span className="cx-meta">{it.locality}</span>
+                  <span className="cx-meta" style={{ color: "var(--cx-fg2)" }}>{it.stage}</span>
                 </div>
                 <p className="cx-body" style={{ marginTop: "var(--sp-text)", color: "var(--cx-fg2)" }}>{it.need}.</p>
               </div>
               <div style={{ textAlign: "right", flex: "none" }}>
-                <button className="cx-btn" style={{ height: 30, background: "transparent", color: "var(--cx-accent)", padding: 0 }}>Reply</button>
+                <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+                  <button className="cx-btn" style={{ height: 28, background: "transparent", color: "var(--cx-accent)", padding: 0 }}>Reply</button>
+                  <button className="cx-btn-quiet" style={{ height: 28, padding: 0 }}>Snooze</button>
+                </div>
                 <p className="cx-meta" style={{ marginTop: 6 }}>{it.when}</p>
               </div>
             </div>
