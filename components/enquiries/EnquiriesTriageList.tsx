@@ -35,6 +35,7 @@ import { DateField } from "@/components/ui/DateField";
 import { buttonClasses } from "@/components/arc/button/button";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 const courtLabel = (c: EnquiryCourt) => (c === "seller_solicitor" ? "seller's solicitor" : "buyer's solicitor");
 const courtShort = (c: EnquiryCourt) => (c === "seller_solicitor" ? "seller's side" : "buyer's side");
@@ -132,6 +133,7 @@ export function EnquiriesTriageList({
   signedPhotos,
   emailConnected = false,
   embedded = false,
+  glass = false,
 }: {
   rows: OpenEnquiryRow[];
   signedPhotos: Record<string, string>;
@@ -144,6 +146,10 @@ export function EnquiriesTriageList({
   // the page chrome (summary tiles, search/filter toolbar, footer count) and lets
   // the expanded detail lay out to the narrower container (container queries, CSS).
   embedded?: boolean;
+  // Forward GlassDrawer surface (critique #271): threaded only to the embedded
+  // drag-to-stage confirm. Defaults off so production is byte-for-byte unchanged;
+  // the drawers-compare workspace passes it true.
+  glass?: boolean;
 }) {
   const { toast } = useAgentToast();
   const [, startTransition] = useTransition();
@@ -442,34 +448,55 @@ export function EnquiriesTriageList({
         const id = dragConfirm.row.transactionId;
         const addr = dragConfirm.row.address.split(",")[0].trim();
         const toBuyer = dragConfirm.dir === "to_buyer";
+        // Shared body + actions, lifted so the legacy confirm and the forward
+        // GlassDrawer render identical nodes (critique #271). Default unchanged.
+        const confirmBody = (
+          <p className="enq-modal-body">
+            {toBuyer
+              ? `This moves ${addr} to the buyer's solicitor to review. Only confirm once all replies are across.`
+              : `This moves ${addr} back to the seller's solicitor for another round of enquiries.`}
+          </p>
+        );
+        const confirmActions = toBuyer ? (
+          <>
+            <button type="button" className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground" as string]: "var(--agent-success)", ["--background" as string]: "#fff", gap: 5 } as React.CSSProperties} onClick={() => { run(id, () => logEnquiryMovementAction({ transactionId: id, mode: "handover", flipsCourtTo: "buyer_solicitor", kind: "replies_sent", note: "Replies sent" }), "Replies sent, moved to the buyer's side"); setDragConfirm(null); }}>
+              <Checks size={14} weight="bold" /> Yes, replies issued in full
+            </button>
+            <button type="button" className={buttonClasses({ variant: "secondary", size: "sm" })} onClick={() => { run(id, () => logEnquiryMovementAction({ transactionId: id, mode: "touch", kind: "partial_replies", note: "Some replies sent across" }), "Logged: some replies in"); setDragConfirm(null); }}>
+              Only some replies in
+            </button>
+            <button type="button" className={buttonClasses({ variant: "ghost", size: "sm" })} onClick={() => setDragConfirm(null)}>Cancel</button>
+          </>
+        ) : (
+          <>
+            <button type="button" className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground" as string]: "#FF6B4A", ["--background" as string]: "#fff", gap: 5 } as React.CSSProperties} onClick={() => { run(id, () => logEnquiryMovementAction({ transactionId: id, mode: "handover", flipsCourtTo: "seller_solicitor", kind: "raised", note: "Further enquiries raised" }), "Further enquiries raised, moved to the seller's side"); setDragConfirm(null); }}>
+              <ArrowRight size={14} weight="bold" /> Yes, raise further
+            </button>
+            <button type="button" className={buttonClasses({ variant: "ghost", size: "sm" })} onClick={() => setDragConfirm(null)}>Cancel</button>
+          </>
+        );
+        const confirmTitle = toBuyer ? "Replies issued in full?" : "Raise further enquiries?";
+        if (glass) {
+          return (
+            <GlassDrawer
+              open
+              mode="modal"
+              zLayer="escalated"
+              title={confirmTitle}
+              onClose={() => setDragConfirm(null)}
+              footer={<div className="enq-modal-actions" style={{ width: "100%" }}>{confirmActions}</div>}
+            >
+              {confirmBody}
+            </GlassDrawer>
+          );
+        }
         return (
           <div className="enq-modal-overlay" role="presentation" onClick={() => setDragConfirm(null)}>
             <div className="enq-modal" role="dialog" aria-modal="true" aria-label={toBuyer ? "Confirm replies issued in full" : "Confirm raising further enquiries"} onClick={(e) => e.stopPropagation()}>
-              <h3 className="enq-modal-title">{toBuyer ? "Replies issued in full?" : "Raise further enquiries?"}</h3>
-              <p className="enq-modal-body">
-                {toBuyer
-                  ? `This moves ${addr} to the buyer's solicitor to review. Only confirm once all replies are across.`
-                  : `This moves ${addr} back to the seller's solicitor for another round of enquiries.`}
-              </p>
+              <h3 className="enq-modal-title">{confirmTitle}</h3>
+              {confirmBody}
               <div className="enq-modal-actions">
-                {toBuyer ? (
-                  <>
-                    <button type="button" className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground" as string]: "var(--agent-success)", ["--background" as string]: "#fff", gap: 5 } as React.CSSProperties} onClick={() => { run(id, () => logEnquiryMovementAction({ transactionId: id, mode: "handover", flipsCourtTo: "buyer_solicitor", kind: "replies_sent", note: "Replies sent" }), "Replies sent, moved to the buyer's side"); setDragConfirm(null); }}>
-                      <Checks size={14} weight="bold" /> Yes, replies issued in full
-                    </button>
-                    <button type="button" className={buttonClasses({ variant: "secondary", size: "sm" })} onClick={() => { run(id, () => logEnquiryMovementAction({ transactionId: id, mode: "touch", kind: "partial_replies", note: "Some replies sent across" }), "Logged: some replies in"); setDragConfirm(null); }}>
-                      Only some replies in
-                    </button>
-                    <button type="button" className={buttonClasses({ variant: "ghost", size: "sm" })} onClick={() => setDragConfirm(null)}>Cancel</button>
-                  </>
-                ) : (
-                  <>
-                    <button type="button" className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground" as string]: "#FF6B4A", ["--background" as string]: "#fff", gap: 5 } as React.CSSProperties} onClick={() => { run(id, () => logEnquiryMovementAction({ transactionId: id, mode: "handover", flipsCourtTo: "seller_solicitor", kind: "raised", note: "Further enquiries raised" }), "Further enquiries raised, moved to the seller's side"); setDragConfirm(null); }}>
-                      <ArrowRight size={14} weight="bold" /> Yes, raise further
-                    </button>
-                    <button type="button" className={buttonClasses({ variant: "ghost", size: "sm" })} onClick={() => setDragConfirm(null)}>Cancel</button>
-                  </>
-                )}
+                {confirmActions}
               </div>
             </div>
           </div>

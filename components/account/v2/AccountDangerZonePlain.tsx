@@ -21,10 +21,11 @@ import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { Button } from "@/components/arc/button/button";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 const coralVars = { "--foreground": "#FF6B4A", "--background": "#ffffff" } as React.CSSProperties;
 
-export function AccountDangerZonePlain({ userEmail }: { userEmail: string }) {
+export function AccountDangerZonePlain({ userEmail, glass = false }: { userEmail: string; glass?: boolean }) {
   const [showModal, setShowModal] = useState(false);
   const [confirmEmail, setConfirmEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +94,78 @@ export function AccountDangerZonePlain({ userEmail }: { userEmail: string }) {
       }
     });
   }
+
+  // Shared delete-confirmation body + footer, lifted so the legacy centre modal
+  // and the forward GlassDrawer render identical nodes. glass=false keeps the
+  // output below byte-for-byte unchanged.
+  const dangerBody = (
+    <>
+      <p style={{ fontSize: 13, color: "var(--agent-text-muted)", lineHeight: 1.55, margin: "0 0 18px" }}>
+        This permanently deletes your account and all associated data and can&apos;t be undone.
+      </p>
+
+      <label
+        style={{
+          display: "block",
+          fontSize: 10,
+          color: "var(--agent-text-muted)",
+          textTransform: "uppercase",
+          letterSpacing: 0.7,
+          fontWeight: 600,
+          marginBottom: 6,
+        }}
+      >
+        Type your email address to confirm
+      </label>
+      <input
+        type="email"
+        value={confirmEmail}
+        onChange={(e) => {
+          setConfirmEmail(e.target.value);
+          setError(null);
+        }}
+        placeholder={userEmail}
+        disabled={isPending}
+        autoFocus
+        className="account-input"
+        style={{
+          width: "100%",
+          padding: "9px 12px",
+          fontSize: 13,
+          color: "var(--agent-text-primary)",
+          background: "#fff",
+          border: "0.5px solid rgba(0,0,0,0.18)",
+          borderRadius: 8,
+          outline: "none",
+          marginBottom: 14,
+        }}
+      />
+
+      {error && (
+        <div style={{ marginBottom: 14 }}>
+          <InlineAlert kind="danger">{error}</InlineAlert>
+        </div>
+      )}
+    </>
+  );
+
+  const dangerFooter = (
+    <div style={{ display: "flex", gap: 10 }}>
+      <Button type="button" variant="ghost" size="sm" onClick={closeModal} disabled={isPending}>
+        Cancel
+      </Button>
+      <Button
+        type="button"
+        variant="danger"
+        size="sm"
+        onClick={handleDelete}
+        disabled={!emailMatches || isPending}
+        loading={isPending}
+      >
+        Delete permanently
+      </Button>
+    </div>
+  );
 
   return (
     <>
@@ -183,7 +256,19 @@ export function AccountDangerZonePlain({ userEmail }: { userEmail: string }) {
         `}</style>
       </div>
 
-      {showModal && typeof document !== "undefined" && createPortal(
+      {glass ? (
+        <GlassDrawer
+          open={showModal}
+          mode="modal"
+          width={440}
+          title="Delete account"
+          onClose={closeModal}
+          dismissOnBackdrop={!isPending}
+          footer={dangerFooter}
+        >
+          {dangerBody}
+        </GlassDrawer>
+      ) : showModal && typeof document !== "undefined" && createPortal(
         <div
           data-theme={theme}
           style={{
@@ -248,68 +333,8 @@ export function AccountDangerZonePlain({ userEmail }: { userEmail: string }) {
               </button>
             </div>
             <div style={{ padding: 24 }}>
-              <p style={{ fontSize: 13, color: "var(--agent-text-muted)", lineHeight: 1.55, margin: "0 0 18px" }}>
-                This permanently deletes your account and all associated data and can&apos;t be undone.
-              </p>
-
-              <label
-                style={{
-                  display: "block",
-                  fontSize: 10,
-                  color: "var(--agent-text-muted)",
-                  textTransform: "uppercase",
-                  letterSpacing: 0.7,
-                  fontWeight: 600,
-                  marginBottom: 6,
-                }}
-              >
-                Type your email address to confirm
-              </label>
-              <input
-                type="email"
-                value={confirmEmail}
-                onChange={(e) => {
-                  setConfirmEmail(e.target.value);
-                  setError(null);
-                }}
-                placeholder={userEmail}
-                disabled={isPending}
-                autoFocus
-                className="account-input"
-                style={{
-                  width: "100%",
-                  padding: "9px 12px",
-                  fontSize: 13,
-                  color: "var(--agent-text-primary)",
-                  background: "#fff",
-                  border: "0.5px solid rgba(0,0,0,0.18)",
-                  borderRadius: 8,
-                  outline: "none",
-                  marginBottom: 14,
-                }}
-              />
-
-              {error && (
-                <div style={{ marginBottom: 14 }}>
-                  <InlineAlert kind="danger">{error}</InlineAlert>
-                </div>
-              )}
-
-              <div style={{ display: "flex", gap: 10 }}>
-                <Button type="button" variant="ghost" size="sm" onClick={closeModal} disabled={isPending}>
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  variant="danger"
-                  size="sm"
-                  onClick={handleDelete}
-                  disabled={!emailMatches || isPending}
-                  loading={isPending}
-                >
-                  Delete permanently
-                </Button>
-              </div>
+              {dangerBody}
+              {dangerFooter}
             </div>
           </div>
         </div>,

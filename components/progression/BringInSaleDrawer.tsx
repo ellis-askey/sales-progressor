@@ -17,6 +17,7 @@ import {
   type MilestoneDefinitionLite,
 } from "@/components/milestones/ReconcileMilestonePicker";
 import { migrateSaleAction } from "@/app/actions/progression-migration";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import "@/app/claim/styles/claim-flow.css";
 
 export function BringInSaleDrawer({
@@ -24,11 +25,15 @@ export function BringInSaleDrawer({
   milestoneDefinitions,
   hoursLeft,
   onClose,
+  glass = false,
 }: {
   agencyId: string;
   milestoneDefinitions: MilestoneDefinitionLite[];
   hoursLeft: number;
   onClose: () => void;
+  /** Forward GlassDrawer variant (dev compare only). Default false keeps the
+   *  shipped self-owned coral-header drawer below unchanged. */
+  glass?: boolean;
 }) {
   const { toast } = useAgentToast();
   const router = useRouter();
@@ -75,19 +80,11 @@ export function BringInSaleDrawer({
     { value: "cash_from_proceeds", label: "From sale proceeds" },
   ];
 
-  return createPortal(
-    <div className="bis-wrap">
-      <div className="bis-scrim" onClick={() => { if (!submitting) onClose(); }} />
-      <div className="bis" role="dialog" aria-modal="true" aria-label="Bring in an existing sale">
-        <div className="bis-head">
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="bis-ht">Bring in an existing sale</div>
-            <div className="bis-hs">For a sale already underway. Tell us the details and where it&rsquo;s up to.</div>
-          </div>
-          <button type="button" className="bis-x" onClick={onClose} aria-label="Close"><X size={14} weight="bold" /></button>
-        </div>
-
-        <div className="bis-body">
+  // Shared body + footer, lifted so the legacy self-owned shell and the forward
+  // GlassDrawer render identical nodes. glass=false keeps the output below
+  // byte-for-byte unchanged.
+  const bisBody = (
+    <>
           <div className="bis-note">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm5 7.6-5.9 6a1 1 0 0 1-1.44 0L7 12.5A1 1 0 0 1 8.44 11l1.93 2 5.19-5.3A1 1 0 0 1 17 9.6Z"/></svg>
             <span><span className="t">No charge for bringing this in.</span><span className="d">Sales already underway aren&rsquo;t charged the £5. We only add it if this sale reaches exchange.</span></span>
@@ -129,15 +126,18 @@ export function BringInSaleDrawer({
             onChange={setRecon}
             layout="wide"
           />
-        </div>
+    </>
+  );
 
-        <div className="bis-foot">
-          <button type="button" className="agent-btn agent-btn-neutral agent-btn-md" style={{ width: 96 }} onClick={onClose} disabled={submitting}>Cancel</button>
-          <button type="button" className="agent-btn agent-btn-primary agent-btn-md" style={{ flex: 1 }} onClick={submit} disabled={submitting}>{submitting ? "Bringing in…" : "Bring in sale"}</button>
-        </div>
-      </div>
+  const bisFooterButtons = (
+    <>
+      <button type="button" className="agent-btn agent-btn-neutral agent-btn-md" style={{ width: 96 }} onClick={onClose} disabled={submitting}>Cancel</button>
+      <button type="button" className="agent-btn agent-btn-primary agent-btn-md" style={{ flex: 1 }} onClick={submit} disabled={submitting}>{submitting ? "Bringing in…" : "Bring in sale"}</button>
+    </>
+  );
 
-      <style>{`
+  const bisStyle = (
+    <style>{`
         .bis-wrap { position: fixed; inset: 0; z-index: 210; display: flex; justify-content: flex-end; }
         .bis-scrim { position: absolute; inset: 0; background: rgba(0,0,0,0.35); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
         .bis { position: relative; z-index: 1; height: 100%; width: 480px; max-width: 100vw; background: var(--agent-surface-elevated, #fff); border-left: 1px solid var(--agent-border-default, rgba(0,0,0,0.1)); box-shadow: -8px 0 40px -12px rgba(40,24,16,0.4); display: flex; flex-direction: column; overflow: hidden; animation: bis-in 260ms cubic-bezier(0.25,0,0,1) both; }
@@ -173,6 +173,46 @@ export function BringInSaleDrawer({
         .bis-stage-s { font-size: 12px; color: var(--agent-text-secondary); margin: 0 0 14px; line-height: 1.5; }
         @media (max-width: 520px) { .bis { width: 100vw; } .bis-pill .full { display: none; } .bis-pill .short { display: inline; } }
       `}</style>
+  );
+
+  // Forward GlassDrawer variant (proposed; /dev/drawers-compare). Same body +
+  // footer nodes; the coral gradient header folds to the frosted header.
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="side"
+        width={480}
+        title="Bring in an existing sale"
+        subtitle={<>For a sale already underway. Tell us the details and where it&rsquo;s up to.</>}
+        onClose={onClose}
+        dismissOnBackdrop={!submitting}
+        footer={<div style={{ display: "flex", gap: 11, width: "100%" }}>{bisFooterButtons}</div>}
+      >
+        {bisBody}
+        {bisStyle}
+      </GlassDrawer>
+    );
+  }
+
+  return createPortal(
+    <div className="bis-wrap">
+      <div className="bis-scrim" onClick={() => { if (!submitting) onClose(); }} />
+      <div className="bis" role="dialog" aria-modal="true" aria-label="Bring in an existing sale">
+        <div className="bis-head">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="bis-ht">Bring in an existing sale</div>
+            <div className="bis-hs">For a sale already underway. Tell us the details and where it&rsquo;s up to.</div>
+          </div>
+          <button type="button" className="bis-x" onClick={onClose} aria-label="Close"><X size={14} weight="bold" /></button>
+        </div>
+
+        <div className="bis-body">{bisBody}</div>
+
+        <div className="bis-foot">{bisFooterButtons}</div>
+      </div>
+
+      {bisStyle}
     </div>,
     document.body,
   );

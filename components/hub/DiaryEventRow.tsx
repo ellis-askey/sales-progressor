@@ -15,6 +15,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, CalendarPlus, ArrowsClockwise, Clock } from "@phosphor-icons/react";
 import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { confirmDiaryEventAction } from "@/app/actions/milestones";
@@ -49,6 +50,7 @@ export function DiaryEventRow({
   isFirst = false,
   onSnooze,
   onConfirmed,
+  glass = false,
 }: {
   item: Item;
   basePath?: string;
@@ -57,6 +59,9 @@ export function DiaryEventRow({
   // Fired after a successful exchange/completion confirm so the parent can
   // surface the review tray for this file (critique #239).
   onConfirmed?: (transactionId: string) => void;
+  // Forward GlassDrawer variant for the confirm modal (critique #271): dev
+  // compare-only. Production callers omit it; the legacy Modal path is unchanged.
+  glass?: boolean;
 }) {
   const c = COPY[item.type];
   const router = useRouter();
@@ -164,6 +169,40 @@ export function DiaryEventRow({
     borderTop: !isFirst ? "0.5px solid var(--agent-border-subtle)" : undefined,
   } as React.CSSProperties;
 
+  // Confirm-modal body + footer hoisted so the legacy Modal and the forward
+  // GlassDrawer render identical nodes (compare-first build, critique #271).
+  const confirmBody = (
+    <>
+      <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, color: "var(--agent-text-secondary)" }}>{c.body(shortAddress)}</p>
+      {/* Exchange fixes the completion date, so capture it here (critique:
+          the confirm never asked, leaving the file with no completion date). */}
+      {item.type === "exchange" && (
+        <div style={{ marginTop: 14 }}>
+          <label htmlFor="exch-completion-date" style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--agent-text-secondary)", marginBottom: 6 }}>
+            Completion date <span style={{ color: "var(--agent-coral-deep)" }}>*</span>
+          </label>
+          <DateField
+            id="exch-completion-date"
+            value={exchCompletionDate}
+            min={todayStr}
+            onChange={(e) => setExchCompletionDate(e.target.value)}
+            className="agent-input"
+            style={{ padding: "8px 10px", fontSize: 14 }}
+            wrapperStyle={{ display: "block" }}
+          />
+        </div>
+      )}
+      {gateMsg && <p style={{ margin: "12px 0 0", fontSize: 13, fontWeight: 500, color: "var(--agent-warning)" }}>{gateMsg}</p>}
+    </>
+  );
+
+  const confirmFooter = (
+    <>
+      <button type="button" onClick={() => { if (!busy) setOpen(false); }} disabled={busy} className={buttonClasses({ variant: "outline", size: "sm" })}>Cancel</button>
+      <button type="button" onClick={confirm} disabled={busy || (item.type === "exchange" && !exchCompletionDate)} className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground"]: "#FF6B4A", ["--background"]: "#ffffff" } as React.CSSProperties}>{busy ? "Confirming…" : c.cta}</button>
+    </>
+  );
+
   return (
     <div className="diary-row" style={rowVars}>
       <Link href={`${basePath}/${item.transactionId}`} className="diary-idlink" style={{ display: "flex", alignItems: "center", gap: 11, flex: 1, minWidth: 0 }}>
@@ -201,37 +240,27 @@ export function DiaryEventRow({
       </div>
 
       {/* Confirm modal */}
-      <Modal open={open} onClose={() => { if (!busy) setOpen(false); }} ariaLabel={c.title} size="sm" closeTone="onDark" zLayer="escalated">
-        <ModalHeader style={SHEET_BAND_STYLE}>
-          <SheetBandHeader kicker={item.type === "completion" ? "Completion" : "Exchange"} title={c.title} />
-        </ModalHeader>
-        <ModalBody>
-          <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, color: "var(--agent-text-secondary)" }}>{c.body(shortAddress)}</p>
-          {/* Exchange fixes the completion date, so capture it here (critique:
-              the confirm never asked, leaving the file with no completion date). */}
-          {item.type === "exchange" && (
-            <div style={{ marginTop: 14 }}>
-              <label htmlFor="exch-completion-date" style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--agent-text-secondary)", marginBottom: 6 }}>
-                Completion date <span style={{ color: "var(--agent-coral-deep)" }}>*</span>
-              </label>
-              <DateField
-                id="exch-completion-date"
-                value={exchCompletionDate}
-                min={todayStr}
-                onChange={(e) => setExchCompletionDate(e.target.value)}
-                className="agent-input"
-                style={{ padding: "8px 10px", fontSize: 14 }}
-                wrapperStyle={{ display: "block" }}
-              />
-            </div>
-          )}
-          {gateMsg && <p style={{ margin: "12px 0 0", fontSize: 13, fontWeight: 500, color: "var(--agent-warning)" }}>{gateMsg}</p>}
-        </ModalBody>
-        <ModalFooter>
-          <button type="button" onClick={() => { if (!busy) setOpen(false); }} disabled={busy} className={buttonClasses({ variant: "outline", size: "sm" })}>Cancel</button>
-          <button type="button" onClick={confirm} disabled={busy || (item.type === "exchange" && !exchCompletionDate)} className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground"]: "#FF6B4A", ["--background"]: "#ffffff" } as React.CSSProperties}>{busy ? "Confirming…" : c.cta}</button>
-        </ModalFooter>
-      </Modal>
+      {glass ? (
+        <GlassDrawer
+          open={open}
+          mode="modal"
+          zLayer="escalated"
+          title={c.title}
+          onClose={() => { if (!busy) setOpen(false); }}
+          dismissOnBackdrop={!busy}
+          footer={<div style={{ display: "flex", gap: 8, justifyContent: "flex-end", width: "100%" }}>{confirmFooter}</div>}
+        >
+          {confirmBody}
+        </GlassDrawer>
+      ) : (
+        <Modal open={open} onClose={() => { if (!busy) setOpen(false); }} ariaLabel={c.title} size="sm" closeTone="onDark" zLayer="escalated">
+          <ModalHeader style={SHEET_BAND_STYLE}>
+            <SheetBandHeader kicker={item.type === "completion" ? "Completion" : "Exchange"} title={c.title} />
+          </ModalHeader>
+          <ModalBody>{confirmBody}</ModalBody>
+          <ModalFooter>{confirmFooter}</ModalFooter>
+        </Modal>
+      )}
 
       {/* Exchange: set a new date (with the "spoken to both parties" gate) */}
       {reviseOpen && (

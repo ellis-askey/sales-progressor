@@ -66,7 +66,7 @@ const NEIGHBOUR_CHASE_PREVIEW = {
 };
 
 // A stub link to drive AddNodeDrawer's edit mode (superset structurally accepted).
-const EDITING_LINK: EditingLinkData = {
+export const EDITING_LINK: EditingLinkData = {
   id: "demo-link-0001",
   stubPropertyAddress: LONG_ADDRESS,
   stubAgencyName: "Featherstone & Marjoribanks Estates",
@@ -103,7 +103,7 @@ const demoMove = (over: Partial<MoveInfo> = {}): MoveInfo => ({
 
 // A complete IntroCallData snapshot. purchaseType left null (avoids the cash
 // branch) so both buyer + seller question sets render in full.
-const INTRO_DATA: IntroCallData = {
+export const INTRO_DATA: IntroCallData = {
   transactionId: DEMO_TX_ID,
   introDone: false,
   introDoneVendor: false,
@@ -393,7 +393,7 @@ function makeArchivedSeed(opts: {
   };
 }
 
-const ARCHIVED_SEED_SINGLE: Record<string, ArchivedRoundPayload> = {
+export const ARCHIVED_SEED_SINGLE: Record<string, ArchivedRoundPayload> = {
   "demo-round-1": makeArchivedSeed({
     roundNumber: 1,
     buyerName: "Marcus Bellingham",
@@ -405,7 +405,7 @@ const ARCHIVED_SEED_SINGLE: Record<string, ArchivedRoundPayload> = {
   }),
 };
 
-const ARCHIVED_SEED_MANY: Record<string, ArchivedRoundPayload> = {
+export const ARCHIVED_SEED_MANY: Record<string, ArchivedRoundPayload> = {
   "demo-round-3": makeArchivedSeed({ roundNumber: 3, buyerName: "Aisha Rahman", buyerEmail: "aisha.rahman@outlook.com", pricePence: 48200000, archivedAt: "2026-08-01T10:00:00Z", fallThroughReason: "Survey flagged damp the buyer wasn't willing to take on.", withChain: true }),
   "demo-round-2": makeArchivedSeed({ roundNumber: 2, buyerName: "Tom & Ellie Grant", buyerEmail: "tomgrant@gmail.com", pricePence: 47500000, archivedAt: "2026-06-20T10:00:00Z", fallThroughReason: "Buyers pulled out to pursue a new-build instead.", withChain: false }),
   "demo-round-1": makeArchivedSeed({ roundNumber: 1, buyerName: "Marcus Bellingham", buyerEmail: "m.bellingham@gmail.com", pricePence: 47000000, archivedAt: "2026-05-14T10:00:00Z", fallThroughReason: "Buyer's mortgage offer expired before searches came back.", withChain: false }),

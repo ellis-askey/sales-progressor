@@ -22,12 +22,13 @@ import { titleCaseKeepAcronyms } from "@/lib/utils";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { setBusinessMemberViewAllAction, inviteTeamMemberAction, removeTeamMemberAction, cancelTeamInviteAction, reinstateTeamMemberAction, resendTeamInviteAction } from "@/app/actions/progression-clients";
 import type { BusinessTeamMember } from "@/lib/services/progression-clients";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("");
 }
 
-export function BusinessTeamView({ team }: { team: BusinessTeamMember[] }) {
+export function BusinessTeamView({ team, glass = false }: { team: BusinessTeamMember[]; glass?: boolean }) {
   const router = useRouter();
   const { toast } = useAgentToast();
   const [pending, startTransition] = useTransition();
@@ -120,6 +121,28 @@ export function BusinessTeamView({ team }: { team: BusinessTeamMember[] }) {
       }
     });
   }
+
+  // Shared title + body + footer for the invite confirm, rendered identically by
+  // the bespoke bt-cf overlay and the forward GlassDrawer (critique #271).
+  const confirmTitle = <>Add <span className="nm">{inviteName.trim()}</span> to your team?</>;
+  const confirmBody = (
+    <>
+            <p className="bt-cf-text">We&apos;ll email <strong>{inviteEmail.trim()}</strong> a link to set up their account. They can start progressing your sales as soon as they&apos;re set up.</p>
+            <div className="bt-cf-cost">
+              <span className="lab">
+                <span className="k">Additional team member</span>
+                <span className="s">£39/month while {extractFirstName(inviteName.trim())} is on your team. Remove anytime.</span>
+              </span>
+              <span className="amt">+£39<small>&nbsp;/mo</small></span>
+            </div>
+    </>
+  );
+  const confirmButtons = (
+    <>
+              <button type="button" className="agent-btn agent-btn-neutral agent-btn-md" onClick={() => setConfirming(false)} disabled={pending}>Cancel</button>
+              <button type="button" className="agent-btn agent-btn-primary agent-btn-md" style={{ flex: 1 }} onClick={invite} disabled={pending}>{pending ? "Sending…" : "Send invite · +£39/mo"}</button>
+    </>
+  );
 
   return (
     <div className="bt">
@@ -260,27 +283,31 @@ export function BusinessTeamView({ team }: { team: BusinessTeamMember[] }) {
       </SectionReveal>
 
       {/* Invite confirmation — names the £39/month seat before it's added. */}
-      {confirming && createPortal(
+      {confirming && (glass ? (
+        <GlassDrawer
+          open
+          mode="modal"
+          zLayer="default"
+          onClose={() => { if (!pending) setConfirming(false); }}
+          dismissOnBackdrop={!pending}
+          title={confirmTitle}
+          footer={<div style={{ display: "flex", gap: 10, width: "100%" }}>{confirmButtons}</div>}
+        >
+          {confirmBody}
+        </GlassDrawer>
+      ) : createPortal(
         <div className="bt-cf-overlay" onClick={() => { if (!pending) setConfirming(false); }}>
           <div className="bt-cf" role="dialog" aria-modal="true" aria-label="Confirm teammate invite" onClick={(e) => e.stopPropagation()}>
             <div className="bt-cf-ico" aria-hidden><UserPlus size={30} weight="bold" /></div>
-            <h3 className="bt-cf-title">Add <span className="nm">{inviteName.trim()}</span> to your team?</h3>
-            <p className="bt-cf-text">We&apos;ll email <strong>{inviteEmail.trim()}</strong> a link to set up their account. They can start progressing your sales as soon as they&apos;re set up.</p>
-            <div className="bt-cf-cost">
-              <span className="lab">
-                <span className="k">Additional team member</span>
-                <span className="s">£39/month while {extractFirstName(inviteName.trim())} is on your team. Remove anytime.</span>
-              </span>
-              <span className="amt">+£39<small>&nbsp;/mo</small></span>
-            </div>
+            <h3 className="bt-cf-title">{confirmTitle}</h3>
+            {confirmBody}
             <div className="bt-cf-actions">
-              <button type="button" className="agent-btn agent-btn-neutral agent-btn-md" onClick={() => setConfirming(false)} disabled={pending}>Cancel</button>
-              <button type="button" className="agent-btn agent-btn-primary agent-btn-md" style={{ flex: 1 }} onClick={invite} disabled={pending}>{pending ? "Sending…" : "Send invite · +£39/mo"}</button>
+              {confirmButtons}
             </div>
           </div>
         </div>,
         document.body,
-      )}
+      ))}
 
       <style>{`
         .bt { width: 100%; display: flex; flex-direction: column; gap: 20px; max-width: 760px; }
@@ -371,6 +398,9 @@ export function BusinessTeamView({ team }: { team: BusinessTeamMember[] }) {
         .bt-cf-ico { color: var(--agent-coral-deep); margin: 2px 0 14px; line-height: 0; }
         .bt-cf-title { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.015em; line-height: 1.2; color: var(--agent-text-primary); }
         .bt-cf-title .nm { color: var(--agent-coral-deep); }
+        /* Glass variant (critique #271): the confirm title moves into the GlassDrawer
+           header, so the name keeps its coral there too. */
+        .gdw-title .nm { color: var(--agent-coral-deep); }
         .bt-cf-text { margin: 9px 0 0; font-size: 13.5px; line-height: 1.58; color: var(--agent-text-secondary); }
         .bt-cf-text strong { color: var(--agent-text-primary); font-weight: 650; }
         .bt-cf-cost { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 18px 0 2px; padding: 14px 2px; border-top: 1px solid var(--agent-border-default, rgba(0,0,0,0.1)); border-bottom: 1px solid var(--agent-border-default, rgba(0,0,0,0.1)); }

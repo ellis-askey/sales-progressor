@@ -23,6 +23,7 @@ import { titleCaseKeepAcronyms } from "@/lib/utils";
 import { cleanPhone, formatUKPhone } from "@/lib/utils/address";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { RecipientHeaderCard } from "@/components/ui/RecipientHeaderCard";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 type Channel = "email" | "whatsapp";
 type Tone = "Friendly" | "Professional" | "Polite Yet Firm" | "Chase Up" | "Urgent" | "Final Reminder";
@@ -108,6 +109,9 @@ interface ChaseDrawerProps {
   // the /s/ update link + resets the loop's quiet clock). Absent => byte-identical
   // to before (zero blast radius for every existing chase).
   enquiry?: boolean;
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; the drawers-compare workspace passes it true.
+  glass?: boolean;
 }
 
 type SendResult = { ok: boolean; emailSent?: boolean; error?: string };
@@ -200,6 +204,7 @@ export function ChaseDrawer({
   onSent,
   onChaseSent,
   enquiry,
+  glass = false,
 }: ChaseDrawerProps) {
   const aiOn = useAiEnabled(); // AI master switch (#291): hide the Generate/Regenerate controls when off
   const isMulti = Array.isArray(milestones) && milestones.length > 1;
@@ -975,56 +980,19 @@ export function ChaseDrawer({
   const bodyEmpty = isHtmlEmpty(messageCore);
   const hasAttachments = attachments.length > 0;
 
-  return createPortal(
-    <div className={`fixed inset-0 flex justify-end${isNight ? " nv2-night" : ""}`} data-theme={theme} data-night={isNight ? "" : undefined} style={{ zIndex: 1000 }}>
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0"
-        style={{ background: "rgba(0,0,0,0.35)", backdropFilter: "blur(3px)", WebkitBackdropFilter: "blur(3px)", animation: closing ? "agent-backdrop-out 200ms ease both" : "agent-backdrop-in 200ms ease both" }}
-        onClick={() => (sentCtx ? onSent() : doClose())}
-      />
+  // Header copy, shared by the legacy coral band and the forward GlassDrawer.
+  const headerTitle = sentCtx ? "Chase sent" : "Send chase";
+  const headerSubtitle = sentCtx
+    ? "Your follow-up has been sent and logged on the file."
+    : "A quick reminder to keep things moving.";
 
-      {/* Panel */}
-      <div
-        className="relative z-10 flex flex-col h-full"
-        style={{
-          width: "min(440px, 100vw)",
-          background: "var(--agent-surface-elevated)",
-          borderLeft: "0.5px solid rgba(0,0,0,0.08)",
-          boxShadow: "-4px 0 24px rgba(0,0,0,0.10)",
-          animation: closing
-            ? "agent-drawer-out 200ms cubic-bezier(0.25,0,0,1) forwards"
-            : "agent-drawer-in 240ms cubic-bezier(0.25,0,0,1) both",
-        }}
-      >
-        {/* ── Header — coral band ─────────────────────────────────── */}
-        <div style={{ ...SHEET_BAND_STYLE, display: "flex", alignItems: "center", flexShrink: 0, gap: 12 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <SheetBandHeader
-              title={sentCtx ? "Chase sent" : "Send chase"}
-              subtitle={sentCtx
-                ? "Your follow-up has been sent and logged on the file."
-                : "A quick reminder to keep things moving."}
-            />
-          </div>
-          <button
-            onClick={() => (sentCtx ? onSent() : doClose())}
-            aria-label="Close"
-            className="agent-icon-btn agent-icon-btn-sm"
-            style={{ color: "rgba(255,255,255,0.85)", background: "transparent" }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.18)")}
-            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-          >
-            <X size={14} weight="bold" />
-          </button>
-        </div>
-
-        {sentCtx ? (
-          <ChaseSentOffers ctx={sentCtx} onFinish={onSent} />
-        ) : (
-        <>
+  // Shared scrollable config + message sections, hoisted so both shells render
+  // the identical nodes (critique #271). The legacy shell wraps these in its own
+  // scroll container + sticky fade; GlassDrawer supplies its own body scroll and
+  // edge fades.
+  const chaseBody = (
+    <>
         {/* ── Scrollable config + message area ───────────────────── */}
-        <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column" }}>
 
           {/* Milestone context — what's being chased. For a single step this is
               the milestone + which chase round. For a Chase all it's an
@@ -1447,24 +1415,13 @@ export function ChaseDrawer({
                 editable, swapped by the style picker), exactly like the New email
                 composer — no separate preview card. */}
           </div>
+    </>
+  );
 
-          {/* Scroll-fade — the compose area is often taller than the drawer, so
-              the message box can sit below the fold. This sticky fade dissolves
-              the last sliver of content into the footer, cueing "there's more to
-              scroll". pointer-events:none so it never blocks the textarea. */}
-          <div aria-hidden style={{
-            position: "sticky", bottom: 0, height: 30, marginTop: -30, flexShrink: 0,
-            background: "linear-gradient(to top, var(--agent-surface-elevated), transparent)",
-            pointerEvents: "none",
-          }} />
-        </div>
-
-        {/* ── Footer / Send ── Design Lab glass v3 (Standard glass) ──── */}
-        <div className="glass-v03" style={{
-          padding: "14px 20px 18px",
-          border: "none",
-          borderTop: "0.5px solid rgba(var(--agent-coral-rgb), 0.18)",
-        }}>
+  // Footer send controls, shared by both shells. The legacy shell wraps these in
+  // its glass-v03 bar; GlassDrawer supplies its own footer chrome.
+  const chaseFooterInner = (
+    <>
           <button
             onClick={handleSend}
             disabled={bodyEmpty || isSending}
@@ -1509,6 +1466,97 @@ export function ChaseDrawer({
                   return `To: ${selectedRecipient.email}${ccPart}`;
                 })()}
           </p>
+    </>
+  );
+
+  // Forward GlassDrawer surface (critique #271): a frosted right-side drawer that
+  // reuses the same body + footer nodes. Dev-only; production passes glass=false,
+  // so the legacy coral-band shell below is byte-for-byte unchanged.
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="side"
+        width={440}
+        zLayer="default"
+        title={headerTitle}
+        subtitle={headerSubtitle}
+        flush
+        footer={sentCtx ? undefined : <div style={{ width: "100%" }}>{chaseFooterInner}</div>}
+        onClose={() => (sentCtx ? onSent() : onClose())}
+      >
+        {sentCtx ? <ChaseSentOffers ctx={sentCtx} onFinish={onSent} /> : chaseBody}
+      </GlassDrawer>
+    );
+  }
+
+  return createPortal(
+    <div className={`fixed inset-0 flex justify-end${isNight ? " nv2-night" : ""}`} data-theme={theme} data-night={isNight ? "" : undefined} style={{ zIndex: 1000 }}>
+      {/* Backdrop */}
+      <div
+        className="absolute inset-0"
+        style={{ background: "rgba(0,0,0,0.35)", backdropFilter: "blur(3px)", WebkitBackdropFilter: "blur(3px)", animation: closing ? "agent-backdrop-out 200ms ease both" : "agent-backdrop-in 200ms ease both" }}
+        onClick={() => (sentCtx ? onSent() : doClose())}
+      />
+
+      {/* Panel */}
+      <div
+        className="relative z-10 flex flex-col h-full"
+        style={{
+          width: "min(440px, 100vw)",
+          background: "var(--agent-surface-elevated)",
+          borderLeft: "0.5px solid rgba(0,0,0,0.08)",
+          boxShadow: "-4px 0 24px rgba(0,0,0,0.10)",
+          animation: closing
+            ? "agent-drawer-out 200ms cubic-bezier(0.25,0,0,1) forwards"
+            : "agent-drawer-in 240ms cubic-bezier(0.25,0,0,1) both",
+        }}
+      >
+        {/* ── Header — coral band ─────────────────────────────────── */}
+        <div style={{ ...SHEET_BAND_STYLE, display: "flex", alignItems: "center", flexShrink: 0, gap: 12 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <SheetBandHeader
+              title={headerTitle}
+              subtitle={headerSubtitle}
+            />
+          </div>
+          <button
+            onClick={() => (sentCtx ? onSent() : doClose())}
+            aria-label="Close"
+            className="agent-icon-btn agent-icon-btn-sm"
+            style={{ color: "rgba(255,255,255,0.85)", background: "transparent" }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.18)")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <X size={14} weight="bold" />
+          </button>
+        </div>
+
+        {sentCtx ? (
+          <ChaseSentOffers ctx={sentCtx} onFinish={onSent} />
+        ) : (
+        <>
+        <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column" }}>
+          {chaseBody}
+
+          {/* Scroll-fade — the compose area is often taller than the drawer, so
+              the message box can sit below the fold. This sticky fade dissolves
+              the last sliver of content into the footer, cueing "there's more to
+              scroll". pointer-events:none so it never blocks the textarea. */}
+          <div aria-hidden style={{
+            position: "sticky", bottom: 0, height: 30, marginTop: -30, flexShrink: 0,
+            background: "linear-gradient(to top, var(--agent-surface-elevated), transparent)",
+            pointerEvents: "none",
+          }} />
+        </div>
+
+        {/* ── Footer / Send ── Design Lab glass v3 (Standard glass) ──── */}
+        <div className="glass-v03" style={{
+          padding: "14px 20px 18px",
+          border: "none",
+          borderTop: "0.5px solid rgba(var(--agent-coral-rgb), 0.18)",
+        }}>
+          {chaseFooterInner}
         </div>
         </>
         )}

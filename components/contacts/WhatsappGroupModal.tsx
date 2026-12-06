@@ -18,6 +18,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Modal } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import {
@@ -50,6 +51,7 @@ export function WhatsappGroupModal({
   contacts,
   sellerUrl,
   buyerUrl,
+  glass = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -58,6 +60,9 @@ export function WhatsappGroupModal({
   contacts: Contact[];
   sellerUrl: string | null;
   buyerUrl: string | null;
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; the drawers-compare workspace passes it true.
+  glass?: boolean;
 }) {
   const { toast } = useAgentToast();
   const [side, setSide] = useState<Side>("seller");
@@ -139,32 +144,21 @@ export function WhatsappGroupModal({
 
   const invitedCount = sideContacts.filter((c) => invited.has(c.id)).length;
 
-  return (
-    <Modal open={open} onClose={onClose} size="lg" ariaLabel="WhatsApp group helper" closeTone="onDark">
-      {/* Header: bare icon (no eyebrow, no backer), title, address, side switch. */}
-      <Modal.Header style={SHEET_BAND_STYLE}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, paddingRight: 36 }}>
-          <span style={{ color: "#fff", flexShrink: 0, display: "inline-flex", alignItems: "center" }}>
-            <WhatsappLogo size={30} weight="fill" />
-          </span>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: 17, fontWeight: 700, color: "#fff", lineHeight: 1.2 }}>
-              Set up the {sideWord}&rsquo;s WhatsApp group
-            </div>
-            <div style={{ fontSize: 12.5, color: "rgba(255,255,255,0.85)", marginTop: 2 }}>{shortAddress(address)}</div>
-          </div>
-          <button
-            type="button"
-            onClick={() => { setSide((s) => (s === "seller" ? "buyer" : "seller")); setEditing(false); setLinkInput(""); setError(null); }}
-            title={`Switch to the ${side === "seller" ? "buyer" : "seller"}'s group`}
-            style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 11px", borderRadius: 999, background: "rgba(255,255,255,0.22)", color: "#fff", border: "1px solid rgba(255,255,255,0.4)", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
-          >
-            {roleLabel} group · switch
-          </button>
-        </div>
-      </Modal.Header>
+  // Glass-only: the side switch moves out of the coral header into a segmented
+  // control at the top of the body, keeping the exact reset behaviour.
+  function switchSideTo(next: Side) {
+    if (next === side) return;
+    setSide(next);
+    setEditing(false);
+    setLinkInput("");
+    setError(null);
+  }
 
-      <Modal.Body style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+  // Shared body + footer, rendered identically by the legacy Modal and the
+  // forward GlassDrawer so the swap is a pure shell change. The gap:16 that was
+  // on Modal.Body moves here so the spacing holds under either shell.
+  const body = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         {sideContacts.length === 0 && (
           <div style={{ padding: 14, borderRadius: 10, background: "rgba(217,119,6,0.08)", border: "0.5px solid rgba(217,119,6,0.25)", fontSize: 13, color: "var(--agent-text-primary)" }}>
             No {sideWord} contact has a phone number on file yet. Add a phone number to the {sideWord} contact first, then come back here.
@@ -300,19 +294,89 @@ export function WhatsappGroupModal({
             </Step>
           </div>
         )}
-      </Modal.Body>
+    </div>
+  );
 
-      <Modal.Footer>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, width: "100%" }}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: "var(--agent-text-muted)", minWidth: 0 }}>
-            <ShieldCheck size={15} weight="regular" style={{ flexShrink: 0 }} />
-            Only people with access to this sale can see this group.
+  const footerContent = (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, width: "100%" }}>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: "var(--agent-text-muted)", minWidth: 0 }}>
+        <ShieldCheck size={15} weight="regular" style={{ flexShrink: 0 }} />
+        Only people with access to this sale can see this group.
+      </span>
+      <button type="button" onClick={onClose} className="agent-btn agent-btn-sm" style={{ flexShrink: 0, background: "transparent", color: "var(--agent-coral-deep)", border: "1px solid var(--agent-coral)", fontWeight: 600 }}>
+        Done
+      </button>
+    </div>
+  );
+
+  // JUDGEMENT (critique #271): GlassDrawer's header carries no widget slot, so the
+  // seller/buyer switch that lives in the coral header moves to a segmented control
+  // at the top of the body. Same state, same reset behaviour as the header pill.
+  const sideSwitch = (
+    <div role="group" aria-label="Choose which side's group" style={{ display: "inline-flex", border: "1px solid var(--agent-border-strong, rgba(0,0,0,0.16))", borderRadius: 999, overflow: "hidden", background: "var(--agent-surface-overlay, rgba(0,0,0,0.03))" }}>
+      {(["seller", "buyer"] as Side[]).map((s) => {
+        const on = side === s;
+        return (
+          <button
+            key={s}
+            type="button"
+            onClick={() => switchSideTo(s)}
+            aria-pressed={on}
+            style={{ fontFamily: "inherit", fontSize: 12.5, fontWeight: 650, padding: "7px 16px", border: "none", cursor: "pointer", whiteSpace: "nowrap", background: on ? "linear-gradient(180deg, var(--agent-coral), var(--agent-coral-deep))" : "transparent", color: on ? "#fff" : "var(--agent-text-secondary)", transition: "background .18s ease, color .18s ease" }}
+          >
+            {s === "seller" ? "Seller" : "Buyer"}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  if (glass) {
+    return (
+      <GlassDrawer
+        open={open}
+        mode="modal"
+        width={512}
+        zLayer="default"
+        onClose={onClose}
+        title={<>Set up the {sideWord}&rsquo;s WhatsApp group</>}
+        subtitle={shortAddress(address)}
+        footer={footerContent}
+      >
+        <div style={{ marginBottom: 16 }}>{sideSwitch}</div>
+        {body}
+      </GlassDrawer>
+    );
+  }
+
+  return (
+    <Modal open={open} onClose={onClose} size="lg" ariaLabel="WhatsApp group helper" closeTone="onDark">
+      {/* Header: bare icon (no eyebrow, no backer), title, address, side switch. */}
+      <Modal.Header style={SHEET_BAND_STYLE}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, paddingRight: 36 }}>
+          <span style={{ color: "#fff", flexShrink: 0, display: "inline-flex", alignItems: "center" }}>
+            <WhatsappLogo size={30} weight="fill" />
           </span>
-          <button type="button" onClick={onClose} className="agent-btn agent-btn-sm" style={{ flexShrink: 0, background: "transparent", color: "var(--agent-coral-deep)", border: "1px solid var(--agent-coral)", fontWeight: 600 }}>
-            Done
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: 17, fontWeight: 700, color: "#fff", lineHeight: 1.2 }}>
+              Set up the {sideWord}&rsquo;s WhatsApp group
+            </div>
+            <div style={{ fontSize: 12.5, color: "rgba(255,255,255,0.85)", marginTop: 2 }}>{shortAddress(address)}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => { setSide((s) => (s === "seller" ? "buyer" : "seller")); setEditing(false); setLinkInput(""); setError(null); }}
+            title={`Switch to the ${side === "seller" ? "buyer" : "seller"}'s group`}
+            style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 11px", borderRadius: 999, background: "rgba(255,255,255,0.22)", color: "#fff", border: "1px solid rgba(255,255,255,0.4)", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+          >
+            {roleLabel} group · switch
           </button>
         </div>
-      </Modal.Footer>
+      </Modal.Header>
+
+      <Modal.Body>{body}</Modal.Body>
+
+      <Modal.Footer>{footerContent}</Modal.Footer>
     </Modal>
   );
 }

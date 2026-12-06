@@ -10,11 +10,12 @@ import { useState } from "react";
 import { Buildings, Phone, EnvelopeSimple } from "@/components/icons/ph";
 import { GlassCard } from "@/components/glass/GlassCard";
 import { Modal } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { saveHousingAssociationAction } from "@/app/actions/transactions";
 
 export function HousingAssociationSection({
-  transactionId, name, contactName, email, phone, canEdit = false,
+  transactionId, name, contactName, email, phone, canEdit = false, glass = false,
 }: {
   transactionId: string;
   name: string | null;
@@ -22,6 +23,9 @@ export function HousingAssociationSection({
   email: string | null;
   phone: string | null;
   canEdit?: boolean;
+  // Forward GlassDrawer variant for the add/edit modal (critique #271): dev
+  // compare-only. Production callers omit it; the legacy Modal path is unchanged.
+  glass?: boolean;
 }) {
   const { toast } = useAgentToast();
   const [open, setOpen] = useState(false);
@@ -47,6 +51,26 @@ export function HousingAssociationSection({
       setSaving(false);
     }
   }
+
+  // Modal title/body/footer hoisted so the legacy Modal and the forward
+  // GlassDrawer render identical nodes (compare-first build, critique #271).
+  const modalTitle = hasAny ? "Edit housing association" : "Add housing association";
+  const modalBody = (
+    <div className="space-y-4">
+      <Field label="Housing association" value={form.name} placeholder="e.g. Peabody" onChange={(v) => setForm((f) => ({ ...f, name: v }))} autoFocus />
+      <Field label="Contact name" value={form.contactName} placeholder="Who you deal with there" onChange={(v) => setForm((f) => ({ ...f, contactName: v }))} />
+      <Field label="Email" value={form.email} placeholder="e.g. sales@peabody.org.uk" inputMode="email" onChange={(v) => setForm((f) => ({ ...f, email: v }))} />
+      <Field label="Phone" value={form.phone} placeholder="e.g. 020 7021 4000" inputMode="tel" onChange={(v) => setForm((f) => ({ ...f, phone: v }))} />
+    </div>
+  );
+  const modalFooter = (
+    <>
+      <button type="button" onClick={() => setOpen(false)} className="agent-btn agent-btn-neutral agent-btn-md" disabled={saving}>Cancel</button>
+      <button type="button" onClick={save} className="agent-btn agent-btn-color-primary agent-btn-md" disabled={saving}>
+        {saving ? "Saving…" : "Save"}
+      </button>
+    </>
+  );
 
   return (
     <section>
@@ -95,27 +119,29 @@ export function HousingAssociationSection({
         )}
       </GlassCard>
 
-      <Modal open={open} onClose={() => setOpen(false)} ariaLabel="Housing association" size="sm" zLayer="deep">
-        <Modal.Header>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "var(--agent-text-primary)" }}>
-            {hasAny ? "Edit housing association" : "Add housing association"}
-          </h2>
-        </Modal.Header>
-        <Modal.Body>
-          <div className="space-y-4">
-            <Field label="Housing association" value={form.name} placeholder="e.g. Peabody" onChange={(v) => setForm((f) => ({ ...f, name: v }))} autoFocus />
-            <Field label="Contact name" value={form.contactName} placeholder="Who you deal with there" onChange={(v) => setForm((f) => ({ ...f, contactName: v }))} />
-            <Field label="Email" value={form.email} placeholder="e.g. sales@peabody.org.uk" inputMode="email" onChange={(v) => setForm((f) => ({ ...f, email: v }))} />
-            <Field label="Phone" value={form.phone} placeholder="e.g. 020 7021 4000" inputMode="tel" onChange={(v) => setForm((f) => ({ ...f, phone: v }))} />
-          </div>
-        </Modal.Body>
-        <Modal.Footer style={{ gap: 10 }}>
-          <button type="button" onClick={() => setOpen(false)} className="agent-btn agent-btn-neutral agent-btn-md" disabled={saving}>Cancel</button>
-          <button type="button" onClick={save} className="agent-btn agent-btn-color-primary agent-btn-md" disabled={saving}>
-            {saving ? "Saving…" : "Save"}
-          </button>
-        </Modal.Footer>
-      </Modal>
+      {glass ? (
+        <GlassDrawer
+          open={open}
+          mode="modal"
+          zLayer="deep"
+          title={modalTitle}
+          onClose={() => setOpen(false)}
+          dismissOnBackdrop={!saving}
+          footer={<div style={{ display: "flex", gap: 10, justifyContent: "flex-end", width: "100%" }}>{modalFooter}</div>}
+        >
+          {modalBody}
+        </GlassDrawer>
+      ) : (
+        <Modal open={open} onClose={() => setOpen(false)} ariaLabel="Housing association" size="sm" zLayer="deep">
+          <Modal.Header>
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "var(--agent-text-primary)" }}>
+              {modalTitle}
+            </h2>
+          </Modal.Header>
+          <Modal.Body>{modalBody}</Modal.Body>
+          <Modal.Footer style={{ gap: 10 }}>{modalFooter}</Modal.Footer>
+        </Modal>
+      )}
     </section>
   );
 }

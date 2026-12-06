@@ -14,6 +14,7 @@ import { useEffect, useRef, useState, useTransition, type AnimationEvent as Reac
 import { createPortal } from "react-dom";
 import { PaperPlaneTilt, ArrowBendUpLeft, Check, X } from "@phosphor-icons/react";
 import { FloatingWindow } from "@/components/compose/FloatingWindow";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { ContactAvatar, UserAvatar } from "@/components/ui/Avatar";
 import { useAiEnabled } from "@/components/ai/AiEnabledProvider";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
@@ -141,7 +142,7 @@ export function ComposeEmailModal({
   open, onClose, onCloseStart, elevated = false, shareSummaryHtml, onComposeFullChain, initialTransactionId, initialToContactIds, prefill, initialSaleHint,
   chainAgents, chainSolicitors, onNeedAgentEmail, autoPlace, onSent,
   frame = "modal", minimized = false, stackIndex = 0, onMinimize, onRestore,
-  devSeed,
+  devSeed, glass = false,
 }: {
   open: boolean; onClose: () => void; initialTransactionId?: string | null;
   // Fired after a successful send/schedule with what went out — lets a launcher
@@ -184,6 +185,9 @@ export function ComposeEmailModal({
   // (optionally) a seeded continue-candidate, so the whisper can be judged in the
   // real chrome without auth. See /dev/email-threading-prompt.
   devSeed?: { ctx: ComposeContextWithPhoto; to: Token[]; subject: string; bodyHtml: string; candidate?: ContinuableThread | null } | null;
+  // Forward GlassDrawer variant for the MODAL surface only (dev compare workspace;
+  // defaults off). The draggable "floating" frame is untouched by this flag.
+  glass?: boolean;
 }) {
   const { theme } = usePortalTheme();
   const { toast } = useAgentToast();
@@ -254,7 +258,10 @@ export function ComposeEmailModal({
   // on desktop) — we stay mounted until it finishes, then tell the parent to
   // unmount (critique #240).
   const [closing, setClosing] = useState(false);
-  function requestClose() { if (closing) return; onCloseStart?.(); setOpenField(null); setClosing(true); }
+  // The glass modal delegates its exit animation to GlassDrawer, so it closes
+  // straight away (no bespoke .cem-modal closing + onAnimationEnd handshake). The
+  // default path is unchanged.
+  function requestClose() { if (closing) return; onCloseStart?.(); setOpenField(null); if (glass && frame === "modal") { onClose(); return; } setClosing(true); }
   function onShellAnimEnd(e: ReactAnimationEvent) {
     if (closing && e.target === e.currentTarget) { setClosing(false); onClose(); }
   }
@@ -810,19 +817,11 @@ export function ComposeEmailModal({
     </div>
   );
 
-  const modalEl = (
-      <div className={`cem-modal${frame === "floating" ? " cem-floating" : ""}`} role="dialog" aria-label="New email" data-closing={closing ? "1" : undefined} onAnimationEnd={frame === "modal" ? onShellAnimEnd : undefined} onClick={(e) => e.stopPropagation()}>
-        {frame === "modal" && (
-        <div className="cem-hdr">
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <h1>New email</h1>
-            <p>Sent from your own address · logged to the file</p>
-          </div>
-          <button className="cem-xbtn" aria-label="Close" onClick={requestClose}>✕</button>
-        </div>
-        )}
-
-        <div className="cem-body">
+  // The scrollable body + the pinned footer, hoisted so the legacy modal/floating
+  // chrome and the forward GlassDrawer render the identical nodes (glass=false
+  // output unchanged).
+  const cemBodyInner = (
+    <>
           <div className="cem-row">
             {ctx ? (
               <div className="cem-sale-selected">
@@ -964,10 +963,11 @@ export function ComposeEmailModal({
               </div>
             </>
           )}
-        </div>
+    </>
+  );
 
-        {ctx && (
-          <div className="cem-foot">
+  const cemFootInner = ctx && (
+    <>
             {scheduledFor && (
               <div style={{ marginBottom: 10 }}>
                 <span className="cem-sched-chip">🕑 Scheduled for {fmtWhen(scheduledFor)} <span className="cem-x" onClick={() => setScheduledFor(null)}>✕</span></span>
@@ -1011,6 +1011,28 @@ export function ComposeEmailModal({
                 )}
               </div>
             </div>
+    </>
+  );
+
+  const modalEl = (
+      <div className={`cem-modal${frame === "floating" ? " cem-floating" : ""}`} role="dialog" aria-label="New email" data-closing={closing ? "1" : undefined} onAnimationEnd={frame === "modal" ? onShellAnimEnd : undefined} onClick={(e) => e.stopPropagation()}>
+        {frame === "modal" && (
+        <div className="cem-hdr">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h1>New email</h1>
+            <p>Sent from your own address · logged to the file</p>
+          </div>
+          <button className="cem-xbtn" aria-label="Close" onClick={requestClose}>✕</button>
+        </div>
+        )}
+
+        <div className="cem-body">
+          {cemBodyInner}
+        </div>
+
+        {ctx && (
+          <div className="cem-foot">
+            {cemFootInner}
           </div>
         )}
       </div>
@@ -1037,6 +1059,30 @@ export function ComposeEmailModal({
         {modalEl}
       </FloatingWindow>,
       document.body,
+    );
+  }
+
+  // Forward GlassDrawer variant for the MODAL surface (dev compare workspace
+  // only). The coral-topped centre modal becomes the frosted GlassDrawer; the
+  // "New email" title + sent-from line move to the header, the body rows stay
+  // full-bleed (flush), and the From + split-send row moves to the footer.
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="modal"
+        width={640}
+        zLayer={elevated ? "deep" : "default"}
+        title="New email"
+        subtitle="Sent from your own address · logged to the file"
+        onClose={() => { if (openField) setOpenField(null); else requestClose(); }}
+        dismissOnBackdrop={!isSending}
+        flush
+        footer={ctx ? <div style={{ width: "100%", display: "flex", flexDirection: "column" }}>{cemFootInner}</div> : undefined}
+      >
+        <style>{CEM_CSS}</style>
+        {cemBodyInner}
+      </GlassDrawer>
     );
   }
 

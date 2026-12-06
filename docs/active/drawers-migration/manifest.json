@@ -7,76 +7,698 @@
     "proposedStatus": "not-built | built | blocked",
     "reviewStatus": "n/a | awaiting | changes-requested | revised | approved (review status is persisted in the workspace localStorage; mirrored here when actioned)"
   },
-  "counts": { "migrated": 23, "pendingCanonical": 17, "pendingHandRolled": 33, "pendingEmbedded": 4, "special": 7 },
+  "counts": {
+    "migrated": 4,
+    "proposedBuilt": 52,
+    "blocked": 1,
+    "special": 6,
+    "notBuilt": 0,
+    "totalInScope": 53
+  },
   "drawers": [
-    { "id": "drawer-reconciliation", "name": "Confirm exchange/completion", "file": "components/milestones/ReconciliationDrawer.tsx", "category": "migrated", "proposedStatus": "n/a", "reviewStatus": "n/a" },
-    { "id": "drawer-email-conversation", "name": "Email conversation", "file": "components/activity/ActivityTimeline.tsx", "category": "migrated", "proposedStatus": "n/a", "reviewStatus": "n/a" },
-    { "id": "drawer-stamp-duty", "name": "Stamp duty calculator", "file": "components/transaction/StampDutyDrawer.tsx", "category": "migrated", "proposedStatus": "n/a", "reviewStatus": "n/a" },
-    { "id": "drawer-email-settings", "name": "Client settings", "file": "components/transaction/EmailSettingsDrawer.tsx", "category": "migrated", "proposedStatus": "n/a", "reviewStatus": "n/a" },
-
-    { "id": "drawer-email-detail", "name": "Automated email detail", "file": "components/automated-emails/EmailDetailDrawer.tsx", "category": "canonical", "mode": "side", "width": 560, "proposedStatus": "built", "reviewStatus": "awaiting", "differences": ["Width preserved at 560 (xl); not forced to 380", "Dual-mode (view/edit) + preview iframe preserved", "Coral SheetBand header → frosted GlassDrawer header (status dot → subtitle); header icon dropped"] },
-    { "id": "drawer-archived-round", "name": "Previous sale record", "file": "components/transaction/ArchivedRoundDrawer.tsx", "category": "canonical", "mode": "side", "width": 560, "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["Width preserved at 560 (xl)", "Round switcher + tabbed body preserved"] },
-    { "id": "modal-enquiry-email-preview", "name": "Enquiry email preview", "file": "components/enquiries/EnquiryEmailPreview.tsx", "category": "canonical", "mode": "side", "width": 480, "proposedStatus": "built", "reviewStatus": "awaiting", "differences": ["Coral SheetBand header → frosted GlassDrawer header; 'Sent …' → subtitle; header icon dropped", "Body (email-preview card + iframe) unchanged; width 480 preserved"] },
-
-    { "id": "modal-automation-stop", "name": "Stop automation chooser", "file": "components/transaction/AutomationStopModal.tsx", "category": "canonical", "mode": "modal", "proposedStatus": "built", "reviewStatus": "awaiting", "differences": ["2-step (choose / hold-only) preserved", "Coral SheetBand header → frosted GlassDrawer header; step title/subtitle preserved", "Footer buttons unchanged (hold-date stays space-between)"] },
-    { "id": "modal-claim-welcome", "name": "Claim welcome (chain)", "file": "components/transaction/ClaimWelcomeModal.tsx", "category": "canonical", "mode": "modal", "width": 680, "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["Width preserved at 680 (xl)"] },
-    { "id": "modal-exchange-day-control", "name": "Exchange day control", "file": "components/transaction/ExchangeDayControl.tsx", "category": "canonical", "mode": "modal", "proposedStatus": "built", "reviewStatus": "awaiting", "differences": ["Both confirms (start/end) → GlassDrawer modal; 'Exchange' kicker dropped; width → GlassDrawer default", "Trigger + body + footer unchanged"] },
-    { "id": "modal-diary-event-row", "name": "Diary event confirm", "file": "components/hub/DiaryEventRow.tsx", "category": "canonical", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-property-flags-confirm", "name": "Property flags confirm", "file": "components/transaction/PropertyFlagsCard.tsx", "category": "canonical", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-housing-association", "name": "Housing association add/edit", "file": "components/transaction/HousingAssociationSection.tsx", "category": "canonical", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-contacts-remove", "name": "Remove contact confirm", "file": "components/contacts/ContactsSection.tsx", "category": "canonical", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-clients-workspace", "name": "Add a client + business settings", "file": "components/progression/ClientsWorkspace.tsx", "category": "canonical", "mode": "modal", "width": 512, "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-client-people", "name": "Invite / edit client person", "file": "components/progression/ClientPeople.tsx", "category": "canonical", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-whatsapp-group", "name": "WhatsApp group", "file": "components/contacts/WhatsappGroupModal.tsx", "category": "canonical", "mode": "modal", "width": 512, "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["JUDGEMENT CALL: interactive seller/buyer side-switch currently lives IN the coral header; GlassDrawer header has no widget slot — proposed placement to be reviewed"] },
-    { "id": "modal-confirm-review", "name": "Confirm review queue", "file": "components/confirm-review/ConfirmReviewModal.tsx", "category": "canonical", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["JUDGEMENT CALL: fully hand-rolled bespoke chrome (crv-* CSS, custom overlay/animation, 720px). A recipient-tab selector sits BETWEEN header and body — no GlassDrawer slot for it (would move to top-of-body). Deferred to the judgement-call batch, not a mechanical swap."] },
-
-    { "id": "drawer-chain", "name": "Chain", "file": "components/chain/ChainDrawer.tsx", "category": "hand-rolled", "mode": "side", "width": 600, "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["JUDGEMENT CALL: most complex overlay — nested ChaseNeighbour + emailParty, bespoke park-down/up animation, map/timeline dual layout. Width preserved."] },
-    { "id": "drawer-chase", "name": "Chase", "file": "components/chase/ChaseDrawer.tsx", "category": "hand-rolled", "mode": "side", "width": 440, "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["Width preserved at 440", "Chase-all header variant + in-body channel/recipient controls preserved"] },
-    { "id": "drawer-enquiry-chase", "name": "Enquiry chase", "file": "components/chase/ChaseDrawer.tsx", "category": "hand-rolled", "mode": "side", "width": 440, "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "drawer-chase-neighbour", "name": "Chase a neighbouring agent", "file": "components/chase/ChaseNeighbourDrawer.tsx", "category": "hand-rolled", "mode": "side", "width": 480, "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["Also opened nested from ChainDrawer — verify stacking"] },
-    { "id": "drawer-add-node", "name": "Add sale to chain", "file": "components/chain/AddNodeDrawer.tsx", "category": "hand-rolled", "mode": "side", "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["JUDGEMENT CALL: opens stacked on top of ChainDrawer (isTopmost accent suppression) — preserve stacked behaviour"] },
-    { "id": "drawer-intro-call", "name": "Intro call", "file": "components/transaction/IntroCallDrawer.tsx", "category": "hand-rolled", "mode": "side", "width": 880, "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["JUDGEMENT CALL: 880px wide workspace + 2-page horizontal script/questions slider — width preserved, slider transition to be reviewed"] },
-    { "id": "drawer-account-shell", "name": "Account drawer (shell)", "file": "components/account/chrome/AccountDrawer.tsx", "category": "hand-rolled", "mode": "side", "width": 520, "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["Light (non-coral) header currently — moving to GlassDrawer coral header is a visible change"] },
-    { "id": "drawer-member-manage", "name": "Manage member", "file": "components/account/v2/MemberManageDrawer.tsx", "category": "hand-rolled", "mode": "side", "width": 520, "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "drawer-bring-in-sale", "name": "Bring in an existing sale", "file": "components/progression/BringInSaleDrawer.tsx", "category": "hand-rolled", "mode": "side", "width": 480, "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-
-    { "id": "modal-relist-file", "name": "Relist file", "file": "components/transaction/RelistFileModal.tsx", "category": "hand-rolled", "mode": "modal", "width": 520, "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["2-stage (form 520 -> confirm 560) — width-per-stage to be reviewed"] },
-    { "id": "modal-onward-nudge", "name": "Onward purchase nudge", "file": "components/transaction/OnwardNudgeModal.tsx", "category": "hand-rolled", "mode": "modal", "width": 600, "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-email-preview", "name": "Email preview / edit", "file": "components/email/EmailPreviewModal.tsx", "category": "hand-rolled", "mode": "modal", "width": 600, "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-compose-email", "name": "Compose email", "file": "components/compose/ComposeEmailModal.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["Also used as a draggable floating window (FloatingWindow) — confirm which surface this review covers"] },
-    { "id": "modal-sent-email", "name": "Sent email viewer", "file": "components/transaction/SentEmailModal.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["Becomes a bottom sheet <=1024px — responsive sheet preserved"] },
-    { "id": "modal-log-update", "name": "Log an update", "file": "components/activity/LogUpdateModal.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["Centred desktop / bottom-sheet mobile; multi-panel"] },
-    { "id": "modal-agent-document-upload", "name": "Add document", "file": "components/transaction/AgentDocumentUpload.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-withdraw-file", "name": "Withdraw file", "file": "components/transaction/WithdrawFileModal.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-resume-file", "name": "Take off hold (resume chooser)", "file": "components/transaction/ResumeFileModal.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-status-control", "name": "Status control + dialogs", "file": "components/transaction/StatusControl.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-duplicate-address", "name": "Duplicate address", "file": "components/transactions-v2/DuplicateAddressModal.tsx", "category": "hand-rolled", "mode": "modal", "width": 420, "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-nav-away", "name": "Save draft on nav-away", "file": "components/transactions-v2/NavAwayModal.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-change-file", "name": "Change memo confirm", "file": "components/transactions-v2/form/ChangeFileModal.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-partner-popup", "name": "Partner popup (add broker/firm)", "file": "components/agent/partners/PartnerPopup.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["Centre desktop / bottom-sheet mobile"] },
-    { "id": "modal-add-solicitor", "name": "Add solicitor (enquiries)", "file": "components/enquiries/AddSolicitorModal.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-enquiry-log-sheet", "name": "Enquiry chase log sheet", "file": "components/enquiries/EnquiryLogSheet.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-billing-negotiator", "name": "Billing (negotiator)", "file": "components/billing/BillingNegotiatorModal.tsx", "category": "hand-rolled", "mode": "modal", "width": 480, "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-trial-expired", "name": "Trial expired (add a card)", "file": "components/billing/TrialExpiredModal.tsx", "category": "hand-rolled", "mode": "modal", "width": 480, "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["JUDGEMENT CALL: multi-step intro->terms->card->success; width morphs between steps"] },
-    { "id": "modal-add-card-gate", "name": "Add a card gate", "file": "components/progression/AddCardGateModal.tsx", "category": "hand-rolled", "mode": "modal", "width": 452, "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-reassign-owner", "name": "Reassign file owner", "file": "components/transaction/ReassignOwnerControl.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-welcome", "name": "Welcome modal", "file": "components/agent/WelcomeModal.tsx", "category": "hand-rolled", "mode": "modal", "width": 720, "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["JUDGEMENT CALL: 720px with tour"] },
-    { "id": "modal-self-managed-welcome", "name": "Welcome, self-managed director", "file": "components/agent/SelfManagedWelcomeModal.tsx", "category": "hand-rolled", "mode": "modal", "width": 720, "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["JUDGEMENT CALL: 3-step morphing width"] },
-    { "id": "modal-progressor-welcome", "name": "Welcome, progression owner", "file": "components/agent/ProgressorWelcomeModal.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["JUDGEMENT CALL: 3-step morphing width"] },
-    { "id": "modal-feedback-widget", "name": "Feedback widget", "file": "components/feedback/FeedbackWidget.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-account-danger-zone", "name": "Account danger zone", "file": "components/account/v2/AccountDangerZonePlain.tsx", "category": "hand-rolled", "mode": "modal", "width": 440, "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-demo-explore", "name": "Explore the demo sale", "file": "components/transactions-v2/useDemoExplore.tsx", "category": "hand-rolled", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting", "differences": ["Full-screen <=1060px"] },
-
-    { "id": "modal-attention-take-off-hold", "name": "Take off hold (attention card)", "file": "components/hub/AttentionCard.tsx", "category": "embedded", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-checkins-history", "name": "Check-in update history", "file": "components/chain/CheckInsList.tsx", "category": "embedded", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-enquiries-drag-confirm", "name": "Enquiries drag-to-stage confirm", "file": "components/enquiries/EnquiriesTriageList.tsx", "category": "embedded", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-    { "id": "modal-business-team-invite", "name": "Team invite confirm", "file": "components/progression/BusinessTeamView.tsx", "category": "embedded", "mode": "modal", "proposedStatus": "not-built", "reviewStatus": "awaiting" },
-
-    { "id": "modal-exchange-celebration", "name": "Exchange celebration", "file": "components/milestones/ExchangeCelebration.tsx", "category": "special", "proposedStatus": "n/a", "reviewStatus": "n/a", "differences": ["LEAVE AS-IS: confetti hero, not a form shell"] },
-    { "id": "modal-submission-overlay", "name": "Submission overlay", "file": "components/transactions-v2/SubmissionOverlay.tsx", "category": "special", "proposedStatus": "n/a", "reviewStatus": "n/a", "differences": ["LEAVE AS-IS: full-screen spinner"] },
-    { "id": "modal-demo-tour", "name": "Demo tour spotlight", "file": "components/transaction/demo-tour/DemoTourController.tsx", "category": "special", "proposedStatus": "n/a", "reviewStatus": "n/a", "differences": ["LEAVE AS-IS: coachmark spotlight"] },
-    { "id": "modal-missing-fee-row", "name": "Missing-fee row popover", "file": "components/analytics/MissingFeeRow.tsx", "category": "special", "proposedStatus": "n/a", "reviewStatus": "n/a", "differences": ["LEAVE AS-IS: anchored popover, not a drawer"] },
-    { "id": "modal-revise-exchange-banner", "name": "Revise exchange date banner", "file": "components/transaction/ReviseExchangeBanner.tsx", "category": "special", "proposedStatus": "n/a", "reviewStatus": "n/a", "differences": ["LEAVE AS-IS: banner wrapper around the migrated ReviseExchangeDateModal"] },
-    { "id": "card-claim-login", "name": "Log in to claim (chain)", "file": "components/claim/ClaimLoginForm.tsx", "category": "special", "proposedStatus": "n/a", "reviewStatus": "n/a", "differences": ["LEAVE AS-IS: inline auth screen, not an overlay"] }
-  ]
+    {
+      "id": "drawer-reconciliation",
+      "name": "Confirm exchange/completion",
+      "file": "components/milestones/ReconciliationDrawer.tsx",
+      "category": "migrated",
+      "proposedStatus": "n/a",
+      "reviewStatus": "n/a"
+    },
+    {
+      "id": "drawer-email-conversation",
+      "name": "Email conversation",
+      "file": "components/activity/ActivityTimeline.tsx",
+      "category": "migrated",
+      "proposedStatus": "n/a",
+      "reviewStatus": "n/a"
+    },
+    {
+      "id": "drawer-stamp-duty",
+      "name": "Stamp duty calculator",
+      "file": "components/transaction/StampDutyDrawer.tsx",
+      "category": "migrated",
+      "proposedStatus": "n/a",
+      "reviewStatus": "n/a"
+    },
+    {
+      "id": "drawer-email-settings",
+      "name": "Client settings",
+      "file": "components/transaction/EmailSettingsDrawer.tsx",
+      "category": "migrated",
+      "proposedStatus": "n/a",
+      "reviewStatus": "n/a"
+    },
+    {
+      "id": "drawer-email-detail",
+      "name": "Automated email detail",
+      "file": "components/automated-emails/EmailDetailDrawer.tsx",
+      "category": "canonical",
+      "mode": "side",
+      "width": 560,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "Width preserved at 560 (xl); not forced to 380",
+        "Dual-mode (view/edit) + preview iframe preserved",
+        "Coral SheetBand header → frosted GlassDrawer header (status dot → subtitle); header icon dropped"
+      ]
+    },
+    {
+      "id": "drawer-archived-round",
+      "name": "Previous sale record",
+      "file": "components/transaction/ArchivedRoundDrawer.tsx",
+      "category": "canonical",
+      "mode": "side",
+      "width": 560,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "Width preserved at 560 (xl)",
+        "Round switcher + tabbed body preserved"
+      ]
+    },
+    {
+      "id": "modal-enquiry-email-preview",
+      "name": "Enquiry email preview",
+      "file": "components/enquiries/EnquiryEmailPreview.tsx",
+      "category": "canonical",
+      "mode": "side",
+      "width": 480,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "Coral SheetBand header → frosted GlassDrawer header; 'Sent …' → subtitle; header icon dropped",
+        "Body (email-preview card + iframe) unchanged; width 480 preserved"
+      ]
+    },
+    {
+      "id": "modal-automation-stop",
+      "name": "Stop automation chooser",
+      "file": "components/transaction/AutomationStopModal.tsx",
+      "category": "canonical",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "2-step (choose / hold-only) preserved",
+        "Coral SheetBand header → frosted GlassDrawer header; step title/subtitle preserved",
+        "Footer buttons unchanged (hold-date stays space-between)"
+      ]
+    },
+    {
+      "id": "modal-claim-welcome",
+      "name": "Claim welcome (chain)",
+      "file": "components/transaction/ClaimWelcomeModal.tsx",
+      "category": "canonical",
+      "mode": "modal",
+      "width": 680,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "Width preserved at 680 (xl)"
+      ]
+    },
+    {
+      "id": "modal-exchange-day-control",
+      "name": "Exchange day control",
+      "file": "components/transaction/ExchangeDayControl.tsx",
+      "category": "canonical",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "Both confirms (start/end) → GlassDrawer modal; 'Exchange' kicker dropped; width → GlassDrawer default",
+        "Trigger + body + footer unchanged"
+      ]
+    },
+    {
+      "id": "modal-diary-event-row",
+      "name": "Diary event confirm",
+      "file": "components/hub/DiaryEventRow.tsx",
+      "category": "canonical",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-property-flags-confirm",
+      "name": "Property flags confirm",
+      "file": "components/transaction/PropertyFlagsCard.tsx",
+      "category": "canonical",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-housing-association",
+      "name": "Housing association add/edit",
+      "file": "components/transaction/HousingAssociationSection.tsx",
+      "category": "canonical",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-contacts-remove",
+      "name": "Remove contact confirm",
+      "file": "components/contacts/ContactsSection.tsx",
+      "category": "canonical",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-clients-workspace",
+      "name": "Add a client + business settings",
+      "file": "components/progression/ClientsWorkspace.tsx",
+      "category": "canonical",
+      "mode": "modal",
+      "width": 512,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-client-people",
+      "name": "Invite / edit client person",
+      "file": "components/progression/ClientPeople.tsx",
+      "category": "canonical",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-whatsapp-group",
+      "name": "WhatsApp group",
+      "file": "components/contacts/WhatsappGroupModal.tsx",
+      "category": "canonical",
+      "mode": "modal",
+      "width": 512,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "JUDGEMENT CALL: interactive seller/buyer side-switch currently lives IN the coral header; GlassDrawer header has no widget slot — proposed placement to be reviewed"
+      ]
+    },
+    {
+      "id": "modal-confirm-review",
+      "name": "Confirm review queue",
+      "file": "components/confirm-review/ConfirmReviewModal.tsx",
+      "category": "canonical",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "JUDGEMENT CALL: fully hand-rolled bespoke chrome (crv-* CSS, custom overlay/animation, 720px). A recipient-tab selector sits BETWEEN header and body — no GlassDrawer slot for it (would move to top-of-body). Deferred to the judgement-call batch, not a mechanical swap."
+      ]
+    },
+    {
+      "id": "drawer-chain",
+      "name": "Chain",
+      "file": "components/chain/ChainDrawer.tsx",
+      "category": "hand-rolled",
+      "mode": "side",
+      "width": 600,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "JUDGEMENT CALL: most complex overlay — nested ChaseNeighbour + emailParty, bespoke park-down/up animation, map/timeline dual layout. Width preserved."
+      ]
+    },
+    {
+      "id": "drawer-chase",
+      "name": "Chase",
+      "file": "components/chase/ChaseDrawer.tsx",
+      "category": "hand-rolled",
+      "mode": "side",
+      "width": 440,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "Width preserved at 440",
+        "Chase-all header variant + in-body channel/recipient controls preserved"
+      ]
+    },
+    {
+      "id": "drawer-enquiry-chase",
+      "name": "Enquiry chase",
+      "file": "components/chase/ChaseDrawer.tsx",
+      "category": "hand-rolled",
+      "mode": "side",
+      "width": 440,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "drawer-chase-neighbour",
+      "name": "Chase a neighbouring agent",
+      "file": "components/chase/ChaseNeighbourDrawer.tsx",
+      "category": "hand-rolled",
+      "mode": "side",
+      "width": 480,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "Also opened nested from ChainDrawer — verify stacking"
+      ]
+    },
+    {
+      "id": "drawer-add-node",
+      "name": "Add sale to chain",
+      "file": "components/chain/AddNodeDrawer.tsx",
+      "category": "hand-rolled",
+      "mode": "side",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "JUDGEMENT CALL: opens stacked on top of ChainDrawer (isTopmost accent suppression) — preserve stacked behaviour"
+      ]
+    },
+    {
+      "id": "drawer-intro-call",
+      "name": "Intro call",
+      "file": "components/transaction/IntroCallDrawer.tsx",
+      "category": "hand-rolled",
+      "mode": "side",
+      "width": 880,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "JUDGEMENT CALL: 880px wide workspace + 2-page horizontal script/questions slider — width preserved, slider transition to be reviewed"
+      ]
+    },
+    {
+      "id": "drawer-account-shell",
+      "name": "Account drawer (shell)",
+      "file": "components/account/chrome/AccountDrawer.tsx",
+      "category": "hand-rolled",
+      "mode": "side",
+      "width": 520,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "Light (non-coral) header currently — moving to GlassDrawer coral header is a visible change"
+      ]
+    },
+    {
+      "id": "drawer-member-manage",
+      "name": "Manage member",
+      "file": "components/account/v2/MemberManageDrawer.tsx",
+      "category": "hand-rolled",
+      "mode": "side",
+      "width": 520,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "drawer-bring-in-sale",
+      "name": "Bring in an existing sale",
+      "file": "components/progression/BringInSaleDrawer.tsx",
+      "category": "hand-rolled",
+      "mode": "side",
+      "width": 480,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-relist-file",
+      "name": "Relist file",
+      "file": "components/transaction/RelistFileModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "width": 520,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "2-stage (form 520 -> confirm 560) — width-per-stage to be reviewed"
+      ]
+    },
+    {
+      "id": "modal-onward-nudge",
+      "name": "Onward purchase nudge",
+      "file": "components/transaction/OnwardNudgeModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "width": 600,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-email-preview",
+      "name": "Email preview / edit",
+      "file": "components/email/EmailPreviewModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "width": 600,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-compose-email",
+      "name": "Compose email",
+      "file": "components/compose/ComposeEmailModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "Also used as a draggable floating window (FloatingWindow) — confirm which surface this review covers"
+      ]
+    },
+    {
+      "id": "modal-sent-email",
+      "name": "Sent email viewer",
+      "file": "components/transaction/SentEmailModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "Becomes a bottom sheet <=1024px — responsive sheet preserved"
+      ]
+    },
+    {
+      "id": "modal-log-update",
+      "name": "Log an update",
+      "file": "components/activity/LogUpdateModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "Centred desktop / bottom-sheet mobile; multi-panel"
+      ]
+    },
+    {
+      "id": "modal-agent-document-upload",
+      "name": "Add document",
+      "file": "components/transaction/AgentDocumentUpload.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-withdraw-file",
+      "name": "Withdraw file",
+      "file": "components/transaction/WithdrawFileModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-resume-file",
+      "name": "Take off hold (resume chooser)",
+      "file": "components/transaction/ResumeFileModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-status-control",
+      "name": "Status control + dialogs",
+      "file": "components/transaction/StatusControl.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-duplicate-address",
+      "name": "Duplicate address",
+      "file": "components/transactions-v2/DuplicateAddressModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "width": 420,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-nav-away",
+      "name": "Save draft on nav-away",
+      "file": "components/transactions-v2/NavAwayModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-change-file",
+      "name": "Change memo confirm",
+      "file": "components/transactions-v2/form/ChangeFileModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-partner-popup",
+      "name": "Partner popup (add broker/firm)",
+      "file": "components/agent/partners/PartnerPopup.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "Centre desktop / bottom-sheet mobile"
+      ]
+    },
+    {
+      "id": "modal-add-solicitor",
+      "name": "Add solicitor (enquiries)",
+      "file": "components/enquiries/AddSolicitorModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-enquiry-log-sheet",
+      "name": "Enquiry chase log sheet",
+      "file": "components/enquiries/EnquiryLogSheet.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-billing-negotiator",
+      "name": "Billing (negotiator)",
+      "file": "components/billing/BillingNegotiatorModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "width": 480,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-trial-expired",
+      "name": "Trial expired (add a card)",
+      "file": "components/billing/TrialExpiredModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "width": 480,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "JUDGEMENT CALL: multi-step intro->terms->card->success; width morphs between steps"
+      ]
+    },
+    {
+      "id": "modal-add-card-gate",
+      "name": "Add a card gate",
+      "file": "components/progression/AddCardGateModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "width": 452,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-reassign-owner",
+      "name": "Reassign file owner",
+      "file": "components/transaction/ReassignOwnerControl.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-welcome",
+      "name": "Welcome modal",
+      "file": "components/agent/WelcomeModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "width": 720,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "JUDGEMENT CALL: 720px with tour"
+      ]
+    },
+    {
+      "id": "modal-self-managed-welcome",
+      "name": "Welcome, self-managed director",
+      "file": "components/agent/SelfManagedWelcomeModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "width": 720,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "JUDGEMENT CALL: 3-step morphing width"
+      ]
+    },
+    {
+      "id": "modal-progressor-welcome",
+      "name": "Welcome, progression owner",
+      "file": "components/agent/ProgressorWelcomeModal.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "JUDGEMENT CALL: 3-step morphing width"
+      ]
+    },
+    {
+      "id": "modal-feedback-widget",
+      "name": "Feedback widget",
+      "file": "components/feedback/FeedbackWidget.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-account-danger-zone",
+      "name": "Account danger zone",
+      "file": "components/account/v2/AccountDangerZonePlain.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "width": 440,
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-demo-explore",
+      "name": "Explore the demo sale",
+      "file": "components/transactions-v2/useDemoExplore.tsx",
+      "category": "hand-rolled",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting",
+      "differences": [
+        "Full-screen <=1060px"
+      ]
+    },
+    {
+      "id": "modal-attention-take-off-hold",
+      "name": "Take off hold (attention card)",
+      "file": "components/hub/AttentionCard.tsx",
+      "category": "embedded",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-checkins-history",
+      "name": "Check-in update history",
+      "file": "components/chain/CheckInsList.tsx",
+      "category": "embedded",
+      "mode": "modal",
+      "proposedStatus": "blocked",
+      "reviewStatus": "n/a",
+      "differences": [
+        "BLOCKED: the check-in history modal was retired in CheckInsList.tsx (replaced by an inline expandable .ciq-hist history). There is no overlay left to migrate; the only modal the component still hosts is the separate ChainEmailModal. Sheets note is stale."
+      ]
+    },
+    {
+      "id": "modal-enquiries-drag-confirm",
+      "name": "Enquiries drag-to-stage confirm",
+      "file": "components/enquiries/EnquiriesTriageList.tsx",
+      "category": "embedded",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-business-team-invite",
+      "name": "Team invite confirm",
+      "file": "components/progression/BusinessTeamView.tsx",
+      "category": "embedded",
+      "mode": "modal",
+      "proposedStatus": "built",
+      "reviewStatus": "awaiting"
+    },
+    {
+      "id": "modal-exchange-celebration",
+      "name": "Exchange celebration",
+      "file": "components/milestones/ExchangeCelebration.tsx",
+      "category": "special",
+      "proposedStatus": "n/a",
+      "reviewStatus": "n/a",
+      "differences": [
+        "LEAVE AS-IS: confetti hero, not a form shell"
+      ]
+    },
+    {
+      "id": "modal-submission-overlay",
+      "name": "Submission overlay",
+      "file": "components/transactions-v2/SubmissionOverlay.tsx",
+      "category": "special",
+      "proposedStatus": "n/a",
+      "reviewStatus": "n/a",
+      "differences": [
+        "LEAVE AS-IS: full-screen spinner"
+      ]
+    },
+    {
+      "id": "modal-demo-tour",
+      "name": "Demo tour spotlight",
+      "file": "components/transaction/demo-tour/DemoTourController.tsx",
+      "category": "special",
+      "proposedStatus": "n/a",
+      "reviewStatus": "n/a",
+      "differences": [
+        "LEAVE AS-IS: coachmark spotlight"
+      ]
+    },
+    {
+      "id": "modal-missing-fee-row",
+      "name": "Missing-fee row popover",
+      "file": "components/analytics/MissingFeeRow.tsx",
+      "category": "special",
+      "proposedStatus": "n/a",
+      "reviewStatus": "n/a",
+      "differences": [
+        "LEAVE AS-IS: anchored popover, not a drawer"
+      ]
+    },
+    {
+      "id": "modal-revise-exchange-banner",
+      "name": "Revise exchange date banner",
+      "file": "components/transaction/ReviseExchangeBanner.tsx",
+      "category": "special",
+      "proposedStatus": "n/a",
+      "reviewStatus": "n/a",
+      "differences": [
+        "LEAVE AS-IS: banner wrapper around the migrated ReviseExchangeDateModal"
+      ]
+    },
+    {
+      "id": "card-claim-login",
+      "name": "Log in to claim (chain)",
+      "file": "components/claim/ClaimLoginForm.tsx",
+      "category": "special",
+      "proposedStatus": "n/a",
+      "reviewStatus": "n/a",
+      "differences": [
+        "LEAVE AS-IS: inline auth screen, not an overlay"
+      ]
+    }
+  ],
+  "lastAssembled": "2026-12-06",
+  "assemblyNote": "All in-scope drawers have a proposed GlassDrawer impl via the default-off `glass` branch on the production component; proposed entries live in app/dev/drawers-compare/_proposed/groups/*. One blocker: modal-checkins-history (modal retired). No production caller passes `glass` (verified). Full tsc clean (excluding an unrelated other-tab WIP file)."
 }

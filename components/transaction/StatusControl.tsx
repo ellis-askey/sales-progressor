@@ -11,6 +11,7 @@ import { WithdrawFileModal } from "@/components/transaction/WithdrawFileModal";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import type { TransactionStatus, WithdrawalReason } from "@prisma/client";
 import { DateField } from "@/components/ui/DateField";
 
@@ -41,6 +42,10 @@ type Props = {
   /** True when the transaction is part of a chain. Used to tail the
    *  withdraw success toast with "— chain notified" only when relevant. */
   inChain?: boolean;
+  /** Forward GlassDrawer surface (critique #271). Defaults off so production is
+   *  byte-for-byte unchanged; the drawers-compare workspace passes it true. It
+   *  threads through to the three dialogs this control owns. */
+  glass?: boolean;
 };
 
 function formatDateInput(d: Date): string {
@@ -55,7 +60,7 @@ function tomorrow(): string {
   return formatDateInput(d);
 }
 
-export function StatusControl({ transactionId, currentStatus, inChain = false }: Props) {
+export function StatusControl({ transactionId, currentStatus, inChain = false, glass = false }: Props) {
   // Phase 2 (2026-09-17): the trigger is gated on ack-scoped `saving` only —
   // isPending would keep it disabled through the whole post-ack re-render.
   const [, startTransition] = useTransition();
@@ -179,6 +184,107 @@ export function StatusControl({ transactionId, currentStatus, inChain = false }:
     applyStatus("on_hold", null, null, null, holdReason.trim() || null);
   }
 
+  // Dialog bodies + footers lifted so the legacy modal shells and the forward
+  // GlassDrawers render the identical nodes (critique #271).
+  const holdBody = (
+    <>
+      <p style={{ fontSize: 12, color: "var(--agent-text-muted)", margin: "0 0 16px", lineHeight: 1.5 }}>
+        Pick a return date and we&apos;ll surface this file on the hub when it&apos;s due — so it doesn&apos;t get forgotten.
+      </p>
+
+      <label className="flex items-center text-xs font-semibold text-slate-900/65 mb-1.5">
+        Return date
+      </label>
+      <DateField
+        value={holdDate}
+        onChange={(e) => setHoldDate(e.target.value)}
+        min={tomorrow()}
+        autoFocus
+        className="agent-input"
+        wrapperStyle={{ display: "inline-block" }}
+      />
+      {holdDateInPast && (
+        <p style={{ fontSize: 11, color: "#b45309", margin: "6px 0 0", fontWeight: 500 }}>
+          Pick a future date — the file needs to come back to you, not behind you.
+        </p>
+      )}
+
+      <label className="flex items-center text-xs font-semibold text-slate-900/65 mb-1.5 mt-4">
+        Reason <span style={{ color: "rgba(15,23,42,0.4)", fontWeight: 400 }}>&nbsp;(optional)</span>
+      </label>
+      <input
+        type="text"
+        value={holdReason}
+        onChange={(e) => setHoldReason(e.target.value)}
+        maxLength={500}
+        placeholder="Waiting for buyer searches, probate, chain issue…"
+        className="agent-input"
+      />
+    </>
+  );
+
+  const holdFooter = (
+    <>
+      <div className="flex gap-3 pt-5">
+        <button
+          type="button"
+          onClick={() => setShowHoldModal(false)}
+          className="px-4 py-2.5 text-sm text-slate-900/50 hover:text-slate-900/80 hover:bg-white/20 rounded-xl transition-colors"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={confirmHoldDate}
+          disabled={!holdDate || holdDateInPast}
+          className="flex-1 py-2.5 agent-btn-color-primary text-sm font-semibold rounded-xl disabled:opacity-50 transition-colors"
+        >
+          Put on hold
+        </button>
+      </div>
+
+      <button
+        type="button"
+        onClick={confirmHoldIndefinite}
+        className="w-full mt-3 text-xs text-slate-500 hover:text-slate-700 transition-colors"
+      >
+        Or hold indefinitely (won&apos;t auto-surface)
+      </button>
+    </>
+  );
+
+  const resumeBody = (
+    <>
+      <p style={{ fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: 0 }}>
+        Pick one — you can always change later.
+      </p>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <ResumeOptionCard
+          title="Resume automation"
+          description="Client chase emails, reminders + escalations restart from where they left off."
+          onClick={resumeWithAutomation}
+        />
+        <ResumeOptionCard
+          title="Reactivate, keep emails paused"
+          description="File is active again but no client emails fire. Manual chasing only. Flip back on from the file's email settings any time."
+          onClick={resumeKeepingEmailsPaused}
+        />
+      </div>
+    </>
+  );
+
+  const resumeFooter = (
+    <button
+      type="button"
+      onClick={() => setShowResumeModal(false)}
+      className="agent-link"
+      style={{ padding: "10px 6px", fontSize: 13, fontWeight: 500 }}
+    >
+      Cancel
+    </button>
+  );
+
   return (
     <>
       <div className="relative">
@@ -227,6 +333,7 @@ export function StatusControl({ transactionId, currentStatus, inChain = false }:
       {showModal && (
         <WithdrawFileModal
           inChain={inChain}
+          glass={glass}
           onCancel={() => setShowModal(false)}
           onConfirm={(reason, finalReason) => {
             setShowModal(false);
@@ -236,7 +343,18 @@ export function StatusControl({ transactionId, currentStatus, inChain = false }:
       )}
 
       {/* ── On-hold date modal — matches AddFirmModal chrome ──── */}
-      {showHoldModal && createPortal(
+      {showHoldModal && (glass ? (
+        <GlassDrawer
+          open
+          mode="modal"
+          zLayer="escalated"
+          onClose={() => setShowHoldModal(false)}
+          title="Put file on hold"
+          footer={<div style={{ display: "flex", flexDirection: "column", width: "100%" }}>{holdFooter}</div>}
+        >
+          {holdBody}
+        </GlassDrawer>
+      ) : createPortal(
         <div
           data-theme={theme}
           data-night={isNight ? "" : undefined}
@@ -280,72 +398,28 @@ export function StatusControl({ transactionId, currentStatus, inChain = false }:
             </div>
 
             <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} className="px-6 py-5" style={{ overflowY: "auto", minHeight: 0, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
-              <p style={{ fontSize: 12, color: "var(--agent-text-muted)", margin: "0 0 16px", lineHeight: 1.5 }}>
-                Pick a return date and we&apos;ll surface this file on the hub when it&apos;s due — so it doesn&apos;t get forgotten.
-              </p>
-
-              <label className="flex items-center text-xs font-semibold text-slate-900/65 mb-1.5">
-                Return date
-              </label>
-              <DateField
-                value={holdDate}
-                onChange={(e) => setHoldDate(e.target.value)}
-                min={tomorrow()}
-                autoFocus
-                className="agent-input"
-                wrapperStyle={{ display: "inline-block" }}
-              />
-              {holdDateInPast && (
-                <p style={{ fontSize: 11, color: "#b45309", margin: "6px 0 0", fontWeight: 500 }}>
-                  Pick a future date — the file needs to come back to you, not behind you.
-                </p>
-              )}
-
-              <label className="flex items-center text-xs font-semibold text-slate-900/65 mb-1.5 mt-4">
-                Reason <span style={{ color: "rgba(15,23,42,0.4)", fontWeight: 400 }}>&nbsp;(optional)</span>
-              </label>
-              <input
-                type="text"
-                value={holdReason}
-                onChange={(e) => setHoldReason(e.target.value)}
-                maxLength={500}
-                placeholder="Waiting for buyer searches, probate, chain issue…"
-                className="agent-input"
-              />
-
-              <div className="flex gap-3 pt-5">
-                <button
-                  type="button"
-                  onClick={() => setShowHoldModal(false)}
-                  className="px-4 py-2.5 text-sm text-slate-900/50 hover:text-slate-900/80 hover:bg-white/20 rounded-xl transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={confirmHoldDate}
-                  disabled={!holdDate || holdDateInPast}
-                  className="flex-1 py-2.5 agent-btn-color-primary text-sm font-semibold rounded-xl disabled:opacity-50 transition-colors"
-                >
-                  Put on hold
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={confirmHoldIndefinite}
-                className="w-full mt-3 text-xs text-slate-500 hover:text-slate-700 transition-colors"
-              >
-                Or hold indefinitely (won&apos;t auto-surface)
-              </button>
+              {holdBody}
+              {holdFooter}
             </div>
           </div>
         </div>,
         document.body
-      )}
+      ))}
 
       {/* ── Resume-automation modal — matches AddFirmModal chrome ── */}
-      {showResumeModal && createPortal(
+      {showResumeModal && (glass ? (
+        <GlassDrawer
+          open
+          mode="modal"
+          zLayer="escalated"
+          flush
+          onClose={() => setShowResumeModal(false)}
+          title="Take off hold"
+          footer={<div style={{ display: "flex", justifyContent: "flex-end", width: "100%" }}>{resumeFooter}</div>}
+        >
+          <div className="px-6 py-5 space-y-3">{resumeBody}</div>
+        </GlassDrawer>
+      ) : createPortal(
         <div
           data-theme={theme}
           data-night={isNight ? "" : undefined}
@@ -389,38 +463,16 @@ export function StatusControl({ transactionId, currentStatus, inChain = false }:
             </div>
 
             <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} className="px-6 py-5 space-y-3" style={{ overflowY: "auto", minHeight: 0, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
-              <p style={{ fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: 0 }}>
-                Pick one — you can always change later.
-              </p>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <ResumeOptionCard
-                  title="Resume automation"
-                  description="Client chase emails, reminders + escalations restart from where they left off."
-                  onClick={resumeWithAutomation}
-                />
-                <ResumeOptionCard
-                  title="Reactivate, keep emails paused"
-                  description="File is active again but no client emails fire. Manual chasing only. Flip back on from the file's email settings any time."
-                  onClick={resumeKeepingEmailsPaused}
-                />
-              </div>
+              {resumeBody}
             </div>
 
             <div style={{ padding: "0 20px 16px", display: "flex", justifyContent: "flex-end" }}>
-              <button
-                type="button"
-                onClick={() => setShowResumeModal(false)}
-                className="agent-link"
-                style={{ padding: "10px 6px", fontSize: 13, fontWeight: 500 }}
-              >
-                Cancel
-              </button>
+              {resumeFooter}
             </div>
           </div>
         </div>,
         document.body
-      )}
+      ))}
     </>
   );
 }

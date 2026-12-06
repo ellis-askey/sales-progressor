@@ -42,6 +42,7 @@ import { CommsButton } from "@/components/ui/CommsButton";
 import { roleLabel, asRole } from "@/components/ui/RoleIcon";
 import { Pill } from "@/components/ui/Pill";
 import { Modal } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { Envelope, ArrowSquareOut, ArrowsClockwise, Phone, Sparkle, ChatCircleText, EnvelopeSimple, DotsThreeVertical, PencilSimple, Trash, GlobeSimple, ClipboardText } from "@/components/icons/ph";
 import { ComposeEmailButton } from "@/components/compose/ComposeEmailButton";
@@ -531,6 +532,7 @@ export function ContactsSection({
   embedded = false,
   isInternalStaff = false,
   allowIntroCall = isInternalStaff,
+  glass = false,
 }: {
   transactionId: string;
   contacts: Contact[];
@@ -556,6 +558,10 @@ export function ContactsSection({
   // Signed URL for the current property photo (or null). Feeds the
   // PropertyPhotoField preview so it doesn't have to fetch itself.
   photoUrl?: string | null;
+  // Forward GlassDrawer variant for the remove-contact confirm (critique #271):
+  // dev compare-only. Production callers omit it; the legacy Modal path is
+  // unchanged, and only the remove confirm is threaded.
+  glass?: boolean;
 }) {
   const [isPending, startTransition] = useTransition();
   const { toast } = useAgentToast();
@@ -912,6 +918,39 @@ export function ContactsSection({
         {children}
       </GlassCard>
     );
+
+  // Remove-contact confirm body + footer hoisted so the legacy Modal and the
+  // forward GlassDrawer render identical nodes (compare-first build, #271).
+  const deleteBody = confirmDelete ? (
+    <p style={{ margin: 0, fontSize: 14, color: "var(--agent-text-primary)", lineHeight: 1.5 }}>
+      Remove <strong>{confirmDelete.name}</strong> from this file? Their portal access will be revoked and they&rsquo;ll no longer receive updates.
+    </p>
+  ) : null;
+  const deleteFooter = (
+    <>
+      <button
+        type="button"
+        onClick={() => setConfirmDelete(null)}
+        disabled={deleting}
+        className="agent-btn agent-btn-sm agent-btn-ghost-bordered"
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        onClick={performDelete}
+        disabled={deleting}
+        className="agent-btn agent-btn-sm"
+        style={{
+          background: "var(--agent-danger)",
+          color: "white",
+          borderColor: "var(--agent-danger)",
+        }}
+      >
+        {deleting ? "Removing…" : "Remove"}
+      </button>
+    </>
+  );
 
   return shell(
     <>
@@ -1347,46 +1386,34 @@ export function ContactsSection({
 
       {/* Delete confirmation modal */}
       {confirmDelete && (
-        <Modal
-          open={true}
-          onClose={() => { if (!deleting) setConfirmDelete(null); }}
-          size="sm"
-          ariaLabel="Remove contact"
-          closeTone="onDark"
-          zLayer="escalated"
-        >
-          <Modal.Header style={SHEET_BAND_STYLE}>
-            <SheetBandHeader kicker="Contact" title="Remove contact" />
-          </Modal.Header>
-          <Modal.Body>
-            <p style={{ margin: 0, fontSize: 14, color: "var(--agent-text-primary)", lineHeight: 1.5 }}>
-              Remove <strong>{confirmDelete.name}</strong> from this file? Their portal access will be revoked and they&rsquo;ll no longer receive updates.
-            </p>
-          </Modal.Body>
-          <Modal.Footer>
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(null)}
-              disabled={deleting}
-              className="agent-btn agent-btn-sm agent-btn-ghost-bordered"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={performDelete}
-              disabled={deleting}
-              className="agent-btn agent-btn-sm"
-              style={{
-                background: "var(--agent-danger)",
-                color: "white",
-                borderColor: "var(--agent-danger)",
-              }}
-            >
-              {deleting ? "Removing…" : "Remove"}
-            </button>
-          </Modal.Footer>
-        </Modal>
+        glass ? (
+          <GlassDrawer
+            open
+            mode="modal"
+            zLayer="escalated"
+            title="Remove contact"
+            onClose={() => { if (!deleting) setConfirmDelete(null); }}
+            dismissOnBackdrop={!deleting}
+            footer={<div style={{ display: "flex", gap: 8, justifyContent: "flex-end", width: "100%" }}>{deleteFooter}</div>}
+          >
+            {deleteBody}
+          </GlassDrawer>
+        ) : (
+          <Modal
+            open={true}
+            onClose={() => { if (!deleting) setConfirmDelete(null); }}
+            size="sm"
+            ariaLabel="Remove contact"
+            closeTone="onDark"
+            zLayer="escalated"
+          >
+            <Modal.Header style={SHEET_BAND_STYLE}>
+              <SheetBandHeader kicker="Contact" title="Remove contact" />
+            </Modal.Header>
+            <Modal.Body>{deleteBody}</Modal.Body>
+            <Modal.Footer>{deleteFooter}</Modal.Footer>
+          </Modal>
+        )
       )}
 
       {/* Intro call drawer (internal team). The launching side is a separate

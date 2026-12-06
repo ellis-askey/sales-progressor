@@ -17,6 +17,7 @@ import { Phone, EnvelopeSimple, Plus, X } from "@/components/icons/ph";
 import type { EnquiryCallOutcome } from "@/app/actions/enquiries";
 import type { EnquiryParty } from "@/lib/services/enquiries";
 import { AddSolicitorModal } from "@/components/enquiries/AddSolicitorModal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 function roleLabel(p: EnquiryParty): string {
   if (p.kind === "solicitor") return p.side === "vendor" ? "Seller's solicitor" : "Buyer's solicitor";
@@ -37,6 +38,7 @@ export function EnquiryLogSheet({
   busy,
   onSubmit,
   onClose,
+  glass = false,
 }: {
   mode: "phone" | "email";
   transactionId: string;
@@ -46,6 +48,9 @@ export function EnquiryLogSheet({
   busy: boolean;
   onSubmit: (d: { outcome?: EnquiryCallOutcome; note?: string; partyLabel: string; contactId?: string }) => void;
   onClose: () => void;
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; the drawers-compare workspace passes it true.
+  glass?: boolean;
 }) {
   // Local so a solicitor added inline drops straight into the pills.
   const [partyList, setPartyList] = useState<EnquiryParty[]>(parties);
@@ -89,6 +94,99 @@ export function EnquiryLogSheet({
     requestClose();
   }
 
+  // Shared body + footer, lifted so the legacy sheet shell and the forward
+  // GlassDrawer render identical nodes (critique #271). The address line that
+  // sat under the legacy header moves into the body. Default path unchanged.
+  const sheetBody = (
+    <>
+      <p className="enq-sheet-addr" data-sensitive="true">{address}</p>
+
+      <div className="enq-calllog-field">
+        <span className="enq-calllog-lbl">Who with</span>
+        <div className="enq-seg" ref={segRef}>
+          {partyList.map((p) => (
+            <button key={p.id} type="button" className={partyId === p.id ? "on" : ""} onClick={() => setPartyId(p.id)} title={roleLabel(p)}>
+              {p.label}
+            </button>
+          ))}
+          {/* A side with no solicitor on file yet gets an add affordance instead
+              of a dead end — opens the picker over the sheet, saves to the file,
+              and drops the new solicitor straight in here (selected). */}
+          {!hasVendorSol && (
+            <button key="add-vsol" type="button" className="enq-seg-add" onClick={() => setAddSide("vendor")}>
+              <Plus size={12} weight="bold" /> Add seller&apos;s solicitor
+            </button>
+          )}
+          {!hasBuyerSol && (
+            <button key="add-psol" type="button" className="enq-seg-add" onClick={() => setAddSide("purchaser")}>
+              <Plus size={12} weight="bold" /> Add buyer&apos;s solicitor
+            </button>
+          )}
+        </div>
+      </div>
+
+      {isPhone && (
+        <div className="enq-calllog-field">
+          <span className="enq-calllog-lbl">Outcome</span>
+          <div className="enq-seg">
+            <button type="button" className={outcome === "spoke" ? "on" : ""} onClick={() => setOutcome("spoke")}>Spoke</button>
+            <button type="button" className={outcome === "voicemail" ? "on" : ""} onClick={() => setOutcome("voicemail")}>Voicemail</button>
+            <button type="button" className={outcome === "no_answer" ? "on" : ""} onClick={() => setOutcome("no_answer")}>No answer</button>
+          </div>
+        </div>
+      )}
+
+      <textarea
+        className="enq-calllog-note"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder={isPhone ? "What was discussed? (optional)" : "What did you send? (optional)"}
+        rows={3}
+      />
+    </>
+  );
+
+  const sheetActions = (
+    <>
+      <button type="button" className="enq-btn enq-btn-flip" disabled={busy} onClick={requestClose}>Cancel</button>
+      <button type="button" className="enq-btn enq-btn-primary2" disabled={busy || !selected} onClick={submit}>
+        {isPhone ? <Phone size={13} weight="fill" /> : <EnvelopeSimple size={13} weight="fill" />}
+        {isPhone ? " Log call" : " Log email"}
+      </button>
+    </>
+  );
+
+  // The nested "add a solicitor" pop-up follows the sheet onto the glass surface
+  // so the compare preview is coherent (it owns its own glass branch).
+  const addSolicitorNode = addSide && (
+    <AddSolicitorModal
+      transactionId={transactionId}
+      side={addSide}
+      onAdded={onSolicitorAdded}
+      onClose={() => setAddSide(null)}
+      glass={glass}
+    />
+  );
+
+  if (glass) {
+    return (
+      <>
+        <GlassDrawer
+          open={!closing}
+          mode="modal"
+          title={isPhone ? "Log a call" : "Log an email"}
+          subtitle="Saved to this file's activity log too"
+          onClose={requestClose}
+          dismissOnBackdrop={!busy}
+          footer={<div className="enq-calllog-actions" style={{ width: "100%" }}>{sheetActions}</div>}
+        >
+          {sheetBody}
+        </GlassDrawer>
+        {addSolicitorNode}
+      </>
+    );
+  }
+
   return (
     <div
       className={`enq-sheet-overlay${closing ? " is-closing" : ""}`}
@@ -110,68 +208,14 @@ export function EnquiryLogSheet({
           </div>
           <button type="button" className="enq-sheet-x" aria-label="Close" onClick={requestClose}><X size={16} /></button>
         </div>
-        <p className="enq-sheet-addr" data-sensitive="true">{address}</p>
-
-        <div className="enq-calllog-field">
-          <span className="enq-calllog-lbl">Who with</span>
-          <div className="enq-seg" ref={segRef}>
-            {partyList.map((p) => (
-              <button key={p.id} type="button" className={partyId === p.id ? "on" : ""} onClick={() => setPartyId(p.id)} title={roleLabel(p)}>
-                {p.label}
-              </button>
-            ))}
-            {/* A side with no solicitor on file yet gets an add affordance instead
-                of a dead end — opens the picker over the sheet, saves to the file,
-                and drops the new solicitor straight in here (selected). */}
-            {!hasVendorSol && (
-              <button key="add-vsol" type="button" className="enq-seg-add" onClick={() => setAddSide("vendor")}>
-                <Plus size={12} weight="bold" /> Add seller&apos;s solicitor
-              </button>
-            )}
-            {!hasBuyerSol && (
-              <button key="add-psol" type="button" className="enq-seg-add" onClick={() => setAddSide("purchaser")}>
-                <Plus size={12} weight="bold" /> Add buyer&apos;s solicitor
-              </button>
-            )}
-          </div>
-        </div>
-
-        {isPhone && (
-          <div className="enq-calllog-field">
-            <span className="enq-calllog-lbl">Outcome</span>
-            <div className="enq-seg">
-              <button type="button" className={outcome === "spoke" ? "on" : ""} onClick={() => setOutcome("spoke")}>Spoke</button>
-              <button type="button" className={outcome === "voicemail" ? "on" : ""} onClick={() => setOutcome("voicemail")}>Voicemail</button>
-              <button type="button" className={outcome === "no_answer" ? "on" : ""} onClick={() => setOutcome("no_answer")}>No answer</button>
-            </div>
-          </div>
-        )}
-
-        <textarea
-          className="enq-calllog-note"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder={isPhone ? "What was discussed? (optional)" : "What did you send? (optional)"}
-          rows={3}
-        />
+        {sheetBody}
 
         <div className="enq-calllog-actions">
-          <button type="button" className="enq-btn enq-btn-flip" disabled={busy} onClick={requestClose}>Cancel</button>
-          <button type="button" className="enq-btn enq-btn-primary2" disabled={busy || !selected} onClick={submit}>
-            {isPhone ? <Phone size={13} weight="fill" /> : <EnvelopeSimple size={13} weight="fill" />}
-            {isPhone ? " Log call" : " Log email"}
-          </button>
+          {sheetActions}
         </div>
       </div>
 
-      {addSide && (
-        <AddSolicitorModal
-          transactionId={transactionId}
-          side={addSide}
-          onAdded={onSolicitorAdded}
-          onClose={() => setAddSide(null)}
-        />
-      )}
+      {addSolicitorNode}
     </div>
   );
 }

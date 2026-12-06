@@ -30,6 +30,7 @@ import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import { useOverlayChrome } from "@/lib/agent/use-overlay-chrome";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { DateField } from "@/components/ui/DateField";
 import dynamic from "next/dynamic";
 import { type ChainMapNode, type ChainMapMove, type ChainMapStatus, type ChainMapDetail } from "@/components/chain/chain-map-shared";
@@ -107,6 +108,10 @@ type ChainViewProps = {
   // mutation, via refreshKey) still hit /api/chains. Absent in drawer mode,
   // which fetches on open as before.
   initialChainData?: ChainTabPayload | null;
+  // Forward GlassDrawer variant (dev workspace only). Defaults false; production
+  // callers never pass it, so the legacy portal shell is unchanged. Only applies
+  // to drawer mode (ignored inline).
+  glass?: boolean;
 };
 
 function ChainIcon() {
@@ -212,6 +217,7 @@ export function ChainView({
   declineNotification,
   refreshKey = 0,
   initialChainData = null,
+  glass = false,
 }: ChainViewProps) {
   const inline = variant === "inline";
   const { theme, isNight } = usePortalTheme();
@@ -236,8 +242,9 @@ export function ChainView({
       closeTimer.current = setTimeout(onClose, 200);
     }
   }
-  // Inline (tab) mode must not scroll-lock the page or hijack Escape.
-  useOverlayChrome(doClose, !inline);
+  // Inline (tab) mode must not scroll-lock the page or hijack Escape. Glass mode
+  // lets the GlassDrawer own the scroll-lock + Escape, so skip it here too.
+  useOverlayChrome(doClose, !inline && !glass);
   const [chain, setChain] = useState<ChainV2 | null>(initialChainData?.chain ?? null);
   // Timeline (the cards) vs Map (the geographic command centre). Drawer-only.
   const [view, setView] = useState<"timeline" | "map" | "activity">("timeline");
@@ -1120,14 +1127,154 @@ export function ChainView({
     />
   );
 
+  // Header title/subtitle values, lifted so the legacy SheetBandHeader and the
+  // forward GlassDrawer header render the identical copy.
+  const headerTitle = chain?.name?.trim() || "Chain";
+  const headerSubtitle =
+    allChainLinks.length > 0
+      ? allChainLinks.length > links.length
+        ? `${allChainLinks.length} linked sales, including ${allChainLinks.length - links.length} onward ${allChainLinks.length - links.length === 1 ? "purchase" : "purchases"}.`
+        : `${links.length} linked ${links.length === 1 ? "sale" : "sales"}, top to bottom. When one moves, everything below moves with it.`
+      : "Every linked sale, in one place";
+
+  // The Timeline | Map view switch + completeness pill + "Email the chain"
+  // button (with its modal). Lifted so the legacy shell and the GlassDrawer body
+  // render the identical row.
+  const viewSwitchRow = !loading && chain && links.length > 0 && (
+    <div className="chain-headrow">
+      <div
+        className={`chain-viewswitch chain-viewswitch--enter${vsTravelling ? " travelling" : ""}${inline ? " chain-viewswitch--inline" : ""} ${vsTag.className}`}
+        {...vsTag.props}
+        style={{ "--vs-idx": view === "timeline" ? 0 : view === "map" ? 1 : 2, "--vs-count": SHOW_CHAIN_ACTIVITY ? 3 : 2 } as React.CSSProperties}
+      >
+        {/* Sliding active pill — its own Lab surface (like TodoTabs' pill). */}
+        <span className={`chain-vs-pill ${vsPillTag.className}`} aria-hidden {...vsPillTag.props} />
+        <button type="button" className={`chain-vs-btn${view === "timeline" ? " on" : ""}`} onClick={() => selectView("timeline")}>Timeline</button>
+        <button type="button" className={`chain-vs-btn${view === "map" ? " on" : ""}`} onClick={() => selectView("map")}>Map</button>
+        {SHOW_CHAIN_ACTIVITY && (
+          <button type="button" className={`chain-vs-btn${view === "activity" ? " on" : ""}`} onClick={() => selectView("activity")}>Activity</button>
+        )}
+      </div>
+      {/* Chain completeness — centred above the chain. The top property is the
+          top of the chain. Internal only; derived server-side (getChainV2). */}
+      <button
+        type="button"
+        className={`chain-complete-pill chain-complete-pill--center${chain.complete ? " on" : ""}`}
+        onClick={toggleComplete}
+        disabled={completeBusy}
+        title={chain.complete
+          ? "This chain is marked complete: the top property is the top. Click to undo."
+          : "Mark this chain complete: the top property is the top of the chain."}
+      >
+        {chain.complete ? (
+          <>
+            <span className="ccp-rest"><CheckCircle size={14} weight="fill" className="ccp-tick" />Complete</span>
+            <span className="ccp-hover"><Circle size={14} weight="bold" />Mark not complete</span>
+          </>
+        ) : (
+          <>
+            <span className="ccp-rest"><Circle size={14} weight="bold" />Not complete</span>
+            <span className="ccp-hover"><CheckCircle size={14} weight="fill" />Mark complete</span>
+          </>
+        )}
+      </button>
+      {/* Email the chain — right-aligned; opens the composer pre-addressed to
+          the chain's agents (Hub "New email" style). */}
+      <button
+        type="button"
+        onClick={() => { setChainEmailOpen(true); if (isNarrow) setEmailAnim("down"); }}
+        onMouseEnter={prefetchEmailDraft}
+        onFocus={prefetchEmailDraft}
+        onTouchStart={prefetchEmailDraft}
+        className="agent-btn agent-btn-sm agent-btn-secondary chain-email-btn"
+        style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}
+      >
+        <PaperPlaneTilt size={14} weight="fill" />
+        <span className="chain-email-label">Email the chain</span>
+      </button>
+
+      <ChainEmailModal
+        open={chainEmailOpen}
+        transactionId={transactionId}
+        onClose={() => setChainEmailOpen(false)}
+        onOpenAddNode={onOpenAddNode}
+        refreshKey={refreshKey}
+        // Layer above the drawer (z-2000, the "deep" modal level) and, on narrow
+        // screens, dock as a bottom sheet — pairing with the drawer's park so the
+        // two trade places vertically rather than stacking.
+        elevated
+        // Overlapped hand-back: start raising the drawer the moment the composer
+        // begins its exit, so the drawer rises as the sheet falls.
+        onCloseStart={() => { if (isNarrow) setEmailAnim("up"); }}
+        // Instant open: seed from the prefetched draft (if warmed) and paint the
+        // anchor property + skeleton straight away rather than flashing the
+        // "search your sales" box while the context loads.
+        initialDraft={emailDraftRef.current}
+        initialSaleHint={(() => {
+          const al = links.find((l) => l.transactionId === transactionId);
+          const addr = al?.transaction?.propertyAddress ?? al?.stubPropertyAddress ?? "";
+          if (!addr) return null;
+          const ci = addr.indexOf(",");
+          return {
+            line1: ci === -1 ? addr : addr.slice(0, ci),
+            location: ci === -1 ? "" : addr.slice(ci + 1).trim(),
+            photoUrl: al?.photoUrl ?? al?.transaction?.photoUrl ?? null,
+          };
+        })()}
+      />
+    </div>
+  );
+
+  // The geographic map rendered inline inside the body (the property-file tab's
+  // layout). Reused by the GlassDrawer body, where a side drawer cannot become a
+  // full-screen command centre.
+  const inlineGeoMap = (
+    <div className="chain-inline-map">
+      <ChainGeoMap
+        nodes={mapNodes}
+        moves={mapMoves}
+        details={mapDetails}
+        selectedId={selectedNodeId}
+        onSelectNode={setSelectedNodeId}
+        theme={isNight ? "dark" : "light"}
+      />
+    </div>
+  );
+
+  // Sticky bulk-invite footer bar (inset rounded card). Lifted so both shells
+  // render it identically.
+  const inviteFooter = invitablePending.length > 0 && (
+    <div
+      className={`flex-shrink-0 mx-4 mb-4 px-4 py-3 flex items-center justify-between rounded-[14px] ${inviteBarTag.className}`}
+      {...inviteBarTag.props}
+      style={{ border: "1px solid var(--agent-border-default)", background: "var(--agent-glass-bg-subtle)", boxShadow: "var(--agent-glass-shadow)" }}
+    >
+      <p className="text-xs" style={{ color: "var(--agent-text-secondary)" }}>
+        {invitablePending.length} agent{invitablePending.length !== 1 ? "s" : ""} ready to invite
+      </p>
+      <button
+        onClick={() => { void handleBulkInvite(); }}
+        disabled={sendingInvites !== null}
+        className="px-3 py-1.5 text-xs font-medium rounded-lg agent-btn-color-primary disabled:opacity-50 transition-colors"
+      >
+        {sendingInvites === "bulk" ? "Sending…" : "Send invites"}
+      </button>
+    </div>
+  );
+
   const shell = (
     <div
       // A dialog only in drawer mode; inline it's a page tab panel, not a modal.
       role={inline ? undefined : "dialog"}
       aria-label={inline ? undefined : "Chain"}
-      className={inline ? "chain-view-inline flex flex-col" : isMap ? `relative z-10 flex flex-col h-full chain-cc-panel${sheetOpen ? " open" : ""}` : "relative z-10 flex flex-col h-full resp-drawer-wide"}
+      // glass: a flat, full-height flex column embedded inside the GlassDrawer
+      // body (GlassDrawer owns the frosted frame + header), so the legacy drawer
+      // chrome (width/animation/border) is dropped. No-op when glass is false.
+      className={glass ? "flex flex-col h-full" : inline ? "chain-view-inline flex flex-col" : isMap ? `relative z-10 flex flex-col h-full chain-cc-panel${sheetOpen ? " open" : ""}` : "relative z-10 flex flex-col h-full resp-drawer-wide"}
       style={
-        inline
+        glass
+          ? undefined
+          : inline
           ? undefined
           : isMap
           ? {
@@ -1178,20 +1325,12 @@ export function ChainView({
         </button>
       )}
 
-      {/* Header — drawer chrome only; the property-file tab has its own heading. */}
-      {!inline && (
+      {/* Header — drawer chrome only; the property-file tab has its own heading,
+          and glass mode uses the GlassDrawer's own frosted header. */}
+      {!inline && !glass && (
         <div style={{ ...SHEET_BAND_STYLE, display: "flex", alignItems: "center", flexShrink: 0, gap: 12 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <SheetBandHeader
-              title={chain?.name?.trim() || "Chain"}
-              subtitle={
-                allChainLinks.length > 0
-                  ? allChainLinks.length > links.length
-                    ? `${allChainLinks.length} linked sales, including ${allChainLinks.length - links.length} onward ${allChainLinks.length - links.length === 1 ? "purchase" : "purchases"}.`
-                    : `${links.length} linked ${links.length === 1 ? "sale" : "sales"}, top to bottom. When one moves, everything below moves with it.`
-                  : "Every linked sale, in one place"
-              }
-            />
+            <SheetBandHeader title={headerTitle} subtitle={headerSubtitle} />
           </div>
           <button
             onClick={doClose}
@@ -1209,107 +1348,17 @@ export function ChainView({
       {/* Timeline | Map | Activity view switch — only once a populated chain
           exists (no point offering views of nothing), and it fades in smoothly
           the moment the chain first appears (critique #254). */}
-      {!loading && chain && links.length > 0 && (
-        <div className="chain-headrow">
-          <div
-            className={`chain-viewswitch chain-viewswitch--enter${vsTravelling ? " travelling" : ""}${inline ? " chain-viewswitch--inline" : ""} ${vsTag.className}`}
-            {...vsTag.props}
-            style={{ "--vs-idx": view === "timeline" ? 0 : view === "map" ? 1 : 2, "--vs-count": SHOW_CHAIN_ACTIVITY ? 3 : 2 } as React.CSSProperties}
-          >
-            {/* Sliding active pill — its own Lab surface (like TodoTabs' pill). */}
-            <span className={`chain-vs-pill ${vsPillTag.className}`} aria-hidden {...vsPillTag.props} />
-            <button type="button" className={`chain-vs-btn${view === "timeline" ? " on" : ""}`} onClick={() => selectView("timeline")}>Timeline</button>
-            <button type="button" className={`chain-vs-btn${view === "map" ? " on" : ""}`} onClick={() => selectView("map")}>Map</button>
-            {SHOW_CHAIN_ACTIVITY && (
-              <button type="button" className={`chain-vs-btn${view === "activity" ? " on" : ""}`} onClick={() => selectView("activity")}>Activity</button>
-            )}
-          </div>
-          {/* Chain completeness — centred above the chain. The top property is the
-              top of the chain. Internal only; derived server-side (getChainV2). */}
-          <button
-            type="button"
-            className={`chain-complete-pill chain-complete-pill--center${chain.complete ? " on" : ""}`}
-            onClick={toggleComplete}
-            disabled={completeBusy}
-            title={chain.complete
-              ? "This chain is marked complete: the top property is the top. Click to undo."
-              : "Mark this chain complete: the top property is the top of the chain."}
-          >
-            {chain.complete ? (
-              <>
-                <span className="ccp-rest"><CheckCircle size={14} weight="fill" className="ccp-tick" />Complete</span>
-                <span className="ccp-hover"><Circle size={14} weight="bold" />Mark not complete</span>
-              </>
-            ) : (
-              <>
-                <span className="ccp-rest"><Circle size={14} weight="bold" />Not complete</span>
-                <span className="ccp-hover"><CheckCircle size={14} weight="fill" />Mark complete</span>
-              </>
-            )}
-          </button>
-          {/* Email the chain — right-aligned; opens the composer pre-addressed to
-              the chain's agents (Hub "New email" style). */}
-          <button
-            type="button"
-            onClick={() => { setChainEmailOpen(true); if (isNarrow) setEmailAnim("down"); }}
-            onMouseEnter={prefetchEmailDraft}
-            onFocus={prefetchEmailDraft}
-            onTouchStart={prefetchEmailDraft}
-            className="agent-btn agent-btn-sm agent-btn-secondary chain-email-btn"
-            style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}
-          >
-            <PaperPlaneTilt size={14} weight="fill" />
-            <span className="chain-email-label">Email the chain</span>
-          </button>
-
-          <ChainEmailModal
-            open={chainEmailOpen}
-            transactionId={transactionId}
-            onClose={() => setChainEmailOpen(false)}
-            onOpenAddNode={onOpenAddNode}
-            refreshKey={refreshKey}
-            // Layer above the drawer (z-2000, the "deep" modal level) and, on narrow
-            // screens, dock as a bottom sheet — pairing with the drawer's park so the
-            // two trade places vertically rather than stacking.
-            elevated
-            // Overlapped hand-back: start raising the drawer the moment the composer
-            // begins its exit, so the drawer rises as the sheet falls.
-            onCloseStart={() => { if (isNarrow) setEmailAnim("up"); }}
-            // Instant open: seed from the prefetched draft (if warmed) and paint the
-            // anchor property + skeleton straight away rather than flashing the
-            // "search your sales" box while the context loads.
-            initialDraft={emailDraftRef.current}
-            initialSaleHint={(() => {
-              const al = links.find((l) => l.transactionId === transactionId);
-              const addr = al?.transaction?.propertyAddress ?? al?.stubPropertyAddress ?? "";
-              if (!addr) return null;
-              const ci = addr.indexOf(",");
-              return {
-                line1: ci === -1 ? addr : addr.slice(0, ci),
-                location: ci === -1 ? "" : addr.slice(ci + 1).trim(),
-                photoUrl: al?.photoUrl ?? al?.transaction?.photoUrl ?? null,
-              };
-            })()}
-          />
-        </div>
-      )}
+      {viewSwitchRow}
 
       {/* Map mode: the compact ordered chain list. The full dashboard body below
           is kept mounted but hidden, so switching back to Timeline is instant. */}
       {isMap && (
-        inline ? (
-          // Inline tab: the map fills the full chain content width below the
-          // switcher (its own rounded panel), pins carry selection — no side list.
-          <div className="chain-inline-map">
-            <ChainGeoMap
-              nodes={mapNodes}
-              moves={mapMoves}
-              details={mapDetails}
-              selectedId={selectedNodeId}
-              onSelectNode={setSelectedNodeId}
-              theme={isNight ? "dark" : "light"}
-            />
-          </div>
+        inline || glass ? (
+          // Inline tab + glass: the map fills the full chain content width below
+          // the switcher (its own rounded panel), pins carry selection — no side
+          // list. A side GlassDrawer cannot become a full-screen command centre,
+          // so it uses the same in-body map the property-file tab uses.
+          inlineGeoMap
         ) : (
           <div className="flex-1 overflow-y-auto cmp-scroll">
             {chainPanel}
@@ -1690,6 +1739,7 @@ export function ChainView({
       neighbourAddress={chaseNeighbour.address}
       onClose={() => setChaseNeighbour(null)}
       onSent={() => setActivityTick((t) => t + 1)}
+      glass={glass}
     />
   ) : null;
 
@@ -1716,6 +1766,40 @@ export function ChainView({
       } : undefined}
     />
   );
+
+  // Forward GlassDrawer variant (dev workspace only). JUDGEMENT: this is the
+  // heaviest overlay — the whole bespoke dual-layout (Timeline cards + geographic
+  // Map, the view switch, the completeness pill, "Email the chain", the cascade
+  // banners, the bulk-invite footer) is preserved verbatim INSIDE the GlassDrawer
+  // body via `shell` (rendered bare: no legacy drawer chrome, GlassDrawer owns the
+  // frosted frame + header). The one concession a 600px side drawer forces: the
+  // Map view renders as the in-body geographic map (the property-file tab's
+  // layout) rather than the full-screen docked command centre, which only a
+  // full-viewport portal can host. The bespoke narrow-screen park-down/up email
+  // hand-off (emailAnim) belongs to the legacy portal shell and is not reproduced
+  // here; the composer still layers/docks, the drawer simply does not park. The
+  // nested ChaseNeighbourDrawer + email-party composer carry through, with `glass`
+  // threaded to the neighbour drawer.
+  if (glass) {
+    return (
+      <>
+        <GlassDrawer
+          open
+          mode="side"
+          width={600}
+          zLayer="escalated"
+          flush
+          title={headerTitle}
+          subtitle={headerSubtitle}
+          onClose={doClose}
+        >
+          {shell}
+        </GlassDrawer>
+        {chaseNeighbourDrawer}
+        {emailPartyModal}
+      </>
+    );
+  }
 
   // Inline (tab) mode: render the body flat, no portal / backdrop / scroll-lock.
   // The Map view lives inside the shell (below the switcher), so the switcher

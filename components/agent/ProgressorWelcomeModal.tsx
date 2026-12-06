@@ -9,6 +9,7 @@ import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Users, BellRinging, WarningCircle, Storefront, Plus, ArrowRight, ArrowLeft, X } from "@/components/icons/ph";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { markProgressorWelcomeSeenAction } from "@/app/actions/profile";
 import { saveProgressorChasePrefsAction } from "@/app/actions/progression-clients";
 import { useDarkMode } from "@/lib/agent/use-theme";
@@ -35,11 +36,15 @@ export function ProgressorWelcomeModal({
   userName = "",
   initialPrefs,
   themeMode,
+  glass = false,
 }: {
   businessName: string;
   userName?: string;
   initialPrefs: ProgressorChasePrefs;
   themeMode: ThemeMode;
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; only the drawers-compare workspace passes it true.
+  glass?: boolean;
 }) {
   void businessName; // heading is "Welcome to TSP"; kept for call-site stability
   const router = useRouter();
@@ -106,7 +111,9 @@ export function ProgressorWelcomeModal({
 
   function close() {
     if (closing) return;
-    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    // Glass surface owns its own exit; unmount directly (the legacy zoom-out is
+    // driven by the card's onAnimationEnd, which glass doesn't have).
+    if (glass || (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
       setVisible(false);
       return;
     }
@@ -131,6 +138,138 @@ export function ProgressorWelcomeModal({
   function handleAddClient() { setVisible(false); router.push("/agent/clients"); }
 
   if (!mounted || !visible) return null;
+
+  // The step indicator + the three morphing steps, hoisted so the legacy card and
+  // the forward GlassDrawer render the identical bespoke step content.
+  const stepsInner = (
+    <>
+      <div className="pw-dots">
+        {[0, 1, 2].map((n) => <span key={n} className={`pw-dot${n === step ? " on" : ""}`} />)}
+      </div>
+
+      <div className={`pw-stepbody${phase === "out" ? " is-out" : ""}`}>
+      {step === 0 && (
+        <>
+          <h2 className="pw-title">Welcome to TSP{firstName ? `, ${firstName}` : ""}.</h2>
+          <p className="pw-lede">Your workspace is ready. Here’s how TSP helps you manage your clients, their sales and the chasing that comes with them.</p>
+
+          <ul className="pw-points pw-badges">
+            <li>
+              <span className="pw-chip"><Users size={24} weight="regular" /></span>
+              <span><span className="pw-pt-t">Keep every client in one place</span><span className="pw-pt-d">Add the agencies you work with and manage all of their sales from one workspace. Each agency only sees their own.</span></span>
+            </li>
+            <li>
+              <span className="pw-chip"><BellRinging size={24} weight="regular" /></span>
+              <span><span className="pw-pt-t">Let TSP handle the routine chasing</span><span className="pw-pt-d">Buyers, sellers and solicitors are automatically followed up for updates, giving you more time for the conversations that actually need you.</span></span>
+            </li>
+            <li>
+              <span className="pw-chip"><WarningCircle size={24} weight="regular" /></span>
+              <span><span className="pw-pt-t">Know exactly what needs you</span><span className="pw-pt-d">If something stalls or needs your attention, we’ll bring it to the surface so you know where to step in next.</span></span>
+            </li>
+            <li>
+              <span className="pw-chip"><Storefront size={24} weight="regular" /></span>
+              <span><span className="pw-pt-t">Your business stays front and centre</span><span className="pw-pt-d">Your clients see your business across their emails and portals. TSP works quietly in the background.</span></span>
+            </li>
+          </ul>
+
+          <div className="pw-foot">
+            <button className="pw-ghost" onClick={goReady}>Skip for now</button>
+            <button className="pw-cta" onClick={goChases}>
+              Next: Choose your chases
+              <ArrowRight size={18} weight="bold" />
+            </button>
+          </div>
+        </>
+      )}
+
+      {step === 1 && (
+        <>
+          <h2 className="pw-title">We&apos;ll handle the routine chasing.</h2>
+          <p className="pw-lede">These run automatically across the sales you’re progressing. They’re all switched on, but you can turn off anything you’d rather handle yourself.</p>
+
+          <div className="pw-toggles">
+            {CHASES.map((c) => (
+              <div className="pw-trow" key={c.key}>
+                <div className="pw-tx">
+                  <span className="pw-tr-t">{c.title}</span>
+                  <span className="pw-tr-d">{c.desc}</span>
+                </div>
+                <LiquidToggle
+                  checked={prefs[c.key]}
+                  onChange={(next) => setPrefs((p) => ({ ...p, [c.key]: next }))}
+                  width={38}
+                  height={22}
+                  color="var(--agent-coral, #FF8A65)"
+                  aria-label={c.title}
+                />
+              </div>
+            ))}
+          </div>
+
+          <p className="pw-footnote">You stay in control. Change any of these at any time in Settings. We’ll never chase more than twice for the same step.</p>
+
+          <div className="pw-foot">
+            <button className="pw-back" onClick={() => transitionTo(0)}><ArrowLeft size={15} weight="bold" /> Back</button>
+            <button className="pw-cta" onClick={goReady}>
+              Save and continue
+              <ArrowRight size={18} weight="bold" />
+            </button>
+          </div>
+        </>
+      )}
+
+      {step === 2 && (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand-icon.png" alt="TSP" className="pw-ready-logo" width={54} height={54} />
+          <h2 className="pw-title">You&apos;re ready to go.</h2>
+          <p className="pw-lede">Add your first client to get started, or have a quick look around first.</p>
+
+          <div className="pw-foot" style={{ justifyContent: "center" }}>
+            <button className="pw-secondary" onClick={close}>Explore first</button>
+            <button className="pw-cta" onClick={handleAddClient}>
+              <Plus size={18} weight="bold" /> Add your first client
+            </button>
+          </div>
+          <div className="pw-linkrow" style={{ justifyContent: "center" }}>
+            <button className="pw-back" onClick={() => transitionTo(1)}><ArrowLeft size={15} weight="bold" /> Back to chases</button>
+          </div>
+        </>
+      )}
+      </div>
+    </>
+  );
+
+  // Forward GlassDrawer surface (critique #271). JUDGEMENT: the 3-step card morphs
+  // its width (864 / 1280 / 600) between steps; the GlassDrawer holds a single
+  // 600 width (fits all three steps) and frames the existing step content. The
+  // pw-card wrapper is neutralised to a bare token carrier so the pw-* palette
+  // resolves without a nested card.
+  if (glass) {
+    const pwVars: React.CSSProperties = {
+      width: "100%", maxWidth: "none", border: "none", boxShadow: "none",
+      borderRadius: 0, background: "transparent", animation: "none", overflow: "visible",
+    };
+    return (
+      <>
+        <style dangerouslySetInnerHTML={{ __html: WELCOME_STEPS_CSS }} />
+        <GlassDrawer
+          open
+          mode="modal"
+          width={600}
+          theme={isDark ? "dark" : "light"}
+          zLayer="escalated"
+          flush
+          title="Welcome"
+          onClose={close}
+        >
+          <div className="pw-card" data-pw-theme={isDark ? "dark" : "light"} style={pwVars}>
+            <div className="pw-col">{stepsInner}</div>
+          </div>
+        </GlassDrawer>
+      </>
+    );
+  }
 
   return createPortal(
     <div
@@ -170,100 +309,7 @@ export function ProgressorWelcomeModal({
         </button>
 
         <div className="pw-col" ref={colRef}>
-          <div className="pw-dots">
-            {[0, 1, 2].map((n) => <span key={n} className={`pw-dot${n === step ? " on" : ""}`} />)}
-          </div>
-
-          <div className={`pw-stepbody${phase === "out" ? " is-out" : ""}`}>
-          {step === 0 && (
-            <>
-              <h2 className="pw-title">Welcome to TSP{firstName ? `, ${firstName}` : ""}.</h2>
-              <p className="pw-lede">Your workspace is ready. Here’s how TSP helps you manage your clients, their sales and the chasing that comes with them.</p>
-
-              <ul className="pw-points pw-badges">
-                <li>
-                  <span className="pw-chip"><Users size={24} weight="regular" /></span>
-                  <span><span className="pw-pt-t">Keep every client in one place</span><span className="pw-pt-d">Add the agencies you work with and manage all of their sales from one workspace. Each agency only sees their own.</span></span>
-                </li>
-                <li>
-                  <span className="pw-chip"><BellRinging size={24} weight="regular" /></span>
-                  <span><span className="pw-pt-t">Let TSP handle the routine chasing</span><span className="pw-pt-d">Buyers, sellers and solicitors are automatically followed up for updates, giving you more time for the conversations that actually need you.</span></span>
-                </li>
-                <li>
-                  <span className="pw-chip"><WarningCircle size={24} weight="regular" /></span>
-                  <span><span className="pw-pt-t">Know exactly what needs you</span><span className="pw-pt-d">If something stalls or needs your attention, we’ll bring it to the surface so you know where to step in next.</span></span>
-                </li>
-                <li>
-                  <span className="pw-chip"><Storefront size={24} weight="regular" /></span>
-                  <span><span className="pw-pt-t">Your business stays front and centre</span><span className="pw-pt-d">Your clients see your business across their emails and portals. TSP works quietly in the background.</span></span>
-                </li>
-              </ul>
-
-              <div className="pw-foot">
-                <button className="pw-ghost" onClick={goReady}>Skip for now</button>
-                <button className="pw-cta" onClick={goChases}>
-                  Next: Choose your chases
-                  <ArrowRight size={18} weight="bold" />
-                </button>
-              </div>
-            </>
-          )}
-
-          {step === 1 && (
-            <>
-              <h2 className="pw-title">We&apos;ll handle the routine chasing.</h2>
-              <p className="pw-lede">These run automatically across the sales you’re progressing. They’re all switched on, but you can turn off anything you’d rather handle yourself.</p>
-
-              <div className="pw-toggles">
-                {CHASES.map((c) => (
-                  <div className="pw-trow" key={c.key}>
-                    <div className="pw-tx">
-                      <span className="pw-tr-t">{c.title}</span>
-                      <span className="pw-tr-d">{c.desc}</span>
-                    </div>
-                    <LiquidToggle
-                      checked={prefs[c.key]}
-                      onChange={(next) => setPrefs((p) => ({ ...p, [c.key]: next }))}
-                      width={38}
-                      height={22}
-                      color="var(--agent-coral, #FF8A65)"
-                      aria-label={c.title}
-                    />
-                  </div>
-                ))}
-              </div>
-
-              <p className="pw-footnote">You stay in control. Change any of these at any time in Settings. We’ll never chase more than twice for the same step.</p>
-
-              <div className="pw-foot">
-                <button className="pw-back" onClick={() => transitionTo(0)}><ArrowLeft size={15} weight="bold" /> Back</button>
-                <button className="pw-cta" onClick={goReady}>
-                  Save and continue
-                  <ArrowRight size={18} weight="bold" />
-                </button>
-              </div>
-            </>
-          )}
-
-          {step === 2 && (
-            <>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/brand-icon.png" alt="TSP" className="pw-ready-logo" width={54} height={54} />
-              <h2 className="pw-title">You&apos;re ready to go.</h2>
-              <p className="pw-lede">Add your first client to get started, or have a quick look around first.</p>
-
-              <div className="pw-foot" style={{ justifyContent: "center" }}>
-                <button className="pw-secondary" onClick={close}>Explore first</button>
-                <button className="pw-cta" onClick={handleAddClient}>
-                  <Plus size={18} weight="bold" /> Add your first client
-                </button>
-              </div>
-              <div className="pw-linkrow" style={{ justifyContent: "center" }}>
-                <button className="pw-back" onClick={() => transitionTo(1)}><ArrowLeft size={15} weight="bold" /> Back to chases</button>
-              </div>
-            </>
-          )}
-          </div>
+          {stepsInner}
         </div>
       </div>
     </div>,

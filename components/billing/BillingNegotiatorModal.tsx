@@ -21,13 +21,17 @@ import Link from "next/link";
 import { X } from "@/components/icons/ph";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 type Props = {
   open: boolean;
   onClose: () => void;
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; only the drawers-compare workspace passes it true.
+  glass?: boolean;
 };
 
-export function BillingNegotiatorModal({ open, onClose }: Props) {
+export function BillingNegotiatorModal({ open, onClose, glass = false }: Props) {
   const router = useRouter();
   const { isNight } = usePortalTheme();
   const [submitting, setSubmitting] = useState(false);
@@ -53,6 +57,94 @@ export function BillingNegotiatorModal({ open, onClose }: Props) {
       setError("Couldn't reach the server. Check your connection and try again.");
       setSubmitting(false);
     }
+  }
+
+  // Shared body (paragraph + error + action stack), rendered identically by the
+  // legacy card and the forward GlassDrawer.
+  const menuBody = (
+    <>
+      <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55, color: "var(--agent-text-secondary)" }}>
+        Billing setup, invoices, and payment management are handled by your agency&apos;s
+        director. If you&apos;re the right person to handle this, you can take the director
+        role yourself, or invite someone else.
+      </p>
+
+      {error && (
+        <div
+          style={{
+            marginTop: 16, fontSize: 13, color: "var(--agent-danger, #dc2626)",
+            background: "rgba(220,38,38,0.10)", border: "1px solid rgba(220,38,38,0.30)", borderRadius: 8,
+            padding: "10px 14px",
+          }}
+        >
+          {error}
+        </div>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 22 }}>
+        <button
+          type="button"
+          onClick={handlePromote}
+          disabled={submitting}
+          style={{
+            padding: "12px 16px", textAlign: "left",
+            background: submitting ? "var(--agent-surface-subtle)" : "var(--agent-coral)",
+            color: submitting ? "var(--agent-text-muted)" : "white",
+            border: "none", borderRadius: 8,
+            fontSize: 14, fontWeight: 600,
+            cursor: submitting ? "not-allowed" : "pointer",
+          }}
+        >
+          {submitting ? "Updating your role…" : "Make me the director"}
+          <span style={{ display: "block", fontSize: 12, fontWeight: 400, opacity: 0.9, marginTop: 2 }}>
+            Only works if your agency doesn&apos;t already have a director.
+          </span>
+        </button>
+
+        <Link
+          href="/agent/account/team"
+          onClick={onClose}
+          style={{
+            padding: "12px 16px", textAlign: "left",
+            background: "var(--agent-surface-subtle)", color: "var(--agent-text-primary)",
+            border: "0.5px solid var(--agent-border-strong)", borderRadius: 8,
+            fontSize: 14, fontWeight: 600, textDecoration: "none",
+            display: "block",
+          }}
+        >
+          Invite a director
+          <span style={{ display: "block", fontSize: 12, fontWeight: 400, color: "var(--agent-text-muted)", marginTop: 2 }}>
+            Send them an email to join your agency as the director.
+          </span>
+        </Link>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="agent-btn agent-btn-neutral agent-btn-sm"
+          style={{ marginTop: 4 }}
+        >
+          Go back
+        </button>
+      </div>
+    </>
+  );
+
+  // Forward GlassDrawer surface (critique #271): the coral SheetBand header folds
+  // into the GlassDrawer title (kicker "Billing" dropped); the body is unchanged.
+  if (glass) {
+    return (
+      <GlassDrawer
+        open={open}
+        mode="modal"
+        width={480}
+        zLayer="escalated"
+        title="Billing access is for directors"
+        onClose={onClose}
+      >
+        {menuBody}
+      </GlassDrawer>
+    );
   }
 
   return (
@@ -94,70 +186,7 @@ export function BillingNegotiatorModal({ open, onClose }: Props) {
           </button>
         </div>
         <div style={{ padding: 28 }}>
-        <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55, color: "var(--agent-text-secondary)" }}>
-          Billing setup, invoices, and payment management are handled by your agency's
-          director. If you're the right person to handle this, you can take the director
-          role yourself, or invite someone else.
-        </p>
-
-        {error && (
-          <div
-            style={{
-              marginTop: 16, fontSize: 13, color: "var(--agent-danger, #dc2626)",
-              background: "rgba(220,38,38,0.10)", border: "1px solid rgba(220,38,38,0.30)", borderRadius: 8,
-              padding: "10px 14px",
-            }}
-          >
-            {error}
-          </div>
-        )}
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 22 }}>
-          <button
-            type="button"
-            onClick={handlePromote}
-            disabled={submitting}
-            style={{
-              padding: "12px 16px", textAlign: "left",
-              background: submitting ? "var(--agent-surface-subtle)" : "var(--agent-coral)",
-              color: submitting ? "var(--agent-text-muted)" : "white",
-              border: "none", borderRadius: 8,
-              fontSize: 14, fontWeight: 600,
-              cursor: submitting ? "not-allowed" : "pointer",
-            }}
-          >
-            {submitting ? "Updating your role…" : "Make me the director"}
-            <span style={{ display: "block", fontSize: 12, fontWeight: 400, opacity: 0.9, marginTop: 2 }}>
-              Only works if your agency doesn't already have a director.
-            </span>
-          </button>
-
-          <Link
-            href="/agent/account/team"
-            onClick={onClose}
-            style={{
-              padding: "12px 16px", textAlign: "left",
-              background: "var(--agent-surface-subtle)", color: "var(--agent-text-primary)",
-              border: "0.5px solid var(--agent-border-strong)", borderRadius: 8,
-              fontSize: 14, fontWeight: 600, textDecoration: "none",
-              display: "block",
-            }}
-          >
-            Invite a director
-            <span style={{ display: "block", fontSize: 12, fontWeight: 400, color: "var(--agent-text-muted)", marginTop: 2 }}>
-              Send them an email to join your agency as the director.
-            </span>
-          </Link>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="agent-btn agent-btn-neutral agent-btn-sm"
-            style={{ marginTop: 4 }}
-          >
-            Go back
-          </button>
-        </div>
+        {menuBody}
         </div>
       </div>
     </div>

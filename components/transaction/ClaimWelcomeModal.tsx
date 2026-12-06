@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { Modal } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { CheckCircle, UsersThree, House } from "@/components/icons/ph";
 
@@ -22,6 +23,9 @@ type Props = {
   // this closes. "setup" = they went into the reconcile flow, "later" = any
   // other dismissal. Only fires when the modal actually showed (?newUser=1).
   onClosed?: (via: "setup" | "later") => void;
+  // Forward GlassDrawer variant (critique #271): dev compare-only. Production
+  // callers omit it, so the legacy Modal path is unchanged.
+  glass?: boolean;
 };
 
 function shortAddress(a: string): string {
@@ -33,7 +37,7 @@ function shortAddress(a: string): string {
 // to what the chain actually shares: each joined sale's progress %, and that
 // updating your file is visible to the others. The private "stuck on X" detail
 // is NOT surfaced here. See docs/active/chain-invite-conversion.
-export function ClaimWelcomeModal({ address, originatorAgency, members = [], connectedCount = 0, onClosed }: Props) {
+export function ClaimWelcomeModal({ address, originatorAgency, members = [], connectedCount = 0, onClosed, glass = false }: Props) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -86,12 +90,16 @@ export function ClaimWelcomeModal({ address, originatorAgency, members = [], con
     onClosed?.(via);
   }
 
-  return (
-    <Modal open={visible} onClose={() => closeModal("later")} ariaLabel="Welcome to the chain" size="xl" zLayer="escalated" closeTone="onDark">
-      {/* Member strip scrollbar (2026-10-13): breathing room under the cards and
-          a slim glassy bar — translucent neutral, near-invisible track — rather
-          than the stock grey or a tinted primary. */}
-      <style>{`
+  // Shared header values + body, hoisted so the legacy Modal and the forward
+  // GlassDrawer render identical nodes (compare-first build, critique #271).
+  const headerTitle = "Welcome to the chain.";
+  const headerSubtitle = `${short} is now connected to ${originatorAgency ? `${originatorAgency}'s` : "the"} live chain.`;
+
+  const stripStyle = (
+    // Member strip scrollbar (2026-10-13): breathing room under the cards and
+    // a slim glassy bar — translucent neutral, near-invisible track — rather
+    // than the stock grey or a tinted primary.
+    <style>{`
         .cwm-strip {
           display: flex; gap: 8px; overflow-x: auto;
           padding: 2px 2px 10px;
@@ -108,13 +116,9 @@ export function ClaimWelcomeModal({ address, originatorAgency, members = [], con
         }
         .cwm-strip::-webkit-scrollbar-thumb:hover { background: rgba(15,23,42,0.28); background-clip: padding-box; }
       `}</style>
-      <Modal.Header style={SHEET_BAND_STYLE}>
-        {/* No kicker (2026-10-13) — title + the connection line as its subtext. */}
-        <SheetBandHeader
-          title="Welcome to the chain."
-          subtitle={`${short} is now connected to ${originatorAgency ? `${originatorAgency}'s` : "the"} live chain.`}
-        />
-      </Modal.Header>
+  );
+
+  const body = (
       <div data-theme={theme} style={{ display: "flex", flexDirection: "column", gap: 18, padding: "26px 30px 24px" }}>
         <p style={{ display: "inline-flex", alignItems: "center", gap: 8, margin: 0, fontSize: 13, fontWeight: 600, color: "var(--agent-success)" }}>
           <CheckCircle size={18} weight="fill" /> You&apos;re connected
@@ -205,6 +209,34 @@ export function ClaimWelcomeModal({ address, originatorAgency, members = [], con
           I&apos;ll do this later
         </button>
       </div>
+  );
+
+  if (glass) {
+    return (
+      <GlassDrawer
+        open={visible}
+        mode="modal"
+        width={680}
+        zLayer="escalated"
+        title={headerTitle}
+        subtitle={headerSubtitle}
+        onClose={() => closeModal("later")}
+        flush
+      >
+        {stripStyle}
+        {body}
+      </GlassDrawer>
+    );
+  }
+
+  return (
+    <Modal open={visible} onClose={() => closeModal("later")} ariaLabel="Welcome to the chain" size="xl" zLayer="escalated" closeTone="onDark">
+      {stripStyle}
+      <Modal.Header style={SHEET_BAND_STYLE}>
+        {/* No kicker (2026-10-13) — title + the connection line as its subtext. */}
+        <SheetBandHeader title={headerTitle} subtitle={headerSubtitle} />
+      </Modal.Header>
+      {body}
     </Modal>
   );
 }

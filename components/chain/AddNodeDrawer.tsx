@@ -9,6 +9,7 @@ import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { useOverlayChrome } from "@/lib/agent/use-overlay-chrome";
 import { AddressFields, parseAddressForEdit } from "@/components/transactions-v2/form/AddressFields";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { FormSectionHeader as SectionHeader } from "@/components/ui/FormSectionHeader";
 import { SearchField } from "@/components/ui/SearchField";
 import { SegmentedSwitch } from "@/components/ui/SegmentedSwitch";
@@ -75,6 +76,9 @@ type Props = {
   onSaveToMemory?: (data: StubFormData, direction: "above" | "below") => void;
   onClose: () => void;
   onSaved: (result?: AddNodeSavedResult) => void;
+  // Forward GlassDrawer variant (dev workspace only). Defaults false — production
+  // callers never pass it, so the legacy shell is unchanged.
+  glass?: boolean;
 };
 
 const EMPTY_FORM: StubFormData = {
@@ -174,6 +178,7 @@ export function AddNodeDrawer({
   onSaveToMemory,
   onClose,
   onSaved,
+  glass = false,
 }: Props) {
   const isBranch = !!forkFromLinkId;
   const contactRef = useRef<HTMLElement>(null);
@@ -531,53 +536,15 @@ export function AddNodeDrawer({
     ? "Add the next property up the chain and the agency handling its sale."
     : "Add the next property down the chain and the agency handling its sale.";
 
-  return (
+  // Shared form body — lifted so the legacy shell and the forward GlassDrawer
+  // render the identical fields. The flex-1 overflow wrapper stays in the legacy
+  // shell; the spacing (px-6 py-5 space-y-4) is applied by each shell's own
+  // wrapper so the GlassDrawer body can be flush.
+  const formInner = (
     <>
-      {createPortal(
-    <div data-theme={theme} data-night={isNight ? "" : undefined} className={`fixed inset-0 flex justify-end${isNight ? " nv2-night" : ""}`} style={{ zIndex: 2000 }}>
-      {/* zIndex 2000 = the "deep" modal level (DESIGN_TOKENS z-index escalation):
-          this opens OVER the chain drawer (1500) and must sit above the nav
-          user-menu pill (1300), which was poking through at the old 1000. */}
-      {/* Backdrop */}
-      <div className="fixed inset-0 agent-backdrop-overlay" onClick={doClose} />
-
-      {/* Panel */}
-      <div
-        role="dialog"
-        aria-label={title}
-        className="relative z-10 flex flex-col h-full resp-drawer"
-        style={{
-          width: "min(440px, calc(100vw - 48px))",
-          background: "var(--agent-surface-elevated)",
-          borderLeft: "0.5px solid rgba(0,0,0,0.08)",
-          boxShadow: "-4px 0 24px rgba(0,0,0,0.10)",
-          animation: closing
-            ? "agent-drawer-out 200ms cubic-bezier(0.25,0,0,1) forwards"
-            : "agent-drawer-in 240ms cubic-bezier(0.25,0,0,1) both",
-        }}
-      >
-        {/* Header */}
-        <div style={{ ...SHEET_BAND_STYLE, display: "flex", alignItems: "center", flexShrink: 0, gap: 12 }}>
-          <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8 }}>
-            <SheetBandHeader title={title} subtitle={headerSubtitle} />
-          </div>
-          <button
-            onClick={doClose}
-            aria-label="Close"
-            className="agent-icon-btn agent-icon-btn-sm"
-            style={{ color: "rgba(255,255,255,0.85)", background: "transparent" }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.18)")}
-            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-          >
-            <X size={14} weight="bold" />
-          </button>
-        </div>
-
-        {/* Form body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-          {/* Mode toggle — placeholder vs one of your own files. Only on an
-              existing chain (self-link needs the API). */}
-          {canSelfLink && (
+      {/* Mode toggle — placeholder vs one of your own files. Only on an
+          existing chain (self-link needs the API). */}
+      {canSelfLink && (
             <SegmentedSwitch
               ariaLabel="What to add"
               fullWidth
@@ -796,47 +763,132 @@ export function AddNodeDrawer({
             </div>
           )}
 
-          {serverError && (
-            <p className="text-xs text-red-600 bg-red-50/60 border border-red-100 rounded-lg px-3 py-2">
-              {serverError}
-            </p>
-          )}
+      {serverError && (
+        <p className="text-xs text-red-600 bg-red-50/60 border border-red-100 rounded-lg px-3 py-2">
+          {serverError}
+        </p>
+      )}
+    </>
+  );
+
+  // Shared footer (cancel + primary + helper line). Fragment so the legacy bar's
+  // output is unchanged; the GlassDrawer footer wraps it in a full-width block.
+  const footerContent = (
+    <>
+      <div className="agent-canon-cta flex items-center gap-3 mb-2">
+        <button
+          onClick={onClose}
+          className="agent-btn agent-btn-md agent-btn-neutral"
+        >
+          Cancel
+        </button>
+        <button
+          onClick={() => { void handleSave(); }}
+          disabled={!canSubmit || saving}
+          className="agent-btn agent-btn-md agent-btn-primary flex-1"
+        >
+          {saving ? "Saving…" : submitLabel}
+        </button>
+      </div>
+      <p className="text-[11px] text-center" style={{ color: "var(--agent-text-muted)" }}>
+        {mode === "own"
+          ? (selectedFile ? "We'll link this file to the chain now." : "Pick one of your files to add.")
+          : helperText()}
+      </p>
+    </>
+  );
+
+  // The "same person?" matcher, portalled over the drawer after a self-link.
+  const matchOverlay = matchCtx && createPortal(
+    <OnwardMatchOverlay
+      ctx={matchCtx}
+      onDone={() => { setMatchCtx(null); onSaved({ kind: "added", inviteSent: false }); }}
+    />,
+    document.body,
+  );
+
+  // Forward GlassDrawer variant (dev-only). JUDGEMENT: this drawer opens STACKED
+  // on top of the chain drawer, so it keeps the "deep" z-layer (2000) to sit
+  // above the chain drawer's escalated layer; the GlassDrawer manages its own
+  // frosted chrome so the legacy shell's isTopmost accent handling is not needed.
+  // Backdrop dismissal is suppressed mid-save.
+  if (glass) {
+    return (
+      <>
+        <GlassDrawer
+          open
+          mode="side"
+          zLayer="deep"
+          flush
+          dismissOnBackdrop={!saving}
+          title={title}
+          subtitle={headerSubtitle}
+          footer={<div style={{ width: "100%" }}>{footerContent}</div>}
+          onClose={doClose}
+        >
+          <div className="px-6 py-5 space-y-4">{formInner}</div>
+        </GlassDrawer>
+        {matchOverlay}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {createPortal(
+    <div data-theme={theme} data-night={isNight ? "" : undefined} className={`fixed inset-0 flex justify-end${isNight ? " nv2-night" : ""}`} style={{ zIndex: 2000 }}>
+      {/* zIndex 2000 = the "deep" modal level (DESIGN_TOKENS z-index escalation):
+          this opens OVER the chain drawer (1500) and must sit above the nav
+          user-menu pill (1300), which was poking through at the old 1000. */}
+      {/* Backdrop */}
+      <div className="fixed inset-0 agent-backdrop-overlay" onClick={doClose} />
+
+      {/* Panel */}
+      <div
+        role="dialog"
+        aria-label={title}
+        className="relative z-10 flex flex-col h-full resp-drawer"
+        style={{
+          width: "min(440px, calc(100vw - 48px))",
+          background: "var(--agent-surface-elevated)",
+          borderLeft: "0.5px solid rgba(0,0,0,0.08)",
+          boxShadow: "-4px 0 24px rgba(0,0,0,0.10)",
+          animation: closing
+            ? "agent-drawer-out 200ms cubic-bezier(0.25,0,0,1) forwards"
+            : "agent-drawer-in 240ms cubic-bezier(0.25,0,0,1) both",
+        }}
+      >
+        {/* Header */}
+        <div style={{ ...SHEET_BAND_STYLE, display: "flex", alignItems: "center", flexShrink: 0, gap: 12 }}>
+          <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8 }}>
+            <SheetBandHeader title={title} subtitle={headerSubtitle} />
+          </div>
+          <button
+            onClick={doClose}
+            aria-label="Close"
+            className="agent-icon-btn agent-icon-btn-sm"
+            style={{ color: "rgba(255,255,255,0.85)", background: "transparent" }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.18)")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <X size={14} weight="bold" />
+          </button>
+        </div>
+
+        {/* Form body */}
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+          {formInner}
         </div>
 
         {/* Footer */}
         <div className="flex-shrink-0 px-6 py-4 border-t border-[var(--agent-border-default)] bg-[var(--agent-surface-subtle)]">
-          <div className="agent-canon-cta flex items-center gap-3 mb-2">
-            <button
-              onClick={onClose}
-              className="agent-btn agent-btn-md agent-btn-neutral"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={() => { void handleSave(); }}
-              disabled={!canSubmit || saving}
-              className="agent-btn agent-btn-md agent-btn-primary flex-1"
-            >
-              {saving ? "Saving…" : submitLabel}
-            </button>
-          </div>
-          <p className="text-[11px] text-center" style={{ color: "var(--agent-text-muted)" }}>
-            {mode === "own"
-              ? (selectedFile ? "We'll link this file to the chain now." : "Pick one of your files to add.")
-              : helperText()}
-          </p>
+          {footerContent}
         </div>
       </div>
     </div>,
     document.body,
       )}
-      {matchCtx && createPortal(
-        <OnwardMatchOverlay
-          ctx={matchCtx}
-          onDone={() => { setMatchCtx(null); onSaved({ kind: "added", inviteSent: false }); }}
-        />,
-        document.body,
-      )}
+      {matchOverlay}
     </>
   );
 }

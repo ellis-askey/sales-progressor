@@ -23,6 +23,7 @@ import { LiquidToggle } from "@/components/ui/LiquidToggle";
 import { useTextareaDictation } from "@/components/dictation/useDictation";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { DesignLabDrawer } from "@/components/glass/DesignLabDrawer";
 import { GlassLens } from "@/components/glass/GlassLens";
 import { useIsFounder } from "@/components/layout/FounderGate";
@@ -46,6 +47,9 @@ type Props = {
   propertyHeader?: { line1: string; location: string; photoUrl?: string | null };
   onBackToSearch?: () => void;
   onClose?: () => void;
+  /** Forward GlassDrawer variant for the standalone (non-embedded) modal; dev
+   *  compare workspace only, defaults off so the shipped modal is unchanged. */
+  glass?: boolean;
 };
 
 type Screen = "form" | "draft" | "whatsapp";
@@ -94,7 +98,7 @@ const methodWord = (m: Method) => (m === "call" ? "call" : m === "email" ? "emai
 const toCommMethod = (m: Method): CommMethod | null => (m === "note" ? null : (m === "call" ? "phone" : m) as CommMethod);
 
 export function LogUpdateModal(props: Props) {
-  const { transactionId, contacts, solicitors = [], canPasteChat, canMarkPrivate, compactTrigger, onOptimisticAdd, embedded, propertyHeader, onBackToSearch } = props;
+  const { transactionId, contacts, solicitors = [], canPasteChat, canMarkPrivate, compactTrigger, onOptimisticAdd, embedded, propertyHeader, onBackToSearch, glass = false } = props;
 
   const { toast } = useAgentToast();
   const bodyFade = useVerticalEdgeFade(); // soft edge on the modal body (#292)
@@ -179,7 +183,10 @@ export function LogUpdateModal(props: Props) {
   }, [open, embedded]);
 
   function openModal() { resetForm(); setScreen("form"); setOpen(true); setClosing(false); }
-  function close() { if (embedded) { props.onClose?.(); return; } if (closing) return; setMoreOpen(false); setWhoOpen(false); setClosing(true); }
+  // The glass variant delegates its open/close animation to GlassDrawer, so it
+  // closes directly (no bespoke .lu-sheet exit + onAnimationEnd handshake). The
+  // legacy path below is unchanged.
+  function close() { if (embedded) { props.onClose?.(); return; } if (glass) { setMoreOpen(false); setWhoOpen(false); setOpen(false); return; } if (closing) return; setMoreOpen(false); setWhoOpen(false); setClosing(true); }
   function reallyClose() { setOpen(false); setClosing(false); }
   function resetForm() {
     setMethod("note"); setDirection("outbound"); setSelected([]); setContent(""); setShare(false); setPriv(true); setErr(null);
@@ -366,23 +373,47 @@ export function LogUpdateModal(props: Props) {
 
   const header = propertyHeader ?? null;
 
+  // Screen title + footer buttons, hoisted so the legacy sheet and the forward
+  // GlassDrawer render the identical nodes (glass=false output unchanged).
+  const screenTitle = screen === "draft" ? "Draft an update" : screen === "whatsapp" ? "Paste a WhatsApp chat" : "Log an update";
+  const logFootButtons = (
+    <>
+      {aiOn && (
+        <button type="button" {...gDraft.props} className={tagCls("lu-btn lu-ghost", gDraft)} style={lensHost(gDraft.lens)} onClick={() => setScreen("draft")}>
+          {gDraft.lens && <GlassLens radius={10} />}
+          <span dangerouslySetInnerHTML={{ __html: svg(IC.sparkle, 15, 1.9) }} /> Draft client updates
+        </button>
+      )}
+      <button type="button" {...gSave.props} className={tagCls("lu-btn lu-primary lu-grow", gSave)} style={lensHost(gSave.lens)} disabled={saving} onClick={saveLog}>{gSave.lens && <GlassLens radius={10} />}{saving ? "Saving…" : "Save update"}</button>
+    </>
+  );
+
   // ── head + body (shared by standalone sheet + embedded host) ──
   const headBody = (
     <>
+      {/* glass variant drops the hand-rolled header: the frosted GlassDrawer
+          supplies the title + close (back moves into the body for sub-screens). */}
+      {!glass && (
       <div className="lu-head">
         {embedded && screen === "form" && onBackToSearch ? (
           <button className="lu-ic" onClick={onBackToSearch} aria-label="Back to property search" dangerouslySetInnerHTML={{ __html: svg(IC.back, 16, 2.2) }} />
         ) : screen !== "form" ? (
           <button className="lu-ic" onClick={() => setScreen("form")} aria-label="Back" dangerouslySetInnerHTML={{ __html: svg(IC.back, 16, 2.2) }} />
         ) : null}
-        <h2 className="lu-title">{screen === "draft" ? "Draft an update" : screen === "whatsapp" ? "Paste a WhatsApp chat" : "Log an update"}</h2>
+        <h2 className="lu-title">{screenTitle}</h2>
         {showLab && (
           <button type="button" className="lu-ic" onClick={() => setLabOpen(true)} aria-label="Open Design Lab" title="Design Lab (local only)" style={{ color: "#5b8cff" }} dangerouslySetInnerHTML={{ __html: svg(IC.flask, 15, 1.9) }} />
         )}
         <button className="lu-ic lu-ic-x" onClick={close} aria-label="Close" dangerouslySetInnerHTML={{ __html: svg(IC.x, 15, 2.2) }} />
       </div>
+      )}
 
       <div className="lu-body" ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
+        {glass && screen !== "form" && (
+          <div style={{ marginBottom: 12 }}>
+            <button className="lu-ic" onClick={() => setScreen("form")} aria-label="Back" dangerouslySetInnerHTML={{ __html: svg(IC.back, 16, 2.2) }} />
+          </div>
+        )}
         {screen === "draft" && <DraftForEveryonePanel transactionId={transactionId} contacts={contacts} onClose={close} />}
         {screen === "whatsapp" && <PasteWhatsAppPanel transactionId={transactionId} contacts={whatsappContacts} onClose={() => setScreen("form")} />}
 
@@ -564,16 +595,10 @@ export function LogUpdateModal(props: Props) {
         )}
       </div>
 
-      {screen === "form" && (
+      {!glass && screen === "form" && (
         <div {...gFooter.props} className={tagCls("lu-foot", gFooter)} style={lensHost(gFooter.lens)}>
           {gFooter.lens && <GlassLens radius={0} />}
-          {aiOn && (
-            <button type="button" {...gDraft.props} className={tagCls("lu-btn lu-ghost", gDraft)} style={lensHost(gDraft.lens)} onClick={() => setScreen("draft")}>
-              {gDraft.lens && <GlassLens radius={10} />}
-              <span dangerouslySetInnerHTML={{ __html: svg(IC.sparkle, 15, 1.9) }} /> Draft client updates
-            </button>
-          )}
-          <button type="button" {...gSave.props} className={tagCls("lu-btn lu-primary lu-grow", gSave)} style={lensHost(gSave.lens)} disabled={saving} onClick={saveLog}>{gSave.lens && <GlassLens radius={10} />}{saving ? "Saving…" : "Save update"}</button>
+          {logFootButtons}
         </div>
       )}
 
@@ -593,7 +618,26 @@ export function LogUpdateModal(props: Props) {
         </button>
       </div>
 
-      {open && typeof document !== "undefined" && createPortal(
+      {glass ? (
+        // Forward GlassDrawer variant (dev compare workspace only). The frosted
+        // header carries the screen title + close; the footer buttons move to the
+        // GlassDrawer footer; the full multi-panel body (form / draft / whatsapp)
+        // is preserved. Legacy drops to a bottom sheet at <=1024px; the
+        // GlassDrawer modal drops to a sheet at <=640px.
+        <GlassDrawer
+          open={open}
+          mode="modal"
+          width={560}
+          zLayer="escalated"
+          title={screenTitle}
+          onClose={close}
+          dismissOnBackdrop={!saving}
+          flush
+          footer={screen === "form" ? <div style={{ display: "flex", gap: 10, width: "100%" }}>{logFootButtons}</div> : undefined}
+        >
+          {headBody}
+        </GlassDrawer>
+      ) : (open && typeof document !== "undefined" && createPortal(
         <div className="lu-ov" role="dialog" aria-modal="true" aria-label="Log an update" data-closing={closing ? "1" : undefined}>
           <div className="lu-bg" onClick={close} />
           <div {...gCard.props} className={tagCls("lu-sheet" + (closing ? " lu-closing" : ""), gCard)} style={lensHost(gCard.lens, true)} onAnimationEnd={(e) => { if (closing && e.target === e.currentTarget) reallyClose(); }}>
@@ -606,7 +650,7 @@ export function LogUpdateModal(props: Props) {
         // inside the [data-theme] token scope so var(--agent-*) resolves in both
         // light and dark. On body the tokens are undefined (transparent sheet).
         (typeof document !== "undefined" && (document.querySelector(".agent-shell-root") as HTMLElement | null)) || document.body,
-      )}
+      ))}
     </>
   );
 }

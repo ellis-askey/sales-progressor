@@ -13,20 +13,35 @@ import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { useOverlayChrome } from "@/lib/agent/use-overlay-chrome";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { ScrollFade } from "@/components/ui/ScrollFade";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 export function AccountDrawer({
   open,
   onClose,
   title,
   subtitle,
+  glass = false,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   subtitle?: string;
+  /** Forward GlassDrawer variant (dev compare only). Default false keeps the
+   *  shipped light-register shell untouched. */
+  glass?: boolean;
   children: React.ReactNode;
 }) {
+  // Forward GlassDrawer shell (proposed; /dev/drawers-compare). Threads the same
+  // title/subtitle/children through the frosted side drawer. Production leaves
+  // glass=false so the legacy light shell below is byte-for-byte unchanged.
+  if (glass) {
+    return (
+      <GlassDrawer open={open} mode="side" width={520} title={title} subtitle={subtitle} onClose={onClose}>
+        {children}
+      </GlassDrawer>
+    );
+  }
   // Gate the panel (and its overlay-chrome hook) on `open`. This drawer is left
   // mounted while closed (callers pass open={...}), so the scroll-lock + Escape
   // behaviour must only run while it's actually open — hence the inner panel.

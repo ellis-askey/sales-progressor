@@ -28,6 +28,7 @@ import { MessageEditor } from "@/components/compose/MessageEditor";
 import { ChaseSignaturePreview } from "@/components/chase/ChaseSignaturePreview";
 import { ContactAvatar } from "@/components/ui/Avatar";
 import { RecipientHeaderCard } from "@/components/ui/RecipientHeaderCard";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { textToHtml, htmlToText, isHtmlEmpty } from "@/lib/chase/rich-text";
 import {
   draftNeighbourChaseAction,
@@ -97,6 +98,9 @@ type Props = {
   // DEV-ONLY (/dev/sheets): seed the recipient context so the drawer renders
   // populated without a server round-trip. Production never passes this.
   previewContext?: { name: string; email: string; address: string; stepName?: string | null } | null;
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; the drawers-compare workspace passes it true.
+  glass?: boolean;
 };
 
 function reasonMessage(reason: string, direction: NeighbourChaseDirection, linkMode = false): string {
@@ -137,7 +141,7 @@ function relativeAgo(value: Date | string | null): string {
   return `${days} day${days === 1 ? "" : "s"} ago`;
 }
 
-export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, neighbourAddress, onClose, onSent, targetStepName, chainLinkId, previewContext }: Props) {
+export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, neighbourAddress, onClose, onSent, targetStepName, chainLinkId, previewContext, glass = false }: Props) {
   const { theme, isNight } = usePortalTheme();
   const { toast } = useAgentToast();
   // LINK mode (#285) targets a specific chain link to confirm ready-to-exchange;
@@ -355,44 +359,14 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
   const showAddForm = errorReason === "no_email" && !linkMode;
   const blocked = !!errorReason && !showAddForm;
 
-  return createPortal(
-    <div data-theme={theme} data-night={isNight ? "" : undefined} className={`fixed inset-0 flex justify-end${isNight ? " nv2-night" : ""}`} style={{ zIndex: 1000 }}>
-      <div className={`fixed inset-0 agent-backdrop-overlay${closing ? " agent-backdrop-closing" : ""}`} onClick={doClose} />
+  const headerTitle = linkMode ? "Chase to exchange" : `Chase the agent ${whichNeighbour}`;
 
-      <div
-        role="dialog"
-        aria-label="Chase the neighbour agent"
-        className="relative z-10 flex flex-col h-full resp-drawer"
-        style={{
-          width: "min(480px, calc(100vw - 48px))",
-          background: "var(--agent-surface-elevated)",
-          borderLeft: "0.5px solid rgba(0,0,0,0.08)",
-          boxShadow: "-4px 0 24px rgba(0,0,0,0.10)",
-          animation: closing
-            ? "agent-drawer-out 200ms cubic-bezier(0.25,0,0,1) forwards"
-            : "agent-drawer-in 240ms cubic-bezier(0.25,0,0,1) both",
-        }}
-      >
-        {/* Header */}
-        <div style={{ ...SHEET_BAND_STYLE, display: "flex", alignItems: "center", flexShrink: 0, gap: 12 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <SheetBandHeader kicker="Chain" title={linkMode ? "Chase to exchange" : `Chase the agent ${whichNeighbour}`} />
-          </div>
-          <button
-            onClick={doClose}
-            aria-label="Close"
-            className="agent-icon-btn agent-icon-btn-sm"
-            style={{ color: "rgba(255,255,255,0.85)", background: "transparent" }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.18)")}
-            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-          >
-            <X size={14} weight="bold" />
-          </button>
-        </div>
-
-        {/* Body */}
-        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} className="flex-1 overflow-y-auto px-6 py-5 space-y-4" style={{ maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
-          {loadingContext ? (
+  // Shared body content, hoisted so the legacy coral-band drawer and the forward
+  // GlassDrawer render the identical nodes (critique #271). The legacy shell wraps
+  // this in its own masked scroll container; GlassDrawer supplies its own body
+  // scroll + edge fades, with the px-6 py-5 space-y-4 spacing re-applied inside.
+  const neighbourBody = (
+          loadingContext ? (
             <div className="flex items-center justify-center gap-2 py-10" style={{ color: "var(--agent-text-muted)" }}>
               <CircleNotch size={16} className="animate-spin" /> <span className="text-sm">Loading…</span>
             </div>
@@ -620,12 +594,13 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
                 </div>
               )}
             </>
-          )}
-        </div>
+          )
+  );
 
-        {/* Footer */}
-        <div className="glass-v03" style={{ padding: "14px 20px 18px", border: "none", borderTop: "0.5px solid rgba(var(--agent-coral-rgb), 0.18)" }}>
-          {loadingContext ? (
+  // Footer actions, shared by both shells. The legacy shell wraps these in its
+  // glass-v03 bar; GlassDrawer supplies its own footer chrome.
+  const neighbourFooterInner = (
+          loadingContext ? (
             <button onClick={onClose} className="agent-btn agent-btn-neutral agent-btn-sm">Close</button>
           ) : showAddForm ? (
             <div style={{ display: "flex", gap: 8 }}>
@@ -726,7 +701,73 @@ export function ChaseNeighbourDrawer({ transactionId, direction, neighbourName, 
                 </button>
               )}
             </>
-          )}
+          )
+  );
+
+  // Forward GlassDrawer surface (critique #271): a frosted right-side drawer that
+  // reuses the same body + footer nodes. Dev-only; glass=false keeps the legacy
+  // coral-band drawer byte-for-byte unchanged. Escalated so it sits above the
+  // ChainDrawer when opened nested from the chain tab.
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="side"
+        width={480}
+        zLayer="escalated"
+        title={headerTitle}
+        onClose={doClose}
+        flush
+        footer={<div style={{ width: "100%" }}>{neighbourFooterInner}</div>}
+      >
+        <div className="px-6 py-5 space-y-4">{neighbourBody}</div>
+      </GlassDrawer>
+    );
+  }
+
+  return createPortal(
+    <div data-theme={theme} data-night={isNight ? "" : undefined} className={`fixed inset-0 flex justify-end${isNight ? " nv2-night" : ""}`} style={{ zIndex: 1000 }}>
+      <div className={`fixed inset-0 agent-backdrop-overlay${closing ? " agent-backdrop-closing" : ""}`} onClick={doClose} />
+
+      <div
+        role="dialog"
+        aria-label="Chase the neighbour agent"
+        className="relative z-10 flex flex-col h-full resp-drawer"
+        style={{
+          width: "min(480px, calc(100vw - 48px))",
+          background: "var(--agent-surface-elevated)",
+          borderLeft: "0.5px solid rgba(0,0,0,0.08)",
+          boxShadow: "-4px 0 24px rgba(0,0,0,0.10)",
+          animation: closing
+            ? "agent-drawer-out 200ms cubic-bezier(0.25,0,0,1) forwards"
+            : "agent-drawer-in 240ms cubic-bezier(0.25,0,0,1) both",
+        }}
+      >
+        {/* Header */}
+        <div style={{ ...SHEET_BAND_STYLE, display: "flex", alignItems: "center", flexShrink: 0, gap: 12 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <SheetBandHeader kicker="Chain" title={headerTitle} />
+          </div>
+          <button
+            onClick={doClose}
+            aria-label="Close"
+            className="agent-icon-btn agent-icon-btn-sm"
+            style={{ color: "rgba(255,255,255,0.85)", background: "transparent" }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.18)")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <X size={14} weight="bold" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} className="flex-1 overflow-y-auto px-6 py-5 space-y-4" style={{ maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
+          {neighbourBody}
+        </div>
+
+        {/* Footer */}
+        <div className="glass-v03" style={{ padding: "14px 20px 18px", border: "none", borderTop: "0.5px solid rgba(var(--agent-coral-rgb), 0.18)" }}>
+          {neighbourFooterInner}
         </div>
       </div>
     </div>,

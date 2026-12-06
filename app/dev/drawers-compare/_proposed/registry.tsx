@@ -33,6 +33,7 @@ import { GROUP_CONFIRMS } from "./groups/confirms";
 import { GROUP_CLIENTS } from "./groups/clients";
 import { GROUP_CHASE } from "./groups/chase";
 import { GROUP_CHAIN } from "./groups/chain";
+import { GROUP_ARCHIVED } from "./groups/archived";
 import { GROUP_ACCOUNT } from "./groups/account";
 import { GROUP_EMAIL } from "./groups/email";
 import { GROUP_FILE } from "./groups/file";
@@ -119,6 +120,7 @@ export const PROPOSED: Record<string, ProposedEntry> = {
   ...GROUP_CLIENTS,
   ...GROUP_CHASE,
   ...GROUP_CHAIN,
+  ...GROUP_ARCHIVED,
   ...GROUP_ACCOUNT,
   ...GROUP_EMAIL,
   ...GROUP_FILE,

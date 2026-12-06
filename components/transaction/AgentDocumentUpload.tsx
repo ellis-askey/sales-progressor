@@ -11,8 +11,9 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { DOCUMENT_CATEGORIES } from "@/lib/portal-documents";
 import { uploadDocumentDirect } from "@/lib/upload/direct-upload";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
-export function AgentDocumentUpload({ transactionId }: { transactionId: string }) {
+export function AgentDocumentUpload({ transactionId, glass = false }: { transactionId: string; glass?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [catKey, setCatKey] = useState(DOCUMENT_CATEGORIES[0].key);
@@ -58,6 +59,57 @@ export function AgentDocumentUpload({ transactionId }: { transactionId: string }
     border: "1px solid rgba(15,23,42,0.14)", background: "#fff", color: "#0f172a",
   };
 
+  // Body + footer lifted so the legacy modal and the forward GlassDrawer render
+  // the identical nodes (critique #271).
+  const sharedBody = (
+    <>
+      <label className="block text-xs font-semibold mb-1.5" style={{ color: "rgba(15,23,42,0.55)" }}>Category</label>
+      <select value={catKey} onChange={(e) => { setCatKey(e.target.value); setDocKey(""); }} style={{ ...selectStyle, marginBottom: 14 }}>
+        {DOCUMENT_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+      </select>
+
+      <label className="block text-xs font-semibold mb-1.5" style={{ color: "rgba(15,23,42,0.55)" }}>Document</label>
+      <select value={docKey} onChange={(e) => setDocKey(e.target.value)} style={{ ...selectStyle, marginBottom: 14 }}>
+        <option value="">Choose a document…</option>
+        {cat.docs.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
+      </select>
+
+      <label className="block text-xs font-semibold mb-1.5" style={{ color: "rgba(15,23,42,0.55)" }}>File</label>
+      <input
+        type="file"
+        accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+        onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+        className="w-full text-[13px] mb-1"
+        style={{ color: "rgba(15,23,42,0.7)" }}
+      />
+      <p className="text-[11px] mb-4" style={{ color: "rgba(15,23,42,0.45)" }}>PDF, image or Word document, up to 25 MB.</p>
+
+      {error && <p className="text-[12.5px] mb-3" style={{ color: "#DC2626" }}>{error}</p>}
+    </>
+  );
+
+  const sharedFooter = (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        className="flex-1 py-2.5 rounded-xl text-[14px] font-semibold"
+        style={{ border: "1px solid rgba(15,23,42,0.14)", color: "rgba(15,23,42,0.65)" }}
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        onClick={upload}
+        disabled={uploading || !file || !docKey}
+        className="flex-1 py-2.5 rounded-xl text-[14px] font-bold text-white disabled:opacity-50"
+        style={{ background: "var(--agent-coral, #FF6B4A)" }}
+      >
+        {uploading ? "Uploading…" : "Upload"}
+      </button>
+    </>
+  );
+
   return (
     <>
       <button
@@ -68,7 +120,17 @@ export function AgentDocumentUpload({ transactionId }: { transactionId: string }
         + Add document
       </button>
 
-      {open && typeof document !== "undefined" && createPortal(
+      {open && (glass ? (
+        <GlassDrawer
+          open
+          mode="modal"
+          onClose={() => setOpen(false)}
+          title="Add a document"
+          footer={<div className="flex gap-2.5" style={{ width: "100%" }}>{sharedFooter}</div>}
+        >
+          {sharedBody}
+        </GlassDrawer>
+      ) : typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" onClick={() => setOpen(false)}>
           <div className="absolute inset-0" style={{ background: "rgba(15,23,42,0.40)" }} />
           <div
@@ -78,52 +140,15 @@ export function AgentDocumentUpload({ transactionId }: { transactionId: string }
           >
             <p className="text-[16px] font-bold mb-4" style={{ color: "#0f172a" }}>Add a document</p>
 
-            <label className="block text-xs font-semibold mb-1.5" style={{ color: "rgba(15,23,42,0.55)" }}>Category</label>
-            <select value={catKey} onChange={(e) => { setCatKey(e.target.value); setDocKey(""); }} style={{ ...selectStyle, marginBottom: 14 }}>
-              {DOCUMENT_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-            </select>
-
-            <label className="block text-xs font-semibold mb-1.5" style={{ color: "rgba(15,23,42,0.55)" }}>Document</label>
-            <select value={docKey} onChange={(e) => setDocKey(e.target.value)} style={{ ...selectStyle, marginBottom: 14 }}>
-              <option value="">Choose a document…</option>
-              {cat.docs.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
-            </select>
-
-            <label className="block text-xs font-semibold mb-1.5" style={{ color: "rgba(15,23,42,0.55)" }}>File</label>
-            <input
-              type="file"
-              accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="w-full text-[13px] mb-1"
-              style={{ color: "rgba(15,23,42,0.7)" }}
-            />
-            <p className="text-[11px] mb-4" style={{ color: "rgba(15,23,42,0.45)" }}>PDF, image or Word document, up to 25 MB.</p>
-
-            {error && <p className="text-[12.5px] mb-3" style={{ color: "#DC2626" }}>{error}</p>}
+            {sharedBody}
 
             <div className="flex gap-2.5">
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="flex-1 py-2.5 rounded-xl text-[14px] font-semibold"
-                style={{ border: "1px solid rgba(15,23,42,0.14)", color: "rgba(15,23,42,0.65)" }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={upload}
-                disabled={uploading || !file || !docKey}
-                className="flex-1 py-2.5 rounded-xl text-[14px] font-bold text-white disabled:opacity-50"
-                style={{ background: "var(--agent-coral, #FF6B4A)" }}
-              >
-                {uploading ? "Uploading…" : "Upload"}
-              </button>
+              {sharedFooter}
             </div>
           </div>
         </div>,
         document.body,
-      )}
+      ))}
     </>
   );
 }

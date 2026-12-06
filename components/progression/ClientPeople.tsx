@@ -13,6 +13,7 @@ import { Crown, UserPlus, ArrowClockwise, Clock, Check, CaretDown, ArrowUUpLeft 
 import { Button } from "@/components/ui/Button";
 import { UserAvatar } from "@/components/ui/Avatar";
 import { Modal } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { RowActionsMenu, type RowAction } from "@/components/account/chrome/RowActionsMenu";
 import { useAgentToast } from "@/components/agent/AgentToaster";
@@ -58,13 +59,16 @@ function Avatar({ name, image, lead }: { name: string; image: string | null; lea
 }
 
 export function ClientPeople({
-  agencyId, agencyName, people, removed, manageable = true,
+  agencyId, agencyName, people, removed, manageable = true, glass = false,
 }: {
   agencyId: string; agencyName: string; people: AgencyPerson[]; removed: RemovedPerson[];
   // When false (an independent agency the business did not provision) the list is a
   // read-only roster — no invite, no remove, no access changes. The server also
   // refuses these via assertOwnerOfClient's requireProvisioned guard.
   manageable?: boolean;
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; the drawers-compare workspace passes it true.
+  glass?: boolean;
 }) {
   const { toast } = useAgentToast();
   const router = useRouter();
@@ -217,8 +221,8 @@ export function ClientPeople({
           : <>{agencyName} runs its own team, so this is a read-only view. It shows their directors and the colleagues on the sales you progress for them. They manage their own logins and access.</>}
       </p>
 
-      {manageable && addOpen && <InviteModal agencyId={agencyId} agencyName={agencyName} onClose={() => setAddOpen(false)} />}
-      {manageable && editing && <EditModal agencyId={agencyId} person={editing} onClose={() => setEditing(null)} />}
+      {manageable && addOpen && <InviteModal agencyId={agencyId} agencyName={agencyName} glass={glass} onClose={() => setAddOpen(false)} />}
+      {manageable && editing && <EditModal agencyId={agencyId} person={editing} glass={glass} onClose={() => setEditing(null)} />}
 
       <style>{`
         .cp { width: 100%; }
@@ -314,7 +318,7 @@ export function ClientPeople({
 
 // ── Invite-a-colleague modal ──────────────────────────────────────────────────
 
-function InviteModal({ agencyId, agencyName, onClose }: { agencyId: string; agencyName: string; onClose: () => void }) {
+function InviteModal({ agencyId, agencyName, onClose, glass = false }: { agencyId: string; agencyName: string; onClose: () => void; glass?: boolean }) {
   const { toast } = useAgentToast();
   const router = useRouter();
   const [name, setName] = useState("");
@@ -343,12 +347,9 @@ function InviteModal({ agencyId, agencyName, onClose }: { agencyId: string; agen
     onClose();
   }
 
-  return (
-    <Modal open onClose={onClose} ariaLabel="Invite a colleague" size="md" closeTone="onDark" zLayer="escalated">
-      <Modal.Header style={SHEET_BAND_STYLE}>
-        <SheetBandHeader icon={<UserPlus size={18} weight="bold" />} title="Invite a colleague" subtitle={`Add someone at ${agencyName} to the team.`} />
-      </Modal.Header>
-      <Modal.Body>
+  // Shared body + footer for the legacy Modal and the forward GlassDrawer.
+  const body = (
+    <>
         <div className="cpm-field">
           <label className="cpm-label" htmlFor="cpm-name">Name</label>
           <input id="cpm-name" className="agent-input" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { const v = name.trim(); if (v) setName(titleCaseKeepAcronyms(v)); }} placeholder="e.g. James Okafor" maxLength={100} />
@@ -360,13 +361,42 @@ function InviteModal({ agencyId, agencyName, onClose }: { agencyId: string; agen
         {emailInvalid && <p className="cpm-err">Enter a valid email address.</p>}
         {error && <p className="cpm-err">{error}</p>}
         <p className="cpm-help">We&rsquo;ll email them an invite to set up their login. They&rsquo;ll be able to follow the sales you progress for {agencyName}.</p>
-      </Modal.Body>
-      <Modal.Footer>
+    </>
+  );
+
+  const footerButtons = (
+    <>
         <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
         <Button variant="primary" size="md" className="cpm-primary" onClick={submit} disabled={!canSubmit} loading={adding}>
           <UserPlus size={16} weight="bold" /> Send invite
         </Button>
-      </Modal.Footer>
+    </>
+  );
+
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="modal"
+        zLayer="escalated"
+        onClose={onClose}
+        title="Invite a colleague"
+        subtitle={`Add someone at ${agencyName} to the team.`}
+        footer={<div style={{ display: "flex", justifyContent: "flex-end", gap: 8, width: "100%" }}>{footerButtons}</div>}
+      >
+        {body}
+        <ModalStyles />
+      </GlassDrawer>
+    );
+  }
+
+  return (
+    <Modal open onClose={onClose} ariaLabel="Invite a colleague" size="md" closeTone="onDark" zLayer="escalated">
+      <Modal.Header style={SHEET_BAND_STYLE}>
+        <SheetBandHeader icon={<UserPlus size={18} weight="bold" />} title="Invite a colleague" subtitle={`Add someone at ${agencyName} to the team.`} />
+      </Modal.Header>
+      <Modal.Body>{body}</Modal.Body>
+      <Modal.Footer>{footerButtons}</Modal.Footer>
       <ModalStyles />
     </Modal>
   );
@@ -374,7 +404,7 @@ function InviteModal({ agencyId, agencyName, onClose }: { agencyId: string; agen
 
 // ── Edit-person modal (name always; email while pending) ──────────────────────
 
-function EditModal({ agencyId, person, onClose }: { agencyId: string; person: AgencyPerson; onClose: () => void }) {
+function EditModal({ agencyId, person, onClose, glass = false }: { agencyId: string; person: AgencyPerson; onClose: () => void; glass?: boolean }) {
   const { toast } = useAgentToast();
   const router = useRouter();
   const [name, setName] = useState(person.name);
@@ -399,12 +429,9 @@ function EditModal({ agencyId, person, onClose }: { agencyId: string; person: Ag
     onClose();
   }
 
-  return (
-    <Modal open onClose={onClose} ariaLabel="Edit details" size="md" closeTone="onDark" zLayer="escalated">
-      <Modal.Header style={SHEET_BAND_STYLE}>
-        <SheetBandHeader icon={<UserPlus size={18} weight="bold" />} title="Edit details" subtitle={person.role === "director" ? "The agency's main contact." : "A colleague on the team."} />
-      </Modal.Header>
-      <Modal.Body>
+  // Shared body + footer for the legacy Modal and the forward GlassDrawer.
+  const body = (
+    <>
         <div className="cpm-field">
           <label className="cpm-label" htmlFor="cpe-name">Name</label>
           <input id="cpe-name" className="agent-input" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { const v = name.trim(); if (v) setName(titleCaseKeepAcronyms(v)); }} maxLength={100} />
@@ -417,11 +444,40 @@ function EditModal({ agencyId, person, onClose }: { agencyId: string; person: Ag
         {emailInvalid && <p className="cpm-err">Enter a valid email address.</p>}
         {error && <p className="cpm-err">{error}</p>}
         {person.pending && <p className="cpm-help">If you change their email, re-send the set-up link so it reaches the new address.</p>}
-      </Modal.Body>
-      <Modal.Footer>
+    </>
+  );
+
+  const footerButtons = (
+    <>
         <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
         <Button variant="primary" size="md" className="cpm-primary" onClick={submit} disabled={!canSubmit} loading={saving}>Save</Button>
-      </Modal.Footer>
+    </>
+  );
+
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="modal"
+        zLayer="escalated"
+        onClose={onClose}
+        title="Edit details"
+        subtitle={person.role === "director" ? "The agency's main contact." : "A colleague on the team."}
+        footer={<div style={{ display: "flex", justifyContent: "flex-end", gap: 8, width: "100%" }}>{footerButtons}</div>}
+      >
+        {body}
+        <ModalStyles />
+      </GlassDrawer>
+    );
+  }
+
+  return (
+    <Modal open onClose={onClose} ariaLabel="Edit details" size="md" closeTone="onDark" zLayer="escalated">
+      <Modal.Header style={SHEET_BAND_STYLE}>
+        <SheetBandHeader icon={<UserPlus size={18} weight="bold" />} title="Edit details" subtitle={person.role === "director" ? "The agency's main contact." : "A colleague on the team."} />
+      </Modal.Header>
+      <Modal.Body>{body}</Modal.Body>
+      <Modal.Footer>{footerButtons}</Modal.Footer>
       <ModalStyles />
     </Modal>
   );
