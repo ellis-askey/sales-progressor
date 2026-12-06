@@ -26,6 +26,7 @@ import { WarningCircle, CurrencyGbp } from "@/components/icons/ph";
 import { formatTimestamp } from "@/lib/utils";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { Drawer } from "@/components/ui/Drawer";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { LinkArrow } from "@/components/ui/LinkArrow";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { ContactAvatar, ActorAvatar, type ActorRole } from "@/components/ui/Avatar";
@@ -45,6 +46,10 @@ type Props = {
   // drawer renders from it and skips the network fetch, so its full state is
   // visible without a backend. Unused in the app.
   seedByRoundId?: Record<string, ArchivedRoundPayload>;
+  // Forward GlassDrawer variant (dev-only compare workspace, critique #271).
+  // Default false = the shipped coral Drawer, unchanged. No production caller
+  // passes it.
+  glass?: boolean;
 };
 
 // Mirrors the shape returned by /api/transactions/[id]/rounds/[roundId].
@@ -286,7 +291,7 @@ const OVERSHOOT = "cubic-bezier(0.34, 1.56, 0.64, 1)";
 
 // ─── Drawer ─────────────────────────────────────────────────────────
 
-export function ArchivedRoundDrawer({ open, transactionId, archivedRounds, onClose, seedByRoundId }: Props) {
+export function ArchivedRoundDrawer({ open, transactionId, archivedRounds, onClose, seedByRoundId, glass = false }: Props) {
   const { theme, isNight } = usePortalTheme();
   const [selectedRoundId, setSelectedRoundId] = useState<string | null>(null);
   const [data, setData] = useState<ArchivedRoundPayload | null>(null);
@@ -373,124 +378,109 @@ export function ArchivedRoundDrawer({ open, transactionId, archivedRounds, onClo
   const dir = activeIdx >= prevIdxRef.current ? 1 : -1;
   useEffect(() => { prevIdxRef.current = activeIdx; }, [activeIdx]);
 
-  return (
-    <Drawer
-      open={open}
-      onClose={onClose}
-      ariaLabel={data ? `Previous sale: ${buyerName}` : "Previous sale record"}
-      size="xl"
-      zLayer="escalated"
-      closeTone="onDark"
+  // ─── Shared content (lifted into consts; critique #271) ───────────────
+  // Both shells — the shipped coral Drawer (glass=false) and the forward
+  // GlassDrawer variant (glass=true, dev-only compare workspace) — render these
+  // identical nodes. The glass=false path below is byte-for-byte the original.
+
+  const loadingBlock = (
+    <div style={{ flexShrink: 0, padding: "22px 24px" }}>
+      <p style={{ fontSize: 12, color: "var(--agent-text-muted)" }}>Loading…</p>
+    </div>
+  );
+
+  const errorBlock = (
+    <div style={{ flexShrink: 0, padding: "22px 24px" }}>
+      <p style={{ fontSize: 12, color: "var(--agent-danger, #C73E3E)" }}>Could not load this sale: {error}</p>
+    </div>
+  );
+
+  // Sale switcher — only when there's more than one previous sale.
+  // Newest on the left (matches the default-selection sort).
+  const switcherBlock = (
+    <div
+      role="group"
+      aria-label="Switch between previous sales"
+      style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 20px", borderBottom: "0.5px solid var(--agent-border-default)", overflowX: "auto", flexShrink: 0 }}
     >
-      <div
-        data-theme={theme}
-        data-night={isNight ? "" : undefined}
-        style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
-      >
-        <Drawer.Header style={SHEET_BAND_STYLE}>
-          <SheetBandHeader
-            kicker="Previous sale"
-            title={header}
-            subtitle={data?.round.archivedAt ? `Fell through · ${fmtShortDate(data.round.archivedAt)}` : undefined}
+      {archivedRounds.map((r) => {
+        const isCurrent = r.id === selectedRoundId;
+        return (
+          <button
+            key={r.id}
+            type="button"
+            className="agent-sale-pill"
+            aria-current={isCurrent ? "true" : undefined}
+            aria-label={`Show Sale ${r.roundNumber}`}
+            onClick={() => { if (!isCurrent) setSelectedRoundId(r.id); }}
+          >
+            Sale {r.roundNumber}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  // Stats strip
+  const statsBlock = data && (
+    <div style={{ flexShrink: 0, display: "flex", padding: "18px 24px" }}>
+      <StatCell value={formatPrice(data.round.purchasePrice) ?? "Not recorded"} label="Agreed price" />
+      <StatCell value={totalPMs ? `${completedPMs} of ${totalPMs}` : "—"} label="Buyer steps completed" divider />
+      <StatCell value={durationDays ? `${durationDays} days` : "—"} label="Sale duration" divider />
+    </div>
+  );
+
+  // Why this sale fell through — polished coral-gradient callout
+  const calloutBlock = data && data.round.fallThroughReason && (
+    <div style={{ flexShrink: 0, padding: "0 20px 14px" }}>
+      <div className="arch-why">
+        <span className="arch-why-icon"><WarningCircle size={26} weight="fill" /></span>
+        <div style={{ minWidth: 0 }}>
+          <p className="arch-why-label">Why this sale fell through</p>
+          <p className="arch-why-text">{data.round.fallThroughReason}</p>
+        </div>
+      </div>
+    </div>
+  );
+
+  // Tab bar
+  const tabBarBlock = (
+    <div style={{ flexShrink: 0, padding: "0 20px" }}>
+      <div className="agent-tab-bar" style={{ borderBottom: "1px solid var(--agent-border-default)" }}>
+        {ind && (
+          <div
+            aria-hidden
+            style={{
+              position: "absolute", bottom: 0, left: ind.left, width: ind.width, height: 2,
+              background: "var(--agent-coral)", borderRadius: "1px 1px 0 0",
+              transition: rm ? "none" : `left 240ms ${OVERSHOOT}, width 240ms ${OVERSHOOT}`,
+              pointerEvents: "none",
+            }}
           />
-        </Drawer.Header>
-
-        {loading && (
-          <div style={{ flexShrink: 0, padding: "22px 24px" }}>
-            <p style={{ fontSize: 12, color: "var(--agent-text-muted)" }}>Loading…</p>
-          </div>
         )}
-        {error && !loading && (
-          <div style={{ flexShrink: 0, padding: "22px 24px" }}>
-            <p style={{ fontSize: 12, color: "var(--agent-danger, #C73E3E)" }}>Could not load this sale: {error}</p>
-          </div>
-        )}
-        {(loading || (error && !loading)) && <div style={{ flex: 1 }} />}
+        {TABS.map((t, i) => (
+          <button
+            key={t.key}
+            ref={(el) => { btnRefs.current[i] = el; }}
+            className="agent-tab flex-shrink-0"
+            aria-selected={t.key === activeTab}
+            onClick={() => setActiveTab(t.key)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 
-        {data && !loading && (
-          <>
-            {/* Sale switcher — only when there's more than one previous sale.
-                Newest on the left (matches the default-selection sort). */}
-            {archivedRounds.length > 1 && (
-              <div
-                role="group"
-                aria-label="Switch between previous sales"
-                style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 20px", borderBottom: "0.5px solid var(--agent-border-default)", overflowX: "auto", flexShrink: 0 }}
-              >
-                {archivedRounds.map((r) => {
-                  const isCurrent = r.id === selectedRoundId;
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      className="agent-sale-pill"
-                      aria-current={isCurrent ? "true" : undefined}
-                      aria-label={`Show Sale ${r.roundNumber}`}
-                      onClick={() => { if (!isCurrent) setSelectedRoundId(r.id); }}
-                    >
-                      Sale {r.roundNumber}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Stats strip */}
-            <div style={{ flexShrink: 0, display: "flex", padding: "18px 24px" }}>
-              <StatCell value={formatPrice(data.round.purchasePrice) ?? "Not recorded"} label="Agreed price" />
-              <StatCell value={totalPMs ? `${completedPMs} of ${totalPMs}` : "—"} label="Buyer steps completed" divider />
-              <StatCell value={durationDays ? `${durationDays} days` : "—"} label="Sale duration" divider />
-            </div>
-
-            {/* Why this sale fell through — polished coral-gradient callout */}
-            {data.round.fallThroughReason && (
-              <div style={{ flexShrink: 0, padding: "0 20px 14px" }}>
-                <div className="arch-why">
-                  <span className="arch-why-icon"><WarningCircle size={26} weight="fill" /></span>
-                  <div style={{ minWidth: 0 }}>
-                    <p className="arch-why-label">Why this sale fell through</p>
-                    <p className="arch-why-text">{data.round.fallThroughReason}</p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Tab bar */}
-            <div style={{ flexShrink: 0, padding: "0 20px" }}>
-              <div className="agent-tab-bar" style={{ borderBottom: "1px solid var(--agent-border-default)" }}>
-                {ind && (
-                  <div
-                    aria-hidden
-                    style={{
-                      position: "absolute", bottom: 0, left: ind.left, width: ind.width, height: 2,
-                      background: "var(--agent-coral)", borderRadius: "1px 1px 0 0",
-                      transition: rm ? "none" : `left 240ms ${OVERSHOOT}, width 240ms ${OVERSHOOT}`,
-                      pointerEvents: "none",
-                    }}
-                  />
-                )}
-                {TABS.map((t, i) => (
-                  <button
-                    key={t.key}
-                    ref={(el) => { btnRefs.current[i] = el; }}
-                    className="agent-tab flex-shrink-0"
-                    aria-selected={t.key === activeTab}
-                    onClick={() => setActiveTab(t.key)}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Tab content — remounts per tab so the overshoot animation replays */}
-            <Drawer.Body style={{ padding: 0 }}>
-              <div
-                key={activeTab}
-                className={rm ? undefined : "arch-tab-panel"}
-                style={rm ? undefined : ({ "--arch-dir": dir } as React.CSSProperties)}
-              >
-                {activeTab === "overview" && (
+  // Tab content — remounts per tab so the overshoot animation replays
+  const panelBlock = data && (
+    <div
+      key={activeTab}
+      className={rm ? undefined : "arch-tab-panel"}
+      style={rm ? undefined : ({ "--arch-dir": dir } as React.CSSProperties)}
+    >
+      {activeTab === "overview" && (
                   <div style={{ padding: "16px 20px" }}>
                     <p className="arch-panel-title">People involved</p>
                     <div>
@@ -649,46 +639,128 @@ export function ArchivedRoundDrawer({ open, transactionId, archivedRounds, onClo
                   </div>
                 )}
               </div>
+  );
+
+  const footerInner = (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 8 }}>
+      <Link href={`/agent/transactions/${transactionId}`} className="agent-link agent-link-muted" style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 5 }}>
+        View file <LinkArrow />
+      </Link>
+      <button type="button" onClick={onClose} className="arch-close-btn">Close</button>
+    </div>
+  );
+
+  const archStyles = (
+    <style>{`
+      /* Ghost outline (Ellis's pick, 2026-09-10): no fill — a confident coral
+         border + coral icon. Lightest-ink, most restrained. */
+      .arch-why {
+        display: flex; gap: 13px; align-items: flex-start;
+        padding: 14px 16px; border-radius: 14px;
+        background: transparent;
+        border: 1.5px solid rgba(var(--agent-coral-rgb), 0.5);
+      }
+      .arch-why-icon { flex-shrink: 0; color: var(--agent-coral-deep); margin-top: 1px; line-height: 0; }
+      .arch-why-label { margin: 1px 0 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--agent-coral-deep); }
+      .arch-why-text { margin: 5px 0 0; font-size: 14px; line-height: 1.5; color: var(--agent-text-secondary); }
+      .arch-panel-title { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--agent-text-primary); }
+      .arch-close-btn {
+        padding: 9px 18px; border-radius: 10px; font-size: 13px; font-weight: 600;
+        border: 0.5px solid var(--agent-border-strong); background: var(--agent-surface-elevated);
+        color: var(--agent-text-primary); cursor: pointer; transition: background 150ms ease, border-color 150ms ease;
+      }
+      .arch-close-btn:hover { background: var(--agent-surface-glass); border-color: var(--agent-text-muted); }
+      .arch-tab-panel { animation: arch-panel-in 300ms ${OVERSHOOT} both; }
+      @keyframes arch-panel-in {
+        from { opacity: 0; transform: translateX(calc(var(--arch-dir, 1) * 22px)); }
+        to   { opacity: 1; transform: translateX(0); }
+      }
+      @media (prefers-reduced-motion: reduce) { .arch-tab-panel { animation: none; } }
+    `}</style>
+  );
+
+  // Forward GlassDrawer variant (dev-only, opt-in via `glass`). Same fixture,
+  // same shared nodes. JUDGEMENT (critique #271): GlassDrawer has one scroll
+  // body, so the switcher + stats strip + fell-through callout + tab bar are
+  // placed as the first body child inside a position:sticky, top:0 wrapper (on
+  // the body's own --gd-surface background) and the tab panels scroll beneath
+  // them exactly as today. The "Previous sale" kicker is dropped (no kicker
+  // slot); title = header, subtitle = the fell-through line.
+  if (glass) {
+    return (
+      <GlassDrawer
+        open={open}
+        mode="side"
+        width={560}
+        zLayer="escalated"
+        flush
+        title={header}
+        subtitle={data?.round.archivedAt ? `Fell through · ${fmtShortDate(data.round.archivedAt)}` : undefined}
+        footer={footerInner}
+        onClose={onClose}
+      >
+        {loading && loadingBlock}
+        {error && !loading && errorBlock}
+        {data && !loading && (
+          <>
+            <div style={{ position: "sticky", top: 0, zIndex: 2, background: "var(--gd-surface)" }}>
+              {archivedRounds.length > 1 && switcherBlock}
+              {statsBlock}
+              {calloutBlock}
+              {tabBarBlock}
+            </div>
+            {panelBlock}
+          </>
+        )}
+        {archStyles}
+      </GlassDrawer>
+    );
+  }
+
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      ariaLabel={data ? `Previous sale: ${buyerName}` : "Previous sale record"}
+      size="xl"
+      zLayer="escalated"
+      closeTone="onDark"
+    >
+      <div
+        data-theme={theme}
+        data-night={isNight ? "" : undefined}
+        style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
+      >
+        <Drawer.Header style={SHEET_BAND_STYLE}>
+          <SheetBandHeader
+            kicker="Previous sale"
+            title={header}
+            subtitle={data?.round.archivedAt ? `Fell through · ${fmtShortDate(data.round.archivedAt)}` : undefined}
+          />
+        </Drawer.Header>
+
+        {loading && loadingBlock}
+        {error && !loading && errorBlock}
+        {(loading || (error && !loading)) && <div style={{ flex: 1 }} />}
+
+        {data && !loading && (
+          <>
+            {archivedRounds.length > 1 && switcherBlock}
+            {statsBlock}
+            {calloutBlock}
+            {tabBarBlock}
+            <Drawer.Body style={{ padding: 0 }}>
+              {panelBlock}
             </Drawer.Body>
           </>
         )}
 
         <Drawer.Footer>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 8 }}>
-            <Link href={`/agent/transactions/${transactionId}`} className="agent-link agent-link-muted" style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 5 }}>
-              View file <LinkArrow />
-            </Link>
-            <button type="button" onClick={onClose} className="arch-close-btn">Close</button>
-          </div>
+          {footerInner}
         </Drawer.Footer>
       </div>
 
-      <style>{`
-        /* Ghost outline (Ellis's pick, 2026-09-10): no fill — a confident coral
-           border + coral icon. Lightest-ink, most restrained. */
-        .arch-why {
-          display: flex; gap: 13px; align-items: flex-start;
-          padding: 14px 16px; border-radius: 14px;
-          background: transparent;
-          border: 1.5px solid rgba(var(--agent-coral-rgb), 0.5);
-        }
-        .arch-why-icon { flex-shrink: 0; color: var(--agent-coral-deep); margin-top: 1px; line-height: 0; }
-        .arch-why-label { margin: 1px 0 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--agent-coral-deep); }
-        .arch-why-text { margin: 5px 0 0; font-size: 14px; line-height: 1.5; color: var(--agent-text-secondary); }
-        .arch-panel-title { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--agent-text-primary); }
-        .arch-close-btn {
-          padding: 9px 18px; border-radius: 10px; font-size: 13px; font-weight: 600;
-          border: 0.5px solid var(--agent-border-strong); background: var(--agent-surface-elevated);
-          color: var(--agent-text-primary); cursor: pointer; transition: background 150ms ease, border-color 150ms ease;
-        }
-        .arch-close-btn:hover { background: var(--agent-surface-glass); border-color: var(--agent-text-muted); }
-        .arch-tab-panel { animation: arch-panel-in 300ms ${OVERSHOOT} both; }
-        @keyframes arch-panel-in {
-          from { opacity: 0; transform: translateX(calc(var(--arch-dir, 1) * 22px)); }
-          to   { opacity: 1; transform: translateX(0); }
-        }
-        @media (prefers-reduced-motion: reduce) { .arch-tab-panel { animation: none; } }
-      `}</style>
+      {archStyles}
     </Drawer>
   );
 }

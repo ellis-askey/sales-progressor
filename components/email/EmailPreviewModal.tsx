@@ -29,6 +29,7 @@ import { useAgentToast } from "@/components/agent/AgentToaster";
 import { DictationMic } from "@/components/dictation/DictationMic";
 import { useTextareaDictation } from "@/components/dictation/useDictation";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 type PreviewData = NonNullable<Awaited<ReturnType<typeof getEmailForPreview>> & { ok: true }>["data"];
 
@@ -36,6 +37,9 @@ type Props = {
   emailId: string;
   onClose: () => void;
   onSaved?: () => void;
+  /** Forward GlassDrawer variant (dev compare workspace only; defaults off so the
+   *  shipped modal is unchanged). */
+  glass?: boolean;
 };
 
 function formatDateTime(d: Date | null): string {
@@ -51,7 +55,7 @@ function formatDateTime(d: Date | null): string {
   });
 }
 
-export function EmailPreviewModal({ emailId, onClose, onSaved }: Props) {
+export function EmailPreviewModal({ emailId, onClose, onSaved, glass = false }: Props) {
   const { theme, isNight } = usePortalTheme();
   const { toast } = useAgentToast();
   const [data, setData] = useState<PreviewData | null>(null);
@@ -107,79 +111,13 @@ export function EmailPreviewModal({ emailId, onClose, onSaved }: Props) {
     });
   }
 
-  return createPortal(
-    <div
-      data-theme={theme}
-      data-night={isNight ? "" : undefined}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 999,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <div className="fixed inset-0 agent-backdrop-overlay" onClick={onClose} />
+  // Shared title + body + footer, hoisted so the legacy coral-band modal and the
+  // forward GlassDrawer render the identical nodes (glass=false output unchanged).
+  const title = mode === "edit" ? "Edit email" : "Email preview";
 
-      <div
-        style={{
-          position: "relative",
-          zIndex: 1,
-          background: "var(--agent-surface-elevated)",
-          borderRadius: 20,
-          border: "0.5px solid rgba(0,0,0,0.08)",
-          width: "100%",
-          maxWidth: 600,
-          maxHeight: "85vh",
-          margin: "0 16px",
-          boxShadow: "0 8px 32px rgba(0,0,0,0.12)",
-          animation: "agent-modal-in 240ms cubic-bezier(0.25,0,0,1) both",
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        {/* Header — Ribbon coral band */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            ...SHEET_BAND_STYLE,
-            borderTopLeftRadius: 20,
-            borderTopRightRadius: 20,
-            flexShrink: 0,
-          }}
-        >
-          <SheetBandHeader kicker="Email" title={mode === "edit" ? "Edit email" : "Email preview"} />
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            style={{
-              flexShrink: 0,
-              width: 32,
-              height: 32,
-              borderRadius: 10,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              border: "none",
-              background: "transparent",
-              color: "rgba(255,255,255,0.85)",
-              cursor: "pointer",
-              transition: "background 150ms",
-            }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.18)")}
-            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-          >
-            <X size={16} weight="bold" />
-          </button>
-        </div>
-
-        {/* Body */}
-        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ padding: "16px 20px", overflowY: "auto", flex: 1, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
-          {loadError && (
+  const sharedBody = (
+    <>
+      {loadError && (
             <p style={{ fontSize: 13, color: "var(--agent-danger)", margin: 0 }}>
               {loadError}
             </p>
@@ -359,6 +297,159 @@ export function EmailPreviewModal({ emailId, onClose, onSaved }: Props) {
               )}
             </>
           )}
+    </>
+  );
+
+  const sharedFooter = mode === "view" ? (
+    <>
+      <button onClick={onClose} className="agent-link" style={{ padding: "10px 12px", fontSize: 13 }}>
+        Close
+      </button>
+      {data?.canEdit && (
+        <button
+          onClick={() => setMode("edit")}
+          className="agent-btn-color-primary"
+          style={{
+            padding: "8px 14px",
+            borderRadius: 10,
+            fontSize: 13,
+            fontWeight: 600,
+            border: "none",
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+          }}
+        >
+          <Pencil size={13} weight="bold" /> Edit
+        </button>
+      )}
+    </>
+  ) : (
+    <>
+      <button
+        onClick={() => {
+          if (data) {
+            setSubject(data.subject);
+            setText(data.text);
+          }
+          setSaveError(null);
+          setMode("view");
+        }}
+        disabled={isSaving}
+        className="agent-btn agent-btn-neutral agent-btn-sm"
+      >
+        Cancel
+      </button>
+      <button
+        onClick={handleSave}
+        disabled={isSaving || !subject.trim() || !text.trim()}
+        className="agent-btn-color-primary"
+        style={{
+          padding: "8px 14px",
+          borderRadius: 10,
+          fontSize: 13,
+          fontWeight: 600,
+          border: "none",
+          cursor: isSaving ? "default" : "pointer",
+        }}
+      >
+        {isSaving ? "Saving…" : "Save"}
+      </button>
+    </>
+  );
+
+  // Forward GlassDrawer variant (dev compare workspace only). Coral SheetBand ->
+  // frosted header; the "Email" kicker is folded away (title carries the context).
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="modal"
+        width={600}
+        title={title}
+        onClose={onClose}
+        dismissOnBackdrop={!isSaving}
+        footer={<div style={{ display: "flex", justifyContent: "flex-end", gap: 8, width: "100%" }}>{sharedFooter}</div>}
+      >
+        {sharedBody}
+      </GlassDrawer>
+    );
+  }
+
+  return createPortal(
+    <div
+      data-theme={theme}
+      data-night={isNight ? "" : undefined}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 999,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <div className="fixed inset-0 agent-backdrop-overlay" onClick={onClose} />
+
+      <div
+        style={{
+          position: "relative",
+          zIndex: 1,
+          background: "var(--agent-surface-elevated)",
+          borderRadius: 20,
+          border: "0.5px solid rgba(0,0,0,0.08)",
+          width: "100%",
+          maxWidth: 600,
+          maxHeight: "85vh",
+          margin: "0 16px",
+          boxShadow: "0 8px 32px rgba(0,0,0,0.12)",
+          animation: "agent-modal-in 240ms cubic-bezier(0.25,0,0,1) both",
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        {/* Header — Ribbon coral band */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            ...SHEET_BAND_STYLE,
+            borderTopLeftRadius: 20,
+            borderTopRightRadius: 20,
+            flexShrink: 0,
+          }}
+        >
+          <SheetBandHeader kicker="Email" title={title} />
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            style={{
+              flexShrink: 0,
+              width: 32,
+              height: 32,
+              borderRadius: 10,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "none",
+              background: "transparent",
+              color: "rgba(255,255,255,0.85)",
+              cursor: "pointer",
+              transition: "background 150ms",
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.18)")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <X size={16} weight="bold" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ padding: "16px 20px", overflowY: "auto", flex: 1, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
+          {sharedBody}
         </div>
 
         {/* Footer */}
@@ -372,64 +463,7 @@ export function EmailPreviewModal({ emailId, onClose, onSaved }: Props) {
             flexShrink: 0,
           }}
         >
-          {mode === "view" ? (
-            <>
-              <button onClick={onClose} className="agent-link" style={{ padding: "10px 12px", fontSize: 13 }}>
-                Close
-              </button>
-              {data?.canEdit && (
-                <button
-                  onClick={() => setMode("edit")}
-                  className="agent-btn-color-primary"
-                  style={{
-                    padding: "8px 14px",
-                    borderRadius: 10,
-                    fontSize: 13,
-                    fontWeight: 600,
-                    border: "none",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                  }}
-                >
-                  <Pencil size={13} weight="bold" /> Edit
-                </button>
-              )}
-            </>
-          ) : (
-            <>
-              <button
-                onClick={() => {
-                  if (data) {
-                    setSubject(data.subject);
-                    setText(data.text);
-                  }
-                  setSaveError(null);
-                  setMode("view");
-                }}
-                disabled={isSaving}
-                className="agent-btn agent-btn-neutral agent-btn-sm"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={isSaving || !subject.trim() || !text.trim()}
-                className="agent-btn-color-primary"
-                style={{
-                  padding: "8px 14px",
-                  borderRadius: 10,
-                  fontSize: 13,
-                  fontWeight: 600,
-                  border: "none",
-                  cursor: isSaving ? "default" : "pointer",
-                }}
-              >
-                {isSaving ? "Saving…" : "Save"}
-              </button>
-            </>
-          )}
+          {sharedFooter}
         </div>
       </div>
     </div>,

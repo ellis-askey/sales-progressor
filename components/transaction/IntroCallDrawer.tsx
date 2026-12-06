@@ -25,6 +25,7 @@ import { saveChainIntelAction } from "@/app/actions/chain-intel";
 import { SolicitorSection } from "@/components/solicitors/SolicitorSection";
 import { LinkArrow } from "@/components/ui/LinkArrow";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { AddNodeDrawer } from "@/components/chain/AddNodeDrawer";
 import type { ChainNodeIntelInput } from "@/lib/chain/intel";
 import type { MoveInfo } from "@/lib/services/portal-info";
@@ -330,7 +331,7 @@ const TENURE_OPTS = [{ value: "freehold", label: "Freehold" }, { value: "leaseho
 const STANCE_OPTS = [{ value: "PREPARED", label: "Prepared to break the chain" }, { value: "IF_REQUIRED", label: "Would break if required" }, { value: "UNWILLING", label: "Not willing to break the chain" }];
 
 // ── the drawer ───────────────────────────────────────────────────────────────
-export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focusSide = null }: { data: IntroCallData; onClose: () => void; onCompleted: () => void; focusSide?: "vendor" | "purchaser" | null }) {
+export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focusSide = null, glass = false }: { data: IntroCallData; onClose: () => void; onCompleted: () => void; focusSide?: "vendor" | "purchaser" | null; glass?: boolean }) {
   // Local copy of the intro record so field saves can optimistically update the
   // completeness gauge (the ring + "N of M" count) live as answers are captured.
   // The server actions still persist; this keeps the in-drawer view in sync
@@ -493,6 +494,329 @@ export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focus
   const headerTitle = addrParts[0] ?? data.address;
   const headerSubtitle = addrParts.length > 1 ? addrParts.slice(1).join(", ") : undefined;
 
+  // The Script/Questions page toggle. Lifted so both the legacy header row and
+  // the forward GlassDrawer body render the identical control.
+  const pageToggle = (
+    <div style={{ flexShrink: 0, marginLeft: "auto", display: "inline-flex", background: "rgba(255,255,255,0.18)", borderRadius: 99, padding: 3 }}>
+      {(["script", "questions"] as const).map((p) => (
+        <button key={p} type="button" onClick={() => setPage(p)}
+          style={{
+            padding: "5px 14px", fontSize: 12, fontWeight: 600, borderRadius: 99, cursor: "pointer", border: "none",
+            background: page === p ? "var(--agent-surface-elevated)" : "transparent",
+            color: page === p ? "var(--agent-text-primary)" : "var(--agent-text-muted)",
+            boxShadow: page === p ? "0 1px 2px rgba(0,0,0,.12)" : "none",
+          }}>
+          {p === "script" ? "Script" : "Questions"}
+        </button>
+      ))}
+    </div>
+  );
+
+  // The two-page horizontal slider (script + questions). The whole bespoke
+  // workspace — lifted verbatim so the legacy shell and GlassDrawer body render
+  // the same nodes, preserving the 0.28s translateX page transition.
+  const slidingTrack = (
+    <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
+      <div style={{ display: "flex", width: "200%", height: "100%", transform: page === "script" ? "translateX(0)" : "translateX(-50%)", transition: "transform 0.28s cubic-bezier(0.25,0,0,1)" }}>
+        {/* Page 1 — script */}
+        <div ref={scriptFade.ref} onScroll={scriptFade.onScroll} style={{ width: "50%", height: "100%", overflowY: "auto", padding: "22px 24px", maskImage: scriptFade.mask, WebkitMaskImage: scriptFade.mask }}>
+          <WelcomeCallScriptEditor
+            key={wcLoaded ? "loaded" : "init"}
+            initialPoints={wcScript.points}
+            defaultPoints={wcScript.teamDefault}
+            resetLabel="Reset to team default"
+            headerTitle="A few things that make a real difference"
+            headerSubtitle="We'll keep an eye on the bigger picture and help keep things moving. There are a few simple things you can do along the way that really help us get you to exchange. This is your personal script, used on all your intro calls."
+            onSave={(pts) => updatePersonalWelcomeCallScript(pts)}
+            onReset={() => updatePersonalWelcomeCallScript(null)}
+          />
+          <button type="button" onClick={() => setPage("questions")} className="agent-btn-color-primary"
+            style={{ marginTop: 20, padding: "9px 18px", borderRadius: 9, fontSize: 13, fontWeight: 600 }}>
+            On to the questions <LinkArrow />
+          </button>
+
+          <CallNotes
+            transactionId={tx}
+            side={side}
+            initialText={side === "vendor" ? data.notesVendor.text : data.notesPurchaser.text}
+            initialUpdatedAt={side === "vendor" ? data.notesVendor.updatedAt : data.notesPurchaser.updatedAt}
+          />
+        </div>
+
+        {/* Page 2 — questions (single side, fixed by focusSide) */}
+        <div style={{ width: "50%", height: "100%", display: "flex", flexDirection: "column" }}>
+          {/* Sub-header: back to script + progress up top */}
+          <div style={{ flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 24px", borderBottom: "1px solid var(--agent-border-subtle)" }}>
+            <button type="button" onClick={() => setPage("script")} className="ic-back"
+              style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>
+              <CaretLeft size={15} weight="bold" /> Back
+            </button>
+            {prog.total > 0 && (
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
+                <div style={{ textAlign: "right", lineHeight: 1.15 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--agent-text-primary)" }}>{filledDisplay} of {prog.total}</div>
+                  <div style={{ fontSize: 10.5, color: "var(--agent-text-muted)" }}>captured</div>
+                </div>
+                <ProgressRing filled={prog.filled} total={prog.total} />
+              </div>
+            )}
+          </div>
+
+          {/* Scrollable sections */}
+          <div ref={questionsFade.ref} onScroll={questionsFade.onScroll} style={{ flex: 1, overflowY: "auto", padding: "20px 24px 18px", maskImage: questionsFade.mask, WebkitMaskImage: questionsFade.mask }}>
+            <p style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "var(--agent-text-primary)" }}>{isBuyerSide ? "Buyer" : "Seller"}</p>
+            <p style={{ margin: "2px 0 18px", fontSize: 12.5, color: "var(--agent-text-muted)" }}>
+              {isBuyerSide ? "Their position, funding and plans." : "Their onward position, timing and logistics."}
+            </p>
+
+            {isBuyerSide ? (
+              <>
+                <QSection first n={1} title="Contact" desc="Who we're speaking to">
+                  <Cols n={3}>
+                    <label style={labelStyle}>Name(s)
+                      <div style={readonlyFieldStyle}>{data.purchaser?.name ?? "—"}</div>
+                    </label>
+                    <TextField label="Phone" icon={<Phone size={14} />} initial={data.purchaser?.phone ?? ""} type="tel" format={formatUKPhone}
+                      onSave={(v) => { if (data.purchaser) runContactUpdate(() => updateContactAction({ id: data.purchaser!.id, transactionId: tx, name: data.purchaser!.name, phone: v || null, email: data.purchaser!.email })); }} />
+                    <TextField label="Email" icon={<EnvelopeSimple size={14} />} initial={data.purchaser?.email ?? ""} type="email" format={v => v.trim().toLowerCase()}
+                      onSave={(v) => { if (data.purchaser) runContactUpdate(() => updateContactAction({ id: data.purchaser!.id, transactionId: tx, name: data.purchaser!.name, phone: data.purchaser!.phone, email: v || null })); }} />
+                  </Cols>
+                </QSection>
+
+                <QSection n={2} title="Buying position" desc="How they're buying and any related sale.">
+                  <Cols n={3}>
+                    <SelectField label="How they're buying" initial={data.purchaseType} options={POSITION_OPTS} placeholder="Not set"
+                      onSave={(v) => { if (v) { setData((d) => ({ ...d, purchaseType: v as PurchaseType })); run(() => savePurchaseTypeAction(tx, v as PurchaseType)); } }} />
+                    <ToggleField label="First-time buyer?" initial={data.costs.firstTimeBuyer} onSave={(v) => saveCosts({ firstTimeBuyer: v })} />
+                    <ToggleField label="Will own another property after?" initial={data.costs.additionalProperty} onSave={(v) => saveCosts({ additionalProperty: v })} />
+                  </Cols>
+                </QSection>
+
+                <QSection n={3} title="Funding" desc="Deposit, mortgage and source of funds.">
+                  <Cols n={isCashBuyer ? 3 : 4}>
+                    <MoneyField label="Deposit" initial={data.costs.depositGBP} onSave={(v) => saveCosts({ depositGBP: v })} />
+                    {!isCashBuyer && <MoneyField label="Mortgage amount" initial={data.costs.mortgageGBP} onSave={(v) => saveCosts({ mortgageGBP: v })} />}
+                    <SelectField label="Where the money's coming from" initial={data.movePurchaser.fundsSource} options={FUNDS_SOURCE_OPTS} onSave={(v) => saveMove("purchaser", { fundsSource: v })} />
+                    <SelectField label="Are the funds in place?" initial={data.movePurchaser.fundsInPlace} options={FUNDS_IN_PLACE_OPTS} onSave={(v) => saveMove("purchaser", { fundsInPlace: v })} />
+                  </Cols>
+                  {!isCashBuyer && (
+                    <TextField label="Mortgage offer expiry (if they have one)" initial={data.movePurchaser.mortgageOfferExpiry ?? ""} type="date"
+                      onSave={(v) => saveMove("purchaser", { mortgageOfferExpiry: v || null })} />
+                  )}
+                </QSection>
+
+                <QSection n={4} title="Related sale" desc="Are they also selling another property?">
+                  <div style={{ display: "flex", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
+                    <div style={{ flex: "0 0 220px", minWidth: 180 }}>
+                      <ToggleField label="Are they also selling?" initial={data.movePurchaser.sellingRelated} onSave={(v) => saveMove("purchaser", { sellingRelated: v })} />
+                    </div>
+                    {!isCashBuyer && (
+                      <button type="button" onClick={() => void openAddSale("below")} disabled={preparingChain} style={addSaleBtnStyle}>
+                        <Plus size={13} weight="bold" /> Add their related sale to the chain
+                      </button>
+                    )}
+                  </div>
+                </QSection>
+
+                <QSection n={5} title="Timing & logistics" desc="Their preferred dates and any constraints.">
+                  <Cols n={3}>
+                    <TextField label="Preferred completion date" initial={data.movePurchaser.preferredCompletionDate ?? ""} type="date" onSave={(v) => saveMove("purchaser", { preferredCompletionDate: v || null })} />
+                    <SelectField label="How flexible?" initial={data.movePurchaser.flexibility} options={FLEX_OPTS} onSave={(v) => saveMove("purchaser", { flexibility: v })} />
+                    <ToggleField label="No completion preference yet?" initial={data.movePurchaser.noCompletionPreference} onSave={(v) => saveMove("purchaser", { noCompletionPreference: v })} />
+                  </Cols>
+                  <Cols n={3}>
+                    <SelectField label="Notice to give?" initial={data.movePurchaser.noticePeriod} options={NOTICE_OPTS} onSave={(v) => saveMove("purchaser", { noticePeriod: v, needsNotice: v ? true : null })} />
+                    <ToggleField label="Notice given?" initial={data.movePurchaser.noticeGiven} onSave={(v) => saveMove("purchaser", { noticeGiven: v })} />
+                    <TextField label="Notice ends" initial={data.movePurchaser.noticeEndDate ?? ""} type="date" onSave={(v) => saveMove("purchaser", { noticeEndDate: v || null })} />
+                  </Cols>
+                  <Cols n={2}>
+                    <SelectField label="Removals" initial={data.movePurchaser.removalStatus} options={REMOVAL_OPTS} onSave={(v) => saveMove("purchaser", { removalStatus: v })} />
+                    <TextField label="Removal company" initial={data.movePurchaser.removalCompany ?? ""} onSave={(v) => saveMove("purchaser", { removalCompany: v || null })} />
+                  </Cols>
+                  <AvailabilityField label="Any dates they can't do?" initial={data.movePurchaser.unavailableDates} onSave={(v) => saveMove("purchaser", { unavailableDates: v })} />
+                  <AreaField label="Anything else about the buyer?" initial={data.movePurchaser.progressorNote ?? ""} placeholder="Notes only your team sees…" onSave={(v) => saveMove("purchaser", { progressorNote: v || null })} />
+                </QSection>
+
+                <QSection n={6} last title="Solicitor" desc="Their solicitor acting on this transaction.">
+                  <SolicitorSection transactionId={tx} vendor={data.solVendor} purchaser={data.solPurchaser} referredFirmId={data.referredFirmId} referralFee={data.referralFee} address={data.address} contacts={data.contactRoles} onlySide="purchaser" hideHeader briefcaseIcon embedded />
+                </QSection>
+              </>
+            ) : (
+              <>
+                <QSection first n={1} title="Contact" desc="Who we're speaking to">
+                  <Cols n={3}>
+                    <label style={labelStyle}>Name
+                      <div style={readonlyFieldStyle}>{data.vendor?.name ?? "—"}</div>
+                    </label>
+                    <TextField label="Phone" icon={<Phone size={14} />} initial={data.vendor?.phone ?? ""} type="tel" format={formatUKPhone}
+                      onSave={(v) => { if (data.vendor) runContactUpdate(() => updateContactAction({ id: data.vendor!.id, transactionId: tx, name: data.vendor!.name, phone: v || null, email: data.vendor!.email })); }} />
+                    <TextField label="Email" icon={<EnvelopeSimple size={14} />} initial={data.vendor?.email ?? ""} type="email" format={v => v.trim().toLowerCase()}
+                      onSave={(v) => { if (data.vendor) runContactUpdate(() => updateContactAction({ id: data.vendor!.id, transactionId: tx, name: data.vendor!.name, phone: data.vendor!.phone, email: v || null })); }} />
+                  </Cols>
+                </QSection>
+
+                <QSection n={2} title="Onward position" desc="What they're doing next.">
+                  <ToggleField label="Are they buying onward?" initial={data.moveVendor.buyingOnward} onSave={(v) => saveMove("vendor", { buyingOnward: v })} />
+                  {!data.onward.typeFactsSet ? (
+                    <Cols n={3}>
+                      <SelectField label="Onward: freehold or leasehold?" initial={onwardTenure || null} options={TENURE_OPTS}
+                        onSave={(v) => { setOnwardTenure(v ?? ""); maybeSetupOnward(v ?? "", onwardMethod); }} />
+                      <SelectField label="Onward: how they're funding it" initial={onwardMethod || null} options={POSITION_OPTS}
+                        onSave={(v) => { setOnwardMethod(v ?? ""); maybeSetupOnward(onwardTenure, v ?? ""); }} />
+                      <SelectField label="Onward ready to exchange?" initial={data.moveVendor.onwardReadyToExchange} options={FUNDS_IN_PLACE_OPTS} onSave={(v) => saveMove("vendor", { onwardReadyToExchange: v })} />
+                    </Cols>
+                  ) : (
+                    <>
+                      <p style={{ margin: 0, fontSize: 12, color: "var(--agent-text-muted)" }}>Onward tracker is set up. Manage its steps from the file.</p>
+                      <Cols n={2}>
+                        <SelectField label="Onward ready to exchange?" initial={data.moveVendor.onwardReadyToExchange} options={FUNDS_IN_PLACE_OPTS} onSave={(v) => saveMove("vendor", { onwardReadyToExchange: v })} />
+                      </Cols>
+                    </>
+                  )}
+                  <Cols n={2}>
+                    <TextField label="Onward mortgage offer expiry" initial={data.moveVendor.onwardMortgageOfferExpiry ?? ""} type="date" onSave={(v) => saveMove("vendor", { onwardMortgageOfferExpiry: v || null })} />
+                    <div style={{ display: "flex", alignItems: "flex-end" }}>
+                      <button type="button" onClick={() => void openAddSale("above")} disabled={preparingChain} style={addSaleBtnStyle}>
+                        <Plus size={13} weight="bold" /> Add the onward property to the chain
+                      </button>
+                    </div>
+                  </Cols>
+                </QSection>
+
+                <QSection n={3} title="Timing & logistics" desc="Completion, notice and moving details.">
+                  <Cols n={3}>
+                    <TextField label="Preferred completion date" initial={data.moveVendor.preferredCompletionDate ?? ""} type="date" onSave={(v) => saveMove("vendor", { preferredCompletionDate: v || null })} />
+                    <SelectField label="How flexible?" initial={data.moveVendor.flexibility} options={FLEX_OPTS} onSave={(v) => saveMove("vendor", { flexibility: v })} />
+                    <ToggleField label="No completion preference yet?" initial={data.moveVendor.noCompletionPreference} onSave={(v) => saveMove("vendor", { noCompletionPreference: v })} />
+                  </Cols>
+                  <Cols n={3}>
+                    <SelectField label="Vacant before completion?" initial={data.moveVendor.vacantBeforeCompletion} options={VACANT_OPTS} onSave={(v) => saveMove("vendor", { vacantBeforeCompletion: v })} />
+                    <SelectField label="Notice to give?" initial={data.moveVendor.noticePeriod} options={NOTICE_OPTS} onSave={(v) => saveMove("vendor", { noticePeriod: v, needsNotice: v ? true : null })} />
+                    <ToggleField label="Notice given?" initial={data.moveVendor.noticeGiven} onSave={(v) => saveMove("vendor", { noticeGiven: v })} />
+                  </Cols>
+                  <Cols n={3}>
+                    <TextField label="Notice ends" initial={data.moveVendor.noticeEndDate ?? ""} type="date" onSave={(v) => saveMove("vendor", { noticeEndDate: v || null })} />
+                    <SelectField label="Removals" initial={data.moveVendor.removalStatus} options={REMOVAL_OPTS} onSave={(v) => saveMove("vendor", { removalStatus: v })} />
+                    <TextField label="Removal company" initial={data.moveVendor.removalCompany ?? ""} onSave={(v) => saveMove("vendor", { removalCompany: v || null })} />
+                  </Cols>
+                  <AvailabilityField label="Dates they can't do" initial={data.moveVendor.unavailableDates} onSave={(v) => saveMove("vendor", { unavailableDates: v })} />
+                  <AreaField label="Anything else about the seller?" initial={data.moveVendor.progressorNote ?? ""} placeholder="Notes only your team sees…" onSave={(v) => saveMove("vendor", { progressorNote: v || null })} />
+                </QSection>
+
+                {data.chainLinkId && intel && (
+                  <QSection n={4} title="Chain" desc="Their position in the chain.">
+                    <SelectField label="Will they break the chain?" initial={intel.breakChainStance} options={STANCE_OPTS} onSave={(v) => saveIntel({ ...intel, breakChainStance: v })} />
+                    <Cols n={2}>
+                      <TextField label="Conditions around breaking" initial={intel.breakChainConditions ?? ""} onSave={(v) => saveIntel({ ...intel, breakChainConditions: v || null })} />
+                      <TextField label="Expected timescale / delays" initial={intel.expectedTimescale ?? ""} onSave={(v) => saveIntel({ ...intel, expectedTimescale: v || null })} />
+                    </Cols>
+                    <AreaField label="Chain notes" initial={intel.chainNotes ?? ""} onSave={(v) => saveIntel({ ...intel, chainNotes: v || null })} />
+                  </QSection>
+                )}
+
+                <QSection n={data.chainLinkId && intel ? 5 : 4} last title="Solicitor" desc="Their solicitor acting on this transaction.">
+                  <SolicitorSection transactionId={tx} vendor={data.solVendor} purchaser={data.solPurchaser} referredFirmId={data.referredFirmId} referralFee={data.referralFee} address={data.address} contacts={data.contactRoles} onlySide="vendor" hideHeader briefcaseIcon embedded />
+                </QSection>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // The footer content (error + complete / done state). Lifted so the legacy
+  // bar and the GlassDrawer footer render identically.
+  const footerContent = (
+    <>
+      {err && <p role="alert" style={{ margin: "0 0 8px", fontSize: 12, color: "var(--agent-danger)" }}>{err}</p>}
+      {sideDone ? (() => {
+        // Who did it — avatar, bold name, role + date/time. Answers still
+        // save as you go while viewing.
+        const by = side === "vendor" ? data.introVendorBy : data.introPurchaserBy;
+        return (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+              {by ? (
+                <UserAvatar user={{ name: by.name, image: by.image }} size={34} />
+              ) : (
+                <span style={{ display: "grid", placeItems: "center", width: 34, height: 34, borderRadius: 999, flexShrink: 0, background: "rgba(var(--agent-success-rgb), 0.14)" }}>
+                  <CheckCircle size={19} weight="fill" color="var(--agent-success)" />
+                </span>
+              )}
+              <div style={{ lineHeight: 1.32, minWidth: 0 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 600, color: "var(--agent-success)" }}>
+                  <CheckCircle size={12} weight="fill" /> Introduction complete
+                </span>
+                {by && (
+                  <>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: "var(--agent-text-primary)" }}>{by.name}</div>
+                    <div style={{ fontSize: 11.5, color: "var(--agent-text-secondary)" }}>
+                      {by.roleLabel} · {new Date(by.at).toLocaleString("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+            <p style={{ margin: 0, fontSize: 11.5, color: "var(--agent-text-muted)" }}>Answers save as you go.</p>
+          </div>
+        );
+      })() : (
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <p style={{ margin: 0, fontSize: 11.5, color: "var(--agent-text-muted)", flex: 1 }}>
+            Answers save as you go.
+          </p>
+          <button type="button" onClick={() => void complete()} disabled={completing} className="agent-btn-color-primary"
+            style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "9px 16px", borderRadius: 9, fontSize: 13, fontWeight: 600, opacity: completing ? 0.6 : 1, cursor: completing ? "wait" : "pointer", transition: "transform 140ms ease, filter 180ms ease, box-shadow 180ms ease" }}>
+            <CheckCircle size={16} weight="fill" />
+            {completing ? "Saving…" : "Mark introduction complete"}
+          </button>
+        </div>
+      )}
+    </>
+  );
+
+  // Add-sale reuses the exact chain flow; it portals over this drawer. `glass`
+  // threads through so a forward intro call spawns a forward add-node too.
+  const addNodeOverlay = addNode && (
+    <AddNodeDrawer
+      chainId={addNode.chainId}
+      transactionId={tx}
+      direction={addNode.direction}
+      onClose={() => setAddNode(null)}
+      onSaved={() => setAddNode(null)}
+      glass={glass}
+    />
+  );
+
+  // Forward GlassDrawer variant (dev-only, opt-in). Same fixture, same body;
+  // JUDGEMENT: the header's Script/Questions toggle (no header widget slot in
+  // GlassDrawer) moves to a row at the top of the body, and the 880px workspace
+  // becomes a frosted side drawer. Slider + both pages preserved verbatim.
+  if (glass) {
+    return (
+      <>
+        <GlassDrawer
+          open
+          mode="side"
+          width={880}
+          zLayer="escalated"
+          flush
+          title={headerTitle}
+          subtitle={headerSubtitle}
+          footer={<div style={{ width: "100%" }}>{footerContent}</div>}
+          onClose={doClose}
+        >
+          <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+            <div style={{ flexShrink: 0, display: "flex", justifyContent: "flex-end", padding: "12px 24px 0" }}>{pageToggle}</div>
+            {slidingTrack}
+          </div>
+        </GlassDrawer>
+        {addNodeOverlay}
+      </>
+    );
+  }
+
   return createPortal(
     <div data-theme={theme} data-night={isNight ? "" : undefined} className={`fixed inset-0 flex justify-end${isNight ? " nv2-night" : ""}`} style={{ zIndex: 1000 }}>
       <div className={`fixed inset-0 agent-backdrop-overlay${closing ? " agent-backdrop-closing" : ""}`} onClick={doClose} />
@@ -526,290 +850,21 @@ export function IntroCallDrawer({ data: initialData, onClose, onCompleted, focus
             <div style={{ flex: "1 1 auto", minWidth: 170 }}>
               <SheetBandHeader title={headerTitle} subtitle={headerSubtitle} />
             </div>
-            <div style={{ flexShrink: 0, marginLeft: "auto", display: "inline-flex", background: "rgba(255,255,255,0.18)", borderRadius: 99, padding: 3 }}>
-              {(["script", "questions"] as const).map((p) => (
-                <button key={p} type="button" onClick={() => setPage(p)}
-                  style={{
-                    padding: "5px 14px", fontSize: 12, fontWeight: 600, borderRadius: 99, cursor: "pointer", border: "none",
-                    background: page === p ? "var(--agent-surface-elevated)" : "transparent",
-                    color: page === p ? "var(--agent-text-primary)" : "var(--agent-text-muted)",
-                    boxShadow: page === p ? "0 1px 2px rgba(0,0,0,.12)" : "none",
-                  }}>
-                  {p === "script" ? "Script" : "Questions"}
-                </button>
-              ))}
-            </div>
+            {pageToggle}
           </div>
         </div>
 
         {/* Sliding track (two pages) */}
-        <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
-          <div style={{ display: "flex", width: "200%", height: "100%", transform: page === "script" ? "translateX(0)" : "translateX(-50%)", transition: "transform 0.28s cubic-bezier(0.25,0,0,1)" }}>
-            {/* Page 1 — script */}
-            <div ref={scriptFade.ref} onScroll={scriptFade.onScroll} style={{ width: "50%", height: "100%", overflowY: "auto", padding: "22px 24px", maskImage: scriptFade.mask, WebkitMaskImage: scriptFade.mask }}>
-              <WelcomeCallScriptEditor
-                key={wcLoaded ? "loaded" : "init"}
-                initialPoints={wcScript.points}
-                defaultPoints={wcScript.teamDefault}
-                resetLabel="Reset to team default"
-                headerTitle="A few things that make a real difference"
-                headerSubtitle="We'll keep an eye on the bigger picture and help keep things moving. There are a few simple things you can do along the way that really help us get you to exchange. This is your personal script, used on all your intro calls."
-                onSave={(pts) => updatePersonalWelcomeCallScript(pts)}
-                onReset={() => updatePersonalWelcomeCallScript(null)}
-              />
-              <button type="button" onClick={() => setPage("questions")} className="agent-btn-color-primary"
-                style={{ marginTop: 20, padding: "9px 18px", borderRadius: 9, fontSize: 13, fontWeight: 600 }}>
-                On to the questions <LinkArrow />
-              </button>
-
-              <CallNotes
-                transactionId={tx}
-                side={side}
-                initialText={side === "vendor" ? data.notesVendor.text : data.notesPurchaser.text}
-                initialUpdatedAt={side === "vendor" ? data.notesVendor.updatedAt : data.notesPurchaser.updatedAt}
-              />
-            </div>
-
-            {/* Page 2 — questions (single side, fixed by focusSide) */}
-            <div style={{ width: "50%", height: "100%", display: "flex", flexDirection: "column" }}>
-              {/* Sub-header: back to script + progress up top */}
-              <div style={{ flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 24px", borderBottom: "1px solid var(--agent-border-subtle)" }}>
-                <button type="button" onClick={() => setPage("script")} className="ic-back"
-                  style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>
-                  <CaretLeft size={15} weight="bold" /> Back
-                </button>
-                {prog.total > 0 && (
-                  <div style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
-                    <div style={{ textAlign: "right", lineHeight: 1.15 }}>
-                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--agent-text-primary)" }}>{filledDisplay} of {prog.total}</div>
-                      <div style={{ fontSize: 10.5, color: "var(--agent-text-muted)" }}>captured</div>
-                    </div>
-                    <ProgressRing filled={prog.filled} total={prog.total} />
-                  </div>
-                )}
-              </div>
-
-              {/* Scrollable sections */}
-              <div ref={questionsFade.ref} onScroll={questionsFade.onScroll} style={{ flex: 1, overflowY: "auto", padding: "20px 24px 18px", maskImage: questionsFade.mask, WebkitMaskImage: questionsFade.mask }}>
-                <p style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "var(--agent-text-primary)" }}>{isBuyerSide ? "Buyer" : "Seller"}</p>
-                <p style={{ margin: "2px 0 18px", fontSize: 12.5, color: "var(--agent-text-muted)" }}>
-                  {isBuyerSide ? "Their position, funding and plans." : "Their onward position, timing and logistics."}
-                </p>
-
-                {isBuyerSide ? (
-                  <>
-                    <QSection first n={1} title="Contact" desc="Who we're speaking to">
-                      <Cols n={3}>
-                        <label style={labelStyle}>Name(s)
-                          <div style={readonlyFieldStyle}>{data.purchaser?.name ?? "—"}</div>
-                        </label>
-                        <TextField label="Phone" icon={<Phone size={14} />} initial={data.purchaser?.phone ?? ""} type="tel" format={formatUKPhone}
-                          onSave={(v) => { if (data.purchaser) runContactUpdate(() => updateContactAction({ id: data.purchaser!.id, transactionId: tx, name: data.purchaser!.name, phone: v || null, email: data.purchaser!.email })); }} />
-                        <TextField label="Email" icon={<EnvelopeSimple size={14} />} initial={data.purchaser?.email ?? ""} type="email" format={v => v.trim().toLowerCase()}
-                          onSave={(v) => { if (data.purchaser) runContactUpdate(() => updateContactAction({ id: data.purchaser!.id, transactionId: tx, name: data.purchaser!.name, phone: data.purchaser!.phone, email: v || null })); }} />
-                      </Cols>
-                    </QSection>
-
-                    <QSection n={2} title="Buying position" desc="How they're buying and any related sale.">
-                      <Cols n={3}>
-                        <SelectField label="How they're buying" initial={data.purchaseType} options={POSITION_OPTS} placeholder="Not set"
-                          onSave={(v) => { if (v) { setData((d) => ({ ...d, purchaseType: v as PurchaseType })); run(() => savePurchaseTypeAction(tx, v as PurchaseType)); } }} />
-                        <ToggleField label="First-time buyer?" initial={data.costs.firstTimeBuyer} onSave={(v) => saveCosts({ firstTimeBuyer: v })} />
-                        <ToggleField label="Will own another property after?" initial={data.costs.additionalProperty} onSave={(v) => saveCosts({ additionalProperty: v })} />
-                      </Cols>
-                    </QSection>
-
-                    <QSection n={3} title="Funding" desc="Deposit, mortgage and source of funds.">
-                      <Cols n={isCashBuyer ? 3 : 4}>
-                        <MoneyField label="Deposit" initial={data.costs.depositGBP} onSave={(v) => saveCosts({ depositGBP: v })} />
-                        {!isCashBuyer && <MoneyField label="Mortgage amount" initial={data.costs.mortgageGBP} onSave={(v) => saveCosts({ mortgageGBP: v })} />}
-                        <SelectField label="Where the money's coming from" initial={data.movePurchaser.fundsSource} options={FUNDS_SOURCE_OPTS} onSave={(v) => saveMove("purchaser", { fundsSource: v })} />
-                        <SelectField label="Are the funds in place?" initial={data.movePurchaser.fundsInPlace} options={FUNDS_IN_PLACE_OPTS} onSave={(v) => saveMove("purchaser", { fundsInPlace: v })} />
-                      </Cols>
-                      {!isCashBuyer && (
-                        <TextField label="Mortgage offer expiry (if they have one)" initial={data.movePurchaser.mortgageOfferExpiry ?? ""} type="date"
-                          onSave={(v) => saveMove("purchaser", { mortgageOfferExpiry: v || null })} />
-                      )}
-                    </QSection>
-
-                    <QSection n={4} title="Related sale" desc="Are they also selling another property?">
-                      <div style={{ display: "flex", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
-                        <div style={{ flex: "0 0 220px", minWidth: 180 }}>
-                          <ToggleField label="Are they also selling?" initial={data.movePurchaser.sellingRelated} onSave={(v) => saveMove("purchaser", { sellingRelated: v })} />
-                        </div>
-                        {!isCashBuyer && (
-                          <button type="button" onClick={() => void openAddSale("below")} disabled={preparingChain} style={addSaleBtnStyle}>
-                            <Plus size={13} weight="bold" /> Add their related sale to the chain
-                          </button>
-                        )}
-                      </div>
-                    </QSection>
-
-                    <QSection n={5} title="Timing & logistics" desc="Their preferred dates and any constraints.">
-                      <Cols n={3}>
-                        <TextField label="Preferred completion date" initial={data.movePurchaser.preferredCompletionDate ?? ""} type="date" onSave={(v) => saveMove("purchaser", { preferredCompletionDate: v || null })} />
-                        <SelectField label="How flexible?" initial={data.movePurchaser.flexibility} options={FLEX_OPTS} onSave={(v) => saveMove("purchaser", { flexibility: v })} />
-                        <ToggleField label="No completion preference yet?" initial={data.movePurchaser.noCompletionPreference} onSave={(v) => saveMove("purchaser", { noCompletionPreference: v })} />
-                      </Cols>
-                      <Cols n={3}>
-                        <SelectField label="Notice to give?" initial={data.movePurchaser.noticePeriod} options={NOTICE_OPTS} onSave={(v) => saveMove("purchaser", { noticePeriod: v, needsNotice: v ? true : null })} />
-                        <ToggleField label="Notice given?" initial={data.movePurchaser.noticeGiven} onSave={(v) => saveMove("purchaser", { noticeGiven: v })} />
-                        <TextField label="Notice ends" initial={data.movePurchaser.noticeEndDate ?? ""} type="date" onSave={(v) => saveMove("purchaser", { noticeEndDate: v || null })} />
-                      </Cols>
-                      <Cols n={2}>
-                        <SelectField label="Removals" initial={data.movePurchaser.removalStatus} options={REMOVAL_OPTS} onSave={(v) => saveMove("purchaser", { removalStatus: v })} />
-                        <TextField label="Removal company" initial={data.movePurchaser.removalCompany ?? ""} onSave={(v) => saveMove("purchaser", { removalCompany: v || null })} />
-                      </Cols>
-                      <AvailabilityField label="Any dates they can't do?" initial={data.movePurchaser.unavailableDates} onSave={(v) => saveMove("purchaser", { unavailableDates: v })} />
-                      <AreaField label="Anything else about the buyer?" initial={data.movePurchaser.progressorNote ?? ""} placeholder="Notes only your team sees…" onSave={(v) => saveMove("purchaser", { progressorNote: v || null })} />
-                    </QSection>
-
-                    <QSection n={6} last title="Solicitor" desc="Their solicitor acting on this transaction.">
-                      <SolicitorSection transactionId={tx} vendor={data.solVendor} purchaser={data.solPurchaser} referredFirmId={data.referredFirmId} referralFee={data.referralFee} address={data.address} contacts={data.contactRoles} onlySide="purchaser" hideHeader briefcaseIcon embedded />
-                    </QSection>
-                  </>
-                ) : (
-                  <>
-                    <QSection first n={1} title="Contact" desc="Who we're speaking to">
-                      <Cols n={3}>
-                        <label style={labelStyle}>Name
-                          <div style={readonlyFieldStyle}>{data.vendor?.name ?? "—"}</div>
-                        </label>
-                        <TextField label="Phone" icon={<Phone size={14} />} initial={data.vendor?.phone ?? ""} type="tel" format={formatUKPhone}
-                          onSave={(v) => { if (data.vendor) runContactUpdate(() => updateContactAction({ id: data.vendor!.id, transactionId: tx, name: data.vendor!.name, phone: v || null, email: data.vendor!.email })); }} />
-                        <TextField label="Email" icon={<EnvelopeSimple size={14} />} initial={data.vendor?.email ?? ""} type="email" format={v => v.trim().toLowerCase()}
-                          onSave={(v) => { if (data.vendor) runContactUpdate(() => updateContactAction({ id: data.vendor!.id, transactionId: tx, name: data.vendor!.name, phone: data.vendor!.phone, email: v || null })); }} />
-                      </Cols>
-                    </QSection>
-
-                    <QSection n={2} title="Onward position" desc="What they're doing next.">
-                      <ToggleField label="Are they buying onward?" initial={data.moveVendor.buyingOnward} onSave={(v) => saveMove("vendor", { buyingOnward: v })} />
-                      {!data.onward.typeFactsSet ? (
-                        <Cols n={3}>
-                          <SelectField label="Onward: freehold or leasehold?" initial={onwardTenure || null} options={TENURE_OPTS}
-                            onSave={(v) => { setOnwardTenure(v ?? ""); maybeSetupOnward(v ?? "", onwardMethod); }} />
-                          <SelectField label="Onward: how they're funding it" initial={onwardMethod || null} options={POSITION_OPTS}
-                            onSave={(v) => { setOnwardMethod(v ?? ""); maybeSetupOnward(onwardTenure, v ?? ""); }} />
-                          <SelectField label="Onward ready to exchange?" initial={data.moveVendor.onwardReadyToExchange} options={FUNDS_IN_PLACE_OPTS} onSave={(v) => saveMove("vendor", { onwardReadyToExchange: v })} />
-                        </Cols>
-                      ) : (
-                        <>
-                          <p style={{ margin: 0, fontSize: 12, color: "var(--agent-text-muted)" }}>Onward tracker is set up. Manage its steps from the file.</p>
-                          <Cols n={2}>
-                            <SelectField label="Onward ready to exchange?" initial={data.moveVendor.onwardReadyToExchange} options={FUNDS_IN_PLACE_OPTS} onSave={(v) => saveMove("vendor", { onwardReadyToExchange: v })} />
-                          </Cols>
-                        </>
-                      )}
-                      <Cols n={2}>
-                        <TextField label="Onward mortgage offer expiry" initial={data.moveVendor.onwardMortgageOfferExpiry ?? ""} type="date" onSave={(v) => saveMove("vendor", { onwardMortgageOfferExpiry: v || null })} />
-                        <div style={{ display: "flex", alignItems: "flex-end" }}>
-                          <button type="button" onClick={() => void openAddSale("above")} disabled={preparingChain} style={addSaleBtnStyle}>
-                            <Plus size={13} weight="bold" /> Add the onward property to the chain
-                          </button>
-                        </div>
-                      </Cols>
-                    </QSection>
-
-                    <QSection n={3} title="Timing & logistics" desc="Completion, notice and moving details.">
-                      <Cols n={3}>
-                        <TextField label="Preferred completion date" initial={data.moveVendor.preferredCompletionDate ?? ""} type="date" onSave={(v) => saveMove("vendor", { preferredCompletionDate: v || null })} />
-                        <SelectField label="How flexible?" initial={data.moveVendor.flexibility} options={FLEX_OPTS} onSave={(v) => saveMove("vendor", { flexibility: v })} />
-                        <ToggleField label="No completion preference yet?" initial={data.moveVendor.noCompletionPreference} onSave={(v) => saveMove("vendor", { noCompletionPreference: v })} />
-                      </Cols>
-                      <Cols n={3}>
-                        <SelectField label="Vacant before completion?" initial={data.moveVendor.vacantBeforeCompletion} options={VACANT_OPTS} onSave={(v) => saveMove("vendor", { vacantBeforeCompletion: v })} />
-                        <SelectField label="Notice to give?" initial={data.moveVendor.noticePeriod} options={NOTICE_OPTS} onSave={(v) => saveMove("vendor", { noticePeriod: v, needsNotice: v ? true : null })} />
-                        <ToggleField label="Notice given?" initial={data.moveVendor.noticeGiven} onSave={(v) => saveMove("vendor", { noticeGiven: v })} />
-                      </Cols>
-                      <Cols n={3}>
-                        <TextField label="Notice ends" initial={data.moveVendor.noticeEndDate ?? ""} type="date" onSave={(v) => saveMove("vendor", { noticeEndDate: v || null })} />
-                        <SelectField label="Removals" initial={data.moveVendor.removalStatus} options={REMOVAL_OPTS} onSave={(v) => saveMove("vendor", { removalStatus: v })} />
-                        <TextField label="Removal company" initial={data.moveVendor.removalCompany ?? ""} onSave={(v) => saveMove("vendor", { removalCompany: v || null })} />
-                      </Cols>
-                      <AvailabilityField label="Dates they can't do" initial={data.moveVendor.unavailableDates} onSave={(v) => saveMove("vendor", { unavailableDates: v })} />
-                      <AreaField label="Anything else about the seller?" initial={data.moveVendor.progressorNote ?? ""} placeholder="Notes only your team sees…" onSave={(v) => saveMove("vendor", { progressorNote: v || null })} />
-                    </QSection>
-
-                    {data.chainLinkId && intel && (
-                      <QSection n={4} title="Chain" desc="Their position in the chain.">
-                        <SelectField label="Will they break the chain?" initial={intel.breakChainStance} options={STANCE_OPTS} onSave={(v) => saveIntel({ ...intel, breakChainStance: v })} />
-                        <Cols n={2}>
-                          <TextField label="Conditions around breaking" initial={intel.breakChainConditions ?? ""} onSave={(v) => saveIntel({ ...intel, breakChainConditions: v || null })} />
-                          <TextField label="Expected timescale / delays" initial={intel.expectedTimescale ?? ""} onSave={(v) => saveIntel({ ...intel, expectedTimescale: v || null })} />
-                        </Cols>
-                        <AreaField label="Chain notes" initial={intel.chainNotes ?? ""} onSave={(v) => saveIntel({ ...intel, chainNotes: v || null })} />
-                      </QSection>
-                    )}
-
-                    <QSection n={data.chainLinkId && intel ? 5 : 4} last title="Solicitor" desc="Their solicitor acting on this transaction.">
-                      <SolicitorSection transactionId={tx} vendor={data.solVendor} purchaser={data.solPurchaser} referredFirmId={data.referredFirmId} referralFee={data.referralFee} address={data.address} contacts={data.contactRoles} onlySide="vendor" hideHeader briefcaseIcon embedded />
-                    </QSection>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        {slidingTrack}
 
         {/* Footer */}
         <div style={{ flexShrink: 0, padding: "14px 20px", borderTop: "1px solid rgba(0,0,0,0.08)", background: "var(--agent-surface)" }}>
-          {err && <p role="alert" style={{ margin: "0 0 8px", fontSize: 12, color: "var(--agent-danger)" }}>{err}</p>}
-          {sideDone ? (() => {
-            // Who did it — avatar, bold name, role + date/time. Answers still
-            // save as you go while viewing.
-            const by = side === "vendor" ? data.introVendorBy : data.introPurchaserBy;
-            return (
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, flexWrap: "wrap" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
-                  {by ? (
-                    <UserAvatar user={{ name: by.name, image: by.image }} size={34} />
-                  ) : (
-                    <span style={{ display: "grid", placeItems: "center", width: 34, height: 34, borderRadius: 999, flexShrink: 0, background: "rgba(var(--agent-success-rgb), 0.14)" }}>
-                      <CheckCircle size={19} weight="fill" color="var(--agent-success)" />
-                    </span>
-                  )}
-                  <div style={{ lineHeight: 1.32, minWidth: 0 }}>
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 600, color: "var(--agent-success)" }}>
-                      <CheckCircle size={12} weight="fill" /> Introduction complete
-                    </span>
-                    {by && (
-                      <>
-                        <div style={{ fontSize: 14, fontWeight: 700, color: "var(--agent-text-primary)" }}>{by.name}</div>
-                        <div style={{ fontSize: 11.5, color: "var(--agent-text-secondary)" }}>
-                          {by.roleLabel} · {new Date(by.at).toLocaleString("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
-                <p style={{ margin: 0, fontSize: 11.5, color: "var(--agent-text-muted)" }}>Answers save as you go.</p>
-              </div>
-            );
-          })() : (
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <p style={{ margin: 0, fontSize: 11.5, color: "var(--agent-text-muted)", flex: 1 }}>
-                Answers save as you go.
-              </p>
-              <button type="button" onClick={() => void complete()} disabled={completing} className="agent-btn-color-primary"
-                style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "9px 16px", borderRadius: 9, fontSize: 13, fontWeight: 600, opacity: completing ? 0.6 : 1, cursor: completing ? "wait" : "pointer", transition: "transform 140ms ease, filter 180ms ease, box-shadow 180ms ease" }}>
-                <CheckCircle size={16} weight="fill" />
-                {completing ? "Saving…" : "Mark introduction complete"}
-              </button>
-            </div>
-          )}
+          {footerContent}
         </div>
       </div>
 
       {/* Add-sale reuses the exact chain flow; it portals over this drawer. */}
-      {addNode && (
-        <AddNodeDrawer
-          chainId={addNode.chainId}
-          transactionId={tx}
-          direction={addNode.direction}
-          onClose={() => setAddNode(null)}
-          onSaved={() => setAddNode(null)}
-        />
-      )}
+      {addNodeOverlay}
     </div>,
     document.body,
   );

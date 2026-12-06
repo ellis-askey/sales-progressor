@@ -20,6 +20,7 @@ import { useRouter } from "next/navigation";
 import { AgentPicker } from "@/components/agent-picker/AgentPicker";
 import { reassignAgentAction } from "@/app/actions/transactions";
 import type { AssignableAgent } from "@/lib/services/agency-team";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 type Props = {
   transactionId: string;
@@ -27,6 +28,9 @@ type Props = {
   currentAgentName: string | null;
   currentUserId: string;
   assignableAgents: AssignableAgent[];
+  /** Forward GlassDrawer variant (dev compare only). Default false keeps the
+   *  shipped bespoke centre card below unchanged. */
+  glass?: boolean;
 };
 
 export function ReassignOwnerControl({
@@ -35,6 +39,7 @@ export function ReassignOwnerControl({
   currentAgentName,
   currentUserId,
   assignableAgents,
+  glass = false,
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -83,24 +88,11 @@ export function ReassignOwnerControl({
     });
   }
 
-  const modal = open ? (
-    <div
-      className={`rao-backdrop${closing ? " rao-closing" : ""}`}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Reassign file owner"
-      onClick={close}
-    >
-      <div className="rao-card" onClick={(e) => e.stopPropagation()}>
-        <div>
-          <h3 style={{ fontSize: 15, fontWeight: 600, color: "var(--agent-text-primary)", margin: 0 }}>
-            Reassign file owner
-          </h3>
-          <p style={{ fontSize: 12, color: "var(--agent-text-secondary)", margin: "4px 0 0" }}>
-            Currently owned by {currentAgentName ?? "no one"}. Pick a new owner from your agency.
-          </p>
-        </div>
-
+  // Shared body + footer buttons, lifted so the legacy bespoke card and the
+  // forward GlassDrawer render identical nodes. glass=false keeps the output
+  // below byte-for-byte unchanged.
+  const reassignBody = (
+    <>
         <AgentPicker
           value={picked}
           onChange={setPicked}
@@ -110,8 +102,11 @@ export function ReassignOwnerControl({
         />
 
         {error && <p style={{ fontSize: 12, color: "var(--agent-danger)", margin: 0 }}>{error}</p>}
+    </>
+  );
 
-        <div className="rao-actions">
+  const reassignButtons = (
+    <>
           <button
             type="button"
             onClick={close}
@@ -130,6 +125,31 @@ export function ReassignOwnerControl({
           >
             {isPending ? "Reassigning…" : "Reassign"}
           </button>
+    </>
+  );
+
+  const modal = open ? (
+    <div
+      className={`rao-backdrop${closing ? " rao-closing" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Reassign file owner"
+      onClick={close}
+    >
+      <div className="rao-card" onClick={(e) => e.stopPropagation()}>
+        <div>
+          <h3 style={{ fontSize: 15, fontWeight: 600, color: "var(--agent-text-primary)", margin: 0 }}>
+            Reassign file owner
+          </h3>
+          <p style={{ fontSize: 12, color: "var(--agent-text-secondary)", margin: "4px 0 0" }}>
+            Currently owned by {currentAgentName ?? "no one"}. Pick a new owner from your agency.
+          </p>
+        </div>
+
+        {reassignBody}
+
+        <div className="rao-actions">
+          {reassignButtons}
         </div>
       </div>
 
@@ -166,7 +186,22 @@ export function ReassignOwnerControl({
         Reassign
       </button>
 
-      {typeof document !== "undefined" && modal && createPortal(modal, document.body)}
+      {glass ? (
+        <GlassDrawer
+          open={open}
+          mode="modal"
+          zLayer="escalated"
+          title="Reassign file owner"
+          subtitle={`Currently owned by ${currentAgentName ?? "no one"}. Pick a new owner from your agency.`}
+          onClose={close}
+          dismissOnBackdrop={!isPending}
+          footer={<div style={{ display: "flex", justifyContent: "flex-end", gap: 8, width: "100%" }}>{reassignButtons}</div>}
+        >
+          {reassignBody}
+        </GlassDrawer>
+      ) : (
+        typeof document !== "undefined" && modal && createPortal(modal, document.body)
+      )}
     </>
   );
 }

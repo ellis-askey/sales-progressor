@@ -18,6 +18,7 @@ import { useState } from "react";
 import type { Tenure, PurchaseType } from "@prisma/client";
 import { GlassCard } from "@/components/glass/GlassCard";
 import { Modal } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { confirmSaleDetailsAction, saveIsShareOfFreeholdAction } from "@/app/actions/transactions";
 
@@ -67,7 +68,7 @@ function FlagRow({
 }
 
 export function PropertyFlagsCard({
-  transactionId, tenure, purchaseType, isShareOfFreehold, hasManagementPack, isSharedOwnership, canEdit = false,
+  transactionId, tenure, purchaseType, isShareOfFreehold, hasManagementPack, isSharedOwnership, canEdit = false, glass = false,
 }: {
   transactionId: string;
   tenure: Tenure | null;
@@ -76,6 +77,9 @@ export function PropertyFlagsCard({
   hasManagementPack: boolean;
   isSharedOwnership: boolean;
   canEdit?: boolean;
+  // Forward GlassDrawer variant for the confirm modal (critique #271): dev
+  // compare-only. Production callers omit it; the legacy Modal path is unchanged.
+  glass?: boolean;
 }) {
   const { toast } = useAgentToast();
   const [so, setSo] = useState(isSharedOwnership);
@@ -136,6 +140,32 @@ export function PropertyFlagsCard({
   // Nothing meaningful to show until the tenure is known.
   if (!tenure) return null;
 
+  // Confirm-modal title/body/footer hoisted so the legacy Modal and the forward
+  // GlassDrawer render identical nodes (compare-first build, critique #271).
+  const confirmTitle = confirm?.kind === "so" ? "Turn off shared ownership?" : "Remove the management pack?";
+  const confirmBody = (
+    <p style={{ margin: 0, fontSize: 13.5, color: "var(--agent-text-secondary)", lineHeight: 1.55 }}>
+      This freehold will stop tracking the management-pack steps (request, received, and the buyer&rsquo;s side).
+      Any progress on those steps is reversed. You can switch it back on at any time.
+    </p>
+  );
+  const confirmFooter = (
+    <>
+      <button type="button" onClick={() => setConfirm(null)} className="agent-btn agent-btn-neutral agent-btn-md" disabled={saving}>Cancel</button>
+      <button
+        type="button"
+        className="agent-btn agent-btn-color-primary agent-btn-md"
+        disabled={saving}
+        onClick={() => {
+          if (confirm?.kind === "so") void applySaleFlag({ newIsSharedOwnership: false }, () => setSo(false));
+          else void applySaleFlag({ newHasManagementPack: false }, () => setPack(false));
+        }}
+      >
+        {saving ? "Saving…" : confirm?.kind === "so" ? "Turn off" : "Remove"}
+      </button>
+    </>
+  );
+
   return (
     <>
       <GlassCard glassId="sidebar-property" label="Sidebar · Property" defaultVariant="v06" style={{ padding: "14px 16px", borderRadius: 10 }} data-bloom>
@@ -172,33 +202,28 @@ export function PropertyFlagsCard({
         )}
       </GlassCard>
 
-      <Modal open={confirm !== null} onClose={() => setConfirm(null)} ariaLabel="Confirm change" size="sm" zLayer="deep">
-        <Modal.Header>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "var(--agent-text-primary)" }}>
-            {confirm?.kind === "so" ? "Turn off shared ownership?" : "Remove the management pack?"}
-          </h2>
-        </Modal.Header>
-        <Modal.Body>
-          <p style={{ margin: 0, fontSize: 13.5, color: "var(--agent-text-secondary)", lineHeight: 1.55 }}>
-            This freehold will stop tracking the management-pack steps (request, received, and the buyer&rsquo;s side).
-            Any progress on those steps is reversed. You can switch it back on at any time.
-          </p>
-        </Modal.Body>
-        <Modal.Footer style={{ gap: 10 }}>
-          <button type="button" onClick={() => setConfirm(null)} className="agent-btn agent-btn-neutral agent-btn-md" disabled={saving}>Cancel</button>
-          <button
-            type="button"
-            className="agent-btn agent-btn-color-primary agent-btn-md"
-            disabled={saving}
-            onClick={() => {
-              if (confirm?.kind === "so") void applySaleFlag({ newIsSharedOwnership: false }, () => setSo(false));
-              else void applySaleFlag({ newHasManagementPack: false }, () => setPack(false));
-            }}
-          >
-            {saving ? "Saving…" : confirm?.kind === "so" ? "Turn off" : "Remove"}
-          </button>
-        </Modal.Footer>
-      </Modal>
+      {glass ? (
+        <GlassDrawer
+          open={confirm !== null}
+          mode="modal"
+          zLayer="deep"
+          title={confirmTitle}
+          onClose={() => setConfirm(null)}
+          footer={<div style={{ display: "flex", gap: 10, justifyContent: "flex-end", width: "100%" }}>{confirmFooter}</div>}
+        >
+          {confirmBody}
+        </GlassDrawer>
+      ) : (
+        <Modal open={confirm !== null} onClose={() => setConfirm(null)} ariaLabel="Confirm change" size="sm" zLayer="deep">
+          <Modal.Header>
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "var(--agent-text-primary)" }}>
+              {confirmTitle}
+            </h2>
+          </Modal.Header>
+          <Modal.Body>{confirmBody}</Modal.Body>
+          <Modal.Footer style={{ gap: 10 }}>{confirmFooter}</Modal.Footer>
+        </Modal>
+      )}
     </>
   );
 }

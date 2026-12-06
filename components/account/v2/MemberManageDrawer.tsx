@@ -36,10 +36,14 @@ export function MemberManageDrawer({
   member,
   onClose,
   onSaved,
+  glass = false,
 }: {
   member: ManageableMember;
   onClose: () => void;
   onSaved: () => void;
+  /** Forward GlassDrawer variant (dev compare only); threaded to the shared
+   *  AccountDrawer shell. Default false keeps the shipped shell. */
+  glass?: boolean;
 }) {
   const { toast } = useAgentToast();
   const [name, setName] = useState(member.name);
@@ -118,7 +122,7 @@ export function MemberManageDrawer({
   const canSave = !saving && dirty && name.trim().length >= 2;
 
   return (
-    <AccountDrawer open onClose={onClose} title="Manage member">
+    <AccountDrawer open onClose={onClose} title="Manage member" glass={glass}>
       <div style={{ display: "flex", flexDirection: "column", gap: 20, minHeight: "100%" }}>
         {/* Identity — avatar (hover camera → click to upload, same as settings)
             + name / role / email, with change / remove beneath the avatar. */}

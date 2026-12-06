@@ -11,6 +11,7 @@
 import { useState } from "react";
 import { X } from "@/components/icons/ph";
 import { SolicitorPicker, type SolicitorSelection } from "@/components/solicitors/SolicitorPicker";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { saveSolicitorsAction } from "@/app/actions/transactions";
 import type { EnquiryParty } from "@/lib/services/enquiries";
 
@@ -19,11 +20,15 @@ export function AddSolicitorModal({
   side,
   onAdded,
   onClose,
+  glass = false,
 }: {
   transactionId: string;
   side: "vendor" | "purchaser";
   onAdded: (party: EnquiryParty) => void;
   onClose: () => void;
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; the drawers-compare workspace passes it true.
+  glass?: boolean;
 }) {
   const [draft, setDraft] = useState<SolicitorSelection | null>(null);
   const [saving, setSaving] = useState(false);
@@ -60,6 +65,53 @@ export function AddSolicitorModal({
     }
   }
 
+  // Shared body + footer, lifted so the legacy popup shell and the forward
+  // GlassDrawer render identical nodes (critique #271). Default path unchanged.
+  const addBody = (
+    <>
+      <SolicitorPicker
+        label=""
+        value={draft}
+        onChange={setDraft}
+        // A brand-new firm+handler created via the picker's own modal → commit
+        // straight away once it carries a handler; otherwise let them finish here.
+        onFirmCreated={(sel) => { if (sel.contactId) commit(sel); }}
+      />
+
+      {error && <p className="enq-addsol-err">{error}</p>}
+    </>
+  );
+
+  const addFooter = (
+    <>
+      <button type="button" className="enq-btn enq-btn-flip" disabled={saving} onClick={requestClose}>Cancel</button>
+      <button
+        type="button"
+        className="enq-btn enq-btn-primary2"
+        disabled={saving || !draft?.firmId || !draft?.contactId}
+        onClick={() => draft && commit(draft)}
+      >
+        {saving ? "Saving…" : "Add solicitor"}
+      </button>
+    </>
+  );
+
+  if (glass) {
+    return (
+      <GlassDrawer
+        open={!closing}
+        mode="modal"
+        title={`Add the ${sideLabel} solicitor`}
+        subtitle="Saved to the file too"
+        onClose={requestClose}
+        dismissOnBackdrop={!saving}
+        footer={<div className="enq-calllog-actions" style={{ width: "100%" }}>{addFooter}</div>}
+      >
+        {addBody}
+      </GlassDrawer>
+    );
+  }
+
   return (
     <div className={`enq-addsol-overlay${closing ? " is-closing" : ""}`} role="presentation" onClick={requestClose}>
       <div
@@ -77,27 +129,10 @@ export function AddSolicitorModal({
           <button type="button" className="enq-sheet-x" aria-label="Close" onClick={requestClose}><X size={16} /></button>
         </div>
 
-        <SolicitorPicker
-          label=""
-          value={draft}
-          onChange={setDraft}
-          // A brand-new firm+handler created via the picker's own modal → commit
-          // straight away once it carries a handler; otherwise let them finish here.
-          onFirmCreated={(sel) => { if (sel.contactId) commit(sel); }}
-        />
-
-        {error && <p className="enq-addsol-err">{error}</p>}
+        {addBody}
 
         <div className="enq-calllog-actions">
-          <button type="button" className="enq-btn enq-btn-flip" disabled={saving} onClick={requestClose}>Cancel</button>
-          <button
-            type="button"
-            className="enq-btn enq-btn-primary2"
-            disabled={saving || !draft?.firmId || !draft?.contactId}
-            onClick={() => draft && commit(draft)}
-          >
-            {saving ? "Saving…" : "Add solicitor"}
-          </button>
+          {addFooter}
         </div>
       </div>
     </div>

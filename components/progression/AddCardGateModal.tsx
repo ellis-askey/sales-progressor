@@ -13,6 +13,7 @@ import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { createPortal } from "react-dom";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { X } from "@/components/icons/ph";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { BusinessCardCapture } from "./BusinessCardCapture";
 
 // Plain, client-safe shape mirrored from BusinessFirstChargePreview
@@ -44,6 +45,7 @@ export function AddCardGateModal({
   preview = null,
   notice = null,
   returnPath = "/agent/settings/billing",
+  glass = false,
 }: {
   publishableKey: string;
   onClose: () => void;
@@ -56,6 +58,9 @@ export function AddCardGateModal({
   // Where a 3-D Secure card save redirects back to. The new-sale page passes its
   // own path so a verification card returns to the sale, not the billing page.
   returnPath?: string;
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; only the drawers-compare workspace passes it true.
+  glass?: boolean;
 }) {
   const { theme, isNight } = usePortalTheme();
   const [closing, setClosing] = useState(false);
@@ -156,6 +161,86 @@ export function AddCardGateModal({
   const amt: React.CSSProperties = { fontWeight: 700, color: "var(--agent-text-primary)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
   const per: React.CSSProperties = { fontWeight: 600, color: "var(--agent-text-muted)", fontSize: 11.5, fontStyle: "normal" };
 
+  // Heading values + the plan/card/trust block, shared so the legacy card and the
+  // forward GlassDrawer render identical copy and the same Stripe form.
+  const gateMainTitle = "Add a card to start adding sales";
+  const gateMainIntro = "Add a payment card to activate your plan. You can add or remove sales and team members at any time.";
+
+  const gateContentMain = (
+    <>
+      {/* Plan */}
+      <div style={{ margin: "18px 0 0", border: "1px solid var(--agent-border-default)", borderRadius: 13, overflow: "hidden", background: "rgba(var(--agent-coral-rgb),0.02)" }}>
+        <div style={{ ...rowBase, borderTop: "none", background: "rgba(var(--agent-coral-rgb),0.07)" }}>
+          <span style={{ color: "var(--agent-text-primary)", fontWeight: 600 }}>Your plan</span>
+          <span style={{ ...amt, color: "var(--agent-coral-deep)" }}>{gbp(basePence)} <i style={{ ...per, color: "var(--agent-coral)" }}>/ month</i></span>
+        </div>
+        <div style={rowBase}>
+          <span>Each sale added</span>
+          <span style={amt}>{gbp(perSalePence)}</span>
+        </div>
+        <div style={rowBase}>
+          <span>Each extra team member</span>
+          <span style={amt}>{gbp(perMemberPence)} <i style={per}>/ month</i></span>
+        </div>
+      </div>
+
+      {/* Due today (pro-rata) */}
+      {preview && (
+        <div style={{ marginTop: 12, border: "1px solid rgba(var(--agent-coral-rgb),0.22)", borderRadius: 12, padding: "13px 15px", background: "rgba(var(--agent-coral-rgb),0.08)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+            <span style={{ fontSize: 14, fontWeight: 700, color: "var(--agent-text-primary)", letterSpacing: "-0.01em" }}>Due today</span>
+            <span style={{ fontSize: 19, fontWeight: 800, color: "var(--agent-coral-deep)", fontVariantNumeric: "tabular-nums", letterSpacing: "-0.01em", lineHeight: 1 }}>{gbp(preview.dueTodayPence)}</span>
+          </div>
+          <p style={{ margin: "7px 0 0", fontSize: 12, lineHeight: 1.6, color: "var(--agent-text-muted)" }}>
+            Pro-rated for the remaining <b style={{ color: "var(--agent-text-secondary)", fontWeight: 700 }}>{preview.daysLeft} days</b> of {preview.monthLabel}.<br />
+            Your next payment is {gbp(basePence)} on <b style={{ color: "var(--agent-text-secondary)", fontWeight: 700 }}>{preview.nextPaymentLabel}</b>, then monthly thereafter.
+          </p>
+        </div>
+      )}
+
+      {/* Card form */}
+      <div style={{ marginTop: 18 }}>
+        <span style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: "var(--agent-text-secondary)", marginBottom: 9, letterSpacing: "0.01em" }}>Card details</span>
+        {/* On a successful inline save, tell the parent (so it can resume the
+            sale) then close the modal, rather than sitting on a banner. 3-D
+            Secure redirects out and is finished on the billing page on return. */}
+        <BusinessCardCapture publishableKey={publishableKey} returnPath={returnPath} onComplete={() => { onSaved?.(); requestClose(); }} />
+      </div>
+
+      {/* Trust */}
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 7, marginTop: 14, fontSize: 11, lineHeight: 1.5, color: "var(--agent-text-muted)" }}>
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="var(--agent-success, #1F8A4A)" strokeWidth="1.8" style={{ flexShrink: 0, marginTop: 1 }}>
+          <rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" />
+        </svg>
+        <span>Securely processed by Stripe. We never see or store your card details.</span>
+      </div>
+    </>
+  );
+
+  // Forward GlassDrawer surface (critique #271): the coral-top-line card becomes
+  // the frosted GlassDrawer (kicker "Activate your plan" / "Billing" dropped; the
+  // heading becomes the title and the intro the subtitle). The plan rows, Stripe
+  // card form and trust line are the body, unchanged.
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="modal"
+        width={452}
+        zLayer="default"
+        title={notice ? notice.title : gateMainTitle}
+        subtitle={notice ? notice.body : gateMainIntro}
+        onClose={onClose}
+      >
+        {notice
+          ? (notice.actionHref ? (
+              <a href={notice.actionHref} className="agent-btn agent-btn-primary agent-btn-lg" style={{ display: "inline-flex", textDecoration: "none" }}>{notice.actionLabel ?? "Continue"}</a>
+            ) : null)
+          : gateContentMain}
+      </GlassDrawer>
+    );
+  }
+
   return createPortal(
     <div
       className={`acg-overlay nv2-night${closing ? " acg-closing" : ""}`}
@@ -192,58 +277,13 @@ export function AddCardGateModal({
             Activate your plan
           </span>
           <h3 style={{ margin: 0, paddingRight: 28, fontSize: 20, lineHeight: 1.2, fontWeight: 800, letterSpacing: "-0.02em", color: "var(--agent-text-primary)" }}>
-            Add a card to start adding sales
+            {gateMainTitle}
           </h3>
           <p style={{ margin: "9px 0 0", fontSize: 13, lineHeight: 1.55, color: "var(--agent-text-secondary)", maxWidth: "40ch" }}>
-            Add a payment card to activate your plan. You can add or remove sales and team members at any time.
+            {gateMainIntro}
           </p>
 
-          {/* Plan */}
-          <div style={{ margin: "18px 0 0", border: "1px solid var(--agent-border-default)", borderRadius: 13, overflow: "hidden", background: "rgba(var(--agent-coral-rgb),0.02)" }}>
-            <div style={{ ...rowBase, borderTop: "none", background: "rgba(var(--agent-coral-rgb),0.07)" }}>
-              <span style={{ color: "var(--agent-text-primary)", fontWeight: 600 }}>Your plan</span>
-              <span style={{ ...amt, color: "var(--agent-coral-deep)" }}>{gbp(basePence)} <i style={{ ...per, color: "var(--agent-coral)" }}>/ month</i></span>
-            </div>
-            <div style={rowBase}>
-              <span>Each sale added</span>
-              <span style={amt}>{gbp(perSalePence)}</span>
-            </div>
-            <div style={rowBase}>
-              <span>Each extra team member</span>
-              <span style={amt}>{gbp(perMemberPence)} <i style={per}>/ month</i></span>
-            </div>
-          </div>
-
-          {/* Due today (pro-rata) */}
-          {preview && (
-            <div style={{ marginTop: 12, border: "1px solid rgba(var(--agent-coral-rgb),0.22)", borderRadius: 12, padding: "13px 15px", background: "rgba(var(--agent-coral-rgb),0.08)" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                <span style={{ fontSize: 14, fontWeight: 700, color: "var(--agent-text-primary)", letterSpacing: "-0.01em" }}>Due today</span>
-                <span style={{ fontSize: 19, fontWeight: 800, color: "var(--agent-coral-deep)", fontVariantNumeric: "tabular-nums", letterSpacing: "-0.01em", lineHeight: 1 }}>{gbp(preview.dueTodayPence)}</span>
-              </div>
-              <p style={{ margin: "7px 0 0", fontSize: 12, lineHeight: 1.6, color: "var(--agent-text-muted)" }}>
-                Pro-rated for the remaining <b style={{ color: "var(--agent-text-secondary)", fontWeight: 700 }}>{preview.daysLeft} days</b> of {preview.monthLabel}.<br />
-                Your next payment is {gbp(basePence)} on <b style={{ color: "var(--agent-text-secondary)", fontWeight: 700 }}>{preview.nextPaymentLabel}</b>, then monthly thereafter.
-              </p>
-            </div>
-          )}
-
-          {/* Card form */}
-          <div style={{ marginTop: 18 }}>
-            <span style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: "var(--agent-text-secondary)", marginBottom: 9, letterSpacing: "0.01em" }}>Card details</span>
-            {/* On a successful inline save, tell the parent (so it can resume the
-                sale) then close the modal, rather than sitting on a banner. 3-D
-                Secure redirects out and is finished on the billing page on return. */}
-            <BusinessCardCapture publishableKey={publishableKey} returnPath={returnPath} onComplete={() => { onSaved?.(); requestClose(); }} />
-          </div>
-
-          {/* Trust */}
-          <div style={{ display: "flex", alignItems: "flex-start", gap: 7, marginTop: 14, fontSize: 11, lineHeight: 1.5, color: "var(--agent-text-muted)" }}>
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="var(--agent-success, #1F8A4A)" strokeWidth="1.8" style={{ flexShrink: 0, marginTop: 1 }}>
-              <rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" />
-            </svg>
-            <span>Securely processed by Stripe. We never see or store your card details.</span>
-          </div>
+          {gateContentMain}
           </>
           )}
         </div>

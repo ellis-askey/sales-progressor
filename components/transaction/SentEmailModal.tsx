@@ -11,6 +11,7 @@ import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { X } from "@/components/icons/ph";
 import { getSentChaseEmailAction, type SentChaseEmail } from "@/app/actions/sent-chase-email";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function fmtDateTime(iso: string | null): string {
@@ -28,7 +29,7 @@ function reachedIndex(d: SentChaseEmail["delivery"]): number {
 
 export type OpenEmail = { id: string; label: string };
 
-export function SentEmailModal({ email, onClose }: { email: OpenEmail | null; onClose: () => void }) {
+export function SentEmailModal({ email, onClose, glass = false }: { email: OpenEmail | null; onClose: () => void; glass?: boolean }) {
   const [data, setData] = useState<SentChaseEmail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,78 +59,66 @@ export function SentEmailModal({ email, onClose }: { email: OpenEmail | null; on
     ? `To ${data.recipientName}${email.label ? ` · ${email.label}` : ""}`
     : (loading ? "Sent email" : `Sent email${email.label ? ` · ${email.label}` : ""}`);
 
-  // Portal to <body> so the overlay escapes the tab-panel stacking context it is
-  // rendered inside — without this, its z-index is trapped below the file's
-  // sticky tab bar and the tab labels bleed through on top. Every other overlay
-  // in the app portals the same way; this one was the outlier (bug: tab text in
-  // front of the dimmed modal).
-  return createPortal(
-    <div className="sev-ov" onClick={onClose} role="dialog" aria-modal="true" aria-label="Sent email">
-      <div className="sev-bg" />
-      <div className="sev-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="sev-grab" aria-hidden />
-        <div className="sev-head">
-          <div className="sev-head-main">
-            <div className="sev-eyebrow">{eyebrow}</div>
-            <h2 className="sev-subject">{data?.subject || (loading ? "Loading…" : "Sent email")}</h2>
-          </div>
-          <button type="button" className="sev-ic" onClick={onClose} aria-label="Close"><X size={16} weight="bold" /></button>
-        </div>
+  // Subject + the three body regions, hoisted so the legacy centre sheet and the
+  // forward GlassDrawer render the identical nodes (glass=false output unchanged).
+  const subject = data?.subject || (loading ? "Loading…" : "Sent email");
 
-        {data && (
-          <div className="sev-meta">
-            {/* Top row: sent date left, delivery stepper right-aligned */}
-            <div className="sev-meta-row sev-meta-top">
-              <span className="sev-sent"><span className="sev-mk">Sent:</span> {fmtDateTime(data.sentAt)}</span>
-              <div className="sev-steps" aria-label={`Delivery: ${STEPS[reached]}`}>
-                {STEPS.map((s, i) => (
-                  <span key={s} className="sev-stepwrap">
-                    {i > 0 && <span className={`sev-sep${i <= reached ? " on" : ""}`} aria-hidden />}
-                    <span className={`sev-step${i <= reached ? " on" : ""}${i === reached ? " now" : ""}`}>
-                      <span className="sev-step-dot" aria-hidden />
-                      <span className="sev-step-label">{s}</span>
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </div>
-            {/* Bottom row: addresses get the full width so they're legible */}
-            {(data.fromEmail || data.recipientEmail) && (
-              <div className="sev-meta-row sev-meta-addr">
-                {data.fromEmail && <span className="sev-to" title={data.fromEmail}><span className="sev-mk">From:</span> {data.fromEmail}</span>}
-                {data.recipientEmail && <span className="sev-to" title={data.recipientEmail}><span className="sev-mk">To:</span> {data.recipientEmail}</span>}
-              </div>
-            )}
-          </div>
-        )}
-
-        {data?.reconstructed && (
-          <div className="sev-recon">Reconstructed from the text we sent. Exact formatting is kept for more recent sends.</div>
-        )}
-
-        <div className="sev-body">
-          {loading && (
-            <div className="sev-skel">
-              <div className="sev-skel-card">
-                <span className="sev-skel-line w40" />
-                <span className="sev-skel-line w90" />
-                <span className="sev-skel-line w80" />
-                <span className="sev-skel-line w60" />
-                <span className="sev-skel-btn" />
-              </div>
-            </div>
-          )}
-          {!loading && error && <div className="sev-note" style={{ color: "var(--agent-danger)" }}>{error}</div>}
-          {!loading && data && data.html && <iframe title="Sent email" srcDoc={data.html} sandbox="" className="sev-frame" />}
-          {!loading && data && !data.html && (
-            // Reconstruction failed and nothing was stored — show the plain text we have.
-            <div className="sev-textwrap">
-              <pre className="sev-text">{data.text || "(no content stored)"}</pre>
-            </div>
-          )}
+  const sevMeta = data && (
+    <div className="sev-meta">
+      {/* Top row: sent date left, delivery stepper right-aligned */}
+      <div className="sev-meta-row sev-meta-top">
+        <span className="sev-sent"><span className="sev-mk">Sent:</span> {fmtDateTime(data.sentAt)}</span>
+        <div className="sev-steps" aria-label={`Delivery: ${STEPS[reached]}`}>
+          {STEPS.map((s, i) => (
+            <span key={s} className="sev-stepwrap">
+              {i > 0 && <span className={`sev-sep${i <= reached ? " on" : ""}`} aria-hidden />}
+              <span className={`sev-step${i <= reached ? " on" : ""}${i === reached ? " now" : ""}`}>
+                <span className="sev-step-dot" aria-hidden />
+                <span className="sev-step-label">{s}</span>
+              </span>
+            </span>
+          ))}
         </div>
       </div>
+      {/* Bottom row: addresses get the full width so they're legible */}
+      {(data.fromEmail || data.recipientEmail) && (
+        <div className="sev-meta-row sev-meta-addr">
+          {data.fromEmail && <span className="sev-to" title={data.fromEmail}><span className="sev-mk">From:</span> {data.fromEmail}</span>}
+          {data.recipientEmail && <span className="sev-to" title={data.recipientEmail}><span className="sev-mk">To:</span> {data.recipientEmail}</span>}
+        </div>
+      )}
+    </div>
+  );
 
+  const sevRecon = data?.reconstructed && (
+    <div className="sev-recon">Reconstructed from the text we sent. Exact formatting is kept for more recent sends.</div>
+  );
+
+  const sevBody = (
+    <div className="sev-body">
+      {loading && (
+        <div className="sev-skel">
+          <div className="sev-skel-card">
+            <span className="sev-skel-line w40" />
+            <span className="sev-skel-line w90" />
+            <span className="sev-skel-line w80" />
+            <span className="sev-skel-line w60" />
+            <span className="sev-skel-btn" />
+          </div>
+        </div>
+      )}
+      {!loading && error && <div className="sev-note" style={{ color: "var(--agent-danger)" }}>{error}</div>}
+      {!loading && data && data.html && <iframe title="Sent email" srcDoc={data.html} sandbox="" className="sev-frame" />}
+      {!loading && data && !data.html && (
+        // Reconstruction failed and nothing was stored — show the plain text we have.
+        <div className="sev-textwrap">
+          <pre className="sev-text">{data.text || "(no content stored)"}</pre>
+        </div>
+      )}
+    </div>
+  );
+
+  const styleEl = (
       <style>{`
         .sev-ov { position: fixed; inset: 0; z-index: 1500; font-family: var(--font-geist-sans, -apple-system, system-ui, sans-serif); }
         .sev-bg { position: absolute; inset: 0; background: rgba(0,0,0,0.35); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: sev-bgf .26s ease both; }
@@ -195,6 +184,48 @@ export function SentEmailModal({ email, onClose }: { email: OpenEmail | null; on
         @keyframes sev-sh { 0% { background-position: 100% 50% } 100% { background-position: 0 50% } }
         @media (prefers-reduced-motion: reduce) { .sev-bg, .sev-sheet, .sev-skel-line, .sev-skel-btn { animation: none !important; } }
       `}</style>
+  );
+
+  // Forward GlassDrawer variant (dev compare workspace only). The coral-topped
+  // centre sheet becomes the frosted GlassDrawer; subject -> title, the "To ..."
+  // eyebrow -> subtitle; the meta strip, reconstructed note and body are
+  // preserved. Legacy drops to a bottom sheet at <=1024px; the GlassDrawer modal
+  // drops to a sheet at <=640px.
+  if (glass) {
+    return (
+      <GlassDrawer open mode="modal" width={720} zLayer="escalated" title={subject} subtitle={eyebrow} onClose={onClose} flush>
+        <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+          {sevMeta}
+          {sevRecon}
+          {sevBody}
+        </div>
+        {styleEl}
+      </GlassDrawer>
+    );
+  }
+
+  // Portal to <body> so the overlay escapes the tab-panel stacking context it is
+  // rendered inside — without this, its z-index is trapped below the file's
+  // sticky tab bar and the tab labels bleed through on top. Every other overlay
+  // in the app portals the same way; this one was the outlier (bug: tab text in
+  // front of the dimmed modal).
+  return createPortal(
+    <div className="sev-ov" onClick={onClose} role="dialog" aria-modal="true" aria-label="Sent email">
+      <div className="sev-bg" />
+      <div className="sev-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="sev-grab" aria-hidden />
+        <div className="sev-head">
+          <div className="sev-head-main">
+            <div className="sev-eyebrow">{eyebrow}</div>
+            <h2 className="sev-subject">{subject}</h2>
+          </div>
+          <button type="button" className="sev-ic" onClick={onClose} aria-label="Close"><X size={16} weight="bold" /></button>
+        </div>
+        {sevMeta}
+        {sevRecon}
+        {sevBody}
+      </div>
+      {styleEl}
     </div>,
     document.body,
   );

@@ -31,6 +31,7 @@ import { FormSectionHeader } from "@/components/ui/FormSectionHeader";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { SolicitorPicker, type SolicitorSelection } from "@/components/solicitors/SolicitorPicker";
 import { BrokerPicker, type BrokerSelection } from "@/components/brokers/BrokerPicker";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { relistTransactionAction, getPriorEarnedReferralAction, attachRelistMosAction, applyRelistFileUpdatesAction } from "@/app/actions/transactions";
 import { autoFillSolicitor } from "@/lib/utils/solicitor-autofill";
 import type { PurchaseType } from "@prisma/client";
@@ -171,6 +172,9 @@ type Props = {
   // applyRelistFileUpdatesAction after the relist commits.
   catchUpdates?: RelistCatchUpdates;
   onClose: () => void;
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; the drawers-compare workspace passes it true.
+  glass?: boolean;
 };
 
 // £-formatted, no decimals — matches formatPrice across the agent app.
@@ -218,7 +222,7 @@ export function RelistFileModal({
   open, transactionId, previousPurchasePrice, inChain,
   initialBuyerName, initialBuyerEmail, initialBuyerPhone, initialPricePence,
   initialPurchaseType, initialSolicitor, initialBroker,
-  onRelisted, catchUpdates, onClose,
+  onRelisted, catchUpdates, onClose, glass = false,
 }: Props) {
   const { theme, isNight } = usePortalTheme();
   const [stage, setStage] = useState<Stage>("form");
@@ -590,6 +594,562 @@ export function RelistFileModal({
     });
   }
 
+  // Title / body / footer lifted so the legacy modal shell and the forward
+  // GlassDrawer render the identical nodes (critique #271).
+  const headerTitle = stage === "form" ? "Add a new buyer" : "Confirm the new buyer";
+
+  const sharedBody = stage === "form" ? (
+    <div
+      ref={bodyFade.ref} onScroll={bodyFade.onScroll}
+      className="px-5 py-5 space-y-4 overflow-y-auto"
+      style={{ flex: 1, minHeight: 0, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}
+      onDragOver={(e) => { if (!isPending) { e.preventDefault(); setMemoDragOver(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setMemoDragOver(false); }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setMemoDragOver(false);
+        if (isPending) return;
+        const f = e.dataTransfer.files?.[0];
+        if (f) handleMemoFile(f);
+      }}
+    >
+      {/* Optional memo re-upload (critique #4) — reads the BUYER side of
+        * the new memo and fills the fields below. Seller + tenure are
+        * deliberately not shown: the seller carries over and tenure is a
+        * fixed property fact. Drop / paste / click all read the memo,
+        * matching the new-sale hero. */}
+      <input
+        ref={memoInputRef}
+        type="file"
+        accept="application/pdf,image/jpeg,image/png,image/webp,image/gif"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleMemoFile(f);
+          e.target.value = "";
+        }}
+      />
+      {memoState === "idle" && (
+        <button
+          type="button"
+          onClick={() => memoInputRef.current?.click()}
+          disabled={isPending}
+          className="w-full text-left agent-hover-row"
+          style={{
+            display: "flex", gap: 10, alignItems: "center",
+            padding: "12px 14px", borderRadius: 12,
+            background: memoDragOver ? "rgba(var(--agent-coral-rgb), 0.06)" : "var(--agent-surface-glass)",
+            border: memoDragOver
+              ? "1px solid var(--agent-coral-deep)"
+              : "1px solid var(--agent-border-default)",
+            cursor: isPending ? "default" : "pointer",
+            transition: "background 160ms, border-color 160ms",
+          }}
+        >
+          <UploadSimple size={18} weight="regular" style={{ flexShrink: 0, color: "var(--agent-coral-deep)" }} />
+          <span style={{ minWidth: 0 }}>
+            <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)" }}>
+              {memoDragOver ? "Drop the memo here" : "Upload the new memo"}
+            </span>
+            <span style={{ display: "block", fontSize: 12, lineHeight: 1.4, color: "var(--agent-text-secondary)" }}>
+              Optional. Drop it here, paste it, or click to browse. We&rsquo;ll read the buyer&rsquo;s details.
+            </span>
+          </span>
+        </button>
+      )}
+      {memoState === "reading" && (
+        <div
+          style={{
+            display: "flex", gap: 12, alignItems: "center",
+            padding: "12px 14px", borderRadius: 12,
+            background: "var(--agent-surface-glass)",
+            border: "0.5px solid var(--agent-border-default)",
+          }}
+        >
+          <span
+            style={{
+              width: 16, height: 16, borderRadius: "50%", flexShrink: 0,
+              border: "2px solid rgba(var(--agent-coral-rgb), 0.3)",
+              borderTopColor: "var(--agent-coral-deep)",
+              animation: "agent-spin 700ms linear infinite",
+            }}
+          />
+          <span style={{ minWidth: 0 }}>
+            <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)" }}>
+              Reading the memo&hellip;
+            </span>
+            <span style={{ display: "block", fontSize: 12, lineHeight: 1.4, color: "var(--agent-text-secondary)" }}>
+              Pulling out the buyer, the agreed price, and their solicitor.
+            </span>
+          </span>
+        </div>
+      )}
+      {memoState === "done" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
+          {memoFilled.length > 0 ? (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <CheckCircle size={16} weight="fill" color="var(--agent-success)" style={{ flexShrink: 0 }} />
+              <Pill tone="success" glass>Filled from Memorandum of Sale</Pill>
+            </span>
+          ) : (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <WarningCircle size={16} weight="fill" color="var(--agent-warning)" style={{ flexShrink: 0 }} />
+              <Pill tone="warning" glass>No buyer details found</Pill>
+            </span>
+          )}
+          <MemoRelinkButton onClick={() => memoInputRef.current?.click()} disabled={isPending} label="Upload a different memo" />
+        </div>
+      )}
+      {memoState === "error" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+            <WarningCircle size={16} weight="fill" color="var(--agent-warning)" style={{ flexShrink: 0, marginTop: 1 }} />
+            <span style={{ fontSize: 13, lineHeight: 1.5, color: "var(--agent-text-secondary)" }}>
+              {memoError ?? "Couldn't read that memo."} Fill the details in below.
+            </span>
+          </span>
+          <MemoRelinkButton onClick={() => memoInputRef.current?.click()} disabled={isPending} label="Try another file" />
+        </div>
+      )}
+      {/* Reassurance: the outgoing buyer's earned broker referral is kept. */}
+      {priorReferral && (
+        <div
+          style={{
+            display: "flex", gap: 12, alignItems: "flex-start",
+            padding: "12px 14px", borderRadius: 12,
+            background: "var(--agent-surface-glass)",
+            border: "0.5px solid var(--agent-border-default)",
+          }}
+        >
+          <span
+            style={{
+              width: 34, height: 34, borderRadius: "50%", flexShrink: 0,
+              background: "rgba(var(--agent-coral-rgb), 0.12)", color: "var(--agent-coral-deep)",
+              display: "inline-flex", alignItems: "center", justifyContent: "center",
+            }}
+          >
+            <CurrencyGbp size={18} weight="regular" />
+          </span>
+          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: "var(--agent-text-secondary)" }}>
+            {priorReferral.amountPence != null ? (
+              <>A <strong style={{ color: "var(--agent-text-primary)" }}>{formatPence(priorReferral.amountPence)}</strong> broker referral was already earned on {priorReferral.buyerName}&rsquo;s sale. It stays on record against that sale and won&rsquo;t be affected by adding a new buyer.</>
+            ) : (
+              <>A broker referral was already earned on {priorReferral.buyerName}&rsquo;s sale. It stays on record against that sale and won&rsquo;t be affected by adding a new buyer.</>
+            )}
+          </p>
+        </div>
+      )}
+      {/* Buyer details */}
+      <div>
+        <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
+          New buyer name <span style={{ color: "var(--agent-danger, #C73E3E)" }}>*</span>
+        </label>
+        <input
+          type="text"
+          value={buyerName}
+          onChange={(e) => setBuyerName(e.target.value)}
+          onBlur={(e) => { if (e.target.value.trim()) setBuyerName(titleCase(e.target.value)); }}
+          disabled={isPending}
+          placeholder="e.g. Sarah Johnson"
+          maxLength={80}
+          className="w-full glass-input text-sm rounded-lg px-3 py-2"
+        />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
+            Email
+          </label>
+          <input
+            type="email"
+            value={buyerEmail}
+            onChange={(e) => setBuyerEmail(e.target.value)}
+            onBlur={(e) => setBuyerEmail(e.target.value.trim().toLowerCase())}
+            disabled={isPending}
+            placeholder="sarah@example.com"
+            maxLength={120}
+            className="w-full glass-input text-sm rounded-lg px-3 py-2"
+            />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
+            Phone
+          </label>
+          <input
+            type="tel"
+            value={buyerPhone}
+            onChange={(e) => setBuyerPhone(cleanPhone(e.target.value))}
+            onBlur={(e) => {
+              const formatted = formatUKPhone(e.target.value);
+              if (formatted !== e.target.value) setBuyerPhone(formatted);
+            }}
+            disabled={isPending}
+            placeholder="07700 900000"
+            maxLength={20}
+            className="w-full glass-input text-sm rounded-lg px-3 py-2"
+            />
+        </div>
+      </div>
+
+      {/* New price — canonical PriceInput (same control as the new-sale
+        * hero): £ prefix, thousand separators, value in pence. */}
+      <div>
+        <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
+          Agreed price
+        </label>
+        <PriceInput
+          value={pricePence}
+          onChange={setPricePence}
+          disabled={isPending}
+          placeholder={poundsPlaceholder(previousPurchasePrice)}
+        />
+      </div>
+
+      {/* Buyer's purchase method — required. Mirrors the new-sale
+        * Stage 1 picker (Stage1Fields.tsx): same three options, same
+        * helper notes, same labels. Drives auto-NR codes on the new
+        * round's PMs (cash buyers skip mortgage milestones, etc.). */}
+      <div>
+        <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
+          Buyer&apos;s purchase method <span style={{ color: "var(--agent-danger, #C73E3E)" }}>*</span>
+        </label>
+        {/* Canonical option-select treatment (mirrors EmailSignatureCard):
+            solid coral gradient + tick on the chosen one, clean outline
+            that lifts on hover otherwise. Replaces the old faded tint. */}
+        <style>{`.relist-pt-opt{transition:background 160ms,border-color 150ms,box-shadow 220ms,transform 160ms;} .relist-pt-opt:not(.on):hover{border-color:var(--agent-coral);transform:translateY(-1px);}`}</style>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {([
+            { value: "mortgage",           label: "Mortgage",            note: "All mortgage steps apply" },
+            { value: "cash_buyer",         label: "Cash",                note: "Mortgage steps not required" },
+            { value: "cash_from_proceeds", label: "Cash from Proceeds",  note: "Mortgage + deposit not required" },
+          ] as const).map((opt) => {
+            const active = purchaseType === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setPurchaseType(opt.value)}
+                disabled={isPending}
+                className={`relist-pt-opt${active ? " on" : ""}`}
+                style={{
+                  textAlign: "left", cursor: "pointer", borderRadius: 12, padding: "12px 14px",
+                  border: active ? "1.5px solid transparent" : "1.5px solid var(--agent-border-default)",
+                  background: active ? "linear-gradient(180deg, var(--agent-coral), var(--agent-coral-deep))" : "var(--agent-surface-glass)",
+                  boxShadow: active ? "0 4px 13px -2px rgba(var(--agent-coral-rgb), 0.45), inset 0 1px 0 rgba(255,255,255,0.3)" : "none",
+                  display: "flex", alignItems: "flex-start", gap: 10,
+                }}
+              >
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: active ? "var(--agent-text-on-coral, #fff)" : "var(--agent-text-primary)" }}>{opt.label}</span>
+                  <span style={{ display: "block", fontSize: 12, marginTop: 1, color: active ? "rgba(255,255,255,0.88)" : "var(--agent-text-muted)" }}>{opt.note}</span>
+                </span>
+                {active && <CheckCircle size={19} weight="fill" color="var(--agent-text-on-coral, #fff)" style={{ flexShrink: 0, marginTop: 1 }} />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Solicitor + broker — both optional. Labels match the
+          rest of the agent app: plain noun phrase, no parenthetical
+          "(optional)" since the absence of a required asterisk
+          already conveys it. */}
+      {/* This modal is portalled at z 1500, so the pickers' typeahead
+        * panels must sit above it (default 1400 would hide behind). */}
+      <SolicitorPicker
+        label="Buyer's solicitor"
+        value={solicitor}
+        onChange={setSolicitor}
+        panelZIndex={1600}
+      />
+      <BrokerPicker
+        label="Buyer's broker"
+        value={broker}
+        onChange={setBroker}
+        panelZIndex={1600}
+      />
+
+      {/* Closed-loop chain arc (2026-06-05) — only shown when the
+        * file is in a chain. Skip is loud ("Don't know yet" flags
+        * the file as chainSetupPending so the hub surfaces a
+        * prompt until resolved). */}
+      {inChain && (
+        <div style={{ ["--lbi-top" as string]: "0px" } as CSSProperties}>
+          <RadioGroup
+            label="Buyer's related sale"
+            value={onwardKind}
+            onValueChange={(v) => setOnwardKind(v as OnwardSale["kind"])}
+            options={[
+              { value: "related", label: "Yes, the buyer has a related sale", description: "We'll add it to the chain and can invite their agent." },
+              { value: "none",    label: "No, first-time buyer or cash buyer", description: "Chain ends below us. Nothing to attach." },
+              { value: "unknown", label: "Don't know yet", description: "We'll keep a reminder on your chains page to set it up later." },
+            ]}
+          />
+
+          {onwardKind === "related" && (
+            <div className="agent-reveal-in" style={{ marginTop: 16 }}>
+              {/* Property — same capture as adding any chain node, so a related
+                  sale is never invited without an address. */}
+              <section className="pb-5">
+                <FormSectionHeader icon={<House size={22} />} title="Property" />
+                <AddressFields
+                  hideHeading
+                  required
+                  streetAddress={onwardStreet}
+                  city={onwardCity}
+                  postcode={onwardPostcode}
+                  onStreetAddressChange={setOnwardStreet}
+                  onCityChange={setOnwardCity}
+                  onPostcodeChange={setOnwardPostcode}
+                />
+              </section>
+
+              {/* Agency */}
+              <section className="py-5" style={{ borderTop: "0.5px solid var(--agent-border-default)" }}>
+                <FormSectionHeader icon={<Buildings size={22} />} title="Agency" />
+                <LabelInput
+                  field="agency"
+                  label="Agency name *"
+                  type="text"
+                  accent={CORAL}
+                  fullWidth
+                  maxLength={100}
+                  value={onwardAgency}
+                  onChange={(e) => setOnwardAgency(e.target.value)}
+                  onBlur={() => { if (onwardAgency.trim()) setOnwardAgency(titleCase(onwardAgency.trim())); }}
+                />
+              </section>
+
+              {/* Agent contact — optional. Supplying an email sends the chain
+                  invite; the address rides along, so if they already have the
+                  file, claim shows "Link my existing sale" (no duplicate). */}
+              <section className="py-5" style={{ borderTop: "0.5px solid var(--agent-border-default)" }}>
+                <FormSectionHeader
+                  icon={<User size={22} />}
+                  title="Agent contact"
+                  note="optional"
+                  description="Add their details to invite them to follow the sale."
+                />
+                <div className="space-y-4">
+                  <LabelInput
+                    field="agentName"
+                    label="Agent name"
+                    type="text"
+                    accent={CORAL}
+                    fullWidth
+                    maxLength={100}
+                    value={onwardAgentName}
+                    onChange={(e) => setOnwardAgentName(e.target.value)}
+                    onBlur={() => { if (onwardAgentName.trim()) setOnwardAgentName(titleCase(onwardAgentName.trim())); }}
+                  />
+                  <div className="grid grid-cols-2 gap-3">
+                    <LabelInput
+                      field="agentEmail"
+                      label="Agent email"
+                      type="email"
+                      accent={CORAL}
+                      fullWidth
+                      minBoxWidth={120}
+                      value={onwardAgentEmail}
+                      onChange={(e) => setOnwardAgentEmail(e.target.value)}
+                      onBlur={() => { if (onwardAgentEmail.trim()) setOnwardAgentEmail(onwardAgentEmail.trim().toLowerCase()); }}
+                    />
+                    <LabelInput
+                      field="agentPhone"
+                      label="Contact number"
+                      type="tel"
+                      accent={CORAL}
+                      fullWidth
+                      minBoxWidth={120}
+                      value={onwardAgentPhone}
+                      onChange={(e) => setOnwardAgentPhone(cleanPhone(e.target.value))}
+                      onBlur={() => { const f = formatUKPhone(onwardAgentPhone); if (f !== onwardAgentPhone) setOnwardAgentPhone(f); }}
+                    />
+                  </div>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {onwardKind === "unknown" && (
+            <div className="agent-reveal-in" style={{ marginTop: 14, borderRadius: 12, border: "0.5px solid var(--agent-border-default)", background: "var(--agent-surface-subtle, rgba(15,23,42,0.03))", padding: "12px 14px" }}>
+              <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)" }}>
+                Needs chain setup
+              </p>
+              <p style={{ margin: "4px 0 0", fontSize: 12.5, lineHeight: 1.5, color: "var(--agent-text-secondary)" }}>
+                Find this sale on the Chains page under Needs chain setup until you set up the chain or mark it as No chain.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {catchUpdates && (catchUpdates.safeUpdates.length > 0 || catchUpdates.conflicts.tenure || catchUpdates.conflicts.seller || catchUpdates.conflicts.onward) && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 2 }}>
+          {catchUpdates.safeUpdates.length > 0 && (
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--agent-text-secondary)", marginBottom: 8 }}>We&rsquo;ll update the file</div>
+              <div style={{ borderRadius: 12, border: "0.5px solid var(--agent-border-default)", padding: "2px 14px" }}>
+                {catchUpdates.safeUpdates.map((u, i) => (
+                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0" }}>
+                    <CheckCircle size={15} weight="fill" color="var(--agent-success, #1F8A4A)" style={{ flexShrink: 0 }} />
+                    <span style={{ fontSize: 13, color: "var(--agent-text-secondary)" }}>{u.label}</span>
+                    <span style={{ marginLeft: "auto", fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)", textAlign: "right" }}>{u.value}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {(catchUpdates.conflicts.tenure || catchUpdates.conflicts.seller || catchUpdates.conflicts.onward) && (
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--agent-text-secondary)", marginBottom: 8 }}>Needs your confirmation</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {catchUpdates.conflicts.tenure && (
+                  <ConflictRow title="Tenure differs" file={catchUpdates.conflicts.tenure.file} entered={catchUpdates.conflicts.tenure.entered} keepLabel="Keep file's" replaceLabel="Use what you entered" value={tenureRes} onChange={setTenureRes} note="Changing tenure reshuffles the legal steps on the file, so we never flip it without you." />
+                )}
+                {catchUpdates.conflicts.seller && (
+                  <ConflictRow title="Seller differs" file={catchUpdates.conflicts.seller.file} entered={catchUpdates.conflicts.seller.entered} keepLabel="Keep file's" replaceLabel="Replace" value={sellerRes} onChange={setSellerRes} note="The seller rarely changes when only the buyer does, so we keep the file's unless you say otherwise." />
+                )}
+                {catchUpdates.conflicts.onward && (
+                  <ConflictRow title="Seller's onward purchase differs" file={catchUpdates.conflicts.onward.file} entered={catchUpdates.conflicts.onward.entered} keepLabel="Keep file's" replaceLabel="Set up fresh" value={onwardRes} onChange={setOnwardRes} note="We won't merge two chains automatically. Replace flags the file so you set the chain up fresh." />
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {error && (
+        <p className="text-xs" style={{ color: "var(--agent-danger, #C73E3E)" }} role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  ) : (
+    /* CONFIRM STAGE — copy is voice-passed by Ellis. Do not paraphrase. */
+    <ConfirmStage
+      buyerName={buyerName.trim()}
+      newPrice={newPrice}
+      previousPrice={previousPurchasePrice}
+      memoUploaded={memoState === "done"}
+      error={error}
+    />
+  );
+
+  const sharedFooter = stage === "form" ? (
+    <>
+      <button
+        type="button"
+        onClick={onClose}
+        disabled={isPending}
+        className="agent-btn agent-btn-neutral agent-btn-sm"
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        onClick={goToConfirm}
+        disabled={isPending || !formValid}
+        style={{
+          padding: "8px 14px",
+          borderRadius: 8,
+          fontSize: 13,
+          fontWeight: 600,
+          color: "#fff",
+          background: "var(--agent-coral-deep, #E5502E)",
+          border: "none",
+          cursor: isPending || !formValid ? "default" : "pointer",
+          opacity: !formValid ? 0.5 : 1,
+          minWidth: 110,
+          justifyContent: "center",
+        }}
+      >
+        Continue
+      </button>
+    </>
+  ) : (
+    <>
+      <button
+        type="button"
+        onClick={() => setStage("form")}
+        disabled={isPending}
+        style={{
+          padding: "8px 14px",
+          borderRadius: 8,
+          fontSize: 13,
+          fontWeight: 500,
+          color: "var(--agent-text-secondary, #4b5563)",
+          background: "transparent",
+          border: "0.5px solid var(--agent-border-default, rgba(0,0,0,0.12))",
+          cursor: isPending ? "default" : "pointer",
+          opacity: isPending ? 0.5 : 1,
+        }}
+        className="hover:bg-black/[0.04]"
+      >
+        Back
+      </button>
+      <button
+        type="button"
+        onClick={submit}
+        disabled={isPending}
+        style={{
+          padding: "8px 14px",
+          borderRadius: 8,
+          fontSize: 13,
+          fontWeight: 600,
+          color: "#fff",
+          background: "var(--agent-coral-deep, #E5502E)",
+          border: "none",
+          cursor: isPending ? "default" : "pointer",
+          opacity: isPending ? 0.7 : 1,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 8,
+          minWidth: 150,
+          justifyContent: "center",
+        }}
+      >
+        {isPending && (
+          <span
+            style={{
+              width: 12,
+              height: 12,
+              borderRadius: "50%",
+              border: "2px solid rgba(255,255,255,0.35)",
+              borderTopColor: "#fff",
+              animation: "agent-spin 700ms linear infinite",
+              display: "inline-block",
+            }}
+          />
+        )}
+        {isPending ? "Relisting…" : "Relist sale"}
+      </button>
+    </>
+  );
+
+  // JUDGEMENT: two-stage modal with per-stage widths; the form stage passes
+  // width 520 and the confirm stage 560, matching the legacy per-stage maxWidth.
+  // The confirm stage's header back-arrow is dropped in glass (the footer Back
+  // button already covers it); dismiss is blocked mid-submit.
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="modal"
+        zLayer="escalated"
+        width={stage === "form" ? 520 : 560}
+        flush
+        dismissOnBackdrop={!isPending}
+        onClose={() => { if (!isPending) onClose(); }}
+        title={headerTitle}
+        footer={<div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, width: "100%" }}>{sharedFooter}</div>}
+      >
+        {sharedBody}
+      </GlassDrawer>
+    );
+  }
+
   return createPortal(
     <div
       data-theme={theme}
@@ -647,7 +1207,7 @@ export function RelistFileModal({
             )}
             <SheetBandHeader
               kicker="New buyer"
-              title={stage === "form" ? "Add a new buyer" : "Confirm the new buyer"}
+              title={headerTitle}
             />
           </div>
           <button
@@ -678,540 +1238,14 @@ export function RelistFileModal({
         {/* Body — flex:1 + overflow-y:auto so the body scrolls internally
           * when the form is taller than the viewport (the new onward-sale
           * step pushed total height past ~700px on shorter monitors). */}
-        {stage === "form" ? (
-          <div
-            ref={bodyFade.ref} onScroll={bodyFade.onScroll}
-            className="px-5 py-5 space-y-4 overflow-y-auto"
-            style={{ flex: 1, minHeight: 0, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}
-            onDragOver={(e) => { if (!isPending) { e.preventDefault(); setMemoDragOver(true); } }}
-            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setMemoDragOver(false); }}
-            onDrop={(e) => {
-              e.preventDefault();
-              setMemoDragOver(false);
-              if (isPending) return;
-              const f = e.dataTransfer.files?.[0];
-              if (f) handleMemoFile(f);
-            }}
-          >
-            {/* Optional memo re-upload (critique #4) — reads the BUYER side of
-              * the new memo and fills the fields below. Seller + tenure are
-              * deliberately not shown: the seller carries over and tenure is a
-              * fixed property fact. Drop / paste / click all read the memo,
-              * matching the new-sale hero. */}
-            <input
-              ref={memoInputRef}
-              type="file"
-              accept="application/pdf,image/jpeg,image/png,image/webp,image/gif"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) handleMemoFile(f);
-                e.target.value = "";
-              }}
-            />
-            {memoState === "idle" && (
-              <button
-                type="button"
-                onClick={() => memoInputRef.current?.click()}
-                disabled={isPending}
-                className="w-full text-left agent-hover-row"
-                style={{
-                  display: "flex", gap: 10, alignItems: "center",
-                  padding: "12px 14px", borderRadius: 12,
-                  background: memoDragOver ? "rgba(var(--agent-coral-rgb), 0.06)" : "var(--agent-surface-glass)",
-                  border: memoDragOver
-                    ? "1px solid var(--agent-coral-deep)"
-                    : "1px solid var(--agent-border-default)",
-                  cursor: isPending ? "default" : "pointer",
-                  transition: "background 160ms, border-color 160ms",
-                }}
-              >
-                <UploadSimple size={18} weight="regular" style={{ flexShrink: 0, color: "var(--agent-coral-deep)" }} />
-                <span style={{ minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)" }}>
-                    {memoDragOver ? "Drop the memo here" : "Upload the new memo"}
-                  </span>
-                  <span style={{ display: "block", fontSize: 12, lineHeight: 1.4, color: "var(--agent-text-secondary)" }}>
-                    Optional. Drop it here, paste it, or click to browse. We&rsquo;ll read the buyer&rsquo;s details.
-                  </span>
-                </span>
-              </button>
-            )}
-            {memoState === "reading" && (
-              <div
-                style={{
-                  display: "flex", gap: 12, alignItems: "center",
-                  padding: "12px 14px", borderRadius: 12,
-                  background: "var(--agent-surface-glass)",
-                  border: "0.5px solid var(--agent-border-default)",
-                }}
-              >
-                <span
-                  style={{
-                    width: 16, height: 16, borderRadius: "50%", flexShrink: 0,
-                    border: "2px solid rgba(var(--agent-coral-rgb), 0.3)",
-                    borderTopColor: "var(--agent-coral-deep)",
-                    animation: "agent-spin 700ms linear infinite",
-                  }}
-                />
-                <span style={{ minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)" }}>
-                    Reading the memo&hellip;
-                  </span>
-                  <span style={{ display: "block", fontSize: 12, lineHeight: 1.4, color: "var(--agent-text-secondary)" }}>
-                    Pulling out the buyer, the agreed price, and their solicitor.
-                  </span>
-                </span>
-              </div>
-            )}
-            {memoState === "done" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
-                {memoFilled.length > 0 ? (
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                    <CheckCircle size={16} weight="fill" color="var(--agent-success)" style={{ flexShrink: 0 }} />
-                    <Pill tone="success" glass>Filled from Memorandum of Sale</Pill>
-                  </span>
-                ) : (
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                    <WarningCircle size={16} weight="fill" color="var(--agent-warning)" style={{ flexShrink: 0 }} />
-                    <Pill tone="warning" glass>No buyer details found</Pill>
-                  </span>
-                )}
-                <MemoRelinkButton onClick={() => memoInputRef.current?.click()} disabled={isPending} label="Upload a different memo" />
-              </div>
-            )}
-            {memoState === "error" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                  <WarningCircle size={16} weight="fill" color="var(--agent-warning)" style={{ flexShrink: 0, marginTop: 1 }} />
-                  <span style={{ fontSize: 13, lineHeight: 1.5, color: "var(--agent-text-secondary)" }}>
-                    {memoError ?? "Couldn't read that memo."} Fill the details in below.
-                  </span>
-                </span>
-                <MemoRelinkButton onClick={() => memoInputRef.current?.click()} disabled={isPending} label="Try another file" />
-              </div>
-            )}
-            {/* Reassurance: the outgoing buyer's earned broker referral is kept. */}
-            {priorReferral && (
-              <div
-                style={{
-                  display: "flex", gap: 12, alignItems: "flex-start",
-                  padding: "12px 14px", borderRadius: 12,
-                  background: "var(--agent-surface-glass)",
-                  border: "0.5px solid var(--agent-border-default)",
-                }}
-              >
-                <span
-                  style={{
-                    width: 34, height: 34, borderRadius: "50%", flexShrink: 0,
-                    background: "rgba(var(--agent-coral-rgb), 0.12)", color: "var(--agent-coral-deep)",
-                    display: "inline-flex", alignItems: "center", justifyContent: "center",
-                  }}
-                >
-                  <CurrencyGbp size={18} weight="regular" />
-                </span>
-                <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: "var(--agent-text-secondary)" }}>
-                  {priorReferral.amountPence != null ? (
-                    <>A <strong style={{ color: "var(--agent-text-primary)" }}>{formatPence(priorReferral.amountPence)}</strong> broker referral was already earned on {priorReferral.buyerName}&rsquo;s sale. It stays on record against that sale and won&rsquo;t be affected by adding a new buyer.</>
-                  ) : (
-                    <>A broker referral was already earned on {priorReferral.buyerName}&rsquo;s sale. It stays on record against that sale and won&rsquo;t be affected by adding a new buyer.</>
-                  )}
-                </p>
-              </div>
-            )}
-            {/* Buyer details */}
-            <div>
-              <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
-                New buyer name <span style={{ color: "var(--agent-danger, #C73E3E)" }}>*</span>
-              </label>
-              <input
-                type="text"
-                value={buyerName}
-                onChange={(e) => setBuyerName(e.target.value)}
-                onBlur={(e) => { if (e.target.value.trim()) setBuyerName(titleCase(e.target.value)); }}
-                disabled={isPending}
-                placeholder="e.g. Sarah Johnson"
-                maxLength={80}
-                className="w-full glass-input text-sm rounded-lg px-3 py-2"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
-                  Email
-                </label>
-                <input
-                  type="email"
-                  value={buyerEmail}
-                  onChange={(e) => setBuyerEmail(e.target.value)}
-                  onBlur={(e) => setBuyerEmail(e.target.value.trim().toLowerCase())}
-                  disabled={isPending}
-                  placeholder="sarah@example.com"
-                  maxLength={120}
-                  className="w-full glass-input text-sm rounded-lg px-3 py-2"
-                  />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
-                  Phone
-                </label>
-                <input
-                  type="tel"
-                  value={buyerPhone}
-                  onChange={(e) => setBuyerPhone(cleanPhone(e.target.value))}
-                  onBlur={(e) => {
-                    const formatted = formatUKPhone(e.target.value);
-                    if (formatted !== e.target.value) setBuyerPhone(formatted);
-                  }}
-                  disabled={isPending}
-                  placeholder="07700 900000"
-                  maxLength={20}
-                  className="w-full glass-input text-sm rounded-lg px-3 py-2"
-                  />
-              </div>
-            </div>
-
-            {/* New price — canonical PriceInput (same control as the new-sale
-              * hero): £ prefix, thousand separators, value in pence. */}
-            <div>
-              <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
-                Agreed price
-              </label>
-              <PriceInput
-                value={pricePence}
-                onChange={setPricePence}
-                disabled={isPending}
-                placeholder={poundsPlaceholder(previousPurchasePrice)}
-              />
-            </div>
-
-            {/* Buyer's purchase method — required. Mirrors the new-sale
-              * Stage 1 picker (Stage1Fields.tsx): same three options, same
-              * helper notes, same labels. Drives auto-NR codes on the new
-              * round's PMs (cash buyers skip mortgage milestones, etc.). */}
-            <div>
-              <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--agent-text-secondary, #4b5563)" }}>
-                Buyer&apos;s purchase method <span style={{ color: "var(--agent-danger, #C73E3E)" }}>*</span>
-              </label>
-              {/* Canonical option-select treatment (mirrors EmailSignatureCard):
-                  solid coral gradient + tick on the chosen one, clean outline
-                  that lifts on hover otherwise. Replaces the old faded tint. */}
-              <style>{`.relist-pt-opt{transition:background 160ms,border-color 150ms,box-shadow 220ms,transform 160ms;} .relist-pt-opt:not(.on):hover{border-color:var(--agent-coral);transform:translateY(-1px);}`}</style>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {([
-                  { value: "mortgage",           label: "Mortgage",            note: "All mortgage steps apply" },
-                  { value: "cash_buyer",         label: "Cash",                note: "Mortgage steps not required" },
-                  { value: "cash_from_proceeds", label: "Cash from Proceeds",  note: "Mortgage + deposit not required" },
-                ] as const).map((opt) => {
-                  const active = purchaseType === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setPurchaseType(opt.value)}
-                      disabled={isPending}
-                      className={`relist-pt-opt${active ? " on" : ""}`}
-                      style={{
-                        textAlign: "left", cursor: "pointer", borderRadius: 12, padding: "12px 14px",
-                        border: active ? "1.5px solid transparent" : "1.5px solid var(--agent-border-default)",
-                        background: active ? "linear-gradient(180deg, var(--agent-coral), var(--agent-coral-deep))" : "var(--agent-surface-glass)",
-                        boxShadow: active ? "0 4px 13px -2px rgba(var(--agent-coral-rgb), 0.45), inset 0 1px 0 rgba(255,255,255,0.3)" : "none",
-                        display: "flex", alignItems: "flex-start", gap: 10,
-                      }}
-                    >
-                      <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: active ? "var(--agent-text-on-coral, #fff)" : "var(--agent-text-primary)" }}>{opt.label}</span>
-                        <span style={{ display: "block", fontSize: 12, marginTop: 1, color: active ? "rgba(255,255,255,0.88)" : "var(--agent-text-muted)" }}>{opt.note}</span>
-                      </span>
-                      {active && <CheckCircle size={19} weight="fill" color="var(--agent-text-on-coral, #fff)" style={{ flexShrink: 0, marginTop: 1 }} />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Solicitor + broker — both optional. Labels match the
-                rest of the agent app: plain noun phrase, no parenthetical
-                "(optional)" since the absence of a required asterisk
-                already conveys it. */}
-            {/* This modal is portalled at z 1500, so the pickers' typeahead
-              * panels must sit above it (default 1400 would hide behind). */}
-            <SolicitorPicker
-              label="Buyer's solicitor"
-              value={solicitor}
-              onChange={setSolicitor}
-              panelZIndex={1600}
-            />
-            <BrokerPicker
-              label="Buyer's broker"
-              value={broker}
-              onChange={setBroker}
-              panelZIndex={1600}
-            />
-
-            {/* Closed-loop chain arc (2026-06-05) — only shown when the
-              * file is in a chain. Skip is loud ("Don't know yet" flags
-              * the file as chainSetupPending so the hub surfaces a
-              * prompt until resolved). */}
-            {inChain && (
-              <div style={{ ["--lbi-top" as string]: "0px" } as CSSProperties}>
-                <RadioGroup
-                  label="Buyer's related sale"
-                  value={onwardKind}
-                  onValueChange={(v) => setOnwardKind(v as OnwardSale["kind"])}
-                  options={[
-                    { value: "related", label: "Yes, the buyer has a related sale", description: "We'll add it to the chain and can invite their agent." },
-                    { value: "none",    label: "No, first-time buyer or cash buyer", description: "Chain ends below us. Nothing to attach." },
-                    { value: "unknown", label: "Don't know yet", description: "We'll keep a reminder on your chains page to set it up later." },
-                  ]}
-                />
-
-                {onwardKind === "related" && (
-                  <div className="agent-reveal-in" style={{ marginTop: 16 }}>
-                    {/* Property — same capture as adding any chain node, so a related
-                        sale is never invited without an address. */}
-                    <section className="pb-5">
-                      <FormSectionHeader icon={<House size={22} />} title="Property" />
-                      <AddressFields
-                        hideHeading
-                        required
-                        streetAddress={onwardStreet}
-                        city={onwardCity}
-                        postcode={onwardPostcode}
-                        onStreetAddressChange={setOnwardStreet}
-                        onCityChange={setOnwardCity}
-                        onPostcodeChange={setOnwardPostcode}
-                      />
-                    </section>
-
-                    {/* Agency */}
-                    <section className="py-5" style={{ borderTop: "0.5px solid var(--agent-border-default)" }}>
-                      <FormSectionHeader icon={<Buildings size={22} />} title="Agency" />
-                      <LabelInput
-                        field="agency"
-                        label="Agency name *"
-                        type="text"
-                        accent={CORAL}
-                        fullWidth
-                        maxLength={100}
-                        value={onwardAgency}
-                        onChange={(e) => setOnwardAgency(e.target.value)}
-                        onBlur={() => { if (onwardAgency.trim()) setOnwardAgency(titleCase(onwardAgency.trim())); }}
-                      />
-                    </section>
-
-                    {/* Agent contact — optional. Supplying an email sends the chain
-                        invite; the address rides along, so if they already have the
-                        file, claim shows "Link my existing sale" (no duplicate). */}
-                    <section className="py-5" style={{ borderTop: "0.5px solid var(--agent-border-default)" }}>
-                      <FormSectionHeader
-                        icon={<User size={22} />}
-                        title="Agent contact"
-                        note="optional"
-                        description="Add their details to invite them to follow the sale."
-                      />
-                      <div className="space-y-4">
-                        <LabelInput
-                          field="agentName"
-                          label="Agent name"
-                          type="text"
-                          accent={CORAL}
-                          fullWidth
-                          maxLength={100}
-                          value={onwardAgentName}
-                          onChange={(e) => setOnwardAgentName(e.target.value)}
-                          onBlur={() => { if (onwardAgentName.trim()) setOnwardAgentName(titleCase(onwardAgentName.trim())); }}
-                        />
-                        <div className="grid grid-cols-2 gap-3">
-                          <LabelInput
-                            field="agentEmail"
-                            label="Agent email"
-                            type="email"
-                            accent={CORAL}
-                            fullWidth
-                            minBoxWidth={120}
-                            value={onwardAgentEmail}
-                            onChange={(e) => setOnwardAgentEmail(e.target.value)}
-                            onBlur={() => { if (onwardAgentEmail.trim()) setOnwardAgentEmail(onwardAgentEmail.trim().toLowerCase()); }}
-                          />
-                          <LabelInput
-                            field="agentPhone"
-                            label="Contact number"
-                            type="tel"
-                            accent={CORAL}
-                            fullWidth
-                            minBoxWidth={120}
-                            value={onwardAgentPhone}
-                            onChange={(e) => setOnwardAgentPhone(cleanPhone(e.target.value))}
-                            onBlur={() => { const f = formatUKPhone(onwardAgentPhone); if (f !== onwardAgentPhone) setOnwardAgentPhone(f); }}
-                          />
-                        </div>
-                      </div>
-                    </section>
-                  </div>
-                )}
-
-                {onwardKind === "unknown" && (
-                  <div className="agent-reveal-in" style={{ marginTop: 14, borderRadius: 12, border: "0.5px solid var(--agent-border-default)", background: "var(--agent-surface-subtle, rgba(15,23,42,0.03))", padding: "12px 14px" }}>
-                    <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)" }}>
-                      Needs chain setup
-                    </p>
-                    <p style={{ margin: "4px 0 0", fontSize: 12.5, lineHeight: 1.5, color: "var(--agent-text-secondary)" }}>
-                      Find this sale on the Chains page under Needs chain setup until you set up the chain or mark it as No chain.
-                    </p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {catchUpdates && (catchUpdates.safeUpdates.length > 0 || catchUpdates.conflicts.tenure || catchUpdates.conflicts.seller || catchUpdates.conflicts.onward) && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 2 }}>
-                {catchUpdates.safeUpdates.length > 0 && (
-                  <div>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: "var(--agent-text-secondary)", marginBottom: 8 }}>We&rsquo;ll update the file</div>
-                    <div style={{ borderRadius: 12, border: "0.5px solid var(--agent-border-default)", padding: "2px 14px" }}>
-                      {catchUpdates.safeUpdates.map((u, i) => (
-                        <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0" }}>
-                          <CheckCircle size={15} weight="fill" color="var(--agent-success, #1F8A4A)" style={{ flexShrink: 0 }} />
-                          <span style={{ fontSize: 13, color: "var(--agent-text-secondary)" }}>{u.label}</span>
-                          <span style={{ marginLeft: "auto", fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)", textAlign: "right" }}>{u.value}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {(catchUpdates.conflicts.tenure || catchUpdates.conflicts.seller || catchUpdates.conflicts.onward) && (
-                  <div>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: "var(--agent-text-secondary)", marginBottom: 8 }}>Needs your confirmation</div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      {catchUpdates.conflicts.tenure && (
-                        <ConflictRow title="Tenure differs" file={catchUpdates.conflicts.tenure.file} entered={catchUpdates.conflicts.tenure.entered} keepLabel="Keep file's" replaceLabel="Use what you entered" value={tenureRes} onChange={setTenureRes} note="Changing tenure reshuffles the legal steps on the file, so we never flip it without you." />
-                      )}
-                      {catchUpdates.conflicts.seller && (
-                        <ConflictRow title="Seller differs" file={catchUpdates.conflicts.seller.file} entered={catchUpdates.conflicts.seller.entered} keepLabel="Keep file's" replaceLabel="Replace" value={sellerRes} onChange={setSellerRes} note="The seller rarely changes when only the buyer does, so we keep the file's unless you say otherwise." />
-                      )}
-                      {catchUpdates.conflicts.onward && (
-                        <ConflictRow title="Seller's onward purchase differs" file={catchUpdates.conflicts.onward.file} entered={catchUpdates.conflicts.onward.entered} keepLabel="Keep file's" replaceLabel="Set up fresh" value={onwardRes} onChange={setOnwardRes} note="We won't merge two chains automatically. Replace flags the file so you set the chain up fresh." />
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {error && (
-              <p className="text-xs" style={{ color: "var(--agent-danger, #C73E3E)" }} role="alert">
-                {error}
-              </p>
-            )}
-          </div>
-        ) : (
-          /* CONFIRM STAGE — copy is voice-passed by Ellis. Do not paraphrase. */
-          <ConfirmStage
-            buyerName={buyerName.trim()}
-            newPrice={newPrice}
-            previousPrice={previousPurchasePrice}
-            memoUploaded={memoState === "done"}
-            error={error}
-          />
-        )}
+        {sharedBody}
 
         {/* Footer */}
         <div
           className="flex items-center justify-end gap-2 px-5 py-3 border-t"
           style={{ borderColor: "rgba(0,0,0,0.06)" }}
         >
-          {stage === "form" ? (
-            <>
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={isPending}
-                className="agent-btn agent-btn-neutral agent-btn-sm"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={goToConfirm}
-                disabled={isPending || !formValid}
-                style={{
-                  padding: "8px 14px",
-                  borderRadius: 8,
-                  fontSize: 13,
-                  fontWeight: 600,
-                  color: "#fff",
-                  background: "var(--agent-coral-deep, #E5502E)",
-                  border: "none",
-                  cursor: isPending || !formValid ? "default" : "pointer",
-                  opacity: !formValid ? 0.5 : 1,
-                  minWidth: 110,
-                  justifyContent: "center",
-                }}
-              >
-                Continue
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => setStage("form")}
-                disabled={isPending}
-                style={{
-                  padding: "8px 14px",
-                  borderRadius: 8,
-                  fontSize: 13,
-                  fontWeight: 500,
-                  color: "var(--agent-text-secondary, #4b5563)",
-                  background: "transparent",
-                  border: "0.5px solid var(--agent-border-default, rgba(0,0,0,0.12))",
-                  cursor: isPending ? "default" : "pointer",
-                  opacity: isPending ? 0.5 : 1,
-                }}
-                className="hover:bg-black/[0.04]"
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                onClick={submit}
-                disabled={isPending}
-                style={{
-                  padding: "8px 14px",
-                  borderRadius: 8,
-                  fontSize: 13,
-                  fontWeight: 600,
-                  color: "#fff",
-                  background: "var(--agent-coral-deep, #E5502E)",
-                  border: "none",
-                  cursor: isPending ? "default" : "pointer",
-                  opacity: isPending ? 0.7 : 1,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 8,
-                  minWidth: 150,
-                  justifyContent: "center",
-                }}
-              >
-                {isPending && (
-                  <span
-                    style={{
-                      width: 12,
-                      height: 12,
-                      borderRadius: "50%",
-                      border: "2px solid rgba(255,255,255,0.35)",
-                      borderTopColor: "#fff",
-                      animation: "agent-spin 700ms linear infinite",
-                      display: "inline-block",
-                    }}
-                  />
-                )}
-                {isPending ? "Relisting…" : "Relist sale"}
-              </button>
-            </>
-          )}
+          {sharedFooter}
         </div>
       </div>
     </div>,

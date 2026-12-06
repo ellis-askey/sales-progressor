@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { buttonClasses } from "@/components/arc/button/button";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 function ResumeOptionCard({ title, description, onClick }: { title: string; description: string; onClick: () => void }) {
   return (
@@ -32,10 +33,13 @@ function ResumeOptionCard({ title, description, onClick }: { title: string; desc
   );
 }
 
-export function ResumeFileModal({ address, onCancel, onResume }: {
+export function ResumeFileModal({ address, onCancel, onResume, glass = false }: {
   address: string;
   onCancel: () => void;
   onResume: (keepEmailsPaused: boolean) => void;
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; the drawers-compare workspace passes it true.
+  glass?: boolean;
 }) {
   const { theme, isNight } = usePortalTheme();
   // Hold mount briefly on cancel so the backdrop + card fade out (overlay
@@ -44,6 +48,58 @@ export function ResumeFileModal({ address, onCancel, onResume }: {
   const [exiting, setExiting] = useState(false);
   const bodyFade = useVerticalEdgeFade(); // soft edge on the modal body (#292)
   const handleCancel = () => { if (exiting) return; setExiting(true); setTimeout(onCancel, 200); };
+
+  // Body + footer lifted so the legacy card and the forward GlassDrawer render
+  // the identical nodes (critique #271).
+  const sharedBody = (
+    <>
+      <p style={{ fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: 0 }}>
+        Pick one — you can always change later.
+      </p>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <ResumeOptionCard
+          title="Resume automation"
+          description="Client chase emails, reminders + escalations restart from where they left off."
+          onClick={() => onResume(false)}
+        />
+        <ResumeOptionCard
+          title="Reactivate, keep emails paused"
+          description="File is active again but no client emails fire. Manual chasing only. Flip back on from the file's email settings any time."
+          onClick={() => onResume(true)}
+        />
+      </div>
+    </>
+  );
+
+  const sharedCancel = (
+    <button
+      type="button"
+      onClick={handleCancel}
+      className={buttonClasses({ variant: "secondary", size: "sm" })}
+    >
+      Cancel
+    </button>
+  );
+
+  // JUDGEMENT: GlassDrawer runs its own exit animation, so the glass branch
+  // closes straight through onCancel rather than the legacy fade-out timer.
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="modal"
+        zLayer="escalated"
+        flush
+        onClose={onCancel}
+        title="Take off hold"
+        subtitle={address}
+        footer={<div style={{ display: "flex", justifyContent: "flex-end", width: "100%" }}>{sharedCancel}</div>}
+      >
+        <div className="px-6 py-5 space-y-3">{sharedBody}</div>
+      </GlassDrawer>
+    );
+  }
+
   return createPortal(
     <div
       data-theme={theme}
@@ -68,30 +124,10 @@ export function ResumeFileModal({ address, onCancel, onResume }: {
           <SheetBandHeader kicker="Reactivate" title="Take off hold" subtitle={address} />
         </div>
         <div ref={bodyFade.ref} onScroll={bodyFade.onScroll} className="px-6 py-5 space-y-3" style={{ overflowY: "auto", minHeight: 0, maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
-          <p style={{ fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: 0 }}>
-            Pick one — you can always change later.
-          </p>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <ResumeOptionCard
-              title="Resume automation"
-              description="Client chase emails, reminders + escalations restart from where they left off."
-              onClick={() => onResume(false)}
-            />
-            <ResumeOptionCard
-              title="Reactivate, keep emails paused"
-              description="File is active again but no client emails fire. Manual chasing only. Flip back on from the file's email settings any time."
-              onClick={() => onResume(true)}
-            />
-          </div>
+          {sharedBody}
         </div>
         <div style={{ padding: "0 20px 16px", display: "flex", justifyContent: "flex-end" }}>
-          <button
-            type="button"
-            onClick={handleCancel}
-            className={buttonClasses({ variant: "secondary", size: "sm" })}
-          >
-            Cancel
-          </button>
+          {sharedCancel}
         </div>
       </div>
     </div>,

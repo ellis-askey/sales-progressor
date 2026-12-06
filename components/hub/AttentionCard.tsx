@@ -61,6 +61,7 @@ import { ChaseDrawer } from "@/components/chase/ChaseDrawer";
 import { withSolicitorRecipients } from "@/lib/services/chase-recipients";
 import { chaseParty } from "@/lib/chase/action-holders";
 import { GlassCard } from "@/components/glass/GlassCard";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { assignWaitBadge } from "@/lib/hub/assign-wait";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
@@ -86,6 +87,10 @@ type Props = {
   unassigned: WithPhoto<HubUnassignedFile>[];
   relists: WithPhoto<HubRelistAck>[];
   chainSetup: WithPhoto<HubChainSetupPending>[];
+  // Forward GlassDrawer surface (critique #271): threaded only to the embedded
+  // take-off-hold resume chooser. Defaults off so production is byte-for-byte
+  // unchanged; the drawers-compare workspace passes it true.
+  glass?: boolean;
 };
 
 // ── Tones ──────────────────────────────────────────────────────────────
@@ -401,7 +406,7 @@ function AssignInline({ transactionId, onAssigned }: { transactionId: string; on
 
 const INITIAL_VISIBLE = 8;
 
-export function AttentionCard({ holds: initialHolds, reminders, unassigned: initialUnassigned, relists: initialRelists, chainSetup: initialChain }: Props) {
+export function AttentionCard({ holds: initialHolds, reminders, unassigned: initialUnassigned, relists: initialRelists, chainSetup: initialChain, glass = false }: Props) {
   // Empty on first load → start collapsed (nothing to show); populated → open.
   const initialEmpty =
     initialHolds.length === 0 &&
@@ -746,62 +751,88 @@ export function AttentionCard({ holds: initialHolds, reminders, unassigned: init
       </div>
 
       {/* ── Take-off-hold resume modal (ported from ExpiredHoldsCard) ── */}
-      {resumeFor && createPortal(
-        <div
-          data-theme={theme}
-          data-night={isNight ? "" : undefined}
-          className="nv2-night"
-          style={{ position: "fixed", inset: 0, zIndex: 1500, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
-        >
-          <div className="fixed inset-0 agent-backdrop-overlay" onClick={() => setResumeFor(null)} style={{ zIndex: 0 }} />
-          <div
-            className="rounded-2xl w-full max-w-md"
-            style={{
-              position: "relative",
-              zIndex: 1,
-              background: "var(--agent-surface-elevated)",
-              border: "0.5px solid rgba(0,0,0,0.08)",
-              boxShadow: "0 8px 32px rgba(0,0,0,0.12)",
-              animation: "agent-modal-in 240ms cubic-bezier(0.25,0,0,1) both",
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: "flex", alignItems: "center", height: 56, padding: "0 20px", borderBottom: "0.5px solid rgba(0,0,0,0.08)", gap: 12 }}>
-              <h2 style={{ flex: 1, margin: 0, fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)" }}>Take off hold</h2>
-              <button type="button" onClick={() => setResumeFor(null)} aria-label="Close" className="agent-icon-btn agent-icon-btn-md">×</button>
+      {resumeFor && (() => {
+        // Shared inner content + the Cancel action, lifted so the legacy portal
+        // shell and the forward GlassDrawer render identical nodes (critique
+        // #271). Default path unchanged.
+        const resumeInner = (
+          <>
+            <p style={{ fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: 0 }}>
+              <strong style={{ color: "var(--agent-text-primary)", fontWeight: 600 }}>{resumeFor.address}</strong>
+              {", pick one. You can always change later."}
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <ResumeOptionCard
+                title="Resume automation"
+                description="Client chase emails, reminders + escalations restart from where they left off."
+                onClick={() => doResume(resumeFor.id, false)}
+              />
+              <ResumeOptionCard
+                title="Reactivate, keep emails paused"
+                description="File is active again but no client emails fire. Manual chasing only. Flip back on from the Automation card any time."
+                onClick={() => doResume(resumeFor.id, true)}
+              />
             </div>
-            <div className="px-6 py-5 space-y-3">
-              <p style={{ fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.6, margin: 0 }}>
-                <strong style={{ color: "var(--agent-text-primary)", fontWeight: 600 }}>{resumeFor.address}</strong>
-                {", pick one. You can always change later."}
-              </p>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <ResumeOptionCard
-                  title="Resume automation"
-                  description="Client chase emails, reminders + escalations restart from where they left off."
-                  onClick={() => doResume(resumeFor.id, false)}
-                />
-                <ResumeOptionCard
-                  title="Reactivate, keep emails paused"
-                  description="File is active again but no client emails fire. Manual chasing only. Flip back on from the Automation card any time."
-                  onClick={() => doResume(resumeFor.id, true)}
-                />
+          </>
+        );
+        const resumeCancel = (
+          <button
+            type="button"
+            onClick={() => setResumeFor(null)}
+            className="agent-link"
+            style={{ padding: "10px 6px", fontSize: 13, fontWeight: 500 }}
+          >
+            Cancel
+          </button>
+        );
+        if (glass) {
+          return (
+            <GlassDrawer
+              open
+              mode="modal"
+              zLayer="escalated"
+              width={448}
+              title="Take off hold"
+              onClose={() => setResumeFor(null)}
+              footer={<div style={{ display: "flex", justifyContent: "flex-end", width: "100%" }}>{resumeCancel}</div>}
+            >
+              <div className="space-y-3">{resumeInner}</div>
+            </GlassDrawer>
+          );
+        }
+        return createPortal(
+          <div
+            data-theme={theme}
+            data-night={isNight ? "" : undefined}
+            className="nv2-night"
+            style={{ position: "fixed", inset: 0, zIndex: 1500, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
+          >
+            <div className="fixed inset-0 agent-backdrop-overlay" onClick={() => setResumeFor(null)} style={{ zIndex: 0 }} />
+            <div
+              className="rounded-2xl w-full max-w-md"
+              style={{
+                position: "relative",
+                zIndex: 1,
+                background: "var(--agent-surface-elevated)",
+                border: "0.5px solid rgba(0,0,0,0.08)",
+                boxShadow: "0 8px 32px rgba(0,0,0,0.12)",
+                animation: "agent-modal-in 240ms cubic-bezier(0.25,0,0,1) both",
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ display: "flex", alignItems: "center", height: 56, padding: "0 20px", borderBottom: "0.5px solid rgba(0,0,0,0.08)", gap: 12 }}>
+                <h2 style={{ flex: 1, margin: 0, fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)" }}>Take off hold</h2>
+                <button type="button" onClick={() => setResumeFor(null)} aria-label="Close" className="agent-icon-btn agent-icon-btn-md">×</button>
+              </div>
+              <div className="px-6 py-5 space-y-3">{resumeInner}</div>
+              <div style={{ padding: "0 20px 16px", display: "flex", justifyContent: "flex-end" }}>
+                {resumeCancel}
               </div>
             </div>
-            <div style={{ padding: "0 20px 16px", display: "flex", justifyContent: "flex-end" }}>
-              <button
-                type="button"
-                onClick={() => setResumeFor(null)}
-                className="agent-link"
-                style={{ padding: "10px 6px", fontSize: 13, fontWeight: 500 }}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+          </div>,
+          document.body,
+        );
+      })()}
     </GlassCard>
   );
 }

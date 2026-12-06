@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import { X } from "@/components/icons/ph";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 const CLOSE_MS = 220; // must cover the longest -out animation (sheet-out).
 
@@ -23,6 +24,7 @@ export function PartnerPopup({
   title,
   subtitle,
   children,
+  glass = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -30,6 +32,9 @@ export function PartnerPopup({
   title: string;
   subtitle?: string;
   children: React.ReactNode;
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; the drawers-compare workspace passes it true.
+  glass?: boolean;
 }) {
   // Keep the node mounted through the exit animation: render stays true until
   // the closing animation has played.
@@ -97,6 +102,18 @@ export function PartnerPopup({
   const onBackdrop = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     if (e.target === e.currentTarget) onClose();
   }, [onClose]);
+
+  // Forward GlassDrawer surface (critique #271): GlassDrawer owns its own mount/
+  // exit lifecycle, theme, scroll-lock and backdrop, so hand it `open` directly.
+  // Modal mode is a centred card on desktop that drops to a bottom sheet on
+  // phones, matching this popup's responsive behaviour.
+  if (glass) {
+    return (
+      <GlassDrawer open={open} mode="modal" title={title} subtitle={subtitle} onClose={onClose}>
+        {children}
+      </GlassDrawer>
+    );
+  }
 
   if (!render) return null;
   if (typeof window === "undefined") return null;

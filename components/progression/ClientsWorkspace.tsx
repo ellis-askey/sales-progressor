@@ -16,6 +16,7 @@ import { SectionReveal } from "@/components/hub/SectionReveal";
 import { StatCards, type StatCardSpec } from "@/components/ui/StatCards";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
 import { fmtCurrencyPence } from "@/lib/utils";
 import type { ClientsOverview, ClientOverviewRow, OutgoingConnectionRequest, IncomingNetworkRequest } from "@/lib/services/progression-clients";
@@ -70,7 +71,7 @@ function RemovedRow({ c }: { c: ClientOverviewRow }) {
   );
 }
 
-export function ClientsWorkspace({ data, pendingRequests = [], incomingRequests = [] }: { data: ClientsOverview; pendingRequests?: OutgoingConnectionRequest[]; incomingRequests?: IncomingNetworkRequest[] }) {
+export function ClientsWorkspace({ data, pendingRequests = [], incomingRequests = [], glass = false }: { data: ClientsOverview; pendingRequests?: OutgoingConnectionRequest[]; incomingRequests?: IncomingNetworkRequest[]; glass?: boolean }) {
   const [addOpen, setAddOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { business, totals, clients } = data;
@@ -212,8 +213,8 @@ export function ClientsWorkspace({ data, pendingRequests = [], incomingRequests 
         )}
       </SectionReveal>
 
-      {addOpen && <AddClientModal onClose={() => setAddOpen(false)} />}
-      {settingsOpen && <BusinessSettingsModal business={business} onClose={() => setSettingsOpen(false)} />}
+      {addOpen && <AddClientModal glass={glass} onClose={() => setAddOpen(false)} />}
+      {settingsOpen && <BusinessSettingsModal business={business} glass={glass} onClose={() => setSettingsOpen(false)} />}
 
       <style>{`
         .cw { width: 100%; display: flex; flex-direction: column; gap: 22px; }
@@ -311,18 +312,15 @@ export function ClientsWorkspace({ data, pendingRequests = [], incomingRequests 
 
 // ── Add-client modal ─────────────────────────────────────────────────────────
 
-function AddClientModal({ onClose }: { onClose: () => void }) {
+function AddClientModal({ onClose, glass = false }: { onClose: () => void; glass?: boolean }) {
   const [mode, setMode] = useState<"new" | "connect">("new");
   const f = useAddClientForm(onClose); // new-agency route (unchanged)
   const c = useConnectAgencyForm(onClose); // connect-an-existing-agency route (consent handshake)
 
-  return (
-    <Modal open onClose={onClose} ariaLabel="Add a client" size="lg" closeTone="onDark" zLayer="escalated">
-      <Modal.Header style={SHEET_BAND_STYLE}>
-        <SheetBandHeader icon={<UserPlus size={18} weight="bold" />} title="Add a client" subtitle="Add an estate agent to your book." />
-      </Modal.Header>
-
-      <Modal.Body>
+  // Shared body + footer, rendered identically by the legacy Modal and the
+  // forward GlassDrawer (critique #271) so the swap is a pure shell change.
+  const body = (
+    <>
         {/* Two routes: set up a brand-new agency, or connect to one already on the platform. */}
         <div className="acm-choices">
           <button type="button" className={"acm-choice" + (mode === "new" ? " sel" : "")} onClick={() => setMode("new")} aria-pressed={mode === "new"}>
@@ -382,9 +380,11 @@ function AddClientModal({ onClose }: { onClose: () => void }) {
             <p className="cwm-help">We&rsquo;ll send their director a request. Nothing is shared until they accept, and they&rsquo;ll only see the sales you assign to them.</p>
           </>
         )}
-      </Modal.Body>
+    </>
+  );
 
-      <Modal.Footer>
+  const footerButtons = (
+    <>
         <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
         {mode === "new" ? (
           <Button variant="primary" size="md" className="cwm-primary" onClick={f.submit} disabled={!f.canSubmit} loading={f.adding}>
@@ -397,8 +397,10 @@ function AddClientModal({ onClose }: { onClose: () => void }) {
             Send connection request
           </Button>
         )}
-      </Modal.Footer>
+    </>
+  );
 
+  const styleBlock = (
       <style>{`
         .acm-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
         @media (max-width: 460px) { .acm-choices { grid-template-columns: 1fr; } }
@@ -425,6 +427,37 @@ function AddClientModal({ onClose }: { onClose: () => void }) {
         .cwm-primary:hover:not(:disabled) { filter: brightness(1.04); transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 6px 20px rgba(var(--agent-coral-rgb),0.38); }
         .cwm-primary:active:not(:disabled) { transform: scale(0.98); }
       `}</style>
+  );
+
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="modal"
+        width={512}
+        zLayer="escalated"
+        onClose={onClose}
+        title="Add a client"
+        subtitle="Add an estate agent to your book."
+        footer={<div style={{ display: "flex", justifyContent: "flex-end", gap: 8, width: "100%" }}>{footerButtons}</div>}
+      >
+        {body}
+        {styleBlock}
+      </GlassDrawer>
+    );
+  }
+
+  return (
+    <Modal open onClose={onClose} ariaLabel="Add a client" size="lg" closeTone="onDark" zLayer="escalated">
+      <Modal.Header style={SHEET_BAND_STYLE}>
+        <SheetBandHeader icon={<UserPlus size={18} weight="bold" />} title="Add a client" subtitle="Add an estate agent to your book." />
+      </Modal.Header>
+
+      <Modal.Body>{body}</Modal.Body>
+
+      <Modal.Footer>{footerButtons}</Modal.Footer>
+
+      {styleBlock}
     </Modal>
   );
 }
@@ -433,7 +466,7 @@ function AddClientModal({ onClose }: { onClose: () => void }) {
 // Owner-only. Sets the short display name used in tight UI (the agent file's
 // "Managed by …" badge). Blank clears the override so the full name is used.
 
-function BusinessSettingsModal({ business, onClose }: { business: { name: string; shortName: string | null }; onClose: () => void }) {
+function BusinessSettingsModal({ business, onClose, glass = false }: { business: { name: string; shortName: string | null }; onClose: () => void; glass?: boolean }) {
   const router = useRouter();
   const [value, setValue] = useState(business.shortName ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -448,13 +481,9 @@ function BusinessSettingsModal({ business, onClose }: { business: { name: string
     });
   }
 
-  return (
-    <Modal open onClose={onClose} ariaLabel="Business settings" size="md" closeTone="onDark" zLayer="escalated">
-      <Modal.Header style={SHEET_BAND_STYLE}>
-        <SheetBandHeader iconBare icon={<Gear size={24} weight="bold" />} title="Business settings" subtitle="How your business appears to the agents you work with." />
-      </Modal.Header>
-
-      <Modal.Body>
+  // Shared body + footer for the legacy Modal and the forward GlassDrawer.
+  const body = (
+    <>
         <div>
           <label className="bsm-label" htmlFor="bsm-short">Short display name</label>
           <input id="bsm-short" className="agent-input" value={value} onChange={(e) => setValue(e.target.value)} placeholder={business.name} maxLength={40} />
@@ -463,13 +492,17 @@ function BusinessSettingsModal({ business, onClose }: { business: { name: string
           </p>
         </div>
         {error && <p className="bsm-err">{error}</p>}
-      </Modal.Body>
+    </>
+  );
 
-      <Modal.Footer>
+  const footerButtons = (
+    <>
         <Button variant="secondary" size="md" onClick={onClose} disabled={saving}>Cancel</Button>
         <Button variant="primary" size="md" className="bsm-primary" onClick={save} loading={saving}>Save</Button>
-      </Modal.Footer>
+    </>
+  );
 
+  const styleBlock = (
       <style>{`
         .bsm-label { display: block; font-size: 12px; font-weight: 600; color: var(--agent-text-secondary); margin-bottom: 6px; }
         .bsm-help { margin: 10px 0 0; font-size: 12px; color: var(--agent-text-muted); line-height: 1.5; }
@@ -479,6 +512,37 @@ function BusinessSettingsModal({ business, onClose }: { business: { name: string
         .bsm-primary:hover:not(:disabled) { filter: brightness(1.04); transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 6px 20px rgba(var(--agent-coral-rgb),0.38); }
         .bsm-primary:active:not(:disabled) { transform: scale(0.98); }
       `}</style>
+  );
+
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="modal"
+        width={448}
+        zLayer="escalated"
+        onClose={onClose}
+        title="Business settings"
+        subtitle="How your business appears to the agents you work with."
+        footer={<div style={{ display: "flex", justifyContent: "flex-end", gap: 8, width: "100%" }}>{footerButtons}</div>}
+      >
+        {body}
+        {styleBlock}
+      </GlassDrawer>
+    );
+  }
+
+  return (
+    <Modal open onClose={onClose} ariaLabel="Business settings" size="md" closeTone="onDark" zLayer="escalated">
+      <Modal.Header style={SHEET_BAND_STYLE}>
+        <SheetBandHeader iconBare icon={<Gear size={24} weight="bold" />} title="Business settings" subtitle="How your business appears to the agents you work with." />
+      </Modal.Header>
+
+      <Modal.Body>{body}</Modal.Body>
+
+      <Modal.Footer>{footerButtons}</Modal.Footer>
+
+      {styleBlock}
     </Modal>
   );
 }

@@ -37,6 +37,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { useRouter } from "next/navigation";
 import { CardCaptureForm } from "./CardCaptureForm";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { termsDisplayName, type TermsSection } from "@/lib/billing/terms-sections";
 
 type Step = "intro" | "terms" | "card" | "success";
@@ -67,7 +68,12 @@ export function TrialExpiredModal({
   termsVersionId,
   termsVersionTag,
   termsSections,
-}: Props) {
+  glass = false,
+}: Props & {
+  // Forward GlassDrawer surface (critique #271). Defaults off so production is
+  // byte-for-byte unchanged; only the drawers-compare workspace passes it true.
+  glass?: boolean;
+}) {
   const needsTerms = !termsAcknowledged && termsVersionId !== null;
   // Hub clicks already conveyed "I want to add a card" via the banner
   // button: skip the trial-explanation intro and open on the first
@@ -98,6 +104,78 @@ export function TrialExpiredModal({
     return () => clearTimeout(timer);
   }, [step, source, onClose, router]);
 
+  // Step container is keyed on the step name so React remounts the children on
+  // each transition. .agent-reveal-in replays the 150ms fade on every remount.
+  // Hoisted so the legacy modal and the forward GlassDrawer render the identical
+  // step (keeping the Stripe CardCaptureForm wiring intact in both).
+  const stepContent = (
+    <div key={step} className="agent-reveal-in">
+      {step === "intro" && (
+        <IntroStep
+          onContinue={() => setStep(needsTerms ? "terms" : "card")}
+        />
+      )}
+      {step === "terms" && termsVersionId && termsVersionTag && (
+        <TermsStep
+          versionId={termsVersionId}
+          versionTag={termsVersionTag}
+          sections={termsSections}
+          onAccept={() => setStep("card")}
+          onDecline={
+            source === "hub" && onClose
+              ? onClose
+              : () => setStep("intro")
+          }
+          declineLabel={source === "hub" ? "Cancel" : "Back"}
+        />
+      )}
+      {step === "card" && (
+        <CardStep
+          publishableKey={publishableKey}
+          source={source}
+          onBack={
+            source === "new-sale"
+              ? () => setStep(needsTerms ? "terms" : "intro")
+              : undefined
+          }
+          onCancel={source === "hub" && onClose ? onClose : undefined}
+          onSaved={() => setStep("success")}
+        />
+      )}
+      {step === "success" && (
+        <SuccessStep
+          source={source}
+          onClose={source === "hub" && onClose ? () => {
+            onClose();
+            router.refresh();
+          } : undefined}
+        />
+      )}
+    </div>
+  );
+
+  // Forward GlassDrawer surface (critique #271). JUDGEMENT: the modal morphs
+  // intro -> terms -> card -> success at a single 480 width; the frosted
+  // GlassDrawer keeps that one width and frames the existing step body, which
+  // carries its own per-step heading and actions. Backdrop dismissal stays off
+  // (the legacy modal is a guard); a close affordance is added for the workspace.
+  if (glass) {
+    return (
+      <GlassDrawer
+        open
+        mode="modal"
+        width={480}
+        zLayer="escalated"
+        title="Add a card"
+        onClose={() => onClose?.()}
+        dismissOnBackdrop={false}
+        showClose={Boolean(onClose)}
+      >
+        {stepContent}
+      </GlassDrawer>
+    );
+  }
+
   return (
     <div
       role="dialog"
@@ -125,52 +203,7 @@ export function TrialExpiredModal({
           padding: 32,
         }}
       >
-        {/* Step container is keyed on the step name so React remounts
-            the children on each transition. .agent-reveal-in replays
-            the 150ms ease-out fade on every remount. */}
-        <div key={step} className="agent-reveal-in">
-          {step === "intro" && (
-            <IntroStep
-              onContinue={() => setStep(needsTerms ? "terms" : "card")}
-            />
-          )}
-          {step === "terms" && termsVersionId && termsVersionTag && (
-            <TermsStep
-              versionId={termsVersionId}
-              versionTag={termsVersionTag}
-              sections={termsSections}
-              onAccept={() => setStep("card")}
-              onDecline={
-                source === "hub" && onClose
-                  ? onClose
-                  : () => setStep("intro")
-              }
-              declineLabel={source === "hub" ? "Cancel" : "Back"}
-            />
-          )}
-          {step === "card" && (
-            <CardStep
-              publishableKey={publishableKey}
-              source={source}
-              onBack={
-                source === "new-sale"
-                  ? () => setStep(needsTerms ? "terms" : "intro")
-                  : undefined
-              }
-              onCancel={source === "hub" && onClose ? onClose : undefined}
-              onSaved={() => setStep("success")}
-            />
-          )}
-          {step === "success" && (
-            <SuccessStep
-              source={source}
-              onClose={source === "hub" && onClose ? () => {
-                onClose();
-                router.refresh();
-              } : undefined}
-            />
-          )}
-        </div>
+        {stepContent}
       </div>
     </div>
   );

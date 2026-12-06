@@ -6,6 +6,7 @@ import { HelpCircle } from "@/components/icons/lu";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { useAgentToastCount } from "@/components/agent/AgentToaster";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { useFloatingDeck, setDeckPresence, bringToFront, deckEngaged, deckCardStyle, DECK_SPRING } from "@/lib/ui/floating-deck";
 
 type Category = "bug" | "suggestion" | "question";
@@ -245,7 +246,7 @@ function SubmitBtn({ label, disabled, submitting }: { label: string; disabled: b
 
 // ── Main widget ───────────────────────────────────────────────────────────────
 
-export function FeedbackWidget({ portalToken, checklistAware, userId }: { portalToken?: string; checklistAware?: boolean; userId?: string }) {
+export function FeedbackWidget({ portalToken, checklistAware, userId, glass = false }: { portalToken?: string; checklistAware?: boolean; userId?: string; glass?: boolean }) {
   const { theme, isNight } = usePortalTheme();
   // Toasts share the bottom-right corner with this pill. Step aside while any are
   // up (0 outside the agent AgentToaster, so the portal widget is unaffected).
@@ -479,8 +480,11 @@ export function FeedbackWidget({ portalToken, checklistAware, userId }: { portal
     );
   }
 
-  // Panel content
-  function panelContent() {
+  // Per-stage BODY only (no header), lifted so the legacy panel and the forward
+  // GlassDrawer render identical nodes (critique #271). The header for the
+  // categories/form stages is composed on in panelContent() below for the
+  // legacy shell; the GlassDrawer supplies its own from the same title values.
+  function stageBody() {
     if (stage === "success") {
       return (
         <div style={{ padding: "40px 24px", textAlign: "center", flex: 1 }}>
@@ -512,15 +516,53 @@ export function FeedbackWidget({ portalToken, checklistAware, userId }: { portal
 
     if (stage === "categories") {
       return (
+        <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
+          {/* Browse help tile + divider hidden 2026-07-07: the /help
+              surface is not finished yet. Uncomment when it ships. */}
+          <CategoryCard icon={<IconBug />}      title="Report an issue"        description="Something's not working" onClick={() => selectCategory("bug")} />
+          <CategoryCard icon={<IconBulb />}     title="Suggest an improvement" description="Share your idea"         onClick={() => selectCategory("suggestion")} />
+          <CategoryCard icon={<IconQuestion />} title="Ask a question"         description="Get help and advice"     onClick={() => selectCategory("question")} />
+        </div>
+      );
+    }
+
+    if (stage === "form" && category) {
+      const meta = CATEGORY_META[category];
+      return (
+        <form onSubmit={handleSubmit} style={{ padding: "16px", display: "flex", flexDirection: "column", gap: 14, overflowY: "auto" }}>
+          {category === "bug" && (
+            <>
+              <Field label="What were you trying to do?" value={field1} onChange={setField1} rows={3} placeholder="Describe what you were doing…" required />
+              <Field label="What happened instead?" value={field2} onChange={setField2} rows={3} placeholder="Describe what went wrong…" required />
+            </>
+          )}
+          {category === "suggestion" && (
+            <>
+              <Field label="What's the suggestion?" value={field1} onChange={setField1} rows={4} placeholder="Tell us what would make this better…" required />
+              <Field label="Why would this help?" value={field2} onChange={setField2} rows={3} placeholder="Optional. What problem does it solve?" />
+            </>
+          )}
+          {category === "question" && (
+            <Field label="What's your question?" value={field1} onChange={setField1} rows={4} placeholder="Ask away, we'll get back to you soon…" required />
+          )}
+          <ScreenshotUpload value={screenshot} onChange={setScreenshot} />
+          <SubmitBtn label={meta.label} disabled={submitting || !field1.trim() || (category === "bug" && !field2.trim())} submitting={submitting} />
+        </form>
+      );
+    }
+
+    return null;
+  }
+
+  // Legacy panel content: header (where the stage has one) + the shared body.
+  function panelContent() {
+    if (stage === "success" || stage === "error") return stageBody();
+
+    if (stage === "categories") {
+      return (
         <>
           {renderHeader({ title: "Support & feedback", subtitle: "How can we help today?" })}
-          <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
-            {/* Browse help tile + divider hidden 2026-07-07: the /help
-                surface is not finished yet. Uncomment when it ships. */}
-            <CategoryCard icon={<IconBug />}      title="Report an issue"        description="Something's not working" onClick={() => selectCategory("bug")} />
-            <CategoryCard icon={<IconBulb />}     title="Suggest an improvement" description="Share your idea"         onClick={() => selectCategory("suggestion")} />
-            <CategoryCard icon={<IconQuestion />} title="Ask a question"         description="Get help and advice"     onClick={() => selectCategory("question")} />
-          </div>
+          {stageBody()}
         </>
       );
     }
@@ -530,26 +572,7 @@ export function FeedbackWidget({ portalToken, checklistAware, userId }: { portal
       return (
         <>
           {renderHeader({ title: meta.title, subtitle: "A few details help us understand", onBack: () => setStage("categories") })}
-
-          <form onSubmit={handleSubmit} style={{ padding: "16px", display: "flex", flexDirection: "column", gap: 14, overflowY: "auto" }}>
-            {category === "bug" && (
-              <>
-                <Field label="What were you trying to do?" value={field1} onChange={setField1} rows={3} placeholder="Describe what you were doing…" required />
-                <Field label="What happened instead?" value={field2} onChange={setField2} rows={3} placeholder="Describe what went wrong…" required />
-              </>
-            )}
-            {category === "suggestion" && (
-              <>
-                <Field label="What's the suggestion?" value={field1} onChange={setField1} rows={4} placeholder="Tell us what would make this better…" required />
-                <Field label="Why would this help?" value={field2} onChange={setField2} rows={3} placeholder="Optional. What problem does it solve?" />
-              </>
-            )}
-            {category === "question" && (
-              <Field label="What's your question?" value={field1} onChange={setField1} rows={4} placeholder="Ask away, we'll get back to you soon…" required />
-            )}
-            <ScreenshotUpload value={screenshot} onChange={setScreenshot} />
-            <SubmitBtn label={meta.label} disabled={submitting || !field1.trim() || (category === "bug" && !field2.trim())} submitting={submitting} />
-          </form>
+          {stageBody()}
         </>
       );
     }
@@ -573,6 +596,34 @@ export function FeedbackWidget({ portalToken, checklistAware, userId }: { portal
   // not a wide pill behind a circle. Outside the deck, scroll governs compact.
   const compact = engaged ? true : isCompact;
 
+  // Forward GlassDrawer surface (critique #271): swaps ONLY the panel the trigger
+  // opens; the floating trigger/pill and its deck behaviour are left untouched.
+  // GlassDrawer's header can't hold the Back control, so a glass-only Back row
+  // sits at the top of the form body; the success/error stages keep their own
+  // in-body heading, so the drawer carries the stable "Support and feedback" frame.
+  const glassStageHeader =
+    stage === "form" && category
+      ? { title: CATEGORY_META[category].title, subtitle: "A few details help us understand" as string | undefined }
+      : stage === "categories"
+        ? { title: "Support & feedback", subtitle: "How can we help today?" as string | undefined }
+        : { title: "Support & feedback", subtitle: undefined as string | undefined };
+
+  const glassBody = (
+    <div key={stage} className="fw-stage" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+      {stage === "form" && category && (
+        <button
+          type="button"
+          onClick={() => setStage("categories")}
+          aria-label="Back to categories"
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, alignSelf: "flex-start", padding: "12px 16px 0", border: "none", background: "transparent", cursor: "pointer", color: "var(--fw-text-muted, #6b7280)", fontSize: 13, fontWeight: 600, fontFamily: "inherit" }}
+        >
+          <IconBack /> Back
+        </button>
+      )}
+      {stageBody()}
+    </div>
+  );
+
   return createPortal(
     <>
       {/* Click-catcher — closes on outside click, but renders nothing visible:
@@ -589,39 +640,45 @@ export function FeedbackWidget({ portalToken, checklistAware, userId }: { portal
       />
 
       {/* Panel */}
-      <div
-        className="feedback-panel-wrap"
-        data-surface={portalToken ? "portal" : undefined}
-        data-theme={theme}
-        data-night={isNight ? "" : undefined}
-        role="dialog" aria-modal="true" aria-label="Support and Feedback"
-        style={{
-          ...(triggerPosition === "left" ? { left: 24, right: "auto" } : {}),
-          width: "min(380px, calc(100vw - 32px))",
-          maxHeight: "80vh",
-          background: "var(--fw-panel-bg, #fff)",
-          border: "0.5px solid var(--fw-border, #e5e7eb)",
-          borderRadius: 16,
-          boxShadow: "0 20px 60px rgba(45,24,16,0.15), 0 0 0 0.5px rgba(255,255,255,0.4) inset",
-          overflow: "hidden",
-          display: "flex",
-          flexDirection: "column",
-          transform: isOpen ? "translateY(0)" : "translateY(20px)",
-          opacity: isOpen ? 1 : 0,
-          transition: "transform 250ms cubic-bezier(0.0,0.0,0.2,1), opacity 200ms ease",
-          pointerEvents: isOpen ? "auto" : "none",
-          visibility: capturing ? "hidden" : undefined,
-          // In the deck the open panel must clear the cookie chip (z60–62).
-          // Outside the deck the CSS z-index (50) applies.
-          zIndex: isOpen && engaged ? 70 : undefined,
-        }}
-      >
-        {/* Keyed so switching stage (categories ↔ form ↔ success) cross-fades
-            + slides in, rather than swapping instantly. */}
-        <div key={stage} className="fw-stage" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-          {panelContent()}
+      {glass ? (
+        <GlassDrawer open={isOpen} mode="modal" onClose={close} title={glassStageHeader.title} subtitle={glassStageHeader.subtitle}>
+          {glassBody}
+        </GlassDrawer>
+      ) : (
+        <div
+          className="feedback-panel-wrap"
+          data-surface={portalToken ? "portal" : undefined}
+          data-theme={theme}
+          data-night={isNight ? "" : undefined}
+          role="dialog" aria-modal="true" aria-label="Support and Feedback"
+          style={{
+            ...(triggerPosition === "left" ? { left: 24, right: "auto" } : {}),
+            width: "min(380px, calc(100vw - 32px))",
+            maxHeight: "80vh",
+            background: "var(--fw-panel-bg, #fff)",
+            border: "0.5px solid var(--fw-border, #e5e7eb)",
+            borderRadius: 16,
+            boxShadow: "0 20px 60px rgba(45,24,16,0.15), 0 0 0 0.5px rgba(255,255,255,0.4) inset",
+            overflow: "hidden",
+            display: "flex",
+            flexDirection: "column",
+            transform: isOpen ? "translateY(0)" : "translateY(20px)",
+            opacity: isOpen ? 1 : 0,
+            transition: "transform 250ms cubic-bezier(0.0,0.0,0.2,1), opacity 200ms ease",
+            pointerEvents: isOpen ? "auto" : "none",
+            visibility: capturing ? "hidden" : undefined,
+            // In the deck the open panel must clear the cookie chip (z60–62).
+            // Outside the deck the CSS z-index (50) applies.
+            zIndex: isOpen && engaged ? 70 : undefined,
+          }}
+        >
+          {/* Keyed so switching stage (categories ↔ form ↔ success) cross-fades
+              + slides in, rather than swapping instantly. */}
+          <div key={stage} className="fw-stage" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+            {panelContent()}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Trigger button — fades out for the onboarding checklist and while a
           portal pop-up (install / notifications toast) is on screen. */}

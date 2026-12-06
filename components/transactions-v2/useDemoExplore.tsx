@@ -14,13 +14,19 @@ import { X, Check, CircleNotch, ArrowRight } from "@/components/icons/ph";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { getOrCreateDemoSaleAction } from "@/app/actions/demo";
 import { DemoSalePreview } from "@/components/agent/DemoSalePreview";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
 const STEPS = ["Loading the sale", "Adding its progress", "Getting everything ready"];
 const MIN_TRANSITION_MS = 1500;
 
 type Stage = "closed" | "intro" | "loading";
 
-export function useDemoExplore() {
+export function useDemoExplore(options?: { glass?: boolean }) {
+  // Forward GlassDrawer surface (critique #271): the hook returns a `node`, so
+  // the flag rides in as an option. Defaults off so production is byte-for-byte
+  // unchanged; only the drawers-compare workspace passes it true, and it swaps
+  // ONLY the intro modal (the "getting ready" transition stays bespoke).
+  const glass = options?.glass ?? false;
   const router = useRouter();
   const { theme } = usePortalTheme();
   const [mounted, setMounted] = useState(false);
@@ -129,7 +135,25 @@ export function useDemoExplore() {
   );
   const onAnimEnd = () => { if (closing) { setStage("closed"); setClosing(false); } };
 
-  const node = mounted && stage !== "closed"
+  // Forward GlassDrawer intro (critique #271). The bespoke landscape two-pane
+  // hero folds into a single-column modal: headline → title, promo copy →
+  // subtitle, the live preview → body, the Explore CTA + sample-data note →
+  // footer. The "getting your demo ready" transition stays its bespoke self.
+  const glassIntro = glass && mounted && stage === "intro" ? (
+    <GlassDrawer
+      open={!closing}
+      mode="modal"
+      width={600}
+      title="Step inside a sale"
+      subtitle="We've set one up for you, with the progress, conversations and updates you'd expect to see along the way."
+      onClose={requestClose}
+      footer={<div style={{ width: "100%" }}>{ctaGroup("center")}</div>}
+    >
+      <DemoSalePreview />
+    </GlassDrawer>
+  ) : null;
+
+  const node = glassIntro ?? (mounted && stage !== "closed"
     ? createPortal(
         <div
           data-theme={theme}
@@ -191,7 +215,7 @@ export function useDemoExplore() {
         </div>,
         document.body,
       )
-    : null;
+    : null);
 
   return { launch, node };
 }

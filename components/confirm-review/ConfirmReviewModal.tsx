@@ -32,6 +32,7 @@ import {
 import { updateEmailPayload } from "@/app/actions/automation";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { SheetBandHeader, SHEET_BAND_STYLE } from "@/components/ui/SheetHeader";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { ContactAvatar } from "@/components/ui/Avatar";
 import { nameWithoutTitle } from "@/lib/contacts/displayName";
 
@@ -52,6 +53,9 @@ type Props = {
   loading: boolean;
   /** Called after any mutation so the tray + list refresh. */
   onChange: () => void;
+  /** Forward GlassDrawer variant (critique #271): dev compare-only. Production
+   *  callers omit it; the legacy bespoke crv chrome path is unchanged. */
+  glass?: boolean;
 };
 
 type RecipientGroup = {
@@ -87,7 +91,7 @@ function groupByRecipient(items: PendingQueueItem[]): RecipientGroup[] {
 
 const roleLabel = (r: string) => (r === "vendor" ? "Vendor" : r === "purchaser" ? "Purchaser" : r.charAt(0).toUpperCase() + r.slice(1));
 
-export function ConfirmReviewModal({ open, onClose, transactionId, items, digests, fromEmail, loading, onChange }: Props) {
+export function ConfirmReviewModal({ open, onClose, transactionId, items, digests, fromEmail, loading, onChange, glass = false }: Props) {
   const { theme, isNight } = usePortalTheme();
   const groups = useMemo(() => groupByRecipient(items), [items]);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -108,6 +112,8 @@ export function ConfirmReviewModal({ open, onClose, transactionId, items, digest
 
   useEffect(() => {
     if (!open) return;
+    // In the forward GlassDrawer variant, the drawer owns Escape-to-close.
+    if (glass) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") requestClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -116,10 +122,12 @@ export function ConfirmReviewModal({ open, onClose, transactionId, items, digest
 
   useEffect(() => {
     if (!open) return;
+    // In the forward GlassDrawer variant, the drawer owns body scroll-lock.
+    if (glass) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = prev; };
-  }, [open]);
+  }, [open, glass]);
 
   // Reset the tab if the active recipient's items all get removed while open.
   useEffect(() => {
@@ -157,6 +165,131 @@ export function ConfirmReviewModal({ open, onClose, transactionId, items, digest
     });
   }
 
+  // Header values, recipient selector, body + footer buttons, and the nested
+  // cancel dialog hoisted into consts so the legacy bespoke crv chrome and the
+  // forward GlassDrawer render identical nodes (compare-first build, #271).
+  const headerTitle = "Review before send";
+  const headerSubtitle = "See exactly what your clients will receive. Review, make any changes, then send.";
+
+  // Recipient selector — carded avatar + role-above-name (clickable when >1).
+  const selector = groups.length > 0 ? (
+    <div className="crv-rcards" role={groups.length > 1 ? "tablist" : undefined}>
+      {groups.map((g, i) => {
+        const dn = nameWithoutTitle(g.name);
+        const selectable = groups.length > 1;
+        return (
+          <button
+            key={g.contactId}
+            type="button"
+            role={selectable ? "tab" : undefined}
+            aria-selected={selectable ? i === activeIdx : undefined}
+            className={`crv-rcard${selectable && i === activeIdx ? " active" : ""}${selectable ? " sel" : ""}`}
+            onClick={() => { if (selectable) setActiveIdx(i); }}
+          >
+            <ContactAvatar contact={{ name: dn, roleType: g.role }} image={null} size={22} art />
+            <span className="crv-rcard-text">
+              <span className="crv-rcard-role" data-side={g.role}>{roleLabel(g.role)}</span>
+              <span className="crv-rcard-name">{dn}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
+
+  const bodyMain = (
+    <div className="crv-body">
+      {loading && items.length === 0 ? (
+        <p className="crv-empty">Loading…</p>
+      ) : items.length === 0 ? (
+        <p className="crv-empty">Nothing queued right now.</p>
+      ) : activeGroup ? (
+        <RecipientBody
+          key={activeGroup.contactId}
+          group={activeGroup}
+          digest={activeDigest}
+          fromEmail={fromEmail ?? null}
+          transactionId={transactionId}
+          onChange={onChange}
+          onCancelRecipient={() => setConfirmingCancel(activeGroup.contactId)}
+        />
+      ) : null}
+
+      {error && <p className="crv-error">{error}</p>}
+    </div>
+  );
+
+  const footerButtons = (
+    <>
+      <button
+        type="button"
+        className="crv-btn crv-btn-danger-ghost"
+        onClick={() => setConfirmingCancel("all")}
+        disabled={busy || items.length === 0}
+      >
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14" /></svg>
+        Cancel this batch
+      </button>
+      <div className="crv-foot-right">
+        <button type="button" className="crv-btn crv-btn-secondary" onClick={requestClose} disabled={busy}>Keep queued</button>
+        <button type="button" className="crv-btn crv-btn-primary crv-btn-send" onClick={handleSendNow} disabled={busy || items.length === 0}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m22 2-7 20-4-9-9-4Z M22 2 11 13" /></svg>
+          {busy ? "Sending…" : "Send now"}
+        </button>
+      </div>
+    </>
+  );
+
+  const cancelDialog = confirmingCancel !== null ? (
+    <ConfirmCancelDialog
+      scope={confirmingCancel === "all" ? "all" : "recipient"}
+      recipientName={confirmingCancel !== "all" ? groups.find((g) => g.contactId === confirmingCancel)?.name ?? "" : ""}
+      updateCount={confirmingCancel === "all" ? items.length : groups.find((g) => g.contactId === confirmingCancel)?.items.length ?? 0}
+      busy={busy}
+      onCancel={() => setConfirmingCancel(null)}
+      onConfirm={() => {
+        if (confirmingCancel === "all") handleCancelAll();
+        else {
+          const g = groups.find((gg) => gg.contactId === confirmingCancel);
+          if (g) handleCancelRecipient(g);
+        }
+      }}
+    />
+  ) : null;
+
+  // JUDGEMENT (critique #271): the bespoke crv chrome puts the recipient-tab
+  // selector BETWEEN the coral header and the body. GlassDrawer has no slot
+  // there, so in the forward variant the selector moves to the TOP OF THE BODY
+  // (above the per-recipient content). The crv footer buttons map to
+  // GlassDrawer's `footer`; the body is `flush` so the crv paddings stand. All
+  // crv-* body internals, the EmailBlock iframes and the nested cancel dialog
+  // are untouched.
+  if (glass) {
+    return (
+      <>
+        <GlassDrawer
+          open={open}
+          mode="modal"
+          width={720}
+          title={headerTitle}
+          subtitle={headerSubtitle}
+          onClose={requestClose}
+          flush
+          footer={
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, width: "100%" }}>
+              {footerButtons}
+            </div>
+          }
+        >
+          {selector}
+          {bodyMain}
+        </GlassDrawer>
+        {cancelDialog}
+        <style>{STYLES}</style>
+      </>
+    );
+  }
+
   if (!open) return null;
 
   return (
@@ -174,97 +307,26 @@ export function ConfirmReviewModal({ open, onClose, transactionId, items, digest
       >
         {/* Header — Ribbon coral band, title + subtext (no kicker) */}
         <header style={{ ...SHEET_BAND_STYLE, display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
-          <SheetBandHeader title="Review before send" subtitle="See exactly what your clients will receive. Review, make any changes, then send." />
+          <SheetBandHeader title={headerTitle} subtitle={headerSubtitle} />
           <button className="crv-x" aria-label="Close" onClick={requestClose}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
         </header>
 
         {/* Recipient selector — carded avatar + role-above-name (clickable when >1) */}
-        {groups.length > 0 && (
-          <div className="crv-rcards" role={groups.length > 1 ? "tablist" : undefined}>
-            {groups.map((g, i) => {
-              const dn = nameWithoutTitle(g.name);
-              const selectable = groups.length > 1;
-              return (
-                <button
-                  key={g.contactId}
-                  type="button"
-                  role={selectable ? "tab" : undefined}
-                  aria-selected={selectable ? i === activeIdx : undefined}
-                  className={`crv-rcard${selectable && i === activeIdx ? " active" : ""}${selectable ? " sel" : ""}`}
-                  onClick={() => { if (selectable) setActiveIdx(i); }}
-                >
-                  <ContactAvatar contact={{ name: dn, roleType: g.role }} image={null} size={22} art />
-                  <span className="crv-rcard-text">
-                    <span className="crv-rcard-role" data-side={g.role}>{roleLabel(g.role)}</span>
-                    <span className="crv-rcard-name">{dn}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+        {selector}
 
         {/* Body */}
-        <div className="crv-body">
-          {loading && items.length === 0 ? (
-            <p className="crv-empty">Loading…</p>
-          ) : items.length === 0 ? (
-            <p className="crv-empty">Nothing queued right now.</p>
-          ) : activeGroup ? (
-            <RecipientBody
-              key={activeGroup.contactId}
-              group={activeGroup}
-              digest={activeDigest}
-              fromEmail={fromEmail ?? null}
-              transactionId={transactionId}
-              onChange={onChange}
-              onCancelRecipient={() => setConfirmingCancel(activeGroup.contactId)}
-            />
-          ) : null}
-
-          {error && <p className="crv-error">{error}</p>}
-        </div>
+        {bodyMain}
 
         {/* Footer */}
         <footer className="crv-foot">
-          <button
-            type="button"
-            className="crv-btn crv-btn-danger-ghost"
-            onClick={() => setConfirmingCancel("all")}
-            disabled={busy || items.length === 0}
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14" /></svg>
-            Cancel this batch
-          </button>
-          <div className="crv-foot-right">
-            <button type="button" className="crv-btn crv-btn-secondary" onClick={requestClose} disabled={busy}>Keep queued</button>
-            <button type="button" className="crv-btn crv-btn-primary crv-btn-send" onClick={handleSendNow} disabled={busy || items.length === 0}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m22 2-7 20-4-9-9-4Z M22 2 11 13" /></svg>
-              {busy ? "Sending…" : "Send now"}
-            </button>
-          </div>
+          {footerButtons}
         </footer>
       </div>
 
       {/* Cancel confirmations */}
-      {confirmingCancel !== null && (
-        <ConfirmCancelDialog
-          scope={confirmingCancel === "all" ? "all" : "recipient"}
-          recipientName={confirmingCancel !== "all" ? groups.find((g) => g.contactId === confirmingCancel)?.name ?? "" : ""}
-          updateCount={confirmingCancel === "all" ? items.length : groups.find((g) => g.contactId === confirmingCancel)?.items.length ?? 0}
-          busy={busy}
-          onCancel={() => setConfirmingCancel(null)}
-          onConfirm={() => {
-            if (confirmingCancel === "all") handleCancelAll();
-            else {
-              const g = groups.find((gg) => gg.contactId === confirmingCancel);
-              if (g) handleCancelRecipient(g);
-            }
-          }}
-        />
-      )}
+      {cancelDialog}
 
       <style>{STYLES}</style>
     </>
