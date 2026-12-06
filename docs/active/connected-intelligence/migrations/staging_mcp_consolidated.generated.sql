@@ -788,11 +788,22 @@ DROP POLICY IF EXISTS mcp_contact_update ON "Contact";
 CREATE POLICY mcp_contact_update ON "Contact" FOR UPDATE TO tsp_mcp
 USING      (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Contact"."propertyTransactionId"))
 WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Contact"."propertyTransactionId"));
--- emailsPausedAt is the pause field; updatedAt is Prisma's auto @updatedAt stamp written on
--- every update (so it must be grantable or the whole UPDATE is permission-denied). Both are
--- harmless to expose for write; the identity columns (name/email/phone/portalToken/...) stay
--- un-granted, so MCP can toggle ONLY the pause flag, nothing else on a contact.
-GRANT UPDATE ("emailsPausedAt", "updatedAt") ON "Contact" TO tsp_mcp;
+-- Phase 2 granted ONLY ("emailsPausedAt","updatedAt") for pause_contact. Phase 3 Batch 3A
+-- (manage_contact edit + reissue_portal_link) broadens the column set to the identity +
+-- portal-link fields the canonical updateContactForScope / reissuePortalTokenForScope write:
+-- name, phone, email, isPrincipal, portalEligible, isBusiness, companyName, portalToken.
+-- roleType and buyerRoundId stay UN-granted, so MCP can never reclassify a contact's side or
+-- move it between buyer rounds — only edit its details / reset its link. updatedAt is Prisma's
+-- auto @updatedAt stamp (must be grantable or the whole UPDATE is permission-denied).
+GRANT UPDATE ("name", "phone", "email", "isPrincipal", "portalEligible", "isBusiness", "companyName", "portalToken", "emailsPausedAt", "updatedAt") ON "Contact" TO tsp_mcp;
+
+-- Phase 3 Batch 3A (manage_contact create): INSERT a new client contact. Parent-transaction-
+-- visible WITH CHECK so a contact can only be added to a sale in the caller's scope; table-level
+-- INSERT (Prisma writes the full model row), the scope gate is the RLS predicate. No DELETE.
+DROP POLICY IF EXISTS mcp_contact_insert ON "Contact";
+CREATE POLICY mcp_contact_insert ON "Contact" FOR INSERT TO tsp_mcp
+WITH CHECK (current_setting('app.mcp', true) = '1' AND EXISTS (SELECT 1 FROM "PropertyTransaction" t WHERE t.id = "Contact"."propertyTransactionId"));
+GRANT INSERT ON "Contact" TO tsp_mcp;
 
 -- == Phase 2 Batch 2B (write): enquiry movement INSERT ==
 -- manage_enquiry (log_movement / touch / record_chase / pack_hold) writes EnquiryMovement rows

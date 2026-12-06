@@ -61,7 +61,7 @@ async function ensureSale(label: string, address: string, opts: { withContacts?:
   else {
     const tx = await createTransaction({
       propertyAddress: address, agencyId, agentUserId, assignedUserId: undefined, progressedBy: "agent",
-      tenure: "freehold", purchaseType: "mortgage", purchasePrice: 395000, notes: "ACC P3 fixture — synthetic.",
+      tenure: "freehold", purchaseType: "mortgage", purchasePrice: 39500000, notes: "ACC P3 fixture — synthetic.", // purchasePrice is PENCE → 39,500,000 = £395,000
     } as Parameters<typeof createTransaction>[0]);
     realId = tx.id; roundId = tx.activeBuyerRoundId; say(`  created sale "${label}" (${address}) [${realId}]`);
   }
