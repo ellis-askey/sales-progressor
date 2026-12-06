@@ -21,27 +21,33 @@ function Progress({ w = 100 }: { w?: number }) {
   );
 }
 
-/* A — Current TSP: the busy baseline (uppercase eyebrow, dominant price,
-   middle-dot meta, dividers, a status pill). The habits we're moving away from. */
+/* A — Current TSP: an accurate representation of today's app — a competent card
+   (Geist, agent tokens, StatNumber-style figures, a real status pill, one
+   divider). Not a strawman: the gap with E is subtlety, not ugliness. The figures
+   share equal billing and the stage sits inside a sentence, so the eye has no
+   single obvious lead — which is what E addresses. */
 function MasterA() {
+  const Stat = ({ v, l }: { v: string; l: string }) => (
+    <div><div className="cx-num-sm cx-tnum" style={{ fontSize: 18 }}>{v}</div><div className="cx-meta" style={{ marginTop: 3 }}>{l}</div></div>
+  );
   return (
     <div className="cx-surface-soft" style={{ width: W, padding: "var(--sp-card)" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--cx-accent)" }}>At exchange</span>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 600, color: "var(--cx-ok)", background: "rgba(18,133,90,0.1)", padding: "3px 8px", borderRadius: 999 }}><Dot /> On track</span>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+        <div style={{ minWidth: 0 }}>
+          <h3 className="cx-card">{P.address}</h3>
+          <p className="cx-secondary" style={{ marginTop: 2 }}>{P.locality} · {P.postcode}</p>
+        </div>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flex: "none", fontSize: 11.5, fontWeight: 600, color: "var(--cx-ok)", background: "rgba(18,133,90,0.1)", padding: "3px 9px", borderRadius: 999 }}><Dot /> On track</span>
       </div>
-      <h3 className="cx-card" style={{ marginTop: "var(--sp-related)" }}>{P.address}</h3>
-      <p className="cx-secondary">{P.locality} · {P.postcode} · {P.tenure}</p>
-      <div style={{ margin: "var(--sp-related) 0" }} className="cx-num">{P.price}</div>
-      <div className="cx-hair" style={{ margin: "var(--sp-related) 0", paddingTop: "var(--sp-related)" }}>
-        <p className="cx-meta" style={{ marginBottom: 4 }}>PROGRESS · DAY {P.progressDay} OF {P.progressTotal}</p>
-        <Progress />
-        <p className="cx-secondary" style={{ marginTop: "var(--sp-related)" }}>Completion: {P.completion}</p>
-        <p className="cx-secondary">Outstanding: {P.action}.</p>
+      <div style={{ marginTop: "var(--sp-group)", display: "flex", gap: 30 }}>
+        <Stat v={P.price} l="Agreed price" />
+        <Stat v="12 Dec" l="Completion" />
+        <Stat v={`${P.progressDay}/${P.progressTotal}`} l="Progress" />
       </div>
-      <div className="cx-hair" style={{ margin: "var(--sp-related) 0", paddingTop: "var(--sp-related)" }}>
-        <p className="cx-secondary">{P.update}</p>
-        <p className="cx-meta" style={{ marginTop: 4 }}>Seller Sarah Mitchell · Oakfield Legal · Ref {P.ref} · {P.updatedAt}</p>
+      <div className="cx-hair" style={{ marginTop: "var(--sp-group)", paddingTop: "var(--sp-related)" }}>
+        <p className="cx-secondary">Stage: At exchange. {P.action}.</p>
+        <p className="cx-secondary" style={{ marginTop: "var(--sp-tight)" }}>{P.update}</p>
+        <p className="cx-meta" style={{ marginTop: "var(--sp-tight)" }}>Seller Sarah Mitchell · Ref {P.ref} · {P.updatedAt}</p>
       </div>
       <div style={{ display: "flex", gap: 8, marginTop: "var(--sp-related)" }}>
         <button className="cx-btn">Send update</button>
@@ -166,9 +172,9 @@ function MasterE() {
 
       <div className="cx-hair" style={{ marginTop: "var(--sp-group)", paddingTop: "var(--sp-related)" }}>
         <p className="cx-secondary">{P.update}</p>
-        <div style={{ marginTop: "var(--sp-related)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <span className="cx-meta">{P.price} agreed with {P.seller}</span>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div style={{ marginTop: "var(--sp-related)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+          <span className="cx-meta" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{P.price} agreed with {P.seller}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flex: "none" }}>
             <button className="cx-btn" style={{ height: 32 }}>Send update</button>
             <button className="cx-btn-quiet" style={{ height: 32 }}>Open</button>
           </div>

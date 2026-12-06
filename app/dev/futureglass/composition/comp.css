@@ -26,10 +26,10 @@
   --cx-track-body: -0.004em;
   --cx-lh-tight: 1.1; --cx-lh-title: 1.2; --cx-lh-body: 1.5;
 
-  /* colour — refined E, improved secondary contrast */
+  /* colour — refined E, improved secondary contrast (fg2/fg3 darkened a step) */
   --cx-fg: #191c1f;
-  --cx-fg2: #525961;
-  --cx-fg3: #8a9099;
+  --cx-fg2: #474e56;
+  --cx-fg3: #787f88;
   --cx-accent: var(--fg-accent, #ff6b4a);
   --cx-ok: #12855a;
   --cx-warn: #b2792a;
@@ -55,8 +55,8 @@
 }
 .cxlab[data-theme="dark"] {
   --cx-fg: #f1f3f5;
-  --cx-fg2: #aab0b8;
-  --cx-fg3: #787e86;
+  --cx-fg2: #b4bac2;
+  --cx-fg3: #828990;
   --cx-ok: #34d399;
   --cx-warn: #e0a85a;
   --cx-surface: #1f1f21;
@@ -100,12 +100,21 @@
 .cx-canvas { background: var(--cx-canvas); border-radius: 18px; }
 .cx-sunken { background: var(--cx-sunken); border-radius: 10px; }
 
-/* buttons (representative, not production) */
-.cx-btn { height: 34px; padding: 0 16px; border-radius: 10px; border: 0; cursor: pointer; font-size: 13px; font-weight: 550; letter-spacing: -0.003em; background: var(--cx-accent); color: #fff; }
-.cx-btn:hover { filter: brightness(1.05); }
-.cx-btn-quiet { height: 34px; padding: 0 12px; border-radius: 10px; border: 0; background: transparent; color: var(--cx-fg2); font-size: 13px; font-weight: 500; cursor: pointer; }
+/* buttons — representative, but with real hover / press / focus behaviour */
+.cx-btn { height: 34px; padding: 0 16px; border-radius: 10px; border: 0; cursor: pointer; font-size: 13px; font-weight: 550; letter-spacing: -0.003em; background: var(--cx-accent); color: #fff; transition: filter 130ms ease, transform 110ms ease, background-color 130ms ease; }
+.cx-btn:hover { filter: brightness(1.06); }
+.cx-btn:active { transform: scale(0.97); }
+.cx-btn-quiet { height: 34px; padding: 0 12px; border-radius: 10px; border: 0; background: transparent; color: var(--cx-fg2); font-size: 13px; font-weight: 500; cursor: pointer; transition: color 130ms ease, background-color 130ms ease, transform 110ms ease; }
 .cx-btn-quiet:hover { color: var(--cx-fg); background: var(--cx-sunken); }
+.cx-btn-quiet:active { transform: scale(0.97); }
 .cx-btn-bordered { border: 1px solid var(--cx-border); background: transparent; color: var(--cx-fg); }
+.cx-btn-bordered:hover { background: var(--cx-sunken); }
+.cxlab button:focus-visible, .cxlab a:focus-visible, .cxlab .cx-stat:focus-visible {
+  outline: 2px solid var(--cx-accent); outline-offset: 2px; border-radius: 8px;
+}
+/* interactive statistics: a calm hover that reads as "clickable" without a box */
+.cx-stat { cursor: pointer; border-radius: 8px; margin: -4px -8px; padding: 4px 8px; transition: background-color 130ms ease; }
+.cx-stat:hover { background: var(--cx-sunken); }
 
 /* ── lab chrome (controls use app tokens, outside the composition system) ─── */
 .cx-rolelabel { font-family: var(--font-geist-mono), monospace; font-size: 10.5px; color: var(--cx-accent); letter-spacing: 0.02em; }

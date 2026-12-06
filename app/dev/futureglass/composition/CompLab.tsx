@@ -11,6 +11,7 @@ import { useState, type CSSProperties } from "react";
 import { CornersOut, X, ArrowCounterClockwise } from "@phosphor-icons/react";
 import { MASTER, MASTER_ORDER } from "./MasterCards";
 import { HubPage } from "./HubPage";
+import { PropertyFilePage, AllFilesPage } from "./AppPages";
 
 type Density = "compact" | "balanced" | "comfortable";
 type Theme = "light" | "dark";
@@ -40,6 +41,9 @@ export function CompLab() {
   const [pad, setPad] = useState(22);
   const [mobile, setMobile] = useState(false);
   const [fs, setFs] = useState<null | "current" | "signature">(null);
+  const [pageSel, setPageSel] = useState<"hub" | "file" | "allfiles">("hub");
+  const PAGES = { hub: HubPage, file: PropertyFilePage, allfiles: AllFilesPage };
+  const PageComp = PAGES[pageSel];
 
   const canvasProps = (over: CSSProperties = {}): { className: string; "data-theme": Theme; "data-density": Density; "data-sep": string; style: CSSProperties } => ({
     className: "cxlab cx-canvas",
@@ -141,8 +145,15 @@ export function CompLab() {
         </div>
       </div>
 
-      {/* hub, two compositions */}
-      <div className="cx-rolelabel" style={{ marginBottom: 10, fontSize: 12 }}>The Sales Hub — current habits vs the signature composition</div>
+      {/* full-page composition — current vs signature, for each real page */}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+        <span className="cx-rolelabel" style={{ fontSize: 12 }}>Full-page composition — current habits vs signature</span>
+        <div className="cx-group">
+          {([["hub", "Sales Hub"], ["file", "Property file"], ["allfiles", "All Files"]] as const).map(([id, label]) => (
+            <button key={id} className={`cx-seg ${pageSel === id ? "on" : ""}`} onClick={() => setPageSel(id)}>{label}</button>
+          ))}
+        </div>
+      </div>
       <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "1fr 1fr", gap: 16 }}>
         {(["current", "signature"] as const).map((v) => (
           <div key={v}>
@@ -151,7 +162,7 @@ export function CompLab() {
               <button className="cx-ctl" style={{ height: 26 }} onClick={() => setFs(v)}><CornersOut size={13} /> Expand</button>
             </div>
             <div {...canvasProps()} style={{ ...canvasProps().style, overflow: "hidden" }}>
-              <HubPage variant={v} />
+              <PageComp variant={v} />
             </div>
           </div>
         ))}
@@ -161,8 +172,8 @@ export function CompLab() {
       {fs && (
         <div {...canvasProps()} className="cxlab cx-fs" style={{ ...canvasProps().style, background: "var(--cx-canvas)" }}>
           <button className="cx-ctl" onClick={() => setFs(null)} style={{ position: "fixed", top: 16, right: 16, zIndex: 210 }}><X size={14} /> Close</button>
-          <div style={{ maxWidth: 1120, margin: "0 auto", padding: "24px 0" }}>
-            <HubPage variant={fs} />
+          <div style={{ maxWidth: 1160, margin: "0 auto", padding: "24px 0" }}>
+            <PageComp variant={fs} />
           </div>
         </div>
       )}
