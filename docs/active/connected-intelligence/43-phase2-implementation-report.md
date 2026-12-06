@@ -1,5 +1,11 @@
 # Phase 2 — consolidated implementation report (local, pre-deployment)
 
+> **Closed 2026-12-06 by [`49-phase2-closure.md`](49-phase2-closure.md)** (the Phase-2 status-of-record).
+> Phase 2 is functionally accepted and closed, deployed to staging (now served by `cc7ad7f7`), subject to the
+> documented limitations — chiefly the still-unmet §8.5 ordinary-app running-application regression. This
+> report is preserved as the implementation predecessor record; the authoritative closure position lives in
+> doc 49. (The "NOT deployed" status line below reflects the state at the time of writing.)
+
 **Status: Phase 2 implemented + locally verified; NOT deployed.** All work is on `staging` as
 file-scoped local commits (unpushed). One consolidated staging deployment remains the agreed cadence,
 after which the native acceptance + independent DB verification + the mandatory running-application

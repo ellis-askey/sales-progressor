@@ -340,6 +340,13 @@ email-chase)*
 > **edit-next-send-copy / skip / reset**; chase **batch variants** (snooze-all / mark-all / advance-many);
 > enquiry **set-outstanding-note**; **WhatsApp possible-promise** promote/dismiss. **File-ownership / progressor
 > assignment stays Phase 3** (distinct from the Phase-2 ManualTask-assignee op).
+>
+> **Functionally accepted and closed 2026-12-06 — see [`49-phase2-closure.md`](49-phase2-closure.md)** (the
+> Phase-2 status-of-record). Implemented + natively acceptance-tested (three executed passes + independent DB
+> verification) + 206-check harness; deployed to **staging only** (now served by `cc7ad7f7`). Functional
+> acceptance ≠ production authorisation. **One mandatory gate remains explicitly unmet:** the §8.5 ordinary-app
+> (HTTP/UI) running-application regression for the refactored chase/enquiry/checkpoint/task paths (doc 49 §3 #1)
+> — carried as an open production-readiness condition, not passed by assertion.
 
 ### Phase 3 — Transaction & relationship management
 Sale creation + MOS ingestion + initial setup; contact create/edit; solicitor/broker assignment; file/task
