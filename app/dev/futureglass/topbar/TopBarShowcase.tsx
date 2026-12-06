@@ -25,6 +25,7 @@ export function TopBarShowcase() {
   const actionTrigger: Record<PageId, () => void> = {
     hub: triggers.save, file: triggers.send, tasks: triggers.save, comms: triggers.send,
     calendar: triggers.save, reports: triggers.background, chains: triggers.chain, settings: triggers.save,
+    files: triggers.save, reminders: triggers.save, enquiries: triggers.send, autoemails: triggers.background, newsale: triggers.save,
   };
 
   const reset = useCallback(() => {

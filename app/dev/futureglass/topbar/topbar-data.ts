@@ -21,7 +21,10 @@ import {
   FloppyDisk,
 } from "@phosphor-icons/react";
 
-export type PageId = "hub" | "file" | "tasks" | "comms" | "calendar" | "reports" | "chains" | "settings";
+export type PageId =
+  | "hub" | "file" | "tasks" | "comms" | "calendar" | "reports" | "chains" | "settings"
+  // additive contexts used by the combined preview (also available in the showcase)
+  | "files" | "reminders" | "enquiries" | "autoemails" | "newsale";
 
 export type PageContext = {
   id: PageId;
@@ -94,6 +97,41 @@ export const PAGES: Record<PageId, PageContext> = {
     crumbs: ["Settings", "Profile"],
     action: { label: "Save changes", icon: FloppyDisk, kind: "default" },
   },
+  files: {
+    id: "files",
+    short: "All Files",
+    icon: FolderOpen,
+    crumbs: ["Sales Progressor", "All Files"],
+    action: { label: "Add sale", icon: Plus, kind: "default" },
+  },
+  reminders: {
+    id: "reminders",
+    short: "Reminders",
+    icon: CheckSquare,
+    crumbs: ["Sales Progressor", "Reminders"],
+    action: { label: "Add reminder", icon: Plus, kind: "default" },
+  },
+  enquiries: {
+    id: "enquiries",
+    short: "Enquiries",
+    icon: CheckSquare,
+    crumbs: ["Sales Progressor", "Enquiries"],
+    action: { label: "Raise enquiry", icon: PaperPlaneTilt, kind: "default" },
+  },
+  autoemails: {
+    id: "autoemails",
+    short: "Auto emails",
+    icon: Export,
+    crumbs: ["Sales Progressor", "Automated emails"],
+    action: { label: "Export", icon: Export, kind: "default" },
+  },
+  newsale: {
+    id: "newsale",
+    short: "New sale",
+    icon: Plus,
+    crumbs: ["All Files", "New sale"],
+    action: { label: "Create sale", icon: Plus, kind: "default" },
+  },
 };
 
-export const PAGE_ORDER: PageId[] = ["hub", "file", "tasks", "comms", "calendar", "reports", "chains", "settings"];
+export const PAGE_ORDER: PageId[] = ["hub", "file", "tasks", "comms", "calendar", "reports", "chains", "settings", "files", "reminders", "enquiries", "autoemails", "newsale"];

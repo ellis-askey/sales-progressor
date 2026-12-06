@@ -223,6 +223,31 @@ export default function FutureGlassPage() {
             </button>
           </header>
 
+          {/* Entry point to the combined application preview — the culmination of every lab. */}
+          <a
+            href="/dev/futureglass/preview"
+            className="fg-surface-hero group mb-12 block overflow-hidden rounded-[24px]"
+            style={{ color: "var(--agent-text-primary)", textDecoration: "none" }}
+          >
+            <div className="relative flex flex-col gap-5 p-8 sm:flex-row sm:items-center sm:justify-between">
+              <div className="max-w-2xl">
+                <p className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--fg-accent)" }}>The combined experience</p>
+                <h2 className="mt-2 text-[28px] font-bold leading-tight tracking-tight">Experience the next generation of TSP</h2>
+                <p className="mt-3 text-[15px] leading-relaxed" style={SECONDARY}>
+                  The whole design system assembled as one working application — the real navigation, contextual top bar, Hub,
+                  property file, chains and Add a sale, on a connected simulated agency. Isolated and safe: nothing sends an email
+                  or touches a live sale.
+                </p>
+              </div>
+              <span
+                className="inline-flex shrink-0 items-center gap-2 rounded-full px-5 py-3 text-[14px] font-semibold transition-transform group-hover:translate-x-0.5"
+                style={{ background: "var(--fg-accent)", color: "#fff" }}
+              >
+                Open preview <Arrow />
+              </span>
+            </div>
+          </a>
+
           {/* Contextual top bar prototype — at the very top, above the component demos. */}
           <TopBarShowcase />
 
