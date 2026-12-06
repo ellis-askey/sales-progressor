@@ -677,13 +677,15 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     const l = await prisma.chainLink.findUnique({ where: { id: nodeRefVal }, select: { chainId: true, transactionId: true, inviteStatus: true } });
     return l ? { chainId: l.chainId, transactionId: l.transactionId, inviteStatus: l.inviteStatus } : null;
   }
-  // Is this a class-C change given the action + live chain state? The trigger is whether
-  // the chain actually holds ANOTHER party's CLAIMED sale — i.e. whether a change to the
-  // shared ladder is visible to someone else. remove + edit_stub share that rule (a remove
-  // repacks positions, which other participants see; on a wholly-own chain — only our own
-  // sales + unclaimed placeholders — neither affects anyone else, so it is class D and no
-  // approval/false "another party's claimed sale" copy is shown). move is locked when shared.
+  // Class determination per the approved Phase-3 plan (doc 45 §2.6/§3): `remove` is ALWAYS class C
+  // (removing a node and repacking positions is a change to shared/claimed chain structure — human
+  // approval is always required, as originally approved); `move` is locked the moment a chain is
+  // shared, so it can never touch shared structure (class D); `edit_stub` is class C only when the
+  // chain actually holds another party's claimed sale, else class D. The earlier false-disclosure
+  // defect was WORDING (asserting a foreign claimed sale when there was none), fixed at the
+  // consequence copy below — NOT by dropping the approval requirement.
   async function structureIsClassC(act: NonNullable<Awaited<ReturnType<typeof chainActor>>>, action: "edit_stub" | "move" | "remove", chainId: string): Promise<boolean> {
+    if (action === "remove") return true; // always class C (shared/claimed structure change)
     if (action === "move") return false; // locked when shared → never class C
     const { chainHasForeignClaimedNode } = await import("@/lib/services/chain-intel");
     return chainHasForeignClaimedNode(act, chainId, prisma);
@@ -717,8 +719,14 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       const shared = await structureIsClassC(act, action, node.chainId);
       if (!shared) return out(`This change doesn't affect shared/claimed structure (${action === "move" ? "reordering is only possible while the whole chain is your own unclaimed work" : "no other party has a claimed sale in this chain"}), so no approval is needed. Call manage_chain_structure directly with the same arguments.`);
       const stub = action === "edit_stub" ? { stubPropertyAddress: a.stubPropertyAddress, stubAgencyName: a.stubAgencyName, stubAgentEmail: a.stubAgentEmail, stubAgentName: a.stubAgentName, stubAgentPhone: a.stubAgentPhone, stubNotes: a.stubNotes } : undefined;
+      // remove is ALWAYS class C, but only CALL it "another party's claimed sale" when that is
+      // actually true (edit_stub reaches here only when shared, i.e. foreign-claimed).
+      const { chainHasForeignClaimedNode } = await import("@/lib/services/chain-intel");
+      const foreignClaimed = action === "remove" ? await chainHasForeignClaimedNode(act, node.chainId, prisma) : true;
       const consequence = action === "remove"
-        ? "Removes this placeholder from a chain that includes another party's claimed sale, and repacks the positions. Other participants' view of the chain changes."
+        ? (foreignClaimed
+            ? "Removes this placeholder from a chain that includes another party's claimed sale, and repacks the positions. Other participants' view of the chain changes."
+            : "Removes this placeholder and repacks the chain positions. This is a change to shared chain structure, so it needs your confirmation.")
         : "Edits this placeholder's details in a chain that includes another party's claimed sale. Other participants see the updated placeholder.";
       const payloadHash = structurePayloadHash(action, nodeRefVal, stub, a.direction);
       const display = { kind: "generic" as const, heading: action === "remove" ? "Remove a chain placeholder" : "Edit a chain placeholder", rows: [{ label: "Action", value: action }, { label: "Node", value: nodeRefVal }], body: consequence, bodyLabel: "Consequence" };
@@ -802,25 +810,25 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     const sig = links.map((l) => `${l.id}:${l.position}:${l.branchKey ?? ""}:${l.transactionId ? "c" : "u"}`).join("|");
     return `n${links.length}:${hashPayload({ sig })}`;
   }
-  // A self-link/merge affects shared structure when ANOTHER party has a CLAIMED sale that
-  // sees the change — that is true if the TARGET chain holds a foreign claimed node, OR
-  // (because a merge pulls the sale's current chain into the target) if the sale's existing
-  // chain holds one. A self-link into a chain that is wholly our own sales + placeholders
-  // changes nobody else's view, so it is class D (no approval, no false foreign-claim copy).
-  async function selfLinkIsClassC(act: NonNullable<Awaited<ReturnType<typeof chainActor>>>, targetChainId: string, saleId: string): Promise<boolean> {
+  // Whether a self-link/merge actually touches ANOTHER party's CLAIMED sale — true if the TARGET
+  // chain holds a foreign claimed node OR (a merge pulls the sale's current chain into the target)
+  // the sale's existing chain holds one. self_link is ALWAYS class C regardless; this is used ONLY
+  // for ACCURATE wording, so a wholly-own merge never gets the false "another party's claimed sale"
+  // copy — but it still requires approval (per the approved plan, doc 45 §2.6/§3).
+  async function selfLinkTouchesForeignClaim(act: NonNullable<Awaited<ReturnType<typeof chainActor>>>, targetChainId: string, saleId: string): Promise<boolean> {
     const { chainHasForeignClaimedNode } = await import("@/lib/services/chain-intel");
     if (await chainHasForeignClaimedNode(act, targetChainId, prisma)) return true;
     const srcLink = await prisma.chainLink.findFirst({ where: { transactionId: saleId }, select: { chainId: true } });
     if (srcLink && srcLink.chainId !== targetChainId) return chainHasForeignClaimedNode(act, srcLink.chainId, prisma);
     return false;
   }
-  // Is this growth op class C? create is always D (a new chain around your own sale, nothing
-  // shared yet); add_* and self_link are C only when the chain actually holds another party's
-  // claimed sale (fully dynamic — no unconditional "shared" assumption).
-  async function growthIsClassC(act: NonNullable<Awaited<ReturnType<typeof chainActor>>>, action: string, chainId: string | null, saleId: string): Promise<boolean> {
+  // Class per the approved plan (doc 45 §2.6/§3): create = D (a new chain around your own sale,
+  // nothing shared yet); self_link = ALWAYS C (it joins/merges into an existing chain other parties
+  // may see); add_node/add_branch/insert = C only when the chain holds another party's claimed sale.
+  async function growthIsClassC(act: NonNullable<Awaited<ReturnType<typeof chainActor>>>, action: string, chainId: string | null): Promise<boolean> {
     if (action === "create") return false;
+    if (action === "self_link") return true;
     if (!chainId) return false;
-    if (action === "self_link") return selfLinkIsClassC(act, chainId, saleId);
     const { chainHasForeignClaimedNode } = await import("@/lib/services/chain-intel");
     return chainHasForeignClaimedNode(act, chainId, prisma);
   }
@@ -863,7 +871,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         // Re-check the manage gate NOW (approval is never granted for a chain the actor can't manage).
         if (!(await canActorManageChain(act, chainId, prisma))) return out("You don't have permission to add to this chain. No approval issued.");
       }
-      const classC = await growthIsClassC(act, action, chainId, String(a.saleRef));
+      const classC = await growthIsClassC(act, action, chainId);
       const op = buildGrowthOp(action, String(a.saleRef), chainId, nodeRefVal, direction, a as Record<string, unknown>);
       if ("error" in op) return out(`${op.error} No approval issued.`);
       // self_link/merge: run the EXACT canonical merge as a rolled-back DRY-RUN so the preview
@@ -874,7 +882,11 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       let mergeText = "";
       let mergeRows: Array<{ label: string; value: string }> = [];
       let mergeData: Record<string, unknown> | undefined;
+      // Does this self-link actually touch another party's claimed sale? For WORDING only —
+      // self_link is always class C regardless (the approval requirement never depends on it).
+      let selfLinkForeign = false;
       if (action === "self_link" && chainId && nodeRefVal && direction) {
+        selfLinkForeign = await selfLinkTouchesForeignClaim(act, chainId, String(a.saleRef));
         const { previewSelfLinkMerge } = await import("@/lib/services/chains");
         const { selfLinkReason } = await import("@/lib/services/mcp-invite");
         const mp = await previewSelfLinkMerge({ chainId, userId: act.userId, transactionId: String(a.saleRef), context: { kind: "between", anchorLinkId: nodeRefVal, placement: toAboveBelow(direction) }, scope: act.scope });
@@ -887,17 +899,17 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       }
 
       if (!classC) {
+        // Only create + add_node/add_branch/insert on a wholly-own chain reach here (self_link is
+        // always class C). create = a brand-new chain; the adds = a chain with no foreign claimed sale.
         const why = action === "create"
           ? "creates a new chain for your sale"
-          : action === "self_link"
-            ? "links your sale into a chain that has no other party's claimed sale (only your own sales and placeholders)"
-            : "change is to a chain that has no other party's claimed sale (only your own sales and placeholders)";
-        return out(`This ${why}, so no approval is needed. Call grow_chain directly with the same arguments.${mergeText ? `\n\n${mergeText}` : ""}`, mergeData);
+          : "change is to a chain that has no other party's claimed sale (only your own sales and placeholders)";
+        return out(`This ${why}, so no approval is needed. Call grow_chain directly with the same arguments.`);
       }
       const stub = growthStub(a as Record<string, unknown>);
       const consequence =
         action === "self_link"
-          ? `Links your sale into a chain that includes another party's claimed sale. ${mergeText || "Other participants' view of the chain changes."}`
+          ? `${selfLinkForeign ? "Links your sale into a chain that includes another party's claimed sale." : "Links your sale into this chain. This is a change to shared chain structure, so it needs your confirmation."} ${mergeText || "Other participants' view of the chain changes."}`
           : `Adds a placeholder to a chain that includes another party's claimed sale. Other participants see the updated chain.`;
       const payloadHash = growthPayloadHash(action, String(a.saleRef), nodeRefVal, direction, stub);
       const fp = chainId ? await growthFingerprint(chainId) : "none";
@@ -930,7 +942,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
           if ("error" in tc) throw new Error(tc.error);
           chainId = tc.chainId;
         }
-        const classC = await growthIsClassC(act, action, chainId, String(a.saleRef));
+        const classC = await growthIsClassC(act, action, chainId);
         const op = buildGrowthOp(action, String(a.saleRef), chainId, nodeRefVal, direction, a as Record<string, unknown>);
         if ("error" in op) throw new Error(op.error);
         const { executeChainGrowth } = await import("@/lib/services/mcp-invite");

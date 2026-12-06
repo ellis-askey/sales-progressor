@@ -307,10 +307,13 @@ single approved staging redeploy. Each fix reuses canonical services; no busines
   (`canonical-business.ts`) now include unclaimed placeholders in size/positions (via the privileged
   bridge, scoped to a chain the viewer owns a node in) so size/positions match get_chain_checkins/
   assessment. `canonicalOverview.chainLength` likewise counts placeholders.
-- **Approval accuracy.** `remove` + `self_link` are now class-C ONLY when the chain holds another party's
-  CLAIMED node (via `chainHasForeignClaimedNode`; self_link also checks the sale's source chain) — a
-  wholly-own chain is class D, so the false "another party's claimed sale" copy no longer fires.
-  (`lib/mcp/chain-tools-canonical.ts`.)
+- **Approval accuracy (wording only).** `remove` and `self_link` remain **ALWAYS class C** per the
+  approved plan (doc 45 §2.6/§3 — they change shared/claimed chain structure). The defect was the
+  DISCLOSURE: the preview falsely asserted "another party's claimed sale" even on a wholly-own chain.
+  Fixed by wording the consequence from `chainHasForeignClaimedNode` (self_link also checks the sale's
+  source chain): when no foreign claimed sale exists it reads "a change to shared chain structure, so
+  it needs your confirmation"; when one does, it names it. Approval is still required either way.
+  `add_node`/`add_branch`/`insert` stay class C only on a genuinely shared chain. (`chain-tools-canonical.ts`.)
 - **Chain merge preview.** New `previewSelfLinkMerge` (`lib/services/chains.ts`) runs the EXACT canonical
   `applySelfLinkOwnSale` as a rolled-back DRY-RUN, so the preview states the true resulting ladder,
   displaced positions, our new slot, and refuses an unsafe/ineligible merge via the canonical reason
@@ -368,8 +371,9 @@ correcting (ideal first exercise of `amend_sale_price`: £4,250 → £425,000).
    milestones going not-required + the progress delta; approve → `amend_sale_details`; re-read confirms.
 4. **Chain consistency** — `get_chain_status` + `get_chain_workspace` + `get_chain_checkins` on the same
    chain now agree on size + positions (placeholders included).
-5. **Approval accuracy** — self_link/remove on a wholly-own chain previews class D (no approval, no false
-   "another party's claimed sale"); on the shared chain (with a foreign claimed node) it is class C.
+5. **Approval accuracy** — remove + self_link ALWAYS mint a class-C approval; on a wholly-own chain the
+   wording reads "a change to shared chain structure, so it needs your confirmation" (no false
+   "another party's claimed sale"); on the shared chain the wording names the foreign claimed sale.
 6. **Merge preview** — `preview_grow_chain` self_link into the shared chain states the resulting ladder +
    displaced positions + intel-preserved; an ineligible merge is refused with a canonical reason.
 7. **Invite disclosure** — `preview_invite_to_portal` + `preview_invite_chain_neighbour` show sender/
