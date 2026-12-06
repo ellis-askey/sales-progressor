@@ -14,7 +14,7 @@
 // SCRIPTS_REGISTRY: reusable e2e harness; lifetime: ongoing (the isolated browser-regression capability).
 import EmbeddedPostgres from "embedded-postgres";
 import { spawn, execSync } from "node:child_process";
-import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
@@ -68,7 +68,9 @@ async function main() {
   console.log("[e2e] pushing schema + seeding canonical fixtures ...");
   execSync("npx prisma db push --skip-generate --accept-data-loss", { env: dbEnv, stdio: "inherit" });
   execSync("npx prisma db seed", { env: dbEnv, stdio: "inherit" });
-  try { execSync("npx tsx scripts/seed-playwright-director.ts", { env: dbEnv, stdio: "inherit" }); } catch (e) { console.warn("[e2e] playwright-director seed skipped:", e.message); }
+  // Test-specific fixtures (active files + chain + to-do + the playwright-baseline director), built
+  // through the CANONICAL builders, kept OUT of prisma/seed.ts (normal app seed). Loopback-guarded.
+  execSync("node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/e2e-fixtures.ts", { env: dbEnv, stdio: "inherit" });
 
   // BUILD with full env (so it compiles like staging) but the embedded DB + isolated dist dir.
   const buildEnv = { ...dbEnv, E2E_DIST_DIR: DIST, NEXTAUTH_URL: `http://localhost:${APP_PORT}` };
@@ -107,6 +109,16 @@ async function main() {
     try { const r = await fetch(`http://localhost:${APP_PORT}/login`); if (r.status < 500) break; } catch {}
     await new Promise((r) => setTimeout(r, 2000));
   }
+  // Pre-seed the cookie-consent choice (cookie + localStorage) so the consent banner never renders.
+  // In the isolated prod build it SSRs visible then unmounts on hydration once consent is "decided",
+  // and the specs' dismissCookieBanner click raced that unmount ("element detached from DOM") → 30s
+  // hangs. Pre-seeding makes getConsent() return decided → banner never shows → dismissCookieBanner
+  // no-ops. Pure test setup; no assertion is weakened. (lib/analytics/consent.ts: key "cookie-consent".)
+  const consentLs = JSON.stringify({ analytics: false, decidedAt: Date.now() });
+  writeFileSync("e2e/.isolated-storage.json", JSON.stringify({
+    cookies: [{ name: "cookie-consent", value: "declined", domain: "localhost", path: "/", expires: Math.floor(Date.now() / 1000) + 31536000, httpOnly: false, secure: false, sameSite: "Lax" }],
+    origins: [{ origin: `http://localhost:${APP_PORT}`, localStorage: [{ name: "cookie-consent", value: consentLs }] }],
+  }));
   console.log("[e2e] app ready — running Playwright isolated regression ...");
 
   // Playwright inherits TEST_PASSWORD etc. from startEnv; drive the already-running app.

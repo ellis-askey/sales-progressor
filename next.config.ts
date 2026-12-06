@@ -11,9 +11,15 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@prisma/client", "prisma"],
   // Isolated e2e harness only: when E2E_DIST_DIR is set, build/start write to that dir instead of
   // .next, so an isolated `next build`/`next start` never clobbers a running `next dev` (.next).
-  // Unset everywhere else (dev / Vercel), so default behaviour is byte-identical. See
-  // scripts/e2e-isolated.mjs + playwright.isolated.config.ts.
-  ...(process.env.E2E_DIST_DIR ? { distDir: process.env.E2E_DIST_DIR } : {}),
+  // Also skip the build's type/lint gate in THIS mode only — the harness tests RUNTIME behaviour,
+  // and type/lint are already gated by tsc + the pre-commit hook + CI on the committed tree; without
+  // this, an unrelated in-flight working-tree/`/dev` type error (e.g. a concurrent prototype) would
+  // block the behavioural harness even though no e2e spec exercises it. Unset everywhere else
+  // (dev / Vercel) so default behaviour — including the real type/lint gate — is byte-identical.
+  // See scripts/e2e-isolated.mjs + playwright.isolated.config.ts.
+  ...(process.env.E2E_DIST_DIR
+    ? { distDir: process.env.E2E_DIST_DIR, typescript: { ignoreBuildErrors: true }, eslint: { ignoreDuringBuilds: true } }
+    : {}),
   // Phase 3 perceived-performance (2026-09-18, PERF-05): router-cache reuse
   // for just-visited pages is deliberately NOT set globally here. A global
   // experimental.staleTimes.dynamic would also let buyer/seller PORTAL

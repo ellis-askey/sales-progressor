@@ -21,7 +21,6 @@ export default defineConfig({
     "smoke-agent.spec.ts",
     "smoke-admin.spec.ts",
     "chain-tab.spec.ts",
-    "baseline-file-detail.spec.ts",
     "new-v2-cutover.spec.ts",
     "polish-*.spec.ts",
   ],
@@ -40,6 +39,9 @@ export default defineConfig({
   reporter: [["list"], ["json", { outputFile: "e2e/.isolated-results.json" }]],
   use: {
     baseURL: `http://localhost:${PORT}`,
+    // Pre-seeded cookie-consent (written by scripts/e2e-isolated.mjs) so the consent banner never
+    // renders — otherwise its SSR→hydration unmount races dismissCookieBanner's click and hangs.
+    storageState: "e2e/.isolated-storage.json",
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },

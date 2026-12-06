@@ -586,3 +586,11 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
 - **Author:** Claude (MCP Phase 3), 2026-12-06
 - **Deletion criteria:** delete when a shared CI e2e harness supersedes it.
 - **Justification:** reusable dev/regression tooling (not a product feature or admin action); reuses the existing embedded-postgres + canonical seeds + Playwright (no new infra/subscriptions). COMPLETE isolation from staging/production/the dev server: loopback-only disposable DB, separate port + build dir, and every external-service credential (SendGrid/Stripe/Supabase/Anthropic/staging+prod DB) is BLANKED in the running app's env. Coexists with a running `next dev` (separate `.next-e2e` + port). Local only.
+
+### scripts/e2e-fixtures.ts (run by scripts/e2e-isolated.mjs)
+
+- **Purpose:** TEST-SPECIFIC fixtures for the isolated browser-regression harness, kept OUT of the normal app seed (prisma/seed.ts stays accounts/definitions/directory only). Builds the Hartwell & Partners dataset the Phase 2/3 behavioural specs need — active files, a chain, a to-do, and the dedicated playwright-baseline director — entirely through the CANONICAL builders (createTransaction + initializeMilestoneCompletions + createChainV2 + canonical Contact rows). Loopback-guarded (refuses any non-embedded DATABASE_URL), idempotent (create-if-missing by address).
+- **Lifetime:** `ongoing` (reusable test-fixture builder for the e2e harness)
+- **Author:** Claude (MCP Phase 3), 2026-12-06
+- **Deletion criteria:** delete with scripts/e2e-isolated.mjs when a shared CI e2e harness supersedes it.
+- **Justification:** reusable test tooling; reuses the canonical create builders (no parallel logic) so every fixture is a legitimate application state; physically cannot touch staging/production (loopback-only guard). Test data lives here, never in prisma/seed.ts.
