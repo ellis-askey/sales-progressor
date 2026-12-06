@@ -2980,10 +2980,15 @@ export async function getSaleDetailsDelta(input: {
   const oldNrCodes = computeAutoNrCodes(tx.purchaseType, tx.tenure, tx.hasManagementPack, tx.isSharedOwnership);
   const newNrCodes = computeAutoNrCodes(input.newPurchaseType, input.newTenure, newFlag, newSO);
 
-  const allDefs = await prisma.milestoneDefinition.findMany({
+  // EXCLUDE the retired enquiry codes (PM15-19 / VM11-15) — they are seeded definitions that no
+  // longer apply to any sale, so counting them inflated steps-remaining (the "45 vs 38" the native
+  // preview reported: 48 seeded - 10 retired = 38 applicable). The milestone read tools already
+  // filter them; the sale-details DELTA (current/projected steps-remaining) must too, or the preview
+  // over-counts by the 10 retired codes. Matches canonicalMilestones' RETIRED_ENQUIRY_CODES filter.
+  const allDefs = (await prisma.milestoneDefinition.findMany({
     select: { id: true, code: true, name: true, side: true, weight: true },
     orderBy: [{ side: "asc" }, { orderIndex: "asc" }],
-  });
+  })).filter((d) => !RETIRED_ENQUIRY_CODES.has(d.code));
 
   const defByCode = new Map(allDefs.map((d) => [d.code, d]));
   const codeById = new Map(allDefs.map((d) => [d.id, d.code]));

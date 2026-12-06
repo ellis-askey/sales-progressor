@@ -63,6 +63,23 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
     return { agencyId: cid };
   }
 
+  // Active-client eligibility (the SAME rule createSaleFlow enforces at execute): for an outsourced
+  // create the clientAgencyId MUST be an ACTIVE client of the business WITH a rate card set. Surface
+  // it at preview via the canonical getClientAgenciesForBusiness so we never mint an approval for a
+  // client the flow would reject ("that chosen agency must be one of your clients"). Returns null when
+  // eligible, else a clear refusal. Bridge read (ProgressionBusinessClient isn't granted to tsp_mcp).
+  async function outsourcedClientCheck(clientAgencyId: string): Promise<string | null> {
+    if (mode !== "outsourced") return null;
+    const ownBusinessId = scope.kind === "business" ? scope.businessId : "";
+    if (!ownBusinessId) return "Your progression business could not be resolved.";
+    const { getClientAgenciesForBusiness } = await import("@/lib/services/progression-clients");
+    const clients = await getClientAgenciesForBusiness(ownBusinessId).catch(() => [] as Array<{ id: string; name: string; feeSet: boolean }>);
+    const match = clients.find((c) => c.id === clientAgencyId);
+    if (!match) return "That agency isn't one of your active client agencies. Use list_client_agencies to see the clients you can create sales for.";
+    if (!match.feeSet) return `${match.name} has no rate card set yet, so a sale can't be created for it. Set its rate in the app first.`;
+    return null;
+  }
+
   // The mandatory duplicate scan (restricted role, scoped to the EFFECTIVE agency, normalised compare)
   // — the same active/on_hold/withdrawn semantics the canonical new-sale flow uses. Returns the match.
   async function duplicateScan(effAgencyId: string, normAddress: string): Promise<{ duplicateId: string | null }> {
@@ -133,6 +150,8 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
       const eff = effectiveAgency(a as Record<string, unknown>);
       if ("error" in eff) return out(`${eff.error} No approval issued.`);
       const effAgencyId = eff.agencyId;
+      const clientErr = await outsourcedClientCheck(effAgencyId);
+      if (clientErr) return out(`${clientErr} No approval issued.`);
       const normAddress = dnorm(String(a.propertyAddress));
       const forceCreate = !!a.confirmDuplicate;
       const { duplicateId } = await duplicateScan(effAgencyId, normAddress);
@@ -199,6 +218,8 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
       const eff = effectiveAgency(a as Record<string, unknown>);
       if ("error" in eff) return out(eff.error);
       const effAgencyId = eff.agencyId;
+      const clientErr = await outsourcedClientCheck(effAgencyId);
+      if (clientErr) return out(`Not created: ${clientErr} Your approval is unused.`, { created: false });
       const approvalRef = String(a.approvalRef);
       const normAddress = dnorm(String(a.propertyAddress));
       const forceCreate = !!a.confirmDuplicate;
