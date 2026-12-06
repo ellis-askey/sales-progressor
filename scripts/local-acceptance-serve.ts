@@ -10,9 +10,16 @@
 //   Then: npx playwright test e2e/surface-new-sale-wizard-isolated.spec.ts
 //
 // Isolation is identical to local-acceptance.ts: loopback-only DB, no SendGrid/Stripe/push/WhatsApp
-// creds, MCP globally disabled + delivery intercept forced. The Next dev server inherits that env, so
-// completing the wizard in the browser creates a REAL file in the isolated DB and fires NO external
-// side effect. Verified fail-closed before the app starts.
+// creds, MCP globally disabled + delivery intercept forced. The app inherits that env, so completing
+// the wizard in the browser creates a REAL file in the isolated DB and fires NO external side effect.
+// Verified fail-closed before the app starts.
+//
+// RUNS ALONGSIDE A RUNNING `next dev` (2026-12-06): this used to `next dev --turbopack`, which in
+// Next 16 takes an exclusive lock on the shared `.next` dir — so it could not run while the founder's
+// dev server was up. It now mirrors scripts/e2e-isolated.mjs: an isolated `next build` to a SEPARATE
+// dist dir (.next-acceptance-serve, via E2E_DIST_DIR) followed by a production `next start`. A prod
+// build/start never touches a dev server's `.next`, so the two coexist. Costs a one-off ~100s build
+// at startup (unavoidable for dev-server coexistence).
 //
 // SCRIPTS_REGISTRY: dev tooling for Connected-Intelligence Phase 3 browser running-app regression.
 // Reusable (not one-shot). Delete when a shared CI e2e harness supersedes it. Author: Connected
@@ -40,6 +47,17 @@ const say = (s: string) => process.stdout.write(s + "\n");
 const DB_PORT = Number(process.env.LOCAL_ACCEPTANCE_SERVE_DB_PORT ?? 5473);
 const APP_PORT = Number(process.env.LOCAL_ACCEPTANCE_SERVE_APP_PORT ?? 3457);
 const DIR = "C:/Users/ellis/AppData/Local/Temp/claude/c--Users-ellis-Downloads-Sales-Prog-App-full/4356dda8-ceb1-4b04-b87a-6ca07614307e/scratchpad/pgdata-acceptance-serve";
+// Isolated build output dir — a prod build/start here never clobbers a running `next dev`'s `.next`.
+const DIST = ".next-acceptance-serve";
+// Build-time-required env vars present in Vercel but not local .env (lib/command/config.ts throws at
+// module-eval during page-data collection). Test-only placeholders; set only when genuinely absent so
+// a real local value always wins. Mirrors scripts/e2e-isolated.mjs.
+const BUILD_DUMMIES: Record<string, string> = {
+  ADMIN_TOTP_ENCRYPTION_KEY: "0".repeat(64),
+  ADMIN_AUDIT_HMAC_KEY: "acceptance-serve-audit-hmac-key-placeholder",
+  NEXTAUTH_SECRET: "acceptance-serve-nextauth-secret-placeholder-0123456789",
+  MCP_TOKEN_SECRET: "acceptance-serve-mcp-token-secret-placeholder-0123456789",
+};
 
 async function waitForHttp(url: string, timeoutMs: number): Promise<boolean> {
   const start = Date.now();
@@ -86,23 +104,44 @@ async function main(): Promise<void> {
   }
   await app.$disconnect();
 
-  // ── Spawn the full Next dev server against the embedded DB + external-off env ──
-  say(`  starting next dev on :${APP_PORT} against the embedded DB (first compile can take a minute)...`);
-  const { spawn } = await import("node:child_process");
+  // ── Isolated production BUILD (separate dist dir) then START — coexists with a running `next dev` ──
+  const { spawn, execSync } = await import("node:child_process");
+  const buildEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    NODE_ENV: "production",
+    E2E_DIST_DIR: DIST,
+    DATABASE_URL: pg.appUrl,
+    DIRECT_URL: pg.superuserUrl,
+    NEXTAUTH_URL: `http://localhost:${APP_PORT}`,
+  };
+  for (const [k, v] of Object.entries(BUILD_DUMMIES)) if (!buildEnv[k]) buildEnv[k] = v;
+  say(`  building the app to ${DIST} (isolated dist — one-off ~100s; never touches a dev server's .next)...`);
+  execSync("npx next build", { env: buildEnv, stdio: "inherit", shell: process.platform === "win32" ? true : undefined });
+
+  say(`  starting next start on :${APP_PORT} against the embedded DB...`);
   const child: ChildProcess = spawn(
     process.platform === "win32" ? "npx.cmd" : "npx",
-    ["next", "dev", "--turbopack", "-p", String(APP_PORT)],
+    ["next", "start", "-p", String(APP_PORT)],
     {
-      env: { ...process.env, DATABASE_URL: pg.appUrl, DIRECT_URL: pg.superuserUrl, NEXTAUTH_URL: `http://localhost:${APP_PORT}` },
+      env: { ...buildEnv, PORT: String(APP_PORT) },
       stdio: "inherit",
       shell: process.platform === "win32",
     },
   );
 
+  // On Windows, `child` is an npx wrapper that spawns a grandchild `next start` node process; a bare
+  // child.kill() leaves the grandchild holding the port. Kill the whole tree by PID (taskkill /T).
+  const killAppTree = () => {
+    try {
+      if (child.pid && process.platform === "win32") execSync(`taskkill /PID ${child.pid} /F /T`, { stdio: "ignore" });
+      else child.kill();
+    } catch { /* */ }
+  };
+
   const ready = await waitForHttp(`http://localhost:${APP_PORT}/login`, 180_000);
   if (!ready) {
-    say("next dev did not become ready within 180s -- tearing down.");
-    child.kill();
+    say("next start did not become ready within 180s -- tearing down.");
+    killAppTree();
     await pg.stop();
     process.exit(1);
   }
@@ -117,8 +156,12 @@ async function main(): Promise<void> {
 
   const shutdown = async () => {
     say("\nShutting down...");
-    try { child.kill(); } catch { /* */ }
+    killAppTree();
     await pg.stop().catch(() => {});
+    // `next build` rewrites next-env.d.ts to reference the active distDir (.next-acceptance-serve);
+    // restore it so the working tree isn't left pointing at the isolated build output (.next-* is
+    // gitignored). Same cleanup as scripts/e2e-isolated.mjs.
+    try { execSync("git checkout -- next-env.d.ts", { stdio: "ignore" }); } catch { /* */ }
     process.exit(0);
   };
   process.on("SIGINT", shutdown);

@@ -35,6 +35,35 @@ function freePort() {
   });
 }
 
+// Kill any leftover listener on the STATIC app port (3100) before starting. A prior run that was
+// killed mid-flight (or whose teardown didn't land) can leave a zombie `next start` holding 3100 —
+// then THIS run's `next start` fails with EADDRINUSE, the readiness probe passes against the ZOMBIE,
+// and Playwright silently runs the whole suite against a stale app (wrong build, wrong fixtures). 3100
+// is this harness's dedicated port (nothing else should ever use it — the dev server is 3000/3001),
+// so freeing it is safe and intentional, not a blind kill. Win32 (netstat+taskkill) + POSIX (lsof).
+function freeStaticAppPort(port) {
+  try {
+    if (process.platform === "win32") {
+      const out = execSync(`netstat -ano -p tcp`, { encoding: "utf8" });
+      const pids = new Set();
+      for (const line of out.split(/\r?\n/)) {
+        const m = line.match(/^\s*TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)/);
+        if (m && Number(m[1]) === port) pids.add(m[2]);
+      }
+      for (const pid of pids) {
+        console.log(`[e2e] freeing port ${port}: killing leftover PID ${pid} (zombie from a prior run)`);
+        try { execSync(`taskkill /PID ${pid} /F /T`, { stdio: "ignore" }); } catch {}
+      }
+    } else {
+      const out = execSync(`lsof -ti tcp:${port} -sTCP:LISTEN || true`, { encoding: "utf8" });
+      for (const pid of out.split(/\s+/).filter(Boolean)) {
+        console.log(`[e2e] freeing port ${port}: killing leftover PID ${pid} (zombie from a prior run)`);
+        try { execSync(`kill -9 ${pid}`, { stdio: "ignore" }); } catch {}
+      }
+    }
+  } catch { /* netstat/lsof hiccup — the explicit bind-check below is the real guard */ }
+}
+
 // External-service credentials the RUNNING app must NOT have (isolation guarantee). Blanked in the
 // start env so the isolated app cannot reach any external service or the staging/prod DB.
 const BLANK_KEYS = [
@@ -99,12 +128,19 @@ async function main() {
   startEnv.TEST_PASSWORD = "Hartwell2024!";
   startEnv.TEST_DIRECTOR_EMAIL = "alex@hartwellpartners.co.uk";
   startEnv.TEST_NEGOTIATOR_EMAIL = "emily@hartwellpartners.co.uk"; // seeded negotiator (prisma/seed.ts)
+  freeStaticAppPort(APP_PORT); // kill any zombie on 3100 so OUR next start binds (not a stale app)
   console.log(`[e2e] starting app on http://localhost:${APP_PORT} (external services blanked) ...`);
   appProc = spawn("npx", ["next", "start", "-p", String(APP_PORT)], { env: startEnv, stdio: "inherit", shell: process.platform === "win32" });
+  // If `next start` dies before it answers (e.g. EADDRINUSE — a zombie still held the port), fail
+  // LOUD instead of letting the readiness probe pass against the zombie and running the suite against
+  // a stale app. This is exactly the contamination mode that produced a misleading pass/fail set.
+  let appExited = false;
+  appProc.on("exit", (code) => { appExited = true; if (code) console.error(`[e2e] next start exited early with code ${code}`); });
 
   // Wait for the app to answer.
   const deadline = Date.now() + 120_000;
   for (;;) {
+    if (appExited) throw new Error("next start exited before becoming ready on :" + APP_PORT + " (port in use / build-start failure) — refusing to run against a possibly-stale app");
     if (Date.now() > deadline) throw new Error("app did not become ready on :" + APP_PORT + " within 120s");
     try { const r = await fetch(`http://localhost:${APP_PORT}/login`); if (r.status < 500) break; } catch {}
     await new Promise((r) => setTimeout(r, 2000));
@@ -128,7 +164,18 @@ async function main() {
 
 async function teardown() {
   console.log("[e2e] tearing down ...");
-  try { if (appProc && !appProc.killed) appProc.kill("SIGTERM"); } catch {}
+  // On Windows, `appProc` is an `npx` wrapper that spawns a grandchild `next start` node process;
+  // appProc.kill("SIGTERM") only kills the wrapper, orphaning the grandchild that actually holds
+  // port 3100 (the zombie that then contaminates the NEXT run). Kill the whole process TREE by PID
+  // (taskkill /T) on Windows; plain kill elsewhere. freeStaticAppPort() on the next run is the belt;
+  // this is the braces.
+  try {
+    if (appProc && appProc.pid && !appProc.killed) {
+      if (process.platform === "win32") execSync(`taskkill /PID ${appProc.pid} /F /T`, { stdio: "ignore" });
+      else appProc.kill("SIGTERM");
+    }
+  } catch {}
+  try { freeStaticAppPort(APP_PORT); } catch {} // sweep any straggler still on 3100
   try { if (pg) await pg.stop(); } catch {}
   try { if (dataDir) rmSync(dataDir, { recursive: true, force: true }); } catch {}
   // `next build` rewrites next-env.d.ts to reference the active distDir (.next-e2e here); restore it
