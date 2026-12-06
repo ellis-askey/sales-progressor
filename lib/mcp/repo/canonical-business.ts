@@ -240,6 +240,20 @@ export async function canonicalChainWorkspace(mcp: McpPrisma, scope: AccessScope
     },
   );
 
+  // Add unclaimed-placeholder counts to each kept chain's size ONCE, AFTER the sweep — never
+  // inside the per-chunk 5s interactive transaction (an extra per-chunk query risks its budget
+  // on a large book). The shared view (joined on transactionId) omits placeholders, which made
+  // chainSize here SMALLER than the check-ins/assessment reads; this reconciles them. Privileged
+  // bridge, keyed strictly to chains the viewer owns a node in (kept came from `ours`). Fail-soft.
+  const keptChainIds = [...new Set(kept.map((k) => k.chainId))];
+  if (keptChainIds.length) {
+    const { prisma } = await import("@/lib/prisma");
+    const stubs = await prisma.chainLink.findMany({ where: { chainId: { in: keptChainIds }, transactionId: null }, select: { chainId: true } }).catch(() => []);
+    const stubByChain = new Map<string, number>();
+    for (const s of stubs) stubByChain.set(s.chainId, (stubByChain.get(s.chainId) ?? 0) + 1);
+    for (const k of kept) k.chainSize += stubByChain.get(k.chainId) ?? 0;
+  }
+
   const chains = kept.map(({ _sev, ...rest }) => rest);
   return {
     totalChainedFiles,
@@ -247,7 +261,7 @@ export async function canonicalChainWorkspace(mcp: McpPrisma, scope: AccessScope
     atRiskChains,
     returned: chains.length,
     chains,
-    note: `Your live chained files, grouped by chain, most-needing-attention first (an at-risk neighbour, then a stale check-in). Counts (totalChainedFiles/staleCheckIns/atRiskChains) are EXACT. chainSize + positionFromTop + atRiskNeighbour come from the shared chain view (only permitted shared fields — never a counterpart's private file); lastCheckedDays is your own-side check-in freshness (checkInStale true = we KNOW there has been no check-in in 14+ days — a push-to-exchange nudge signal). checkInStale null (freshnessKnown false) means the freshness source was UNAVAILABLE this call, so check-in recency is UNKNOWN — NOT stale; staleCheckIns counts only known-stale. Use get_chain_status on a saleRef for that chain's full detail + blockers.`,
+    note: `Your live chained files, grouped by chain, most-needing-attention first (an at-risk neighbour, then a stale check-in). Counts (totalChainedFiles/staleCheckIns/atRiskChains) are EXACT. chainSize counts the FULL ladder (connected links from the shared view PLUS unclaimed placeholders), so it matches get_chain_status + the check-ins; positionFromTop + atRiskNeighbour come from the shared chain view (only permitted shared fields — never a counterpart's private file); lastCheckedDays is your own-side check-in freshness (checkInStale true = we KNOW there has been no check-in in 14+ days — a push-to-exchange nudge signal). checkInStale null (freshnessKnown false) means the freshness source was UNAVAILABLE this call, so check-in recency is UNKNOWN — NOT stale; staleCheckIns counts only known-stale. Use get_chain_status on a saleRef for that chain's full detail + blockers.`,
   };
 }
 

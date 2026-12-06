@@ -890,6 +890,47 @@ USING (
 -- Handler fields the chase actually uses: name, business email, phone, assistant CC, role. No image.
 GRANT SELECT (id, "firmId", name, phone, email, "secondaryEmail", role, "isDemo") ON "SolicitorContact" TO tsp_mcp;
 
+-- Broker firm + handler (adviser): the SAME shared-catalogue pattern as SolicitorFirm/
+-- Contact — a global catalogue row is readable only when it is attached (buyer-side
+-- broker* OR seller-side onwardBroker*) to an in-scope, non-demo file. Column-scoped to
+-- the handler fields a read needs (name/phone/email); no referral-fee columns live here
+-- (those are on PropertyTransaction/Referral and are NOT granted to the MCP role).
+ALTER TABLE "BrokerFirm" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_brokerfirm_read ON "BrokerFirm";
+CREATE POLICY mcp_brokerfirm_read ON "BrokerFirm" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (
+    SELECT 1 FROM "PropertyTransaction" pt
+    WHERE (pt."brokerFirmId" = "BrokerFirm".id OR pt."onwardBrokerFirmId" = "BrokerFirm".id)
+      AND pt."isDemo" = false
+      AND (
+           (current_setting('app.scope_kind', true) = 'agency'   AND pt."agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ',')))
+        OR (current_setting('app.scope_kind', true) = 'assigned' AND pt."assignedUserId" = current_setting('app.user_id', true))
+        OR (current_setting('app.scope_kind', true) = 'business' AND pt."progressionBusinessId" = current_setting('app.business_id', true))
+      )
+  )
+);
+GRANT SELECT (id, name) ON "BrokerFirm" TO tsp_mcp;
+
+ALTER TABLE "BrokerContact" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mcp_brokercontact_read ON "BrokerContact";
+CREATE POLICY mcp_brokercontact_read ON "BrokerContact" FOR SELECT TO tsp_mcp
+USING (
+  current_setting('app.mcp', true) = '1'
+  AND EXISTS (
+    SELECT 1 FROM "PropertyTransaction" pt
+    WHERE (pt."brokerContactId" = "BrokerContact".id OR pt."onwardBrokerContactId" = "BrokerContact".id)
+      AND pt."isDemo" = false
+      AND (
+           (current_setting('app.scope_kind', true) = 'agency'   AND pt."agencyId" = ANY (string_to_array(current_setting('app.agency_ids', true), ',')))
+        OR (current_setting('app.scope_kind', true) = 'assigned' AND pt."assignedUserId" = current_setting('app.user_id', true))
+        OR (current_setting('app.scope_kind', true) = 'business' AND pt."progressionBusinessId" = current_setting('app.business_id', true))
+      )
+  )
+);
+GRANT SELECT (id, "firmId", name, phone, email, "secondaryEmail") ON "BrokerContact" TO tsp_mcp;
+
 -- Agency-specific handler override (the canonical resolveSolicitorContactForAgency precedence):
 -- an agency sees ONLY its own override rows (never another agency's handler variations).
 ALTER TABLE "SolicitorContactAgencyOverride" ENABLE ROW LEVEL SECURITY;

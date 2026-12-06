@@ -24,6 +24,7 @@ import { registerCanonicalProfessionalTools } from "@/lib/mcp/repo/canonical-pro
 import { registerCanonicalInviteTools } from "@/lib/mcp/repo/canonical-invite";
 import { registerCanonicalFileAssignTools } from "@/lib/mcp/repo/canonical-file-assign";
 import { registerCanonicalSaleTools } from "@/lib/mcp/repo/canonical-sale";
+import { registerCanonicalSaleEditTools } from "@/lib/mcp/sale-edit-tools-canonical";
 import { registerCanonicalWriteTools } from "@/lib/mcp/write-tools-canonical";
 import { registerCanonicalCommsTools } from "@/lib/mcp/comms-tools-canonical";
 import { registerCanonicalChainTools } from "@/lib/mcp/chain-tools-canonical";
@@ -83,6 +84,7 @@ export async function handleMcpRequest(request: Request, authInfo: AuthInfo, bas
   registerCanonicalInviteTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalFileAssignTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalSaleTools(server, scope, actor, mcpDb, baseUrl);
+  registerCanonicalSaleEditTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalWriteTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalCommsTools(server, scope, actor, mcpDb, baseUrl);
   registerCanonicalChainTools(server, scope, actor, mcpDb, baseUrl);

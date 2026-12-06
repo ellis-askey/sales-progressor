@@ -572,12 +572,29 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         if (action === "resend" && link.inviteResendCount >= 6) return out("This invite has already been re-sent the maximum number of times. No approval issued.");
       }
       if (action === "revoke_share" && !link.shareToken) return out("There's no share link on this placeholder to revoke. No approval issued.");
+      const hasEmailInvite = link.inviteStatus === "SENT";
+      // Render the ACTUAL branded email (sender, subject, body) for the approval on an email
+      // action, redacting the secure claim link, so the user sees what would be sent.
+      let rendered: { from: string; replyTo: string; to: string; subject: string; bodyPreview: string; originatorAgency: string } | null = null;
+      if (action === "email_invite" || action === "resend") {
+        const sentByName = (await mcp.readIdentity(actor.userId))?.name ?? "";
+        const { renderChainInvitePreview } = await import("@/lib/services/mcp-invite");
+        const r = await renderChainInvitePreview(String(a.nodeRef), sentByName).catch(() => null);
+        if (r && !("error" in r)) rendered = r;
+      }
       const consequence =
-        action === "share_link" ? `Mints a claimable share link for ${addr}. Anyone you give the link to can use it to connect their sale into your chain. No email is sent.`
-        : action === "revoke_share" ? `Revokes the share link for ${addr}. Anyone still holding it can no longer use it to connect.`
-        : `Emails ${link.stubAgentName ?? "the other agent"} (${link.stubAgentEmail}) a branded invite to connect their sale for ${addr}. On staging the email is HELD (not delivered); the invite is still recorded.`;
+        action === "share_link"
+          ? `Mints a claimable share link for ${addr} that you copy to the other agent yourself (no email is sent). The link does NOT expire; it stays valid until you revoke it.${link.shareToken ? " A share link already exists on this placeholder — this reuses the same link (it is not rotated), so any copy you already shared keeps working." : ""} Revoking it later is the ONLY way to disable it. It is a SEPARATE credential from any emailed invite: minting or revoking the share link never affects an emailed invite, and vice versa.`
+          : action === "revoke_share"
+            ? `Revokes the share link for ${addr}: anyone still holding that link can no longer use it to connect.${hasEmailInvite ? " NOTE: this does NOT cancel the emailed invite already sent for this placeholder — that invite's own link stays valid (the two are separate credentials). The canonical app has no cancel for an emailed invite." : ""}`
+            : `Emails ${link.stubAgentName ?? "the other agent"} (${link.stubAgentEmail}) a branded invite to connect their sale for ${addr}.${rendered ? ` Sender: ${rendered.from}. Subject: "${rendered.subject}".` : ""} The emailed invite link is valid for 60 days. On staging the email is HELD (not delivered); the invite is still recorded.`;
       const payloadHash = hashPayload({ nodeRef: String(a.nodeRef), action });
-      const display = { kind: "generic" as const, heading: action === "share_link" ? "Mint a chain share link" : action === "revoke_share" ? "Revoke a chain share link" : `${action === "resend" ? "Re-send" : "Send"} a chain invite`, rows: [{ label: "Placeholder", value: addr }, ...(action === "email_invite" || action === "resend" ? [{ label: "To", value: `${link.stubAgentName ?? "agent"} <${link.stubAgentEmail}>` }] : [])], body: consequence, bodyLabel: "Consequence" };
+      const emailRows = (action === "email_invite" || action === "resend")
+        ? [{ label: "From", value: rendered?.from ?? "the chain originator's authorised sender" }, ...(rendered?.replyTo ? [{ label: "Reply-to", value: rendered.replyTo }] : []), { label: "To", value: rendered?.to ?? `${link.stubAgentName ?? "agent"} <${link.stubAgentEmail}>` }, { label: "Subject", value: rendered?.subject ?? "An invitation to connect your sale" }, { label: "Validity", value: "60 days" }]
+        : action === "share_link"
+          ? [{ label: "Expiry", value: "none (revocable)" }, { label: "Existing link", value: link.shareToken ? "reused (not rotated)" : "new" }, { label: "Affects emailed invite", value: "no (separate credential)" }]
+          : [{ label: "Affects emailed invite", value: "no — emailed invite stays valid" }];
+      const display = { kind: (rendered ? "email" : "generic") as "email" | "generic", heading: action === "share_link" ? "Mint a chain share link" : action === "revoke_share" ? "Revoke a chain share link" : `${action === "resend" ? "Re-send" : "Send"} a chain invite`, rows: [{ label: "Placeholder", value: addr }, ...emailRows], body: rendered?.bodyPreview ?? consequence, bodyLabel: rendered ? "Email (secure link redacted)" : "Consequence" };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, { action: "invite_chain_neighbour", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: inviteStateVersion(link, action) }, display, undefined, actor.grantId);
       const url = approvalUrl(ref);
       return out(`${consequence} Nothing is done yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call invite_chain_neighbour with the same saleRef/nodeRef/action and this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true });
@@ -660,9 +677,13 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     const l = await prisma.chainLink.findUnique({ where: { id: nodeRefVal }, select: { chainId: true, transactionId: true, inviteStatus: true } });
     return l ? { chainId: l.chainId, transactionId: l.transactionId, inviteStatus: l.inviteStatus } : null;
   }
-  // Is this a class-C change given the action + live chain state? remove: always; edit_stub: when shared.
+  // Is this a class-C change given the action + live chain state? The trigger is whether
+  // the chain actually holds ANOTHER party's CLAIMED sale — i.e. whether a change to the
+  // shared ladder is visible to someone else. remove + edit_stub share that rule (a remove
+  // repacks positions, which other participants see; on a wholly-own chain — only our own
+  // sales + unclaimed placeholders — neither affects anyone else, so it is class D and no
+  // approval/false "another party's claimed sale" copy is shown). move is locked when shared.
   async function structureIsClassC(act: NonNullable<Awaited<ReturnType<typeof chainActor>>>, action: "edit_stub" | "move" | "remove", chainId: string): Promise<boolean> {
-    if (action === "remove") return true;
     if (action === "move") return false; // locked when shared → never class C
     const { chainHasForeignClaimedNode } = await import("@/lib/services/chain-intel");
     return chainHasForeignClaimedNode(act, chainId, prisma);
@@ -773,14 +794,33 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     return { chainId: node.chainId };
   }
   async function growthFingerprint(chainId: string): Promise<string> {
-    const n = await prisma.chainLink.count({ where: { chainId } });
-    return `n${n}`;
+    // Bind COUNT and STRUCTURE (per-link position / branch / claimed-ness) so a reshuffle
+    // that keeps the same link count — e.g. a reorder or a claim between preview and execute —
+    // still invalidates a bound class-C approval. Preview + execute both call this, so the
+    // fingerprints stay in lockstep; the canonical in-tx guards remain the final safety net.
+    const links = await prisma.chainLink.findMany({ where: { chainId }, select: { id: true, position: true, branchKey: true, transactionId: true }, orderBy: [{ branchKey: "asc" }, { position: "asc" }] });
+    const sig = links.map((l) => `${l.id}:${l.position}:${l.branchKey ?? ""}:${l.transactionId ? "c" : "u"}`).join("|");
+    return `n${links.length}:${hashPayload({ sig })}`;
   }
-  // Is an add_* on this chain class C? (self_link always C; create always D.)
-  async function growthIsClassC(act: NonNullable<Awaited<ReturnType<typeof chainActor>>>, action: string, chainId: string | null): Promise<boolean> {
+  // A self-link/merge affects shared structure when ANOTHER party has a CLAIMED sale that
+  // sees the change — that is true if the TARGET chain holds a foreign claimed node, OR
+  // (because a merge pulls the sale's current chain into the target) if the sale's existing
+  // chain holds one. A self-link into a chain that is wholly our own sales + placeholders
+  // changes nobody else's view, so it is class D (no approval, no false foreign-claim copy).
+  async function selfLinkIsClassC(act: NonNullable<Awaited<ReturnType<typeof chainActor>>>, targetChainId: string, saleId: string): Promise<boolean> {
+    const { chainHasForeignClaimedNode } = await import("@/lib/services/chain-intel");
+    if (await chainHasForeignClaimedNode(act, targetChainId, prisma)) return true;
+    const srcLink = await prisma.chainLink.findFirst({ where: { transactionId: saleId }, select: { chainId: true } });
+    if (srcLink && srcLink.chainId !== targetChainId) return chainHasForeignClaimedNode(act, srcLink.chainId, prisma);
+    return false;
+  }
+  // Is this growth op class C? create is always D (a new chain around your own sale, nothing
+  // shared yet); add_* and self_link are C only when the chain actually holds another party's
+  // claimed sale (fully dynamic — no unconditional "shared" assumption).
+  async function growthIsClassC(act: NonNullable<Awaited<ReturnType<typeof chainActor>>>, action: string, chainId: string | null, saleId: string): Promise<boolean> {
     if (action === "create") return false;
-    if (action === "self_link") return true;
     if (!chainId) return false;
+    if (action === "self_link") return selfLinkIsClassC(act, chainId, saleId);
     const { chainHasForeignClaimedNode } = await import("@/lib/services/chain-intel");
     return chainHasForeignClaimedNode(act, chainId, prisma);
   }
@@ -823,21 +863,46 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         // Re-check the manage gate NOW (approval is never granted for a chain the actor can't manage).
         if (!(await canActorManageChain(act, chainId, prisma))) return out("You don't have permission to add to this chain. No approval issued.");
       }
-      const classC = await growthIsClassC(act, action, chainId);
+      const classC = await growthIsClassC(act, action, chainId, String(a.saleRef));
       const op = buildGrowthOp(action, String(a.saleRef), chainId, nodeRefVal, direction, a as Record<string, unknown>);
       if ("error" in op) return out(`${op.error} No approval issued.`);
+      // self_link/merge: run the EXACT canonical merge as a rolled-back DRY-RUN so the preview
+      // states the true resulting ladder (positions, displaced nodes, our new slot), refuses an
+      // unsafe/ineligible merge via the canonical reason (never an ambiguous guess), and confirms
+      // private chain intelligence is preserved. Computed for BOTH classes (the structure matters
+      // whether or not approval is required); a refusal stops here before any approval/direct call.
+      let mergeText = "";
+      let mergeRows: Array<{ label: string; value: string }> = [];
+      let mergeData: Record<string, unknown> | undefined;
+      if (action === "self_link" && chainId && nodeRefVal && direction) {
+        const { previewSelfLinkMerge } = await import("@/lib/services/chains");
+        const { selfLinkReason } = await import("@/lib/services/mcp-invite");
+        const mp = await previewSelfLinkMerge({ chainId, userId: act.userId, transactionId: String(a.saleRef), context: { kind: "between", anchorLinkId: nodeRefVal, placement: toAboveBelow(direction) }, scope: act.scope });
+        if (!mp.ok) return out(`This self-link can't be done: ${selfLinkReason(mp.reason)} No approval issued, nothing changed.`, { refused: true, reason: mp.reason });
+        if (!mp.intelPreserved) return out("This self-link can't be done safely: the merge would not preserve your private chain intelligence. Refusing rather than proceeding. No approval issued.", { refused: true, reason: "intel_at_risk" });
+        const ladderStr = mp.ladder.map((n) => `  ${n.position}. ${n.address}${n.isOurSale ? "  <- your sale" : n.incoming ? "  (moved in)" : ""}${n.claimed ? "" : "  [unclaimed]"}`).join("\n");
+        mergeText = `${mp.willMerge ? `Your sale already heads its own chain, so that whole chain (${mp.incomingSpineCount} spine link${mp.incomingSpineCount === 1 ? "" : "s"}) MERGES into this one.` : "Links your sale into this chain as a new node."} Your sale lands at position ${mp.ourNewPosition ?? "?"} of ${mp.resultingSize}. ${mp.displaced.length ? `${mp.displaced.length} existing node${mp.displaced.length === 1 ? "" : "s"} shift down to make room.` : "No existing node changes position."} Your private chain intelligence (notes, break-chain stance, chase log, solicitor records) is PRESERVED — it rides with your links, which keep their identity. Resulting chain (top to bottom):\n${ladderStr}`;
+        mergeRows = [{ label: "Your new position", value: `${mp.ourNewPosition ?? "?"} of ${mp.resultingSize}` }, { label: mp.willMerge ? "Merge" : "Link", value: mp.willMerge ? `${mp.incomingSpineCount} spine link${mp.incomingSpineCount === 1 ? "" : "s"} moved in` : "single node" }, { label: "Displaced", value: mp.displaced.length ? `${mp.displaced.length} node${mp.displaced.length === 1 ? "" : "s"} shift down` : "none" }, { label: "Private intel", value: "preserved" }];
+        mergeData = { willMerge: mp.willMerge, ourNewPosition: mp.ourNewPosition, resultingSize: mp.resultingSize, displaced: mp.displaced, ladder: mp.ladder, intelPreserved: mp.intelPreserved, mergedFromChainId: mp.mergedFromChainId };
+      }
+
       if (!classC) {
-        return out(`This ${action === "create" ? "creates a new chain for your sale" : "change is to a chain that is wholly your own unclaimed work"}, so no approval is needed. Call grow_chain directly with the same arguments.`);
+        const why = action === "create"
+          ? "creates a new chain for your sale"
+          : action === "self_link"
+            ? "links your sale into a chain that has no other party's claimed sale (only your own sales and placeholders)"
+            : "change is to a chain that has no other party's claimed sale (only your own sales and placeholders)";
+        return out(`This ${why}, so no approval is needed. Call grow_chain directly with the same arguments.${mergeText ? `\n\n${mergeText}` : ""}`, mergeData);
       }
       const stub = growthStub(a as Record<string, unknown>);
       const consequence =
         action === "self_link"
-          ? `Links your sale into a chain that includes another party's claimed sale, beside the chosen node. If your sale already heads its own chain, that chain is merged in. Other participants' view of the chain changes.`
+          ? `Links your sale into a chain that includes another party's claimed sale. ${mergeText || "Other participants' view of the chain changes."}`
           : `Adds a placeholder to a chain that includes another party's claimed sale. Other participants see the updated chain.`;
       const payloadHash = growthPayloadHash(action, String(a.saleRef), nodeRefVal, direction, stub);
       const fp = chainId ? await growthFingerprint(chainId) : "none";
       const stateVersion = `grow-v1:${action}:${chainId ?? "none"}:${fp}`;
-      const display = { kind: "generic" as const, heading: action === "self_link" ? "Link your sale into a chain" : "Add to a shared chain", rows: [{ label: "Action", value: action }, ...(nodeRefVal ? [{ label: "Node", value: nodeRefVal }] : []), ...(direction ? [{ label: "Direction", value: toAboveBelow(direction) }] : [])], body: consequence, bodyLabel: "Consequence" };
+      const display = { kind: "generic" as const, heading: action === "self_link" ? "Link your sale into a chain" : "Add to a shared chain", rows: [{ label: "Action", value: action }, ...(nodeRefVal ? [{ label: "Node", value: nodeRefVal }] : []), ...(direction ? [{ label: "Direction", value: toAboveBelow(direction) }] : []), ...mergeRows], body: consequence, bodyLabel: "Consequence" };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, { action: "grow_chain", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion }, display, undefined, actor.grantId);
       const url = approvalUrl(ref);
       return out(`${consequence} Nothing is changed yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call grow_chain with the same arguments and this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true });
@@ -865,7 +930,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
           if ("error" in tc) throw new Error(tc.error);
           chainId = tc.chainId;
         }
-        const classC = await growthIsClassC(act, action, chainId);
+        const classC = await growthIsClassC(act, action, chainId, String(a.saleRef));
         const op = buildGrowthOp(action, String(a.saleRef), chainId, nodeRefVal, direction, a as Record<string, unknown>);
         if ("error" in op) throw new Error(op.error);
         const { executeChainGrowth } = await import("@/lib/services/mcp-invite");

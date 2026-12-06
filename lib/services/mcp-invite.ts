@@ -26,8 +26,33 @@ import { scopeOwnershipWhere, type AccessScope } from "@/lib/security/access-sco
 import { consumeApprovalOnTx, type ApprovalBinding } from "@/lib/mcp/actions/persistence";
 import { renderPortalInviteByToken, recordPortalInviteOutbound, sendPortalInviteByToken } from "@/lib/services/portal-invite";
 import { requireActorStubManage, canActorManageChain, type ChainActor } from "@/lib/services/chain-intel";
-import { markChainLinkInvited, loadChainLinkForInvite, dispatchChainInviteEmail } from "@/lib/chain/invite";
+import { markChainLinkInvited, loadChainLinkForInvite, dispatchChainInviteEmail, renderChainInviteEmail } from "@/lib/chain/invite";
 import { removeChainLink, updateChainLinkStub, moveChainLinkAdjacent, applyCreateChainV2, applyAddChainLink, applyInsertLinkAdjacent, applyAddChainBranch, applySelfLinkOwnSale, MAX_ONWARD_BRANCHES, type SelfLinkFailReason } from "@/lib/services/chains";
+
+// ── Preview renders (privileged, READ-ONLY) ──────────────────────────────────────
+// Render the ACTUAL email a portal/chain invite would send, for the approval preview, so the
+// user sees the real sender, subject and body BEFORE approving — not just "an invite will be
+// sent". renderPortalInviteByToken / renderChainInviteEmail are pure no-write renders on the
+// app client (they read agency sender config the restricted role isn't granted), so the MCP
+// invite previews reach them through this bridge, exactly as the SEND reaches the executors
+// below. The secure link (the credential) is REDACTED from the disclosed body.
+
+export async function renderPortalInvitePreview(token: string, origin: string): Promise<{ from: string; replyTo: string | null; subject: string; bodyPreview: string } | { error: string }> {
+  const r = await renderPortalInviteByToken(token, origin);
+  if ("error" in r) return r;
+  const bodyPreview = r.text.split(token).join("[secure portal link]").replace(/\n{3,}/g, "\n\n").trim().slice(0, 800);
+  return { from: r.fromAddr, replyTo: r.replyTo ?? null, subject: r.subject, bodyPreview };
+}
+
+export async function renderChainInvitePreview(linkId: string, sentByName: string): Promise<{ from: string; replyTo: string; to: string; subject: string; bodyPreview: string; originatorAgency: string } | { error: string }> {
+  const link = await loadChainLinkForInvite(linkId);
+  if (!link) return { error: "That chain placeholder was not found." };
+  const PLACEHOLDER = "PREVIEW_ONLY_TOKEN";
+  const rendered = await renderChainInviteEmail(link, PLACEHOLDER, sentByName);
+  if (!rendered) return { error: "That placeholder has no agent email, so no invite can be rendered." };
+  const bodyPreview = rendered.text.split(PLACEHOLDER).join("[secure claim link]").replace(/\n{3,}/g, "\n\n").trim().slice(0, 800);
+  return { from: rendered.from, replyTo: rendered.replyTo, to: rendered.to, subject: rendered.subject, bodyPreview, originatorAgency: rendered.originatorAgency };
+}
 
 export interface PortalInviteExecParams {
   ref: string;
@@ -265,7 +290,7 @@ const stubIn = (s?: ChainStructureStub) => ({
   stubNotes: s?.stubNotes ?? null,
 });
 
-function selfLinkReason(reason: SelfLinkFailReason): string {
+export function selfLinkReason(reason: SelfLinkFailReason): string {
   switch (reason) {
     case "same_chain": return "That sale is already in this chain.";
     case "chain_shared": return "That sale's own chain includes another agent's sale, so it can't be merged in here (we never restructure another agent's chain).";

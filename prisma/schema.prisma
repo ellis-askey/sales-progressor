@@ -262,6 +262,10 @@ model ProgressionBusiness {
   // Progressor). Seeded by scripts/seed-progression-tsp.ts and used as the
   // fallback identity for null-progressionBusinessId (TSP) transactions.
   isTsp            Boolean   @default(false)
+  // MCP (Connected Intelligence) enabled for this progression business (mirrors
+  // Agency.mcpEnabled; ADR-020 default-deny). The tenant-level gate for a business
+  // owner, who has agencyId = null — see lib/services/mcp-controls.ts.
+  mcpEnabled       Boolean   @default(false)
   // Client-facing identity, resolved per transaction by
   // getProgressionBusinessForTransaction so a professionally-progressed file
   // shows THIS business's contact details instead of TSP's. On the TSP row

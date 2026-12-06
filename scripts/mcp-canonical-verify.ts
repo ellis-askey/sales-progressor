@@ -1322,10 +1322,16 @@ async function main(): Promise<void> {
     const refStill = (await admin.query(`SELECT count(*)::int n FROM "Referral" WHERE id='fic-p3-ref'`)).rows[0].n as number;
     check("Referral: restricted-role DELETE REFUSED (FOR ALL policy grants no DELETE privilege); row intact", /permission denied|denied for/i.test(refDelRefused) && refStill === 1);
     await admin.query(`DELETE FROM "Referral" WHERE id='fic-p3-ref'`).catch(() => {});
-    // (2) BrokerFirm is NOT granted to the restricted role (no blanket global-directory relaxation).
-    let brokerFirmRead = "";
-    try { await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw`SELECT id FROM "BrokerFirm" LIMIT 1`); brokerFirmRead = "allowed"; } catch (e) { brokerFirmRead = (e as Error).message; }
-    check("BrokerFirm: restricted-role SELECT REFUSED (not granted; directory read stays on the app bridge)", /permission denied|denied for/i.test(brokerFirmRead));
+    // (2) BrokerFirm is now READABLE by the restricted role (Phase 3 broker read-capability for
+    // get_sale_details), but ONLY via the mcp_brokerfirm_read RLS — the SAME shared-catalogue
+    // pattern as SolicitorFirm, NOT a blanket global-directory relaxation. Verify a broker firm
+    // attached to NO in-scope file is invisible (RLS-scoped: 0 rows, not a permission error) — the
+    // security property that matters (no global directory leak).
+    await admin.query(`INSERT INTO "BrokerFirm" (id, name, "createdAt", "updatedAt") VALUES ('fic-p3-brokerfirm-unattached', 'Unattached Broker Co', now(), now()) ON CONFLICT (id) DO NOTHING`);
+    let brokerFirmLeak = -1; let brokerFirmErr = "";
+    try { const r = await mcp.withScope(scopeAgencyA, (tx) => tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "BrokerFirm" WHERE id='fic-p3-brokerfirm-unattached'`); brokerFirmLeak = r.length; } catch (e) { brokerFirmErr = (e as Error).message; }
+    check("BrokerFirm: restricted-role SELECT is RLS-scoped — a firm attached to no in-scope file is invisible (0 rows, no leak)", brokerFirmErr === "" && brokerFirmLeak === 0);
+    await admin.query(`DELETE FROM "BrokerFirm" WHERE id='fic-p3-brokerfirm-unattached'`).catch(() => {});
 
     // (3) Real broker write + approval-consume on the embedded DB via the injectable executor.
     const { PrismaClient: EmbeddedPrisma } = await import("@prisma/client");

@@ -77,7 +77,10 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
     if (a.purchaserName) contacts.push({ name: String(a.purchaserName), roleType: "purchaser", email: a.purchaserEmail ? String(a.purchaserEmail) : undefined, phone: a.purchaserPhone ? String(a.purchaserPhone) : undefined });
     const base = {
       propertyAddress: String(a.propertyAddress),
-      purchasePrice: a.purchasePrice != null ? Number(a.purchasePrice) : null,
+      // The tool arg is in POUNDS (what the user says: "£425,000" -> 425000); the canonical
+      // createSaleFlow + the whole app store purchasePrice in PENCE (savePriceAction divides by 100
+      // to display). Convert here or the file persists at 1/100th the agreed price.
+      purchasePrice: a.purchasePrice != null ? Math.round(Number(a.purchasePrice) * 100) : null,
       tenure: a.tenure as "freehold" | "leasehold",
       purchaseType: a.purchaseType as "mortgage" | "cash_buyer" | "cash_from_proceeds",
       notes: null,
@@ -108,8 +111,8 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
 
   const billingText = (m: "self_managed" | "outsourced"): string =>
     m === "outsourced"
-      ? "Outsourced file for your client: your progression business is charged the £5 per-sale fee AT ADD. That is a billing record co-committed with the file (not a card charge taken here). A white-labelled introduction email is sent to the buyer and seller; on this environment that email is HELD (not delivered) while the file and the £5 record still persist."
-      : "Self-managed agency file: NO per-sale charge at add, and NO client introduction email is sent on create.";
+      ? "Outsourced file for your client: your progression business is charged the £5 per-sale fee AT ADD. That is a billing record co-committed with the file (not a card charge taken here). SEPARATELY, the agency's progression fee is charged AT EXCHANGE (not now) per that file's service type — nothing further is taken on create. A white-labelled introduction email is sent to the buyer and seller; on this environment that email is HELD (not delivered) while the file and the £5 record still persist."
+      : "Self-managed agency file: NO per-sale charge at add, and NO client introduction email is sent on create. Any agency progression fee (e.g. a flat per-exchange fee where the plan sets one) is charged AT EXCHANGE, not on create — nothing is billed now.";
 
   server.registerTool(
     "preview_create_sale",
@@ -135,7 +138,7 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
       const billing = billingText(mode);
       const serviceLabel = mode === "outsourced" ? "outsourced (your progression business progresses it)" : "self-managed";
       const consequence = `Creates a new ${serviceLabel} ${a.tenure} / ${a.purchaseType} sale at ${a.propertyAddress}${forceCreate && duplicateId ? " (a deliberate DUPLICATE of an existing file)" : ""}. Seeds the milestone checklist + reminders. ${billing}${haveVendor || havePurchaser ? ` Contacts: ${[haveVendor ? "seller" : null, havePurchaser ? "buyer" : null].filter(Boolean).join(" + ")}.` : " No contacts provided yet."}`;
-      const display = { kind: "generic" as const, heading: `Create a new sale: ${a.propertyAddress}`, rows: [{ label: "Property", value: String(a.propertyAddress) }, { label: "Type", value: `${a.tenure} / ${a.purchaseType}` }, { label: "Service", value: mode === "outsourced" ? "outsourced (progression business)" : "self-managed" }, { label: "Billing", value: mode === "outsourced" ? "£5 recorded at add" : "no charge at add" }, ...(forceCreate && duplicateId ? [{ label: "Duplicate", value: "deliberate (confirmed)" }] : [])], body: consequence, bodyLabel: "Consequence" };
+      const display = { kind: "generic" as const, heading: `Create a new sale: ${a.propertyAddress}`, rows: [{ label: "Property", value: String(a.propertyAddress) }, { label: "Type", value: `${a.tenure} / ${a.purchaseType}` }, { label: "Service", value: mode === "outsourced" ? "outsourced (progression business)" : "self-managed" }, { label: "At add", value: mode === "outsourced" ? "£5 recorded" : "no charge" }, { label: "At exchange", value: mode === "outsourced" ? "agency progression fee (per service type)" : "any flat per-exchange fee the plan sets" }, ...(forceCreate && duplicateId ? [{ label: "Duplicate", value: "deliberate (confirmed)" }] : [])], body: consequence, bodyLabel: "Consequence" };
       // saleId is a pseudo-key (no sale exists yet); it binds the approval to this effective agency+address.
       const appr = await createPersistentApproval(mcp, actor.userId, { action: "create_sale", agencyId: effAgencyId, saleId: `create:${effAgencyId}:${normAddress}`, payloadHash, stateVersion: `${CREATE_STATE}:${mode}:${duplicateId ?? "none"}` }, display, undefined, actor.grantId);
       const url = approvalUrl(appr.ref);

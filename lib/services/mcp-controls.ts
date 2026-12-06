@@ -66,16 +66,33 @@ export async function isMcpDeliveryLive(): Promise<boolean> {
 }
 
 /**
- * Per-user enablement (ADR-020): global AND the user's agency AND the user, all
+ * Per-user enablement (ADR-020): global AND the user's TENANT AND the user, all
  * default-deny, and the account must be active. Fail-closed on any read error.
+ *
+ * The tenant is the user's agency (agency/internal-agency users) OR — for a
+ * progression-business owner, who has agencyId = null and is scoped by
+ * progressionBusinessId — their ProgressionBusiness. This is the ONLY change that
+ * lets an external progression business connect: scope resolution, business scope and
+ * the outsourced create path already support scope.kind==="business"; the gate was the
+ * sole agencyId dependency. TSP-internal staff (both agency and business null) still
+ * fail closed here — enabling them is a separate decision (they are deliberately not a
+ * member of the isTsp business). No invented agency membership; tenant isolation is
+ * unchanged (scope keying is unaffected).
  */
 export async function isMcpEnabledForUser(userId: string): Promise<boolean> {
   if (!(await isMcpGloballyEnabled())) return false;
   try {
-    const u = await prisma.user.findUnique({ where: { id: userId }, select: { mcpEnabled: true, deactivatedAt: true, agencyId: true } });
-    if (!u || u.deactivatedAt || !u.mcpEnabled || !u.agencyId) return false;
-    const a = await prisma.agency.findUnique({ where: { id: u.agencyId }, select: { mcpEnabled: true } });
-    return a?.mcpEnabled === true;
+    const u = await prisma.user.findUnique({ where: { id: userId }, select: { mcpEnabled: true, deactivatedAt: true, agencyId: true, progressionBusinessId: true } });
+    if (!u || u.deactivatedAt || !u.mcpEnabled) return false;
+    if (u.agencyId) {
+      const a = await prisma.agency.findUnique({ where: { id: u.agencyId }, select: { mcpEnabled: true } });
+      return a?.mcpEnabled === true;
+    }
+    if (u.progressionBusinessId) {
+      const b = await prisma.progressionBusiness.findUnique({ where: { id: u.progressionBusinessId }, select: { mcpEnabled: true } });
+      return b?.mcpEnabled === true;
+    }
+    return false; // no tenant (TSP-internal staff) → fail closed; separate decision
   } catch {
     return false; // fail-closed
   }

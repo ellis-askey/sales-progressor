@@ -222,7 +222,7 @@ async function main(): Promise<void> {
 
       // HAPPY PATH: preview → approve → create_sale ⇒ file + approval EXECUTED atomically, milestones seeded.
       const addrA = "21 Mcp Create Lane, Alderford";
-      const argsA = { propertyAddress: addrA, tenure: "freehold", purchaseType: "mortgage", vendorName: "Vic Vendor", vendorEmail: "vic@fic.example", purchaserName: "Pat Purchaser" };
+      const argsA = { propertyAddress: addrA, purchasePrice: 425000, tenure: "freehold", purchaseType: "mortgage", vendorName: "Vic Vendor", vendorEmail: "vic@fic.example", purchaserName: "Pat Purchaser" };
       const pvA = await previewCreate(argsA);
       const refA = String(payloadOf(pvA).approvalRef ?? "");
       check("preview_create_sale: mints a bound approval + discloses no-charge self-managed billing", !!refA && /no per-sale charge/i.test(txt(pvA)));
@@ -233,6 +233,12 @@ async function main(): Promise<void> {
       check("create_sale: APPROVED execute creates the sale (atomic: approval EXECUTED + exactly one file)", /Created the sale/i.test(txt(createdA)) && (await fileCount(addrA)) === 1 && (await apprStatus(refA)) === "executed");
       const saleAId = String(payloadOf(createdA).saleRef ?? "");
       if (saleAId) { const oA = await captureSaleOutcome(app, saleAId); check("create_sale: the created sale has milestones + contacts seeded", oA.milestones.total > 0 && oA.contacts.length === 2); }
+      // REGRESSION (pounds->pence): £425,000 passed in pounds must persist as 42,500,000 PENCE,
+      // NOT 425,000 (the bug that showed £425,000 as £4,250). Assert the PERSISTED value.
+      if (saleAId) {
+        const persistedPence = (await admin.query(`SELECT "purchasePrice" p FROM "PropertyTransaction" WHERE id=$1`, [saleAId])).rows[0]?.p as number;
+        check("create_sale: £425,000 (pounds) persisted as 42,500,000 PENCE (pounds->pence conversion correct)", persistedPence === 42500000);
+      }
       // RETRY same approval ⇒ already_executed, still ONE file (no double-create).
       const retryA = await createSale({ ...argsA, approvalRef: refA });
       check("create_sale: retry of the SAME consumed approval does NOT create a second file (idempotent)", (await fileCount(addrA)) === 1 && /already carried out/i.test(txt(retryA)));
@@ -288,7 +294,7 @@ async function main(): Promise<void> {
       };
 
       const addrO = "9 Outsourced Terrace, Clientville";
-      const argsO = { propertyAddress: addrO, tenure: "freehold", purchaseType: "mortgage", clientAgencyId: clientAg, vendorName: "Vera Vendor", vendorEmail: "vera@acc.example", purchaserName: "Peter Purchaser", purchaserEmail: "peter@acc.example" };
+      const argsO = { propertyAddress: addrO, purchasePrice: 612500, tenure: "freehold", purchaseType: "mortgage", clientAgencyId: clientAg, vendorName: "Vera Vendor", vendorEmail: "vera@acc.example", purchaserName: "Peter Purchaser", purchaserEmail: "peter@acc.example" };
       const pvO = await previewBiz(argsO);
       const refO = String(payloadOf(pvO).approvalRef ?? "");
       check("preview_create_sale (outsourced): discloses the £5-at-add + intro HELD, mints an approval", !!refO && /£5 per-sale/i.test(txt(pvO)) && /HELD/i.test(txt(pvO)));
@@ -304,6 +310,9 @@ async function main(): Promise<void> {
         const oO = await captureSaleOutcome(app, saleOId);
         check("create_sale (outsourced): file owned by the CLIENT agency, tagged to the business, serviceType outsourced", oO.ownership.agencyId === clientAg && oO.ownership.progressionBusinessId === extBizId && oO.ownership.serviceType === "outsourced");
         check("create_sale (outsourced): the £5 stamp (businessPerSaleChargedAt) is present on the file", oO.billing.businessPerSaleChargedAt !== null);
+        // REGRESSION (pounds->pence) on the OUTSOURCED path too: £612,500 -> 61,250,000 pence.
+        const persistedPenceO = (await admin.query(`SELECT "purchasePrice" p FROM "PropertyTransaction" WHERE id=$1`, [saleOId])).rows[0]?.p as number;
+        check("create_sale (outsourced): £612,500 (pounds) persisted as 61,250,000 PENCE", persistedPenceO === 61250000);
       }
       // Intro email is HELD: no OutboundEmailQueue row was enqueued under interception (suppressed).
       const queuedIntro = (await admin.query(`SELECT count(*)::int n FROM "OutboundEmailQueue" WHERE "sourceId" LIKE $1`, [`${saleOId}:%`])).rows[0]?.n as number ?? 0;

@@ -2141,6 +2141,71 @@ export async function selfLinkOwnSale(input: SelfLinkInput): Promise<{ ok: true;
   return { ok: true, chain: (await getChainV2(input.chainId))! };
 }
 
+export type SelfLinkMergePreview =
+  | { ok: false; reason: SelfLinkFailReason }
+  | {
+      ok: true;
+      willMerge: boolean; // true = the sale already heads its own chain, which merges IN
+      incomingSpineCount: number; // how many spine links are moved into the target (1 for a plain link)
+      ourNewPosition: number | null; // the sale's resulting 1-based spine position in the target
+      resultingSize: number; // total links in the surviving chain after the merge
+      displaced: Array<{ address: string; fromPosition: number; toPosition: number; claimed: boolean }>;
+      ladder: Array<{ position: number; address: string; claimed: boolean; isOurSale: boolean; incoming: boolean }>;
+      mergedFromChainId: string | null;
+      intelPreserved: boolean; // our incoming links keep their ids (the merge re-points, never recreates)
+    };
+
+const SELF_LINK_PREVIEW_ROLLBACK = Symbol("self-link-merge-preview-rollback");
+
+// A rolled-back DRY-RUN of the EXACT canonical merge (applySelfLinkOwnSale) — no divergent
+// re-implementation of the position math. It runs the real mutation inside a transaction,
+// reads the resulting ladder, then throws a sentinel to roll everything back, so the preview
+// reports the TRUE post-merge structure (resulting positions, displaced nodes, our new slot)
+// and surfaces an unsafe/ineligible merge via the canonical refusal reason — never an
+// ambiguous guess. Private chain intelligence hangs off the ChainLink id, which the merge
+// re-points but never recreates, so we also verify every incoming link id survives.
+export async function previewSelfLinkMerge(input: SelfLinkInput): Promise<SelfLinkMergePreview> {
+  let result: SelfLinkMergePreview | null = null;
+  const sel = { id: true, position: true, branchKey: true, transactionId: true, stubPropertyAddress: true, transaction: { select: { propertyAddress: true } } } as const;
+  const addrOf = (l: { stubPropertyAddress: string | null; transaction: { propertyAddress: string } | null }) => l.transaction?.propertyAddress ?? l.stubPropertyAddress ?? "Unclaimed link (no address yet)";
+  try {
+    await prisma.$transaction(async (tx) => {
+      const txn = await tx.propertyTransaction.findFirst({ where: { id: input.transactionId }, select: { chainLink: { select: { chainId: true } } } });
+      const srcChainId = txn?.chainLink?.chainId ?? null;
+      const willMerge = !!srcChainId && srcChainId !== input.chainId;
+      const beforeTarget = await tx.chainLink.findMany({ where: { chainId: input.chainId }, select: { id: true, position: true } });
+      const beforeIncoming = srcChainId && willMerge ? await tx.chainLink.findMany({ where: { chainId: srcChainId }, select: { id: true, branchKey: true } }) : [];
+
+      const res = await applySelfLinkOwnSale(tx, input);
+      if (!res.ok) { result = { ok: false, reason: res.reason }; throw SELF_LINK_PREVIEW_ROLLBACK; }
+
+      const afterAll = await tx.chainLink.findMany({ where: { chainId: input.chainId }, select: sel });
+      const spine = afterAll.filter((l) => (l.branchKey ?? "") === "").sort((a, b) => a.position - b.position);
+      const incomingIds = new Set(beforeIncoming.map((l) => l.id));
+      const beforePosById = new Map(beforeTarget.map((l) => [l.id, l.position]));
+      const ourLink = afterAll.find((l) => l.transactionId === input.transactionId);
+      result = {
+        ok: true,
+        willMerge,
+        incomingSpineCount: willMerge ? beforeIncoming.filter((l) => (l.branchKey ?? "") === "").length : 1,
+        ourNewPosition: ourLink ? spine.findIndex((l) => l.id === ourLink.id) + 1 || null : null,
+        resultingSize: afterAll.length,
+        displaced: afterAll
+          .filter((l) => beforePosById.has(l.id) && beforePosById.get(l.id) !== l.position)
+          .map((l) => ({ address: addrOf(l), fromPosition: beforePosById.get(l.id)!, toPosition: l.position, claimed: l.transactionId != null }))
+          .sort((a, b) => a.toPosition - b.toPosition),
+        ladder: spine.map((l) => ({ position: l.position, address: addrOf(l), claimed: l.transactionId != null, isOurSale: l.transactionId === input.transactionId, incoming: incomingIds.has(l.id) })),
+        mergedFromChainId: willMerge ? srcChainId : null,
+        intelPreserved: willMerge ? [...incomingIds].every((id) => afterAll.some((l) => l.id === id)) : true,
+      };
+      throw SELF_LINK_PREVIEW_ROLLBACK;
+    });
+  } catch (e) {
+    if (e !== SELF_LINK_PREVIEW_ROLLBACK) throw e;
+  }
+  return result ?? { ok: false, reason: "ineligible" };
+}
+
 export async function updateChainLinkStub(
   linkId: string,
   data: {

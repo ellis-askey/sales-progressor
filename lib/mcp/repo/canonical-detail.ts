@@ -30,8 +30,8 @@ import {
 
 // Resolve the sale under scope; null => not-found / out of scope (RLS-enforced).
 async function readTx(tx: Prisma.TransactionClient, ref: string) {
-  const rows = await tx.$queryRaw<Array<{ id: string; agencyId: string | null; tenure: string | null; purchaseType: string | null; hasManagementPack: boolean; isSharedOwnership: boolean; propertyAddress: string; status: string; purchasePrice: number | null; updatedAt: Date }>>`
-    SELECT id, "agencyId", tenure, "purchaseType", "hasManagementPack", "isSharedOwnership", "propertyAddress", status, "purchasePrice", "updatedAt"
+  const rows = await tx.$queryRaw<Array<{ id: string; agencyId: string | null; tenure: string | null; purchaseType: string | null; hasManagementPack: boolean; isSharedOwnership: boolean; isShareOfFreehold: boolean; propertyAddress: string; status: string; purchasePrice: number | null; updatedAt: Date; agentUserId: string | null; assignedUserId: string | null; brokerFirmId: string | null; brokerContactId: string | null; onwardBrokerFirmId: string | null; onwardBrokerContactId: string | null }>>`
+    SELECT id, "agencyId", tenure, "purchaseType", "hasManagementPack", "isSharedOwnership", "isShareOfFreehold", "propertyAddress", status, "purchasePrice", "updatedAt", "agentUserId", "assignedUserId", "brokerFirmId", "brokerContactId", "onwardBrokerFirmId", "onwardBrokerContactId"
     FROM "PropertyTransaction" WHERE id = ${ref}`;
   return rows[0] ?? null;
 }
@@ -627,14 +627,31 @@ export async function canonicalChain(mcp: McpPrisma, scope: AccessScope, ref: st
   return mcp.withScope(scope, async (tx) => {
     const t = await readTx(tx, ref);
     if (!t) return null;
-    // Derive the chain from the shared view ONLY (tsp_mcp has no direct ChainLink
-    // grant): ref's own row is present (it is owned), so its chainId scopes the rest.
-    const rows = await tx.$queryRaw<Array<{ id: string; propertyAddress: string; status: string; position: number }>>`
-      SELECT s.id, s."propertyAddress", s.status, s.position
+    // Derive the chain from the shared view (tsp_mcp has no direct ChainLink grant):
+    // ref's own row is present (it is owned), so its chainId scopes the rest. The view
+    // JOINs on transactionId, so it returns only CLAIMED (connected) links.
+    const rows = await tx.$queryRaw<Array<{ id: string; propertyAddress: string; status: string; position: number; chainId: string }>>`
+      SELECT s.id, s."propertyAddress", s.status, s.position, s."chainId"
       FROM mcp_chain_shared s
       WHERE s."chainId" = (SELECT "chainId" FROM mcp_chain_shared WHERE id = ${ref} LIMIT 1)
       ORDER BY s.position ASC`;
-    const positions = rows.map((r) => ({ position: r.position, address: r.propertyAddress, status: r.status, thisSale: r.id === ref, connected: true }));
+    const connectedPositions = rows.map((r) => ({ position: r.position, address: r.propertyAddress, status: r.status, thisSale: r.id === ref, connected: true }));
+    // Unclaimed PLACEHOLDER links sit in the SAME chain ladder but have no transaction,
+    // so the shared view (joined on transactionId) omits them — the cause of status/
+    // workspace reporting a SMALLER chain than the check-ins/assessment reads. A
+    // placeholder's position + stub address is already a SHARED structural fact
+    // (getChainV2 exposes stubPropertyAddress to every chain participant), so include
+    // them here for a chain size + positions consistent with every other chain tool.
+    // Read via the privileged bridge for the chain we already proved the viewer owns a
+    // node in (ref passed the view's scope EXISTS), so this reads no chain the viewer
+    // isn't a participant of. Fail-soft: a bridge error just omits placeholders.
+    const chainId = rows[0]?.chainId ?? null;
+    const { prisma } = await import("@/lib/prisma");
+    const stubs = chainId
+      ? await prisma.chainLink.findMany({ where: { chainId, transactionId: null }, select: { position: true, stubPropertyAddress: true } }).catch(() => [])
+      : [];
+    const placeholderPositions = stubs.map((s) => ({ position: s.position, address: s.stubPropertyAddress ?? "Unclaimed link (no address yet)", status: "unclaimed", thisSale: false, connected: false }));
+    const positions = [...connectedPositions, ...placeholderPositions].sort((a, b) => a.position - b.position);
 
     // Blockers + holds for THIS (owned) sale only — a counterpart's holds/reasons are
     // private, so the chain exposes only the shared status/position for other links.
@@ -670,7 +687,9 @@ export async function canonicalChain(mcp: McpPrisma, scope: AccessScope, ref: st
       positions,
       thisSale: { onHold: holds.length > 0, holds, exchangeBlockers },
       otherLinkAlerts,
-      blockersNote: "thisSale.holds + thisSale.exchangeBlockers are for THIS sale (a counterpart's are private); an empty exchangeBlockers list means every exchange-gating milestone on this sale is complete or not required. otherLinkAlerts flags any OTHER link whose shared status is withdrawn / fallen-through / on-hold — a chain-level risk.",
+      connectedCount: connectedPositions.length,
+      placeholderCount: placeholderPositions.length,
+      blockersNote: "length counts the FULL chain ladder — every link including unclaimed placeholders (connected:false, status:'unclaimed') — so it matches the chain workspace + check-ins. connectedCount/placeholderCount break that down. thisSale.holds + thisSale.exchangeBlockers are for THIS sale (a counterpart's are private); an empty exchangeBlockers list means every exchange-gating milestone on this sale is complete or not required. otherLinkAlerts flags any OTHER connected link whose shared status is withdrawn / fallen-through / on-hold — a chain-level risk (a placeholder is never at-risk).",
     };
   });
 }
@@ -686,6 +705,21 @@ export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref:
   return mcp.withScope(scope, async (tx) => {
     const t = await readTx(tx, ref);
     if (!t) return null;
+    // People + professionals on this in-scope file. Owner/progressor Users are readable
+    // under the restricted role via the mcp_user_sender policy (agent/assigned of an
+    // in-scope file); broker firm + adviser via the mcp_brokerfirm/contact catalogue
+    // policies (attached to this in-scope file). All fail-soft to null.
+    const userIds = [...new Set([t.agentUserId, t.assignedUserId].filter((x): x is string => !!x))];
+    const firmIds = [...new Set([t.brokerFirmId, t.onwardBrokerFirmId].filter((x): x is string => !!x))];
+    const contactIds = [...new Set([t.brokerContactId, t.onwardBrokerContactId].filter((x): x is string => !!x))];
+    const [userRows, brokerFirmRows, brokerContactRows] = await Promise.all([
+      userIds.length ? tx.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }).catch(() => []) : Promise.resolve([]),
+      firmIds.length ? tx.brokerFirm.findMany({ where: { id: { in: firmIds } }, select: { id: true, name: true } }).catch(() => []) : Promise.resolve([]),
+      contactIds.length ? tx.brokerContact.findMany({ where: { id: { in: contactIds } }, select: { id: true, name: true } }).catch(() => []) : Promise.resolve([]),
+    ]);
+    const userName = (id: string | null) => (id ? userRows.find((u) => u.id === id)?.name ?? null : null);
+    const firmName = (id: string | null) => (id ? brokerFirmRows.find((f) => f.id === id)?.name ?? null : null);
+    const contactName = (id: string | null) => (id ? brokerContactRows.find((c) => c.id === id)?.name ?? null : null);
     const defs = (await tx.milestoneDefinition.findMany({
       select: { id: true, code: true, name: true, side: true, blocksExchange: true, orderIndex: true },
       orderBy: { orderIndex: "asc" },
@@ -748,7 +782,17 @@ export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref:
     if (recentConfirmation?.completedAt) cands.push({ at: recentConfirmation.completedAt, type: "milestone", summary: `${recentConfirmation.milestoneDefinition.name} confirmed` });
     cands.sort((a, b) => (a.at < b.at ? 1 : -1));
     const mostRecentActivity = cands[0] ? { at: cands[0].at.toISOString(), type: cands[0].type, summary: cands[0].summary } : null;
-    const chainLength = Number(chainRows[0]?.n ?? 1);
+    let chainLength = Number(chainRows[0]?.n ?? 1);
+    // Count unclaimed placeholders too, so chainLength matches get_chain_status.length +
+    // the chain workspace (the view counts connected links only). Fail-soft.
+    if (chainLength > 0) {
+      const cidRow = await tx.$queryRaw<Array<{ chainId: string }>>`SELECT "chainId" FROM mcp_chain_shared WHERE id = ${ref} LIMIT 1`;
+      const cid = cidRow[0]?.chainId ?? null;
+      if (cid) {
+        const { prisma } = await import("@/lib/prisma");
+        chainLength += await prisma.chainLink.count({ where: { chainId: cid, transactionId: null } }).catch(() => 0);
+      }
+    }
 
     return {
       saleRef: t.id,
@@ -757,6 +801,18 @@ export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref:
       price: t.purchasePrice != null ? fmtCurrencyPence(t.purchasePrice) : "not recorded",
       tenure: t.tenure ?? "not recorded",
       purchaseMethod: t.purchaseType ?? "not recorded",
+      // Property/legal setup (recorded flags) — the model must be able to read back what it
+      // (or the app) set. share-of-freehold only applies to leasehold; the others stand alone.
+      shareOfFreehold: t.isShareOfFreehold,
+      sharedOwnership: t.isSharedOwnership,
+      managedDevelopment: t.hasManagementPack,
+      // Ownership: who owns the file and who is progressing it (names, never ids).
+      owner: userName(t.agentUserId),
+      assignedProgressor: userName(t.assignedUserId),
+      // Broker firm + adviser (handler). Buyer side (broker*) and seller/onward side
+      // (onwardBroker*). "not recorded" when none is attached; names only, never fees.
+      buyerBroker: t.brokerFirmId || t.brokerContactId ? { firm: firmName(t.brokerFirmId), adviser: contactName(t.brokerContactId) } : null,
+      sellerBroker: t.onwardBrokerFirmId || t.onwardBrokerContactId ? { firm: firmName(t.onwardBrokerFirmId), adviser: contactName(t.onwardBrokerContactId) } : null,
       stage,
       nextAction,
       milestoneSummary: summary,
@@ -764,7 +820,7 @@ export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref:
       mostRecentActivity,
       chainLength,
       asOf: t.updatedAt.toISOString(),
-      note: "Canonical overview via the restricted tsp_mcp role. stage + nextAction are DERIVED from the milestone engine (the same resolver as the pipeline board); price/milestoneSummary/openTaskCount/mostRecentActivity/chainLength are recorded facts. Use get_sale_milestones / get_sale_activity / get_sale_tasks / get_chain_status for full detail.",
+      note: "Canonical overview via the restricted tsp_mcp role. stage + nextAction are DERIVED from the milestone engine (the same resolver as the pipeline board); everything else (price, shareOfFreehold/sharedOwnership/managedDevelopment flags, owner/assignedProgressor, buyer/sellerBroker firm + adviser, milestoneSummary, openTaskCount, mostRecentActivity, chainLength) are recorded facts. chainLength counts the full ladder incl. unclaimed placeholders (matches get_chain_status). Use get_sale_milestones / get_sale_activity / get_sale_tasks / get_chain_status for full detail.",
     };
   });
 }

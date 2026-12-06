@@ -6,7 +6,7 @@ import { randomUUID } from "crypto";
 import { requireSession } from "@/lib/session";
 import type { Session } from "next-auth";
 import { hasAdminPowers } from "@/lib/agent-session";
-import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { getAccessScope, scopeOwnershipWhere, type AccessScope } from "@/lib/security/access-scope";
 import { signSolicitorToken } from "@/lib/solicitor-confirm/token";
 import { prisma } from "@/lib/prisma";
 import { recordEvent } from "@/lib/command/events/write";
@@ -21,6 +21,7 @@ import { syncReferralRow, isBrokerEarned, applyRelistReferralRules } from "@/lib
 import { nameWithoutTitle } from "@/lib/contacts/displayName";
 import { solicitorPairViolation, solicitorHandlerRequiredMessage } from "@/lib/services/handover-readiness";
 import { saveSolicitorsForScope, saveBrokerReferralForScope } from "@/lib/services/professional-assign";
+import { savePriceForScope, saveReferralForScope, saveIsShareOfFreeholdForScope } from "@/lib/services/mcp-sale-edit";
 import { CURRENT_PRICING_VERSION } from "@/lib/billing/pricing-version";
 import { createChainV2, getManagedChainSiblingIds, selfLinkOwnSale } from "@/lib/services/chains";
 import { sendChainInvite } from "@/lib/chain/invite";
@@ -1439,41 +1440,12 @@ export async function clearChainReconnectPendingAction(transactionId: string) {
 }
 
 export async function savePriceAction(transactionId: string, purchasePrice: number) {
+  // The scoped read + buyer-round PriceHistory + audit note + update live in the shared core
+  // (lib/services/mcp-sale-edit.ts) so the UI action and the MCP price-amend tool run ONE
+  // implementation. purchasePrice is PENCE (both callers pass pence).
   const session = await requireSession();
   const scope = getAccessScope(session);
-  const tx = await prisma.propertyTransaction.findFirst({
-    where: scopeOwnershipWhere(scope, transactionId),
-    select: { id: true, purchasePrice: true, activeBuyerRoundId: true },
-  });
-  if (!tx) throw new Error("Transaction not found");
-
-  if (tx.purchasePrice !== purchasePrice) {
-    // Phase 1 commit 4e — PriceHistory rows are buyer-side by Phase 0
-    // attribution rule (the price is always the buyer's offer). Stamp
-    // the active round so post-relist a price change on round 2 is
-    // attributed correctly.
-    await prisma.priceHistory.create({
-      data: {
-        transactionId,
-        oldPrice: tx.purchasePrice,
-        newPrice: purchasePrice,
-        changedById: session.user.id,
-        buyerRoundId: tx.activeBuyerRoundId,
-      },
-    });
-    const oldFmt = tx.purchasePrice ? `£${(tx.purchasePrice / 100).toLocaleString("en-GB")}` : "not set";
-    const newFmt = `£${(purchasePrice / 100).toLocaleString("en-GB")}`;
-    await prisma.outboundMessage.create({
-      data: {
-        transactionId, type: "internal_note", contactIds: [],
-        content: `Purchase price updated from ${oldFmt} to ${newFmt}.`,
-        createdById: session.user.id,
-        isAuditNote: true,
-      },
-    });
-  }
-
-  await prisma.propertyTransaction.update({ where: { id: transactionId }, data: { purchasePrice } });
+  await savePriceForScope(transactionId, purchasePrice, scope, session.user.id);
   revalidateTx(transactionId);
 }
 
@@ -2365,58 +2337,14 @@ export async function saveReferralAction(
   transactionId: string,
   data: { referredFirmId: string | null; referralFee: number | null; referralFeeReceived: boolean }
 ) {
+  // The role gate stays here (the UI forbids sales_progressor editing commercial fee data);
+  // the VAT snapshot + ledger dual-write live in the shared core so the MCP director-only
+  // referral-amend tool runs the SAME implementation. referralFee is PENCE.
   const session = await requireSession();
   if (session.user.role === "sales_progressor") throw new Error("Forbidden: sales_progressor cannot edit commercial fee data");
   const scope = getAccessScope(session);
-  const tx = await prisma.propertyTransaction.findFirst({
-    where: scopeOwnershipWhere(scope, transactionId),
-    select: {
-      id: true, agencyId: true, referredFirmId: true, referralFeeVat: true,
-      status: true, activeBuyerRoundId: true,
-      purchaserSolicitorFirmId: true, vendorSolicitorFirmId: true,
-    },
-  });
-  if (!tx) throw new Error("Transaction not found");
-
-  // Snapshot the VAT treatment from the firm's Partners default ONLY when the
-  // firm itself changes — frozen at attach time, so an unrelated edit (e.g.
-  // marking the fee received) never restates a file whose default has moved.
-  const referralFeeVat = data.referredFirmId && data.referredFirmId !== tx.referredFirmId
-    ? await resolveSolicitorReferralVat(tx.agencyId, data.referredFirmId)
-    : undefined;
-
-  await prisma.propertyTransaction.update({
-    where: { id: transactionId },
-    data: {
-      referredFirmId:      data.referredFirmId,
-      referralFee:         data.referralFee,
-      referralFeeReceived: data.referralFeeReceived,
-      ...(referralFeeVat ? { referralFeeVat } : {}),
-    },
-  });
-
-  // Dual-write the referral ledger (referral-ledger arc, Option B). Side is
-  // inferred from which solicitor the referred firm is: the buyer's (round-
-  // attributed) or the seller's (file-level, carries across relist). A firm that
-  // matches neither defaults to seller-side (the safe, non-wiping side). A
-  // solicitor referral earns on completion.
-  const solKind = data.referredFirmId && data.referredFirmId === tx.purchaserSolicitorFirmId
-    ? "buyer_solicitor"
-    : "seller_solicitor";
-  await syncReferralRow(prisma, {
-    transactionId,
-    buyerRoundId: solKind === "buyer_solicitor" ? tx.activeBuyerRoundId : null,
-    kind: solKind,
-    firmField: "solicitor",
-    firmId: data.referredFirmId,
-    feePence: data.referralFee,
-    vat: referralFeeVat ?? tx.referralFeeVat,
-    received: data.referralFeeReceived,
-    earned: tx.status === "completed",
-  });
-
+  await saveReferralForScope(transactionId, data, scope);
   await logActivity(transactionId, `Referral details updated.`, session.user.id);
-
   revalidateTx(transactionId);
 }
 
@@ -2512,36 +2440,17 @@ export async function saveAddressAction(transactionId: string, newAddress: strin
 }
 
 export async function saveIsShareOfFreeholdAction(transactionId: string, isShareOfFreehold: boolean): Promise<void> {
+  // Scoped read + leasehold-only invariant + mutually-exclusive-with-SO write live in the
+  // shared core so the MCP share-of-freehold amend tool runs the SAME implementation.
   const session = await requireSession();
   const scope = getAccessScope(session);
-  const tx = await prisma.propertyTransaction.findFirst({
-    where: scopeOwnershipWhere(scope, transactionId),
-    select: { id: true, tenure: true, isShareOfFreehold: true, isSharedOwnership: true },
-  });
-  if (!tx) throw new Error("Transaction not found");
-  if (tx.isShareOfFreehold === isShareOfFreehold) return;
-  // Invariant: share-of-freehold is a leasehold sub-type. Never let the flag be
-  // turned on while the tenure is freehold — that is the contradictory state
-  // critique #242 surfaced. The UI only shows this toggle on leasehold, but guard
-  // the server path too so no caller can strand the flag.
-  if (isShareOfFreehold && tx.tenure !== "leasehold") {
-    throw new Error("Share of freehold only applies to leasehold properties");
-  }
-
-  await prisma.propertyTransaction.update({
-    where: { id: transactionId },
-    // Mutually exclusive with shared ownership — turning share-of-freehold on
-    // clears the SO flag. Milestone-safe: share-of-freehold is leasehold-only,
-    // where the pack steps are live either way, so no milestone moves.
-    data: { isShareOfFreehold, ...(isShareOfFreehold ? { isSharedOwnership: false } : {}) },
-  });
-
+  const { changed } = await saveIsShareOfFreeholdForScope(transactionId, isShareOfFreehold, scope);
+  if (!changed) return;
   await logActivity(
     transactionId,
     `Property type changed to ${isShareOfFreehold ? "share of freehold" : "standard leasehold"}.`,
     session.user.id
   );
-
   revalidateTx(transactionId);
 }
 
@@ -3049,9 +2958,12 @@ export async function getSaleDetailsDelta(input: {
   // Shared-ownership flag change (keeps the pack steps live on any tenure). Omit
   // to leave it as-is.
   newIsSharedOwnership?: boolean;
-}): Promise<SaleDetailsDelta> {
-  const session = await requireSession();
-  const scope = getAccessScope(session);
+},
+  // Additive: an MCP caller passes its own (identity-derived) scope so this preview is
+  // reusable off the request-session path. The UI path (ctx omitted) is unchanged.
+  ctx?: { scope: AccessScope },
+): Promise<SaleDetailsDelta> {
+  const scope = ctx?.scope ?? getAccessScope(await requireSession());
 
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, input.transactionId),
@@ -3148,9 +3060,17 @@ export async function confirmSaleDetailsAction(input: {
   // Shared-ownership flag change (keeps the pack steps live on any tenure). Omit
   // to leave it as-is.
   newIsSharedOwnership?: boolean;
-}): Promise<void> {
-  const session = await requireSession();
-  const scope = getAccessScope(session);
+},
+  // Additive: an MCP caller passes its own (identity-derived) scope + actor + an optional
+  // coreTxHook that runs INSIDE this action's $transaction, so the bound approval is consumed
+  // ATOMICALLY with the sale-details cascade (a crash rolls BOTH back). The UI path (ctx
+  // omitted) reads the request session exactly as before — no behaviour change.
+  ctx?: { scope: AccessScope; actorUserId: string; actorName: string | null; coreTxHook?: (ptx: Prisma.TransactionClient) => Promise<void> },
+): Promise<void> {
+  const session = ctx ? null : await requireSession();
+  const scope = ctx?.scope ?? getAccessScope(session!);
+  const actorUserId = ctx?.actorUserId ?? session!.user.id;
+  const actorName = ctx ? ctx.actorName : session!.user.name;
 
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, input.transactionId),
@@ -3227,6 +3147,10 @@ export async function confirmSaleDetailsAction(input: {
 
 
   await prisma.$transaction(async (ptx) => {
+    // MCP atomic approval: consume the bound approval FIRST, inside this same tx, so the
+    // sale-details cascade and the approval-consume co-commit (a crash rolls both back; a
+    // replay throws and rolls back). No-op on the UI path (no coreTxHook).
+    if (ctx?.coreTxHook) await ctx.coreTxHook(ptx);
     // 1. Update sale details
     await ptx.propertyTransaction.update({
       where: { id: input.transactionId },
@@ -3283,13 +3207,13 @@ export async function confirmSaleDetailsAction(input: {
                 state: "not_required",
                 notRequiredReason: nrReason,
                 completedAt: null,
-                completedById: session.user.id,
+                completedById: actorUserId,
                 summaryText: wasComplete ? null : undefined,
               },
             },
           },
           "not_required",
-          { agencyId: sdAgencyId, side: (def.side ?? "vendor") as "vendor" | "purchaser", code, transactionId: input.transactionId, mechanism: "automated", automatedTrigger: "sale-details-change", actorUserId: null, reason: `sale-details change (by user ${session.user.id}): ${nrReason}` },
+          { agencyId: sdAgencyId, side: (def.side ?? "vendor") as "vendor" | "purchaser", code, transactionId: input.transactionId, mechanism: "automated", automatedTrigger: "sale-details-change", actorUserId: null, reason: `sale-details change (by user ${actorUserId}): ${nrReason}` },
           { decisionsEnabled: sdDecisionsEnabled, priorState: (stateByCode.get(code) ?? null) as MilestoneAuthorityState | "locked" | null },
         );
       }
@@ -3317,7 +3241,7 @@ export async function confirmSaleDetailsAction(input: {
           type: "internal_note",
           contactIds: [],
           content: `Milestone reversed: "${def.name}" no longer applies (${changeDesc}).`,
-          createdById: session.user.id,
+          createdById: actorUserId,
         },
       });
     }
@@ -3343,7 +3267,7 @@ export async function confirmSaleDetailsAction(input: {
           ptx,
           { update: { id: reactivateRow.id, data: { state: newState, notRequiredReason: null, completedAt: null, completedById: null } } },
           newState as MilestoneAuthorityState,
-          { agencyId: sdAgencyId, side: (def!.side ?? "vendor") as "vendor" | "purchaser", code, transactionId: input.transactionId, mechanism: "automated", automatedTrigger: "sale-details-change", actorUserId: null, reason: `reactivated by sale-details change (by user ${session.user.id})` },
+          { agencyId: sdAgencyId, side: (def!.side ?? "vendor") as "vendor" | "purchaser", code, transactionId: input.transactionId, mechanism: "automated", automatedTrigger: "sale-details-change", actorUserId: null, reason: `reactivated by sale-details change (by user ${actorUserId})` },
           { decisionsEnabled: sdDecisionsEnabled, priorState: reactivateRow.state as MilestoneAuthorityState | "locked" },
         );
       }
@@ -3443,7 +3367,7 @@ export async function confirmSaleDetailsAction(input: {
   if (newFlag !== tx.hasManagementPack) {
     changes.push(newFlag ? "marked this freehold as a managed development" : "removed the managed-development flag");
   }
-  await logActivity(input.transactionId, `${session.user.name} updated ${changes.join(" and ")}`, session.user.id);
+  await logActivity(input.transactionId, `${actorName ?? "A team member"} updated ${changes.join(" and ")}`, actorUserId);
 
   revalidateTx(input.transactionId);
 }

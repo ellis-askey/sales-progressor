@@ -82,9 +82,18 @@ export function registerCanonicalInviteTools(server: McpServer, scope: AccessSco
       if (!c.email) return out(`${extractFirstName(c.name) || "That contact"} has no email on record, so a portal link can't be sent. No approval issued.`);
       if (c.suppressed) return out(`${extractFirstName(c.name) || "That contact"} has opted out or their address previously bounced, so we won't email them. No approval issued.`);
       const label = c.roleType === "vendor" ? "seller" : "buyer";
-      const consequence = `Emails ${c.name} (${c.email}), the ${label}, their secure portal link for ${c.propertyAddress}. It's recorded on the file as an invite. On staging the email is HELD (not delivered).`;
+      // Render the ACTUAL email (sender, subject, body) for the approval, redacting the secure
+      // link, so the user sees exactly what would be sent before approving.
+      let rendered: { from: string; replyTo: string | null; subject: string; bodyPreview: string } | null = null;
+      if (c.portalToken) {
+        const origin = process.env.NEXTAUTH_URL ?? "https://portal.thesalesprogressor.co.uk";
+        const { renderPortalInvitePreview } = await import("@/lib/services/mcp-invite");
+        const r = await renderPortalInvitePreview(c.portalToken, origin).catch(() => null);
+        if (r && !("error" in r)) rendered = r;
+      }
+      const consequence = `Emails ${c.name} (${c.email}), the ${label}, their secure portal link for ${c.propertyAddress}.${rendered ? ` Sender: ${rendered.from}. Subject: "${rendered.subject}".` : ""} It's recorded on the file as an invite. On staging the email is HELD (not delivered).`;
       const payloadHash = hashPayload({ contactId: c.id, action });
-      const display = { kind: "generic" as const, heading: `${action === "resend" ? "Re-send" : "Send"} the portal link to ${extractFirstName(c.name) || c.name}`, rows: [{ label: "Property", value: c.propertyAddress }, { label: "To", value: `${c.name} <${c.email}>` }, { label: "Side", value: label }], body: consequence, bodyLabel: "Consequence" };
+      const display = { kind: "email" as const, heading: `${action === "resend" ? "Re-send" : "Send"} the portal link to ${extractFirstName(c.name) || c.name}`, rows: [{ label: "Property", value: c.propertyAddress }, { label: "From", value: rendered?.from ?? "the agency's authorised sender" }, ...(rendered?.replyTo ? [{ label: "Reply-to", value: rendered.replyTo }] : []), { label: "To", value: `${c.name} <${c.email}>` }, { label: "Side", value: label }, { label: "Subject", value: rendered?.subject ?? "Your secure portal link" }], body: rendered?.bodyPreview ?? consequence, bodyLabel: rendered ? "Email (secure link redacted)" : "Consequence" };
       const appr = await createPersistentApproval(mcp, actor.userId, { action: "invite_to_portal", agencyId, saleId: String(a.saleRef), payloadHash, stateVersion: `${PORTAL_INVITE_STATE}:${c.email}` }, display, undefined, actor.grantId);
       const url = approvalUrl(appr.ref);
       return out(`${consequence} Nothing is sent yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call invite_to_portal with the same saleRef/contactRef/action and this approvalRef.`, { approvalRef: appr.ref, approvalUrl: url, requiresUserConfirmation: true });

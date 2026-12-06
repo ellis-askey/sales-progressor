@@ -290,3 +290,90 @@ COMPLETE. The next actions are, in order: (1) run the browser wizard regression 
 (2) obtain deploy authorisation; (3) one consolidated staging deploy → native acceptance + DB verification;
 (4) formal Phase-3 closure. No further implementation is required within the approved scope; do not expand
 or reduce it.
+
+## 8. Native-acceptance remediation round (2026-12-06) — findings + fixes
+
+First native acceptance round surfaced defects + capability gaps. All fixed LOCALLY (tsc clean;
+canonical harness green except two pre-existing time-relative reminder checks unrelated to this work;
+local:acceptance green incl. new persisted-pence regressions). NOT yet deployed — awaiting the founder's
+single approved staging redeploy. Each fix reuses canonical services; no business logic re-created in MCP.
+
+**Confirmed defects fixed**
+- **Price pounds→pence (the £425,000→£4,250 bug).** `lib/mcp/repo/canonical-sale.ts` `buildInput` now
+  `Math.round(Number(purchasePrice) * 100)` — the tool arg is pounds, the store is pence. Covers
+  self-managed + outsourced (same buildInput). Regression: `scripts/local-acceptance.ts` now asserts the
+  PERSISTED pence value (£425,000→42,500,000 self-managed; £612,500→61,250,000 outsourced).
+- **Chain consistency.** `get_chain_status` (`canonical-detail.ts`) + `get_chain_workspace`
+  (`canonical-business.ts`) now include unclaimed placeholders in size/positions (via the privileged
+  bridge, scoped to a chain the viewer owns a node in) so size/positions match get_chain_checkins/
+  assessment. `canonicalOverview.chainLength` likewise counts placeholders.
+- **Approval accuracy.** `remove` + `self_link` are now class-C ONLY when the chain holds another party's
+  CLAIMED node (via `chainHasForeignClaimedNode`; self_link also checks the sale's source chain) — a
+  wholly-own chain is class D, so the false "another party's claimed sale" copy no longer fires.
+  (`lib/mcp/chain-tools-canonical.ts`.)
+- **Chain merge preview.** New `previewSelfLinkMerge` (`lib/services/chains.ts`) runs the EXACT canonical
+  `applySelfLinkOwnSale` as a rolled-back DRY-RUN, so the preview states the true resulting ladder,
+  displaced positions, our new slot, and refuses an unsafe/ineligible merge via the canonical reason
+  (never ambiguous). Private intel preservation is proven (incoming link ids survive). The grow_chain
+  approval fingerprint is now structure-sensitive (invalidates on a same-count reshuffle).
+
+**New read capabilities** (`get_sale_details` / `canonicalOverview`): assigned broker firm + adviser
+(buyer `broker*` + seller `onwardBroker*`), file owner + assigned progressor (names), tenure (already),
+purchase method (already), shared ownership, share of freehold, managed development. Broker reads needed a
+new restricted-role grant + RLS (`BrokerFirm`/`BrokerContact`, mirroring SolicitorFirm/Contact —
+attached-to-in-scope-file only; the consolidated staging SQL was regenerated, +41 lines, broker-only diff).
+
+**New write capabilities** (all approval-gated, canonical services, atomic consume):
+`preview_amend_sale_price`/`amend_sale_price` (savePriceForScope),
+`preview_amend_sale_details`/`amend_sale_details` (confirmSaleDetailsAction cascade + getSaleDetailsDelta
+preview — tenure/purchase method/shared ownership/managed development),
+`preview_amend_share_of_freehold`/`amend_share_of_freehold`,
+`preview_amend_referral_fee`/`amend_referral_fee` (DIRECTOR-ONLY). Money entered in POUNDS, stored pence.
+Shared cores extracted in `lib/services/mcp-sale-edit.ts`; the three session setters now delegate;
+`confirmSaleDetailsAction`/`getSaleDetailsDelta` gained an additive `ctx` (scope + actor + coreTxHook) —
+UI path unchanged. Tools registered in `lib/mcp/sale-edit-tools-canonical.ts` via `in-app.ts`.
+
+**Invitations + approvals disclosure.** Portal + chain invite PREVIEWS now render the actual email (sender,
+reply-to, subject, body with the secure link REDACTED) via `renderPortalInvitePreview`/
+`renderChainInvitePreview` bridges. Share-link preview now discloses: no expiry (revocable), an existing
+link is reused not rotated, and revoke affects ONLY the share link — never an emailed invite (separate
+credentials; the canonical app has no emailed-invite cancel, so we disclose that rather than build it).
+Emailed chain invite discloses the 60-day validity. create_sale billing preview now discloses the
+AT-EXCHANGE agency fee as well as the £5-at-add. Held/not-sent/not-delivered distinctions preserved
+throughout. Chain-invite history is exposed via the canonical chain read surface (`get_chain_checkins`/
+assessment — inviteStatus/sentAt/resendCount/shareToken); writing an OutboundMessage so chain invites also
+appear in `get_sale_activity` is a recommended follow-up (touches the invite write path; deferred).
+
+**External progression-business enablement** (Phase-3 blocker). `isMcpEnabledForUser`
+(`lib/services/mcp-controls.ts`) now gates a business owner (agencyId null) on a new
+`ProgressionBusiness.mcpEnabled` flag (mirrors `Agency.mcpEnabled`, default-deny) instead of hard-requiring
+an agency. TSP-internal staff (no agency, no business) still fail closed. The column is additive
+(`prisma db push` on the staging deploy). To enable the acceptance business: set its `mcpEnabled=true` +
+the owner user's `mcpEnabled=true` (data step, post-deploy).
+
+**Staging DB verification (read-only, via the pooler).** 1 Acceptance Way = £395,000 ✓, Robin Reserve
+purchaser created (email + token), existing principals preserved, broker firm+contact assigned, portal
+invite HELD (queued, not delivered), chain with a SENT neighbour invite + two claimed nodes. 24 approvals
+executed exactly once across the tool surface; the self_link MERGE grow_chain stayed `proposed`
+(deliberately unapproved — matches the 3 Chain Root / 7 Shared Chain Road note). **99 Acceptance Road
+persists 425000 pence = £4,250** — created before the price fix, so it carries the bug's value and needs
+correcting (ideal first exercise of `amend_sale_price`: £4,250 → £425,000).
+
+### Minimum native acceptance sequence to close Phase 3 (after the approved redeploy)
+1. **Price fix** — `get_sale_details` on 99 Acceptance Road reads £4,250; `preview_amend_sale_price`
+   425000 → approve → `amend_sale_price`; re-read shows £425,000.
+2. **New read-back** — `get_sale_details` on 1 Acceptance Way shows broker firm + adviser, owner +
+   assigned progressor, tenure/purchase method/shared ownership/share of freehold/managed development.
+3. **Sale-details cascade** — `preview_amend_sale_details` (e.g. mortgage → cash_buyer) shows the exact
+   milestones going not-required + the progress delta; approve → `amend_sale_details`; re-read confirms.
+4. **Chain consistency** — `get_chain_status` + `get_chain_workspace` + `get_chain_checkins` on the same
+   chain now agree on size + positions (placeholders included).
+5. **Approval accuracy** — self_link/remove on a wholly-own chain previews class D (no approval, no false
+   "another party's claimed sale"); on the shared chain (with a foreign claimed node) it is class C.
+6. **Merge preview** — `preview_grow_chain` self_link into the shared chain states the resulting ladder +
+   displaced positions + intel-preserved; an ineligible merge is refused with a canonical reason.
+7. **Invite disclosure** — `preview_invite_to_portal` + `preview_invite_chain_neighbour` show sender/
+   subject/body (link redacted); share-link preview states no-expiry + reuse + revoke-scope.
+8. **External business** — connect as the enabled progression-business owner; outsourced `create_sale`
+   with a price → verify ownership (client agency), £5-at-add once, persisted pence, intro HELD.
+9. **Director gate** — `amend_referral_fee` refused for a non-director; works for a director; ledger updates.
