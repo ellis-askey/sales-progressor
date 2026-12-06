@@ -12,9 +12,9 @@ const dot: Record<Status, string> = { Provisional: "var(--sx-ok)", Retain: "var(
 
 type Family = { name: string; status: Status; coverage: string; basis: string };
 const FAMILIES: Family[] = [
-  { name: "Buttons", status: "Provisional", coverage: "Full demo — 5 treatments, variants, sizes, icon/split, lifecycle", basis: "Consolidate 3 systems (.agent-btn / ui.Button / arc.button) onto arc.button; adopt ink primary + accessible-coral option" },
-  { name: "Inputs & fields", status: "Provisional", coverage: "Demo — anatomy, states, validation, currency, search, textarea", basis: "Keep LabelInput+FieldStack composition & PriceField (pence); unify validation onto one contract" },
-  { name: "Selection / toggles", status: "Provisional", coverage: "Demo — segmented (traveling), chips, switch, checkbox (3-state), radio", basis: "Promote arc.segmented-control & LiquidToggle as the single switch/segmented; retire the duplicates" },
+  { name: "Buttons", status: "Provisional", coverage: "Full demo — 5 treatments, variants, sizes, icon/split, width-stable lifecycle + working retry + green success", basis: "Consolidate 3 systems onto arc.button; ink primary + accessible-coral; per-variant in-identity hover (no universal dark hover); success morphs green (SuccessButton)" },
+  { name: "Inputs & fields", status: "Retain", coverage: "Floating-label demo — text/email/tel/password/number/currency/date/textarea + states", basis: "REUSES the approved LabelInput floating behaviour (label lifts on focus/value); crisp border focus, NO halo; required=quiet neutral mark, not red" },
+  { name: "Selection / toggles", status: "Retain", coverage: "Reuses the REAL Future Glass controls — GlassTabs lens (03), glass Switch (08) + Checkbox; indeterminate = accessible variant; chips + radios", basis: "Reuse the vendored glass primitives, not approximations; retire the duplicate ui/* switches/segmented" },
   { name: "Menus / popovers", status: "Retain", coverage: "Demo of the choreography; recommend retaining production primitive", basis: "components/ui/Popover + useAnchoredPosition is already the one unified floating layer" },
   { name: "Tooltips", status: "Retain", coverage: "Demo — delay + singleton + re-point", basis: "Popover tooltip preset + InfoTip already singleton & touch-aware; keep" },
   { name: "Drawers / sheets / dialogs", status: "Reconcile", coverage: "Choreography demo only (did NOT build a competing drawer)", basis: "GlassDrawer is the migration-canonical surface (~52/53 migrated); reconcile with the Modal/Drawer spec & lock one timing" },
@@ -38,6 +38,15 @@ const DECISIONS: Decision[] = [
   { q: "Overlay timing: 240ms / 280ms / ~300ms?", options: "Shipped 240ms vs locked 280ms spring vs GlassDrawer ~300ms", lean: "Lock one spring (this lab uses the overlay spring); retire the 240ms outlier" },
   { q: "Icon library: Phosphor, lucide, or both?", options: "Phosphor (agent) + lucide (command/boardwalk)", lean: "Phosphor for the agent surfaces with an IconContext default; leave command as a separate surface decision" },
   { q: "SheetBand header vs frosted GlassDrawer header?", options: "Two live header treatments", lean: "Being reconciled in drawers-compare; pick the frosted header, retire the coral band" },
+];
+
+const RULES: [string, string][] = [
+  ["Hover stays in identity", "A control's hover keeps its own look — a solid button tones subtly, an outline keeps its outline, a text action stays text, glass responds through material. Never an opaque dark hover background behind an arbitrary button."],
+  ["Crisp focus, no halo", "Inputs express focus through a single crisp border colour plus the lifting label. Prohibited: diffuse outer glows, blurred rings, translucent 2–3px focus shadows, concentric decorative borders, generic ring utilities."],
+  ["Required is not an error", "Required and optional use quiet neutral marks; error colours are reserved for genuine validation failures."],
+  ["No decorative middle-dots", "Property metadata groups by whitespace and structure, not · separators."],
+  ["No habitual uppercase eyebrows", "Labels are sentence-case; no uppercase kicker eyebrow over every section."],
+  ["Reuse the real material", "Where an approved production, /dev/components or Future Glass primitive is stronger, reuse its actual implementation — never ship an ordinary approximation of it."],
 ];
 
 const FOUNDATION = [
@@ -86,6 +95,14 @@ export function Register() {
           {(["Provisional", "Retain", "Reconcile", "Further work"] as Status[]).map((s) => (
             <span key={s} className="sx-status" style={{ color: "var(--sx-text-2)" }}><Dot s={s} /> {s === "Provisional" ? "Proposed demo (for review)" : s === "Retain" ? "Keep the existing primitive" : s === "Reconcile" ? "Decision needed" : "Not yet built"}</span>
           ))}
+        </div>
+      </div>
+
+      <div>
+        <h4 className="sx-section" style={{ marginBottom: "var(--sp-related)" }}>Design-system rules &amp; prohibitions</h4>
+        <p className="sx-use" style={{ marginBottom: "var(--sp-related)", maxWidth: 640 }}>To eventually make the consistent implementation the easiest one. Not enforced in production yet — recorded here so the canonical system can encode them.</p>
+        <div className="sx-surface" style={{ padding: "var(--sp-card)", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "var(--sp-group) var(--sp-gutter)" }}>
+          {RULES.map(([k, v]) => (<div key={k}><div className="sx-body" style={{ fontWeight: 560 }}>{k}</div><p className="sx-use" style={{ marginTop: 3 }}>{v}</p></div>))}
         </div>
       </div>
 
