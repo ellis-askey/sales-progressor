@@ -1,5 +1,11 @@
 // Deploy the current working tree to staging AND repoint the stable staging URL at it, in ONE step.
 //
+// ⚠️ DO NOT USE FOR MCP (Connected Intelligence) CHANGES. `vercel deploy` produces a BRANCHLESS
+// Preview deployment (no githubCommitRef), so the branch-scoped Preview(staging) MCP env vars
+// (MCP_TOKEN_SECRET / MCP_DATABASE_URL / MCP_PUBLIC_BASE_URL) are NOT injected and the connector
+// fails to connect. MCP deploys MUST be git-triggered: `git push origin staging` then
+// `npm run staging:alias`. See docs/active/connected-intelligence/47-phase3-deployment-readiness.md §6h.
+//
 // Why this exists: Vercel's automatic branch aliasing is broken for this project (perf audit F3), and
 // staging is deployed via `vercel deploy` (CLI) whose deployments carry no githubCommitRef — so the
 // git-push-based point-staging-alias.mjs can't find them. This script OWNS the deploy, so it knows the

@@ -258,30 +258,40 @@ dev-server lock). This gate stays OPEN until that browser wizard regression runs
 (or a clean environment). **No write regression is run against staging** beyond the approval-gated,
 delivery-intercepted native acceptance itself.
 
-## 6h. DEPLOYMENT REQUIREMENT — staging deploys MUST preserve the git branch (incident 2026-12-05)
+## 6h. DEPLOYMENT PROCEDURE — MCP staging deploys MUST be GIT-TRIGGERED (permanent; incidents 2026-12-05/06)
 
-**Never deploy staging from a branchless `git archive` export.** The staging MCP env vars
-(`MCP_TOKEN_SECRET`, `MCP_DATABASE_URL`, `MCP_PUBLIC_BASE_URL`, the staging `EMAIL_SANDBOX_MODE`) are
-scoped in Vercel to **Preview (staging)** — i.e. they are only injected into deployments Vercel
-associates with the `staging` **git branch**. A `vercel deploy` from a `git archive` dir (no `.git`)
-produces a **branchless** Preview deployment (`branch:""`), so those vars are **absent**, and
-`lib/mcp/oauth/mcp-token.ts` `secret()` (fail-closed) then throws → `/oauth/token` 400 + every
-authenticated `POST /api/mcp` 401 → "Claude couldn't finish connecting." (Root-caused from Vercel
-runtime logs 2026-12-05; OAuth front-half + grants/RLS + enablement were all healthy — it was purely
-the missing branch-scoped secrets.)
+**The permanent procedure for any MCP change is `git push origin staging`, NOT the Vercel CLI.** The
+staging MCP env vars (`MCP_TOKEN_SECRET`, `MCP_DATABASE_URL` — the restricted `tsp_mcp` pooler URL —
+and `MCP_PUBLIC_BASE_URL`) are scoped in Vercel to **Preview (staging)**: they inject ONLY into a
+Preview deployment that Vercel associates with the `staging` **git branch** (`githubCommitRef=staging`).
 
-**Correct committed-tree staging deploy** (preserves committed-only AND the branch context):
-1. `git clone` the repo to a temp dir (committed tree + `.git`, no working-tree changes), `git checkout
-   staging`, `git remote set-url origin <github-url>`, copy `.vercel/`.
-2. `vercel deploy` from the clone → Vercel detects `branch=staging` → injects the Preview (staging) env.
-3. **Before repointing the stable alias, verify** `vercel inspect <url>` shows the correct branch /
-   the deployment is a `staging` deployment. Then `vercel alias set <url>
-   salesprogressor-git-staging-ellis-askeys-projects.vercel.app`.
-4. The established `npm run deploy:staging` also preserves the branch (it runs from the real repo on
-   `staging`) but uploads the working tree — only use it when the tree is clean.
+**Why the CLI path is forbidden for MCP.** `vercel deploy` / `npm run deploy:staging` — from the repo
+OR from a temp clone WITH `.git` — produce a **branchless** Preview deployment: it shows in Vercel as
+"vercel deploy" with **no commit hash / no `githubCommitRef`**, so the three branch-scoped MCP vars are
+**absent**. `lib/mcp/oauth/mcp-token.ts` `secret()` (fail-closed) then can't verify tokens → the
+connector fails to finish connecting. (The 2026-12-05 write-up blamed a `git archive` export, then a
+clone deploy was tried on 2026-12-06 — BOTH were CLI deploys and BOTH were branchless. The real cause
+is the CLI deploy MODE carrying no git ref, not the presence/absence of `.git`.)
 
-Do NOT fix this by un-scoping the secrets (keep them branch-scoped — that isolation is correct). The
-fix is always "deploy with the branch", never "weaken the scoping".
+**Permanent procedure (git-triggered, branch-associated):**
+1. `git push origin staging` — pushes committed commits only (never working-tree files; never `master`,
+   which is production). Vercel's Git integration builds a Preview tagged `githubCommitRef=staging`,
+   so the Preview (staging) env injects. The build runs `prisma db push` (additive staging schema).
+2. `npm run staging:alias` (`scripts/point-staging-alias.mjs`) — Vercel's auto-aliasing is unreliable
+   (perf audit F3), so this finds the newest `githubCommitRef=staging` Ready build and points the
+   stable `salesprogressor-git-staging-…` URL at it (the connector URL never changes).
+3. **Verify branch association + env injection:** the deployment appears under
+   `vercel ls --meta githubCommitRef=staging` and `vercel inspect <url>` lists the `-git-staging-` alias;
+   `vercel env ls preview` shows the three MCP vars scoped to "Preview (staging)". Restricted-DB + the
+   authenticated OAuth/MCP round-trip is confirmed on the connector reconnect.
+4. Non-MCP DDL/grants (restricted-role grants + RLS, e.g. the broker read grants) are applied
+   separately + idempotently via the staging **pooler** (`DATABASE_URL`), as `prisma db push` does not
+   manage them. The authoritative source is `lib/mcp/db/canonical-rls.ts`
+   (regenerate `staging_mcp_consolidated.generated.sql` via `scripts/mcp-emit-migration.ts`).
+
+Do NOT use `scripts/deploy-staging.mjs` (`vercel deploy`) for MCP changes — it is branchless. Do NOT fix
+a missing-secret symptom by un-scoping the secrets (the branch scoping is correct). The fix is always
+"deploy via the git branch".
 
 ## 7. Resume pointer (for the next session)
 
