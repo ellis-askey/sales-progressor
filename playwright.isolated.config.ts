@@ -25,6 +25,15 @@ export default defineConfig({
     "new-v2-cutover.spec.ts",
     "polish-*.spec.ts",
   ],
+  // Structurally incompatible with THIS harness (not app regressions):
+  //  - surface-new-sale-wizard-isolated self-serves on its own port (local-acceptance-serve), so it
+  //    can't run against this harness's app.
+  //  - surface-command-* are Command Centre (superadmin-only), not the ordinary agent/admin app, and
+  //    need a superadmin session this seed doesn't provide.
+  testIgnore: [
+    "surface-new-sale-wizard-isolated.spec.ts",
+    "surface-command-*.spec.ts",
+  ],
   fullyParallel: false,
   retries: 0,
   workers: 1,
