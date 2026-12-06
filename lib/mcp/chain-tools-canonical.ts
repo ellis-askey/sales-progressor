@@ -15,6 +15,7 @@ import { CHECK_IN_STEPS, CHECK_IN_STEP_KEYS } from "@/lib/chain/check-in-steps";
 import { recordPersistentAudit, createPersistentApproval, consumeApprovalOnTx, hashPayload } from "@/lib/mcp/actions/persistence";
 import { addChainEntrySvc, toggleChainStepSvc, setChainExchangeReadySvc, saveChainIntelSvc, setChainNodeSolicitorSvc, setChainCompleteSvc, markChainChasedSvc, resolveChainNodeEditScope, resolveChainConflictSvc, resolveChainRetainSvc, requireActorStubManage, canActorManageChain } from "@/lib/services/chain-intel";
 import { freshChainInviteToken } from "@/lib/chain/invite";
+import { emailPreviewPayload, approvalExpiryNote, chainRemovalConsequence } from "@/lib/mcp/preview-disclosure";
 import { loadEvidenceSource, recordChainEvidenceAtomic, attributionLine, evidenceSourceName, type EvidenceSource } from "@/lib/mcp/repo/canonical-correspondence-action";
 
 // Canonical UK human-readable date for approval-page evidence (e.g. "6 December 2026"), not raw ISO.
@@ -597,7 +598,7 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       const display = { kind: (rendered ? "email" : "generic") as "email" | "generic", heading: action === "share_link" ? "Mint a chain share link" : action === "revoke_share" ? "Revoke a chain share link" : `${action === "resend" ? "Re-send" : "Send"} a chain invite`, rows: [{ label: "Placeholder", value: addr }, ...emailRows], body: rendered?.bodyPreview ?? consequence, bodyLabel: rendered ? "Email (secure link redacted)" : "Consequence" };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, { action: "invite_chain_neighbour", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: inviteStateVersion(link, action) }, display, undefined, actor.grantId);
       const url = approvalUrl(ref);
-      return out(`${consequence} Nothing is done yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call invite_chain_neighbour with the same saleRef/nodeRef/action and this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true });
+      return out(`${consequence} Nothing is done yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call invite_chain_neighbour with the same saleRef/nodeRef/action and this approvalRef. ${approvalExpiryNote(expiresInS)}`, { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true, ...emailPreviewPayload(rendered) });
     },
   );
 
@@ -723,25 +724,17 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       // actually true (edit_stub reaches here only when shared, i.e. foreign-claimed).
       const { chainHasForeignClaimedNode } = await import("@/lib/services/chain-intel");
       const foreignClaimed = action === "remove" ? await chainHasForeignClaimedNode(act, node.chainId, prisma) : true;
-      // §2d — what happens to outstanding invitations + credentials on a remove: removing the
-      // placeholder deletes the link, so any emailed invite and/or share link on it is invalidated
-      // (the recipient's claim link + any shared link stop working). Disclose it explicitly.
-      const credentialFate =
-        action === "remove"
-          ? (node.inviteStatus === "SENT" || node.hasShareToken)
-            ? ` Outstanding invitations are invalidated: ${[node.inviteStatus === "SENT" ? "the emailed invite's claim link" : null, node.hasShareToken ? "any share link" : null].filter(Boolean).join(" and ")} for this placeholder will no longer work once it's removed.`
-            : " It has no outstanding invitation or share link, so no credential is affected."
-          : "";
-      const consequence = (action === "remove"
-        ? (foreignClaimed
-            ? "Removes this placeholder from a chain that includes another party's claimed sale, and repacks the positions. Other participants' view of the chain changes."
-            : "Removes this placeholder and repacks the chain positions. This is a change to shared chain structure, so it needs your confirmation.")
-        : "Edits this placeholder's details in a chain that includes another party's claimed sale. Other participants see the updated placeholder.") + credentialFate;
+      // §2d — on a REMOVE, the full canonical consequence (credentials on BOTH invite kinds, the
+      // resulting positions, and whether a notification fires) is derived in the pure disclosure helper
+      // from the node's actual invite/share state; see lib/mcp/preview-disclosure.ts + removeChainLink.
+      const consequence = action === "remove"
+        ? chainRemovalConsequence({ foreignClaimed, hasEmailInvite: node.inviteStatus === "SENT", hasShareToken: node.hasShareToken })
+        : "Edits this placeholder's details in a chain that includes another party's claimed sale. Other participants see the updated placeholder.";
       const payloadHash = structurePayloadHash(action, nodeRefVal, stub, a.direction);
       const display = { kind: "generic" as const, heading: action === "remove" ? "Remove a chain placeholder" : "Edit a chain placeholder", rows: [{ label: "Action", value: action }, { label: "Node", value: nodeRefVal }], body: consequence, bodyLabel: "Consequence" };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, { action: "manage_chain_structure", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: structureStateVersion(shared, node) }, display, undefined, actor.grantId);
       const url = approvalUrl(ref);
-      return out(`${consequence} Nothing is changed yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call manage_chain_structure with the same arguments and this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true });
+      return out(`${consequence} Nothing is changed yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call manage_chain_structure with the same arguments and this approvalRef. The approval link expires in ${Math.round(expiresInS / 60)} minutes.`, { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true });
     },
   );
 

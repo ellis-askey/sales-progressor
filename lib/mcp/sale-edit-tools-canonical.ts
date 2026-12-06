@@ -20,6 +20,7 @@ import type { AccessScope } from "@/lib/security/access-scope";
 import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { createPersistentApproval, hashPayload } from "@/lib/mcp/actions/persistence";
+import { amendDownstreamDisclosure, commercialFeeGateMessage } from "@/lib/mcp/preview-disclosure";
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
 function out(note: string, payload?: unknown): ToolOutput {
@@ -173,7 +174,7 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
         remindersReactivated: delta.becomingRequired.map((i) => i.name),
         exchangeGateResyncSides: affectedSides,
       };
-      const downstreamText = `Downstream: the active reminder/chase on each now-not-required step is stood down${delta.becomingRequired.length ? ", reactivated steps re-materialise their reminders" : ""}, and the exchange-readiness gate re-checks for the ${affectedSides.length ? affectedSides.join(" + ") : "affected"} side${affectedSides.length === 1 ? "" : "s"}.`;
+      const downstreamText = amendDownstreamDisclosure({ becomingNotRequired: downstream.remindersStoodDown, becomingRequired: downstream.remindersReactivated, affectedSides });
       const consequence = `Changes ${changes.join(", ")}. Progress ${delta.currentPercent}% -> ${delta.projectedPercent}% (${delta.currentRemaining} -> ${delta.projectedRemaining} steps remaining). ${delta.becomingNr.length ? `No longer required: ${label(delta.becomingNr).join("; ")}. ` : ""}${delta.becomingRequired.length ? `Becomes required again: ${label(delta.becomingRequired).join("; ")}. ` : ""}${downstreamText} This is the canonical recalculation, not an estimate.`;
       const display = {
         kind: "generic" as const,
@@ -286,10 +287,11 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
     feeInPounds: z.number().min(0).optional().describe("The referral fee in POUNDS (omit to leave the amount unchanged)"),
     received: z.boolean().optional().describe("Mark the referral fee as received (omit to leave unchanged)"),
   };
-  async function directorGate(): Promise<string | null> {
+  // Role-NEUTRAL refusal: state the required permission, not the caller's role. `purpose` picks the
+  // verb so a READ (get_referral) is refused with "Reading…", not the amend tools' "Amending…".
+  async function directorGate(purpose: "amend" | "read" = "amend"): Promise<string | null> {
     const role = (await mcp.readIdentity(actor.userId))?.role ?? null;
-    // Role-NEUTRAL refusal: state the required permission, not the caller's role.
-    return role === "director" || role === "admin" || role === "superadmin" ? null : "Amending commercial fee data requires director (or admin) permission, which this account doesn't have.";
+    return commercialFeeGateMessage(role, purpose);
   }
 
   server.registerTool(
@@ -359,7 +361,7 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
       inputSchema: { ...saleRef },
     },
     async (a) => {
-      const gate = await directorGate();
+      const gate = await directorGate("read");
       if (gate) return out(gate);
       const sale = await loadSale(String(a.saleRef));
       if (!sale) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);

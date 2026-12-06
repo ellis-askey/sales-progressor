@@ -23,6 +23,7 @@ import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { scopeOwnershipWhere } from "@/lib/security/access-scope";
 import { createPersistentApproval, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
 import { extractFirstName } from "@/lib/contacts/displayName";
+import { emailPreviewPayload, portalInviteReuseNote } from "@/lib/mcp/preview-disclosure";
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
 function out(note: string, payload?: unknown): ToolOutput {
@@ -91,12 +92,12 @@ export function registerCanonicalInviteTools(server: McpServer, scope: AccessSco
         const r = await renderPortalInvitePreview(c.portalToken, origin).catch(() => null);
         if (r && !("error" in r)) rendered = r;
       }
-      const consequence = `Emails ${c.name} (${c.email}), the ${label}, their secure portal link for ${c.propertyAddress}.${rendered ? ` Sender: ${rendered.from}. Subject: "${rendered.subject}".` : ""} It's recorded on the file as an invite. On staging the email is HELD (not delivered).`;
+      const consequence = `Emails ${c.name} (${c.email}), the ${label}, their secure portal link for ${c.propertyAddress}.${rendered ? ` Sender: ${rendered.from}. Subject: "${rendered.subject}".` : ""}${portalInviteReuseNote(action)} It's recorded on the file as an invite. On staging the email is HELD (not delivered).`;
       const payloadHash = hashPayload({ contactId: c.id, action });
       const display = { kind: "email" as const, heading: `${action === "resend" ? "Re-send" : "Send"} the portal link to ${extractFirstName(c.name) || c.name}`, rows: [{ label: "Property", value: c.propertyAddress }, { label: "From", value: rendered?.from ?? "the agency's authorised sender" }, ...(rendered?.replyTo ? [{ label: "Reply-to", value: rendered.replyTo }] : []), { label: "To", value: `${c.name} <${c.email}>` }, { label: "Side", value: label }, { label: "Subject", value: rendered?.subject ?? "Your secure portal link" }], body: rendered?.bodyPreview ?? consequence, bodyLabel: rendered ? "Email (secure link redacted)" : "Consequence" };
       const appr = await createPersistentApproval(mcp, actor.userId, { action: "invite_to_portal", agencyId, saleId: String(a.saleRef), payloadHash, stateVersion: `${PORTAL_INVITE_STATE}:${c.email}` }, display, undefined, actor.grantId);
       const url = approvalUrl(appr.ref);
-      return out(`${consequence} Nothing is sent yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call invite_to_portal with the same saleRef/contactRef/action and this approvalRef.`, { approvalRef: appr.ref, approvalUrl: url, requiresUserConfirmation: true });
+      return out(`${consequence} Nothing is sent yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call invite_to_portal with the same saleRef/contactRef/action and this approvalRef.`, { approvalRef: appr.ref, approvalUrl: url, requiresUserConfirmation: true, ...emailPreviewPayload(rendered) });
     },
   );
 
@@ -137,11 +138,12 @@ export function registerCanonicalInviteTools(server: McpServer, scope: AccessSco
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "invite_to_portal", action, saleId: String(a.saleRef), outcome: "completed", resultSummary: "replay" in res ? "idempotent replay" : res.held ? "recorded HELD" : "sent" }).catch(() => {});
         if ("replay" in res) return out(`That invite was already sent — nothing changed.`, { duplicate: true });
         const name = extractFirstName(c.name) || c.name;
+        const reuse = portalInviteReuseNote(action);
         return out(
           res.held
-            ? `Recorded a portal invite to ${name} on the file. Delivery is INTERCEPTED on this environment — the email is HELD and has NOT been sent or delivered. Never report it as sent/delivered.`
-            : `Sent ${name} their portal link and recorded it on the file. This is acceptance, not confirmed delivery.`,
-          { recorded: true, delivery: res.held ? "intercepted_held" : "queued", delivered: false, sentExternally: !res.held },
+            ? `Recorded a portal invite to ${name} on the file. Delivery is INTERCEPTED on this environment — the email is HELD and has NOT been sent or delivered. Never report it as sent/delivered.${reuse}`
+            : `Sent ${name} their portal link and recorded it on the file. This is acceptance, not confirmed delivery.${reuse}`,
+          { recorded: true, delivery: res.held ? "intercepted_held" : "queued", delivered: false, sentExternally: !res.held, credentialReused: action === "resend" },
         );
       } catch (err) {
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "invite_to_portal", action, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
