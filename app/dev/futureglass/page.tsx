@@ -23,6 +23,7 @@ import "./topbar/topbar.css";
 import "./typography/type.css";
 import "./composition/comp.css";
 import "./colour/colour.css";
+import "./studio/studio.css";
 import { AppBackground } from "@/components/decor/AppBackground";
 import { Tile } from "./Tile";
 import { NavShowcase } from "./nav/NavShowcase";
@@ -30,6 +31,7 @@ import { TopBarShowcase } from "./topbar/TopBarShowcase";
 import { TypeLab } from "./typography/TypeLab";
 import { CompLab } from "./composition/CompLab";
 import { ColourLab } from "./colour/ColourLab";
+import { StudioLab } from "./studio/StudioLab";
 
 // The 7 the kit re-exports from its index, + the shared GlassStyles injector.
 import {
@@ -619,6 +621,9 @@ export default function FutureGlassPage() {
 
           {/* Colour, contrast & semantic states laboratory. */}
           <ColourLab />
+
+          {/* Controls, components & micro-interactions laboratory. */}
+          <StudioLab />
 
           <footer className="mt-14 border-t pt-6 text-[13px]" style={{ borderColor: "var(--agent-border-subtle)", color: "var(--agent-text-muted)" }}>
             Vendored verbatim from liquidglass.onemorethink.dev (MIT). Behaviour comes from @ui-sdk/core + @ui-sdk/react; the
