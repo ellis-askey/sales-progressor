@@ -119,3 +119,19 @@ export async function getExperimentalAppearanceState(
   const enabled = prefs[EXPERIMENTAL_APPEARANCE_PREF_KEY] === true;
   return { authorized: true, enabled };
 }
+
+export type FgApprovalRecordLite = { status: string; version: string; note?: string; at: string };
+
+/** The authorised account's Future Glass design-system approvals (empty for
+ *  anyone else). Read server-side by the approval workspace. */
+export async function getFutureglassApprovals(): Promise<Record<string, FgApprovalRecordLite>> {
+  const [real, authorizedId] = await Promise.all([getRealIdentity(), resolveAuthorizedUserId()]);
+  if (!real || !authorizedId || real.id !== authorizedId) return {};
+  const user = await prisma.user.findUnique({ where: { id: real.id }, select: { agentPreferences: true } });
+  const prefs =
+    user?.agentPreferences && typeof user.agentPreferences === "object"
+      ? (user.agentPreferences as Record<string, unknown>)
+      : {};
+  const a = prefs["futureglassApprovals"];
+  return (a && typeof a === "object" ? a : {}) as Record<string, FgApprovalRecordLite>;
+}

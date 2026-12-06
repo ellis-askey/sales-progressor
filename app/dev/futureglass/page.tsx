@@ -248,6 +248,30 @@ export default function FutureGlassPage() {
             </div>
           </a>
 
+          {/* Formal approval workspace — the definitive design system for review (account-gated). */}
+          <a
+            href="/dev/futureglass/approve"
+            className="fg-surface group mb-12 block overflow-hidden rounded-[20px]"
+            style={{ color: "var(--agent-text-primary)", textDecoration: "none" }}
+          >
+            <div className="relative flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+              <div className="max-w-2xl">
+                <p className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--fg-accent)" }}>Establish the system</p>
+                <h2 className="mt-1.5 text-[22px] font-bold leading-tight tracking-tight">Approve the Future Glass design system</h2>
+                <p className="mt-2 text-[14px] leading-relaxed" style={SECONDARY}>
+                  Every component family and composition pattern as the real proposed component, with its design contract. Approve,
+                  request refinement or defer; decisions are saved against a versioned manifest. Restricted to your account.
+                </p>
+              </div>
+              <span
+                className="inline-flex shrink-0 items-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-semibold transition-transform group-hover:translate-x-0.5"
+                style={{ border: "1px solid var(--fg-accent)", color: "var(--fg-accent)" }}
+              >
+                Open approval <Arrow />
+              </span>
+            </div>
+          </a>
+
           {/* Contextual top bar prototype — at the very top, above the component demos. */}
           <TopBarShowcase />
 
