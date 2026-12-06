@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, type Dispatch, type SetStateAction, type ReactNode } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter, usePathname } from "next/navigation";
 import { Tag, ChatCircle, Paperclip, Bell, MagnifyingGlass, X } from "@phosphor-icons/react";
 import { Pill } from "@/components/ui/Pill";
@@ -14,8 +15,22 @@ import { FilterRail, FilterDropdowns, type FilterRailGroup } from "@/components/
 import { IconChip } from "@/components/ui/IconChip";
 import { ActivityRow } from "@/components/ui/ActivityRow";
 import { PropertyAddress } from "@/components/ui/PropertyAddress";
+import { SearchField } from "@/components/ui/SearchField";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import { DISPLAY_STAGES, type DisplayStageKey } from "@/lib/milestones/display-stages";
+import "./comms-futureglass.css";
+
+// Appearance variant. "current" is the shipped, default presentation for every
+// user. "futureglass" is the opt-in, account-gated proposed appearance — the page
+// only ever passes it when the server has authorised the viewer AND they opted in
+// (lib/agent/experimental-appearance.ts). It changes PRESENTATION only: the data,
+// filter logic, disclosure, search behaviour and parity are identical. The feed
+// scopes the proposed look under `.cf-fg` (built on the same --agent-* tokens).
+export type CommsAppearance = "current" | "futureglass";
+
+// The authentic glass checkbox ships in its own chunk, loaded only when the FG
+// appearance actually renders it — never for other users or pages.
+const GlassFilterCheck = dynamic(() => import("./GlassFilterCheck"), { ssr: false });
 
 function relativeDate(iso: string) {
   const diff = Date.now() - new Date(iso).getTime();
@@ -103,10 +118,11 @@ function Leading({ u }: { u: UpdateRow }) {
   return <IconChip><Paperclip size={14} weight="regular" /></IconChip>;
 }
 
-function UpdateLine({ u, first }: { u: UpdateRow; first: boolean }) {
+function UpdateLine({ u, first, fg }: { u: UpdateRow; first: boolean; fg?: boolean }) {
   const when = relativeDate(u.atIso);
 
-  // Main + optional secondary text per kind.
+  // Main + optional secondary text per kind. IDENTICAL content in both
+  // appearances — only the row's composition changes.
   let main: ReactNode;
   let secondary: string | null = null;
 
@@ -132,15 +148,87 @@ function UpdateLine({ u, first }: { u: UpdateRow; first: boolean }) {
     ) : label;
   }
 
-  const meta =
-    u.kind === "note" ? <p className="agent-eyebrow" style={{ margin: "2px 0 0", fontWeight: 500 }}>Shared with client</p>
-    : u.kind === "notification" && u.pill ? <p className="agent-eyebrow" style={{ margin: "2px 0 0", fontWeight: 500 }}>{u.pill}</p>
+  const metaLabel =
+    u.kind === "note" ? "Shared with client"
+    : u.kind === "notification" && u.pill ? u.pill
     : null;
 
-  return <ActivityRow leading={<Leading u={u} />} main={main} meta={meta} secondary={secondary} time={when} first={first} />;
+  const leading = <Leading u={u} />;
+
+  if (fg) {
+    return <FgActivityRow leading={leading} main={main} secondary={secondary} metaLabel={metaLabel} time={when} first={first} />;
+  }
+
+  const meta = metaLabel
+    ? <p className="agent-eyebrow" style={{ margin: "2px 0 0", fontWeight: 500 }}>{metaLabel}</p>
+    : null;
+  return <ActivityRow leading={leading} main={main} meta={meta} secondary={secondary} time={when} first={first} />;
 }
 
-function TxCard({ tx }: { tx: TxGroup }) {
+// The proposed activity row. Same information, elevated hierarchy: the timestamp
+// moves to a quiet, tabular, right-aligned slot (freeing the sentence to a single
+// clean line), the sentence sits at a medium weight (not everything bold), the
+// secondary line is calmer, and the meta reads as a quiet tag rather than an
+// uppercase eyebrow. Static rows gain no interactive affordance.
+function FgActivityRow({ leading, main, secondary, metaLabel, time, first }: {
+  leading: ReactNode; main: ReactNode; secondary: string | null; metaLabel: string | null; time: ReactNode; first: boolean;
+}) {
+  return (
+    <div className="cf-fg-row" style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "11px 16px", borderTop: first ? undefined : "0.5px solid var(--agent-border-subtle)" }}>
+      <div style={{ flexShrink: 0, marginTop: 1 }}>{leading}</div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
+          <p style={{ margin: 0, flex: 1, minWidth: 0, fontSize: "var(--agent-text-body-sm)", fontWeight: 500, color: "var(--agent-text-primary)", lineHeight: 1.45, letterSpacing: "-0.004em" }}>{main}</p>
+          <span style={{ flexShrink: 0, fontSize: "var(--agent-text-micro)", color: "var(--agent-text-muted)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{time}</span>
+        </div>
+        {secondary != null && (
+          <p style={{ margin: "3px 0 0", fontSize: "var(--agent-text-caption)", color: "var(--agent-text-secondary)", lineHeight: 1.45, overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{secondary}</p>
+        )}
+        {metaLabel && <span className="cf-fg-meta">{metaLabel}</span>}
+      </div>
+    </div>
+  );
+}
+
+// The proposed file-card header. Same fields, balanced composition: the property
+// identity (slightly larger thumb + address) and the transaction context
+// (status, progress, stage, exchange, next step) read as one considered unit,
+// right-aligned with tabular figures. Stage and exchange each take their own
+// quiet line — no decorative middle-dot separator.
+function FgTxHeader({ tx }: { tx: TxGroup }) {
+  const status = STATUS_META[tx.status];
+  const snap = tx.snapshot;
+  const exchanged = tx.status === "completed" || tx.status === "withdrawn" || snap?.stage === "Post-exchange";
+  const exchange = exchanged ? null : exchangeLabel(tx.expectedExchangeIso);
+  return (
+    <div style={{ display: "flex", alignItems: "flex-start", gap: 14, padding: "14px 16px", borderBottom: "0.5px solid var(--agent-border-subtle)" }}>
+      <Link href={`/agent/transactions/${tx.transactionId}`} style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 0, textDecoration: "none" }}>
+        <PropertyThumb photoUrl={tx.photoUrl} size={52} />
+        <PropertyAddress address={tx.transactionAddress} />
+      </Link>
+      <div className="hidden sm:flex" style={{ flexDirection: "column", alignItems: "flex-end", gap: 6, flexShrink: 0, minWidth: 168 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {status && <Pill glass tone={status.tone} size="sm">{status.label}</Pill>}
+          {snap && <span style={{ fontSize: "var(--agent-text-caption)", fontWeight: 600, color: "var(--agent-text-primary)", fontVariantNumeric: "tabular-nums" }}>{snap.percent}%</span>}
+        </div>
+        {snap && <ProgressBar percent={snap.percent} width={148} />}
+        {(snap?.stage || exchange) && (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
+            {snap?.stage && <span style={{ fontSize: "var(--agent-text-micro)", color: "var(--agent-text-secondary)", textAlign: "right" }}>{snap.stage}</span>}
+            {exchange && <span style={{ fontSize: "var(--agent-text-micro)", color: "var(--agent-text-muted)", textAlign: "right" }}>{exchange}</span>}
+          </div>
+        )}
+        {snap?.nextAction && (
+          <span style={{ fontSize: "var(--agent-text-micro)", color: "var(--agent-text-muted)", textAlign: "right", maxWidth: 260, lineHeight: 1.35 }}>
+            Next: {snap.nextAction.replace(/\.$/, "")}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TxCard({ tx, fg }: { tx: TxGroup; fg?: boolean }) {
   const status = STATUS_META[tx.status];
   const snap = tx.snapshot;
   // The exchange forecast is only meaningful before exchange. Once a file has
@@ -152,45 +240,49 @@ function TxCard({ tx }: { tx: TxGroup }) {
   const tag = useGlassTag("updates-tx-card", "Updates · file card", { light: "cs-501d00a1", dark: "cs-501d00c3" });
   return (
     <div className={`agent-glass overflow-hidden rounded-[12px] ${tag.className}`} {...tag.props} style={{ border: "0.5px solid var(--agent-border-subtle)" }}>
-      {/* Header: photo + address, with a light file snapshot on the right */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "10px 14px",
-          borderBottom: "0.5px solid var(--agent-border-subtle)",
-        }}
-      >
-        <Link
-          href={`/agent/transactions/${tx.transactionId}`}
-          style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 0, textDecoration: "none" }}
+      {fg ? (
+        <FgTxHeader tx={tx} />
+      ) : (
+        /* Header: photo + address, with a light file snapshot on the right */
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            padding: "10px 14px",
+            borderBottom: "0.5px solid var(--agent-border-subtle)",
+          }}
         >
-          <PropertyThumb photoUrl={tx.photoUrl} size={48} />
-          <PropertyAddress address={tx.transactionAddress} />
-        </Link>
-        {/* File snapshot: status + progress, stage · exchange, next step.
-            Hidden on the narrowest screens so the address keeps its room. */}
-        <div className="hidden sm:flex" style={{ flexDirection: "column", alignItems: "flex-end", gap: 4, flexShrink: 0, minWidth: 150 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            {status && <Pill glass tone={status.tone} size="sm">{status.label}</Pill>}
-            {snap && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-text-primary)", fontVariantNumeric: "tabular-nums" }}>{snap.percent}%</span>}
-          </div>
-          {snap && <ProgressBar percent={snap.percent} width={132} />}
-          <span style={{ fontSize: "var(--agent-text-micro)", color: "var(--agent-text-muted)", textAlign: "right" }}>
-            {snap?.stage ?? ""}{snap?.stage && exchange ? " · " : ""}{exchange ?? ""}
-          </span>
-          {snap?.nextAction && (
-            <span style={{ fontSize: "var(--agent-text-micro)", color: "var(--agent-text-muted)", textAlign: "right", maxWidth: 260, lineHeight: 1.35 }}>
-              Next: {snap.nextAction.replace(/\.$/, "")}
+          <Link
+            href={`/agent/transactions/${tx.transactionId}`}
+            style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 0, textDecoration: "none" }}
+          >
+            <PropertyThumb photoUrl={tx.photoUrl} size={48} />
+            <PropertyAddress address={tx.transactionAddress} />
+          </Link>
+          {/* File snapshot: status + progress, stage · exchange, next step.
+              Hidden on the narrowest screens so the address keeps its room. */}
+          <div className="hidden sm:flex" style={{ flexDirection: "column", alignItems: "flex-end", gap: 4, flexShrink: 0, minWidth: 150 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {status && <Pill glass tone={status.tone} size="sm">{status.label}</Pill>}
+              {snap && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-text-primary)", fontVariantNumeric: "tabular-nums" }}>{snap.percent}%</span>}
+            </div>
+            {snap && <ProgressBar percent={snap.percent} width={132} />}
+            <span style={{ fontSize: "var(--agent-text-micro)", color: "var(--agent-text-muted)", textAlign: "right" }}>
+              {snap?.stage ?? ""}{snap?.stage && exchange ? " · " : ""}{exchange ?? ""}
             </span>
-          )}
+            {snap?.nextAction && (
+              <span style={{ fontSize: "var(--agent-text-micro)", color: "var(--agent-text-muted)", textAlign: "right", maxWidth: 260, lineHeight: 1.35 }}>
+                Next: {snap.nextAction.replace(/\.$/, "")}
+              </span>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Updates */}
       <div>
-        {tx.updates.map((u, i) => <UpdateLine key={`${u.kind}-${u.id}`} u={u} first={i === 0} />)}
+        {tx.updates.map((u, i) => <UpdateLine key={`${u.kind}-${u.id}`} u={u} first={i === 0} fg={fg} />)}
       </div>
     </div>
   );
@@ -232,7 +324,8 @@ const CF_STYLES = `
   .cf-count { font-size:var(--agent-text-caption); color:var(--agent-text-muted); font-variant-numeric:tabular-nums; }
 `;
 
-export function CommsActivityFeed({ days }: { days: DayBucket[] }) {
+export function CommsActivityFeed({ days, appearance = "current" }: { days: DayBucket[]; appearance?: CommsAppearance }) {
+  const fg = appearance === "futureglass";
   // openDays holds ONLY days the user has explicitly toggled (true = open,
   // false = closed). Empty until they click, so the fallback below can apply
   // "auto-open while filtering / defaultOpen otherwise" — and a manual toggle
@@ -302,6 +395,15 @@ export function CommsActivityFeed({ days }: { days: DayBucket[] }) {
     { key: "stage", heading: "Stage", options: STAGE_OPTIONS as { key: string; label: string }[], selected: stages as Set<string>, onToggle: (k) => toggleIn(setStages)(k as DisplayStageKey) },
   ];
 
+  // Future Glass: render each facet option with the authentic glass checkbox
+  // (lazy-loaded, with a production-checkbox fallback). The filter LOGIC is
+  // untouched — only the control's material changes.
+  if (fg) {
+    for (const g of railGroups) {
+      g.renderOption = (o, checked, onToggle) => <GlassFilterCheck option={o} checked={checked} onToggle={onToggle} />;
+    }
+  }
+
   function passes(u: UpdateRow): boolean {
     if (types.size && !types.has(u.kind)) return false;
     if (whos.size && !whos.has(u.who)) return false;
@@ -339,7 +441,7 @@ export function CommsActivityFeed({ days }: { days: DayBucket[] }) {
   return (
     <>
       <style>{CF_STYLES}</style>
-      <div className="cf-layout">
+      <div className={`cf-layout${fg ? " cf-fg" : ""}`}>
         <aside className="cf-side agent-bloom">
           {/* Wide screens: the canonical FilterRail. Small screens: its dropdown fallback. */}
           <div className="cf-rail-wrap">
@@ -361,25 +463,30 @@ export function CommsActivityFeed({ days }: { days: DayBucket[] }) {
         <div className="cf-feed space-y-4 agent-bloom-stagger">
 
       {/* Address search — sits above the day buckets. Partial match, any part.
-          Canonical agent-input with a leading magnifier and the canonical clear
-          control (agent-icon-btn) on the right while there's a query. */}
-      <div style={{ position: "relative" }}>
-        <MagnifyingGlass size={16} weight="regular" aria-hidden style={{ position: "absolute", left: 13, top: "50%", transform: "translateY(-50%)", color: "var(--agent-text-muted)", pointerEvents: "none" }} />
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search by address"
-          className="agent-input"
-          aria-label="Search updates by address"
-          style={{ paddingLeft: 38, paddingRight: query ? 40 : 14 }}
-        />
-        {query && (
-          <button type="button" className="agent-icon-btn agent-icon-btn-sm" onClick={() => setQuery("")} aria-label="Clear search" style={{ position: "absolute", right: 7, top: "50%", transform: "translateY(-50%)" }}>
-            <X size={13} weight="bold" />
-          </button>
-        )}
-      </div>
+          Future Glass aligns it to the canonical SearchField primitive; the
+          current appearance keeps the existing inline agent-input verbatim.
+          Same state, same behaviour (local, un-synced, un-debounced). */}
+      {fg ? (
+        <SearchField value={query} onChange={setQuery} placeholder="Search by address" ariaLabel="Search updates by address" />
+      ) : (
+        <div style={{ position: "relative" }}>
+          <MagnifyingGlass size={16} weight="regular" aria-hidden style={{ position: "absolute", left: 13, top: "50%", transform: "translateY(-50%)", color: "var(--agent-text-muted)", pointerEvents: "none" }} />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by address"
+            className="agent-input"
+            aria-label="Search updates by address"
+            style={{ paddingLeft: 38, paddingRight: query ? 40 : 14 }}
+          />
+          {query && (
+            <button type="button" className="agent-icon-btn agent-icon-btn-sm" onClick={() => setQuery("")} aria-label="Clear search" style={{ position: "absolute", right: 7, top: "50%", transform: "translateY(-50%)" }}>
+              <X size={13} weight="bold" />
+            </button>
+          )}
+        </div>
+      )}
 
       {filterActive && visibleDays.length === 0 && (
         <div className="agent-glass-strong" style={{ borderRadius: "var(--agent-radius-lg)", padding: "12px 24px 20px" }}>
@@ -411,7 +518,7 @@ export function CommsActivityFeed({ days }: { days: DayBucket[] }) {
             glassId="updates-day-bar"
             glassLabel="Updates · day bar"
           >
-            {txGroups.map((tx) => <TxCard key={tx.transactionId} tx={tx} />)}
+            {txGroups.map((tx) => <TxCard key={tx.transactionId} tx={tx} fg={fg} />)}
           </SectionDisclosure>
         );
       })}
