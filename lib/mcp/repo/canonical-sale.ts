@@ -27,6 +27,7 @@ import type { McpActor } from "@/lib/mcp/audit";
 import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import { createPersistentApproval, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
+import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
 function out(note: string, payload?: unknown): ToolOutput {
@@ -124,6 +125,11 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
     },
     async (a) => {
       if (!mode) return out("create_sale is for agency users (self-managed) or progression-business users (outsourced, for a client). No approval issued.");
+      // Eligibility pre-check (the gate the canonical createSaleFlow enforces at EXECUTE): an
+      // outsourced create-for-client needs the progression-businesses feature enabled. Surface it
+      // HERE so we never mint an approval for a create the flow would then reject with
+      // "Progression businesses are not enabled" (which stranded an already-approved request).
+      if (mode === "outsourced" && !progressionBusinessesEnabled()) return out("Outsourced sale creation (creating a file for a client agency) isn't enabled on this environment yet. No approval issued.");
       const eff = effectiveAgency(a as Record<string, unknown>);
       if ("error" in eff) return out(`${eff.error} No approval issued.`);
       const effAgencyId = eff.agencyId;
@@ -156,6 +162,9 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
     },
     async (a) => {
       if (!mode) return out("create_sale is for agency users (self-managed) or progression-business users (outsourced, for a client).");
+      // Same eligibility gate as the preview + the canonical flow — refuse early with a clear reason
+      // (not the late "Progression businesses are not enabled" throw) and leave the approval unused.
+      if (mode === "outsourced" && !progressionBusinessesEnabled()) return out("Not created: outsourced sale creation isn't enabled on this environment yet. Your approval is unused.", { created: false });
       const eff = effectiveAgency(a as Record<string, unknown>);
       if ("error" in eff) return out(eff.error);
       const effAgencyId = eff.agencyId;

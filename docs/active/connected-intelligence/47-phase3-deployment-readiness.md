@@ -391,3 +391,17 @@ correcting (ideal first exercise of `amend_sale_price`: £4,250 → £425,000).
 8. **External business** — connect as the enabled progression-business owner; outsourced `create_sale`
    with a price → verify ownership (client agency), £5-at-add once, persisted pence, intro HELD.
 9. **Director gate** — `amend_referral_fee` refused for a non-director; works for a director; ledger updates.
+
+### Correction (2026-12-06, round 2) — outsourced create eligibility pre-check
+Native outsourced `create_sale` failed at execute with "Progression businesses are not enabled" AFTER the
+user approved — the canonical gate `progressionBusinessesEnabled()` (`lib/progression/flags.ts`,
+`PROGRESSION_BUSINESSES_ENABLED` env) was only enforced inside `createSaleFlow`, so the preview minted an
+approval for a create the flow then rejected. Verified the failure was clean (atomicity held): the
+approval stayed `approved`/not-executed, and NO sale, £5 billing stamp or intro email was created. Fix:
+`preview_create_sale` + `create_sale` now refuse an outsourced create early (no approval minted / approval
+left unused) when the flag is off. The flag is a runtime env var, so enabling it on staging required
+setting `PROGRESSION_BUSINESSES_ENABLED=true` (Preview/staging scope) + a git-triggered redeploy. Oscar's
+business is otherwise eligible (external business, active `ProgressionBusinessClient` = ACC P3 Client
+Agency, owner, `mcpEnabled`). The `clientAgencyId`-must-be-an-active-client check already exists in
+`createSaleFlow` (it throws a clear "must be one of your clients") — a secondary preview pre-check for it
+is a recommended follow-up (needs a privileged `ProgressionBusinessClient` read).
