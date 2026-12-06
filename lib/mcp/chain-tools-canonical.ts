@@ -673,9 +673,9 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
     stubNotes: z.string().nullable().optional(),
   };
   // Load the node's chain + claim/invite state (app client) for class determination + stateVersion.
-  async function loadStructureNode(nodeRefVal: string): Promise<{ chainId: string; transactionId: string | null; inviteStatus: string | null } | null> {
-    const l = await prisma.chainLink.findUnique({ where: { id: nodeRefVal }, select: { chainId: true, transactionId: true, inviteStatus: true } });
-    return l ? { chainId: l.chainId, transactionId: l.transactionId, inviteStatus: l.inviteStatus } : null;
+  async function loadStructureNode(nodeRefVal: string): Promise<{ chainId: string; transactionId: string | null; inviteStatus: string | null; hasShareToken: boolean } | null> {
+    const l = await prisma.chainLink.findUnique({ where: { id: nodeRefVal }, select: { chainId: true, transactionId: true, inviteStatus: true, shareToken: true } });
+    return l ? { chainId: l.chainId, transactionId: l.transactionId, inviteStatus: l.inviteStatus, hasShareToken: !!l.shareToken } : null;
   }
   // Class determination per the approved Phase-3 plan (doc 45 §2.6/§3): `remove` is ALWAYS class C
   // (removing a node and repacking positions is a change to shared/claimed chain structure — human
@@ -723,11 +723,20 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
       // actually true (edit_stub reaches here only when shared, i.e. foreign-claimed).
       const { chainHasForeignClaimedNode } = await import("@/lib/services/chain-intel");
       const foreignClaimed = action === "remove" ? await chainHasForeignClaimedNode(act, node.chainId, prisma) : true;
-      const consequence = action === "remove"
+      // §2d — what happens to outstanding invitations + credentials on a remove: removing the
+      // placeholder deletes the link, so any emailed invite and/or share link on it is invalidated
+      // (the recipient's claim link + any shared link stop working). Disclose it explicitly.
+      const credentialFate =
+        action === "remove"
+          ? (node.inviteStatus === "SENT" || node.hasShareToken)
+            ? ` Outstanding invitations are invalidated: ${[node.inviteStatus === "SENT" ? "the emailed invite's claim link" : null, node.hasShareToken ? "any share link" : null].filter(Boolean).join(" and ")} for this placeholder will no longer work once it's removed.`
+            : " It has no outstanding invitation or share link, so no credential is affected."
+          : "";
+      const consequence = (action === "remove"
         ? (foreignClaimed
             ? "Removes this placeholder from a chain that includes another party's claimed sale, and repacks the positions. Other participants' view of the chain changes."
             : "Removes this placeholder and repacks the chain positions. This is a change to shared chain structure, so it needs your confirmation.")
-        : "Edits this placeholder's details in a chain that includes another party's claimed sale. Other participants see the updated placeholder.";
+        : "Edits this placeholder's details in a chain that includes another party's claimed sale. Other participants see the updated placeholder.") + credentialFate;
       const payloadHash = structurePayloadHash(action, nodeRefVal, stub, a.direction);
       const display = { kind: "generic" as const, heading: action === "remove" ? "Remove a chain placeholder" : "Edit a chain placeholder", rows: [{ label: "Action", value: action }, { label: "Node", value: nodeRefVal }], body: consequence, bodyLabel: "Consequence" };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, { action: "manage_chain_structure", agencyId: agencyId ?? "", saleId: String(a.saleRef), payloadHash, stateVersion: structureStateVersion(shared, node) }, display, undefined, actor.grantId);
@@ -893,8 +902,13 @@ export function registerCanonicalChainTools(server: McpServer, scope: AccessScop
         if (!mp.ok) return out(`This self-link can't be done: ${selfLinkReason(mp.reason)} No approval issued, nothing changed.`, { refused: true, reason: mp.reason });
         if (!mp.intelPreserved) return out("This self-link can't be done safely: the merge would not preserve your private chain intelligence. Refusing rather than proceeding. No approval issued.", { refused: true, reason: "intel_at_risk" });
         const ladderStr = mp.ladder.map((n) => `  ${n.position}. ${n.address}${n.isOurSale ? "  <- your sale" : n.incoming ? "  (moved in)" : ""}${n.claimed ? "" : "  [unclaimed]"}`).join("\n");
-        mergeText = `${mp.willMerge ? `Your sale already heads its own chain, so that whole chain (${mp.incomingSpineCount} spine link${mp.incomingSpineCount === 1 ? "" : "s"}) MERGES into this one.` : "Links your sale into this chain as a new node."} Your sale lands at position ${mp.ourNewPosition ?? "?"} of ${mp.resultingSize}. ${mp.displaced.length ? `${mp.displaced.length} existing node${mp.displaced.length === 1 ? "" : "s"} shift down to make room.` : "No existing node changes position."} Your private chain intelligence (notes, break-chain stance, chase log, solicitor records) is PRESERVED — it rides with your links, which keep their identity. Resulting chain (top to bottom):\n${ladderStr}`;
-        mergeRows = [{ label: "Your new position", value: `${mp.ourNewPosition ?? "?"} of ${mp.resultingSize}` }, { label: mp.willMerge ? "Merge" : "Link", value: mp.willMerge ? `${mp.incomingSpineCount} spine link${mp.incomingSpineCount === 1 ? "" : "s"} moved in` : "single node" }, { label: "Displaced", value: mp.displaced.length ? `${mp.displaced.length} node${mp.displaced.length === 1 ? "" : "s"} shift down` : "none" }, { label: "Private intel", value: "preserved" }];
+        // §2e — flag BEFORE approval when the result doesn't satisfy the requested positioning: a
+        // multi-link merge can place the sale a few rungs from the anchor (its whole chain came too).
+        const placementFlag = !mp.placementSatisfied
+          ? ` HEADS UP: you asked to place your sale directly ${toAboveBelow(direction)} the chosen node, but because your sale's whole chain merges in, your sale ends up ${mp.positionsFromAnchor} position${mp.positionsFromAnchor === 1 ? "" : "s"} from it (not directly beside it). Review the resulting chain below before approving.`
+          : "";
+        mergeText = `${mp.willMerge ? `Your sale already heads its own chain, so that whole chain (${mp.incomingSpineCount} spine link${mp.incomingSpineCount === 1 ? "" : "s"}) MERGES into this one.` : "Links your sale into this chain as a new node."} Your sale lands at position ${mp.ourNewPosition ?? "?"} of ${mp.resultingSize}.${placementFlag} ${mp.displaced.length ? `${mp.displaced.length} existing node${mp.displaced.length === 1 ? "" : "s"} shift down to make room.` : "No existing node changes position."} Your private chain intelligence (notes, break-chain stance, chase log, solicitor records) is PRESERVED — it rides with your links, which keep their identity. Resulting chain (top to bottom):\n${ladderStr}`;
+        mergeRows = [{ label: "Your new position", value: `${mp.ourNewPosition ?? "?"} of ${mp.resultingSize}` }, { label: "Requested placement", value: mp.placementSatisfied ? `satisfied (directly ${toAboveBelow(direction)} the node)` : `NOT met — ${mp.positionsFromAnchor} rung(s) from the node` }, { label: mp.willMerge ? "Merge" : "Link", value: mp.willMerge ? `${mp.incomingSpineCount} spine link${mp.incomingSpineCount === 1 ? "" : "s"} moved in` : "single node" }, { label: "Displaced", value: mp.displaced.length ? `${mp.displaced.length} node${mp.displaced.length === 1 ? "" : "s"} shift down` : "none" }, { label: "Private intel", value: "preserved" }];
         mergeData = { willMerge: mp.willMerge, ourNewPosition: mp.ourNewPosition, resultingSize: mp.resultingSize, displaced: mp.displaced, ladder: mp.ladder, intelPreserved: mp.intelPreserved, mergedFromChainId: mp.mergedFromChainId };
       }
 

@@ -312,7 +312,8 @@ export interface ChainCheckinsResult {
   note: string;
   chain?: {
     size: number;
-    ourPositionFromBottom: number | null; // bottom of chain = 1
+    ourPositionFromTop: number | null; // STANDARD: top of chain = 1 (matches get_chain_status/workspace)
+    ourPositionFromBottom: number | null; // bottom of chain = 1 (kept for back-compat)
     complete: boolean;
     nodes: ReturnType<typeof shapeNode>[];
   };
@@ -332,6 +333,10 @@ export async function mcpChainCheckins(mcp: McpPrisma, scope: AccessScope, actor
   const spine = chain.links.filter((l) => (l.branchKey ?? "") === "");
   const ourNode = chain.links.find((l) => l.isOwnFile && l.transactionId === saleRef) ?? chain.links.find((l) => l.isOwnFile);
   const ourPositionFromBottom = ourNode && (ourNode.branchKey ?? "") === "" ? spine.length - ourNode.position : null;
+  // §3b — the STANDARD position (1-based from the TOP) that every chain tool now exposes, so a
+  // caller never has to reconcile from-top vs from-bottom conventions. ourPositionFromBottom is kept
+  // for back-compat. (positionFromTop matches get_chain_status + get_chain_workspace.)
+  const ourPositionFromTop = ourNode && (ourNode.branchKey ?? "") === "" ? ourNode.position + 1 : null;
   // Decision-log read-back: fetch this agency's OWN append-only step decisions for every node, via the
   // sanctioned app-client bridge (the restricted role is fail-closed on the decision log for chain
   // targets). sideKey is derived server-side inside the service from the authenticated actor, never args.
@@ -350,7 +355,7 @@ export async function mcpChainCheckins(mcp: McpPrisma, scope: AccessScope, actor
   return {
     inChain: true,
     note: "Your agency's PRIVATE chain intelligence for this chain. Each node mixes two DISTINCT layers that must not be conflated: (1) SHARED chain STRUCTURE visible to all participants — address, agency, claimState, position/direction, and the sale's shared status; and (2) YOUR agency's PRIVATE intelligence — checkIn, decisionLog, unresolvedConflicts, chaseLog, intel and solicitors — which only you see and which never replaces another agency's private records or their underlying file. 'unconfirmed' means you haven't recorded a step, NOT that it hasn't happened. Each node's decisionLog is the append-only history of how each step's position was decided (from correspondence, by a person, or an independently-approved resolution); unresolvedConflicts lists any contradicting email that was HELD, not applied, and is awaiting resolution. A held conflict means the recorded position is UNCHANGED and a correction is outstanding: surface it, and only preview_chain_resolution (which needs the user's independent approval) can resolve it. Where chain intelligence is recorded differs by kind: chain-step confirmations, corrections and resolutions live HERE in chain history (they are deliberately NOT mirrored to the sale's own activity feed), whereas a logged chain update NOTE additionally mirrors a line to the sale's activity (get_sale_activity). So a step change not appearing in get_sale_activity is expected, not missing.",
-    chain: { size: chain.links.length, ourPositionFromBottom, complete: chain.complete, nodes },
+    chain: { size: chain.links.length, ourPositionFromTop, ourPositionFromBottom, complete: chain.complete, nodes },
   };
 }
 

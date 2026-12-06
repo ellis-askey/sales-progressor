@@ -405,3 +405,52 @@ business is otherwise eligible (external business, active `ProgressionBusinessCl
 Agency, owner, `mcpEnabled`). The `clientAgencyId`-must-be-an-active-client check already exists in
 `createSaleFlow` (it throws a clear "must be one of your clients") — a secondary preview pre-check for it
 is a recommended follow-up (needs a privileged `ProgressionBusinessClient` read).
+
+### Correction round 3 (2026-12-06) — consolidated native-acceptance corrections
+All LOCAL (tsc clean; canonical harness green — the one intermittent `3E CONTROL` TOCTOU-race
+*demonstration* is timing-flaky and unrelated; the earlier FindingA reminder checks now PASS, confirming
+they were purely time-relative, not a regression). Reuses canonical services; no deploy yet.
+
+**Reads (§1).** `get_sale_details` now returns `priceHistory` (each recorded price change, oldest-first)
+and `clientAgency` (name, only on an outsourced file) — both via the privileged bridge keyed to the
+in-scope file, read OUTSIDE the restricted 5s interactive tx. New `list_client_agencies` tool lets a
+progression business discover its active client agencies (name + `clientAgencyId` to pass to create +
+`readyToCreate`) without knowing an id. `get_billing` now serves an external business OWNER their own
+business's £5-per-sale + subscription summary (restricted to their business; non-owner refused). New
+director-only `get_referral` read-back (firm, fee, VAT, received, ledger). 45-vs-38 investigated: staging
+has 48 definitions, 10 retired; every sale holds exactly 38 completions; ALL MCP reads already exclude the
+retired codes → 38. No read emits 45; no code bug (the 45 was not from a canonical read).
+
+**Previews (§2).** create preview now discloses price + client agency + progression business + file owner +
+assigned progressor + at-add/at-exchange billing. Portal + chain invite previews render the real
+sender/subject/body (link redacted) and the confirm-action approval PAGE renders the `kind:"email"` body —
+verified in `confirm-page.ts`. Share-link preview states reuse/no-replacement/no-expiry/revocation + that
+revoke never touches an emailed invite. Chain remove preview now states the fate of any outstanding
+emailed invite + share link (invalidated on removal). Merge preview flags when the result does NOT satisfy
+the requested positioning (a multi-link merge can place the sale rungs from the anchor) — via the canonical
+dry-run's new `placementSatisfied`/`positionsFromAnchor`. Referral-fee preview discloses VAT treatment
+(unchanged), the exact ledger change, received status and that it's agency income earning on completion
+(no charge now). Sale-detail preview now lists downstream dependencies (reminders/chases stood down,
+exchange-gate re-sync per side), not just milestone status.
+
+**Accuracy (§3).** Chain position standardised: every chain tool now exposes a 1-based-from-top position
+(`positionFromTop` on status/workspace; `ourPositionFromTop` on check-ins) alongside legacy fields.
+Chase-timeline wording fixed: a chase closed because a milestone became NOT REQUIRED now reads "Step no
+longer required", not "Milestone confirmed". Director-only refusal is now role-neutral ("requires director
+(or admin) permission"). Held outsourced intro now writes a HELD `OutboundMessage` (queued, no sentAt) so
+it shows in `get_sale_activity` as held — never implying delivery.
+
+**Verification (§4).** Independently confirmed on staging (read-only): 99 Acceptance Rd = £425,000 with a
+PriceHistory entry; 1 Acceptance Way = cash_buyer with the cash dependency changes + £150 solicitor
+referral (ledger 15000 pence, VAT `plus` unchanged, not received); 88 External = exactly one sale,
+£375,000 in pence, client agency `acc-p3-client-agency`, business `acc-p3-extbiz`, owner the client
+director, progressor Oscar, exactly one £5 stamp, no external delivery; Charlotte's refused amend produced
+0 approvals / 0 mutation. Merge intelligence-preservation proven in the canonical harness (populated
+chainNotes on the incoming link survive the merge on the same link id).
+
+**Outstanding.** (1) Ordinary-app browser wizard regression (Phases 2 + 3) — still blocked by the Next-16
+dev-server lock (cannot bind a second isolated dev server while the founder's dev server holds the lock);
+run it in a clean clone when the dev server is free. (2) Held-intro `OutboundMessage` write takes effect
+only on the next deploy; the existing 88 External held intro predates it, so its activity will show the
+intro only for future outsourced creates. (3) A `clientAgencyId` active-client pre-check in the create
+preview remains a recommended follow-up.

@@ -49,6 +49,30 @@ export async function canonicalBilling(mcp: McpPrisma, scope: AccessScope, actor
   // in the app layer by re-reading the caller's role through the restricted own-row read.
   const identity = await mcp.readIdentity(actorUserId);
   if (!identity) return null;
+
+  // §1d — external progression-business OWNER: their OWN business's current-month bill to TSP
+  // (£5-per-sale + subscription), restricted to their own business (scope.businessId) and to the
+  // owner role. A non-owner business member is refused. Uses the canonical app-layer summary via
+  // the privileged bridge (the restricted role has no business-billing surface).
+  if (scope.kind === "business") {
+    if (identity.progressionBusinessRole !== "owner") {
+      return { restricted: true, note: "Business billing is limited to the business owner." };
+    }
+    const { getBusinessBillingSummary } = await import("@/lib/progression/business-billing");
+    const s = await getBusinessBillingSummary(scope.businessId).catch(() => null);
+    if (!s) return { restricted: true, note: "Business billing is unavailable right now." };
+    const totalPence = s.basePence + s.seatsPence + s.perSalePence;
+    return {
+      business: true,
+      month: s.monthStart.toISOString().slice(0, 7),
+      subscription: { activeMembers: s.memberCount, extraSeats: s.extraMembers, base: fmtCurrencyPence(s.basePence), seats: fmtCurrencyPence(s.seatsPence) },
+      perSaleThisMonth: { count: s.saleCount, total: fmtCurrencyPence(s.perSalePence), billedOnAdd: s.addedSaleCount, billedOnExchange: s.migratedBilledCount },
+      totalThisMonth: fmtCurrencyPence(totalPence),
+      note: "Your progression business's current-month bill TO TSP (subscription base + extra seats, plus £5 per sale — organic sales billed on add, migrated sales on exchange). Restricted to the business owner and your own business. Recorded in TSP; collection may be dark on this environment (nothing is charged unless billing collection is switched on).",
+    };
+  }
+
+  // Agency scope: director-only agency INVOICE view.
   const directorLike = identity.role === "director" || identity.role === "admin" || identity.role === "superadmin";
   if (!directorLike) {
     return { restricted: true, note: "Billing visibility is limited to directors. Your role does not have access to the agency's billing." };
@@ -321,5 +345,31 @@ export function registerCanonicalBusinessTools(server: McpServer, scope: AccessS
       const limit = typeof a.limit === "number" ? a.limit : undefined;
       return run("get_chain_workspace", a ?? {}, () => canonicalChainWorkspace(mcp, scope, { nowMs: Date.now(), limit }), (d) => `${(d as { totalChainedFiles?: number }).totalChainedFiles ?? 0} chained, ${(d as { atRiskChains?: number }).atRiskChains ?? 0} at-risk`);
     },
+  );
+
+  // §1c — let a progression business DISCOVER its own active client agencies without needing a DB id.
+  // Returns each active client's name + the ref to pass as clientAgencyId to preview_create_sale,
+  // and whether its rate card is set (a sale can't be created for a client with no fee). Business
+  // scope only; keyed to the caller's OWN business via the privileged bridge (ProgressionBusinessClient
+  // isn't granted to the restricted role). readyToCreate=false means set the client's rate in the app first.
+  server.registerTool(
+    "list_client_agencies",
+    {
+      title: "List your progression business's client agencies",
+      description:
+        "For a progression-business user: list your active client agencies — the agencies you may create outsourced sales for. Each returns name, clientAgencyId (pass it to preview_create_sale), and readyToCreate (false = the client's rate card isn't set, so set it in the app before creating a sale). This is how you discover a valid clientAgencyId without knowing it in advance. Agency-scoped (non-business) connections get nothing.",
+      inputSchema: {},
+    },
+    async (a: Record<string, unknown>) =>
+      run("list_client_agencies", a ?? {}, async () => {
+        if (scope.kind !== "business") return { clients: [], returned: 0, note: "This tool is for progression-business users. Your connection is not a progression-business scope." };
+        const { getClientAgenciesForBusiness } = await import("@/lib/services/progression-clients");
+        const rows = await getClientAgenciesForBusiness(scope.businessId).catch(() => [] as Array<{ id: string; name: string; feeSet: boolean }>);
+        return {
+          clients: rows.map((r) => ({ name: r.name, clientAgencyId: r.id, readyToCreate: r.feeSet })),
+          returned: rows.length,
+          note: "Your active client agencies. Pass clientAgencyId to preview_create_sale to create an outsourced sale for that client. readyToCreate=false means the client's rate card isn't set yet — set it in the app first, or the create is refused.",
+        };
+      }, (d) => `${(d as { returned?: number }).returned ?? 0} client agenc${((d as { returned?: number }).returned ?? 0) === 1 ? "y" : "ies"}`),
   );
 }

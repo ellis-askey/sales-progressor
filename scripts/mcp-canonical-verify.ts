@@ -1623,6 +1623,11 @@ async function main(): Promise<void> {
       // SELF_LINK MERGE (class C): s3 already heads its own chain → self_link folds its chain in.
       await executeChainGrowth({ actor: actg, op: { kind: "create", saleId: "fic-p3cg-s3" } }, ep3cg);
       const s3Chain = (await admin.query(`SELECT cl."chainId" c FROM "PropertyTransaction" t JOIN "ChainLink" cl ON cl.id=t."chainLinkId" WHERE t.id='fic-p3cg-s3'`)).rows[0]?.c as string;
+      // §4e — POPULATE private chain intelligence on the incoming claimed link, so we can prove the
+      // merge preserves it (the merge re-points chainId, never recreates the link, so intel that
+      // hangs off the ChainLink id must survive). Capture the link id + write intel BEFORE the merge.
+      const s3LinkId = (await admin.query(`SELECT t."chainLinkId" id FROM "PropertyTransaction" t WHERE t.id='fic-p3cg-s3'`)).rows[0]?.id as string;
+      await admin.query(`UPDATE "ChainLink" SET "chainNotes"=$2 WHERE id=$1`, [s3LinkId, "ACC-MERGE-INTEL: keep this note"]);
       const mgFp = `n${await linkCount(s1Chain!)}`;
       const mgBind = growBind("self_link", "fic-p3cg-s3", originLink, "down", s1Chain!, mgFp);
       const mgAppr = await createPersistentApproval(mcp, FIC.userADirector, mgBind, { kind: "test" });
@@ -1631,6 +1636,11 @@ async function main(): Promise<void> {
       const s3Gone = (await admin.query(`SELECT count(*)::int n FROM "PropertyChain" WHERE id=$1`, [s3Chain])).rows[0].n as number;
       const s3Moved = (await admin.query(`SELECT cl."chainId" c FROM "PropertyTransaction" t JOIN "ChainLink" cl ON cl.id=t."chainLinkId" WHERE t.id='fic-p3cg-s3'`)).rows[0]?.c as string | undefined;
       check("3C-grow self_link MERGE (class C): the incoming chain is folded in and its row deleted", "ok" in mgRes && s3Gone === 0 && s3Moved === s1Chain);
+      // §4e — intel preservation: the SAME link id survived into the target chain carrying its intel.
+      const s3IntelAfter = (await admin.query(`SELECT id, "chainId" c, "chainNotes" n FROM "ChainLink" WHERE id=$1`, [s3LinkId])).rows[0] as { id: string; c: string; n: string | null } | undefined;
+      check("3C-grow self_link MERGE: private chain intelligence is PRESERVED (same link id, chainNotes intact, moved into the target chain)", !!s3IntelAfter && s3IntelAfter.c === s1Chain && s3IntelAfter.n === "ACC-MERGE-INTEL: keep this note");
+      // (previewSelfLinkMerge's rolled-back dry-run runs on the global app client, so it's exercised in
+      // native acceptance, not this embedded harness; the intel-preservation guarantee is proven above.)
 
       // SHARED-CHAIN ADD (class C): add_node to chainC1 (holds agency B's claimed sale) needs approval.
       check("3C-grow shared add: class C on a chain with a foreign claimed node (chainC1)", (await chainHasForeignClaimedNode(actg, FIC.chainC1, ep3cg)) === true);

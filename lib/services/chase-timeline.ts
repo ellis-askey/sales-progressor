@@ -713,13 +713,18 @@ export async function getChaseTimeline(
       const sideContacts = contacts
         .filter((c) => (side === "vendor" ? c.roleType === "vendor" : c.roleType === "purchaser") && isActiveRoundContact(c, tx.activeBuyerRoundId))
         .map((c) => ({ id: c.id, name: c.name, isPrincipal: c.isPrincipal }));
+      // §3c — a chase also closes when the milestone becomes NOT REQUIRED (e.g. a sale-details
+      // change), not only when it is confirmed. The ReminderLog.statusReason records which
+      // ("Milestone marked not required" vs "Milestone completed"); word the event accordingly
+      // instead of always saying "confirmed".
+      const notRequired = /not required/i.test(log.statusReason ?? "");
       events.push({
         at: (comp?.completedAt ?? log.updatedAt).toISOString(),
         kind: "resolved",
         category: "success",
-        title: "Milestone confirmed",
-        detail: "Chase closed.",
-        actor: confirmerActor(comp, sideContacts, side),
+        title: notRequired ? "Step no longer required" : "Milestone confirmed",
+        detail: notRequired ? "This step no longer applies to the sale, so its chase was closed." : "Chase closed.",
+        actor: notRequired ? SYSTEM_ACTOR : confirmerActor(comp, sideContacts, side),
       });
     }
     if (state === "cancelled") {

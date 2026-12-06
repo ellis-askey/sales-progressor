@@ -37,7 +37,7 @@ type SaleRow = {
   id: string; agencyId: string | null; status: string;
   purchasePrice: number | null; tenure: string | null; purchaseType: string | null;
   isShareOfFreehold: boolean; isSharedOwnership: boolean; hasManagementPack: boolean;
-  referredFirmId: string | null; referralFee: number | null; referralFeeReceived: boolean;
+  referredFirmId: string | null; referralFee: number | null; referralFeeReceived: boolean; referralFeeVat: string | null;
 };
 
 export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string): void {
@@ -60,7 +60,7 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
       const rows = await tx.$queryRaw<SaleRow[]>`
         SELECT id, "agencyId", status, "purchasePrice", tenure, "purchaseType",
                "isShareOfFreehold", "isSharedOwnership", "hasManagementPack",
-               "referredFirmId", "referralFee", "referralFeeReceived"
+               "referredFirmId", "referralFee", "referralFeeReceived", "referralFeeVat"
         FROM "PropertyTransaction" WHERE id = ${id}`;
       return rows[0] ?? null;
     }).catch(() => null);
@@ -163,7 +163,18 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
       if ((a.purchaseMethod as string | undefined) && a.purchaseMethod !== sale.purchaseType) changes.push(`purchase method ${sale.purchaseType ?? "unset"} -> ${a.purchaseMethod}`);
       if (a.sharedOwnership !== undefined && a.sharedOwnership !== sale.isSharedOwnership) changes.push(`shared ownership ${sale.isSharedOwnership ? "on" : "off"} -> ${a.sharedOwnership ? "on" : "off"}`);
       if (a.managedDevelopment !== undefined && a.managedDevelopment !== sale.hasManagementPack) changes.push(`managed development ${sale.hasManagementPack ? "on" : "off"} -> ${a.managedDevelopment ? "on" : "off"}`);
-      const consequence = `Changes ${changes.join(", ")}. Progress ${delta.currentPercent}% -> ${delta.projectedPercent}% (${delta.currentRemaining} -> ${delta.projectedRemaining} steps remaining). ${delta.becomingNr.length ? `No longer required: ${label(delta.becomingNr).join("; ")}. ` : ""}${delta.becomingRequired.length ? `Becomes required again: ${label(delta.becomingRequired).join("; ")}. ` : ""}Reminders/chases for newly not-required steps are stood down; the exchange gate re-syncs. This is the canonical recalculation, not an estimate.`;
+      // §2g — DOWNSTREAM dependencies, not just milestone status: each now-not-required step's
+      // active reminder/chase is stood down (and reactivated ones re-materialise), and the
+      // exchange-readiness gate re-checks for every affected side. Named (no raw codes, Law 21).
+      const sideLabel = (s: string) => (s === "vendor" ? "seller" : "buyer");
+      const affectedSides = [...new Set([...delta.becomingNr, ...delta.becomingRequired].map((i) => sideLabel(i.side)))];
+      const downstream = {
+        remindersStoodDown: delta.becomingNr.map((i) => i.name),
+        remindersReactivated: delta.becomingRequired.map((i) => i.name),
+        exchangeGateResyncSides: affectedSides,
+      };
+      const downstreamText = `Downstream: the active reminder/chase on each now-not-required step is stood down${delta.becomingRequired.length ? ", reactivated steps re-materialise their reminders" : ""}, and the exchange-readiness gate re-checks for the ${affectedSides.length ? affectedSides.join(" + ") : "affected"} side${affectedSides.length === 1 ? "" : "s"}.`;
+      const consequence = `Changes ${changes.join(", ")}. Progress ${delta.currentPercent}% -> ${delta.projectedPercent}% (${delta.currentRemaining} -> ${delta.projectedRemaining} steps remaining). ${delta.becomingNr.length ? `No longer required: ${label(delta.becomingNr).join("; ")}. ` : ""}${delta.becomingRequired.length ? `Becomes required again: ${label(delta.becomingRequired).join("; ")}. ` : ""}${downstreamText} This is the canonical recalculation, not an estimate.`;
       const display = {
         kind: "generic" as const,
         heading: "Amend sale details",
@@ -172,6 +183,7 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
           { label: "Progress", value: `${delta.currentPercent}% -> ${delta.projectedPercent}%` },
           ...(delta.becomingNr.length ? [{ label: "No longer required", value: String(delta.becomingNr.length) }] : []),
           ...(delta.becomingRequired.length ? [{ label: "Required again", value: String(delta.becomingRequired.length) }] : []),
+          { label: "Downstream", value: `reminders/chases stood down + exchange gate re-syncs (${affectedSides.join(" + ") || "none"})` },
         ],
         body: consequence,
         bodyLabel: "Consequence",
@@ -181,6 +193,7 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
       return out(`${consequence} ${approvalLinkNote(ref, `Then call amend_sale_details with the same arguments and this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`)}`, {
         approvalRef: ref, approvalUrl: approvalUrl(ref), requiresUserConfirmation: true,
         recalculation: { becomingNotRequired: delta.becomingNr.map((i) => i.name), becomingRequired: delta.becomingRequired.map((i) => i.name), currentPercent: delta.currentPercent, projectedPercent: delta.projectedPercent },
+        downstream,
       });
     },
   );
@@ -275,7 +288,8 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
   };
   async function directorGate(): Promise<string | null> {
     const role = (await mcp.readIdentity(actor.userId))?.role ?? null;
-    return role === "director" || role === "admin" || role === "superadmin" ? null : "Referral fee amendments are director-only. A sales progressor cannot edit commercial fee data.";
+    // Role-NEUTRAL refusal: state the required permission, not the caller's role.
+    return role === "director" || role === "admin" || role === "superadmin" ? null : "Amending commercial fee data requires director (or admin) permission, which this account doesn't have.";
   }
 
   server.registerTool(
@@ -295,8 +309,12 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
       const newReceived = a.received !== undefined ? !!a.received : sale.referralFeeReceived;
       if (newFee === sale.referralFee && newReceived === sale.referralFeeReceived) return out("The referral fee and received flag already match — nothing to change. No approval issued.");
       const name = await firmName(sale.referredFirmId);
-      const consequence = `Updates the referral fee on ${name ?? "the referred firm"} from ${gbp(sale.referralFee)} to ${gbp(newFee)}${newReceived !== sale.referralFeeReceived ? `, and marks it ${newReceived ? "received" : "not received"}` : ""}. Updates the referral ledger. No milestone effect.`;
-      const display = { kind: "generic" as const, heading: "Amend referral fee", rows: [{ label: "Firm", value: name ?? "referred firm" }, { label: "Fee", value: `${gbp(sale.referralFee)} -> ${gbp(newFee)}` }, { label: "Received", value: `${sale.referralFeeReceived ? "yes" : "no"} -> ${newReceived ? "yes" : "no"}` }], body: consequence, bodyLabel: "Consequence" };
+      const vatLabel = sale.referralFeeVat === "inclusive" ? "VAT inclusive" : sale.referralFeeVat === "none" ? "no VAT" : "plus VAT";
+      // §2f — disclose VAT treatment, the exact ledger change, received status, and billing impact.
+      // VAT is NOT changed here (it is snapshotted at firm-attach time); amending the fee/received
+      // re-syncs the solicitor-referral ledger row (agency income, earns on completion — no charge now).
+      const consequence = `Updates the solicitor referral fee on ${name ?? "the referred firm"} from ${gbp(sale.referralFee)} to ${gbp(newFee)} (${vatLabel}, unchanged)${newReceived !== sale.referralFeeReceived ? `, and marks it ${newReceived ? "received" : "not received"}` : `, received status unchanged (${sale.referralFeeReceived ? "received" : "not received"})`}. Ledger: the buyer/seller-solicitor Referral row's fee becomes ${gbp(newFee)} (${vatLabel}); it is agency referral income that EARNS on completion, so nothing is charged now and no invoice is raised by this change. No milestone effect.`;
+      const display = { kind: "generic" as const, heading: "Amend referral fee", rows: [{ label: "Firm", value: name ?? "referred firm" }, { label: "Fee", value: `${gbp(sale.referralFee)} -> ${gbp(newFee)}` }, { label: "VAT", value: `${vatLabel} (unchanged)` }, { label: "Received", value: `${sale.referralFeeReceived ? "yes" : "no"} -> ${newReceived ? "yes" : "no"}` }, { label: "Ledger", value: `Referral row fee -> ${gbp(newFee)} (earns on completion)` }, { label: "Billing", value: "no charge/invoice now" }], body: consequence, bodyLabel: "Consequence" };
       const binding = { action: "amend_referral_fee", agencyId: bindingAgencyId, saleId: sale.id, payloadHash: hashPayload({ newFee, newReceived, firmId: sale.referredFirmId }), stateVersion: `referral:${sale.referredFirmId}:${sale.referralFee ?? "none"}:${sale.referralFeeReceived ? 1 : 0}` };
       const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display, undefined, actor.grantId);
       return out(`${consequence} ${approvalLinkNote(ref, `Then call amend_referral_fee with the same arguments and this approvalRef. The link expires in ${Math.round(expiresInS / 60)} minutes.`)}`, { approvalRef: ref, approvalUrl: approvalUrl(ref), requiresUserConfirmation: true });
@@ -327,6 +345,40 @@ export function registerCanonicalSaleEditTools(server: McpServer, scope: AccessS
       } catch (err) {
         return out(`Not changed: ${(err as Error).message}. If the referral changed since you previewed, preview again.`, { changed: false });
       }
+    },
+  );
+
+  // §1e — director-only solicitor referral READ-BACK: firm, fee, VAT treatment, received status,
+  // and the matching Referral ledger entry. Read-only; Referral is parent-visible to the restricted
+  // role. A non-director is refused with role-neutral wording.
+  server.registerTool(
+    "get_referral",
+    {
+      title: "Read the solicitor referral (director-only)",
+      description: "DIRECTOR-ONLY. Read the solicitor referral recorded on a sale: the referred firm, fee, VAT treatment, received status, and the matching referral-ledger entry (kind, firm snapshot, fee, VAT, status, received). Read-only — amend with preview_amend_referral_fee.",
+      inputSchema: { ...saleRef },
+    },
+    async (a) => {
+      const gate = await directorGate();
+      if (gate) return out(gate);
+      const sale = await loadSale(String(a.saleRef));
+      if (!sale) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
+      if (!sale.referredFirmId) return out("No solicitor referral is recorded on this sale.", { referral: null });
+      const name = await firmName(sale.referredFirmId);
+      const vatLabel = sale.referralFeeVat === "inclusive" ? "VAT inclusive" : sale.referralFeeVat === "none" ? "no VAT" : "plus VAT";
+      const ledgerRows = await mcp.withScope(scope, (tx) => tx.referral.findMany({ where: { transactionId: sale.id, solicitorFirmId: sale.referredFirmId! }, select: { kind: true, firmNameSnapshot: true, feePence: true, vat: true, status: true, receivedAt: true } })).catch(() => [] as Array<{ kind: string; firmNameSnapshot: string; feePence: number | null; vat: string; status: string; receivedAt: Date | null }>);
+      return out(
+        `Solicitor referral on this sale: ${name ?? "the referred firm"} — fee ${gbp(sale.referralFee)} (${vatLabel}), ${sale.referralFeeReceived ? "received" : "not received"}. ${ledgerRows.length ? `${ledgerRows.length} ledger entr${ledgerRows.length === 1 ? "y" : "ies"} recorded.` : "No ledger entry recorded yet."}`,
+        {
+          referral: {
+            firm: name,
+            fee: gbp(sale.referralFee),
+            vat: sale.referralFeeVat,
+            received: sale.referralFeeReceived,
+            ledger: ledgerRows.map((l) => ({ kind: l.kind, firm: l.firmNameSnapshot, fee: gbp(l.feePence), vat: l.vat, status: l.status, received: !!l.receivedAt })),
+          },
+        },
+      );
     },
   );
 }

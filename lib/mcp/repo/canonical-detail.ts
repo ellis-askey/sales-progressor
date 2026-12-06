@@ -635,7 +635,7 @@ export async function canonicalChain(mcp: McpPrisma, scope: AccessScope, ref: st
       FROM mcp_chain_shared s
       WHERE s."chainId" = (SELECT "chainId" FROM mcp_chain_shared WHERE id = ${ref} LIMIT 1)
       ORDER BY s.position ASC`;
-    const connectedPositions = rows.map((r) => ({ position: r.position, address: r.propertyAddress, status: r.status, thisSale: r.id === ref, connected: true }));
+    const connectedPositions = rows.map((r) => ({ position: r.position, positionFromTop: r.position + 1, address: r.propertyAddress, status: r.status, thisSale: r.id === ref, connected: true }));
     // Unclaimed PLACEHOLDER links sit in the SAME chain ladder but have no transaction,
     // so the shared view (joined on transactionId) omits them — the cause of status/
     // workspace reporting a SMALLER chain than the check-ins/assessment reads. A
@@ -650,7 +650,7 @@ export async function canonicalChain(mcp: McpPrisma, scope: AccessScope, ref: st
     const stubs = chainId
       ? await prisma.chainLink.findMany({ where: { chainId, transactionId: null }, select: { position: true, stubPropertyAddress: true } }).catch(() => [])
       : [];
-    const placeholderPositions = stubs.map((s) => ({ position: s.position, address: s.stubPropertyAddress ?? "Unclaimed link (no address yet)", status: "unclaimed", thisSale: false, connected: false }));
+    const placeholderPositions = stubs.map((s) => ({ position: s.position, positionFromTop: s.position + 1, address: s.stubPropertyAddress ?? "Unclaimed link (no address yet)", status: "unclaimed", thisSale: false, connected: false }));
     const positions = [...connectedPositions, ...placeholderPositions].sort((a, b) => a.position - b.position);
 
     // Blockers + holds for THIS (owned) sale only — a counterpart's holds/reasons are
@@ -689,7 +689,7 @@ export async function canonicalChain(mcp: McpPrisma, scope: AccessScope, ref: st
       otherLinkAlerts,
       connectedCount: connectedPositions.length,
       placeholderCount: placeholderPositions.length,
-      blockersNote: "length counts the FULL chain ladder — every link including unclaimed placeholders (connected:false, status:'unclaimed') — so it matches the chain workspace + check-ins. connectedCount/placeholderCount break that down. thisSale.holds + thisSale.exchangeBlockers are for THIS sale (a counterpart's are private); an empty exchangeBlockers list means every exchange-gating milestone on this sale is complete or not required. otherLinkAlerts flags any OTHER connected link whose shared status is withdrawn / fallen-through / on-hold — a chain-level risk (a placeholder is never at-risk).",
+      blockersNote: "positions[].positionFromTop is the STANDARD chain position used across every tool — 1-based from the TOP of the chain (get_chain_workspace.positionFromTop matches it; get_chain_checkins also reports ourPositionFromTop). length counts the FULL chain ladder — every link including unclaimed placeholders (connected:false, status:'unclaimed') — so it matches the chain workspace + check-ins. connectedCount/placeholderCount break that down. thisSale.holds + thisSale.exchangeBlockers are for THIS sale (a counterpart's are private); an empty exchangeBlockers list means every exchange-gating milestone on this sale is complete or not required. otherLinkAlerts flags any OTHER connected link whose shared status is withdrawn / fallen-through / on-hold — a chain-level risk (a placeholder is never at-risk).",
     };
   });
 }
@@ -702,7 +702,7 @@ export async function canonicalChain(mcp: McpPrisma, scope: AccessScope, ref: st
 // is formatted from pence with the shared canonical helper. Everything else is a recorded
 // count. (Round-scoping of relisted files is a known fidelity gap vs the board; noted.)
 export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref: string) {
-  return mcp.withScope(scope, async (tx) => {
+  const core = await mcp.withScope(scope, async (tx) => {
     const t = await readTx(tx, ref);
     if (!t) return null;
     // People + professionals on this in-scope file. Owner/progressor Users are readable
@@ -820,7 +820,21 @@ export async function canonicalOverview(mcp: McpPrisma, scope: AccessScope, ref:
       mostRecentActivity,
       chainLength,
       asOf: t.updatedAt.toISOString(),
-      note: "Canonical overview via the restricted tsp_mcp role. stage + nextAction are DERIVED from the milestone engine (the same resolver as the pipeline board); everything else (price, shareOfFreehold/sharedOwnership/managedDevelopment flags, owner/assignedProgressor, buyer/sellerBroker firm + adviser, milestoneSummary, openTaskCount, mostRecentActivity, chainLength) are recorded facts. chainLength counts the full ladder incl. unclaimed placeholders (matches get_chain_status). Use get_sale_milestones / get_sale_activity / get_sale_tasks / get_chain_status for full detail.",
+      note: "Canonical overview via the restricted tsp_mcp role. stage + nextAction are DERIVED from the milestone engine (the same resolver as the pipeline board); everything else (price + priceHistory, shareOfFreehold/sharedOwnership/managedDevelopment flags, owner/assignedProgressor, buyer/sellerBroker firm + adviser, clientAgency on an outsourced file, milestoneSummary, openTaskCount, mostRecentActivity, chainLength) are recorded facts. priceHistory lists each recorded price change oldest-first; clientAgency is set only on an outsourced (progression-business) file. chainLength counts the full ladder incl. unclaimed placeholders (matches get_chain_status). Use get_sale_milestones / get_sale_activity / get_sale_tasks / get_chain_status for full detail.",
     };
   });
+  if (!core) return null;
+  // §1a price history + §1b client-agency name — read via the privileged bridge OUTSIDE the
+  // restricted interactive transaction (so their latency never counts against its 5s budget), keyed
+  // to this already-in-scope file (readTx proved it is in scope). PriceHistory isn't granted to the
+  // restricted role, and a business-scoped viewer can't read the client Agency row under restricted
+  // RLS — hence the bridge. Fail-soft. clientAgency is set only on an OUTSOURCED file.
+  const { prisma: bridge } = await import("@/lib/prisma");
+  const [phRows, saleMeta] = await Promise.all([
+    bridge.priceHistory.findMany({ where: { transactionId: ref }, select: { oldPrice: true, newPrice: true, createdAt: true }, orderBy: { createdAt: "asc" } }).catch(() => [] as Array<{ oldPrice: number | null; newPrice: number | null; createdAt: Date }>),
+    bridge.propertyTransaction.findUnique({ where: { id: ref }, select: { progressionBusinessId: true, agency: { select: { name: true } } } }).catch(() => null),
+  ]);
+  const priceHistory = phRows.map((p) => ({ from: p.oldPrice != null ? fmtCurrencyPence(p.oldPrice) : "not set", to: p.newPrice != null ? fmtCurrencyPence(p.newPrice) : "not set", at: p.createdAt.toISOString() }));
+  const clientAgency = saleMeta?.progressionBusinessId && saleMeta.agency ? { name: saleMeta.agency.name } : null;
+  return { ...core, priceHistory, clientAgency };
 }

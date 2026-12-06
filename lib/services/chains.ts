@@ -2153,6 +2153,12 @@ export type SelfLinkMergePreview =
       ladder: Array<{ position: number; address: string; claimed: boolean; isOurSale: boolean; incoming: boolean }>;
       mergedFromChainId: string | null;
       intelPreserved: boolean; // our incoming links keep their ids (the merge re-points, never recreates)
+      // §2e — did the result satisfy the requested positioning? For a "between" placement the caller
+      // asked for the sale directly above/below the anchor. A multi-link merge can place the sale a
+      // few rungs from the anchor (its whole chain came with it); placementSatisfied=false flags that.
+      requestedPlacement: "above" | "below" | null;
+      placementSatisfied: boolean;
+      positionsFromAnchor: number | null; // 0 = directly adjacent on the requested side
     };
 
 const SELF_LINK_PREVIEW_ROLLBACK = Symbol("self-link-merge-preview-rollback");
@@ -2184,11 +2190,24 @@ export async function previewSelfLinkMerge(input: SelfLinkInput): Promise<SelfLi
       const incomingIds = new Set(beforeIncoming.map((l) => l.id));
       const beforePosById = new Map(beforeTarget.map((l) => [l.id, l.position]));
       const ourLink = afterAll.find((l) => l.transactionId === input.transactionId);
+      const ourSpineIdx = ourLink ? spine.findIndex((l) => l.id === ourLink.id) : -1;
+      // Requested positioning check (only meaningful for the "between" anchor placement the MCP uses).
+      const reqPlacement = input.context.kind === "between" ? input.context.placement : null;
+      const anchorId = input.context.kind === "between" ? input.context.anchorLinkId : null;
+      const anchorSpineIdx = anchorId ? spine.findIndex((l) => l.id === anchorId) : -1;
+      // Rungs between our sale and the anchor, on the requested side. 0 = directly adjacent as asked.
+      const positionsFromAnchor = reqPlacement && ourSpineIdx >= 0 && anchorSpineIdx >= 0
+        ? (reqPlacement === "above" ? anchorSpineIdx - ourSpineIdx - 1 : ourSpineIdx - anchorSpineIdx - 1)
+        : null;
+      const placementSatisfied = positionsFromAnchor === null ? true : positionsFromAnchor === 0;
       result = {
         ok: true,
         willMerge,
         incomingSpineCount: willMerge ? beforeIncoming.filter((l) => (l.branchKey ?? "") === "").length : 1,
         ourNewPosition: ourLink ? spine.findIndex((l) => l.id === ourLink.id) + 1 || null : null,
+        requestedPlacement: reqPlacement,
+        placementSatisfied,
+        positionsFromAnchor,
         resultingSize: afterAll.length,
         displaced: afterAll
           .filter((l) => beforePosById.has(l.id) && beforePosById.get(l.id) !== l.position)

@@ -143,8 +143,39 @@ export function registerCanonicalSaleTools(server: McpServer, scope: AccessScope
       const payloadHash = payloadHashOf(effAgencyId, normAddress, a as Record<string, unknown>, forceCreate, duplicateId);
       const billing = billingText(mode);
       const serviceLabel = mode === "outsourced" ? "outsourced (your progression business progresses it)" : "self-managed";
-      const consequence = `Creates a new ${serviceLabel} ${a.tenure} / ${a.purchaseType} sale at ${a.propertyAddress}${forceCreate && duplicateId ? " (a deliberate DUPLICATE of an existing file)" : ""}. Seeds the milestone checklist + reminders. ${billing}${haveVendor || havePurchaser ? ` Contacts: ${[haveVendor ? "seller" : null, havePurchaser ? "buyer" : null].filter(Boolean).join(" + ")}.` : " No contacts provided yet."}`;
-      const display = { kind: "generic" as const, heading: `Create a new sale: ${a.propertyAddress}`, rows: [{ label: "Property", value: String(a.propertyAddress) }, { label: "Type", value: `${a.tenure} / ${a.purchaseType}` }, { label: "Service", value: mode === "outsourced" ? "outsourced (progression business)" : "self-managed" }, { label: "At add", value: mode === "outsourced" ? "£5 recorded" : "no charge" }, { label: "At exchange", value: mode === "outsourced" ? "agency progression fee (per service type)" : "any flat per-exchange fee the plan sets" }, ...(forceCreate && duplicateId ? [{ label: "Duplicate", value: "deliberate (confirmed)" }] : [])], body: consequence, bodyLabel: "Consequence" };
+      // §2a — disclose price, the client agency + progression business, and who will own/progress the
+      // file. The price arg is in POUNDS. For an outsourced create the owner is the client agency's
+      // director (the file is owned by the client agency) and the progressor is the business; for a
+      // self-managed create the owner is the creating agent and there is no separate progressor. The
+      // client-agency + business NAMES are read via the privileged bridge (a business-scoped caller
+      // can't read the client Agency row under the restricted role), keyed to the ids we resolved.
+      const priceStr = a.purchasePrice != null ? `£${Number(a.purchasePrice).toLocaleString("en-GB")}` : "not recorded";
+      let agencyName: string | null = null, businessName: string | null = null;
+      if (mode === "outsourced") {
+        const ownBusinessId = scope.kind === "business" ? scope.businessId : "";
+        const { prisma } = await import("@/lib/prisma");
+        const [ag, biz] = await Promise.all([
+          prisma.agency.findUnique({ where: { id: effAgencyId }, select: { name: true } }).catch(() => null),
+          ownBusinessId ? prisma.progressionBusiness.findUnique({ where: { id: ownBusinessId }, select: { name: true } }).catch(() => null) : Promise.resolve(null),
+        ]);
+        agencyName = ag?.name ?? null;
+        businessName = biz?.name ?? null;
+      }
+      const ownerDisc = mode === "outsourced" ? "the client agency's director (file owned by the client agency)" : "you (the creating agent)";
+      const progressorDisc = mode === "outsourced" ? (businessName ?? "your progression business") : "none (self-managed)";
+      const consequence = `Creates a new ${serviceLabel} ${a.tenure} / ${a.purchaseType} sale at ${a.propertyAddress} for ${priceStr}${mode === "outsourced" ? ` on behalf of ${agencyName ?? "your client agency"}` : ""}${forceCreate && duplicateId ? " (a deliberate DUPLICATE of an existing file)" : ""}. File owner: ${ownerDisc}; progressor: ${progressorDisc}. Seeds the milestone checklist + reminders. ${billing}${haveVendor || havePurchaser ? ` Contacts: ${[haveVendor ? "seller" : null, havePurchaser ? "buyer" : null].filter(Boolean).join(" + ")}.` : " No contacts provided yet."}`;
+      const display = { kind: "generic" as const, heading: `Create a new sale: ${a.propertyAddress}`, rows: [
+        { label: "Property", value: String(a.propertyAddress) },
+        { label: "Type", value: `${a.tenure} / ${a.purchaseType}` },
+        { label: "Price", value: priceStr },
+        { label: "Service", value: mode === "outsourced" ? "outsourced (progression business)" : "self-managed" },
+        ...(mode === "outsourced" ? [{ label: "Client agency", value: agencyName ?? "(the client you chose)" }, { label: "Progression business", value: businessName ?? "yours" }] : []),
+        { label: "File owner", value: ownerDisc },
+        { label: "Progressor", value: progressorDisc },
+        { label: "At add", value: mode === "outsourced" ? "£5 recorded" : "no charge" },
+        { label: "At exchange", value: mode === "outsourced" ? "agency progression fee (per service type)" : "any flat per-exchange fee the plan sets" },
+        ...(forceCreate && duplicateId ? [{ label: "Duplicate", value: "deliberate (confirmed)" }] : []),
+      ], body: consequence, bodyLabel: "Consequence" };
       // saleId is a pseudo-key (no sale exists yet); it binds the approval to this effective agency+address.
       const appr = await createPersistentApproval(mcp, actor.userId, { action: "create_sale", agencyId: effAgencyId, saleId: `create:${effAgencyId}:${normAddress}`, payloadHash, stateVersion: `${CREATE_STATE}:${mode}:${duplicateId ?? "none"}` }, display, undefined, actor.grantId);
       const url = approvalUrl(appr.ref);

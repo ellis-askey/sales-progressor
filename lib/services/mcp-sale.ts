@@ -104,6 +104,22 @@ export async function executeCreateSaleWithApproval(params: CreateSaleExecParams
         const { sendOutsourceIntroForTransaction } = await import("@/lib/emails/send-outsource-intro");
         await sendOutsourceIntroForTransaction(id, params.actorUserId).catch(() => {});
         introSent = true;
+      } else if (isOutsourced) {
+        // HELD intro: record a HELD OutboundMessage (status 'queued', no sentAt) so the held intro
+        // shows in get_sale_activity as a held item — accurately represented, NEVER implying delivery
+        // (deliveryOf reads queued+no-sentAt => state "held"). Best-effort; a failure here never
+        // affects the created file. Mirrors recordPortalInviteOutbound's held shape.
+        const names = (params.input.contacts ?? []).map((c) => c.name).filter(Boolean);
+        await prisma.outboundMessage.create({
+          data: {
+            transactionId: id, agencyId: params.agencyId, type: "outbound", channel: "email", method: "email", purpose: "notification",
+            status: "queued", isAutomated: false,
+            subject: "Buyer and seller introduction",
+            content: "White-labelled buyer/seller introduction prepared on outsourced create. HELD on this environment — not sent or delivered.",
+            contactIds: [], recipientName: names.join(" and ") || "buyer and seller",
+            createdById: params.actorUserId, createdByRole: params.identity.role,
+          },
+        }).catch(() => {});
       }
       return { kind: "created", id, setupComplete: true, mosAutoConfirmed: !!(result as { mosAutoConfirmed?: boolean }).mosAutoConfirmed, chainFailed: !!(result as { chainFailed?: boolean }).chainFailed, introHeld: isOutsourced && !introSent, introSent };
     }
