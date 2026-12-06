@@ -7,7 +7,6 @@
 // Everything is scoped under .typelab — production typography is untouched.
 
 import { useMemo, useState, type CSSProperties } from "react";
-import { inter } from "./fonts";
 import { DIRECTIONS, DIR_BY_ID, PRESETS, dirToVars, type Overrides, type ThemeMode } from "./type-directions";
 import { ReferenceCard } from "./ReferenceCard";
 import { Specimen } from "./Specimen";
@@ -63,7 +62,8 @@ export function TypeLab() {
   ] as const, [o, dir]);
 
   return (
-    <section className={inter.variable} style={{ marginTop: 56 }}>
+    {/* --font-inter is provided by the server layout (see app/dev/futureglass/layout.tsx) */}
+    <section style={{ marginTop: 56 }}>
       <div style={{ marginBottom: 14 }}>
         <p className="text-[13px] font-semibold uppercase tracking-[0.14em]" style={{ color: "var(--fg-accent)" }}>Laboratory</p>
         <h2 className="mt-2 text-2xl font-bold tracking-tight" style={{ color: "var(--agent-text-primary)" }}>Typography &amp; visual hierarchy</h2>
