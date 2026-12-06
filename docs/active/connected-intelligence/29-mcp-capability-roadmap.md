@@ -346,6 +346,17 @@ Sale creation + MOS ingestion + initial setup; contact create/edit; solicitor/br
 assignment & delegation; chain structure (create/add/move/stub); chain neighbour + portal invitations (⚙ external);
 document upload + (if the native gap is closed first) share. *(doc 28 WS-D, WS-F)*
 
+> **Functionally accepted and closed 2026-12-06 — see [`48-phase3-closure.md`](48-phase3-closure.md)** (the
+> Phase-3 status-of-record; supersedes `47-phase3-deployment-readiness.md`). Built across Batches 3A–3E +
+> round-1/3 amendment/read additions; deployed to **staging only** (`cc7ad7f7` / `salesprogressor-g0l93czp2`),
+> delivery intercepted, billing dark. **Functional acceptance ≠ production authorisation** and does not waive
+> the open security/privacy/release gates (`SECURITY-FINDINGS.md`). Documented non-blocking limitations carried
+> in doc 48 §3 (portal redaction wording partial; share-link/removal/self-link/share-of-freehold/`get_billing`
+> native re-acceptance outstanding; amend downstream reminder rows not enumerated; browser wizard submission +
+> file-detail todos/activity browser coverage incomplete). **Deferred into Phase 4:** relist execution
+> (preview reports `relistable` only); document upload/share, new firm-directory creation, stored-MOS-PDF +
+> VM2/PM2 auto-confirm remain deferred. MOS is structured-fields-only this phase.
+
 ### Phase 4 — Complex & consequential actions (approval + consequence previews mandatory)
 Milestone reverse/undo/not-required; exchange-reconciliation sweep; booking changes; exchange + completion
 confirmation beyond the plain milestone path; file status / relist / withdraw / resume — each behind a consequence

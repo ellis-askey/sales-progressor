@@ -1,5 +1,11 @@
 # Phase 3 — consolidated native-acceptance plan + deployment-readiness report
 
+> **Superseded 2026-12-06 by [`48-phase3-closure.md`](48-phase3-closure.md)** as the Phase-3
+> status-of-record. Phase 3 is now functionally accepted and closed (deployed to staging only,
+> `cc7ad7f7` / `salesprogressor-g0l93czp2`). This document is preserved as the deployment-readiness /
+> native-acceptance predecessor record; the authoritative final position, limitations register and
+> sign-off live in doc 48.
+
 > Status 2026-12-05. All approved Phase-3 **implementation is complete and locally verified**; the
 > remaining items are **native (connected-app) acceptance** and **one staging deploy**, both of which
 > need separate authorisation (the standing cadence — local implementation + file-scoped commits now;
