@@ -1,0 +1,382 @@
+/* colour.css — Colour, Contrast & Semantic States lab. Scoped under .cxc.
+   Typography and composition are held CONSTANT (the refined Geist E+B foundation,
+   mirrored here) so the ONLY variable across the five directions is COLOUR: how
+   brand, neutrals, text, interactive and semantic roles are chosen and applied.
+
+   Architecture:
+   - A single refined, coordinated VOCABULARY of colour roles (text / surface /
+     interactive / semantic) is defined once per theme.
+   - Each philosophy [data-philo] overrides only the small "application" layer —
+     which roles get the brand colour, how primary actions are drawn, how rich
+     the semantic surfaces are — so the markup is identical and only colour moves.
+   - Four playground multipliers (accent intensity, neutral warmth, secondary-text
+     contrast, semantic intensity) are inline custom properties the orchestrator
+     sets from React state; tokens derive from them with color-mix so the whole
+     lab updates live.
+
+   Production is untouched: nothing here escapes .cxc. */
+
+.cxc {
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-feature-settings: "ss01" 1, "tnum" 1;
+  color: var(--cc-text);
+
+  /* ── refined typography foundation (constant) ───────────────────────────── */
+  --cc-sz-page: 30px;      --cc-w-page: 600;
+  --cc-sz-section: 20px;   --cc-w-section: 550;
+  --cc-sz-card: 16px;      --cc-w-card: 550;
+  --cc-sz-body: 15px;      --cc-w-body: 430;
+  --cc-sz-secondary: 14px; --cc-w-secondary: 400;
+  --cc-sz-meta: 12px;      --cc-w-meta: 400;
+  --cc-sz-num: 30px;       --cc-w-num: 520;
+  --cc-sz-num-sm: 17px;    --cc-w-num-sm: 500;
+  --cc-track-title: -0.012em;
+  --cc-track-body: -0.004em;
+  --cc-lh-tight: 1.1; --cc-lh-title: 1.2; --cc-lh-body: 1.5;
+
+  /* ── composition spacing (constant, mirrors the composition lab) ─────────── */
+  --sp: 1;
+  --sp-text: calc(3px * var(--sp));
+  --sp-tight: calc(6px * var(--sp));
+  --sp-related: calc(11px * var(--sp));
+  --sp-group: calc(22px * var(--sp));
+  --sp-section: calc(36px * var(--sp));
+  --sp-card: calc(22px * var(--sp));
+  --sp-row: calc(13px * var(--sp));
+  --sp-gutter: calc(28px * var(--sp));
+
+  /* ── playground multipliers (overridden inline from React state) ─────────── */
+  --accent-i: 1;      /* brand coral vividness    0.6 muted … 1.4 vivid */
+  --neutral-warm: 0.5;/* neutral warmth           0 cool … 1 warm       */
+  --text2-contrast: 0.5;/* secondary-text contrast  0 soft … 1 firm      */
+  --sem-i: 1;         /* semantic saturation      0.7 calm … 1.3 strong */
+
+  /* ═══════════════ LIGHT — the refined coordinated vocabulary ═════════════ */
+
+  /* brand anchors (coral); vividness via --accent-i between muted↔vivid */
+  --coral-vivid: #ff6b4a;
+  --coral-muted: #e98368;
+  --coral-ink:   #c0371b;   /* coral DARKENED to clear AA 4.5 as text on light */
+  --cc-brand: color-mix(in srgb, var(--coral-vivid) calc(var(--accent-i) * 72%), var(--coral-muted));
+
+  /* warm tint used to warm the neutral ramp by --neutral-warm */
+  --warm-tint: #7a4a2a;
+
+  /* neutral surfaces (warm-neutral — character + warmth, never flat grey) */
+  --n-canvas:  #eeedea;
+  --n-bg:      #f5f4f1;
+  --n-surface: #ffffff;
+  --n-surface2:#f7f6f3;
+  --n-raised:  #ffffff;
+  --cc-canvas:  color-mix(in srgb, var(--n-canvas)  calc(100% - var(--neutral-warm) * 5%), var(--warm-tint));
+  --cc-bg:      color-mix(in srgb, var(--n-bg)      calc(100% - var(--neutral-warm) * 5%), var(--warm-tint));
+  --cc-surface: color-mix(in srgb, var(--n-surface) calc(100% - var(--neutral-warm) * 3%), var(--warm-tint));
+  --cc-surface2:color-mix(in srgb, var(--n-surface2)calc(100% - var(--neutral-warm) * 5%), var(--warm-tint));
+  --cc-raised:  var(--cc-surface);
+  --cc-sunken:  rgba(30,27,24,0.035);
+  --cc-hover:   rgba(30,27,24,0.045);
+  --cc-selected:color-mix(in srgb, var(--cc-brand) 10%, transparent);
+  --cc-float:   #ffffff;
+  --cc-scrim:   rgba(24,20,16,0.42);
+
+  /* glass surface (light) + legibility scrim */
+  --cc-glass-fill: linear-gradient(180deg, rgb(255 255 255 / 0.58) 0%, rgb(255 255 255 / 0.46) 100%);
+  --cc-glass-border: rgb(255 255 255 / 0.5);
+  --cc-glass-scrim: rgba(255,255,255,0.0);
+
+  /* borders / hairlines / focus */
+  --cc-border: rgba(30,27,24,0.10);
+  --cc-hair:   rgba(30,27,24,0.065);
+  --cc-ring:   color-mix(in srgb, var(--cc-brand) 68%, var(--cc-text));
+
+  /* text hierarchy (warm near-black → warm greys).
+     Secondary text rides a firm↔soft axis driven by --text2-contrast (0 soft …
+     1 firm, default 0.5); tertiary + meta derive from it so the whole ladder
+     keeps its proportions as the control moves. */
+  --t2-firm: #413d38;
+  --t2-soft: #6c665f;
+  --cc-text:        #1b1a18;
+  --cc-text-2:      color-mix(in srgb, var(--t2-firm) calc(var(--text2-contrast) * 100%), var(--t2-soft));
+  --cc-text-3:      color-mix(in srgb, var(--cc-text-2) 90%, var(--cc-bg));
+  --cc-meta:        color-mix(in srgb, var(--cc-text-2) 84%, var(--cc-bg));
+  --cc-disabled:    rgba(27,26,24,0.34);
+  --cc-placeholder: #a8a39a;
+  --cc-inverse:     #ffffff;
+  --cc-link:        var(--cc-brand);        /* philosophy may neutralise */
+  --cc-interactive: var(--cc-brand);
+
+  /* interactive application layer (PHILOSOPHY MOVES THESE) */
+  --cc-primary-bg: var(--cc-brand);
+  --cc-primary-fg: #ffffff;
+  --cc-primary-bd: transparent;
+  --cc-sec-fg:     var(--cc-text);
+  --cc-sec-bd:     var(--cc-border);
+  --cc-nav-fg:     var(--cc-brand);         /* active nav text/icon */
+  --cc-nav-ind:    var(--cc-brand);         /* active nav indicator */
+  --cc-icon:       var(--cc-text-3);        /* default icon tone */
+  --cc-icon-strong:var(--cc-brand);         /* "accent" icons */
+  --cc-heading:    var(--cc-text);          /* headings (coral only in A) */
+  --cc-focus:      var(--cc-ring);
+  --cc-pressed:    color-mix(in srgb, var(--cc-brand) 86%, black);
+  --cc-destructive:#c0392f;
+
+  /* ── semantic set (coordinated fg / bg / border); saturation via --sem-i ── */
+  --sem-a: calc(var(--sem-i) * 82%);                /* fg saturation (grounded for legibility; pure by ~1.22) */
+  --sem-bg: calc(9% * var(--sem-i));                /* tinted-surface alpha  */
+  --sem-bd: calc(22% * var(--sem-i));
+
+  --ok:    #0f7a4f; --cc-ok:    color-mix(in srgb, var(--ok) var(--sem-a), var(--cc-text-2));
+  --cc-ok-bg:   color-mix(in srgb, var(--ok) var(--sem-bg), transparent);
+  --cc-ok-bd:   color-mix(in srgb, var(--ok) var(--sem-bd), transparent);
+  --warn:  #9a6414; --cc-warn:  color-mix(in srgb, var(--warn) var(--sem-a), var(--cc-text-2));
+  --cc-warn-bg: color-mix(in srgb, var(--warn) var(--sem-bg), transparent);
+  --cc-warn-bd: color-mix(in srgb, var(--warn) var(--sem-bd), transparent);
+  --err:   #c0392f; --cc-err:   color-mix(in srgb, var(--err) var(--sem-a), var(--cc-text-2));
+  --cc-err-bg:  color-mix(in srgb, var(--err) var(--sem-bg), transparent);
+  --cc-err-bd:  color-mix(in srgb, var(--err) var(--sem-bd), transparent);
+  --info:  #2f6cae; --cc-info:  color-mix(in srgb, var(--info) var(--sem-a), var(--cc-text-2));
+  --cc-info-bg: color-mix(in srgb, var(--info) var(--sem-bg), transparent);
+  --cc-info-bd: color-mix(in srgb, var(--info) var(--sem-bd), transparent);
+  --prog:  #0e8a8a; --cc-prog:  color-mix(in srgb, var(--prog) var(--sem-a), var(--cc-text-2));
+  --cc-prog-bg: color-mix(in srgb, var(--prog) var(--sem-bg), transparent);
+  --hold:  #8a6d3b; --cc-hold:  color-mix(in srgb, var(--hold) var(--sem-a), var(--cc-text-2));
+  --cc-hold-bg: color-mix(in srgb, var(--hold) var(--sem-bg), transparent);
+  --pend:  #6b7280; --cc-pend:  color-mix(in srgb, var(--pend) var(--sem-a), var(--cc-text-2));
+  --cc-pend-bg: color-mix(in srgb, var(--pend) var(--sem-bg), transparent);
+  /* attention = brand's "needs you", deliberately distinct from amber warning */
+  --cc-attn:    var(--coral-ink);
+  --cc-attn-bg: color-mix(in srgb, var(--coral-ink) var(--sem-bg), transparent);
+  --cc-attn-bd: color-mix(in srgb, var(--coral-ink) var(--sem-bd), transparent);
+  --cc-neutral: var(--cc-text-3);
+  --cc-neutral-bg: var(--cc-sunken);
+}
+
+/* ═══════════════════════════ DARK vocabulary ════════════════════════════ */
+.cxc[data-theme="dark"] {
+  --coral-vivid: #ff7a5c;
+  --coral-muted: #e07d64;
+  --coral-ink:   #ff9276;   /* coral readable as text on dark */
+  --warm-tint:   #d8a784;
+
+  --n-canvas:  #0c0c0e;
+  --n-bg:      #121214;
+  --n-surface: #1c1c1f;
+  --n-surface2:#161618;
+  --n-raised:  #232327;
+  --cc-canvas:  color-mix(in srgb, var(--n-canvas)  calc(100% - var(--neutral-warm) * 4%), var(--warm-tint));
+  --cc-bg:      color-mix(in srgb, var(--n-bg)      calc(100% - var(--neutral-warm) * 4%), var(--warm-tint));
+  --cc-surface: color-mix(in srgb, var(--n-surface) calc(100% - var(--neutral-warm) * 4%), var(--warm-tint));
+  --cc-surface2:color-mix(in srgb, var(--n-surface2)calc(100% - var(--neutral-warm) * 4%), var(--warm-tint));
+  --cc-raised:  color-mix(in srgb, var(--n-raised)  calc(100% - var(--neutral-warm) * 4%), var(--warm-tint));
+  --cc-sunken:  rgba(255,255,255,0.045);
+  --cc-hover:   rgba(255,255,255,0.055);
+  --cc-float:   #232327;
+  --cc-scrim:   rgba(0,0,0,0.58);
+
+  --cc-glass-fill: linear-gradient(180deg, rgb(32 32 36 / 0.62) 0%, rgb(24 24 28 / 0.52) 100%);
+  --cc-glass-border: rgb(255 255 255 / 0.12);
+
+  --cc-border: rgba(255,255,255,0.11);
+  --cc-hair:   rgba(255,255,255,0.07);
+
+  --cc-text:        #f2f1ef;
+  --cc-text-2:      color-mix(in srgb, #b4b0aa calc(var(--text2-contrast) * 100%), #f2f1ef);
+  --cc-text-3:      color-mix(in srgb, #9a958c calc(var(--text2-contrast) * 100%), #c4c0b8);
+  --cc-meta:        #938e86;   /* lifted from #726d66 so metadata clears AA on dark surfaces */
+  --cc-disabled:    rgba(242,241,239,0.30);
+  --cc-placeholder: #6f6a63;
+  --cc-inverse:     #15140f;
+
+  /* semantic (lifted + gently desaturated for dark comfort) */
+  --ok:   #39cf8e; --warn: #e0a85a; --err: #f0776b; --info: #6aa9e8;
+  --prog: #35c9c9; --hold: #c9a978; --pend: #9aa0a8;
+  --cc-attn: var(--coral-ink);
+  --cc-destructive: #f0776b;
+}
+
+/* ═══════════════ PHILOSOPHY application-layer overrides ══════════════════ */
+/* Only the small set of "where does colour go" tokens move. The vocabulary and
+   all markup stay identical, so every difference you see is colour strategy. */
+
+/* A — Current TSP: coral does everything (primary, secondary outline, links,
+   nav, accent icons, some headings). The honest baseline, not exaggerated. */
+.cxc[data-philo="a"] {
+  --cc-link: var(--cc-brand);
+  --cc-sec-fg: var(--cc-brand);
+  --cc-sec-bd: color-mix(in srgb, var(--cc-brand) 45%, transparent);
+  --cc-icon: color-mix(in srgb, var(--cc-brand) 80%, var(--cc-text-3));
+  --cc-icon-strong: var(--cc-brand);
+  --cc-heading: var(--cc-text);
+  --cc-nav-fg: var(--cc-brand);
+  --cc-nav-ind: var(--cc-brand);
+  --sem-bg: calc(12% * var(--sem-i));   /* the app leans on tinted pills */
+}
+
+/* B — Restrained brand: coral ONLY for the single primary action, brand mark
+   and focus. Everything else is neutral and lets typography lead. */
+.cxc[data-philo="b"] {
+  --cc-link: var(--cc-text);
+  --cc-interactive: var(--cc-text);
+  --cc-sec-fg: var(--cc-text);
+  --cc-sec-bd: var(--cc-border);
+  --cc-icon: var(--cc-text-3);
+  --cc-icon-strong: var(--cc-text-2);
+  --cc-heading: var(--cc-text);
+  --cc-nav-fg: var(--cc-text);
+  --cc-nav-ind: var(--cc-text);
+}
+
+/* C — Apple-inspired neutrality: primary action is neutral-dark (ink); coral is
+   a thin thread (brand mark + focus only). Hierarchy from tone + elevation. */
+.cxc[data-philo="c"] {
+  --cc-primary-bg: var(--cc-text);
+  --cc-primary-fg: var(--cc-inverse);
+  --cc-link: var(--cc-text);
+  --cc-interactive: var(--cc-text);
+  --cc-sec-fg: var(--cc-text-2);
+  --cc-sec-bd: var(--cc-border);
+  --cc-icon: var(--cc-text-3);
+  --cc-icon-strong: var(--cc-text-2);
+  --cc-heading: var(--cc-text);
+  --cc-nav-fg: var(--cc-text);
+  --cc-nav-ind: var(--cc-text);
+  --sem-i: 0.85;   /* colour only when functional, a touch calmer */
+}
+
+/* D — Professional semantic clarity: neutral chrome, coral reserved to primary,
+   but the coordinated semantic set is richer and more immediately legible. */
+.cxc[data-philo="d"] {
+  --cc-link: var(--cc-info);
+  --cc-interactive: var(--cc-info);
+  --cc-sec-fg: var(--cc-text);
+  --cc-sec-bd: var(--cc-border);
+  --cc-icon: var(--cc-text-3);
+  --cc-icon-strong: var(--cc-text-2);
+  --cc-heading: var(--cc-text);
+  --cc-nav-fg: var(--cc-text);
+  --cc-nav-ind: var(--cc-info);
+  --sem-i: 1.18;
+  --sem-bg: calc(12% * var(--sem-i));
+}
+
+/* E — Signature TSP: the synthesis. The primary action is neutral-dark (ink) so
+   its label clears AA — the contrast report shows white-on-coral does not — while
+   coral stays the signature on a disciplined short list: the active-nav indicator,
+   the focus ring, and links (as the darkened coral-ink that passes as text).
+   Headings and most icons neutral; a calm coordinated semantic set, tint + icon +
+   text, never a wall of pills. Distinctly TSP, and accessible. */
+.cxc[data-philo="e"] {
+  --cc-primary-bg: var(--cc-text);
+  --cc-primary-fg: var(--cc-inverse);
+  --cc-link: var(--coral-ink);
+  --cc-interactive: var(--coral-ink);
+  --cc-sec-fg: var(--cc-text);
+  --cc-sec-bd: var(--cc-border);
+  --cc-icon: var(--cc-text-3);
+  --cc-icon-strong: var(--cc-text-2);
+  --cc-heading: var(--cc-text);
+  --cc-nav-fg: var(--cc-text);
+  --cc-nav-ind: var(--cc-brand);
+  --sem-i: 1;
+}
+
+/* ── mobile narrows the lab canvases ──────────────────────────────────────── */
+.cxc[data-view="mobile"] .cc-page-canvas { max-width: 420px; }
+
+/* ════════════════════════════ type roles ════════════════════════════════ */
+.cc-page    { font-size: var(--cc-sz-page); font-weight: var(--cc-w-page); line-height: var(--cc-lh-tight); letter-spacing: var(--cc-track-title); color: var(--cc-heading); }
+.cc-section { font-size: var(--cc-sz-section); font-weight: var(--cc-w-section); line-height: var(--cc-lh-title); letter-spacing: var(--cc-track-title); color: var(--cc-heading); }
+.cc-card    { font-size: var(--cc-sz-card); font-weight: var(--cc-w-card); line-height: var(--cc-lh-title); letter-spacing: var(--cc-track-title); color: var(--cc-text); }
+.cc-body    { font-size: var(--cc-sz-body); font-weight: var(--cc-w-body); line-height: var(--cc-lh-body); letter-spacing: var(--cc-track-body); color: var(--cc-text); }
+.cc-secondary { font-size: var(--cc-sz-secondary); font-weight: var(--cc-w-secondary); line-height: var(--cc-lh-body); letter-spacing: var(--cc-track-body); color: var(--cc-text-2); }
+.cc-meta    { font-size: var(--cc-sz-meta); font-weight: var(--cc-w-meta); line-height: 1.4; color: var(--cc-meta); }
+.cc-num     { font-size: var(--cc-sz-num); font-weight: var(--cc-w-num); line-height: 1; letter-spacing: var(--cc-track-title); font-variant-numeric: tabular-nums; color: var(--cc-text); }
+.cc-num-sm  { font-size: var(--cc-sz-num-sm); font-weight: var(--cc-w-num-sm); line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--cc-text); }
+.cc-tnum    { font-variant-numeric: tabular-nums; }
+.cc-strong  { font-weight: 550; color: var(--cc-text); }
+.cc-link    { color: var(--cc-link); font-weight: 500; text-decoration: none; cursor: pointer; }
+.cc-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* ════════════════════════════ surfaces ══════════════════════════════════ */
+.cc-canvas  { background: var(--cc-canvas); border-radius: 18px; }
+.cc-surface { background: var(--cc-surface); border: 1px solid var(--cc-border); border-radius: 16px; }
+.cc-soft    { background: var(--cc-surface); border: 1px solid var(--cc-hair); border-radius: 16px; box-shadow: 0 1px 2px rgba(0,0,0,0.04), 0 10px 26px rgba(17,20,24,0.05); }
+.cxc[data-theme="dark"] .cc-soft { box-shadow: 0 1px 2px rgba(0,0,0,0.5), 0 14px 32px rgba(0,0,0,0.42); }
+.cc-sunken  { background: var(--cc-sunken); border-radius: 10px; }
+.cc-hair    { border-top: 1px solid var(--cc-hair); }
+
+/* glass surface (uses the lab's own fallback material; full WebGL glass is shown
+   via the real Future Glass components elsewhere on the page) */
+.cc-glass {
+  background: var(--cc-glass-fill);
+  border: 1px solid var(--cc-glass-border);
+  border-radius: 18px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.05), 0 12px 34px rgba(17,20,24,0.10);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+.cxc[data-glass="reduced"] .cc-glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--cc-surface); }
+.cxc[data-theme="dark"] .cc-glass { box-shadow: 0 1px 2px rgba(0,0,0,0.5), 0 16px 40px rgba(0,0,0,0.5); }
+/* adaptive foreground: a faint same-direction halo so text clears a busy or
+   photographic backdrop bleeding through the translucent fill */
+.cc-glass-oncontent { text-shadow: 0 1px 2px rgba(255,255,255,0.5); }
+.cxc[data-theme="dark"] .cc-glass-oncontent { text-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+
+/* ════════════════════════════ buttons ═══════════════════════════════════ */
+.cc-btn { height: 34px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--cc-primary-bd); cursor: pointer; font-size: 13px; font-weight: 550; letter-spacing: -0.003em; background: var(--cc-primary-bg); color: var(--cc-primary-fg); transition: filter 130ms ease, transform 110ms ease, background-color 130ms ease; }
+.cc-btn:hover  { filter: brightness(1.06); }
+.cc-btn:active { transform: scale(0.97); }
+.cc-btn-sec { height: 34px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--cc-sec-bd); background: transparent; color: var(--cc-sec-fg); font-size: 13px; font-weight: 500; cursor: pointer; transition: background-color 130ms ease, transform 110ms ease; }
+.cc-btn-sec:hover { background: var(--cc-sunken); }
+.cc-btn-sec:active { transform: scale(0.97); }
+.cc-btn-quiet { height: 34px; padding: 0 12px; border-radius: 10px; border: 0; background: transparent; color: var(--cc-text-2); font-size: 13px; font-weight: 500; cursor: pointer; transition: color 130ms ease, background-color 130ms ease, transform 110ms ease; }
+.cc-btn-quiet:hover { color: var(--cc-text); background: var(--cc-sunken); }
+.cc-btn-quiet:active { transform: scale(0.97); }
+.cc-btn-danger { background: color-mix(in srgb, var(--cc-destructive) 12%, transparent); color: var(--cc-destructive); border: 1px solid color-mix(in srgb, var(--cc-destructive) 30%, transparent); }
+.cc-btn-danger:hover { background: color-mix(in srgb, var(--cc-destructive) 18%, transparent); filter: none; }
+.cc-btn[disabled], .cc-btn-sec[disabled] { background: var(--cc-sunken); color: var(--cc-disabled); border-color: transparent; cursor: not-allowed; filter: none; transform: none; }
+
+/* primary-action treatment variants (for the action study) */
+.cc-t-fill    { background: var(--cc-brand); color: #fff; border-color: transparent; }
+.cc-t-ink     { background: var(--cc-text); color: var(--cc-inverse); border-color: transparent; }
+.cc-t-raised  { background: var(--cc-surface); color: var(--cc-text); border-color: var(--cc-border); box-shadow: 0 1px 2px rgba(0,0,0,0.06), 0 4px 12px rgba(17,20,24,0.08); }
+.cc-t-glass   { background: var(--cc-glass-fill); color: var(--cc-text); border-color: var(--cc-glass-border); backdrop-filter: blur(16px) saturate(170%); -webkit-backdrop-filter: blur(16px) saturate(170%); }
+.cc-t-text    { background: transparent; color: var(--coral-ink); border-color: transparent; padding: 0 4px; }
+.cc-t-outline { background: transparent; color: var(--cc-text); border-color: var(--cc-border); }
+
+.cxc button:focus-visible, .cxc a:focus-visible, .cc-focusable:focus-visible {
+  outline: 2px solid var(--cc-focus); outline-offset: 2px; border-radius: 8px;
+}
+
+/* ════════════════════════════ status / semantic chrome ══════════════════ */
+.cc-dot { width: 7px; height: 7px; border-radius: 999px; flex: none; display: inline-block; }
+.cc-status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--cc-sz-meta); font-weight: 500; }
+.cc-chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 7px; font-size: 11.5px; font-weight: 550; }
+.cc-edge { border-left: 2.5px solid var(--cc-neutral); }
+
+/* ════════════════════════════ lab chrome ════════════════════════════════ */
+.cc-rolelabel { font-family: var(--font-geist-mono), monospace; font-size: 10.5px; color: var(--cc-brand); letter-spacing: 0.02em; }
+.cc-controls { display: flex; flex-direction: column; gap: 10px; }
+.cc-ctl-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cc-cap { font-family: var(--font-geist-mono), monospace; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--agent-text-muted, #999); margin-right: 4px; }
+.cc-ctl { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--agent-border-default, rgba(0,0,0,0.12)); background: var(--agent-surface-elevated, #fff); color: var(--agent-text-secondary, #555); font-size: 12px; font-weight: 600; cursor: pointer; }
+.cc-ctl:hover { color: var(--agent-text-primary, #111); border-color: var(--fg-accent); }
+.cc-seg { height: 28px; padding: 0 11px; border-radius: 999px; border: 0; background: transparent; color: var(--agent-text-secondary, #555); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.cc-seg.on { background: var(--agent-surface-elevated, #fff); color: var(--agent-text-primary, #111); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+.cc-group { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--agent-surface-subtle, rgba(0,0,0,0.05)); flex-wrap: wrap; }
+.cc-slider { display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; color: var(--agent-text-secondary, #555); }
+.cc-slider input { accent-color: var(--fg-accent); }
+
+/* swatch grid chrome */
+.cc-swatch { height: 46px; border-radius: 10px; border: 1px solid var(--cc-hair); }
+.cc-swatch-row { display: flex; flex-direction: column; gap: 5px; }
+.cc-tok { font-family: var(--font-geist-mono), monospace; font-size: 10.5px; color: var(--cc-text-2); }
+.cc-tok-use { font-size: 11.5px; color: var(--cc-text-3); line-height: 1.4; }
+
+/* contrast report */
+.cc-ratio-pass { color: var(--cc-ok); font-weight: 600; }
+.cc-ratio-aa   { color: var(--cc-warn); font-weight: 600; }
+.cc-ratio-fail { color: var(--cc-err); font-weight: 600; }
+
+/* fullscreen */
+.cc-fs { position: fixed; inset: 0; z-index: 200; overflow: auto; background: var(--cc-canvas); }
