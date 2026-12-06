@@ -9,6 +9,11 @@ import { SYSTEM_REDIRECTS } from "./lib/system-redirects";
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["@prisma/client", "prisma"],
+  // Isolated e2e harness only: when E2E_DIST_DIR is set, build/start write to that dir instead of
+  // .next, so an isolated `next build`/`next start` never clobbers a running `next dev` (.next).
+  // Unset everywhere else (dev / Vercel), so default behaviour is byte-identical. See
+  // scripts/e2e-isolated.mjs + playwright.isolated.config.ts.
+  ...(process.env.E2E_DIST_DIR ? { distDir: process.env.E2E_DIST_DIR } : {}),
   // Phase 3 perceived-performance (2026-09-18, PERF-05): router-cache reuse
   // for just-visited pages is deliberately NOT set globally here. A global
   // experimental.staleTimes.dynamic would also let buyer/seller PORTAL

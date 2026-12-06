@@ -86,3 +86,7 @@ scripts/backups/
 # Pricing migration verification screenshots (local only)
 pricing-migration-screens/
 pricing-shoot.mjs
+
+# Isolated e2e harness (scripts/e2e-isolated.mjs) artifacts
+.next-e2e/
+e2e/.isolated-results.json

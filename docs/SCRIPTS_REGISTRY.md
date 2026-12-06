@@ -578,3 +578,11 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
 - **Author:** Claude (MCP Phase 3), 2026-12-05
 - **Deletion criteria:** delete when the Phase-3 acceptance programme retires.
 - **Justification:** reproducible, idempotent acceptance fixtures (the Phase-2 lesson: purpose-built, not random historical sales) built via the canonical create paths so every fixture is a legitimate application state; STAGING-ONLY with a hard production refusal; no external communication or payment can occur (self-managed creates fire no intro email, chains carry no auto-invite, the £5 path is not triggered). Keyed/idempotent by address (never renames a PK). Run against the staging session pooler with an explicit higher `connection_limit` for the parallel milestone seed.
+
+### scripts/e2e-isolated.mjs (`npm run test:e2e-isolated`)
+
+- **Purpose:** the REUSABLE isolated ordinary-app browser-regression harness (Phases 2/3 and future phases). Stands up a FULLY isolated app — disposable embedded-postgres on a DYNAMIC free port, schema pushed + seeded from the canonical fixtures (`prisma/seed.ts` + `scripts/seed-playwright-director.ts`), built to a SEPARATE output dir (`.next-e2e`, via the `E2E_DIST_DIR` next.config hook, so it never clobbers a running `next dev`'s `.next`) and started on a SEPARATE port (3100) — then runs the Phase 2/3 Playwright specs (`playwright.isolated.config.ts`) and tears everything down.
+- **Lifetime:** `ongoing` (reusable regression capability; not one-shot)
+- **Author:** Claude (MCP Phase 3), 2026-12-06
+- **Deletion criteria:** delete when a shared CI e2e harness supersedes it.
+- **Justification:** reusable dev/regression tooling (not a product feature or admin action); reuses the existing embedded-postgres + canonical seeds + Playwright (no new infra/subscriptions). COMPLETE isolation from staging/production/the dev server: loopback-only disposable DB, separate port + build dir, and every external-service credential (SendGrid/Stripe/Supabase/Anthropic/staging+prod DB) is BLANKED in the running app's env. Coexists with a running `next dev` (separate `.next-e2e` + port). Local only.

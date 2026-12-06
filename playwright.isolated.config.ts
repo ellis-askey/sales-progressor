@@ -1,0 +1,38 @@
+import { defineConfig, devices } from "@playwright/test";
+
+// Isolated ordinary-app browser regression (Phases 2 + 3). The APP + its disposable embedded
+// Postgres are stood up by scripts/e2e-isolated.mjs (separate port 3100, separate build output
+// .next-e2e, seeded disposable DB) BEFORE this config runs — so there is NO webServer/globalSetup
+// here; Playwright just drives the already-running isolated app. Fully isolated from staging,
+// production and the dev server (different DB, port, build dir; external keys blanked at runtime).
+//
+// Run via:  npm run test:e2e-isolated   (which runs the orchestrator, which runs this config)
+const PORT = process.env.E2E_APP_PORT ?? "3100";
+
+export default defineConfig({
+  testDir: "./e2e",
+  // The Phase 2/3 ordinary-app BEHAVIOURAL regression: per-surface happy-paths + smoke. Excludes
+  // the gallery-*.spec.ts VISUAL specs (toHaveScreenshot — they need committed baseline snapshots
+  // that match this exact render; run those separately with `--update-snapshots` when intended, not
+  // in a behavioural pass). Also excludes MCP/OAuth, perf, portal-token and proposal specs (covered
+  // elsewhere), keeping this the ordinary-app agent/admin behavioural regression.
+  testMatch: [
+    "surface-*.spec.ts",
+    "smoke-agent.spec.ts",
+    "smoke-admin.spec.ts",
+    "chain-tab.spec.ts",
+    "baseline-file-detail.spec.ts",
+    "new-v2-cutover.spec.ts",
+    "polish-*.spec.ts",
+  ],
+  fullyParallel: false,
+  retries: 0,
+  workers: 1,
+  reporter: [["list"], ["json", { outputFile: "e2e/.isolated-results.json" }]],
+  use: {
+    baseURL: `http://localhost:${PORT}`,
+    screenshot: "only-on-failure",
+    trace: "retain-on-failure",
+  },
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+});

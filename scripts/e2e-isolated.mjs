@@ -1,0 +1,126 @@
+// Isolated ordinary-app browser regression harness (REUSABLE for future phases).
+//
+// Stands up a FULLY isolated app — disposable embedded Postgres (reused from the acceptance
+// harnesses), schema pushed + seeded from the canonical fixtures (prisma/seed.ts + the playwright
+// director seed), built to a SEPARATE output dir (.next-e2e, so it never touches a running
+// `next dev`'s .next), and started on a SEPARATE port (3100) — then runs the Phase 2/3 Playwright
+// specs against it and tears everything down. Physically cannot reach staging / production / the
+// dev server: loopback-only embedded DB, and every external-service credential is BLANKED for the
+// running app (no SendGrid / Stripe / Supabase / Anthropic / staging DB reachable).
+//
+//   npm run test:e2e-isolated            (all configured specs)
+//   npm run test:e2e-isolated -- smoke-agent.spec.ts   (a subset, passed through to playwright)
+//
+// SCRIPTS_REGISTRY: reusable e2e harness; lifetime: ongoing (the isolated browser-regression capability).
+import EmbeddedPostgres from "embedded-postgres";
+import { spawn, execSync } from "node:child_process";
+import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "node:net";
+import { config as loadEnv } from "dotenv";
+
+const APP_PORT = 3100; // distinct from dev (3000/3001); static so the Playwright baseURL is stable
+const DB = "sp_e2e";
+const DIST = ".next-e2e";
+// A FREE, DYNAMIC port for the disposable PG each run — so a leftover instance from an earlier
+// (failed) run can never block a re-run (the previous fixed-port 5457 collision). Only the
+// orchestrator + its children use the DB URL; Playwright never needs the PG port.
+let PG_PORT, DB_URL;
+function freePort() {
+  return new Promise((res, rej) => {
+    const s = createServer();
+    s.on("error", rej);
+    s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
+  });
+}
+
+// External-service credentials the RUNNING app must NOT have (isolation guarantee). Blanked in the
+// start env so the isolated app cannot reach any external service or the staging/prod DB.
+const BLANK_KEYS = [
+  "SENDGRID_API_KEY", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PUBLISHABLE_KEY",
+  "NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ACCESS_TOKEN",
+  "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "REPLICATE_API_TOKEN", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN",
+  "PROD_DATABASE_URL", "MCP_DATABASE_URL", "LAND_REGISTRY_API_KEY", "EPC_API_KEY", "NEXT_PUBLIC_POSTHOG_KEY",
+];
+
+const passthru = process.argv.slice(2); // optional spec filter passed to playwright
+let pg, dataDir, appProc, exitCode = 1;
+
+function baseEnv() {
+  // Load .env then .env.test.local (for TEST_PASSWORD + test account emails), into a fresh copy.
+  const env = { ...process.env };
+  for (const f of [".env", ".env.test.local"]) if (existsSync(f)) loadEnv({ path: f, processEnv: env, override: true });
+  return env;
+}
+
+async function main() {
+  PG_PORT = await freePort();
+  DB_URL = `postgresql://e2e:e2e@127.0.0.1:${PG_PORT}/${DB}?schema=public`;
+  console.log(`[e2e] starting disposable Postgres on 127.0.0.1:${PG_PORT} ...`);
+  dataDir = mkdtempSync(join(tmpdir(), "sp-e2e-pg-"));
+  pg = new EmbeddedPostgres({ databaseDir: dataDir, user: "e2e", password: "e2e", port: PG_PORT, persistent: false });
+  await pg.initialise();
+  await pg.start();
+  await pg.createDatabase(DB);
+
+  const dbEnv = { ...baseEnv(), DATABASE_URL: DB_URL, DIRECT_URL: DB_URL };
+  console.log("[e2e] pushing schema + seeding canonical fixtures ...");
+  execSync("npx prisma db push --skip-generate --accept-data-loss", { env: dbEnv, stdio: "inherit" });
+  execSync("npx prisma db seed", { env: dbEnv, stdio: "inherit" });
+  try { execSync("npx tsx scripts/seed-playwright-director.ts", { env: dbEnv, stdio: "inherit" }); } catch (e) { console.warn("[e2e] playwright-director seed skipped:", e.message); }
+
+  // BUILD with full env (so it compiles like staging) but the embedded DB + isolated dist dir.
+  const buildEnv = { ...dbEnv, E2E_DIST_DIR: DIST, NEXTAUTH_URL: `http://localhost:${APP_PORT}` };
+  // Dummy values for env vars that are present in Vercel but NOT in local .env and are REQUIRED at
+  // build-time (lib/command/config.ts throws at module-eval during page-data collection). These are
+  // test-only placeholders — the ordinary-app specs don't exercise admin-TOTP encryption or MCP auth.
+  // Set only when genuinely absent, so a real local value always wins.
+  const DUMMIES = {
+    ADMIN_TOTP_ENCRYPTION_KEY: "0".repeat(64),
+    ADMIN_AUDIT_HMAC_KEY: "e2e-isolated-audit-hmac-key-placeholder",
+    NEXTAUTH_SECRET: "e2e-isolated-nextauth-secret-placeholder-0123456789",
+    MCP_TOKEN_SECRET: "e2e-isolated-mcp-token-secret-placeholder-0123456789",
+  };
+  for (const [k, v] of Object.entries(DUMMIES)) if (!buildEnv[k]) buildEnv[k] = v;
+  console.log(`[e2e] building app to ${DIST} ...`);
+  execSync("npx next build", { env: buildEnv, stdio: "inherit" });
+
+  // START with external keys BLANKED (isolation) on the separate port + dist dir.
+  const startEnv = { ...buildEnv, NODE_ENV: "production", PORT: String(APP_PORT), EMAIL_SANDBOX_MODE: "true" };
+  for (const k of BLANK_KEYS) startEnv[k] = "";
+  // Align the Playwright login credentials to what prisma/seed.ts actually creates (it hashes the
+  // fixed password "Hartwell2024!" and seeds Hartwell & Partners accounts). playwright.isolated.config.ts
+  // does NOT load .env.test.local, so these come from here. The default director taylor@akeman-residential
+  // isn't in this seed → point it at a seeded director. admin (ellisaskey@) + progressor
+  // (ellis@thesalesprogressor) are seeded by email already.
+  startEnv.TEST_PASSWORD = "Hartwell2024!";
+  startEnv.TEST_DIRECTOR_EMAIL = "alex@hartwellpartners.co.uk";
+  startEnv.TEST_NEGOTIATOR_EMAIL = "emily@hartwellpartners.co.uk"; // seeded negotiator (prisma/seed.ts)
+  console.log(`[e2e] starting app on http://localhost:${APP_PORT} (external services blanked) ...`);
+  appProc = spawn("npx", ["next", "start", "-p", String(APP_PORT)], { env: startEnv, stdio: "inherit", shell: process.platform === "win32" });
+
+  // Wait for the app to answer.
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    if (Date.now() > deadline) throw new Error("app did not become ready on :" + APP_PORT + " within 120s");
+    try { const r = await fetch(`http://localhost:${APP_PORT}/login`); if (r.status < 500) break; } catch {}
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  console.log("[e2e] app ready — running Playwright isolated regression ...");
+
+  // Playwright inherits TEST_PASSWORD etc. from startEnv; drive the already-running app.
+  const pw = spawn("npx", ["playwright", "test", "-c", "playwright.isolated.config.ts", ...passthru], { env: startEnv, stdio: "inherit", shell: process.platform === "win32" });
+  exitCode = await new Promise((res) => pw.on("exit", (c) => res(c ?? 1)));
+}
+
+async function teardown() {
+  console.log("[e2e] tearing down ...");
+  try { if (appProc && !appProc.killed) appProc.kill("SIGTERM"); } catch {}
+  try { if (pg) await pg.stop(); } catch {}
+  try { if (dataDir) rmSync(dataDir, { recursive: true, force: true }); } catch {}
+}
+
+main()
+  .catch((e) => { console.error("[e2e] FATAL:", e.message); exitCode = 1; })
+  .finally(async () => { await teardown(); process.exit(exitCode); });
