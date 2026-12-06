@@ -119,6 +119,10 @@ async function teardown() {
   try { if (appProc && !appProc.killed) appProc.kill("SIGTERM"); } catch {}
   try { if (pg) await pg.stop(); } catch {}
   try { if (dataDir) rmSync(dataDir, { recursive: true, force: true }); } catch {}
+  // `next build` rewrites next-env.d.ts to reference the active distDir (.next-e2e here); restore it
+  // so the working tree isn't left pointing at the isolated build output. Build output (.next-e2e) is
+  // gitignored; any stray gallery snapshot dirs are left for an explicit --update-snapshots run.
+  try { execSync("git checkout -- next-env.d.ts", { stdio: "ignore" }); } catch {}
 }
 
 main()
