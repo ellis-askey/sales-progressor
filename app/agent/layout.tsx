@@ -2,8 +2,10 @@ import type { Metadata, Viewport } from "next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { AgentShell } from "@/components/layout/AgentShell";
 import { AgentShellExperimental } from "@/components/layout/AgentShellExperimental";
+import { FutureGlassShell } from "@/components/layout/FutureGlassShell";
 import { userHasAnySale } from "@/lib/agent/has-sales";
 import { usesExperimentalShell } from "@/lib/agent/experimental-shell";
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
 import { AgentToaster } from "@/components/agent/AgentToaster";
 import { ChainDeclineBanner } from "@/components/agent/ChainDeclineBanner";
 import { FeedbackWidget } from "@/components/feedback/FeedbackWidget";
@@ -123,7 +125,16 @@ export default async function AgentLayout({ children }: { children: React.ReactN
   // "use client" AgentShell into this server component made it a client-reference
   // proxy whose `.has` threw on every /agent page (incident 2026-11-11). Widen by
   // editing lib/agent/experimental-shell.ts.
-  const Shell = usesExperimentalShell(session.user.email) ? AgentShellExperimental : AgentShell;
+  // Future Glass application shell — the redesigned top bar + persistent rail,
+  // app-wide, ONLY when Future Glass appearance is enabled. Gated by the exact
+  // same server-side state the Hub + /agent/comms use (RAW identity, default-deny,
+  // opt-in pref, disabled under impersonation) — one eligibility check, no drift.
+  // Everyone else, and the authorised account with Future Glass off, keeps the
+  // unchanged experimental shell (or the legacy AgentShell behind the shell gate).
+  const fgAppearance = await getExperimentalAppearanceState(session);
+  const Shell = usesExperimentalShell(session.user.email)
+    ? (fgAppearance.enabled ? FutureGlassShell : AgentShellExperimental)
+    : AgentShell;
 
   // AI master switch (#291): mirror the global flag to client AI-trigger
   // components so they hide when AI is off.

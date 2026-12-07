@@ -14,29 +14,13 @@
 
 import { usePathname } from "next/navigation";
 import type { UserRole } from "@prisma/client";
-import { CreditCard, User, UsersThree, Bell, EnvelopeSimple, Lock, DeviceMobile, Gauge, PlugsConnected, Phone, ArrowsLeftRight, Stack } from "@phosphor-icons/react";
 import { AgentNavRail, type NavRailItem } from "@/components/layout/AgentNavRail";
+import { ACCOUNT_NAV_TABS } from "@/lib/agent/account-nav";
 
-type Tab = NavRailItem & { roles: UserRole[] };
-
-// Render order = display order. Grouped identity -> client comms (the email /
-// chasing / portal tabs you set up for clients) -> personal preferences. The
-// external-business Settings nav (BusinessSettingsNav) uses the same order so
-// the two areas mirror each other (settings consolidation, D6).
-const TABS: Tab[] = [
-  { href: "/agent/account/billing", label: "Billing", Icon: CreditCard, roles: ["director"] },
-  { href: "/agent/account/profile", label: "Profile", Icon: User, roles: ["director", "negotiator"] },
-  { href: "/agent/account/team", label: "Team", Icon: UsersThree, roles: ["director", "negotiator"] },
-  { href: "/agent/account/emails", label: "Emails", Icon: EnvelopeSimple, roles: ["director"] },
-  { href: "/agent/account/email-templates", label: "Email templates", Icon: Stack, roles: ["director", "negotiator"] },
-  { href: "/agent/account/chasing", label: "Automated chasing", Icon: Gauge, roles: ["director"] },
-  { href: "/agent/account/client-portal", label: "Client portal", Icon: DeviceMobile, roles: ["director"] },
-  { href: "/agent/account/welcome-call", label: "Welcome call", Icon: Phone, roles: ["director"] },
-  { href: "/agent/account/notifications", label: "Notifications", Icon: Bell, roles: ["director", "negotiator"] },
-  { href: "/agent/account/connections", label: "Connections", Icon: PlugsConnected, roles: ["director", "negotiator"] },
-  { href: "/agent/account/connect-crm", label: "Connect your CRM", Icon: ArrowsLeftRight, roles: ["director", "negotiator"] },
-  { href: "/agent/account/security", label: "Security", Icon: Lock, roles: ["director", "negotiator"] },
-];
+// The tab list + role gating now live in the shared lib/agent/account-nav module,
+// so the Future Glass contextual nav and this Account left nav consume ONE
+// authoritative definition (no drift). The external-business Settings nav
+// (BusinessSettingsNav) mirrors the same order (settings consolidation, D6).
 
 export function AccountLeftNav({
   role,
@@ -51,10 +35,7 @@ export function AccountLeftNav({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
-  const items: NavRailItem[] = TABS.filter((t) => {
-    if (!t.roles.includes(role)) return false;
-    return true;
-  }).map(({ href, label, Icon }) => ({ href, label, Icon }));
+  const items: NavRailItem[] = ACCOUNT_NAV_TABS.filter((t) => t.roles.includes(role)).map(({ href, label, Icon }) => ({ href, label, Icon }));
 
   return (
     <nav aria-label="Account navigation">

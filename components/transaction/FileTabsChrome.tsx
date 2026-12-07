@@ -26,6 +26,8 @@ import { TabContext } from "./TabContext";
 import { TabBadgeContext, type TabBadgeUpdater } from "./TabBadgeContext";
 import { useTabIndicator } from "@/lib/agent/use-tab-indicator";
 import { CountBadge } from "@/components/ui/CountBadge";
+import { usePublishSections, useInFutureGlassShell } from "@/lib/agent/nav-sections";
+import type { Icon as PhIcon } from "@phosphor-icons/react";
 
 const TAB_ICONS: Record<string, Icon> = {
   house: House,
@@ -129,6 +131,34 @@ export function FileTabsChrome({ tabs, children, sidebar, basePath, heroConnecte
   }, []);
   const badgeFor = (t: Tab) => badgeOverrides[t.key] ?? t.badge ?? 0;
 
+  // In the Future Glass shell, the contextual rail navigation replaces this
+  // horizontal tab bar (desktop) — so we hide the bar there to avoid duplicating
+  // the same section navigation. Current mode (no FG provider) is unchanged, and
+  // mobile keeps the bar (the rail is a drawer, no hover flyout). The CSS gates
+  // the hide to desktop via @media; here we just flag it.
+  const inFg = useInFutureGlassShell();
+
+  // Publish this file's REAL, already-gated tabs to the Future Glass contextual
+  // rail, so it can offer direct navigation to any section (Documents, Chase, …)
+  // without duplicating the gating (chase/messages are gated server-side in the
+  // file layout, so the rail must use exactly this already-filtered list). No-ops
+  // when no provider is mounted (Current mode) — the call is always safe.
+  usePublishSections({
+    key: "file",
+    title: "Property file",
+    titleHref: basePath,
+    groups: [{
+      items: tabs.map((t) => ({
+        id: t.key,
+        label: t.label,
+        href: tabHref(t.key),
+        Icon: t.icon ? (TAB_ICONS[t.icon] as unknown as PhIcon) : undefined,
+        badge: badgeFor(t) || undefined,
+        active: t.key === active,
+      })),
+    }],
+  });
+
   const [sidebarOpen, setSidebarOpen] = useState(_sessionSidebarOpen);
   const tabBarRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -224,7 +254,7 @@ export function FileTabsChrome({ tabs, children, sidebar, basePath, heroConnecte
   return (
     <TabContext.Provider value={{ setActiveTab }}>
       <TabBadgeContext.Provider value={updateBadge}>
-        <div ref={tabBarRef} className={`sticky top-[calc(var(--agent-topbar-height)_+_6px)] z-20${heroConnected ? "" : " glass-nav"}`}>
+        <div ref={tabBarRef} data-fg-hide-tabs={inFg ? "true" : undefined} className={`sticky top-[calc(var(--agent-topbar-height)_+_6px)] z-20${heroConnected ? "" : " glass-nav"}`}>
           <div
             className={heroConnected ? "" : "px-4 md:px-8"}
             style={{ display: "flex", alignItems: "center", gap: 12 }}
