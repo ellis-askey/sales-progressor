@@ -12,7 +12,8 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowsClockwise, Plus } from "@phosphor-icons/react";
 import { MOTION_CATALOGUE, SPRING, DUR, EASE } from "./motion";
-import { SxButton, SxSegmented, SxMenu, SxTooltip, useStudio } from "./primitives";
+import { SxButton, SxMenu, SxTooltip, useStudio } from "./primitives";
+import { GlassTabs } from "../liquid-glass";
 
 function Group({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
@@ -27,7 +28,7 @@ function Group({ title, note, children }: { title: string; note?: string; childr
 
 export function MotionSection() {
   const { motion: ml } = useStudio();
-  const [seg, setSeg] = useState("b");
+  const [seg, setSeg] = useState<"a" | "b" | "c">("b");
   const [items, setItems] = useState(["Rose Cottage", "8 Harbour View", "14 Maple Court", "Flat 2, Elm House"]);
   const [listKey, setListKey] = useState(0);
 
@@ -60,7 +61,7 @@ export function MotionSection() {
       <Group title="Live primitives" note="The same springs the components use. Press them, click fast, interrupt them.">
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 14 }}>
           <Demo label="Press response"><SxButton>Press me</SxButton><span className="sx-use">Width-aware inward scale, spring-settled.</span></Demo>
-          <Demo label="Active indicator"><SxSegmented value={seg} onChange={setSeg} options={[{ value: "a", label: "Day" }, { value: "b", label: "Week" }, { value: "c", label: "Month" }]} /><span className="sx-use">Travels and retargets mid-flight.</span></Demo>
+          <Demo label="Active indicator — glass lens"><GlassTabs aria-label="Range" value={seg} onValueChange={setSeg} options={[{ value: "a", label: "Day" }, { value: "b", label: "Week" }, { value: "c", label: "Month" }]} /><span className="sx-use">The real travelling glass lens; retargets mid-flight.</span></Demo>
           <Demo label="Surface from trigger"><SxMenu trigger={() => <span className="sx-btn sx-btn-sec">Open menu</span>} items={[{ label: "First" }, { label: "Second" }, { label: "Third" }]} /><span className="sx-use">Grows from its corner; collapses back.</span></Demo>
           <Demo label="Success morph"><SxButton onRun={() => new Promise((r) => setTimeout(() => r(true), 1100))} successLabel="Saved">Save</SxButton><span className="sx-use">Label becomes the confirmation in place.</span></Demo>
         </div>
@@ -99,7 +100,7 @@ export function MotionSection() {
       <Group title="Interruption playground" note="Quality shows under interruption. Hammer these — the system should stay coherent: no accumulation, no flicker, no stuck states. User intent beats any unfinished animation.">
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 14 }}>
           <Demo label="Rapid menu open/close"><SxMenu trigger={({ open }) => <span className="sx-btn sx-btn-sec">{open ? "Close" : "Open"} repeatedly</span>} items={[{ label: "Alpha" }, { label: "Beta" }, { label: "Gamma" }]} /></Demo>
-          <Demo label="Rapid tab switching"><SxSegmented value={seg} onChange={setSeg} options={[{ value: "a", label: "A" }, { value: "b", label: "B" }, { value: "c", label: "C" }]} /><span className="sx-use">Click fast — the indicator retargets, never restarts.</span></Demo>
+          <Demo label="Rapid tab switching"><GlassTabs aria-label="Letters" value={seg} onValueChange={setSeg} options={[{ value: "a", label: "A" }, { value: "b", label: "B" }, { value: "c", label: "C" }]} /><span className="sx-use">Click fast — the lens retargets, never restarts.</span></Demo>
           <Demo label="Adjacent tooltips"><div style={{ display: "flex", gap: 8 }}>{["Reply", "Snooze", "Open", "More"].map((t) => <SxTooltip key={t} label={t}><span className="sx-btn sx-btn-sec" data-size="sm">{t[0]}</span></SxTooltip>)}</div><span className="sx-use">Sweep across — one tooltip, re-pointed, no replay.</span></Demo>
           <Demo label="Reversible expand"><ReverseBox ml={ml} /></Demo>
         </div>

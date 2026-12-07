@@ -74,3 +74,34 @@
   outline-color: var(--fg-accent) !important;
   --tw-ring-color: var(--fg-accent) !important;
 }
+
+/* ═══ Celebration surface (PROPOSED canonical variant · 2026-12) ═══
+ * A premium coral-led achievement surface with white typography, for genuine
+ * positive progress (Wins). The base gradient stays in the deep coral-ink→red
+ * family so white body + secondary text clears AA across the WHOLE surface; the
+ * amber/peach is a restrained corner highlight (decorative, never behind text).
+ * Governed by Surfaces/Borders/Elevation + Colour & Semantic States — registered
+ * for review in the surfaces + colour manifests. Reusable for real achievements. */
+.fg-surface-celebration {
+  position: relative; color: #ffffff; overflow: hidden;
+  /* The bright orange→coral→pink material from /dev/futureglass 04 Badge FLOW (the
+   * "Aralık" card: from-[#ff8a3d] to-[#ff4e7e]), extended through coral. A restrained
+   * legibility scrim sits over the content corner so white large numerals clear AA
+   * while the vibrant gradient stays visible at the edges. */
+  background:
+    linear-gradient(135deg, rgba(74,18,28,0.34) 0%, rgba(74,18,28,0.05) 62%),
+    linear-gradient(135deg, #ff8a3d 0%, #ff5f54 46%, #ff4e7e 100%);
+  border: 1px solid rgba(255,255,255,0.22);
+  box-shadow: 0 1px 2px rgba(200,72,62,0.22), 0 14px 34px rgba(255,96,84,0.26), inset 0 1px 0 rgba(255,255,255,0.35);
+}
+.fg-surface-celebration::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(72% 56% at 8% -12%, rgba(255,232,202,0.40), transparent 60%);
+}
+[data-theme="dark"] .fg-surface-celebration {
+  background:
+    linear-gradient(135deg, rgba(40,8,14,0.46) 0%, rgba(40,8,14,0.10) 62%),
+    linear-gradient(135deg, #f07a34 0%, #ef5347 46%, #ea4374 100%);
+  border-color: rgba(255,255,255,0.14);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.45), 0 16px 38px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.14);
+}

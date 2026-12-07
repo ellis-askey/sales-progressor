@@ -1,0 +1,378 @@
+/* hub.css — styles for the Hub operational workspace components. Agreed tokens
+ * throughout: typography roles (--agent-text-*), semantic colour (--agent-*),
+ * spacing scale, hairline surfaces, radius hierarchy, iconography. The cards use the
+ * agreed Card material (fg-surface); these rules style the internal composition. */
+
+/* ── workspace composition ── */
+.hw-workspace { display: grid; grid-template-columns: 1.7fr 1fr; gap: 20px; align-items: start; }
+.hw-col-main { min-width: 0; }
+.hw-col-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (max-width: 920px) { .hw-workspace { grid-template-columns: 1fr; } }
+
+/* ── card (on the agreed fg-surface material) ── */
+.hw-card { border-radius: 16px; padding: 4px 4px 6px; }
+.hw-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 16px 18px 12px; flex-wrap: wrap; }
+.hw-card-title { font-size: var(--agent-text-h4); font-weight: var(--agent-weight-semibold); letter-spacing: -0.01em; color: var(--agent-text-primary); }
+.hw-card-sub { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); margin-top: 2px; }
+.hw-card-head-tight { align-items: center; padding-bottom: 12px; }
+.hw-card-body { padding: 2px 6px 6px; min-height: 90px; }
+.hw-card-body-min { min-height: 156px; }
+@container (max-width: 480px) { .hw-card-head-tight { align-items: flex-start; } .hw-tabs-wrap { width: 100%; } }
+
+/* attention header — heading + dynamic subheading left, segmented control top-right */
+.hw-attn-head { align-items: flex-start; padding-bottom: 12px; flex-wrap: nowrap; }
+.hw-attn-head-text { min-width: 0; }
+.hw-attn-sub { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.hw-attn-head .hw-tabs-wrap { flex: none; }
+/* drop the control beneath only when the card's own width can't hold both */
+@container (max-width: 560px) {
+  .hw-attn-head { flex-direction: column; align-items: stretch; gap: 10px; }
+  .hw-attn-head .hw-tabs-wrap { width: 100%; }
+}
+/* segmented control — contextual visual-weight refinement (the canonical GlassTabs +
+   its travelling lens are untouched; this only quiets the inactive track and tunes
+   spacing within THIS card, so production consumers of GlassTabs are unaffected). */
+.hw-tabs-wrap [data-glass-host] { gap: 2px; background: color-mix(in srgb, var(--agent-text-primary) 4%, transparent); }
+:root[data-theme="dark"] .hw-tabs-wrap [data-glass-host] { background: rgba(255,255,255,0.06); }
+.hw-card-foot-link { display: inline-block; margin: 2px 14px 10px; font-size: var(--agent-text-body-sm); color: var(--agent-coral-ink, var(--agent-coral-deep)); text-decoration: none; font-weight: 500; transition: color 140ms cubic-bezier(0.22,1,0.36,1); }
+.hw-card-foot-link:hover { color: var(--agent-coral-deep); }
+
+/* count pill — AA neutral text; the accent is a coloured dot, not low-contrast text */
+.hw-count-pill { display: inline-flex; align-items: center; gap: 6px; font-size: var(--agent-text-micro); font-weight: 500; color: var(--agent-text-secondary); border-radius: 999px; padding: 2px 10px; white-space: nowrap; background: color-mix(in srgb, var(--agent-text-primary) 5%, transparent); }
+.hw-count-pill::before { content: ""; width: 6px; height: 6px; border-radius: 999px; }
+.hw-count-pill[data-t="coral"]::before { background: var(--agent-coral-deep); }
+.hw-count-pill[data-t="ok"]::before { background: var(--agent-success); }
+
+/* ── glass tabs ── */
+.hw-tab-inner { display: inline-flex; align-items: center; gap: 6px; }
+.hw-tab-count { font-variant-numeric: tabular-nums; font-size: 11px; opacity: 0.85; }
+.hw-tab-dot { width: 6px; height: 6px; border-radius: 999px; }
+.hw-tab-dot[data-t="danger"] { background: var(--agent-danger); }
+.hw-tab-dot[data-t="coral"] { background: var(--agent-coral-deep); }
+.hw-tabs-fallback { display: inline-flex; gap: 3px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); }
+.hw-tab-fb { height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--agent-text-secondary); font-size: 13px; font-weight: 500; cursor: pointer; }
+.hw-tab-fb[data-on="true"] { background: var(--agent-surface-elevated); color: var(--agent-text-primary); box-shadow: 0 1px 2px rgba(var(--agent-shadow-rgb),0.1); }
+
+/* ── canonical operational row: Property | Requirement (+urgency) | Actions ──
+ * Relationships from typography/spacing/proximity, not dividers or containers.
+ * One shared hover treatment across Reminders / Surveys / Enquiries / Diary. */
+.hw-card { container-type: inline-size; }
+.hw-rows { display: flex; flex-direction: column; }
+.hw-row { border-radius: 10px; transition: background-color 160ms cubic-bezier(0.22,1,0.36,1); }
+.hw-row-main { display: grid; grid-template-columns: minmax(128px, 1fr) minmax(0, 1.25fr) auto; align-items: center; column-gap: 16px; padding: 11px 12px; border-top: 1px solid var(--agent-border-subtle); min-width: 0; }
+.hw-row[data-first] .hw-row-main { border-top: 0; }
+/* full-row hover: subtle neutral tint; no elevation / scale / movement / layout shift;
+   no pointer (the row itself isn't clickable); only on genuine hover devices. */
+@media (hover: hover) { .hw-row:hover { background: color-mix(in srgb, var(--agent-text-primary) 4%, transparent); } }
+.hw-row:focus-within { background: color-mix(in srgb, var(--agent-text-primary) 4%, transparent); }
+@media (prefers-reduced-motion: reduce) { .hw-row { transition: none; } }
+:root[data-hw-motion="reduced"] .hw-row { transition: none; }
+
+/* property group — address primary, town/postcode beneath */
+.hw-prop { display: flex; flex-direction: column; min-width: 0; text-decoration: none; gap: 1px; }
+.hw-prop-l1 { font-size: var(--agent-text-body-sm); font-weight: 540; color: var(--agent-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hw-prop-town { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hw-prop:hover .hw-prop-l1 { color: var(--agent-coral-ink, var(--agent-coral-deep)); }
+
+/* requirement group — the outstanding thing, with its urgency directly beneath */
+.hw-req { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.hw-req-line { font-size: var(--agent-text-body-sm); font-weight: 540; color: var(--agent-text-primary); min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }
+.hw-urgency { display: inline-flex; align-items: center; gap: 6px; }
+.hw-dot { width: 7px; height: 7px; border-radius: 999px; flex: none; background: var(--agent-text-tertiary); }
+/* urgency is informational: regular weight, small, AA-coloured text + a semantic dot.
+   Dot carries the full hue (≥3:1 non-text); text uses the AA-safe ink variant. */
+.hw-status { font-size: var(--agent-text-micro); font-weight: 400; white-space: nowrap; color: var(--agent-text-secondary); }
+.hw-urgency[data-u="attention"] .hw-dot { background: var(--agent-attention, var(--agent-coral-deep)); } .hw-urgency[data-u="attention"] .hw-status { color: var(--agent-attention, var(--agent-coral-ink)); }
+.hw-urgency[data-u="warn"] .hw-dot { background: var(--agent-warning); } .hw-urgency[data-u="warn"] .hw-status { color: var(--agent-warning-ink, var(--agent-text-secondary)); }
+.hw-urgency[data-u="info"] .hw-dot { background: var(--agent-info); } .hw-urgency[data-u="info"] .hw-status { color: var(--agent-info-ink, var(--agent-text-secondary)); }
+.hw-urgency[data-u="hold"] .hw-dot { background: var(--agent-hold, var(--agent-warning)); } .hw-urgency[data-u="hold"] .hw-status { color: var(--agent-hold-ink, var(--agent-text-secondary)); }
+.hw-urgency[data-u="pending"] .hw-dot { background: var(--agent-pending, var(--agent-text-tertiary)); } .hw-urgency[data-u="pending"] .hw-status { color: var(--agent-pending-ink, var(--agent-text-secondary)); }
+.hw-urgency[data-u="ok"] .hw-dot { background: var(--agent-success); } .hw-urgency[data-u="ok"] .hw-status { color: var(--agent-text-secondary); }
+.hw-urgency[data-u="neutral"] .hw-dot { background: var(--agent-text-tertiary); } .hw-urgency[data-u="neutral"] .hw-status { color: var(--agent-text-secondary); }
+
+.hw-actions { display: flex; align-items: center; gap: 4px; justify-content: flex-end; align-self: center; }
+
+/* quiet inline text action */
+.hw-quiet-wrap { display: inline-flex; align-items: center; gap: 8px; }
+.hw-quiet { background: transparent; border: 0; cursor: pointer; font-size: var(--agent-text-body-sm); font-weight: 500; color: var(--agent-text-secondary); padding: 4px 6px; border-radius: 8px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; transition: color 130ms ease, background-color 130ms ease; }
+.hw-quiet:hover { color: var(--agent-text-primary); background: color-mix(in srgb, var(--agent-text-primary) 5%, transparent); }
+.hw-quiet[data-tone="danger"] { color: var(--agent-danger); } /* #C73E3E ≈ 4.7:1 — AA */
+.hw-quiet[data-strong] { font-weight: 560; color: var(--agent-text-primary); }
+/* coral-as-text uses the agreed AA-safe coral-ink, never coral-deep (2.8:1). ok/accent
+   actions read as strong neutral text — the day's accent is carried by the dot + chip. */
+.hw-quiet[data-t="coral"] { color: var(--agent-coral-ink, var(--agent-text-primary)); }
+.hw-quiet[data-t="ok"] { color: var(--agent-text-primary); }
+.hw-quiet:disabled { opacity: 0.6; cursor: default; }
+.hw-retry { background: transparent; border: 0; cursor: pointer; font-size: var(--agent-text-micro); color: var(--agent-danger); padding: 0; }
+
+/* icon button */
+.hw-icbtn { width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: var(--agent-text-tertiary); display: inline-grid; place-items: center; cursor: pointer; transition: background-color 130ms ease, color 130ms ease; }
+.hw-icbtn:hover { color: var(--agent-text-primary); background: color-mix(in srgb, var(--agent-text-primary) 5%, transparent); }
+.hw-icbtn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--agent-border-focus); }
+
+/* overflow menu */
+.hw-of { position: relative; }
+.hw-menu { position: absolute; top: 34px; right: 0; z-index: 30; width: 260px; background: var(--agent-surface-elevated); border: 1px solid var(--agent-border-default); border-radius: 12px; box-shadow: 0 12px 30px rgba(var(--agent-shadow-rgb),0.16); padding: 5px; animation: hw-menu-in 140ms cubic-bezier(0.2,0.8,0.2,1); }
+@keyframes hw-menu-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+.hw-menu-item { display: flex; gap: 10px; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 8px 9px; cursor: pointer; color: var(--agent-text-primary); }
+.hw-menu-item:hover { background: color-mix(in srgb, var(--agent-text-primary) 5%, transparent); }
+.hw-menu-item:disabled { opacity: 0.5; cursor: default; }
+.hw-menu-item[data-danger] { color: var(--agent-danger); }
+.hw-menu-ic { color: var(--agent-text-tertiary); flex: none; margin-top: 1px; }
+.hw-menu-item[data-danger] .hw-menu-ic { color: var(--agent-danger); }
+.hw-menu-t { display: block; font-size: var(--agent-text-body-sm); font-weight: 540; }
+.hw-menu-s { display: block; font-size: var(--agent-text-micro); color: var(--agent-text-muted); margin-top: 1px; line-height: 1.4; }
+
+/* inline panels (snooze / confirm / booking / revise) */
+.hw-panel { margin: 0 12px 10px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--agent-text-primary) 3%, transparent); border: 1px solid var(--agent-border-subtle); animation: hw-menu-in 160ms cubic-bezier(0.2,0.8,0.2,1); }
+.hw-panel-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.hw-panel-copy { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); margin-bottom: 10px; line-height: 1.5; }
+.hw-panel-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.hw-lbl { font-size: var(--agent-text-micro); color: var(--agent-text-muted); }
+.hw-chip { height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--agent-border-default); background: var(--agent-surface-elevated); color: var(--agent-text-secondary); font-size: 12px; font-weight: 500; cursor: pointer; }
+.hw-chip:hover { border-color: var(--agent-coral); color: var(--agent-text-primary); }
+.hw-input { height: 30px; border-radius: 8px; border: 1px solid var(--agent-border-default); background: var(--agent-surface-elevated); color: var(--agent-text-primary); font-size: 13px; padding: 0 9px; transition: box-shadow 180ms cubic-bezier(0.2,0.8,0.2,1), border-color 150ms ease; }
+.hw-input:hover { box-shadow: 0 1px 2px rgba(0,0,0,0.03), 0 3px 8px rgba(0,0,0,0.05); }
+.hw-input:focus { outline: none; border-color: var(--agent-coral); box-shadow: 0 2px 4px rgba(0,0,0,0.04), 0 5px 12px rgba(0,0,0,0.07); }
+.hw-grow { flex: 1; min-width: 120px; }
+.hw-check { display: inline-flex; align-items: center; gap: 7px; font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); cursor: pointer; }
+.hw-gate { display: flex; align-items: center; gap: 6px; font-size: var(--agent-text-body-sm); color: var(--agent-warning); margin-bottom: 8px; }
+
+.hw-btn { height: 30px; padding: 0 13px; border-radius: 9px; border: 1px solid var(--agent-border-default); background: var(--agent-surface-elevated); color: var(--agent-text-secondary); font-size: 12.5px; font-weight: 540; cursor: pointer; }
+.hw-btn-ghost:hover { color: var(--agent-text-primary); }
+.hw-btn-primary { background: var(--agent-text-primary); color: var(--agent-bg-paper, #fff); border-color: transparent; }
+.hw-btn-primary:disabled { opacity: 0.5; cursor: default; }
+
+/* neutral empty (diary) — AA text */
+.hw-empty { display: flex; align-items: center; gap: 8px; font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); padding: 22px 14px; }
+.hw-empty-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--agent-text-tertiary); }
+
+/* Positive Empty — a reusable variant of the canonical empty state */
+.hw-pempty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 30px 18px; animation: hw-pempty-in 420ms cubic-bezier(0.22,1,0.36,1) both; }
+.hw-pempty-ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; color: var(--agent-success); background: color-mix(in srgb, var(--agent-success) 12%, transparent); margin-bottom: 6px; animation: hw-pempty-pop 520ms cubic-bezier(0.22,1,0.36,1) both; }
+.hw-pempty-t { font-size: var(--agent-text-h4); font-weight: var(--agent-weight-medium); color: var(--agent-text-primary); letter-spacing: -0.01em; }
+.hw-pempty-s { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); }
+@keyframes hw-pempty-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes hw-pempty-pop { 0% { opacity: 0; transform: scale(0.8); } 60% { transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
+
+/* error state */
+.hw-error { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 28px 18px; }
+.hw-error-ic { color: var(--agent-danger); margin-bottom: 4px; }
+.hw-error-t { font-size: var(--agent-text-body); font-weight: 500; color: var(--agent-text-primary); }
+.hw-error-s { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); }
+
+/* skeleton — mirrors the row anatomy (dot · address+town · milestone · status · action) */
+.hw-skel .hw-row-main { pointer-events: none; }
+.hw-sk { background: color-mix(in srgb, var(--agent-text-primary) 8%, transparent); border-radius: 6px; display: inline-block; animation: hw-shim 1.3s ease-in-out infinite; }
+.hw-sk-dot { width: 7px; height: 7px; border-radius: 999px; }
+.hw-sk-addr { display: flex; flex-direction: column; gap: 5px; }
+.hw-sk-l1 { height: 11px; width: 130px; } .hw-sk-town { height: 9px; width: 80px; }
+.hw-sk-why { height: 11px; width: 70%; } .hw-sk-status { height: 10px; width: 56px; } .hw-sk-act { height: 20px; width: 60px; border-radius: 999px; }
+.hw-reveal { animation: hw-reveal 360ms cubic-bezier(0.22,1,0.36,1) both; }
+@keyframes hw-reveal { from { opacity: 0; filter: blur(5px); transform: translateY(4px); } to { opacity: 1; filter: blur(0); transform: none; } }
+@keyframes hw-shim { 0%,100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+/* weather placeholder — content floor respected */
+.hw-weather { display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 16px; border: 1px dashed var(--agent-border-strong); background: color-mix(in srgb, var(--agent-text-primary) 2%, transparent); color: var(--agent-text-secondary); }
+.hw-weather-t { font-size: var(--agent-text-body-sm); font-weight: 560; color: var(--agent-text-primary); }
+.hw-weather-s { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); }
+.hw-weather-tag { margin-left: auto; font-size: var(--agent-text-micro); font-weight: 600; color: var(--agent-text-secondary); border: 1px solid var(--agent-border-default); border-radius: 999px; padding: 1px 7px; }
+
+/* standalone text action (preview "+N more →", "View all"): colour transition on
+   hover, never an underline (canonical standalone-text-action treatment; contextual
+   inline hyperlinks keep their underline). */
+.hw-more { display: inline-flex; align-items: center; gap: 4px; margin: 6px 12px 10px; padding: 2px 4px; margin-left: 8px; font-size: var(--agent-text-body-sm); color: var(--agent-coral-ink, var(--agent-coral-deep)); text-decoration: none; font-weight: 500; border-radius: 6px; transition: color 140ms cubic-bezier(0.22,1,0.36,1); }
+.hw-more:hover { color: var(--agent-coral-deep); text-decoration: none; }
+.hw-more:active { color: var(--agent-coral-dark, var(--agent-coral-deep)); }
+.hw-more:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--agent-border-focus); }
+.hw-more svg { transition: transform 140ms cubic-bezier(0.22,1,0.36,1); }
+.hw-more:hover svg { transform: translateX(2px); }
+@media (prefers-reduced-motion: reduce) { .hw-more, .hw-more svg { transition: none; } .hw-more:hover svg { transform: none; } }
+
+/* glass-tab inactive text to AA on the card material (approved control kept intact) */
+.hw-tabs-wrap [data-glass-host] button { color: var(--agent-text-secondary); }
+.hw-tabs-wrap [data-glass-host] button[aria-checked="true"], .hw-tabs-wrap [data-glass-host] button[data-state="checked"], .hw-tabs-wrap [data-glass-host] button[data-selected] { color: var(--agent-text-primary); }
+
+/* ── responsive: deliberate stacked composition by CARD width (container query) ── */
+/* narrow card: recompose, don't truncate — property + requirement stack, actions
+   drop to their own full-width row with larger touch targets. */
+@container (max-width: 520px) {
+  .hw-row-main { grid-template-columns: 1fr; grid-template-areas: "prop" "req" "act"; row-gap: 7px; align-items: start; padding: 12px; }
+  .hw-prop { grid-area: prop; }
+  .hw-req { grid-area: req; }
+  .hw-req-line { white-space: normal; }
+  .hw-actions { grid-area: act; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
+  .hw-quiet, .hw-icbtn { min-height: 36px; }
+  .hw-menu { width: min(260px, 80vw); }
+}
+
+.hw-spin { animation: hw-rot 0.8s linear infinite; }
+@keyframes hw-rot { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .hw-menu, .hw-panel { animation: none; } .hw-spin { animation-duration: 1.4s; } .hw-sk { animation: none; } }
+:root[data-hw-motion="reduced"] .hw-menu, :root[data-hw-motion="reduced"] .hw-panel { animation: none; }
+:root[data-hw-motion="reduced"] .hw-spin { animation-duration: 1.4s; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+/* ═══ Weather column ═══ */
+.hw-wx-col { display: flex; flex-direction: column; gap: 14px; height: 100%; }
+.hw-wx-current { padding: 16px 16px 14px; display: flex; flex-direction: column; }
+.hw-wx-top { display: flex; align-items: center; justify-content: space-between; }
+.hw-wx-loc { display: inline-flex; align-items: center; gap: 4px; font-size: var(--agent-text-body-sm); font-weight: 560; color: var(--agent-text-secondary); }
+.hw-wx-loc svg { color: var(--agent-coral-ink, var(--agent-coral-deep)); }
+.hw-wx-stale { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); border: 1px solid var(--agent-border-default); border-radius: 999px; padding: 1px 7px; }
+.hw-wx-hero { display: flex; align-items: center; gap: 12px; margin: 6px 0 2px; }
+.hw-wx-temp { font-size: clamp(42px, 14cqi, 54px); line-height: 1; font-weight: 500; letter-spacing: -0.03em; color: var(--agent-text-primary); font-variant-numeric: tabular-nums; }
+.hw-wx-cond { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); margin-top: 2px; }
+.hw-wx-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; }
+.hw-wx-m { display: inline-flex; align-items: center; gap: 4px; font-size: var(--agent-text-micro); font-weight: 500; color: var(--agent-text-secondary); font-variant-numeric: tabular-nums; }
+.hw-wx-m svg { color: var(--agent-text-tertiary); }
+.hw-wx-m-sep { color: var(--agent-text-secondary); margin: 0 2px; }
+
+.hw-wx-fc { padding: 10px 14px 8px; display: flex; flex-direction: column; }
+.hw-wx-fc-rows { display: flex; flex-direction: column; }
+.hw-wx-fc-row { display: grid; grid-template-columns: 46px 20px 1fr auto; align-items: center; gap: 8px; padding: 7px 0; font-variant-numeric: tabular-nums; }
+.hw-wx-fc-row + .hw-wx-fc-row { border-top: 1px solid var(--agent-border-subtle, rgba(45,24,16,0.08)); }
+.hw-wx-fc-day { font-size: var(--agent-text-body-sm); font-weight: 560; color: var(--agent-text-primary); }
+.hw-wx-fc-cond { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hw-wx-fc-temps { display: inline-flex; align-items: baseline; gap: 6px; font-size: var(--agent-text-body-sm); }
+.hw-wx-fc-temps b { font-weight: 560; color: var(--wx-hot, var(--agent-text-primary)); }
+.hw-wx-fc-min { color: var(--wx-cold, var(--agent-text-secondary)); }
+/* discreet provider credit — required by WeatherAPI terms; de-emphasised, right-aligned,
+   not a prominent footer line, never hidden. */
+.hw-wx-attr { font-size: var(--agent-text-micro); color: var(--agent-text-tertiary); text-decoration: none; margin-top: 6px; align-self: flex-end; opacity: 0.85; transition: opacity 140ms ease, color 140ms ease; }
+.hw-wx-attr:hover { opacity: 1; color: var(--agent-text-secondary); }
+
+/* weather note (loading/error/no-location/not-configured) */
+.hw-wx-note { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 26px 18px; }
+.hw-wx-note-ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; color: var(--agent-text-tertiary); background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); margin-bottom: 4px; }
+.hw-wx-note-t { font-size: var(--agent-text-body); font-weight: 560; color: var(--agent-text-primary); }
+.hw-wx-note-s { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); max-width: 24ch; }
+.hw-wx-note .hw-more { margin: 8px 0 0; }
+
+/* ── weather DATA colours — descriptive, NOT semantic status (proposed weather
+   tokens, registered in the colour manifest). Icons use the vivid hue (non-text,
+   ≥3:1); temperature/rain VALUES use AA-safe inks. ── */
+.hw-wx-col {
+  --wx-sun: #E8A53D; --wx-cloud: #8A94A0; --wx-rain: #4E8CC4; --wx-snow: #6FA8D8; --wx-fog: #9AA2AC; --wx-storm: var(--agent-coral-ink, #C0371B);
+  --wx-hot: #C0451F; --wx-cold: #2D6399; --wx-rain-ink: #2D6399;
+}
+[data-theme="dark"] .hw-wx-col {
+  --wx-sun: #F0B860; --wx-cloud: #A6AEB8; --wx-rain: #78B4E8; --wx-snow: #9CCAF0; --wx-fog: #AEB5BE; --wx-storm: #FF9276;
+  --wx-hot: #FF9276; --wx-cold: #78B4E8; --wx-rain-ink: #78B4E8;
+}
+.hw-wx-ic { display: inline-grid; place-items: center; color: var(--wx-cloud); }
+.hw-wx-ic[data-kind="clear"], .hw-wx-ic[data-kind="partly"] { color: var(--wx-sun); }
+.hw-wx-ic[data-kind="rain"] { color: var(--wx-rain); }
+.hw-wx-ic[data-kind="snow"] { color: var(--wx-snow); }
+.hw-wx-ic[data-kind="thunder"] { color: var(--wx-storm); }
+.hw-wx-ic[data-kind="cloudy"] { color: var(--wx-cloud); }
+.hw-wx-ic[data-kind="fog"] { color: var(--wx-fog); }
+/* high = warm, low = cool, rain = blue, wind = neutral ink */
+.hw-wx-hi, .hw-wx-hi svg { color: var(--wx-hot); }
+.hw-wx-lo, .hw-wx-lo svg { color: var(--wx-cold); }
+.hw-wx-rain, .hw-wx-rain svg { color: var(--wx-rain-ink); }
+/* restrained, reduced-motion-aware condition motion (hero icon only) */
+.hw-wx-current .hw-wx-ic svg { animation: hw-wx-float 6s ease-in-out infinite; }
+.hw-wx-current .hw-wx-ic[data-kind="clear"] svg { animation: hw-wx-spin 26s linear infinite; }
+.hw-wx-current .hw-wx-ic[data-kind="cloudy"] svg, .hw-wx-current .hw-wx-ic[data-kind="partly"] svg, .hw-wx-current .hw-wx-ic[data-kind="fog"] svg { animation: hw-wx-drift 7s ease-in-out infinite; }
+.hw-wx-current .hw-wx-ic[data-kind="rain"] svg, .hw-wx-current .hw-wx-ic[data-kind="snow"] svg, .hw-wx-current .hw-wx-ic[data-kind="thunder"] svg { animation: hw-wx-float 4.5s ease-in-out infinite; }
+@keyframes hw-wx-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes hw-wx-drift { 0%,100% { transform: translateX(0); } 50% { transform: translateX(2px); } }
+@keyframes hw-wx-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .hw-wx-current .hw-wx-ic svg { animation: none !important; } }
+:root[data-hw-motion="reduced"] .hw-wx-current .hw-wx-ic svg { animation: none !important; }
+.hw-sk-temps { height: 14px; width: 58px; border-radius: 6px; }
+
+/* ═══ Calendar date tile (reusable, canonical) ═══ */
+/* Calendar date tile. The container is padded + overflow-visible so the leaf's
+   elevation + fold are never clipped by it; the leaf's ELEVATION uses drop-shadow
+   (follows the cut-corner silhouette — a box-shadow would be clipped away by the
+   face's own clip-path, which is what made it look flat). */
+.hw-cal { position: relative; flex: none; padding: 3px 4px 5px 3px; overflow: visible;
+  --cal-face-hi: #ffffff; --cal-face-lo: #f3efe8; --cal-fold-top: #fbf8f2; --cal-fold-bot: #e0d7c8; --cal-under: rgba(60,38,20,0.16); --cal-line: rgba(45,24,16,0.11); --cal-ink: var(--agent-text-primary); }
+:root[data-theme="dark"] .hw-cal, [data-theme="dark"] .hw-cal { --cal-face-hi: #302c28; --cal-face-lo: #242019; --cal-fold-top: #3a352f; --cal-fold-bot: #191510; --cal-under: rgba(0,0,0,0.45); --cal-line: rgba(255,255,255,0.10); }
+.hw-cal[data-size="sm"] { width: 48px; --cal-fold: 13px; --cal-day: 22px; }
+.hw-cal[data-size="md"] { width: 60px; --cal-fold: 15px; --cal-day: 26px; }
+.hw-cal[data-size="lg"] { width: 76px; --cal-fold: 18px; --cal-day: 32px; }
+.hw-cal-face {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 8px 8px 10px; border-radius: 13px;
+  background: linear-gradient(158deg, var(--cal-face-hi) 0%, var(--cal-face-lo) 100%);
+  border: 1px solid var(--cal-line);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.85), inset 0 -1px 0 rgba(60,38,20,0.04);
+  filter: drop-shadow(0 1px 1px rgba(60,38,20,0.10)) drop-shadow(0 6px 12px rgba(60,38,20,0.14));
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cal-fold)), calc(100% - var(--cal-fold)) 100%, 0 100%);
+}
+[data-theme="dark"] .hw-cal-face { box-shadow: inset 0 1px 0 rgba(255,255,255,0.08); filter: drop-shadow(0 1px 1px rgba(0,0,0,0.4)) drop-shadow(0 7px 14px rgba(0,0,0,0.5)); }
+/* the cast shadow the lifted corner throws onto the leaf (under the flap) */
+.hw-cal::before { content: ""; position: absolute; right: 3px; bottom: 5px; width: var(--cal-fold); height: var(--cal-fold); border-radius: 0 0 11px 0; background: radial-gradient(120% 120% at 100% 100%, var(--cal-under), transparent 72%); }
+/* the turned-up flap itself — lighter top edge catching light, darker toward the tip */
+.hw-cal::after { content: ""; position: absolute; right: 3px; bottom: 5px; width: var(--cal-fold); height: var(--cal-fold); background: linear-gradient(135deg, var(--cal-fold-top) 0%, var(--cal-fold-bot) 100%); clip-path: polygon(100% 0, 0 100%, 100% 100%); border-bottom-right-radius: 11px; box-shadow: inset 1px 1px 0 rgba(255,255,255,0.4); }
+.hw-cal-month { font-size: var(--agent-text-micro); font-weight: 600; letter-spacing: 0.02em; color: var(--agent-coral-ink, var(--agent-coral-deep)); line-height: 1; }
+.hw-cal-day { font-size: var(--cal-day); font-weight: 580; line-height: 1; color: var(--cal-ink); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; margin: 1px 0; }
+.hw-cal-wd { font-size: var(--agent-text-micro); font-weight: 500; color: var(--agent-text-secondary); line-height: 1; }
+.hw-cal[data-turning] .hw-cal-face { animation: hw-cal-turn 640ms cubic-bezier(0.4,0,0.2,1) both; transform-origin: top center; }
+@keyframes hw-cal-turn { 0% { transform: perspective(320px) rotateX(-84deg); opacity: 0.25; } 58% { transform: perspective(320px) rotateX(7deg); opacity: 1; } 100% { transform: perspective(320px) rotateX(0); } }
+@media (prefers-reduced-motion: reduce) { .hw-cal[data-turning] .hw-cal-face { animation: none; } }
+:root[data-hw-motion="reduced"] .hw-cal[data-turning] .hw-cal-face { animation: none; }
+
+/* diary header — date tile beside the title + dynamic summary */
+.hw-diary-head { display: flex; align-items: center; gap: 12px; }
+.hw-diary-head-text { min-width: 0; }
+.hw-diary-summary { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); margin-top: 2px; }
+
+/* ═══ Three-column operational workspace ═══ */
+.hw-ws { container-type: inline-size; }
+.hw-workspace { display: grid; grid-template-columns: 46fr 34fr 20fr; gap: 20px; align-items: start; }
+.hw-col-main, .hw-col-diary, .hw-col-weather { min-width: 0; display: flex; flex-direction: column; }
+/* two columns: attention + diary; the weather pair drops to a horizontal row beneath */
+@container (max-width: 1179px) {
+  .hw-workspace { grid-template-columns: 1fr 1fr; }
+  .hw-col-weather { grid-column: 1 / -1; }
+  .hw-col-weather .hw-wx-col { flex-direction: row; align-items: stretch; }
+  .hw-col-weather .hw-wx-current, .hw-col-weather .hw-wx-fc { flex: 1 1 0; }
+}
+/* single column */
+@container (max-width: 759px) {
+  .hw-workspace { grid-template-columns: 1fr; }
+  .hw-col-weather { grid-column: auto; }
+  .hw-col-weather .hw-wx-col { flex-direction: column; }
+}
+
+/* ── weather inline location config ── */
+.hw-wx-top-r { display: inline-flex; align-items: center; gap: 6px; }
+.hw-icbtn-sm { width: 24px; height: 24px; border-radius: 7px; }
+.hw-pempty-ic[data-neutral] { color: var(--agent-text-tertiary); background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); }
+.hw-wx-edit { padding: 16px; animation: hw-wx-reveal 200ms cubic-bezier(0.22,1,0.36,1) both; }
+.hw-wx-edit-body { display: flex; flex-direction: column; gap: 10px; }
+.hw-wx-edit-err { font-size: var(--agent-text-micro); color: var(--agent-danger); margin: 0; }
+.hw-wx-edit-foot { display: flex; justify-content: flex-end; gap: 8px; }
+@keyframes hw-wx-reveal { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .hw-wx-edit { animation: none; } }
+:root[data-hw-motion="reduced"] .hw-wx-edit { animation: none; }
+
+/* ── floating developer controls (account-exclusive; out of document flow) ── */
+.hub-devctl { position: fixed; z-index: 9999; width: 212px; border-radius: 14px; padding: 6px; background: color-mix(in srgb, var(--agent-surface-elevated) 92%, transparent); border: 1px solid var(--agent-border-default); box-shadow: 0 10px 30px rgba(var(--agent-shadow-rgb),0.2), inset 0 1px 0 rgba(255,255,255,0.5); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); display: flex; flex-direction: column; gap: 4px; }
+.hub-devctl-bar { display: flex; align-items: center; gap: 6px; padding: 2px 4px 4px; }
+.hub-devctl-handle { width: 22px; height: 20px; border: 0; background: transparent; color: var(--agent-text-tertiary); cursor: grab; display: grid; place-items: center; border-radius: 6px; touch-action: none; }
+.hub-devctl-handle:active { cursor: grabbing; }
+.hub-devctl-handle:hover { background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); color: var(--agent-text-secondary); }
+.hub-devctl-handle:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--agent-border-focus); }
+.hub-devctl-title { font-size: var(--agent-text-micro); font-weight: 560; color: var(--agent-text-secondary); flex: 1; }
+.hub-devctl-reset { width: 22px; height: 20px; border: 0; background: transparent; color: var(--agent-text-tertiary); cursor: pointer; display: grid; place-items: center; border-radius: 6px; }
+.hub-devctl-reset:hover { background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); color: var(--agent-text-secondary); }
+.hub-devctl-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 4px; }
+.hub-devctl-l { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); }
+.hub-devctl-note { font-size: 10px; color: var(--agent-coral-ink, var(--agent-coral-deep)); margin: 2px 4px 2px; line-height: 1.4; }
+.hub-devctl-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); }
+.hub-devctl-seg button { border: 0; background: transparent; color: var(--agent-text-secondary); font-size: 11px; font-weight: 500; padding: 2px 9px; border-radius: 999px; cursor: pointer; }
+.hub-devctl-seg button[data-on] { background: var(--agent-surface-elevated); color: var(--agent-text-primary); box-shadow: 0 1px 2px rgba(var(--agent-shadow-rgb),0.12); }
+
+/* canonical empty-state icon container — an almost-imperceptible material depth so the
+   tile reads as crafted material, not a flat fill (never button-like). Applied to all
+   tile-bearing variants (positive / neutral-prompt / weather note). The hairline + inset
+   highlight are tinted from the icon's own currentColor so the semantic tint stays
+   recognisable; the contact shadow is neutral (not a black slab) in dark mode. */
+.hw-pempty-ic, .hw-wx-note-ic { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); box-shadow: 0 1px 2px rgba(0,0,0,0.03), 0 3px 8px rgba(0,0,0,0.05), inset 0 1px 0 rgba(255,255,255,0.6); }
+[data-theme="dark"] .hw-pempty-ic, [data-theme="dark"] .hw-wx-note-ic { border-color: color-mix(in srgb, currentColor 30%, transparent); box-shadow: 0 1px 2px rgba(0,0,0,0.28), 0 4px 10px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.08); }

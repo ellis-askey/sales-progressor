@@ -151,7 +151,7 @@
 
 .fgsh-active-pill { position: absolute; inset: 0; border-radius: var(--fgsh-item-radius); background: var(--fgsh-active-bg); z-index: 0; }
 
-.fgsh-badge { position: relative; z-index: 1; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--fgsh-accent); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; line-height: 1; }
+.fgsh-badge { position: relative; z-index: 1; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--fgsh-accent); color: #fff; font-size: 10.5px; font-weight: 600; display: grid; place-items: center; line-height: 1; }
 .fgsh-badge-rail { position: absolute; top: 4px; right: 4px; min-width: 15px; height: 15px; padding: 0 3px; font-size: 9.5px; z-index: 2; }
 .fgsh-dot { position: relative; z-index: 1; width: 7px; height: 7px; border-radius: 999px; background: var(--fgsh-accent); box-shadow: 0 0 0 2px var(--fgsh-solid); }
 .fgsh-dot-rail { position: absolute; top: 8px; right: 10px; z-index: 2; }
@@ -191,7 +191,7 @@
 @keyframes fgshFlyIn { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: translateX(0); } }
 
 .fgsh-ctx-head { display: flex; align-items: center; padding: 2px 6px 10px; }
-.fgsh-ctx-title { font-size: 14px; font-weight: 650; color: var(--fgsh-text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fgsh-ctx-title { font-size: 14px; font-weight: 600; color: var(--fgsh-text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 a.fgsh-ctx-title:hover { color: var(--fgsh-accent); }
 .fgsh-ctx-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .fgsh-ctx-group { display: flex; flex-direction: column; gap: 2px; }

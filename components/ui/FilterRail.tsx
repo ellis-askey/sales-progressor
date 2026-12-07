@@ -12,7 +12,7 @@
 // each facet's options + its selected Set + toggle. The optional glass tag lets a
 // consumer bake a Design-Lab material onto the rail surface.
 
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import { CaretDown } from "@phosphor-icons/react";
 import { FilterCheckbox } from "@/components/ui/FilterCheckbox";
 import { CountBadge } from "@/components/ui/CountBadge";
@@ -24,6 +24,11 @@ export type FilterRailGroup = {
   options: { key: string; label: string }[];
   selected: Set<string>;
   onToggle: (k: string) => void;
+  /** Opt-in: render each option with a custom control instead of the default
+   *  FilterCheckbox (e.g. an experimental appearance's glass checkbox). When
+   *  omitted, the canonical FilterCheckbox is used — existing consumers are
+   *  completely unaffected. */
+  renderOption?: (o: { key: string; label: string }, checked: boolean, onToggle: () => void) => ReactNode;
 };
 
 const CSS = `
@@ -45,9 +50,13 @@ const CSS = `
 function CheckRows({ group }: { group: FilterRailGroup }) {
   return (
     <>
-      {group.options.map((o) => (
-        <FilterCheckbox key={o.key} checked={group.selected.has(o.key)} label={o.label} onChange={() => group.onToggle(o.key)} />
-      ))}
+      {group.options.map((o) =>
+        group.renderOption ? (
+          <Fragment key={o.key}>{group.renderOption(o, group.selected.has(o.key), () => group.onToggle(o.key))}</Fragment>
+        ) : (
+          <FilterCheckbox key={o.key} checked={group.selected.has(o.key)} label={o.label} onChange={() => group.onToggle(o.key)} />
+        )
+      )}
     </>
   );
 }

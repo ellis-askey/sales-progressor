@@ -1,0 +1,293 @@
+"use client";
+
+// HubWorkspaceLive — the PRODUCTION integration of the redesigned operational
+// workspace. It renders the EXACT reusable components the dev review page uses
+// (OperationalWorkspace from the alignment workspace — one source, no second
+// implementation) and supplies the real callbacks: every mutation is wired to the
+// SAME server action and the SAME ChaseDrawer / ConfirmReviewTray the existing
+// hub cards use. No operational logic is re-implemented here; this is the thin
+// adapter between the presentation seam (WorkspaceCallbacks) and the app.
+//
+// Sync: every action ends in router.refresh(); the server re-fetches from the one
+// authoritative source and both the new workspace and the existing cards re-render
+// with the same data. A reminder/enquiry leaves the list only when the real action
+// (or send) has completed. The user acts in exactly one place, so no side-effect
+// fires twice.
+//
+// Styles come from the same class-scoped files the dev page uses (hub.css +
+// futureglass.css — both verified global-bleed-free), and the agreed design tokens
+// are applied on the section wrapper so the live Hub renders identically to the
+// reviewed specimen.
+
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import "@/app/dev/futureglass/futureglass.css";
+import "@/app/dev/components/align/hub/hub.css";
+import { OperationalWorkspace } from "@/app/dev/components/align/hub/OperationalWorkspace";
+import type { WorkspaceCallbacks, AttentionRow, SurveyRow, EnquiryRow, DiaryEvent } from "@/app/dev/components/align/hub/types";
+import type { WeatherViewState } from "@/lib/weather/types";
+import { applyAgreedTokens, type Theme } from "@/app/dev/components/align/standards";
+import { ChaseDrawer } from "@/components/chase/ChaseDrawer";
+import { ConfirmReviewTray } from "@/components/confirm-review/ConfirmReviewTray";
+import { useAgentToast } from "@/components/agent/AgentToaster";
+import { withSolicitorRecipients, type ChaseContact } from "@/lib/services/chase-recipients";
+import { chaseParty } from "@/lib/chase/action-holders";
+import { snoozeTaskAction, completeTaskAction, advanceChaseTaskAction, chaseNowFromLogAction } from "@/app/actions/tasks";
+import { reactivateFile, pauseClientEmails, extendHoldAction } from "@/app/actions/automation";
+import { assignUserAction, acknowledgeRelistAction, clearChainSetupPendingAction, recalibrateExchangeDateAction, saveCompletionDateAction, reviseOverdueExchangeDateAction } from "@/app/actions/transactions";
+import { confirmProvisionalBookingAction } from "@/app/actions/booking-confirmation";
+import { confirmDiaryEventAction } from "@/app/actions/milestones";
+import { setUserWeatherPostcode } from "@/app/actions/user-weather";
+import { usePreview } from "@/app/dev/components/align/hub/preview-store";
+import { DIARY_PREVIEW } from "@/app/dev/components/align/hub/preview-fixtures";
+import type { ReminderChasePayload, EnquiryChasePayload } from "./adapter";
+
+type Props = {
+  attention: AttentionRow[];
+  surveys: SurveyRow[];
+  enquiries: EnquiryRow[];
+  diary: DiaryEvent[];
+  reminderPayloads: Record<string, ReminderChasePayload>;
+  enquiryPayloads: Record<string, EnquiryChasePayload>;
+  canAssign: boolean;
+  weather: WeatherViewState;
+  weatherPostcode: string | null;
+  dateISO: string;
+};
+
+type ChaseState = { p: ReminderChasePayload; recipients: ChaseContact[]; isBuyer: boolean; prefer: "client" | "solicitor"; taskId: string };
+
+export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminderPayloads, enquiryPayloads, canAssign, weather, weatherPostcode, dateISO }: Props) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const { toast } = useAgentToast();
+  const preview = usePreview();
+  const diaryData = preview.diary ? DIARY_PREVIEW : diary; // account-exclusive dev preview; never touches real data
+
+  const [theme, setTheme] = useState<Theme>("sunset");
+  const [chase, setChase] = useState<ChaseState | null>(null);
+  const [enqChase, setEnqChase] = useState<EnquiryChasePayload | null>(null);
+  const [reviewTx, setReviewTx] = useState<string | null>(null);
+  const [users, setUsers] = useState<{ id: string; name: string }[]>([]);
+
+  // Track the live agent theme so the agreed tokens match (dev preview parity).
+  useEffect(() => {
+    const read = () => {
+      const el = document.documentElement;
+      setTheme(el.getAttribute("data-theme") === "dark" || el.getAttribute("data-night") === "true" ? "dark" : "sunset");
+    };
+    read();
+    const obs = new MutationObserver(read);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-night"] });
+    return () => obs.disconnect();
+  }, []);
+  const tokenStyle = useMemo(() => applyAgreedTokens(theme) as CSSProperties, [theme]);
+
+  // Assignable users — the same endpoint the existing AttentionCard assign uses.
+  useEffect(() => {
+    if (!canAssign) return;
+    let on = true;
+    fetch("/api/agency/users")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list: { id: string; name: string | null }[]) => { if (on && Array.isArray(list)) setUsers(list.map((u) => ({ id: u.id, name: u.name ?? "Unnamed" }))); })
+      .catch(() => {});
+    return () => { on = false; };
+  }, [canAssign]);
+
+  const ensureTaskId = async (p: ReminderChasePayload) => p.taskId ?? (await chaseNowFromLogAction(p.id, pathname)).taskId;
+
+  const cb: WorkspaceCallbacks = useMemo(() => ({
+    // ── reminders ──
+    onChase: async (r) => {
+      const p = reminderPayloads[r.id];
+      if (!p) return { ok: false, error: "Couldn't open the chase. Try again." };
+      try {
+        const isBuyer = !!p.targetMilestoneCode?.startsWith("PM");
+        const side = isBuyer ? ("purchaser" as const) : ("vendor" as const);
+        const sideContacts = p.contacts.filter((c) => (isBuyer ? ["purchaser", "broker", "solicitor"] : ["vendor", "solicitor"]).includes(c.roleType));
+        const recipients = withSolicitorRecipients(sideContacts, { vendorSolicitor: p.vendorSolicitor, purchaserSolicitor: p.purchaserSolicitor, side });
+        const taskId = await ensureTaskId(p);
+        setChase({ p, recipients, isBuyer, prefer: chaseParty(p.targetMilestoneCode) ?? "client", taskId });
+        return { ok: true };
+      } catch { return { ok: false, error: "Couldn't open the chase. Try again." }; }
+    },
+    onMarkChased: async (r) => {
+      const p = reminderPayloads[r.id];
+      if (!p) return { ok: false, error: "Couldn't update. Try again." };
+      try {
+        const taskId = await ensureTaskId(p);
+        await advanceChaseTaskAction(taskId, pathname);
+        toast.success("Marked as chased", { description: "Next chase date advanced. No email was sent." });
+        router.refresh();
+        return { ok: true };
+      } catch { return { ok: false, error: "Couldn't update. Try again." }; }
+    },
+    onConfirmStep: async (r, eventDateISO) => {
+      const p = reminderPayloads[r.id];
+      if (!p) return { ok: false, error: "Couldn't confirm. Try again." };
+      try {
+        const taskId = await ensureTaskId(p);
+        const res = await completeTaskAction(taskId, pathname, eventDateISO);
+        if ("blocked" in res) return { ok: false, missing: res.missing.map((m) => m.name) };
+        toast.success("Step confirmed");
+        router.refresh();
+        return { ok: true };
+      } catch { return { ok: false, error: "Couldn't confirm. Try again." }; }
+    },
+    onSnoozeReminder: async (r, c) => {
+      const p = reminderPayloads[r.id];
+      if (!p) return { ok: false, error: "Couldn't snooze. Try again." };
+      try {
+        const taskId = await ensureTaskId(p);
+        await snoozeTaskAction(taskId, { hours: c.hours, untilISO: c.untilISO, reason: c.reason ?? null }, pathname);
+        toast.success("Snoozed");
+        router.refresh();
+        return { ok: true };
+      } catch { return { ok: false, error: "Couldn't snooze. Try again." }; }
+    },
+    // ── holds ──
+    onTakeOffHold: async (r, keepPaused) => {
+      const res = await reactivateFile(r.transactionId);
+      if (!res.ok) return { ok: false, error: res.error };
+      if (keepPaused) { const pr = await pauseClientEmails(r.transactionId); if (!pr.ok) return { ok: false, error: pr.error }; }
+      toast.success("Taken off hold");
+      router.refresh();
+      return { ok: true };
+    },
+    onExtendHold: async (r, untilISO) => {
+      const res = await extendHoldAction(r.transactionId, untilISO);
+      if (!res.ok) return { ok: false, error: res.error };
+      toast.success("Hold extended");
+      router.refresh();
+      return { ok: true };
+    },
+    // ── unassigned / relist / chain ──
+    onAssign: async (r, userId) => {
+      try { await assignUserAction(r.transactionId, userId); toast.success("Assigned"); router.refresh(); return { ok: true }; }
+      catch { return { ok: false, error: "Couldn't assign. Try again." }; }
+    },
+    onAcknowledgeRelist: async (r) => {
+      try { await acknowledgeRelistAction(r.roundId); router.refresh(); return { ok: true }; }
+      catch { return { ok: false, error: "Couldn't acknowledge. Try again." }; }
+    },
+    onDismissChain: async (r) => {
+      try { await clearChainSetupPendingAction(r.transactionId); router.refresh(); return { ok: true }; }
+      catch { return { ok: false, error: "Couldn't update. Try again." }; }
+    },
+    // ── surveys ──
+    onConfirmBooking: async (r, keys, dateISO) => {
+      const res = await confirmProvisionalBookingAction({ transactionId: r.transactionId, milestoneDefinitionId: r.milestoneDefinitionId, keyCollectionRequired: keys, eventDate: dateISO, outcome: "confirm" });
+      if (!res.ok) return { ok: false, error: "Couldn't confirm. Try again." };
+      toast.success("Booking confirmed");
+      router.refresh();
+      return { ok: true };
+    },
+    onBookingOutcome: async (r, outcome) => {
+      const res = await confirmProvisionalBookingAction({ transactionId: r.transactionId, milestoneDefinitionId: r.milestoneDefinitionId, keyCollectionRequired: false, outcome });
+      if (!res.ok) return { ok: false, error: "Couldn't update. Try again." };
+      router.refresh();
+      return { ok: true };
+    },
+    // ── enquiries ──
+    onChaseEnquiry: async (r) => {
+      const p = enquiryPayloads[r.transactionId];
+      if (!p) return { ok: false, error: "Couldn't open the chase. Try again." };
+      setEnqChase(p);
+      return { ok: true };
+    },
+    // ── diary ──
+    onConfirmDiary: async (e, completionDateISO) => {
+      try {
+        const res = await confirmDiaryEventAction({ transactionId: e.transactionId, kind: e.type, completionDate: e.type === "exchange" ? completionDateISO : undefined });
+        if (res && "ok" in res && res.ok === false) return { ok: false, missing: (res.missing ?? []).map((m) => m.name) };
+        toast.success(e.type === "exchange" ? "Exchange confirmed" : "Completion confirmed");
+        setReviewTx(e.transactionId);
+        router.refresh();
+        return { ok: true };
+      } catch { return { ok: false, error: "Something went wrong. Try again from the file." }; }
+    },
+    onReviseDate: async (e, dateISO, informed) => {
+      try { await reviseOverdueExchangeDateAction({ transactionId: e.transactionId, newDate: dateISO, bothPartiesInformed: informed }); toast.success("New date saved"); router.refresh(); return { ok: true }; }
+      catch (err) { return { ok: false, error: err instanceof Error ? err.message : "Couldn't save. Try again." }; }
+    },
+    onRecalcDate: async (e) => {
+      try {
+        const r = await recalibrateExchangeDateAction(e.transactionId);
+        if (!r.ok) return { ok: false, error: "Couldn't recalculate." };
+        toast.success("Estimate recalculated", r.newDate ? { description: `New expected exchange: ${r.newDate}` } : undefined);
+        router.refresh();
+        return { ok: true };
+      } catch { return { ok: false, error: "Couldn't recalculate." }; }
+    },
+    onSetCompletionDate: async (e, dateISO) => {
+      try { await saveCompletionDateAction(e.transactionId, dateISO); toast.success("Completion date set"); router.refresh(); return { ok: true }; }
+      catch { return { ok: false, error: "Couldn't set the date. Try again." }; }
+    },
+    onSnoozeDiary: async () => { /* session-only hide (the card removes the row); the existing diary card keeps its own persisted per-day dismissals */ },
+    assignableUsers: users,
+    can: { assign: canAssign },
+  }), [reminderPayloads, enquiryPayloads, pathname, router, toast, users, canAssign]);
+
+  return (
+    <section className="hub-op-workspace" style={tokenStyle} data-appearance="futureglass">
+      <OperationalWorkspace
+        attention={attention} surveys={surveys} enquiries={enquiries} diary={diaryData} cb={cb}
+        weather={weather} dateISO={dateISO}
+        weatherPostcode={weatherPostcode}
+        onSaveWeatherLocation={async (pc) => {
+          const r = await setUserWeatherPostcode(pc);
+          if (r.ok) { toast.success(pc ? "Weather location saved" : "Weather location cleared", pc ? { description: `Showing local weather for ${pc}.` } : undefined); router.refresh(); return { ok: true }; }
+          return { ok: false, error: r.error };
+        }}
+      />
+
+      {chase && (
+        <ChaseDrawer
+          chaseTaskId={chase.taskId}
+          transactionId={chase.p.transactionId}
+          propertyAddress={chase.p.propertyAddress}
+          propertyPhotoUrl={null}
+          milestoneName={chase.p.reminderName}
+          chaseCount={chase.p.chaseCount}
+          contacts={chase.recipients}
+          defaultAddRole={chase.isBuyer ? "purchaser" : "vendor"}
+          preferRole={chase.prefer}
+          onClose={() => setChase(null)}
+          onSent={() => {
+            const t = chase.taskId;
+            setChase(null);
+            advanceChaseTaskAction(t, pathname).catch(() => {});
+            toast.success("Chase sent", { description: `${chase.p.reminderName} chased. Next chase date advanced.` });
+            router.refresh();
+          }}
+        />
+      )}
+
+      {enqChase && (() => {
+        const side: "vendor" | "purchaser" = enqChase.currentlyWith === "buyer_solicitor" ? "purchaser" : "vendor";
+        const contacts = [
+          { id: "enq-solicitor", name: enqChase.solicitorName ?? "The solicitor", roleType: "solicitor", email: enqChase.solicitorEmail ?? null, side, firmName: enqChase.solicitorName },
+          ...enqChase.ccCandidates.map((c) => ({ id: c.contactId, name: c.name, roleType: side, email: c.email })),
+        ];
+        return (
+          <ChaseDrawer
+            chaseTaskId=""
+            transactionId={enqChase.transactionId}
+            propertyAddress={enqChase.address}
+            propertyPhotoUrl={null}
+            milestoneName="Enquiries"
+            chaseCount={enqChase.chaseCount}
+            contacts={contacts}
+            preferRole="solicitor"
+            defaultAddRole={side}
+            enquiry
+            onClose={() => setEnqChase(null)}
+            onSent={() => { setEnqChase(null); router.refresh(); }}
+          />
+        );
+      })()}
+
+      {reviewTx && <ConfirmReviewTray transactionId={reviewTx} />}
+    </section>
+  );
+}

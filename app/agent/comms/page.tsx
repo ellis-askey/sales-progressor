@@ -21,6 +21,8 @@ import {
 } from "@/components/comms/CommsActivityFeed";
 import { toUKDateStr } from "@/lib/utils";
 import { getSignedUrlMap } from "@/lib/supabase-storage";
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
 
 // Static placeholder fill for the empty-state ghost preview (settled, not loading).
 const GHOST = "var(--agent-border-subtle, rgba(15,23,42,0.08))";
@@ -57,6 +59,14 @@ function toRow(e: UpdateFeedEntry, signed: Map<string, string>): UpdateRow {
 
 export default async function AgentCommsPage() {
   const session = await requireSession();
+
+  // Experimental "Future Glass" appearance — strictly gated, server-enforced on
+  // the RAW authenticated identity (see lib/agent/experimental-appearance.ts).
+  // `authorized` controls the switch; `enabled` applies the proposed presentation.
+  // For every other user this resolves to { authorized:false, enabled:false } and
+  // the page renders exactly as it does today.
+  const appearance = await getExperimentalAppearanceState(session);
+  const fg = appearance.enabled;
 
   const isInternalStaff = session.user.role === "admin" || session.user.role === "sales_progressor" || session.user.role === "viewer";
   const isProgressor = session.user.role === "sales_progressor";
@@ -122,7 +132,13 @@ export default async function AgentCommsPage() {
       <MarkBellReadOnView />
       <PageHeader title="Updates" />
 
-      <div className="px-4 md:px-8 pb-4 space-y-4">
+      <div className="px-4 md:px-8 pb-4 space-y-4" data-appearance={fg ? "futureglass" : undefined}>
+
+        {appearance.authorized && (
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <ExperimentalAppearanceSwitch enabled={appearance.enabled} />
+          </div>
+        )}
 
         {/* Agency users AND progression-business owners get the onboarding hero
             (its copy reads for a progressor as-is). Other internal staff (TSP
@@ -180,7 +196,7 @@ export default async function AgentCommsPage() {
           </>
         )}
 
-        {days.length > 0 && <CommsActivityFeed days={days} />}
+        {days.length > 0 && <CommsActivityFeed days={days} appearance={fg ? "futureglass" : "current"} />}
 
       </div>
     </>

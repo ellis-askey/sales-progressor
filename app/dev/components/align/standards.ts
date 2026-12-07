@@ -1,0 +1,313 @@
+// standards.ts — the single source of truth for the AGREED design standards and the
+// compliance rules enforced against them. The read-only discipline specs, the
+// component library, and the compliance checker ALL read from here, so a value is
+// never duplicated between a rule, a specimen and an implementation.
+//
+// A discipline's rules only become enforceable once it is AGREED. The EIGHT
+// foundational disciplines are agreed and active: Typography, Colour, Spacing,
+// Surfaces, Iconography, Dimensions & responsiveness, Interaction & accessibility,
+// Content & component governance. Components & controls, Motion, and Navigation &
+// application shell remain the three FINAL reconciliation disciplines ("later") —
+// completed after the approved component library is established. They are NOT
+// foundational and are deliberately retained, not deleted (founder-agreed).
+
+import { TYPO_TOKENS, TYPO_SECTIONS, TYPO_RULES, TYPO_MANIFEST_VERSION } from "./typography/manifest";
+import { COLOUR_TOKENS } from "./colour/manifest";
+
+export type DisciplineState = "agreed" | "review" | "later";
+export type Discipline = { id: string; name: string; desc: string; href?: string; state: DisciplineState };
+
+export const DISCIPLINES: Discipline[] = [
+  { id: "typography", name: "Typography & hierarchy", desc: "Font, roles, numerals and functional type.", href: "/dev/components/align/typography", state: "agreed" },
+  { id: "colour", name: "Colour & semantic states", desc: "Brand, neutrals and semantic roles across every interaction state.", href: "/dev/components/align/colour", state: "agreed" },
+  { id: "spacing", name: "Spacing & alignment", desc: "A semantic spacing scale, optical alignment and vertical rhythm.", href: "/dev/components/align/spacing", state: "agreed" },
+  { id: "surfaces", name: "Surfaces, borders & elevation", desc: "Surface depths, hairlines, radii and coherent shadow.", href: "/dev/components/align/surfaces", state: "agreed" },
+  { id: "iconography", name: "Iconography", desc: "One icon set, sizes, weights and optical alignment.", href: "/dev/components/align/iconography", state: "agreed" },
+  { id: "dimensions", name: "Dimensions & responsiveness", desc: "Breakpoints, container-aware layout, reflow and equal-height composition.", href: "/dev/components/align/dimensions", state: "agreed" },
+  { id: "interaction", name: "Interaction & accessibility", desc: "Hover, press, focus-visible, target size, keyboard and reduced motion.", state: "agreed" },
+  { id: "content", name: "Content & component governance", desc: "Voice, canonical reuse and no dead or half-built controls.", state: "agreed" },
+  // The three FINAL reconciliation disciplines — retained, not foundational, done last.
+  { id: "components", name: "Components & controls", desc: "Buttons, inputs, selection, pills, tables, menus, drawers.", state: "later" },
+  { id: "motion", name: "Motion & micro-interactions", desc: "Role-named, interruptible motion with reduced-motion fallbacks.", state: "later" },
+  { id: "navigation", name: "Navigation & application shell", desc: "The rail, top bar and chrome that frame every page.", state: "later" },
+];
+
+/** The eight foundational disciplines, in canonical order (excludes the three
+ *  reconciliation disciplines). The compliance mechanism reports against these. */
+export const FOUNDATIONAL_IDS = ["typography", "colour", "spacing", "surfaces", "iconography", "dimensions", "interaction", "content"] as const;
+
+export const isAgreed = (id: string) => DISCIPLINES.find((d) => d.id === id)?.state === "agreed";
+
+// ─────────────── agreed TYPOGRAPHY (from the manifest) ───────────────
+export const AGREED_TYPE = Object.fromEntries(TYPO_TOKENS.map((t) => [t.var, t.proposed])) as Record<string, string>;
+export { TYPO_TOKENS, TYPO_SECTIONS, TYPO_RULES, TYPO_MANIFEST_VERSION };
+
+export function agreedAgentTypeVars(): Record<string, string> {
+  const s: Record<string, string> = {};
+  for (const t of TYPO_TOKENS) s[t.var] = t.proposed;
+  return s;
+}
+export function agreedSxTypeVars(): Record<string, string> {
+  const V = (name: string, fb: string) => AGREED_TYPE[name] ?? fb;
+  return {
+    "--sx-sz-display": V("--agent-text-display", "32px"), "--sx-sz-page": V("--agent-text-h2", "22px"),
+    "--sx-sz-section": V("--agent-text-h3", "17px"), "--sx-sz-card": V("--agent-text-h4", "15px"),
+    "--sx-sz-body": V("--agent-text-body", "14px"), "--sx-sz-secondary": V("--agent-text-body-sm", "13px"),
+    "--sx-sz-meta": V("--agent-text-micro", "11px"),
+    "--sx-w-display": V("--agent-weight-semibold", "600"), "--sx-w-page": V("--agent-weight-semibold", "600"),
+    "--sx-w-section": V("--agent-weight-semibold", "600"), "--sx-w-card": V("--agent-weight-medium", "500"),
+    "--sx-w-body": V("--agent-weight-regular", "400"), "--sx-w-secondary": V("--agent-weight-regular", "400"),
+    "--sx-w-meta": V("--agent-weight-regular", "400"), "--sx-w-num": V("--agent-weight-medium", "500"),
+    "--sx-lh-tight": V("--agent-line-tight", "1.2"), "--sx-lh-title": V("--agent-line-tight", "1.2"),
+    "--sx-lh-body": V("--agent-line-base", "1.5"),
+    "--sx-track-title": V("--agent-tracking-tight", "-0.02em"), "--sx-track-body": V("--agent-tracking-normal", "-0.006em"),
+  };
+}
+
+// ─────────────── agreed COLOUR (from the colour manifest; theme-aware) ───────────────
+export type Theme = "sunset" | "dark";
+const CBY = Object.fromEntries(COLOUR_TOKENS.map((t) => [t.var, t])) as Record<string, (typeof COLOUR_TOKENS)[number]>;
+export const cval = (v: string, theme: Theme): string | undefined => {
+  const t = CBY[v]; if (!t) return undefined;
+  const val = theme === "dark" ? t.propDark : t.propLight;
+  return val && val !== "—" ? val : undefined;
+};
+
+/** Agreed colour mapped onto the real --agent-* tokens, plus the agreed ink-primary
+ *  action treatment (the approved brand decision). */
+export function agreedAgentColourVars(theme: Theme): Record<string, string> {
+  const s: Record<string, string> = {};
+  for (const t of COLOUR_TOKENS) { const v = theme === "dark" ? t.propDark : t.propLight; if (v && v !== "—") s[t.var] = v; }
+  s["--agent-btn-bg"] = "var(--agent-text-primary)";
+  s["--agent-btn-text"] = theme === "dark" ? "#15140F" : "#FFFBF5";
+  s["--agent-btn-shadow"] = "0 1px 2px rgba(var(--agent-shadow-rgb),0.18)";
+  return s;
+}
+/** Agreed colour mapped onto the futureglass --sx-* tokens so the .sx components
+ *  render in the agreed palette too (text, semantic, brand). Surfaces/glass keep
+ *  their own material tokens. */
+export function agreedSxColourVars(theme: Theme): Record<string, string> {
+  const c = (v: string, fb: string) => cval(v, theme) ?? fb;
+  return {
+    "--coral": c("--agent-coral-deep", "#FF6B4A"),
+    "--coral-ink": c("--agent-coral-ink", "#C0371B"),
+    "--sx-text": c("--agent-text-primary", "#1b1a18"),
+    "--sx-text-2": c("--agent-text-secondary", "#413d38"),
+    "--sx-text-3": c("--agent-text-tertiary", "#6c665f"),
+    "--sx-meta": c("--agent-text-muted", "#6c665f"),
+    "--sx-ok": c("--agent-success", "#0f7a4f"), "--sx-ok-bg": c("--agent-success-bg", "rgba(31,138,74,0.12)"), "--sx-ok-bd": c("--agent-success-border", "rgba(31,138,74,0.38)"),
+    "--sx-warn": c("--agent-warning", "#9a6414"), "--sx-warn-bg": c("--agent-warning-bg", "rgba(201,125,26,0.12)"), "--sx-warn-bd": c("--agent-warning-border", "rgba(201,125,26,0.38)"),
+    "--sx-err": c("--agent-danger", "#c0392f"), "--sx-err-bg": c("--agent-danger-bg", "rgba(199,62,62,0.12)"), "--sx-err-bd": c("--agent-danger-border", "rgba(199,62,62,0.38)"),
+    "--sx-info": c("--agent-info", "#2f6cae"), "--sx-info-bg": c("--agent-info-bg", "rgba(61,122,184,0.10)"), "--sx-info-bd": c("--agent-info-border", "rgba(61,122,184,0.30)"),
+  };
+}
+
+/** All agreed-discipline token overrides for a theme. Grows as disciplines agree. */
+export function applyAgreedTokens(theme: Theme = "sunset"): Record<string, string> {
+  return {
+    ...agreedAgentTypeVars(), ...agreedSxTypeVars(),
+    ...agreedAgentColourVars(theme), ...agreedSxColourVars(theme),
+  };
+}
+
+// ─────────────── agreed SPACING ───────────────
+export const SPACING_STEPS: { name: string; px: number; use: string }[] = [
+  { name: "Text", px: 3, use: "Within a line — a label and its value." },
+  { name: "Tight", px: 6, use: "Tightly related items." },
+  { name: "Related", px: 11, use: "A label and the thing it describes." },
+  { name: "Row", px: 13, use: "Vertical rhythm between list rows." },
+  { name: "Group", px: 22, use: "Between distinct groups in a block." },
+  { name: "Card", px: 22, use: "Padding inside a card or panel." },
+  { name: "Gutter", px: 28, use: "The column gutter in a grid." },
+  { name: "Section", px: 36, use: "Between major sections of a page." },
+];
+
+// ─────────────── compliance: colour maths ───────────────
+function parseColor(s: string): [number, number, number, number] | null {
+  s = (s || "").trim();
+  if (s.startsWith("#")) {
+    let h = s.slice(1);
+    if (h.length === 3) h = h.split("").map((x) => x + x).join("");
+    if (h.length < 6) return null;
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), h.length >= 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1];
+  }
+  const m = s.match(/rgba?\(([^)]+)\)/i);
+  if (!m) return null;
+  const p = m[1].split(/[,/]/).map((x) => x.trim()).filter(Boolean);
+  if (p.length < 3) return null;
+  const a = p[3] != null ? (p[3].endsWith("%") ? parseFloat(p[3]) / 100 : parseFloat(p[3])) : 1;
+  return [parseFloat(p[0]), parseFloat(p[1]), parseFloat(p[2]), a];
+}
+function compose(fg: [number, number, number, number], bg: [number, number, number]): [number, number, number] {
+  const a = fg[3]; return [fg[0] * a + bg[0] * (1 - a), fg[1] * a + bg[1] * (1 - a), fg[2] * a + bg[2] * (1 - a)];
+}
+function lin(c: number) { const s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); }
+function lum([r, g, b]: [number, number, number]) { return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b); }
+function ratio(fg: [number, number, number], bg: [number, number, number]) { const a = lum(fg) + 0.05, b = lum(bg) + 0.05; return a > b ? a / b : b / a; }
+
+/** The nearest opaque background behind an element (walking ancestors), or null if
+ *  it can't be determined (e.g. over a gradient/image) — in which case contrast is
+ *  NOT verified rather than assumed. */
+function effectiveBg(el: Element): [number, number, number] | null {
+  let node: Element | null = el;
+  const stack: [number, number, number, number][] = [];
+  while (node) {
+    const bg = parseColor(getComputedStyle(node).backgroundColor);
+    if (bg && bg[3] > 0) { stack.push(bg); if (bg[3] >= 0.999) break; }
+    node = node.parentElement;
+  }
+  if (!stack.length) return null;
+  // composite from the back forward over white as the ultimate base
+  let base: [number, number, number] = [255, 255, 255];
+  for (let i = stack.length - 1; i >= 0; i--) base = compose(stack[i], base);
+  return base;
+}
+function isLarge(cs: CSSStyleDeclaration): boolean {
+  const px = parseFloat(cs.fontSize); const w = cs.fontWeight === "bold" ? 700 : parseInt(cs.fontWeight, 10) || 400;
+  return px >= 24 || (px >= 18.66 && w >= 700);
+}
+
+// ─────────────── compliance: ENFORCED rules ───────────────
+export type Violation = { ruleId: string; rule: string; discipline: string; expected: string; actual: string; origin: string; exception?: string };
+
+function weightNum(w: string): number { if (w === "normal") return 400; if (w === "bold") return 700; const n = parseInt(w, 10); return Number.isFinite(n) ? n : 400; }
+
+export type EnforcedRule = {
+  id: string; label: string; discipline: string; expected: string;
+  check: (el: Element, cs: CSSStyleDeclaration) => { actual: string; exception?: string } | null;
+};
+
+export const ENFORCED_RULES: EnforcedRule[] = [
+  { id: "no-uppercase", label: "No uppercase", discipline: "typography", expected: "text-transform: none",
+    check: (_e, cs) => (cs.textTransform === "uppercase" ? { actual: "text-transform: uppercase" } : null) },
+  { id: "weight-ceiling", label: "Weight ceiling 600", discipline: "typography", expected: "font-weight ≤ 600",
+    check: (_e, cs) => { const w = weightNum(cs.fontWeight); return w > 600 ? { actual: `font-weight: ${w}` } : null; } },
+  { id: "min-size", label: "Minimum size", discipline: "typography", expected: "font-size ≥ 11px (10px only for overline chrome)",
+    check: (_e, cs) => { const px = parseFloat(cs.fontSize); if (!Number.isFinite(px)) return null;
+      if (px < 10) return { actual: `font-size: ${px.toFixed(1)}px` };
+      if (px < 11) return { actual: `font-size: ${px.toFixed(1)}px`, exception: "10px is permitted only for non-essential overline chrome — verify this is chrome, not content." };
+      return null; } },
+  { id: "contrast-aa", label: "Text contrast (AA)", discipline: "colour", expected: "≥ 4.5:1 (3:1 for large text)",
+    check: (el, cs) => {
+      const fg = parseColor(cs.color); if (!fg) return null;
+      const bg = effectiveBg(el); if (!bg) return null; // can't determine bg → not verified
+      const fgc = compose(fg, bg); const r = ratio(fgc, bg); const large = isLarge(cs); const min = large ? 3 : 4.5;
+      return r < min ? { actual: `${r.toFixed(1)}:1 (needs ${min}:1)` } : null;
+    } },
+  { id: "surface-radius", label: "Radius on the scale", discipline: "surfaces", expected: "∈ {6,8,10,12,14,16,18,20} px, or pill/none",
+    check: (_el, cs) => {
+      const hasSurface = (cs.borderStyle !== "none" && parseFloat(cs.borderTopWidth) > 0) || (cs.boxShadow && cs.boxShadow !== "none");
+      if (!hasSurface) return null;
+      const br = cs.borderTopLeftRadius; if (!br || br.endsWith("%")) return null;
+      const px = parseFloat(br);
+      if (!Number.isFinite(px) || px <= 0 || px >= 100) return null; // 0 or pill-scale are fine
+      const ALLOWED = [6, 8, 10, 12, 14, 16, 18, 20];
+      return ALLOWED.some((a) => Math.abs(a - px) < 0.6) ? null : { actual: `border-radius: ${px}px` };
+    } },
+];
+
+/** Agreed-discipline rules that cannot be verified automatically (reviewed by eye). */
+export const MANUAL_RULES: { discipline: string; rule: string; why: string }[] = [
+  { discipline: "typography", rule: "Capitalisation (sentence case)", why: "Proper nouns/addresses are legitimate capitals — not inferable from style." },
+  { discipline: "typography", rule: "Emphasis via weight not colour", why: "Intent isn't inferable from a single element." },
+  { discipline: "typography", rule: "Tabular numerals on figures", why: "Requires knowing which text is a figure." },
+  { discipline: "colour", rule: "Tokens, not hardcoded hex", why: "Computed styles resolve tokens and hex identically — the source can't be read back from the DOM." },
+  { discipline: "colour", rule: "Semantic consistency (one meaning)", why: "Whether a colour carries the right meaning needs the element's role, not just its value." },
+  { discipline: "colour", rule: "Destructive ≠ brand · attention ≠ danger", why: "Requires intent; checked by eye." },
+  { discipline: "spacing", rule: "Spacing scale adherence", why: "Gaps vary with layout; not reliably attributable to a named step yet." },
+  { discipline: "surfaces", rule: "Border is a token, not raw hex", why: "Computed styles resolve tokens and hex identically." },
+  { discipline: "surfaces", rule: "Material choice (glass warranted?)", why: "Whether expressive glass fits a surface needs its role + context." },
+  { discipline: "surfaces", rule: "Nesting (no boxes-in-boxes)", why: "Card-within-card is a composition judgement, not a static style." },
+  { discipline: "surfaces", rule: "Elevation matches a named step", why: "Multi-layer shadow strings are brittle to compare automatically; reviewed by eye." },
+  { discipline: "dimensions", rule: "Reflow, don't shrink", why: "At a smaller width, recompose the layout rather than reduce type or truncate — a layout judgement, not a static style." },
+  { discipline: "dimensions", rule: "Container-aware, not viewport-only", why: "A component in a narrow column must adopt its narrow layout regardless of viewport; verified by driving the card width, not a single declaration." },
+  { discipline: "dimensions", rule: "No unnecessary horizontal overflow", why: "Overflow depends on content + available width together; reviewed across the breakpoint range." },
+  { discipline: "dimensions", rule: "Equal-height composition, balanced bottoms", why: "Column balance is judged across real content quantities, not one snapshot." },
+  { discipline: "interaction", rule: "Visible focus on every interactive element", why: "focus-visible styling only appears under keyboard focus — not present in a static snapshot." },
+  { discipline: "interaction", rule: "Distinct hover / press / selected states", why: "Transient states aren't captured by a single computed style." },
+  { discipline: "interaction", rule: "Reduced-motion honoured", why: "Requires toggling the OS/preference and observing; checked by eye." },
+  { discipline: "content", rule: "Voice: no system self-reference, no hedging, sentence case", why: "Reads intent, not style — checked against VOICE.md by eye." },
+  { discipline: "content", rule: "Canonical reuse, no local approximations", why: "Whether a primitive is the canonical one is a provenance judgement." },
+  { discipline: "content", rule: "No dead or half-built controls (Law 13)", why: "A control's wiring can't be read from its rendered styles." },
+  { discipline: "content", rule: "Distinguish six data conditions (never conflate)", why: "A VALID ZERO-VALUE dataset (e.g. a 5-week forecast of all zeros) is real data — show it with its real structure + a neutral note, never a positive/celebratory empty. Keep POSITIVE-EMPTY (nothing needs attention), NEUTRAL-EMPTY (no items), UNAVAILABLE (can't load / not configured), LOADING and ERROR visibly distinct. A green success tick must never imply an outcome the data doesn't support." },
+  { discipline: "colour", rule: "Zero-value is neutral, not success", why: "Semantic success colour (green) is reserved for a genuine positive outcome; a zero/neutral dataset uses the neutral ramp." },
+  { discipline: "content", rule: "Exact financial figures where known + space allows", why: "Show the real figure with thousands separators (£4,031), not a shorthand/approximation (≈£4k), on desktop; compact (£4k / £14.6m) only where genuinely space-constrained (mobile, chart axes), with the full value still accessible. Label expected vs earned money accurately. Use the shared lib/format/money helpers, not per-component formatting." },
+  { discipline: "content", rule: "Natural wording where space allows", why: "Spell out '60 hours', '2 days ago', 'This week' on desktop; reserve abbreviations for genuinely constrained mobile/compact/chart-axis contexts. Keep recognised units (mph, °C) and established technical terms as-is. Use an established responsive-wording approach, not ad-hoc truncation." },
+  { discipline: "interaction", rule: "Standalone text actions: colour-hover, not underline", why: "A standalone text action ('+N more →', 'View all') transitions colour on hover (no underline) with press + focus-visible feedback; contextual inline hyperlinks keep their underline for accessibility. One canonical treatment." },
+  { discipline: "content", rule: "Dev-only controls never participate in layout", why: "Experimental switches, inspectors and preview selectors live in a floating overlay outside the document flow — they must not occupy space or shift the composition being inspected/approved, and stay behind the account gate." },
+  { discipline: "surfaces", rule: "Timeline connector anatomy", why: "A connecting line sits behind the indicator column, inset to begin/end at the first/last indicator centre, with OPAQUE indicators on top so it reads as clean segments between them — never through an icon; variable-height-safe (no fixed row heights)." },
+  { discipline: "content", rule: "Rendered library ↔ application parity", why: "The approved library specimen and the live app must consume the EXACT same reusable implementation + canonical variant + tokens + treatments + interactions. Same-named import is not enough. Differences may arise ONLY from genuine data, a supported variant, or container width. Unexplained visual drift (e.g. a richer showroom vs a basic app render) is an acceptance FAILURE — fix centrally; never keep a superior showroom beside an inferior app." },
+  { discipline: "colour", rule: "Weather colours are descriptive, not semantic", why: "Temperature (warm/cool), precipitation, sun, cloud etc. use dedicated weather DATA tokens (--wx-*), never the operational success/warning/danger/info tokens — a hot day is not a 'warning'. Icons carry the vivid hue (non-text ≥3:1); temperature/rain values use AA-safe inks." },
+  // ── Navigation & application shell (reconciliation discipline — captured, not closed) ──
+  { discipline: "navigation", rule: "One canonical shell-layout token set", why: "Content area, nav offsets, gutters and nav-expansion widths are CSS tokens on the shell root (--fgsh-*), so every page inherits the correct usable area with no per-page padding and nothing obscured by the floating chrome. A page must not hand-tune padding to dodge the nav." },
+  { discipline: "navigation", rule: "One navigation source of truth", why: "Destinations + role-gating + badge counts come from the production buildNavGroups; a redesigned rail re-skins and re-behaves it but never forks routes or permission logic. Nav visibility is never a server authorization substitute." },
+  { discipline: "navigation", rule: "Shell chrome is genuine optical glass", why: "The rail + top bar use the real material engine (LiquidLens/LiquidGlass via useShellGlass) with the documented frosted fallback — never a translucent CSS approximation standing in for the glass." },
+  { discipline: "navigation", rule: "Redesigned shell is additive + gated, Current preserved", why: "A new application shell is selected behind the existing account/appearance gate (one eligibility check, impersonation-safe); the shipped shell stays byte-for-byte unchanged for everyone else, and the shell persists across client navigation without remounting." },
+  { discipline: "navigation", rule: "Shell presentation is shared dev↔app (no divergence)", why: "The rail + top bar presentation components are consumed by BOTH the real shell and the /dev specimen; only injected data/controls differ. A richer prototype beside a thinner app shell is an acceptance failure." },
+  { discipline: "navigation", rule: "Top bar follows the selected curved geometry, not a floating rectangle", why: "The Future Glass top bar is the recovered organic silhouette (clip-path shoulders pulled from the top edge, flat command centre), integrated with the content area — re-skinning the existing rectangular bar is a rejected substitute. The clip-path dictates CSS glass for the bar (optical sampling can't wrap it); the rail stays optical glass." },
+  { discipline: "navigation", rule: "Contextual sections have ONE authoritative source", why: "A page's navigable sections come from the shared route definition (Settings via account-nav; Automated emails/Files via the nav model) OR are published by the page itself with its already-gated list (per-file tabs). The nav never maintains a second copy of a page's tabs, and never re-implements server-side gating client-side." },
+  { discipline: "navigation", rule: "Deep-link where the page supports it; drive the page's state where it doesn't", why: "Route/query sections navigate via real <Link> (deep-linkable, back/forward + refresh safe); client-state tabs are offered via an onSelect that drives the page's existing tab state, so behaviour is preserved and app state isn't duplicated. Which mechanism applies is a property of the page, surfaced honestly — not hidden behind a uniform look." },
+  { discipline: "navigation", rule: "Contextual sections are hover-revealed, not a permanent sidebar", why: "On desktop, hovering (or keyboard-focusing) a destination that has sections reveals a flyout beside the rail — a dynamic extension, not a permanently expanded tree. Hover-intent delay + close delay (gap-crossing tolerance) + Escape dismissal + touch fallback (the drawer). Destinations with no sections reveal nothing. Where contextual nav covers a page's own tab bar (e.g. a property file), hide the in-page bar on desktop to avoid duplication; keep it on mobile." },
+  { discipline: "navigation", rule: "Compact top bar, edge-attached; search + account live in the rail", why: "The curved top bar meets the viewport top edge (no gap), stays short, and carries only breadcrumb + canonical icon controls (refresh/updates, same control family) + a per-page contextual primary action (canonical primary button; omitted where no genuine action exists). Global search and the account menu belong in the left rail (search at top, account at foot), not duplicated in the bar." },
+];
+
+export function originOf(el: Element): string {
+  const tag = el.tagName.toLowerCase();
+  const cls = (el.getAttribute("class") || "").split(/\s+/).filter(Boolean).slice(0, 2).join(".");
+  const inline = el.getAttribute("style") ? " [inline style]" : "";
+  return cls ? `${tag}.${cls}${inline}` : `${tag}${inline}`;
+}
+
+/** Walk a subtree, collect violations of the ENFORCED rules of AGREED disciplines. */
+export function checkCompliance(root: HTMLElement): Violation[] {
+  const out: Violation[] = [];
+  const seen = new Set<string>();
+  const enforced = ENFORCED_RULES.filter((r) => isAgreed(r.discipline));
+  root.querySelectorAll<HTMLElement>("*").forEach((el) => {
+    let hasText = false;
+    el.childNodes.forEach((n) => { if (n.nodeType === 3 && (n.textContent || "").trim()) hasText = true; });
+    if (!hasText) return;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === "hidden" || cs.display === "none" || parseFloat(cs.opacity) === 0) return;
+    for (const r of enforced) {
+      const hit = r.check(el, cs);
+      if (hit) {
+        const origin = originOf(el);
+        const key = `${r.id}|${origin}|${hit.actual}`;
+        if (seen.has(key)) continue; seen.add(key);
+        out.push({ ruleId: r.id, rule: r.label, discipline: r.discipline, expected: r.expected, actual: hit.actual, origin, exception: hit.exception });
+      }
+    }
+  });
+  // Iconography (agreed): an icon-only control must have an accessible name.
+  if (isAgreed("iconography")) {
+    root.querySelectorAll<HTMLElement>('button, a, [role="button"]').forEach((el) => {
+      if (!el.querySelector("svg")) return;
+      const text = (el.textContent || "").trim();
+      const named = el.getAttribute("aria-label") || el.getAttribute("aria-labelledby") || el.getAttribute("title");
+      if (text || named) return;
+      const origin = originOf(el);
+      const key = `icon-a11y|${origin}`;
+      if (seen.has(key)) return; seen.add(key);
+      out.push({ ruleId: "icon-a11y", rule: "Icon-only control has an accessible name", discipline: "iconography", expected: "aria-label / visually-hidden text / title", actual: "no accessible name", origin });
+    });
+  }
+  // Interaction (agreed): an icon-only control must present a ≥24px target (WCAG 2.2
+  // Target Size minimum). Text-bearing controls get their hit area from their text,
+  // so we only measure icon-only ones — the same set the iconography rule covers.
+  if (isAgreed("interaction")) {
+    root.querySelectorAll<HTMLElement>('button, a, [role="button"]').forEach((el) => {
+      if (!el.querySelector("svg")) return;
+      if ((el.textContent || "").trim()) return; // text controls are exempt
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) return; // not laid out (hidden) → skip
+      const min = Math.min(r.width, r.height);
+      if (min >= 24 - 0.6) return;
+      const origin = originOf(el);
+      const key = `target-size|${origin}`;
+      if (seen.has(key)) return; seen.add(key);
+      out.push({ ruleId: "target-size", rule: "Icon-only control target size", discipline: "interaction", expected: "≥ 24×24px (WCAG 2.2)", actual: `${Math.round(r.width)}×${Math.round(r.height)}px`, origin });
+    });
+  }
+  return out;
+}

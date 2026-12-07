@@ -68,6 +68,9 @@ export default async function AccountProfilePage() {
     signOff: userRecord?.emailSignOff ?? "Kind regards,",
   };
 
+  // (Weather location moved to the Hub weather card itself — configured inline,
+  // per user, on User.agentPreferences. No settings-page card.)
+
   const colourCard = (
     <AccountCard
       icon={<Palette size={18} weight="bold" />}

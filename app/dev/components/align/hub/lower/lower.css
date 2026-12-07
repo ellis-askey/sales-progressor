@@ -1,0 +1,114 @@
+/* lower.css — the redesigned + refined lower Hub. Agreed tokens throughout
+ * (--agent-text-*, semantic -ink variants, fg-surface + fg-surface-celebration),
+ * matching the signed-off operational workspace. Charts reuse components/ui
+ * canonical primitives; numerals use AnimatedNumber. Neutral ramp + one coral
+ * accent; semantic tone only on genuine states; shared easing. */
+
+.lw { display: flex; flex-direction: column; gap: 20px; container-type: inline-size; }
+
+/* Two independently-stacking columns (deterministic, not masonry): each column flows
+ * on its own so a short card never leaves a gap beside a taller neighbour. */
+.lw-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+.lw-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+@container (max-width: 760px) { .lw-cols { grid-template-columns: 1fr; } }
+
+/* ── Pipeline band ── */
+.lw-pipe-head { align-items: flex-start; justify-content: space-between; }
+.lw-pipe-vitals-top { display: flex; gap: 28px; }
+.lw-kpi { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.lw-kpi-v { font-size: var(--agent-text-h3, 20px); font-weight: 560; color: var(--agent-text-primary); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.lw-kpi-l { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); }
+
+.lw-pipe-flow { display: flex; align-items: stretch; gap: 6px; padding: 12px 16px 6px; position: relative; }
+.lw-pipe-flow::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 40px; height: 1px; background: var(--agent-border-subtle); z-index: 0; }
+.lw-stage { position: relative; z-index: 1; flex: 1 1 0; min-width: 68px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; border-radius: 10px; text-decoration: none; transition: background-color 150ms cubic-bezier(0.22,1,0.36,1); }
+@media (hover: hover) { .lw-stage:hover { background: color-mix(in srgb, var(--agent-text-primary) 4%, transparent); } }
+.lw-stage:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--agent-border-focus); }
+.lw-stage[data-empty] { opacity: 0.5; }
+.lw-stage-n { font-size: 22px; font-weight: 560; line-height: 1; color: var(--agent-text-primary); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.lw-stage-track { width: 100%; max-width: 40px; height: 56px; display: flex; align-items: flex-end; border-radius: 7px; background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); overflow: hidden; }
+.lw-stage-fill { width: 100%; background: var(--agent-coral-deep); border-radius: 7px 7px 2px 2px; transition: height 320ms cubic-bezier(0.22,1,0.36,1); }
+.lw-stage:last-child .lw-stage-fill { background: var(--agent-success); } /* completed reads as outcome, not active */
+.lw-stage-l { font-size: var(--agent-text-micro); font-weight: 540; color: var(--agent-text-secondary); text-align: center; line-height: 1.2; }
+.lw-stage-note { font-size: 10px; color: var(--agent-text-tertiary); text-align: center; min-height: 1.2em; line-height: 1.2; }
+.lw-stage-note[data-u="warn"] { color: var(--agent-warning-ink, var(--agent-text-secondary)); }
+.lw-stage-note[data-u="attention"] { color: var(--agent-attention, var(--agent-coral-ink)); }
+
+.lw-vitals { display: flex; flex-wrap: wrap; gap: 10px 28px; padding: 12px 16px; border-top: 1px solid var(--agent-border-subtle); }
+.lw-vital { display: flex; flex-direction: column; gap: 1px; }
+.lw-vital-l { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); }
+.lw-vital-v { font-size: var(--agent-text-h4); font-weight: 560; color: var(--agent-text-primary); font-variant-numeric: tabular-nums; }
+.lw-vital-v[data-u="attention"] { color: var(--agent-attention, var(--agent-coral-ink)); }
+.lw-vital-trend { flex: 1 1 160px; min-width: 150px; }
+.lw-coming { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); padding: 0 16px 12px; }
+
+/* ── Exchange forecast ── */
+.lw-fc-bars { display: flex; align-items: flex-end; gap: 10px; height: 128px; padding: 6px 12px 0; border-bottom: 1px solid var(--agent-border-subtle); }
+.lw-fc-week { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; }
+.lw-fc-count { font-size: var(--agent-text-body-sm); font-weight: 560; color: var(--agent-text-primary); font-variant-numeric: tabular-nums; min-height: 16px; }
+.lw-fc-bars[data-zero] .lw-fc-count { color: var(--agent-text-tertiary); }
+.lw-fc-bar { width: 100%; max-width: 38px; border-radius: 7px 7px 2px 2px; background: color-mix(in srgb, var(--agent-coral-deep) 42%, transparent); transition: height 320ms cubic-bezier(0.22,1,0.36,1); }
+.lw-fc-week.is-current .lw-fc-bar { background: var(--agent-coral-deep); }
+.lw-fc-bar[data-empty] { background: color-mix(in srgb, var(--agent-text-primary) 10%, transparent); min-height: 2px; }
+.lw-fc-week:hover .lw-fc-bar { filter: brightness(0.94); }
+.lw-fc-lbl { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); white-space: nowrap; }
+.lw-fc-week.is-current .lw-fc-lbl { color: var(--agent-text-primary); font-weight: 540; }
+.lw-fc-fee { font-size: 10px; color: var(--agent-text-tertiary); font-variant-numeric: tabular-nums; }
+.lw-fc-zero { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); padding: 10px 14px 4px; margin: 0; }
+
+/* ── Wins (celebration surface) ── */
+.lw-wins .hw-card-title, .lw-wins-trophy { color: #ffffff; }
+.lw-wins-head { align-items: center; justify-content: space-between; }
+.lw-wins-trophy { opacity: 0.9; }
+.lw-wins-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 16px 20px; padding: 6px 16px 14px; }
+.lw-win { display: flex; flex-direction: column; gap: 2px; animation: lw-win-in 420ms cubic-bezier(0.22,1,0.36,1) both; }
+@keyframes lw-win-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.lw-win-big { font-size: 30px; font-weight: 560; line-height: 1.02; color: #ffffff; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.lw-win-l { font-size: var(--agent-text-body-sm); color: rgba(255,255,255,0.84); }
+.lw-win-sub { display: inline-flex; align-items: center; gap: 6px; font-size: var(--agent-text-micro); color: rgba(255,255,255,0.72); margin-top: 1px; }
+.lw-win-sub .lw-delta { display: inline-flex; align-items: center; gap: 1px; font-weight: 560; color: #ffffff; }
+.lw-wins-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 26px 18px; color: #ffffff; }
+.lw-wins-empty svg { opacity: 0.9; margin-bottom: 4px; }
+.lw-wins-empty-t { font-size: var(--agent-text-body); font-weight: 560; }
+.lw-wins-empty-s { font-size: var(--agent-text-body-sm); color: rgba(255,255,255,0.82); max-width: 30ch; }
+@media (prefers-reduced-motion: reduce) { .lw-win { animation: none; } }
+:root[data-hw-motion="reduced"] .lw-win { animation: none; }
+
+/* ── Service split ── */
+.lw-split-body { display: flex; align-items: center; gap: 22px; padding: 10px 16px 16px; }
+.lw-split-chart { flex: none; width: 120px; height: 120px; }
+/* rendered inside the canonical Donut center slot (perfectly centred on the ring box);
+   number + label are one group, so no per-value offsets. */
+.lw-split-center { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.lw-split-total { font-size: 26px; font-weight: 560; color: var(--agent-text-primary); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
+.lw-split-total-l { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); line-height: 1.1; }
+.lw-split-legend { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lw-split-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.lw-split-pct { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lw-split-saved { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); margin-top: 2px; }
+.lw-split-top { font-size: var(--agent-text-micro); color: var(--agent-text-tertiary); }
+
+/* ── Clients ── */
+.lw-client-row { display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 2px 0; }
+.lw-client-name { font-size: var(--agent-text-body-sm); font-weight: 540; color: var(--agent-text-primary); }
+.lw-client-meta { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); font-variant-numeric: tabular-nums; }
+
+/* ── Recent activity (timeline) ──
+   One continuous connector behind the indicator column, inset to begin/end at the
+   first/last indicator centre; OPAQUE indicators sit on top so the line reads as
+   clean segments BETWEEN them (never through an icon). Variable-height safe — no
+   fixed row heights. Icon column width is fixed so descriptions align. */
+.lw-timeline { position: relative; padding: 2px 0; }
+.lw-timeline::before { content: ""; position: absolute; left: 24px; top: 22px; bottom: 22px; width: 1.5px; background: var(--agent-border-default); border-radius: 2px; }
+.lw-act-row { position: relative; display: grid; grid-template-columns: 26px 1fr auto; align-items: center; column-gap: 12px; padding: 9px 12px; text-decoration: none; border-radius: 10px; }
+.lw-act-row[data-first] { }
+.lw-act-glyph { position: relative; z-index: 1; width: 26px; height: 26px; border-radius: 999px; display: grid; place-items: center; flex: none; color: var(--agent-text-tertiary); background: var(--agent-surface-elevated); border: 1px solid var(--agent-border-subtle); }
+.lw-act-glyph[data-g="milestone"] { color: var(--agent-success); }
+.lw-act-glyph[data-g="whatsapp"] { color: var(--agent-info); }
+.lw-act-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lw-act-desc { font-size: var(--agent-text-body-sm); color: var(--agent-text-primary); line-height: 1.4; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.lw-act-ctx { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lw-act-time { font-size: var(--agent-text-micro); color: var(--agent-text-tertiary); white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; align-self: start; padding-top: 3px; }
+
+@media (prefers-reduced-motion: reduce) { .lw-stage, .lw-fc-bar, .lw-stage-fill { transition: none; } }
+:root[data-hw-motion="reduced"] .lw-stage, :root[data-hw-motion="reduced"] .lw-fc-bar, :root[data-hw-motion="reduced"] .lw-stage-fill { transition: none; }

@@ -140,6 +140,13 @@ model Agency {
   // default (opt-in) — turned on once capture is proven. See the spec, Phase 4.
   whatsAppTasksEnabled   Boolean @default(false)
 
+  // DEPRECATED (2026-12-07): the Hub weather location moved to USER level
+  // (User.agentPreferences.weatherPostcode) — weather is a personal convenience and
+  // staff in one agency work from different places. This column never reached
+  // production; it is retained (nullable, unused) to avoid a destructive drop on the
+  // staging DB that already has it. Safe to drop in a future, intentional migration.
+  weatherPostcode String?
+
   // The agency's own logo, shown in client-facing emails. Path in the public
   // agency-logos bucket (`{agencyId}.png`); full public URL via getAgencyLogoUrl.
   logoPath      String?

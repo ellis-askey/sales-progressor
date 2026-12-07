@@ -14,7 +14,7 @@
 
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { AnimatePresence, motion, LayoutGroup } from "motion/react";
-import { Check, CircleNotch, Warning, CaretDown } from "@phosphor-icons/react";
+import { Check, CircleNotch, Warning, CaretDown, Eye, EyeSlash } from "@phosphor-icons/react";
 import { DUR, EASE, SPRING, press as pressT, type MotionLevel } from "./motion";
 
 /* ── lab context: the global controls flow to every primitive ─────────────── */
@@ -52,22 +52,27 @@ export function SxButton({
   const ref = useRef<HTMLButtonElement | null>(null);
   const [minW, setMinW] = useState<number | undefined>(undefined);
 
-  const variantCls =
+  // a treatment demo gets ONLY its sx-t-* class; otherwise the variant class
+  // (primary → the in-identity sx-btn-pri hover).
+  const variantCls = treatment ? "" :
     variant === "secondary" ? "sx-btn-sec" : variant === "tertiary" ? "sx-btn-ter" :
     variant === "text" ? "sx-btn-text" : variant === "danger" ? "sx-btn-danger" :
-    variant === "glass" ? "sx-btn-glass" : "";
+    variant === "glass" ? "sx-btn-glass" : "sx-btn-pri";
   const treatCls = treatment ? `sx-t-${treatment}` : "";
 
   async function handleClick() {
-    if (!onRun || run !== "idle") return;         // swallow duplicate submits
+    // block duplicate submits WHILE pending, but allow a click in the error
+    // state — that is the retry. Success briefly locks until it settles.
+    if (!onRun || run === "loading" || run === "success") return;
     setMinW(ref.current?.offsetWidth);            // freeze width before morphing
     setRun("loading");
     const ok = await onRun().catch(() => false);
     setRun(ok ? "success" : "error");
-    setTimeout(() => { setRun("idle"); setMinW(undefined); }, ok ? 1200 : 1600);
+    if (ok) setTimeout(() => { setRun("idle"); setMinW(undefined); }, 1200);
+    // on failure we stay in the actionable "error/retry" state until clicked
   }
 
-  const dim = run !== "idle";
+  const dim = run === "loading";                  // only loading suppresses interaction
   const label =
     run === "loading" ? <CircleNotch size={16} className="sx-spin" /> :
     run === "success" ? <><Check size={16} weight="bold" /> {successLabel}</> :
@@ -79,11 +84,13 @@ export function SxButton({
       ref={ref}
       className={`sx-btn ${variantCls} ${treatCls} ${className}`}
       data-size={size}
+      data-run={run !== "idle" ? run : undefined}
       aria-busy={run === "loading"}
       aria-disabled={disabled || undefined}
       disabled={disabled}
+      title={run === "error" ? "Failed — click to retry" : undefined}
       onClick={onRun ? handleClick : undefined}
-      whileHover={disabled || dim ? undefined : { filter: "brightness(1.05)" }}
+      whileHover={disabled || dim ? undefined : { filter: "brightness(1.04)" }}
       whileTap={disabled || dim ? undefined : pressT(ml, size === "lg" ? 0.985 : 0.97)}
       transition={ml === "reduced" ? { duration: 0.08 } : SPRING.press}
       style={{ minWidth: minW, width: full ? "100%" : undefined, ...style }}
@@ -93,7 +100,7 @@ export function SxButton({
           key={run}
           className="sx-btn-inner"
           initial={ml === "reduced" ? false : { opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0, color: run === "error" ? "var(--sx-err)" : undefined }}
+          animate={{ opacity: 1, y: 0 }}
           exit={ml === "reduced" ? { opacity: 0 } : { opacity: 0, y: -4 }}
           transition={{ duration: DUR.fast, ease: EASE.standard as number[] }}
           style={{ display: "inline-flex", alignItems: "center", gap: 7 }}
@@ -108,7 +115,7 @@ export function SxButton({
 export function SxIconButton({ children, size = "md", variant = "secondary", label, onClick, disabled }:
   { children: ReactNode; size?: Size; variant?: Variant; label: string; onClick?: () => void; disabled?: boolean }) {
   const { motion: ml } = useStudio();
-  const cls = variant === "secondary" ? "sx-btn-sec" : variant === "tertiary" ? "sx-btn-ter" : variant === "primary" ? "" : "sx-btn-sec";
+  const cls = variant === "tertiary" ? "sx-btn-ter" : variant === "primary" ? "sx-btn-pri" : "sx-btn-sec";
   return (
     <motion.button className={`sx-btn ${cls}`} data-size={size} data-icon="only" aria-label={label} title={label}
       onClick={onClick} disabled={disabled}
@@ -326,6 +333,61 @@ export function SxInput({ value, onChange, placeholder, invalid, disabled, readO
   if (leftIcon) return <span className="sx-adorn"><span className="sx-adorn-l">{leftIcon}</span>{input}</span>;
   if (prefix) return <span className="sx-adorn"><span className="sx-adorn-pfx">{prefix}</span>{input}</span>;
   return input;
+}
+
+/* ═══════════════════════════ Floating-label field ══════════════════════════
+   The approved LabelInput behaviour (components/ui/LabelInput), adapted to .sx:
+   the label starts in the placeholder position and lifts onto the top border on
+   focus or when filled. A real <label htmlFor> keeps the accessible name even
+   though it's visually inside. Required is a quiet neutral marker (not red);
+   optional is a muted suffix. Crisp border focus, no halo. */
+export function SxFloatField({
+  label, value, onChange, type = "text", required, optional, help, error, prefix, multiline, disabled, readOnly, rows = 3,
+}: {
+  label: string; value: string; onChange?: (v: string) => void; type?: string;
+  required?: boolean; optional?: boolean; help?: string; error?: string | null;
+  prefix?: string; multiline?: boolean; disabled?: boolean; readOnly?: boolean; rows?: number;
+}) {
+  const id = useId();
+  const [focused, setFocused] = useState(false);
+  const [reveal, setReveal] = useState(false);
+  const isPw = type === "password";
+  // date/time inputs show their own format text, so keep the label lifted to
+  // avoid it overlapping the native placeholder.
+  const lifted = focused || (value ?? "").length > 0 || !!prefix || type === "date" || type === "time";
+  const common = {
+    id, value, disabled, readOnly, required,
+    "data-invalid": error ? true : undefined,
+    onFocus: () => setFocused(true), onBlur: () => setFocused(false),
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange?.(e.target.value),
+  };
+  return (
+    <div className="sx-field">
+      <div className="sx-ff" data-lifted={lifted} data-focused={focused} data-invalid={!!error} data-disabled={disabled} data-prefix={!!prefix} data-ta={multiline || undefined}>
+        {prefix && <span className="sx-ff-prefix">{prefix}</span>}
+        {multiline
+          ? <textarea {...common} className="sx-input sx-ta" rows={rows} />
+          : <input {...common} className="sx-input" type={isPw ? (reveal ? "text" : "password") : type} style={isPw ? { paddingRight: 36 } : undefined} />}
+        <label htmlFor={id} className="sx-ff-label">
+          {label}
+          {required && <span className="sx-ff-req" aria-hidden>*</span>}
+          {optional && !lifted ? null : optional && <span className="sx-ff-opt">optional</span>}
+        </label>
+        {isPw && (
+          <button type="button" className="sx-ff-ricon sx-focusable" aria-label={reveal ? "Hide password" : "Show password"} onClick={() => setReveal((r) => !r)}>
+            {reveal ? <EyeSlash size={16} /> : <Eye size={16} />}
+          </button>
+        )}
+      </div>
+      <div className="sx-msg-row">
+        <AnimatePresence mode="wait" initial={false}>
+          {error
+            ? <motion.span key="e" className="sx-err-msg" initial={{ opacity: 0, y: -2 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: DUR.fast }}><Warning size={12} weight="fill" /> {error}</motion.span>
+            : help ? <span className="sx-help">{help}</span> : null}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
 }
 
 /* A tiny toast surface used by the feedback section + playgrounds. */

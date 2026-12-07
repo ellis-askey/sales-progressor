@@ -79,6 +79,7 @@ founder approval.
 | **Laws — rationale, history, real enforcement status** | [`docs/LAWS_REFERENCE.md`](docs/LAWS_REFERENCE.md) |
 | **Forward UI** (any new UI / approved redesign: design, materials, tokens, motion, component choice, UI writing) | [`docs/reference/design-system/`](docs/reference/design-system/README.md) — forward authority (TSP Liquid Glass). Showroom `/dev/design-system` |
 | **Canonical design-system programme** (consolidating the shipped app into one eventual law) | [`docs/design-system/`](docs/design-system/README.md) — HQ `/dev/components`. Recommend-don't-decide; no prod migration without sign-off |
+| **Component Acceptance Standard** (the permanent definition of done for ANY component/card/composition/page) | `/dev/components/align/acceptance` + [`acceptance.ts`](app/dev/components/align/acceptance.ts) (checklist, references the rules — don't duplicate) + [`acceptance-registry.ts`](app/dev/components/align/acceptance-registry.ts) (dependency register + baseline). The 8 disciplines live in [`standards.ts`](app/dev/components/align/standards.ts) |
 | Discipline-migration roadmap | [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) |
 | Deferred polish backlog | [`docs/POLISH_TBD.md`](docs/POLISH_TBD.md) |
 | Component catalog (closed list) / developer reference | [`docs/reference/COMPONENT_LIBRARY_CATALOG.md`](docs/reference/COMPONENT_LIBRARY_CATALOG.md) · [`COMPONENT_LIBRARY.md`](docs/reference/COMPONENT_LIBRARY.md) |
@@ -316,6 +317,29 @@ Forward Liquid Glass — build-then-react (take the ambitious version to a rende
 state across both themes, then review). Shipped un-migrated pages — ask first
 only before changing *appearance*; functionality/logic/permissions/data stay
 protected everywhere, always.
+
+**Component Acceptance Standard — mandatory for ALL UI work (2026-12-07, founder-approved).**
+The permanent definition of done lives at `/dev/components/align/acceptance`
+([`acceptance.ts`](app/dev/components/align/acceptance.ts) +
+[`acceptance-registry.ts`](app/dev/components/align/acceptance-registry.ts)); it
+**references** the rules in [`standards.ts`](app/dev/components/align/standards.ts)
+— never copy rule values into other files. Every UI session must:
+(1) consult the applicable Design Alignment rules; (2) identify + reuse existing
+approved canonical components (don't hand-roll a substitute that exists); (3)
+investigate all applicable functional + visual states; (4) implement; (5) verify
+**recursive** canonical compliance (a parent isn't signed off while any dependency
+is unapproved/unverified, barring a documented exception); (6) complete the
+applicable acceptance checks; (7) record **genuine** verification results +
+evidence kind (tsc alone proves none of visual/responsive/interaction/a11y/
+functional/canonical — don't claim browser/interaction testing not performed);
+(8) update the approved library + coverage/registry records; (9) report unresolved
+failures + limitations honestly; (10) request **visual approval** or **final
+sign-off** only when appropriate — **never approve on the founder's behalf**, and
+keep the lifecycle stages distinct (visually approved ≠ signed off). When a rule is
+wrong, amend it centrally (LAWS/standards) + invalidate only the affected
+verifications — never a silent local exception. Enforce via shared code, tokens,
+the `<Compliant>` checker + lint wherever reliable; everything else is manual and
+must be recorded as such. Applies to all subsequent UI work, not just Future Glass.
 
 ---
 

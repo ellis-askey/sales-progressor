@@ -4,7 +4,43 @@
 
 **Maintenance rule:** When CC ships a PR that requires founder action, CC must add the action to this file. When Ellis completes a task, strike it through with `~~` markdown but leave it visible.
 
-Last updated: 2026-12-04
+Last updated: 2026-12-07
+
+---
+
+## Future Glass Hub weather — WeatherAPI live locally; production setup pending (2026-12-07)
+
+The Hub weather column (current conditions + 3-day forecast) is **fully wired and
+live with genuine data locally**. Provider: **WeatherAPI.com** (free plan, 100k
+calls/mo, commercial use permitted, server-side key — never exposed to the client,
+no client component imports the adapter). Weather never blocks the Hub; graceful
+states for not-configured / no-location / provider error.
+
+Done locally (no action needed):
+- ~~`WEATHERAPI_KEY` added to the local gitignored `.env`~~ (you'll rotate it).
+- ~~`Agency.weatherPostcode` column (additive, nullable) applied to the **staging**
+  DB (the one local dev uses) via a targeted `ALTER TABLE … ADD COLUMN IF NOT
+  EXISTS`; Prisma client regenerated.~~
+- ~~Location resolver reads `agency.weatherPostcode`; the director "Weather location"
+  field is live in Account > Profile; `WEATHER_DEFAULT_POSTCODE` removed.~~
+
+Production setup still required (held until you authorise):
+- [ ] **Apply the column to PRODUCTION**: `prisma db push` (or a migration) to add
+      `Agency.weatherPostcode` (nullable) to the prod DB **before** deploying the code
+      (the resolver + action select/write the column). Do NOT deploy the code ahead
+      of the column.
+- [ ] **Set `WEATHERAPI_KEY`** in each deployed environment: `vercel env add
+      WEATHERAPI_KEY` (production + preview). Use the **rotated** key, not the local
+      one. Without it the column shows a graceful "Weather coming soon" state.
+- [ ] **Each agency sets its postcode** in Account > Profile → Weather location
+      (director-only). No office postcode is stored in the schema, so there is no
+      default — unset agencies see "Set weather location".
+- [ ] Note: independent progressor businesses (no `agencyId`) have no weather
+      location field yet — they'd need an equivalent column on `ProgressionBusiness`.
+      Flagged, not built.
+- [ ] Commercial: WeatherAPI free tier permits commercial use at 100k/mo; the adapter
+      caches 30 min per location (shared by normalised postcode), so call volume is
+      tiny. No paid plan committed.
 
 ---
 

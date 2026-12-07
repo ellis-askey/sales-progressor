@@ -5,17 +5,23 @@
 // stays the engine; this just gives every donut in the app one component + sizing. An
 // all-zero series renders a single faint ring so the slot never collapses.
 
+import type { ReactNode } from "react";
 import { PieChart, Pie, Cell } from "recharts";
 
 export function Donut({
   segments,
   size = 92,
   thickness = 10,
+  center,
 }: {
   segments: { value: number; color: string }[];
   size?: number;
   /** Ring thickness in px (outer − inner). */
   thickness?: number;
+  /** Optional content rendered perfectly centred in the ring's hole (a figure +
+   *  label). Centred on the ACTUAL chart box so it stays optically correct across
+   *  sizes / values / themes — no per-value offsets. */
+  center?: ReactNode;
 }) {
   const c = size / 2;
   const outer = c - 8;
@@ -25,7 +31,7 @@ export function Donut({
     ? segments.filter((s) => s.value > 0)
     : [{ value: 1, color: "rgba(var(--agent-shadow-rgb),0.09)" }];
 
-  return (
+  const chart = (
     <PieChart width={size} height={size}>
       <Pie
         data={data}
@@ -43,5 +49,15 @@ export function Donut({
         ))}
       </Pie>
     </PieChart>
+  );
+
+  if (center === undefined) return chart;
+  return (
+    <div style={{ position: "relative", width: size, height: size }}>
+      {chart}
+      <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", textAlign: "center", pointerEvents: "none", lineHeight: 1 }}>
+        {center}
+      </div>
+    </div>
   );
 }

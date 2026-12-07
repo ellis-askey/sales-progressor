@@ -1,0 +1,82 @@
+/* library.css — the definitive component library at the bottom of the alignment
+ * page. Clean: a grouping title and the real components, nothing else. The single
+ * white card (.lib-card) + components render in the futureglass .sx scope and
+ * inherit the agreed standards applied as tokens on .lib-card. */
+
+.lib { max-width: 1180px; margin: 44px auto 0; padding: 0 20px 160px; }
+
+.lib-head { border-top: 1px solid var(--agent-border-subtle); padding-top: 28px; }
+.lib-title { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; margin-top: 4px; color: var(--agent-text-primary); }
+.lib-sub { font-size: 14px; color: var(--agent-text-secondary); margin-top: 6px; max-width: 76ch; line-height: 1.55; }
+
+.lib-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0 18px; position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--agent-bg, #faf7f3) 86%, transparent); backdrop-filter: blur(10px); padding: 10px 0; }
+.lib-ctl-lbl { font-size: 11px; color: var(--agent-text-muted); margin-left: 6px; }
+
+/* backdrop the glass controls refract over */
+.lib-stage { position: relative; border-radius: 22px; padding: 22px; overflow: visible; border: 1px solid var(--agent-border-subtle); }
+.lib-stage[data-theme="light"] { background: radial-gradient(120% 90% at 12% 0%, #fff 0%, #faf5f0 42%, #f3eee9 100%); }
+.lib-stage[data-theme="dark"] { background: radial-gradient(120% 90% at 12% 0%, #1c2230 0%, #141922 48%, #0f131a 100%); }
+
+/* ONE white card */
+.lib-card { position: relative; z-index: 1; background: var(--sx-surface); border: 1px solid var(--sx-hair); border-radius: 18px; box-shadow: 0 1px 2px rgba(0,0,0,0.04), 0 12px 34px rgba(17,20,24,0.06); padding: 8px 24px 24px; }
+
+.lib-group { padding-top: 10px; }
+.lib-cat { font-size: 11px; font-weight: 600; letter-spacing: 0.01em; color: var(--sx-text-3); padding: 22px 0 12px; border-bottom: 1px solid var(--sx-hair); margin-bottom: 18px; }
+.lib-group:first-child .lib-cat { padding-top: 8px; }
+/* just the components — laid out, no cards, no labels */
+.lib-row { display: flex; flex-wrap: wrap; gap: 28px 40px; align-items: flex-start; }
+
+/* The no-uppercase rule of the agreed typography standard, applied so the real
+ * components comply here (the compliance checker then flags only residual
+ * hardcoded deviations). */
+.lib-card .agent-th, .lib-card .agent-section-label, .lib-card .agent-sidebar-label,
+.lib-card .agent-eyebrow, .lib-card .sx-eyebrow { text-transform: none !important; }
+
+/* ── compliance warning (discreet; only renders when there IS a deviation) ── */
+.cmp-wrap { position: relative; }
+.cmp-flag { position: absolute; top: -8px; right: -8px; z-index: 5; width: 20px; height: 20px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--sx-warn) 45%, transparent); background: var(--sx-warn-bg); color: var(--sx-warn); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.cmp-flag:hover { background: color-mix(in srgb, var(--sx-warn) 22%, transparent); }
+.cmp-pop { position: absolute; top: 18px; right: -8px; z-index: 40; width: 320px; max-width: 86vw; background: var(--sx-surface); border: 1px solid var(--sx-hair); border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.18); padding: 12px 14px; text-align: left; }
+.cmp-pop-h { font-size: 12px; font-weight: 600; color: var(--sx-text); margin-bottom: 8px; }
+.cmp-v { border-top: 1px solid var(--sx-hair); padding: 8px 0; }
+.cmp-v:first-of-type { border-top: 0; }
+.cmp-v-rule { font-size: 12px; font-weight: 560; color: var(--sx-text); margin-bottom: 4px; }
+.cmp-v-disc { font-size: 9.5px; font-weight: 600; color: var(--sx-text-3); border: 1px solid var(--sx-hair); border-radius: 999px; padding: 1px 6px; margin-left: 6px; }
+.cmp-v-row { display: flex; gap: 8px; font-size: 11.5px; color: var(--sx-text-2); line-height: 1.5; }
+.cmp-v-row span { width: 62px; flex: none; color: var(--sx-text-3); }
+.cmp-v-row b { font-weight: 540; color: var(--sx-text); }
+.cmp-v-row code { font-family: var(--font-geist-mono), monospace; font-size: 10.5px; color: var(--sx-text-2); }
+.cmp-bad { color: var(--sx-err) !important; }
+.cmp-v-exc { font-size: 11px; color: var(--sx-text-2); background: color-mix(in srgb, var(--sx-warn) 8%, transparent); border-radius: 8px; padding: 6px 8px; margin-top: 6px; line-height: 1.45; }
+
+/* compliance legend (one, at the top of the library) */
+.cmp-legend { margin-left: auto; position: relative; }
+.cmp-legend-b { font-size: 11px; color: var(--agent-text-muted); background: transparent; border: 1px solid var(--agent-border-subtle); border-radius: 999px; padding: 5px 11px; cursor: pointer; }
+.cmp-legend-b:hover { color: var(--agent-text-secondary); }
+.cmp-legend-body { position: absolute; top: 30px; right: 0; z-index: 40; width: 420px; max-width: 90vw; background: var(--agent-surface-elevated, #fff); border: 1px solid var(--agent-border-subtle); border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.16); padding: 14px 16px; text-align: left; }
+.cmp-legend-s { font-size: 10.5px; font-weight: 600; color: var(--agent-text-muted); margin: 10px 0 4px; }
+.cmp-legend-s:first-child { margin-top: 0; }
+.cmp-legend-body ul { margin: 0; padding-left: 16px; }
+.cmp-legend-body li { font-size: 12px; color: var(--agent-text-secondary); line-height: 1.5; margin-bottom: 3px; }
+.cmp-legend-note { font-size: 11.5px; color: var(--agent-text-muted); line-height: 1.5; margin: 10px 0 0; }
+
+/* Inputs fix (scoped to the library — the approve page is untouched): your exact
+ * hover/focus box-shadows + transition, a clear coral focus (distinct from the red
+ * error), and a tighter gap between the field and its error message. */
+.lib-card .sx-input { transition: box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 150ms ease, background-color 150ms ease; }
+.lib-card .sx-input:hover { box-shadow: 0 1px 2px rgba(0,0,0,0.03), 0 3px 8px rgba(0,0,0,0.05); }
+.lib-card .sx-input:focus { box-shadow: 0 2px 4px rgba(0,0,0,0.04), 0 5px 12px rgba(0,0,0,0.07); border-color: var(--coral); }
+.lib-card .sx-ff[data-invalid="true"] .sx-input { border-color: var(--sx-err); }
+.lib-card .sx-msg-row { margin-top: 2px; }
+
+.lib-surf-label { font-size: 11px; color: var(--sx-text-3); margin-top: 8px; }
+
+/* Hub operational workspace — rendered full-bleed within the library card so its
+ * container-query responsive behaviour is genuine, not squeezed into a row cell. */
+.lib-hub { width: 100%; }
+
+/* coral link — the accessible coral-ink text, with a rule-compliant hover (brand note) */
+.lib-coral-link { color: var(--coral-ink); font-size: var(--sx-sz-secondary); font-weight: 500; text-decoration: none; cursor: pointer; transition: color 150ms ease; }
+.lib-coral-link:hover { text-decoration: underline; text-underline-offset: 2px; color: var(--coral); }
+
+@media (max-width: 720px) { .lib { padding-left: 14px; padding-right: 14px; } .lib-stage { padding: 14px; } .lib-card { padding-left: 14px; padding-right: 14px; } .lib-row { gap: 22px; } }

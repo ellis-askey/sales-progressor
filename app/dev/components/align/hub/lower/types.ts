@@ -1,0 +1,68 @@
+// lower/types.ts — presentation types for the redesigned lower Hub (pipeline,
+// performance, insight bands). Serializable: real data is mapped into these by the
+// server adapter (lib-side), fixtures feed the dev inspector. The components reuse
+// canonical components/ui dataviz primitives; only the COMPOSITION is redesigned.
+// Role-conditionality + fee visibility are preserved via explicit flags, never
+// re-derived in the presentation layer.
+
+export type Tone = "neutral" | "accent" | "warn" | "attention" | "ok";
+
+// ── Pipeline band (7 stages + health vital signs) ──
+export type PipelineStageView = {
+  id: string;
+  label: string;
+  count: number;
+  note: string | null;   // one supporting stat, already worded ("3 overdue", "2 quiet")
+  noteTone: Tone;         // tone for the note only (genuine states), not the stage
+  href: string;
+  sampleAddress: string | null;
+  samplePhotoUrl: string | null;
+  more: { address: string }[]; // next few, addresses only
+};
+export type PipelineVitals = {
+  activeFiles: number;
+  exchangingSoon: number;
+  needAttention: number;
+  pipelineValue: string;        // "£4.2m" preformatted
+  pipelineValueSub: string | null; // "≈ £38k our fees" (admin) | "£1.1m closing"
+  medianDaysToExchange: number | null;
+  within12WeekPct: number | null;
+  weeklyExchanges: number[];    // 8-week trend for the sparkline
+  comingUp: string | null;      // "2 exchanging · 1 completing this week"
+};
+export type PipelineView = { stages: PipelineStageView[]; vitals: PipelineVitals };
+
+// ── Exchange forecast ──
+export type ForecastWeekView = { label: string; count: number; isCurrent: boolean; feeLabel: string | null; files: { address: string; feeLabel: string | null }[] };
+export type ForecastView = { weeks: ForecastWeekView[]; total30: number; busiest: string | null; showFee: boolean };
+
+// ── Wins this month ──
+export type WinStat = { key: string; big: string; count: number | null; label: string; sub: string | null; deltaPct: number | null };
+export type WinsView = { stats: WinStat[]; empty: boolean };
+
+// ── Service split / clients breakdown (role-conditional) ──
+export type ServiceSplitView = {
+  kind: "service-split";
+  selfManaged: number; outsourced: number;
+  feeSelf: string | null; feeOut: string | null;   // admin-only
+  topAgencies: { name: string; count: number }[] | null; // admin-only
+  savedHours: number;
+};
+export type ClientsView = {
+  kind: "clients";
+  rows: { agencyName: string; activeSales: number; pipeline: string; fee: string | null; feeSet: boolean }[];
+};
+export type InsightView = ServiceSplitView | ClientsView | null; // null = neither (plain progressor)
+
+// ── Recent activity ──
+export type ActivityGlyph = "milestone" | "whatsapp" | "call" | "sms" | "email";
+export type ActivityItemView = { id: string; glyph: ActivityGlyph; description: string; context: string; timeAgo: string; href: string };
+export type ActivityView = { items: ActivityItemView[] };
+
+export type LowerWorkspaceData = {
+  pipeline: PipelineView | null;
+  forecast: ForecastView | null;
+  wins: WinsView | null;
+  insight: InsightView;
+  activity: ActivityView | null;
+};

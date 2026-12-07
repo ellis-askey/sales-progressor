@@ -12,6 +12,12 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      // Definitive breakpoint scale (Dimensions & Responsiveness). Tailwind's
+      // defaults already match the agreed ranges (sm 640 / md 768 / lg 1024 /
+      // xl 1280 / 2xl 1536); we add 3xl for controlled expansion at 1920+.
+      // Full spec: /dev/components/align/dimensions. Shell chrome uses these
+      // VIEWPORT breakpoints; components inside a column use CONTAINER queries.
+      screens: { "3xl": "1920px" },
       fontFamily: {
         sans: ["var(--font-geist-sans)", "system-ui", "sans-serif"],
         mono: ["var(--font-geist-mono)", "monospace"],

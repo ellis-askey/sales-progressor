@@ -1,0 +1,52 @@
+/* review.css — dev-review chrome for the Hub operational workspace page (.hwr-*).
+ * Separate from the production component styles (hub.css). Agreed tokens. */
+
+.hwr { max-width: 1240px; margin: 0 auto; padding: 28px 20px 160px; color: var(--agent-text-primary); font-family: var(--font-geist-sans), system-ui, sans-serif; }
+.hwr-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.hwr-title { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; margin-top: 4px; }
+.hwr-sub { font-size: 14px; color: var(--agent-text-secondary); margin-top: 6px; max-width: 72ch; line-height: 1.55; }
+.hwr-ref { font-size: 12px; color: var(--agent-coral-ink, var(--agent-coral-deep)); text-decoration: none; white-space: nowrap; border: 1px solid var(--agent-border-subtle); border-radius: 999px; padding: 6px 12px; }
+.hwr-ref:hover { text-decoration: underline; }
+
+.hwr-controls { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
+.hwr-seg-wrap { display: inline-flex; align-items: center; gap: 7px; }
+.hwr-seg-lbl { font-size: 11px; color: var(--agent-text-muted); }
+.hwr-seg { display: inline-flex; gap: 3px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); }
+.hwr-seg button { height: 28px; padding: 0 11px; border: 0; border-radius: 999px; background: transparent; color: var(--agent-text-secondary); font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.hwr-seg button[data-on] { background: var(--agent-surface-elevated); color: var(--agent-text-primary); box-shadow: 0 1px 2px rgba(var(--agent-shadow-rgb),0.1); }
+.hwr-seg-sm button { height: 24px; padding: 0 9px; font-size: 11px; }
+
+/* the composition stage — on the real app background */
+.hwr-stage { position: relative; border-radius: 20px; overflow: hidden; padding: 26px; border: 1px solid var(--agent-border-subtle); margin-bottom: 26px; }
+.hwr-bg { position: absolute; inset: 0; z-index: 0; }
+.hwr-vp { position: relative; z-index: 1; margin: 0 auto; transition: max-width 200ms ease; }
+
+/* chrome panels */
+.hwr-panels { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.hwr-panel { border: 1px solid var(--agent-border-subtle); border-radius: 14px; background: var(--agent-surface-elevated); padding: 16px 18px; }
+.hwr-panel-wide { grid-column: 1 / -1; }
+.hwr-panel[data-approved] { border-color: color-mix(in srgb, var(--agent-success) 40%, var(--agent-border-subtle)); }
+.hwr-h { font-size: 14px; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.hwr-badge { font-size: 10px; font-weight: 600; color: var(--agent-success); background: color-mix(in srgb, var(--agent-success) 12%, transparent); border: 1px solid color-mix(in srgb, var(--agent-success) 30%, transparent); border-radius: 999px; padding: 1px 8px; }
+.hwr-note { font-size: 12px; color: var(--agent-text-secondary); line-height: 1.55; margin-bottom: 10px; }
+
+.hwr-insp { display: flex; flex-direction: column; gap: 8px; }
+.hwr-insp-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hwr-insp-l { font-size: 12px; color: var(--agent-text-secondary); text-transform: capitalize; }
+
+.hwr-parity-g { margin-top: 10px; }
+.hwr-parity-gh { font-size: 11px; font-weight: 600; color: var(--agent-text-tertiary); margin-bottom: 4px; }
+.hwr-parity { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.hwr-parity td { padding: 5px 8px; border-top: 1px solid var(--agent-border-subtle); color: var(--agent-text-secondary); vertical-align: top; }
+.hwr-parity td:first-child { color: var(--agent-text-primary); }
+.hwr-loc { color: var(--agent-text-tertiary) !important; }
+.hwr-st { font-size: 9.5px; font-weight: 600; border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+.hwr-st[data-s="preserved"] { color: var(--agent-success); border: 1px solid color-mix(in srgb, var(--agent-success) 30%, transparent); }
+.hwr-st[data-s="reshaped"] { color: var(--agent-coral-deep); border: 1px solid color-mix(in srgb, var(--agent-coral-deep) 30%, transparent); }
+.hwr-st[data-s="relocated"] { color: var(--agent-info); border: 1px solid color-mix(in srgb, var(--agent-info) 30%, transparent); }
+.hwr-st[data-s="integration"], .hwr-st[data-s="deferred"] { color: var(--agent-text-muted); border: 1px solid var(--agent-border-default); }
+
+.hwr-approve { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.hw-btn[data-on="refine"] { color: var(--agent-warning); border-color: color-mix(in srgb, var(--agent-warning) 35%, transparent); }
+
+@media (max-width: 760px) { .hwr-panels { grid-template-columns: 1fr; } }

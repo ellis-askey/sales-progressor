@@ -9,7 +9,7 @@
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, PaperPlaneTilt, X } from "@phosphor-icons/react";
-import { SxButton, SxCheckbox, SxField, SxInput, SxToast } from "./primitives";
+import { SxButton, SxCheckbox, SxFloatField } from "./primitives";
 import { SPRING, DUR } from "./motion";
 
 const STEPS = [
@@ -72,7 +72,7 @@ export function Playgrounds() {
               </div>
             ) : (
               <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-                <div style={{ flex: 1 }}><SxField error={dateErr}><SxInput value={draft} onChange={setDraft} invalid={!!dateErr} /></SxField></div>
+                <div style={{ flex: 1 }}><SxFloatField label="Completion date" value={draft} onChange={setDraft} error={dateErr} /></div>
                 <SxButton size="sm" onRun={async () => { if (dateErr) return false; await new Promise((r) => setTimeout(r, 500)); setDate(draft); setEditing(false); show({ kind: "success", title: "Completion date updated" }); return true; }}>Save</SxButton>
                 <SxButton size="sm" variant="tertiary" onRun={async () => { setEditing(false); return true; }}>Cancel</SxButton>
               </div>

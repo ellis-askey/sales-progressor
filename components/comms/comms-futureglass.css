@@ -1,0 +1,103 @@
+/* comms-futureglass.css — the opt-in "Future Glass" appearance for the Updates
+ * feed. Scoped ENTIRELY under `.cf-fg` (added only when the authorised account
+ * has enabled the proposed appearance), built on the production `--agent-*`
+ * token system so TSP's identity and both themes are preserved. It restyles
+ * PRESENTATION only; it changes no logic, data or structure, and cannot affect
+ * any other page or user (the class is never added elsewhere).
+ *
+ * NOTE: much of the feed is styled with inline styles (which win over CSS), so
+ * the deeper header/row refinements are threaded through the components in a
+ * follow-up pass; this sheet covers the composition, filter rail, day bars,
+ * search and card surfaces that are class-driven. */
+
+/* ── composition ─────────────────────────────────────────────────────────── */
+.cf-fg { --cf-fg-gap: 22px; }
+@media (min-width: 900px) {
+  .cf-fg.cf-layout { grid-template-columns: 248px minmax(0, 1fr); column-gap: var(--cf-fg-gap); }
+}
+.cf-fg .cf-feed { gap: 18px; }
+.cf-fg .cf-side-foot { padding: 12px 6px 2px; }
+
+/* ── search (canonical SearchField, refined container rhythm) ───────────────── */
+.cf-fg .agent-input {
+  border-radius: var(--agent-radius-lg, 12px);
+  background: var(--agent-surface-elevated, rgba(255, 255, 255, 0.7));
+}
+
+/* ── filter rail: softer surface, clearer group separation, calmer headings ── */
+.cf-fg .filter-rail {
+  background: var(--agent-surface-glass, rgba(255, 255, 255, 0.55));
+  border: 0.5px solid var(--agent-border-subtle);
+  border-radius: var(--agent-radius-lg, 14px);
+  padding: 6px;
+  box-shadow: 0 1px 2px rgba(17, 20, 24, 0.04), 0 8px 24px rgba(17, 20, 24, 0.06);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+.cf-fg .filter-rail-hdr {
+  font-size: var(--agent-text-caption, 12px);
+  font-weight: 600;
+  letter-spacing: -0.004em;
+  color: var(--agent-text-secondary);
+  text-transform: none; /* no uppercase eyebrows */
+  padding: 8px 8px;
+  border-radius: 9px;
+}
+.cf-fg .filter-rail-hdr:hover { background: var(--agent-hover-shade, rgba(0, 0, 0, 0.04)); }
+/* hairline between groups instead of a heavy container each */
+.cf-fg .filter-rail-section + .filter-rail-section { border-top: 0.5px solid var(--agent-border-subtle); }
+
+/* ── day disclosure bars: a touch more presence, calmer count ───────────────── */
+.cf-fg .agent-wq-secbar {
+  border-radius: var(--agent-radius-md, 10px);
+  padding-top: 11px;
+  padding-bottom: 11px;
+}
+.cf-fg .agent-wq-secbar:hover { background: var(--agent-hover-shade, rgba(0, 0, 0, 0.03)); }
+.cf-fg .agent-acc-summary {
+  font-size: var(--agent-text-caption, 12px);
+  color: var(--agent-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── file cards: delicate edges, coherent elevation over the iridescent bg ──── */
+.cf-fg .cf-feed .agent-glass {
+  border-radius: 14px !important;
+  border: 0.5px solid var(--agent-border-subtle) !important;
+  box-shadow: 0 1px 2px rgba(17, 20, 24, 0.04), 0 10px 28px rgba(17, 20, 24, 0.07);
+}
+.cf-fg .cf-feed .agent-glass:hover {
+  box-shadow: 0 1px 2px rgba(17, 20, 24, 0.05), 0 14px 36px rgba(17, 20, 24, 0.10);
+}
+
+/* reduced graphical effects: drop the heavy blur/elevation, keep structure */
+.cf-fg[data-fx="reduced"] .filter-rail,
+:root[data-reduce-fx="true"] .cf-fg .filter-rail {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--agent-surface-elevated, #fff);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cf-fg .cf-feed .agent-glass { transition: none; }
+}
+
+/* ── activity rows: quiet meta tag (replaces the uppercase eyebrow) ──────────── */
+.cf-fg .cf-fg-meta {
+  display: inline-block;
+  margin-top: 5px;
+  font-size: var(--agent-text-micro, 11px);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--agent-text-secondary);
+  background: var(--agent-hover-shade, rgba(0, 0, 0, 0.045));
+  border-radius: 6px;
+  padding: 2px 7px;
+}
+
+/* ── glass filter option rows ──────────────────────────────────────────────── */
+.cf-fg .cf-fg-check { transition: background-color 0.14s ease; }
+/* The glass controls refract the surface they sit on; give them the rail's hex. */
+.cf-fg .filter-rail { --glass-surface: #f3f2ef; }
+:root[data-theme="dark"] .cf-fg .filter-rail { --glass-surface: #1b1b1e; }

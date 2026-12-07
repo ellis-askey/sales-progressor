@@ -1,0 +1,25 @@
+/* iconography.css — chrome for the Iconography standard. Built on the align da-*
+ * scaffolding. The brand mark + catalogue render from their real components. */
+
+.ico-brand { display: flex; flex-wrap: wrap; gap: 36px; align-items: flex-end; margin-bottom: 14px; }
+.ico-brand-row { display: flex; gap: 24px; align-items: flex-end; }
+.ico-cap { font-size: 10px; color: var(--agent-text-muted); margin-top: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+.ico-lockup { display: flex; align-items: center; padding: 14px 18px; border: 1px solid var(--agent-border-subtle); border-radius: 14px; background: var(--agent-surface-elevated); }
+.ico-src { font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 10.5px; color: var(--agent-text-muted); display: block; margin: 4px 0 12px; word-break: break-word; }
+
+.ico-size-row, .ico-weight-row, .ico-colour-row { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 14px; color: var(--agent-text-secondary); }
+.ico-size, .ico-weight, .ico-colour { display: flex; flex-direction: column; align-items: center; }
+.ico-size-role { font-size: 10px; color: var(--agent-text-tertiary); margin-top: 2px; max-width: 90px; text-align: center; }
+
+.ico-align-demos { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+
+.ico-sem-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 20px; margin-bottom: 12px; }
+.ico-sem { display: flex; gap: 11px; align-items: center; min-width: 0; }
+.ico-sem-glyph { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: color-mix(in srgb, var(--agent-text-primary) 4%, transparent); color: var(--agent-text-secondary); flex-shrink: 0; }
+.ico-sem-purpose { font-size: 12.5px; font-weight: 540; color: var(--agent-text-primary); }
+.ico-sem-meta { font-size: 10.5px; color: var(--agent-text-muted); display: flex; align-items: center; gap: 6px; margin-top: 1px; }
+.ico-sem-meta code { font-family: var(--font-geist-mono), monospace; }
+.ico-kind { font-size: 9px; font-weight: 600; border-radius: 999px; padding: 0 6px; border: 1px solid transparent; }
+.ico-kind-action { color: var(--agent-info); border-color: color-mix(in srgb, var(--agent-info) 30%, transparent); }
+.ico-kind-status { color: var(--agent-success); border-color: color-mix(in srgb, var(--agent-success) 30%, transparent); }
+.ico-kind-object { color: var(--agent-text-tertiary); border-color: var(--agent-border-default); }

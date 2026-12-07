@@ -32,7 +32,7 @@ export function MenusSection() {
           <div style={{ display: "flex", gap: 40, flexWrap: "wrap" }}>
             <SxMenu trigger={({ open }) => <span className="sx-btn sx-btn-sec">Actions <CaretDown size={13} weight="bold" style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 160ms" }} /></span>}
               items={[{ label: "Send update" }, { label: "Log a note" }, { label: "Reassign owner" }, { sep: true, label: "" }, { label: "Withdraw sale", danger: true }]} />
-            <SxMenu trigger={() => <span className="sx-btn" data-icon="only"><DotsThree size={18} weight="bold" /></span>}
+            <SxMenu trigger={() => <span className="sx-btn sx-btn-sec" data-icon="only"><DotsThree size={18} weight="bold" /></span>}
               items={[{ label: "Rename" }, { label: "Duplicate" }, { sep: true, label: "" }, { label: "Remove", danger: true }]} />
           </div>
         </div>
@@ -67,12 +67,13 @@ export function SurfacesSection() {
             <div className="sx-meta" style={{ marginBottom: 8 }}>Interactive (opens the file)</div>
             <div className="sx-card-t">14 Maple Court</div><div className="sx-secondary" style={{ marginTop: 3 }}>Chelmsford · At exchange</div>
           </motion.div>
-          <div onClick={() => setSelected((s) => s ? null : "14 Maple Court")} className="sx-surface" style={{ padding: "var(--sp-card)", cursor: "pointer", background: selected ? "var(--sx-selected)" : undefined, borderColor: selected ? "color-mix(in srgb, var(--coral) 40%, transparent)" : undefined }}>
+          {/* restrained selection: a subtle tonal lift + a clear coral check, not a heavy wash */}
+          <div onClick={() => setSelected((s) => s ? null : "14 Maple Court")} className="sx-surface" style={{ padding: "var(--sp-card)", cursor: "pointer", background: selected ? "color-mix(in srgb, var(--coral) 4%, var(--sx-surface))" : undefined, borderColor: selected ? "color-mix(in srgb, var(--coral) 32%, transparent)" : undefined, transition: "background-color 140ms, border-color 140ms" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div className="sx-meta">Selectable</div>
-              {selected && <span style={{ color: "var(--coral-ink)" }}><Check size={15} weight="bold" /></span>}
+              <span aria-hidden style={{ width: 18, height: 18, borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", background: selected ? "var(--coral)" : "transparent", border: selected ? "none" : "1.5px solid var(--sx-border)", color: "#211a12", transition: "all 140ms" }}>{selected && <Check size={12} weight="bold" />}</span>
             </div>
-            <div className="sx-card-t" style={{ marginTop: 8 }}>14 Maple Court</div><div className="sx-secondary" style={{ marginTop: 3 }}>Tap to select</div>
+            <div className="sx-card-t" style={{ marginTop: 8 }}>14 Maple Court</div><div className="sx-secondary" style={{ marginTop: 3 }}>{selected ? "Selected" : "Tap to select"}</div>
           </div>
         </div>
       </Group>
@@ -93,11 +94,12 @@ function HoverRow({ f, first }: { f: { address: string; locality: string; stage:
       style={{ display: "flex", alignItems: "center", gap: 12, padding: "var(--sp-row) var(--sp-card)", background: hover ? "var(--sx-hover)" : "transparent", transition: "background-color 120ms" }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div className="sx-body" style={{ fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{f.address}</div>
-        <div className="sx-meta">{f.locality} · {f.stage}</div>
+        <div className="sx-meta" style={{ display: "flex", gap: 10 }}><span>{f.locality}</span><span style={{ opacity: 0.72 }}>{f.stage}</span></div>
       </div>
       <span className="sx-secondary sx-tnum" style={{ color: "var(--sx-text)" }}>{f.price}</span>
-      {/* actions: fade in on hover but always in the tab order */}
-      <motion.div animate={{ opacity: hover ? 1 : 0.35 }} transition={{ duration: DUR.fast }} style={{ display: "flex", gap: 6 }}>
+      {/* actions stay legible at rest (never disabled-looking) and keyboard-reachable;
+          hover only adds the row wash + a quiet surface behind the actions */}
+      <motion.div animate={{ backgroundColor: hover ? "var(--sx-sunken)" : "rgba(0,0,0,0)" }} transition={{ duration: DUR.fast }} style={{ display: "flex", gap: 6, borderRadius: 8, padding: "2px" }}>
         <SxButton variant="text">Reply</SxButton>
         <SxIconButton size="sm" variant="tertiary" label="More"><DotsThree size={15} weight="bold" /></SxIconButton>
       </motion.div>

@@ -6,9 +6,17 @@
 // described honestly (the three button systems etc.) without being made to look
 // worse than they are.
 
-import { useState } from "react";
-import { Plus, PaperPlaneTilt, DotsThree, MagnifyingGlass, Export, Trash, PencilSimple } from "@phosphor-icons/react";
-import { SxButton, SxIconButton, SxField, SxInput, SxSwitch, SxCheckbox, SxRadio, SxSegmented, SxChip, SxMenu } from "./primitives";
+import { useRef, useState } from "react";
+import { Plus, PaperPlaneTilt, DotsThree, MagnifyingGlass, Export, PencilSimple } from "@phosphor-icons/react";
+import { SxButton, SxIconButton, SxInput, SxFloatField, SxCheckbox, SxRadio, SxChip, SxMenu } from "./primitives";
+// Reuse the REAL Future Glass controls (the travelling lens, physical switch,
+// material checkbox) rather than re-implementing them. These are the vendored
+// kit primitives from the top of /dev/futureglass. `color` takes a hex, not a var.
+import { GlassTabs } from "../liquid-glass";
+import { Switch as GlassSwitch } from "../liquid-glass/controls/Switch";
+import { Checkbox as GlassCheckbox } from "../liquid-glass/controls/Checkbox";
+
+const CORAL = "#FF6B4A";
 
 function Group({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
@@ -28,6 +36,8 @@ const wait = (ms: number, ok = true) => new Promise<boolean>((r) => setTimeout((
 
 /* ════════════════════════════ BUTTONS ══════════════════════════════════════ */
 export function ButtonsSection() {
+  // deterministic retry demo: first attempt fails, the retry succeeds, then resets
+  const attempt = useRef(0);
   return (
     <div>
       <Group title="Primary treatments" note="Five accessible routes to the one action. White-on-coral is kept only as the baseline it replaces — it measures 2.8:1.">
@@ -77,7 +87,7 @@ export function ButtonsSection() {
             {/* split button: primary + menu */}
             <span style={{ display: "inline-flex" }}>
               <SxButton style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}>Reply</SxButton>
-              <SxMenu trigger={() => <span className="sx-btn" style={{ borderTopLeftRadius: 0, borderBottomLeftRadius: 0, paddingLeft: 8, paddingRight: 8, marginLeft: 1 }}><DotsThree size={16} weight="bold" /></span>}
+              <SxMenu trigger={() => <span className="sx-btn sx-btn-pri" style={{ borderTopLeftRadius: 0, borderBottomLeftRadius: 0, paddingLeft: 8, paddingRight: 8, marginLeft: 1 }}><DotsThree size={16} weight="bold" /></span>}
                 items={[{ label: "Reply all" }, { label: "Forward" }, { sep: true, label: "" }, { label: "Snooze" }]} />
             </span>
           </Row>
@@ -92,8 +102,9 @@ export function ButtonsSection() {
               <div className="sx-use" style={{ marginTop: 8 }}>Succeeds — label morphs to a tick.</div>
             </div>
             <div>
-              <SxButton onRun={() => wait(1300, false)} variant="secondary">Sync now</SxButton>
-              <div className="sx-use" style={{ marginTop: 8 }}>Fails — offers a retry in place.</div>
+              <SxButton variant="secondary" errorLabel="Retry" successLabel="Synced"
+                onRun={async () => { attempt.current += 1; await wait(1000); const ok = attempt.current >= 2; if (ok) attempt.current = 0; return ok; }}>Sync now</SxButton>
+              <div className="sx-use" style={{ marginTop: 8 }}>First attempt fails, then becomes a working Retry that recovers.</div>
             </div>
           </Row>
         </div>
@@ -117,51 +128,54 @@ export function ButtonsSection() {
 export function InputsSection() {
   const [name, setName] = useState("Sarah Mitchell");
   const [email, setEmail] = useState("");
+  const [tel, setTel] = useState("");
+  const [pw, setPw] = useState("");
   const [price, setPrice] = useState("485,000");
+  const [num, setNum] = useState("");
+  const [date, setDate] = useState("");
+  const [note, setNote] = useState("Chased the seller's solicitor about the lease enquiries; expecting replies by Friday.");
   const [q, setQ] = useState("");
   const emailErr = email.length > 0 && !email.includes("@") ? "Enter a valid email address" : null;
 
   return (
     <div>
-      <Group title="Field anatomy" note="Label, value, placeholder, helper and validation in one stable column. The message row reserves its line, so validation never pushes the form around.">
-        <div className="sx-surface" style={{ padding: "var(--sp-card)", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--sp-group)" }}>
-          <SxField label="Seller name" required help="As it should appear on the file."><SxInput value={name} onChange={setName} /></SxField>
-          <SxField label="Email" required error={emailErr} help="We'll send the portal invite here."><SxInput value={email} onChange={setEmail} placeholder="name@example.com" invalid={!!emailErr} type="email" /></SxField>
-          <SxField label="Agreed price" required><SxInput value={price} onChange={setPrice} prefix="£" /></SxField>
-          <SxField label="Reference" optional help="Your internal file reference, if any."><SxInput value="SP-10428" readOnly /></SxField>
+      <Group title="Floating-label fields" note="The approved LabelInput behaviour: the title sits in the field and lifts onto the border on focus or when filled. The title IS the label. Focus a field to watch it lift. Required is a quiet neutral mark; optional a muted suffix — a required field is not an error.">
+        <div className="sx-surface" style={{ padding: "calc(var(--sp-card) + 4px)", maxWidth: 760, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "var(--sp-group) var(--sp-gutter)" }}>
+          <SxFloatField label="Seller name" value={name} onChange={setName} required />
+          <SxFloatField label="Email" type="email" value={email} onChange={setEmail} required error={emailErr} help="We'll send the portal invite here." />
+          <SxFloatField label="Phone" type="tel" value={tel} onChange={setTel} optional />
+          <SxFloatField label="Password" type="password" value={pw} onChange={setPw} required help="At least 8 characters." />
+          <SxFloatField label="Agreed price" value={price} onChange={setPrice} prefix="£" required />
+          <SxFloatField label="Bedrooms" type="number" value={num} onChange={setNum} optional />
+          <SxFloatField label="Completion date" type="date" value={date} onChange={setDate} optional />
+          <div style={{ display: "flex", flexDirection: "column", justifyContent: "center" }}>
+            <div className="sx-meta" style={{ marginBottom: 5 }}>Search keeps its own model</div>
+            <SxInput value={q} onChange={setQ} placeholder="Search sales" leftIcon={<MagnifyingGlass size={15} />} />
+          </div>
         </div>
       </Group>
 
-      <Group title="Input states" note="Resting, hover, focus, typing, valid, invalid, disabled, read-only — one consistent focus ring (coral at low opacity) everywhere.">
-        <div className="sx-surface" style={{ padding: "var(--sp-card)", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--sp-group) var(--sp-gutter)" }}>
-          <Specimen label="Resting"><SxInput value="" placeholder="Search sales" /></Specimen>
-          <Specimen label="Populated"><SxInput value="14 Maple Court" /></Specimen>
-          <Specimen label="Search (adornment)"><SxInput value={q} onChange={setQ} placeholder="Search" leftIcon={<MagnifyingGlass size={15} />} /></Specimen>
-          <Specimen label="Invalid"><SxInput value="not-an-email" invalid /></Specimen>
-          <Specimen label="Disabled"><SxInput value="Locked field" disabled /></Specimen>
-          <Specimen label="Read-only"><SxInput value="SP-10428" readOnly /></Specimen>
-        </div>
-      </Group>
-
-      <Group title="Textarea" note="Vertical resize only; grows without shifting the label.">
-        <div className="sx-surface" style={{ padding: "var(--sp-card)", maxWidth: 460 }}>
-          <SxField label="Note" optional help="Visible to your team, not the client.">
-            <textarea className="sx-input sx-ta" defaultValue="Chased the seller's solicitor about the lease enquiries; expecting replies by Friday." />
-          </SxField>
+      <Group title="Adjacent spacing & states" note="Stacked fields keep a consistent, considered gap — the lifting label stays within the field box, so neighbours never shift. Resting, focus, invalid, disabled and read-only shown together.">
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--sp-gutter)" }}>
+          <div className="sx-surface" style={{ padding: "calc(var(--sp-card) + 2px)", display: "flex", flexDirection: "column", gap: "var(--sp-related)" }}>
+            <SxFloatField label="Solicitor firm" value="Oakfield Legal" onChange={() => {}} required />
+            <SxFloatField label="Reference" value="SP-10428" onChange={() => {}} readOnly optional />
+            <SxFloatField label="Fee" value="" onChange={() => {}} prefix="£" disabled />
+          </div>
+          <div className="sx-surface" style={{ padding: "calc(var(--sp-card) + 2px)", display: "flex", flexDirection: "column", gap: "var(--sp-related)" }}>
+            <SxFloatField label="Buyer email" type="email" value="not-an-email" onChange={() => {}} error="Enter a valid email address" required />
+            <SxFloatField label="Notes to the team" value={note} onChange={setNote} optional multiline rows={3} help="Visible to your team, not the client." />
+          </div>
         </div>
       </Group>
     </div>
   );
 }
 
-function Specimen({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div><div className="sx-meta" style={{ marginBottom: 7 }}>{label}</div>{children}</div>;
-}
-
 /* ════════════════════════════ SELECTION ════════════════════════════════════ */
 export function SelectionSection() {
-  const [seg, setSeg] = useState("balanced");
-  const [tab, setTab] = useState("active");
+  const [seg, setSeg] = useState<"compact" | "balanced" | "comfortable">("balanced");
+  const [tab, setTab] = useState<"active" | "exchanged" | "completed">("active");
   const [chips, setChips] = useState<string[]>(["At risk"]);
   const [sw1, setSw1] = useState(true);
   const [sw2, setSw2] = useState(false);
@@ -173,10 +187,10 @@ export function SelectionSection() {
 
   return (
     <div>
-      <Group title="Segmented control" note="The selection indicator travels between options with object constancy — it never fades out and back in. Retargets mid-flight if you click fast.">
+      <Group title="Segmented control — the travelling glass lens" note="Reuses the actual Future Glass lens (03 Tabs TRAVEL): real glass material, optical magnification, spring travel and mid-flight retargeting — not a white pill. Reduced effects falls back to the kit's CSS material.">
         <div className="sx-surface" style={{ padding: "var(--sp-card)", display: "flex", gap: "var(--sp-group)", flexWrap: "wrap", alignItems: "center" }}>
-          <SxSegmented value={seg} onChange={setSeg} options={[{ value: "compact", label: "Compact" }, { value: "balanced", label: "Balanced" }, { value: "comfortable", label: "Comfortable" }]} />
-          <SxSegmented value={tab} onChange={setTab} options={[{ value: "active", label: "Active" }, { value: "exchanged", label: "Exchanged" }, { value: "completed", label: "Completed" }]} />
+          <GlassTabs aria-label="Density" value={seg} onValueChange={setSeg} options={[{ value: "compact", label: "Compact" }, { value: "balanced", label: "Balanced" }, { value: "comfortable", label: "Comfortable" }]} />
+          <GlassTabs aria-label="Status" value={tab} onValueChange={setTab} options={[{ value: "active", label: "Active" }, { value: "exchanged", label: "Exchanged" }, { value: "completed", label: "Completed" }]} />
         </div>
       </Group>
 
@@ -190,20 +204,22 @@ export function SelectionSection() {
         </div>
       </Group>
 
-      <Group title="Switches, checkboxes, radios" note="One switch, one checkbox, one radio — consolidating the several implementations in production. Checkbox covers unchecked / checked / indeterminate.">
-        <div className="sx-surface" style={{ padding: "var(--sp-card)", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--sp-group)" }}>
+      <Group title="Switches, checkboxes, radios" note="The switch and checkbox reuse the real Future Glass physical controls (08 Switch FLIP + checkbox). Indeterminate uses the lightweight accessible variant where the glass primitive doesn't cover it; radios are the satisfactory existing treatment.">
+        <div className="sx-surface" style={{ padding: "var(--sp-card)", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "var(--sp-group)" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-related)" }}>
-            <div className="sx-meta">Switches</div>
-            <SxSwitch checked={sw1} onChange={setSw1} label="Email updates" />
-            <SxSwitch checked={sw2} onChange={setSw2} label="Push alerts" />
-            <SxSwitch checked={false} onChange={() => {}} label="Disabled" disabled />
+            <div className="sx-meta">Switches — glass</div>
+            <GlassSwitch checked={sw1} onChange={setSw1} label="Email updates" color={CORAL} />
+            <GlassSwitch checked={sw2} onChange={setSw2} label="Push alerts" color={CORAL} />
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-related)" }}>
-            <div className="sx-meta">Checkboxes</div>
-            <SxCheckbox checked={allChecked} indeterminate={someChecked && !allChecked} onChange={(v) => setCb([v, v, v])} label={<span className="sx-strong">Select all parties</span>} />
+            <div className="sx-meta">Checkboxes — glass</div>
             {["Seller", "Seller's solicitor", "Buyer's solicitor"].map((p, i) => (
-              <SxCheckbox key={p} checked={cb[i]} onChange={(v) => setCb((s) => s.map((x, j) => j === i ? v : x))} label={p} />
+              <GlassCheckbox key={p} checked={cb[i]} onChange={(v) => setCb((s) => s.map((x, j) => j === i ? v : x))} label={p} color={CORAL} />
             ))}
+            <div style={{ marginTop: 6 }}>
+              <div className="sx-meta" style={{ marginBottom: 6 }}>Indeterminate (accessible variant)</div>
+              <SxCheckbox checked={allChecked} indeterminate={someChecked && !allChecked} onChange={(v) => setCb([v, v, v])} label={<span className="sx-strong">Select all parties</span>} />
+            </div>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-related)" }}>
             <div className="sx-meta">Radios — how to notify</div>

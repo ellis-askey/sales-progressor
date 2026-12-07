@@ -1,0 +1,76 @@
+/* surfaces.css — chrome for the Surfaces review workspace + the DERIVED family
+ * members (Flat, Floating, Interactive, Semantic) built from the real materials.
+ * The core materials (hero/card/inset = .fg-surface*, glass = GlassCard/.cc-glass)
+ * render from their own real classes. */
+
+/* bare gallery — no outer box; specimens sit on the real app background */
+.surf-gal { margin: 8px 0 28px; }
+.surf-galhead { margin-bottom: 14px; }
+.surf-galhead .da-section-name { font-size: 17px; }
+.surf-row { display: grid; grid-template-columns: 240px 1fr; gap: 20px; align-items: center; padding: 14px 0; border-top: 1px solid var(--agent-border-subtle); }
+.surf-row:first-of-type { border-top: 0; }
+@media (max-width: 760px) { .surf-row { grid-template-columns: 1fr; gap: 10px; } }
+
+/* the real-app-background canvas behind specimens */
+.surf-canvas { position: relative; border-radius: 16px; overflow: hidden; padding: 20px; min-height: 120px; }
+.surf-canvas[data-bg="plain"][data-mode="sunset"] { background: #e7e2db; }
+.surf-canvas[data-bg="plain"][data-mode="dark"] { background: #171d29; }
+.surf-bglayer { position: absolute; inset: 0; z-index: 0; }
+.surf-canvas-inner { position: relative; z-index: 1; }
+
+.surf-cell { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.surf-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: stretch; }
+@media (max-width: 560px) { .surf-pair { grid-template-columns: 1fr; } }
+.surf-meta { min-width: 0; }
+.surf-name { font-size: 13px; font-weight: 600; color: var(--agent-text-primary); display: flex; align-items: center; gap: 8px; }
+.surf-live { font-size: 9.5px; font-weight: 600; color: var(--agent-coral-deep); border: 1px solid color-mix(in srgb, var(--agent-coral-deep) 35%, transparent); border-radius: 999px; padding: 1px 6px; }
+.surf-rec { font-size: 9.5px; font-weight: 600; color: var(--agent-success); border: 1px solid color-mix(in srgb, var(--agent-success) 40%, transparent); background: color-mix(in srgb, var(--agent-success) 10%, transparent); border-radius: 999px; padding: 1px 6px; }
+.surf-blurb { font-size: 12px; color: var(--agent-text-secondary); line-height: 1.5; margin: 4px 0; }
+.surf-src { font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 10px; color: var(--agent-text-muted); word-break: break-word; }
+.surf-note { font-size: 11.5px; color: var(--agent-text-tertiary); }
+
+/* WebGL + fallback text colour */
+.surf-card-webgl, .surf-fallback { color: var(--agent-text-primary); }
+.surf-fallback { background: var(--agent-glass-bg); backdrop-filter: blur(16px) saturate(160%); border: 1px solid var(--agent-glass-border); }
+.cc-glass { color: var(--agent-text-primary); }
+
+/* DERIVED — Flat (no container) */
+.surf-flat { border: 1px dashed color-mix(in srgb, var(--agent-text-primary) 14%, transparent); border-radius: 12px; background: transparent; }
+.surf-flat-hint { font-size: var(--agent-text-micro); color: var(--agent-text-muted); }
+
+/* DERIVED — Floating (opaque elevated, from the card edge + menu shadow) */
+.surf-floating { background: var(--agent-surface-elevated); border: 1px solid var(--agent-border-default); box-shadow: 0 12px 30px rgba(var(--agent-shadow-rgb), 0.16); color: var(--agent-text-primary); }
+
+/* DERIVED — Interactive card (= .fg-surface + hover lift + selected) */
+.surf-interactive { transition: transform 160ms cubic-bezier(0.2,0.8,0.2,1), box-shadow 200ms ease, border-color 150ms ease; }
+.surf-interactive:hover { transform: translateY(-2px); box-shadow: 0 8px 32px rgba(255,138,101,0.10), 0 2px 8px rgba(45,24,16,0.06); }
+:root[data-theme="dark"] .surf-interactive:hover { box-shadow: 0 8px 32px rgba(0,0,0,0.35), 0 2px 8px rgba(0,0,0,0.20); }
+.surf-interactive:focus-visible { outline: none; border-color: var(--agent-border-focus); }
+.surf-interactive[data-selected="true"] { background: color-mix(in srgb, var(--agent-coral-deep) 6%, var(--agent-surface-elevated)) !important; border-color: color-mix(in srgb, var(--agent-coral-deep) 40%, transparent) !important; }
+
+/* DERIVED — Semantic surface (= .fg-surface + semantic tint + border) */
+.surf-semantic[data-tone="warning"] { background: var(--agent-warning-bg) !important; border: 1px solid var(--agent-warning-border) !important; }
+.surf-semantic[data-tone="success"] { background: var(--agent-success-bg) !important; border: 1px solid var(--agent-success-border) !important; }
+.surf-semantic[data-tone="danger"] { background: var(--agent-danger-bg) !important; border: 1px solid var(--agent-danger-border) !important; }
+
+/* border options */
+.surf-bopt { margin-bottom: 18px; }
+.surf-bopt-h { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.surf-brow { display: flex; gap: 16px; flex-wrap: wrap; border-radius: 14px; padding: 18px; }
+
+/* elevation grid */
+.surf-elev-grid { border-radius: 18px; padding: 22px; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 24px 20px; }
+.surf-elev { display: flex; flex-direction: column; gap: 8px; }
+.surf-elev-chip { height: 56px; }
+.surf-elev-name { font-size: 12.5px; font-weight: 560; color: var(--agent-text-primary); }
+.surf-elev-val { font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 10px; color: var(--agent-text-muted); line-height: 1.4; word-break: break-word; }
+
+.surf-input-demo { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; max-width: 460px; }
+.surf-input { height: 40px; border-radius: 10px; border: 1px solid var(--agent-border-default); background: var(--agent-surface-elevated); color: var(--agent-text-primary); font-size: 14px; padding: 0 12px; transition: box-shadow 180ms cubic-bezier(0.2,0.8,0.2,1), border-color 150ms ease; }
+.surf-input:hover { box-shadow: 0 1px 2px rgba(0,0,0,0.03), 0 3px 8px rgba(0,0,0,0.05); }
+.surf-input:focus { outline: none; border-color: var(--agent-coral); box-shadow: 0 2px 4px rgba(0,0,0,0.04), 0 5px 12px rgba(0,0,0,0.07); }
+:root[data-theme="dark"] .surf-input:hover { box-shadow: 0 1px 2px rgba(0,0,0,0.30), 0 3px 8px rgba(0,0,0,0.40); }
+:root[data-theme="dark"] .surf-input:focus { box-shadow: 0 2px 4px rgba(0,0,0,0.35), 0 5px 12px rgba(0,0,0,0.5); }
+
+.surf-decide { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; }
+.surf-decide .da-note { min-width: 150px; }

@@ -53,6 +53,17 @@ import { AnimatedSection } from "@/components/hub/AnimatedSection";
 import { SectionReveal } from "@/components/hub/SectionReveal";
 import { getSignedUrlMap } from "@/lib/supabase-storage";
 import { GlassCard } from "@/components/glass/GlassCard";
+// Experimental: the redesigned operational workspace, gated to the authorised
+// account only (server-enforced, default-deny, impersonation-safe). Rendered
+// beneath the greeting, ABOVE the existing cards, which stay for comparison.
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { HubDevControls } from "@/app/dev/components/align/hub/HubDevControls";
+import { HubWorkspaceLive } from "./workspace/HubWorkspaceLive";
+import { toReminderRows, toUnassignedRows, toRelistRows, toChainRows, toSurveyRows, toEnquiryRows, toDiaryEvents, toReminderChasePayloads, toEnquiryChasePayloads } from "./workspace/adapter";
+import { getHubWeatherState } from "@/lib/weather/resolve";
+import { resolveWeatherPostcode } from "@/lib/weather/location";
+import { LowerWorkspace } from "@/app/dev/components/align/hub/lower/LowerWorkspace";
+import { buildLowerData } from "@/app/dev/components/align/hub/lower/adapter";
 // Server-safe import: hub-view is a server component, so it must build the arc
 // button class string from the non-"use client" module (importing from
 // button.tsx threw "buttonClasses from the server" and crashed the hub).
@@ -281,6 +292,13 @@ export default async function Hub() {
 
   const ctx: Ctx = { session, vis, role, isInternalStaff, isProgressor, isExternalProgressor, isAdmin, canCreateSale, isBusinessOwner, claimedFirstSale };
 
+  // Future Glass vs Current. Server-enforced, RAW-identity gate (default-deny,
+  // impersonation-safe). When Future Glass is on we render ONLY the redesigned
+  // components and hide the un-migrated legacy cards — progressively reassembled
+  // as each component is redesigned. Everyone else sees the complete Current Hub.
+  const appearance = await getExperimentalAppearanceState(session);
+  const fgMode = appearance.enabled;
+
   // The business progressing this agency's files (null = TSP-outsourced /
   // self-signup → keeps the "our team" framing). Names the "send a note" button.
   const noteCopy = !isInternalStaff && hasOutsourced ? await getProgressorCopy(session.user.agencyId) : { count: 0, name: null };
@@ -293,8 +311,11 @@ export default async function Hub() {
           are known (the loader stays blank), so there's no name-pops-in-late or
           subtitle-changes flash — it types straight to the final text. */}
       <PageHeader
-        title={<TypedText text={greeting} speed={32} />}
-        subtitle={<TypedText text={subtitle} speed={20} startDelay={Array.from(greeting).length * 32 + 200} showCaret={false} />}
+        {...(fgMode
+          // Future Glass: approved three-part hierarchy — greeting eyebrow · "Hub" · lede.
+          ? { eyebrow: <TypedText text={greeting} speed={32} />, title: "Hub", lede: subtitle }
+          // Current mode unchanged: typed greeting as the title.
+          : { title: <TypedText text={greeting} speed={32} />, subtitle: <TypedText text={subtitle} speed={20} startDelay={Array.from(greeting).length * 32 + 200} showCaret={false} /> })}
       >
         {claimedFirstSale ? (
           // While the welcome hero is up, the hero carries "Add another sale",
@@ -316,7 +337,26 @@ export default async function Hub() {
 
       <div className="hub-content-pad" style={{ padding: "0 32px 24px", display: "flex", flexDirection: "column", gap: 20 }}>
 
-        {/* Payments (self-contained; own async internally) */}
+        {/* Developer controls (Current/Future Glass + diary/forecast preview) live in a
+            FLOATING overlay outside the page flow — they never occupy layout space or
+            shift the composition. Authorised account only. */}
+        {appearance.authorized && <HubDevControls enabled={appearance.enabled} fgMode={fgMode} />}
+
+        {/* Future Glass: the redesigned operational workspace, rendered exclusively. */}
+        {fgMode && (
+          <Suspense fallback={<SectionSkeleton minHeight={180} rows={3} label="Loading your workspace" />}>
+            <OperationalWorkspaceSlot ctx={ctx} />
+          </Suspense>
+        )}
+        {/* Future Glass: the redesigned lower workspace (pipeline / performance / insight). */}
+        {fgMode && (
+          <Suspense fallback={<SectionSkeleton minHeight={220} rows={3} label="Loading your pipeline" />}>
+            <LowerWorkspaceSlot ctx={ctx} />
+          </Suspense>
+        )}
+
+        {/* Payments — account-state banners, kept in both modes (an account-blocked
+            warning must never be hidden). Self-contained; own async internally. */}
         {role === "director" && session.user.agencyId && (
           <PaymentBlockBanner agencyId={session.user.agencyId} />
         )}
@@ -333,22 +373,28 @@ export default async function Hub() {
             account (no files) resolves to the empty state directly, so it never
             sees a skeleton. Accounts that DO have files fall through to the
             inner boundary below, which keeps the loading card for the real load. */}
-        <Suspense fallback={null}>
-          <BodyGate ctx={ctx} />
-        </Suspense>
+        {/* Legacy Hub body — hidden in Future Glass mode, where only redesigned
+            components show. Reassembled progressively as each is migrated. */}
+        {!fgMode && (
+          <>
+            <Suspense fallback={null}>
+              <BodyGate ctx={ctx} />
+            </Suspense>
 
-        {/* Nudge directors still on the shared fallback to set up their own email.
-            Sits below the body (hero + what-happens-next in the empty state) so
-            it reads as a follow-on, not a header banner. */}
-        {role === "director" && session.user.agencyId && (
-          <EmailSetupPrompt userId={session.user.id} />
-        )}
-        {/* External progression-business OWNER: same nudge, business copy. Only
-            an owner can set up the business's default sender (the sender API is
-            owner-gated), so team members don't see it. Readiness + dismissal are
-            self-gated inside the component against the business sender status. */}
-        {isBusinessOwner && (
-          <EmailSetupPrompt userId={session.user.id} audience="business" />
+            {/* Nudge directors still on the shared fallback to set up their own email.
+                Sits below the body (hero + what-happens-next in the empty state) so
+                it reads as a follow-on, not a header banner. */}
+            {role === "director" && session.user.agencyId && (
+              <EmailSetupPrompt userId={session.user.id} />
+            )}
+            {/* External progression-business OWNER: same nudge, business copy. Only
+                an owner can set up the business's default sender (the sender API is
+                owner-gated), so team members don't see it. Readiness + dismissal are
+                self-gated inside the component against the business sender status. */}
+            {isBusinessOwner && (
+              <EmailSetupPrompt userId={session.user.id} audience="business" />
+            )}
+          </>
         )}
       </div>
     </div>
@@ -510,6 +556,80 @@ function FullHubBody({
       {/* Recent activity feed */}
       <ActivityRibbonSlot vis={ctx.vis} />
     </Suspense>
+  );
+}
+
+// ── Experimental operational-workspace gate + slot ──────────────────────────
+// Data comes from the SAME services the existing cards use (one authoritative
+// source), mapped to the presentation shapes in ./workspace/adapter. The gate that
+// decides whether to render this (RAW identity, default-deny, impersonation-safe)
+// lives in Hub() as `appearance`.
+async function OperationalWorkspaceSlot({ ctx }: { ctx: Ctx }) {
+  const canSeeUnassigned = !(ctx.isExternalProgressor && !ctx.isBusinessOwner);
+  const [reminders, diary, unassigned, relists, chainPending, bookings, enquiries, weather, weatherPostcode] = await Promise.all([
+    getHubAttentionItems(ctx.vis),
+    getHubDiary(ctx.vis),
+    canSeeUnassigned ? getHubUnassignedFiles(ctx.vis) : Promise.resolve([]),
+    getHubRelistsToAcknowledge(ctx.vis),
+    getHubChainSetupPending(ctx.vis),
+    getBookingsToConfirm(ctx.vis, []),
+    getStalledEnquiries(ctx.vis),
+    getHubWeatherState(ctx.session.user.id), // personal (user-level) location; never throws
+    resolveWeatherPostcode(ctx.session.user.id), // the saved postcode, to prefill inline edit
+  ]);
+  const attention = [
+    ...toReminderRows(reminders),
+    ...toUnassignedRows(unassigned),
+    ...toRelistRows(relists),
+    ...toChainRows(chainPending),
+  ];
+  return (
+    <SectionReveal order={0}>
+      <HubWorkspaceLive
+        attention={attention}
+        surveys={toSurveyRows(bookings)}
+        enquiries={toEnquiryRows(enquiries)}
+        diary={toDiaryEvents(diary)}
+        reminderPayloads={toReminderChasePayloads(reminders)}
+        enquiryPayloads={toEnquiryChasePayloads(enquiries)}
+        canAssign={canSeeUnassigned}
+        weather={weather}
+        weatherPostcode={weatherPostcode}
+        dateISO={new Date().toISOString()}
+      />
+    </SectionReveal>
+  );
+}
+
+// The redesigned lower Hub — pipeline + performance + insight, beneath the
+// operational workspace, in Future Glass mode. Reuses the SAME services + role
+// gating as the legacy cards (buildLowerData reshapes, never recomputes).
+async function LowerWorkspaceSlot({ ctx }: { ctx: Ctx }) {
+  const { vis } = ctx;
+  const showClients = ctx.isExternalProgressor && !!vis.businessId;
+  const showServiceSplit = (!ctx.isProgressor || ctx.isAdmin) && !showClients;
+  const [stages, stats, health, attention, wins, forecast, serviceSplit, clients, activity] = await Promise.all([
+    getHubPipelineStages(vis),
+    getHubPipelineStats(vis),
+    getHubPipelineHealth(vis),
+    getHubAttentionItems(vis),
+    getHubWins(vis),
+    getHubWeeklyForecast(vis),
+    showServiceSplit ? getHubServiceSplit(vis) : Promise.resolve(null),
+    showClients ? getHubClientBreakdown(vis) : Promise.resolve(null),
+    getHubRecentActivityFeed(vis, 6),
+  ]);
+  const samplePaths = Object.values(stages).map((s) => s.sample?.photoStoragePath).filter((p): p is string => !!p);
+  const signed = await getSignedUrlMap(samplePaths).catch(() => new Map<string, string>());
+  const needAttention = new Set(attention.map((a) => a.transaction.id)).size;
+  const data = buildLowerData(
+    { stages, stats, health, needAttention, wins, forecast, serviceSplit, clients, activity, signedSamplePhotos: Object.fromEntries(signed) },
+    { isAdmin: ctx.isAdmin, isExternalProgressor: ctx.isExternalProgressor, isBusinessOwner: ctx.isBusinessOwner, showServiceSplit, showClients },
+  );
+  return (
+    <SectionReveal order={1}>
+      <LowerWorkspace data={data} />
+    </SectionReveal>
   );
 }
 

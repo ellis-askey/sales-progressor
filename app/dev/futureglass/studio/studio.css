@@ -176,17 +176,23 @@
    motion/react owns whileTap/whileHover; CSS owns the look + resting transitions.
    Layout stability: a fixed min-height and inline-flex centring, so loading never
    reflows neighbours. */
-.sx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: var(--sx-h-md); padding: 0 15px; border-radius: var(--sx-r-control); border: 1px solid transparent; font-size: 13px; font-weight: 550; letter-spacing: -0.003em; cursor: pointer; white-space: nowrap; user-select: none; background: var(--sx-primary-bg); color: var(--sx-primary-fg); transition: background-color var(--sx-dur-fast) var(--sx-ease), border-color var(--sx-dur-fast) var(--sx-ease), color var(--sx-dur-fast) var(--sx-ease); }
-.sx-btn:hover { background: var(--sx-primary-bg-hover); }
+/* HOVER RULE (design-system): hover stays in a control's own identity. There is
+   NO universal .sx-btn:hover — a solid button brightens/tones subtly, an outline
+   keeps its outline, a text action stays text, glass responds through material.
+   Never paint an opaque dark background behind an arbitrary button. */
+.sx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: var(--sx-h-md); padding: 0 15px; border-radius: var(--sx-r-control); border: 1px solid transparent; font-size: 13px; font-weight: 550; letter-spacing: -0.003em; cursor: pointer; white-space: nowrap; user-select: none; background: var(--sx-primary-bg); color: var(--sx-primary-fg); transition: background-color var(--sx-dur-fast) var(--sx-ease), border-color var(--sx-dur-fast) var(--sx-ease), color var(--sx-dur-fast) var(--sx-ease), box-shadow var(--sx-dur-fast) var(--sx-ease); }
+/* primary (solid): subtle in-identity tonal lift, never black */
+.sx-btn-pri:hover { background: color-mix(in srgb, var(--sx-primary-bg) 90%, var(--sx-inverse)); }
 .sx-btn-sec { background: transparent; color: var(--sx-text); border-color: var(--sx-border); }
-.sx-btn-sec:hover { background: var(--sx-hover); border-color: var(--sx-border); }
+.sx-btn-sec:hover { background: var(--sx-hover); border-color: color-mix(in srgb, var(--sx-text) 22%, var(--sx-border)); }
 .sx-btn-ter { background: transparent; color: var(--sx-text-2); border-color: transparent; padding: 0 10px; }
 .sx-btn-ter:hover { background: var(--sx-hover); color: var(--sx-text); }
 .sx-btn-text { background: transparent; color: var(--coral-ink); border-color: transparent; padding: 0 4px; height: auto; }
-.sx-btn-text:hover { text-decoration: underline; text-underline-offset: 2px; }
+.sx-btn-text:hover { background: color-mix(in srgb, var(--coral-ink) 9%, transparent); border-radius: 6px; }
 .sx-btn-danger { background: var(--sx-err-bg); color: var(--sx-err); border-color: var(--sx-err-bd); }
 .sx-btn-danger:hover { background: color-mix(in srgb, var(--err) 16%, transparent); }
 .sx-btn-glass { background: var(--sx-glass-fill); color: var(--sx-text); border-color: var(--sx-glass-border); backdrop-filter: blur(16px) saturate(170%); -webkit-backdrop-filter: blur(16px) saturate(170%); }
+.sx-btn-glass:hover { border-color: color-mix(in srgb, var(--sx-text) 16%, var(--sx-glass-border)); box-shadow: var(--sx-shadow-md); }
 .sx[data-glass="reduced"] .sx-btn-glass { backdrop-filter: none; background: var(--sx-surface); }
 /* sizes */
 .sx-btn[data-size="sm"] { height: var(--sx-h-sm); padding: 0 11px; font-size: 12.5px; gap: 6px; }
@@ -194,31 +200,65 @@
 .sx-btn[data-icon="only"] { padding: 0; width: var(--sx-h-md); }
 .sx-btn[data-icon="only"][data-size="sm"] { width: var(--sx-h-sm); }
 .sx-btn[data-icon="only"][data-size="lg"] { width: var(--sx-h-lg); }
-.sx-btn:disabled, .sx-btn[aria-disabled="true"] { background: var(--sx-sunken); color: var(--sx-disabled); border-color: transparent; cursor: not-allowed; }
+.sx-btn:disabled, .sx-btn[aria-disabled="true"] { background: var(--sx-sunken); color: var(--sx-disabled); border-color: transparent; cursor: not-allowed; box-shadow: none; }
 .sx-btn-sec:disabled { background: transparent; border-color: var(--sx-hair); }
 
-/* five primary treatments (the study) */
+/* five primary treatments (the study) — each with an in-identity hover */
 .sx-t-ink    { background: var(--sx-text); color: var(--sx-inverse); border-color: transparent; }
+.sx-t-ink:hover    { background: color-mix(in srgb, var(--sx-text) 90%, var(--sx-inverse)); }
 .sx-t-raised { background: var(--sx-surface); color: var(--sx-text); border-color: var(--sx-border); box-shadow: var(--sx-shadow-sm); }
+.sx-t-raised:hover { background: var(--sx-surface-2); box-shadow: var(--sx-shadow-md); }
 .sx-t-glass  { background: var(--sx-glass-fill); color: var(--sx-text); border-color: var(--sx-glass-border); backdrop-filter: blur(16px) saturate(170%); -webkit-backdrop-filter: blur(16px) saturate(170%); }
+.sx-t-glass:hover  { border-color: color-mix(in srgb, var(--sx-text) 16%, var(--sx-glass-border)); box-shadow: var(--sx-shadow-md); }
 .sx-t-coral  { background: var(--coral); color: #211a12; border-color: transparent; }
+.sx-t-coral:hover  { background: color-mix(in srgb, var(--coral) 91%, black); }
 .sx-t-deep   { background: var(--coral-deep); color: #ffffff; border-color: transparent; }
+.sx-t-deep:hover   { background: color-mix(in srgb, var(--coral-deep) 90%, black); }
 .sx-t-white  { background: #ff6b4a; color: #ffffff; border-color: transparent; }   /* baseline only — fails AA */
+.sx-t-white:hover  { background: color-mix(in srgb, #ff6b4a 90%, black); }
+/* success / error lifecycle backgrounds for the morph (accessible foregrounds) */
+.sx-btn[data-run="success"] { background: var(--sx-ok-bg); color: var(--sx-ok); border-color: var(--sx-ok-bd); }
+.sx-btn[data-run="error"]   { background: var(--sx-err-bg); color: var(--sx-err); border-color: var(--sx-err-bd); cursor: pointer; }
 
 /* ═══════════════════════ inputs ════════════════════════════════════════════ */
 .sx-field { display: flex; flex-direction: column; gap: 5px; }
 .sx-label { font-size: 12.5px; font-weight: 540; color: var(--sx-text-2); display: inline-flex; align-items: baseline; gap: 6px; }
 .sx-req { color: var(--coral-ink); font-size: 11px; }
 .sx-opt { color: var(--sx-meta); font-size: 11px; font-weight: 440; }
-.sx-input { height: var(--sx-h-md); padding: 0 12px; border-radius: var(--sx-r-control); border: 1px solid var(--sx-border); background: var(--sx-surface); color: var(--sx-text); font-size: 14px; font-family: inherit; width: 100%; transition: border-color var(--sx-dur-fast) var(--sx-ease), box-shadow var(--sx-dur-fast) var(--sx-ease), background-color var(--sx-dur-fast) var(--sx-ease); }
+/* FOCUS RULE (design-system): inputs express focus through a single CRISP border
+   colour change only. NO diffuse outer halo, blurred ring, translucent 2-3px glow,
+   concentric border, or decorative box-shadow. The floating label lifting adds a
+   second, non-colour focus affordance. */
+.sx-input { height: var(--sx-h-md); padding: 0 12px; border-radius: var(--sx-r-control); border: 1px solid var(--sx-border); background: var(--sx-surface); color: var(--sx-text); font-size: 14px; font-family: inherit; width: 100%; transition: border-color var(--sx-dur-fast) var(--sx-ease), background-color var(--sx-dur-fast) var(--sx-ease); }
 .sx-input::placeholder { color: var(--sx-placeholder); }
-.sx-input:hover { border-color: color-mix(in srgb, var(--sx-text) 22%, var(--sx-border)); }
-.sx-input:focus { outline: none; border-color: var(--sx-ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral) 18%, transparent); }
+.sx-input:hover { border-color: color-mix(in srgb, var(--sx-text) 24%, var(--sx-border)); }
+.sx-input:focus { outline: none; border-color: var(--coral-ink); }
 .sx-input[data-invalid="true"] { border-color: var(--sx-err); }
-.sx-input[data-invalid="true"]:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--err) 20%, transparent); }
+.sx-input[data-invalid="true"]:focus { border-color: var(--sx-err); }
 .sx-input:disabled { background: var(--sx-sunken); color: var(--sx-disabled); cursor: not-allowed; }
 .sx-input[readonly] { background: var(--sx-surface-2); color: var(--sx-text-2); }
 .sx-ta { height: auto; min-height: 76px; padding: 9px 12px; resize: vertical; line-height: 1.5; }
+
+/* ── floating label (the approved LabelInput behaviour, adapted to .sx) ──────
+   The label sits in the placeholder position at rest and lifts onto the top
+   border on focus or when the field has a value. Crisp border focus only. */
+.sx-ff { position: relative; }
+.sx-ff .sx-input { background: var(--sx-surface); }
+.sx-ff .sx-ta { padding-top: 11px; }
+.sx-ff-label { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 440; color: var(--sx-placeholder); pointer-events: none; transition: top 160ms var(--sx-ease), font-size 160ms var(--sx-ease), color 160ms var(--sx-ease); white-space: nowrap; }
+.sx-ff[data-ta="true"] .sx-ff-label { top: 20px; }
+.sx-ff[data-lifted="true"] .sx-ff-label { top: 0; font-size: 11.5px; font-weight: 540; color: var(--sx-text-2); background: var(--sx-surface); padding: 0 5px; }
+.sx-ff[data-lifted="true"][data-focused="true"] .sx-ff-label { color: var(--coral-ink); }
+.sx-ff[data-invalid="true"] .sx-ff-label { color: var(--sx-err); }
+.sx-ff[data-disabled="true"] .sx-ff-label { color: var(--sx-disabled); }
+.sx-ff-req { color: var(--sx-text-3); margin-left: 2px; }
+.sx-ff-opt { color: var(--sx-meta); font-weight: 440; margin-left: 5px; }
+.sx-ff-prefix { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); font-size: 14px; color: var(--sx-text-2); pointer-events: none; }
+.sx-ff[data-prefix="true"] .sx-input { padding-left: 26px; }
+.sx-ff-ricon { position: absolute; right: 11px; top: 50%; transform: translateY(-50%); color: var(--sx-meta); display: inline-flex; background: none; border: 0; cursor: pointer; padding: 2px; }
+.sx[data-motion="reduced"] .sx-ff-label { transition: none; }
+.sx-msg-row { min-height: 16px; margin-top: 4px; }
+
 .sx-help { font-size: 11.5px; color: var(--sx-meta); }
 .sx-err-msg { font-size: 11.5px; color: var(--sx-err); display: inline-flex; align-items: center; gap: 5px; }
 .sx-adorn { position: relative; display: flex; align-items: center; }

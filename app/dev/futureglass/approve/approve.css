@@ -1,0 +1,66 @@
+/* approve.css — chrome for the Future Glass approval workspace. The workspace
+ * content is rendered inside the .sx scope (the proposed Future Glass tokens), so
+ * this sheet only styles the review chrome around the specimens. Scoped to .fga. */
+
+.fga { max-width: 1120px; margin: 0 auto; padding: 28px 20px 160px; }
+
+.fga-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 20px; }
+.fga-title { font-size: 26px; font-weight: 600; letter-spacing: -0.014em; color: var(--sx-text); }
+.fga-sub { font-size: 13.5px; color: var(--sx-text-2); margin-top: 5px; max-width: 64ch; line-height: 1.5; }
+.fga-ver { font-family: var(--font-geist-mono), monospace; font-size: 11px; color: var(--sx-meta); }
+
+/* review controls (theme / accent / filter) */
+.fga-controls-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 18px; }
+
+/* overview */
+.fga-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.fga-ostat { background: var(--sx-surface); border: 1px solid var(--sx-border); border-radius: 12px; padding: 12px 14px; }
+.fga-ostat b { display: block; font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--sx-text); letter-spacing: -0.01em; }
+.fga-ostat span { font-size: 11.5px; color: var(--sx-meta); }
+.fga-progress { height: 6px; border-radius: 999px; background: var(--sx-sunken); overflow: hidden; margin: 12px 0 24px; }
+.fga-progress > i { display: block; height: 100%; background: var(--sx-ok); border-radius: 999px; transition: width 300ms var(--sx-ease); }
+
+/* category */
+.fga-cat { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--coral-ink); margin: 30px 0 12px; }
+
+/* review item */
+.fga-item { background: var(--sx-surface); border: 1px solid var(--sx-border); border-radius: var(--sx-r-card); margin-bottom: 14px; overflow: hidden; }
+.fga-item[data-state="approved"] { border-color: color-mix(in srgb, var(--sx-ok) 45%, var(--sx-border)); }
+.fga-item[data-state="refine"] { border-color: color-mix(in srgb, var(--sx-warn) 45%, var(--sx-border)); }
+.fga-item[data-stale="true"] { border-color: color-mix(in srgb, var(--sx-err) 40%, var(--sx-border)); }
+.fga-item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 16px 18px 10px; }
+.fga-item-name { font-size: 16px; font-weight: 560; letter-spacing: -0.008em; color: var(--sx-text); display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.fga-item-summary { font-size: 13px; color: var(--sx-text-2); line-height: 1.5; margin-top: 5px; max-width: 72ch; }
+.fga-badge { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 540; border: 1px solid transparent; white-space: nowrap; }
+
+/* specimen stage — the real component, over a calm surface */
+.fga-specimen { margin: 6px 18px 16px; padding: 22px; border-radius: 13px; background: var(--sx-bg); border: 1px solid var(--sx-hair); position: relative; }
+.fga-specimen-tag { position: absolute; top: 9px; right: 11px; font-family: var(--font-geist-mono), monospace; font-size: 9.5px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--sx-text-3); }
+.fga-flag { margin: 6px 18px 16px; padding: 16px 18px; border-radius: 12px; background: var(--sx-sunken); border: 1px dashed var(--sx-border); font-size: 12.5px; color: var(--sx-text-2); }
+
+/* contract + decision + impl */
+.fga-meta { padding: 0 18px 14px; display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 820px) { .fga-meta { grid-template-columns: 1.4fr 1fr; } }
+.fga-contract-h { font-size: 11px; font-weight: 600; letter-spacing: 0.03em; color: var(--sx-meta); text-transform: uppercase; margin-bottom: 6px; }
+.fga-contract li { font-size: 12.5px; color: var(--sx-text-2); line-height: 1.5; margin-bottom: 4px; padding-left: 14px; position: relative; }
+.fga-contract li::before { content: ""; position: absolute; left: 0; top: 8px; width: 4px; height: 4px; border-radius: 999px; background: var(--sx-text-3); }
+.fga-decision { background: color-mix(in srgb, var(--sx-warn) 7%, transparent); border: 1px solid var(--sx-warn-bd); border-radius: 11px; padding: 11px 13px; }
+.fga-decision .q { font-size: 12.5px; font-weight: 560; color: var(--sx-text); }
+.fga-decision .o { font-size: 11.5px; color: var(--sx-text-2); margin-top: 3px; }
+.fga-decision .l { font-size: 11.5px; color: var(--sx-text); margin-top: 4px; }
+.fga-impl { font-family: var(--font-geist-mono), monospace; font-size: 10.5px; color: var(--sx-text-3); padding: 0 18px 12px; }
+
+/* approval controls */
+.fga-ctl { border-top: 1px solid var(--sx-hair); padding: 12px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--sx-surface-2); }
+.fga-ctl-note { flex: 1; min-width: 160px; height: 32px; border-radius: 9px; border: 1px solid var(--sx-border); background: var(--sx-surface); color: var(--sx-text); font-size: 12.5px; padding: 0 11px; font-family: inherit; }
+.fga-ctl-note:focus { outline: none; border-color: var(--coral-ink); }
+.fga-abtn { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--sx-border); background: var(--sx-surface); color: var(--sx-text-2); font-size: 12px; font-weight: 560; cursor: pointer; white-space: nowrap; transition: all var(--sx-dur-fast) var(--sx-ease); }
+.fga-abtn:hover { color: var(--sx-text); border-color: color-mix(in srgb, var(--sx-text) 22%, var(--sx-border)); }
+.fga-abtn[data-on="approved"] { background: var(--sx-ok-bg); color: var(--sx-ok); border-color: var(--sx-ok-bd); }
+.fga-abtn[data-on="refine"] { background: var(--sx-warn-bg); color: var(--sx-warn); border-color: var(--sx-warn-bd); }
+.fga-abtn[data-on="deferred"] { background: var(--sx-sunken); color: var(--sx-text-2); }
+.fga-decided { font-size: 11px; color: var(--sx-meta); }
+
+.fga-seg { display: inline-flex; gap: 3px; padding: 3px; border-radius: 999px; background: var(--sx-sunken); }
+.fga-seg button { height: 26px; padding: 0 11px; border-radius: 999px; border: 0; background: transparent; color: var(--sx-text-2); font-size: 12px; font-weight: 540; cursor: pointer; white-space: nowrap; }
+.fga-seg button[data-on="true"] { background: var(--sx-surface); color: var(--sx-text); box-shadow: var(--sx-shadow-sm); }
