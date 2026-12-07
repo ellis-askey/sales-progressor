@@ -1,0 +1,22 @@
+---
+name: project_quick_action_dock
+description: "App-wide glass \"New note / New email\" dock in the agent app, founder-gated; transplanted byte-for-byte from /dev/updates-glass"
+metadata: 
+  node_type: memory
+  type: project
+  originSessionId: 30cf6c42-6dfd-4180-b25a-af6fcf934af6
+---
+
+App-wide **quick-action dock** — a bottom-centre glass pill with **New note** + **New email**, mounted in `AgentShell` for every `/agent/*` page. Committed `aa8cd976` on staging **2026-11-10, NOT pushed**.
+
+**What it is:** the exact dock from `/dev/updates-glass` taken byte-for-byte (the real `LiquidGlass` refraction engine + the exact `.lgx-surface`/`.ug-dock*` CSS + vars), scoped under `.qdock-root` so nothing global changes. Wired to the real surfaces: New note → `AddNoteModal` (sale search → Log an update), New email → `ComposeEmailModal`. Theme-aware (tint + vars track `html[data-theme]`); scroll-aware slide-down hide (returns on scroll-up / near top; reduced-motion safe).
+
+**Now universal + file-aware** (commit `057676d1`, staging, builds on `aa8cd976`): the dock renders for **everyone** (founder-gating removed) and is the **single** note/email entry point. On `/agent/transactions/<id>` "New note"/"New email" open **straight onto that sale** (dock reads the route → `initialTransactionId`; `AddNoteModal` loads via `getNoteContextAction`, skips the search); off a file they search as before. In exchange, the scattered triggers were **removed**: the top-right Add-note/New-email buttons on all 9 general pages, AND the file-page "Log an update" buttons on the Activity tab + Activity & notes card. Still one `LogUpdateModal` → one `logCommAction`. The per-contact email button on the contact card stays. `AddNoteButton.tsx` **deleted**.
+
+**`FounderGate` / `useIsFounder` KEPT** — a parallel tab's **Design Lab** (glass-tagging in `LogUpdateModal`/`AddNoteModal`) gates on it, so it must not be deleted. `AgentShell` still wraps children in `FounderProvider`.
+
+**Files:** `components/quick-dock/LiquidGlass.tsx` (verbatim engine, no /dev import in prod), `components/quick-dock/QuickActionDock.tsx` (universal + route-aware), `components/activity/AddNoteModal.tsx` (controlled, `initialTransactionId`), `components/layout/FounderGate.tsx`. The 9 pages + `ActivityTab` + `ActivityNotesCard` had their triggers removed.
+
+**Open:** may want it centred over content (sidebar-offset) vs viewport centre; `handleOptimisticAdd` now dead in ActivityTab/ActivityNotesCard (harmless, no-noUnusedLocals). Visual source: [[project_liquid_glass_design_system]].
+
+**Floating composer windows (2026-11-13, FOUNDER-GATED, LIVE PROD — pushed 3ad83f2f to master).** New `FloatingWindow` primitive (`components/compose/FloatingWindow.tsx`): non-modal, draggable (title bar = coral drag handle), snap-to-4-edges, minimise to a bottom-right chip stack, position persisted per-kind in localStorage (`floatwin:email`/`:note`), close guarded by an inline Discard/Keep confirm. No backdrop, so the app behind stays interactive and the window **survives page-to-page navigation** (it's rendered by the dock, which lives in the persistent layout). One email + one note at a time; chips stack email-nearest-corner. Both composers gained a `frame?: "modal"|"floating"` prop (default modal, so **non-founders are byte-for-byte unchanged**): floating suppresses their own backdrop + coral header + click-outside/Escape-close and renders the de-chromed body inside `FloatingWindow`. `ComposeEmailModal` passes `scopeTokens` (portals to body, needs `data-theme` stamped for dark tokens); `AddNoteModal` doesn't (portals into `.agent-shell-root`). Dock takes `isFounder` **as a prop** (it sits OUTSIDE `FounderProvider` so `useIsFounder()` is false there) — passed from `isFounderDock` in BOTH `AgentShell` + `AgentShellExperimental`. Target sale is FROZEN at open (dock captures route `fileId` once) so navigating never re-targets/wipes the draft. Children stay mounted while minimised (display:none) so a contentEditable draft isn't lost. Close completion has a 300ms fallback timeout (reduced-motion / display:none never fire animationend). **v1 limits:** fixed size (no resize), no side-rail full-height dock yet (planned fast-follow). **Ungates to everyone WITH the new top/left nav bar** (founder's call). Files: `components/compose/FloatingWindow.tsx` (new), `ComposeEmailModal.tsx`, `AddNoteModal.tsx`, `QuickActionDock.tsx`, `AgentShell.tsx`, `AgentShellExperimental.tsx`.
