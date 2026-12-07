@@ -1,35 +1,30 @@
 "use client";
 
-// FutureGlassRail — the Future Glass left navigation, matching the selected
-// reference ("Sidebar state & variations"):
-//   · Brand/workspace + collapse toggle at the top.
-//   · Global search directly beneath it (field when expanded, icon when collapsed).
-//   · Primary destinations (from the production buildNavGroups) with a travelling
-//     active pill; labels when expanded, icons + tooltips when collapsed.
-//   · Recently-viewed, then the account control pinned to the foot.
-//   · HOVER-REVEAL contextual secondary navigation: hovering (or keyboard-focusing)
-//     a destination that has navigable sections reveals a flyout panel beside the
-//     rail listing those sections; the pointer can cross into it (hover-intent +
-//     close delay) and select a section, navigating directly. Destinations with no
-//     sections reveal nothing. This is a dynamic extension of the rail, not a
-//     permanently expanded sidebar.
+// FutureGlassRail — the Future Glass left navigation, rebuilt to the reference
+// ("Sidebar state & variations"):
+//   · A collapse/expand control at the TOP, visible in BOTH states (never traps
+//     the user in a collapsed rail).
+//   · Global search beneath it (field when expanded, icon when collapsed).
+//   · Primary destinations (production buildNavGroups) with a travelling active
+//     pill. A destination with navigable sections discloses them INLINE — nested
+//     beneath the item, within the rail (like the reference's Automations →
+//     Workflows/Sequences) — NOT a separate sidebar. Only when the rail is
+//     COLLAPSED does hovering reveal a compact flyout beside the icons.
+//   · A bespoke account area + theme control pinned to the foot (passed in).
 //
-// Sections come from the authoritative nav model (deep-linkable route/query
-// sections) or are PUBLISHED by the page (per-file tabs, already gated), resolved
-// by the `resolveContext` prop. Presentation only; the real shell + /dev specimen
-// consume it (§14 parity). It owns its optical glass so the flyout can sit
-// outside the glass clip.
+// Sections come from the authoritative nav model / page-published contexts via
+// resolveContext. Presentation only; the real shell + /dev specimen consume it
+// (§14). It owns its optical glass so the collapsed flyout can escape the clip.
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { LayoutGroup, motion } from "motion/react";
-import { CaretDoubleLeft, CaretDoubleRight, CaretRight, MagnifyingGlass, ClockCounterClockwise, type Icon } from "@phosphor-icons/react";
-import { BrandMark } from "@/components/brand/BrandMark";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import { SidebarSimple, CaretRight, MagnifyingGlass, ClockCounterClockwise, type Icon } from "@phosphor-icons/react";
 import { sectionActive } from "@/lib/agent/nav-model.client";
 import type { NavContext } from "@/lib/agent/nav-sections";
-import { FgGlass } from "./FgGlass";
 
 const SPRING = { type: "spring" as const, stiffness: 420, damping: 38, mass: 0.9 };
+const DISCLOSE = { duration: 0.2, ease: [0.2, 0.86, 0.26, 1] as const };
 
 export type FgNavItem = { href: string; label: string; Icon: Icon; badge?: number; dot?: boolean; hoverPrefetch?: boolean };
 export type FgRecentItem = { id: string; address: string };
@@ -44,85 +39,101 @@ function fireCmdK() {
   if (typeof window !== "undefined") window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, ctrlKey: true }));
 }
 
-// ── Contextual flyout ───────────────────────────────────────────────────────
-function ContextItem({ item, pathname, search, onNavigate }: { item: NavContext["groups"][number]["items"][number]; pathname: string; search: string; onNavigate?: () => void }) {
+// ── Sub-section rows (inline disclosure + collapsed flyout share these) ──────
+function SubItem({ item, pathname, search, onNavigate }: { item: NavContext["groups"][number]["items"][number]; pathname: string; search: string; onNavigate?: () => void }) {
   const active = sectionActive(item, pathname, search);
   const Ico = item.Icon;
   const inner = (
     <>
-      {active && <motion.span layoutId="fgsh-ctx-pill" className="fgsh-active-pill" transition={SPRING} />}
-      {Ico && <span className="fgsh-ico"><Ico size={16} weight={active ? "fill" : "regular"} /></span>}
+      {active && <motion.span layoutId="fgsh-sub-pill" className="fgsh-active-pill" transition={SPRING} />}
+      {Ico && <span className="fgsh-ico fgsh-sub-ico"><Ico size={15} weight={active ? "fill" : "regular"} /></span>}
       <span className="fgsh-label">{item.label}</span>
       {item.badge ? <span className="fgsh-badge">{item.badge}</span> : null}
     </>
   );
+  const cls = "fgsh-item fgsh-sub-item";
   if (item.href) {
-    return <Link href={item.href} onClick={onNavigate} className="fgsh-item fgsh-ctx-item" data-active={active} aria-current={active ? "page" : undefined}>{inner}</Link>;
+    return <Link href={item.href} onClick={onNavigate} className={cls} data-active={active} aria-current={active ? "page" : undefined}>{inner}</Link>;
   }
-  return <button type="button" className="fgsh-item fgsh-ctx-item" data-active={active} aria-current={active ? "true" : undefined} onClick={() => { item.onSelect?.(); onNavigate?.(); }}>{inner}</button>;
+  return <button type="button" className={cls} data-active={active} aria-current={active ? "true" : undefined} onClick={() => { item.onSelect?.(); onNavigate?.(); }}>{inner}</button>;
 }
 
-function Flyout({ context, pathname, search, onEnter, onLeave, onNavigate }: { context: NavContext; pathname: string; search: string; onEnter: () => void; onLeave: () => void; onNavigate?: () => void }) {
+function SubSections({ context, pathname, search, onNavigate, connector = true }: { context: NavContext; pathname: string; search: string; onNavigate?: () => void; connector?: boolean }) {
   return (
-    <div className="fgsh-flyout" role="menu" aria-label={`${context.title} sections`} onMouseEnter={onEnter} onMouseLeave={onLeave}>
-      <div className="fgsh-flyout-inner">
-        <div className="fgsh-ctx-head">
-          {context.titleHref ? <Link href={context.titleHref} className="fgsh-ctx-title" onClick={onNavigate}>{context.title}</Link> : <span className="fgsh-ctx-title">{context.title}</span>}
-        </div>
-        <div className="fgsh-ctx-scroll">
-          <LayoutGroup id="fgsh-ctx">
-            {context.groups.map((g, gi) => (
-              <div className="fgsh-ctx-group" key={gi}>
-                {g.label && <div className="fgsh-ctx-label">{g.label}</div>}
-                {g.items.map((item) => <ContextItem key={item.id} item={item} pathname={pathname} search={search} onNavigate={onNavigate} />)}
-              </div>
-            ))}
-          </LayoutGroup>
-        </div>
+    <LayoutGroup id="fgsh-sub">
+      <div className={`fgsh-sub${connector ? " fgsh-sub-connected" : ""}`}>
+        {context.groups.map((g, gi) => (
+          <div className="fgsh-sub-group" key={gi}>
+            {g.label && <div className="fgsh-sub-grouplabel">{g.label}</div>}
+            {g.items.map((item) => <SubItem key={item.id} item={item} pathname={pathname} search={search} onNavigate={onNavigate} />)}
+          </div>
+        ))}
       </div>
-    </div>
+    </LayoutGroup>
   );
 }
 
-// ── Primary rail item ───────────────────────────────────────────────────────
-function RailLink({ item, showLabel, pathname, hasContext, onEnter, onLeave, onNavigate }: {
-  item: FgNavItem; showLabel: boolean; pathname: string; hasContext: boolean;
-  onEnter: () => void; onLeave: () => void; onNavigate?: () => void;
+// ── Primary nav item (with inline disclosure when expanded) ─────────────────
+function NavItemRow({
+  item, showLabel, pathname, search, context, open, onToggle, onHoverOpen, onHoverClose, onNavigate,
+}: {
+  item: FgNavItem; showLabel: boolean; pathname: string; search: string;
+  context: NavContext | null; open: boolean;
+  onToggle: () => void; onHoverOpen: () => void; onHoverClose: () => void; onNavigate?: () => void;
 }) {
   const active = isItemActive(pathname, item.href);
   const Ico = item.Icon;
+  const hasCtx = !!context;
   return (
-    <Link
-      href={item.href}
-      {...(item.hoverPrefetch ? { unstable_dynamicOnHover: true } : {})}
-      onClick={onNavigate}
-      onMouseEnter={onEnter}
-      onMouseLeave={onLeave}
-      onFocus={onEnter}
-      className={`fgsh-item${showLabel ? "" : " fgsh-rail-item"}${hasContext ? " fgsh-has-ctx" : ""}`}
-      data-active={active}
-      aria-current={active ? "page" : undefined}
-      aria-haspopup={hasContext || undefined}
-      title={showLabel ? undefined : item.label}
-    >
-      {active && <motion.span layoutId="fgsh-active-pill" className="fgsh-active-pill" transition={SPRING} />}
-      <span className="fgsh-ico"><Ico size={18} weight={active ? "fill" : "regular"} /></span>
-      {showLabel ? (
-        <>
-          <span className="fgsh-label">{item.label}</span>
-          {item.badge ? <span className="fgsh-badge">{item.badge}</span> : null}
-          {item.dot ? <span className="fgsh-dot" /> : null}
-          {hasContext && <CaretRight size={12} className="fgsh-ctx-caret" aria-hidden />}
-        </>
-      ) : (
-        <>
-          {item.badge ? <span className="fgsh-badge fgsh-badge-rail">{item.badge}</span> : null}
-          {item.dot ? <span className="fgsh-dot fgsh-dot-rail" /> : null}
-          {hasContext && <span className="fgsh-ctx-dot-rail" aria-hidden />}
-          <span className="fgsh-tip">{item.label}</span>
-        </>
+    <div className="fgsh-navrow" onMouseEnter={onHoverOpen} onMouseLeave={onHoverClose}>
+      <div className="fgsh-navrow-main">
+        <Link
+          href={item.href}
+          {...(item.hoverPrefetch ? { unstable_dynamicOnHover: true } : {})}
+          onClick={onNavigate}
+          onFocus={onHoverOpen}
+          className={`fgsh-item${showLabel ? "" : " fgsh-rail-item"}${hasCtx ? " fgsh-has-ctx" : ""}`}
+          data-active={active}
+          aria-current={active ? "page" : undefined}
+          aria-haspopup={hasCtx || undefined}
+          aria-expanded={hasCtx && showLabel ? open : undefined}
+          title={showLabel ? undefined : item.label}
+        >
+          {active && <motion.span layoutId="fgsh-active-pill" className="fgsh-active-pill" transition={SPRING} />}
+          <span className="fgsh-ico"><Ico size={18} weight={active ? "fill" : "regular"} /></span>
+          {showLabel ? (
+            <>
+              <span className="fgsh-label">{item.label}</span>
+              {item.badge ? <span className="fgsh-badge">{item.badge}</span> : null}
+              {item.dot ? <span className="fgsh-dot" /> : null}
+            </>
+          ) : (
+            <>
+              {item.badge ? <span className="fgsh-badge fgsh-badge-rail">{item.badge}</span> : null}
+              {item.dot ? <span className="fgsh-dot fgsh-dot-rail" /> : null}
+              {hasCtx && <span className="fgsh-ctx-dot-rail" aria-hidden />}
+              <span className="fgsh-tip">{item.label}</span>
+            </>
+          )}
+        </Link>
+        {/* Disclosure chevron — expanded rail only, for items with sections */}
+        {hasCtx && showLabel && (
+          <button type="button" className={`fgsh-disclose${open ? " is-open" : ""}`} onClick={onToggle} aria-label={open ? `Collapse ${item.label} sections` : `Expand ${item.label} sections`} aria-expanded={open} tabIndex={-1}>
+            <CaretRight size={13} weight="bold" />
+          </button>
+        )}
+      </div>
+      {/* Inline disclosure (expanded rail) */}
+      {hasCtx && showLabel && (
+        <AnimatePresence initial={false}>
+          {open && context && (
+            <motion.div className="fgsh-disclose-body" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={DISCLOSE} style={{ overflow: "hidden" }}>
+              <SubSections context={context} pathname={pathname} search={search} onNavigate={onNavigate} />
+            </motion.div>
+          )}
+        </AnimatePresence>
       )}
-    </Link>
+    </div>
   );
 }
 
@@ -136,84 +147,116 @@ function RailCta({ cta, showLabel, onNavigate }: { cta: FgRailCta; showLabel: bo
   );
 }
 
+// ── Collapsed-rail flyout (compact popover beside the icons) ─────────────────
+function CollapsedFlyout({ context, label, pathname, search, onEnter, onLeave, onNavigate }: { context: NavContext; label: string; pathname: string; search: string; onEnter: () => void; onLeave: () => void; onNavigate?: () => void }) {
+  return (
+    <div className="fgsh-flyout" role="menu" aria-label={`${label} sections`} onMouseEnter={onEnter} onMouseLeave={onLeave}>
+      <div className="fgsh-flyout-inner">
+        <div className="fgsh-flyout-head">{context.titleHref ? <Link href={context.titleHref} className="fgsh-flyout-title" onClick={onNavigate}>{context.title}</Link> : <span className="fgsh-flyout-title">{context.title}</span>}</div>
+        <div className="fgsh-flyout-scroll"><SubSections context={context} pathname={pathname} search={search} onNavigate={onNavigate} connector={false} /></div>
+      </div>
+    </div>
+  );
+}
+
 export function FutureGlassRail({
   main, secondary, pathname, search = "", expanded, onToggleExpanded,
-  ctas = [], recents = [], resolveContext, fallback, isDark,
-  brandName = "Sales Progressor", firmName, searchSlot, accountSlot, footUtils, onNavigate,
-  defaultFlyoutKey = null,
+  ctas = [], recents = [], resolveContext,
+  searchSlot, accountSlot, themeSlot, workspaceSlot, onNavigate, defaultFlyoutKey = null,
 }: {
   main: FgNavItem[]; secondary: FgNavItem[]; pathname: string; search?: string;
   expanded: boolean; onToggleExpanded?: () => void;
   ctas?: FgRailCta[]; recents?: FgRecentItem[];
   resolveContext: (href: string) => NavContext | null;
-  fallback: boolean; isDark: boolean;
-  brandName?: string; firmName?: string | null;
-  searchSlot?: ReactNode; accountSlot?: ReactNode; footUtils?: ReactNode;
+  searchSlot?: ReactNode; accountSlot?: ReactNode; themeSlot?: ReactNode; workspaceSlot?: ReactNode;
   onNavigate?: () => void;
-  /** Dev-only: force a flyout open on mount (the /dev specimen demos it; never set in the app). */
   defaultFlyoutKey?: string | null;
 }) {
   const showLabels = expanded;
-  const [flyKey, setFlyKey] = useState<string | null>(defaultFlyoutKey);
+
+  // The destination whose sections are the CURRENT page (auto-open its disclosure).
+  const activeCtxKey = [...main, ...secondary].find((i) => isItemActive(pathname, i.href) && resolveContext(i.href))?.href ?? null;
+
+  // Which destination's sections are showing (inline when expanded, flyout when
+  // collapsed). Defaults to the active destination; hover previews another.
+  const [openKey, setOpenKey] = useState<string | null>(defaultFlyoutKey ?? activeCtxKey);
   const openT = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeT = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clearTimers = () => { if (openT.current) clearTimeout(openT.current); if (closeT.current) clearTimeout(closeT.current); };
+  const userToggled = useRef(false);
 
-  const scheduleOpen = useCallback((href: string) => {
+  // Keep the active destination open as the page changes (unless the user
+  // explicitly toggled). StrictMode-safe: derive, don't flip-once.
+  const lastActive = useRef(activeCtxKey);
+  useEffect(() => {
+    if (lastActive.current !== activeCtxKey) {
+      lastActive.current = activeCtxKey;
+      userToggled.current = false;
+      setOpenKey(activeCtxKey);
+    }
+  }, [activeCtxKey]);
+  useEffect(() => () => { if (openT.current) clearTimeout(openT.current); if (closeT.current) clearTimeout(closeT.current); }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpenKey(activeCtxKey); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activeCtxKey]);
+
+  const hoverOpen = useCallback((href: string) => {
     if (!resolveContext(href)) return;
     if (closeT.current) clearTimeout(closeT.current);
     if (openT.current) clearTimeout(openT.current);
-    openT.current = setTimeout(() => setFlyKey(href), 110);
+    openT.current = setTimeout(() => setOpenKey(href), 90);
   }, [resolveContext]);
-  const scheduleClose = useCallback(() => {
+  const hoverClose = useCallback(() => {
     if (openT.current) clearTimeout(openT.current);
     if (closeT.current) clearTimeout(closeT.current);
-    closeT.current = setTimeout(() => setFlyKey(null), 200);
-  }, []);
+    // revert to the active destination's disclosure (never leave a stray one open)
+    closeT.current = setTimeout(() => { if (!userToggled.current) setOpenKey(activeCtxKey); }, 180);
+  }, [activeCtxKey]);
   const keepOpen = useCallback(() => { if (closeT.current) clearTimeout(closeT.current); }, []);
+  const toggle = useCallback((href: string) => { userToggled.current = true; setOpenKey((k) => (k === href ? null : href)); }, []);
 
-  useEffect(() => () => clearTimers(), []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setFlyKey(null); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-  // Close the flyout on a genuine navigation (compare the actual location, not a
-  // flip-once flag — StrictMode double-invokes effects on mount and would wrongly
-  // clear a dev-forced flyout).
-  const lastLoc = useRef(pathname + " " + search);
-  useEffect(() => {
-    const cur = pathname + " " + search;
-    if (cur === lastLoc.current) return;
-    lastLoc.current = cur;
-    setFlyKey(null);
-  }, [pathname, search]);
+  const renderRow = (item: FgNavItem) => {
+    const ctx = resolveContext(item.href);
+    return (
+      <NavItemRow
+        key={item.href}
+        item={item}
+        showLabel={showLabels}
+        pathname={pathname}
+        search={search}
+        context={ctx}
+        open={openKey === item.href}
+        onToggle={() => toggle(item.href)}
+        onHoverOpen={() => (showLabels ? hoverOpen(item.href) : hoverOpen(item.href))}
+        onHoverClose={hoverClose}
+        onNavigate={onNavigate}
+      />
+    );
+  };
 
-  const flyContext = flyKey ? resolveContext(flyKey) : null;
-  const onFlyNavigate = () => { setFlyKey(null); onNavigate?.(); };
-
-  const renderLink = (item: FgNavItem) => (
-    <RailLink key={item.href} item={item} showLabel={showLabels} pathname={pathname} hasContext={!!resolveContext(item.href)} onEnter={() => scheduleOpen(item.href)} onLeave={scheduleClose} onNavigate={onNavigate} />
-  );
+  // Collapsed flyout: the hovered/active destination's sections, beside the icons.
+  const flyoutCtx = !showLabels && openKey ? resolveContext(openKey) : null;
+  const flyoutLabel = [...main, ...secondary].find((i) => i.href === openKey)?.label ?? "";
 
   return (
     <div className="fgsh-rail-shell">
-      <FgGlass fallback={fallback} isDark={isDark} radius={22} className="fgsh-rail-glass">
-        <div className="fgsh-rail-inner">
-          <div className="fgsh-brand">
-            <BrandMark size={28} />
-            {showLabels && (
-              <div className="fgsh-brand-text">
-                <p className="fgsh-brand-name">{brandName}</p>
-                {firmName && <p className="fgsh-brand-firm">{firmName}</p>}
-              </div>
-            )}
-            {onToggleExpanded && (
-              <button type="button" className="fgsh-iconbtn fgsh-collapse" onClick={onToggleExpanded} aria-label={expanded ? "Collapse navigation" : "Expand navigation"} aria-pressed={!expanded} title={expanded ? "Collapse" : "Expand"}>
-                {expanded ? <CaretDoubleLeft size={15} /> : <CaretDoubleRight size={15} />}
-              </button>
-            )}
-          </div>
+      {/* Shared canonical navigation material (same surface as the top bar), as a
+          background layer so the content's height is bound to the rail and the
+          body scrolls. */}
+      <div className="fgsh-rail-bg fgsh-nav-surface" aria-hidden />
+      <div className="fgsh-rail-inner">
+          {/* Head: workspace identity (expanded) + collapse/expand — ALWAYS visible */}
+          {(workspaceSlot || onToggleExpanded) && (
+            <div className="fgsh-rail-head">
+              {showLabels && workspaceSlot}
+              {onToggleExpanded && (
+                <button type="button" className="fgsh-collapse" onClick={onToggleExpanded} aria-label={expanded ? "Collapse navigation" : "Expand navigation"} aria-pressed={!expanded} title={expanded ? "Collapse navigation" : "Expand navigation"}>
+                  <SidebarSimple size={18} weight="regular" />
+                </button>
+              )}
+            </div>
+          )}
 
           {searchSlot && (
             <div className="fgsh-rail-search" data-collapsed={!showLabels}>
@@ -222,15 +265,15 @@ export function FutureGlassRail({
             </div>
           )}
 
-          <div className="fgsh-rail-body" onMouseLeave={scheduleClose}>
+          <div className="fgsh-rail-body">
             {ctas.map((cta) => <RailCta key={cta.href} cta={cta} showLabel={showLabels} onNavigate={onNavigate} />)}
             <LayoutGroup id="fgsh-nav">
               <nav className="fgsh-nav" aria-label="Primary">
-                {main.map(renderLink)}
+                {main.map(renderRow)}
                 {secondary.length > 0 && (
                   <>
                     <div className="fgsh-nav-div" />
-                    {secondary.map(renderLink)}
+                    {secondary.map(renderRow)}
                   </>
                 )}
               </nav>
@@ -254,14 +297,14 @@ export function FutureGlassRail({
           </div>
 
           <div className="fgsh-rail-foot">
-            {accountSlot && <div className="fgsh-rail-account" data-collapsed={!showLabels}>{accountSlot}</div>}
-            {footUtils && <div className="fgsh-rail-foot-utils">{footUtils}</div>}
+            {themeSlot && <div className="fgsh-rail-theme" data-collapsed={!showLabels}>{themeSlot}</div>}
+            {accountSlot}
           </div>
-        </div>
-      </FgGlass>
+      </div>
 
-      {flyContext && (
-        <Flyout context={flyContext} pathname={pathname} search={search} onEnter={keepOpen} onLeave={scheduleClose} onNavigate={onFlyNavigate} />
+      {/* Collapsed-rail flyout (compact; only when collapsed) */}
+      {flyoutCtx && (
+        <CollapsedFlyout context={flyoutCtx} label={flyoutLabel} pathname={pathname} search={search} onEnter={keepOpen} onLeave={hoverClose} onNavigate={onNavigate} />
       )}
     </div>
   );

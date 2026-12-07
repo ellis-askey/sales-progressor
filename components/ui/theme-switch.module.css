@@ -1,0 +1,41 @@
+/* Canonical ThemeSwitch chrome. The animated icon lives in the component; this
+   file owns the button shell (default pill + icon-only modes) and the per-variant
+   icon nudge. In `bare` mode the consumer supplies the chrome (e.g. the Future
+   Glass rail row/icon) and only the icon wrap + nudge apply. */
+.themeSwitch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding-inline: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--agent-border-subtle, rgba(17, 20, 24, 0.1));
+  background: var(--agent-surface-elevated, #fff);
+  color: var(--agent-text-secondary, #555);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.iconOnly { width: 38px; min-width: 38px; height: 38px; padding: 0; justify-content: center; border-radius: 12px; }
+@media (hover: hover) and (pointer: fine) {
+  .themeSwitch:hover:not(:disabled) { color: var(--agent-text-primary, #111); border-color: var(--agent-border-default, rgba(17, 20, 24, 0.18)); }
+}
+.themeSwitch:focus-visible { outline: 2px solid var(--agent-coral, #ff6b4a); outline-offset: 2px; }
+
+.iconWrap { position: relative; display: inline-grid; width: 20px; height: 20px; flex: 0 0 20px; place-items: center; }
+/* the nudge only eases once the switch has settled, so a theme arriving during
+   hydration lands without motion */
+.settled .iconWrap { transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1); }
+.icon { position: absolute; display: grid; width: 18px; height: 18px; place-items: center; }
+.label { white-space: nowrap; }
+
+/* each variant nudges the icon the way its page transition travels */
+.reveal[data-theme="dark"] .iconWrap { transform: scale(1.08); }
+.eclipse[data-theme="dark"] .iconWrap { transform: translateX(-2px); }
+.split[data-theme="dark"] .iconWrap { transform: translateX(1px); }
+.rise[data-theme="dark"] .iconWrap { transform: translateY(-2px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .settled .iconWrap { transition: none; }
+}

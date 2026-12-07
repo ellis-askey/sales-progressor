@@ -11,15 +11,16 @@ import { revalidatePath } from "next/cache";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { resolveAuthorizedUserId, EXPERIMENTAL_APPEARANCE_PREF_KEY } from "@/lib/agent/experimental-appearance";
+import { resolveAuthorizedUserIds, EXPERIMENTAL_APPEARANCE_PREF_KEY } from "@/lib/agent/experimental-appearance";
 
 export async function setExperimentalAppearanceAction(enabled: boolean) {
   // RAW authenticated identity — NOT requireSession() (which would be the
-  // view-as target). Default deny.
+  // view-as target). Default deny. Either appearance-allowlisted account may
+  // persist its OWN opt-in (writes only to the real id, never a view-as target).
   const raw = await getServerSession(authOptions);
   const realId = raw?.user?.id;
-  const authorizedId = await resolveAuthorizedUserId();
-  if (!realId || !authorizedId || realId !== authorizedId) {
+  const allowlist = await resolveAuthorizedUserIds();
+  if (!realId || !allowlist.has(realId)) {
     return { ok: false as const, error: "Not authorised" };
   }
 

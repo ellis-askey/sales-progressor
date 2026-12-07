@@ -2,31 +2,22 @@
 
 // FutureGlassShell — the Future Glass application shell. Rendered app-wide for the
 // authorised account ONLY when Future Glass appearance is enabled (gated in
-// app/agent/layout.tsx via getExperimentalAppearanceState — the same RAW-identity,
-// default-deny, impersonation-safe gate the Hub + /agent/comms use). Everyone
-// else, and the authorised account with Future Glass off, keeps
-// AgentShellExperimental unchanged.
+// app/agent/layout.tsx via getExperimentalAppearanceState — RAW identity,
+// default-deny, impersonation-safe). Current mode shell unchanged for everyone.
 //
-// CHROME only. Every functional part is the real production piece — buildNavGroups,
-// AgentGlobalSearch, ViewModeToggle, the refresh control, ThemeModeToggle,
-// DesignLabToggle, AgentBell, UserDropdown, QuickActionDock, AppPathRecorder,
-// PullToRefresh and the welcome/onboarding modals — identical destinations,
-// permissions, badges and toggles.
-//
-// Layout follows the selected reference: SEARCH + ACCOUNT live in the LEFT rail
-// (search at the top, account at the foot); the compact curved top bar carries only
-// the breadcrumb + the canonical refresh/updates icon controls + the contextual
-// primary action. Contextual secondary navigation is a HOVER-REVEAL flyout beside
-// the rail (FutureGlassRail), fed by the authoritative nav model + pages that
-// publish their real sections.
+// CHROME only — every functional part is the real production piece. Composition:
+//   TOP BAR  : logo (home) + functional breadcrumb · canonical circular refresh +
+//              notifications · per-page contextual primary action.
+//   RAIL     : collapse/expand (always visible) · search · primary nav with INLINE
+//              contextual disclosure · theme control + bespoke account card at foot.
+// Contextual sections disclose inline within the rail when expanded, or as a
+// compact flyout when collapsed — never a second sidebar.
 
 import { Suspense, useState, useEffect, useRef, useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import type { UserRole } from "@prisma/client";
-import { ArrowsClockwise, Moon, GearSix, Plus } from "@phosphor-icons/react";
-import { ThemeModeToggle } from "@/components/theme/ThemeModeToggle";
-import { DesignLabToggle } from "@/components/glass/DesignLabToggle";
+import { ArrowsClockwise, GearSix, Plus } from "@phosphor-icons/react";
 import { AgentBell } from "@/components/layout/AgentBell";
 import { AgentGlobalSearch } from "@/components/layout/AgentGlobalSearch";
 import { ViewModeToggle } from "@/components/layout/ViewModeToggle";
@@ -41,12 +32,16 @@ import { useRecentlyViewed } from "@/lib/agent/use-recently-viewed";
 import { useDarkMode } from "@/lib/agent/use-theme";
 import { getNavBadgeCountsAction } from "@/app/actions/nav-badges";
 import { NAV_BADGES_REFRESH_EVENT } from "@/lib/agent/nav-badges-client";
-import { buildNavGroups, UserDropdown, DESIGN_LAB_EMAILS, type AgentShellProps } from "@/components/layout/AgentShell";
+import { buildNavGroups, type AgentShellProps } from "@/components/layout/AgentShell";
+import { Button } from "@/components/arc/button/button";
 import { FutureGlassRail, type FgRailCta } from "@/components/layout/futureglass/FutureGlassRail";
 import { FutureGlassTopBar } from "@/components/layout/futureglass/FutureGlassTopBar";
-import { detectGlassFallback } from "@/components/layout/futureglass/FgGlass";
-import { PageSectionsProvider, usePublishedContexts, type NavContext } from "@/lib/agent/nav-sections";
-import { contextForDestination, fgPageContext } from "@/lib/agent/nav-model.client";
+import { FgAccount } from "@/components/layout/futureglass/FgAccount";
+import { FgWorkspace } from "@/components/layout/futureglass/FgWorkspace";
+import { ThemeSwitch } from "@/components/ui/ThemeSwitch";
+import { revealTheme } from "@/components/ui/theme-reveal";
+import { PageSectionsProvider, usePublishedContexts, usePublishedContext, type NavContext } from "@/lib/agent/nav-sections";
+import { contextForDestination, fgPageContext, fileIdFromPath, type Crumb } from "@/lib/agent/nav-model.client";
 import "@/app/agent/styles/shell-experimental.css";
 import "@/app/agent/styles/shell-futureglass.css";
 
@@ -95,11 +90,9 @@ function FutureGlassShellInner(props: AgentShellProps) {
   const [navOpen, setNavOpen] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState<Date>(() => new Date());
   const [refreshing, setRefreshing] = useState(false);
-  const [fallback, setFallback] = useState(false);
   const recentlyViewed = useRecentlyViewed(5, session.user.id);
   const { isDark, setDark } = useDarkMode(themeMode);
 
-  useEffect(() => { setFallback(detectGlassFallback()); }, []);
   useEffect(() => { try { const v = window.localStorage.getItem(RAIL_PREF_KEY); if (v != null) setExpanded(v === "1"); } catch { /* ignore */ } }, []);
   function toggleExpanded() {
     setExpanded((prev) => { const next = !prev; try { window.localStorage.setItem(RAIL_PREF_KEY, next ? "1" : "0"); } catch { /* ignore */ } return next; });
@@ -138,14 +131,26 @@ function FutureGlassShellInner(props: AgentShellProps) {
     setTimeout(() => { setRefreshedAt(new Date()); setRefreshing(false); }, 300);
   }
 
-  // ── Contextual navigation resolver (hover-reveal flyout + current page) ──
+  // ── Contextual navigation resolver (inline disclosure + collapsed flyout) ──
   const published = usePublishedContexts();
+  const publishedFile = usePublishedContext("file");
   const resolveContext = useCallback(
     (href: string): NavContext | null => contextForDestination(href, { pathname, search, role, email: session.user.email, internalStaff: isInternalStaff }, published),
     [pathname, search, role, session.user.email, isInternalStaff, published],
   );
   const page = fgPageContext(pathname);
   const PageActionIcon = page.action?.Icon;
+
+  // ── Breadcrumb (enrich a file path with its address + active tab) ──
+  let crumbs: Crumb[] = page.crumbs;
+  const fileId = fileIdFromPath(pathname);
+  if (fileId) {
+    const base = `/agent/transactions/${fileId}`;
+    const addr = recentlyViewed.find((r) => r.id === fileId)?.address ?? publishedFile?.title ?? "Property file";
+    const activeTab = publishedFile?.groups.flatMap((g) => g.items).find((i) => i.active);
+    const tabCrumb = activeTab && activeTab.label !== "Overview" ? [{ label: activeTab.label }] : [];
+    crumbs = [{ label: "Files", href: "/agent/transactions" }, { label: addr, href: base }, ...tabCrumb];
+  }
 
   // ── Rail nav (+ a Settings destination, which owns the Settings context) ──
   const secondary = [...navGroups.secondary, { href: "/agent/account", label: "Settings", Icon: GearSix }];
@@ -154,40 +159,45 @@ function FutureGlassShellInner(props: AgentShellProps) {
   const hideNewSale = isBusinessMember && !showClientsNav && !businessMemberHasClients;
   if (!hideNewSale) ctas.push({ href: "/agent/transactions/new", label: "New sale", Icon: Plus, active: pathname.startsWith("/agent/transactions/new") });
 
-  // ── Top-bar right: canonical refresh + updates icon controls + contextual action ──
+  // ── Top-bar right: canonical circular refresh + notifications + contextual action ──
   const rightControls = (
     <>
-      <button onClick={handleRefresh} disabled={refreshing} title={`Refresh · updated ${formatAgentTime(refreshedAt)}`} aria-label="Refresh data" type="button" className="relative w-8 h-8 flex items-center justify-center rounded-lg border border-transparent agent-chip-hover">
-        <span style={{ display: "inline-flex", animation: refreshing ? "agent-spin 700ms linear infinite" : undefined }}><ArrowsClockwise className="w-4 h-4" /></span>
+      <button onClick={handleRefresh} disabled={refreshing} title={`Refresh · updated ${formatAgentTime(refreshedAt)}`} aria-label="Refresh data" type="button" className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh">
+        <ArrowsClockwise size={16} style={{ animation: refreshing ? "agent-spin 700ms linear infinite" : undefined }} />
       </button>
-      <AgentBell initialClearedAt={agentBellClearedAt} />
+      <AgentBell initialClearedAt={agentBellClearedAt} triggerClassName="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh" />
       {page.action && PageActionIcon && (
-        <Link href={page.action.href} prefetch className="agent-btn agent-btn-primary agent-btn-sm fgsh-tbx-action">
+        <Button variant="primary" size="sm" onClick={() => router.push(page.action!.href)} className="fgsh-tbx-action" aria-label={page.action.label}>
           <PageActionIcon size={15} weight="bold" /> <span className="fgsh-tbx-action-label">{page.action.label}</span>
-        </Link>
+        </Button>
       )}
     </>
   );
 
-  // ── Rail slots: real search (top) + account (foot) + appearance/view (foot) ──
-  const searchSlot = <AgentGlobalSearch showSelfPages={hasSelfManagedFiles} />;
-  const accountSlot = <UserDropdown session={session} role={role} userName={displayName} userImage={userImage} isBusinessOwner={showClientsNav} isBusinessMember={isBusinessMember} />;
-  const footUtils = (
+  // ── Rail foot slots: theme control (+ view toggle) + bespoke account card ──
+  // Canonical ThemeSwitch: animated icon swap + a "reveal" page-wide transition
+  // originating from the control; it drives the SAME useDarkMode persistence.
+  const themeSlot = (
     <>
-      {canToggleViewAll && expanded && <ViewModeToggle initialMode={fileViewMode} fullWidth />}
-      <div className="fgsh-rail-foot-icons">
-        <button type="button" className="fgsh-iconbtn" onClick={() => setDark(!isDark)} aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"} aria-pressed={isDark} title={isDark ? "Light mode" : "Dark mode"}>
-          <Moon weight={isDark ? "fill" : "regular"} size={16} style={{ color: isDark ? "var(--agent-coral)" : "var(--fgsh-text-3)" }} />
-        </button>
-        {session.user.email && DESIGN_LAB_EMAILS.has(session.user.email) && <DesignLabToggle />}
-      </div>
+      {canToggleViewAll && expanded && <div className="fgsh-rail-viewmode"><ViewModeToggle initialMode={fileViewMode} fullWidth /></div>}
+      <ThemeSwitch
+        theme={isDark ? "dark" : "light"}
+        iconOnly={!expanded}
+        bare
+        className={expanded ? "fgsh-theme-row" : "agent-icon-btn agent-icon-btn-md fgsh-theme-icon"}
+        onThemeChange={(nextTheme, _variant, trigger) => revealTheme(trigger, () => setDark(nextTheme === "dark"))}
+      />
     </>
   );
+  const accountSlot = (
+    <FgAccount session={session} role={role} userName={displayName} userImage={userImage ?? null} isBusinessOwner={showClientsNav} isBusinessMember={isBusinessMember} expanded={expanded} />
+  );
+  const searchSlot = <AgentGlobalSearch showSelfPages={hasSelfManagedFiles} />;
 
   return (
     <div className="agent-shell-root agx-root fgsh-root" data-theme="custom" data-appearance="futureglass" data-fg-rail={expanded ? "expanded" : "collapsed"}>
       <div className="fgsh-topbar-wrap">
-        <FutureGlassTopBar crumbs={page.crumbs} rightControls={rightControls} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} hasPendingWork={hasPendingWork} />
+        <FutureGlassTopBar crumbs={crumbs} rightControls={rightControls} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} hasPendingWork={hasPendingWork} />
       </div>
 
       <aside className="fgsh-rail" data-open={navOpen}>
@@ -201,12 +211,10 @@ function FutureGlassShellInner(props: AgentShellProps) {
           ctas={ctas}
           recents={recentlyViewed.map((e) => ({ id: e.id, address: e.address }))}
           resolveContext={resolveContext}
-          fallback={fallback}
-          isDark={isDark}
-          firmName={session.user.firmName}
           searchSlot={searchSlot}
           accountSlot={accountSlot}
-          footUtils={footUtils}
+          themeSlot={themeSlot}
+          workspaceSlot={<FgWorkspace firmName={session.user.firmName} role={role} isBusinessOwner={showClientsNav} isBusinessMember={isBusinessMember} />}
           onNavigate={() => setNavOpen(false)}
         />
       </aside>

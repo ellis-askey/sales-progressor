@@ -1,21 +1,25 @@
 /**
  * @jest-environment node
  *
- * Access control for the experimental "Future Glass" appearance. The restriction
- * is: ONLY the single authorised account (resolved to its immutable user id) may
- * see/use the switch or have the appearance applied — enforced server-side on the
- * RAW authenticated identity, default-deny, un-overridable by admin/superadmin,
- * and never granted via impersonation ("view as") or agency switching.
+ * Access control for the experimental "Future Glass". Two gates:
+ *   • APPEARANCE eligibility — the EXACT two-account allowlist (ellis@ and
+ *     ellis+boardwalk@) may see/use the switch and have the appearance applied.
+ *   • PRIVILEGED TOOLING — the single PRIMARY account only (design-system
+ *     approvals / alignment / dev workspaces). The boardwalk account gets
+ *     appearance eligibility ONLY, never privileged tooling.
  *
- * These tests pin the authorised id via FUTUREGLASS_AUTHORIZED_USER_ID so the
- * checks are deterministic, plus one block covering the email->id resolution path.
+ * Both are enforced server-side on the RAW authenticated identity, default-deny,
+ * un-overridable by admin/superadmin, and never granted via impersonation
+ * ("view as") or agency switching. Ids are pinned via FUTUREGLASS_AUTHORIZED_USER_ID
+ * (comma-separated) so the checks are deterministic, plus blocks covering the
+ * email->id resolution paths.
  */
 
 jest.mock("next-auth", () => ({ getServerSession: jest.fn() }));
 jest.mock("@/lib/auth", () => ({ authOptions: {} }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/prisma", () => ({
-  prisma: { user: { findUnique: jest.fn(), update: jest.fn() } },
+  prisma: { user: { findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn() } },
 }));
 
 import { getServerSession } from "next-auth";
@@ -24,29 +28,38 @@ import {
   isExperimentalAppearanceAuthorized,
   getExperimentalAppearanceState,
   resolveAuthorizedUserId,
+  resolveAuthorizedUserIds,
   __resetAuthorizedUserIdCache,
 } from "@/lib/agent/experimental-appearance";
 import { setExperimentalAppearanceAction } from "@/app/actions/experimental-appearance";
 
 const gss = getServerSession as jest.Mock;
-const p = prisma as unknown as { user: { findUnique: jest.Mock; update: jest.Mock } };
+const p = prisma as unknown as { user: { findUnique: jest.Mock; findMany: jest.Mock; update: jest.Mock } };
 
-const ELLIS_ID = "ellis-immutable-id";
+const ELLIS_ID = "ellis-immutable-id";          // primary (appearance + tooling)
+const BOARDWALK_ID = "boardwalk-immutable-id";   // appearance only
 const raw = (id: string | null, role = "superadmin") =>
   id ? { user: { id, role, email: "x@y.z" } } : null;
 
 beforeEach(() => {
   jest.clearAllMocks();
   __resetAuthorizedUserIdCache();
-  process.env.FUTUREGLASS_AUTHORIZED_USER_ID = ELLIS_ID;
+  // Pin BOTH ids (primary first) so the allowlist + primary resolve deterministically.
+  process.env.FUTUREGLASS_AUTHORIZED_USER_ID = `${ELLIS_ID},${BOARDWALK_ID}`;
   p.user.findUnique.mockResolvedValue({ agentPreferences: {} });
+  p.user.findMany.mockResolvedValue([{ id: ELLIS_ID }, { id: BOARDWALK_ID }]);
   p.user.update.mockResolvedValue({ id: ELLIS_ID });
 });
 
-describe("isExperimentalAppearanceAuthorized — hard gate on the real identity", () => {
-  it("authorises the single account (real id === authorised id)", async () => {
+describe("isExperimentalAppearanceAuthorized — PRIVILEGED tooling gate (primary only)", () => {
+  it("authorises the PRIMARY account", async () => {
     gss.mockResolvedValue(raw(ELLIS_ID));
     await expect(isExperimentalAppearanceAuthorized()).resolves.toBe(true);
+  });
+
+  it("DENIES the appearance-only (boardwalk) account — no developer tooling", async () => {
+    gss.mockResolvedValue(raw(BOARDWALK_ID));
+    await expect(isExperimentalAppearanceAuthorized()).resolves.toBe(false);
   });
 
   it("denies another superadmin (role does not override)", async () => {
@@ -65,11 +78,18 @@ describe("isExperimentalAppearanceAuthorized — hard gate on the real identity"
   });
 });
 
-describe("getExperimentalAppearanceState — authorised + enabled", () => {
-  it("enabled when authorised, not impersonating, and opted in", async () => {
+describe("getExperimentalAppearanceState — APPEARANCE gate (both accounts)", () => {
+  it("enabled for the PRIMARY account when opted in + not impersonating", async () => {
     gss.mockResolvedValue(raw(ELLIS_ID));
     p.user.findUnique.mockResolvedValue({ agentPreferences: { experimentalAppearance: true } });
     const s = await getExperimentalAppearanceState({ user: { id: ELLIS_ID } });
+    expect(s).toEqual({ authorized: true, enabled: true });
+  });
+
+  it("enabled for the BOARDWALK account when opted in + not impersonating", async () => {
+    gss.mockResolvedValue(raw(BOARDWALK_ID));
+    p.user.findUnique.mockResolvedValue({ agentPreferences: { experimentalAppearance: true } });
+    const s = await getExperimentalAppearanceState({ user: { id: BOARDWALK_ID } });
     expect(s).toEqual({ authorized: true, enabled: true });
   });
 
@@ -80,21 +100,23 @@ describe("getExperimentalAppearanceState — authorised + enabled", () => {
     expect(s).toEqual({ authorized: true, enabled: false });
   });
 
-  it("NOT enabled while the authorised account is impersonating someone (effective != real)", async () => {
-    // Ellis (real) views-as another user -> effective session id is the target.
+  it("NOT enabled while an authorised account is impersonating someone (effective != real)", async () => {
     gss.mockResolvedValue(raw(ELLIS_ID));
     p.user.findUnique.mockResolvedValue({ agentPreferences: { experimentalAppearance: true } });
     const s = await getExperimentalAppearanceState({ user: { id: "some-other-agent" } });
     expect(s).toEqual({ authorized: true, enabled: false });
   });
 
-  it("IMPERSONATION LEAK GUARD: another superadmin viewing-as Ellis is denied", async () => {
-    // Raw authenticated identity is the OTHER superadmin; the effective session
-    // (post view-as) is Ellis. Gating on the effective id would leak the
-    // appearance; gating on the raw id denies it.
+  it("IMPERSONATION LEAK GUARD: another superadmin viewing-as an authorised account is denied", async () => {
     gss.mockResolvedValue(raw("other-superadmin", "superadmin"));
     p.user.findUnique.mockResolvedValue({ agentPreferences: { experimentalAppearance: true } });
     const s = await getExperimentalAppearanceState({ user: { id: ELLIS_ID } });
+    expect(s).toEqual({ authorized: false, enabled: false });
+  });
+
+  it("denies a similar-but-unlisted identity", async () => {
+    gss.mockResolvedValue(raw("ellis-lookalike-id"));
+    const s = await getExperimentalAppearanceState({ user: { id: "ellis-lookalike-id" } });
     expect(s).toEqual({ authorized: false, enabled: false });
   });
 
@@ -105,8 +127,8 @@ describe("getExperimentalAppearanceState — authorised + enabled", () => {
   });
 });
 
-describe("setExperimentalAppearanceAction — write path is equally gated", () => {
-  it("authorised account can enable (merges, writes to its own id)", async () => {
+describe("setExperimentalAppearanceAction — write path (either allowlisted account, own id)", () => {
+  it("the PRIMARY account can enable (merges, writes to its own id)", async () => {
     gss.mockResolvedValue(raw(ELLIS_ID));
     p.user.findUnique.mockResolvedValue({ agentPreferences: { theme: "aurora" } });
     const res = await setExperimentalAppearanceAction(true);
@@ -115,6 +137,14 @@ describe("setExperimentalAppearanceAction — write path is equally gated", () =
     const call = p.user.update.mock.calls[0][0];
     expect(call.where).toEqual({ id: ELLIS_ID });
     expect(call.data.agentPreferences).toEqual({ theme: "aurora", experimentalAppearance: true });
+  });
+
+  it("the BOARDWALK account can enable its OWN preference (writes to the boardwalk id)", async () => {
+    gss.mockResolvedValue(raw(BOARDWALK_ID));
+    p.user.findUnique.mockResolvedValue({ agentPreferences: {} });
+    const res = await setExperimentalAppearanceAction(true);
+    expect(res).toEqual({ ok: true, enabled: true });
+    expect(p.user.update.mock.calls[0][0].where).toEqual({ id: BOARDWALK_ID });
   });
 
   it("another superadmin is rejected and nothing is written", async () => {
@@ -132,8 +162,8 @@ describe("setExperimentalAppearanceAction — write path is equally gated", () =
   });
 });
 
-describe("resolveAuthorizedUserId — email -> immutable id resolution path", () => {
-  it("resolves from the unique email when no env override is set", async () => {
+describe("resolveAuthorizedUserId — PRIMARY email -> immutable id resolution", () => {
+  it("resolves the primary from its unique email when no env override is set", async () => {
     delete process.env.FUTUREGLASS_AUTHORIZED_USER_ID;
     __resetAuthorizedUserIdCache();
     p.user.findUnique.mockResolvedValue({ id: ELLIS_ID });
@@ -151,5 +181,31 @@ describe("resolveAuthorizedUserId — email -> immutable id resolution path", ()
     await expect(resolveAuthorizedUserId()).resolves.toBeNull();
     p.user.findUnique.mockResolvedValueOnce({ id: ELLIS_ID });
     await expect(resolveAuthorizedUserId()).resolves.toBe(ELLIS_ID);
+  });
+});
+
+describe("resolveAuthorizedUserIds — APPEARANCE allowlist email -> id resolution", () => {
+  it("resolves BOTH ids from the exact email allowlist when no env override is set", async () => {
+    delete process.env.FUTUREGLASS_AUTHORIZED_USER_ID;
+    __resetAuthorizedUserIdCache();
+    p.user.findMany.mockResolvedValue([{ id: ELLIS_ID }, { id: BOARDWALK_ID }]);
+    const ids = await resolveAuthorizedUserIds();
+    expect(ids.has(ELLIS_ID)).toBe(true);
+    expect(ids.has(BOARDWALK_ID)).toBe(true);
+    expect(ids.size).toBe(2);
+    expect(p.user.findMany).toHaveBeenCalledWith({
+      where: { email: { in: ["ellis@thesalesprogressor.co.uk", "ellis+boardwalk@thesalesprogressor.co.uk"] } },
+      select: { id: true },
+    });
+  });
+
+  it("does not cache a failed lookup permanently", async () => {
+    delete process.env.FUTUREGLASS_AUTHORIZED_USER_ID;
+    __resetAuthorizedUserIdCache();
+    p.user.findMany.mockRejectedValueOnce(new Error("db blip"));
+    await expect(resolveAuthorizedUserIds()).resolves.toEqual(new Set());
+    p.user.findMany.mockResolvedValueOnce([{ id: ELLIS_ID }, { id: BOARDWALK_ID }]);
+    const ids = await resolveAuthorizedUserIds();
+    expect(ids.size).toBe(2);
   });
 });

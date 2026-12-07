@@ -1,10 +1,15 @@
 // lib/agent/experimental-appearance.ts
 //
-// Reusable, server-enforced access control for the experimental "Future Glass"
-// APPEARANCE. Restricted to EXACTLY one account, keyed to its IMMUTABLE user id,
-// default-deny. This is the shared infrastructure every subsequent experimental
-// page inherits — a page opts in by calling getExperimentalAppearanceState() and
-// only rendering the proposed presentation when `enabled` is true.
+// Reusable, server-enforced access control for the experimental "Future Glass".
+// Two distinct, default-deny gates keyed to IMMUTABLE user ids:
+//
+//   • APPEARANCE eligibility — the exact two-account allowlist that may see/use
+//     the Current/Future Glass switch and have the proposed presentation applied.
+//     Enforced by resolveAuthorizedUserIds() → getExperimentalAppearanceState().
+//   • PRIVILEGED TOOLING — the single PRIMARY account (design-system approvals,
+//     Design Alignment, the /dev workspaces). Enforced by resolveAuthorizedUserId()
+//     → isExperimentalAppearanceAuthorized(). The second (boardwalk) account gets
+//     appearance eligibility ONLY, never this — no developer fixture access.
 //
 // SECURITY NOTES (read before touching):
 //  1. Plain server-only module. Do NOT add "use client" and do NOT export a Set/
@@ -12,53 +17,89 @@
 //     a client-reference-proxy crash). Keep it functions + string constants.
 //  2. RAW identity, never view-as. `requireSession()` pipes the session through
 //     `applyViewAs`, which REWRITES `session.user.id`/`email` to an impersonated
-//     target. Gating on that would let any superadmin "view as" the authorised
+//     target. Gating on that would let any superadmin "view as" an authorised
 //     account and inherit the appearance. We read the RAW authenticated identity
 //     via `getServerSession(authOptions)` (the JWT `token.id`), which
 //     `applyViewAs` never touches — correct under cookie view-as, the
 //     gallery-preview header path, agency switching, and regardless of role.
-//  3. Default-deny. No session, no resolved authorised id, role=admin/superadmin,
-//     impersonation, or a mismatched id all return false. Admin/superadmin powers
-//     do NOT override this restriction — it is a pure identity equality check.
-//  4. Immutable id. We compare against the authorised account's User.id (a cuid
+//  3. Default-deny. No session, no resolved id, role=admin/superadmin,
+//     impersonation, or a non-member id all return false. Admin/superadmin powers
+//     do NOT override this — it is a pure identity-membership check.
+//  4. Immutable ids. We compare against each authorised account's User.id (a cuid
 //     that is never mutated), resolved once per process from the unique email.
-//     `FUTUREGLASS_AUTHORIZED_USER_ID` pins it explicitly so a future email
-//     change can't move authorisation.
+//     EXACT match only — no domain-wide/prefix matching, and the "+boardwalk"
+//     plus-address is matched verbatim (never stripped). `FUTUREGLASS_AUTHORIZED_USER_ID`
+//     (comma-separated ids accepted) pins them so an email change can't move
+//     authorisation.
 
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
-/** The single authorised account. Kept in sync with the founder email used
- *  elsewhere (hybrid-emails.ts). The ID is what is actually enforced. */
+/** The PRIMARY authorised account — the only one with privileged design-system
+ *  tooling access. Kept in sync with the founder email (hybrid-emails.ts). */
 export const EXPERIMENTAL_APPEARANCE_EMAIL = "ellis@thesalesprogressor.co.uk";
+
+/** The exact APPEARANCE allowlist (appearance eligibility only for the second).
+ *  Exact strings — the plus-address is deliberate and never stripped. */
+export const EXPERIMENTAL_APPEARANCE_EMAILS = [
+  "ellis@thesalesprogressor.co.uk",
+  "ellis+boardwalk@thesalesprogressor.co.uk",
+] as const;
 
 /** The agentPreferences JSON key holding the per-account opt-in. */
 export const EXPERIMENTAL_APPEARANCE_PREF_KEY = "experimentalAppearance";
 
-// Resolve the authorised account's immutable user id ONCE per process. Failures
-// are not cached (so a transient DB blip doesn't permanently deny). An explicit
-// env override pins the id and skips the lookup entirely.
-let cachedIdPromise: Promise<string | null> | null = null;
+/** Parse the (optionally comma-separated) env pin into trimmed ids. */
+function pinnedIds(): string[] | null {
+  const raw = process.env.FUTUREGLASS_AUTHORIZED_USER_ID;
+  if (!raw) return null;
+  const ids = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  return ids.length ? ids : null;
+}
 
+// Resolve the PRIMARY account's immutable id ONCE per process (privileged tooling).
+// Failures are not cached (a transient DB blip must not permanently deny).
+let cachedPrimaryId: Promise<string | null> | null = null;
+// Resolve the APPEARANCE allowlist ids ONCE per process.
+let cachedAllowlist: Promise<Set<string>> | null = null;
+
+/** The PRIMARY account's immutable id — privileged-tooling gate. */
 export function resolveAuthorizedUserId(): Promise<string | null> {
-  const pinned = process.env.FUTUREGLASS_AUTHORIZED_USER_ID?.trim();
-  if (pinned) return Promise.resolve(pinned);
-  if (!cachedIdPromise) {
-    cachedIdPromise = prisma.user
+  const pin = pinnedIds();
+  if (pin) return Promise.resolve(pin[0]); // first pinned id is the primary
+  if (!cachedPrimaryId) {
+    cachedPrimaryId = prisma.user
       .findUnique({ where: { email: EXPERIMENTAL_APPEARANCE_EMAIL }, select: { id: true } })
       .then((u) => u?.id ?? null)
       .catch(() => {
-        cachedIdPromise = null; // don't cache a failure
+        cachedPrimaryId = null; // don't cache a failure
         return null;
       });
   }
-  return cachedIdPromise;
+  return cachedPrimaryId;
 }
 
-/** Test/maintenance hook: clear the per-process id cache. */
+/** The APPEARANCE allowlist ids (both accounts) — appearance-eligibility gate. */
+export function resolveAuthorizedUserIds(): Promise<Set<string>> {
+  const pin = pinnedIds();
+  if (pin) return Promise.resolve(new Set(pin));
+  if (!cachedAllowlist) {
+    cachedAllowlist = prisma.user
+      .findMany({ where: { email: { in: [...EXPERIMENTAL_APPEARANCE_EMAILS] } }, select: { id: true } })
+      .then((rows) => new Set(rows.map((r) => r.id)))
+      .catch(() => {
+        cachedAllowlist = null; // don't cache a failure
+        return new Set<string>();
+      });
+  }
+  return cachedAllowlist;
+}
+
+/** Test/maintenance hook: clear the per-process id caches. */
 export function __resetAuthorizedUserIdCache() {
-  cachedIdPromise = null;
+  cachedPrimaryId = null;
+  cachedAllowlist = null;
 }
 
 /** The RAW authenticated identity (JWT), never the view-as-swapped one. */
@@ -68,11 +109,12 @@ async function getRealIdentity(): Promise<{ id: string } | null> {
   return { id: raw.user.id };
 }
 
-/** Hard gate: is the REAL authenticated user the single authorised account?
- *  Use this in any server action or route that exposes experimental data. */
+/** Hard gate for PRIVILEGED tooling: is the REAL authenticated user the single
+ *  PRIMARY account? Use this for design-system approvals, Design Alignment, and
+ *  the /dev workspaces — the second (appearance-only) account is NOT authorised. */
 export async function isExperimentalAppearanceAuthorized(): Promise<boolean> {
-  const [real, authorizedId] = await Promise.all([getRealIdentity(), resolveAuthorizedUserId()]);
-  return !!real && !!authorizedId && real.id === authorizedId;
+  const [real, primaryId] = await Promise.all([getRealIdentity(), resolveAuthorizedUserId()]);
+  return !!real && !!primaryId && real.id === primaryId;
 }
 
 export type ExperimentalAppearanceState = {
@@ -98,8 +140,8 @@ export type ExperimentalAppearanceState = {
 export async function getExperimentalAppearanceState(
   effectiveSession: { user: { id: string } } | null | undefined,
 ): Promise<ExperimentalAppearanceState> {
-  const [real, authorizedId] = await Promise.all([getRealIdentity(), resolveAuthorizedUserId()]);
-  const authorized = !!real && !!authorizedId && real.id === authorizedId;
+  const [real, allowlist] = await Promise.all([getRealIdentity(), resolveAuthorizedUserIds()]);
+  const authorized = !!real && allowlist.has(real.id);
   if (!authorized || !real) return { authorized: false, enabled: false };
 
   // No active view-as: the effective identity must be the real one. If the

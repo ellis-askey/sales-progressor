@@ -312,8 +312,9 @@ export default async function Hub() {
           subtitle-changes flash — it types straight to the final text. */}
       <PageHeader
         {...(fgMode
-          // Future Glass: approved three-part hierarchy — greeting eyebrow · "Hub" · lede.
-          ? { eyebrow: <TypedText text={greeting} speed={32} />, title: "Hub", lede: subtitle }
+          // Future Glass shell rule: the top bar already names the page ("Hub"), so
+          // the body does NOT repeat it — the personal greeting is the heading + lede.
+          ? { title: <TypedText text={greeting} speed={32} />, lede: subtitle }
           // Current mode unchanged: typed greeting as the title.
           : { title: <TypedText text={greeting} speed={32} />, subtitle: <TypedText text={subtitle} speed={20} startDelay={Array.from(greeting).length * 32 + 200} showCaret={false} /> })}
       >

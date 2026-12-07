@@ -52,7 +52,7 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
   {
     id: "operational-workspace", name: "Hub operational workspace (3-column)", kind: "composition",
     canonicalPath: "app/dev/components/align/hub/OperationalWorkspace.tsx", registered: true, lifecycle: "integrated",
-    deps: ["combined-attention-card", "todays-diary-card", "weather-column"],
+    deps: ["combined-attention-card", "todays-diary-card", "weather-day-switcher"],
     results: baseline(),
     note: "Live on /agent/hub in Future Glass mode (founder-gated). Awaiting founder visual approval + final sign-off.",
   },
@@ -84,17 +84,17 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
     note: "Canonical date component for any date-led TSP interface.",
   },
   {
-    id: "current-weather", name: "Current weather card", kind: "primitive",
-    canonicalPath: "app/dev/components/align/hub/WeatherCard.tsx", registered: true, lifecycle: "integrated",
-    deps: ["weather-icon", "card-surface", "weather-skeleton", "weather-prompt-empty", "label-input", "icon-button", "quiet-action"],
-    results: baseline({ integration: G("integration", "verified", ["static", "functional"], "Live WeatherAPI.com data verified (real call: Bath 7.4°C, mph, 3-day). Server-only key; PERSONAL location from User.agentPreferences.weatherPostcode; 30-min shared cache; configured inline on the card (no settings page).") }),
-  },
-  {
-    id: "forecast", name: "Coming days forecast card", kind: "primitive",
-    canonicalPath: "app/dev/components/align/hub/WeatherCard.tsx", registered: true, lifecycle: "integrated",
-    deps: ["weather-icon", "card-surface"],
-    results: baseline(),
-    note: "Shows exactly the provider's 3-day horizon (incl. today); never a fabricated 4th day.",
+    id: "weather-day-switcher", name: "Weather day switcher (unified living-sky card)", kind: "composition",
+    canonicalPath: "app/dev/components/align/hub/WeatherDaySwitcher.tsx", registered: true, lifecycle: "integrated", readyForSignOff: false,
+    deps: ["weather-inline-config", "weather-skeleton"],
+    results: baseline({
+      components: G("components", "verified", ["static"], "ONE interactive living-sky card replacing the former current + forecast PAIR: crossfading sky layers, idle-animated glyph, per-digit temperature pop (unchanged leading digits don't re-animate), condition + day swaps, travelling day-selector pill. Adapted from the Transitions.dev reference into React + @/lib/motion-tokens; scoped (no global handlers/ids/DOM mutation), multi-instance safe, lifecycle-cleaned."),
+      interaction: G("interaction", "not_verified", ["static"], "Day switch (NO network), ⌨ arrow/Home/End roving tabindex, reduced-motion (drops ambient weather + spin, stays readable), and pause of persistent decorative motion when offscreen / on a hidden tab / via the viewer pause control — all in code; founder in-browser verification pending."),
+      integration: G("integration", "verified", ["static", "functional"], "SAME real WeatherData the Hub resolves (lib/weather); renders only the provider's genuine ≤3-day horizon; day 0 = the LIVE current observation (temp/rain%/wind), days 1–2 = forecast high/low with NO fabricated per-day wind/rain. Selecting a day triggers no request. Dev inspector + Hub share the exact implementation."),
+      states: G("states", "not_verified", ["static"], "live / stale / single-card skeleton / error / not-configured / no-location + the inline postcode editor all preserved via WeatherColumn; founder browser visual verification pending."),
+    }),
+    exceptions: [{ group: "components", reason: "The card is a self-contained vivid sky (white-on-sky in BOTH app themes, like a native weather card); it intentionally does not consume the app light/dark surface tokens — only its outer frame shadow reacts to theme. PROPOSED atmospheric palette + motion variants, awaiting approval.", scope: "weather day switcher only" }],
+    note: "Replaces current-weather + forecast (two cards → one unified interactive card). Attribution string intentionally omitted per founder instruction. PROPOSED new variant — awaiting founder visual approval + sign-off.",
   },
   {
     id: "positive-empty", name: "Positive empty state", kind: "primitive",
@@ -218,7 +218,7 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
     deps: ["fg-rail", "fg-topbar", "fg-glass"],
     results: baseline({
       integration: G("integration", "verified", ["static", "functional"], "App-wide for `/agent/*` via the single layout mount; gated by the SAME getExperimentalAppearanceState the Hub/comms use (RAW identity, default-deny, opt-in, impersonation-disabled) — one eligibility check, no second gate. Current mode (AgentShellExperimental) byte-for-byte unchanged. Shell persists across client nav (no remount). tsc clean. Founder in-session click-through pending (gated account)."),
-      functional: G("functional", "verified", ["static", "functional"], "Every control is the real production component (AgentGlobalSearch, ViewModeToggle, refresh, ThemeModeToggle, DesignLabToggle, AgentBell, UserDropdown, RecentlyViewedMenu, QuickActionDock); destinations/permissions/badges/impersonation preserved. No parallel routes or permission logic."),
+      functional: G("functional", "verified", ["static", "functional"], "Every control is the real production component (AgentGlobalSearch, ViewModeToggle, refresh, the canonical ThemeSwitch, DesignLabToggle, AgentBell, UserDropdown, RecentlyViewedMenu, QuickActionDock); destinations/permissions/badges/impersonation preserved. No parallel routes or permission logic."),
       states: G("states", "not_verified", ["static"], "Rail expanded/collapsed (persisted), mobile off-canvas drawer + scrim, pending-work dot all built + drivable; founder browser verification pending."),
     }),
     exceptions: [
@@ -227,26 +227,44 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
     note: "Reconciliation discipline 'Navigation & application shell' (state: later) — this captures the work; the discipline is NOT closed. Awaiting founder visual approval + sign-off.",
   },
   {
-    id: "fg-rail", name: "Future Glass rail (+ contextual secondary panel)", kind: "composition",
+    id: "fg-rail", name: "Future Glass rail (inline disclosure + canonical chrome)", kind: "composition",
     canonicalPath: "components/layout/futureglass/FutureGlassRail.tsx", registered: true, lifecycle: "integrated", readyForSignOff: false,
-    deps: ["fg-glass", "fg-contextual-nav"],
+    deps: ["fg-contextual-nav", "fg-account", "fg-workspace", "agent-icon-btn", "theme-switch"],
     results: baseline({
-      components: G("components", "verified", ["static"], "Primary destinations come from the production buildNavGroups (role-gated, badges, hover-prefetch) — can't drift from the shipped rail. Active match mirrors AgentNavRail.isItemActive. Real Next <Link> navigation. When a destination has sections, the primary collapses to icons and the contextual secondary panel docks beside it (recovered 'Sidebar state & variations' behaviour)."),
-      interaction: G("interaction", "not_verified", ["static"], "Travelling active pills (motion layoutId) for primary + contextual, collapsed tooltips, hover/active, reduced-motion in code; press/focus-visible/touch/keyboard not browser-verified."),
-      responsive: G("responsive", "not_verified", ["static"], "Expanded / collapsed / contextual widths tokenised; <1024 the rail becomes an off-canvas drawer (labelled primary, context folded in). Visual verification at width pending."),
+      components: G("components", "verified", ["static", "functional"], "Destinations from the production buildNavGroups (role-gated, badges, hover-prefetch). Contextual sections disclose INLINE within the rail when expanded (nested under the parent, like the reference's Automations→Workflows) and as a compact hover FLYOUT only when collapsed — NOT a second sidebar. The parent→child connector sits in a dedicated indentation gutter (central tokens --fgsh-sub-gutter / --fgsh-sub-connector-x), clear of the sub-item hover/active background. Collapse = the recovered SidebarSimple icon, visible in both states. Group labels (Recently viewed, sub-group eyebrows) are sentence case — no uppercase. Workspace identity (FgWorkspace) at the top, bespoke account card (FgAccount) + the canonical ThemeSwitch at the foot. Shared .fgsh-nav-surface material. Verified in headless-Chrome captures (expanded inline disclosure, collapsed flyout + expand control, light + dark, foot pinned, scroll)."),
+      interaction: G("interaction", "not_verified", ["static", "functional"], "Inline/flyout disclosure with hover-intent + close delay + Escape; travelling active pills; captured working in-browser. Full keyboard/touch/focus-visible matrix not exhaustively captured."),
+      responsive: G("responsive", "verified", ["static", "functional"], "Desktop (expanded/collapsed), tablet + mobile (off-canvas drawer + canonical hamburger) captured at 1360/834/390 — no clipping; single discreet scroll region, no permanent default scrollbar, no horizontal overflow."),
     }),
-    note: "Hover (or keyboard-focus) a destination with sections to reveal its contextual flyout beside the rail (hover-intent + close delay + Escape); pick a section to navigate directly. Verified in a headless Chrome capture of /dev/components/align/shell (flyout shows the real file sections with the active one highlighted). Search lives at the rail top, account at the foot — per the selected reference. Shared with the /dev specimen (§14).",
+    note: "Shared with /dev/components/align/shell (§14). Search (refined-shadow treatment on the real AgentGlobalSearch + ⌘K) at the top; account + theme at the foot.",
   },
   {
-    id: "fg-topbar", name: "Future Glass curved contextual top bar (compact, edge-attached)", kind: "composition",
+    id: "fg-topbar", name: "Future Glass curved top bar (logo · breadcrumb · canonical controls)", kind: "composition",
     canonicalPath: "components/layout/futureglass/FutureGlassTopBar.tsx", registered: true, lifecycle: "integrated", readyForSignOff: false,
-    deps: [],
+    deps: ["agent-icon-btn", "arc-button", "brand-mark"],
     results: baseline({
-      components: G("components", "verified", ["static", "functional"], "GENUINE recovered geometry (verbatim barClip/barEdge from app/dev/futureglass/topbar/TopBar.tsx), responsive via ResizeObserver — not a floating rectangle. COMPACT (48px flat centre) and ATTACHED TO THE TOP EDGE (no gap above), verified in a headless Chrome capture. Sparse by design: breadcrumb (page context) left; canonical refresh + updates (agent-chip-hover) + the contextual primary action (agent-btn-primary) right. Search + account moved to the rail. Uses recovered CSS-glass material (the clip-path can't wrap the rectangular optical sampler; the rail keeps optical glass)."),
-      states: G("states", "not_verified", ["static"], "Desktop regions verified in capture (light + dark); mobile nav-trigger (hamburger) built but not captured at width."),
+      components: G("components", "verified", ["static", "functional"], "GENUINE recovered clip-path geometry (verbatim barClip/barEdge), compact (48px), edge-attached, responsive via ResizeObserver. LEFT: official logo (BrandMark, home link) + a FUNCTIONAL breadcrumb (parent crumbs are real Links; current page emphasised). RIGHT: canonical circular refresh + updates (both .agent-icon-btn — identical control) + the canonical ARC Button contextual action. Content kept in the flat interior with consistent shoulder clearance (padding tracks ~16%). Shared nav material. Captured at desktop/tablet/mobile, light + dark."),
+      states: G("states", "verified", ["static", "functional"], "Breadcrumb hover + current-page semantics; refresh spin; action per-page; mobile hamburger (canonical icon btn) + drawer — captured. Full focus-visible matrix not exhaustively captured."),
     }),
-    exceptions: [{ group: "components", reason: "The curved bar uses CSS glass (backdrop-filter), not the optical LiquidLens — a clip-path silhouette can't cleanly wrap the rectangular refraction sampler. This matches the recovered prototype. The rail keeps optical glass.", scope: "curved top bar only" }],
-    note: "Shared with the /dev shell specimen (§14 parity). The contextual primary action changes per page (central registry in nav-model; New sale on Hub/Files, omitted where no genuine route-based create action exists — never a permanent irrelevant action). No fake Dynamic-Island activity.",
+    exceptions: [{ group: "components", reason: "The curved bar's SHADOW comes via filter: drop-shadow and its border via the hairline svg (box-shadow/border-radius can't follow a clip-path). The bg/blur/border tokens are the SAME shared nav material as the rail — material language is consistent; only the shadow mechanism differs by geometric necessity.", scope: "curved top bar only" }],
+    note: "Shared with the /dev specimen (§14). Contextual primary action per page (nav-model registry); omitted where no genuine route-based action exists. Desktop never shows the hamburger.",
+  },
+  {
+    id: "fg-account", name: "Future Glass account card (bespoke, canonical menu)", kind: "composition",
+    canonicalPath: "components/layout/futureglass/FgAccount.tsx", registered: true, lifecycle: "integrated", readyForSignOff: false,
+    deps: ["canonical-popover", "user-avatar"],
+    results: baseline({
+      components: G("components", "verified", ["static", "functional"], "Purpose-built rail-foot card (avatar + name + role/firm + caret expanded; avatar-only collapsed) opening the canonical AnchoredPanel + PopoverMenuItem menu, reusing the EXACT UserDropdown destinations (Account/Settings, Billing when director/owner) + signOut({callbackUrl:'/login'}). New presentation, same functionality/permissions."),
+    }),
+    note: "Distinct from the workspace dropdown (which manages the organisation). Captured at the rail foot, pinned.",
+  },
+  {
+    id: "fg-workspace", name: "Future Glass workspace identity + dropdown", kind: "composition",
+    canonicalPath: "components/layout/futureglass/FgWorkspace.tsx", registered: true, lifecycle: "integrated", readyForSignOff: false,
+    deps: ["canonical-popover"],
+    results: baseline({
+      components: G("components", "verified", ["static", "functional"], "'Sales Progressor' + the authenticated firm/business name (no logo/avatar — brand mark is in the top bar). Dropdown (canonical AnchoredPanel) with Workspace settings + Invite a teammate → real routes (agency: /agent/account/team; business: /agent/settings/business + /agent/team), GATED to director/owner; everyone else sees static identity text (no management access). Name from session, never hardcoded."),
+    }),
+    note: "Distinct from the personal account card. Captured at the rail head (expanded).",
   },
   {
     id: "fg-contextual-nav", name: "Future Glass contextual navigation (sections model)", kind: "primitive",
@@ -260,13 +278,23 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
     note: "The Navigation reconciliation discipline (state: later) — captured, not closed. nav-sections.PageSectionsProvider no-ops in Current mode (publish is always safe).",
   },
   {
-    id: "fg-glass", name: "Future Glass shell glass (optical, fallback-aware)", kind: "primitive",
-    canonicalPath: "components/layout/futureglass/FgGlass.tsx", registered: true, lifecycle: "integrated", readyForSignOff: false,
+    id: "theme-switch", name: "ThemeSwitch (canonical light/dark control)", kind: "primitive",
+    canonicalPath: "components/ui/ThemeSwitch.tsx", registered: true, lifecycle: "integrated", readyForSignOff: false,
+    deps: ["motion-tokens"],
+    results: baseline({
+      components: G("components", "verified", ["static"], "App-safe, typed canonical control adapted from the uiarc reference onto @/lib/motion-tokens + the Phosphor icon set (NOT the @ts-nocheck /dev-only vendored copy). AnimatePresence icon swap (both icons turn the same way — rotation + scale ride the spring, opacity + blur tween so blur never overshoots), hydration-settle guard (a page loaded in dark never spins on first paint), reduced-motion. Expanded (label), collapsed (icon-only) and `bare` (host supplies chrome) modes."),
+      interaction: G("interaction", "not_verified", ["static"], "The 'reveal' page-wide transition (components/ui/theme-reveal.ts — a View-Transitions circular wipe from the trigger element, with a graceful INSTANT fallback when the API is unsupported or reduced-motion, and safe under rapid/interrupted switches) drives the SAME useDarkMode persistence in the FG shell — in code; in-browser verification pending."),
+    }),
+    note: "Canonical replacement for the FG shell's bespoke theme button; shared by the /dev shell specimen (§14). Kept separate from the Current/Future Glass appearance switch. PROPOSED new canonical primitive — awaiting approval.",
+  },
+  {
+    id: "fg-glass", name: "Future Glass optical-glass wrapper (superseded)", kind: "primitive",
+    canonicalPath: "components/layout/futureglass/FgGlass.tsx", registered: false, lifecycle: "in_refinement", readyForSignOff: false,
     deps: [],
     results: baseline({
-      components: G("components", "verified", ["static"], "Same material engine + fallback conditions as the live shell's AgxGlass (LiquidLens/LiquidGlass via useShellGlass; frosted blur on iOS/Safari/Firefox) — genuine optical glass, not a translucent CSS approximation."),
+      components: G("components", "not_verified", ["static"], "SUPERSEDED: the shell now uses ONE shared CSS nav material (.fgsh-nav-surface) for the top bar + rail (material consistency, founder-requested). FgGlass (optical LiquidLens/LiquidGlass) is no longer consumed by the FG chrome; retained as a utility, candidate for removal."),
     }),
-    note: "Reusable chrome glass surface for the FG rail + top bar; consumed by the real shell and the dev specimen alike.",
+    note: "Replaced by the shared .fgsh-nav-surface material so the top bar + rail read as one shell. Kept pending a removal decision.",
   },
 ];
 

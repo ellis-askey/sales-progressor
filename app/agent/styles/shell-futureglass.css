@@ -1,40 +1,50 @@
-/* Future Glass application shell — layout + material for the compact curved top
-   bar, the persistent rail (search at top, account at foot), and the hover-reveal
-   contextual flyout. Scoped under .fgsh-root (which also carries .agx-root so the
-   shared optical-glass plumbing resolves). One canonical shell-layout contract:
-   every offset is a token; pages inherit the correct content area with no per-page
-   padding. See components/layout/FutureGlassShell.tsx + futureglass/*. */
+/* Future Glass application shell — the canonical layout + material contract.
+   Scoped under .fgsh-root (also .agx-root, so the shared optical-glass plumbing
+   resolves). ONE source for: content boundaries, top-bar geometry, rail anatomy,
+   inline contextual disclosure, account area, theme control, responsive nav and
+   scroll ownership. Current mode is untouched. See FutureGlassShell.tsx +
+   futureglass/*. */
 
 .fgsh-root {
+  /* ── canonical layout tokens (the application content boundary contract) ──── */
   --fgsh-gutter: 10px;
-  --fgsh-rail-expanded: 258px;
-  --fgsh-rail-collapsed: 68px;
-  --fgsh-ctx-w: 240px;
-  --fgsh-topbar-depth: 48px;        /* compact flat-centre depth */
+  --fgsh-rail-expanded: 272px;
+  --fgsh-rail-collapsed: 72px;
+  --fgsh-topbar-depth: 48px;                 /* curved bar flat-centre height */
+  --fgsh-content-top: calc(var(--fgsh-topbar-depth) + 14px); /* where page content begins */
+  --fgsh-content-gutter: 4px;                /* extra right gutter (left = rail margin) */
+  --fgsh-ctx-w: 230px;
   --fgsh-item-radius: 10px;
   --fgsh-item-h: 36px;
   --fgsh-icon: 18px;
-
-  /* content offset = rail width (the contextual flyout OVERLAYS, never pushes) */
   --fgsh-offset: calc(var(--fgsh-rail-expanded) + var(--fgsh-gutter) * 2);
+
+  /* contextual-disclosure geometry (central, not per-call): a dedicated
+     indentation gutter holds the parent→child connector to the LEFT of the
+     sub-item hover/active background, so the line never touches or intersects it */
+  --fgsh-sub-gutter: 14px;      /* reserved strip left of the sub-item background */
+  --fgsh-sub-connector-x: 6px;  /* connector position within that gutter */
 
   --fgsh-text: #1a1d21;
   --fgsh-text-2: #5b6168;
   --fgsh-text-3: #8c929a;
   --fgsh-border: rgba(17, 20, 24, 0.08);
-  --fgsh-border-soft: rgba(17, 20, 24, 0.055);
+  --fgsh-border-soft: rgba(17, 20, 24, 0.07);
   --fgsh-active-bg: rgba(17, 20, 24, 0.06);
   --fgsh-active-text: #111418;
   --fgsh-hover-bg: rgba(17, 20, 24, 0.04);
-  --fgsh-divider: rgba(17, 20, 24, 0.07);
+  --fgsh-divider: rgba(17, 20, 24, 0.09);
   --fgsh-accent: var(--agent-coral, #ff6b4a);
   --fgsh-tip-bg: #1a1d21;
   --fgsh-tip-fg: #f4f6f8;
   --fgsh-solid: #ffffff;
-  --fgsh-flyout-surface: rgba(255, 255, 255, 0.9);
+  --fgsh-flyout-surface: rgba(255, 255, 255, 0.92);
 
-  --fgsh-tbx-surface: rgba(255, 255, 255, 0.82);
-  --fgsh-tbx-border: rgba(17, 20, 24, 0.08);
+  /* ONE canonical navigation material — shared by the top bar and the rail */
+  --fgsh-nav-bg: rgba(255, 255, 255, 0.82);
+  --fgsh-nav-border: rgba(17, 20, 24, 0.08);
+  --fgsh-nav-highlight: rgba(255, 255, 255, 0.7);
+  --fgsh-nav-shadow: 0 1px 1px rgba(17, 20, 24, 0.04), 0 10px 30px rgba(17, 20, 24, 0.1);
   --fgsh-tbx-drop: drop-shadow(0 1px 1px rgba(17, 20, 24, 0.05)) drop-shadow(0 8px 16px rgba(17, 20, 24, 0.08));
 
   min-height: 100vh;
@@ -47,67 +57,86 @@
   --fgsh-text-2: #a6a9ad;
   --fgsh-text-3: #74777c;
   --fgsh-border: rgba(255, 255, 255, 0.09);
-  --fgsh-border-soft: rgba(255, 255, 255, 0.06);
+  --fgsh-border-soft: rgba(255, 255, 255, 0.07);
   --fgsh-active-bg: rgba(255, 255, 255, 0.09);
   --fgsh-active-text: #ffffff;
   --fgsh-hover-bg: rgba(255, 255, 255, 0.05);
-  --fgsh-divider: rgba(255, 255, 255, 0.08);
+  --fgsh-divider: rgba(255, 255, 255, 0.1);
   --fgsh-tip-bg: #f4f6f8;
   --fgsh-tip-fg: #1a1d21;
   --fgsh-solid: #202022;
-  --fgsh-flyout-surface: rgba(32, 32, 34, 0.94);
-  --fgsh-tbx-surface: rgba(32, 32, 34, 0.9);
-  --fgsh-tbx-border: rgba(255, 255, 255, 0.09);
+  --fgsh-flyout-surface: rgba(32, 32, 34, 0.95);
+  --fgsh-nav-bg: rgba(32, 32, 34, 0.9);
+  --fgsh-nav-border: rgba(255, 255, 255, 0.09);
+  --fgsh-nav-highlight: rgba(255, 255, 255, 0.06);
+  --fgsh-nav-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 14px 34px rgba(0, 0, 0, 0.45);
   --fgsh-tbx-drop: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)) drop-shadow(0 10px 22px rgba(0, 0, 0, 0.45));
 }
 
-/* ── content area ───────────────────────────────────────────────────────────── */
+/* ── the one canonical navigation surface (top bar + rail share it) ──────────── */
+.fgsh-nav-surface {
+  position: relative;
+  background: var(--fgsh-nav-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
+  border: 1px solid var(--fgsh-nav-border);
+  border-radius: 22px;
+  box-shadow: var(--fgsh-nav-shadow);
+}
+.fgsh-nav-surface::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 1px 0 var(--fgsh-nav-highlight); }
+
+/* ── content area: the authoritative start position + boundaries ────────────── */
 .fgsh-root .agent-main-content.fgsh-main {
   margin-left: var(--fgsh-offset);
-  padding-top: calc(var(--fgsh-topbar-depth) + 10px);
+  padding-top: var(--fgsh-content-top);
+  padding-right: var(--fgsh-content-gutter);
+  min-width: 0;
   transition: margin-left 0.34s cubic-bezier(0.2, 0.86, 0.26, 1);
 }
 
-/* ── compact curved top bar — meets the top edge (no gap above) ─────────────── */
+/* ── compact curved top bar — meets the top edge (no gap) ────────────────────── */
 .fgsh-topbar-wrap {
-  position: fixed;
-  top: 0;
-  right: var(--fgsh-gutter);
-  left: var(--fgsh-offset);
-  height: var(--fgsh-topbar-depth);
-  z-index: 101;
-  pointer-events: none;
+  position: fixed; top: 0; right: var(--fgsh-gutter); left: var(--fgsh-offset);
+  height: var(--fgsh-topbar-depth); z-index: 101; pointer-events: none;
   transition: left 0.34s cubic-bezier(0.2, 0.86, 0.26, 1);
 }
+/* top bar: the shared nav material, but the clip-path means the shadow comes via
+   filter: drop-shadow and the border via the hairline svg (not box-shadow/radius). */
 .fgsh-tbx {
   position: relative; width: 100%; pointer-events: auto;
-  background: var(--fgsh-tbx-surface);
-  -webkit-backdrop-filter: blur(20px) saturate(1.5);
-  backdrop-filter: blur(20px) saturate(1.5);
-  color: var(--fgsh-text);
-  filter: var(--fgsh-tbx-drop);
+  background: var(--fgsh-nav-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5);
+  color: var(--fgsh-text); filter: var(--fgsh-tbx-drop);
 }
 .fgsh-tbx-edge { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.fgsh-tbx-edge path { fill: none; stroke: var(--fgsh-tbx-border); stroke-width: 1; }
+.fgsh-tbx-edge path { fill: none; stroke: var(--fgsh-nav-border); stroke-width: 1; }
 
-.fgsh-tbx-row {
-  position: absolute; top: 0; left: 0; right: 0; height: var(--fgsh-topbar-depth);
-  display: flex; align-items: center; gap: 14px;
-  padding: 0 clamp(40px, 11%, 180px);
-}
-.fgsh-tbx-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
-.fgsh-tbx-right { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; flex: none; }
+/* content sits in the FLAT interior only (padding clears the curved shoulders) */
+/* padding tracks the transparent shoulder zone (~14% each side, = the flat-centre
+   start) so controls never sit over the curved shoulders and clip. */
+.fgsh-tbx-row { position: absolute; top: 0; left: 0; right: 0; height: var(--fgsh-topbar-depth); display: flex; align-items: center; gap: 14px; padding: 0 clamp(48px, 16%, 240px); }
+.fgsh-tbx-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.fgsh-tbx-right { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; flex: none; }
+
+.fgsh-tbx-logo { display: inline-flex; flex: none; border-radius: 999px; }
+.fgsh-tbx-logo img { display: block; }
 
 .fgsh-tbx-crumb { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
-.fgsh-tbx-crumb .c { font-size: 13px; color: var(--fgsh-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fgsh-tbx-crumb .c.cur { color: var(--fgsh-text); font-weight: 600; }
+.fgsh-crumb-seg { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .fgsh-tbx-crumb .sep { color: var(--fgsh-text-3); flex: none; }
+.fgsh-crumb-link { font-size: 13px; color: var(--fgsh-text-2); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; border-radius: 5px; transition: color 140ms; }
+.fgsh-crumb-link:hover { color: var(--fgsh-accent); }
+.fgsh-crumb-cur { font-size: 13px; color: var(--fgsh-text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+.fgsh-crumb-mid { font-weight: 500; color: var(--fgsh-text-2); }
 
-.fgsh-tbx-action { height: 30px !important; }
+/* canonical circular controls: refresh + bell both use .agent-icon-btn */
+.fgsh-tbx-refresh { color: var(--fgsh-text-2); }
+/* ARC Primary button; margin keeps it clear of the bell + the curved shoulder */
+.fgsh-tbx-action { margin-left: 10px; }
 .fgsh-tbx-action .fgsh-tbx-action-label { display: inline; }
 
 .fgsh-tbx-nav-trigger { display: none; }
-.fgsh-trigger-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 999px; background: var(--fgsh-accent); border: 1.5px solid var(--fgsh-solid); }
+.fgsh-trigger-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 999px; background: var(--fgsh-accent); border: 1.5px solid var(--fgsh-solid); }
 
 /* ── rail (floating glass panel) ────────────────────────────────────────────── */
 .fgsh-rail {
@@ -117,117 +146,175 @@
 }
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail { width: var(--fgsh-rail-collapsed); }
 .fgsh-rail-shell { position: relative; height: 100%; width: 100%; }
-.fgsh-rail-glass { height: 100%; display: flex; overflow: visible; }
-.fgsh-rail-inner { display: flex; flex-direction: column; height: 100%; width: 100%; padding: 12px 10px; gap: 6px; overflow: visible; }
+/* The shared nav material as a background layer; content fills the rail
+   independently so the body is height-bound and scrolls. */
+.fgsh-rail-bg { position: absolute; inset: 0; z-index: 0; }
+.fgsh-rail-inner { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; min-width: 0; padding: 10px 10px 12px; gap: 6px; overflow: hidden; }
 
-.fgsh-brand { display: flex; align-items: center; gap: 9px; padding: 2px 2px 8px; }
-.fgsh-brand-text { min-width: 0; flex: 1; }
-.fgsh-brand-name { margin: 0; font-size: 13px; font-weight: 600; color: var(--fgsh-text); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fgsh-brand-firm { margin: 1px 0 0; font-size: 11px; color: var(--fgsh-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fgsh-root[data-fg-rail="collapsed"] .fgsh-brand { justify-content: center; padding: 2px 0 8px; }
+/* head: collapse/expand — ALWAYS visible */
+.fgsh-rail-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; flex: none; padding-bottom: 2px; }
+.fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-head { justify-content: center; }
+.fgsh-collapse { width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: var(--fgsh-text-3); display: grid; place-items: center; cursor: pointer; flex: none; transition: background-color 140ms, color 140ms; }
+.fgsh-collapse:hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
+.fgsh-collapse:active { transform: scale(0.92); }
 
-.fgsh-iconbtn { width: 28px; height: 28px; border-radius: 8px; border: 0; background: transparent; color: var(--fgsh-text-3); display: grid; place-items: center; cursor: pointer; flex: none; transition: background-color 140ms, color 140ms; }
-.fgsh-iconbtn:hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
-.fgsh-collapse { margin-left: auto; }
-.fgsh-root[data-fg-rail="collapsed"] .fgsh-collapse { display: none; }
+/* workspace identity (expanded only) */
+.fgsh-ws { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; padding: 4px 6px; border-radius: 9px; border: 0; background: transparent; cursor: pointer; text-align: left; transition: background-color 140ms; }
+.fgsh-ws:hover { background: var(--fgsh-hover-bg); }
+.fgsh-ws-static { cursor: default; }
+.fgsh-ws-static:hover { background: transparent; }
+.fgsh-ws-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.fgsh-ws-name { font-size: 13px; font-weight: 600; color: var(--fgsh-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fgsh-ws-firm { font-size: 11px; color: var(--fgsh-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fgsh-ws-caret { flex: none; color: var(--fgsh-text-3); }
 
-/* search in rail: field when expanded, icon when collapsed */
-.fgsh-rail-search { padding: 0 2px 6px; }
+/* search: field when expanded, icon when collapsed */
+.fgsh-rail-search { padding: 2px 0 4px; min-width: 0; }
 .fgsh-rail-search[data-collapsed="true"] .agent-search-trigger { display: none !important; }
 .fgsh-rail-search:not([data-collapsed="true"]) .fgsh-rail-search-icon { display: none; }
 .fgsh-rail-search-icon { background: transparent; }
+/* canonical refined-shadow treatment on the real search trigger (library values:
+   resting subtle, hover lift, clear focus) — keeps AgentGlobalSearch + ⌘K intact */
+.fgsh-rail-search .agent-search-trigger { box-shadow: 0 1px 2px rgba(17, 20, 24, 0.04); transition: box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 150ms ease; }
+.fgsh-rail-search .agent-search-trigger:hover { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 3px 8px rgba(0, 0, 0, 0.05); }
+.fgsh-rail-search .agent-search-trigger:focus-within { box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04), 0 5px 12px rgba(0, 0, 0, 0.07); }
+:root[data-theme="dark"] .fgsh-rail-search .agent-search-trigger { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+:root[data-theme="dark"] .fgsh-rail-search .agent-search-trigger:hover { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
+:root[data-theme="dark"] .fgsh-rail-search .agent-search-trigger:focus-within { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); }
 
-.fgsh-rail-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; overflow-x: visible; }
-.fgsh-nav { display: flex; flex-direction: column; gap: 2px; }
+/* the ONE vertical scroll region */
+.fgsh-rail-body { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--fgsh-divider) transparent; }
+.fgsh-rail-body::-webkit-scrollbar { width: 6px; }
+.fgsh-rail-body::-webkit-scrollbar-thumb { background: var(--fgsh-divider); border-radius: 999px; }
+.fgsh-rail-body::-webkit-scrollbar-track { background: transparent; }
+.fgsh-nav { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .fgsh-nav-div { height: 1px; background: var(--fgsh-divider); margin: 7px 4px; }
 
-.fgsh-item { position: relative; display: flex; align-items: center; gap: 11px; height: var(--fgsh-item-h); padding: 0 9px; border-radius: var(--fgsh-item-radius); color: var(--fgsh-text-2); font-size: 13.5px; font-weight: 500; line-height: 1; white-space: nowrap; text-decoration: none; cursor: pointer; user-select: none; width: 100%; border: 0; background: transparent; text-align: left; transition: color 140ms, background-color 140ms; }
+/* nav row + inline disclosure */
+.fgsh-navrow { display: flex; flex-direction: column; min-width: 0; }
+.fgsh-navrow-main { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.fgsh-navrow-main .fgsh-item { flex: 1 1 auto; min-width: 0; }
+
+.fgsh-item { position: relative; display: flex; align-items: center; gap: 11px; height: var(--fgsh-item-h); padding: 0 9px; border-radius: var(--fgsh-item-radius); color: var(--fgsh-text-2); font-size: 13.5px; font-weight: 500; line-height: 1; white-space: nowrap; text-decoration: none; cursor: pointer; user-select: none; border: 0; background: transparent; text-align: left; min-width: 0; transition: color 140ms, background-color 140ms; }
 .fgsh-item:hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
 .fgsh-item[data-active="true"] { color: var(--fgsh-active-text); font-weight: 600; }
 .fgsh-item .fgsh-ico { width: var(--fgsh-icon); height: var(--fgsh-icon); flex: none; display: grid; place-items: center; color: currentColor; position: relative; z-index: 1; }
-.fgsh-item .fgsh-label { position: relative; z-index: 1; flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.fgsh-item.fgsh-rail-item { width: 44px; height: 44px; padding: 0; justify-content: center; margin: 0 auto; }
-.fgsh-ctx-caret { position: relative; z-index: 1; color: var(--fgsh-text-3); flex: none; opacity: 0.7; }
+.fgsh-item .fgsh-label { position: relative; z-index: 1; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fgsh-item.fgsh-rail-item { width: 44px; height: 44px; padding: 0; justify-content: center; margin: 0 auto; flex: none; }
+
+.fgsh-disclose { flex: none; width: 24px; height: 24px; border-radius: 6px; border: 0; background: transparent; color: var(--fgsh-text-3); display: grid; place-items: center; cursor: pointer; transition: transform 160ms ease, background-color 140ms, color 140ms; }
+.fgsh-disclose:hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
+.fgsh-disclose.is-open { transform: rotate(90deg); }
+
+.fgsh-sub { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 2px 0 4px; margin-left: 8px; min-width: 0; }
+/* the connected variant reserves the gutter and draws the connector inside it,
+   clear of the sub-item background (which begins at the gutter's right edge) */
+.fgsh-sub-connected { padding-left: var(--fgsh-sub-gutter); }
+.fgsh-sub-connected::before { content: ""; position: absolute; left: var(--fgsh-sub-connector-x); top: 2px; bottom: 12px; width: 1px; background: var(--fgsh-divider); }
+.fgsh-sub-group { display: flex; flex-direction: column; gap: 1px; }
+.fgsh-sub-grouplabel { font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fgsh-text-3); padding: 5px 0 2px 9px; }
+.fgsh-sub-item { height: 32px; padding-left: 9px; font-size: 13px; }
+.fgsh-sub-item .fgsh-sub-ico { width: 15px; height: 15px; }
 
 .fgsh-active-pill { position: absolute; inset: 0; border-radius: var(--fgsh-item-radius); background: var(--fgsh-active-bg); z-index: 0; }
 
-.fgsh-badge { position: relative; z-index: 1; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--fgsh-accent); color: #fff; font-size: 10.5px; font-weight: 600; display: grid; place-items: center; line-height: 1; }
+.fgsh-badge { position: relative; z-index: 1; flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--fgsh-accent); color: #fff; font-size: 10.5px; font-weight: 600; display: grid; place-items: center; line-height: 1; }
 .fgsh-badge-rail { position: absolute; top: 4px; right: 4px; min-width: 15px; height: 15px; padding: 0 3px; font-size: 9.5px; z-index: 2; }
-.fgsh-dot { position: relative; z-index: 1; width: 7px; height: 7px; border-radius: 999px; background: var(--fgsh-accent); box-shadow: 0 0 0 2px var(--fgsh-solid); }
+.fgsh-dot { position: relative; z-index: 1; flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--fgsh-accent); box-shadow: 0 0 0 2px var(--fgsh-solid); }
 .fgsh-dot-rail { position: absolute; top: 8px; right: 10px; z-index: 2; }
 .fgsh-ctx-dot-rail { position: absolute; bottom: 7px; right: 7px; width: 4px; height: 4px; border-radius: 999px; background: var(--fgsh-text-3); z-index: 2; }
 
 .fgsh-tip { position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%) translateX(-4px); background: var(--fgsh-tip-bg); color: var(--fgsh-tip-fg); font-size: 12px; font-weight: 550; padding: 5px 9px; border-radius: 8px; white-space: nowrap; pointer-events: none; z-index: 60; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); opacity: 0; transition: opacity 120ms, transform 120ms; }
 .fgsh-rail-item:hover .fgsh-tip, .fgsh-rail-item:focus-visible .fgsh-tip { opacity: 1; transform: translateY(-50%) translateX(0); transition-delay: 220ms; }
-.fgsh-has-ctx.fgsh-rail-item:hover .fgsh-tip { opacity: 0; }  /* the flyout speaks instead */
+.fgsh-has-ctx.fgsh-rail-item:hover .fgsh-tip { opacity: 0; }
 
-.fgsh-cta-rail { width: 44px; height: 44px; justify-content: center; padding: 0; margin: 2px auto; }
+.fgsh-cta-rail { width: 44px; height: 44px; justify-content: center; padding: 0; margin: 2px auto; flex: none; }
 
-.fgsh-recents { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
-.fgsh-recents-title { margin: 0 0 4px 6px; font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fgsh-text-3); }
+.fgsh-recents { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; min-width: 0; }
+.fgsh-recents-title { margin: 0 0 4px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fgsh-text-3); }
 .fgsh-recent-item { height: 32px; }
 .fgsh-recent-label { font-size: 12px; opacity: 0.92; }
 
-/* rail foot: account + appearance/view */
-.fgsh-rail-foot { flex-shrink: 0; padding-top: 8px; margin-top: 4px; border-top: 1px solid var(--fgsh-divider); display: flex; flex-direction: column; gap: 6px; }
-.fgsh-rail-account { min-width: 0; }
-.fgsh-rail-account[data-collapsed="true"] { display: flex; justify-content: center; }
-.fgsh-rail-foot-icons { display: flex; align-items: center; gap: 6px; }
-.fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-foot-icons { justify-content: center; }
+/* ── rail foot: theme control (+ view toggle) + bespoke account card ─────────── */
+.fgsh-rail-foot { flex: none; padding-top: 8px; margin-top: 4px; border-top: 1px solid var(--fgsh-divider); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fgsh-rail-viewmode { padding: 0 2px 4px; }
+.fgsh-rail-theme { min-width: 0; }
+.fgsh-theme-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 9px; border-radius: 10px; border: 0; background: transparent; color: var(--fgsh-text-2); cursor: pointer; font-size: 13px; font-weight: 500; }
+.fgsh-theme-row:hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
+.fgsh-theme-row [data-ts-label] { flex: 1; text-align: left; }
+.fgsh-theme-icon { margin: 0 auto; color: var(--fgsh-text-2); }
 
-/* ── hover-reveal contextual flyout (overlays; never pushes content) ─────────── */
-.fgsh-flyout {
-  position: absolute; left: calc(100% + 8px); top: 0; bottom: 0; width: var(--fgsh-ctx-w);
-  z-index: 120; animation: fgshFlyIn 0.16s cubic-bezier(0.2, 0.86, 0.26, 1);
-}
-.fgsh-flyout-inner {
-  height: 100%; display: flex; flex-direction: column; padding: 12px 10px;
-  background: var(--fgsh-flyout-surface);
-  -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5);
-  border: 1px solid var(--fgsh-border); border-radius: 18px;
-  box-shadow: 0 1px 2px rgba(17,20,24,0.05), 0 18px 44px rgba(17,20,24,0.16);
-}
+/* ── "reveal" theme transition — a circular wipe from the control (View
+   Transitions API). Scoped by [data-theme-reveal] (set only for the duration of
+   the transition) so no other route/element transitions are affected; the
+   JS-driven clip animation on ::view-transition-new(root) does the reveal. ───── */
+html[data-theme-reveal]::view-transition-old(root),
+html[data-theme-reveal]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+html[data-theme-reveal]::view-transition-old(root) { z-index: 0; }
+html[data-theme-reveal]::view-transition-new(root) { z-index: 1; }
+
+.fgsh-account { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border-radius: 12px; border: 1px solid var(--fgsh-border-soft); background: transparent; cursor: pointer; text-align: left; min-width: 0; transition: background-color 140ms; }
+.fgsh-account:hover { background: var(--fgsh-hover-bg); }
+.fgsh-account-avatar { flex: none; display: inline-flex; }
+.fgsh-account-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; line-height: 1.2; }
+.fgsh-account-name { font-size: 13px; font-weight: 600; color: var(--fgsh-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fgsh-account-sub { font-size: 11px; color: var(--fgsh-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fgsh-account-caret { flex: none; color: var(--fgsh-text-3); display: inline-flex; }
+.fgsh-account-collapsed { width: 44px; height: 44px; justify-content: center; padding: 0; margin: 0 auto; border-color: transparent; }
+.fgsh-account-menu-head { display: flex; align-items: center; gap: 10px; padding: 10px 10px 8px; }
+.fgsh-account-menu-avatar { flex: none; display: inline-flex; }
+.fgsh-account-menu-identity { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.fgsh-account-menu-name { font-size: 13px; font-weight: 600; color: var(--agent-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fgsh-account-menu-role { font-size: 11.5px; color: var(--agent-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── collapsed-rail contextual flyout (compact popover, temporary) ───────────── */
+.fgsh-flyout { position: absolute; left: calc(100% + 8px); top: 56px; width: var(--fgsh-ctx-w); max-height: calc(100% - 72px); z-index: 120; animation: fgshFlyIn 0.15s cubic-bezier(0.2, 0.86, 0.26, 1); }
+.fgsh-flyout-inner { max-height: inherit; display: flex; flex-direction: column; padding: 10px; background: var(--fgsh-flyout-surface); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); border: 1px solid var(--fgsh-border); border-radius: 16px; box-shadow: 0 1px 2px rgba(17,20,24,0.05), 0 18px 44px rgba(17,20,24,0.16); }
 :root[data-theme="dark"] .fgsh-flyout-inner { box-shadow: 0 2px 4px rgba(0,0,0,0.5), 0 20px 48px rgba(0,0,0,0.55); }
+.fgsh-flyout-head { padding: 2px 6px 8px; }
+.fgsh-flyout-title { font-size: 13px; font-weight: 650; color: var(--fgsh-text); text-decoration: none; }
+a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
+.fgsh-flyout-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.fgsh-flyout .fgsh-sub { margin-left: 2px; }
 @keyframes fgshFlyIn { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: translateX(0); } }
-
-.fgsh-ctx-head { display: flex; align-items: center; padding: 2px 6px 10px; }
-.fgsh-ctx-title { font-size: 14px; font-weight: 600; color: var(--fgsh-text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-a.fgsh-ctx-title:hover { color: var(--fgsh-accent); }
-.fgsh-ctx-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-.fgsh-ctx-group { display: flex; flex-direction: column; gap: 2px; }
-.fgsh-ctx-group + .fgsh-ctx-group { margin-top: 10px; }
-.fgsh-ctx-label { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fgsh-text-3); padding: 0 9px; margin-bottom: 2px; }
-.fgsh-ctx-item { font-size: 13px; }
 
 /* ── mobile drawer + scrim ──────────────────────────────────────────────────── */
 .fgsh-scrim { position: fixed; inset: 0; z-index: 2000; background: rgba(10, 14, 24, 0.3); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); animation: fgshFade 0.2s ease; }
 @keyframes fgshFade { from { opacity: 0; } to { opacity: 1; } }
 
+/* ── responsive: <1024 → off-canvas drawer + a persistent hamburger ──────────── */
 @media (max-width: 1023px) {
-  .fgsh-tbx-nav-trigger { display: grid; width: 34px; height: 34px; border-radius: 10px; border: 0; background: transparent; color: var(--fgsh-text-2); position: relative; cursor: pointer; place-items: center; flex: none; }
-  .fgsh-tbx-nav-trigger:hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
-  .fgsh-tbx-row { padding: 0 clamp(16px, 5%, 56px); }
-  .fgsh-tbx-action .fgsh-tbx-action-label { display: none; }
+  .fgsh-tbx-nav-trigger { display: inline-flex; color: var(--fgsh-text-2); position: relative; }
+  .fgsh-tbx-row { gap: 10px; }
+  .fgsh-crumb-link { max-width: 90px; }
+  .fgsh-crumb-cur { max-width: 150px; }
 
   .fgsh-topbar-wrap { left: var(--fgsh-gutter); }
   .fgsh-root .agent-main-content.fgsh-main { margin-left: 0; }
 
   .fgsh-rail { width: var(--fgsh-rail-expanded); z-index: 2010; transform: translateX(calc(-100% - 24px)); pointer-events: none; }
   .fgsh-rail[data-open="true"] { transform: translateX(0); pointer-events: auto; }
-  .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail { width: var(--fgsh-rail-expanded); }
-  /* touch: no hover flyout — the drawer shows labelled primary nav; page tab bars remain */
-  .fgsh-flyout { display: none; }
+  .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail { width: var(--fgsh-rail-expanded); } /* drawer is always labelled */
+  .fgsh-rail-head { justify-content: flex-end !important; }
+  .fgsh-flyout { display: none; }                                 /* drawer shows inline disclosure instead */
   .fgsh-rail-search[data-collapsed="true"] .agent-search-trigger { display: block !important; }
   .fgsh-rail-search[data-collapsed="true"] .fgsh-rail-search-icon { display: none; }
 }
 
-/* ── file tab bar: the contextual flyout replaces it on desktop in FG mode ────── */
-@media (min-width: 1024px) {
-  .fgsh-root [data-fg-hide-tabs="true"] { display: none !important; }
+/* phones: icon-only action + compact interior; keep only the current crumb */
+@media (max-width: 640px) {
+  .fgsh-tbx-row { padding: 0 clamp(30px, 11%, 60px); }            /* flatter shoulders at this width leave room */
+  .fgsh-tbx-action .fgsh-tbx-action-label { display: none; }
+  .fgsh-tbx-action { padding: 0 10px !important; }
+  .fgsh-crumb-link { display: none; }                             /* current page (+ sep) only */
 }
 
+/* ── file tab bar: the contextual nav replaces it on desktop in FG mode ──────── */
+@media (min-width: 1024px) { .fgsh-root [data-fg-hide-tabs="true"] { display: none !important; } }
+
 @media (prefers-reduced-motion: reduce) {
-  .fgsh-root .agent-main-content.fgsh-main, .fgsh-topbar-wrap { transition: none; }
+  .fgsh-root .agent-main-content.fgsh-main, .fgsh-topbar-wrap, .fgsh-rail { transition: none; }
   .fgsh-rail { transition: transform 0.2s linear; }
   .fgsh-scrim, .fgsh-flyout { animation: none; }
+  .fgsh-disclose { transition: none; }
 }

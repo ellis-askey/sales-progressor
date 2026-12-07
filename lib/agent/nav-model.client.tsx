@@ -102,7 +102,8 @@ export function contextForDestination(
 }
 
 // ── Top-bar page context (breadcrumb + primary action) ──────────────────────
-type PageDef = { match: (p: string) => boolean; crumbs: string[]; action?: { label: string; href: string; Icon: Icon } };
+export type Crumb = { label: string; href?: string };
+type PageDef = { match: (p: string) => boolean; crumbs: Crumb[]; action?: { label: string; href: string; Icon: Icon } };
 
 // Central contextual primary-action registry. ONLY pages with a genuine
 // route-based create action carry one; everywhere else the top bar shows no
@@ -112,33 +113,43 @@ type PageDef = { match: (p: string) => boolean; crumbs: string[]; action?: { lab
 // redesigned, via the same publish pattern as sections. Handlers are the real
 // routes; permissions are enforced at the destination.
 const NEW_SALE = { label: "New sale", href: "/agent/transactions/new", Icon: Plus };
+const FILES: Crumb = { label: "Files", href: "/agent/transactions" };
 
 const PAGE_DEFS: PageDef[] = [
-  { match: (p) => p === "/agent/hub", crumbs: ["Hub"], action: NEW_SALE },
-  { match: (p) => p.startsWith("/agent/transactions/new"), crumbs: ["Files", "New sale"] },
-  { match: (p) => p.startsWith("/agent/transactions/migrate"), crumbs: ["Files", "Migrate sale"] },
-  { match: (p) => /^\/agent\/transactions\/[^/]+/.test(p), crumbs: ["Files", "Property file"] },
-  { match: (p) => p === "/agent/transactions", crumbs: ["Files"], action: NEW_SALE },
-  { match: (p) => p.startsWith("/agent/work-queue"), crumbs: ["Reminders"] },
-  { match: (p) => p.startsWith("/agent/enquiries"), crumbs: ["Enquiries"] },
-  { match: (p) => p.startsWith("/agent/completions"), crumbs: ["Completions"] },
-  { match: (p) => p.startsWith("/agent/to-do"), crumbs: ["To-Do"] },
-  { match: (p) => p.startsWith("/agent/comms"), crumbs: ["Updates"] },
-  { match: (p) => p.startsWith("/agent/automated-emails"), crumbs: ["Automated emails"] },
-  { match: (p) => p.startsWith("/agent/chains"), crumbs: ["Chains"] },
-  { match: (p) => p.startsWith("/agent/analytics"), crumbs: ["Analytics"] },
-  { match: (p) => p.startsWith("/agent/clients"), crumbs: ["Clients"] },
-  { match: (p) => p.startsWith("/agent/partners"), crumbs: ["Partners"] },
-  { match: (p) => p.startsWith("/agent/focus"), crumbs: ["Focus"] },
-  { match: (p) => p.startsWith("/agent/account"), crumbs: ["Settings"] },
-  { match: (p) => p.startsWith("/agent/settings"), crumbs: ["Settings"] },
+  { match: (p) => p === "/agent/hub", crumbs: [{ label: "Hub" }], action: NEW_SALE },
+  { match: (p) => p.startsWith("/agent/transactions/new"), crumbs: [FILES, { label: "New sale" }] },
+  { match: (p) => p.startsWith("/agent/transactions/migrate"), crumbs: [FILES, { label: "Migrate sale" }] },
+  { match: (p) => /^\/agent\/transactions\/[^/]+/.test(p), crumbs: [FILES, { label: "Property file" }] }, // enriched in the shell (address + active tab)
+  { match: (p) => p === "/agent/transactions", crumbs: [{ label: "Files" }], action: NEW_SALE },
+  { match: (p) => p.startsWith("/agent/work-queue"), crumbs: [{ label: "Reminders" }] },
+  { match: (p) => p.startsWith("/agent/enquiries"), crumbs: [{ label: "Enquiries" }] },
+  { match: (p) => p.startsWith("/agent/completions"), crumbs: [{ label: "Completions" }] },
+  { match: (p) => p.startsWith("/agent/to-do"), crumbs: [{ label: "To-Do" }] },
+  { match: (p) => p.startsWith("/agent/comms"), crumbs: [{ label: "Updates" }] },
+  { match: (p) => p.startsWith("/agent/automated-emails"), crumbs: [{ label: "Automated emails" }] },
+  { match: (p) => p.startsWith("/agent/chains"), crumbs: [{ label: "Chains" }] },
+  { match: (p) => p.startsWith("/agent/analytics"), crumbs: [{ label: "Analytics" }] },
+  { match: (p) => p.startsWith("/agent/clients"), crumbs: [{ label: "Clients" }] },
+  { match: (p) => p.startsWith("/agent/partners"), crumbs: [{ label: "Partners" }] },
+  { match: (p) => p.startsWith("/agent/focus"), crumbs: [{ label: "Focus" }] },
+  { match: (p) => p.startsWith("/agent/account"), crumbs: [{ label: "Settings" }] },
+  { match: (p) => p.startsWith("/agent/settings"), crumbs: [{ label: "Settings" }] },
 ];
 
-export type FgPageContext = { crumbs: string[]; action?: { label: string; href: string; Icon: Icon } };
+export type FgPageContext = { crumbs: Crumb[]; action?: { label: string; href: string; Icon: Icon } };
 
 export function fgPageContext(pathname: string): FgPageContext {
   const def = PAGE_DEFS.find((d) => d.match(pathname));
-  return { crumbs: def?.crumbs ?? ["Sales Progressor"], action: def?.action };
+  return { crumbs: def?.crumbs ?? [{ label: "Sales Progressor" }], action: def?.action };
+}
+
+/** The file id in a /agent/transactions/{id}/... path, or null. */
+export function fileIdFromPath(pathname: string): string | null {
+  const m = pathname.match(/^\/agent\/transactions\/([^/]+)/);
+  if (!m) return null;
+  const id = m[1];
+  if (id === "new" || id === "migrate") return null;
+  return id;
 }
 
 // Exported so the shell can build the "New sale" action icon without re-importing.
