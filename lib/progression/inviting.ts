@@ -29,7 +29,12 @@ export async function getInvitingProgressorName(agencyId: string | null | undefi
   return link?.progressionBusiness?.name ?? null;
 }
 
-export type InvitingProgressor = { businessId: string; name: string; feeModel: ClientFeeModel | null };
+// `provisionedByBusiness` carries the invited-vs-self-connected origin of the
+// link (ProgressionBusinessClient.provisionedByBusiness): true = the business
+// created/invited this agency; false = the agency pre-existed and connected
+// itself. The New-sale default uses it so a self-connected agency starts on
+// self-progress (in-house) rather than "send to them".
+export type InvitingProgressor = { businessId: string; name: string; feeModel: ClientFeeModel | null; provisionedByBusiness: boolean };
 
 /**
  * The full inviting-progressor context for an agency: the business id (to tag a
@@ -42,10 +47,10 @@ export async function getInvitingProgressor(agencyId: string | null | undefined)
   const link = await prisma.progressionBusinessClient.findFirst({
     where: { agencyId, removedAt: null }, // ignore archived client links (audit SP-polish)
     orderBy: { createdAt: "asc" }, // deterministic "primary" when several exist
-    select: { progressionBusinessId: true, feeModel: true, progressionBusiness: { select: { name: true } } },
+    select: { progressionBusinessId: true, feeModel: true, provisionedByBusiness: true, progressionBusiness: { select: { name: true } } },
   });
   if (!link) return null;
-  return { businessId: link.progressionBusinessId, name: link.progressionBusiness.name, feeModel: parseFeeModel(link.feeModel) };
+  return { businessId: link.progressionBusinessId, name: link.progressionBusiness.name, feeModel: parseFeeModel(link.feeModel), provisionedByBusiness: link.provisionedByBusiness };
 }
 
 /**
@@ -59,9 +64,9 @@ export async function getProgressorsForAgency(agencyId: string | null | undefine
   const links = await prisma.progressionBusinessClient.findMany({
     where: { agencyId, removedAt: null },
     orderBy: { createdAt: "asc" },
-    select: { progressionBusinessId: true, feeModel: true, progressionBusiness: { select: { name: true } } },
+    select: { progressionBusinessId: true, feeModel: true, provisionedByBusiness: true, progressionBusiness: { select: { name: true } } },
   });
-  return links.map((l) => ({ businessId: l.progressionBusinessId, name: l.progressionBusiness.name, feeModel: parseFeeModel(l.feeModel) }));
+  return links.map((l) => ({ businessId: l.progressionBusinessId, name: l.progressionBusiness.name, feeModel: parseFeeModel(l.feeModel), provisionedByBusiness: l.provisionedByBusiness }));
 }
 
 export type ProgressorCopy = { count: number; name: string | null };
