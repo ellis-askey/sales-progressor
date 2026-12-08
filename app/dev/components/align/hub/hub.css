@@ -155,6 +155,14 @@
 @keyframes hw-pempty-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes hw-pempty-pop { 0% { opacity: 0; transform: scale(0.8); } 60% { transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
 
+/* Compact Empty — the small canonical empty for secondary cards that stay present when
+   empty (keeps the subtle-material icon tile, reduced footprint). */
+.hw-cempty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; padding: 16px 16px 18px; animation: hw-pempty-in 420ms cubic-bezier(0.22,1,0.36,1) both; }
+.hw-cempty-ic { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: var(--agent-success); background: color-mix(in srgb, var(--agent-success) 12%, transparent); margin-bottom: 3px; }
+.hw-cempty-ic[data-neutral] { color: var(--agent-text-tertiary); background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); }
+.hw-cempty-t { font-size: var(--agent-text-body-sm); font-weight: var(--agent-weight-medium); color: var(--agent-text-primary); letter-spacing: -0.01em; }
+.hw-cempty-s { font-size: var(--agent-text-caption); color: var(--agent-text-secondary); line-height: 1.4; }
+
 /* error state */
 .hw-error { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 28px 18px; }
 .hw-error-ic { color: var(--agent-danger); margin-bottom: 4px; }
@@ -391,5 +399,5 @@
    tile-bearing variants (positive / neutral-prompt / weather note). The hairline + inset
    highlight are tinted from the icon's own currentColor so the semantic tint stays
    recognisable; the contact shadow is neutral (not a black slab) in dark mode. */
-.hw-pempty-ic, .hw-wx-note-ic { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); box-shadow: 0 1px 2px rgba(0,0,0,0.03), 0 3px 8px rgba(0,0,0,0.05), inset 0 1px 0 rgba(255,255,255,0.6); }
-[data-theme="dark"] .hw-pempty-ic, [data-theme="dark"] .hw-wx-note-ic { border-color: color-mix(in srgb, currentColor 30%, transparent); box-shadow: 0 1px 2px rgba(0,0,0,0.28), 0 4px 10px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.08); }
+.hw-pempty-ic, .hw-wx-note-ic, .hw-cempty-ic { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); box-shadow: 0 1px 2px rgba(0,0,0,0.03), 0 3px 8px rgba(0,0,0,0.05), inset 0 1px 0 rgba(255,255,255,0.6); }
+[data-theme="dark"] .hw-pempty-ic, [data-theme="dark"] .hw-wx-note-ic, [data-theme="dark"] .hw-cempty-ic { border-color: color-mix(in srgb, currentColor 30%, transparent); box-shadow: 0 1px 2px rgba(0,0,0,0.28), 0 4px 10px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.08); }

@@ -30,6 +30,21 @@ export function NeutralEmpty({ text }: { text: string }) {
   return <div className="hw-empty"><span className="hw-empty-dot" /> {text}</div>;
 }
 
+// CompactEmpty — the small canonical empty for secondary cards that must stay present
+// when empty without creating a large void (e.g. the four secondary Reminders buckets).
+// Same anatomy as PositiveEmpty (subtle-material icon tile + heading + line) at reduced
+// size. Neutral by default; `tone="positive"` for a quiet sense of accomplishment. A
+// failed/partial load uses ErrorState, never this.
+export function CompactEmpty({ icon, heading, text, tone = "neutral" }: { icon: ReactNode; heading: string; text: string; tone?: "neutral" | "positive" }) {
+  return (
+    <div className="hw-cempty" role="status">
+      <span className="hw-cempty-ic" data-neutral={tone === "neutral" || undefined}>{icon}</span>
+      <div className="hw-cempty-t">{heading}</div>
+      <div className="hw-cempty-s">{text}</div>
+    </div>
+  );
+}
+
 // PromptEmpty — the canonical empty state that invites an action (e.g. "no location
 // set yet — add one"). Same anatomy as the other empties (neutral icon tile + heading
 // + line) with a canonical quiet action beneath. Distinct from PositiveEmpty (success)
