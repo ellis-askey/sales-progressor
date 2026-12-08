@@ -10,6 +10,7 @@ import { getEscalatedEnquiryReminders } from "@/lib/services/enquiry-escalations
 import { AgentRemindersList } from "@/components/reminders/AgentRemindersList";
 import { RemindersWorkspace } from "@/components/reminders/fg/RemindersWorkspace";
 import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
 import { prisma } from "@/lib/prisma";
 import { getSignedUrlMap } from "@/lib/supabase-storage";
 import { getMilestoneContext, getMilestoneResponsible } from "@/lib/chase/milestone-glossary";
@@ -138,7 +139,10 @@ export default async function WorkQueuePage() {
 
   // Future Glass appearance — gated to the authorised account, opt-in. When on, the
   // redesigned RemindersWorkspace renders; everyone else keeps AgentRemindersList.
-  const fg = (await getExperimentalAppearanceState(session)).enabled;
+  // `authorized` controls the Current/Future Glass switch (same control as the Hub
+  // and Updates pages); `enabled` applies the redesign.
+  const appearance = await getExperimentalAppearanceState(session);
+  const fg = appearance.enabled;
 
   const now = new Date();
   const upcomingCutoffStr = toUKDateStr(addBusinessDays(now, 3));
@@ -168,6 +172,11 @@ export default async function WorkQueuePage() {
       )}
 
       <div className={fg ? "pb-4" : "px-4 md:px-8 pb-4 space-y-6"}>
+        {appearance.authorized && (
+          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: fg ? 12 : 0 }}>
+            <ExperimentalAppearanceSwitch enabled={fg} />
+          </div>
+        )}
         {reminderLogs.length === 0 && activeFileCount === 0 ? (
           isExternalProgressor ? (
             // Polished hero empty state — the only audience that reaches this fresh.
