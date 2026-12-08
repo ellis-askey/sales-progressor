@@ -12,6 +12,7 @@ import { RemindersWorkspace } from "@/components/reminders/fg/RemindersWorkspace
 import type { getAgentReminderLogs } from "@/lib/services/reminders";
 import type { AutopilotStatus } from "@/lib/services/reminder-autopilot";
 import type { EnquiryEscalationReminder } from "@/lib/services/enquiry-escalations";
+import "@/app/agent/styles/themes.css";
 import "@/app/agent/styles/shell-futureglass.css";
 
 type AgentReminderLog = Awaited<ReturnType<typeof getAgentReminderLogs>>[number];
@@ -92,7 +93,7 @@ export default function RemindersFgSpecimen() {
   const btn = (on: boolean): React.CSSProperties => ({ height: 30, padding: "0 12px", borderRadius: 999, border: "1px solid rgba(128,128,128,0.4)", background: on ? "var(--agent-coral,#ff6b4a)" : "transparent", color: on ? "#fff" : (dark ? "#ecedef" : "#1a1d21"), fontSize: 12.5, fontWeight: 600, cursor: "pointer" });
 
   return (
-    <div className="fgsh-root" data-theme="custom" data-appearance="futureglass" style={{ padding: 24, background: dark ? "#111113" : "#eef0f3", minHeight: "100vh" }}>
+    <div className="agent-shell-root fgsh-root" data-appearance="futureglass" style={{ padding: 24, background: dark ? "#111113" : "#eef0f3", minHeight: "100vh" }}>
       <header style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 18, flexWrap: "wrap" }}>
         <h1 style={{ fontSize: 18, fontWeight: 650, margin: 0, color: dark ? "#ecedef" : "#1a1d21" }}>FG Reminders workspace</h1>
         <button type="button" onClick={() => setDark((d) => !d)} style={btn(false)}>{dark ? "Light" : "Dark"}</button>
