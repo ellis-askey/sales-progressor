@@ -8,6 +8,8 @@ import { txWhereWorkQueue } from "@/lib/services/work-queue";
 import { getAgentReminderLogs } from "@/lib/services/reminders";
 import { getEscalatedEnquiryReminders } from "@/lib/services/enquiry-escalations";
 import { AgentRemindersList } from "@/components/reminders/AgentRemindersList";
+import { RemindersWorkspace } from "@/components/reminders/fg/RemindersWorkspace";
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
 import { prisma } from "@/lib/prisma";
 import { getSignedUrlMap } from "@/lib/supabase-storage";
 import { getMilestoneContext, getMilestoneResponsible } from "@/lib/chase/milestone-glossary";
@@ -134,6 +136,10 @@ export default async function WorkQueuePage() {
   };
   const autopilot = resolveAutopilot(reminderLogs, flags);
 
+  // Future Glass appearance — gated to the authorised account, opt-in. When on, the
+  // redesigned RemindersWorkspace renders; everyone else keeps AgentRemindersList.
+  const fg = (await getExperimentalAppearanceState(session)).enabled;
+
   const now = new Date();
   const upcomingCutoffStr = toUKDateStr(addBusinessDays(now, 3));
 
@@ -152,15 +158,16 @@ export default async function WorkQueuePage() {
 
   return (
     <>
-      <PageHeader
-        title="Reminders"
-        subtitle={isProgressor
-          ? "What needs chasing across your files."
-          : "What needs chasing, today and ahead."}
-      >
-      </PageHeader>
+      {!fg && (
+        <PageHeader
+          title="Reminders"
+          subtitle={isProgressor
+            ? "What needs chasing across your files."
+            : "What needs chasing, today and ahead."}
+        />
+      )}
 
-      <div className="px-4 md:px-8 pb-4 space-y-6">
+      <div className={fg ? "pb-4" : "px-4 md:px-8 pb-4 space-y-6"}>
         {reminderLogs.length === 0 && activeFileCount === 0 ? (
           isExternalProgressor ? (
             // Polished hero empty state — the only audience that reaches this fresh.
@@ -183,7 +190,11 @@ export default async function WorkQueuePage() {
           </>
           )
         ) : (
-          <AgentRemindersList logs={reminderLogs} photoByTx={photoByTx} milestoneInfo={milestoneInfo} autopilot={autopilot} hideChase={session.user.role === "admin"} currentUserId={session.user.id} enquiryEscalations={enquiryEscalations} />
+          fg ? (
+            <RemindersWorkspace logs={reminderLogs} photoByTx={photoByTx} milestoneInfo={milestoneInfo} autopilot={autopilot} hideChase={session.user.role === "admin"} currentUserId={session.user.id} enquiryEscalations={enquiryEscalations} />
+          ) : (
+            <AgentRemindersList logs={reminderLogs} photoByTx={photoByTx} milestoneInfo={milestoneInfo} autopilot={autopilot} hideChase={session.user.role === "admin"} currentUserId={session.user.id} enquiryEscalations={enquiryEscalations} />
+          )
         )}
       </div>
     </>

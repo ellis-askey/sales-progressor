@@ -288,6 +288,20 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
     note: "The Navigation reconciliation discipline (state: later) — captured, not closed. nav-sections.PageSectionsProvider no-ops in Current mode (publish is always safe).",
   },
   {
+    id: "fg-reminders", name: "Future Glass Reminders workspace", kind: "page",
+    canonicalPath: "components/reminders/fg/RemindersWorkspace.tsx", registered: true, lifecycle: "integrated", readyForSignOff: false,
+    deps: ["segmented-control", "chase-split-button", "snooze-menu", "auto-chase-countdown", "chase-drawer", "property-thumb", "empty-state", "arc-button"],
+    results: baseline({
+      components: G("components", "verified", ["static", "functional"], "FG redesign of /agent/work-queue, gated by getExperimentalAppearanceState (Current AgentRemindersList byte-for-byte untouched). Compact toolbar (refined-shadow search + canonical arc SegmentedControl All/Seller/Buyer + Snoozed toggle), three operational sections (Needs your attention danger / Coming up / On autopilot reassuring, + Chased) with live counts + inline collapse, property grouping, per-reminder rows (chasing-who, explanation, chase history, escalation, due/countdown, manual affordances). REUSES every real sub-component (ChaseSplitButton, SnoozeMenu, AutoChaseCountdown, AutoChasePreviewModal, AddFirmModal, AddClientEmailModal, ChaseDrawer, ConfirmMilestoneDateModal) + the real server actions + the recipient/milestone plumbing (whoToChase, withSolicitorRecipients, renderChaseCardCopy) — full functional parity."),
+      interaction: G("interaction", "not_verified", ["static", "functional"], "Section collapse, worst-first ordering, optimistic exit/hide + flash on chase/snooze/complete/wake, snoozed view, admin hideChase chips, autopilot 2nd-column recomposition — captured in headless Chrome; full keyboard/focus-visible matrix not exhaustively captured."),
+      responsive: G("responsive", "verified", ["static", "functional"], "Container-query recomposition (3+1 columns -> single column) + deliberate row STACKING (content full width, actions + due beneath) at narrow widths. Captured at 1360 (2-col light + dark, autopilot live countdowns) and 430 (mobile, stacked). 0 page errors."),
+      states: G("states", "not_verified", ["static"], "Needs-you (escalated/overdue/due-today), coming-up, chased, autopilot (live countdown + paused), snoozed, enquiry escalation, manual affordances (no solicitor / add email / fallback), empty + filtered-empty, admin hideChase, single vs multi-reminder, exit/flash transients — built + drivable via the /dev/reminders-fg fixtures specimen; founder visual review pending."),
+      integration: G("integration", "verified", ["static", "functional"], "Consumes the SAME props the Current list receives + the SAME server actions; no business logic / schedules / escalation thresholds / permissions changed. tsc clean. Gate + tenant isolation intact (the list trusts the already-scoped logs). FG shell suppresses the redundant page title."),
+    }),
+    exceptions: [{ group: "components", reason: "The toolbar search is a plain input carrying the approved refined-shadow treatment (resting/hover/focus) rather than the arc SearchField component; the treatment is canonical. The property-card surface uses the shared FG nav material tokens. PROPOSED — awaiting approval.", scope: "fg reminders only" }],
+    note: "Dedicated operational workspace, benchmarked on the redesigned Hub but with its own identity + more operational detail. Specimen: /dev/reminders-fg (throwaway fixtures, Law 22). PROPOSED — awaiting founder visual approval + sign-off; final sign-off NOT granted.",
+  },
+  {
     id: "theme-switch", name: "ThemeSwitch (canonical light/dark control)", kind: "primitive",
     canonicalPath: "components/ui/ThemeSwitch.tsx", registered: true, lifecycle: "integrated", readyForSignOff: false,
     deps: ["motion-tokens"],
