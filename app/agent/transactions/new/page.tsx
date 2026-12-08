@@ -113,12 +113,18 @@ export default async function AgentNewSaleV2Page({ searchParams }: { searchParam
   const outsourcingToTspAllowed = isLegacyProgressorAgency && outsourcedIntakeEnabled();
   const canOfferOutsourcing =
     isProgressorCreate || !!invitingProgressor || agencyProgressors.length > 0 || outsourcingToTspAllowed;
+  // Only an agency the progressor PROVISIONED (created/invited it) defaults to
+  // "send to them". An agency that pre-existed and connected itself
+  // (provisionedByBusiness=false, e.g. Boardwalk / Knights) runs its own sales —
+  // so it starts on self-progress (in-house). "Send to them" is still offered
+  // (canOfferOutsourcing is unchanged); only the starting toggle flips. (Founder
+  // request 2026-12-08.)
   const defaultProgressedBy = !canOfferOutsourcing
     ? "agent"
     : isProgressorCreate
     ? "progressor" // a progression business IS the progressor; no self-progress option
     : invitingProgressor
-      ? "progressor"
+      ? (invitingProgressor.provisionedByBusiness ? "progressor" : "agent")
       : isLegacyProgressorAgency
         ? "progressor"
         : "agent";
