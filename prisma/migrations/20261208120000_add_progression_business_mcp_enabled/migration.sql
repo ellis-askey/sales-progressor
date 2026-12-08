@@ -1,0 +1,16 @@
+-- Remediate production schema drift (follow-up to 20261130130000_add_mcp_enabled_columns).
+--
+-- The MCP (Connected Intelligence) work added `ProgressionBusiness.mcpEnabled` to
+-- the Prisma schema and db-push'd it to staging, but the earlier remediation
+-- migration only patched Agency / User / SystemSetting — it MISSED
+-- ProgressionBusiness. So prod never got the column, and the deployed Prisma
+-- client's full-row reads of ProgressionBusiness (e.g. getTspBusiness's findFirst,
+-- hit on every external-progressor sale create via isTspBusiness) failed with
+-- P2022 "column ... does not exist" — breaking sale creation for every agency
+-- routed to an external progression business (Boardwalk, Lyss, Knights, Naked.,
+-- Hopcroft, ...). Self-managed / TSP-outsourced creates were unaffected (null
+-- progressionBusinessId short-circuits isTspBusiness before the query).
+--
+-- Additive + idempotent (IF NOT EXISTS): matches the schema default, safe no-op on
+-- staging (already has the column via db push).
+ALTER TABLE "ProgressionBusiness" ADD COLUMN IF NOT EXISTS "mcpEnabled" BOOLEAN NOT NULL DEFAULT false;
