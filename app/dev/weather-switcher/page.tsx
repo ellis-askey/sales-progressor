@@ -13,6 +13,7 @@ import { WeatherColumn } from "@/app/dev/components/align/hub/WeatherCard";
 import { Donut } from "@/components/ui/Donut";
 import type { WeatherData, WeatherKind, WeatherViewState } from "@/lib/weather/types";
 import "@/app/dev/components/align/hub/hub.css";
+import "@/app/dev/components/align/hub/lower/lower.css";
 
 function CalTile() {
   return (
@@ -30,31 +31,37 @@ function ClipRepro() {
   return (
     <div style={{ display: "flex", gap: 28, alignItems: "flex-start", marginBottom: 36, flexWrap: "wrap" }}>
       <div>
-        <div style={{ fontSize: 11, marginBottom: 6, color: "#888" }}>bare tile</div>
+        <div style={{ fontSize: 11, marginBottom: 6, color: "#888" }}>bare tile (reference)</div>
         <div style={{ padding: 20 }}><CalTile /></div>
       </div>
       <div>
-        <div style={{ fontSize: 11, marginBottom: 6, color: "#888" }}>tile inside .hw-card fg-surface.hw-diary (fixed)</div>
-        <section className="hw-card fg-surface hw-diary" style={{ width: 320 }}>
-          <div className="hw-diary-head" style={{ padding: "16px 18px" }}>
-            <CalTile />
-            <div className="hw-diary-head-text"><div style={{ fontSize: 15, fontWeight: 650 }}>Today&apos;s diary</div></div>
+        <div style={{ fontSize: 11, marginBottom: 6, color: "#c0371b" }}>diary UNFIXED (.hw-card only)</div>
+        <section className="hw-card fg-surface" style={{ width: 240 }}>
+          <div className="hw-card-head hw-card-head-tight">
+            <div className="hw-diary-head"><CalTile /><div className="hw-diary-head-text"><h3 className="hw-card-title">Today&apos;s diary</h3></div></div>
           </div>
+          <div className="hw-card-body"><div style={{ height: 60, borderRadius: 10, background: "#fff" }} /></div>
         </section>
       </div>
       <div>
-        <div style={{ fontSize: 11, marginBottom: 6, color: "#888" }}>backdrop-filter only</div>
-        <div style={{ backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)", background: "rgba(255,255,255,0.6)", padding: 20, borderRadius: 16 }}><CalTile /></div>
+        <div style={{ fontSize: 11, marginBottom: 6, color: "#0a7d3b" }}>diary FIXED (.hw-diary)</div>
+        <section className="hw-card fg-surface hw-diary" style={{ width: 240 }}>
+          <div className="hw-card-head hw-card-head-tight">
+            <div className="hw-diary-head"><CalTile /><div className="hw-diary-head-text"><h3 className="hw-card-title">Today&apos;s diary</h3></div></div>
+          </div>
+          <div className="hw-card-body"><div style={{ height: 60, borderRadius: 10, background: "#fff" }} /></div>
+        </section>
       </div>
       <div>
-        <div style={{ fontSize: 11, marginBottom: 6, color: "#888" }}>container-type only</div>
-        <div style={{ containerType: "inline-size", background: "rgba(255,255,255,0.6)", padding: 20, borderRadius: 16 }}><CalTile /></div>
-      </div>
-      <div>
-        <div style={{ fontSize: 11, marginBottom: 6, color: "#888" }}>donut centre</div>
-        <section className="hw-card fg-surface" style={{ width: 240, padding: 20, display: "grid", placeItems: "center" }}>
-          <Donut segments={[{ value: 233, color: "#ff6b4a" }, { value: 60, color: "#4E8CC4" }]} size={132} thickness={14}
-            center={<div><div style={{ fontSize: 30, fontWeight: 700, color: "var(--agent-text-primary,#111)" }}>233</div><div style={{ fontSize: 12, color: "#888" }}>active</div></div>} />
+        <div style={{ fontSize: 11, marginBottom: 6, color: "#888" }}>REAL donut (size 120, lw-split)</div>
+        <section className="hw-card fg-surface lw-split" style={{ width: 300 }}>
+          <div className="hw-card-body lw-split-body">
+            <div className="lw-split-chart" style={{ outline: "1px dashed rgba(0,0,0,0.25)" }}>
+              <Donut segments={[{ value: 233, color: "var(--agent-coral-deep,#c0371b)" }, { value: 60, color: "var(--agent-info,#4E8CC4)" }]} size={120} thickness={14}
+                center={<span className="lw-split-center"><span className="lw-split-total" style={{ color: "#111" }}>233</span><span className="lw-split-total-l">active</span></span>} />
+            </div>
+            <div style={{ fontSize: 12, color: "#888" }}>dashed box = chart bounds</div>
+          </div>
         </section>
       </div>
     </div>

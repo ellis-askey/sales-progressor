@@ -317,13 +317,14 @@
 @media (prefers-reduced-motion: reduce) { .hw-cal[data-turning] .hw-cal-face { animation: none; } }
 :root[data-hw-motion="reduced"] .hw-cal[data-turning] .hw-cal-face { animation: none; }
 
-/* The diary card holds the calendar tile, whose cut-corner elevation is a
-   filter: drop-shadow. An ancestor with container-type (.hw-card) CLIPS descendant
-   ink overflow (the drop-shadow) to its box, cropping the tile's shadow. The diary
-   card runs no container queries of its own, so opt it out of containment — the
-   tile's elevation is no longer clipped. (Scoped to the diary; other cards keep
-   their container context.) */
+/* The calendar tile's cut-corner elevation is a filter: drop-shadow. An ancestor
+   with container-type (.hw-card) clips descendant ink overflow, cropping it — so the
+   diary card opts out of containment. The diary head also lifts above the card body
+   (position + z-index) so the shadow that bleeds below the header isn't painted over
+   by the following .hw-card-body. (The diary runs no container query of its own; the
+   head stays centre-aligned at all widths, which is fine for a tile + title.) */
 .hw-diary { container-type: normal; }
+.hw-diary .hw-card-head { position: relative; z-index: 1; }
 /* diary header — date tile beside the title + dynamic summary */
 .hw-diary-head { display: flex; align-items: center; gap: 12px; }
 .hw-diary-head-text { min-width: 0; }

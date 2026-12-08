@@ -9,7 +9,7 @@
   /* ── canonical layout tokens (the application content boundary contract) ──── */
   --fgsh-gutter: 10px;
   --fgsh-rail-expanded: 272px;
-  --fgsh-rail-collapsed: 72px;
+  --fgsh-rail-collapsed: 78px;               /* room for 44px icon buttons + their focus ring + the reserved scrollbar */
   --fgsh-topbar-depth: 48px;                 /* curved bar flat-centre height */
   --fgsh-content-top: calc(var(--fgsh-topbar-depth) + 14px); /* where page content begins */
   --fgsh-content-gutter: 16px;               /* right gutter — room for card shadows, matches the rail-side breathing space (left = rail margin) */
@@ -182,8 +182,13 @@
 :root[data-theme="dark"] .fgsh-rail-search .agent-search-trigger:hover { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
 :root[data-theme="dark"] .fgsh-rail-search .agent-search-trigger:focus-within { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); }
 
-/* the ONE vertical scroll region */
-.fgsh-rail-body { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--fgsh-divider) transparent; }
+/* the ONE vertical scroll region. scrollbar-gutter reserves the scrollbar so it
+   never sits over (clips) the nav items / their focus ring on the right. */
+.fgsh-rail-body { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--fgsh-divider) transparent; }
+/* collapsed: tighter inner gutter + a touch of body padding so a 44px icon button
+   and its 2px-offset focus outline clear the edge and the reserved scrollbar */
+.fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-inner { padding-left: 7px; padding-right: 7px; }
+.fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-body { padding: 0 2px; }
 .fgsh-rail-body::-webkit-scrollbar { width: 6px; }
 .fgsh-rail-body::-webkit-scrollbar-thumb { background: var(--fgsh-divider); border-radius: 999px; }
 .fgsh-rail-body::-webkit-scrollbar-track { background: transparent; }
