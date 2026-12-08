@@ -368,9 +368,24 @@ export async function runRetentionEmailSweep(): Promise<SweepResult> {
     where: { progressionBusiness: { isTsp: false } },
     select: { agencyId: true },
   });
+  // Symmetric to B1: agencies connected to TSP's OWN progression team hand their
+  // sales to us to progress. Their agents aren't "quiet" or lapsed — they've
+  // outsourced the work, so "it's gone quiet, confirm your own progress / send us
+  // another sale" is exactly wrong. These are managed customers, not re-engage
+  // targets. Event-fired celebrations (first_outsourced_free etc.) still fire —
+  // only the win-back/nudge sweep is suppressed.
+  const tspConnectedAgencies = await prisma.agency.findMany({
+    where: { connectedToTsp: true },
+    select: { id: true },
+  });
   // Suppressed = external-progression-business clients (B1, never ours to
-  // re-engage) PLUS agencies with the lifecycle kill switch on (trial/managed).
-  const suppressedAgencyIds = [...new Set([...externalClientLinks.map((l) => l.agencyId), ...(await pausedAgencyIds())])];
+  // re-engage) PLUS TSP-connected (outsourced-to-us) agencies PLUS agencies with
+  // the lifecycle kill switch on (trial/managed).
+  const suppressedAgencyIds = [...new Set([
+    ...externalClientLinks.map((l) => l.agencyId),
+    ...tspConnectedAgencies.map((a) => a.id),
+    ...(await pausedAgencyIds()),
+  ])];
 
   // Helper: get users who have NOT yet received a given emailKey
   // and have NOT been assigned an email this run
@@ -384,7 +399,7 @@ export async function runRetentionEmailSweep(): Promise<SweepResult> {
         ...(isTransactional || allowOptOut ? {} : { retentionEmailOptOut: false }),
         NOT: [
           { retentionEmailLogs: { some: { emailKey } } },
-          // External-business clients (B1) + lifecycle-paused agencies.
+          // External-business clients (B1) + TSP-connected + lifecycle-paused agencies.
           ...(suppressedAgencyIds.length ? [{ agencyId: { in: suppressedAgencyIds } }] : []),
         ],
       },
