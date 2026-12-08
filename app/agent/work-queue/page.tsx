@@ -11,6 +11,7 @@ import { AgentRemindersList } from "@/components/reminders/AgentRemindersList";
 import { RemindersWorkspace } from "@/components/reminders/fg/RemindersWorkspace";
 import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
 import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
+import { FloatingDock } from "@/components/agent/FloatingDock";
 import { prisma } from "@/lib/prisma";
 import { getSignedUrlMap } from "@/lib/supabase-storage";
 import { getMilestoneContext, getMilestoneResponsible } from "@/lib/chase/milestone-glossary";
@@ -171,12 +172,15 @@ export default async function WorkQueuePage() {
         />
       )}
 
+      {/* Moveable Current/Future Glass switch — floating (out of document flow, never
+          shifts the page), same control + behaviour as the Hub's dev dock. Account-gated. */}
+      {appearance.authorized && (
+        <FloatingDock storageKey={"remindersDevCtl.pos.v1" /* gitleaks:allow — localStorage key name */} title="Dev" label="Reminders developer controls">
+          <div className="fdock-row"><span className="fdock-l">Appearance</span><ExperimentalAppearanceSwitch enabled={fg} /></div>
+        </FloatingDock>
+      )}
+
       <div className={fg ? "pb-4" : "px-4 md:px-8 pb-4 space-y-6"}>
-        {appearance.authorized && (
-          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: fg ? 12 : 0 }}>
-            <ExperimentalAppearanceSwitch enabled={fg} />
-          </div>
-        )}
         {reminderLogs.length === 0 && activeFileCount === 0 ? (
           isExternalProgressor ? (
             // Polished hero empty state — the only audience that reaches this fresh.
