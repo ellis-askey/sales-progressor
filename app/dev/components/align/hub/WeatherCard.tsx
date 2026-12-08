@@ -16,7 +16,7 @@ import { Cloud, MapPinSimple } from "@phosphor-icons/react";
 import type { WeatherViewState } from "./weather-types";
 import { WeatherDaySwitcher } from "./WeatherDaySwitcher";
 import { PromptEmpty } from "./states";
-import { LabelInput } from "@/components/ui/LabelInput";
+import { PostcodeInput } from "@/components/ui/PostcodeInput";
 import { isLikelyPostcode } from "@/lib/weather/postcode";
 
 export type SaveLocation = (postcode: string | null) => Promise<{ ok: boolean; error?: string }>;
@@ -77,7 +77,7 @@ function LocationEditor({ initial, onSave, onCancel, canClear }: { initial: stri
           if (e.key === "Escape") { e.preventDefault(); onCancel(); }
         }}
       >
-        <LabelInput field="Postcode" label="Postcode" value={value} onChange={(e) => { setValue(e.target.value); setError(null); }} fullWidth autoFocus inputMode="text" autoCapitalize="characters" maxLength={8} />
+        <PostcodeInput value={value} onValueChange={(v) => { setValue(v); setError(null); }} fullWidth autoFocus />
         {error && <p className="hw-wx-edit-err" role="alert">{error}</p>}
         <div className="hw-wx-edit-foot">
           <button type="button" className="hw-btn hw-btn-ghost" disabled={busy} onClick={onCancel}>Cancel</button>
@@ -93,8 +93,10 @@ export function WeatherColumn({ state, onSaveLocation, currentPostcode }: { stat
   const [editing, setEditing] = useState(false);
   const [awaiting, setAwaiting] = useState(false);
   const settled = state.status === "ok" || state.status === "stale" || state.status === "error" || state.status === "not-configured";
-  // clear the post-save skeleton once real data (or a definitive state) arrives
-  useEffect(() => { if (settled) setAwaiting(false); }, [settled, state.status]);
+  // Clear the post-save skeleton once a fresh state ARRIVES. Depend on the state
+  // object (not just status) so re-saving a postcode while already populated
+  // (ok -> ok, new data) still clears it instead of hanging on the skeleton.
+  useEffect(() => { if (settled) setAwaiting(false); }, [state, settled]);
 
   const save: SaveLocation = async (pc) => {
     const r = onSaveLocation ? await onSaveLocation(pc) : { ok: false, error: "Saving isn't available here." };

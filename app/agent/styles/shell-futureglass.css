@@ -12,7 +12,7 @@
   --fgsh-rail-collapsed: 72px;
   --fgsh-topbar-depth: 48px;                 /* curved bar flat-centre height */
   --fgsh-content-top: calc(var(--fgsh-topbar-depth) + 14px); /* where page content begins */
-  --fgsh-content-gutter: 4px;                /* extra right gutter (left = rail margin) */
+  --fgsh-content-gutter: 16px;               /* right gutter — room for card shadows, matches the rail-side breathing space (left = rail margin) */
   --fgsh-ctx-w: 230px;
   --fgsh-item-radius: 10px;
   --fgsh-item-h: 36px;
@@ -228,9 +228,10 @@
 .fgsh-rail-item:hover .fgsh-tip, .fgsh-rail-item:focus-visible .fgsh-tip { opacity: 1; transform: translateY(-50%) translateX(0); transition-delay: 220ms; }
 .fgsh-has-ctx.fgsh-rail-item:hover .fgsh-tip { opacity: 0; }
 
-/* align-self centres it as a flex item even if the base .agent-newsale-cta
-   overrides the auto margin */
-.fgsh-cta-rail { width: 44px; height: 44px; justify-content: center; padding: 0; margin: 2px auto; align-self: center; flex: none; }
+/* .fgsh-root raises specificity over the base .agent-newsale-cta (which sets
+   padding: 8px 12px 8px 8px + a margin at equal specificity) so the collapsed CTA
+   is a true 44px square with its badge centred, not pushed left by stray padding */
+.fgsh-root .fgsh-cta-rail { width: 44px; height: 44px; justify-content: center; padding: 0; margin: 2px auto; align-self: center; flex: none; }
 
 .fgsh-recents { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; min-width: 0; }
 .fgsh-recents-title { margin: 0 0 4px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fgsh-text-3); }

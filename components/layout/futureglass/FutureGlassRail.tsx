@@ -213,18 +213,23 @@ export function FutureGlassRail({
     return () => window.removeEventListener("keydown", onKey);
   }, [activeCtxKey]);
 
-  const hoverOpen = useCallback((href: string) => {
-    if (!resolveContext(href)) return;
-    if (closeT.current) clearTimeout(closeT.current);
-    if (openT.current) clearTimeout(openT.current);
-    openT.current = setTimeout(() => setOpenKey(href), 90);
-  }, [resolveContext]);
-  const hoverClose = useCallback(() => {
+  // Collapse any previewed dropdown back to the ACTIVE destination's sections.
+  const revertSoon = useCallback(() => {
     if (openT.current) clearTimeout(openT.current);
     if (closeT.current) clearTimeout(closeT.current);
-    // revert to the active destination's disclosure (never leave a stray one open)
-    closeT.current = setTimeout(() => { if (!userToggled.current) setOpenKey(activeCtxKey); }, 180);
+    closeT.current = setTimeout(() => setOpenKey(activeCtxKey), 180);
   }, [activeCtxKey]);
+  const hoverOpen = useCallback((href: string) => {
+    if (openT.current) clearTimeout(openT.current);
+    if (closeT.current) clearTimeout(closeT.current);
+    userToggled.current = false;
+    // Hovering a destination WITH sections previews them; hovering one WITHOUT
+    // (another page) collapses the open dropdown back to the active one.
+    if (!resolveContext(href)) { revertSoon(); return; }
+    openT.current = setTimeout(() => setOpenKey(href), 90);
+  }, [resolveContext, revertSoon]);
+  // Leaving a row, or the whole nav, reverts to the active destination's sections.
+  const hoverClose = useCallback(() => { revertSoon(); }, [revertSoon]);
   const keepOpen = useCallback(() => { if (closeT.current) clearTimeout(closeT.current); }, []);
   const toggle = useCallback((href: string) => { userToggled.current = true; setOpenKey((k) => (k === href ? null : href)); }, []);
 
@@ -252,7 +257,7 @@ export function FutureGlassRail({
   const flyoutLabel = [...main, ...secondary].find((i) => i.href === openKey)?.label ?? "";
 
   return (
-    <div className="fgsh-rail-shell">
+    <div className="fgsh-rail-shell" onMouseLeave={hoverClose}>
       {/* Shared canonical navigation material (same surface as the top bar), as a
           background layer so the content's height is bound to the rail and the
           body scrolls. */}

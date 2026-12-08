@@ -92,6 +92,7 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
       interaction: G("interaction", "not_verified", ["static"], "Day switch (NO network), ⌨ arrow/Home/End roving tabindex, reduced-motion (drops ambient weather + spin, stays readable), and pause of persistent decorative motion when offscreen / on a hidden tab / via the viewer pause control — all in code; founder in-browser verification pending."),
       integration: G("integration", "verified", ["static", "functional"], "SAME real WeatherData the Hub resolves (lib/weather); renders only the provider's genuine ≤3-day horizon; day 0 = the LIVE current observation (temp/rain%/wind), days 1–2 = forecast high/low with NO fabricated per-day wind/rain. Selecting a day triggers no request. Dev inspector + Hub share the exact implementation."),
       states: G("states", "not_verified", ["static"], "live / stale / single-card skeleton / error / not-configured / no-location + the inline postcode editor all preserved via WeatherColumn; founder browser visual verification pending."),
+      responsive: G("responsive", "verified", ["static", "functional"], "Operational-workspace grid recomposes via CONTAINER QUERIES (not a local breakpoint hack), scoped under .hw-ws with named areas: 3 readable columns while there's room, else TWO with the weather card BENEATH the diary at its natural ~one-third width, else a single stacked column. Fixes the prior collapse-into-a-sliver at ~100% zoom. Verified in headless Chrome at 1400 (3-col), 1240 (2-col beneath diary), 780 (1-col) with populated / no-location / loading states."),
     }),
     exceptions: [{ group: "components", reason: "The card is a self-contained vivid sky (white-on-sky in BOTH app themes, like a native weather card); it intentionally does not consume the app light/dark surface tokens — only its outer frame shadow reacts to theme. PROPOSED atmospheric palette + motion variants, awaiting approval.", scope: "weather day switcher only" }],
     note: "Replaces current-weather + forecast (two cards → one unified interactive card). Attribution string intentionally omitted per founder instruction. PROPOSED new variant — awaiting founder visual approval + sign-off.",
@@ -105,12 +106,21 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
   {
     id: "weather-inline-config", name: "Weather location — inline config (on the card)", kind: "primitive",
     canonicalPath: "app/dev/components/align/hub/WeatherCard.tsx", registered: true, lifecycle: "integrated",
-    deps: ["weather-prompt-empty", "label-input", "icon-button", "quiet-action"],
+    deps: ["postcode-input", "weather-prompt-empty", "icon-button", "quiet-action"],
     results: baseline({
-      components: G("components", "verified", ["static"], "Canonical LabelInput (floating label) + icon button + quiet action + prompt-empty — no hand-rolled input."),
+      components: G("components", "verified", ["static", "functional"], "Canonical PostcodeInput + icon button + quiet action + prompt-empty — no hand-rolled input. The post-save skeleton bridges to the arriving state (cleared on the NEW state object, so an ok->ok re-save no longer hangs on the skeleton). Verified in-browser: lowercase entry -> uppercased -> UK-validated -> Enter saves -> populated card."),
       functional: G("functional", "verified", ["static", "functional"], "Per-user action (any authenticated user, no director gate) writes only the caller's agentPreferences; UK validation client + server; revalidates /agent/hub; retains previous location on failure."),
     }),
     note: "Set/change/clear the personal weather postcode without leaving the Hub (no drawer/modal/settings page). Enter saves, Escape cancels.",
+  },
+  {
+    id: "postcode-input", name: "PostcodeInput (canonical UK postcode field)", kind: "primitive",
+    canonicalPath: "components/ui/PostcodeInput.tsx", registered: true, lifecycle: "integrated", readyForSignOff: false,
+    deps: ["label-input"],
+    results: baseline({
+      components: G("components", "verified", ["static", "functional"], "Thin correctly-configured wrapper over the canonical LabelInput (same outline/shadow/lifted-label interaction): type='text' (fixes LabelInput's default type='email', which wrongly triggered the browser @-required validation on a postcode), autoComplete='postal-code', inputMode='text', upper-cases as you type, maxLength 8; UK validity via isValidPostcode. Final whitespace normalisation on save (normalisePostcode). Verified in headless Chrome: no email validation, Enter saves."),
+    }),
+    note: "ONE place for postcode field semantics so no call site re-derives them; reusable for any UK postcode entry. PROPOSED new canonical primitive — awaiting approval.",
   },
 
   // ── Lower Hub — second-pass redesign (NEW; in review, NOT signed off) ──

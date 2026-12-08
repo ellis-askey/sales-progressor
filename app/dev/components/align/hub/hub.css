@@ -317,27 +317,43 @@
 @media (prefers-reduced-motion: reduce) { .hw-cal[data-turning] .hw-cal-face { animation: none; } }
 :root[data-hw-motion="reduced"] .hw-cal[data-turning] .hw-cal-face { animation: none; }
 
+/* The diary card holds the calendar tile, whose cut-corner elevation is a
+   filter: drop-shadow. An ancestor with container-type (.hw-card) CLIPS descendant
+   ink overflow (the drop-shadow) to its box, cropping the tile's shadow. The diary
+   card runs no container queries of its own, so opt it out of containment — the
+   tile's elevation is no longer clipped. (Scoped to the diary; other cards keep
+   their container context.) */
+.hw-diary { container-type: normal; }
 /* diary header — date tile beside the title + dynamic summary */
 .hw-diary-head { display: flex; align-items: center; gap: 12px; }
 .hw-diary-head-text { min-width: 0; }
 .hw-diary-summary { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); margin-top: 2px; }
 
 /* ═══ Three-column operational workspace ═══ */
+/* Scoped under .hw-ws (its own inline-size container) so it never collides with the
+   other .hw-workspace consumers. Named areas keep the recomposition explicit:
+   three readable columns while there's room, else TWO with the weather card beneath
+   the diary at its natural ~one-third width (never a sliver), else a single stacked
+   column. 22fr gives the tall living-sky card room at the top breakpoint, and the
+   switch to two columns happens before it would be squeezed. */
 .hw-ws { container-type: inline-size; }
-.hw-workspace { display: grid; grid-template-columns: 46fr 34fr 20fr; gap: 20px; align-items: start; }
-.hw-col-main, .hw-col-diary, .hw-col-weather { min-width: 0; display: flex; flex-direction: column; }
-/* two columns: attention + diary; the weather pair drops to a horizontal row beneath */
-@container (max-width: 1179px) {
-  .hw-workspace { grid-template-columns: 1fr 1fr; }
-  .hw-col-weather { grid-column: 1 / -1; }
-  .hw-col-weather .hw-wx-col { flex-direction: row; align-items: stretch; }
-  .hw-col-weather .hw-wx-current, .hw-col-weather .hw-wx-fc { flex: 1 1 0; }
+.hw-ws .hw-workspace {
+  display: grid;
+  grid-template-columns: 46fr 32fr 22fr;
+  grid-template-areas: "main diary weather";
+  gap: 20px; align-items: start;
 }
-/* single column */
-@container (max-width: 759px) {
-  .hw-workspace { grid-template-columns: 1fr; }
-  .hw-col-weather { grid-column: auto; }
-  .hw-col-weather .hw-wx-col { flex-direction: column; }
+.hw-ws .hw-col-main { grid-area: main; }
+.hw-ws .hw-col-diary { grid-area: diary; }
+.hw-ws .hw-col-weather { grid-area: weather; }
+.hw-ws .hw-col-main, .hw-ws .hw-col-diary, .hw-ws .hw-col-weather { min-width: 0; display: flex; flex-direction: column; }
+/* two columns: attention (tall, left) + diary over weather (right) */
+@container (max-width: 1340px) {
+  .hw-ws .hw-workspace { grid-template-columns: 1.5fr 1fr; grid-template-areas: "main diary" "main weather"; }
+}
+/* single column: stack in reading order */
+@container (max-width: 820px) {
+  .hw-ws .hw-workspace { grid-template-columns: 1fr; grid-template-areas: "main" "diary" "weather"; }
 }
 
 /* ── weather inline location config ── */
