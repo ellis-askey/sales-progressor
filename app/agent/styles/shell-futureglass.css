@@ -228,7 +228,9 @@
 .fgsh-rail-item:hover .fgsh-tip, .fgsh-rail-item:focus-visible .fgsh-tip { opacity: 1; transform: translateY(-50%) translateX(0); transition-delay: 220ms; }
 .fgsh-has-ctx.fgsh-rail-item:hover .fgsh-tip { opacity: 0; }
 
-.fgsh-cta-rail { width: 44px; height: 44px; justify-content: center; padding: 0; margin: 2px auto; flex: none; }
+/* align-self centres it as a flex item even if the base .agent-newsale-cta
+   overrides the auto margin */
+.fgsh-cta-rail { width: 44px; height: 44px; justify-content: center; padding: 0; margin: 2px auto; align-self: center; flex: none; }
 
 .fgsh-recents { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; min-width: 0; }
 .fgsh-recents-title { margin: 0 0 4px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fgsh-text-3); }
@@ -239,6 +241,8 @@
 .fgsh-rail-foot { flex: none; padding-top: 8px; margin-top: 4px; border-top: 1px solid var(--fgsh-divider); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .fgsh-rail-viewmode { padding: 0 2px 4px; }
 .fgsh-rail-theme { min-width: 0; }
+/* collapsed: the theme button is inline-flex, so centre it via its wrapper */
+.fgsh-rail-theme[data-collapsed="true"] { display: flex; justify-content: center; }
 .fgsh-theme-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 9px; border-radius: 10px; border: 0; background: transparent; color: var(--fgsh-text-2); cursor: pointer; font-size: 13px; font-weight: 500; }
 .fgsh-theme-row:hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
 .fgsh-theme-row [data-ts-label] { flex: 1; text-align: left; }
@@ -295,7 +299,10 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
   .fgsh-rail { width: var(--fgsh-rail-expanded); z-index: 2010; transform: translateX(calc(-100% - 24px)); pointer-events: none; }
   .fgsh-rail[data-open="true"] { transform: translateX(0); pointer-events: auto; }
   .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail { width: var(--fgsh-rail-expanded); } /* drawer is always labelled */
-  .fgsh-rail-head { justify-content: flex-end !important; }
+  /* the drawer is always the full labelled nav; the desktop collapse control is a
+     no-op here, so hide it and keep the workspace identity left-aligned */
+  .fgsh-rail-head, .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-head { justify-content: space-between; }
+  .fgsh-collapse { display: none; }
   .fgsh-flyout { display: none; }                                 /* drawer shows inline disclosure instead */
   .fgsh-rail-search[data-collapsed="true"] .agent-search-trigger { display: block !important; }
   .fgsh-rail-search[data-collapsed="true"] .fgsh-rail-search-icon { display: none; }

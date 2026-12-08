@@ -172,7 +172,19 @@ export function FutureGlassRail({
   onNavigate?: () => void;
   defaultFlyoutKey?: string | null;
 }) {
-  const showLabels = expanded;
+  // Below the desktop breakpoint the rail is an off-canvas drawer that is ALWAYS
+  // the full labelled nav (the desktop collapse preference doesn't apply there) —
+  // so labels show whenever expanded OR on a narrow viewport. SSR-safe: starts
+  // false (matches the server) and corrects on mount.
+  const [isMobile, setIsMobile] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  const showLabels = expanded || isMobile;
 
   // The destination whose sections are the CURRENT page (auto-open its disclosure).
   const activeCtxKey = [...main, ...secondary].find((i) => isItemActive(pathname, i.href) && resolveContext(i.href))?.href ?? null;

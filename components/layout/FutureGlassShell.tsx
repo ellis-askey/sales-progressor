@@ -87,6 +87,7 @@ function FutureGlassShellInner(props: AgentShellProps) {
   const hasPendingWork = (badges.todo + badges.enquiries + badges.reminders + badges.chains + badges.completions) > 0;
 
   const [expanded, setExpanded] = useState(true);
+  const [isMobile, setIsMobile] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState<Date>(() => new Date());
   const [refreshing, setRefreshing] = useState(false);
@@ -94,6 +95,16 @@ function FutureGlassShellInner(props: AgentShellProps) {
   const { isDark, setDark } = useDarkMode(themeMode);
 
   useEffect(() => { try { const v = window.localStorage.getItem(RAIL_PREF_KEY); if (v != null) setExpanded(v === "1"); } catch { /* ignore */ } }, []);
+  // Below the desktop breakpoint the rail is an off-canvas drawer that is ALWAYS
+  // the full labelled nav; keep the foot slots (theme + account) in step with that.
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  const labelled = expanded || isMobile;
   function toggleExpanded() {
     setExpanded((prev) => { const next = !prev; try { window.localStorage.setItem(RAIL_PREF_KEY, next ? "1" : "0"); } catch { /* ignore */ } return next; });
   }
@@ -179,18 +190,18 @@ function FutureGlassShellInner(props: AgentShellProps) {
   // originating from the control; it drives the SAME useDarkMode persistence.
   const themeSlot = (
     <>
-      {canToggleViewAll && expanded && <div className="fgsh-rail-viewmode"><ViewModeToggle initialMode={fileViewMode} fullWidth /></div>}
+      {canToggleViewAll && labelled && <div className="fgsh-rail-viewmode"><ViewModeToggle initialMode={fileViewMode} fullWidth /></div>}
       <ThemeSwitch
         theme={isDark ? "dark" : "light"}
-        iconOnly={!expanded}
+        iconOnly={!labelled}
         bare
-        className={expanded ? "fgsh-theme-row" : "agent-icon-btn agent-icon-btn-md fgsh-theme-icon"}
+        className={labelled ? "fgsh-theme-row" : "agent-icon-btn agent-icon-btn-md fgsh-theme-icon"}
         onThemeChange={(nextTheme, _variant, trigger) => revealTheme(trigger, () => setDark(nextTheme === "dark"))}
       />
     </>
   );
   const accountSlot = (
-    <FgAccount session={session} role={role} userName={displayName} userImage={userImage ?? null} isBusinessOwner={showClientsNav} isBusinessMember={isBusinessMember} expanded={expanded} />
+    <FgAccount session={session} role={role} userName={displayName} userImage={userImage ?? null} isBusinessOwner={showClientsNav} isBusinessMember={isBusinessMember} expanded={labelled} />
   );
   const searchSlot = <AgentGlobalSearch showSelfPages={hasSelfManagedFiles} />;
 

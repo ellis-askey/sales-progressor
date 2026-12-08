@@ -7,7 +7,7 @@
 // drawer + hamburger, and content boundaries can be verified at desktop/tablet/
 // mobile widths. Mock data; same components as the live shell (§14).
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowsClockwise, BellSimple, Plus, House, ListChecks, LinkSimple, Bell, PaperPlaneTilt, FileText, DeviceMobile, GearSix, type Icon } from "@phosphor-icons/react";
 import { ThemeSwitch } from "@/components/ui/ThemeSwitch";
 import { ShellGlassProvider } from "@/lib/agent/shell-glass";
@@ -35,8 +35,16 @@ const FILE_CTX: NavContext = {
 
 export default function FgShellLive() {
   const [expanded, setExpanded] = useState(true);
+  const [isMobile, setIsMobile] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [dark, setDark] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const sync = () => setIsMobile(mq.matches);
+    sync(); mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  const labelled = expanded || isMobile;
 
   const groups = buildNavGroups(ROLE, "director@example.co.uk", true, 3, 2, 5, 1, 0, false);
   const secondary = [...groups.secondary, { href: "/agent/account", label: "Settings", Icon: GearSix as Icon }];
@@ -52,13 +60,13 @@ export default function FgShellLive() {
     </>
   );
   const themeSlot = (
-    <ThemeSwitch theme={dark ? "dark" : "light"} iconOnly={!expanded} bare className={expanded ? "fgsh-theme-row" : "agent-icon-btn agent-icon-btn-md fgsh-theme-icon"} onThemeChange={(n) => setDark(n === "dark")} />
+    <ThemeSwitch theme={dark ? "dark" : "light"} iconOnly={!labelled} bare className={labelled ? "fgsh-theme-row" : "agent-icon-btn agent-icon-btn-md fgsh-theme-icon"} onThemeChange={(n) => setDark(n === "dark")} />
   );
   const accountSlot = (
-    <button type="button" className={`fgsh-account${expanded ? "" : " fgsh-account-collapsed"}`} aria-label="Account">
+    <button type="button" className={`fgsh-account${labelled ? "" : " fgsh-account-collapsed"}`} aria-label="Account">
       <span className="fgsh-account-avatar fgsh-spec-avatar">DA</span>
-      {expanded && <span className="fgsh-account-text"><span className="fgsh-account-name">Dana Ashford</span><span className="fgsh-account-sub">Dale &amp; Co</span></span>}
-      {expanded && <span className="fgsh-account-caret"><GearSix size={15} /></span>}
+      {labelled && <span className="fgsh-account-text"><span className="fgsh-account-name">Dana Ashford</span><span className="fgsh-account-sub">Dale &amp; Co</span></span>}
+      {labelled && <span className="fgsh-account-caret"><GearSix size={15} /></span>}
     </button>
   );
 
