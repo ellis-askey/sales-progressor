@@ -100,6 +100,7 @@ export function ColourSpec() {
         {/* 8 — Light & dark */}
         <Section title="Light &amp; dark mode" blurb="Every role has an intentional dark reading — lifted, gently desaturated foregrounds AND real dark tints/borders (not an inherited light value). The swatches above list both readings for every token; toggle the theme to view them live.">
           <Rule k="Dark foregrounds" v="success #34D399 · warning #FBBF24 · danger #F87171 · info #60A5FA · progress #35C9C9 · hold #C9A978 · pending #9AA0A8 · attention #FF9276." />
+          <Rule k="Dark Future Glass controls" v="Disclosure bars, unchecked checkbox marks and neutral filter pills borrow the graphite secondary control ramp. Coral remains the selection and focus colour. Informational blue remains semantic." />
           <Rule k="Dark tints" v="Semantic *-bg / *-border have real dark readings (they no longer inherit the light value)." />
         </Section>
 

@@ -568,7 +568,7 @@ export function EnquiriesTriageList({
                 {/* Photo + address are one link: hovering anywhere (photo or
                     town) highlights the address, clicking opens the file. */}
                 <Link href={preview ? "#" : withFrom(`/agent/transactions/${r.transactionId}`, "/agent/enquiries")} onClick={preview ? e => e.preventDefault() : undefined} className="enq-idlink" aria-label={`Open ${line1.trim()}`}>
-                  {(!futureGlass || signedPhoto) && <PropertyThumb photoUrl={signedPhoto} size={futureGlass ? 40 : 52} />}
+                  <PropertyThumb photoUrl={signedPhoto} size={futureGlass ? 40 : 52} />
                   <div className="enq-idcol">
                     {/* Address + town stay a block on the left; tenure/price is a
                         sibling so mobile can float it to the right of them,

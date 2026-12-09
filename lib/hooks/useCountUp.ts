@@ -38,7 +38,7 @@ export function useCountUp(target: number, options: UseCountUpOptions = {}): num
 
   useEffect(() => {
     // Reduced-motion: snap, no animation.
-    if (typeof document !== "undefined" && document.documentElement.dataset.rm === "1") {
+    if (duration <= 0 || (typeof document !== "undefined" && document.documentElement.dataset.rm === "1")) {
       setDisplay(target);
       return;
     }

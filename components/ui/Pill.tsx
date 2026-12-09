@@ -40,8 +40,8 @@ type Size = "sm" | "md";
 const toneStyles: Record<Tone, { color: string; background: string; border: string; rgb: string }> = {
   default: {
     color: "var(--agent-text-secondary)",
-    background: "rgba(15, 23, 42, 0.05)",
-    border: "rgba(15, 23, 42, 0.08)",
+    background: "var(--fg-neutral-pill-fill, rgba(15, 23, 42, 0.05))",
+    border: "var(--fg-neutral-pill-border, rgba(15, 23, 42, 0.08))",
     rgb: "100, 116, 139",
   },
   muted: {

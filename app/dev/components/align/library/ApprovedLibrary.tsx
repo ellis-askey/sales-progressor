@@ -22,6 +22,7 @@ import { GlassStyles } from "../../../futureglass/liquid-glass";
 import { StudioCtx } from "../../../futureglass/studio/primitives";
 import { useMotionLevel } from "../../../futureglass/studio/motion";
 import { EnquiriesSpecimen } from "@/app/dev/enquiries-fg/EnquiriesSpecimen";
+import { UpdatesSpecimen } from "./UpdatesSpecimen";
 import { TodoSpecimen } from "@/app/dev/todo-next/TodoSpecimen";
 import { RemindersFgSpecimen } from "@/app/dev/reminders-fg/RemindersFgSpecimen";
 import { COMPONENT_REGISTRY, recordFor } from "../acceptance-registry";
@@ -180,6 +181,12 @@ export function ApprovedLibrary() {
               <CompositionDependencies page="fg-todo" />
               <TodoSpecimen />
             </section>
+            <section aria-label="Updates compositions" className="lib-section">
+              <h2>Updates compositions</h2>
+              <p>Visual direction approved on 9 December 2026. Use the scenario and width controls to review the actual Updates workspace. Functional, accessibility and release acceptance remain open.</p>
+              <CompositionDependencies page="fg-updates" />
+              <UpdatesSpecimen reducedMotion={ml === "reduced"} />
+            </section>
           </StudioCtx.Provider>
         </div>
       </div>
@@ -187,7 +194,7 @@ export function ApprovedLibrary() {
   );
 }
 
-function CompositionDependencies({ page }: { page: "fg-enquiries" | "fg-reminders" | "fg-todo" }) {
+function CompositionDependencies({ page }: { page: "fg-enquiries" | "fg-reminders" | "fg-todo" | "fg-updates" }) {
   const seen = new Set<string>();
   function visit(id: string) {
     if (seen.has(id)) return;

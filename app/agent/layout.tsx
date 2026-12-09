@@ -32,6 +32,7 @@ import { PageFadeIn } from "@/components/loading/PageFadeIn";
 import { appColourCss } from "@/lib/agent/brand-theme";
 import "./styles/themes.css";
 import "./styles/agent-system.css";
+import "./styles/agent-hover-link.css";
 // Elevra-backgrounds pass, 2026-08-08. Page-level backgrounds keyed on
 // [data-theme="light|dark"] on <html>. Coexists with the shell's
 // data-theme={"sunset"|...} on .agent-shell-root (different selector,

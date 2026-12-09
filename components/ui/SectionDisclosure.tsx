@@ -39,6 +39,8 @@ export function SectionDisclosure({
   glassId,
   glassLabel,
   glassBaseline,
+  contained = false,
+  reducedMotion = false,
   children,
 }: {
   label: ReactNode;
@@ -62,6 +64,9 @@ export function SectionDisclosure({
   glassLabel?: string;
   /** Baked default look for the bar (per consumer), applied until a pick exists. */
   glassBaseline?: GlassPick;
+  /** Keep the accordion within its workspace column. */
+  contained?: boolean;
+  reducedMotion?: boolean;
   children: ReactNode;
 }) {
   const onKeyDown = (e: KeyboardEvent) => {
@@ -73,13 +78,13 @@ export function SectionDisclosure({
 
   // On expand (not first mount), the cards/rows bloom in one at a time —
   // the page load-in, fired on reveal. See useRevealStagger.
-  const revealRef = useRevealStagger<HTMLDivElement>(open);
+  const revealRef = useRevealStagger<HTMLDivElement>(open, { reducedMotion });
   const tag = useGlassTag(glassId ?? "", glassLabel ?? "Section bar", glassBaseline);
 
   return (
     <div className="space-y-2" id={id} style={id ? { scrollMarginTop: 80 } : undefined}>
       <div
-        className={`agent-wq-secbar flex items-center justify-between px-3 py-2 rounded-xl${glassId ? ` ${tag.className}` : ""}`}
+        className={`agent-wq-secbar agent-section-disclosure flex items-center justify-between px-3 py-2 rounded-xl${glassId ? ` ${tag.className}` : ""}`}
         role="button"
         tabIndex={0}
         aria-expanded={open}
@@ -95,7 +100,7 @@ export function SectionDisclosure({
               fontSize: 12.5,
               fontWeight: 600,
               letterSpacing: "-0.01em",
-              ...(labelClassName ? {} : { color: "var(--agent-text-secondary)" }),
+              ...(labelClassName ? {} : { color: "var(--fg-disclosure-ink, var(--agent-text-secondary))" }),
             }}
           >
             {label}
@@ -104,7 +109,7 @@ export function SectionDisclosure({
             <span className={`agent-wq-count agent-wq-count--${countTone}`}>{count}</span>
           )}
           {sub && (
-            <span className="hidden sm:inline" style={{ fontSize: 11, color: "var(--agent-text-muted)" }}>
+            <span className="hidden sm:inline" style={{ fontSize: 11, color: "var(--fg-disclosure-supporting-ink, var(--agent-text-muted))" }}>
               {sub}
             </span>
           )}
@@ -117,15 +122,15 @@ export function SectionDisclosure({
             aria-hidden
             style={{
               flexShrink: 0,
-              color: "var(--agent-text-muted)",
-              transition: "transform 200ms cubic-bezier(0.4, 0, 0.2, 1)",
+              color: "var(--fg-disclosure-supporting-ink, var(--agent-text-muted))",
+              transition: "var(--fg-disclosure-caret-transition, transform 200ms cubic-bezier(0.4, 0, 0.2, 1))",
               transform: open ? "rotate(180deg)" : "rotate(0deg)",
             }}
           />
         </div>
       </div>
 
-      <div className={`agent-acc wq-acc${open ? " open" : ""}`}>
+      <div className={`agent-acc${contained ? "" : " wq-acc"}${open ? " open" : ""}`}>
         <div className="agent-acc-in">
           {/* Free cards: full width, 12px apart, 40px bottom so the last card's
               soft shadow isn't clipped by the accordion's overflow. On expand,

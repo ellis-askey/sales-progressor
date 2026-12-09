@@ -196,3 +196,12 @@
 @media (prefers-reduced-motion: reduce) {
   :root :is(.gdw-root[data-gd-form], [data-fg-form]) :is(input, textarea).agent-input { transition: none; }
 }
+
+.gdw-ctrls[data-gd-controls-inline] {
+  position: static;
+  flex-shrink: 0;
+  --gd-text2: var(--agent-text-primary);
+  --gd-text3: var(--agent-text-secondary);
+  --gd-hover: var(--agent-hover-shade);
+  --gd-coral: var(--agent-coral-ink, var(--agent-coral));
+}

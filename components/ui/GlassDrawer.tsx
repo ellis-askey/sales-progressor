@@ -45,16 +45,16 @@ const Z: Record<GlassDrawerZLayer, number> = { default: 210, escalated: 1500, de
 
 /** Canonical window controls: the canonical close, plus a matching minimise when
  *  `onMinimise` is provided (omit it for drawers that cannot be minimised). */
-export function WindowControls({ onMinimise, onClose, showClose = true }: { onMinimise?: () => void; onClose: () => void; showClose?: boolean }) {
+export function WindowControls({ onMinimise, onClose, showClose = true, inline = false, closeLabel = "Close" }: { onMinimise?: () => void; onClose: () => void; showClose?: boolean; inline?: boolean; closeLabel?: string }) {
   return (
-    <div className="gdw-ctrls">
+    <div className="gdw-ctrls" data-gd-controls-inline={inline || undefined}>
       {onMinimise && (
         <button type="button" className="gdw-ic" aria-label="Minimise" onClick={onMinimise}>
           <Minus size={16} weight="bold" />
         </button>
       )}
       {showClose && (
-        <button type="button" className="gdw-ic" aria-label="Close" onClick={onClose}>
+        <button type="button" className="gdw-ic" aria-label={closeLabel} onClick={onClose}>
           <X size={16} weight="bold" />
         </button>
       )}

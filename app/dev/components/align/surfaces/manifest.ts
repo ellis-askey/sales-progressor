@@ -64,6 +64,7 @@ export const BORDER_OPTIONS: BorderOption[] = [
 ];
 export const BORDER_RULES: [string, string][] = [
   ["Ordinary surface", "Subtle neutral hairline (--agent-border-subtle). Glass adds a bright top edge (--agent-glass-border-bright)."],
+  ["Future Glass dark disclosure", "Use the graphite control ramp and a subtle neutral hairline. The open state strengthens the hairline and rotates the caret."],
   ["Divider", "The same subtle hairline, used as a single line between groups — prefer a divider or spacing over a new surface."],
   ["Hover", "No border change; a tonal hover wash + the hover-lift shadow (rows), or a tonal fill (controls)."],
   ["Focus", "The crisp coral focus — a single border-colour change to --agent-border-focus, no diffuse glow. Keyboard focus stays clearly visible."],

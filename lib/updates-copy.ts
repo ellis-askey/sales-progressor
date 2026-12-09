@@ -204,6 +204,10 @@ const SOLICITOR_CONFIRM_CLAUSES: Record<string, string> = {
 // True for the steps a solicitor actually confirms (they have written clauses).
 // Used to keep demo/seed data from attributing a solicitor confirm to a step a
 // solicitor would never confirm (which would fall back to the neutral label).
+export function getSolicitorUpdateClause(code: string): string | undefined {
+  return SOLICITOR_CONFIRM_CLAUSES[code];
+}
+
 export function hasSolicitorClause(code: string): boolean {
   return code in SOLICITOR_CONFIRM_CLAUSES;
 }

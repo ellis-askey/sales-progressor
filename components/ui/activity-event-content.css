@@ -1,0 +1,52 @@
+/* Measure available row content, including when a workspace opens a side panel. */
+.activity-event-body {
+  container: activity-event / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 12px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.activity-event-heading { grid-area: 1 / 1; }
+.activity-event-actor { color: var(--agent-text-primary); font-size: var(--agent-text-body-sm, 14px); font-weight: 500; line-height: 1.4; }
+.activity-event-meta { color: var(--agent-text-secondary); font-size: var(--agent-text-caption, 12px); }
+.activity-event-time {
+  grid-area: 1 / 2;
+  justify-self: end;
+  color: var(--agent-text-secondary);
+  font-size: var(--agent-text-caption, 12px);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.activity-event-description {
+  grid-area: 1 / 1;
+  min-inline-size: 0;
+  color: var(--agent-text-secondary);
+  font-size: var(--agent-text-body-sm, 14px);
+  font-weight: 400;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+.activity-event-body[data-heading] > .activity-event-description {
+  grid-area: 2 / 1 / auto / -1;
+  margin-block-start: 2px;
+}
+.activity-event-body[data-heading][data-actions] > .activity-event-description { grid-column-end: 2; }
+.activity-event-actions {
+  grid-area: 2 / 2;
+  justify-self: end;
+  align-self: first baseline;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  white-space: nowrap;
+}
+.activity-event-actions .hw-more { margin: 0; padding-block: 0; }
+
+@container activity-event (max-width: 460px) {
+  .activity-event-body[data-heading][data-actions] > .activity-event-description { grid-column-end: -1; }
+  .activity-event-actions { grid-area: 3 / 1 / auto / -1; margin-block-start: 2px; }
+}

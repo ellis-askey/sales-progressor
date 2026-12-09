@@ -27,6 +27,7 @@ import "@/app/agent/styles/shell-futureglass.css";
 import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
 import type { SaleIdentityRole } from "@/components/ui/Avatar";
 import { Checkbox } from "@/components/ui/Checkbox";
+import { SectionDisclosure } from "@/components/ui/SectionDisclosure";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { FilterRail, type FilterRailGroup } from "@/components/ui/FilterRail";
 import { GlassTabs } from "../../../futureglass/liquid-glass";
@@ -92,7 +93,14 @@ export const ACTIONED: Record<string, FC> = {
     <ContactAvatar contact={{ name: "Morgan Avery", roleType: "solicitor" }} art={false} />
     <AvatarStack people={[{ name: "Margaret Hill", roleType: "vendor" }, { name: "Tom Reilly", roleType: "purchaser" }]} />
   </div>,
-  "property-thumb": () => <PropertyThumb photoUrl={null} size={40} />,
+  "property-thumb": () => (
+    <div data-appearance="futureglass" style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
+      <div><PropertyThumb size={28} /><div className="sx-meta">Compact</div></div>
+      <div><PropertyThumb size={48} /><div className="sx-meta">Property summary</div></div>
+      <div><PropertyThumb size={62} /><div className="sx-meta">Drawer header</div></div>
+      <div><PropertyThumb photoUrl="/dev/workspace-lab/house-a.jpg" size={48} /><div className="sx-meta">Property photo</div></div>
+    </div>
+  ),
   "timeline-icon": () => <div style={{ display: "flex", gap: 8 }}>
     <TimelineIcon type="outbound_email" size={24} /><TimelineIcon type="outbound_phone" size={24} /><TimelineIcon type="internal_note" size={24} />
   </div>,
@@ -141,6 +149,8 @@ export const ACTIONED: Record<string, FC> = {
   // selection — your note: keep THIS glass checkbox AND the one from /components.
   selection: () => {
     const [seg, setSeg] = useState("list"); const [on, setOn] = useState(true); const [ck, setCk] = useState(true); const [ck2, setCk2] = useState(true);
+    const [mixed, setMixed] = useState(true);
+    const [sectionOpen, setSectionOpen] = useState(true);
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "center" }}>
@@ -150,9 +160,14 @@ export const ACTIONED: Record<string, FC> = {
           <SxRadio selected={true} onSelect={() => {}} label="Option" />
           <SxChip active onClick={() => {}}>At risk</SxChip>
         </div>
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <span className="sx-meta" style={{ minWidth: 150 }}>Plus the /components checkbox</span>
-          <Checkbox checked={ck2} onChange={setCk2} label="At risk" />
+        <div className="fgsh-root" data-appearance="futureglass">
+          <SectionDisclosure contained label="Operational section" open={sectionOpen} onToggle={() => setSectionOpen(open => !open)}>
+            <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+              <Checkbox checked={ck2} onChange={setCk2} label="At risk" />
+              <Checkbox checked={false} disabled onChange={() => {}} label="Unavailable" />
+              <Checkbox checked={!mixed} indeterminate={mixed} onChange={() => setMixed(value => !value)} label="Select all" />
+            </div>
+          </SectionDisclosure>
         </div>
       </div>
     );

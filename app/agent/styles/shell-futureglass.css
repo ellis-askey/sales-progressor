@@ -391,11 +391,59 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
 :root[data-theme="dark"] [data-appearance="futureglass"] {
   --fg-button-ink: #ededee;
   --fg-button-surface: #2c2c2e;
+  --fg-neutral-pill-fill: var(--fg-button-surface);
+  --fg-neutral-pill-border: var(--fg-button-border);
   --fg-button-hover: #38383a;
   --fg-button-pressed: #424244;
   --fg-button-disabled: #252527;
   --fg-button-muted-ink: #a6a6a9;
   --fg-button-border: rgb(255 255 255 / 16%);
+}
+
+/* Canonical disclosure and selection controls share the graphite ramp. */
+:root[data-theme="dark"] [data-appearance="futureglass"] .agent-section-disclosure {
+  --fg-disclosure-ink: var(--fg-button-ink);
+  --fg-disclosure-supporting-ink: var(--fg-button-muted-ink);
+  background: var(--fg-button-surface);
+  border: 1px solid var(--fgsh-border, var(--fg-button-border));
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: var(--fg-disclosure-surface-transition, background-color 160ms ease, border-color 160ms ease);
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] .agent-section-disclosure[aria-expanded="true"] {
+  border-color: var(--fg-button-border);
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] .agent-section-disclosure:hover {
+  background-color: var(--fg-button-hover);
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] .agent-section-disclosure:active {
+  background-color: var(--fg-button-pressed);
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] .agent-checkbox[aria-checked="false"] {
+  --fg-checkbox-fill: var(--fg-button-surface);
+  --fg-checkbox-border: var(--fg-button-muted-ink);
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] .agent-checkbox[aria-checked="false"]:hover:not(:disabled) {
+  --fg-checkbox-fill: var(--fg-button-hover);
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] .agent-checkbox[aria-checked="false"]:disabled {
+  --fg-checkbox-fill: var(--fg-button-disabled);
+}
+[data-appearance="futureglass"] .agent-checkbox[aria-checked="false"]:hover:not(:disabled) {
+  --fg-checkbox-hover-border: var(--agent-coral-ink, var(--agent-coral-deep));
+}
+[data-appearance="futureglass"] :is(.agent-section-disclosure, .agent-checkbox):focus-visible {
+  outline: 2px solid var(--agent-coral-ink, var(--agent-coral-deep));
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-appearance="futureglass"] .agent-section-disclosure {
+    --fg-disclosure-caret-transition: none;
+    --fg-disclosure-surface-transition: none;
+    transition: none;
+  }
+  [data-appearance="futureglass"] .agent-checkbox { --fg-checkbox-transition: none; }
 }
 
 /* Shell owns outer gutters. Override legacy inline and mobile padding only horizontally. */

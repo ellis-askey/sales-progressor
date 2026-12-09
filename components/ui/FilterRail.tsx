@@ -23,6 +23,7 @@ export type FilterRailGroup = {
   heading: string;
   options: { key: string; label: string }[];
   selected: Set<string>;
+  renderCount?: (count: number) => ReactNode;
   onToggle: (k: string) => void;
   /** Opt-in: render each option with a custom control instead of the default
    *  FilterCheckbox (e.g. an experimental appearance's glass checkbox). When
@@ -61,14 +62,14 @@ function CheckRows({ group }: { group: FilterRailGroup }) {
   );
 }
 
-function RailSection({ group, open, onToggleOpen }: { group: FilterRailGroup; open: boolean; onToggleOpen: () => void }) {
+function RailSection({ group, open, onToggleOpen, inertWhenCollapsed }: { group: FilterRailGroup; open: boolean; onToggleOpen: () => void; inertWhenCollapsed?: boolean }) {
   return (
     <div className={`filter-rail-sec${open ? " open" : ""}`}>
       <div className="filter-rail-hdr" role="button" tabIndex={0} aria-expanded={open} onClick={onToggleOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggleOpen(); } }}>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>{group.heading}{group.selected.size > 0 && <CountBadge count={group.selected.size} solid />}</span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>{group.heading}{group.renderCount ? group.renderCount(group.selected.size) : group.selected.size > 0 && <CountBadge count={group.selected.size} solid />}</span>
         <CaretDown className="filter-rail-caret" weight="bold" style={{ width: 13, height: 13 }} />
       </div>
-      <div className={`agent-acc${open ? " open" : ""}`}>
+      <div className={`agent-acc${open ? " open" : ""}`} inert={inertWhenCollapsed && !open ? true : undefined}>
         <div className="agent-acc-in">
           <div style={{ padding: "2px 4px 8px", display: "flex", flexDirection: "column", gap: 2 }}>
             <CheckRows group={group} />
@@ -96,14 +97,14 @@ function FilterDropdown({ group, open, onOpenChange }: { group: FilterRailGroup;
 }
 
 // Desktop sidebar rail (sticky column). Wrap/visibility is the page's layout job.
-export function FilterRail({ groups, railClassName = "", railProps }: { groups: FilterRailGroup[]; railClassName?: string; railProps?: Record<string, unknown> }) {
+export function FilterRail({ groups, railClassName = "", railProps, inertWhenCollapsed }: { groups: FilterRailGroup[]; railClassName?: string; railProps?: Record<string, unknown>; inertWhenCollapsed?: boolean }) {
   const [openSec, setOpenSec] = useState<Record<string, boolean>>(() => (groups[0] ? { [groups[0].key]: true } : {}));
   return (
     <>
       <style>{CSS}</style>
       <div className={`filter-rail ${railClassName}`.trim()} {...railProps}>
         {groups.map((g) => (
-          <RailSection key={g.key} group={g} open={!!openSec[g.key]} onToggleOpen={() => setOpenSec((p) => ({ ...p, [g.key]: !p[g.key] }))} />
+          <RailSection key={g.key} group={g} inertWhenCollapsed={inertWhenCollapsed} open={!!openSec[g.key]} onToggleOpen={() => setOpenSec((p) => ({ ...p, [g.key]: !p[g.key] }))} />
         ))}
       </div>
     </>

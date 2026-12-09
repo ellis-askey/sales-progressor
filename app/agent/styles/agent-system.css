@@ -3570,10 +3570,6 @@
     .agent-press-cell:active { transform: none; transition: none; }
   }
 
-  /* Link-style text hover — replaces hover:text-blue-600 on inline action links */
-  .agent-hover-link { transition: color 150ms ease; }
-  .agent-hover-link:hover { color: var(--agent-coral-deep); }
-
   /* Brand text link — replaces text-blue-500 hover:text-blue-600 (both states) */
   .agent-link-primary { color: var(--agent-coral-deep); transition: color 150ms ease; text-decoration: none; }
   .agent-link-primary:hover { color: var(--agent-coral-darker); }
