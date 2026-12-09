@@ -87,6 +87,8 @@ export default function FgShellSpecimen() {
       <div style={{ padding: 20 }}>
         <header style={{ marginBottom: 14 }}>
           <h1 style={{ fontSize: 18, fontWeight: 650, margin: 0, color: "var(--agent-text-primary, #111)" }}>Future Glass — application shell</h1>
+          <a className="hw-quiet" href="/dev/reminders-fg">Review Reminders feedback states</a>
+          <a className="hw-quiet" href="/dev/enquiries-fg">Review Enquiries workspace</a>
           <p style={{ fontSize: 13, color: "var(--agent-text-secondary, #666)", margin: "4px 0 0", maxWidth: 700 }}>
             Logo + clickable breadcrumb + canonical circular controls in the compact bar. Rail: collapse control (always visible), inline contextual disclosure under <b>Files</b>/<b>Settings</b> when expanded (compact flyout when collapsed), bespoke account card + theme at the foot.
           </p>

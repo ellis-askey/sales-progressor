@@ -21,6 +21,9 @@ export function AddSolicitorModal({
   onAdded,
   onClose,
   glass = false,
+  initialSelection,
+  editorLabel,
+  onDetailsSaved,
 }: {
   transactionId: string;
   side: "vendor" | "purchaser";
@@ -29,8 +32,11 @@ export function AddSolicitorModal({
   // Forward GlassDrawer surface (critique #271). Defaults off so production is
   // byte-for-byte unchanged; the drawers-compare workspace passes it true.
   glass?: boolean;
+  initialSelection?: SolicitorSelection;
+  editorLabel?: string;
+  onDetailsSaved?: () => void;
 }) {
-  const [draft, setDraft] = useState<SolicitorSelection | null>(null);
+  const [draft, setDraft] = useState<SolicitorSelection | null>(initialSelection ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
@@ -73,6 +79,7 @@ export function AddSolicitorModal({
         label=""
         value={draft}
         onChange={setDraft}
+        {...(editorLabel ? { transactionId, onDetailsSaved, hideAssistant: true } : {})}
         // A brand-new firm+handler created via the picker's own modal → commit
         // straight away once it carries a handler; otherwise let them finish here.
         onFirmCreated={(sel) => { if (sel.contactId) commit(sel); }}
@@ -88,10 +95,10 @@ export function AddSolicitorModal({
       <button
         type="button"
         className="enq-btn enq-btn-primary2"
-        disabled={saving || !draft?.firmId || !draft?.contactId}
+        disabled={saving || !draft?.firmId || !draft?.contactId || (editorLabel && draft.firmId === initialSelection?.firmId && draft.contactId === initialSelection?.contactId ? true : false)}
         onClick={() => draft && commit(draft)}
       >
-        {saving ? "Saving…" : "Add solicitor"}
+        {saving ? "Saving…" : editorLabel && initialSelection ? "Save assignment" : "Add solicitor"}
       </button>
     </>
   );
@@ -101,8 +108,8 @@ export function AddSolicitorModal({
       <GlassDrawer
         open={!closing}
         mode="modal"
-        title={`Add the ${sideLabel} solicitor`}
-        subtitle="Saved to the file too"
+        title={editorLabel ?? `Add the ${sideLabel} solicitor`}
+        subtitle={editorLabel ? "Saved to the property file" : "Saved to the file too"}
         onClose={requestClose}
         dismissOnBackdrop={!saving}
         footer={<div className="enq-calllog-actions" style={{ width: "100%" }}>{addFooter}</div>}

@@ -80,3 +80,8 @@
 .lib-coral-link:hover { text-decoration: underline; text-underline-offset: 2px; color: var(--coral); }
 
 @media (max-width: 720px) { .lib { padding-left: 14px; padding-right: 14px; } .lib-stage { padding: 14px; } .lib-card { padding-left: 14px; padding-right: 14px; } .lib-row { gap: 22px; } }
+
+.lib-composition-deps { margin-block: 0 12px; color: var(--agent-text-secondary); font-size: 13px; }
+.lib-composition-deps summary { width: fit-content; cursor: pointer; }
+.lib-composition-deps ul { columns: 2 220px; padding-inline-start: 18px; }
+.lib-composition-deps a { color: inherit; text-decoration: underline; }

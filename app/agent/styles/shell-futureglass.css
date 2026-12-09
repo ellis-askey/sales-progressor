@@ -12,7 +12,7 @@
   --fgsh-rail-collapsed: 78px;               /* room for 44px icon buttons + their focus ring + the reserved scrollbar */
   --fgsh-topbar-depth: 48px;                 /* curved bar flat-centre height */
   --fgsh-content-top: calc(var(--fgsh-topbar-depth) + 14px); /* where page content begins */
-  --fgsh-content-gutter: 16px;               /* right gutter — room for card shadows, matches the rail-side breathing space (left = rail margin) */
+  --fgsh-content-gutter: 32px; /* Measured from the viewport or visible rail edge. */
   --fgsh-ctx-w: 230px;
   --fgsh-item-radius: 10px;
   --fgsh-item-h: 36px;
@@ -89,6 +89,8 @@
 .fgsh-root .agent-main-content.fgsh-main {
   margin-left: var(--fgsh-offset);
   padding-top: var(--fgsh-content-top);
+  /* The rail offset already includes one gap beyond its outer edge. */
+  padding-left: calc(var(--fgsh-content-gutter) - var(--fgsh-gutter));
   padding-right: var(--fgsh-content-gutter);
   min-width: 0;
   transition: margin-left 0.34s cubic-bezier(0.2, 0.86, 0.26, 1);
@@ -135,7 +137,8 @@
 .fgsh-tbx-action { margin-left: 10px; }
 .fgsh-tbx-action .fgsh-tbx-action-label { display: inline; }
 
-.fgsh-tbx-nav-trigger { display: none; }
+/* Override shared icon button display whenever the persistent rail is visible. */
+@media (min-width: 1023px) { .fgsh-root .fgsh-tbx-nav-trigger.agent-icon-btn { display: none !important; } }
 .fgsh-trigger-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 999px; background: var(--fgsh-accent); border: 1.5px solid var(--fgsh-solid); }
 
 /* ── rail (floating glass panel) ────────────────────────────────────────────── */
@@ -175,12 +178,12 @@
 .fgsh-rail-search-icon { background: transparent; }
 /* canonical refined-shadow treatment on the real search trigger (library values:
    resting subtle, hover lift, clear focus) — keeps AgentGlobalSearch + ⌘K intact */
-.fgsh-rail-search .agent-search-trigger { box-shadow: 0 1px 2px rgba(17, 20, 24, 0.04); transition: box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 150ms ease; }
-.fgsh-rail-search .agent-search-trigger:hover { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 3px 8px rgba(0, 0, 0, 0.05); }
-.fgsh-rail-search .agent-search-trigger:focus-within { box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04), 0 5px 12px rgba(0, 0, 0, 0.07); }
-:root[data-theme="dark"] .fgsh-rail-search .agent-search-trigger { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
-:root[data-theme="dark"] .fgsh-rail-search .agent-search-trigger:hover { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
-:root[data-theme="dark"] .fgsh-rail-search .agent-search-trigger:focus-within { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); }
+:is(.fgsh-rail-search .agent-search-trigger, :is(.rem-search, .fg-search-field) .agent-input) { box-shadow: 0 1px 2px rgba(17, 20, 24, 0.04); transition: box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 150ms ease; }
+:is(.fgsh-rail-search .agent-search-trigger, :is(.rem-search, .fg-search-field) .agent-input):hover { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 3px 8px rgba(0, 0, 0, 0.05); }
+:is(.fgsh-rail-search .agent-search-trigger, :is(.rem-search, .fg-search-field) .agent-input):focus-within { box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04), 0 5px 12px rgba(0, 0, 0, 0.07); }
+:root[data-theme="dark"] :is(.fgsh-rail-search .agent-search-trigger, :is(.rem-search, .fg-search-field) .agent-input) { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+:root[data-theme="dark"] :is(.fgsh-rail-search .agent-search-trigger, :is(.rem-search, .fg-search-field) .agent-input):hover { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
+:root[data-theme="dark"] :is(.fgsh-rail-search .agent-search-trigger, :is(.rem-search, .fg-search-field) .agent-input):focus-within { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); }
 
 /* the ONE vertical scroll region. scrollbar-gutter reserves the scrollbar so it
    never sits over (clips) the nav items / their focus ring on the right. */
@@ -292,15 +295,17 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
 .fgsh-scrim { position: fixed; inset: 0; z-index: 2000; background: rgba(10, 14, 24, 0.3); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); animation: fgshFade 0.2s ease; }
 @keyframes fgshFade { from { opacity: 0; } to { opacity: 1; } }
 
-/* ── responsive: <1024 → off-canvas drawer + a persistent hamburger ──────────── */
-@media (max-width: 1023px) {
+@media (width < 768px) { .fgsh-root { --fgsh-content-gutter: 24px; } }
+
+/* ── responsive: <1023 → off-canvas drawer + a persistent hamburger ──────────── */
+@media (width < 1023px) {
   .fgsh-tbx-nav-trigger { display: inline-flex; color: var(--fgsh-text-2); position: relative; }
   .fgsh-tbx-row { gap: 10px; }
   .fgsh-crumb-link { max-width: 90px; }
   .fgsh-crumb-cur { max-width: 150px; }
 
   .fgsh-topbar-wrap { left: var(--fgsh-gutter); }
-  .fgsh-root .agent-main-content.fgsh-main { margin-left: 0; }
+  .fgsh-root .agent-main-content.fgsh-main { margin-left: 0; padding-left: var(--fgsh-content-gutter); }
 
   .fgsh-rail { width: var(--fgsh-rail-expanded); z-index: 2010; transform: translateX(calc(-100% - 24px)); pointer-events: none; }
   .fgsh-rail[data-open="true"] { transform: translateX(0); pointer-events: auto; }
@@ -323,11 +328,79 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
 }
 
 /* ── file tab bar: the contextual nav replaces it on desktop in FG mode ──────── */
-@media (min-width: 1024px) { .fgsh-root [data-fg-hide-tabs="true"] { display: none !important; } }
+@media (min-width: 1023px) { .fgsh-root [data-fg-hide-tabs="true"] { display: none !important; } }
 
 @media (prefers-reduced-motion: reduce) {
   .fgsh-root .agent-main-content.fgsh-main, .fgsh-topbar-wrap, .fgsh-rail { transition: none; }
   .fgsh-rail { transition: transform 0.2s linear; }
   .fgsh-scrim, .fgsh-flyout { animation: none; }
   .fgsh-disclose { transition: none; }
+}
+
+.fgsh-root { --fgsh-control: var(--fgsh-solid); }
+:root[data-theme="dark"] .fgsh-root {
+  --fgsh-control: color-mix(in srgb, var(--fgsh-solid) 94%, var(--fgsh-text));
+}
+.fgsh-root :is(.fgsh-rail-search, .rem-search, .fg-search-field) {
+  --agent-text-muted: var(--fgsh-text-2);
+  --agent-surface-elevated: var(--fgsh-control);
+}
+.fgsh-root :is(.fgsh-rail-search .agent-search-trigger, :is(.rem-search, .fg-search-field) .agent-input) {
+  background: var(--fgsh-control);
+  color: var(--fgsh-text);
+  border: 1px solid var(--fgsh-border);
+  border-radius: 12px;
+  height: 36px;
+  font-size: 13px !important;
+}
+.fgsh-root .fgsh-rail-search .agent-search-trigger:focus-visible {
+  outline: 2px solid var(--fgsh-accent);
+  outline-offset: 2px;
+}
+.fgsh-root :is(.rem-search, .fg-search-field) input::placeholder { color: var(--fgsh-text-2); }
+.fgsh-root .rem-tabs .rem-selection { background: var(--fgsh-control) !important; }
+:root[data-theme="dark"] .fgsh-root .agent-newsale-cta {
+  --agent-surface-elevated: var(--fgsh-control);
+  background: var(--fgsh-control);
+  border-color: var(--fgsh-border);
+  color: var(--fgsh-text);
+}
+:root[data-theme="dark"] .fgsh-root .agent-newsale-cta:is(:hover,.is-active) {
+  background: color-mix(in srgb, var(--fgsh-control) 92%, var(--fgsh-text));
+}
+
+/* Legacy dark input rules use important declarations. Scope precedence to FG search. */
+:root[data-theme] .agent-shell-root.fgsh-root :is(:is(.rem-search, .fg-search-field) input.agent-input, .fgsh-rail-search .agent-search-trigger) {
+  background: var(--fgsh-control) !important;
+  border-color: var(--fgsh-border) !important;
+  color: var(--fgsh-text) !important;
+}
+:root[data-theme="dark"] .agent-shell-root.fgsh-root .agent-newsale-cta:not(:hover):not(.is-active) {
+  background: var(--fgsh-control) !important;
+}
+
+/* A field has one focus contour. Its fill and graduated shadow stay shared
+   with the rail search, but a field uses its border instead of the outer ring. */
+:root[data-theme] :is(.fgsh-root .rem-search, .fg-search-field) input.agent-input:focus {
+  border-color: var(--agent-coral-ink, #C0371B) !important;
+  outline: none;
+}
+:root[data-theme="dark"] :is(.fgsh-root .rem-search, .fg-search-field) input.agent-input:focus {
+  border-color: var(--agent-coral-ink, #FF9276) !important;
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] {
+  --fg-button-ink: #ededee;
+  --fg-button-surface: #2c2c2e;
+  --fg-button-hover: #38383a;
+  --fg-button-pressed: #424244;
+  --fg-button-disabled: #252527;
+  --fg-button-muted-ink: #a6a6a9;
+  --fg-button-border: rgb(255 255 255 / 16%);
+}
+
+/* Shell owns outer gutters. Override legacy inline and mobile padding only horizontally. */
+.fgsh-root .agent-shell-aligned > :is(.agent-page-header, .hub-content-pad) { padding-inline: 0 !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fg-search-field .agent-input { transition: none; }
 }

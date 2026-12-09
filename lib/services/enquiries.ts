@@ -31,6 +31,15 @@ export type EnquiryParty = {
   email?: string | null; // client email, for the send-a-chase drawer's default CC
 };
 
+export type EnquirySolicitorDetails = {
+  firmId?: string | null;
+  handlerId?: string | null;
+  firm: string | null;
+  handler: string | null;
+  phone: string | null;
+  email: string | null;
+};
+
 export type OpenEnquiryRow = {
   transactionId: string;
   address: string;
@@ -74,6 +83,7 @@ export type OpenEnquiryRow = {
   vendorSolicitorEmail: string | null;
   purchaserSolicitorEmail: string | null;
   parties: EnquiryParty[];
+  solicitorDetails?: { seller: EnquirySolicitorDetails; buyer: EnquirySolicitorDetails };
 };
 
 // Timeline entry for the expanded row's chase history.
@@ -126,7 +136,7 @@ export async function countEscalatedEnquiries(scope: AccessScope, ownerUserId?: 
   return rows.filter((t) => enquiryNeedsAttention(t, now)).length;
 }
 
-export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionId?: string; ownerUserId?: string | null }): Promise<OpenEnquiryRow[]> {
+export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionId?: string; ownerUserId?: string | null; includeSolicitorDetails?: boolean }): Promise<OpenEnquiryRow[]> {
   const trackers = await prisma.enquiryTracker.findMany({
     // opts.transactionId narrows to a single file (the always-visible enquiries row
     // embedded on that file's overview) without fetching the whole book — that call
@@ -157,9 +167,9 @@ export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionI
           hasManagementPack: true,
           activeBuyerRoundId: true,
           contacts: { select: { id: true, name: true, roleType: true, email: true, buyerRoundId: true } },
-          vendorSolicitorFirm: { select: { name: true } },
+          vendorSolicitorFirm: { select: { id: true, name: true } },
           vendorSolicitorContact: { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
-          purchaserSolicitorFirm: { select: { name: true } },
+          purchaserSolicitorFirm: { select: { id: true, name: true } },
           purchaserSolicitorContact: { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
         },
       },
@@ -287,6 +297,26 @@ export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionI
       vendorSolicitorEmail: tx.vendorSolicitorContact?.email ?? null,
       purchaserSolicitorEmail: tx.purchaserSolicitorContact?.email ?? null,
       parties,
+      ...(opts?.includeSolicitorDetails ? {
+        solicitorDetails: {
+          seller: {
+            firmId: tx.vendorSolicitorFirm?.id ?? null,
+            handlerId: tx.vendorSolicitorContact?.id ?? null,
+            firm: tx.vendorSolicitorFirm?.name ?? null,
+            handler: tx.vendorSolicitorContact?.name ?? null,
+            phone: tx.vendorSolicitorContact?.phone ?? null,
+            email: tx.vendorSolicitorContact?.email ?? null,
+          },
+          buyer: {
+            firmId: tx.purchaserSolicitorFirm?.id ?? null,
+            handlerId: tx.purchaserSolicitorContact?.id ?? null,
+            firm: tx.purchaserSolicitorFirm?.name ?? null,
+            handler: tx.purchaserSolicitorContact?.name ?? null,
+            phone: tx.purchaserSolicitorContact?.phone ?? null,
+            email: tx.purchaserSolicitorContact?.email ?? null,
+          },
+        },
+      } : {}),
     };
   });
 

@@ -63,35 +63,60 @@ function Breadcrumb({ crumbs }: { crumbs: Crumb[] }) {
 }
 
 export function FutureGlassTopBar({
-  crumbs, logoHref = "/agent/hub", rightControls, onOpenNav, navOpen = false, hasPendingWork = false,
+  crumbs, logoHref = "/agent/hub", rightControls, centerSlot, onOpenNav, navOpen = false, hasPendingWork = false,
 }: {
   crumbs: Crumb[];
   logoHref?: string;
   rightControls?: ReactNode;
+  /** integrated action-feedback surface (ShellFeedbackIsland) — absolutely centred in
+   *  the flat interior so it never shifts the breadcrumb or right controls. */
+  centerSlot?: ReactNode;
   onOpenNav?: () => void;
   navOpen?: boolean;
   hasPendingWork?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const leftContent = useRef<HTMLDivElement>(null);
+  const rightContent = useRef<HTMLDivElement>(null);
+  const [slot, setSlot] = useState({ left: 0, width: 0, compact: false });
   const [w, setW] = useState(1120);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    const measure = () => {
+      const bounds = el.getBoundingClientRect();
+      const centre = bounds.left + bounds.width / 2;
+      const leftEdge = leftContent.current?.lastElementChild?.getBoundingClientRect().right ?? centre;
+      const rightEdge = rightContent.current?.getBoundingClientRect().left ?? centre;
+      setW(el.clientWidth);
+      const compact = rightEdge - leftEdge < 180;
+      const logo = leftContent.current?.querySelector(".fgsh-tbx-logo");
+      const start = (compact ? logo?.getBoundingClientRect().right ?? leftEdge : leftEdge) + 8;
+      const end = rightEdge - 8;
+      const centred = 2 * Math.min(centre - start, end - centre);
+      const width = Math.max(0, Math.min(520, centred >= 200 ? centred : end - start));
+      const left = Math.max(start, Math.min(centre - width / 2, end - width)) - bounds.left;
+      setSlot({ left, width, compact });
+    };
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setW(el.clientWidth);
+    const breadcrumb = leftContent.current?.lastElementChild;
+    if (breadcrumb) ro.observe(breadcrumb);
+    if (rightContent.current) ro.observe(rightContent.current);
+    measure();
     return () => ro.disconnect();
   }, []);
   const clip = barClip(w);
   const edge = barEdge(w);
 
   return (
+    <>
     <div ref={ref} className="fgsh-tbx" style={{ height: BAR_H, clipPath: `path('${clip}')`, WebkitClipPath: `path('${clip}')` }}>
       <svg className="fgsh-tbx-edge" viewBox={`0 0 ${w} ${BAR_H}`} preserveAspectRatio="none" aria-hidden>
         <path d={edge} />
       </svg>
       <div className="fgsh-tbx-row">
-        <div className="fgsh-tbx-left">
+        <div className="fgsh-tbx-left" ref={leftContent}>
           {onOpenNav && (
             <button type="button" className="fgsh-tbx-nav-trigger agent-icon-btn agent-icon-btn-md" aria-label={hasPendingWork ? "Open navigation. Items need your attention" : "Open navigation"} aria-expanded={navOpen} onClick={onOpenNav}>
               <List weight="bold" />
@@ -101,9 +126,15 @@ export function FutureGlassTopBar({
           <Link href={logoHref} className="fgsh-tbx-logo" aria-label="Sales Progressor — home"><BrandMark size={24} /></Link>
           <Breadcrumb crumbs={crumbs} />
         </div>
-        <div className="fgsh-tbx-right">{rightControls}</div>
+        <div className="fgsh-tbx-right" ref={rightContent}>{rightControls}</div>
       </div>
     </div>
+    {centerSlot && (
+      <div className="fgsh-feedback-slot" data-compact={slot.compact} style={{ left: slot.left, width: slot.width, right: "auto" }}>
+        {centerSlot}
+      </div>
+    )}
+    </>
   );
 }
 

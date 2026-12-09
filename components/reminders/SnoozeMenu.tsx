@@ -45,13 +45,16 @@ export function SnoozeMenu({
   variant = "row",
   label = "Snooze all",
   count,
+  groupSize,
   subtextVerb = "Comes back",
 }: {
   onConfirm: (choice: SnoozeChoice) => void;
   disabled?: boolean;
-  variant?: "row" | "all" | "icon";
+  variant?: "row" | "all" | "icon" | "icon-circle";
   label?: string;
   count?: number;
+  /** Future Glass property header already displays the group total. */
+  groupSize?: number;
   // "icon" variant: the verb for the subtext ("Comes back" for a reminder,
   // "Sends" for a chase). Default reads as a reminder resurfacing.
   subtextVerb?: string;
@@ -66,7 +69,20 @@ export function SnoozeMenu({
   // Clear the fields each time the popover opens (fires on the trigger click).
   function reset() { setHours(null); setDateVal(""); setReason(""); }
 
-  const triggerBtn = variant === "icon" ? (
+  const triggerBtn = variant === "icon-circle" ? (
+    // Canonical circular icon control (Future Glass rows): a quiet snooze bell on the
+    // shared .agent-icon-btn primitive (40px hit area, neutral hover, focus ring).
+    <button
+      type="button"
+      onClick={reset}
+      disabled={disabled}
+      title="Snooze"
+      aria-label="Snooze"
+      className="agent-icon-btn agent-icon-btn-md"
+    >
+      <BellSimpleZ size={16} weight="regular" />
+    </button>
+  ) : variant === "icon" ? (
     // Compact icon trigger (the file's Next-action card): a snooze bell.
     <button
       type="button"
@@ -92,8 +108,8 @@ export function SnoozeMenu({
           icon's own shared rule (no rem-clock-btn class needed). */}
       {variant === "all" ? (
         <>
-          <AnimatedClock />
-          {` ${label}${count ? ` (${count})` : ""}`}
+          {groupSize === undefined ? <AnimatedClock /> : <BellSimpleZ size={16} weight="regular" />}
+          {` ${label}${count && count !== groupSize ? ` (${count})` : ""}`}
         </>
       ) : (
         <>

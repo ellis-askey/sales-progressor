@@ -91,3 +91,25 @@
 .loadingLabel { opacity: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .button { transition: none; } .labelSlot { transition: opacity var(--duration-instant) linear; } .spinner { animation-duration: .01ms; animation-iteration-count: 1; } }
+
+/* Future Glass dark controls use the shell's neutral graphite material. The
+   inverted primary keeps its light slab, and danger/outline keep semantic ink. */
+:global(:root[data-theme="dark"] [data-appearance="futureglass"]) .button {
+  --foreground: var(--fg-button-ink);
+  --background: var(--fg-button-surface);
+  --surface: var(--fg-button-surface);
+  --surface-muted: var(--fg-button-hover);
+  --border: var(--fg-button-border);
+  --text-secondary: var(--fg-button-ink);
+  --text-muted: var(--fg-button-muted-ink);
+}
+:global(:root[data-theme="dark"] [data-appearance="futureglass"]) .button:focus-visible {
+  outline: 2px solid var(--agent-coral-ink, #FF9276);
+  outline-offset: 2px;
+}
+:global(:root[data-theme="dark"] [data-appearance="futureglass"]) :is(.secondary, .ghost, .danger):active:not(:disabled) {
+  background: var(--fg-button-pressed);
+}
+:global(:root[data-theme="dark"] [data-appearance="futureglass"]) :is(.secondary, .danger):disabled {
+  background: var(--fg-button-disabled);
+}

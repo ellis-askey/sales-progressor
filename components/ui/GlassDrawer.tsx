@@ -188,6 +188,7 @@ export function GlassDrawer({
       // Stamp the agent theme so the migrated body keeps its --agent-* tokens
       // (the portal is a <body> sibling, not a shell descendant). Skipped inline.
       data-theme={inline ? undefined : portal.theme}
+      data-appearance={inline ? undefined : portal.appearance}
       data-night={!inline && portal.isNight ? "" : undefined}
       style={inline ? undefined : { zIndex: Z[zLayer] }}
     >

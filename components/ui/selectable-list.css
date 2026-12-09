@@ -1,0 +1,27 @@
+.selectable-list {
+  position: relative;
+  isolation: isolate;
+  --selection-material: var(--fgsh-control, #fff);
+  --selection-border: var(--fgsh-border, #dedede);
+}
+:root[data-theme="dark"] .selectable-list {
+  --selection-material: var(--fgsh-control, #2d2d2e);
+  --selection-border: var(--fgsh-border, #474747);
+}
+.selectable-list-surface {
+  position: absolute;
+  inset: 0 0 auto;
+  opacity: 0;
+  border-radius: 10px;
+  background: var(--selection-material);
+  border: 1px solid var(--selection-border);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+  pointer-events: none;
+}
+.selectable-list > [data-selectable-row] { position: relative; }
+.selectable-list:not([data-ready]) > [aria-pressed="true"] {
+  background: var(--selection-material);
+  box-shadow: inset 0 0 0 1px var(--selection-border), 0 1px 3px rgb(0 0 0 / 10%);
+}
+
+.selectable-list > [data-selectable-row]:focus-visible { outline: 2px solid var(--fgsh-accent, #C0371B); --focus-outline-offset: -2px; }

@@ -305,7 +305,7 @@ export default async function Hub() {
   const noteTeamLabel = noteCopy.count >= 2 ? "your progressors" : (noteCopy.name ?? "our team");
 
   return (
-    <div data-testid="hub-full-state" style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
+    <div className="agent-shell-aligned" data-testid="hub-full-state" style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
 
       {/* Typed in on mount: the header only renders once the greeting + subtitle
           are known (the loader stays blank), so there's no name-pops-in-late or

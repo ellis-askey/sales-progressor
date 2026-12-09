@@ -341,7 +341,21 @@ verifications — never a silent local exception. Enforce via shared code, token
 the `<Compliant>` checker + lint wherever reliable; everything else is manual and
 must be recorded as such. Applies to all subsequent UI work, not just Future Glass.
 
+Before final acceptance of every redesigned Future Glass page, walk its reusable
+UI dependency tree, verify each canonical implementation and variant, and link
+existing registrations before adding any missing entries. Reconcile the rules
+and acceptance checklist. Add a dedicated section at the bottom of Align with
+all complete page compositions, built from the application renderers with safe
+fixtures or data adapters. Compare rendered application and specimen states at
+matching widths and themes. Track the dependencies, evidence and any open
+verification, including live mutations and assistive technology. A visual
+approval does not close a functional or accessibility check.
+
 ---
+
+## Future Glass presentation coexistence
+
+While Future Glass is under account-gated review, keep the Current presentation as the legacy implementation. Future Glass may use separate strings, components and feedback. Both modes use the same operational services and security rules. Record the corresponding presentations in the acceptance registry. After the founder approves the wider release, make Future Glass the default in a controlled migration with rollback and retire the superseded presentation and gate as a separate step.
 
 ## Connected services
 

@@ -303,16 +303,18 @@
 .hw-cal[data-size="sm"] { width: 48px; --cal-fold: 13px; --cal-day: 22px; }
 .hw-cal[data-size="md"] { width: 60px; --cal-fold: 15px; --cal-day: 26px; }
 .hw-cal[data-size="lg"] { width: 76px; --cal-fold: 18px; --cal-day: 32px; }
+/* Cast from the assembled tile so the folded face cannot clip its own shadow. */
+.hw-cal { filter: drop-shadow(0 1px 1px rgba(60,38,20,0.10)) drop-shadow(0 6px 12px rgba(60,38,20,0.14)); }
+[data-theme="dark"] .hw-cal { filter: drop-shadow(0 1px 1px rgba(0,0,0,0.4)) drop-shadow(0 7px 14px rgba(0,0,0,0.5)); }
 .hw-cal-face {
   position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding: 8px 8px 10px; border-radius: 13px;
   background: linear-gradient(158deg, var(--cal-face-hi) 0%, var(--cal-face-lo) 100%);
   border: 1px solid var(--cal-line);
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.85), inset 0 -1px 0 rgba(60,38,20,0.04);
-  filter: drop-shadow(0 1px 1px rgba(60,38,20,0.10)) drop-shadow(0 6px 12px rgba(60,38,20,0.14));
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cal-fold)), calc(100% - var(--cal-fold)) 100%, 0 100%);
 }
-[data-theme="dark"] .hw-cal-face { box-shadow: inset 0 1px 0 rgba(255,255,255,0.08); filter: drop-shadow(0 1px 1px rgba(0,0,0,0.4)) drop-shadow(0 7px 14px rgba(0,0,0,0.5)); }
+[data-theme="dark"] .hw-cal-face { box-shadow: inset 0 1px 0 rgba(255,255,255,0.08); }
 /* the cast shadow the lifted corner throws onto the leaf (under the flap) */
 .hw-cal::before { content: ""; position: absolute; right: 3px; bottom: 5px; width: var(--cal-fold); height: var(--cal-fold); border-radius: 0 0 11px 0; background: radial-gradient(120% 120% at 100% 100%, var(--cal-under), transparent 72%); }
 /* the turned-up flap itself — lighter top edge catching light, darker toward the tip */

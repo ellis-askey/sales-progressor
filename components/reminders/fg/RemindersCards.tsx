@@ -1,10 +1,7 @@
 "use client";
 
 // Section cards + property groups for the Future Glass Reminders workspace. Each file is
-// grouped address-first; a one-reminder file renders a single property-led ReminderRow,
-// a multi-reminder file renders an address header (with bulk actions kept beside the
-// address) over requirement-led rows. Every row is the ONE canonical ReminderRow anatomy
-// (see ReminderRow.tsx) in its bucket variant.
+// grouped under a disclosure, including files with just one reminder.
 //
 // PRESENTATION ONLY. Every action is the real handler passed down from the workspace
 // (which calls the real server actions); every control is a canonical sub-component
@@ -22,12 +19,15 @@ import { AutoChasePreviewModal } from "@/components/reminders/AutoChasePreviewMo
 import { AddClientEmailModal } from "@/components/reminders/AddClientEmailModal";
 import { AddFirmModal } from "@/components/solicitors/AddFirmModal";
 import { FallbackPill } from "@/components/reminders/status-pills";
+import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
+import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { pickLiveChase } from "@/lib/reminders/pick-live-chase";
 import { classifyReminder } from "@/lib/reminders/classify";
 import { formatDate, toUKDateStr } from "@/lib/utils";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
-import { withSolicitorRecipients, whoToChase, joinNames, type SolicitorRef, type ChaseContact } from "@/lib/services/chase-recipients";
-import { renderChaseCardCopy } from "@/lib/chase/chase-card-copy";
+import { withSolicitorRecipients, whoToChase, type SolicitorRef, type ChaseContact } from "@/lib/services/chase-recipients";
+import { fgReminderPresentation, chaseCountPhrase } from "@/lib/reminders/fg-presentation";
 import { saveSolicitorsAction } from "@/app/actions/transactions";
 import { markEnquiriesRaisedAction, markRaiseChasedAction, snoozeEnquiryRaiseAction } from "@/app/actions/enquiries";
 import type { AutopilotStatus } from "@/lib/services/reminder-autopilot";
@@ -48,9 +48,39 @@ function reminderDisplayName(log: AgentReminderLog, mi?: MilestoneInfo): string 
   return (code ? mi?.[code]?.name : undefined) ?? log.reminderRule.name.replace(/^Chase:\s*/i, "");
 }
 function splitAddress(address: string): { line: string; location: string } {
-  const parts = address.split(",").map((p) => p.trim());
-  if (parts.length <= 1) return { line: address, location: "" };
-  return { line: parts.slice(0, -2).join(", ") || parts[0], location: parts.slice(-2).join(", ") };
+  const parts = address.split(",").map(part => part.trim()).filter(Boolean);
+  if (parts.length < 2) return { line: address, location: "" };
+  const postcodeOnly = /^[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}(?:\s*\(demo\))?$/i;
+  const split = parts.length > 2 && postcodeOnly.test(parts[parts.length - 1]) ? parts.length - 2 : parts.length - 1;
+  return { line: parts.slice(0, split).join(", "), location: parts.slice(split).join(", ") };
+}
+
+function PropertyHeading({ address, txId, count, status, open, toggle }: {
+  address: string; txId: string; count: number; status: string; open: boolean; toggle: () => void;
+}) {
+  const { line, location } = splitAddress(address);
+  return <>
+    <button type="button" className="hw-icbtn rem-property-toggle" aria-expanded={open}
+      aria-label={[address, count + (count === 1 ? " reminder" : " reminders"), status].filter(Boolean).join(", ")} onClick={toggle}>
+      <span className="rem-caret" data-open={open || undefined}><CaretRight size={14} weight="bold" /></span>
+    </button>
+    <div className="rem-group-id">
+      <Link href={"/agent/transactions/" + txId} className="rem-group-addr" title={address}>{line}</Link>
+      {location && <span className="rem-group-loc">{location}</span>}
+    </div>
+    <span className="rem-summary">{count} {count === 1 ? "reminder" : "reminders"}{status && <strong>{status}</strong>}</span>
+  </>;
+}
+
+function groupStatus(logs: AgentReminderLog[], key: GroupKey, now: Date) {
+  if (key === "autopilot") return "";
+  const states = logs.map(log => pickLiveChase(log.chaseTasks)?.priority === "escalated" ? "escalated" : classifyReminder(log, now));
+  for (const state of ["escalated", "overdue", "due_today"] as const) {
+    const count = states.filter(value => value === state).length;
+    if (count) return count + " " + (state === "due_today" ? "due today" : state);
+  }
+  const earliest = Math.min(...logs.map(log => +new Date(log.nextDueDate)));
+  return "Next due " + formatDate(new Date(earliest));
 }
 function relativeDays(when: Date | string): string {
   const d = Math.floor((Date.now() - new Date(when).getTime()) / 86400000);
@@ -60,7 +90,7 @@ function urgencyOf(log: AgentReminderLog, task: ChaseTask | null, gk: GroupKey, 
   if (gk === "autopilot" || gk === "chased") return null; // their specialised blocks carry status
   const b = classifyReminder(log, now);
   if (task?.priority === "escalated" || b === "escalated") return { u: "attention", label: "Escalated" };
-  if (b === "overdue") return { u: "warn", label: `Overdue · was due ${formatDate(log.nextDueDate)}` };
+  if (b === "overdue") return { u: "warn", label: `Overdue since ${formatDate(log.nextDueDate)}` };
   if (b === "due_today") return { u: "info", label: "Due today" };
   if (b === "upcoming" && toUKDateStr(log.nextDueDate) <= cutoff) return { u: "pending", label: `Due ${formatDate(log.nextDueDate)}` };
   return { u: "neutral", label: `Due ${formatDate(log.nextDueDate)}` };
@@ -68,22 +98,23 @@ function urgencyOf(log: AgentReminderLog, task: ChaseTask | null, gk: GroupKey, 
 
 type MenuItem = { key: string; icon?: ReactNode; title: string; sub?: string; danger?: boolean; onClick?: () => void };
 function Overflow({ items, label = "More actions" }: { items: MenuItem[]; label?: string }) {
-  const [open, setOpen] = useState(false);
   if (!items.length) return null;
   return (
-    <div className="hw-of" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false); }}>
-      <button type="button" className="hw-icbtn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}><DotsThree size={18} weight="bold" /></button>
-      {open && (
-        <div className="hw-menu" role="menu">
-          {items.map((it) => (
-            <button key={it.key} type="button" role="menuitem" className="hw-menu-item" data-danger={it.danger || undefined} onClick={() => { setOpen(false); it.onClick?.(); }}>
-              <span className="hw-menu-ic">{it.icon}</span>
-              <span><span className="hw-menu-t">{it.title}</span>{it.sub ? <span className="hw-menu-s">{it.sub}</span> : null}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <Popover placement="bottom-end" width={260} trigger={open => (
+      <button type="button" className="hw-icbtn" aria-label={label} aria-haspopup="menu" aria-expanded={open}>
+        <DotsThree size={18} weight="bold" />
+      </button>
+    )}>
+      {close => items.map(item => (
+        <PopoverMenuItem key={item.key} icon={item.icon} description={item.sub}
+          tone={item.danger ? "danger" : "default"} onClick={() => {
+            close();
+            item.onClick?.();
+          }}>
+          {item.title}
+        </PopoverMenuItem>
+      ))}
+    </Popover>
   );
 }
 
@@ -98,9 +129,11 @@ export function SectionCard({
       <Head type={collapsible ? "button" : undefined} className="rem-sechdr" aria-expanded={collapsible ? open : undefined} onClick={collapsible ? onToggle : undefined}>
         {collapsible && <span className="rem-caret" data-open={open || undefined}><CaretRight size={13} weight="bold" /></span>}
         <span className="rem-sec-ic">{icon}</span>
-        <span className="rem-sec-title">{title}</span>
-        {sub && <span className="rem-sec-sub">{sub}</span>}
-        <span className="rem-count" data-tone={tone}>{count}</span>
+        <span className="rem-sec-label">
+          <span className="rem-sec-title">{title}</span>
+          {sub && <span className="rem-sec-sub">{sub}</span>}
+        </span>
+        <span className="rem-count" data-tone={tone}><AnimatedNumber value={count} /></span>
       </Head>
       <div className="rem-secbody" data-open={open || undefined} aria-hidden={!open}>
         <div className="rem-secbody-inner">{open ? children : null}</div>
@@ -112,6 +145,7 @@ export function SectionCard({
 export type FileCardHandlers = {
   onComplete: (taskId: string, code: string | null) => void;
   onChased: (taskId: string) => void;
+  onChaseSent: (taskId: string) => void;
   onSnooze: (taskId: string, choice: SnoozeChoice) => void;
   onChasedAll: (taskIds: string[], logIds: string[]) => void;
   onSnoozeAll: (logIds: string[], taskIds: string[], choice: SnoozeChoice) => void;
@@ -122,12 +156,12 @@ type RowChase = { taskId: string; name: string; chaseCount: number; isBuyer: boo
 
 // ═══ Property group — one file, built into ReminderRow models + wired actions ═══
 export function FileGroup({
-  group, groupKey = "overdue", milestoneInfo, autopilot, hideChase, currentUserId, loading, exitingIds, now, cutoff,
-  onComplete, onChased, onSnooze, onChasedAll, onSnoozeAll, onCompleteAll,
+  propertyOpen, toggleProperty, group, groupKey = "overdue", demo = false, milestoneInfo, autopilot, hideChase, currentUserId, loading, exitingIds, now, cutoff,
+  onComplete, onChased, onChaseSent, onSnooze, onChasedAll, onSnoozeAll, onCompleteAll,
 }: {
-  group: { txId: string; address: string; logs: AgentReminderLog[] };
-  groupKey?: GroupKey; milestoneInfo?: MilestoneInfo; autopilot?: AutopilotMap;
-  hideChase?: boolean; currentUserId?: string | null; loading: string | null; exitingIds: Set<string>;
+  propertyOpen: boolean; toggleProperty: () => void; group: { txId: string; address: string; logs: AgentReminderLog[] };
+  groupKey?: GroupKey; demo?: boolean; milestoneInfo?: MilestoneInfo; autopilot?: AutopilotMap;
+  hideChase?: boolean; currentUserId?: string | null; loading: ReadonlySet<string>; exitingIds: Set<string>;
   now: Date; cutoff: string;
 } & FileCardHandlers) {
   const { txId, address, logs } = group;
@@ -159,8 +193,6 @@ export function FileGroup({
   const soleOpen = openTasks.length === 1 ? openTasks[0] : null;
   const soleIsBuyer = soleOpen ? !!soleOpen.log.reminderRule.targetMilestoneCode?.startsWith("PM") : false;
   const multiBulk = openTasks.length >= 2 && !hideChase;
-  const { line, location } = splitAddress(address);
-  const grouped = logs.length > 1;
 
   const buildModel = (log: AgentReminderLog, task: ChaseTask | null): ReminderRowModel => {
     const name = reminderDisplayName(log, milestoneInfo);
@@ -170,31 +202,35 @@ export function FileGroup({
     const side = isBuyer ? "purchaser" : "vendor";
     const auto = autopilot?.get(log.id);
     const isAuto = auto?.kind === "auto";
-    const sol = isBuyer ? purchaserSolicitor : vendorSolicitor;
     const solFirmRec = isBuyer ? tx.purchaserSolicitorFirm : tx.vendorSolicitorFirm;
-    const genericFirm = isBuyer ? "the buyer's solicitor" : "the seller's solicitor";
-    const clientList = contacts.filter((c) => c.roleType === side).map((c) => c.name);
-    const clientNames = clientList.length ? joinNames(clientList) : (isBuyer ? "the buyer" : "the seller");
-    const copy = renderChaseCardCopy(code, clientNames, sol?.firm?.name ?? sol?.name ?? genericFirm, clientList.length <= 1);
+    // FG presentation: generic requirement title + role-based context (NO person names;
+    // the person is shown on the recipient). Current list output is unchanged.
+    const pres = fgReminderPresentation(code, { milestoneName: info?.name || log.reminderRule.name.replace(/^Chase:\s*/i, ""), responsible: info?.responsible ?? null });
     const who = whoToChase({ side, responsible: info?.responsible ?? null, contacts, vendorSolicitor, purchaserSolicitor });
     const chases = task?.manualChaseCount ?? 0;
-    const lastComm = task?.communications?.[0];
-    const actor = lastComm ? (lastComm.isAutomated ? "Autopilot" : lastComm.createdById && currentUserId && lastComm.createdById === currentUserId ? "you" : lastComm.createdBy?.name ?? null) : null;
     const escalated = task?.priority === "escalated";
     const fallback = task?.fallbackKind;
 
-    const recipient = who ? { label: `${who.name}${who.role ? ` (${who.role})` : ""}`, href: who.role === "solicitor" && solFirmRec?.id ? `/agent/partners/solicitor/${solFirmRec.id}` : null } : null;
-    const history = chases > 0 ? `Chased ${chases}×${actor ? `, last by ${actor} ${relativeDays(lastComm!.createdAt)}` : ""}` : null;
-    const meta = groupKey === "chased" ? null : (groupKey === "overdue" ? [history, chases > 0 ? "no reply yet" : null].filter(Boolean).join(" · ") || null : history);
+    // Recipient = the actual person/firm being chased (avatar + name), distinct from the
+    // responsible role stated in the context. No redundant Buyer/Seller label.
+    const recipientRole = who?.role === "solicitor" ? "solicitor" : who?.role === "mortgage broker" ? "broker" : side;
+    const recipientContact = tx.contacts.find((contact) =>
+      contact.roleType === recipientRole && contact.name === who?.name && isActiveRoundContact(contact, tx.activeBuyerRoundId ?? null),
+    );
+    const principals = who?.role === null ? tx.contacts.filter(contact =>
+      contact.roleType === side && isActiveRoundContact(contact, tx.activeBuyerRoundId ?? null),
+    ) : [];
+    const recipient = who ? { people: principals, name: who.name, roleType: recipientRole, image: recipientContact?.image, href: who.role === "solicitor" && solFirmRec?.id ? `/agent/partners/solicitor/${solFirmRec.id}` : null } : null;
+    const chaseHistory = groupKey === "chased" || chases === 0 ? null : chaseCountPhrase(chases);
     const chased = groupKey === "chased" ? {
       sent: task?.lastChasedAt ? `Chase sent ${relativeDays(task.lastChasedAt)}` : null,
-      count: chases > 0 ? `${chases} ${chases === 1 ? "chase" : "chases"} sent` : null,
-      reply: "No reply yet",
+      count: chases > 0 ? chaseCountPhrase(chases) : null,
+
       nextDue: `Next chase due ${formatDate(log.nextDueDate)}`,
     } : null;
 
     const affordance: ReactNode = fallback === "blocker_solicitor"
-      ? <button type="button" className="rem-fix" onClick={() => setAddSolFor(side)}>No solicitor on file yet — add one to chase</button>
+      ? <button type="button" className="rem-fix" onClick={() => setAddSolFor(side)}>No solicitor on file yet, add one to chase</button>
       : fallback === "blocker_client_email"
         ? <button type="button" className="rem-fix" onClick={() => setAddEmailFor({ isBuyer, contacts: contacts.filter((c) => c.roleType === side).map((c) => ({ id: c.id, name: c.name, roleType: c.roleType, email: c.email ?? null })) })}>Add their email to chase them</button>
         : fallback === "no_contact_on_side"
@@ -203,18 +239,19 @@ export function FileGroup({
 
     return {
       id: log.id, variant: VARIANT[groupKey],
-      property: grouped ? null : { line, location, href: `/agent/transactions/${txId}` },
-      requirement: copy?.step ?? name,
+      property: null,
+      requirement: pres.title || name,
       urgency: urgencyOf(log, task, groupKey, now, cutoff),
-      context: copy?.line ?? info?.outstanding ?? null,
+      context: pres.context || info?.outstanding || null,
       recipient,
-      meta,
+      chaseHistory,
+
       chased,
       automation: isAuto && auto ? { iso: auto.nextSend, pausedUntil: auto.pausedUntil } : null,
-      escalation: escalated ? `Escalated${task?.escalatedBy?.name ? ` by ${task.escalatedBy.name}` : ""}${task?.escalationReason ? ` · ${task.escalationReason}` : ""}` : null,
+      escalation: escalated ? `Escalated${task?.escalatedBy?.name ? ` by ${task.escalatedBy.name}` : ""}${task?.escalationReason ? `, ${task.escalationReason}` : ""}` : null,
       affordance,
       exiting: exitingIds.has(log.id),
-      flashing: loading === (task?.id ?? log.id),
+      flashing: loading.has(task?.id ?? log.id),
     };
   };
 
@@ -233,9 +270,9 @@ export function FileGroup({
       </>);
     }
     return (<>
-      <SnoozeMenu variant="row" onConfirm={(c) => onSnooze(task.id, c)} disabled={isExiting} />
+      <SnoozeMenu variant="icon-circle" onConfirm={(c) => onSnooze(task.id, c)} disabled={isExiting} />
       <button type="button" className="hw-quiet" data-t="coral" disabled={isExiting}
-        onClick={() => setRowChase({ taskId: task.id, name, chaseCount: task.chaseCount, isBuyer, contacts: contactsForSide(isBuyer), responsible: info?.responsible ?? undefined })}>{chaseLabel}</button>
+        onClick={() => demo ? onChaseSent(task.id) : setRowChase({ taskId: task.id, name, chaseCount: task.chaseCount, isBuyer, contacts: contactsForSide(isBuyer), responsible: info?.responsible ?? undefined })}>{chaseLabel}</button>
       <Overflow items={[
         { key: "chased", icon: <ArrowsClockwise size={15} />, title: "Mark as chased", sub: "Advances the next chase date. No email is sent.", onClick: () => onChased(task.id) },
         { key: "done", icon: <Check size={15} />, title: "Confirm step done", sub: "Marks the step complete on the file.", onClick: () => onComplete(task.id, code) },
@@ -249,17 +286,13 @@ export function FileGroup({
   ];
 
   return (
-    <article className={`rem-file${grouped ? " is-grouped" : ""}`}>
-      {grouped && (
+    <article className="rem-file is-grouped">
         <div className="rem-group-head">
-          <Link href={`/agent/transactions/${txId}`} className="rem-group-id" title={address}>
-            <span className="rem-group-addr">{line}</span>
-            {location && <span className="rem-group-loc">{location}</span>}
-          </Link>
+          <PropertyHeading address={address} txId={txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} status={groupStatus(logs, groupKey, now)} />
           {multiBulk && (
             <div className="rem-group-actions">
-              <SnoozeMenu variant="all" count={openTasks.length} onConfirm={(c) => onSnoozeAll(allLogIds, allTaskIds, c)} />
-              <button type="button" className="hw-quiet" data-t="coral" onClick={() => setDrawerAll(true)}>Chase all ({openTasks.length})</button>
+              <SnoozeMenu variant="all" groupSize={logs.length} count={openTasks.length} onConfirm={(c) => onSnoozeAll(allLogIds, allTaskIds, c)} />
+              <button type="button" className="hw-quiet" data-t="coral" onClick={() => demo ? onChasedAll(allTaskIds, allLogIds) : setDrawerAll(true)}>Chase all{openTasks.length !== logs.length && " (" + openTasks.length + ")"}</button>
               <Overflow label="Bulk actions" items={[
                 { key: "allchased", icon: <ArrowsClockwise size={15} />, title: "Mark all as chased", sub: "Advances every chase date. No emails sent.", onClick: () => onChasedAll(allTaskIds, allLogIds) },
                 { key: "alldone", icon: <Check size={15} />, title: "Confirm all steps done", sub: "Marks every step complete on the file.", onClick: () => onCompleteAll(openTasks.map((x) => ({ taskId: x.task.id, code: x.log.reminderRule.targetMilestoneCode }))) },
@@ -267,16 +300,17 @@ export function FileGroup({
             </div>
           )}
         </div>
-      )}
+      <div className="rem-secbody rem-property-body" data-open={propertyOpen || undefined} inert={!propertyOpen}><div className="rem-property-inner">
       <div className="hw-rows">
         {rows.map(({ log, task }) => (
-          <ReminderRow key={log.id} grouped={grouped} model={buildModel(log, task)} actions={buildActions(log, task)}
+          <ReminderRow key={log.id} grouped model={buildModel(log, task)} actions={buildActions(log, task)}
             onViewAutomation={task || autopilot?.get(log.id)?.kind === "auto" ? () => { const a = autopilot?.get(log.id); if (a?.kind === "auto") setPreview({ logId: log.id, pipeline: a.pipeline, sendLabel: reminderDisplayName(log, milestoneInfo) }); } : undefined} />
         ))}
       </div>
+      </div></div>
 
       {/* Modals — same components + handlers as the Current list */}
-      {addSolFor && (
+      {!demo && addSolFor && (
         <AddFirmModal prefillName="" onClose={() => setAddSolFor(null)}
           onCreated={async (firm, handler) => {
             const sideKey = addSolFor;
@@ -291,54 +325,74 @@ export function FileGroup({
             setTimeout(() => router.refresh(), 380);
           }} />
       )}
-      {addEmailFor && (
+      {!demo && addEmailFor && (
         <AddClientEmailModal contacts={addEmailFor.contacts} isBuyer={addEmailFor.isBuyer} onClose={() => setAddEmailFor(null)} onSaved={() => { setAddEmailFor(null); router.refresh(); }} />
       )}
-      {drawerAll && (
-        <ChaseDrawer chaseTaskId={milestones[0]?.chaseTaskId ?? ""} transactionId={txId} propertyAddress={address}
+      {!demo && drawerAll && (
+        <ChaseDrawer shellSendFeedback chaseTaskId={milestones[0]?.chaseTaskId ?? ""} transactionId={txId} propertyAddress={address}
           milestoneName={milestones[0]?.name ?? ""} chaseCount={maxChaseCount}
           contacts={soleOpen ? contactsForSide(soleIsBuyer) : allRecipients}
           defaultAddRole={soleOpen ? (soleIsBuyer ? "purchaser" : "vendor") : undefined}
           milestones={milestones.length > 1 ? milestones : undefined}
           onClose={() => setDrawerAll(false)} onChaseSent={() => onChasedAll(allTaskIds, allLogIds)} onSent={() => setDrawerAll(false)} />
       )}
-      {rowChase && (
-        <ChaseDrawer chaseTaskId={rowChase.taskId} transactionId={txId} propertyAddress={address}
+      {!demo && rowChase && (
+        <ChaseDrawer shellSendFeedback chaseTaskId={rowChase.taskId} transactionId={txId} propertyAddress={address}
           milestoneName={rowChase.name} chaseCount={rowChase.chaseCount} contacts={rowChase.contacts}
           defaultAddRole={rowChase.isBuyer ? "purchaser" : "vendor"} preferRole={rowChase.responsible}
-          onClose={() => setRowChase(null)} onChaseSent={() => { const t = rowChase.taskId; setRowChase(null); onChased(t); }} onSent={() => setRowChase(null)} />
+          onClose={() => setRowChase(null)} onChaseSent={() => { const t = rowChase.taskId; setRowChase(null); onChaseSent(t); }} onSent={() => setRowChase(null)} />
       )}
       {preview && (
-        <AutoChasePreviewModal open onClose={() => setPreview(null)} logId={preview.logId} pipeline={preview.pipeline} transactionId={txId} sendLabel={preview.sendLabel} />
+        <AutoChasePreviewModal open onClose={() => setPreview(null)} logId={preview.logId} pipeline={preview.pipeline} transactionId={txId} sendLabel={preview.sendLabel}
+          specimenData={demo ? { ok: true, pipeline: preview.pipeline, recipientName: "Demo recipient", recipientRole: preview.pipeline === "client" ? "Client" : "Solicitor", subject: "Update on your sale", html: "<p>Hello,</p><p>Are you able to share an update on the outstanding step?</p><p>Thanks,<br>The Sales Progressor</p>" } : undefined} />
       )}
     </article>
   );
 }
 
 // ═══ Enquiry escalation (rides in Needs your attention) ═══
-export function EnquiryCard({ reminder }: { reminder: EnquiryEscalationReminder }) {
+export function EnquiryCard({ reminder, demo = false }: { reminder: EnquiryEscalationReminder; demo?: boolean }) {
   const [pending, start] = useTransition();
   const [chaseOpen, setChaseOpen] = useState(false);
   const router = useRouter();
   const { line, location } = splitAddress(reminder.propertyAddress);
-  const markRaised = () => start(async () => { await markEnquiriesRaisedAction({ transactionId: reminder.transactionId }); router.refresh(); });
-  const markChased = () => start(async () => { await markRaiseChasedAction({ transactionId: reminder.transactionId }); router.refresh(); });
-  const snooze = (c: SnoozeChoice) => start(async () => { await snoozeEnquiryRaiseAction({ transactionId: reminder.transactionId, hours: c.hours, untilISO: c.untilISO, reason: c.reason ?? undefined }); router.refresh(); });
+  const feedback = useShellFeedback();
+  const update = (title: string, action: () => Promise<{ ok: boolean }>) => start(async () => {
+    const handle = feedback.publish({ title: "Updating enquiry", detail: line });
+    try {
+      const result = demo ? { ok: true } : await action();
+      if (!result.ok) {
+        handle.fail("Couldn’t update enquiry", line);
+        return;
+      }
+      handle.succeed(title, line);
+      if (!demo) router.refresh();
+    } catch {
+      handle.fail("Couldn’t update enquiry", line);
+    }
+  });
+  const transactionId = reminder.transactionId;
+  const markRaised = () => update("Enquiries marked as raised", () => markEnquiriesRaisedAction({ transactionId }));
+  const markChased = () => update("Chase recorded", () => markRaiseChasedAction({ transactionId }));
+  const snooze = (choice: SnoozeChoice) => update("Enquiry snoozed", () => snoozeEnquiryRaiseAction({
+    transactionId, hours: choice.hours, untilISO: choice.untilISO, reason: choice.reason ?? undefined,
+  }));
   const model: ReminderRowModel = {
     id: reminder.transactionId, variant: "attention",
     property: { line, location, href: `/agent/transactions/${reminder.transactionId}` },
     requirement: "Initial enquiries",
     urgency: { u: "attention", label: "Escalated" },
     context: "The buyer's solicitor needs to raise their enquiries so the sale can move forward.",
-    recipient: { label: reminder.solicitorName ? `${reminder.solicitorName} (buyer's solicitor)` : "the buyer's solicitor", href: null },
-    meta: `${reminder.nudgeCount} ${reminder.nudgeCount === 1 ? "nudge" : "nudges"} sent · no reply yet`,
+    recipient: { name: reminder.solicitorName || "the buyer's solicitor", roleType: "solicitor", href: null },
+    chaseHistory: `${reminder.nudgeCount} ${reminder.nudgeCount === 1 ? "nudge" : "nudges"} sent`,
+
   };
   return (
     <article className="rem-file">
       <div className="hw-rows">
         <ReminderRow model={model} actions={<>
-          <SnoozeMenu variant="row" disabled={pending} onConfirm={snooze} />
-          <button type="button" className="hw-quiet" data-t="coral" disabled={pending} onClick={() => setChaseOpen(true)}>Chase</button>
+          <SnoozeMenu variant="icon-circle" disabled={pending} onConfirm={snooze} />
+          <button type="button" className="hw-quiet" data-t="coral" disabled={pending || demo} onClick={() => setChaseOpen(true)}>Chase</button>
           <Overflow items={[
             { key: "chased", icon: <ArrowsClockwise size={15} />, title: "Mark as chased", sub: "Re-arms the nudge. No email is sent.", onClick: markChased },
             { key: "raised", icon: <Check size={15} />, title: "Mark enquiries raised", sub: "Confirms the solicitor has raised them.", onClick: markRaised },
@@ -356,37 +410,33 @@ export function EnquiryCard({ reminder }: { reminder: EnquiryEscalationReminder 
 
 // ═══ Snoozed group — the quiet deferred bucket ═══
 export function SnoozedGroup({
-  group, milestoneInfo, exitingIds, onWake,
-}: { group: { txId: string; address: string; logs: AgentReminderLog[] }; milestoneInfo?: MilestoneInfo; exitingIds: Set<string>; onWake: (logId: string) => void }) {
+  propertyOpen, toggleProperty, group, milestoneInfo, exitingIds, onWake,
+}: { propertyOpen: boolean; toggleProperty: () => void; group: { txId: string; address: string; logs: AgentReminderLog[] }; milestoneInfo?: MilestoneInfo; exitingIds: Set<string>; onWake: (logId: string) => void }) {
   const { txId, address, logs } = group;
   const sorted = [...logs].sort((a, b) => +new Date(a.snoozedUntil ?? a.nextDueDate) - +new Date(b.snoozedUntil ?? b.nextDueDate));
-  const { line, location } = splitAddress(address);
-  const grouped = sorted.length > 1;
   return (
-    <article className={`rem-file rem-file-snoozed${grouped ? " is-grouped" : ""}`}>
-      {grouped && (
+    <article className="rem-file rem-file-snoozed is-grouped">
         <div className="rem-group-head">
-          <Link href={`/agent/transactions/${txId}`} className="rem-group-id" title={address}>
-            <span className="rem-group-addr">{line}</span>{location && <span className="rem-group-loc">{location}</span>}
-          </Link>
-          <div className="rem-group-actions"><button type="button" className="hw-quiet" data-t="coral" onClick={() => sorted.forEach((l) => onWake(l.id))}>Wake all ({sorted.length})</button></div>
+          <PropertyHeading address={address} txId={txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} status={"Next wake " + formatDate(sorted[0].snoozedUntil ?? sorted[0].nextDueDate)} />
+          <div className="rem-group-actions"><button type="button" className="hw-quiet" data-t="coral" onClick={() => sorted.forEach((l) => onWake(l.id))}>Wake all</button></div>
         </div>
-      )}
+      <div className="rem-secbody rem-property-body" data-open={propertyOpen || undefined} inert={!propertyOpen}><div className="rem-property-inner">
       <div className="hw-rows">
         {sorted.map((l) => {
           const code = l.reminderRule.targetMilestoneCode;
           const info = code ? milestoneInfo?.[code] : undefined;
           const model: ReminderRowModel = {
             id: l.id, variant: "snoozed",
-            property: grouped ? null : { line, location, href: `/agent/transactions/${txId}` },
-            requirement: reminderDisplayName(l, milestoneInfo),
+            property: null,
+            requirement: fgReminderPresentation(code, { milestoneName: reminderDisplayName(l, milestoneInfo) }).title,
             context: info?.outstanding || null,
             wake: `Wakes ${formatDate(l.snoozedUntil ?? l.nextDueDate)}`,
             exiting: exitingIds.has(l.id),
           };
-          return <ReminderRow key={l.id} grouped={grouped} model={model} actions={<button type="button" className="hw-quiet" data-t="coral" onClick={() => onWake(l.id)}>Wake now</button>} />;
+          return <ReminderRow key={l.id} grouped model={model} actions={<button type="button" className="hw-quiet" data-t="coral" onClick={() => onWake(l.id)}>Wake now</button>} />;
         })}
       </div>
+      </div></div>
     </article>
   );
 }

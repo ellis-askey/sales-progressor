@@ -21,6 +21,9 @@ import { FG_ITEMS } from "../../../futureglass/approve/manifest";
 import { GlassStyles } from "../../../futureglass/liquid-glass";
 import { StudioCtx } from "../../../futureglass/studio/primitives";
 import { useMotionLevel } from "../../../futureglass/studio/motion";
+import { EnquiriesSpecimen } from "@/app/dev/enquiries-fg/EnquiriesSpecimen";
+import { RemindersFgSpecimen } from "@/app/dev/reminders-fg/RemindersFgSpecimen";
+import { COMPONENT_REGISTRY, recordFor } from "../acceptance-registry";
 import { ACTIONED } from "./ActionedSpecimens";
 import { applyAgreedTokens } from "../standards";
 import { Compliant, ComplianceLegend } from "../compliance";
@@ -37,12 +40,12 @@ import { WEATHER_BY_ID } from "../hub/weather-fixtures";
 // their component, not as separate entries.
 const GROUPS: { title: string; ids: string[] }[] = [
   { title: "Buttons & actions", ids: ["buttons"] },
-  { title: "Inputs & fields", ids: ["inputs", "comp-form"] },
-  { title: "Selection controls", ids: ["selection"] },
-  { title: "Status & progress", ids: ["status-pills", "progress"] },
-  { title: "Navigation & menus", ids: ["navigation", "menus-tooltips"] },
-  { title: "Feedback", ids: ["feedback", "loading", "empty-error"] },
-  { title: "Surfaces & data", ids: ["cards-rows", "accordions", "tables", "drawers"] },
+  { title: "Inputs & fields", ids: ["inputs", "comp-form", "future-glass-search", "date-field"] },
+  { title: "Selection controls", ids: ["selection", "selectable-list"] },
+  { title: "Status & progress", ids: ["status-pills", "progress", "auto-chase-countdown", "timeline-icon"] },
+  { title: "Navigation & menus", ids: ["navigation", "menus-tooltips", "anchored-popover", "contact-info-popover", "snooze-menu"] },
+  { title: "Feedback", ids: ["feedback", "loading", "empty-error", "compact-empty"] },
+  { title: "Surfaces & data", ids: ["cards-rows", "accordions", "tables", "drawers", "property-thumb", "contact-avatars", "reminder-context"] },
   { title: "Composition", ids: ["comp-heading", "comp-property-card", "comp-feed", "comp-stats", "comp-list-toolbar"] },
   { title: "Specialist controls", ids: ["specialist"] },
 ];
@@ -160,10 +163,39 @@ export function ApprovedLibrary() {
                 </div>
               </Compliant>
             </div>
+            <section className="lib-group" id="enquiries-compositions" aria-labelledby="enquiries-compositions-title">
+              <h2 className="lib-cat" id="enquiries-compositions-title">Enquiries compositions</h2>
+              <CompositionDependencies page="fg-enquiries" />
+              <EnquiriesSpecimen embedded theme={theme} />
+            </section>
+            <section className="lib-group" id="reminders-compositions" aria-labelledby="reminders-compositions-title">
+              <h2 className="lib-cat" id="reminders-compositions-title">Reminders compositions</h2>
+              <CompositionDependencies page="fg-reminders" />
+              <RemindersFgSpecimen embedded theme={theme} />
+            </section>
           </StudioCtx.Provider>
         </div>
       </div>
     </div>
+  );
+}
+
+function CompositionDependencies({ page }: { page: "fg-enquiries" | "fg-reminders" }) {
+  const seen = new Set<string>();
+  function visit(id: string) {
+    if (seen.has(id)) return;
+    seen.add(id);
+    recordFor(id)?.deps.forEach(visit);
+  }
+  recordFor(page)?.deps.forEach(visit);
+  const dependencies = COMPONENT_REGISTRY.filter(record => seen.has(record.id));
+  return (
+    <details className="lib-composition-deps">
+      <summary>Component audit ({dependencies.length})</summary>
+      <ul>{dependencies.map(record => <li key={record.id}>
+        <a href={`/dev/components/align/acceptance#component-${record.id}`}>{record.name}</a>
+      </li>)}</ul>
+    </details>
   );
 }
 

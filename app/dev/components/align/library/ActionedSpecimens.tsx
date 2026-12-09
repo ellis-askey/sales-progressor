@@ -9,6 +9,21 @@
 // they never break SSR and degrade gracefully.
 
 import { useEffect, useState, type ReactNode, type FC } from "react";
+import { DateField } from "@/components/ui/DateField";
+import { AvatarStack, ContactAvatar } from "@/components/ui/Avatar";
+import { PropertyThumb } from "@/components/ui/PropertyThumb";
+import { TimelineIcon } from "@/components/ui/TimelineIcon";
+import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
+import { SnoozeMenu } from "@/components/reminders/SnoozeMenu";
+import { AutoChaseCountdown } from "@/components/reminders/AutoChaseCountdown";
+import { ClampText } from "@/components/reminders/fg/ReminderRow";
+import { CompactEmpty } from "../hub/states";
+import { BellSimple } from "@phosphor-icons/react";
+import { SearchField } from "@/components/ui/SearchField";
+import { SelectableList } from "@/components/ui/SelectableList";
+import { ContactInfoPopover } from "@/components/ui/ContactInfoPopover";
+import { Button } from "@/components/arc/button/button";
+import "@/app/agent/styles/shell-futureglass.css";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { FilterRail, type FilterRailGroup } from "@/components/ui/FilterRail";
@@ -35,6 +50,60 @@ function Client({ children }: { children: ReactNode }) {
 }
 
 export const ACTIONED: Record<string, FC> = {
+  "date-field": () => {
+    const [date, setDate] = useState("");
+    return <DateField value={date} onChange={event => setDate(event.target.value)} aria-label="Expected reply date" className="agent-input agent-input-sm" />;
+  },
+  "contact-avatars": () => <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+    <ContactAvatar contact={{ name: "Morgan Avery", roleType: "solicitor" }} art={false} />
+    <AvatarStack people={[{ name: "Margaret Hill", roleType: "vendor" }, { name: "Tom Reilly", roleType: "purchaser" }]} />
+  </div>,
+  "property-thumb": () => <PropertyThumb photoUrl={null} size={40} />,
+  "timeline-icon": () => <div style={{ display: "flex", gap: 8 }}>
+    <TimelineIcon type="outbound_email" size={24} /><TimelineIcon type="outbound_phone" size={24} /><TimelineIcon type="internal_note" size={24} />
+  </div>,
+  "anchored-popover": () => <Popover trigger={<Button size="sm" variant="secondary">More actions</Button>}>
+    {close => <PopoverMenuItem onClick={close}>Done</PopoverMenuItem>}
+  </Popover>,
+  "snooze-menu": () => {
+    const [confirmed, setConfirmed] = useState(false);
+    return <><SnoozeMenu variant="icon-circle" onConfirm={() => setConfirmed(true)} />
+      {confirmed && <span role="status">Snoozed in preview</span>}</>;
+  },
+  "auto-chase-countdown": () => {
+    const [date] = useState(() => new Date(Date.now() + 86_400_000).toISOString());
+    return <div style={{ display: "grid", gap: 8 }}>
+      <AutoChaseCountdown iso={date} /><AutoChaseCountdown iso={date} pausedUntil={date} />
+    </div>;
+  },
+  "reminder-context": () => <div style={{ width: 210, maxWidth: "100%" }}>
+    <ClampText text="The seller’s solicitor needs to return the completed management pack with the latest service-charge accounts and ground rent statement before the buyer’s solicitor can raise their enquiries." />
+  </div>,
+  "compact-empty": () => <div className="fg-surface" style={{ width: 210, maxWidth: "100%", borderRadius: 14 }}>
+    <CompactEmpty icon={<BellSimple size={16} />} heading="No snoozed reminders" text="" />
+  </div>,
+
+  "future-glass-search": () => {
+    const [query, setQuery] = useState("");
+    return <div className="fgsh-root" style={{ minHeight: 0, width: 240 }}>
+      <SearchField futureGlass value={query} onChange={setQuery} ariaLabel="Search properties" placeholder="Search properties" />
+    </div>;
+  },
+  "selectable-list": () => {
+    const [selected, select] = useState("Rosemary Gardens");
+    return <SelectableList selectedKey={selected}>
+      {["Rosemary Gardens", "Apartment 12, The Old School House", "Birch Lane"].map(address => (
+        <Button key={address} variant="ghost" size="sm" data-selectable-row={address} aria-pressed={selected === address} onClick={() => select(address)} style={{ display: "flex", width: "100%", justifyContent: "flex-start" }}>
+          {address}
+        </Button>
+      ))}
+    </SelectableList>;
+  },
+  "contact-info-popover": () => (
+    <ContactInfoPopover label="Seller’s solicitor" name="Morgan Avery" firm="Example Conveyancing"
+      phone="01632 960001" email="morgan.avery@example.test" />
+  ),
+
   // selection — your note: keep THIS glass checkbox AND the one from /components.
   selection: () => {
     const [seg, setSeg] = useState("list"); const [on, setOn] = useState(true); const [ck, setCk] = useState(true); const [ck2, setCk2] = useState(true);
@@ -200,12 +269,14 @@ export const ACTIONED: Record<string, FC> = {
   // brand rule), a secondary, a ghost, a coral link with a rule-compliant hover, and
   // the destructive action (danger, distinct from coral).
   buttons: () => (
-    <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-      <button className="agent-btn agent-btn-primary agent-btn-md">Send update</button>
-      <button className="agent-btn agent-btn-md">Secondary</button>
-      <button className="agent-btn agent-btn-md" style={{ border: 0, background: "transparent" }}>Ghost</button>
+    <div data-appearance="futureglass" style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+      <Button size="sm">Send update</Button>
+      <Button size="sm" variant="secondary">Secondary</Button>
+      <Button size="sm" variant="ghost">Ghost</Button>
+      <Button size="sm" variant="secondary" loading>Saving</Button>
+      <Button size="sm" variant="secondary" disabled>Disabled</Button>
       <a href="#" className="lib-coral-link" onClick={(e) => e.preventDefault()}>A coral link</a>
-      <button className="agent-btn agent-btn-danger agent-btn-md">Remove</button>
+      <Button size="sm" variant="danger">Remove</Button>
     </div>
   ),
 

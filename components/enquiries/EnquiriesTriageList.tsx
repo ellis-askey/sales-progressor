@@ -5,14 +5,16 @@
 // Reuses the enquiry tracker actions; the chase-history timeline loads on expand.
 // Internal only for now. Spec: docs/active/enquiries-triage/00-spec.md.
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AddSolicitorModal } from "./AddSolicitorModal";
 import { withFrom } from "@/lib/agent/back-nav";
-import { AnchoredPanel, PopoverMenuItem, PopoverDivider } from "@/components/ui/Popover";
+import { Popover, AnchoredPanel, PopoverMenuItem, PopoverDivider } from "@/components/ui/Popover";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import type { AutoAnimationPlugin } from "@formkit/auto-animate";
 import {
-  Check, Checks, ArrowsLeftRight, ArrowsClockwise, ArrowRight, ChatCircleDots, CaretDown, MagnifyingGlass,
+  DotsThree, Check, Checks, CaretLeft, CaretRight, FunnelSimple, ListBullets, ArrowsLeftRight, ArrowsClockwise, ArrowRight, ChatCircleDots, CaretDown, MagnifyingGlass,
   Phone, EnvelopeSimple, CalendarBlank, ClockCountdown, WarningCircle, CheckCircle, PaperPlaneTilt, ArrowClockwise,
 } from "@phosphor-icons/react";
 import {
@@ -22,7 +24,7 @@ import {
 } from "@/app/actions/enquiries";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { refreshNavBadges } from "@/lib/agent/nav-badges-client";
-import type { OpenEnquiryRow, EnquiryHistoryEntry } from "@/lib/services/enquiries";
+import type { EnquirySolicitorDetails, OpenEnquiryRow, EnquiryHistoryEntry } from "@/lib/services/enquiries";
 import type { EnquiryCourt, EnquiryMovementMode, EnquiryMovementKind } from "@/lib/enquiries/tracker";
 import { ChaseBar } from "@/components/enquiries/ChaseBar";
 import { EnquiryLogSheet } from "@/components/enquiries/EnquiryLogSheet";
@@ -37,6 +39,27 @@ import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
+import { TimelineIcon } from "@/components/ui/TimelineIcon";
+import { SelectableList } from "@/components/ui/SelectableList";
+import { SummaryFilters } from "@/components/ui/SummaryFilters";
+import { SearchField } from "@/components/ui/SearchField";
+import { GlassTabs, GlassStyles } from "@/app/dev/futureglass/liquid-glass";
+import { CompactEmpty, ErrorState } from "@/app/dev/components/align/hub/states";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
+import { SolicitorOwnership } from "./SolicitorOwnership";
+
+type PreviewUpdate =
+  | { type: "movement"; options: MoveOpts }
+  | { type: "satisfied" }
+  | { type: "expected"; date: string | null };
+
+type SummaryFilter = "all" | "needChecking" | "awaiting" | "expected";
+
+const summaryEmpty = {
+  needChecking: "No enquiries need checking",
+  awaiting: "No enquiries awaiting replies",
+  expected: "No enquiries with an expected reply date",
+};
 const courtLabel = (c: EnquiryCourt) => (c === "seller_solicitor" ? "seller's solicitor" : "buyer's solicitor");
 const courtShort = (c: EnquiryCourt) => (c === "seller_solicitor" ? "seller's side" : "buyer's side");
 const otherCourt = (c: EnquiryCourt): EnquiryCourt => (c === "seller_solicitor" ? "buyer_solicitor" : "seller_solicitor");
@@ -87,6 +110,38 @@ function statusPill(r: OpenEnquiryRow): Pill {
 }
 
 type SortKey = "attention" | "quietest" | "recent";
+const sortOptions: { value: SortKey; label: string }[] = [
+  { value: "attention", label: "Needs attention" },
+  { value: "quietest", label: "Quietest first" },
+  { value: "recent", label: "Recently updated" },
+];
+
+function PropertyQueueRows({ rows, selected, onSelect, listRef, className }: {
+  rows: OpenEnquiryRow[];
+  selected?: OpenEnquiryRow;
+  onSelect: (id: string) => void;
+  listRef?: React.Ref<HTMLDivElement>;
+  className?: string;
+}) {
+  return <SelectableList selectedKey={selected?.transactionId} className={className} listRef={listRef}>{rows.map(record => {
+    const status = statusPill(record);
+    const [address, ...location] = record.address.split(",");
+    return (
+      <button key={record.transactionId} type="button" className="fge-queue-item" data-selectable-row={record.transactionId} aria-pressed={record === selected} onClick={() => onSelect(record.transactionId)}>
+        <span className="fge-queue-copy">
+          <span className="fge-queue-address">{address.trim()}</span>
+          {location.length > 0 && <span className="fge-location">{location.join(",").trim()}</span>}
+          <span className="fge-queue-position">
+            <span>{record.currentlyWith === "seller_solicitor" ? "Seller’s solicitor" : "Buyer’s solicitor"}</span>
+            <span>{record.quietDays} {record.quietDays === 1 ? "day" : "days"}</span>
+          </span>
+          <span className="fge-queue-status" data-tone={status.tone}>{status.label.replace(" · ", ", ")}</span>
+        </span>
+        <CaretRight aria-hidden className="fge-queue-caret" size={14} />
+      </button>
+    );
+  })}</SelectableList>;
+}
 
 // Custom auto-animate move for the list. When an action re-sorts a row, it lifts
 // (a subtle scale + shadow) as it glides to its new slot, so an actioned enquiry
@@ -134,6 +189,8 @@ export function EnquiriesTriageList({
   emailConnected = false,
   embedded = false,
   glass = false,
+  futureGlass = false,
+  preview,
 }: {
   rows: OpenEnquiryRow[];
   signedPhotos: Record<string, string>;
@@ -150,12 +207,23 @@ export function EnquiriesTriageList({
   // drag-to-stage confirm. Defaults off so production is byte-for-byte unchanged;
   // the drawers-compare workspace passes it true.
   glass?: boolean;
+  futureGlass?: boolean;
+  preview?: {
+    history: EnquiryHistoryEntry[];
+    initialExpandedId?: string;
+    outcome: "success" | "failure" | "pending";
+    onUpdate?: (id: string, update: PreviewUpdate) => void;
+  };
 }) {
   const { toast } = useAgentToast();
+  const router = useRouter();
+  const saving = useRef(false);
+  const [solicitorEditor, setSolicitorEditor] = useState<{ id: string; side: "vendor" | "purchaser"; details: EnquirySolicitorDetails; title: string } | null>(null);
+  const feedback = useShellFeedback();
   const [, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [history, setHistory] = useState<Record<string, EnquiryHistoryEntry[] | "loading">>({});
+  const [expandedId, setExpandedId] = useState<string | null>(preview?.initialExpandedId ?? null);
+  const [history, setHistory] = useState<Record<string, EnquiryHistoryEntry[] | "loading" | "error">>(() => preview?.initialExpandedId ? { [preview.initialExpandedId]: preview.history } : {});
   // Which row currently has an open menu or backdate popover — elevate its card
   // so the dropdown sits above every sibling.
   const [menuRowId, setMenuRowId] = useState<string | null>(null);
@@ -172,7 +240,11 @@ export function EnquiriesTriageList({
   const [chaseRow, setChaseRow] = useState<OpenEnquiryRow | null>(null);
   const [chaseOpen, setChaseOpen] = useState(false);
 
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const queueRef = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
+  const [summary, setSummary] = useState<SummaryFilter>("all");
   const [side, setSide] = useState<"all" | EnquiryCourt>("all");
   const [sort, setSort] = useState<SortKey>("attention");
 
@@ -195,6 +267,7 @@ export function EnquiriesTriageList({
   // buckets so they read as a breakdown of the total.
   const tiles = useMemo(() => {
     const midnight = new Date().setHours(0, 0, 0, 0);
+    const bucketById = new Map<string, Exclude<SummaryFilter, "all">>();
     let needChecking = 0, awaiting = 0, expected = 0, onHold = 0, withSellers = 0, withBuyers = 0;
     for (const r of rows) {
       if (r.currentlyWith === "seller_solicitor") withSellers++; else withBuyers++;
@@ -203,20 +276,32 @@ export function EnquiriesTriageList({
       if (r.awaitingPack) { onHold++; continue; }
       // Expected: a reply date has been given (today or later) — it's parked, not
       // waiting blind. (Moves these out of "awaiting" so the split reads true.)
-      if (r.expectedDate && new Date(r.expectedDate).getTime() >= midnight) { expected++; continue; }
+      if (r.expectedDate && new Date(r.expectedDate).getTime() >= midnight) {
+        expected++;
+        if (futureGlass) bucketById.set(r.transactionId, "expected");
+        continue;
+      }
       // Need checking: a chase is due today/overdue, OR the loop has STALLED (silent
       // past escalation) even if recently chased — long silence still needs a human.
       const chaseMs = r.nextChaseAt ? new Date(r.nextChaseAt).getTime() : null;
       const dueNow = r.status !== "snoozed" && chaseMs != null && chaseMs < startOfTomorrow();
-      if (dueNow || r.status === "stalled") { needChecking++; continue; }
+      if (dueNow || r.status === "stalled") {
+        needChecking++;
+        if (futureGlass) bucketById.set(r.transactionId, "needChecking");
+        continue;
+      }
       awaiting++;
+      if (futureGlass) bucketById.set(r.transactionId, "awaiting");
     }
-    return { total: rows.length, needChecking, awaiting, expected, onHold, withSellers, withBuyers };
-  }, [rows]);
+    return { total: rows.length, needChecking, awaiting, expected, onHold, withSellers, withBuyers, bucketById };
+  }, [rows, futureGlass]);
 
+  const activeSummary = futureGlass ? summary : "all";
+  const summaryBuckets = tiles.bucketById;
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     let list = rows.filter((r) => {
+      if (activeSummary !== "all" && summaryBuckets.get(r.transactionId) !== activeSummary) return false;
       if (side !== "all" && r.currentlyWith !== side) return false;
       if (!needle) return true;
       return (
@@ -232,21 +317,42 @@ export function EnquiriesTriageList({
     else if (sort === "quietest") list = [...list].sort((a, b) => b.quietDays - a.quietDays);
     else list = [...list].sort((a, b) => (b.lastMovement?.occurredAt ? new Date(b.lastMovement.occurredAt).getTime() : 0) - (a.lastMovement?.occurredAt ? new Date(a.lastMovement.occurredAt).getTime() : 0));
     return list;
-  }, [rows, q, side, sort]);
+  }, [rows, q, side, sort, activeSummary, summaryBuckets]);
+
+  const selected = futureGlass ? shown.find(row => row.transactionId === selectedId) ?? shown[0] : undefined;
+  const visibleSelectionId = selected?.transactionId;
+  useEffect(() => {
+    if (visibleSelectionId) setSelectedId(visibleSelectionId);
+  }, [visibleSelectionId]);
+
+  const selectedIndex = selected ? shown.indexOf(selected) : -1;
+  const previous = shown[selectedIndex - 1];
+  const next = shown[selectedIndex + 1];
+  useEffect(() => {
+    const queue = queueRef.current;
+    const active = queue?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!queue || !active || !queue.clientHeight) return;
+    const bounds = queue.getBoundingClientRect();
+    const row = active.getBoundingClientRect();
+    if (row.top < bounds.top) queue.scrollTop += row.top - bounds.top;
+    else if (row.bottom > bounds.bottom) queue.scrollTop += row.bottom - bounds.bottom;
+  }, [selected, selectedIndex]);
+  const records = futureGlass ? selected ? [selected] : [] : shown;
+  const Workspace = futureGlass ? "div" : Fragment;
 
   // After the reordered list commits, pan the actioned row into view so the user
   // travels with it and sees where it settles (often lower down). Only fires for
   // action-driven reorders (scrollTargetRef is set in run()), not search/sort.
   useEffect(() => {
     const t = scrollTargetRef.current;
-    if (!t) return;
+    if (!t || futureGlass) return;
     if (Date.now() - t.at > 4000) { scrollTargetRef.current = null; return; }
     const node = document.querySelector(`[data-tx="${t.id}"]`) as HTMLElement | null;
     if (!node) return; // not yet in the reordered DOM, or the row left the list
     const reduce = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     node.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
     scrollTargetRef.current = null;
-  }, [shown]);
+  }, [shown, futureGlass]);
 
   // Esc closes the drag-confirm modal.
   useEffect(() => {
@@ -256,21 +362,36 @@ export function EnquiriesTriageList({
     return () => window.removeEventListener("keydown", h);
   }, [dragConfirm]);
 
-  function run(id: string, fn: () => Promise<{ ok: boolean; reason?: string }>, msg: string) {
-    if (busyId) return;
-    scrollTargetRef.current = { id, at: Date.now() };
+  function run(id: string, fn: () => Promise<{ ok: boolean; reason?: string }>, msg: string, previewUpdate?: PreviewUpdate) {
+    if (busyId || (futureGlass && saving.current)) return;
+    if (futureGlass) {
+      saving.current = true;
+      setSelectedId(id);
+    } else scrollTargetRef.current = { id, at: Date.now() };
     setBusyId(id);
+    const activity = futureGlass ? feedback.publish({ title: "Saving enquiry update", channel: "enquiries" }) : null;
+    if (preview?.outcome === "pending") return;
+    const reportError = (message: string) => activity ? activity.fail(message) : toast.error(message);
     startTransition(async () => {
       try {
-        const res = await fn();
-        if (res?.ok) { toast.success(msg); refreshNavBadges(); /* drop/raise the nav count now, not on next nav (critique #11/#7) */ }
+        const res = preview ? { ok: preview.outcome === "success", reason: undefined } : await fn();
+        if (res?.ok) {
+          if (previewUpdate) preview?.onUpdate?.(id, previewUpdate);
+          if (activity) activity.succeed(msg); else toast.success(msg);
+          if (!preview) {
+            refreshNavBadges();
+            if (futureGlass && history[id]) {
+              void getEnquiryHistoryAction(id).then(entries => setHistory(h => ({ ...h, [id]: entries }))).catch(() => {});
+            }
+          }
+        }
         // Give the real reason where we have one. "prereqs_missing" means an
         // earlier step on the file isn't confirmed yet, so the loop can't close.
         // Tell the agent that rather than the generic "try again".
-        else if (res?.reason === "prereqs_missing") toast.error("An earlier step needs confirming first before you can mark enquiries satisfied.");
-        else toast.error("That didn't save. Please try again.");
-      } catch { toast.error("That didn't save. Please try again."); }
-      finally { setBusyId(null); }
+        else if (res?.reason === "prereqs_missing") reportError("An earlier step needs confirming first before you can mark enquiries satisfied.");
+        else reportError("That didn't save. Please try again.");
+      } catch { reportError("That didn't save. Please try again."); }
+      finally { saving.current = false; setBusyId(null); }
     });
   }
 
@@ -280,18 +401,67 @@ export function EnquiriesTriageList({
     if (!history[id]) {
       setHistory((h) => ({ ...h, [id]: "loading" }));
       try {
-        const entries = await getEnquiryHistoryAction(id);
+        const entries = preview ? preview.history : await getEnquiryHistoryAction(id);
         setHistory((h) => ({ ...h, [id]: entries }));
       } catch {
-        setHistory((h) => ({ ...h, [id]: [] }));
+        setHistory((h) => ({ ...h, [id]: futureGlass ? "error" : [] }));
       }
     }
   }
 
+  const queueNavigation = (
+    <nav className="fge-record-nav" aria-label="Navigate enquiry queue">
+                  <span>{selectedIndex + 1} of {shown.length}</span>
+                  <button type="button" className="agent-icon-btn agent-icon-btn-sm" disabled={!previous} aria-label="Previous property" onClick={() => previous && setSelectedId(previous.transactionId)}><CaretLeft size={15} aria-hidden /></button>
+                  <button type="button" className="agent-icon-btn agent-icon-btn-sm" disabled={!next} aria-label="Next property" onClick={() => next && setSelectedId(next.transactionId)}><CaretRight size={15} aria-hidden /></button>
+                </nav>
+  );
+
   return (
-    <div className={embedded ? "enq-embedded" : undefined}>
+    <div className={futureGlass ? "fge" : embedded ? "enq-embedded" : undefined}>
+      {futureGlass && <>
+        <GlassStyles />
+        <h1 className="sr-only">Enquiries</h1>
+        <section className="fg-surface fge-summary" aria-label="Enquiries summary">
+          <SummaryFilters<SummaryFilter> label="Filter by enquiry status" value={summary} onChange={setSummary} options={[
+            { value: "all", label: "In enquiries", count: tiles.total },
+            { value: "needChecking", label: "Need checking", count: tiles.needChecking, tone: "attention" },
+            { value: "awaiting", label: "Awaiting replies", count: tiles.awaiting },
+            { value: "expected", label: "Expected", count: tiles.expected },
+          ]} />
+          {tiles.total > 0 && (
+            <figure className="fge-distribution" aria-label="Distribution by solicitor side">
+              <div className="fge-distribution-track" aria-hidden>
+                <span style={{ inlineSize: `${tiles.withSellers * 100 / tiles.total}%` }} />
+              </div>
+              <figcaption><span>{tiles.withSellers} with sellers</span><span>{tiles.withBuyers} with buyers</span></figcaption>
+            </figure>
+          )}
+        </section>
+        <div className="fge-toolbar" role="group" aria-label="Search, filter and sort enquiries">
+          <div className="fge-search">
+            <SearchField futureGlass value={q} onChange={setQ} placeholder="Search enquiries" ariaLabel="Search enquiries" />
+          </div>
+          <div className="fge-side">
+            <GlassTabs<typeof side> aria-label="Filter by solicitor" value={side} onValueChange={setSide} size="sm" highlightClassName="fge-selection" options={[
+              { value: "all", label: "All sides" }, { value: "seller_solicitor", label: "Seller’s side" }, { value: "buyer_solicitor", label: "Buyer’s side" },
+            ]} />
+          </div>
+          <div className="fge-sort" role="group" aria-label="Sort enquiries">
+            <Popover placement="bottom-end" width={190} trigger={open => (
+              <button type="button" className="hw-quiet fge-sort-trigger" aria-label={`Sort enquiries: ${sortOptions.find(option => option.value === sort)?.label}`} aria-expanded={open}>
+                <FunnelSimple size={15} aria-hidden /><span>Sort</span><CaretDown size={12} aria-hidden />
+              </button>
+            )}>
+              {close => sortOptions.map(option => (
+                <PopoverMenuItem key={option.value} icon={sort === option.value ? <Check size={14} aria-label="Selected" /> : undefined} onClick={() => { setSort(option.value); close(); }}>{option.label}</PopoverMenuItem>
+              ))}
+            </Popover>
+          </div>
+        </div>
+      </>}
       {/* Summary tiles — hidden in embedded (single-file) mode. */}
-      {!embedded && (
+      {!embedded && !futureGlass && (
       <div style={{ marginBottom: 16 }}>
         <StatCards
           ariaLabel="Enquiries summary"
@@ -316,7 +486,7 @@ export function EnquiriesTriageList({
       )}
 
       {/* Toolbar — hidden in embedded (single-file) mode. */}
-      {!embedded && (
+      {!embedded && !futureGlass && (
       <div className="enq-toolbar" data-bloom>
         {/* Canonical agent-input search (leading magnifier). */}
         <div style={{ position: "relative", flex: "1 1 260px", minWidth: 200 }}>
@@ -334,37 +504,71 @@ export function EnquiriesTriageList({
       </div>
       )}
 
-      {/* Rows */}
-      <div className="enq-list" ref={listRef} data-bloom>
-        {shown.map((r) => {
+      <Workspace {...(futureGlass && selected ? { className: "fge-workbench" } : {})}>
+      {futureGlass && selected && (
+        <>
+          <section className="fg-surface fge-queue" aria-label="Property queue">
+            <div className="fge-queue-head"><h2>Property queue</h2>{queueNavigation}</div>
+            <PropertyQueueRows rows={shown} selected={selected} onSelect={setSelectedId} listRef={queueRef} className="fge-queue-list" />
+          </section>
+        </>
+      )}
+      {futureGlass && (selected || queueOpen) && (
+          <div className="fge-picker">
+            <button type="button" className="hw-quiet" aria-haspopup="dialog" aria-expanded={queueOpen} onClick={() => setQueueOpen(true)}>
+              <ListBullets size={16} aria-hidden /> Property queue
+            </button>
+            {selected && queueNavigation}
+            <GlassDrawer mode="sheet" open={queueOpen} onClose={() => setQueueOpen(false)} title="Property queue">
+              <div className="fge-sheet-queue">
+                <SearchField futureGlass value={q} onChange={setQ} placeholder="Search enquiries" ariaLabel="Search property queue" />
+                {shown.length > 0
+                  ? <PropertyQueueRows rows={shown} selected={selected} onSelect={id => { setSelectedId(id); setQueueOpen(false); }} />
+                  : <CompactEmpty icon={<MagnifyingGlass size={18} />} heading="No matching enquiries" text="Try another search." />}
+              </div>
+            </GlassDrawer>
+          </div>
+      )}
+      <div className="enq-list" ref={futureGlass ? undefined : listRef} data-bloom={futureGlass ? undefined : true}>
+        {records.map((r) => {
           const signedPhoto = r.photoStoragePath ? signedPhotos[r.photoStoragePath] ?? null : null;
-          const busy = busyId === r.transactionId;
+          const busy = futureGlass ? busyId !== null || solicitorEditor !== null : busyId === r.transactionId;
           const pill = statusPill(r);
           const isSeller = r.currentlyWith === "seller_solicitor";
           const withBuyer = !isSeller;
           const [line1, ...rest] = r.address.split(",");
           const expanded = expandedId === r.transactionId;
+          const detail = (
+            <ExpandedDetail
+              futureGlass={futureGlass} expanded={expanded} row={r} history={history[r.transactionId]}
+              emailConnected={emailConnected} busy={busy}
+              onLog={mode => setLogSheet({ row: r, mode })}
+              onChase={(method, details) => run(r.transactionId, () => logEnquiryChaseAction({ transactionId: r.transactionId, method, ...details }), `Logged: chased by ${method}`)}
+              onExpected={date => run(r.transactionId, () => setEnquiryExpectedDateAction({ transactionId: r.transactionId, date }), date ? "Expected date set" : "Expected date cleared", { type: "expected", date })}
+            />
+          );
           return (
             <div
               key={r.transactionId}
               data-tx={r.transactionId}
-              className={`enq-card${menuRowId === r.transactionId ? " enq-card--menu" : ""} ${cardTag.className}`}
-              {...cardTag.props}
-              data-busy={busy ? "" : undefined}
+              className={`enq-card${menuRowId === r.transactionId ? " enq-card--menu" : ""} ${futureGlass ? "fg-surface" : cardTag.className}`}
+              {...(futureGlass ? {} : cardTag.props)}
+              data-busy={!futureGlass && busy ? "" : undefined}
+              aria-busy={futureGlass && busyId === r.transactionId ? true : undefined}
             >
               {/* The whole row toggles expand/collapse, EXCEPT the file link, the
                   court slider, and the action cluster — those keep their own
                   behaviour (navigate / drag / act). Caret stays as the keyboard
                   path (critique E1). */}
               <div
-                className="enq-row2 enq-row2-clickable"
+                className={futureGlass ? "fge-dossier-head" : "enq-row2 enq-row2-clickable"}
                 role="presentation"
-                onClick={(e) => { if (!(e.target as HTMLElement).closest(".enq-idlink, .enq-slider, .enq-actions2")) toggleExpand(r.transactionId); }}
+                onClick={futureGlass ? undefined : (e) => { if (!(e.target as HTMLElement).closest(".enq-idlink, .enq-slider, .enq-actions2")) toggleExpand(r.transactionId); }}
               >
                 {/* Photo + address are one link: hovering anywhere (photo or
                     town) highlights the address, clicking opens the file. */}
-                <Link href={withFrom(`/agent/transactions/${r.transactionId}`, "/agent/enquiries")} className="enq-idlink" aria-label={`Open ${line1.trim()}`}>
-                  <PropertyThumb photoUrl={signedPhoto} size={52} />
+                <Link href={preview ? "#" : withFrom(`/agent/transactions/${r.transactionId}`, "/agent/enquiries")} onClick={preview ? e => e.preventDefault() : undefined} className="enq-idlink" aria-label={`Open ${line1.trim()}`}>
+                  {(!futureGlass || signedPhoto) && <PropertyThumb photoUrl={signedPhoto} size={futureGlass ? 40 : 52} />}
                   <div className="enq-idcol">
                     {/* Address + town stay a block on the left; tenure/price is a
                         sibling so mobile can float it to the right of them,
@@ -376,15 +580,19 @@ export function EnquiriesTriageList({
                     </div>
                     {(r.tenure || fmtPrice(r.price)) && (
                       <div className="enq-meta2">
-                        {r.tenure && <span style={{ textTransform: "capitalize" }}>{r.tenure}</span>}
-                        {r.tenure && fmtPrice(r.price) && <span className="enq-metadot" aria-hidden>·</span>}
-                        {fmtPrice(r.price) && <span>{fmtPrice(r.price)}</span>}
+                        {r.tenure && <span className={futureGlass ? "fge-tenure" : undefined} style={{ textTransform: "capitalize" }}>{r.tenure}</span>}
+                        {!futureGlass && r.tenure && fmtPrice(r.price) && <span className="enq-metadot" aria-hidden>·</span>}
+                        {fmtPrice(r.price) && <span className={futureGlass ? "fge-price" : undefined}>{fmtPrice(r.price)}</span>}
                       </div>
                     )}
                   </div>
                 </Link>
 
                 {/* Court slider */}
+                {futureGlass ? (
+                  <SolicitorOwnership row={r} busy={busy} onTransfer={dir => setDragConfirm({ row: r, dir })}
+                    onEdit={(side, details, title) => setSolicitorEditor({ id: r.transactionId, side, details, title })} />
+                ) : (
                 <div className="enq-slider">
                   <ChaseBar stage={r.chaseBar.stage} progress={r.chaseBar.progress} isSeller={isSeller} onDragCommit={(dir) => setDragConfirm({ row: r, dir })} />
                   <div className="enq-ends">
@@ -394,10 +602,12 @@ export function EnquiriesTriageList({
                   <div className="enq-forwd">With the {courtLabel(r.currentlyWith)} for {r.quietDays} {r.quietDays === 1 ? "day" : "days"}</div>
                 </div>
 
+                )}
+
                 {/* Status */}
                 <div className="enq-statuscol">
-                  <span className={`enq-pill2 enq-pill-${pill.tone}`}>{pill.tone === "green" ? <CheckCircle size={12} weight="fill" /> : pill.tone === "danger" ? <WarningCircle size={12} weight="fill" /> : pill.tone === "amber" ? <CalendarBlank size={12} /> : <ClockCountdown size={12} />}{pill.label}</span>
-                  <span className="enq-substatus">{r.partial ? "Some replies in · more to come" : (r.outstandingNote || (withBuyer ? "With the buyer's solicitor to review" : "Replies outstanding"))}</span>
+                  <span className={`enq-pill2 enq-pill-${pill.tone}`}>{pill.tone === "green" ? <CheckCircle size={12} weight="fill" /> : pill.tone === "danger" ? <WarningCircle size={12} weight="fill" /> : pill.tone === "amber" ? <CalendarBlank size={12} /> : <ClockCountdown size={12} />}{futureGlass && r.restingReason === "chased" && r.restingUntil ? "Chased, back " + fmtDay(r.restingUntil) : pill.label}</span>
+                  <span className="enq-substatus">{r.partial ? (futureGlass ? "Partial replies received" : "Some replies in · more to come") : (r.outstandingNote || (!futureGlass && (withBuyer ? "With the buyer's solicitor to review" : "Replies outstanding")))}</span>
                 </div>
 
                 {/* Actions — court-aware, responsive: a split button on desktop
@@ -407,13 +617,15 @@ export function EnquiriesTriageList({
                     clock. See RowActions. */}
                 <RowActions
                   row={r}
+                  futureGlass={futureGlass}
                   busy={busy}
+                  saving={futureGlass && busyId === r.transactionId}
                   isSeller={isSeller}
                   expanded={expanded}
                   onToggleExpand={() => toggleExpand(r.transactionId)}
                   onMenuOpenChange={(open) => setMenuRowId(open ? r.transactionId : (id) => (id === r.transactionId ? null : id))}
-                  move={(opts, msg) => run(r.transactionId, () => logEnquiryMovementAction({ transactionId: r.transactionId, ...opts }), msg)}
-                  onSatisfy={() => run(r.transactionId, () => markEnquiriesSatisfiedAction({ transactionId: r.transactionId }), "Enquiries satisfied")}
+                  move={(opts, msg) => run(r.transactionId, () => logEnquiryMovementAction({ transactionId: r.transactionId, ...opts }), msg, { type: "movement", options: opts })}
+                  onSatisfy={() => run(r.transactionId, () => markEnquiriesSatisfiedAction({ transactionId: r.transactionId }), "Enquiries satisfied", { type: "satisfied" })}
                   onSendChase={() => { setChaseRow(r); setChaseOpen(true); }}
                   onMarkChased={() => run(r.transactionId, () => markEnquiryChasedAction({ transactionId: r.transactionId }), "Chased, quiet for 2 working days")}
                   onPackHold={(held) => run(r.transactionId, () => setEnquiryPackHoldAction({ transactionId: r.transactionId, held }), held ? "On hold, waiting on the pack" : "Pack received, loop resumed")}
@@ -423,15 +635,22 @@ export function EnquiriesTriageList({
               {/* Accordion: always mounted so the grid-rows 0fr→1fr reveal
                   animates both ways. The history fetch stays gated on expand
                   (toggleExpand), so collapsed rows don't hit the server. */}
-              <div className={`agent-acc${expanded ? " open" : ""}`}>
-                <div className="agent-acc-in">
-                  <ExpandedDetail row={r} history={history[r.transactionId]} emailConnected={emailConnected} onLog={(mode) => setLogSheet({ row: r, mode })} onChase={(method, details) => run(r.transactionId, () => logEnquiryChaseAction({ transactionId: r.transactionId, method, ...details }), `Logged: chased by ${method}`)} onExpected={(date) => run(r.transactionId, () => setEnquiryExpectedDateAction({ transactionId: r.transactionId, date }), date ? "Expected date set" : "Expected date cleared")} busy={busy} />
+              {futureGlass ? detail : (
+                <div className={`agent-acc${expanded ? " open" : ""}`}>
+                  <div className="agent-acc-in">{detail}</div>
                 </div>
-              </div>
+              )}
             </div>
           );
         })}
-        {shown.length === 0 && (
+        {shown.length === 0 && futureGlass && (
+          <div className="fg-surface">
+            <CompactEmpty icon={rows.length ? <MagnifyingGlass size={20} /> : <ChatCircleDots size={20} />}
+              heading={!rows.length ? "No sales at enquiry stage" : summary !== "all" && tiles[summary] === 0 ? summaryEmpty[summary] : "No matching enquiries"}
+              text={rows.length ? (summary === "all" ? "Try another search or solicitor filter." : "Try another summary, search or solicitor filter.") : "Sales will appear here when they reach the enquiries stage."} />
+          </div>
+        )}
+        {shown.length === 0 && !futureGlass && (
           <div className="agent-glass-strong" style={{ borderRadius: "var(--agent-radius-xl)", padding: "22px 24px" }}>
             <EmptyState
               icon={rows.length === 0 ? <ChatCircleDots size={24} weight="regular" /> : <MagnifyingGlass size={24} weight="regular" />}
@@ -442,7 +661,32 @@ export function EnquiriesTriageList({
         )}
       </div>
 
-      {!embedded && rows.length > 0 && <p className="enq-foot">Showing {shown.length} of {rows.length} {rows.length === 1 ? "enquiry" : "enquiries"}</p>}
+      </Workspace>
+      {!futureGlass && !embedded && rows.length > 0 && <p className="enq-foot">Showing {shown.length} of {rows.length} {rows.length === 1 ? "enquiry" : "enquiries"}</p>}
+
+      {solicitorEditor && (preview ? (
+        <GlassDrawer open mode="modal" title={solicitorEditor.title} onClose={() => setSolicitorEditor(null)}>
+          <p>Preview only. Solicitor records are untouched.</p>
+        </GlassDrawer>
+      ) : (
+        <AddSolicitorModal
+          glass
+          transactionId={solicitorEditor.id}
+          side={solicitorEditor.side}
+          editorLabel={solicitorEditor.title}
+          initialSelection={solicitorEditor.details.firmId ? {
+            firmId: solicitorEditor.details.firmId,
+            firmName: solicitorEditor.details.firm ?? "",
+            contactId: solicitorEditor.details.handlerId ?? null,
+            contactName: solicitorEditor.details.handler,
+            phone: solicitorEditor.details.phone,
+            email: solicitorEditor.details.email,
+          } : undefined}
+          onAdded={() => { router.refresh(); feedback.notify("Solicitor assignment saved"); }}
+          onDetailsSaved={() => { router.refresh(); feedback.notify("Solicitor contact details saved"); }}
+          onClose={() => setSolicitorEditor(null)}
+        />
+      ))}
 
       {dragConfirm && (() => {
         const id = dragConfirm.row.transactionId;
@@ -459,7 +703,7 @@ export function EnquiriesTriageList({
         );
         const confirmActions = toBuyer ? (
           <>
-            <button type="button" className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground" as string]: "var(--agent-success)", ["--background" as string]: "#fff", gap: 5 } as React.CSSProperties} onClick={() => { run(id, () => logEnquiryMovementAction({ transactionId: id, mode: "handover", flipsCourtTo: "buyer_solicitor", kind: "replies_sent", note: "Replies sent" }), "Replies sent, moved to the buyer's side"); setDragConfirm(null); }}>
+            <button type="button" className={buttonClasses({ variant: "primary", size: "sm" })} style={futureGlass ? { gap: 5 } : { ["--foreground" as string]: "var(--agent-success)", ["--background" as string]: "#fff", gap: 5 } as React.CSSProperties} onClick={() => { run(id, () => logEnquiryMovementAction({ transactionId: id, mode: "handover", flipsCourtTo: "buyer_solicitor", kind: "replies_sent", note: "Replies sent" }), "Replies sent, moved to the buyer's side"); setDragConfirm(null); }}>
               <Checks size={14} weight="bold" /> Yes, replies issued in full
             </button>
             <button type="button" className={buttonClasses({ variant: "secondary", size: "sm" })} onClick={() => { run(id, () => logEnquiryMovementAction({ transactionId: id, mode: "touch", kind: "partial_replies", note: "Some replies sent across" }), "Logged: some replies in"); setDragConfirm(null); }}>
@@ -469,14 +713,14 @@ export function EnquiriesTriageList({
           </>
         ) : (
           <>
-            <button type="button" className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground" as string]: "#FF6B4A", ["--background" as string]: "#fff", gap: 5 } as React.CSSProperties} onClick={() => { run(id, () => logEnquiryMovementAction({ transactionId: id, mode: "handover", flipsCourtTo: "seller_solicitor", kind: "raised", note: "Further enquiries raised" }), "Further enquiries raised, moved to the seller's side"); setDragConfirm(null); }}>
+            <button type="button" className={buttonClasses({ variant: "primary", size: "sm" })} style={futureGlass ? { gap: 5 } : { ["--foreground" as string]: "#FF6B4A", ["--background" as string]: "#fff", gap: 5 } as React.CSSProperties} onClick={() => { run(id, () => logEnquiryMovementAction({ transactionId: id, mode: "handover", flipsCourtTo: "seller_solicitor", kind: "raised", note: "Further enquiries raised" }), "Further enquiries raised, moved to the seller's side"); setDragConfirm(null); }}>
               <ArrowRight size={14} weight="bold" /> Yes, raise further
             </button>
             <button type="button" className={buttonClasses({ variant: "ghost", size: "sm" })} onClick={() => setDragConfirm(null)}>Cancel</button>
           </>
         );
         const confirmTitle = toBuyer ? "Replies issued in full?" : "Raise further enquiries?";
-        if (glass) {
+        if (glass || futureGlass) {
           return (
             <GlassDrawer
               open
@@ -503,8 +747,9 @@ export function EnquiriesTriageList({
         );
       })()}
 
-      {logSheet && (
+      {logSheet && !preview && (
         <EnquiryLogSheet
+          glass={futureGlass}
           mode={logSheet.mode}
           transactionId={logSheet.row.transactionId}
           address={logSheet.row.address.split(",")[0].trim()}
@@ -516,7 +761,7 @@ export function EnquiriesTriageList({
         />
       )}
 
-      {chaseOpen && chaseRow && (() => {
+      {!preview && chaseOpen && chaseRow && (() => {
         // Same drawer (ChaseDrawer) in enquiry mode as the hub + reminder enquiry
         // chases: the court solicitor as the fixed recipient + the side's clients
         // as CC, built from the triage row. `enquiry` swaps only the Generate/Send
@@ -542,11 +787,17 @@ export function EnquiriesTriageList({
             preferRole="solicitor"
             defaultAddRole={side}
             enquiry
+            shellSendFeedback={futureGlass}
             onClose={() => setChaseOpen(false)}
             onSent={() => {}}
           />
         );
       })()}
+      {preview && (logSheet || chaseOpen) && (
+        <GlassDrawer open mode="modal" zLayer="escalated" title={logSheet ? "Log a chase" : "Send a chase"} onClose={() => { setLogSheet(null); setChaseOpen(false); }}>
+          <p>Preview only. No chase will be sent or recorded.</p>
+        </GlassDrawer>
+      )}
     </div>
   );
 }
@@ -585,9 +836,13 @@ function fmtBd(iso: string): string {
   return new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 function RowActions({
+  futureGlass,
+  saving,
   row, busy, isSeller, expanded, onToggleExpand, onMenuOpenChange, move, onSatisfy, onSendChase, onMarkChased, onPackHold,
 }: {
   row: OpenEnquiryRow;
+  futureGlass: boolean;
+  saving: boolean;
   busy: boolean;
   isSeller: boolean;
   expanded: boolean;
@@ -608,6 +863,8 @@ function RowActions({
   const [bdOpen, setBdOpen] = useState(false);
   const [bdISO, setBdISO] = useState("");
   const wrapRef = useRef<HTMLDivElement>(null);
+  const overflowRef = useRef<HTMLButtonElement>(null);
+  const actionAnchor = futureGlass ? overflowRef : wrapRef;
 
   // Keep the parent (card elevation for the dropdown) in sync with the menu.
   const changeMenu = (open: boolean) => { setMenuOpen(open); onMenuOpenChange(open); };
@@ -647,15 +904,15 @@ function RowActions({
   // Backdatable actions for the popover (the clock-resetting ones).
   const bdActs = isSeller
     ? [
-        { k: "rs", label: "Replies sent", desc: "Full replies across → buyer's side", icon: <PaperPlaneTilt size={16} />, run: doRepliesSent },
-        { k: "sp", label: "Some replies in", desc: "Partial, stays their court", icon: <Checks size={16} />, run: doPartial },
-        { k: "st", label: "Still with them", desc: "In touch, no move", icon: <ArrowsClockwise size={16} />, run: doStill },
-        { k: "sk", label: "Solicitors have spoken", desc: "They've spoken, no replies yet", icon: <ChatCircleDots size={16} />, run: doSpoke },
+        { k: "rs", label: "Replies sent", desc: futureGlass ? "All replies sent to the buyer's solicitor" : "Full replies across → buyer's side", icon: <PaperPlaneTilt size={16} />, run: doRepliesSent },
+        { k: "sp", label: futureGlass ? "Partial replies received" : "Some replies in", desc: futureGlass ? "Some enquiry replies remain outstanding" : "Partial, stays their court", icon: <Checks size={16} />, run: doPartial },
+        { k: "st", label: futureGlass ? "Progress update received" : "Still with them", desc: futureGlass ? "Enquiries remain with the same solicitor" : "In touch, no move", icon: <ArrowsClockwise size={16} />, run: doStill },
+        { k: "sk", label: "Solicitors have spoken", desc: futureGlass ? "Contact made, but replies remain outstanding" : "They've spoken, no replies yet", icon: <ChatCircleDots size={16} />, run: doSpoke },
       ]
     : [
         { k: "rf", label: "Raise further", desc: "Fresh round → seller's side", icon: <ArrowRight size={16} />, run: doRaise },
-        { k: "st", label: "Still with them", desc: "In touch, no move", icon: <ArrowsClockwise size={16} />, run: doStill },
-        { k: "sk", label: "Solicitors have spoken", desc: "They've spoken, no replies yet", icon: <ChatCircleDots size={16} />, run: doSpoke },
+        { k: "st", label: futureGlass ? "Progress update received" : "Still with them", desc: futureGlass ? "Enquiries remain with the same solicitor" : "In touch, no move", icon: <ArrowsClockwise size={16} />, run: doStill },
+        { k: "sk", label: "Solicitors have spoken", desc: futureGlass ? "Contact made, but replies remain outstanding" : "They've spoken, no replies yet", icon: <ChatCircleDots size={16} />, run: doSpoke },
       ];
 
   // ── Normal: split (desktop) / menu (tablet+mobile) ──
@@ -666,24 +923,31 @@ function RowActions({
 
   const items = isSeller
     ? [
-        { icon: <PaperPlaneTilt size={16} />, label: "Replies sent", desc: "Full replies across → buyer's side", onClick: () => doRepliesSent() },
-        { icon: <Checks size={16} />, label: "Some replies in", desc: "Partial, stays their court", onClick: () => doPartial() },
-        { icon: <ArrowsClockwise size={16} />, label: "Still with them", desc: "In touch, no move", onClick: () => doStill() },
-        { icon: <ChatCircleDots size={16} />, label: "Solicitors have spoken", desc: "They've spoken, no replies yet", onClick: () => doSpoke() },
-        { icon: <ArrowsLeftRight size={16} />, label: "Wrong side?", desc: "Fix the court, keep the timer", onClick: () => doWrong() },
+        { icon: <PaperPlaneTilt size={16} />, label: "Replies sent", desc: futureGlass ? "All replies sent to the buyer's solicitor" : "Full replies across → buyer's side", onClick: () => doRepliesSent() },
+        { icon: <Checks size={16} />, label: futureGlass ? "Partial replies received" : "Some replies in", desc: futureGlass ? "Some enquiry replies remain outstanding" : "Partial, stays their court", onClick: () => doPartial() },
+        { icon: <ArrowsClockwise size={16} />, label: futureGlass ? "Progress update received" : "Still with them", desc: futureGlass ? "Enquiries remain with the same solicitor" : "In touch, no move", onClick: () => doStill() },
+        { icon: <ChatCircleDots size={16} />, label: "Solicitors have spoken", desc: futureGlass ? "Contact made, but replies remain outstanding" : "They've spoken, no replies yet", onClick: () => doSpoke() },
+        { icon: <ArrowsLeftRight size={16} />, label: futureGlass ? "Correct solicitor responsibility" : "Wrong side?", desc: futureGlass ? "Change the responsible side without resetting elapsed time" : "Fix the court, keep the timer", onClick: () => doWrong() },
       ]
     : [
         { icon: <CheckCircle size={16} />, label: "Mark satisfied", desc: "Closes the loop, opens exchange", onClick: () => setSatisfyArmed(true) },
         { icon: <ArrowRight size={16} />, label: "Raise further", desc: "Fresh round → seller's side", onClick: () => doRaise() },
-        { icon: <ArrowsClockwise size={16} />, label: "Still with them", desc: "In touch, no move", onClick: () => doStill() },
-        { icon: <ChatCircleDots size={16} />, label: "Solicitors have spoken", desc: "They've spoken, no replies yet", onClick: () => doSpoke() },
-        { icon: <ArrowsLeftRight size={16} />, label: "Wrong side?", desc: "Fix the court, keep the timer", onClick: () => doWrong() },
+        { icon: <ArrowsClockwise size={16} />, label: futureGlass ? "Progress update received" : "Still with them", desc: futureGlass ? "Enquiries remain with the same solicitor" : "In touch, no move", onClick: () => doStill() },
+        { icon: <ChatCircleDots size={16} />, label: "Solicitors have spoken", desc: futureGlass ? "Contact made, but replies remain outstanding" : "They've spoken, no replies yet", onClick: () => doSpoke() },
+        { icon: <ArrowsLeftRight size={16} />, label: futureGlass ? "Correct solicitor responsibility" : "Wrong side?", desc: futureGlass ? "Change the responsible side without resetting elapsed time" : "Fix the court, keep the timer", onClick: () => doWrong() },
       ];
 
   const pick = (fn: () => void) => { changeMenu(false); fn(); };
 
   return (
     <div className="enq-actions2" ref={wrapRef}>
+      {futureGlass && <>
+        <button type="button" className="hw-quiet" data-t="coral" disabled={busy} onClick={onPrimary}>{primaryIcon} {primaryLabel}</button>
+        <button type="button" className="hw-quiet" disabled={busy} onClick={onSendChase}><PaperPlaneTilt size={15} /> Send a chase</button>
+        <button type="button" ref={overflowRef} className="agent-icon-btn agent-icon-btn-md" disabled={busy} aria-label="More actions" aria-expanded={menuOpen} onClick={() => changeMenu(!menuOpen)}><DotsThree size={20} weight="bold" /></button>
+        {saving && <span className="fge-local-save" role="status">Saving…</span>}
+      </>}
+      {!futureGlass && <>
       {/* Desktop: I've-chased + send-a-chase + calendar + split button */}
       {/* Canonical icon buttons (.agent-icon-btn); enq-a-desktop keeps the responsive hide. */}
       <button type="button" className="agent-icon-btn agent-icon-btn-md enq-a-desktop" disabled={busy} title="I've chased" aria-label="I've chased them myself (quiet for 2 working days)" onClick={onMarkChased}>
@@ -700,7 +964,7 @@ function RowActions({
       {(() => {
         const splitColor = primaryGreen ? "var(--agent-success)" : "#FF6B4A";
         const base = buttonClasses({ variant: "primary", size: "sm" });
-        const tokens = { ["--foreground" as string]: splitColor, ["--background" as string]: "#fff" } as React.CSSProperties;
+        const tokens = futureGlass ? {} : { ["--foreground" as string]: splitColor, ["--background" as string]: "#fff" } as React.CSSProperties;
         return (
           <span className="enq-a-desktop" style={{ display: "inline-flex", opacity: busy ? 0.55 : 1 }}>
             <button type="button" disabled={busy} className={base} style={{ ...tokens, borderTopRightRadius: 0, borderBottomRightRadius: 0, gap: 5 }} onClick={onPrimary}>{primaryIcon} {primaryLabel}</button>
@@ -712,10 +976,11 @@ function RowActions({
       {/* Tablet/mobile: single Update menu trigger */}
       <button type="button" disabled={busy} className={`${buttonClasses({ variant: "secondary", size: "sm" })} enq-a-mobile`} style={{ gap: 5 }} aria-expanded={menuOpen} onClick={() => changeMenu(!menuOpen)}>Update <CaretDown size={13} weight="bold" /></button>
 
-      <AnchoredPanel anchorRef={wrapRef} open={menuOpen} onClose={() => changeMenu(false)} placement="bottom-end" width={240} bare>
+      </>}
+      <AnchoredPanel anchorRef={actionAnchor} open={menuOpen} onClose={() => changeMenu(false)} placement="bottom-end" width={240} bare>
         <div className="enq-menu" role="menu" style={{ position: "static", background: "none", border: "none", boxShadow: "none" }}>
-          <PopoverMenuItem icon={<ArrowClockwise size={16} />} description="Quiet for 2 working days, then resurfaces" onClick={() => pick(onMarkChased)}>I&apos;ve chased</PopoverMenuItem>
-          <PopoverMenuItem icon={<PaperPlaneTilt size={16} />} description="Email the solicitor now" onClick={() => pick(onSendChase)}>Send a chase</PopoverMenuItem>
+          <PopoverMenuItem icon={<ArrowClockwise size={16} />} description={futureGlass ? "Follow up again in 2 working days" : "Quiet for 2 working days, then resurfaces"} onClick={() => pick(onMarkChased)}>{futureGlass ? "Mark as chased" : "I've chased"}</PopoverMenuItem>
+          <PopoverMenuItem icon={<PaperPlaneTilt size={16} />} description={futureGlass ? "Send a follow-up email to the solicitor" : "Email the solicitor now"} onClick={() => pick(onSendChase)}>Send a chase</PopoverMenuItem>
           <PopoverDivider />
           {items.map((mi, i) => (
             <PopoverMenuItem key={i} icon={mi.icon} description={mi.desc} onClick={() => pick(mi.onClick)}>{mi.label}</PopoverMenuItem>
@@ -734,11 +999,11 @@ function RowActions({
             </>
           ) : null}
           <PopoverDivider />
-          <PopoverMenuItem icon={<CalendarBlank size={16} />} description="Backdate so the timer's right" onClick={openBackdate}>Happened earlier…</PopoverMenuItem>
+          <PopoverMenuItem icon={<CalendarBlank size={16} />} description={futureGlass ? "Use the date the update actually occurred" : "Backdate so the timer's right"} onClick={openBackdate}>{futureGlass ? "Record an earlier update" : "Happened earlier…"}</PopoverMenuItem>
         </div>
       </AnchoredPanel>
 
-      <AnchoredPanel anchorRef={wrapRef} open={bdOpen} onClose={closeBackdate} placement="bottom-end" width={240} bare>
+      <AnchoredPanel anchorRef={actionAnchor} open={bdOpen} onClose={closeBackdate} placement="bottom-end" width={240} bare>
         <div className="enq-menu enq-bd-menu" role="menu" style={{ position: "static", background: "none", border: "none", boxShadow: "none" }}>
           <div className="enq-bd-when">When did this happen?</div>
           {/* Tap-to-open: the native input covers the field and is directly
@@ -760,7 +1025,8 @@ function RowActions({
         </div>
       </AnchoredPanel>
 
-      <button type="button" className="agent-icon-btn agent-icon-btn-md" aria-label={expanded ? "Hide details" : "Show details"} aria-expanded={expanded} onClick={onToggleExpand}>
+      <button type="button" className={futureGlass ? "hw-quiet" : "agent-icon-btn agent-icon-btn-md"} aria-label={futureGlass ? (expanded ? "Hide activity" : "Show activity") : (expanded ? "Hide details" : "Show details")} aria-expanded={expanded} onClick={onToggleExpand}>
+        {futureGlass && <span>{expanded ? "Hide activity" : "Activity"}</span>}
         <CaretDown size={15} weight="bold" style={{ transform: expanded ? "rotate(180deg)" : "none", transition: "transform 200ms" }} />
       </button>
     </div>
@@ -768,10 +1034,12 @@ function RowActions({
 }
 
 function ExpandedDetail({
-  row, history, onChase, onLog, emailConnected, onExpected, busy,
+  row, history, futureGlass, expanded, onChase, onLog, emailConnected, onExpected, busy,
 }: {
   row: OpenEnquiryRow;
-  history: EnquiryHistoryEntry[] | "loading" | undefined;
+  futureGlass: boolean;
+  expanded: boolean;
+  history: EnquiryHistoryEntry[] | "loading" | "error" | undefined;
   onChase: (method: "phone" | "email", details?: { outcome?: EnquiryCallOutcome; note?: string; withParty?: EnquiryCallParty }) => void;
   onLog: (mode: "phone" | "email") => void;
   emailConnected: boolean;
@@ -779,23 +1047,20 @@ function ExpandedDetail({
   busy: boolean;
 }) {
   const [previewMsgId, setPreviewMsgId] = useState<string | null>(null);
-  return (
-    <div className="enq-detail">
-      <div className="enq-detail-col">
-        <p className="agent-eyebrow" style={{ margin: "0 0 6px" }}>Enquiry round</p>
-        <div className="enq-detail-b">Raised {fmtDay(row.openedAt)} by the buyer&apos;s solicitor</div>
-      </div>
-      <div className="enq-detail-col">
-        <p className="agent-eyebrow" style={{ margin: "0 0 6px" }}>Last update</p>
-        {row.lastMovement ? (
-          <>
-            <div className="enq-detail-b">&ldquo;{row.lastMovement.note}&rdquo;</div>
-            <div className="enq-detail-meta">{row.lastMovement.byName ?? "Team"} · {fmtDay(row.lastMovement.occurredAt)}</div>
-          </>
-        ) : <div className="enq-detail-b" style={{ color: "var(--agent-text-muted)" }}>No updates logged yet.</div>}
-      </div>
-      <div className="enq-detail-col">
-        <p className="agent-eyebrow" style={{ margin: "0 0 6px" }}>Expected</p>
+  const activityEntries = futureGlass && Array.isArray(history) ? history.slice(0, 8).map(event => event.id === "raised" || (event.tone === "raised" && +new Date(event.at) === +new Date(row.openedAt)) ? { ...event, by: event.by ?? "Buyer’s solicitor" } : event) : [];
+  if (futureGlass && Array.isArray(history)) {
+    const movement = row.lastMovement;
+    if (movement && !activityEntries.some(event => event.detail === movement.note && +new Date(event.at) === +new Date(movement.occurredAt))) {
+      activityEntries.push({ id: "latest-movement", at: movement.occurredAt, label: "Latest update", detail: movement.note, by: movement.byName, tone: "update", messageId: null });
+    }
+    if (!activityEntries.some(event => event.id === "raised" || (event.tone === "raised" && +new Date(event.at) === +new Date(row.openedAt)))) {
+      activityEntries.push({ id: "opened", at: row.openedAt, label: "Enquiries opened", detail: null, by: "Buyer’s solicitor", tone: "raised", messageId: null });
+    }
+    activityEntries.sort((a, b) => +new Date(b.at) - +new Date(a.at));
+  }
+  const nextSteps = (
+    <div className="enq-detail-col">
+        <p className={futureGlass ? "fge-detail-label" : "agent-eyebrow"} style={{ margin: "0 0 6px" }}>{futureGlass ? "Expected replies" : "Expected"}</p>
         {row.expectedDate && new Date(row.expectedDate).getTime() >= new Date().setHours(0, 0, 0, 0) ? (
           <div className="enq-detail-b">{fmtDay(row.expectedDate)} <button type="button" className="agent-link" disabled={busy} style={{ fontSize: 12.5, fontWeight: 600 }} onClick={() => onExpected(null)}>Clear</button></div>
         ) : (
@@ -808,14 +1073,14 @@ function ExpandedDetail({
             value=""
             min={tomorrowISO()}
             disabled={busy}
-            placeholder="Add expected date"
+            placeholder={futureGlass ? "Choose a date" : "Add expected date"}
             onChange={(e) => { if (e.target.value) onExpected(e.target.value); }}
             className="agent-input agent-input-sm"
             aria-label="Expected replies date"
           />
         )}
         <div className="enq-detail-chase">
-          <span className="enq-detail-meta">Log a chase:</span>
+          <span className="enq-detail-meta">{futureGlass ? "Log a chase" : "Log a chase:"}</span>
           <button type="button" className={buttonClasses({ variant: "secondary", size: "sm" })} style={{ gap: 5 }} disabled={busy} onClick={() => onLog("phone")}><Phone size={12} /> Phone</button>
           {/* Email: one-tap when the mailbox ingest is connected (their sent email
               is captured automatically); otherwise open the logger so they can
@@ -823,33 +1088,67 @@ function ExpandedDetail({
           <button type="button" className={buttonClasses({ variant: "secondary", size: "sm" })} style={{ gap: 5 }} disabled={busy} onClick={() => (emailConnected ? onChase("email") : onLog("email"))}><EnvelopeSimple size={12} /> Email</button>
         </div>
       </div>
-      <div className="enq-detail-col">
-        <p className="agent-eyebrow" style={{ margin: "0 0 6px" }}>Chase history</p>
-        {history === "loading" || history === undefined ? (
+  );
+  const activityTimeline = (
+    <div className="enq-detail-col">
+        <p className={futureGlass ? "fge-detail-label" : "agent-eyebrow"} style={{ margin: "0 0 6px" }}>{futureGlass ? "Enquiry activity" : "Chase history"}</p>
+        {history === "error" ? <ErrorState /> : history === "loading" || history === undefined ? (
           <div className="enq-detail-meta">Loading…</div>
-        ) : history.length === 0 ? (
+        ) : (futureGlass ? activityEntries.length === 0 : history.length === 0) ? (
           <div className="enq-detail-meta">Nothing logged yet.</div>
         ) : (
-          <ul className="enq-timeline">
-            {history.slice(0, 8).map((h) => (
+          <ul className={futureGlass ? "enq-timeline fge-chase-timeline" : "enq-timeline"}>
+            {(futureGlass ? activityEntries : history.slice(0, 8)).map((h) => (
               <li key={h.id}>
-                <span className={`enq-dot enq-dot-${h.tone}`} />
+                {futureGlass ? <TimelineIcon type={h.messageId ? "outbound_email" : "internal_note"} size={24} /> : <span className={`enq-dot enq-dot-${h.tone}`} />}
                 {h.messageId ? (
                   <button type="button" className="enq-tl-open" onClick={() => setPreviewMsgId(h.messageId)} title="View this email exactly as it was sent">
                     <span className="enq-tl-date">{fmtDay(h.at)}</span>
-                    <span className="enq-tl-label">{h.label}{h.by ? ` · ${h.by}` : ""}</span>
+                    <span className="enq-tl-label">{h.label}{h.by ? (futureGlass ? <span className="fge-timeline-actor">{h.by}</span> : ` · ${h.by}`) : ""}</span>
                   </button>
                 ) : (
                   <>
                     <span className="enq-tl-date">{fmtDay(h.at)}</span>
-                    <span className="enq-tl-label">{h.label}{h.by ? ` · ${h.by}` : ""}</span>
+                    <span className="enq-tl-label">{h.label}{h.by ? (futureGlass ? <span className="fge-timeline-actor">{h.by}</span> : ` · ${h.by}`) : ""}</span>
                   </>
                 )}
+                {futureGlass && h.detail && h.detail !== h.label && <span className="fge-activity-note">{h.detail}</span>}
               </li>
             ))}
           </ul>
         )}
       </div>
+  );
+
+  if (futureGlass) return (
+    <div className="fge-record-detail">
+      <div className="fge-next-steps">{nextSteps}</div>
+      <div className={`agent-acc${expanded ? " open" : ""}`}>
+        <div className="agent-acc-in" inert={!expanded}>
+          <div className="fge-activity">{activityTimeline}</div>
+        </div>
+      </div>
+      <EnquiryEmailPreview messageId={previewMsgId} onClose={() => setPreviewMsgId(null)} />
+    </div>
+  );
+
+  return (
+    <div className="enq-detail">
+      <div className="enq-detail-col">
+        <p className={futureGlass ? "fge-detail-label" : "agent-eyebrow"} style={{ margin: "0 0 6px" }}>Enquiry round</p>
+        <div className="enq-detail-b">Raised {fmtDay(row.openedAt)} by the buyer&apos;s solicitor</div>
+      </div>
+      <div className="enq-detail-col">
+        <p className={futureGlass ? "fge-detail-label" : "agent-eyebrow"} style={{ margin: "0 0 6px" }}>Last update</p>
+        {row.lastMovement ? (
+          <>
+            <div className="enq-detail-b">&ldquo;{row.lastMovement.note}&rdquo;</div>
+            <div className="enq-detail-meta">{row.lastMovement.byName ?? "Team"} · {fmtDay(row.lastMovement.occurredAt)}</div>
+          </>
+        ) : <div className="enq-detail-b" data-empty={futureGlass || undefined} style={{ color: "var(--agent-text-muted)" }}>No updates logged yet.</div>}
+      </div>
+      {nextSteps}
+      {activityTimeline}
       <EnquiryEmailPreview messageId={previewMsgId} onClose={() => setPreviewMsgId(null)} />
     </div>
   );

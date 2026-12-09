@@ -36,6 +36,7 @@ import { buildNavGroups, type AgentShellProps } from "@/components/layout/AgentS
 import { Button } from "@/components/arc/button/button";
 import { FutureGlassRail, type FgRailCta } from "@/components/layout/futureglass/FutureGlassRail";
 import { FutureGlassTopBar } from "@/components/layout/futureglass/FutureGlassTopBar";
+import { ShellFeedbackProvider, ShellFeedbackIsland } from "@/components/layout/futureglass/shell-feedback";
 import { FgAccount } from "@/components/layout/futureglass/FgAccount";
 import { FgWorkspace } from "@/components/layout/futureglass/FgWorkspace";
 import { ThemeSwitch } from "@/components/ui/ThemeSwitch";
@@ -98,7 +99,7 @@ function FutureGlassShellInner(props: AgentShellProps) {
   // Below the desktop breakpoint the rail is an off-canvas drawer that is ALWAYS
   // the full labelled nav; keep the foot slots (theme + account) in step with that.
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 1023px)");
+    const mq = window.matchMedia("(width < 1023px)");
     const sync = () => setIsMobile(mq.matches);
     sync();
     mq.addEventListener("change", sync);
@@ -206,9 +207,10 @@ function FutureGlassShellInner(props: AgentShellProps) {
   const searchSlot = <AgentGlobalSearch showSelfPages={hasSelfManagedFiles} />;
 
   return (
+    <ShellFeedbackProvider>
     <div className="agent-shell-root agx-root fgsh-root" data-theme="custom" data-appearance="futureglass" data-fg-rail={expanded ? "expanded" : "collapsed"}>
       <div className="fgsh-topbar-wrap">
-        <FutureGlassTopBar crumbs={crumbs} rightControls={rightControls} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} hasPendingWork={hasPendingWork} />
+        <FutureGlassTopBar crumbs={crumbs} rightControls={rightControls} centerSlot={<ShellFeedbackIsland />} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} hasPendingWork={hasPendingWork} />
       </div>
 
       <aside className="fgsh-rail" data-open={navOpen}>
@@ -243,5 +245,6 @@ function FutureGlassShellInner(props: AgentShellProps) {
       {showWelcome && !suppressSimpleWelcome && <WelcomeModal agencyModeProfile={agencyModeProfile ?? "self_progressed"} userName={displayName} progressorName={progressorName} />}
       {!isInternalStaff && !showWelcome && <OnboardingChecklist userId={session.user.id} role={role} />}
     </div>
+    </ShellFeedbackProvider>
   );
 }

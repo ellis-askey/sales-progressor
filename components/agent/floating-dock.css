@@ -11,3 +11,8 @@
 .fdock-reset:hover { background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); color: var(--agent-text-secondary); }
 .fdock-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 4px; }
 .fdock-l { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); }
+
+/* Keep both the dock and its controls inside the layout viewport at narrow widths. */
+.fdock { box-sizing: border-box; max-width: calc(100% - 24px); }
+.fdock-row { flex-wrap: wrap; gap: 3px 6px; }
+.fdock-row > [role="group"] { max-width: 100%; flex-wrap: wrap; }

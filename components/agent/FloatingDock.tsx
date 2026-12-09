@@ -32,15 +32,15 @@ export function FloatingDock({
     const w = el.offsetWidth, h = el.offsetHeight;
     let p: { x: number; y: number } | null = null;
     try { const raw = localStorage.getItem(storageKey); if (raw) p = JSON.parse(raw); } catch { /* ignore */ }
-    if (!p) p = { x: window.innerWidth - w - MARGIN, y: window.innerHeight - h - MARGIN };
-    setPos({ x: clamp(p.x, MARGIN, window.innerWidth - w - MARGIN), y: clamp(p.y, MARGIN, window.innerHeight - h - MARGIN) });
+    if (!p) p = { x: document.documentElement.clientWidth - w - MARGIN, y: document.documentElement.clientHeight - h - MARGIN };
+    setPos({ x: clamp(p.x, MARGIN, document.documentElement.clientWidth - w - MARGIN), y: clamp(p.y, MARGIN, document.documentElement.clientHeight - h - MARGIN) });
   }, [storageKey]);
 
   // keep in view on resize / zoom
   useEffect(() => {
     const onResize = () => {
       const el = ref.current; if (!el) return;
-      setPos((cur) => cur ? { x: clamp(cur.x, MARGIN, window.innerWidth - el.offsetWidth - MARGIN), y: clamp(cur.y, MARGIN, window.innerHeight - el.offsetHeight - MARGIN) } : cur);
+      setPos((cur) => cur ? { x: clamp(cur.x, MARGIN, document.documentElement.clientWidth - el.offsetWidth - MARGIN), y: clamp(cur.y, MARGIN, document.documentElement.clientHeight - el.offsetHeight - MARGIN) } : cur);
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
@@ -57,8 +57,8 @@ export function FloatingDock({
   const onHandleMove = (e: React.PointerEvent) => {
     const d = drag.current; const el = ref.current; if (!d || !el) return;
     d.moved = true;
-    const x = clamp(e.clientX - d.dx, MARGIN, window.innerWidth - el.offsetWidth - MARGIN);
-    const y = clamp(e.clientY - d.dy, MARGIN, window.innerHeight - el.offsetHeight - MARGIN);
+    const x = clamp(e.clientX - d.dx, MARGIN, document.documentElement.clientWidth - el.offsetWidth - MARGIN);
+    const y = clamp(e.clientY - d.dy, MARGIN, document.documentElement.clientHeight - el.offsetHeight - MARGIN);
     setPos({ x, y });
   };
   const onHandleUp = () => { if (drag.current && pos) persist(pos); drag.current = null; };
@@ -68,12 +68,12 @@ export function FloatingDock({
     const step = e.shiftKey ? 24 : 6; let { x, y } = pos;
     if (e.key === "ArrowLeft") x -= step; else if (e.key === "ArrowRight") x += step; else if (e.key === "ArrowUp") y -= step; else if (e.key === "ArrowDown") y += step; else return;
     e.preventDefault();
-    const el = ref.current; x = clamp(x, MARGIN, window.innerWidth - el.offsetWidth - MARGIN); y = clamp(y, MARGIN, window.innerHeight - el.offsetHeight - MARGIN);
+    const el = ref.current; x = clamp(x, MARGIN, document.documentElement.clientWidth - el.offsetWidth - MARGIN); y = clamp(y, MARGIN, document.documentElement.clientHeight - el.offsetHeight - MARGIN);
     setPos({ x, y }); persist({ x, y });
   };
   const reset = () => {
     const el = ref.current; if (!el) return;
-    const p = { x: window.innerWidth - el.offsetWidth - MARGIN, y: window.innerHeight - el.offsetHeight - MARGIN };
+    const p = { x: document.documentElement.clientWidth - el.offsetWidth - MARGIN, y: document.documentElement.clientHeight - el.offsetHeight - MARGIN };
     setPos(p); persist(p);
   };
 

@@ -17,15 +17,18 @@
 // autopilot logic as the Current list — only composition, surfaces, hierarchy and motion
 // are reconsidered.
 
-import { useState, useTransition, useEffect, useMemo, type ReactNode } from "react";
-import { MagnifyingGlass, Warning, Clock, Robot, PaperPlaneTilt, CheckCircle, MoonStars, CaretRight } from "@phosphor-icons/react";
+import { useRef, useState, useTransition, useEffect, useMemo, type ReactNode } from "react";
+import { SearchField } from "@/components/ui/SearchField";
+import { Warning, Clock, Robot, PaperPlaneTilt, CheckCircle, MoonStars, CaretRight } from "@phosphor-icons/react";
 import { GlassTabs, GlassStyles } from "@/app/dev/futureglass/liquid-glass";
 import { Client } from "@/app/dev/components/align/surfaces/shared";
 import { PositiveEmpty, CompactEmpty, RowSkeleton, ErrorState } from "@/app/dev/components/align/hub/states";
 import { SectionReveal } from "@/components/hub/SectionReveal";
 import { type SnoozeChoice } from "@/components/reminders/SnoozeMenu";
 import { ConfirmMilestoneDateModal, milestoneNeedsDatePrompt } from "@/components/milestones/ConfirmMilestoneDateModal";
-import { useAgentToast } from "@/components/agent/AgentToaster";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
+import { fgReminderPresentation } from "@/lib/reminders/fg-presentation";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { completeTaskAction, snoozeTaskAction, snoozeManyAction, wakeupReminderAction, runReminderEngineAction, advanceChaseTaskAction, advanceManyChaseTasksAction } from "@/app/actions/tasks";
 import { refreshNavBadges } from "@/lib/agent/nav-badges-client";
 import { classifyReminder } from "@/lib/reminders/classify";
@@ -75,9 +78,9 @@ type BucketDef = { key: BucketKey; tone: "danger" | "warning" | "neutral" | "mut
 const BUCKETS: Record<BucketKey, BucketDef> = {
   overdue: { key: "overdue", tone: "danger", icon: <Warning size={15} weight="fill" />, title: "Needs your attention", sub: "Due today or overdue", empty: { positive: true, icon: <CheckCircle size={22} weight="fill" />, heading: "You're all caught up", text: "Nothing needs your attention right now." } },
   upcoming: { key: "upcoming", tone: "warning", icon: <Clock size={15} />, title: "Coming up", sub: "Approaching their due date", empty: { icon: <Clock size={16} />, heading: "Nothing coming up", text: "Upcoming reminders will appear here." } },
-  autopilot: { key: "autopilot", tone: "muted", icon: <Robot size={15} weight="fill" />, title: "On autopilot", sub: "We're chasing these for you", empty: { icon: <Robot size={16} />, heading: "Nothing scheduled", text: "No automated chases are currently scheduled." } },
+  autopilot: { key: "autopilot", tone: "muted", icon: <Robot size={15} weight="fill" />, title: "On autopilot", sub: "We're chasing these for you", empty: { icon: <Robot size={16} />, heading: "No reminders on autopilot", text: "" } },
   chased: { key: "chased", tone: "neutral", icon: <PaperPlaneTilt size={15} />, title: "Chased", sub: "Waiting on a reply", empty: { icon: <PaperPlaneTilt size={16} />, heading: "No chased reminders", text: "Chased reminders will appear here." } },
-  snoozed: { key: "snoozed", tone: "neutral", icon: <MoonStars size={15} />, title: "Snoozed", sub: "Deferred for later", empty: { icon: <MoonStars size={16} />, heading: "Nothing snoozed", text: "Reminders you snooze will appear here." } },
+  snoozed: { key: "snoozed", tone: "neutral", icon: <MoonStars size={15} />, title: "Snoozed", sub: "Deferred for later", empty: { icon: <MoonStars size={16} />, heading: "No snoozed reminders", text: "" } },
 };
 const SECONDARY: BucketKey[] = ["upcoming", "autopilot", "chased", "snoozed"];
 
@@ -97,22 +100,43 @@ export function RemindersWorkspace({
   previewOverlay?: "loading" | "error" | null;
 }) {
   const [, startTransition] = useTransition();
-  const [loading, setLoading] = useState<string | null>(null);
+  const [loading, setLoading] = useState<Set<string>>(new Set());
+  const markBusy = (id: string, busy: boolean) => setLoading(previous => {
+    const next = new Set(previous);
+    if (busy) next.add(id);
+    else next.delete(id);
+    return next;
+  });
+  const searchBox = useRef<HTMLDivElement>(null);
+  const [wideSearch, setWideSearch] = useState(false);
+  useEffect(() => {
+    const box = searchBox.current;
+    if (!box) return;
+    const observer = new ResizeObserver(([entry]) => setWideSearch(entry.contentRect.width >= 290));
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
   const [search, setSearch] = useState("");
   const [side, setSide] = useState<"all" | "seller" | "buyer">("all");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ overdue: false, upcoming: false, autopilot: false, chased: true, snoozed: true });
+  const [openProperties, setOpenProperties] = useState<Partial<Record<BucketKey, string | null>>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [exitingIds, setExitingIds] = useState<Set<string>>(new Set());
   const [datePrompt, setDatePrompt] = useState<{ taskId: string; code: string | null } | null>(null);
   const [doneQueue, setDoneQueue] = useState<{ taskId: string; code: string | null }[]>([]);
-  const { toast } = useAgentToast();
+  // Future Glass routes action confirmation to the integrated top-nav feedback pill
+  // (not a toast — see the feedback hierarchy). The context no-ops outside the shell.
+  const feedback = useShellFeedback();
 
   const taskToLog = useMemo(() => {
     const m = new Map<string, string>();
     for (const l of logs) { const t = pickLiveChase(l.chaseTasks); if (t) m.set(t.id, l.id); }
     return m;
   }, [logs]);
+  const shortAddr = (a?: string) => (a ? a.split(",")[0].trim() : undefined);
+  const addrOfLog = (logId?: string | null) => shortAddr(logId ? logs.find((l) => l.id === logId)?.transaction.propertyAddress : undefined);
+  const addrOfTask = (taskId: string) => addrOfLog(taskToLog.get(taskId));
 
   useEffect(() => { if (demo) return; startTransition(() => { runReminderEngineAction(PATH).catch(() => {}); }); }, [demo]);
   useEffect(() => { setHiddenIds(new Set()); setExitingIds(new Set()); }, [logs]);
@@ -127,8 +151,14 @@ export function RemindersWorkspace({
   const q = search.trim().toLowerCase();
   const filtered = !!q || side !== "all";
   const matches = (l: AgentReminderLog) => {
-    if (q && !(l.transaction.propertyAddress.toLowerCase().includes(q) || l.reminderRule.name.toLowerCase().includes(q))) return false;
     const code = l.reminderRule.targetMilestoneCode;
+    if (q) {
+      const tx = l.transaction;
+      const title = fgReminderPresentation(code, { milestoneName: code ? milestoneInfo?.[code]?.name : undefined }).title;
+      const terms = [tx.propertyAddress, l.reminderRule.name, title, tx.vendorSolicitorFirm?.name,
+        tx.purchaserSolicitorFirm?.name, ...tx.contacts.filter(contact => isActiveRoundContact(contact, tx.activeBuyerRoundId ?? null)).map(contact => contact.name)];
+      if (!terms.some(term => term?.toLowerCase().includes(q))) return false;
+    }
     if (side === "seller" && !code?.startsWith("VM")) return false;
     if (side === "buyer" && !code?.startsWith("PM")) return false;
     return true;
@@ -137,9 +167,22 @@ export function RemindersWorkspace({
   const snoozedFiltered = snoozedLogs.filter(matches);
 
   // ── action handlers (same server actions + optimistic pattern as Current) ──────
-  const act = (id: string, fn: () => Promise<unknown>) => {
-    setLoading(id);
-    startTransition(async () => { try { await fn(); await refreshNavBadges(); } finally { setLoading(null); } });
+  // `act` runs the real server action and publishes coordinated feedback to the pill:
+  // a brief pending, then a genuine success (never before the action resolves) or a
+  // persistent error. The row's optimistic exit + the pill appearance read as one move.
+  type Fb = { pending: string; success: string; detail?: string; error?: string };
+  const act = (id: string, fn: () => Promise<unknown>, fb?: Fb, onFail?: () => void) => {
+    markBusy(id, true);
+    const h = fb ? feedback.publish({ title: fb.pending, detail: fb.detail, channel: "rem-action" }) : null;
+    startTransition(async () => {
+      try {
+        if (!demo) await fn();
+        h?.succeed(fb!.success, fb!.detail);
+        if (!demo) refreshNavBadges();
+      }
+      catch { onFail?.(); h?.fail(fb?.error ?? "Something went wrong"); }
+      finally { markBusy(id, false); }
+    });
   };
   const easeOut = (ids: string[], after: () => void) => {
     setExitingIds((s) => { const n = new Set(s); ids.forEach((i) => n.add(i)); return n; });
@@ -147,28 +190,47 @@ export function RemindersWorkspace({
   };
   const runComplete = (taskId: string, eventDate?: string) => {
     const lid = taskToLog.get(taskId);
+    const detail = addrOfTask(taskId);
     easeOut(lid ? [lid] : [], () => {
       if (lid) setHiddenIds((s) => new Set(s).add(lid));
-      act(taskId, async () => {
-        const r = await completeTaskAction(taskId, PATH, eventDate);
-        if (r && "blocked" in r && r.blocked) {
-          if (lid) setHiddenIds((s) => { const n = new Set(s); n.delete(lid); return n; });
-          toast.error("Can't mark done yet", { description: `Finish ${r.missing.map((m) => m.name).join(", ")} first.` });
-        }
+      markBusy(taskId, true);
+      const h = feedback.publish({ title: "Confirming step", detail, channel: "rem-action" });
+      startTransition(async () => {
+        try {
+          const r = demo ? undefined : await completeTaskAction(taskId, PATH, eventDate);
+          if (!demo) refreshNavBadges();
+          if (r && "blocked" in r && r.blocked) {
+            if (lid) unhide([lid]);
+            h.fail("Can't mark done yet", `Finish ${r.missing.map((m) => m.name).join(", ")} first`);
+          } else h.succeed("Milestone confirmed", detail);
+        } catch {
+          if (lid) unhide([lid]);
+          h.fail("Couldn't confirm the step");
+        } finally { markBusy(taskId, false); }
       });
     });
   };
   const handleComplete = (taskId: string, code: string | null) => { if (code && milestoneNeedsDatePrompt(code)) setDatePrompt({ taskId, code }); else runComplete(taskId); };
-  const handleChased = (taskId: string) => { const lid = taskToLog.get(taskId); easeOut(lid ? [lid] : [], () => { if (lid) setHiddenIds((s) => new Set(s).add(lid)); act(taskId, () => advanceChaseTaskAction(taskId, PATH)); }); };
-  const handleChasedAll = (taskIds: string[], logIds: string[]) => { easeOut(logIds, () => { setHiddenIds((s) => { const n = new Set(s); logIds.forEach((i) => n.add(i)); return n; }); act(taskIds[0] ?? "all", () => advanceManyChaseTasksAction(taskIds, PATH)); }); };
-  const handleSnooze = (taskId: string, choice: SnoozeChoice) => { const lid = taskToLog.get(taskId); easeOut(lid ? [lid] : [], () => { if (lid) setHiddenIds((s) => new Set(s).add(lid)); act(taskId, () => snoozeTaskAction(taskId, choice, PATH)); }); };
-  const handleSnoozeAll = (logIds: string[], taskIds: string[], choice: SnoozeChoice) => { easeOut(logIds, () => { setHiddenIds((s) => { const n = new Set(s); logIds.forEach((i) => n.add(i)); return n; }); act(taskIds[0] ?? "all", () => snoozeManyAction(taskIds, choice, PATH)); }); };
+  const unhide = (ids: string[]) => {
+    const removeIds = (previous: Set<string>) => {
+      const next = new Set(previous);
+      ids.forEach((id) => next.delete(id));
+      return next;
+    };
+    setHiddenIds(removeIds);
+    setExitingIds(removeIds);
+  };
+  const handleChased = (taskId: string) => { const lid = taskToLog.get(taskId); const d = addrOfTask(taskId); easeOut(lid ? [lid] : [], () => { if (lid) setHiddenIds((s) => new Set(s).add(lid)); act(taskId, () => advanceChaseTaskAction(taskId, PATH), { pending: "Marking as chased", success: "Marked as chased", detail: d, error: "Couldn't mark as chased" }, () => { if (lid) unhide([lid]); }); }); };
+  const handleChaseSent = (taskId: string) => { const lid = taskToLog.get(taskId); const d = addrOfTask(taskId); easeOut(lid ? [lid] : [], () => { if (lid) setHiddenIds((s) => new Set(s).add(lid)); act(taskId, () => advanceChaseTaskAction(taskId, PATH), { pending: "Logging chase", success: "Chase sent", detail: d, error: "Couldn't log the chase" }, () => { if (lid) unhide([lid]); }); }); };
+  const handleChasedAll = (taskIds: string[], logIds: string[]) => { const n = logIds.length; easeOut(logIds, () => { setHiddenIds((s) => { const m = new Set(s); logIds.forEach((i) => m.add(i)); return m; }); act(taskIds[0] ?? "all", () => advanceManyChaseTasksAction(taskIds, PATH), { pending: `Chasing ${n}`, success: `${n} reminders chased`, error: "Couldn't chase all" }, () => unhide(logIds)); }); };
+  const handleSnooze = (taskId: string, choice: SnoozeChoice) => { const lid = taskToLog.get(taskId); const d = addrOfTask(taskId); easeOut(lid ? [lid] : [], () => { if (lid) setHiddenIds((s) => new Set(s).add(lid)); act(taskId, () => snoozeTaskAction(taskId, choice, PATH), { pending: "Snoozing", success: "Reminder snoozed", detail: d, error: "Couldn't snooze" }, () => { if (lid) unhide([lid]); }); }); };
+  const handleSnoozeAll = (logIds: string[], taskIds: string[], choice: SnoozeChoice) => { const n = logIds.length; easeOut(logIds, () => { setHiddenIds((s) => { const m = new Set(s); logIds.forEach((i) => m.add(i)); return m; }); act(taskIds[0] ?? "all", () => snoozeManyAction(taskIds, choice, PATH), { pending: `Snoozing ${n}`, success: `${n} reminders snoozed`, error: "Couldn't snooze all" }, () => unhide(logIds)); }); };
   const handleCompleteAll = (tasks: { taskId: string; code: string | null }[]) => {
     const needDate = tasks.filter((t) => t.code && milestoneNeedsDatePrompt(t.code));
     tasks.filter((t) => !(t.code && milestoneNeedsDatePrompt(t.code))).forEach((t) => runComplete(t.taskId));
     if (needDate.length) { setDatePrompt(needDate[0]); setDoneQueue(needDate.slice(1)); }
   };
-  const handleWakeup = (logId: string) => { easeOut([logId], () => { setHiddenIds((s) => new Set(s).add(logId)); act(logId, () => wakeupReminderAction(logId, PATH)); }); };
+  const handleWakeup = (logId: string) => { const d = addrOfLog(logId); easeOut([logId], () => { setHiddenIds((s) => new Set(s).add(logId)); act(logId, () => wakeupReminderAction(logId, PATH), { pending: "Waking", success: "Reminder woken", detail: d, error: "Couldn't wake the reminder" }, () => unhide([logId])); }); };
 
   // ── grouping (same logic as Current) ───────────────────────────────────────────
   const manual = activeFiltered.filter((l) => autopilot?.get(l.id)?.kind !== "auto");
@@ -185,7 +247,7 @@ export function RemindersWorkspace({
     chased: manual.filter((l) => humanChased(l) && classifyActive(l, now, cutoff) === null).sort((a, b) => +new Date(a.nextDueDate) - +new Date(b.nextDueDate)),
     autopilot: worstFirst(auto),
   };
-  const toggle = (k: BucketKey) => setCollapsed((c) => ({ ...c, [k]: !c[k] }));
+
   const expand = (k: BucketKey) => setExpanded((s) => new Set(s).add(k));
 
   const needsSub = useMemo(() => {
@@ -200,8 +262,8 @@ export function RemindersWorkspace({
   }, [groups.overdue, enquiryEscalations.length, now, cutoff]);
 
   const fileProps = (gk: GroupKey) => ({
-    groupKey: gk, milestoneInfo, autopilot, hideChase, currentUserId, loading, exitingIds, now, cutoff,
-    onComplete: handleComplete, onChased: handleChased, onSnooze: handleSnooze,
+    groupKey: gk, demo, milestoneInfo, autopilot, hideChase, currentUserId, loading, exitingIds, now, cutoff,
+    onComplete: handleComplete, onChased: handleChased, onChaseSent: handleChaseSent, onSnooze: handleSnooze,
     onChasedAll: handleChasedAll, onSnoozeAll: handleSnoozeAll, onCompleteAll: handleCompleteAll,
   });
 
@@ -213,7 +275,7 @@ export function RemindersWorkspace({
     const primary = key === "overdue";
     const isSnoozed = key === "snoozed";
     const fileGroups = groupByFile(isSnoozed ? snoozedFiltered : groups[key as GroupKey]);
-    const enq = primary ? enquiryEscalations : [];
+    const enq = primary && side !== "seller" ? enquiryEscalations.filter(e => !q || [e.propertyAddress, e.solicitorName, "Initial enquiries"].some(term => term?.toLowerCase().includes(q))) : [];
     const count = fileGroups.reduce((n, g) => n + g.logs.length, 0) + enq.length;
     const sub = primary ? needsSub : def.sub;
 
@@ -224,27 +286,38 @@ export function RemindersWorkspace({
       body = <RowSkeleton rows={primary ? 4 : 2} />;
     } else if (count === 0) {
       body = filtered
-        ? <CompactEmpty icon={def.empty.icon} heading="No matches" text={`No ${def.title.toLowerCase()} match this view.`} />
+        ? <CompactEmpty icon={def.empty.icon} heading="No matching reminders" text="" />
         : primary
           ? <PositiveEmpty heading={def.empty.heading} text={def.empty.text} />
           : <CompactEmpty icon={def.empty.icon} heading={def.empty.heading} text={def.empty.text} tone={def.empty.positive ? "positive" : "neutral"} />;
     } else {
       const open = expanded.has(key);
       const shown = primary ? fileGroups : open ? fileGroups : fileGroups.slice(0, SECONDARY_CAP);
+      const selected = openProperties[key];
+      const activeProperty = selected === null || shown.some(g => g.txId === selected)
+        ? selected : shown[0]?.txId;
+      const disclosure = (id: string) => ({
+        propertyOpen: activeProperty === id,
+        toggleProperty: () => setOpenProperties(previous => ({
+          ...previous, [key]: activeProperty === id ? null : id,
+        })),
+      });
       const hiddenReminders = fileGroups.slice(shown.length).reduce((n, g) => n + g.logs.length, 0);
       body = (<>
         {isSnoozed
-          ? shown.map((g) => <SnoozedGroup key={g.txId} group={g} milestoneInfo={milestoneInfo} exitingIds={exitingIds} onWake={handleWakeup} />)
-          : shown.map((g) => <FileGroup key={`${key}-${g.txId}`} group={g} {...fileProps(key as GroupKey)} />)}
-        {enq.map((e) => <EnquiryCard key={e.transactionId} reminder={e} />)}
+          ? shown.map((g) => <SnoozedGroup key={g.txId} group={g} {...disclosure(g.txId)} milestoneInfo={milestoneInfo} exitingIds={exitingIds} onWake={handleWakeup} />)
+          : shown.map((g) => <FileGroup key={`${key}-${g.txId}`} group={g} {...disclosure(g.txId)} {...fileProps(key as GroupKey)} />)}
+        {enq.map((e) => <EnquiryCard key={e.transactionId} reminder={e} demo={demo} />)}
         {hiddenReminders > 0 && <button type="button" className="hw-more" onClick={() => expand(key)}>{hiddenReminders} more <CaretRight size={12} /></button>}
       </>);
     }
 
-    const collapsible = count > 0 && previewOverlay === null;
+    const collapsible = previewOverlay === null;
+    const stateKey = count ? key : key + "-empty";
+    const closed = collapsed[stateKey] ?? true;
     return (
       <SectionReveal key={key} order={order}>
-        <SectionCard tone={def.tone} icon={def.icon} title={def.title} sub={sub} count={previewOverlay ? 0 : count} open={collapsible ? !collapsed[key] : true} onToggle={() => toggle(key)} collapsible={collapsible}>
+        <SectionCard tone={def.tone} icon={def.icon} title={def.title} sub={sub} count={previewOverlay ? 0 : count} open={!collapsible || !closed} onToggle={() => setCollapsed(c => ({ ...c, [stateKey]: !closed }))} collapsible={collapsible}>
           {body}
         </SectionCard>
       </SectionReveal>
@@ -258,14 +331,11 @@ export function RemindersWorkspace({
       {/* Command bar — bounded search + travelling-glass side filter. The top nav owns the
           page title; no duplicate heading here. */}
       <div className="rem-toolbar">
-        <label className="rem-search">
-          <MagnifyingGlass size={15} weight="bold" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search address or reminder" aria-label="Search reminders" />
-        </label>
+        <div ref={searchBox} className="rem-search"><SearchField value={search} onChange={setSearch} placeholder={wideSearch ? "Search address, reminder or name" : "Search reminders"} ariaLabel="Search reminders" /></div>
         <div className="hw-tabs-wrap rem-tabs">
           <Client fallback={<div className="hw-tabs-fallback">{sideOpts.map((o) => <button key={o.value} type="button" className="hw-tab-fb" data-on={o.value === side || undefined} onClick={() => setSide(o.value)}>{o.label}</button>)}</div>}>
             <GlassStyles />
-            <GlassTabs<typeof side> aria-label="Filter by side" value={side} onValueChange={setSide} options={sideOpts} size="md" highlightClassName="bg-white dark:bg-neutral-700" />
+            <GlassTabs<typeof side> aria-label="Filter by side" value={side} onValueChange={setSide} options={sideOpts} size="md" highlightClassName="rem-selection" />
           </Client>
         </div>
       </div>

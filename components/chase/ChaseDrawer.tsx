@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { buttonClasses } from "@/components/arc/button/button";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { AnchoredPanel } from "@/components/ui/Popover";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { X, EnvelopeSimple, ChatText, Sparkle, PaperPlaneTilt, CircleNotch, CaretDown, CaretUp, Plus, ArrowSquareOut, ArrowsClockwise } from "@phosphor-icons/react";
 import { useAiEnabled } from "@/components/ai/AiEnabledProvider";
@@ -101,6 +102,7 @@ interface ChaseDrawerProps {
   // so the caller can clear the item from its list immediately rather than
   // waiting for the drawer to be dismissed. onSent then only handles dismissal.
   onChaseSent?: () => void;
+  shellSendFeedback?: boolean;
   // ENQUIRY MODE (Hub "enquiries need a nudge"). The recipient (court solicitor) +
   // CC (the side's clients) come through the normal `contacts` + preferRole path —
   // identical to how the enquiry REMINDER renders, so the UI matches exactly. This
@@ -203,6 +205,7 @@ export function ChaseDrawer({
   onClose,
   onSent,
   onChaseSent,
+  shellSendFeedback = false,
   enquiry,
   glass = false,
 }: ChaseDrawerProps) {
@@ -672,19 +675,27 @@ export function ChaseDrawer({
   // Enquiry send: sendEnquiryChaseAction re-resolves the solicitor + /s/ token
   // server-side, appends the sender's signature, logs it, and resets the loop's
   // quiet clock. No comms-log / keep-others-posted (that's the normal-chase path).
+  const enquiryFeedback = useShellFeedback();
   async function handleEnquirySend() {
     if (isHtmlEmpty(message) || isSending) return;
     setIsSending(true);
     setError(null);
+    const activity = shellSendFeedback ? enquiryFeedback.publish({ title: "Sending chase", channel: "enquiry-chase" }) : null;
     try {
       const emailAttachments = attachments.length ? await Promise.all(attachments.map((a) => fileToAttachment(a.file))) : undefined;
       const res = await sendEnquiryChaseAction({
         transactionId, subject, bodyHtml: message, bodyText: htmlToText(message), ccContactIds: ccdContacts.map((c) => c.id),
         ...(emailAttachments ? { attachments: emailAttachments } : {}),
       });
-      if (res.ok) { toast.success("Chase sent"); onChaseSent?.(); onSent(); onClose(); }
-      else setError(res.error ?? "Couldn't send. Try again.");
+      if (res.ok) {
+        if (activity) activity.succeed("Chase sent"); else toast.success("Chase sent");
+        onChaseSent?.(); onSent(); onClose();
+      } else {
+        activity?.fail("Chase couldn’t be sent");
+        setError(res.error ?? "Couldn't send. Try again.");
+      }
     } catch {
+      activity?.fail("Chase couldn’t be sent");
       setError("Couldn't send. Try again.");
     } finally {
       setIsSending(false);
@@ -702,7 +713,8 @@ export function ChaseDrawer({
         params.set("subject", res.mailto.subject);
         params.set("body", res.mailto.body);
         window.location.href = `mailto:${res.mailto.to}?${params.toString().replace(/\+/g, "%20")}`;
-        toast.success("Opened in your email"); onChaseSent?.(); onSent(); onClose();
+        if (shellSendFeedback) enquiryFeedback.notify("Opened in your email"); else toast.success("Opened in your email");
+        onChaseSent?.(); onSent(); onClose();
       } else {
         setError(res.error ?? "Couldn't open your email. Try again.");
       }
@@ -957,7 +969,7 @@ export function ChaseDrawer({
 
       // Chase is away. Clear it from the caller's list NOW (don't wait for the
       // drawer to be dismissed), then settle into the "Sent ✓" offers state.
-      toast.success("Chase sent");
+      if (!shellSendFeedback) toast.success("Chase sent");
       onChaseSent?.();
       enterSentState();
     } catch {

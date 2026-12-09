@@ -57,6 +57,7 @@ export function EnquiriesPage() {
   return (
     <div className="px-enter-stagger">
       <PkPageHead eyebrow="Legal enquiries" title="Enquiries" sub="See what's outstanding, who has it and what needs chasing." />
+      <a className="hw-quiet" href="/dev/enquiries-fg">Open the Enquiries workspace specimen</a>
 
       <PkSection>
         <div className="pk-grid pk-cols-3">
