@@ -25,3 +25,6 @@
 # value canNOT be loaded by the wrong agency), not a credential. Founder-authorised
 # push. Verified 2026-11-29.
 759e19ce40b01884cb32385cb47a23d813aa2847:scripts/mcp-corr-action-verify.ts:generic-api-key:159
+
+# Enquiries developer dock position in browser localStorage.
+415731b3776fb996af54eb5d34b7c3ba1b763735:app/agent/enquiries/page.tsx:generic-api-key:36
