@@ -2,7 +2,7 @@
 .fgtd { container: task-workspace / inline-size; min-width: 0; color: var(--fgsh-text, var(--agent-text-primary)); }
 .fgtd-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
 .fgtd-day { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 0 0 12px; }
-.fgtd-day h2 { margin: 0 0 4px; font-size: 22px; line-height: 1.2; font-weight: 650; letter-spacing: -.025em; }
+.fgtd-day h2 { margin: 0 0 4px; font-size: 22px; line-height: 1.2; font-weight: 600; letter-spacing: -.025em; }
 .fgtd-day time, .fgtd-day-progress { font-size: 13px; color: var(--agent-text-secondary); }
 .fgtd-day-progress { display: grid; gap: 5px; }
 .fgtd-day-progress { min-width: min(100%, 200px); }
@@ -11,7 +11,7 @@
 .fgtd-toolbar .fgtd-filter { width: 100%; justify-content: space-between; }
 .fgtd-collection { position: relative; display: grid; gap: 12px; }
 .fgtd-group { border: 1px solid var(--agent-border-subtle); background: var(--fgsh-solid, var(--agent-surface-elevated)); border-radius: 16px; }
-.fgtd-group h3 { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 14px 16px 9px; font-size: 15px; font-weight: 620; }
+.fgtd-group h3 { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 14px 16px 9px; font-size: 15px; font-weight: 600; }
 .fgtd-group h3 span, .fgtd-meta, .fgtd-row-main p { color: var(--agent-text-secondary); font-size: 12px; }
 .fgtd-group ul, .fgtd-picker { list-style: none; margin: 0; padding: 0 12px 6px; }
 .fgtd-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: start; column-gap: 8px; padding: 9px 6px; border-radius: 8px; }
