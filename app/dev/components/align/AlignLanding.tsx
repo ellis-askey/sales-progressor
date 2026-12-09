@@ -5,7 +5,7 @@
 // LIBRARY (passed as children) below. Agreed disciplines link to their read-only
 // spec; disciplines under review link to their workspace; the rest are not yet open.
 
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight } from "@phosphor-icons/react";
 import { DISCIPLINES, type DisciplineState } from "./standards";
@@ -14,15 +14,8 @@ import { AcceptanceStandard } from "./AcceptanceStandard";
 const PILL: Record<DisciplineState, string> = { agreed: "Agreed", review: "In review", later: "Later" };
 
 export function AlignLanding({ children, coverage }: { children?: ReactNode; coverage?: ReactNode }) {
-  useEffect(() => {
-    const el = document.documentElement;
-    const prev = el.getAttribute("data-theme");
-    el.setAttribute("data-theme", "sunset");
-    return () => { if (prev) el.setAttribute("data-theme", prev); else el.removeAttribute("data-theme"); };
-  }, []);
-
   return (
-    <div className="agent-shell-root">
+    <div className="agent-shell-root fgsh-root" data-theme="custom" data-appearance="futureglass">
       <div className="da">
         <div className="da-top">
           <div className="da-eyebrow">Design Alignment</div>

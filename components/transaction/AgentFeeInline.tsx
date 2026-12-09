@@ -13,7 +13,15 @@ import { PriceInput } from "@/components/ui/PriceInput";
 import { SegmentedSwitch } from "@/components/ui/SegmentedSwitch";
 import { Button } from "@/components/ui/Button";
 import { formatFee } from "@/lib/services/fees";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { saveAgentFeeAction } from "@/app/actions/transactions";
+
+export type FeeEdit = {
+  transactionId: string;
+  agentFeeAmount: number | null;
+  agentFeePercent: number | null;
+  agentFeeIsVatInclusive: boolean;
+};
 
 export function AgentFeeInline({
   transactionId,
@@ -23,6 +31,8 @@ export function AgentFeeInline({
   purchasePrice,
   defaultEditing = false,
   onDone,
+  previewSave,
+  completionFeedback,
   label = "Agent fee",
 }: {
   transactionId: string;
@@ -34,10 +44,13 @@ export function AgentFeeInline({
   // the editor is hosted in a popup (e.g. the Completions "Add fee" modal).
   defaultEditing?: boolean;
   onDone?: () => void;
+  previewSave?: (input: FeeEdit) => void;
+  completionFeedback?: boolean;
   // Row/editor caption. Internal staff see "Agent fee" (default); agencies see
   // "Your commission" (the Completions panel passes this).
   label?: string;
 }) {
+  const feedback = useShellFeedback();
   const [editing, setEditing] = useState(defaultEditing);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,22 +76,28 @@ export function AgentFeeInline({
   }
 
   async function save() {
+    if (saving) return;
     setSaving(true);
+    const operation = completionFeedback ? feedback.publish({ title: "Saving fee" }) : undefined;
     setError(null);
     const nextAmount = feeType === "amount" ? amount : null;
     const nextPercent = feeType === "percent" ? (parseFloat(percent || "0") || null) : null;
     try {
-      await saveAgentFeeAction({
+      const update: FeeEdit = {
         transactionId,
         agentFeeAmount: nextAmount,
         agentFeePercent: nextPercent,
         agentFeeIsVatInclusive: vat === "inclusive",
-      });
+      };
+      if (previewSave) previewSave(update);
+      else await saveAgentFeeAction(update);
+      operation?.succeed("Fee saved");
       setEditing(false);
       onDone?.();
       // Phase 4 (2026-09-18, PERF-03): no client refresh — the action
       // revalidates the file page; its response carries the re-render.
     } catch (err) {
+      operation?.fail("Could not save fee", "Check the fee details and try again.");
       setError(err instanceof Error ? err.message : "Couldn't save the fee");
     } finally {
       setSaving(false);

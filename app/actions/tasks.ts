@@ -1,5 +1,7 @@
 "use server";
 
+import { assignedTransactionWhere } from "@/lib/security/access-scope";
+
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { requireSession } from "@/lib/session";
@@ -521,7 +523,7 @@ export async function getTransactionReminderCountAction(transactionId: string): 
     : scope.kind === "platform"
     ? { transactionId }
     : scope.kind === "assigned"
-    ? { transactionId, transaction: { assignedUserId: scope.userId } }
+    ? { transactionId, transaction: assignedTransactionWhere(scope) }
     : scope.kind === "business"
     ? { transactionId, transaction: { progressionBusinessId: scope.businessId } }
     : scope.kind === "demo"

@@ -69,6 +69,8 @@ export type CompletionFileRow = {
   vendorSolicitorName: string | null;
   purchaserSolicitorName: string | null;
   agencyName?: string | null;
+  agencyKey?: string | null;
+  viewerFeePence?: number | null;
   photoUrl?: string | null;
   // ── Completions hub (2026-09-18) ─────────────────────────────────────────
   // True for admin / SP (internal). Gates the buyer's funds figures — agencies

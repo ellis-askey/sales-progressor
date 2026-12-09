@@ -54,6 +54,8 @@ export type PreviewClient = {
 };
 
 export type PreviewSolicitor = {
+  firmId?: string | null;
+  contactId?: string | null;
   side: "vendor" | "purchaser";
   firmName: string | null;
   name: string | null; // the named handler, if any
@@ -144,7 +146,7 @@ export type FilePreviewExtras = {
 };
 export type FilePreviewResult = FilePreviewExtras | { ok: false; error: "not_found" | "failed" };
 
-export async function getFilePreviewExtras(id: string, opts?: { contactsOnly?: boolean }): Promise<FilePreviewResult> {
+export async function getFilePreviewExtras(id: string, opts?: { contactsOnly?: boolean; includeSolicitorAssignment?: boolean }): Promise<FilePreviewResult> {
   try {
     const session = await requireSession();
     const scope = getAccessScope(session);
@@ -209,8 +211,8 @@ export async function getFilePreviewExtras(id: string, opts?: { contactsOnly?: b
       where: { id },
       select: {
         agencyId: true,
-        vendorSolicitorFirm:       { select: { name: true } },
-        purchaserSolicitorFirm:    { select: { name: true } },
+        vendorSolicitorFirm:       { select: { id: true, name: true } },
+        purchaserSolicitorFirm:    { select: { id: true, name: true } },
         vendorSolicitorContact:    { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
         purchaserSolicitorContact: { select: { id: true, name: true, email: true, phone: true, secondaryEmail: true } },
       },
@@ -219,9 +221,9 @@ export async function getFilePreviewExtras(id: string, opts?: { contactsOnly?: b
     if (sol) {
       await applyAgencySolicitorOverrides(sol);
       const vFirm = sol.vendorSolicitorFirm?.name ?? null, vC = sol.vendorSolicitorContact;
-      if (vFirm || vC) solicitors.push({ side: "vendor", firmName: vFirm ?? vC?.name ?? null, name: vC?.name ?? null, email: vC?.email ?? null, phone: vC?.phone ?? null, secondaryEmail: vC?.secondaryEmail ?? null });
+      if (vFirm || vC) solicitors.push({ side: "vendor", ...(opts?.includeSolicitorAssignment ? { firmId: sol.vendorSolicitorFirm?.id, contactId: vC?.id } : {}), firmName: vFirm ?? vC?.name ?? null, name: vC?.name ?? null, email: vC?.email ?? null, phone: vC?.phone ?? null, secondaryEmail: vC?.secondaryEmail ?? null });
       const pFirm = sol.purchaserSolicitorFirm?.name ?? null, pC = sol.purchaserSolicitorContact;
-      if (pFirm || pC) solicitors.push({ side: "purchaser", firmName: pFirm ?? pC?.name ?? null, name: pC?.name ?? null, email: pC?.email ?? null, phone: pC?.phone ?? null, secondaryEmail: pC?.secondaryEmail ?? null });
+      if (pFirm || pC) solicitors.push({ side: "purchaser", ...(opts?.includeSolicitorAssignment ? { firmId: sol.purchaserSolicitorFirm?.id, contactId: pC?.id } : {}), firmName: pFirm ?? pC?.name ?? null, name: pC?.name ?? null, email: pC?.email ?? null, phone: pC?.phone ?? null, secondaryEmail: pC?.secondaryEmail ?? null });
     }
 
     // ── Latest human note ── focused, access-scoped read that shares the

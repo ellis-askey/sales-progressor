@@ -9,7 +9,7 @@
 // already-loaded CompletionFileRow; the actions reuse the real production
 // handlers (completeFileAction / DateMenu / FeeMenu), so this is drop-in.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -18,6 +18,7 @@ import {
   Headset, ArrowSquareOut, Flag, Scales, Phone, EnvelopeSimple, NotePencil,
 } from "@phosphor-icons/react";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
+import { toUKDateStr } from "@/lib/utils";
 import { withFrom } from "@/lib/agent/back-nav";
 import { useScrollLock, useMediaQuery, useSwipeDown } from "@/lib/hooks/use-drawer-dismiss";
 import { DateMenu } from "@/components/completions/CompletionCardMenus";
@@ -25,12 +26,20 @@ import { completeFileAction } from "@/app/actions/completions";
 import { useCompletionsReviewTray } from "@/components/completions/CompletionsReviewTray";
 import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { ContactAvatar, UserAvatar } from "@/components/ui/Avatar";
-import { AgentFeeInline } from "@/components/transaction/AgentFeeInline";
+import { AgentFeeInline, type FeeEdit } from "@/components/transaction/AgentFeeInline";
 import { Popover } from "@/components/ui/Popover";
 import { getFilePreviewExtras, type FilePreviewExtras } from "@/app/actions/file-preview";
 import { ComposeEmailModal, type ComposePrefill } from "@/components/compose/ComposeEmailModal";
 import { AddNoteModal } from "@/components/activity/AddNoteModal";
 import { extractFirstName } from "@/lib/contacts/displayName";
+import { ContactInfoPopover } from "@/components/ui/ContactInfoPopover";
+import { DateField } from "@/components/ui/DateField";
+import { AddSolicitorModal } from "@/components/enquiries/AddSolicitorModal";
+import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
+import { buttonClasses } from "@/components/arc/button/button";
+import { useShellFeedback, type FeedbackHandle } from "@/components/layout/futureglass/shell-feedback";
+import { CompletionJourney, completionMoney } from "@/components/completions/FutureGlassCompletions";
 import type { CompletionFileRow } from "@/components/completions/CompletionFileRowView";
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -46,6 +55,14 @@ function fmtShort(iso: string | null | undefined): string {
 function fmtTiny(iso: string | null | undefined): string {
   if (!iso) return "—";
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+export function feeAmountPence(row: { agentFeeAmount: number | null; agentFeePercent: number | null; purchasePrice: number | null }): number | null {
+  if (row.agentFeeAmount != null) return row.agentFeeAmount;
+  if (row.agentFeePercent != null && row.purchasePrice != null) return Math.round(row.purchasePrice * row.agentFeePercent / 100);
+  return null;
+}
+export function feeVatSuffix(isInclusive: boolean | null): string {
+  return isInclusive === false ? " + VAT" : isInclusive === true ? " incl VAT" : "";
 }
 function fmtMoney(pence?: number | null): string | null {
   if (pence == null) return null;
@@ -64,11 +81,13 @@ function fmtDuration(days: number | null): string {
   return d === 0 ? wk : `${wk} ${d} ${d === 1 ? "day" : "days"}`;
 }
 // Days-to-completion status — the single source of the overdue/upcoming tone.
-export function completionStatus(iso: string | null | undefined): { label: string; color: string; rel: number | null } {
+export function completionStatus(iso: string | null | undefined, ukToday?: string): { label: string; color: string; rel: number | null } {
   if (!iso) return { label: "No date set", color: "var(--agent-text-muted)", rel: null };
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const d = new Date(iso); d.setHours(0, 0, 0, 0);
-  const rel = Math.round((d.getTime() - today.getTime()) / 86_400_000);
+  const rel = ukToday
+    ? Math.round((Date.parse(toUKDateStr(iso)) - Date.parse(ukToday)) / 86_400_000)
+    : Math.round((d.getTime() - today.getTime()) / 86_400_000);
   if (rel < 0) return { label: `${Math.abs(rel)} days overdue`, color: "var(--agent-danger)", rel };
   if (rel === 0) return { label: "Completing today", color: "var(--agent-warning)", rel };
   if (rel === 1) return { label: "Completing tomorrow", color: "var(--agent-warning)", rel };
@@ -89,7 +108,7 @@ function nextStep(file: CompletionFileRow): string {
 
 export function CompletionDetailPanel({
   file, open, completed = false, basePath = "/agent/transactions",
-  onClose, onPrev, onNext, hasPrev, hasNext,
+  onClose, onPrev, onNext, hasPrev, hasNext, futureGlass = false, feeLabel, ukToday, preview, previewDate, previewFee, fixtureContacts,
 }: {
   file: CompletionFileRow | null;
   open: boolean;
@@ -100,10 +119,18 @@ export function CompletionDetailPanel({
   onNext: () => void;
   hasPrev: boolean;
   hasNext: boolean;
+  futureGlass?: boolean;
+  ukToday?: string;
+  feeLabel?: string;
+  fixtureContacts?: FilePreviewExtras;
+  previewDate?: (id: string, date: string) => void;
+  previewFee?: (input: FeeEdit) => void;
+  preview?: (id: string, date: string) => Promise<{ ok: true } | { ok: false; error: string }>;
 }) {
   const { theme, isNight } = usePortalTheme();
   const router = useRouter();
   const showReviewTray = useCompletionsReviewTray();
+  const feedback = useShellFeedback();
   const bodyFade = useVerticalEdgeFade(); // soft top/bottom edge on the scroll body (#292)
   const panelRef = useRef<HTMLDivElement>(null);
   const prevFocus = useRef<HTMLElement | null>(null);
@@ -115,9 +142,9 @@ export function CompletionDetailPanel({
   // Mobile/tablet chrome (critique #285): backdrop + scroll-lock, and swipe the
   // mobile bottom sheet down to dismiss. Desktop stays backdrop-less / list-live.
   const isNarrow = useMediaQuery("(max-width: 1023px)");
-  useScrollLock(open && isNarrow);
+  useScrollLock(!futureGlass && open && isNarrow);
   const isMobileSheet = useMediaQuery("(max-width: 560px)");
-  const swipe = useSwipeDown({ enabled: open && isMobileSheet, onDismiss: onClose });
+  const swipe = useSwipeDown({ enabled: !futureGlass && open && isMobileSheet, onDismiss: onClose });
 
   useEffect(() => {
     if (open) { setRendered(true); setExiting(false); return; }
@@ -131,38 +158,48 @@ export function CompletionDetailPanel({
   const [completing, setCompleting] = useState(false);
   const [completeDate, setCompleteDate] = useState<string>("");
   const [saving, setSaving] = useState(false);
+  const failedFeedback = useRef<FeedbackHandle | null>(null);
+  const [completionError, setCompletionError] = useState<string | null>(null);
   const id = file?.id ?? null;
+
   // Default the completion date to TODAY — the day the sale is actually being
   // marked complete — not the agreed-at-exchange date. Pre-filling the agreed
   // date meant a file whose completion slipped recorded the stale planned date
   // as its completion (critique #294). The field stays editable for logging a
   // completion a day or two after the fact.
-  useEffect(() => { setPhotoFailed(false); setCompleting(false); setCompleteDate(new Date().toISOString().split("T")[0]); }, [id]);
+  useEffect(() => { setPhotoFailed(false); setCompleting(false); setCompletionError(null); setCompleteDate(ukToday ?? new Date().toISOString().split("T")[0]); }, [id, ukToday]);
 
   // Lazy contact details (phone + email for clients, solicitors and staff) — the
   // SAME access-scoped action the All-Files drawer uses, so the call/email logic
   // matches. Names/avatars render immediately from the row; buttons appear once
   // this resolves.
-  const [extras, setExtras] = useState<FilePreviewExtras | null>(null);
+  const [solicitorSide, setSolicitorSide] = useState<"vendor" | "purchaser" | null>(null);
+  const [refreshContacts, setRefreshContacts] = useState(0);
+  const [savedFixture, setSavedFixture] = useState<Record<string, Partial<Record<"vendor" | "purchaser", boolean>>>>({});
+  const editorOpen = useRef(false);
+  editorOpen.current = !!solicitorSide;
+  const closeProperty = useCallback(() => { if (!editorOpen.current) onClose(); }, [onClose]);
+  useEffect(() => { setSolicitorSide(null); }, [id]);
+  const [liveExtras, setExtras] = useState<{ id: string; data: FilePreviewExtras } | null>(null);
+  const extras = preview ? fixtureContacts : liveExtras?.id === id ? liveExtras?.data : null;
   const [emailOpen, setEmailOpen] = useState(false);
   const [emailPrefill, setEmailPrefill] = useState<ComposePrefill | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
   useEffect(() => {
-    if (!open || !id) return;
+    if (!open || !id || preview) return;
     let live = true;
-    setExtras(null);
-    getFilePreviewExtras(id, { contactsOnly: true }).then((res) => { if (live && res.ok) setExtras(res); }).catch(() => {});
+    getFilePreviewExtras(id, { contactsOnly: true, includeSolicitorAssignment: futureGlass }).then((res) => { if (live && res.ok) setExtras({ id, data: res }); }).catch(() => {});
     return () => { live = false; };
-  }, [id, open]);
+  }, [id, open, preview, futureGlass, refreshContacts]);
 
   // Escape closes; focus restored on close.
   useEffect(() => {
-    if (!open) return;
+    if (!open || futureGlass) return;
     prevFocus.current = document.activeElement as HTMLElement;
     function onKey(e: KeyboardEvent) { if (e.key === "Escape") { e.preventDefault(); onClose(); } }
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("keydown", onKey); prevFocus.current?.focus?.(); };
-  }, [open, onClose]);
+  }, [open, onClose, futureGlass]);
   useEffect(() => { if (open && panelRef.current) panelRef.current.focus(); }, [open]);
 
   // Retain the last file through the close animation.
@@ -170,7 +207,7 @@ export function CompletionDetailPanel({
   if (file) lastFile.current = file;
   const f = file ?? lastFile.current;
 
-  if (!rendered || typeof window === "undefined" || !f) return null;
+  if ((!futureGlass && !rendered) || typeof window === "undefined" || !f) return null;
 
   const addr = splitAddress(f.propertyAddress);
   const fileId = f.id;
@@ -183,12 +220,12 @@ export function CompletionDetailPanel({
   const actions = (name: string, email: string | null | undefined, phone: string | null | undefined) => (
     email || phone ? (
       <span className="cdp-person-actions">
-        {phone && <a className="cdp-ic-sm" href={`tel:${phone}`} aria-label={`Call ${name}`} onClick={(e) => e.stopPropagation()}><Phone size={14} weight="regular" /></a>}
-        {email && <button type="button" className="cdp-ic-sm" aria-label={`Email ${name}`} onClick={(e) => { e.stopPropagation(); openEmail(email, name); }}><EnvelopeSimple size={14} weight="regular" /></button>}
+        {phone && <a className={futureGlass ? "fg-icon-secondary" : "cdp-ic-sm"} href={`tel:${phone}`} aria-label={`Call ${name}`} onClick={(e) => e.stopPropagation()}><Phone size={14} weight="regular" /></a>}
+        {email && <button type="button" className={futureGlass ? "fg-icon-secondary" : "cdp-ic-sm"} aria-label={`Email ${name}`} onClick={(e) => { e.stopPropagation(); openEmail(email, name); }}><EnvelopeSimple size={14} weight="regular" /></button>}
       </span>
     ) : null
   );
-  const st = completionStatus(f.completionDateIso);
+  const st = completionStatus(f.completionDateIso, ukToday);
   const exToComp = daysBetween(f.exchangedAtIso, f.completionDateIso);
   // When overdue, the "real" elapsed exchange→today is the honest figure.
   const elapsed = f.exchangedAtIso ? daysBetween(f.exchangedAtIso, new Date().toISOString()) : null;
@@ -200,16 +237,375 @@ export function CompletionDetailPanel({
   const people: { name: string; image: string | null; role: string }[] = [];
   if (f.agentUserName) people.push({ name: f.agentUserName, image: f.agentUserImage ?? null, role: "Agent" });
   if (f.assignedUserName && f.assignedUserName !== f.agentUserName) people.push({ name: f.assignedUserName, image: f.assignedUserImage ?? null, role: "Progressor" });
-  const feeStr = fmtMoney(f.agentFeeAmount);
-  const priceStr = f.purchasePrice != null ? "£" + Math.round(f.purchasePrice / 100).toLocaleString("en-GB") : null;
+  const feePence = feeAmountPence(f);
+  const feeStr = futureGlass
+    ? (feePence != null ? completionMoney(feePence) + feeVatSuffix(f.agentFeeIsVatInclusive) : f.agentFeePercent != null ? f.agentFeePercent + "%" : null)
+    : fmtMoney(f.agentFeeAmount);
+  const priceStr = f.purchasePrice == null ? null : futureGlass ? completionMoney(f.purchasePrice) : "£" + Math.round(f.purchasePrice / 100).toLocaleString("en-GB");
 
   async function doComplete() {
-    if (!completeDate) return;
+    if (!completeDate || saving) return;
     setSaving(true);
+    if (futureGlass) {
+      setCompletionError(null);
+      failedFeedback.current?.remove();
+      failedFeedback.current = null;
+      const operation = feedback.publish({ title: "Completing sale", detail: addr.line });
+      try {
+        const result = await (preview ?? completeFileAction)(fileId, completeDate);
+        if (!result.ok) {
+          setCompletionError(result.error);
+          operation.fail("Could not complete sale", result.error);
+          failedFeedback.current = operation;
+          return;
+        }
+        operation.succeed("Sale completed", addr.line);
+        if (!preview) { showReviewTray(fileId); router.refresh(); }
+        onClose();
+      } catch {
+        const message = "Could not complete this sale. Try again.";
+        setCompletionError(message);
+        operation.fail("Could not complete sale", message);
+        failedFeedback.current = operation;
+      } finally { setSaving(false); }
+      return;
+    }
     try { const res = await completeFileAction(f!.id, completeDate); if (res?.ok) showReviewTray(f!.id); onClose(); router.refresh(); }
     catch { /* visual prototype / scope-guarded in prod — surfaced via toast there */ }
     finally { setSaving(false); }
   }
+
+  const body = (<>
+          {futureGlass ? (
+            <div className="fgc-identity">
+              {f.photoUrl && !photoFailed
+                ? <img className="fgc-identity-photo" src={f.photoUrl} alt="" onError={() => setPhotoFailed(true)} />
+                : <span className="fgc-identity-photo property-photo-fallback" aria-hidden />}
+              <div className="fgc-identity-main">
+                <h2 className="cdp-addr">{addr.line}</h2>
+                {addr.location && <p className="cdp-town">{addr.location}</p>}
+                {f.agencyName && <p className="fgc-agency">{f.agencyName}</p>}
+              </div>
+              <div className="fgc-identity-meta">
+                {priceStr && <strong>{priceStr}</strong>}
+                <span data-tone={st.rel != null && st.rel < 0 && !completed ? "overdue" : undefined}>{completed ? "Completed" : st.label}</span>
+              </div>
+            </div>
+          ) : <>
+          {/* Hero */}
+          {f.photoUrl && !photoFailed
+            ? <img className="cdp-photo" src={f.photoUrl} alt="" onError={() => setPhotoFailed(true)} />
+            : <span className="cdp-photo property-photo-fallback" aria-hidden />}
+
+          {/* Head: address + price + status */}
+          <div className="cdp-head">
+            <div className="cdp-head-main">
+              <h2 className="cdp-addr">{addr.line}</h2>
+              {addr.location && <p className="cdp-town">{addr.location}</p>}
+            </div>
+            {priceStr && <p className="cdp-price">{priceStr}</p>}
+          </div>
+          {/* Active files show the overdue/countdown tone here. For completed files
+              the date already lives in the timeline below, so we don't repeat it. */}
+          {!completed && <span className="cdp-status" style={{ color: st.color }}>{st.label}</span>}
+
+          </>}
+          {/* Journey — a gradient ribbon (green → coral). Each milestone's date
+              sits above its node; each leg's elapsed time sits centred below.
+              Added → Exchanged → Completion. */}
+          {futureGlass ? <CompletionJourney milestones={[
+            { label: "Added", iso: f.instructedAtIso, state: f.instructedAtIso ? "achieved" : "missing" },
+            { label: "Exchanged", iso: f.exchangedAtIso, state: f.exchangedAtIso ? "achieved" : "missing" },
+            { label: completed ? "Completed" : "Completion", iso: f.completionDateIso, state: !f.completionDateIso ? "missing" : completed ? "achieved" : st.rel != null && st.rel < 0 ? "overdue" : "scheduled" },
+          ]} durations={[
+            null,
+            addedToExchange == null ? null : fmtDuration(addedToExchange) + " from instruction",
+            exToCompDisplay == null ? null : fmtDuration(exToCompDisplay) + (completed ? " since exchange" : st.rel != null && st.rel < 0 ? " elapsed since exchange" : " scheduled from exchange"),
+          ]} /> : <div className="cdp-tl">
+            <div className="cdp-tl-dates">
+              <span className="cdp-tl-date cdp-tl-date--l"><span className="cdp-tl-lbl">Added</span><span className="cdp-tl-d">{fmtTiny(f.instructedAtIso)}</span></span>
+              <span className="cdp-tl-date cdp-tl-date--c"><span className="cdp-tl-lbl">Exchanged</span><span className="cdp-tl-d">{fmtTiny(f.exchangedAtIso)}</span></span>
+              <span className="cdp-tl-date cdp-tl-date--r"><span className="cdp-tl-lbl">Completion</span><span className="cdp-tl-d">{fmtTiny(f.completionDateIso)}</span></span>
+            </div>
+            <div className="cdp-tl-track">
+              <span
+                className="cdp-tl-fill"
+                style={completed
+                  ? { width: "100%", background: "linear-gradient(90deg, var(--agent-success), var(--agent-coral-deep))" }
+                  : { width: "50%", background: "var(--agent-success)" }}
+                aria-hidden
+              />
+              <span className="cdp-tl-node" style={{ left: "0%", transform: "translateY(-50%)" }}><Check size={12} weight="bold" style={{ color: "var(--agent-success)" }} /></span>
+              <span className="cdp-tl-node" style={{ left: "50%", transform: "translate(-50%,-50%)" }}><Check size={12} weight="bold" style={{ color: "var(--agent-success)" }} /></span>
+              <span className={`cdp-tl-node${completed ? "" : " cdp-tl-node--todo"}`} style={{ left: "100%", transform: "translate(-100%,-50%)" }}>{completed && <Check size={12} weight="bold" style={{ color: "var(--agent-coral-deep)" }} />}</span>
+            </div>
+            <div className="cdp-tl-durs">
+              <span className="cdp-tl-dur">{fmtDuration(addedToExchange)}</span>
+              <span className="cdp-tl-dur" style={{ color: completed ? undefined : st.color }}>{fmtDuration(exToCompDisplay)}</span>
+            </div>
+          </div>}
+
+          {futureGlass && !completed && (
+            <section className="fgc-readiness" aria-label="Completion readiness">
+              <h3>Completion readiness</h3>
+              <ul>
+                    {f.internal && <li><span>Completion funds</span><strong>{f.completionFundsSent || f.fundsInPlace === "yes" ? "Confirmed" : "Awaiting confirmation"}</strong></li>}
+                {f.mortgageOfferExpiryIso && <li><span>Mortgage offer expires</span><strong>{fmtShort(f.mortgageOfferExpiryIso)}{f.completionDateIso && f.mortgageOfferExpiryIso.slice(0, 10) < f.completionDateIso.slice(0, 10) ? " (before completion)" : ""}</strong></li>}
+                {(f.chainSize ?? 0) > 1 && <li><span>Chain</span><strong>{f.chainSize} properties</strong></li>}
+                <li><span>Completion date</span><DateMenu key={fileId} futureGlass previewSave={previewDate} txId={fileId} currentIso={f.completionDateIso} hasDate={!!f.completionDateIso} /></li>
+              </ul>
+              {!preview && (!f.purchasers.length || (f.internal && !f.completionFundsSent && f.fundsInPlace !== "yes")) && (
+                <Link className="hw-quiet" href={withFrom(basePath + "/" + fileId, "/agent/completions")} onClick={onClose}>{!f.purchasers.length ? "Manage clients in file" : "Review funds in file"}</Link>
+              )}
+            </section>
+          )}
+          {futureGlass && (feeStr || (!completed && f.viewerFeePence !== undefined)) && (
+            <section className="fgc-readiness" aria-label="Financial information">
+              <h3>Financial information</h3>
+              <ul>
+                <li><span>Recorded agency commission</span><strong>{feeStr ?? "Not set"}</strong></li>
+                {!completed && f.viewerFeePence !== undefined && <li><span>{feeLabel}</span><strong>{f.viewerFeePence == null ? "Rate not available" : completionMoney(f.viewerFeePence)}</strong></li>}
+              </ul>
+            </section>
+          )}
+          {/* People / Clients / Solicitors — one group, no containers, separated
+              by neat dividing lines. */}
+          <div className="cdp-people-group">
+          {/* People — who added it (agent / client manager) + the progressor.
+              Call/email appear once the lazy contact details resolve. */}
+          <div className="cdp-people-card">
+            <span className="cdp-card-lab"><Headset size={13} weight="regular" /> People</span>
+            {(extras?.people.length ?? people.length) > 0 ? (
+              <div className="cdp-people">
+                {extras?.people
+                  ? extras.people.map((p) => (
+                      <div key={p.id} className="cdp-person">
+                        {futureGlass ? <AvatarIdentity people={[{ name: p.name, image: p.image, role: p.jobTitle ?? (p.slot === "agent" ? "Estate agent" : "Progressor"), identityRole: p.slot === "agent" ? "agent" : "progressor", organisation: p.slot === "agent" ? f.agencyName : undefined }]} size={28} /> : <UserAvatar user={{ name: p.name, image: p.image }} size={28} />}
+                        <span className="cdp-person-txt"><span className="cdp-person-name">{p.name}</span><span className="cdp-person-role">{p.jobTitle ?? (p.slot === "assigned" ? "Progressor" : "Agent")}</span></span>
+                        {actions(p.name, p.email, p.phone)}
+                      </div>
+                    ))
+                  : people.map((p, i) => (
+                      <div key={i} className="cdp-person">
+                        {futureGlass ? <AvatarIdentity size={28} people={[{ name: p.name, image: p.image, role: p.role, identityRole: p.role === "Agent" ? "agent" : "progressor" }]} /> : <UserAvatar user={{ name: p.name, image: p.image }} size={28} />}
+                        <span className="cdp-person-txt"><span className="cdp-person-name">{p.name}</span><span className="cdp-person-role">{p.role}</span></span>
+                      </div>
+                    ))}
+              </div>
+            ) : <span className="cdp-people-empty">Not recorded</span>}
+          </div>
+
+          {/* Clients — a column, each with a colour-coded avatar + call/email */}
+          <div className="cdp-people-card">
+            <span className="cdp-card-lab"><UsersThree size={13} weight="regular" /> Clients</span>
+            {(extras?.clients.length ?? f.purchasers.length) > 0 ? (
+              <div className="cdp-people">
+                {extras?.clients
+                  ? extras.clients.map((c) => (
+                      <div key={c.id} className="cdp-person">
+                        {futureGlass ? <AvatarIdentity people={[{ name: c.name, role: c.role === "vendor" ? "Seller" : "Buyer", identityRole: c.role === "vendor" ? "seller" : "buyer" }]} size={28} /> : <ContactAvatar contact={{ name: c.name, roleType: c.role }} size={28} />}
+                        <span className="cdp-person-txt"><span className="cdp-person-name">{c.name}</span><span className="cdp-person-role">{c.role === "vendor" ? "Seller" : "Buyer"}</span></span>
+                        {actions(c.name, c.email, c.phone)}
+                      </div>
+                    ))
+                  : f.purchasers.map((name, i) => (
+                      <div key={i} className="cdp-person">
+                        <ContactAvatar contact={{ name, roleType: "purchaser" }} size={28} identityRole={futureGlass ? "buyer" : undefined} />
+                        <span className="cdp-person-txt"><span className="cdp-person-name">{name}</span><span className="cdp-person-role">Buyer</span></span>
+                      </div>
+                    ))}
+              </div>
+            ) : <span className="cdp-people-empty">Not recorded</span>}
+          </div>
+
+          {/* Solicitors — each firm with a side-tinted avatar + call/email on the
+              handler (seller blue, buyer green) */}
+          <div className="cdp-people-card">
+            <span className="cdp-card-lab"><Scales size={13} weight="regular" /> Solicitors</span>
+            {futureGlass ? (
+              <div className="cdp-people">
+                {(["vendor", "purchaser"] as const).map(side => {
+                  const contact = extras?.solicitors.find(person => person.side === side);
+                  const label = side === "vendor" ? "Seller’s solicitor" : "Buyer’s solicitor";
+                  const saved = preview && savedFixture[fileId]?.[side];
+                  const firm = contact?.firmName ?? (saved ? "Example Solicitors" : side === "vendor" ? f.vendorSolicitorName : f.purchaserSolicitorName);
+                  const name = contact?.name ?? (saved ? "Alex Morgan" : null);
+                  const action = !firm ? "Add solicitor" : !name && extras ? "Add handler" : name && (!contact?.email || !contact?.phone) && !saved ? "Edit contact details" : null;
+                  return (
+                    <div className="cdp-person" key={side}>
+                      {firm && <AvatarIdentity size={28} people={[{ name: name ?? firm, role: label, organisation: name ? firm : undefined, identityRole: "solicitor" }]} />}
+                      <span className="cdp-person-txt"><span className="cdp-person-name">{label}</span><span className="cdp-person-role">{[firm, name].filter(Boolean).join(", ") || "Not on file"}</span></span>
+                      {action && (preview || extras) && <button type="button" className="hw-quiet" data-t="coral" onClick={() => setSolicitorSide(side)} aria-label={action + " for " + label.toLowerCase()}>{action}</button>}
+                      {contact && <ContactInfoPopover label={label} name={contact.name} firm={contact.firmName} phone={contact.phone} email={contact.email} />}
+                      {contact && !preview && actions(contact.name ?? firm ?? label, contact.email, contact.phone)}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : <>
+            {(extras?.solicitors.length ?? (f.vendorSolicitorName || f.purchaserSolicitorName ? 1 : 0)) > 0 ? (
+              <div className="cdp-people">
+                {extras?.solicitors
+                  ? extras.solicitors.map((s) => {
+                      const label = s.firmName ?? s.name ?? "Not set";
+                      return (
+                        <div key={s.side} className="cdp-person">
+                          <ContactAvatar contact={{ name: label, roleType: "solicitor" }} sideTint={s.side} size={28} />
+                          <span className="cdp-person-txt"><span className="cdp-person-name">{label}</span><span className="cdp-person-role">{s.side === "vendor" ? "Seller’s solicitor" : "Buyer’s solicitor"}{s.name && s.firmName ? (futureGlass ? ", " : " · ") + s.name : ""}</span></span>
+                          {futureGlass && <ContactInfoPopover label={s.side === "vendor" ? "Seller’s solicitor" : "Buyer’s solicitor"} name={s.name} firm={s.firmName} phone={s.phone} email={s.email} />}
+                          {!preview && actions(s.name ?? label, s.email, s.phone)}
+                        </div>
+                      );
+                    })
+                  : (
+                    <>
+                      {f.vendorSolicitorName && (
+                        <div className="cdp-person">
+                          <ContactAvatar contact={{ name: f.vendorSolicitorName, roleType: "solicitor" }} sideTint="vendor" size={28} />
+                          <span className="cdp-person-txt"><span className="cdp-person-name">{f.vendorSolicitorName}</span><span className="cdp-person-role">Seller&rsquo;s solicitor</span></span>
+                        </div>
+                      )}
+                      {f.purchaserSolicitorName && (
+                        <div className="cdp-person">
+                          <ContactAvatar contact={{ name: f.purchaserSolicitorName, roleType: "solicitor" }} sideTint="purchaser" size={28} />
+                          <span className="cdp-person-txt"><span className="cdp-person-name">{f.purchaserSolicitorName}</span><span className="cdp-person-role">Buyer&rsquo;s solicitor</span></span>
+                        </div>
+                      )}
+                    </>
+                  )}
+              </div>
+            ) : <span className="cdp-people-empty" style={{ color: "var(--agent-warning)" }}>None on file</span>}
+            </>}
+          </div>
+          </div>
+
+          {/* Readiness pips */}
+          {!futureGlass && (() => {
+            const completionMs = f.completionDateIso ? new Date(f.completionDateIso).setHours(0, 0, 0, 0) : null;
+            const offerMs = f.mortgageOfferExpiryIso ? new Date(f.mortgageOfferExpiryIso).setHours(0, 0, 0, 0) : null;
+            const offerValid = offerMs == null ? null : completionMs == null ? true : offerMs >= completionMs;
+            const fundsOk = f.internal ? f.completionFundsSent === true || f.fundsInPlace === "yes" : null;
+            const pips: { tone: "ok" | "bad"; label: string }[] = [];
+            if (f.internal) pips.push(fundsOk ? { tone: "ok", label: "Funds confirmed" } : { tone: "bad", label: "Funds not confirmed" });
+            if (offerValid !== null) pips.push(offerValid ? { tone: "ok", label: "Mortgage offer valid" } : { tone: "bad", label: "Offer expires before completion" });
+            if ((f.chainSize ?? 1) > 1) pips.push({ tone: "ok", label: `Chain of ${f.chainSize}` });
+            if (pips.length === 0) return null;
+            return (
+              <div className="cdp-pips">
+                {pips.map((p, i) => (
+                  <span key={i} className={`cdp-pip cdp-pip--${p.tone}`}>
+                    <span className="cdp-pip-dot" />{p.label}
+                  </span>
+                ))}
+              </div>
+            );
+          })()}
+
+          {/* Next steps — display-only (an open dot, not a control) */}
+          {!futureGlass && !completed && (
+            <div className="cdp-next">
+              <span className="cdp-next-lab"><Flag size={13} weight="regular" /> Next step</span>
+              <div className="cdp-next-row">
+                <Circle size={16} weight="regular" style={{ color: "var(--agent-text-muted)", flexShrink: 0, marginTop: 1 }} />
+                <span className="cdp-next-txt">{nextStep(f)}</span>
+              </div>
+            </div>
+          )}
+  </>);
+  const footer = (
+        <div className="cdp-actions">
+          {!completed && !completing && (
+            <button type="button" className={futureGlass ? buttonClasses({ variant: "primary", size: "sm" }) : "cdp-primary"} onClick={() => setCompleting(true)}>
+              <CheckCircle size={17} weight="bold" /> Mark completed
+            </button>
+          )}
+          {!completed && completing && (
+            <div className="cdp-complete">
+              <span className="cdp-complete-lab">Completed as of</span>
+              {futureGlass
+                ? <DateField aria-label="Completion date" value={completeDate} onChange={event => setCompleteDate(event.target.value)} className="cdp-complete-date" disabled={saving} />
+                : <input type="date" value={completeDate} onChange={(e) => setCompleteDate(e.target.value)} className="cdp-complete-date" />}
+              <button type="button" className={futureGlass ? buttonClasses({ variant: "primary", size: "sm" }) : "cdp-primary cdp-primary--sm"} disabled={!completeDate || saving} onClick={doComplete}>{saving ? "Completing…" : "Complete file"}</button>
+              <button type="button" className={futureGlass ? buttonClasses({ variant: "ghost", size: "sm" }) : "cdp-ghost"} disabled={futureGlass && saving} onClick={() => setCompleting(false)}>Cancel</button>
+            </div>
+          )}
+          {/* Completed files: Open file is the primary; the right slot is the
+              Set fee button (+ "No fee set" subtext) until a fee is set, then it
+              swaps to the email/note actions — same footprint, so the swap is
+              seamless. */}
+          {futureGlass && completing && completionError && <p className="fgc-completion-error" role="alert">{completionError}</p>}
+          {!completing && completed && (
+            <div className="cdp-act-row cdp-act-footer">
+              {!preview && <Link href={withFrom(`${basePath}/${f.id}`, "/agent/completions")} className="cdp-primary cdp-primary--flex" onClick={onClose}>
+                <ArrowSquareOut size={16} weight="bold" /> Open file
+              </Link>}
+              {!f.hideFeeEdit && (
+                feeStr ? (
+                  <div className="cdp-act-icons">
+                    {!preview && <button type="button" className={futureGlass ? "fg-icon-secondary" : "cdp-iconbtn"} aria-label="New email" onClick={() => { setEmailPrefill(null); setEmailOpen(true); }}><EnvelopeSimple size={17} weight="regular" /></button>}
+                    {!preview && <button type="button" className={futureGlass ? "fg-icon-secondary" : "cdp-iconbtn"} aria-label="Add note" onClick={() => setNoteOpen(true)}><NotePencil size={17} weight="regular" /></button>}
+                  </div>
+                ) : (
+                  <div className="cdp-fee-slot">
+                    <Popover
+                      preset="popover"
+                      width={252}
+                      placement="top-end"
+                      trigger={<button type="button" className="cdp-setfee">Set fee</button>}
+                    >
+                      {(close) => (
+                        <AgentFeeInline
+                          transactionId={f.id}
+                          agentFeeAmount={f.agentFeeAmount}
+                          agentFeePercent={f.agentFeePercent}
+                          agentFeeIsVatInclusive={f.agentFeeIsVatInclusive}
+                          purchasePrice={f.purchasePrice}
+                          defaultEditing
+                          previewSave={previewFee} completionFeedback={futureGlass}
+                          onDone={() => { close(); if (!previewFee) router.refresh(); }}
+                          label={f.internal ? "Agent fee" : "Your commission"}
+                        />
+                      )}
+                    </Popover>
+                    <span className="cdp-setfee-sub">No fee set</span>
+                  </div>
+                )
+              )}
+            </div>
+          )}
+          {!completing && !completed && (
+            <div className="cdp-act-row">
+              {!futureGlass && <DateMenu key={fileId} previewSave={previewDate} txId={f.id} currentIso={f.completionDateIso} hasDate={!!f.completionDateIso} />}
+              {!f.hideFeeEdit && (
+                <Popover
+                  preset="popover"
+                  width={252}
+                  placement="bottom-end"
+                  trigger={<button type="button" className={futureGlass ? "hw-quiet" : "comp-menu-trigger"}>{feeStr ? "Edit fee" : futureGlass ? "Add fee" : "+ Add fee"}</button>}
+                >
+                  {(close) => (
+                    <AgentFeeInline
+                      transactionId={f.id}
+                      agentFeeAmount={f.agentFeeAmount}
+                      agentFeePercent={f.agentFeePercent}
+                      agentFeeIsVatInclusive={f.agentFeeIsVatInclusive}
+                      purchasePrice={f.purchasePrice}
+                      defaultEditing
+                      previewSave={previewFee} completionFeedback={futureGlass}
+                          onDone={() => { close(); if (!previewFee) router.refresh(); }}
+                      label={f.internal ? "Agent fee" : "Your commission"}
+                    />
+                  )}
+                </Popover>
+              )}
+              {!futureGlass && <span className="cdp-fee-glance">{feeStr ? `Fee ${feeStr}` : "No fee set"}</span>}
+              {!preview && <Link href={withFrom(`${basePath}/${f.id}`, "/agent/completions")} className="cdp-open" onClick={onClose}>
+                <ArrowSquareOut size={15} weight="bold" /> Open file
+              </Link>}
+            </div>
+          )}
+        </div>
+  );
 
   const panel = (
     <div className={`cdp-root${exiting ? " cdp-exiting" : ""}`} data-theme={theme} data-night={isNight ? "" : undefined}>
@@ -233,260 +629,11 @@ export function CompletionDetailPanel({
         </div>
 
         <div className="cdp-scroll" ref={bodyFade.ref} onScroll={bodyFade.onScroll} style={{ maskImage: bodyFade.mask, WebkitMaskImage: bodyFade.mask }}>
-          {/* Hero */}
-          {f.photoUrl && !photoFailed
-            ? <img className="cdp-photo" src={f.photoUrl} alt="" onError={() => setPhotoFailed(true)} />
-            : <span className="cdp-photo property-photo-fallback" aria-hidden />}
-
-          {/* Head: address + price + status */}
-          <div className="cdp-head">
-            <div className="cdp-head-main">
-              <h2 className="cdp-addr">{addr.line}</h2>
-              {addr.location && <p className="cdp-town">{addr.location}</p>}
-            </div>
-            {priceStr && <p className="cdp-price">{priceStr}</p>}
-          </div>
-          {/* Active files show the overdue/countdown tone here. For completed files
-              the date already lives in the timeline below, so we don't repeat it. */}
-          {!completed && <span className="cdp-status" style={{ color: st.color }}>{st.label}</span>}
-
-          {/* Journey — a gradient ribbon (green → coral). Each milestone's date
-              sits above its node; each leg's elapsed time sits centred below.
-              Added → Exchanged → Completion. */}
-          <div className="cdp-tl">
-            <div className="cdp-tl-dates">
-              <span className="cdp-tl-date cdp-tl-date--l"><span className="cdp-tl-lbl">Added</span><span className="cdp-tl-d">{fmtTiny(f.instructedAtIso)}</span></span>
-              <span className="cdp-tl-date cdp-tl-date--c"><span className="cdp-tl-lbl">Exchanged</span><span className="cdp-tl-d">{fmtTiny(f.exchangedAtIso)}</span></span>
-              <span className="cdp-tl-date cdp-tl-date--r"><span className="cdp-tl-lbl">Completion</span><span className="cdp-tl-d">{fmtTiny(f.completionDateIso)}</span></span>
-            </div>
-            <div className="cdp-tl-track">
-              <span
-                className="cdp-tl-fill"
-                style={completed
-                  ? { width: "100%", background: "linear-gradient(90deg, var(--agent-success), var(--agent-coral-deep))" }
-                  : { width: "50%", background: "var(--agent-success)" }}
-                aria-hidden
-              />
-              <span className="cdp-tl-node" style={{ left: "0%", transform: "translateY(-50%)" }}><Check size={12} weight="bold" style={{ color: "var(--agent-success)" }} /></span>
-              <span className="cdp-tl-node" style={{ left: "50%", transform: "translate(-50%,-50%)" }}><Check size={12} weight="bold" style={{ color: "var(--agent-success)" }} /></span>
-              <span className={`cdp-tl-node${completed ? "" : " cdp-tl-node--todo"}`} style={{ left: "100%", transform: "translate(-100%,-50%)" }}>{completed && <Check size={12} weight="bold" style={{ color: "var(--agent-coral-deep)" }} />}</span>
-            </div>
-            <div className="cdp-tl-durs">
-              <span className="cdp-tl-dur">{fmtDuration(addedToExchange)}</span>
-              <span className="cdp-tl-dur" style={{ color: completed ? undefined : st.color }}>{fmtDuration(exToCompDisplay)}</span>
-            </div>
-          </div>
-
-          {/* People / Clients / Solicitors — one group, no containers, separated
-              by neat dividing lines. */}
-          <div className="cdp-people-group">
-          {/* People — who added it (agent / client manager) + the progressor.
-              Call/email appear once the lazy contact details resolve. */}
-          <div className="cdp-people-card">
-            <span className="cdp-card-lab"><Headset size={13} weight="regular" /> People</span>
-            {(extras?.people.length ?? people.length) > 0 ? (
-              <div className="cdp-people">
-                {extras?.people
-                  ? extras.people.map((p) => (
-                      <div key={p.id} className="cdp-person">
-                        <UserAvatar user={{ name: p.name, image: p.image }} size={28} />
-                        <span className="cdp-person-txt"><span className="cdp-person-name">{p.name}</span><span className="cdp-person-role">{p.jobTitle ?? (p.slot === "assigned" ? "Progressor" : "Agent")}</span></span>
-                        {actions(p.name, p.email, p.phone)}
-                      </div>
-                    ))
-                  : people.map((p, i) => (
-                      <div key={i} className="cdp-person">
-                        <UserAvatar user={{ name: p.name, image: p.image }} size={28} />
-                        <span className="cdp-person-txt"><span className="cdp-person-name">{p.name}</span><span className="cdp-person-role">{p.role}</span></span>
-                      </div>
-                    ))}
-              </div>
-            ) : <span className="cdp-people-empty">Not recorded</span>}
-          </div>
-
-          {/* Clients — a column, each with a colour-coded avatar + call/email */}
-          <div className="cdp-people-card">
-            <span className="cdp-card-lab"><UsersThree size={13} weight="regular" /> Clients</span>
-            {(extras?.clients.length ?? f.purchasers.length) > 0 ? (
-              <div className="cdp-people">
-                {extras?.clients
-                  ? extras.clients.map((c) => (
-                      <div key={c.id} className="cdp-person">
-                        <ContactAvatar contact={{ name: c.name, roleType: c.role }} size={28} />
-                        <span className="cdp-person-txt"><span className="cdp-person-name">{c.name}</span><span className="cdp-person-role">{c.role === "vendor" ? "Seller" : "Buyer"}</span></span>
-                        {actions(c.name, c.email, c.phone)}
-                      </div>
-                    ))
-                  : f.purchasers.map((name, i) => (
-                      <div key={i} className="cdp-person">
-                        <ContactAvatar contact={{ name, roleType: "purchaser" }} size={28} />
-                        <span className="cdp-person-txt"><span className="cdp-person-name">{name}</span><span className="cdp-person-role">Buyer</span></span>
-                      </div>
-                    ))}
-              </div>
-            ) : <span className="cdp-people-empty">Not recorded</span>}
-          </div>
-
-          {/* Solicitors — each firm with a side-tinted avatar + call/email on the
-              handler (seller blue, buyer green) */}
-          <div className="cdp-people-card">
-            <span className="cdp-card-lab"><Scales size={13} weight="regular" /> Solicitors</span>
-            {(extras?.solicitors.length ?? (f.vendorSolicitorName || f.purchaserSolicitorName ? 1 : 0)) > 0 ? (
-              <div className="cdp-people">
-                {extras?.solicitors
-                  ? extras.solicitors.map((s) => {
-                      const label = s.firmName ?? s.name ?? "Not set";
-                      return (
-                        <div key={s.side} className="cdp-person">
-                          <ContactAvatar contact={{ name: label, roleType: "solicitor" }} sideTint={s.side} size={28} />
-                          <span className="cdp-person-txt"><span className="cdp-person-name">{label}</span><span className="cdp-person-role">{s.side === "vendor" ? "Seller’s solicitor" : "Buyer’s solicitor"}{s.name && s.firmName ? ` · ${s.name}` : ""}</span></span>
-                          {actions(s.name ?? label, s.email, s.phone)}
-                        </div>
-                      );
-                    })
-                  : (
-                    <>
-                      {f.vendorSolicitorName && (
-                        <div className="cdp-person">
-                          <ContactAvatar contact={{ name: f.vendorSolicitorName, roleType: "solicitor" }} sideTint="vendor" size={28} />
-                          <span className="cdp-person-txt"><span className="cdp-person-name">{f.vendorSolicitorName}</span><span className="cdp-person-role">Seller&rsquo;s solicitor</span></span>
-                        </div>
-                      )}
-                      {f.purchaserSolicitorName && (
-                        <div className="cdp-person">
-                          <ContactAvatar contact={{ name: f.purchaserSolicitorName, roleType: "solicitor" }} sideTint="purchaser" size={28} />
-                          <span className="cdp-person-txt"><span className="cdp-person-name">{f.purchaserSolicitorName}</span><span className="cdp-person-role">Buyer&rsquo;s solicitor</span></span>
-                        </div>
-                      )}
-                    </>
-                  )}
-              </div>
-            ) : <span className="cdp-people-empty" style={{ color: "var(--agent-warning)" }}>None on file</span>}
-          </div>
-          </div>
-
-          {/* Readiness pips */}
-          {(() => {
-            const completionMs = f.completionDateIso ? new Date(f.completionDateIso).setHours(0, 0, 0, 0) : null;
-            const offerMs = f.mortgageOfferExpiryIso ? new Date(f.mortgageOfferExpiryIso).setHours(0, 0, 0, 0) : null;
-            const offerValid = offerMs == null ? null : completionMs == null ? true : offerMs >= completionMs;
-            const fundsOk = f.internal ? f.completionFundsSent === true || f.fundsInPlace === "yes" : null;
-            const pips: { tone: "ok" | "bad"; label: string }[] = [];
-            if (f.internal) pips.push(fundsOk ? { tone: "ok", label: "Funds confirmed" } : { tone: "bad", label: "Funds not confirmed" });
-            if (offerValid !== null) pips.push(offerValid ? { tone: "ok", label: "Mortgage offer valid" } : { tone: "bad", label: "Offer expires before completion" });
-            if ((f.chainSize ?? 1) > 1) pips.push({ tone: "ok", label: `Chain of ${f.chainSize}` });
-            if (pips.length === 0) return null;
-            return (
-              <div className="cdp-pips">
-                {pips.map((p, i) => (
-                  <span key={i} className={`cdp-pip cdp-pip--${p.tone}`}>
-                    <span className="cdp-pip-dot" />{p.label}
-                  </span>
-                ))}
-              </div>
-            );
-          })()}
-
-          {/* Next steps — display-only (an open dot, not a control) */}
-          {!completed && (
-            <div className="cdp-next">
-              <span className="cdp-next-lab"><Flag size={13} weight="regular" /> Next step</span>
-              <div className="cdp-next-row">
-                <Circle size={16} weight="regular" style={{ color: "var(--agent-text-muted)", flexShrink: 0, marginTop: 1 }} />
-                <span className="cdp-next-txt">{nextStep(f)}</span>
-              </div>
-            </div>
-          )}
+          {body}
         </div>
 
         {/* Action footer */}
-        <div className="cdp-actions">
-          {!completed && !completing && (
-            <button type="button" className="cdp-primary" onClick={() => setCompleting(true)}>
-              <CheckCircle size={17} weight="bold" /> Mark completed
-            </button>
-          )}
-          {!completed && completing && (
-            <div className="cdp-complete">
-              <span className="cdp-complete-lab">Completed as of</span>
-              <input type="date" value={completeDate} onChange={(e) => setCompleteDate(e.target.value)} className="cdp-complete-date" />
-              <button type="button" className="cdp-primary cdp-primary--sm" disabled={!completeDate || saving} onClick={doComplete}>{saving ? "Completing…" : "Complete file"}</button>
-              <button type="button" className="cdp-ghost" onClick={() => setCompleting(false)}>Cancel</button>
-            </div>
-          )}
-          {/* Completed files: Open file is the primary; the right slot is the
-              Set fee button (+ "No fee set" subtext) until a fee is set, then it
-              swaps to the email/note actions — same footprint, so the swap is
-              seamless. */}
-          {!completing && completed && (
-            <div className="cdp-act-row cdp-act-footer">
-              <Link href={withFrom(`${basePath}/${f.id}`, "/agent/completions")} className="cdp-primary cdp-primary--flex" onClick={onClose}>
-                <ArrowSquareOut size={16} weight="bold" /> Open file
-              </Link>
-              {!f.hideFeeEdit && (
-                feeStr ? (
-                  <div className="cdp-act-icons">
-                    <button type="button" className="cdp-iconbtn" aria-label="New email" onClick={() => { setEmailPrefill(null); setEmailOpen(true); }}><EnvelopeSimple size={17} weight="regular" /></button>
-                    <button type="button" className="cdp-iconbtn" aria-label="Add note" onClick={() => setNoteOpen(true)}><NotePencil size={17} weight="regular" /></button>
-                  </div>
-                ) : (
-                  <div className="cdp-fee-slot">
-                    <Popover
-                      preset="popover"
-                      width={252}
-                      placement="top-end"
-                      trigger={<button type="button" className="cdp-setfee">Set fee</button>}
-                    >
-                      {(close) => (
-                        <AgentFeeInline
-                          transactionId={f.id}
-                          agentFeeAmount={f.agentFeeAmount}
-                          agentFeePercent={f.agentFeePercent}
-                          agentFeeIsVatInclusive={f.agentFeeIsVatInclusive}
-                          purchasePrice={f.purchasePrice}
-                          defaultEditing
-                          onDone={() => { close(); router.refresh(); }}
-                          label={f.internal ? "Agent fee" : "Your commission"}
-                        />
-                      )}
-                    </Popover>
-                    <span className="cdp-setfee-sub">No fee set</span>
-                  </div>
-                )
-              )}
-            </div>
-          )}
-          {!completing && !completed && (
-            <div className="cdp-act-row">
-              <DateMenu txId={f.id} currentIso={f.completionDateIso} hasDate={!!f.completionDateIso} />
-              {!f.hideFeeEdit && (
-                <Popover
-                  preset="popover"
-                  width={252}
-                  placement="bottom-end"
-                  trigger={<button type="button" className="comp-menu-trigger">{feeStr ? "Edit fee" : "+ Add fee"}</button>}
-                >
-                  {(close) => (
-                    <AgentFeeInline
-                      transactionId={f.id}
-                      agentFeeAmount={f.agentFeeAmount}
-                      agentFeePercent={f.agentFeePercent}
-                      agentFeeIsVatInclusive={f.agentFeeIsVatInclusive}
-                      purchasePrice={f.purchasePrice}
-                      defaultEditing
-                      onDone={() => { close(); router.refresh(); }}
-                      label={f.internal ? "Agent fee" : "Your commission"}
-                    />
-                  )}
-                </Popover>
-              )}
-              <span className="cdp-fee-glance">{feeStr ? `Fee ${feeStr}` : "No fee set"}</span>
-              <Link href={withFrom(`${basePath}/${f.id}`, "/agent/completions")} className="cdp-open" onClick={onClose}>
-                <ArrowSquareOut size={15} weight="bold" /> Open file
-              </Link>
-            </div>
-          )}
-        </div>
+        {footer}
       </div>
       <style>{CDP_CSS}</style>
     </div>
@@ -494,9 +641,37 @@ export function CompletionDetailPanel({
 
   return (
     <>
-      {createPortal(panel, document.body)}
-      <ComposeEmailModal open={emailOpen} onClose={() => setEmailOpen(false)} initialTransactionId={fileId} prefill={emailPrefill} elevated />
-      <AddNoteModal open={noteOpen} onClose={() => setNoteOpen(false)} initialTransactionId={fileId} />
+      {futureGlass ? (
+        <GlassDrawer
+          open={open} showUnderline={false} showOverlayFeedback mode={isMobileSheet ? "sheet" : "side"} width={isMobileSheet ? undefined : 490} title="Property details" onClose={closeProperty} flush
+          dismissOnBackdrop={!saving}
+          headerActions={
+            <div className="fgc-drawer-nav">
+              <button type="button" className="agent-icon-btn agent-icon-btn-sm" aria-label="Previous file" disabled={!hasPrev || saving} onClick={onPrev}><CaretLeft size={16} /></button>
+              <button type="button" className="agent-icon-btn agent-icon-btn-sm" aria-label="Next file" disabled={!hasNext || saving} onClick={onNext}><CaretRight size={16} /></button>
+            </div>
+          }
+          footer={<div className="fgc-drawer-footer">{footer}</div>}
+        >
+          <div className="fgc-drawer-body">
+            {body}
+          </div>
+          <style>{CDP_CSS}</style>
+        </GlassDrawer>
+      ) : createPortal(panel, document.body)}
+      {futureGlass && open && solicitorSide && (() => {
+        const existing = extras?.solicitors.find(person => person.side === solicitorSide);
+        return <AddSolicitorModal key={fileId + solicitorSide} glass completionWorkflow
+          transactionId={fileId} side={solicitorSide}
+          editorLabel={existing?.firmId ? (solicitorSide === "vendor" ? "Edit seller’s solicitor" : "Edit buyer’s solicitor") : undefined}
+          initialSelection={existing?.firmId ? { firmId: existing.firmId, contactId: existing.contactId ?? null, firmName: existing.firmName ?? "", contactName: existing.name, email: existing.email, phone: existing.phone } : undefined}
+          fixtureSelection={preview ? { firmId: "example", contactId: "example-handler", firmName: "Example Solicitors", contactName: "Alex Morgan", email: "alex@example.test", phone: "01632 960021" } : undefined}
+          onAdded={() => { if (preview) setSavedFixture(current => ({ ...current, [fileId]: { ...current[fileId], [solicitorSide]: true } })); else { setRefreshContacts(value => value + 1); router.refresh(); } }}
+          onDetailsSaved={() => { setRefreshContacts(value => value + 1); setSolicitorSide(null); router.refresh(); feedback.notify("Solicitor contact details saved"); }}
+          onClose={() => setSolicitorSide(null)} />;
+      })()}
+      {!preview && <ComposeEmailModal open={emailOpen} onClose={() => setEmailOpen(false)} initialTransactionId={fileId} prefill={emailPrefill} elevated />}
+      {!preview && <AddNoteModal open={noteOpen} onClose={() => setNoteOpen(false)} initialTransactionId={fileId} />}
     </>
   );
 }

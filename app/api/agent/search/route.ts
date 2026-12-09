@@ -1,3 +1,4 @@
+import { agentAssignedTransactionWhere } from "@/lib/services/agent";
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { requireSession } from "@/lib/session";
@@ -71,7 +72,7 @@ export async function GET(req: NextRequest) {
     // businessId — widen to their whole business book, matching every other surface
     // (hub, lists, analytics). Without this their search is under-scoped to only
     // their personally-assigned files (audit S3/S-1).
-    txWhere = vis.businessId ? { progressionBusinessId: vis.businessId } : { assignedUserId: vis.userId };
+    txWhere = agentAssignedTransactionWhere(vis);
   } else if (vis.seeAll) {
     txWhere = vis.firmName
       ? { agencyId: vis.agencyId, agentUser: { firmName: vis.firmName } }

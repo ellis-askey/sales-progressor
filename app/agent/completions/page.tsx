@@ -1,3 +1,7 @@
+import { CompletionError } from "@/components/completions/FutureGlassCompletions";
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { FloatingDock } from "@/components/agent/FloatingDock";
+import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
 import Link from "next/link";
 import { ClockCountdown, Plus, ListChecks, UserCircle, Buildings, UsersThree, Handshake } from "@phosphor-icons/react/dist/ssr";
 import { EmptyStateLayout, EmptyStateHero, EmptyStateCard } from "@/components/agent/empty-state/EmptyState";
@@ -52,6 +56,12 @@ const SHOW_SETUP_GUIDE = false;
 
 export default async function AgentCompletionsPage() {
   const session = await requireSession();
+  const appearance = await getExperimentalAppearanceState(session);
+  const dock = appearance.authorized ? (
+    <FloatingDock storageKey={"completions" + "DevCtl.pos.v1"} title="Dev" label="Completions developer controls">
+      <div className="fdock-row"><span className="fdock-l">Appearance</span><ExperimentalAppearanceSwitch enabled={appearance.enabled} /></div>
+    </FloatingDock>
+  ) : null;
   const isInternalStaff = session.user.role === "admin" || session.user.role === "sales_progressor" || session.user.role === "viewer";
   const isProgressor = session.user.role === "sales_progressor";
   const isAdmin = hasAdminPowers(session);
@@ -68,11 +78,17 @@ export default async function AgentCompletionsPage() {
   const vis = isInternalStaff
     ? resolveInternalVisibility(session.user.id, session.user.role, isAdmin, session.user.progressionBusinessId, session.user.progressionBusinessRole, session.user.canViewAllFiles)
     : await resolveAgentVisibility(session.user.id, session.user.agencyId);
-  const [completions, completedFiles, momentum] = await Promise.all([
+  const data = await Promise.all([
     getAgentCompletions(vis),
     getAgentCompletedFiles(vis),
     getCompletionsMomentum(vis),
-  ]);
+  ]).catch(error => {
+    if (!appearance.enabled) throw error;
+    console.error("[Completions] Could not load workspace", error);
+    return null;
+  });
+  if (!data) return <>{dock}<CompletionError /></>;
+  const [completions, completedFiles, momentum] = data;
   const files = completions.files;
   const feeAudience = completions.feeAudience;
 
@@ -166,6 +182,7 @@ export default async function AgentCompletionsPage() {
   // founder workspace (flat list) and the current grouped list, so they never drift.
   const toCompletionRow = (f: typeof files[number]): CompletionFileRow => ({
     id:                    f.id,
+    ...(appearance.enabled ? { viewerFeePence: f.viewerFeePence } : {}),
     propertyAddress:       f.propertyAddress,
     purchasePrice:         f.purchasePrice ?? null,
     agentFeeAmount:        f.agentFeeAmount ?? null,
@@ -182,6 +199,7 @@ export default async function AgentCompletionsPage() {
     completionDateIso:     f.completionDate ? new Date(f.completionDate).toISOString() : null,
     vendorSolicitorName:   f.vendorSolicitorName ?? null,
     purchaserSolicitorName: f.purchaserSolicitorName ?? null,
+    ...(appearance.enabled && feeAudience === "business" ? { agencyKey: f.agencyKey } : {}),
     agencyName:            isInternalStaff ? (f.agencyName ?? null) : undefined,
     photoUrl:              signed(f.photoStoragePath),
     internal:              isInternalStaff,
@@ -215,6 +233,7 @@ export default async function AgentCompletionsPage() {
     purchasers:        f.purchasers,
     vendorSolicitorName:    f.vendorSolicitorName ?? null,
     purchaserSolicitorName: f.purchaserSolicitorName ?? null,
+    ...(appearance.enabled && feeAudience === "business" ? { agencyKey: f.agencyKey } : {}),
     agencyName:        isInternalStaff ? (f.agencyName ?? null) : undefined,
     assignedUserName:     f.assignedUserName ?? null,
     assignedUserImage:    f.assignedUserImage ?? null,
@@ -225,48 +244,7 @@ export default async function AgentCompletionsPage() {
     photoUrl:             signed(f.photoStoragePath),
   }));
 
-  // Pre-compute groups with serialisable per-file data for the client component
-  const completionGroups: CompletionGroup[] = ALL_GROUPS.flatMap(({ key, label }) => {
-    const group = files.filter((f) => urgencyFor(f.completionDate) === key);
-    if (group.length === 0) return [];
-
-    const groupValue      = group.reduce((sum, f) => sum + (f.purchasePrice  ?? 0), 0);
-    // Audience-aware: the fee THIS viewer earns on the group (null = not set,
-    // e.g. a business with no rate card — surfaced as the "fees TBC" state).
-    const groupFeeTotal   = group.reduce((sum, f) => sum + (f.viewerFeePence ?? 0), 0);
-    const missingFeeCount = group.filter((f) => f.viewerFeePence == null).length;
-
-    /* OLD: server computed daysRel, daysLabel, daysColor (hex strings) and serialised into row.
-       Now computed client-side in CompletionFileRowView via computeDays() using CSS var tokens.
-       Row shape now comes from the shared toCompletionRow() above (deduped with the workspace). */
-    const fileRows: CompletionFileRow[] = group.map(toCompletionRow);
-
-    return [{ key, label, files: fileRows, groupValue, groupFeeTotal, missingFeeCount }];
-  });
-
-  return (
-    <>
-      {/* Header always shows — it matches the loading skeleton's title, so the
-          onboarding empty state no longer flashes the header away on paint. */}
-      <PageHeader
-        title="Completions"
-        subtitle={
-          isAdmin      ? "All exchanged files across every agency." :
-          isProgressor ? "Your outsourced files, tracking to completion." :
-                         "Exchanged files, tracking to completion."
-        }
-      >
-        {!isFounder && statSegments.map(s => (
-          <StatPill key={s.key} href={s.anchor} label={s.label} color={s.pillColor} />
-        ))}
-      </PageHeader>
-
-      {/* ── Body ─────────────────────────────────────────────────────────────── */}
-      <CompletionsReviewTrayProvider>
-      <div className="px-4 md:px-8 pb-4 space-y-7 agent-bloom-stagger">
-
-        {/* Empty state — brand-new agency users get the onboarding layout. */}
-        {files.length === 0 && isBrandNew && (
+  const onboarding = isBrandNew ? (
           <EmptyStateLayout
             ghost="completions"
             hero={
@@ -314,7 +292,80 @@ export default async function AgentCompletionsPage() {
               </div>
             )}
           />
-        )}
+  ) : null;
+
+  if (appearance.enabled) {
+    return (
+      <CompletionsReviewTrayProvider>
+        {dock}
+        {onboarding}
+        <CompletionsWorkspace
+          active={activeRows}
+          completed={completedRows}
+          internal={isInternalStaff}
+          hideFeeEdit={isProgressor}
+          todayFiles={todayFiles}
+          overview={{
+            today: todayStr,
+            activeCount: activeRows.length,
+            activeValue: totalValue,
+            fees: totalFeesPence,
+            feeAudience,
+            feeLabel: feeAudience === "tsp" ? "Expected TSP progression fees" : feeAudience === "business" ? "Expected client fees" : "Expected net agency fees",
+            feesUnpriced: files.filter(file => file.viewerFeePence == null).length,
+            completedCount: momentum.completed30dCount,
+            completedValue: momentum.completed30dValuePence,
+            averageDays: momentum.avgExchangeToCompletionDays,
+            onTime: momentum.onTimePct,
+          }}
+        />
+      </CompletionsReviewTrayProvider>
+    );
+  }
+
+  // Pre-compute groups with serialisable per-file data for the client component
+  const completionGroups: CompletionGroup[] = ALL_GROUPS.flatMap(({ key, label }) => {
+    const group = files.filter((f) => urgencyFor(f.completionDate) === key);
+    if (group.length === 0) return [];
+
+    const groupValue      = group.reduce((sum, f) => sum + (f.purchasePrice  ?? 0), 0);
+    // Audience-aware: the fee THIS viewer earns on the group (null = not set,
+    // e.g. a business with no rate card — surfaced as the "fees TBC" state).
+    const groupFeeTotal   = group.reduce((sum, f) => sum + (f.viewerFeePence ?? 0), 0);
+    const missingFeeCount = group.filter((f) => f.viewerFeePence == null).length;
+
+    /* OLD: server computed daysRel, daysLabel, daysColor (hex strings) and serialised into row.
+       Now computed client-side in CompletionFileRowView via computeDays() using CSS var tokens.
+       Row shape now comes from the shared toCompletionRow() above (deduped with the workspace). */
+    const fileRows: CompletionFileRow[] = group.map(toCompletionRow);
+
+    return [{ key, label, files: fileRows, groupValue, groupFeeTotal, missingFeeCount }];
+  });
+
+  return (
+    <>
+      {dock}
+      {/* Header always shows — it matches the loading skeleton's title, so the
+          onboarding empty state no longer flashes the header away on paint. */}
+      <PageHeader
+        title="Completions"
+        subtitle={
+          isAdmin      ? "All exchanged files across every agency." :
+          isProgressor ? "Your outsourced files, tracking to completion." :
+                         "Exchanged files, tracking to completion."
+        }
+      >
+        {!isFounder && statSegments.map(s => (
+          <StatPill key={s.key} href={s.anchor} label={s.label} color={s.pillColor} />
+        ))}
+      </PageHeader>
+
+      {/* ── Body ─────────────────────────────────────────────────────────────── */}
+      <CompletionsReviewTrayProvider>
+      <div className="px-4 md:px-8 pb-4 space-y-7 agent-bloom-stagger">
+
+        {/* Empty state — brand-new agency users get the onboarding layout. */}
+        {files.length === 0 && isBrandNew && onboarding}
 
         {/* Empty state — has completed history, or internal staff: the simpler card.
             Founder skips it: the workspace's own Active-tab empty + Completed tab cover it. */}

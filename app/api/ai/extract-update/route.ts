@@ -65,7 +65,7 @@ export async function POST(req: Request) {
       agencyId: true,
       assignedUserId: true,
       agentUserId: true,
-      progressionBusinessId: true,
+      progressionBusinessId: true, isDemo: true, progressionBusiness: { select: { isTsp: true } },
       contacts: { select: { name: true, roleType: true } },
     },
   });

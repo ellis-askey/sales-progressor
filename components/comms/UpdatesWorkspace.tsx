@@ -165,7 +165,7 @@ function ProgressReading({ percent, stage, reduced }: { percent: number; stage: 
   </>;
 }
 
-function PropertyContext({ property, reference, reduced, onClose }: { property: TxGroup; reference: number; reduced: boolean; onClose?: () => void }) {
+export function PropertyContext({ property, reference, reduced, onClose }: { property: TxGroup; reference: number; reduced: boolean; onClose?: () => void }) {
   const meta = status[property.status as keyof typeof status];
   const snapshot = property.snapshot;
   const textMotion = reduced ? { duration: 0 } : reveal;
@@ -274,30 +274,13 @@ export function UpdatesWorkspace({ days, sourceDays, groups, query, setQuery, cl
         <SearchField futureGlass value={query} onChange={setQuery} ariaLabel="Search updates by address" placeholder="Search by address" />
         <div className="upd-toolbar-actions">
           <GlassTabs size="sm" futureGlass aria-label="Group updates" value={mode} onValueChange={setMode} options={[{ value: "chronology", label: "By time" }, { value: "property", label: "By property" }]} />
-          <div className="upd-compact-filters">
-            <Popover preset="popover" width={280} placement="bottom-end" trigger={open => <Button variant="secondary" size="sm" aria-expanded={open}><Funnel size={16} aria-hidden />Filters <FilterCount count={active.length} reduced={reduced} /></Button>}>
-              <div className="upd-filter-panel"><FilterRail groups={railGroups} inertWhenCollapsed /></div>
-            </Popover>
-          </div>
+          <UpdatesFilterPanel compact activeCount={active.length} reduced={reduced} railGroups={railGroups} />
         </div>
       </div>
-      <motion.div layout={!reduced} transition={change} className="upd-results">
-        <span role="status"><span className="sr-only">{visibleCount} of {totalCount} updates</span><span aria-hidden="true"><AnimatedNumber value={visibleCount} duration={reduced ? 0 : undefined} />{filterActive && <> of <AnimatedNumber value={totalCount} duration={reduced ? 0 : undefined} /></>} updates</span></span>
-        <AnimatePresence initial={false} mode="popLayout">
-          {active.map(({ group, option }) => <motion.span layout={!reduced} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={change} key={group.key + option.key}>
-            <button type="button" className="agent-hover-link agent-hover-link--action" onClick={event => {
-              group.onToggle(option.key);
-              if (document.activeElement === event.currentTarget) root.current?.querySelector<HTMLInputElement>('input[aria-label="Search updates by address"]')?.focus({ preventScroll: true });
-            }} aria-label={`Remove ${option.label} filter`}><Pill tone="default">{option.label}<X size={12} aria-hidden /></Pill></button>
-          </motion.span>)}
-          {filterActive && <motion.button key="clear" layout={!reduced} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={change} type="button" className="hw-more upd-clear-filters" onClick={() => {
-            clear();
-            root.current?.querySelector<HTMLInputElement>('input[aria-label="Search updates by address"]')?.focus({ preventScroll: true });
-          }}>Clear filters</motion.button>}
-        </AnimatePresence>
-      </motion.div>
+      <UpdatesAppliedFilters active={active} totalCount={totalCount} visibleCount={visibleCount} filterActive={filterActive}
+        clear={clear} reduced={reduced} change={change} focusSearch={() => root.current?.querySelector<HTMLInputElement>('input[aria-label="Search updates by address"]')?.focus({ preventScroll: true })} />
       <motion.div layout={reduced ? false : "position"} transition={change} className="upd-layout" data-context={showWideContext}>
-        <aside className="upd-desktop-filters" aria-label="Update filters"><FilterRail groups={railGroups} inertWhenCollapsed /></aside>
+        <UpdatesFilterPanel railGroups={railGroups} />
         <div className="upd-stream">
           {partial && <p className="fg-surface upd-partial" role="status">Property progression details are temporarily unavailable. <button className="agent-hover-link agent-hover-link--action" type="button" onClick={() => window.location.reload()}>Retry</button></p>}
           {failed ? <div className="fg-surface upd-state"><ErrorState onRetry={() => window.location.reload()} /></div> :
@@ -317,30 +300,9 @@ export function UpdatesWorkspace({ days, sourceDays, groups, query, setQuery, cl
               <SectionDisclosure contained reducedMotion={reduced} label={day.label} right={<span className="upd-day-count"><AnimatedNumber value={count} duration={reduced ? 0 : undefined} aria-label={count === 1 ? "1 update" : count + " updates"} /></span>} open={open} onToggle={() => toggleDay(id, open)}>
               <div className="upd-groups" inert={!open || undefined}>
                 <AnimatePresence initial={false} mode="popLayout">
-                  {groups.map(({ key, property: tx, events }) => {
-                    const filePath = `/agent/transactions/${tx.transactionId}`;
-                    const hasMilestones = events.some(event => event.kind === "milestone");
-                    const groupDocumentAction = events.filter(event => event.kind === "document" && !event.docUrl).length > 1;
-                    return <motion.section key={key} layout={reduced ? false : "position"} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={change}
-                      className="fg-surface upd-group" data-selected={selected === tx.transactionId || undefined} aria-label={tx.transactionAddress}>
-                      <header>
-                        <PropertyIdentity property={tx} size={36} />
-                        <div className="upd-group-actions">
-                          {hasMilestones && <Link className="hw-more" href={filePath + "/milestones"}>View milestones</Link>}
-                          {groupDocumentAction && <Link className="hw-more" href={filePath + "/documents"}>View documents</Link>}
-                          <button type="button" className="hw-more" aria-pressed={selected === tx.transactionId} onClick={click => selectProperty(tx.transactionId, click)}>
-                            View progress
-                          </button>
-                        </div>
-                      </header>
-                      <ol className="upd-timeline" data-reveal={open && !reduced || undefined}><AnimatePresence initial={false} mode="popLayout">
-                        {events.map((event, index) => (
-                          <UpdateEvent key={event.kind + event.id} event={event} transactionId={tx.transactionId}
-                            reduced={reduced} groupDocumentAction={groupDocumentAction} entranceDelay={Math.min(index, 4) * motionTokens.stagger.item * 2} />
-                        ))}
-                      </AnimatePresence></ol>
-                    </motion.section>;
-                  })}
+                  {groups.map(({ key, property: tx, events }) => <UpdatesPropertyCard key={key} tx={tx} events={events}
+                    selected={selected === tx.transactionId} reduced={reduced} open={open} change={change}
+                    onSelect={click => selectProperty(tx.transactionId, click)} />)}
                 </AnimatePresence>
               </div>
             </SectionDisclosure></motion.div>;
@@ -353,11 +315,104 @@ export function UpdatesWorkspace({ days, sourceDays, groups, query, setQuery, cl
           </motion.aside>}
         </AnimatePresence>
       </motion.div>
-      <GlassDrawer open={!wide && !!property} onClose={closeProperty} onAfterClose={clearClosingProperty} title="Property progression" showUnderline={false} mode="sheet">
-        {drawerProperty && <PropertyContext reduced={reduced} property={drawerProperty} reference={reference} />}
-      </GlassDrawer>
+      <UpdatesProgressionDrawer open={!wide && !!property} drawerProperty={drawerProperty} reduced={reduced}
+        reference={reference} onClose={closeProperty} onAfterClose={clearClosingProperty} />
     </main>
     </MotionConfig>
+  );
+}
+
+export function UpdatesFilterPanel({ railGroups, compact = false, reduced = false, activeCount = 0 }: {
+  railGroups: FilterRailGroup[];
+  compact?: boolean;
+  reduced?: boolean;
+  activeCount?: number;
+}) {
+  if (!compact) return <aside className="upd-desktop-filters" aria-label="Update filters"><FilterRail groups={railGroups} inertWhenCollapsed /></aside>;
+  return (
+    <div className="upd-compact-filters">
+            <Popover preset="popover" width={280} placement="bottom-end" trigger={open => <Button variant="secondary" size="sm" aria-expanded={open}><Funnel size={16} aria-hidden />Filters <FilterCount count={activeCount} reduced={reduced} /></Button>}>
+              <div className="upd-filter-panel"><FilterRail groups={railGroups} inertWhenCollapsed /></div>
+            </Popover>
+          </div>
+  );
+}
+
+export function UpdatesAppliedFilters({ active, totalCount, visibleCount, filterActive, clear, reduced, change, focusSearch }: {
+  active: { group: FilterRailGroup; option: FilterRailGroup["options"][number] }[];
+  totalCount: number;
+  visibleCount: number;
+  filterActive: boolean;
+  clear: () => void;
+  reduced: boolean;
+  change: Transition;
+  focusSearch: () => void;
+}) {
+  return (
+    <motion.div layout={!reduced} transition={change} className="upd-results">
+        <span role="status"><span className="sr-only">{visibleCount} of {totalCount} updates</span><span aria-hidden="true"><AnimatedNumber value={visibleCount} duration={reduced ? 0 : undefined} />{filterActive && <> of <AnimatedNumber value={totalCount} duration={reduced ? 0 : undefined} /></>} updates</span></span>
+        <AnimatePresence initial={false} mode="popLayout">
+          {active.map(({ group, option }) => <motion.span layout={!reduced} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={change} key={group.key + option.key}>
+            <button type="button" className="agent-hover-link agent-hover-link--action" onClick={event => {
+              group.onToggle(option.key);
+              if (document.activeElement === event.currentTarget) focusSearch();
+            }} aria-label={`Remove ${option.label} filter`}><Pill tone="default">{option.label}<X size={12} aria-hidden /></Pill></button>
+          </motion.span>)}
+          {filterActive && <motion.button key="clear" layout={!reduced} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={change} type="button" className="hw-more upd-clear-filters" onClick={() => {
+            clear();
+            focusSearch();
+          }}>Clear filters</motion.button>}
+        </AnimatePresence>
+      </motion.div>
+  );
+}
+
+// AnimatePresence popLayout measures the same section element as before.
+export const UpdatesPropertyCard = forwardRef<HTMLElement, {
+  tx: TxGroup;
+  events: UpdateRow[];
+  selected: boolean;
+  reduced: boolean;
+  open: boolean;
+  change: Transition;
+  onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
+}>(function UpdatesPropertyCard({ tx, events, selected, reduced, open, change, onSelect }, ref) {
+  const filePath = `/agent/transactions/${tx.transactionId}`;
+  const hasMilestones = events.some(event => event.kind === "milestone");
+  const groupDocumentAction = events.filter(event => event.kind === "document" && !event.docUrl).length > 1;
+  return <motion.section ref={ref} layout={reduced ? false : "position"} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={change}
+    className="fg-surface upd-group" data-selected={selected || undefined} aria-label={tx.transactionAddress}>
+    <header>
+      <PropertyIdentity property={tx} size={36} />
+      <div className="upd-group-actions">
+        {hasMilestones && <Link className="hw-more" href={filePath + "/milestones"}>View milestones</Link>}
+        {groupDocumentAction && <Link className="hw-more" href={filePath + "/documents"}>View documents</Link>}
+        <button type="button" className="hw-more" aria-pressed={selected} onClick={onSelect}>
+          View progress
+        </button>
+      </div>
+    </header>
+    <ol className="upd-timeline" data-reveal={open && !reduced || undefined}><AnimatePresence initial={false} mode="popLayout">
+      {events.map((event, index) => (
+        <UpdateEvent key={event.kind + event.id} event={event} transactionId={tx.transactionId}
+          reduced={reduced} groupDocumentAction={groupDocumentAction} entranceDelay={Math.min(index, 4) * motionTokens.stagger.item * 2} />
+      ))}
+    </AnimatePresence></ol>
+  </motion.section>;
+});
+
+export function UpdatesProgressionDrawer({ open, drawerProperty, reduced, reference, onClose, onAfterClose }: {
+  open: boolean;
+  drawerProperty?: TxGroup;
+  reduced: boolean;
+  reference: number;
+  onClose: () => void;
+  onAfterClose: () => void;
+}) {
+  return (
+    <GlassDrawer open={open} onClose={onClose} onAfterClose={onAfterClose} title="Property progression" showUnderline={false} mode="sheet">
+        {drawerProperty && <PropertyContext reduced={reduced} property={drawerProperty} reference={reference} />}
+      </GlassDrawer>
   );
 }
 

@@ -68,7 +68,7 @@ const AUTHORED: Requirement[] = [
   { id: "components.registered", group: "components", title: "Each canonical dependency is registered in the approved library", enforcement: "manual", refs: ["registry"] },
   { id: "components.no-override", group: "components", title: "No local override undermines a dependency's approved look/behaviour", enforcement: "manual", refs: ["discipline:content"] },
   { id: "components.variants-states", group: "components", title: "Dependencies' applicable variants + states verified", enforcement: "manual", refs: ["registry"] },
-  { id: "components.page-reconciliation", group: "components", title: "Redesigned Future Glass pages have a recursive dependency audit and a dedicated complete-composition section in Align", enforcement: "manual", refs: ["registry", "discipline:content"] },
+  { id: "components.page-reconciliation", group: "components", title: "Redesigned pages register their actual cards and panels in Align, with full-page previews in dedicated review routes", enforcement: "manual", refs: ["registry", "discipline:content"] },
   { id: "components.recursive", group: "components", title: "No parent signed off while a dependency is unapproved/unverified (unless accepted exception)", enforcement: "manual", refs: ["registry"] },
   // Visual state coverage (§4)
   { id: "states.populated", group: "states", title: "Default / minimal / maximum content", enforcement: "manual", refs: ["discipline:dimensions"] },
@@ -107,7 +107,7 @@ const AUTHORED: Requirement[] = [
   { id: "functional.parity", group: "functional", title: "Functional parity register — every original capability has an equivalent", enforcement: "manual", refs: ["registry"] },
   { id: "functional.actions", group: "functional", title: "All actions / secondary actions / menu options / navigation present", enforcement: "manual", refs: ["registry"] },
   { id: "functional.rules", group: "functional", title: "Permissions, conditional behaviour, confirmations, validation, business logic, safeguards", enforcement: "manual", refs: ["discipline:content"] },
-  { id: "functional.feedback", group: "functional", title: "Loading / refresh / success / failure / retry handled", enforcement: "manual", refs: ["discipline:interaction"] },
+  { id: "functional.feedback", group: "functional", title: "Loading, refresh, errors and retry are handled. Applicable Future Glass operations use shared top-navigation pending and confirmed feedback, including from nested overlays, with one accessible announcement and reduced-motion support.", enforcement: "manual", refs: ["discipline:interaction"] },
   // Application integration (§9)
   { id: "integration.data", group: "integration", title: "Connected to genuine data + authoritative services/handlers (no parallel logic)", enforcement: "manual", refs: ["registry"] },
   { id: "integration.no-fixtures", group: "integration", title: "No fixtures / simulated callbacks in the actual application", enforcement: "manual", refs: ["registry"] },

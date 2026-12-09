@@ -330,15 +330,7 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
           {isNew && canRequest && <Checkbox checked={draft.request} onChange={request => { setSelectedAssignee(null); setDraft({ ...draft, request }); }} label="Send to your progressor" />}
           {error && <p className="fgtd-error" role="alert">{error}</p>}
           <div className="fgtd-form-actions"><Button type="submit" variant="primary" disabled={savingEditor || !draft.title.trim()}>{isNew ? "Add task" : "Save changes"}</Button></div>
-          {!isNew && <section className="fgtd-activity" aria-label="Task activity">
-            <h3>Activity</h3>
-            <ol>
-              {activity.map(event => <li key={event.key}>
-                {event.actor ? <AvatarIdentity people={[{ name: event.actor.name, image: event.actor.image, identityRole: taskIdentityRole(event.actor.role ?? ""), role: "Task creator" }]} /> : <TimelineIcon type="internal_note" size={24} />}
-                <span>{event.text}<small><time dateTime={new Date(event.at).toISOString()}>{new Date(event.at).toLocaleString("en-GB", { timeZone: "Europe/London" })}</time></small></span>
-              </li>)}
-            </ol>
-          </section>}
+          {!isNew && <TaskActivity activity={activity} />}
         </form>;
 
   const actionLabel = view === "reviews" && reviews ? "Add review" : "Add task";
@@ -412,54 +404,11 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
               const rows = group.rows.slice(0, Math.max(0, limit - renderedRows));
               renderedRows += rows.length;
               if (!rows.length) return null;
-              return <section key={group.title} className="fg-surface fgtd-group">
-                <h3>{group.title} <span>{group.rows.length}</span></h3>
-                <motion.ul layout>
-                  <AnimatePresence initial={false}>
-                    {rows.map(task => <motion.li layout key={task.id} exit={{ opacity: 0 }} className="fgtd-row" aria-busy={pending.has(task.id)}>
-                      <div className="fgtd-check"><Checkbox checked={task.status === "done"} disabled={pending.has(task.id)} onChange={checked => changeStatus(task, checked)} label={<span className="sr-only">{task.status === "done" ? "Reopen " : "Complete "}{task.title}</span>} /></div>
-                      <div className="fgtd-row-main">
-                        <button type="button" className="fgtd-row-title" onClick={() => openEditor(task)}>{task.title}</button>
-                        {task.notes && <p>{task.notes}</p>}
-                        {task.progressorNote && <p>{task.progressorNote}</p>}
-                        {view === "requests" && <div className="fgtd-requester">
-                          <AvatarIdentity people={[{ name: task.createdBy.name, image: task.createdBy.image, identityRole: taskIdentityRole(task.createdBy.role ?? ""), role: "Requester" }]} />
-                          <span>Requested by {task.createdBy.name}<br />
-                            <time dateTime={dateKey(task.createdAt)}>{shortDate(dateKey(task.createdAt))}</time>
-                          </span>
-                        </div>}
-                        {task.transactionId && task.transaction && <Link href={`/agent/transactions/${task.transactionId}`} className="fgtd-property"><House size={13} /> {task.transaction.propertyAddress}</Link>}
-                      </div>
-                      <div className="fgtd-meta">
-                        {task.isAgentRequest && view !== "requests" && <span>Agent request</span>}
-                        {task.status === "done" ? <div className="fgtd-history-dates">
-                          {task.completedAt && <time dateTime={dateKey(task.completedAt)}>Completed {shortDate(dateKey(task.completedAt))}</time>}
-                          {task.dueDate && <time dateTime={dateKey(task.dueDate)}>Due {shortDate(dateKey(task.dueDate))}</time>}
-                        </div> : <TaskScheduleMenu today={today} value={dateKey(task.dueDate)}
-                          label={`Change due date for ${task.title}`} disabled={pending.has(task.id)}
-                          onSave={date => { if ((date ?? "") !== dateKey(task.dueDate)) void save(task.id, date ? "Task rescheduled" : "Due date removed", () => patch(task, { dueDate: date })); }}>
-                          {"hideDate" in group && group.hideDate ? "Reschedule" :
-                            task.dueDate ? <time dateTime={dateKey(task.dueDate)}>{shortDate(dateKey(task.dueDate))}</time> : "Set date"}
-                        </TaskScheduleMenu>}
-                        {task.assignedTo?.name && <AvatarIdentity people={[{ name: task.assignedTo.name, role: "Assignee", image: task.assignedTo.image, identityRole: taskIdentityRole(task.assignedTo.role ?? "") }]} />}
-                        <Popover preset="menu" placement="bottom-end" width={176} focusFirstOnKeyboardOpen trigger={open => (
-                          <button type="button" className="agent-icon-btn agent-icon-btn-md fgtd-row-menu" aria-label={`Actions for ${task.title}`} aria-haspopup="menu" aria-expanded={open}>
-                            <DotsThree size={20} weight="bold" aria-hidden />
-                          </button>
-                        )}>
-                          {close => <>
-                            <PopoverMenuItem onClick={() => { close(); openEditor(task); }}>Edit task</PopoverMenuItem>
-                            {task.transactionId && task.transaction && !preview && <PopoverMenuItem onClick={() => { close(); router.push(`/agent/transactions/${task.transactionId}`); }}>Open property file</PopoverMenuItem>}
-                            <PopoverMenuItem disabled={pending.has(task.id)} onClick={() => { close(); changeStatus(task, task.status !== "done"); }}>
-                              {task.status === "done" ? "Reopen task" : "Complete task"}
-                            </PopoverMenuItem>
-                          </>}
-                        </Popover>
-                      </div>
-                    </motion.li>)}
-                  </AnimatePresence>
-                </motion.ul>
-              </section>;
+              return <TaskCollectionGroup key={group.title} title={group.title} count={group.rows.length} rows={rows}
+                requests={view === "requests"} hideDate={"hideDate" in group && group.hideDate === true}
+                pending={pending} today={today} onEdit={openEditor} onStatus={changeStatus}
+                onDate={(task, date) => { if ((date ?? "") !== dateKey(task.dueDate)) void save(task.id, date ? "Task rescheduled" : "Due date removed", () => patch(task, { dueDate: date })); }}
+                onProperty={preview ? undefined : task => router.push(`/agent/transactions/${task.transactionId}`)} />;
             })}
             {total > limit && <Button variant="secondary" onClick={() => setLimit(value => value + 80)}>Show more tasks</Button>}
           </section>
@@ -469,7 +418,80 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
           <header><h2>Task details</h2><Button type="button" variant="secondary" size="sm" onClick={closeEditor}>Close</Button></header>
           {editor}
         </aside> : hasSupport && <aside className="fgtd-support" aria-label="Related task work">
-          {view === "today" && dailyTotal > 0 && <section className="fg-surface fgtd-support-card">
+          {view === "today" && dailyTotal > 0 && <TaskDailyProgress dailyTotal={dailyTotal} scheduledCompleted={scheduledCompleted} dailyRemaining={dailyRemaining} />}
+          {nextTasks.length > 0 && <TaskUpcoming nextTasks={nextTasks} onView={() => selectView("upcoming")} openEditor={openEditor} />}
+          {pendingRequests.length > 0 && <TaskRequests pendingRequests={pendingRequests} onView={() => selectView("requests")} openEditor={openEditor} />}
+        </aside>}
+        </div>
+      </main>
+      {!detailIsInline && <GlassDrawer open={editorOpen} onAfterClose={finishEditorClose} title={isNew ? "Add task" : "Task details"} showUnderline={false} futureGlassForm onClose={closeEditor}>
+        {editor}
+      </GlassDrawer>}
+    </MotionConfig>
+  );
+}
+
+export function TaskCollectionGroup({ title, count, rows, requests, hideDate, pending, today, onEdit, onStatus, onDate, onProperty }: {
+  title: string; count: number; rows: Task[]; requests: boolean; hideDate: boolean;
+  pending: ReadonlySet<string>; today: string;
+  onEdit: (task: Task) => void; onStatus: (task: Task, checked: boolean) => void;
+  onDate: (task: Task, date: string | null) => void; onProperty?: (task: Task) => void;
+}) {
+  return <section className="fg-surface fgtd-group">
+                <h3>{title} <span>{count}</span></h3>
+                <motion.ul layout>
+                  <AnimatePresence initial={false}>
+                    {rows.map(task => <motion.li layout key={task.id} exit={{ opacity: 0 }} className="fgtd-row" aria-busy={pending.has(task.id)}>
+                      <div className="fgtd-check"><Checkbox checked={task.status === "done"} disabled={pending.has(task.id)} onChange={checked => onStatus(task, checked)} label={<span className="sr-only">{task.status === "done" ? "Reopen " : "Complete "}{task.title}</span>} /></div>
+                      <div className="fgtd-row-main">
+                        <button type="button" className="fgtd-row-title" onClick={() => onEdit(task)}>{task.title}</button>
+                        {task.notes && <p>{task.notes}</p>}
+                        {task.progressorNote && <p>{task.progressorNote}</p>}
+                        {requests && <div className="fgtd-requester">
+                          <AvatarIdentity people={[{ name: task.createdBy.name, image: task.createdBy.image, identityRole: taskIdentityRole(task.createdBy.role ?? ""), role: "Requester" }]} />
+                          <span>Requested by {task.createdBy.name}<br />
+                            <time dateTime={dateKey(task.createdAt)}>{shortDate(dateKey(task.createdAt))}</time>
+                          </span>
+                        </div>}
+                        {task.transactionId && task.transaction && <Link href={`/agent/transactions/${task.transactionId}`} className="fgtd-property"><House size={13} /> {task.transaction.propertyAddress}</Link>}
+                      </div>
+                      <div className="fgtd-meta">
+                        {task.isAgentRequest && !requests && <span>Agent request</span>}
+                        {task.status === "done" ? <div className="fgtd-history-dates">
+                          {task.completedAt && <time dateTime={dateKey(task.completedAt)}>Completed {shortDate(dateKey(task.completedAt))}</time>}
+                          {task.dueDate && <time dateTime={dateKey(task.dueDate)}>Due {shortDate(dateKey(task.dueDate))}</time>}
+                        </div> : <TaskScheduleMenu today={today} value={dateKey(task.dueDate)}
+                          label={`Change due date for ${task.title}`} disabled={pending.has(task.id)}
+                          onSave={date => onDate(task, date)}>
+                          {hideDate ? "Reschedule" :
+                            task.dueDate ? <time dateTime={dateKey(task.dueDate)}>{shortDate(dateKey(task.dueDate))}</time> : "Set date"}
+                        </TaskScheduleMenu>}
+                        {task.assignedTo?.name && <AvatarIdentity people={[{ name: task.assignedTo.name, role: "Assignee", image: task.assignedTo.image, identityRole: taskIdentityRole(task.assignedTo.role ?? "") }]} />}
+                        <Popover preset="menu" placement="bottom-end" width={176} focusFirstOnKeyboardOpen trigger={open => (
+                          <button type="button" className="agent-icon-btn agent-icon-btn-md fgtd-row-menu" aria-label={`Actions for ${task.title}`} aria-haspopup="menu" aria-expanded={open}>
+                            <DotsThree size={20} weight="bold" aria-hidden />
+                          </button>
+                        )}>
+                          {close => <>
+                            <PopoverMenuItem onClick={() => { close(); onEdit(task); }}>Edit task</PopoverMenuItem>
+                            {task.transactionId && task.transaction && onProperty && <PopoverMenuItem onClick={() => { close(); onProperty(task); }}>Open property file</PopoverMenuItem>}
+                            <PopoverMenuItem disabled={pending.has(task.id)} onClick={() => { close(); onStatus(task, task.status !== "done"); }}>
+                              {task.status === "done" ? "Reopen task" : "Complete task"}
+                            </PopoverMenuItem>
+                          </>}
+                        </Popover>
+                      </div>
+                    </motion.li>)}
+                  </AnimatePresence>
+                </motion.ul>
+              </section>;
+}
+
+export function TaskDailyProgress({ dailyTotal, scheduledCompleted, dailyRemaining }: {
+  dailyTotal: number; scheduledCompleted: number; dailyRemaining: number;
+}) {
+  return (
+    <section className="fg-surface fgtd-support-card">
             <h3>Today’s progress</h3>
             <div className="fgtd-day-progress">
             <span><strong><AnimatedNumber value={scheduledCompleted} /></strong> of <AnimatedNumber value={dailyTotal} /> scheduled tasks complete</span>
@@ -478,9 +500,16 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
             </div>
             <small>{dailyRemaining ? <><AnimatedNumber value={dailyRemaining} /> remaining</> : <span className="fgtd-progress-complete"><CheckCircle size={14} aria-hidden /> Scheduled work complete</span>}</small>
           </div>
-          </section>}
-          {nextTasks.length > 0 && <section className="fg-surface fgtd-support-card">
-            <header><h3>Coming up</h3><button type="button" className="hw-quiet" data-t="coral" onClick={() => selectView("upcoming")}>View upcoming</button></header>
+          </section>
+  );
+}
+
+export function TaskUpcoming({ nextTasks, onView, openEditor }: {
+  nextTasks: Task[]; onView: () => void; openEditor: (task: Task) => void;
+}) {
+  return (
+    <section className="fg-surface fgtd-support-card">
+            <header><h3>Coming up</h3><button type="button" className="hw-quiet" data-t="coral" onClick={onView}>View upcoming</button></header>
             <ul>{nextTasks.map(task => <li key={task.id} className="fgtd-diary-entry">
               <CalendarDateTile size="sm" dateISO={dateKey(task.dueDate) + "T12:00:00Z"} />
               <div>
@@ -488,18 +517,34 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
                 {task.transaction && <Link className="fgtd-property" href={`/agent/transactions/${task.transactionId}`}>{task.transaction.propertyAddress}</Link>}
               </div>
             </li>)}</ul>
-          </section>}
-          {pendingRequests.length > 0 && <section className="fg-surface fgtd-support-card">
-            <header><h3>Outstanding requests</h3><button type="button" className="hw-quiet" onClick={() => selectView("requests")}>View requests</button></header>
+          </section>
+  );
+}
+
+export function TaskRequests({ pendingRequests, onView, openEditor }: {
+  pendingRequests: Task[]; onView: () => void; openEditor: (task: Task) => void;
+}) {
+  return (
+    <section className="fg-surface fgtd-support-card">
+            <header><h3>Outstanding requests</h3><button type="button" className="hw-quiet" onClick={onView}>View requests</button></header>
             <ul>{pendingRequests.map(task => <li key={task.id}><button className="hw-quiet" type="button" onClick={() => openEditor(task)}>{task.title}</button></li>)}</ul>
-          </section>}
-        </aside>}
-        </div>
-      </main>
-      {!detailIsInline && <GlassDrawer open={editorOpen} onAfterClose={finishEditorClose} title={isNew ? "Add task" : "Task details"} showUnderline={false} futureGlassForm onClose={closeEditor}>
-        {editor}
-      </GlassDrawer>}
-    </MotionConfig>
+          </section>
+  );
+}
+
+export function TaskActivity({ activity }: {
+  activity: { key: string; at: string | Date; text: string; actor: Task["createdBy"] | null }[];
+}) {
+  return (
+    <section className="fgtd-activity" aria-label="Task activity">
+            <h3>Activity</h3>
+            <ol>
+              {activity.map(event => <li key={event.key}>
+                {event.actor ? <AvatarIdentity people={[{ name: event.actor.name, image: event.actor.image, identityRole: taskIdentityRole(event.actor.role ?? ""), role: "Task creator" }]} /> : <TimelineIcon type="internal_note" size={24} />}
+                <span>{event.text}<small><time dateTime={new Date(event.at).toISOString()}>{new Date(event.at).toLocaleString("en-GB", { timeZone: "Europe/London" })}</time></small></span>
+              </li>)}
+            </ol>
+          </section>
   );
 }
 

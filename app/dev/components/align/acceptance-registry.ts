@@ -52,11 +52,38 @@ const baseline = (over: Partial<Record<ReqGroup, GroupResult>> = {}): GroupResul
 // workspaces. Register once, reference by id; composition specimens mount the
 // same live tree. Conditional real-action overlays remain open for live review.
 const workspaceDependencies: [id: string, name: string, path: string, deps: string[], composition: boolean, specimen: string][] = [
+  ["overflow-menu", "Hub row overflow actions", "app/dev/components/align/hub/rows.tsx#Overflow", [], false, "Hub operational cards"],
+  ["weather-skeleton", "Weather card skeleton", "app/dev/components/align/hub/WeatherCard.tsx#WeatherSkeleton", [], false, "Hub weather review, Loading"],
+  ["weather-prompt-empty", "Weather location prompt", "app/dev/components/align/hub/states.tsx#PromptEmpty", [], false, "Hub weather review, No location"],
+  ["sparkline", "Sparkline", "components/ui/Sparkline.tsx", [], false, "Hub pipeline vitals"],
+  ["interactive-stage", "Pipeline stage link and chart", "app/dev/components/align/hub/lower/LowerWorkspace.tsx#PipelineBand", [], false, "Hub pipeline"],
+  ["forecast-bars", "Exchange forecast bars", "app/dev/components/align/hub/lower/LowerWorkspace.tsx#ForecastCard", [], false, "Hub exchange forecast"],
+  ["fg-surface-celebration", "Future Glass celebration surface", "app/dev/futureglass/futureglass.css", [], false, "Hub Wins"],
+  ["trophy-icon", "Wins achievement icon treatment", "app/dev/components/align/hub/lower/LowerWorkspace.tsx#WinsCard", [], false, "Hub Wins"],
+  ["donut", "Donut chart", "components/ui/Donut.tsx", [], false, "Hub service split"],
+  ["legend-item", "Data visualisation legend item", "components/ui/LegendItem.tsx", [], false, "Hub service split"],
+  ["activity-glyph", "Recent activity icon mapping", "app/dev/components/align/hub/lower/LowerWorkspace.tsx#GLYPH", [], false, "Hub recent activity"],
+  ["experimental-appearance-switch", "Current and Future Glass appearance switch", "components/agent/ExperimentalAppearanceSwitch.tsx", [], false, "Account-gated development dock"],
+  ["preview-store", "Hub review state adapter", "app/dev/components/align/hub/preview-store.ts", [], false, "Account-gated Hub review"],
+  ["agent-icon-btn", "Future Glass shell icon control", "app/agent/styles/shell-futureglass.css", [], false, "Shell review"],
+  ["brand-mark", "BrandMark", "components/brand/BrandMark.tsx", [], false, "Future Glass shell"],
   ["motion-tokens", "Canonical motion tokens", "lib/motion-tokens.ts", [], false, "Motion & micro-interactions"],
   ["use-count-up", "Animated number count-up hook", "lib/hooks/useCountUp.ts", ["motion-tokens"], false, "Animated number"],
   ["quiet-action", "Standalone quiet text action", "app/dev/components/align/hub/hub.css", [], false, "Hub, Reminders, Enquiries and Completions operational actions"],
+  ["future-glass-secondary-icon", "Future Glass secondary icon action", "app/agent/styles/shell-futureglass.css", ["future-glass-arc-button"], false, "Completions coordination controls and shared solicitor contact trigger"],
   ["avatar-identity", "Sale-role avatars and identity disclosure", "components/ui/AvatarIdentity.tsx", ["avatars","popover"], true, "Selection controls and Future Glass Completions"],
+  ["completions-overview", "Completion schedule and 30-day performance", "components/completions/FutureGlassCompletions.tsx#CompletionOverview", ["animated-number","fg-surface","summary-filters"], true, "Completions compositions"],
   ["canonical-checkbox", "Canonical Checkbox (filter variant)", "components/ui/Checkbox.tsx", [], false, "Inputs & fields. Shared graphite unchecked material in Future Glass; Align browser checks covered checked, unchecked, mixed, disabled and keyboard focus across light and dark specimens. Updates, Completions and To-Do use the same checkbox. Cross-page pointer and assistive-technology verification remains open."],
+  ["completions-collection", "Active and completed property collection", "components/completions/FutureGlassCompletions.tsx#CompletionCollection", ["glass-tabs","search-field","popover","canonical-checkbox","future-glass-arc-button","selectable-list","property-thumb","avatar-identity","compact-empty","fg-surface","completion-fee-editor"], true, "Completions compositions"],
+  ["completion-journey", "Completion milestone timeline (horizontal and stacked)", "components/completions/FutureGlassCompletions.tsx#CompletionJourney", [], true, "Completions drawer, including missing dates"],
+  ["completions-detail", "Completion drawer and confirmation", "components/completions/CompletionDetailPanel.tsx", ["glass-drawer","completion-journey","date-field","avatar-identity","contact-info-popover","add-solicitor","quiet-action","future-glass-arc-button","future-glass-secondary-icon","fg-shell-feedback","completion-date-menu","completion-fee-editor","completion-email-dialog","completion-note-dialog","completion-review-tray"], true, "Completions compositions; communication and billing actions are live-only"],
+  ["completions-today", "Same-day readiness, keys and completion actions", "components/completions/CompletingTodayCard.tsx", ["fg-shell-feedback","completion-review-tray"], true, "Completions compositions"],
+  ["completions-states", "Completion loading, empty and error", "components/completions/FutureGlassCompletions.tsx#CompletionLoading", ["workspace-states","compact-empty","fg-surface"], true, "Completions compositions"],
+  ["completion-fee-editor", "Agent fee editor", "components/transaction/AgentFeeInline.tsx", ["popover"], true, "Scoped fee editor with a synthetic save adapter in the specimen"],
+  ["completion-date-menu", "Completion date menu", "components/completions/CompletionCardMenus.tsx#DateMenu", ["popover"], true, "Production date editor with a synthetic save adapter in the specimen"],
+  ["completion-email-dialog", "Compose email dialog", "components/compose/ComposeEmailModal.tsx", ["message-editor","drawer"], true, "Production communication workflow, excluded from fixture writes"],
+  ["completion-note-dialog", "Add note dialog", "components/activity/AddNoteModal.tsx", ["drawer"], true, "Production notes workflow, excluded from fixture writes"],
+  ["completion-review-tray", "Completion review tray", "components/completions/CompletionsReviewTray.tsx", [], true, "Existing post-completion follow-up, excluded from fixture writes"],
   ["search-field", "SearchField (workspace variant)", "components/ui/SearchField.tsx", [], false, "Inputs & fields"],
   ["glass-tabs", "GlassTabs (travelling segmented selection)", "app/dev/futureglass/liquid-glass/glass-tabs.tsx", ["glass-lens"], false, "Selection controls"],
   ["glass-lens", "GlassLens (travelling selection surface)", "app/dev/futureglass/liquid-glass/glass-lens.tsx", [], false, "Selection controls"],
@@ -188,12 +215,24 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
   { id: "linear-progress", name: "Linear progress", kind: "primitive", canonicalPath: "components/ui/ProgressBar.tsx", registered: true, lifecycle: "in_refinement", deps: [], results: [], note: "Shared by To-Do daily progress and Updates." },
   { id: "task-property-picker", name: "Searchable task property picker", kind: "composition", canonicalPath: "components/todos/TaskPropertyPicker.tsx", registered: true, lifecycle: "in_refinement", deps: ["search-field", "quiet-action"], results: [], note: "Shared by Future Glass task capture and review creation. Match, selected and no-match states." },
   { id: "task-schedule-menu", name: "Task rescheduling menu", kind: "composition", canonicalPath: "components/todos/TaskScheduleMenu.tsx", registered: true, lifecycle: "in_refinement", deps: ["date-field", "popover", "quiet-action", "future-glass-arc-button"], results: [], note: "Existing due date writer with Today, Tomorrow, Next week, custom date and No date." },
+  ...[
+    ["todo-daily-progress", "Daily task progress", ["animated-number", "linear-progress"]],
+    ["todo-upcoming", "Upcoming task groups", ["calendar-date-tile", "canonical-checkbox"]],
+    ["todo-requests", "Task request collection", ["avatar-identity", "neutral-empty"]],
+    ["todo-task-editor", "Task creation and detail editor", ["glass-drawer", "future-glass-field-states", "task-property-picker"]],
+    ["todo-task-history", "Task history and supporting updates", ["timeline-icon", "avatar-identity"]],
+  ].map(([id, name, deps]): ComponentRecord => ({
+    id: id as string, name: name as string, deps: deps as string[],
+    canonicalPath: "components/todos/FutureGlassTodo.tsx", kind: "composition", registered: true,
+    lifecycle: "in_refinement", results: [],
+    note: "Reviewed in the dedicated To-Do workspace fixture. Independent rendering would require extracting its presentation boundary.",
+  })),
   { id: "todo-reviews", name: "To-Do Reviews collection", kind: "composition", canonicalPath: "components/agent/ReviewsSection.tsx", registered: true, lifecycle: "in_refinement", deps: ["calendar-date-tile", "canonical-checkbox", "popover", "date-field", "task-property-picker", "fg-surface", "fg-shell-feedback"], results: [], note: "The real ReviewsSection renders synthetic manual and hold reviews in the To-Do specimen. Audit review mutations and legacy menu variants independently." },
   {
     id: "fg-todo", name: "Future Glass To-Do workspace", kind: "page",
     canonicalPath: "components/todos/FutureGlassTodo.tsx", registered: true,
     lifecycle: "visually_approved", readyForSignOff: false,
-    deps: ["todo-recomposition", "todo-reviews", "future-glass-field-states", "task-property-picker", "task-schedule-menu", "task-assignee-picker", "linear-progress", "animated-number", "timeline-icon", "glass-tabs", "search-field", "popover", "canonical-checkbox", "glass-drawer", "avatar-identity", "date-field", "compact-empty", "future-glass-arc-button", "fg-shell-feedback", "quiet-action"],
+    deps: ["todo-recomposition", "todo-reviews", "todo-daily-progress", "todo-upcoming", "todo-requests", "todo-task-editor", "todo-task-history", "future-glass-field-states", "task-property-picker", "task-schedule-menu", "task-assignee-picker", "linear-progress", "animated-number", "timeline-icon", "glass-tabs", "search-field", "popover", "canonical-checkbox", "glass-drawer", "avatar-identity", "date-field", "compact-empty", "future-glass-arc-button", "fg-shell-feedback", "quiet-action"],
     results: [
       G("integration", "not_verified", ["user_approval"], "Founder approved the current visual direction on 9 December 2026. Functional, accessibility and release acceptance remain open."),
       G("components", "not_verified", ["static", "browser"], "The signed-in route and standalone fixture rendered the shared workspace. Fifteen registered source paths resolved. The signed-in Current route exposed its legacy tabs during the appearance check. The dedicated Align composition rendered the shared fixture. Full state-by-state application parity remains open."),
@@ -214,20 +253,20 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
   {
     id: "combined-attention-card", name: "Needs your attention (Reminders/Surveys/Enquiries)", kind: "composition",
     canonicalPath: "app/dev/components/align/hub/CombinedAttentionCard.tsx", registered: true, lifecycle: "integrated",
-    deps: ["segmented-control", "interactive-row", "positive-empty", "error-state", "row-skeleton", "overflow-menu", "quiet-action", "icon-button", "card-surface"],
+    deps: ["glass-tabs", "interactive-row", "positive-empty", "workspace-states", "workspace-states", "overflow-menu", "quiet-action", "icon-control", "fg-surface"],
     results: baseline(),
     exceptions: [{ group: "components", reason: "Segmented control (GlassTabs) is a vendored COPY-VERBATIM component with production consumers; visual-weight refinement is scoped to the card (not applied to the shared source) to avoid regressing automated-emails / progressor-network.", scope: "attention card segmented control only" }],
   },
   {
     id: "todays-diary-card", name: "Today's diary (date-led)", kind: "composition",
     canonicalPath: "app/dev/components/align/hub/TodaysDiaryCard.tsx", registered: true, lifecycle: "integrated",
-    deps: ["calendar-date-tile", "interactive-row", "positive-empty", "error-state", "diary-skeleton", "overflow-menu", "quiet-action", "card-surface"],
+    deps: ["calendar-date-tile", "interactive-row", "positive-empty", "workspace-states", "workspace-states", "overflow-menu", "quiet-action", "fg-surface"],
     results: baseline({ states: G("states", "not_verified", ["static"], "Empty state CORRECTED to the canonical PositiveEmpty (was a bulleted NeutralEmpty); header no longer repeats it; min-height removed so the card sizes to content. Positive shows only after a successful empty load. Founder visual verification pending.") }),
   },
   {
     id: "interactive-row", name: "Canonical operational row (Property · Requirement · Actions)", kind: "primitive",
     canonicalPath: "app/dev/components/align/hub/rows.tsx", registered: false, lifecycle: "ready_for_review",
-    deps: ["quiet-action", "icon-button", "overflow-menu", "status-dot", "property-address"],
+    deps: ["quiet-action", "icon-control", "overflow-menu", "status-dot", "property-address"],
     results: baseline({ components: G("components", "not_verified", ["static"], "Shared by Reminders/Surveys/Enquiries/Diary; not yet registered as a standalone library specimen (shown via its parent cards).") }),
     note: "Reusable across all four operational row types; a candidate to register as a standalone primitive on sign-off.",
   },
@@ -261,7 +300,7 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
   {
     id: "weather-inline-config", name: "Weather location — inline config (on the card)", kind: "primitive",
     canonicalPath: "app/dev/components/align/hub/WeatherCard.tsx", registered: true, lifecycle: "integrated",
-    deps: ["postcode-input", "weather-prompt-empty", "icon-button", "quiet-action"],
+    deps: ["postcode-input", "weather-prompt-empty", "icon-control", "quiet-action"],
     results: baseline({
       components: G("components", "verified", ["static", "functional"], "Canonical PostcodeInput + icon button + quiet action + prompt-empty — no hand-rolled input. The post-save skeleton bridges to the arriving state (cleared on the NEW state object, so an ok->ok re-save no longer hangs on the skeleton). Verified in-browser: lowercase entry -> uppercased -> UK-validated -> Enter saves -> populated card."),
       functional: G("functional", "verified", ["static", "functional"], "Per-user action (any authenticated user, no director gate) writes only the caller's agentPreferences; UK validation client + server; revalidates /agent/hub; retains previous location on failure."),
@@ -405,7 +444,7 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
   {
     id: "fg-topbar", name: "Future Glass curved top bar (logo · breadcrumb · canonical controls)", kind: "composition",
     canonicalPath: "components/layout/futureglass/FutureGlassTopBar.tsx", registered: true, lifecycle: "integrated", readyForSignOff: false,
-    deps: ["agent-icon-btn", "arc-button", "brand-mark"],
+    deps: ["agent-icon-btn", "future-glass-arc-button", "brand-mark"],
     results: baseline({
       components: G("components", "verified", ["static", "functional"], "GENUINE recovered clip-path geometry (verbatim barClip/barEdge), compact (48px), edge-attached, responsive via ResizeObserver. LEFT: official logo (BrandMark, home link) + a FUNCTIONAL breadcrumb (parent crumbs are real Links; current page emphasised). RIGHT: canonical circular refresh + updates (both .agent-icon-btn — identical control) + the canonical ARC Button contextual action. Content kept in the flat interior with consistent shoulder clearance (padding tracks ~16%). Shared nav material. Captured at desktop/tablet/mobile, light + dark."),
       states: G("states", "verified", ["static", "functional"], "Breadcrumb hover + current-page semantics; refresh spin; action per-page; mobile hamburger (canonical icon btn) + drawer — captured. Full focus-visible matrix not exhaustively captured."),
@@ -416,7 +455,7 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
   {
     id: "fg-account", name: "Future Glass account card (bespoke, canonical menu)", kind: "composition",
     canonicalPath: "components/layout/futureglass/FgAccount.tsx", registered: true, lifecycle: "integrated", readyForSignOff: false,
-    deps: ["canonical-popover", "user-avatar"],
+    deps: ["popover", "avatars"],
     results: baseline({
       components: G("components", "verified", ["static", "functional"], "Purpose-built rail-foot card (avatar + name + role/firm + caret expanded; avatar-only collapsed) opening the canonical AnchoredPanel + PopoverMenuItem menu, reusing the EXACT UserDropdown destinations (Account/Settings, Billing when director/owner) + signOut({callbackUrl:'/login'}). New presentation, same functionality/permissions."),
     }),
@@ -425,7 +464,7 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
   {
     id: "fg-workspace", name: "Future Glass workspace identity + dropdown", kind: "composition",
     canonicalPath: "components/layout/futureglass/FgWorkspace.tsx", registered: true, lifecycle: "integrated", readyForSignOff: false,
-    deps: ["canonical-popover"],
+    deps: ["popover"],
     results: baseline({
       components: G("components", "verified", ["static", "functional"], "'Sales Progressor' + the authenticated firm/business name (no logo/avatar — brand mark is in the top bar). Dropdown (canonical AnchoredPanel) with Workspace settings + Invite a teammate → real routes (agency: /agent/account/team; business: /agent/settings/business + /agent/team), GATED to director/owner; everyone else sees static identity text (no management access). Name from session, never hardcoded."),
     }),
@@ -520,7 +559,7 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
       G("interaction", "verified", ["browser"], "A single measured surface glided between different rows, retargeted on rapid keyboard selection, snapped after filtering and with reduced motion."),
       G("accessibility", "not_verified", ["browser"], "Arrow and End keys, pressed state, and mobile sheet interaction checked. Assistive technology sign-off remains open."),
     ],
-    note: "Shares the RadioGroup measurement and morph spring. Desktop queue and mobile sheet specimens at /dev/enquiries-fg.",
+    note: "Shares the RadioGroup measurement and morph spring. Desktop queue and mobile sheet specimens at /dev/enquiries-fg. Completions uses a dedicated row trigger alongside independent fee actions.",
   },
   {
     id: "contact-info-popover", name: "Contact information popover", kind: "primitive",
@@ -539,6 +578,19 @@ export const COMPONENT_REGISTRY: ComponentRecord[] = [
       G("integration", "not_verified", ["browser"], "Reminders shared search and the Hub preview rendered successfully. Full application and portal state matrices remain open."),
     ],
     note: "The Buttons & actions specimen uses the actual Arc variants. Neutral dark material applies to the Future Glass shell and themed drawers/popovers, including Enquiries, Hub and Reminders where they consume Arc buttons.",
+  },
+  {
+    id: "fg-completions", name: "Future Glass Completions workspace", kind: "page",
+    canonicalPath: "components/completions/CompletionsWorkspace.tsx", registered: true, lifecycle: "in_refinement", readyForSignOff: false,
+    deps: ["completions-overview","completions-collection","completions-detail","completions-today","completions-states"],
+    results: [
+      G("components", "not_verified", ["static"], "The refined composition rendered in signed-in Align and the standalone role fixture. Both mount the same gated application components. Signed-in Current → Future Glass → Current settled in the application, and the Current heading and controls matched before and after. Full rendered parity by role and state remains open."),
+      G("functional", "not_verified", ["static"], "The existing date, fee, review, completion, notes and communications paths remain in place. Real action effects, billing and communications await authorised verification."),
+      G("responsive", "not_verified", ["browser"], "The refinement was checked at fixture widths from 320px to 1920px, with a horizontal desktop timeline and independent scrolling in the mobile sheet. Signed-in rail-width and zoom parity remain open."),
+      G("interaction", "not_verified", ["browser"], "The refinement verified the shared search shadows, charcoal segmented colours, keyboard checkbox and column sorting, previous and next, Escape and nested row keyboard selection. Both synthetic account displays used canonical fee calculators. The fixture dispatched no server actions."),
+      G("accessibility", "not_verified", ["browser"], "Keyboard checkbox activation, column aria-sort, ArrowDown row opening and Escape were exercised. Full focus traversal, zoom and assistive technology remain open."),
+    ],
+    note: "Finishing pass. Both solicitor sides and date feedback were exercised with safe fixture adapters. The approved assigned boundary now intersects assignment, the applicable business, and non-demo status in active, completed and momentum queries. The signed-in appearance round trip matched the sampled Current presentation. Release acceptance remains open pending full assistive-technology coverage and live operational verification.",
   },
   {
     id: "fg-enquiries", name: "Future Glass Enquiries workspace", kind: "page",

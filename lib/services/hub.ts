@@ -1,3 +1,4 @@
+import { agentAssignedTransactionWhere } from "@/lib/services/agent";
 import { prisma } from "@/lib/prisma";
 import { applyAgencySolicitorOverrides, resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import type { Prisma, ClientType, FeeVatTreatment } from "@prisma/client";
@@ -60,7 +61,7 @@ function buildTxWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInpu
   // admin_all: internal team only touches outsourced files. Filter added
   // 2026-07-06 alongside sibling bugs in reminders.ts + work-queue.ts.
   if (vis.internalMode === "admin_all") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
-  if (vis.internalMode === "assigned")  return vis.businessId ? { progressionBusinessId: vis.businessId } : { assignedUserId: vis.userId };
+  if (vis.internalMode === "assigned")  return agentAssignedTransactionWhere(vis);
   // Agent paths (director / negotiator) — unchanged.
   if (vis.seeAll) {
     return vis.firmName
@@ -77,7 +78,7 @@ function buildTxWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInpu
 function buildTxNested(vis: AgentVisibility): Prisma.PropertyTransactionWhereInput {
   // Internal staff paths.
   if (vis.internalMode === "admin_all") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
-  if (vis.internalMode === "assigned")  return vis.businessId ? { progressionBusinessId: vis.businessId } : { assignedUserId: vis.userId };
+  if (vis.internalMode === "assigned")  return agentAssignedTransactionWhere(vis);
   // Agent paths — unchanged.
   if (vis.seeAll) {
     return vis.firmName
@@ -3677,7 +3678,7 @@ export async function getHubRelistsToAcknowledge(vis: AgentVisibility): Promise<
   if (vis.internalMode === "admin_all") {
     txWhere = { serviceType: "outsourced", status: "active", ...TSP_ONLY_TX_WHERE };
   } else if (vis.internalMode === "assigned") {
-    txWhere = { serviceType: "outsourced", status: "active", ...(vis.businessId ? { progressionBusinessId: vis.businessId } : { assignedUserId: vis.userId }) };
+    txWhere = { serviceType: "outsourced", status: "active", ...agentAssignedTransactionWhere(vis) };
   } else {
     return [];
   }
@@ -3764,7 +3765,7 @@ export async function getHubChainSetupPending(vis: AgentVisibility): Promise<Hub
     // buildTxWhere above.
     txWhere = { status: "active", chainSetupPending: true, serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
   } else if (vis.internalMode === "assigned") {
-    txWhere = { status: "active", chainSetupPending: true, ...(vis.businessId ? { progressionBusinessId: vis.businessId } : { assignedUserId: vis.userId }) };
+    txWhere = { status: "active", chainSetupPending: true, ...agentAssignedTransactionWhere(vis) };
   } else if (vis.seeAll) {
     // Attention rule (founder, 2026-08-08): agency viewers only see
     // chain-setup prompts on files they progress themselves.

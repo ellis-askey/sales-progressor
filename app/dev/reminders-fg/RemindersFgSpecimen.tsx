@@ -154,3 +154,5 @@ function RemindersFixture({ embedded = false, theme }: { embedded?: boolean; the
     </div>
   );
 }
+
+export { build as buildReminderFixture };

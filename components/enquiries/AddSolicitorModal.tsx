@@ -8,6 +8,7 @@
 // solicitor invariant requires a named case handler, so Save stays disabled until
 // both a firm and a handler are chosen. See the enquiries round-4 drawer changes.
 
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { useState } from "react";
 import { X } from "@/components/icons/ph";
 import { SolicitorPicker, type SolicitorSelection } from "@/components/solicitors/SolicitorPicker";
@@ -24,6 +25,8 @@ export function AddSolicitorModal({
   initialSelection,
   editorLabel,
   onDetailsSaved,
+  completionWorkflow,
+  fixtureSelection,
 }: {
   transactionId: string;
   side: "vendor" | "purchaser";
@@ -35,7 +38,10 @@ export function AddSolicitorModal({
   initialSelection?: SolicitorSelection;
   editorLabel?: string;
   onDetailsSaved?: () => void;
+  completionWorkflow?: boolean;
+  fixtureSelection?: SolicitorSelection;
 }) {
+  const feedback = useShellFeedback();
   const [draft, setDraft] = useState<SolicitorSelection | null>(initialSelection ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,23 +55,27 @@ export function AddSolicitorModal({
   }
 
   async function commit(sel: SolicitorSelection) {
+    if (saving) return;
     if (!sel.firmId || !sel.contactId) {
       setError("Add a case handler (name plus email or phone) to save this solicitor.");
       return;
     }
     setSaving(true);
     setError(null);
+    const operation = completionWorkflow ? feedback.publish({ title: "Saving solicitor" }) : undefined;
     try {
-      await saveSolicitorsAction(
+      if (!fixtureSelection) await saveSolicitorsAction(
         transactionId,
         side === "vendor"
           ? { vendorSolicitorFirmId: sel.firmId, vendorSolicitorContactId: sel.contactId }
           : { purchaserSolicitorFirmId: sel.firmId, purchaserSolicitorContactId: sel.contactId },
       );
+      operation?.succeed(initialSelection?.firmId ? "Solicitor assignment saved" : "Solicitor added");
       onAdded({ id: side === "vendor" ? "vsol" : "psol", label: sel.firmName, side, kind: "solicitor" });
       setClosing(true);
       setTimeout(onClose, 180);
     } catch (e) {
+      operation?.fail("Could not save solicitor", "Review the details and try again.");
       setError(e instanceof Error ? e.message : "Couldn't save. Try again.");
       setSaving(false);
     }
@@ -75,7 +85,7 @@ export function AddSolicitorModal({
   // GlassDrawer render identical nodes (critique #271). Default path unchanged.
   const addBody = (
     <>
-      <SolicitorPicker
+      {fixtureSelection ? <button type="button" className="hw-quiet" onClick={() => setDraft(fixtureSelection)}>Select {fixtureSelection.firmName}</button> : <SolicitorPicker
         label=""
         value={draft}
         onChange={setDraft}
@@ -83,7 +93,7 @@ export function AddSolicitorModal({
         // A brand-new firm+handler created via the picker's own modal → commit
         // straight away once it carries a handler; otherwise let them finish here.
         onFirmCreated={(sel) => { if (sel.contactId) commit(sel); }}
-      />
+      />}
 
       {error && <p className="enq-addsol-err">{error}</p>}
     </>
@@ -108,6 +118,7 @@ export function AddSolicitorModal({
       <GlassDrawer
         open={!closing}
         mode="modal"
+        showOverlayFeedback={completionWorkflow}
         title={editorLabel ?? `Add the ${sideLabel} solicitor`}
         subtitle={editorLabel ? "Saved to the property file" : "Saved to the file too"}
         onClose={requestClose}

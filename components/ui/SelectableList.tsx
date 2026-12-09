@@ -7,10 +7,11 @@ import "./selectable-list.css";
 
 // Like Arc RadioGroup, one absolute surface follows the measured row offset
 // and height. List changes and reflows place it immediately; choices glide.
-export function SelectableList({ children, selectedKey, className, listRef }: {
+export function SelectableList({ children, selectedKey, className, listRef, role }: {
   children: ReactNode;
   selectedKey?: string;
   className?: string;
+  role?: "rowgroup";
   listRef?: Ref<HTMLDivElement>;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -68,7 +69,9 @@ export function SelectableList({ children, selectedKey, className, listRef }: {
 
   function handleKey(event: KeyboardEvent<HTMLDivElement>) {
     if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
-    const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-selectable-row]:not(:disabled)"));
+    const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(
+      "button[data-selectable-row]:not(:disabled), [data-selectable-row] button[data-selectable-trigger]:not(:disabled)",
+    ));
     const index = rows.indexOf(event.target as HTMLButtonElement);
     if (index < 0) return;
     const next = event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1 : index + (event.key === "ArrowDown" ? 1 : -1);
@@ -77,7 +80,7 @@ export function SelectableList({ children, selectedKey, className, listRef }: {
   }
 
   return (
-    <div ref={root} className={["selectable-list", className].filter(Boolean).join(" ")} onKeyDown={handleKey}>
+    <div ref={root} role={role} className={["selectable-list", className].filter(Boolean).join(" ")} onKeyDown={handleKey}>
       <span ref={surface} className="selectable-list-surface" aria-hidden="true" />
       {children}
     </div>

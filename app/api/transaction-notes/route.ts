@@ -1,3 +1,4 @@
+import { assignedTransactionWhere } from "@/lib/security/access-scope";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -44,7 +45,7 @@ export async function DELETE(req: NextRequest) {
   const noteWhere =
     scope.kind === "all"      ? { id, transaction: TSP_ONLY_TX_WHERE } :
     scope.kind === "platform" ? { id } :
-    scope.kind === "assigned" ? { id, transaction: { assignedUserId: scope.userId } } :
+    scope.kind === "assigned" ? { id, transaction: assignedTransactionWhere(scope) } :
     scope.kind === "business" ? { id, transaction: { progressionBusinessId: scope.businessId } } :
     scope.kind === "demo"     ? { id, transaction: { id: { in: scope.transactionIds }, isDemo: true } } :
                                  { id, transaction: { agencyId: scope.agencyIds[0] } };

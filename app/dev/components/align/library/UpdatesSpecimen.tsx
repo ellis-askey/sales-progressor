@@ -76,3 +76,5 @@ export function UpdatesSpecimen({ reducedMotion = false }: { reducedMotion?: boo
     </div>
   </div>;
 }
+
+export { feed as updatesFixtureDays };

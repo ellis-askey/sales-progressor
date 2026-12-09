@@ -7,7 +7,11 @@ or a human — should read this file (and [PROGRESS.md](PROGRESS.md)) **before**
 recommending or changing anything. Conversation history is not a reliable record;
 this directory is.
 
-Workspace (the HQ): **`/dev/components`**.
+Workspace: **`/dev/components`**. Design Alignment has three review layers:
+authoritative specifications, canonical controls by category, and actual cards
+and panels by application page. Full workspace fixtures live on dedicated
+development review routes. A page-level acceptance record is an integration
+summary and does not replace the records for its compositions.
 
 ---
 

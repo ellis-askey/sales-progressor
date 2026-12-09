@@ -11,8 +11,8 @@
 
 import { prisma } from "@/lib/prisma";
 import {
-  scopeTransactionWhere,
-  type AccessScope,
+  mailboxFilingTransactionWhere,
+  type MailboxFilingScope,
 } from "@/lib/security/access-scope";
 import { extractInnerEmails } from "./forwarded";
 import { isMachineSender } from "./sender";
@@ -66,17 +66,17 @@ export type Index = {
 // pinned to that one agency. The agency clause only ever NARROWS the owner's
 // scope (an intersection), so a client mailbox can never file outside both the
 // owner's book AND that agency. (Law 7.)
-function agencyScoped(scope: AccessScope, restrictAgencyId?: string | null) {
+function agencyScoped(scope: MailboxFilingScope, restrictAgencyId?: string | null) {
   return {
     AND: [
-      scopeTransactionWhere(scope),
+      mailboxFilingTransactionWhere(scope),
       { status: { not: "draft" as const } },
       ...(restrictAgencyId ? [{ agencyId: restrictAgencyId }] : []),
     ],
   };
 }
 
-export async function buildIndex(emails: string[], scope: AccessScope, restrictAgencyId?: string | null): Promise<Index> {
+export async function buildIndex(emails: string[], scope: MailboxFilingScope, restrictAgencyId?: string | null): Promise<Index> {
   const emailToTx = new Map<string, Set<string>>();
   const txAddress = new Map<string, string>();
   if (emails.length === 0) return { emailToTx, txAddress };
@@ -257,7 +257,7 @@ export function addressFirstLine(address: string): string | null {
 
 // Every live file in scope, reduced to its first address line (house number +
 // street) and postcode(s) — the two things an email reliably repeats.
-export async function buildAddressIndex(scope: AccessScope, restrictAgencyId?: string | null): Promise<AddressEntry[]> {
+export async function buildAddressIndex(scope: MailboxFilingScope, restrictAgencyId?: string | null): Promise<AddressEntry[]> {
   const txScope = agencyScoped(scope, restrictAgencyId);
   const rows = await prisma.propertyTransaction.findMany({
     where: txScope,
@@ -328,7 +328,7 @@ function isOwnSender(from: string, mailboxLc: string): boolean {
 
 export async function buildFolderHints(
   folderNames: string[],
-  scope: AccessScope,
+  scope: MailboxFilingScope,
   restrictAgencyId?: string | null
 ): Promise<Map<string, string>> {
   const map = new Map<string, string>();

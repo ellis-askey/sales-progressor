@@ -353,6 +353,18 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
   height: 36px;
   font-size: 13px !important;
 }
+/* The read-only field supplies the contents; the trigger owns the visible border. */
+.fgsh-root .fgsh-rail-search .agent-search-trigger > span[aria-hidden="true"] {
+  --border-strong: transparent;
+  --sf-focus: transparent;
+  --surface: transparent;
+  --control-height-md: 34px;
+}
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme] .agent-shell-root.fgsh-root .fgsh-rail-search .agent-search-trigger:hover {
+    border-color: var(--fgsh-accent) !important;
+  }
+}
 .fgsh-root .fgsh-rail-search .agent-search-trigger:focus-visible {
   outline: 2px solid var(--fgsh-accent);
   outline-offset: 2px;
@@ -469,3 +481,10 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
   background: var(--fg-button-hover, var(--fgsh-control)) !important;
 }
 :root[data-theme="dark"] .fg-tabs-neutral [aria-checked="true"] { color: var(--fgsh-text, var(--agent-text-primary)); }
+
+/* Shared secondary icon action for workspace and contact controls. */
+[data-appearance="futureglass"] .fg-icon-secondary { appearance: none; display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 8px; border: 1px solid var(--fg-button-border, var(--agent-border-default)); background: var(--fg-button-surface, var(--agent-surface-elevated)); color: var(--fg-button-ink, var(--agent-text-primary)); cursor: pointer; transition: background 130ms ease, color 130ms ease; }
+[data-appearance="futureglass"] .fg-icon-secondary:hover { background: var(--fg-button-hover, var(--agent-hover-tint)); }
+[data-appearance="futureglass"] .fg-icon-secondary:active { background: var(--fg-button-pressed, var(--agent-surface-nested)); }
+[data-appearance="futureglass"] .fg-icon-secondary:is(:disabled,[aria-busy="true"]) { background: var(--fg-button-disabled, var(--agent-surface-nested)); color: var(--fg-button-muted-ink, var(--agent-text-secondary)); cursor: default; }
+[data-appearance="futureglass"] .fg-icon-secondary:focus-visible { outline: 2px solid var(--agent-coral-ink, var(--agent-coral)); outline-offset: 2px; }

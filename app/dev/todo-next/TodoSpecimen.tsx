@@ -60,6 +60,12 @@ const reviewFixtures: ReviewItem[] = [
     photoStoragePath: null, reviewDate: due(3), reason: "Waiting for the chain to reform", origin: "chain_wait", startedAt: due(-5), placedByName: "Sam Okafor" },
 ];
 
+export function TodoReviewsSpecimen({ empty = false }: { empty?: boolean }) {
+  return <ShellFeedbackProvider>
+    <ReviewsSection futureGlass preview attachableFiles={files} initialItems={empty ? [] : reviewFixtures} initialDone={[]} />
+  </ShellFeedbackProvider>;
+}
+
 export function TodoSpecimen({ standalone = false }: { standalone?: boolean }) {
   const [dark, setDark] = useState(false);
   useEffect(() => {
@@ -100,3 +106,5 @@ export function TodoSpecimen({ standalone = false }: { standalone?: boolean }) {
     </div>
   </ShellFeedbackProvider>;
 }
+
+export { tasks as todoFixtureTasks };

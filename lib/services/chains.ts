@@ -1,3 +1,4 @@
+import { canReadTransaction } from "@/lib/security/access-scope";
 // lib/services/chains.ts
 
 import { randomUUID } from "crypto";
@@ -451,6 +452,8 @@ const LINK_V2_SELECT = {
       assignedUserId: true,
       agentUserId: true,
       progressionBusinessId: true,
+      isDemo: true,
+      progressionBusiness: { select: { isTsp: true } },
       purchasePrice: true,
       photoStoragePath: true,
       createdAt: true,
@@ -725,7 +728,7 @@ export async function getChainV2(
       // matched nothing, so superadmins got NO prefill at all (the #287 bug —
       // regular agency / progressor / admin views already worked).
       if (viewer.scope.kind === "all" || viewer.scope.kind === "platform") return tx.progressionBusinessId == null;
-      if (viewer.scope.kind === "assigned") return tx.assignedUserId === viewer.userId;
+      if (viewer.scope.kind === "assigned") return canReadTransaction(viewer.scope, tx);
       if (viewer.scope.kind === "business") return tx.progressionBusinessId === viewer.scope.businessId;
       return !!viewer.agencyId && tx.agencyId === viewer.agencyId; // agency staff
     };
@@ -884,6 +887,8 @@ export async function getChainV2(
               txAssignedUserId: l.transaction?.assignedUserId ?? null,
               txAgentUserId: l.transaction?.agentUserId ?? null,
               txProgressionBusinessId: l.transaction?.progressionBusinessId ?? null,
+              txIsDemo: l.transaction?.isDemo,
+              txIsTsp: l.transaction?.progressionBusiness?.isTsp,
             });
           }
           return l.claimedByUserId === viewerUserId;
@@ -1035,6 +1040,8 @@ export async function getChainV2(
         txAssignedUserId: rawTx?.assignedUserId ?? null,
         txAgentUserId: rawTx?.agentUserId ?? null,
         txProgressionBusinessId: rawTx?.progressionBusinessId ?? null,
+        txIsDemo: rawTx?.isDemo,
+        txIsTsp: rawTx?.progressionBusiness?.isTsp,
       };
       const canEditIntel = viewer ? canEditNodeIntel(viewer, ownership, chainEditCtx) : false;
       // Stub details are editable only on an UNCLAIMED link, by the same owner

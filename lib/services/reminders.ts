@@ -1,3 +1,4 @@
+import { agentAssignedTransactionWhere } from "@/lib/services/agent";
 // lib/services/reminders.ts — Sprint 3 v2
 // Updated engine: graceDays, repeatEveryDays, escalateAfterChases, priority, chaseCount
 
@@ -369,7 +370,7 @@ export async function getAgentReminderLogs(vis: AgentVisibility, opts?: { transa
     // wade past sales they don't touch.
     txWhere = { status: "active" as const, serviceType: "outsourced" as const, ...TSP_ONLY_TX_WHERE };
   } else if (vis.internalMode === "assigned") {
-    txWhere = { ...(vis.businessId ? { progressionBusinessId: vis.businessId } : { assignedUserId: vis.userId }), status: "active" as const, serviceType: "outsourced" as const };
+    txWhere = { ...agentAssignedTransactionWhere(vis), status: "active" as const, serviceType: "outsourced" as const };
   } else {
     // isDemo:false — the demo showcase file now carries seeded reminders (so
     // its own Reminders tab is alive); they must not spill into the agency's

@@ -409,35 +409,15 @@ export function EnquiriesTriageList({
     }
   }
 
-  const queueNavigation = (
-    <nav className="fge-record-nav" aria-label="Navigate enquiry queue">
-                  <span>{selectedIndex + 1} of {shown.length}</span>
-                  <button type="button" className="agent-icon-btn agent-icon-btn-sm" disabled={!previous} aria-label="Previous property" onClick={() => previous && setSelectedId(previous.transactionId)}><CaretLeft size={15} aria-hidden /></button>
-                  <button type="button" className="agent-icon-btn agent-icon-btn-sm" disabled={!next} aria-label="Next property" onClick={() => next && setSelectedId(next.transactionId)}><CaretRight size={15} aria-hidden /></button>
-                </nav>
-  );
+  const queueNavigation = <EnquiryQueueNavigation selectedIndex={selectedIndex} count={shown.length}
+    previous={previous} next={next} setSelectedId={setSelectedId} />;
 
   return (
     <div className={futureGlass ? "fge" : embedded ? "enq-embedded" : undefined}>
       {futureGlass && <>
         <GlassStyles />
         <h1 className="sr-only">Enquiries</h1>
-        <section className="fg-surface fge-summary" aria-label="Enquiries summary">
-          <SummaryFilters<SummaryFilter> label="Filter by enquiry status" value={summary} onChange={setSummary} options={[
-            { value: "all", label: "In enquiries", count: tiles.total },
-            { value: "needChecking", label: "Need checking", count: tiles.needChecking, tone: "attention" },
-            { value: "awaiting", label: "Awaiting replies", count: tiles.awaiting },
-            { value: "expected", label: "Expected", count: tiles.expected },
-          ]} />
-          {tiles.total > 0 && (
-            <figure className="fge-distribution" aria-label="Distribution by solicitor side">
-              <div className="fge-distribution-track" aria-hidden>
-                <span style={{ inlineSize: `${tiles.withSellers * 100 / tiles.total}%` }} />
-              </div>
-              <figcaption><span>{tiles.withSellers} with sellers</span><span>{tiles.withBuyers} with buyers</span></figcaption>
-            </figure>
-          )}
-        </section>
+        <EnquirySummary tiles={tiles} summary={summary} onChange={setSummary} />
         <div className="fge-toolbar" role="group" aria-label="Search, filter and sort enquiries">
           <div className="fge-search">
             <SearchField futureGlass value={q} onChange={setQ} placeholder="Search enquiries" ariaLabel="Search enquiries" />
@@ -507,27 +487,13 @@ export function EnquiriesTriageList({
       <Workspace {...(futureGlass && selected ? { className: "fge-workbench" } : {})}>
       {futureGlass && selected && (
         <>
-          <section className="fg-surface fge-queue" aria-label="Property queue">
-            <div className="fge-queue-head"><h2>Property queue</h2>{queueNavigation}</div>
-            <PropertyQueueRows rows={shown} selected={selected} onSelect={setSelectedId} listRef={queueRef} className="fge-queue-list" />
-          </section>
+          <EnquiryQueue rows={shown} selected={selected} onSelect={setSelectedId} listRef={queueRef} navigation={queueNavigation} />
         </>
       )}
       {futureGlass && (selected || queueOpen) && (
-          <div className="fge-picker">
-            <button type="button" className="hw-quiet" aria-haspopup="dialog" aria-expanded={queueOpen} onClick={() => setQueueOpen(true)}>
-              <ListBullets size={16} aria-hidden /> Property queue
-            </button>
-            {selected && queueNavigation}
-            <GlassDrawer mode="sheet" open={queueOpen} onClose={() => setQueueOpen(false)} title="Property queue">
-              <div className="fge-sheet-queue">
-                <SearchField futureGlass value={q} onChange={setQ} placeholder="Search enquiries" ariaLabel="Search property queue" />
-                {shown.length > 0
-                  ? <PropertyQueueRows rows={shown} selected={selected} onSelect={id => { setSelectedId(id); setQueueOpen(false); }} />
-                  : <CompactEmpty icon={<MagnifyingGlass size={18} />} heading="No matching enquiries" text="Try another search." />}
-              </div>
-            </GlassDrawer>
-          </div>
+          <EnquiryCompactQueue rows={shown} selected={selected} navigation={queueNavigation} queueOpen={queueOpen}
+            q={q} onSearch={setQ} onOpen={() => setQueueOpen(true)} onClose={() => setQueueOpen(false)}
+            onSelect={id => { setSelectedId(id); setQueueOpen(false); }} />
       )}
       <div className="enq-list" ref={futureGlass ? undefined : listRef} data-bloom={futureGlass ? undefined : true}>
         {records.map((r) => {
@@ -817,6 +783,88 @@ type MoveOpts = {
   occurredAt?: string;
 };
 
+type EnquiryQueueProps = {
+  rows: OpenEnquiryRow[];
+  selected?: OpenEnquiryRow;
+  onSelect: (id: string) => void;
+  navigation?: React.ReactNode;
+};
+
+export function EnquiryQueueNavigation({ selectedIndex, count, previous, next, setSelectedId }: {
+  selectedIndex: number;
+  count: number;
+  previous?: OpenEnquiryRow;
+  next?: OpenEnquiryRow;
+  setSelectedId: (id: string) => void;
+}) {
+  return (
+    <nav className="fge-record-nav" aria-label="Navigate enquiry queue">
+                  <span>{selectedIndex + 1} of {count}</span>
+                  <button type="button" className="agent-icon-btn agent-icon-btn-sm" disabled={!previous} aria-label="Previous property" onClick={() => previous && setSelectedId(previous.transactionId)}><CaretLeft size={15} aria-hidden /></button>
+                  <button type="button" className="agent-icon-btn agent-icon-btn-sm" disabled={!next} aria-label="Next property" onClick={() => next && setSelectedId(next.transactionId)}><CaretRight size={15} aria-hidden /></button>
+                </nav>
+  );
+}
+
+export function EnquirySummary({ tiles, summary, onChange }: {
+  tiles: { total: number; needChecking: number; awaiting: number; expected: number; withSellers: number; withBuyers: number };
+  summary: SummaryFilter;
+  onChange: (value: SummaryFilter) => void;
+}) {
+  return (
+    <section className="fg-surface fge-summary" aria-label="Enquiries summary">
+          <SummaryFilters<SummaryFilter> label="Filter by enquiry status" value={summary} onChange={onChange} options={[
+            { value: "all", label: "In enquiries", count: tiles.total },
+            { value: "needChecking", label: "Need checking", count: tiles.needChecking, tone: "attention" },
+            { value: "awaiting", label: "Awaiting replies", count: tiles.awaiting },
+            { value: "expected", label: "Expected", count: tiles.expected },
+          ]} />
+          {tiles.total > 0 && (
+            <figure className="fge-distribution" aria-label="Distribution by solicitor side">
+              <div className="fge-distribution-track" aria-hidden>
+                <span style={{ inlineSize: `${tiles.withSellers * 100 / tiles.total}%` }} />
+              </div>
+              <figcaption><span>{tiles.withSellers} with sellers</span><span>{tiles.withBuyers} with buyers</span></figcaption>
+            </figure>
+          )}
+        </section>
+  );
+}
+
+export function EnquiryQueue({ rows, selected, onSelect, navigation, listRef }: EnquiryQueueProps & {
+  listRef?: React.Ref<HTMLDivElement>;
+}) {
+  return (
+    <section className="fg-surface fge-queue" aria-label="Property queue">
+            <div className="fge-queue-head"><h2>Property queue</h2>{navigation}</div>
+            <PropertyQueueRows rows={rows} selected={selected} onSelect={onSelect} listRef={listRef} className="fge-queue-list" />
+          </section>
+  );
+}
+
+export function EnquiryCompactQueue({
+  rows, selected, onSelect, navigation, queueOpen, q, onSearch, onOpen, onClose,
+}: EnquiryQueueProps & {
+  queueOpen: boolean; q: string; onSearch: (value: string) => void; onOpen: () => void; onClose: () => void;
+}) {
+  return (
+    <div className="fge-picker">
+            <button type="button" className="hw-quiet" aria-haspopup="dialog" aria-expanded={queueOpen} onClick={onOpen}>
+              <ListBullets size={16} aria-hidden /> Property queue
+            </button>
+            {selected && navigation}
+            <GlassDrawer mode="sheet" open={queueOpen} onClose={onClose} title="Property queue">
+              <div className="fge-sheet-queue">
+                <SearchField futureGlass value={q} onChange={onSearch} placeholder="Search enquiries" ariaLabel="Search property queue" />
+                {rows.length > 0
+                  ? <PropertyQueueRows rows={rows} selected={selected} onSelect={onSelect} />
+                  : <CompactEmpty icon={<MagnifyingGlass size={18} />} heading="No matching enquiries" text="Try another search." />}
+              </div>
+            </GlassDrawer>
+          </div>
+  );
+}
+
 function dateToISO(d: Date): string {
   const x = new Date(d);
   const m = String(x.getMonth() + 1).padStart(2, "0");
@@ -1033,7 +1081,7 @@ function RowActions({
   );
 }
 
-function ExpandedDetail({
+export function ExpandedDetail({
   row, history, futureGlass, expanded, onChase, onLog, emailConnected, onExpected, busy,
 }: {
   row: OpenEnquiryRow;

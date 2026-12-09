@@ -20,7 +20,7 @@ export function ContactInfoPopover({ label, name, firm, image, phone, email, act
   if (!phone && !email) return null;
   return (
     <Popover preset="popover" placement="top-end" width={284} focusFirstOnKeyboardOpen trigger={open => (
-      <button ref={trigger} type="button" className="agent-icon-btn agent-icon-btn-md contact-info-trigger" aria-label={`Contact details for ${label}`} aria-expanded={open}>
+      <button ref={trigger} type="button" className="agent-icon-btn agent-icon-btn-md fg-icon-secondary contact-info-trigger" aria-label={`Contact details for ${label}`} aria-expanded={open}>
         <AddressBook size={16} aria-hidden />
       </button>
     )}>
@@ -45,7 +45,7 @@ function ContactInfo({ label, name, firm, image, phone, email, action, onEscape 
   return (
     <section className="contact-info-popover" onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); onEscape(); } }} aria-label={`Contact information for ${label}`}>
       <div className="contact-info-heading">
-        <ContactAvatar contact={{ name: name || firm || label, roleType: "solicitor" }} image={image} size={36} art={false} className="contact-info-avatar" />
+        <ContactAvatar contact={{ name: name || firm || label, roleType: "solicitor" }} image={image} size={36} art={false} identityRole="solicitor" className="contact-info-avatar" />
         <div>
           <strong>{name || firm || label}</strong>
           {name && firm && <span>{firm}</span>}

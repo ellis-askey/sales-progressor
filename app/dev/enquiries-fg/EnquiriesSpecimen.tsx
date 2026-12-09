@@ -106,3 +106,5 @@ export function EnquiriesSpecimen({ embedded = false, theme }: { embedded?: bool
     </div>
   );
 }
+
+export { fixture as enquiryFixtureRow, history as enquiryFixtureHistory };

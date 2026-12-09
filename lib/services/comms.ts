@@ -1,3 +1,4 @@
+import { assignedTransactionWhere } from "@/lib/security/access-scope";
 // lib/services/comms.ts
 // Sprint 5: Communication record CRUD and activity timeline queries.
 // Sprint 7: Added AI generation fields (chaseTaskId, generatedText, tone, wasAiGenerated, wasEdited)
@@ -1663,7 +1664,7 @@ export async function deleteCommunicationRecord(id: string, scope: AccessScope, 
   const where =
     scope.kind === "all"      ? { id, transaction: TSP_ONLY_TX_WHERE } :
     scope.kind === "platform" ? { id } :
-    scope.kind === "assigned" ? { id, transaction: { assignedUserId: scope.userId } } :
+    scope.kind === "assigned" ? { id, transaction: assignedTransactionWhere(scope) } :
     scope.kind === "business" ? { id, transaction: { progressionBusinessId: scope.businessId } } :
     scope.kind === "demo"     ? { id, transaction: { id: { in: scope.transactionIds }, isDemo: true } } :
                                 { id, transaction: { agencyId: scope.agencyIds[0] } };
@@ -1730,7 +1731,7 @@ function scopeByTransactionWhere(id: string, scope: AccessScope) {
   return (
     scope.kind === "all"      ? { id, transaction: TSP_ONLY_TX_WHERE } :
     scope.kind === "platform" ? { id } :
-    scope.kind === "assigned" ? { id, transaction: { assignedUserId: scope.userId } } :
+    scope.kind === "assigned" ? { id, transaction: assignedTransactionWhere(scope) } :
     scope.kind === "business" ? { id, transaction: { progressionBusinessId: scope.businessId } } :
     scope.kind === "demo"     ? { id, transaction: { id: { in: scope.transactionIds }, isDemo: true } } :
                                 { id, transaction: { agencyId: scope.agencyIds[0] } }
@@ -1781,7 +1782,7 @@ export async function updateCommunicationRecord(input: UpdateCommInput) {
   const where =
     scope.kind === "all"      ? { id, transaction: TSP_ONLY_TX_WHERE } :
     scope.kind === "platform" ? { id } :
-    scope.kind === "assigned" ? { id, transaction: { assignedUserId: scope.userId } } :
+    scope.kind === "assigned" ? { id, transaction: assignedTransactionWhere(scope) } :
     scope.kind === "business" ? { id, transaction: { progressionBusinessId: scope.businessId } } :
     scope.kind === "demo"     ? { id, transaction: { id: { in: scope.transactionIds }, isDemo: true } } :
                                 { id, transaction: { agencyId: scope.agencyIds[0] } };

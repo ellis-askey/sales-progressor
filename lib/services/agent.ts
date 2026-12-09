@@ -5,7 +5,7 @@ import { getAvatarPublicUrl } from "@/lib/supabase-storage";
 import { roundScopedOR, contactRoundScopedOR, loadActiveRoundIds } from "@/lib/services/round-scope";
 import { detectPhase, feeExVat, calculateFileFeesPence, calculateProgressionFeePence } from "@/lib/services/fees";
 import { calculateClientFee, parseFeeModel } from "@/lib/progression/client-fees";
-import { TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
+import { assignedTransactionWhere, TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
 import { RETIRED_ENQUIRY_CODES } from "@/lib/milestone-prerequisites";
 import { confirmationSentence, resolveConfirmer, bellNotificationSentence, pillLabelForType, BELL_NOTIFICATION_TYPES } from "@/lib/updates-copy";
 import { DISPLAY_STAGES, type DisplayStageKey } from "@/lib/milestones/display-stages";
@@ -27,6 +27,7 @@ export type AgentVisibility = {
   // whole business book (PropertyTransaction.progressionBusinessId), so every
   // member sees all the files their business progresses. Undefined for TSP staff.
   businessId?: string;
+  assignedBusinessId?: string;
   // Whether this user is ALLOWED to see all the agency's files (director, or a
   // negotiator the director granted "All files"). When true the UI shows the
   // personal All/Mine view toggle; when false there's nothing to toggle.
@@ -89,8 +90,15 @@ export function resolveInternalVisibility(
     internalMode: isAdmin ? "admin_all" : "assigned",
     // A non-admin progression-business member with see-all: widen "assigned" to
     // the business book. TSP internal staff (null) keep per-user assigned scope.
+    assignedBusinessId: !isAdmin && !businessSeeAll ? progressionBusinessId ?? undefined : undefined,
     businessId: !isAdmin && progressionBusinessId && businessSeeAll ? progressionBusinessId : undefined,
   };
+}
+
+export function agentAssignedTransactionWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInput {
+  return vis.businessId
+    ? { progressionBusinessId: vis.businessId, isDemo: false }
+    : assignedTransactionWhere({ userId: vis.userId, businessId: vis.assignedBusinessId });
 }
 
 /** Build the Prisma `where` clause for PropertyTransaction based on visibility. */
@@ -99,7 +107,7 @@ function txWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInput {
   // admin_all = TSP founder/admin: only TSP's own outsourced files, never an
   // external progression business's (those live only in the Command Centre).
   if (vis.internalMode === "admin_all") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
-  if (vis.internalMode === "assigned")  return vis.businessId ? { progressionBusinessId: vis.businessId, isDemo: false } : { assignedUserId: vis.userId };
+  if (vis.internalMode === "assigned")  return agentAssignedTransactionWhere(vis);
   // Agent paths unchanged.
   if (vis.seeAll) {
     if (vis.firmName) {
@@ -373,6 +381,7 @@ export async function getAgentCompletions(vis: AgentVisibility) {
         brokerFeeTotal: feeExVat(tx.brokerReferralFee, tx.brokerReferralFeeVat) + feeExVat(tx.onwardBrokerReferralFee, tx.onwardBrokerReferralFeeVat),
         photoStoragePath: tx.photoStoragePath,
         agencyName:       tx.agency?.name ?? null,
+        agencyKey:        tx.agencyId,
         assignedUserName:     tx.assignedUser?.name ?? null,
         assignedUserImage:    getAvatarPublicUrl(tx.assignedUser?.image),
         assignedUserJobTitle: tx.assignedUser?.jobTitle ?? null,
@@ -488,6 +497,7 @@ export async function getAgentCompletedFiles(vis: AgentVisibility, limit = 25) {
     where: { ...txWhere(vis), status: "completed" },
     select: {
       id: true,
+      agencyId: true,
       createdAt: true,
       propertyAddress: true,
       completionDate: true,
@@ -527,6 +537,7 @@ export async function getAgentCompletedFiles(vis: AgentVisibility, limit = 25) {
     brokerFeeTotal: feeExVat(tx.brokerReferralFee, tx.brokerReferralFeeVat) + feeExVat(tx.onwardBrokerReferralFee, tx.onwardBrokerReferralFeeVat),
     photoStoragePath: tx.photoStoragePath,
     agencyName:        tx.agency?.name ?? null,
+    agencyKey:         tx.agencyId,
     assignedUserName:     tx.assignedUser?.name ?? null,
     assignedUserImage:    getAvatarPublicUrl(tx.assignedUser?.image),
     assignedUserJobTitle: tx.assignedUser?.jobTitle ?? null,

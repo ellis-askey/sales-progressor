@@ -11,6 +11,9 @@
 import { useEffect, useId, useState, type ReactNode, type FC } from "react";
 import { DateField } from "@/components/ui/DateField";
 import { AvatarStack, ContactAvatar } from "@/components/ui/Avatar";
+import { ActivityEventContent } from "@/components/ui/ActivityEventContent";
+import { Pill } from "@/components/ui/Pill";
+import { updatesCheckbox } from "@/components/comms/UpdatesWorkspace";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { TimelineIcon } from "@/components/ui/TimelineIcon";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
@@ -18,7 +21,7 @@ import { SnoozeMenu } from "@/components/reminders/SnoozeMenu";
 import { AutoChaseCountdown } from "@/components/reminders/AutoChaseCountdown";
 import { ClampText } from "@/components/reminders/fg/ReminderRow";
 import { CompactEmpty } from "../hub/states";
-import { BellSimple } from "@phosphor-icons/react";
+import { AddressBook, BellSimple } from "@phosphor-icons/react";
 import { SearchField } from "@/components/ui/SearchField";
 import { SelectableList } from "@/components/ui/SelectableList";
 import { ContactInfoPopover } from "@/components/ui/ContactInfoPopover";
@@ -53,11 +56,32 @@ function Client({ children }: { children: ReactNode }) {
 }
 
 export const ACTIONED: Record<string, FC> = {
+  pill: () => <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+    <Pill>Milestones</Pill><Pill tone="info">Information</Pill><Pill tone="success">Complete</Pill>
+  </div>,
+  "filter-rail": () => {
+    const [selected, setSelected] = useState<Set<string>>(new Set());
+    return <FilterRail inertWhenCollapsed groups={[{
+      key: "type", heading: "Update type",
+      options: [{ key: "milestone", label: "Milestones" }, { key: "document", label: "Documents" }],
+      selected, renderOption: updatesCheckbox,
+      onToggle: key => setSelected(previous => {
+        const next = new Set(previous);
+        if (next.has(key)) next.delete(key); else next.add(key);
+        return next;
+      }),
+    }]} />;
+  },
+  "activity-event-content": () => <div className="upd-event">
+    <ActivityEventContent marker={<AvatarIdentity size={28} people={[{ name: "Alex Morgan", role: "Sales progressor", identityRole: "progressor" }]} />}
+      actor="Alex Morgan" description="Confirmed that the buyer’s solicitor has received the draft contract pack."
+      dateTime="2026-12-09T09:15:00Z" timeLabel="09:15" />
+  </div>,
   "future-glass-field-states": () => {
     const errorId = useId();
     const [date, setDate] = useState("");
     const [query, setQuery] = useState("");
-    return <div data-appearance="futureglass" style={{ display: "grid", gap: 12, width: "min(100%, 340px)" }}>
+    return <div data-appearance="futureglass" data-fg-form style={{ display: "grid", gap: 12, width: "min(100%, 340px)" }}>
       <label>Task title<input className="agent-input" placeholder="Enter a title" /></label>
       <label>Notes<textarea className="agent-input" defaultValue="Confirm the next review date." /></label>
       <SearchField futureGlass value={query} onChange={setQuery} ariaLabel="Search tasks" placeholder="Search tasks" />
@@ -73,7 +97,14 @@ export const ACTIONED: Record<string, FC> = {
     const [date, setDate] = useState("");
     return <DateField value={date} onChange={event => setDate(event.target.value)} aria-label="Expected reply date" className="agent-input agent-input-sm" />;
   },
-  "quiet-action": () => <button type="button" className="hw-quiet" data-t="coral">Change date</button>,
+  "quiet-action": () => <a className="hw-more" href="/dev/components/align/hub/operational-workspace">View Hub cards</a>,
+  "future-glass-secondary-icon": () => <div data-appearance="futureglass" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+    <Button variant="secondary" size="sm">Secondary action</Button>
+    <Button variant="secondary" size="sm" disabled>Disabled secondary action</Button>
+    <button type="button" className="fg-icon-secondary" aria-label="Contact details"><AddressBook size={16} aria-hidden /></button>
+    <button type="button" className="fg-icon-secondary" aria-label="Loading contact details" aria-busy="true" disabled><AddressBook size={16} aria-hidden /></button>
+    <button type="button" className="fg-icon-secondary" aria-label="Contact details unavailable" disabled><AddressBook size={16} aria-hidden /></button>
+  </div>,
   "avatar-identity": () => {
     const roles: { name: string; role: string; identityRole: SaleIdentityRole; image?: string }[] = [
       { name: "Avery Thompson", role: "Estate agent", identityRole: "agent" },
@@ -142,8 +173,10 @@ export const ACTIONED: Record<string, FC> = {
     </SelectableList>;
   },
   "contact-info-popover": () => (
-    <ContactInfoPopover label="Seller’s solicitor" name="Morgan Avery" firm="Example Conveyancing"
-      phone="01632 960001" email="morgan.avery@example.test" />
+    <div data-appearance="futureglass">
+      <ContactInfoPopover label="Seller’s solicitor" name="Morgan Avery" firm="Example Conveyancing"
+        phone="01632 960001" email="morgan.avery@example.test" />
+    </div>
   ),
 
   // selection — your note: keep THIS glass checkbox AND the one from /components.
@@ -204,10 +237,11 @@ export const ACTIONED: Record<string, FC> = {
   // white box behind the header label. The real LabelInput notches the border (no chip).
   "comp-form": () => {
     const [a, setA] = useState("Alex Morgan"); const [b, setB] = useState(true);
+    const [email, setEmail] = useState("alex@example.test");
     return (
       <div style={{ maxWidth: 420, display: "flex", flexDirection: "column", gap: 18 }}>
         <LabelInput label="Full name" name="name" accent={CORAL} fullWidth value={a} onChange={(e) => setA(e.target.value)} />
-        <LabelInput label="Email address" type="email" name="email" accent={CORAL} fullWidth value="alex@agency.co.uk" onChange={() => {}} />
+        <LabelInput label="Email address" type="email" name="email" accent={CORAL} fullWidth value={email} onChange={event => setEmail(event.target.value)} />
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 0", borderTop: "1px solid var(--sx-hair)" }}>
           <div><div className="sx-body">Daily digest</div><div className="sx-meta">A morning summary of what needs you</div></div>
           <Client><GlassSwitch checked={b} onChange={setB} color={CORAL} size="sm" label="" /></Client>

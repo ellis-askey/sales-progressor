@@ -7,7 +7,7 @@
 
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
+import { mailboxFilingTransactionWhere, type MailboxFilingScope } from "@/lib/security/access-scope";
 import { touchLastActivity } from "@/lib/services/activity";
 import { cleanIngestedEmail } from "@/lib/email/clean-inbound";
 import { looksForwarded, extractInnerEmails } from "./forwarded";
@@ -290,7 +290,7 @@ function toInfo(msg: IngestMessage): SyncMessageInfo {
 // matter/thread), so a party shared across files can't leak — a different matter
 // is a different thread. Returns the file id, or null when the thread is on zero
 // or more than one file (then it stays in the tray rather than guessing).
-async function conversationFile(conversationId: string, scope: AccessScope, restrictAgencyId?: string | null): Promise<string | null> {
+async function conversationFile(conversationId: string, scope: MailboxFilingScope, restrictAgencyId?: string | null): Promise<string | null> {
   const rows = await prisma.outboundMessage.findMany({
     where: {
       conversationId,
@@ -298,7 +298,7 @@ async function conversationFile(conversationId: string, scope: AccessScope, rest
       transaction: {
         is: {
           AND: [
-            scopeTransactionWhere(scope),
+            mailboxFilingTransactionWhere(scope),
             { status: { not: "draft" } },
             ...(restrictAgencyId ? [{ agencyId: restrictAgencyId }] : []),
           ],
@@ -322,7 +322,7 @@ async function conversationFile(conversationId: string, scope: AccessScope, rest
 export async function runMailboxSync(opts: {
   messages: IngestMessage[];
   mailboxEmail: string;
-  scope: AccessScope;
+  scope: MailboxFilingScope;
   source: string;
   folderHints?: Map<string, string>;
   // Folders that were actually scanned (for the summary count/names). When a

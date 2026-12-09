@@ -243,6 +243,12 @@ once its idea ships or is dropped. `[enforced: code review; registry pre-commit 
 
 ---
 
+**Align registration.** Register reusable components and variants in shared
+library categories. Register actual application cards and panels in the relevant
+page composition section. Keep full-workspace previews in dedicated development
+review routes. When independent presentation would require a production
+refactor, record the boundary before proposing the extraction.
+
 # Hard rules — absolute (no override mechanism)
 
 - Never commit `.env` or any file containing secrets.
@@ -391,3 +397,7 @@ creating UI (Law 14); respect the grandfather rule (Law 19).
 If you change architecture, file structure, the role model, or the Laws, propose
 an update to this file in the same PR (Laws via the amendment process). A stale
 CLAUDE.md is worse than none.
+
+### Future Glass operational feedback
+
+Use the shared top-navigation feedback for applicable saves, updates, creations and confirmations. Verify acknowledgement and pending state, success after the authoritative result, actionable errors, reduced motion and a single accessible announcement. Verify the same experience when an action comes from a drawer or nested modal, using the shared shell and overlay integration. Record the outcome in Component Acceptance.
