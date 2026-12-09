@@ -11,7 +11,7 @@
 // (agent-dropdown-in, RowActionsMenu, fcl-tip, lum-menu, …).
 // See project_menus_consolidation.
 
-import { useState, useRef, useEffect, useLayoutEffect, useCallback, type ReactNode, type CSSProperties, type Ref, type RefObject } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useId, type ReactNode, type CSSProperties, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { useAnchoredPosition, type Placement } from "@/lib/agent/use-anchored-position";
@@ -75,13 +75,16 @@ function originFor(placement: Placement): string {
   return `${vertical} ${horizontal}`;
 }
 
-function FloatLayer({ isNight, theme, appearance, preset, bare, closing, floatRef, pos, width, role, zIndex, anim = "dropdown", transformOrigin, children }: {
+function FloatLayer({ isNight, theme, appearance, preset, bare, closing, floatRef, pos, width, role, zIndex, anim = "dropdown", transformOrigin, children, onMouseEnter, onMouseLeave, id }: {
   isNight: boolean; theme: string; appearance?: "futureglass"; preset: Preset; bare?: boolean; closing?: boolean; floatRef: Ref<HTMLDivElement>;
-  pos: { top: number; left: number } | null; width?: number; role?: string; zIndex?: number; anim?: PopAnim; transformOrigin?: string; children: ReactNode;
+  pos: { top: number; left: number } | null; width?: number; role?: string; zIndex?: number; anim?: PopAnim; transformOrigin?: string; children: ReactNode; onMouseEnter?: () => void; onMouseLeave?: () => void; id?: string;
 }) {
   return createPortal(
     <div
+      id={id}
       ref={floatRef}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       data-theme={theme}
       data-appearance={appearance}
       data-night={isNight ? "" : undefined}
@@ -281,11 +284,13 @@ export function AnchoredPanel({
 // anchor never leaves two floating layers stacked.
 let activeTooltipClose: (() => void) | null = null;
 
-export function Tooltip({ children, content, placement = "top-start", block }: { children: ReactNode; content: ReactNode; placement?: Placement; block?: boolean }) {
+export function Tooltip({ children, content, placement = "top-start", block, triggerLabel }: { children: ReactNode; content: ReactNode; placement?: Placement; block?: boolean; triggerLabel?: string }) {
+  const panelId = useId();
   const { theme, isNight, appearance } = usePortalTheme();
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const { render, closing } = useExitAnimation(open);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
   const pos = useAnchoredPosition(anchorRef, floatRef, render, { placement });
@@ -316,6 +321,17 @@ export function Tooltip({ children, content, placement = "top-start", block }: {
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
   }, [pinned]);
 
+  function cancelHover() {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  }
+  useEffect(() => () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); }, []);
+
+  function leaveIdentity() {
+    cancelHover();
+    if (!pinned) hoverTimer.current = setTimeout(hide, 240);
+  }
+
   return (
     <>
       <span
@@ -323,16 +339,27 @@ export function Tooltip({ children, content, placement = "top-start", block }: {
         className="ui-pop-anchor"
         tabIndex={0}
         style={block ? { display: "block", width: "100%" } : undefined}
-        onMouseEnter={show}
-        onMouseLeave={() => { if (!pinned) hide(); }}
+        role={triggerLabel ? "button" : undefined}
+        aria-label={triggerLabel}
+        aria-expanded={triggerLabel ? open : undefined}
+        aria-describedby={triggerLabel && open ? panelId : undefined}
+        onMouseEnter={() => {
+          if (triggerLabel) { cancelHover(); if (!open) hoverTimer.current = setTimeout(show, 160); }
+          else show();
+        }}
+        onMouseLeave={triggerLabel ? leaveIdentity : () => { cancelHover(); if (!pinned) hide(); }}
+        onKeyDown={triggerLabel ? event => {
+          if (event.key === "Escape" && open) { event.stopPropagation(); hide(); }
+          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); show(); setPinned(true); }
+        } : undefined}
         onFocus={show}
         onBlur={() => { if (!pinned) hide(); }}
-        onClick={() => { const next = !pinned; setPinned(next); if (next) show(); else hide(); }}
+        onClick={event => { if (triggerLabel) event.stopPropagation(); const next = !pinned; setPinned(next); if (next) show(); else hide(); }}
       >
         {children}
       </span>
       {render && typeof document !== "undefined" && (
-        <FloatLayer isNight={isNight} theme={theme} appearance={appearance} preset="tooltip" closing={closing} floatRef={floatRef} pos={pos} role="tooltip">
+        <FloatLayer isNight={isNight} theme={theme} appearance={appearance} preset="tooltip" closing={closing} floatRef={floatRef} pos={pos} role="tooltip" id={triggerLabel ? panelId : undefined} onMouseEnter={triggerLabel ? cancelHover : undefined} onMouseLeave={triggerLabel ? leaveIdentity : undefined}>
           {content}
         </FloatLayer>
       )}

@@ -5,6 +5,11 @@
 // refreshes and deep links.
 import { RailPageSkeleton } from "@/components/loading/PageSkeletons";
 
-export default function Loading() {
+import { requireSession } from "@/lib/session";
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { TodoLoading } from "@/components/todos/FutureGlassTodo";
+
+export default async function Loading() {
+  if ((await getExperimentalAppearanceState(await requireSession())).enabled) return <TodoLoading />;
   return <RailPageSkeleton title={"To-Do"} variant={"list"} rows={5} />;
 }

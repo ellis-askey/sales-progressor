@@ -90,7 +90,7 @@ function FutureGlassShellInner(props: AgentShellProps) {
   const [expanded, setExpanded] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
-  const [refreshedAt, setRefreshedAt] = useState<Date>(() => new Date());
+  const [refreshedAt, setRefreshedAt] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const recentlyViewed = useRecentlyViewed(5, session.user.id);
   const { isDark, setDark } = useDarkMode(themeMode);
@@ -174,10 +174,11 @@ function FutureGlassShellInner(props: AgentShellProps) {
   // ── Top-bar right: canonical circular refresh + notifications + contextual action ──
   const rightControls = (
     <>
-      <button onClick={handleRefresh} disabled={refreshing} title={`Refresh · updated ${formatAgentTime(refreshedAt)}`} aria-label="Refresh data" type="button" className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh">
+      <button onClick={handleRefresh} disabled={refreshing} title={refreshedAt ? `Refresh · updated ${formatAgentTime(refreshedAt)}` : "Refresh data"} aria-label="Refresh data" type="button" className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh">
         <ArrowsClockwise size={16} style={{ animation: refreshing ? "agent-spin 700ms linear infinite" : undefined }} />
       </button>
       <AgentBell initialClearedAt={agentBellClearedAt} triggerClassName="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh" />
+      {pathname === "/agent/to-do" && <span id="fg-todo-primary-action" style={{ display: "contents" }} />}
       {page.action && PageActionIcon && (
         <Button variant="primary" size="sm" onClick={() => router.push(page.action!.href)} className="fgsh-tbx-action" aria-label={page.action.label}>
           <PageActionIcon size={15} weight="bold" /> <span className="fgsh-tbx-action-label">{page.action.label}</span>

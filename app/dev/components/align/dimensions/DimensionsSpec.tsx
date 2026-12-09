@@ -21,6 +21,7 @@ export function DimensionsSpec() {
         <div className="da-top">
           <div className="da-eyebrow">Design standard · Dimensions &amp; responsiveness</div>
           <h1 className="da-title">Dimensions &amp; responsiveness</h1>
+          <p className="da-sub">Assess more than containment. As content width grows, consider fluid sizing, stacking, workspace recomposition or contextual disclosure. Add adjacent context when it helps users work. Preserve comfortable reading measures where a narrow composition is appropriate.</p>
           <p className="da-sub">One breakpoint system, three levels — application, composition, component. Components respond to their own available width, not just the viewport, so a narrow column always looks deliberately designed. Reflow, never shrink. Read-only.</p>
           <div className="da-ver">Agreed · {DIMENSIONS_MANIFEST_VERSION}</div>
         </div>

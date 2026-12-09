@@ -3525,23 +3525,63 @@ button:hover > .agent-add-photo-ring { transform: scale(1.04); }
   --sheet-band-bg:     linear-gradient(135deg, rgba(255,107,74,0.24) 0%, rgba(30,41,59,0.72) 62%);
   --sheet-band-kicker: var(--agent-coral);
 }
-:root[data-theme="dark"] [data-night] .agent-input,
-:root[data-theme="dark"] [data-night] .agent-textarea,
-:root[data-theme="dark"] [data-night] .glass-input {
+:root[data-theme="dark"] [data-night] .agent-input:where(:not([data-appearance="futureglass"], [data-appearance="futureglass"] *)),
+:root[data-theme="dark"] [data-night] .agent-textarea:where(:not([data-appearance="futureglass"], [data-appearance="futureglass"] *)),
+:root[data-theme="dark"] [data-night] .glass-input:where(:not([data-appearance="futureglass"], [data-appearance="futureglass"] *)) {
   background: rgba(30, 41, 59, 0.70);
   color: #EFF6FF;
   border-color: rgba(255, 255, 255, 0.10);
 }
-:root[data-theme="dark"] [data-night] .agent-input:focus,
-:root[data-theme="dark"] [data-night] .agent-textarea:focus,
-:root[data-theme="dark"] [data-night] .glass-input:focus {
+:root[data-theme="dark"] [data-night] .agent-input:where(:not([data-appearance="futureglass"], [data-appearance="futureglass"] *)):focus,
+:root[data-theme="dark"] [data-night] .agent-textarea:where(:not([data-appearance="futureglass"], [data-appearance="futureglass"] *)):focus,
+:root[data-theme="dark"] [data-night] .glass-input:where(:not([data-appearance="futureglass"], [data-appearance="futureglass"] *)):focus {
   background: rgba(30, 41, 59, 0.95);
   border-color: var(--agent-coral-deep);
 }
-:root[data-theme="dark"] [data-night] .agent-input::placeholder,
-:root[data-theme="dark"] [data-night] .agent-textarea::placeholder,
-:root[data-theme="dark"] [data-night] .glass-input::placeholder {
+:root[data-theme="dark"] [data-night] .agent-input:where(:not([data-appearance="futureglass"], [data-appearance="futureglass"] *))::placeholder,
+:root[data-theme="dark"] [data-night] .agent-textarea:where(:not([data-appearance="futureglass"], [data-appearance="futureglass"] *))::placeholder,
+:root[data-theme="dark"] [data-night] .glass-input:where(:not([data-appearance="futureglass"], [data-appearance="futureglass"] *))::placeholder {
   color: #475569;
+}
+/* Future Glass fields keep their material across interaction states.
+   Shells and portals share this rule. An overlay can supply its own field surface. */
+:root:where(:not([data-theme="dark"])) [data-appearance="futureglass"] :is(input, textarea):is(.agent-input, .agent-textarea, .glass-input):not(:disabled, [readonly]) {
+  background: var(--fg-field-surface, var(--fgsh-control, rgba(255, 255, 255, 0.52)));
+}
+:root:where(:not([data-theme="dark"])) [data-appearance="futureglass"] :is(input, textarea):is(.agent-input, .agent-textarea, .glass-input):hover:not(:focus, :disabled, [readonly]) {
+  box-shadow: var(--fg-field-hover-shadow, 0 1px 2px rgba(0, 0, 0, 0.03), 0 3px 8px rgba(0, 0, 0, 0.05));
+}
+:root:where(:not([data-theme="dark"])) [data-appearance="futureglass"] :is(input, textarea):is(.agent-input, .agent-textarea, .glass-input):focus:not([readonly]) {
+  background: var(--fg-field-surface, var(--fgsh-control, rgba(255, 255, 255, 0.52)));
+  border-color: var(--agent-coral-ink, #c0371b);
+  outline: none;
+  box-shadow: var(--fg-field-focus-shadow, 0 2px 4px rgba(0, 0, 0, 0.04), 0 5px 12px rgba(0, 0, 0, 0.07));
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] :is(input, textarea):is(.agent-input, .agent-textarea, .glass-input) {
+  background: var(--fg-field-surface, var(--fgsh-control, #2c2c2e));
+  color: var(--fg-field-ink, var(--fgsh-text, #ededee));
+  border-color: var(--fg-field-border, var(--fgsh-border, rgb(255 255 255 / 16%)));
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] :is(input, textarea):is(.agent-input, .agent-textarea, .glass-input):focus {
+  background: var(--fg-field-surface, var(--fgsh-control, #2c2c2e));
+  border-color: var(--agent-coral-ink, #ff9276);
+  outline: none;
+  box-shadow: var(--fg-field-focus-shadow, 0 4px 14px rgba(0, 0, 0, 0.5));
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] :is(input, textarea):is(.agent-input, .agent-textarea, .glass-input):hover:not(:focus, :disabled) {
+  box-shadow: var(--fg-field-hover-shadow, 0 2px 8px rgba(0, 0, 0, 0.4));
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] :is(input, textarea):is(.agent-input, .agent-textarea, .glass-input):is([aria-invalid="true"], .agent-input-error) {
+  border-color: var(--agent-danger-ink, #ff8b82);
+}
+/* Keep state distinctions without changing the surface on keyboard focus. */
+:root[data-theme="dark"] [data-appearance="futureglass"] :is(input, textarea):is(.agent-input, .agent-textarea, .glass-input):disabled {
+  color: var(--agent-text-disabled, #9a9a9e);
+  opacity: .65;
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] :is(input, textarea):is(.agent-input, .agent-textarea, .glass-input)[readonly] {
+  color: var(--agent-text-secondary, #b4b4b8);
+  cursor: default;
 }
 /* Native form-control chrome (select option lists, the date calendar-picker
    icon, spinners, scrollbars) is browser-drawn and ignores our tokens. In a

@@ -16,8 +16,14 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { toUKDateStr } from "@/lib/utils";
+import { requireSession } from "@/lib/session";
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
 import { getAccessScope, scopeTransactionWhere } from "@/lib/security/access-scope";
 import {
+  listAllTasksForAgent,
+  listProgressorInboxTasks,
+  listInHouseInboxTasks,
+  listInternalSelfAssignedTasks,
   createManualTask,
   updateManualTask,
   updateManualTaskAsProgressor,
@@ -225,4 +231,102 @@ export async function deleteManualTaskAction(id: string): Promise<void> {
 
   await deleteManualTask(id, session.user.agencyId);
   revalidateTodos();
+}
+
+async function requireFutureGlassTaskSession() {
+  const session = await getServerSession(authOptions);
+  if (!session || !(await getExperimentalAppearanceState(await requireSession())).enabled) {
+    throw new Error("Unauthorised");
+  }
+  return session;
+}
+
+async function eligibleTaskAssignees(session: Awaited<ReturnType<typeof requireFutureGlassTaskSession>>, transactionId?: string | null) {
+  const { id, role, progressionBusinessId } = session.user;
+  const scope = getAccessScope(session);
+  if (scope.kind === "demo") return [];
+  const file = transactionId ? await prisma.propertyTransaction.findFirst({
+    where: { AND: [scopeTransactionWhere(scope), { id: transactionId, isDemo: false }] },
+    select: { agencyId: true, assignedUserId: true, progressionBusinessId: true, progressionBusiness: { select: { isTsp: true } } },
+  }) : null;
+  if (transactionId && !file) return [];
+
+  // A linked internal task already follows file visibility in the workspace and
+  // property file. Personal tasks keep their existing creator-only visibility.
+  const sameBook = file && isInternalRole(role) && (progressionBusinessId
+    ? file.progressionBusinessId === progressionBusinessId
+    : file.progressionBusinessId === null || file.progressionBusiness?.isTsp === true);
+  const agencyTeam = file && scope.kind === "agency" && file.agencyId === session.user.agencyId;
+  return prisma.user.findMany({
+    where: {
+      isDemo: false,
+      deactivatedAt: null,
+      OR: [{ id }, ...(sameBook && file ? [{
+        role: "sales_progressor" as const,
+        progressionBusinessId: progressionBusinessId ?? null,
+        OR: [
+          ...(file.assignedUserId ? [{ id: file.assignedUserId }] : []),
+          ...(progressionBusinessId ? [{ progressionBusinessRole: "owner" as const }, { canViewAllFiles: true }] : []),
+        ],
+      }] : []), ...(agencyTeam ? [{
+        agencyId: session.user.agencyId,
+        progressionBusinessId: null,
+        role: { in: ["director" as const, "negotiator" as const] },
+      }] : [])],
+    },
+    select: { id: true, name: true, image: true, role: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+export async function listFutureGlassTaskAssignees(transactionId?: string | null) {
+  return eligibleTaskAssignees(await requireFutureGlassTaskSession(), transactionId);
+}
+
+export async function createFutureGlassManualTaskAction(input: CreateManualTaskInput) {
+  const session = await requireFutureGlassTaskSession();
+  if (input.assignedToId) {
+    const eligible = await eligibleTaskAssignees(session, input.transactionId);
+    if (input.isAgentRequest || input.isReview || !eligible.some(person => person.id === input.assignedToId)) {
+      throw new Error("Assignee is not eligible for this task");
+    }
+  }
+  return createManualTaskAction({ ...input, isInternalSelfAssigned: isInternalRole(session.user.role) });
+}
+
+// The new editor checks its own read population before using the existing writer.
+export async function updateFutureGlassManualTaskAction(id: string, data: UpdateManualTaskData) {
+  const session = await requireFutureGlassTaskSession();
+  const { agencyId, id: userId, role } = session.user;
+  const scope = getAccessScope(session);
+  const [own, inbox, team] = await Promise.all([
+    agencyId ? listAllTasksForAgent(userId, agencyId) : [],
+    role === "sales_progressor" ? listProgressorInboxTasks(userId, scope, true) :
+      agencyId ? listInHouseInboxTasks(userId, agencyId, true) : [],
+    isInternalRole(role) ? listInternalSelfAssignedTasks(scope, userId) : [],
+  ]);
+  const task = [...own, ...inbox, ...team].find(item => item.id === id && !item.isReview && !item.isPossible);
+  if (!task) throw new Error("Task not found");
+  if (task.transactionId) {
+    const file = await prisma.propertyTransaction.findFirst({
+      where: { AND: [{ id: task.transactionId }, scopeTransactionWhere(scope)] },
+      select: { id: true },
+    });
+    if (!file) throw new Error("Task not found");
+  }
+  if (data.assignedToId !== undefined) {
+    const eligible = await eligibleTaskAssignees(session, task.transactionId);
+    if (task.isAgentRequest || task.createdBy.id !== userId || !eligible.some(person => person.id === data.assignedToId)) {
+      throw new Error("Assignee is not eligible for this task");
+    }
+  }
+  const ownText = task.createdBy.id === userId ? { title: data.title, notes: data.notes } : {};
+  if (ownText.title !== undefined && !ownText.title.trim()) throw new Error("Title is required");
+  return updateManualTaskAction(id, {
+    ...ownText,
+    assignedToId: data.assignedToId,
+    status: data.status,
+    dueDate: data.dueDate,
+    progressorNote: data.progressorNote,
+  });
 }

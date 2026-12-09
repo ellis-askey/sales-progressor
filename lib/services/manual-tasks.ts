@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { touchLastActivity } from "@/lib/services/activity";
 import { toUKDateStr } from "@/lib/utils";
-import { scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
+import { assignedTransactionWhere, scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
 
 export type ManualTaskWithRelations = {
   id: string;
@@ -20,8 +20,8 @@ export type ManualTaskWithRelations = {
   isPossible: boolean;
   transactionId: string | null;
   transaction: { propertyAddress: string; photoStoragePath: string | null } | null;
-  assignedTo: { id: string; name: string } | null;
-  createdBy: { id: string; name: string };
+  assignedTo: { id: string; name: string; image?: string | null; role?: string } | null;
+  createdBy: { id: string; name: string; image?: string | null; role?: string };
 };
 
 export async function listManualTasks(agencyId: string, status?: "open" | "done") {
@@ -30,8 +30,8 @@ export async function listManualTasks(agencyId: string, status?: "open" | "done"
     orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
-      assignedTo: { select: { id: true, name: true } },
-      createdBy: { select: { id: true, name: true } },
+      assignedTo: { select: { id: true, name: true, image: true, role: true } },
+      createdBy: { select: { id: true, name: true, image: true, role: true } },
     },
   }) as Promise<ManualTaskWithRelations[]>;
 }
@@ -53,8 +53,8 @@ export async function listManualTasksForTransaction(transactionId: string, agenc
     where: { transactionId, isInternalSelfAssigned: false },
     orderBy: [{ status: "asc" }, { createdAt: "desc" }],
     include: {
-      assignedTo: { select: { id: true, name: true } },
-      createdBy: { select: { id: true, name: true } },
+      assignedTo: { select: { id: true, name: true, image: true, role: true } },
+      createdBy: { select: { id: true, name: true, image: true, role: true } },
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
     },
   }) as Promise<ManualTaskWithRelations[]>;
@@ -97,8 +97,8 @@ export async function createManualTask(data: {
     },
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
-      assignedTo: { select: { id: true, name: true } },
-      createdBy: { select: { id: true, name: true } },
+      assignedTo: { select: { id: true, name: true, image: true, role: true } },
+      createdBy: { select: { id: true, name: true, image: true, role: true } },
     },
   });
   if (data.transactionId) {
@@ -146,8 +146,8 @@ export async function listInternalSelfAssignedTasks(scope: AccessScope, viewerId
     orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
-      assignedTo: { select: { id: true, name: true } },
-      createdBy: { select: { id: true, name: true } },
+      assignedTo: { select: { id: true, name: true, image: true, role: true } },
+      createdBy: { select: { id: true, name: true, image: true, role: true } },
     },
   }) as Promise<ManualTaskWithRelations[]>;
 }
@@ -158,8 +158,8 @@ export async function listInternalSelfAssignedTasksForTransaction(transactionId:
     orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
-      assignedTo: { select: { id: true, name: true } },
-      createdBy: { select: { id: true, name: true } },
+      assignedTo: { select: { id: true, name: true, image: true, role: true } },
+      createdBy: { select: { id: true, name: true, image: true, role: true } },
     },
   }) as Promise<ManualTaskWithRelations[]>;
 }
@@ -173,8 +173,8 @@ export async function listPossiblePromisesForTransaction(transactionId: string):
     orderBy: { createdAt: "desc" },
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
-      assignedTo: { select: { id: true, name: true } },
-      createdBy: { select: { id: true, name: true } },
+      assignedTo: { select: { id: true, name: true, image: true, role: true } },
+      createdBy: { select: { id: true, name: true, image: true, role: true } },
     },
   }) as Promise<ManualTaskWithRelations[]>;
 }
@@ -217,8 +217,8 @@ export async function updateInternalManualTask(
     },
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
-      assignedTo: { select: { id: true, name: true } },
-      createdBy: { select: { id: true, name: true } },
+      assignedTo: { select: { id: true, name: true, image: true, role: true } },
+      createdBy: { select: { id: true, name: true, image: true, role: true } },
     },
   });
   // Match createManualTask's DI contract: fire-and-forget on the singleton (unchanged
@@ -261,8 +261,8 @@ export async function updateManualTask(
     },
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
-      assignedTo: { select: { id: true, name: true } },
-      createdBy: { select: { id: true, name: true } },
+      assignedTo: { select: { id: true, name: true, image: true, role: true } },
+      createdBy: { select: { id: true, name: true, image: true, role: true } },
     },
   });
   if (task.transactionId) touchLastActivity(task.transactionId).catch(() => {});
@@ -285,8 +285,8 @@ export async function listAgentRequests(userId: string, agencyId: string) {
     orderBy: [{ createdAt: "desc" }],
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
-      assignedTo: { select: { id: true, name: true } },
-      createdBy: { select: { id: true, name: true } },
+      assignedTo: { select: { id: true, name: true, image: true, role: true } },
+      createdBy: { select: { id: true, name: true, image: true, role: true } },
     },
   }) as Promise<ManualTaskWithRelations[]>;
 }
@@ -297,31 +297,32 @@ export async function listAllTasksForAgent(userId: string, agencyId: string) {
     where: { agencyId, createdById: userId },
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
-      assignedTo: { select: { id: true, name: true } },
-      createdBy: { select: { id: true, name: true } },
+      assignedTo: { select: { id: true, name: true, image: true, role: true } },
+      createdBy: { select: { id: true, name: true, image: true, role: true } },
     },
   }) as Promise<ManualTaskWithRelations[]>;
 }
 
 /** Agent requests visible to a sales_progressor — open-only, v1. */
-export async function listProgressorInboxTasks(progressorId: string) {
+export async function listProgressorInboxTasks(progressorId: string, scope: AccessScope, includeDone = false) {
+  const assigned = scope.kind === "assigned" ? assignedTransactionWhere(scope) : { assignedUserId: progressorId };
   return prisma.manualTask.findMany({
     where: {
       isAgentRequest: true,
-      status: "open",
+      ...(!includeDone && { status: "open" }),
       // A sale-attached note rides its sale's assignment; a general (no-sale) note
       // is addressed to a person via assignedToId — include both, or general notes
       // reach nobody (audit V1).
       OR: [
-        { transaction: { assignedUserId: progressorId } },
-        { assignedToId: progressorId },
+        { transaction: assigned },
+        { assignedToId: progressorId, ...(scope.kind === "assigned" ? { transactionId: null } : {}) },
       ],
     },
     orderBy: [{ dueDate: "asc" }, { createdAt: "desc" }],
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
-      assignedTo: { select: { id: true, name: true } },
-      createdBy: { select: { id: true, name: true } },
+      assignedTo: { select: { id: true, name: true, image: true, role: true } },
+      createdBy: { select: { id: true, name: true, image: true, role: true } },
     },
   }) as Promise<ManualTaskWithRelations[]>;
 }
@@ -339,7 +340,7 @@ export async function listProgressorInboxTasks(progressorId: string) {
  *    the own-tasks list.
  * Editing/completing stays behind updateManualTask's { id, agencyId } guard.
  */
-export async function listInHouseInboxTasks(userId: string, agencyId: string) {
+export async function listInHouseInboxTasks(userId: string, agencyId: string, includeDone = false) {
   const user = await prisma.user.findFirst({
     where: { id: userId, agencyId, isInHouseProgressor: true },
     select: { id: true },
@@ -349,7 +350,7 @@ export async function listInHouseInboxTasks(userId: string, agencyId: string) {
     where: {
       agencyId,
       isAgentRequest: true,
-      status: "open",
+      ...(!includeDone && { status: "open" }),
       createdById: { not: userId },
       OR: [
         { transaction: { assignedUserId: userId } },
@@ -359,8 +360,8 @@ export async function listInHouseInboxTasks(userId: string, agencyId: string) {
     orderBy: [{ dueDate: "asc" }, { createdAt: "desc" }],
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
-      assignedTo: { select: { id: true, name: true } },
-      createdBy: { select: { id: true, name: true } },
+      assignedTo: { select: { id: true, name: true, image: true, role: true } },
+      createdBy: { select: { id: true, name: true, image: true, role: true } },
     },
   }) as Promise<ManualTaskWithRelations[]>;
 }
@@ -393,8 +394,8 @@ export async function updateManualTaskAsProgressor(
     },
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
-      assignedTo: { select: { id: true, name: true } },
-      createdBy: { select: { id: true, name: true } },
+      assignedTo: { select: { id: true, name: true, image: true, role: true } },
+      createdBy: { select: { id: true, name: true, image: true, role: true } },
     },
   });
   if (task.transactionId) touchLastActivity(task.transactionId).catch(() => {});
@@ -413,7 +414,7 @@ export async function countAgentDueOrOverdue(userId: string, agencyId: string | 
   const [own, inbox, internal] = await Promise.all([
     agencyId ? listAllTasksForAgent(userId, agencyId) : Promise.resolve([]),
     isProgressor
-      ? listProgressorInboxTasks(userId)
+      ? listProgressorInboxTasks(userId, scope)
       : agencyId
         // In-house progressor inbox (agency-fenced; empty unless flagged).
         ? listInHouseInboxTasks(userId, agencyId)

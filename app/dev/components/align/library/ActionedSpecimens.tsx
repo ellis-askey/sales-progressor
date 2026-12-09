@@ -8,7 +8,7 @@
 // WebGL glass components initialise client-side; they're gated behind <Client> so
 // they never break SSR and degrade gracefully.
 
-import { useEffect, useState, type ReactNode, type FC } from "react";
+import { useEffect, useId, useState, type ReactNode, type FC } from "react";
 import { DateField } from "@/components/ui/DateField";
 import { AvatarStack, ContactAvatar } from "@/components/ui/Avatar";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
@@ -24,6 +24,8 @@ import { SelectableList } from "@/components/ui/SelectableList";
 import { ContactInfoPopover } from "@/components/ui/ContactInfoPopover";
 import { Button } from "@/components/arc/button/button";
 import "@/app/agent/styles/shell-futureglass.css";
+import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
+import type { SaleIdentityRole } from "@/components/ui/Avatar";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { FilterRail, type FilterRailGroup } from "@/components/ui/FilterRail";
@@ -50,9 +52,41 @@ function Client({ children }: { children: ReactNode }) {
 }
 
 export const ACTIONED: Record<string, FC> = {
+  "future-glass-field-states": () => {
+    const errorId = useId();
+    const [date, setDate] = useState("");
+    const [query, setQuery] = useState("");
+    return <div data-appearance="futureglass" style={{ display: "grid", gap: 12, width: "min(100%, 340px)" }}>
+      <label>Task title<input className="agent-input" placeholder="Enter a title" /></label>
+      <label>Notes<textarea className="agent-input" defaultValue="Confirm the next review date." /></label>
+      <SearchField futureGlass value={query} onChange={setQuery} ariaLabel="Search tasks" placeholder="Search tasks" />
+      <DateField className="agent-input" aria-label="Due date" value={date} onChange={event => setDate(event.target.value)} />
+      <label>Disabled title<input className="agent-input" disabled defaultValue="Pending update" /></label>
+      <label>Read-only title<input className="agent-input" readOnly defaultValue="Imported task" /></label>
+      <label>Invalid title<input className="agent-input agent-input-error" aria-invalid="true" aria-describedby={errorId} />
+        <span id={errorId}>Enter a task title.</span>
+      </label>
+    </div>;
+  },
   "date-field": () => {
     const [date, setDate] = useState("");
     return <DateField value={date} onChange={event => setDate(event.target.value)} aria-label="Expected reply date" className="agent-input agent-input-sm" />;
+  },
+  "quiet-action": () => <button type="button" className="hw-quiet" data-t="coral">Change date</button>,
+  "avatar-identity": () => {
+    const roles: { name: string; role: string; identityRole: SaleIdentityRole; image?: string }[] = [
+      { name: "Avery Thompson", role: "Estate agent", identityRole: "agent" },
+      { name: "Morgan Avery", role: "Sales progressor", identityRole: "progressor" },
+      { name: "Taylor Morgan", role: "Solicitor", identityRole: "solicitor", image: "/align-missing-avatar-fixture.png" },
+      { name: "Casey Sutton", role: "Buyer", identityRole: "buyer" },
+      { name: "Robin Field", role: "Seller", identityRole: "seller" },
+      { name: "Sam Okafor", role: "Mortgage broker", identityRole: "broker" },
+      { name: "", role: "Unknown role", identityRole: "other" },
+    ];
+    return <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+      {roles.map(person => <AvatarIdentity key={person.identityRole} people={[person]} />)}
+      <AvatarIdentity people={roles.slice(0, 3)} />
+    </div>;
   },
   "contact-avatars": () => <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
     <ContactAvatar contact={{ name: "Morgan Avery", roleType: "solicitor" }} art={false} />
@@ -85,7 +119,7 @@ export const ACTIONED: Record<string, FC> = {
 
   "future-glass-search": () => {
     const [query, setQuery] = useState("");
-    return <div className="fgsh-root" style={{ minHeight: 0, width: 240 }}>
+    return <div className="fgsh-root" data-appearance="futureglass" style={{ minHeight: 0, width: 240 }}>
       <SearchField futureGlass value={query} onChange={setQuery} ariaLabel="Search properties" placeholder="Search properties" />
     </div>;
   },

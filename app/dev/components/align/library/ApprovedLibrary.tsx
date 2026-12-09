@@ -22,6 +22,7 @@ import { GlassStyles } from "../../../futureglass/liquid-glass";
 import { StudioCtx } from "../../../futureglass/studio/primitives";
 import { useMotionLevel } from "../../../futureglass/studio/motion";
 import { EnquiriesSpecimen } from "@/app/dev/enquiries-fg/EnquiriesSpecimen";
+import { TodoSpecimen } from "@/app/dev/todo-next/TodoSpecimen";
 import { RemindersFgSpecimen } from "@/app/dev/reminders-fg/RemindersFgSpecimen";
 import { COMPONENT_REGISTRY, recordFor } from "../acceptance-registry";
 import { ACTIONED } from "./ActionedSpecimens";
@@ -39,13 +40,13 @@ import { WEATHER_BY_ID } from "../hub/weather-fixtures";
 // group is deliberate. Variants you asked to keep (both checkboxes) live inside
 // their component, not as separate entries.
 const GROUPS: { title: string; ids: string[] }[] = [
-  { title: "Buttons & actions", ids: ["buttons"] },
-  { title: "Inputs & fields", ids: ["inputs", "comp-form", "future-glass-search", "date-field"] },
+  { title: "Buttons & actions", ids: ["buttons", "quiet-action"] },
+  { title: "Inputs & fields", ids: ["inputs", "comp-form", "future-glass-search", "date-field", "future-glass-field-states"] },
   { title: "Selection controls", ids: ["selection", "selectable-list"] },
   { title: "Status & progress", ids: ["status-pills", "progress", "auto-chase-countdown", "timeline-icon"] },
   { title: "Navigation & menus", ids: ["navigation", "menus-tooltips", "anchored-popover", "contact-info-popover", "snooze-menu"] },
   { title: "Feedback", ids: ["feedback", "loading", "empty-error", "compact-empty"] },
-  { title: "Surfaces & data", ids: ["cards-rows", "accordions", "tables", "drawers", "property-thumb", "contact-avatars", "reminder-context"] },
+  { title: "Surfaces & data", ids: ["cards-rows", "accordions", "tables", "drawers", "property-thumb", "contact-avatars", "avatar-identity", "reminder-context"] },
   { title: "Composition", ids: ["comp-heading", "comp-property-card", "comp-feed", "comp-stats", "comp-list-toolbar"] },
   { title: "Specialist controls", ids: ["specialist"] },
 ];
@@ -173,6 +174,12 @@ export function ApprovedLibrary() {
               <CompositionDependencies page="fg-reminders" />
               <RemindersFgSpecimen embedded theme={theme} />
             </section>
+            <section aria-label="To-Do compositions" className="lib-section">
+              <h2>To-Do compositions</h2>
+              <p>Visual direction approved on 9 December 2026. Use the fixture and width controls to inspect the actual workspace. Functional and accessibility acceptance remain open.</p>
+              <CompositionDependencies page="fg-todo" />
+              <TodoSpecimen />
+            </section>
           </StudioCtx.Provider>
         </div>
       </div>
@@ -180,7 +187,7 @@ export function ApprovedLibrary() {
   );
 }
 
-function CompositionDependencies({ page }: { page: "fg-enquiries" | "fg-reminders" }) {
+function CompositionDependencies({ page }: { page: "fg-enquiries" | "fg-reminders" | "fg-todo" }) {
   const seen = new Set<string>();
   function visit(id: string) {
     if (seen.has(id)) return;

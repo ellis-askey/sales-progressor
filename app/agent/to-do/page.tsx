@@ -1,7 +1,8 @@
 import { requireSession } from "@/lib/session";
 import { listAllTasksForAgent, listProgressorInboxTasks, listInHouseInboxTasks, listInternalSelfAssignedTasks } from "@/lib/services/manual-tasks";
 import { listReviews } from "@/lib/services/reviews";
-import { getAccessScope } from "@/lib/security/access-scope";
+import { prisma } from "@/lib/prisma";
+import { getAccessScope, scopeTransactionWhere } from "@/lib/security/access-scope";
 import { agencyHasActiveOutsourcedFile } from "@/lib/agent/outsourcing";
 import { resolveAgentVisibility, resolveInternalVisibility } from "@/lib/services/agent";
 import { hasAdminPowers } from "@/lib/agent-session";
@@ -11,11 +12,17 @@ import { AgentTodoList } from "@/components/agent/AgentTodoList";
 import { ReviewsSection } from "@/components/agent/ReviewsSection";
 import { TodoEmptyState } from "@/components/agent/TodoEmptyState";
 import { isBusinessOwnerViewer, getProgressorCopy } from "@/lib/services/progression-clients";
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { FloatingDock } from "@/components/agent/FloatingDock";
+import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
+import { FutureGlassTodo } from "@/components/todos/FutureGlassTodo";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { toUKDateStr } from "@/lib/utils";
 
 export default async function AgentTodoPage() {
   const session = await requireSession();
+  const appearance = await getExperimentalAppearanceState(session);
+  const dock = appearance.authorized ? <FloatingDock storageKey="todoDevCtl.pos.v1" label="To-Do developer controls"><ExperimentalAppearanceSwitch enabled={appearance.enabled} /></FloatingDock> : null;
   const role = session.user.role;
   const isProgressor = role === "sales_progressor";
   const isInternal = role === "sales_progressor" || role === "admin" || role === "superadmin";
@@ -42,9 +49,9 @@ export default async function AgentTodoPage() {
   // users, the agency-fenced in-house progressor inbox (empty unless they're
   // flagged isInHouseProgressor) — founder, 2026-11-10.
   const inboxTasks = isProgressor
-    ? await listProgressorInboxTasks(session.user.id)
+    ? await listProgressorInboxTasks(session.user.id, scope, appearance.enabled)
     : session.user.agencyId
-      ? await listInHouseInboxTasks(session.user.id, session.user.agencyId)
+      ? await listInHouseInboxTasks(session.user.id, session.user.agencyId, appearance.enabled)
       : [];
   const internalTasks = isInternal ? await listInternalSelfAssignedTasks(scope, session.user.id) : [];
   const tasks = [...ownTasks, ...inboxTasks, ...internalTasks];
@@ -91,6 +98,25 @@ export default async function AgentTodoPage() {
   // Name the single progressor; say "your progressors" when there are several.
   const progressorName = pc.count >= 2 ? "your progressors" : pc.name;
 
+  if (appearance.enabled) {
+    const unique = [...new Map(tasks.map(task => [task.id, task])).values()];
+    const linkedIds = unique.flatMap(task => task.transactionId ? [task.transactionId] : []);
+    const visibleFiles = linkedIds.length ? await prisma.propertyTransaction.findMany({
+      where: { AND: [scopeTransactionWhere(scope), { id: { in: linkedIds } }] },
+      select: { id: true },
+    }) : [];
+    const authorisedFiles = new Set(visibleFiles.map(file => file.id));
+    return <>{dock}<FutureGlassTodo
+      tasks={unique.filter(task => !task.transactionId || authorisedFiles.has(task.transactionId))}
+      files={attachableFiles}
+      viewerId={session.user.id}
+      internal={isInternal}
+      canRequest={!isInternal && hasOutsourced}
+      reviews={<ReviewsSection futureGlass initialItems={reviews.items} initialDone={reviews.done} attachableFiles={attachableFiles} />}
+      reviewCount={reviewsDueCount}
+    /></>;
+  }
+
   const subtitle = isProgressor
     ? "Your management notes, plus requests from agents."
     : hasOutsourced
@@ -104,6 +130,7 @@ export default async function AgentTodoPage() {
     <>
       {/* The quick-nav stat pills are gone — the tabs below carry the counts now
           (critique #261). */}
+      {dock}
       <PageHeader title="To-Do" subtitle={subtitle}>
         {/* #292: on mobile, AgentTodoList portals its context-aware "Add to-do /
             Add review" button into this slot, so all three actions share one row.

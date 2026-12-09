@@ -96,6 +96,9 @@
 .hw-quiet-wrap { display: inline-flex; align-items: center; gap: 8px; }
 .hw-quiet { background: transparent; border: 0; cursor: pointer; font-size: var(--agent-text-body-sm); font-weight: 500; color: var(--agent-text-secondary); padding: 4px 6px; border-radius: 8px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; transition: color 130ms ease, background-color 130ms ease; }
 .hw-quiet:hover { color: var(--agent-text-primary); background: color-mix(in srgb, var(--agent-text-primary) 5%, transparent); }
+[data-appearance="futureglass"] .hw-quiet { text-decoration: none; }
+[data-appearance="futureglass"] .hw-quiet:active:not(:disabled) { background: var(--agent-surface-nested); }
+[data-appearance="futureglass"] .hw-quiet:focus-visible { outline: 2px solid var(--agent-coral-ink, var(--agent-coral)); outline-offset: 2px; }
 .hw-quiet[data-tone="danger"] { color: var(--agent-danger); } /* #C73E3E ≈ 4.7:1 — AA */
 .hw-quiet[data-strong] { font-weight: 560; color: var(--agent-text-primary); }
 /* coral-as-text uses the agreed AA-safe coral-ink, never coral-deep (2.8:1). ok/accent

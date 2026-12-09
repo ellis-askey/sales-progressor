@@ -162,3 +162,37 @@
   .gdw-panel--side, .gdw-panel--sheet, .gdw-panel--modal, .gdw-chip, .gdw-scrim { animation-duration: .01ms; }
   .gdw-underline { animation: none; transform: scaleX(1); }
 }
+.gdw-feedback { background: var(--gd-surface); padding: 4px 10px; }
+.gdw-feedback .sfb-pill { background: var(--gd-surface); color: var(--gd-text); }
+.gdw-feedback .sfb-t { color: var(--gd-text); }
+.gdw-feedback .sfb-d { color: var(--gd-text2); }
+
+/* Portalled Future Glass forms use the drawer palette as their theme boundary. */
+.gdw-root[data-gd-form] {
+  --fg-field-surface: var(--fgsh-control, color-mix(in srgb, var(--gd-surface) 92%, var(--gd-text)));
+  --fg-field-ink: var(--gd-text);
+  --fg-field-border: var(--gd-border-strong);
+  --fg-field-hover-shadow: 0 2px 6px rgb(0 0 0 / 12%);
+  --fg-field-focus-shadow: 0 3px 9px rgb(0 0 0 / 20%);
+}
+.gdw-root[data-gd-form] .gdw-body { color: var(--gd-text); }
+:root :is(.gdw-root[data-gd-form], [data-fg-form]) :is(input, textarea).agent-input {
+  background: var(--fgsh-control, color-mix(in srgb, var(--gd-surface) 92%, var(--gd-text)));
+  color: var(--gd-text, var(--agent-text-primary));
+  border-color: var(--gd-border-strong, var(--agent-border-default));
+  transition: border-color 150ms ease, box-shadow 180ms ease;
+}
+:root :is(.gdw-root[data-gd-form], [data-fg-form]) :is(input, textarea).agent-input::placeholder {
+  color: var(--gd-text2, var(--agent-text-secondary));
+}
+:root :is(.gdw-root[data-gd-form], [data-fg-form]) :is(input, textarea).agent-input:hover {
+  box-shadow: 0 2px 6px rgb(0 0 0 / 12%);
+}
+:root :is(.gdw-root[data-gd-form], [data-fg-form]) :is(input, textarea).agent-input:focus {
+  border-color: var(--gd-coral, var(--agent-coral));
+  outline: none;
+  box-shadow: 0 3px 9px rgb(0 0 0 / 20%);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root :is(.gdw-root[data-gd-form], [data-fg-form]) :is(input, textarea).agent-input { transition: none; }
+}

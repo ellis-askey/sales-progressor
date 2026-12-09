@@ -32,6 +32,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X, Minus } from "@phosphor-icons/react";
+import { ShellFeedbackIsland, useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import "@/app/agent/styles/glass-drawer.css";
 
@@ -63,16 +64,17 @@ export function WindowControls({ onMinimise, onClose, showClose = true }: { onMi
 
 /** The frosted header: title + optional subtitle, with the coral underline that
  *  draws in on open. */
-export function GlassDrawerHeader({ title, subtitle }: { title: ReactNode; subtitle?: ReactNode }) {
+export function GlassDrawerHeader({ title, subtitle, actions, showUnderline = true }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; showUnderline?: boolean }) {
   return (
     <div className="gdw-head">
       <div style={{ minWidth: 0, flex: 1 }}>
         <p className="gdw-title">
           {title}
-          <span className="gdw-underline" />
+          {showUnderline && <span className="gdw-underline" />}
         </p>
         {subtitle != null && subtitle !== "" && <p className="gdw-sub">{subtitle}</p>}
       </div>
+      {actions}
     </div>
   );
 }
@@ -86,8 +88,13 @@ export function GlassDrawer({
   subtitle,
   onClose,
   onMinimise,
+  headerActions,
+  showUnderline,
+  showOverlayFeedback,
+  onAfterClose,
   footer,
   flush = false,
+  futureGlassForm = false,
   width,
   dismissOnBackdrop = true,
   showClose = true,
@@ -106,10 +113,16 @@ export function GlassDrawer({
   /** When provided, the minimise control renders. The parent owns the minimised
    *  state (render <GlassDrawerChip> while minimised), mirroring FloatingWindow. */
   onMinimise?: () => void;
+  headerActions?: ReactNode;
+  showUnderline?: boolean;
+  showOverlayFeedback?: boolean;
+  onAfterClose?: () => void;
   footer?: ReactNode;
   /** Remove the body's default padding (for bodies that manage their own, e.g.
    *  full-bleed section lists). */
   flush?: boolean;
+  /** Apply the Future Glass form material and foreground to portalled content. */
+  futureGlassForm?: boolean;
   /** Override the side-drawer / modal panel width in px (default side=380,
    *  modal=380). For wide-content drawers (e.g. a script workspace). */
   width?: number;
@@ -123,6 +136,7 @@ export function GlassDrawer({
   children: ReactNode;
 }) {
   const portal = usePortalTheme();
+  const feedback = useShellFeedback();
   const resolvedTheme: GlassDrawerTheme = theme ?? (portal.isNight ? "dark" : "light");
 
   const [atTop, setAtTop] = useState(true);
@@ -138,9 +152,14 @@ export function GlassDrawer({
     if (open) { setRendered(true); setExiting(false); return; }
     if (!rendered) return;
     setExiting(true);
-    const t = setTimeout(() => { setRendered(false); setExiting(false); }, 300);
+    const duration = onAfterClose && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300;
+    const t = setTimeout(() => {
+      setRendered(false);
+      setExiting(false);
+      onAfterClose?.();
+    }, duration);
     return () => clearTimeout(t);
-  }, [open, rendered]);
+  }, [open, rendered, onAfterClose]);
 
   function measure() {
     const el = bodyRef.current;
@@ -188,7 +207,8 @@ export function GlassDrawer({
       // Stamp the agent theme so the migrated body keeps its --agent-* tokens
       // (the portal is a <body> sibling, not a shell descendant). Skipped inline.
       data-theme={inline ? undefined : portal.theme}
-      data-appearance={inline ? undefined : portal.appearance}
+      data-appearance={futureGlassForm ? "futureglass" : inline ? undefined : portal.appearance}
+      data-gd-form={futureGlassForm || undefined}
       data-night={!inline && portal.isNight ? "" : undefined}
       style={inline ? undefined : { zIndex: Z[zLayer] }}
     >
@@ -205,7 +225,8 @@ export function GlassDrawer({
       >
         {mode !== "side" && <span className="gdw-grab" aria-hidden />}
         {(showClose || onMinimise) && <WindowControls onMinimise={onMinimise} onClose={onClose} showClose={showClose} />}
-        <GlassDrawerHeader title={title} subtitle={subtitle} />
+        <GlassDrawerHeader title={title} subtitle={subtitle} actions={headerActions} showUnderline={showUnderline} />
+        {showOverlayFeedback && feedback.items.length > 0 && <div className="gdw-feedback"><ShellFeedbackIsland /></div>}
         <div className="gdw-bodywrap">
           <div className={`gdw-fade gdw-fade--top ${atTop ? "" : "is-on"}`} aria-hidden />
           <div className="gdw-body" ref={bodyRef} onScroll={measure} style={flush ? { padding: 0 } : undefined}>{children}</div>

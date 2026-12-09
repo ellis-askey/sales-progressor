@@ -404,3 +404,20 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
 @media (prefers-reduced-motion: reduce) {
   .fg-search-field .agent-input { transition: none; }
 }
+
+/* Opt-in neutral material for the canonical travelling segmented control. */
+.fg-tabs-neutral { background: var(--fgsh-active-bg, var(--agent-surface-nested)); }
+.fg-tabs-neutral [data-glass-highlight] {
+  background: var(--fgsh-control, var(--agent-surface-elevated));
+  box-shadow: inset 0 0 0 1px var(--fgsh-border, var(--agent-border-default));
+}
+.fg-tabs-neutral [role="radio"] { color: var(--agent-text-secondary); }
+.fg-tabs-neutral [aria-checked="true"], .fg-tabs-neutral [role="radio"]:hover { color: var(--agent-text-primary); }
+
+:root[data-theme="dark"] .fg-tabs-neutral {
+  background: var(--fgsh-solid);
+}
+:root[data-theme="dark"] .fg-tabs-neutral [data-glass-highlight] {
+  background: var(--fg-button-hover, var(--fgsh-control)) !important;
+}
+:root[data-theme="dark"] .fg-tabs-neutral [aria-checked="true"] { color: var(--fgsh-text, var(--agent-text-primary)); }

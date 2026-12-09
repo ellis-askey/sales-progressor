@@ -1,3 +1,4 @@
+import { assignedTransactionWhere } from "@/lib/security/access-scope";
 // lib/services/reviews.ts
 //
 // "Reviews due" — dated "come back to this file on X" items surfaced in a
@@ -88,7 +89,7 @@ function holdTxFilter(scope: AccessScope, ownerUserId?: string | null): Prisma.P
   if (scope.kind === "all") return { status: "on_hold", serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
   // Founder lists behave like "all" — god doesn't flood his reviews queue (fix 2026-10-20).
   if (scope.kind === "platform") return { status: "on_hold", serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
-  if (scope.kind === "assigned") return { status: "on_hold", serviceType: "outsourced", assignedUserId: scope.userId };
+  if (scope.kind === "assigned") return { status: "on_hold", serviceType: "outsourced", ...assignedTransactionWhere(scope) };
   if (scope.kind === "business") return { status: "on_hold", serviceType: "outsourced", progressionBusinessId: scope.businessId };
   if (scope.kind === "demo") return { id: { in: scope.transactionIds }, isDemo: true };
   return { status: "on_hold", serviceType: "self_managed", agencyId: { in: scope.agencyIds }, ...mineOr(ownerUserId) };
@@ -104,7 +105,7 @@ function reviewTxFilter(scope: AccessScope, ownerUserId?: string | null): Prisma
   if (scope.kind === "all") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
   // Founder lists behave like "all" — god doesn't flood his reviews (fix 2026-10-20).
   if (scope.kind === "platform") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
-  if (scope.kind === "assigned") return { serviceType: "outsourced", assignedUserId: scope.userId };
+  if (scope.kind === "assigned") return { serviceType: "outsourced", ...assignedTransactionWhere(scope) };
   if (scope.kind === "business") return { progressionBusinessId: scope.businessId };
   if (scope.kind === "demo") return { id: { in: scope.transactionIds }, isDemo: true };
   return { agencyId: { in: scope.agencyIds }, ...mineOr(ownerUserId) };

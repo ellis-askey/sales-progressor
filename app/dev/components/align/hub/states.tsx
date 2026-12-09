@@ -26,7 +26,8 @@ export function PositiveEmpty({ heading, text }: { heading: string; text: string
   );
 }
 
-export function NeutralEmpty({ text }: { text: string }) {
+export function NeutralEmpty({ text, heading, icon }: { text: string; heading?: string; icon?: ReactNode }) {
+  if (heading) return <CompactEmpty tone="neutral" icon={icon} heading={heading} text={text} />;
   return <div className="hw-empty"><span className="hw-empty-dot" /> {text}</div>;
 }
 
