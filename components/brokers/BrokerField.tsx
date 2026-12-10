@@ -148,8 +148,14 @@ export function BrokerField({
   }
 
   const contactBits = value ? [value.phone, value.email].filter(Boolean).join(" · ") : "";
-  // Assign is only available once every field is filled and the email is valid.
-  const canAssign = !!form.firmName.trim() && !!form.contactName.trim() && !!form.phone.trim() && isValidEmail(form.email);
+  // Only the brokerage name is required — the contact name, phone and email are
+  // optional, matching addBrokerForSaleAction and the AddBrokerModal used on live
+  // files (the assigned card even has a "No contact added" state for exactly
+  // this). We still validate the email when one is entered. The old gate forced
+  // all four fields, so anyone who only had the brokerage name was silently
+  // blocked with the button greyed out and no explanation (Danny Bailey's
+  // in-house sale).
+  const canAssign = !!form.firmName.trim() && (!form.email.trim() || isValidEmail(form.email));
 
   return (
     <div>
