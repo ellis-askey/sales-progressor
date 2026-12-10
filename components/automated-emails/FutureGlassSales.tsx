@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import { SectionDisclosure } from "@/components/ui/SectionDisclosure";
 import { House } from "@phosphor-icons/react";
 import { NeutralEmpty } from "@/app/dev/components/align/hub/states";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
@@ -12,6 +14,7 @@ import type { EmailRow } from "@/lib/services/automated-emails-list";
 export function FutureGlassSales({ cockpit, estimates, paused, selected, onOpen }: {
   cockpit: Cockpit; estimates: EmailRow[]; paused?: boolean; selected: EmailRow | null; onOpen: (row: EmailRow) => void;
 }) {
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const properties = new Map<string, { id: string; address: string; photo: string | null; emails: EmailRow[] }>();
   for (const row of cockpit.chasing) {
     if (!properties.has(row.txId)) properties.set(row.txId, { id: row.txId, address: row.address, photo: row.photoUrl, emails: [] });
@@ -40,10 +43,10 @@ export function FutureGlassSales({ cockpit, estimates, paused, selected, onOpen 
       </div>)}
     </section>}
     {[{ label: "Covered properties", rows: cockpit.allSet }, { label: "Paused properties", rows: cockpit.paused }].map(group => group.rows.length > 0 && (
-      <details className="fg-surface fgae-panel fgae-disclosure" key={group.label}>
-        <summary>{group.label} <AnimatedNumber value={group.rows.length} /></summary>
+      <SectionDisclosure key={group.label} label={group.label} count={group.rows.length} contained
+        open={!!openGroups[group.label]} onToggle={() => setOpenGroups(current => ({ ...current, [group.label]: !current[group.label] }))}>
         {group.rows.map(row => <EmailPropertyHeading key={row.txId} id={row.txId} address={row.address} photo={row.photoUrl} />)}
-      </details>
+      </SectionDisclosure>
     ))}
   </div>;
 }

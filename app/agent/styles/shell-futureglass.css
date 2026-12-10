@@ -491,3 +491,30 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
 [data-appearance="futureglass"] .fg-icon-secondary:active { background: var(--fg-button-pressed, var(--agent-surface-nested)); }
 [data-appearance="futureglass"] .fg-icon-secondary:is(:disabled,[aria-busy="true"]) { background: var(--fg-button-disabled, var(--agent-surface-nested)); color: var(--fg-button-muted-ink, var(--agent-text-secondary)); cursor: default; }
 [data-appearance="futureglass"] .fg-icon-secondary:focus-visible { outline: 2px solid var(--agent-coral-ink, var(--agent-coral)); outline-offset: 2px; }
+
+/* Opt-in workspace and portal palette for Future Glass content. The shell's
+   legacy agent variables remain available to Current and existing consumers. */
+[data-appearance="futureglass"] .fg-workspace-content,
+[data-appearance="futureglass"][data-fg-neutral] {
+  color: var(--agent-text-primary);
+}
+:root[data-theme="dark"] :is([data-appearance="futureglass"] .fg-workspace-content, [data-appearance="futureglass"][data-fg-neutral]) {
+  --agent-text-primary: var(--fg-button-ink);
+  --agent-text-secondary: #c8c8ca;
+  --agent-text-muted: var(--fg-button-muted-ink);
+  --agent-surface-elevated: var(--fg-button-surface);
+  --agent-surface-nested: var(--fg-button-disabled);
+  --agent-surface-glass: var(--fg-button-surface);
+  --agent-hover-shade: rgb(255 255 255 / 7%);
+  --agent-hover-tint: var(--agent-hover-shade);
+  --agent-border-default: var(--fg-button-border);
+  --agent-border-strong: rgb(255 255 255 / 25%);
+  --agent-border-subtle: rgb(255 255 255 / 10%);
+}
+[data-appearance="futureglass"][data-fg-neutral] .agent-checkbox {
+  padding: 7px 9px !important;
+  border-radius: 8px;
+}
+[data-appearance="futureglass"][data-fg-neutral] .agent-checkbox:hover:not(:disabled) {
+  background: var(--agent-hover-shade, var(--agent-hover-tint)) !important;
+}

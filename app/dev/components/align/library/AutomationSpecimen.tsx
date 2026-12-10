@@ -1,5 +1,6 @@
 "use client";
 
+import { MultiSelectDropdown } from "@/components/ui/MultiSelectDropdown";
 import { useEffect, useState } from "react";
 import { AutomationActivity, AutomationAttention, AutomationCoverageCard, AutomationLoading, AutomationSchedule, AutomationStatus, type AutomationRun } from "@/components/automated-emails/FutureGlassAutomation";
 import { AutomationIssues } from "@/components/automated-emails/NeedsAttentionPanel";
@@ -50,6 +51,7 @@ const cockpit = {
 };
 
 export const automationCompositionEntries = [
+  ["auto-email-filter", "Email checklist filter"],
   ["auto-email-status", "Automation status"],
   ["auto-email-attention", "Needs your attention"],
   ["auto-email-schedule-summary", "Upcoming automation"],
@@ -67,7 +69,12 @@ export const automationCompositionEntries = [
 type Kind = (typeof automationCompositionEntries)[number][0];
 type Scenario = "Completed" | "Before run" | "Started" | "Failed" | "Paused" | "Empty" | "Unavailable";
 
-export function AutomationCompositionSpecimen({ kind, scenario = "Completed" }: { kind: Kind; scenario?: Scenario }) {
+export function AutomationCompositionSpecimen(props: { kind: Kind; scenario?: Scenario }) {
+  return <div className="fg-workspace-content"><AutomationComposition {...props} /></div>;
+}
+
+function AutomationComposition({ kind, scenario = "Completed" }: { kind: Kind; scenario?: Scenario }) {
+  const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
   const [row, setRow] = useState<EmailRow | null>(null);
   const [period, setPeriod] = useState("30");
   const unavailable = scenario === "Unavailable";
@@ -90,6 +97,8 @@ export function AutomationCompositionSpecimen({ kind, scenario = "Completed" }: 
   };
   const drawer = <EmailDetailDrawer row={row} onClose={() => setRow(null)} seedPreview={preview} glass workspacePreview />;
   switch (kind) {
+    case "auto-email-filter": return <MultiSelectDropdown futureGlass placeholder="All types" ariaLabel="Email type" value={selectedTypes}
+      options={[{ value: "chase", label: "Chase" }, { value: "notification", label: "Notification" }]} onChange={setSelectedTypes} />;
     case "auto-email-status": return <AutomationStatus overview={data} runs={runs} />;
     case "auto-email-attention": return <AutomationAttention needs={unavailable ? null : empty ? { ...needs, total: 0, affectedFiles: 0, items: [] } : needs} />;
     case "auto-email-schedule-summary": return <AutomationSchedule overview={data} forecast={unavailable ? null : empty ? { ...forecast, predictedTotal: 0 } : forecast} />;
@@ -121,7 +130,7 @@ export function AutomationReview() {
       else root.setAttribute("data-theme", previous);
     };
   }, [theme]);
-  return <div className="agent-shell-root fgsh-root fgae-workspace" data-theme={theme} data-appearance="futureglass"
+  return <div className="agent-shell-root fgsh-root fgae-workspace fg-workspace-content" data-theme={theme} data-appearance="futureglass"
     style={{ ...applyAgreedTokens(theme), minHeight: "100vh", padding: 20, color: "var(--agent-text-primary)", background: "var(--agent-bg, var(--agent-surface-elevated))" }}>
     <div className="flex flex-wrap gap-3">
       <label>Synthetic scenario <select className="agent-input" value={scenario} onChange={event => setScenario(event.target.value as Scenario)}>

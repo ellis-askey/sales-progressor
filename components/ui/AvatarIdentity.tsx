@@ -5,11 +5,11 @@ import { Tooltip } from "./Popover";
 
 type Person = { name: string; role: string; image?: string | null; identityRole?: SaleIdentityRole; organisation?: string | null };
 
-export function AvatarIdentity({ people, size = 24 }: { people: Person[]; size?: number }) {
+export function AvatarIdentity({ people, size = 24, neutral }: { people: Person[]; size?: number; neutral?: boolean }) {
   if (!people.length) return null;
   return (
     <span className="role-avatar-disclosure">
-      <Tooltip placement="bottom-start" triggerLabel={people.length === 1 ? "About " + (people[0].name || "this person") : "View " + people.length + " people"}
+      <Tooltip neutral={neutral} placement="bottom-start" triggerLabel={people.length === 1 ? "About " + (people[0].name || "this person") : "View " + people.length + " people"}
         content={<ul className="role-avatar-list">{people.map((person, index) => (
           <li key={index}>
             <ContactAvatar contact={{ name: person.name || "?" }} image={person.image} identityRole={person.identityRole ?? "other"} size={32} />

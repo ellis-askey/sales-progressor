@@ -220,7 +220,7 @@ export function AutomationIssues({ data, compact = false }: { data: NeedsAttenti
         const { line, location } = splitPropertyAddress(item.transactionAddress);
         const href = "/agent/transactions/" + item.transactionId;
         return <li key={item.source + item.status + item.emailId}>
-          <AvatarIdentity people={[{ name: item.recipientName, role: role ? roleLabel(role) : "Recipient", identityRole, image: item.recipientImage }]} size={34} />
+          <AvatarIdentity neutral people={[{ name: item.recipientName, role: role ? roleLabel(role) : "Recipient", identityRole, image: item.recipientImage }]} size={34} />
           <div><strong>{item.recipientName || "Recipient"}</strong><small>{line}{location && <>, {location}</>}</small></div>
           <div><StatusDot tone={item.status === "missing" || item.status === "deferred" ? "warning" : "danger"}
             label={item.status === "missing" ? "Missing email address" : item.status === "errored" || item.status === "failed" ? "Send failed" : item.status === "deferred" ? "Delivery deferred" : item.status === "blocked" ? "Delivery blocked" : "Email bounced"} />

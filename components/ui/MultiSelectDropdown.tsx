@@ -7,6 +7,8 @@
 // Selection is controlled by the caller (URL-driven on the pages that use it);
 // an empty array means "no filter" (all). Used by the Automated-emails toolbar.
 
+import { Button } from "@/components/arc/button/button";
+import { Checkbox } from "@/components/ui/Checkbox";
 import { CaretDown } from "@phosphor-icons/react";
 import { Popover } from "@/components/ui/Popover";
 import { FilterCheckbox } from "@/components/ui/FilterCheckbox";
@@ -23,6 +25,7 @@ export function MultiSelectDropdown({
   minWidth = 150,
   menuWidth = 220,
   ariaLabel,
+  futureGlass = false,
 }: {
   /** Shown on the trigger when nothing is selected (e.g. "All types"). */
   placeholder: string;
@@ -34,6 +37,7 @@ export function MultiSelectDropdown({
   minWidth?: number;
   menuWidth?: number;
   ariaLabel?: string;
+  futureGlass?: boolean;
 }) {
   const selected = new Set(value);
   const n = value.length;
@@ -43,7 +47,12 @@ export function MultiSelectDropdown({
 
   const toggle = (v: string) => onChange(selected.has(v) ? value.filter((x) => x !== v) : [...value, v]);
 
-  const trigger = (open: boolean) => (
+  const trigger = (open: boolean) => futureGlass ? (
+    <Button type="button" variant="secondary" size="sm" aria-label={ariaLabel ?? placeholder}
+      aria-haspopup="menu" aria-expanded={open} style={{ minWidth, justifyContent: "space-between" }}>
+      {labelText} <CaretDown size={13} aria-hidden />
+    </Button>
+  ) : (
     <button
       type="button"
       className="ms-dd-trigger"
@@ -82,17 +91,20 @@ export function MultiSelectDropdown({
   );
 
   return (
-    <Popover preset="menu" placement="bottom-start" width={menuWidth} trigger={trigger}>
+    <Popover neutral={futureGlass} focusFirstOnKeyboardOpen={futureGlass} preset="menu" placement="bottom-start" width={menuWidth} trigger={trigger}>
       {() => (
         <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-          {options.map((o) => (
+          {options.map((o) => futureGlass ? (
+            <Checkbox key={o.value} role="menuitemcheckbox" checked={selected.has(o.value)} label={o.label} onChange={() => toggle(o.value)} />
+          ) : (
             <FilterCheckbox key={o.value} checked={selected.has(o.value)} label={o.label} onChange={() => toggle(o.value)} />
           ))}
           {n > 0 && (
             <button
               type="button"
               onClick={() => onChange([])}
-              className="agent-link agent-link-muted"
+              className={futureGlass ? "hw-quiet" : "agent-link agent-link-muted"}
+              data-t={futureGlass ? "coral" : undefined}
               style={{ fontSize: 12, textAlign: "left", padding: "7px 9px", marginTop: 2, background: "none", border: "none", cursor: "pointer", borderTop: "1px solid var(--agent-border-subtle)" }}
             >
               Clear

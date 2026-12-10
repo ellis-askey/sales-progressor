@@ -248,7 +248,7 @@ export function EmailRecipient({ name, role, image }: { name: string; role: stri
   const knownRole = asRole(role);
   const label = knownRole ? roleLabel(knownRole) : "Recipient";
   return <div className="fgae-recipient">
-    <AvatarIdentity people={[{ name, role: label, image, identityRole }]} size={30} />
+    <AvatarIdentity neutral people={[{ name, role: label, image, identityRole }]} size={30} />
     <span>{name || label}</span>
   </div>;
 }

@@ -215,7 +215,7 @@ export function AutomatedEmailsListView(props: Props) {
       {/* Toolbar: search + filters — hidden on Insights and the By-sale cockpit
           (neither filters the per-email feed). */}
       {tab !== "insights" && tab !== "sale" && (
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2" data-fg-form={futureGlass ? "" : undefined}>
         <form
           onSubmit={(e) => { e.preventDefault(); go({ q: searchDraft.trim() || null }); }}
           style={{ flex: "1 1 220px", minWidth: 0, display: "flex", gap: 6 }}
@@ -234,24 +234,25 @@ export function AutomatedEmailsListView(props: Props) {
         {/* Canonical multi-select filters — each a checklist dropdown; an empty
             selection means "all". The whole bar sits at one height (TOOLBAR_H). */}
         <span style={{ flex: "0 1 auto", minWidth: 150 }}>
-          <MultiSelectDropdown placeholder="All types" ariaLabel="Email type" options={CATEGORY_MULTI} value={cats} onChange={(v) => go({ category: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
+          <MultiSelectDropdown futureGlass={futureGlass} placeholder="All types" ariaLabel="Email type" options={CATEGORY_MULTI} value={cats} onChange={(v) => go({ category: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
         </span>
         <span style={{ flex: "0 1 auto", minWidth: 160 }}>
-          <MultiSelectDropdown placeholder="All recipients" ariaLabel="Recipient role" options={ROLE_MULTI} value={roles} onChange={(v) => go({ role: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={160} menuWidth={210} />
+          <MultiSelectDropdown futureGlass={futureGlass} placeholder="All recipients" ariaLabel="Recipient role" options={ROLE_MULTI} value={roles} onChange={(v) => go({ role: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={160} menuWidth={210} />
         </span>
         <span style={{ flex: "0 1 auto", minWidth: 150 }}>
-          <MultiSelectDropdown placeholder="All statuses" ariaLabel="Delivery status" options={STATUS_MULTI} value={statuses} onChange={(v) => go({ status: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
+          <MultiSelectDropdown futureGlass={futureGlass} placeholder="All statuses" ariaLabel="Delivery status" options={STATUS_MULTI} value={statuses} onChange={(v) => go({ status: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
         </span>
         <DateField className="agent-input" aria-label="From date" value={current.from} onChange={(e) => go({ from: e.target.value || null })} style={{ width: 160, flex: "0 1 auto", height: TOOLBAR_H }} />
         {anyFilter && (
-          <button type="button" className="agent-link agent-link-muted" style={{ fontSize: 12 }} onClick={() => { setSearchDraft(""); go({ q: null, category: null, role: null, status: null, from: null }); }}>
+          <button type="button" className={futureGlass ? "hw-quiet" : "agent-link agent-link-muted"} data-t={futureGlass ? "coral" : undefined} style={{ fontSize: 12 }} onClick={() => { setSearchDraft(""); go({ q: null, category: null, role: null, status: null, from: null }); }}>
             Clear filters
           </button>
         )}
         <a
           href={exportHref()}
           download
-          className="agent-btn agent-btn-ghost-bordered autoemails-export"
+          className={futureGlass ? "hw-quiet" : "agent-btn agent-btn-ghost-bordered autoemails-export"}
+          data-t={futureGlass ? "coral" : undefined}
           // .autoemails-export drops the auto margin when the toolbar has
           // wrapped (narrow widths) so Export doesn't sit orphaned on its own
           // right-aligned line.

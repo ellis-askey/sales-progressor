@@ -12,6 +12,9 @@
 // rows (source "message") have no queue payload — the drawer shows their
 // metadata and points to the file, where the full message lives on the timeline.
 
+import { Button } from "@/components/arc/button/button";
+import { StatusDot } from "@/components/ui/StatusDot";
+import { RowSkeleton } from "@/app/dev/components/align/hub/states";
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
@@ -339,7 +342,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
   // The status line that sits under the title — a coloured dot beside the word.
   // Shared by both shells (on the coral SheetBand it reads light; in the
   // GlassDrawer header it rides the frosted surface).
-  const headerStatusLine = (
+  const headerStatusLine = workspacePreview ? <StatusDot tone={statusMeta.tone} label={row.status === "upcoming" ? "Estimated" : statusMeta.label} /> : (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
       <span style={{ width: 7, height: 7, borderRadius: 999, background: DOT_COLOR[statusMeta.tone] ?? "#F5C451", flexShrink: 0 }} aria-hidden />
       {workspacePreview && row.status === "upcoming" ? "Estimated" : row.predictedTarget ? "Predicted" : statusMeta.label}
@@ -417,7 +420,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
                 <button
                   type="button"
                   onClick={openInNewWindow}
-                  className="agent-link"
+                  className={workspacePreview ? "hw-quiet" : "agent-link"} data-t={workspacePreview ? "coral" : undefined}
                   style={{ fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}
                 >
                   Preview in new window <ArrowSquareOut size={14} weight="bold" />
@@ -425,7 +428,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
               )}
             </div>
 
-            {loading && <p style={{ fontSize: 13, color: "var(--agent-text-muted)", fontStyle: "italic", margin: 0 }}>Loading…</p>}
+            {loading && (workspacePreview ? <div aria-busy="true" aria-label="Loading email"><RowSkeleton rows={2} /></div> : <p style={{ fontSize: 13, color: "var(--agent-text-muted)", fontStyle: "italic", margin: 0 }}>Loading…</p>)}
             {loadError && <p style={{ fontSize: 13, color: "var(--agent-danger)", margin: 0 }}>{loadError}</p>}
 
             {preview && (!workspacePreview || preview.id === row.id) && (
@@ -434,27 +437,27 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
                  collapses the layout — only the fields swap. Text is explicit
                  hex, not agent tokens, because the card is always white in both
                  themes (an email is white) so tokens would vanish in dark mode. */
-              <div style={{ border: "1px solid var(--agent-border-strong)", borderRadius: 14, overflow: "hidden", background: "#fff" }}>
+              <div style={{ border: "1px solid var(--agent-border-strong)", borderRadius: 14, overflow: "hidden", background: workspacePreview ? "var(--agent-surface-elevated)" : "#fff" }}>
                 <div style={{ padding: "14px 18px", display: "flex", flexDirection: "column", gap: 7 }}>
-                  <MetaRow label="To">
-                    <span style={{ color: "#1f2937" }}>{preview.recipientName}{preview.recipientEmail ? <> &lt;{preview.recipientEmail}&gt;</> : null}</span>
+                  <MetaRow label="To" futureGlass={workspacePreview}>
+                    <span style={{ color: workspacePreview ? "var(--agent-text-primary)" : "#1f2937" }}>{preview.recipientName}{preview.recipientEmail ? <> &lt;{preview.recipientEmail}&gt;</> : null}</span>
                   </MetaRow>
-                  <MetaRow label="Subject">
+                  <MetaRow label="Subject" futureGlass={workspacePreview}>
                     {mode === "edit" ? (
                       <input
                         value={subject}
                         onChange={(e) => setSubject(e.target.value)}
                         disabled={saving}
                         aria-label="Subject"
-                        className="email-detail-subject-input"
-                        style={{ width: "100%", fontSize: 14, fontWeight: 600, color: "#111827", background: "#fff", border: "1px solid #d1d5db", borderRadius: 7, padding: "6px 9px", fontFamily: "inherit" }}
+                        className={workspacePreview ? "agent-input" : "email-detail-subject-input"}
+                        style={workspacePreview ? { width: "100%" } : { width: "100%", fontSize: 14, fontWeight: 600, color: "#111827", background: "#fff", border: "1px solid #d1d5db", borderRadius: 7, padding: "6px 9px", fontFamily: "inherit" }}
                       />
                     ) : (
-                      <span style={{ color: "#111827", fontWeight: 600 }}>{preview.subject}</span>
+                      <span style={{ color: workspacePreview ? "var(--agent-text-primary)" : "#111827", fontWeight: 600 }}>{preview.subject}</span>
                     )}
                   </MetaRow>
                 </div>
-                <div style={{ height: 1, background: "#e5e7eb" }} aria-hidden />
+                <div style={{ height: 1, background: workspacePreview ? "var(--agent-border-subtle)" : "#e5e7eb" }} aria-hidden />
                 {mode === "view" ? (
                   <iframe
                     title="Email preview"
@@ -468,7 +471,8 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
                     onChange={(e) => setText(e.target.value)}
                     disabled={saving}
                     aria-label="Body"
-                    style={{ width: "100%", minHeight: 220, border: "none", outline: "none", background: "#fff", color: "#1f2937", fontSize: 15, lineHeight: 1.65, fontFamily: "inherit", padding: "20px", resize: "vertical", boxSizing: "border-box" }}
+                    className={workspacePreview ? "agent-input" : undefined}
+                    style={workspacePreview ? { width: "100%", minHeight: 220, resize: "vertical" } : { width: "100%", minHeight: 220, border: "none", outline: "none", background: "#fff", color: "#1f2937", fontSize: 15, lineHeight: 1.65, fontFamily: "inherit", padding: "20px", resize: "vertical", boxSizing: "border-box" }}
                   />
                 )}
                 {mode === "edit" && saveError && (
@@ -518,43 +522,44 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
     </>
   );
 
+  const Action = workspacePreview ? Button : "button";
   const footerInner = (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, width: "100%" }}>
-          <Link href={`/agent/transactions/${txId}`} className="agent-link agent-link-muted" style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 5 }}>
+    <div className={workspacePreview ? "fg-workspace-content" : undefined} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: workspacePreview ? "wrap" : undefined, gap: 8, width: "100%" }}>
+          <Link href={`/agent/transactions/${txId}`} className={workspacePreview ? "hw-quiet" : "agent-link agent-link-muted"} data-t={workspacePreview ? "coral" : undefined} style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 5 }}>
             View file <LinkArrow />
           </Link>
 
           {mode === "view" && (
             <span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
               {isPending && (
-                <UpwardMenu
+                <UpwardMenu futureGlass={workspacePreview}
                   items={[{ label: "Cancel send", danger: true, onClick: doCancel, disabled: acting }]}
                 />
               )}
               {canMove && (
-                <button
+                <Action
                   onClick={() => { setMoveDate(""); setMode("move"); }}
                   disabled={acting}
-                  className="email-detail-outline-btn"
-                  style={{ ...primaryBtn, background: "var(--agent-surface-elevated)", color: "var(--agent-text-primary)", border: "0.5px solid var(--agent-border-strong)" }}
+                  variant={workspacePreview ? "secondary" : undefined} size={workspacePreview ? "sm" : undefined} className={workspacePreview ? undefined : "email-detail-outline-btn"}
+                  style={workspacePreview ? undefined : { ...primaryBtn, background: "var(--agent-surface-elevated)", color: "var(--agent-text-primary)", border: "0.5px solid var(--agent-border-strong)" }}
                 >
                   <CalendarBlank size={14} weight="bold" /> Move
-                </button>
+                </Action>
               )}
               {isQueue && canEdit && (
-                <button
+                <Action
                   onClick={() => { setLiveHtml(preview?.html ?? null); setMode("edit"); }}
                   disabled={acting}
-                  className="email-detail-outline-btn"
-                  style={{ ...primaryBtn, background: "var(--agent-surface-elevated)", color: "var(--agent-text-primary)", border: "0.5px solid var(--agent-border-strong)" }}
+                  variant={workspacePreview ? "secondary" : undefined} size={workspacePreview ? "sm" : undefined} className={workspacePreview ? undefined : "email-detail-outline-btn"}
+                  style={workspacePreview ? undefined : { ...primaryBtn, background: "var(--agent-surface-elevated)", color: "var(--agent-text-primary)", border: "0.5px solid var(--agent-border-strong)" }}
                 >
                   <PencilSimple size={14} weight="bold" /> Edit email
-                </button>
+                </Action>
               )}
               {isPending && (
-                <button onClick={doSendNow} className="agent-btn-color-primary" style={primaryBtn} disabled={acting}>
+                <Action onClick={doSendNow} variant={workspacePreview ? "primary" : undefined} size={workspacePreview ? "sm" : undefined} className={workspacePreview ? undefined : "agent-btn-color-primary"} style={workspacePreview ? undefined : primaryBtn} disabled={acting}>
                   <PaperPlaneTilt size={14} weight="fill" /> {acting ? "Sending…" : "Send now"}
-                </button>
+                </Action>
               )}
             </span>
           )}
@@ -572,17 +577,17 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
                 className="agent-input agent-input-sm"
                 style={{ fontSize: 12, width: 150 }}
               />
-              <button onClick={() => setMode("view")} className="email-detail-outline-btn" style={{ ...primaryBtn, background: "var(--agent-surface-elevated)", color: "var(--agent-text-primary)", border: "0.5px solid var(--agent-border-strong)" }} disabled={acting}>Cancel</button>
-              <button onClick={doMove} className="agent-btn-color-primary" style={primaryBtn} disabled={acting || !moveDate}>
+              <Action onClick={() => setMode("view")} variant={workspacePreview ? "secondary" : undefined} size={workspacePreview ? "sm" : undefined} className={workspacePreview ? undefined : "email-detail-outline-btn"} style={workspacePreview ? undefined : { ...primaryBtn, background: "var(--agent-surface-elevated)", color: "var(--agent-text-primary)", border: "0.5px solid var(--agent-border-strong)" }} disabled={acting}>Cancel</Action>
+              <Action onClick={doMove} variant={workspacePreview ? "primary" : undefined} size={workspacePreview ? "sm" : undefined} className={workspacePreview ? undefined : "agent-btn-color-primary"} style={workspacePreview ? undefined : primaryBtn} disabled={acting || !moveDate}>
                 {acting ? "Moving…" : "Move"}
-              </button>
+              </Action>
             </span>
           )}
 
           {isQueue && mode === "edit" && (
             <span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
-              <button onClick={() => { setMode("view"); setSubject(preview?.subject ?? ""); setText(preview?.text ?? ""); setSaveError(null); }} className="email-detail-outline-btn" style={{ ...primaryBtn, background: "var(--agent-surface-elevated)", color: "var(--agent-text-primary)", border: "0.5px solid var(--agent-border-strong)" }} disabled={saving}>Cancel</button>
-              <button onClick={handleSave} className="agent-btn-color-primary" style={primaryBtn} disabled={saving || !subject.trim() || !text.trim()}>{saving ? "Saving…" : "Save"}</button>
+              <Action onClick={() => { setMode("view"); setSubject(preview?.subject ?? ""); setText(preview?.text ?? ""); setSaveError(null); }} variant={workspacePreview ? "secondary" : undefined} size={workspacePreview ? "sm" : undefined} className={workspacePreview ? undefined : "email-detail-outline-btn"} style={workspacePreview ? undefined : { ...primaryBtn, background: "var(--agent-surface-elevated)", color: "var(--agent-text-primary)", border: "0.5px solid var(--agent-border-strong)" }} disabled={saving}>Cancel</Action>
+              <Action onClick={handleSave} variant={workspacePreview ? "primary" : undefined} size={workspacePreview ? "sm" : undefined} className={workspacePreview ? undefined : "agent-btn-color-primary"} style={workspacePreview ? undefined : primaryBtn} disabled={saving || !subject.trim() || !text.trim()}>{saving ? "Saving…" : "Save"}</Action>
             </span>
           )}
     </div>
@@ -597,7 +602,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
           <span>{navigation.position} of {navigation.total}</span>
           <button type="button" className="hw-quiet" data-t="coral" onClick={navigation.next} disabled={!navigation.next}>Next</button>
         </div>;
-  if (inlineInspection) return <aside className="fg-surface fgae-panel fgae-inspection" aria-label="Email inspection">
+  if (inlineInspection) return <aside className="fg-surface fgae-panel fgae-inspection" data-fg-form="" aria-label="Email inspection">
     <header className="fgae-section-head"><h2>{headerTitle(row)}</h2>
       <button type="button" className="hw-quiet" onClick={onClose}>Close inspection</button>
     </header>
@@ -613,6 +618,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
       <GlassDrawer
         open={!!row}
         mode="side"
+        futureGlassForm={workspacePreview}
         width={560}
         zLayer="escalated"
         onClose={onClose}
@@ -621,7 +627,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
         footer={<>{footerInner}{footerStyle}</>}
       >
         {inspectionNavigation}
-        {body}
+        {workspacePreview ? <div className="fg-workspace-content">{body}</div> : body}
       </GlassDrawer>
     );
   }
@@ -656,11 +662,11 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
 
 // Small overflow menu that opens UPWARD (it lives in the drawer footer). Theme
 // aware via agent tokens; click-outside + Escape dismiss.
-function UpwardMenu({ items }: { items: { label: string; onClick: () => void; danger?: boolean; disabled?: boolean }[] }) {
+function UpwardMenu({ items, futureGlass }: { futureGlass?: boolean; items: { label: string; onClick: () => void; danger?: boolean; disabled?: boolean }[] }) {
   if (items.length === 0) return null;
   return (
     <div style={{ flexShrink: 0 }}>
-      <Popover
+      <Popover neutral={futureGlass}
         preset="menu"
         placement="top-end"
         width={168}
@@ -670,8 +676,8 @@ function UpwardMenu({ items }: { items: { label: string; onClick: () => void; da
             type="button"
             aria-haspopup="menu"
             aria-label="More actions"
-            className="email-detail-menu-btn"
-            style={{
+            className={futureGlass ? "fg-icon-secondary" : "email-detail-menu-btn"}
+            style={futureGlass ? undefined : {
               display: "inline-flex", alignItems: "center", justifyContent: "center",
               width: 38, height: 38, borderRadius: 10,
               background: "var(--agent-surface-elevated)",
@@ -709,10 +715,10 @@ function Divider() {
   return <div style={{ height: 1, background: "var(--agent-border-strong)", margin: "18px 0" }} aria-hidden />;
 }
 
-function MetaRow({ label, children }: { label: string; children: React.ReactNode }) {
+function MetaRow({ label, children, futureGlass }: { label: string; futureGlass?: boolean; children: React.ReactNode }) {
   return (
     <div style={{ display: "flex", gap: 12, fontSize: 13, lineHeight: 1.4 }}>
-      <span style={{ width: 58, flexShrink: 0, color: "#6b7280" }}>{label}</span>
+      <span style={{ width: 58, flexShrink: 0, color: futureGlass ? "var(--agent-text-secondary)" : "#6b7280" }}>{label}</span>
       <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word" }}>{children}</span>
     </div>
   );

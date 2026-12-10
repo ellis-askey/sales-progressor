@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import { SectionDisclosure } from "@/components/ui/SectionDisclosure";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Donut } from "@/components/ui/Donut";
@@ -54,16 +56,16 @@ export function AutomationAttention({ needs }: { needs: NeedsAttention | null })
 }
 
 export function AutomationSchedule({ overview, forecast, configuredChases = [] }: { overview: AutomationOverview | null; forecast: UpcomingForecast | null; configuredChases?: { label: string; at: string }[] }) {
+  const [showRuns, setShowRuns] = useState(false);
   return <Panel title="Upcoming automation">
     <dl className="fgae-schedule">
       <div><dt>Scheduled for today, still pending</dt><dd>{overview ? <AnimatedNumber value={overview.banner.stillToGoToday} /> : "Unavailable"}</dd></div>
       <div><dt>Estimated chases over the next 14 days</dt><dd>{forecast ? <><AnimatedNumber value={forecast.predictedTotal} />{forecast.truncated || forecast.incomplete ? "+" : ""}</> : "Unavailable"}</dd></div>
     </dl>
-    {configuredChases.length > 0 && <details className="fgae-disclosure fgae-configured">
-      <summary>Configured chase runs</summary>
+    {configuredChases.length > 0 && <SectionDisclosure label="Configured chase runs" open={showRuns} onToggle={() => setShowRuns(value => !value)} contained>
       <dl className="fgae-schedule">{configuredChases.map(job => <div key={job.label}><dt>{job.label}</dt><dd>{londonTime.format(new Date(job.at))}</dd></div>)}</dl>
       <p>These are configured run times. A run can finish without sending an email.</p>
-    </details>}
+    </SectionDisclosure>}
     {forecast?.incomplete && <p>Some files could not be checked for this forecast.</p>}
     <p>Estimated chases depend on file progress and recipient eligibility when automation runs.
       {overview?.banner.automationPaused && " Client follow-ups are conditional on chasing resuming."}</p>
@@ -104,7 +106,7 @@ export function AutomationActivity({ overview, onPeriod }: { overview: Automatio
 }
 
 export function AutomationLoading() {
-  return <div className="fgae-workspace" aria-busy="true" aria-label="Loading automated emails">
+  return <div className="fgae-workspace fg-workspace-content" aria-busy="true" aria-label="Loading automated emails">
     <Panel title="Automation status"><RowSkeleton rows={2} /></Panel>
     <Panel title="Upcoming automation"><RowSkeleton rows={4} /></Panel>
   </div>;
@@ -133,7 +135,7 @@ export function FutureGlassAutomation({ overview, needs, coverage, forecast, run
     params.set("period", period);
     router.push("/agent/automated-emails?" + params, { scroll: false });
   }
-  return <div className="fgae-workspace" data-destination={tab}>
+  return <div className="fgae-workspace fg-workspace-content" data-destination={tab}>
     <div className="fgae-page-head">
       <h1>{destinationTitles[tab]}</h1>
       {showTemplates && <Link className="hw-quiet" data-t="coral" href="/agent/account/email-templates">Email templates</Link>}

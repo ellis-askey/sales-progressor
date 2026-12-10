@@ -15,6 +15,7 @@ export function Checkbox({
   label,
   disabled = false,
   id,
+  role = "checkbox",
 }: {
   checked: boolean;
   indeterminate?: boolean;
@@ -22,12 +23,13 @@ export function Checkbox({
   label?: ReactNode;
   disabled?: boolean;
   id?: string;
+  role?: "checkbox" | "menuitemcheckbox";
 }) {
   const selected = checked || indeterminate;
   return (
     <button
       type="button"
-      role="checkbox"
+      role={role}
       id={id}
       className="agent-checkbox"
       aria-checked={indeterminate ? "mixed" : checked}

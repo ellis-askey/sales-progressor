@@ -50,3 +50,14 @@ No live automation jobs, sends, retries or template edits were triggered during 
 | Signed-in five-destination navigation | Not verified | The local browser repeatedly timed out on navigation and accessibility inspection, including in a fresh tab. |
 | Dark/mobile, Align render inventory, browser history and Current round trip | Not verified | Requires a responsive signed-in browser session. |
 | Live preview, template-save freshness and dispatch parity | Not verified | Isolated adapter tests verify delegation and stored payload identity. A confirmed staging save or dispatch was outside this verification. |
+
+## Canonical compliance correction
+
+The Future Glass workspace opts into the shared graphite palette for page text and surfaces, and floating menus carry the same palette into their portals and retain the canonical translucent surface with 30px backdrop blur. The checklist filters use the ARC button and checkbox, and Align registers the production filter implementation. Email inspection still uses the existing scoped preview and sandboxed email markup.
+
+| Acceptance item | Result | Evidence |
+|---|---|---|
+| Dark History filters and heading contrast | Verified | Signed-in desktop browser measured heading and filter text at #ededee and the resting filter button and unchecked checkbox at #2c2c2e. Opened the filter and dismissed it with Escape. |
+| Destination rendering | Partially verified | Signed-in desktop showed By sale, Schedule and History in dark mode and Problems in light and dark. Insights did not complete rendering during the browser checks. |
+| Full browser acceptance | Not verified | The full light and dark responsive matrix, Current round trip, remaining Align specimens, and assistive technology still need verification. |
+| Live changes and sends | Not exercised | No template changes, sends, reschedules or automation runs were initiated. |
