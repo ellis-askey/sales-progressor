@@ -155,4 +155,4 @@ function RemindersFixture({ embedded = false, theme }: { embedded?: boolean; the
   );
 }
 
-export { build as buildReminderFixture };
+export { buildRemindersFixture as buildReminderFixture };
