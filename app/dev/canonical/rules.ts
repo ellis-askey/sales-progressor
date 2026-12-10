@@ -187,7 +187,7 @@ export const DISCIPLINE_CONTRACTS: readonly CanonicalRule[] = [
     "id": "contract.motion",
     "discipline": "motion",
     "title": "Use the shared motion implementation",
-    "text": "CSS transitions use reduced-motion media rules; JavaScript animation uses the existing shared preference integration. Retarget changing values from the displayed state. Development replay and state selectors sit outside the measured composition and may occupy the review chrome.",
+    "text": "CSS transitions use reduced-motion media rules; JavaScript animation uses the existing shared preference integration. Retarget changing values from the displayed state. Positive, neutral and filtered empty cards share the Hub entrance: the copy rises and fades while the icon tile pops in, including compact cards. Apply the same reduced-motion fallback. Development replay and state selectors sit outside the measured composition and may occupy the review chrome.",
     "status": "approved",
     "scope": "future-glass",
     "supersedes": []

@@ -11,6 +11,7 @@ import "@/app/agent/styles/shell-futureglass.css";
 import { NavigationMenuSpecimen } from "./NavigationMenuSpecimen";
 import { NavigationVisibilitySpecimen } from "./NavigationVisibilitySpecimen";
 import { ReminderPropertyHeaderSpecimen, ReminderRowSpecimen } from "./RemindersRowSpecimens";
+import { RemindersAttentionCardSpecimen, RemindersUpcomingCardSpecimen, RemindersAutopilotCardSpecimen, RemindersChasedCardSpecimen, RemindersSnoozedCardSpecimen } from "./RemindersCardSpecimens";
 import { RemindersSearchSpecimen } from "./RemindersSearchSpecimen";
 import { RoleAvatarSpecimen } from "@/app/dev/components/align/library/RoleAvatarSpecimen";
 
@@ -254,6 +255,14 @@ const specimens: Specimen[] = [
   },
 ];
 
+const remindersCards = [
+  { id: "reminders-card-attention", title: "Needs your attention", Component: RemindersAttentionCardSpecimen },
+  { id: "reminders-card-upcoming", title: "Coming up", Component: RemindersUpcomingCardSpecimen },
+  { id: "reminders-card-autopilot", title: "On autopilot", Component: RemindersAutopilotCardSpecimen },
+  { id: "reminders-card-chased", title: "Chased", Component: RemindersChasedCardSpecimen },
+  { id: "reminders-card-snoozed", title: "Snoozed", Component: RemindersSnoozedCardSpecimen },
+] as const;
+
 const hubCards = [
   { id: "hub-card-attention", title: "Needs your attention", Component: FullAttentionSpecimen, wide: true },
   { id: "hub-card-diary", title: "Today’s diary", Component: FullDiarySpecimen },
@@ -296,6 +305,7 @@ export default async function CanonicalPage({ searchParams }: {
     } : undefined;
     const registrations: CanonicalRegistration[] = [
       ...specimens.map(({ id, title, example }) => ({ id, title, example, kind: "Component" as const })),
+      ...remindersCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...hubCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
     ];
     content = <CanonicalAcceptance registrations={registrations.filter(({ id }) => CANONICAL_INDEX[id]?.gallery)} inspect={params.inspect} coverage={coverage} approvals={approvals} report={report} />;
@@ -337,6 +347,18 @@ function ComponentsView() {
           ))}
         </div>
       )}
+      <section aria-labelledby="reminders-card-previews">
+        <h2 id="reminders-card-previews" className="mb-4 text-lg font-semibold">Reminders cards</h2>
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+          {remindersCards.map(({ id, title, Component }) => (
+            <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <Component />
+            </section>
+          ))}
+        </div>
+      </section>
+
       <section aria-labelledby="hub-card-previews">
         <h2 id="hub-card-previews" className="mb-4 text-lg font-semibold">Hub cards</h2>
         <details className="mb-4 text-sm">

@@ -56,7 +56,7 @@ function mk(opts: {
 const LONG_ADDR = "Apartment 14, The Old Granary Warehouse, 221b Canalside Wharf Road, Castlefield, Manchester, M15 4PX";
 const ENQ: EnquiryEscalationReminder = { transactionId: "txH", propertyAddress: "40 Priory Gate, Chester, CH1 2BB", photoStoragePath: null, escalatedAt: iso(-1), openedAt: iso(-6), nudgeCount: 2, solicitorName: "Barron & Co", chaseTaskId: "etask-1", contacts: [], milestoneName: "Initial enquiries" } as unknown as EnquiryEscalationReminder;
 
-function build(kind: Scenario): { logs: AgentReminderLog[]; autopilot: Map<string, AutopilotStatus>; enq: EnquiryEscalationReminder[] } {
+export function buildRemindersFixture(kind: Scenario): { logs: AgentReminderLog[]; autopilot: Map<string, AutopilotStatus>; enq: EnquiryEscalationReminder[] } {
   if (kind === "empty" || kind === "loading" || kind === "error") return { logs: [], autopilot: new Map(), enq: [] };
   const logs: AgentReminderLog[] = []; const autopilot = new Map<string, AutopilotStatus>();
   const auto = (l: AgentReminderLog, o: Omit<Extract<AutopilotStatus, { kind: "auto" }>, "kind">) => { logs.push(l); autopilot.set(l.id, { kind: "auto", ...o }); };
@@ -65,8 +65,8 @@ function build(kind: Scenario): { logs: AgentReminderLog[]; autopilot: Map<strin
     for (let i = 0; i < 8; i++) logs.push(mk({ id: `n${i}`, address: `${3 + i} Maple Avenue, Leeds, LS${i} 4AB`, code: i % 2 ? "PM08" : "VM12", ruleName: "Chase: searches returned", due: -(i + 1), priority: i < 2 ? "escalated" : "normal", manualChases: i % 3, chaseCount: i % 3 }));
     for (let i = 0; i < 6; i++) logs.push(mk({ id: `u${i}`, address: `${10 + i} Oak Lane, York, YO${i} 7HH`, code: "PM10", ruleName: "Chase: deposit received", due: 1 + (i % 3) }));
     for (let i = 0; i < 6; i++) auto(mk({ id: `a${i}`, address: `${20 + i} Elm Court, Bristol, BS${i} 1TH`, code: "PM12", ruleName: "Chase: searches ordered", due: 1 + i }), { pipeline: i % 2 ? "solicitor" : "client", nextSend: iso(0.1 + i * 0.3).toISOString() });
-    for (let i = 0; i < 3; i++) logs.push(mk({ id: `c${i}`, address: `${30 + i} Hill Road, Bath, BA${i} 3AA`, code: "VM16", ruleName: "Chase: contract approved", due: 8 + i, manualChases: 2, chaseCount: 2 }));
-    logs.push(mk({ id: "s0", address: "5 Dover Lane, York, YO1 7HH", code: "PM14", ruleName: "Chase: completion date", due: 3, snoozed: 5 }));
+    for (let i = 0; i < 6; i++) logs.push(mk({ id: `c${i}`, address: `${30 + i} Hill Road, Bath, BA${i} 3AA`, code: "VM16", ruleName: "Chase: contract approved", due: 8 + i, manualChases: 2, chaseCount: 2 }));
+    for (let i = 0; i < 6; i++) logs.push(mk({ id: `s${i}`, address: `${5 + i} Dover Lane, York, YO1 7HH`, code: "PM14", ruleName: "Chase: completion date", due: 3, snoozed: 5 + i }));
     return { logs, autopilot, enq: ENQ ? [ENQ] : [] };
   }
 
@@ -115,7 +115,7 @@ function RemindersFixture({ embedded = false, theme }: { embedded?: boolean; the
     return () => { if (prev) document.documentElement.setAttribute("data-theme", prev); else document.documentElement.removeAttribute("data-theme"); };
   }, [dark, embedded]);
 
-  const { logs, autopilot, enq } = useMemo(() => build(scenario), [scenario]);
+  const { logs, autopilot, enq } = useMemo(() => buildRemindersFixture(scenario), [scenario]);
   const milestoneInfo = useMemo(() => Object.fromEntries(
     ["VM12", "PM08", "VM14", "PM10", "VM16", "PM12", "VM18", "PM14", "VM97"].map((c) => [c, {
       outstanding: c === "VM97"

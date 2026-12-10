@@ -2,7 +2,7 @@
   "__tests__/hub-client-portfolio.test.ts": "8368a2cfd1614755c3cd569226a286c97b120f589675998bcfa734798f704546",
   "__tests__/hub-diary-preview.test.ts": "339f0704831f278b90d4ee57dadd691a2ee5a2d4853655c18108cffb77d93fb4",
   "__tests__/hub-weekly-forecast.test.ts": "78dbef0057700cf4055ef1fcac6ad0b90729a3a70d97a33e1124f363845f4224",
-  "__tests__/navigation-file-visibility.test.ts": "9a1615fc338533ea93cf126bc58fe653249f1420ba79820617529e05dcad0f74",
+  "__tests__/navigation-file-visibility.test.ts": "df80fe46016f92f3130dc4ac6d5748db232c1b5be0e35f6772d21faa7b03653f",
   "app/agent/hub/hub-view.tsx": "919b8c20a4753a41c3021f8e61765269357ad78f276b2443ca29b3441343d98e",
   "app/agent/layout.tsx": "280873e7d6ade21b28962a4185f85c661dddb474e93c154c6a6a2aa2870158ed",
   "app/dev/canonical/discovery.ts": "b70722e2dd7fa7acedc58cab50565c9bcaba7def90b9896a73db5bb6750e7c7a",

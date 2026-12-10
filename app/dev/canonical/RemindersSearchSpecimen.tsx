@@ -7,10 +7,8 @@ export function RemindersSearchSpecimen() {
   const [query, setQuery] = useState("");
 
   return (
-    <div className="agent-shell-root fgsh-root">
-      <div className="rem-search">
-        <SearchField value={query} onChange={setQuery} placeholder="Search reminders" ariaLabel="Search reminders" />
-      </div>
+    <div className="rem-search">
+      <SearchField value={query} onChange={setQuery} placeholder="Search reminders" ariaLabel="Search reminders" />
     </div>
   );
 }

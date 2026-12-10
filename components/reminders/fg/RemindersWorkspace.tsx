@@ -44,7 +44,7 @@ type AgentReminderLog = Awaited<ReturnType<typeof getAgentReminderLogs>>[number]
 type MilestoneInfo = Record<string, { outstanding: string; responsible: "client" | "solicitor" | null; name?: string }>;
 type AutopilotMap = Map<string, AutopilotStatus>;
 type UrgencyGroup = "escalated" | "overdue" | "due_today" | "upcoming";
-type BucketKey = GroupKey | "snoozed";
+export type BucketKey = GroupKey | "snoozed";
 const PATH = "/agent/work-queue";
 const SECONDARY_CAP = 4; // property groups shown before "+N more" in a secondary bucket
 
@@ -85,7 +85,7 @@ const BUCKETS: Record<BucketKey, BucketDef> = {
 const SECONDARY: BucketKey[] = ["upcoming", "autopilot", "chased", "snoozed"];
 
 export function RemindersWorkspace({
-  logs, milestoneInfo, autopilot, hideChase, currentUserId, enquiryEscalations = [], demo = false, previewOverlay = null,
+  logs, milestoneInfo, autopilot, hideChase, currentUserId, enquiryEscalations = [], demo = false, previewOverlay = null, previewCard,
 }: {
   logs: AgentReminderLog[];
   photoByTx?: Map<string, string | null>;
@@ -98,6 +98,8 @@ export function RemindersWorkspace({
   demo?: boolean;
   /** dev specimen only — forces a loading or error presentation across the buckets. */
   previewOverlay?: "loading" | "error" | null;
+  /** Demo-only adapter for independently reviewing one actual bucket. */
+  previewCard?: { bucket: BucketKey; collapsed?: boolean; noMatches?: boolean };
 }) {
   const [, startTransition] = useTransition();
   const [loading, setLoading] = useState<Set<string>>(new Set());
@@ -116,7 +118,8 @@ export function RemindersWorkspace({
     observer.observe(box);
     return () => observer.disconnect();
   }, []);
-  const [search, setSearch] = useState("");
+  const standalone = demo ? previewCard : undefined;
+  const [search, setSearch] = useState(standalone?.noMatches ? "No property matches this preview" : "");
   const [side, setSide] = useState<"all" | "seller" | "buyer">("all");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ overdue: false, upcoming: false, autopilot: false, chased: true, snoozed: true });
   const [openProperties, setOpenProperties] = useState<Partial<Record<BucketKey, string | null>>>({});
@@ -305,7 +308,7 @@ export function RemindersWorkspace({
       const hiddenReminders = fileGroups.slice(shown.length).reduce((n, g) => n + g.logs.length, 0);
       body = (<>
         {isSnoozed
-          ? shown.map((g) => <SnoozedGroup key={g.txId} group={g} {...disclosure(g.txId)} milestoneInfo={milestoneInfo} exitingIds={exitingIds} onWake={handleWakeup} />)
+          ? shown.map((g) => <SnoozedGroup key={g.txId} group={g} {...disclosure(g.txId)} milestoneInfo={milestoneInfo} exitingIds={exitingIds} onWake={handleWakeup} demo={demo} />)
           : shown.map((g) => <FileGroup key={`${key}-${g.txId}`} group={g} {...disclosure(g.txId)} {...fileProps(key as GroupKey)} />)}
         {enq.map((e) => <EnquiryCard key={e.transactionId} reminder={e} demo={demo} />)}
         {hiddenReminders > 0 && <button type="button" className="hw-more" onClick={() => expand(key)}>{hiddenReminders} more <CaretRight size={12} /></button>}
@@ -314,10 +317,12 @@ export function RemindersWorkspace({
 
     const collapsible = previewOverlay === null;
     const stateKey = count ? key : key + "-empty";
-    const closed = collapsed[stateKey] ?? true;
+    const closed = collapsed[standalone ? "preview:" + stateKey : stateKey]
+      ?? (standalone ? standalone.collapsed === true : true);
+    const disclosureKey = standalone ? "preview:" + stateKey : stateKey;
     return (
       <SectionReveal key={key} order={order}>
-        <SectionCard tone={def.tone} icon={def.icon} title={def.title} sub={sub} count={previewOverlay ? 0 : count} open={!collapsible || !closed} onToggle={() => setCollapsed(c => ({ ...c, [stateKey]: !closed }))} collapsible={collapsible}>
+        <SectionCard tone={def.tone} icon={def.icon} title={def.title} sub={sub} count={previewOverlay ? 0 : count} open={!collapsible || !closed} onToggle={() => setCollapsed(c => ({ ...c, [disclosureKey]: !closed }))} collapsible={collapsible}>
           {body}
         </SectionCard>
       </SectionReveal>
@@ -326,11 +331,11 @@ export function RemindersWorkspace({
 
   return (
     <div className="rem">
-      <h1 className="rem-sr-only">Reminders</h1>
+      {!standalone && <h1 className="rem-sr-only">Reminders</h1>}
 
       {/* Command bar — bounded search + travelling-glass side filter. The top nav owns the
           page title; no duplicate heading here. */}
-      <div className="rem-toolbar">
+      {!standalone && <div className="rem-toolbar">
         <div ref={searchBox} className="rem-search"><SearchField value={search} onChange={setSearch} placeholder={wideSearch ? "Search address, reminder or name" : "Search reminders"} ariaLabel="Search reminders" /></div>
         <div className="hw-tabs-wrap rem-tabs">
           <Client fallback={<div className="hw-tabs-fallback">{sideOpts.map((o) => <button key={o.value} type="button" className="hw-tab-fb" data-on={o.value === side || undefined} onClick={() => setSide(o.value)}>{o.label}</button>)}</div>}>
@@ -338,12 +343,16 @@ export function RemindersWorkspace({
             <GlassTabs<typeof side> aria-label="Filter by side" value={side} onValueChange={setSide} options={sideOpts} size="md" highlightClassName="rem-selection" />
           </Client>
         </div>
-      </div>
+      </div>}
 
-      <div className="rem-canvas">
+      {standalone ? (
+        <div className={standalone.bucket === "overdue" ? "rem-col rem-col-primary" : "rem-col rem-col-secondary"}>
+          {renderBucket(standalone.bucket, 0)}
+        </div>
+      ) : <div className="rem-canvas">
         <div className="rem-col rem-col-primary">{renderBucket("overdue", 0)}</div>
         <div className="rem-col rem-col-secondary">{SECONDARY.map((k, i) => renderBucket(k, i + 1))}</div>
-      </div>
+      </div>}
 
       {datePrompt && (
         <ConfirmMilestoneDateModal open milestoneCode={datePrompt.code} onClose={() => { setDatePrompt(null); setDoneQueue([]); }}

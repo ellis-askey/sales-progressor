@@ -161,16 +161,18 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-empty-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--agent-text-tertiary); }
 
 /* Positive Empty — a reusable variant of the canonical empty state */
-.hw-pempty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 30px 18px; animation: hw-pempty-in 420ms cubic-bezier(0.22,1,0.36,1) both; }
-.hw-pempty-ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; color: var(--agent-success); background: color-mix(in srgb, var(--agent-success) 12%, transparent); margin-bottom: 6px; animation: hw-pempty-pop 520ms cubic-bezier(0.22,1,0.36,1) both; }
+.hw-pempty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 30px 18px; }
+.hw-pempty-ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; color: var(--agent-success); background: color-mix(in srgb, var(--agent-success) 12%, transparent); margin-bottom: 6px; }
 .hw-pempty-t { font-size: var(--agent-text-h4); font-weight: var(--agent-weight-medium); color: var(--agent-text-primary); letter-spacing: -0.01em; }
 .hw-pempty-s { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); }
+.hw-pempty, .hw-cempty { animation: hw-pempty-in 420ms cubic-bezier(0.22,1,0.36,1) both; }
+.hw-pempty-ic, .hw-cempty-ic { animation: hw-pempty-pop 520ms cubic-bezier(0.22,1,0.36,1) both; }
 @keyframes hw-pempty-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes hw-pempty-pop { 0% { opacity: 0; transform: scale(0.8); } 60% { transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
 
 /* Compact Empty — the small canonical empty for secondary cards that stay present when
    empty (keeps the subtle-material icon tile, reduced footprint). */
-.hw-cempty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; padding: 16px 16px 18px; animation: hw-pempty-in 420ms cubic-bezier(0.22,1,0.36,1) both; }
+.hw-cempty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; padding: 16px 16px 18px; }
 .hw-cempty-ic { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: var(--agent-success); background: color-mix(in srgb, var(--agent-success) 12%, transparent); margin-bottom: 3px; }
 .hw-cempty-ic[data-neutral] { color: var(--agent-text-tertiary); background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); }
 .hw-cempty-t { font-size: var(--agent-text-body-sm); font-weight: var(--agent-weight-medium); color: var(--agent-text-primary); letter-spacing: -0.01em; }
@@ -448,6 +450,6 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hw-reveal, .hw-pempty, .hw-pempty-ic, .hw-cempty { animation: none; }
+  .hw-reveal, .hw-pempty, .hw-pempty-ic, .hw-cempty, .hw-cempty-ic { animation: none; }
 }
-:root:is([data-rm="1"], [data-hw-motion="reduced"]) :is(.hw-reveal, .hw-pempty, .hw-pempty-ic, .hw-cempty) { animation: none; }
+:root:is([data-rm="1"], [data-hw-motion="reduced"]) :is(.hw-reveal, .hw-pempty, .hw-pempty-ic, .hw-cempty, .hw-cempty-ic) { animation: none; }

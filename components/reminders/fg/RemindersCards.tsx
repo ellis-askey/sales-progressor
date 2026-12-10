@@ -56,7 +56,7 @@ function splitAddress(address: string): { line: string; location: string } {
 }
 
 export function ReminderPropertyHeader({ address, href, count, status, open, toggle, children }: {
-  address: string; href: string; count: number; status: string; open: boolean; toggle: () => void; children?: ReactNode;
+  address: string; href?: string; count: number; status: string; open: boolean; toggle: () => void; children?: ReactNode;
 }) {
   const { line, location } = splitAddress(address);
   return <div className="rem-group-head">
@@ -65,7 +65,8 @@ export function ReminderPropertyHeader({ address, href, count, status, open, tog
       <span className="rem-caret" data-open={open || undefined}><CaretRight size={14} weight="bold" /></span>
     </button>
     <div className="rem-group-id">
-      <Link href={href} className="rem-group-addr" title={address}>{line}</Link>
+      {href ? <Link href={href} className="rem-group-addr" title={address}>{line}</Link>
+        : <span className="rem-group-addr" title={address}>{line}</span>}
       {location && <span className="rem-group-loc">{location}</span>}
     </div>
     <span className="rem-summary">{count} {count === 1 ? "reminder" : "reminders"}{status && <strong>{status}</strong>}</span>
@@ -249,7 +250,7 @@ export function FileGroup({
     const principals = who?.role === null ? tx.contacts.filter(contact =>
       contact.roleType === side && isActiveRoundContact(contact, tx.activeBuyerRoundId ?? null),
     ) : [];
-    const recipient = who ? { people: principals, name: who.name, roleType: recipientRole, image: recipientContact?.image, href: who.role === "solicitor" && solFirmRec?.id ? `/agent/partners/solicitor/${solFirmRec.id}` : null } : null;
+    const recipient = who ? { people: principals, name: who.name, roleType: recipientRole, image: recipientContact?.image, href: !demo && who.role === "solicitor" && solFirmRec?.id ? `/agent/partners/solicitor/${solFirmRec.id}` : null } : null;
     const chaseHistory = groupKey === "chased" || chases === 0 ? null : chaseCountPhrase(chases);
     const chased = groupKey === "chased" ? {
       sent: task?.lastChasedAt ? `Chase sent ${relativeDays(task.lastChasedAt)}` : null,
@@ -311,7 +312,7 @@ export function FileGroup({
 
   return (
     <article className="rem-file is-grouped">
-        <ReminderPropertyHeader address={address} href={"/agent/transactions/" + txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} status={groupStatus(logs, groupKey, now)}>
+        <ReminderPropertyHeader address={address} href={demo ? undefined : "/agent/transactions/" + txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} status={groupStatus(logs, groupKey, now)}>
           {multiBulk && <ReminderBulkActions count={openTasks.length} groupSize={logs.length}
             onSnooze={(c) => onSnoozeAll(allLogIds, allTaskIds, c)}
             onChase={() => demo ? onChasedAll(allTaskIds, allLogIds) : setDrawerAll(true)}
@@ -428,13 +429,13 @@ export function EnquiryCard({ reminder, demo = false }: { reminder: EnquiryEscal
 
 // ═══ Snoozed group — the quiet deferred bucket ═══
 export function SnoozedGroup({
-  propertyOpen, toggleProperty, group, milestoneInfo, exitingIds, onWake,
-}: { propertyOpen: boolean; toggleProperty: () => void; group: { txId: string; address: string; logs: AgentReminderLog[] }; milestoneInfo?: MilestoneInfo; exitingIds: Set<string>; onWake: (logId: string) => void }) {
+  propertyOpen, toggleProperty, group, milestoneInfo, exitingIds, onWake, demo = false,
+}: { propertyOpen: boolean; toggleProperty: () => void; group: { txId: string; address: string; logs: AgentReminderLog[] }; milestoneInfo?: MilestoneInfo; exitingIds: Set<string>; onWake: (logId: string) => void; demo?: boolean }) {
   const { txId, address, logs } = group;
   const sorted = [...logs].sort((a, b) => +new Date(a.snoozedUntil ?? a.nextDueDate) - +new Date(b.snoozedUntil ?? b.nextDueDate));
   return (
     <article className="rem-file rem-file-snoozed is-grouped">
-        <ReminderPropertyHeader address={address} href={"/agent/transactions/" + txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} status={"Next wake " + formatDate(sorted[0].snoozedUntil ?? sorted[0].nextDueDate)}>
+        <ReminderPropertyHeader address={address} href={demo ? undefined : "/agent/transactions/" + txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} status={"Next wake " + formatDate(sorted[0].snoozedUntil ?? sorted[0].nextDueDate)}>
           {sorted.length > 1 && <div className="rem-group-actions"><button type="button" className="hw-quiet" data-t="coral" onClick={() => sorted.forEach((l) => onWake(l.id))}>Wake all</button></div>}
         </ReminderPropertyHeader>
       <div className="rem-secbody rem-property-body" data-open={propertyOpen || undefined} inert={!propertyOpen}><div className="rem-property-inner">

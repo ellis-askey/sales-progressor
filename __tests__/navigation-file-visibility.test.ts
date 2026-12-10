@@ -12,7 +12,7 @@ import { readFileViewMode, resolveAgentVisibility, resolveInternalVisibility } f
 
 it("retains the all-sales default and persists Mine through the existing action and layout refresh", async () => {
   const user = { role: "director", canViewAllFiles: false, firmName: null, agentPreferences: { other: true } };
-  jest.mocked(prisma.user.findUnique).mockResolvedValue(user as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+  jest.mocked(prisma.user.findUnique).mockResolvedValue(user as unknown as Awaited<ReturnType<typeof prisma.user.findUnique>>);
   expect(readFileViewMode(user.agentPreferences)).toBe("all");
   expect((await resolveAgentVisibility("viewer", "agency")).seeAll).toBe(true);
 
@@ -23,14 +23,14 @@ it("retains the all-sales default and persists Mine through the existing action 
   });
   expect(revalidatePath).toHaveBeenCalledWith("/agent", "layout");
   const persisted = { ...user, agentPreferences: { ...user.agentPreferences, fileViewMode: "mine" } };
-  jest.mocked(prisma.user.findUnique).mockResolvedValue(persisted as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+  jest.mocked(prisma.user.findUnique).mockResolvedValue(persisted as unknown as Awaited<ReturnType<typeof prisma.user.findUnique>>);
   expect((await resolveAgentVisibility("viewer", "agency")).seeAll).toBe(false);
 });
 
 it.each([true, false])("never widens a negotiator beyond the existing grant (%s)", async (granted) => {
   jest.mocked(prisma.user.findUnique).mockResolvedValue({
     role: "negotiator", canViewAllFiles: granted, firmName: null, agentPreferences: { fileViewMode: "all" },
-  } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+  } as unknown as Awaited<ReturnType<typeof prisma.user.findUnique>>);
   expect((await resolveAgentVisibility("viewer", "agency")).seeAll).toBe(granted);
 });
 
