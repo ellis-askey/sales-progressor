@@ -4,6 +4,7 @@ import { useState, useRef, useCallback } from "react";
 import { ChainDrawer } from "@/components/chain/ChainDrawer";
 import { AddNodeDrawer } from "@/components/chain/AddNodeDrawer";
 import { useChainAddNode } from "@/components/chain/use-chain-add-node";
+import { Button } from "@/components/arc/button/button";
 import { LinkArrow } from "@/components/ui/LinkArrow";
 import type { ChainTabPayload } from "@/lib/services/chains";
 
@@ -19,7 +20,7 @@ type Props = {
   // "primary" renders a flat-coral primary button (the setup-card CTA) while
   // keeping the exact same hover-prefetch + drawer behaviour. Place it inside an
   // .agent-canon-cta ancestor so the flat-primary treatment applies.
-  variant?: "link" | "primary";
+  variant?: "link" | "primary" | "quiet" | "futurePrimary";
 };
 
 export function ViewChainButton({ transactionId, currentUserId, currentUserRole, declineNotification, label, variant = "link" }: Props) {
@@ -45,7 +46,9 @@ export function ViewChainButton({ transactionId, currentUserId, currentUserRole,
 
   return (
     <>
-      {variant === "primary" ? (
+      {variant === "futurePrimary" ? <Button type="button" variant="primary" size="sm" onClick={() => setDrawerOpen(true)} onMouseEnter={prefetch} onFocus={prefetch}>{label ?? "Open chain"}</Button>
+        : variant === "quiet" ? <button type="button" className="hw-more" onClick={() => setDrawerOpen(true)} onMouseEnter={prefetch} onFocus={prefetch} onTouchStart={prefetch}>{label ?? "Open chain"}</button>
+        : variant === "primary" ? (
         <button
           onClick={() => setDrawerOpen(true)}
           onMouseEnter={prefetch}

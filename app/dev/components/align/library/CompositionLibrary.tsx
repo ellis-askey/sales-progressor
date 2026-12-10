@@ -22,6 +22,7 @@ import { UpdatesLoading } from "@/components/comms/UpdatesWorkspace";
 import { FilesMapSpecimen } from "./FilesMapSpecimen";
 import { ForecastSpecimen } from "./ForecastSpecimen";
 import { PipelineSpecimen } from "./PipelineSpecimen";
+import { ChainsSpecimen } from "./ChainsSpecimen";
 import { FilesListSpecimen } from "./FilesListSpecimen";
 import { AutomationCompositionSpecimen, automationCompositionEntries } from "./AutomationSpecimen";
 import { EnquiryCompositionSpecimen, TodoCompositionSpecimen, CompletionDetailSpecimen, CompletionJourneySpecimen, CompletionTodaySpecimen, ReminderGroupSpecimen, UpdatesCompositionSpecimen } from "./IndependentSpecimens";
@@ -178,6 +179,15 @@ const pages: Page[] = [
     { id:"todo-task-editor" },
     { id:"todo-task-history",render:()=> <TodoCompositionSpecimen kind="history" /> },
     { id:"todo-reviews",render:()=> <TodoReviewsSpecimen /> },
+  ] },
+  { name:"Chains", review:"/agent/chains", entries:[
+    { id:"chains-summary",render:()=> <ChainsSpecimen kind="summary" /> },
+    { id:"chains-structure",render:()=> <ChainsSpecimen kind="structure" /> },
+    { id:"chains-card",render:()=> <ChainsSpecimen kind="card" /> },
+    { id:"chains-setup",render:()=> <ChainsSpecimen kind="setup" /> },
+    { id:"chains-free",render:()=> <ChainsSpecimen kind="free" /> },
+    { id:"chains-check-in",render:()=> <ChainsSpecimen kind="check-in" /> },
+    { id:"chains-exchange",render:()=> <ChainsSpecimen kind="exchange" /> },
   ] },
   { name:"Files Map", review:"/agent/transactions", entries:[
     { id:"files-map-overview",render:()=> <FilesMapSpecimen kind="overview" /> },

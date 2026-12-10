@@ -30,7 +30,7 @@ function rel(iso: string | null): string {
   return `chased ${days} days ago`;
 }
 
-export function ExchangeChecklist({ push }: { push: ExchangePush }) {
+export function ExchangeChecklist({ push, specimen = false }: { push: ExchangePush; specimen?: boolean }) {
   const router = useRouter();
   const { toast } = useAgentToast();
   const [rows, setRows] = useState<ExchangePushRow[]>(push.rows);
@@ -47,6 +47,7 @@ export function ExchangeChecklist({ push }: { push: ExchangePush }) {
   const allReady = readyCount === total;
 
   function toggle(row: ExchangePushRow) {
+    if (specimen) return;
     if (row.isUs) return;
     const next = !row.ready;
     // Optimistic: flip locally, then persist + refresh so the other home updates.
@@ -208,7 +209,8 @@ export function ExchangeChecklist({ push }: { push: ExchangePush }) {
             Every sale has confirmed ready. Coordinate the exchange day with the solicitors.
           </p>
           <Link
-            href={`/agent/transactions/${push.transactionId}`}
+            href={specimen ? "#" : `/agent/transactions/${push.transactionId}`}
+            onClick={specimen ? (event) => event.preventDefault() : undefined}
             className={buttonClasses({ size: "md" })}
             style={{ background: "var(--agent-success)", color: "#fff" }}
           >

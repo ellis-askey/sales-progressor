@@ -10,6 +10,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
+import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { SearchField } from "@/components/ui/SearchField";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { Button } from "@/components/arc/button/button";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
+import { ChainPortfolioSummary, ChainPortfolioCard, ChainSetupRow } from "./FutureGlassChains";
 import { CountBadge } from "@/components/ui/CountBadge";
 import { Popover } from "@/components/ui/Popover";
 import {
@@ -63,6 +70,7 @@ function FilterPopover({
   needsSort,
   setNeedsSort,
   active,
+  futureGlass = false,
 }: {
   tab: Tab;
   chainSort: ChainSort;
@@ -74,13 +82,16 @@ function FilterPopover({
   needsSort: NeedsSort;
   setNeedsSort: (s: NeedsSort) => void;
   active: boolean;
+  futureGlass?: boolean;
 }) {
   return (
     <Popover
       preset="menu"
+      neutral={futureGlass}
+      focusFirstOnKeyboardOpen={futureGlass}
       placement="bottom-end"
       width={240}
-      trigger={
+      trigger={futureGlass ? <Button variant="secondary" size="sm" aria-haspopup="menu"><FunnelSimple size={14} />Filters{active && <span aria-label="Active filters">•</span>}</Button> :
         <button
           type="button"
           className="agent-segment-pill"
@@ -100,7 +111,7 @@ function FilterPopover({
           <FilterRadio label="Longest chain" checked={chainSort === "length"} onClick={() => setChainSort("length")} />
           <FilterRadio label="Recently agreed" checked={chainSort === "recent"} onClick={() => setChainSort("recent")} />
           <FilterDivider />
-          <FilterCheck label="Only with agents to invite" checked={onlyNeedsInvite} onClick={() => setOnlyNeedsInvite(!onlyNeedsInvite)} />
+          {futureGlass ? <Checkbox role="menuitemcheckbox" label="Only with agents to invite" checked={onlyNeedsInvite} onChange={setOnlyNeedsInvite} /> : <FilterCheck label="Only with agents to invite" checked={onlyNeedsInvite} onClick={() => setOnlyNeedsInvite(!onlyNeedsInvite)} />}
           <FilterDivider />
           <FilterGroupLabel>Completeness</FilterGroupLabel>
           <FilterRadio label="All" checked={completeness === "all"} onClick={() => setCompleteness("all")} />
@@ -167,6 +178,8 @@ function FilterCheck({ label, checked, onClick }: { label: string; checked: bool
 
 export function ChainsWorkspace({
   chains,
+  futureGlass = false,
+  specimen = false,
   noChain,
   checkIns,
   exchangePush,
@@ -176,6 +189,8 @@ export function ChainsWorkspace({
   emptyCta,
 }: {
   chains: ChainsWorkspaceChain[];
+  futureGlass?: boolean;
+  specimen?: boolean;
   noChain: NoChainSale[];
   checkIns: CheckInRow[];
   exchangePush: ExchangePushSummary[];
@@ -187,6 +202,7 @@ export function ChainsWorkspace({
   emptyCta?: { label: string; href: string } | null;
 }) {
   const { toast } = useAgentToast();
+  const feedback = useShellFeedback();
 
   // Optimistic local copy of the no-chain sales so confirm/undo can move a card
   // between tabs (and retint the counts) instantly, then reconcile when the
@@ -218,23 +234,37 @@ export function ChainsWorkspace({
   const showAgency = isInternalStaff(currentUserRole);
 
   function handleConfirmNoChain(id: string) {
+    if (specimen) {
+      setNoChainLocal((sales) => sales.map((sale) => sale.transactionId !== id ? sale : {
+        ...sale, noChainConfirmedAt: new Date().toISOString(), resurfaced: false,
+      }));
+      return;
+    }
     const prev = noChainLocal;
     setPendingNoChainId(id);
     // Optimistically move the sale into the "No chain" set.
     setNoChainLocal((list) => list.map((s) => s.transactionId === id ? { ...s, noChainConfirmedAt: new Date().toISOString(), resurfaced: false } : s));
+    const operation = futureGlass ? feedback.publish({ title: "Saving chain status" }) : undefined;
     confirmNoChainAction(id)
-      .then(() => { toast.success("Marked as no chain"); /* Phase 4: action revalidates /agent/chains */ })
-      .catch(() => { setNoChainLocal(prev); toast.error("Couldn't update that sale"); })
+      .then(() => { if (operation) operation.succeed("No chain confirmed"); else toast.success("Marked as no chain"); /* Phase 4: action revalidates /agent/chains */ })
+      .catch(() => { setNoChainLocal(prev); if (operation) operation.fail("Could not update chain status"); else toast.error("Couldn't update that sale"); })
       .finally(() => setPendingNoChainId(null));
   }
   function handleUndoNoChain(id: string) {
+    if (specimen) {
+      setNoChainLocal((sales) => sales.map((sale) => sale.transactionId !== id ? sale : {
+        ...sale, noChainConfirmedAt: null,
+      }));
+      return;
+    }
     const prev = noChainLocal;
     setPendingNoChainId(id);
     // Optimistically drop it back into the setup queue.
     setNoChainLocal((list) => list.map((s) => s.transactionId === id ? { ...s, noChainConfirmedAt: null } : s));
+    const operation = futureGlass ? feedback.publish({ title: "Reopening chain setup" }) : undefined;
     undoNoChainAction(id)
-      .then(() => { toast.success("Back in the setup queue"); /* Phase 4: action revalidates /agent/chains */ })
-      .catch(() => { setNoChainLocal(prev); toast.error("Couldn't update that sale"); })
+      .then(() => { if (operation) operation.succeed("Back in chain setup"); else toast.success("Back in the setup queue"); /* Phase 4: action revalidates /agent/chains */ })
+      .catch(() => { setNoChainLocal(prev); if (operation) operation.fail("Could not reopen chain setup"); else toast.error("Couldn't update that sale"); })
       .finally(() => setPendingNoChainId(null));
   }
 
@@ -302,6 +332,47 @@ export function ChainsWorkspace({
     tab === "chains" ? onlyNeedsInvite || completeness !== "all" || chainSort !== "attention"
       : tab === "needs" ? needsSort !== "oldest"
         : false;
+
+  if (futureGlass) {
+    const pushRows = q ? exchangePush.filter((file) => file.address.toLowerCase().includes(q) || file.push.rows.some((row) => [row.address, row.agentName, row.firmName].some((value) => value?.toLowerCase().includes(q)))) : exchangePush;
+    const empty = {
+      chains: ["No chains yet", "Set up a chain to see it here."],
+      checkins: ["No check-ins due", "Properties eligible for a check-in will appear here."],
+      pushexchange: ["No sales awaiting exchange", "Sales ready on both sides and still in a chain will appear here."],
+      needs: ["No sales need chain setup", "Sales awaiting confirmation of their chain position will appear here."],
+      nochain: ["No chain-free sales", "Sales confirmed as chain-free will appear here."],
+    }[tab];
+    const visible = { chains: visibleChains.length, needs: visibleNeeds.length, nochain: visibleNoChain.length, checkins: visibleCheckIns.length, pushexchange: pushRows.length }[tab];
+    const select = (key: Tab) => {
+      if (tab === key) return;
+      setTab(key);
+      if (!specimen && (key === "checkins" || key === "pushexchange")) router.refresh();
+    };
+    return <div className="fg-chains fg-workspace-content">
+      <ChainPortfolioSummary active={activeSales} linked={filesInChains} needs={needsSetupAll.length} invitations={agentsToInvite}
+        invitationFilter={tab === "chains" && onlyNeedsInvite}
+        onLinked={() => { select("chains"); setOnlyNeedsInvite(false); }}
+        onNeeds={() => select("needs")} onInvitations={() => { select("chains"); setOnlyNeedsInvite(tab !== "chains" || !onlyNeedsInvite); }} />
+      <div className="fg-chain-toolbar">
+        <GlassTabs futureGlass size="sm" className="fg-chain-tabs" aria-label="Chain collections" value={tab} onValueChange={select}
+          options={tabs.map(({ key, label, count }) => ({ value: key, label: <>{label} <AnimatedNumber value={count} /></> }))} />
+        <div className="fg-chain-search">
+          <SearchField futureGlass value={query} onChange={setQuery} ariaLabel="Search chain collections" placeholder="Search property or agent" />
+          {(tab === "chains" || tab === "needs") && <FilterPopover futureGlass tab={tab} chainSort={chainSort} setChainSort={setChainSort} onlyNeedsInvite={onlyNeedsInvite}
+            setOnlyNeedsInvite={setOnlyNeedsInvite} completeness={completeness} setCompleteness={setCompleteness} needsSort={needsSort} setNeedsSort={setNeedsSort} active={filtersActive} />}
+          {(q || filtersActive) && <small role="status">{visible} {visible === 1 ? "result" : "results"}</small>}
+        </div>
+      </div>
+      {visible === 0 ? <section key={tab} className="fg-surface fg-chain-empty"><EmptyState title={q || filtersActive ? "No matching results" : empty[0]} description={q || filtersActive ? "Try another search or change the filters." : empty[1]}
+        action={tab === "chains" && !q && !filtersActive && emptyCta ? <Link className="hw-more" href={emptyCta.href}>{emptyCta.label}</Link> : undefined} /></section>
+      : tab === "chains" ? <div className="fg-chain-cards">{visibleChains.map((chain) => <ChainPortfolioCard specimen={specimen} key={chain.chainId} chain={chain} currentUserId={currentUserId} currentUserRole={currentUserRole} showAgency={showAgency} />)}</div>
+      : tab === "checkins" ? <CheckInsList futureGlass specimen={specimen} rows={visibleCheckIns} currentUserId={currentUserId} currentUserRole={currentUserRole} currentUserImage={currentUserImage} />
+      : tab === "pushexchange" ? <ExchangePushList futureGlass specimen={specimen} files={pushRows} />
+      : <div className="fg-chain-cards">{(tab === "needs" ? visibleNeeds : visibleNoChain).map((sale) => <ChainSetupRow specimen={specimen} key={sale.transactionId} sale={sale}
+        currentUserId={currentUserId} currentUserRole={currentUserRole} showAgency={showAgency} pending={pendingNoChainId === sale.transactionId}
+        onConfirm={handleConfirmNoChain} onUndo={handleUndoNoChain} />)}</div>}
+    </div>;
+  }
 
   return (
     <BloomStage style={{ display: "flex", flexDirection: "column", gap: 16 }}>
