@@ -197,7 +197,7 @@ function FutureGlassShellInner(props: AgentShellProps) {
         theme={isDark ? "dark" : "light"}
         iconOnly={!labelled}
         bare
-        className={labelled ? "fgsh-theme-row" : "agent-icon-btn agent-icon-btn-md fgsh-theme-icon"}
+        className={labelled ? "fgsh-theme-row" : "fgsh-item fgsh-rail-item"}
         onThemeChange={(nextTheme, _variant, trigger) => revealTheme(trigger, () => setDark(nextTheme === "dark"))}
       />
     </>

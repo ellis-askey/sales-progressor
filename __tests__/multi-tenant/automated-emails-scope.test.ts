@@ -49,3 +49,17 @@ describe("automated-emails buildTxWhere: multi-tenant isolation", () => {
     expect(w.serviceType).toBe("self_managed");
   });
 });
+
+describe("Future Glass assigned automation scope", () => {
+  const base = { role: "sales_progressor", userId: "prog1", agencyId: null } as const;
+
+  it("keeps a file deep link inside the assigned user's external business and excludes demos", () => {
+    expect(buildTxWhere({ ...base, fileId: "selected", accessScope: { kind: "assigned", userId: base.userId, businessId: "business-a" } }))
+      .toEqual({ assignedUserId: "prog1", progressionBusinessId: "business-a", isDemo: false, id: "selected" });
+  });
+
+  it("keeps a TSP progressor inside the TSP book and excludes demos", () => {
+    expect(buildTxWhere({ ...base, accessScope: { kind: "assigned", userId: base.userId } }))
+      .toEqual({ assignedUserId: "prog1", isDemo: false, ...TSP_ONLY_TX_WHERE });
+  });
+});

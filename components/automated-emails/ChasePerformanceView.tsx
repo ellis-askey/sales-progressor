@@ -6,6 +6,7 @@
 // chases carry no engagement signal, so mixing them would fake a number.
 
 import { ChartLineUp } from "@phosphor-icons/react";
+import { NeutralEmpty } from "@/app/dev/components/align/hub/states";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { StatBlock } from "@/components/ui/StatBlock";
 import { StackedBar } from "@/components/ui/StackedBar";
@@ -19,8 +20,9 @@ const OUTCOME = [
   { key: "closedOther", label: "Closed", colour: "var(--agent-text-muted)" },
 ] as const;
 
-export function ChasePerformanceView({ data }: { data: ChasePerformance }) {
+export function ChasePerformanceView({ data, futureGlass }: { futureGlass?: boolean; data: ChasePerformance }) {
   if (data.totalChased === 0) {
+    if (futureGlass) return <NeutralEmpty heading="No recorded client chases" text="Chase outcomes appear after client follow-ups." icon={<ChartLineUp size={18} />} />;
     return <EmptyState icon={<ChartLineUp size={24} weight="regular" />} title="No client chases yet" description="Once chasing starts on a file, its performance shows here." />;
   }
 

@@ -86,6 +86,7 @@ export type FileAutomationRow = {
   photoUrl?: string | null;    // signed property photo (null → house fallback)
   status: FileCoverageStatus;
   pauseReason: "global" | "agency" | "file" | null;
+  clientOptOut?: boolean;
   pendingCount: number;
   nextSendAt: Date | null;
   issuesCount: number;
@@ -112,7 +113,7 @@ export async function getAutomationFiles(input: EmailScopeInput, search?: string
         clientEmailsPaused: true,
         activeBuyerRoundId: true,
         agency: { select: { chaseEmailsEnabled: true } },
-        contacts: { where: { roleType: { in: ["vendor", "purchaser"] } }, select: { roleType: true, email: true, buyerRoundId: true } },
+        contacts: { where: { roleType: { in: ["vendor", "purchaser"] } }, select: { roleType: true, email: true, buyerRoundId: true, unsubscribedAt: true } },
       },
     }),
     prisma.outboundEmailQueue.findMany({
@@ -171,6 +172,7 @@ export async function getAutomationFiles(input: EmailScopeInput, search?: string
       address,
       status,
       pauseReason,
+      ...(input.accessScope ? { clientOptOut: status === "covered" && sidesOptedOut(t.contacts, t.activeBuyerRoundId).length > 0 } : {}),
       pendingCount: pending?.count ?? 0,
       nextSendAt: pending?.next ?? null,
       issuesCount: issuesByFile.get(t.id) ?? 0,

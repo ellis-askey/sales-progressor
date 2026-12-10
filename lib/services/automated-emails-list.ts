@@ -96,6 +96,7 @@ export type EmailRow = {
   errorAt: Date | null;
   errorMessage: string | null;
   chaseNumber?: number;        // upcoming only — "chase X of 2"
+  chaseMax?: number;
   bundleCount?: number;        // milestone digests: N updates delivered as 1 email
   // Predicted rows only (upgrade phase 2): the identity previewChaseEmailAction
   // needs to compose the real email this prediction will send — powers the

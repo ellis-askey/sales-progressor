@@ -8,6 +8,12 @@
 // send/retry here — those live on the pending row (PR 4) behind the atomic guard.
 
 import Link from "next/link";
+import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
+import { StatusDot } from "@/components/ui/StatusDot";
+import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
+import { PositiveEmpty, ErrorState } from "@/app/dev/components/align/hub/states";
+import { splitPropertyAddress } from "@/lib/utils";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { useState, useTransition } from "react";
 import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { resendQueuedEmailAction } from "@/app/actions/resend-queued-email";
@@ -109,7 +115,8 @@ function IssueCard({ item }: { item: NeedsAttentionItem }) {
 // Resend a queued email that errored but never sent. Re-fires it into the next
 // working window via the drain. One-shot per card — flips to a confirmation so
 // it can't be spammed into a double-queue.
-function ResendButton({ emailId }: { emailId: string }) {
+function ResendButton({ emailId, futureGlass }: { emailId: string; futureGlass?: boolean }) {
+  const feedback = useShellFeedback();
   const [pending, start] = useTransition();
   const [state, setState] = useState<"idle" | "done" | "error">("idle");
 
@@ -124,9 +131,11 @@ function ResendButton({ emailId }: { emailId: string }) {
         start(async () => {
           const res = await resendQueuedEmailAction(emailId);
           setState(res.ok ? "done" : "error");
+          if (futureGlass && res.ok) feedback.notify("Email queued to resend");
         })
       }
-      className="agent-btn agent-btn-xs agent-btn-color-primary"
+      className={futureGlass ? "hw-quiet" : "agent-btn agent-btn-xs agent-btn-color-primary"}
+      data-t={futureGlass ? "coral" : undefined}
     >
       {pending ? "Resending…" : state === "error" ? "Try again" : "Resend"}
     </button>
@@ -196,3 +205,31 @@ function ctaFor(item: NeedsAttentionItem): string | null {
   }
 }
 
+
+export function AutomationIssues({ data, compact = false }: { data: NeedsAttention | null; compact?: boolean }) {
+  return <section className="fg-surface fgae-panel fgae-issues">
+    <header className="fgae-section-head"><h2>Needs your attention</h2>
+      {data && data.total > 0 && <span><AnimatedNumber value={data.total} />{data.truncated ? "+" : ""}</span>}
+      {compact && data && data.total > 0 && <Link className="hw-quiet" data-t="coral" href="/agent/automated-emails?tab=problems">View all issues</Link>}
+    </header>
+    {!data ? <ErrorState /> : data.total === 0 && !data.truncated
+      ? <PositiveEmpty heading="Nothing needs your attention" text="No delivery issues or missing email addresses were found for this reporting period." />
+      : <ul className="fgae-issue-list">{data.items.slice(0, compact ? 3 : undefined).map(item => {
+        const role = asRole(item.recipientRole);
+        const identityRole = item.recipientRole === "vendor" ? "seller" : item.recipientRole === "purchaser" ? "buyer" : role === "solicitor" || role === "broker" ? role : "other";
+        const { line, location } = splitPropertyAddress(item.transactionAddress);
+        const href = "/agent/transactions/" + item.transactionId;
+        return <li key={item.source + item.status + item.emailId}>
+          <AvatarIdentity people={[{ name: item.recipientName, role: role ? roleLabel(role) : "Recipient", identityRole, image: item.recipientImage }]} size={34} />
+          <div><strong>{item.recipientName || "Recipient"}</strong><small>{line}{location && <>, {location}</>}</small></div>
+          <div><StatusDot tone={item.status === "missing" || item.status === "deferred" ? "warning" : "danger"}
+            label={item.status === "missing" ? "Missing email address" : item.status === "errored" || item.status === "failed" ? "Send failed" : item.status === "deferred" ? "Delivery deferred" : item.status === "blocked" ? "Delivery blocked" : "Email bounced"} />
+            {!compact && <small>{descLine(item)}</small>}</div>
+          <div className="fgae-issue-actions">
+            {!compact && item.status === "errored" && item.source === "queue" && <ResendButton emailId={item.emailId} futureGlass />}
+            <Link className="hw-quiet" data-t="coral" href={href}>{ctaFor(item) ?? "View file"}</Link>
+          </div>
+        </li>;
+      })}</ul>}
+  </section>;
+}

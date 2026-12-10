@@ -17,7 +17,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { List, CaretRight } from "@phosphor-icons/react";
-import { BrandMark } from "@/components/brand/BrandMark";
 import type { Crumb } from "@/lib/agent/nav-model.client";
 
 const BAR_H = 48; // compact flat-centre depth
@@ -63,10 +62,9 @@ function Breadcrumb({ crumbs }: { crumbs: Crumb[] }) {
 }
 
 export function FutureGlassTopBar({
-  crumbs, logoHref = "/agent/hub", rightControls, centerSlot, onOpenNav, navOpen = false, hasPendingWork = false,
+  crumbs, rightControls, centerSlot, onOpenNav, navOpen = false, hasPendingWork = false,
 }: {
   crumbs: Crumb[];
-  logoHref?: string;
   rightControls?: ReactNode;
   /** integrated action-feedback surface (ShellFeedbackIsland) — absolutely centred in
    *  the flat interior so it never shifts the breadcrumb or right controls. */
@@ -90,8 +88,7 @@ export function FutureGlassTopBar({
       const rightEdge = rightContent.current?.getBoundingClientRect().left ?? centre;
       setW(el.clientWidth);
       const compact = rightEdge - leftEdge < 180;
-      const logo = leftContent.current?.querySelector(".fgsh-tbx-logo");
-      const start = (compact ? logo?.getBoundingClientRect().right ?? leftEdge : leftEdge) + 8;
+      const start = (compact ? leftContent.current?.querySelector(".fgsh-tbx-nav-trigger")?.getBoundingClientRect().right ?? bounds.left : leftEdge) + 8;
       const end = rightEdge - 8;
       const centred = 2 * Math.min(centre - start, end - centre);
       const width = Math.max(0, Math.min(520, centred >= 200 ? centred : end - start));
@@ -123,7 +120,6 @@ export function FutureGlassTopBar({
               {hasPendingWork && <span className="fgsh-trigger-dot" aria-hidden />}
             </button>
           )}
-          <Link href={logoHref} className="fgsh-tbx-logo" aria-label="Sales Progressor — home"><BrandMark size={24} /></Link>
           <Breadcrumb crumbs={crumbs} />
         </div>
         <div className="fgsh-tbx-right" ref={rightContent}>{rightControls}</div>

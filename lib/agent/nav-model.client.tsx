@@ -18,6 +18,7 @@ import {
   CheckCircle, XCircle, ListChecks, Plus, PaperPlaneTilt, type Icon,
 } from "@phosphor-icons/react";
 import type { UserRole } from "@prisma/client";
+import { cockpitEnabledForRole, resolveAutomatedEmailTab } from "./automated-email-navigation";
 import { accountTabsForRole } from "./account-nav";
 import { isSectionActive, type NavContext, type NavContextInput } from "./nav-sections";
 
@@ -40,11 +41,11 @@ export function resolveStaticContext(input: NavContextInput): NavContext | null 
   // Automated emails — ?tab= query sections. "By sale" is internal-staff only.
   if (pathname.startsWith("/agent/automated-emails")) {
     const raw = new URLSearchParams(search).get("tab");
-    const legacy: Record<string, string> = { pending: "outbox", upcoming: "outbox", sent: "history", errored: "problems", files: "insights", "chase-performance": "insights", "email-health": "insights" };
-    const resolved = legacy[raw ?? ""] ?? raw ?? (internalStaff ? "sale" : "outbox");
+    const showCockpit = cockpitEnabledForRole(role);
+    const resolved = resolveAutomatedEmailTab(raw, showCockpit, true);
     const base = "/agent/automated-emails";
     const items = [
-      ...(internalStaff ? [{ id: "sale", label: "By sale", href: `${base}?tab=sale`, Icon: Stack as Icon }] : []),
+      ...(showCockpit ? [{ id: "sale", label: "By sale", href: `${base}?tab=sale`, Icon: Stack as Icon }] : []),
       { id: "outbox", label: "Schedule", href: `${base}?tab=outbox`, Icon: PlayCircle as Icon },
       { id: "history", label: "History", href: `${base}?tab=history`, Icon: ClockCounterClockwise as Icon },
       { id: "problems", label: "Problems", href: `${base}?tab=problems`, Icon: Warning as Icon },

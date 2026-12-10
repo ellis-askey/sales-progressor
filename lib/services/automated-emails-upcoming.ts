@@ -12,7 +12,7 @@
 // Scoped through resolveEmailScope, like every other module on this surface.
 
 import { prisma } from "@/lib/prisma";
-import { resolveEmailScope, type EmailScopeInput } from "@/lib/services/automated-emails-scope";
+import { resolveEmailScope, type EmailScopeInput, type ResolvedEmailScope } from "@/lib/services/automated-emails-scope";
 import { getAutomatedEmailsForTransaction } from "@/lib/services/automated-emails-preview";
 import { CLIENT_CHASE_COUNT_CAP } from "@/lib/services/client-chase-cron";
 import { MILESTONE_LABELS } from "@/lib/email-skeletons/journey-order";
@@ -70,6 +70,7 @@ export type UpcomingForecast = {
   // True when the per-file prediction fan-out hit its file cap — the UI says
   // so instead of silently under-reporting (upgrade phase 5).
   truncated: boolean;
+  incomplete?: boolean;
 };
 
 // The prediction engine runs per file. Bound the fan-out so a huge book can't
@@ -143,15 +144,22 @@ function milestoneLabel(code: string): string {
 const forecastMemo = createTtlMemo<string, UpcomingForecast>({ ttlMs: 60_000 });
 
 function forecastScopeKey(input: EmailScopeInput): string {
-  return [input.role, input.userId, input.agencyId ?? "", input.mineOnly ? 1 : 0, input.fileId ?? "", input.hasAdminPowers ? 1 : 0].join("|");
+  return [input.role, input.userId, input.agencyId ?? "", input.mineOnly ? 1 : 0, input.fileId ?? "", input.hasAdminPowers ? 1 : 0, input.accessScope?.kind ?? "", input.accessScope?.kind === "assigned" || input.accessScope?.kind === "business" ? input.accessScope.businessId ?? "" : "", input.accessScope?.kind === "demo" ? JSON.stringify(input.accessScope.transactionIds) : ""].join("|");
 }
 
 export function getUpcomingForecastCached(input: EmailScopeInput): Promise<UpcomingForecast> {
   return forecastMemo.get(forecastScopeKey(input), () => getUpcomingForecast(input));
 }
 
-export async function getUpcomingForecast(input: EmailScopeInput): Promise<UpcomingForecast> {
-  const { txIds, txAddressById } = await resolveEmailScope(input);
+/** Recheck file and active-round membership before sharing a cached forecast. */
+export async function getScopedUpcomingForecast(input: EmailScopeInput): Promise<UpcomingForecast> {
+  const scope = await resolveEmailScope(input);
+  const key = JSON.stringify([forecastScopeKey(input), [...scope.txIds].sort(), [...scope.activeRoundIds].sort()]);
+  return forecastMemo.get(key, () => getUpcomingForecast(input, scope));
+}
+
+export async function getUpcomingForecast(input: EmailScopeInput, existingScope?: ResolvedEmailScope): Promise<UpcomingForecast> {
+  const { txIds, txAddressById } = existingScope ?? await resolveEmailScope(input);
   if (txIds.length === 0) return { predicted: [], predictedTotal: 0, dueTodayCount: 0, exhausted: [], truncated: false };
 
   const now = new Date();
@@ -162,13 +170,11 @@ export async function getUpcomingForecast(input: EmailScopeInput): Promise<Upcom
   // ── Predicted client chases (reuse the per-file projection) ──
   // Bounded waves, not one giant Promise.all — see FANOUT_WAVE above.
   const previews = await mapLimit(forecastTxIds, FANOUT_WAVE, (id) =>
-    getAutomatedEmailsForTransaction(id).catch(() => ({
-      pending: [], sentToday: [], upcoming: [],
-      pauseState: { globalDisabled: false, agencyDisabled: false, fileDisabled: false, activePauseReason: null as string | null, agencyName: null as string | null },
-    })),
+    getAutomatedEmailsForTransaction(id).catch(() => null),
   );
   const predicted: PredictedItem[] = [];
   previews.forEach((p, idx) => {
+    if (!p) return;
     const txId = forecastTxIds[idx];
     const address = txAddressById.get(txId) ?? "(unknown file)";
     for (const u of p.upcoming) {
@@ -277,6 +283,7 @@ export async function getUpcomingForecast(input: EmailScopeInput): Promise<Upcom
 
   return {
     predicted: batches,
+    incomplete: previews.some(preview => preview === null),
     predictedTotal: predicted.length,
     dueTodayCount,
     exhausted,

@@ -120,8 +120,6 @@
 .fgsh-tbx-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
 .fgsh-tbx-right { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; flex: none; }
 
-.fgsh-tbx-logo { display: inline-flex; flex: none; border-radius: 999px; }
-.fgsh-tbx-logo img { display: block; }
 
 .fgsh-tbx-crumb { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
 .fgsh-crumb-seg { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
@@ -158,10 +156,13 @@
 .fgsh-rail-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; flex: none; padding-bottom: 2px; }
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-head { justify-content: center; }
 .fgsh-collapse { width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: var(--fgsh-text-3); display: grid; place-items: center; cursor: pointer; flex: none; transition: background-color 140ms, color 140ms; }
-.fgsh-collapse:hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
+.fgsh-collapse:not(.fgsh-rail-item):hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
 .fgsh-collapse:active { transform: scale(0.92); }
 
 /* workspace identity (expanded only) */
+.fgsh-ws-group { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; }
+.fgsh-ws-logo { display: inline-flex; flex: none; border-radius: 50%; }
+.fgsh-ws-logo img { display: block; }
 .fgsh-ws { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; padding: 4px 6px; border-radius: 9px; border: 0; background: transparent; cursor: pointer; text-align: left; transition: background-color 140ms; }
 .fgsh-ws:hover { background: var(--fgsh-hover-bg); }
 .fgsh-ws-static { cursor: default; }
@@ -188,10 +189,10 @@
 /* the ONE vertical scroll region. scrollbar-gutter reserves the scrollbar so it
    never sits over (clips) the nav items / their focus ring on the right. */
 .fgsh-rail-body { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--fgsh-divider) transparent; }
-/* collapsed: tighter inner gutter + a touch of body padding so a 44px icon button
-   and its 2px-offset focus outline clear the edge and the reserved scrollbar */
-.fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-inner { padding-left: 7px; padding-right: 7px; }
-.fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-body { padding: 0 2px; }
+/* The collapsed scroll region uses the full rail width so both scrollbar gutters
+   fit alongside a 44px control and keep the icon column centred. */
+.fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-inner { padding-inline: 7px; }
+.fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-body { margin-inline: -7px; padding-inline: 2px; scrollbar-gutter: stable both-edges; }
 .fgsh-rail-body::-webkit-scrollbar { width: 6px; }
 .fgsh-rail-body::-webkit-scrollbar-thumb { background: var(--fgsh-divider); border-radius: 999px; }
 .fgsh-rail-body::-webkit-scrollbar-track { background: transparent; }
@@ -255,7 +256,6 @@
 .fgsh-theme-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 9px; border-radius: 10px; border: 0; background: transparent; color: var(--fgsh-text-2); cursor: pointer; font-size: 13px; font-weight: 500; }
 .fgsh-theme-row:hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
 .fgsh-theme-row [data-ts-label] { flex: 1; text-align: left; }
-.fgsh-theme-icon { margin: 0 auto; color: var(--fgsh-text-2); }
 
 /* ── "reveal" theme transition — a circular wipe from the control (View
    Transitions API). Scoped by [data-theme-reveal] (set only for the duration of
@@ -281,7 +281,9 @@ html[data-theme-reveal]::view-transition-new(root) { z-index: 1; }
 .fgsh-account-menu-role { font-size: 11.5px; color: var(--agent-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── collapsed-rail contextual flyout (compact popover, temporary) ───────────── */
-.fgsh-flyout { position: absolute; left: calc(100% + 8px); top: 56px; width: var(--fgsh-ctx-w); max-height: calc(100% - 72px); z-index: 120; animation: fgshFlyIn 0.15s cubic-bezier(0.2, 0.86, 0.26, 1); }
+.fgsh-flyout { position: absolute; left: calc(100% + 8px); top: 0; width: var(--fgsh-ctx-w); max-height: calc(100% - 8px); z-index: 120; animation: fgshFlyIn 0.15s cubic-bezier(0.2, 0.86, 0.26, 1); }
+/* Keep the gap between the rail and its flyout traversable. */
+.fgsh-flyout::before { content: ""; position: absolute; inset-block: 0; inset-inline-end: 100%; width: 8px; }
 .fgsh-flyout-inner { max-height: inherit; display: flex; flex-direction: column; padding: 10px; background: var(--fgsh-flyout-surface); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); border: 1px solid var(--fgsh-border); border-radius: 16px; box-shadow: 0 1px 2px rgba(17,20,24,0.05), 0 18px 44px rgba(17,20,24,0.16); }
 :root[data-theme="dark"] .fgsh-flyout-inner { box-shadow: 0 2px 4px rgba(0,0,0,0.5), 0 20px 48px rgba(0,0,0,0.55); }
 .fgsh-flyout-head { padding: 2px 6px 8px; }
@@ -313,7 +315,8 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
   /* the drawer is always the full labelled nav; the desktop collapse control is a
      no-op here, so hide it and keep the workspace identity left-aligned */
   .fgsh-rail-head, .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-head { justify-content: space-between; }
-  .fgsh-collapse { display: none; }
+  .fgsh-collapse, .fgsh-collapse.fgsh-item { display: none; }
+  .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-body { margin-inline: 0; scrollbar-gutter: stable; }
   .fgsh-flyout { display: none; }                                 /* drawer shows inline disclosure instead */
   .fgsh-rail-search[data-collapsed="true"] .agent-search-trigger { display: block !important; }
   .fgsh-rail-search[data-collapsed="true"] .fgsh-rail-search-icon { display: none; }

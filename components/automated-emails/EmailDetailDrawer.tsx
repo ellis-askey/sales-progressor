@@ -37,6 +37,8 @@ import { getEmailForPreview, updateEmailPayload, renderEmailPreview } from "@/ap
 import { cancelPendingEmail, sendPendingEmailNow, movePendingEmail, getMessageForPreview } from "@/app/actions/automated-emails";
 import { previewChaseEmailAction, rescheduleChaseThreadAction } from "@/app/actions/chase-timeline";
 import { DateField } from "@/components/ui/DateField";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
+import { getFutureGlassEmailPreview, getFutureGlassForecastPreview } from "@/app/actions/future-glass-automated-emails";
 import { previewSrcDoc } from "@/lib/email/preview-srcdoc";
 import { deliveryStatusMeta } from "./deliveryStatus";
 import type { EmailRow } from "@/lib/services/automated-emails-list";
@@ -131,8 +133,9 @@ function whenDate(row: EmailRow): Date | null {
   return row.scheduledFor;
 }
 
-export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null, glass = false }: { row: EmailRow | null; onClose: () => void; onChanged?: () => void; seedPreview?: PreviewData | null; glass?: boolean }) {
+export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null, glass = false, workspacePreview = false, inlineInspection = false, navigation }: { row: EmailRow | null; onClose: () => void; onChanged?: () => void; seedPreview?: PreviewData | null; glass?: boolean; workspacePreview?: boolean; inlineInspection?: boolean; navigation?: { position: number; total: number; previous?: () => void; next?: () => void } }) {
   const { toast } = useAgentToast();
+  const feedback = useShellFeedback();
   const [preview, setPreview] = useState<PreviewData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -149,10 +152,10 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
 
   const emailId = row?.id ?? null;
   const isQueue = row?.source === "queue" && row.status !== "upcoming";
-  const isPending = row?.status === "pending" && row.source === "queue";
+  const isPending = !(workspacePreview && seedPreview) && row?.status === "pending" && row.source === "queue";
   // Moveable (upgrade phase 3): a queued send moves its own scheduled day; a
   // predicted chase moves via the chase hold (same action the chase page uses).
-  const canMove = isPending || !!row?.predictedTarget;
+  const canMove = !(workspacePreview && seedPreview) && (isPending || !!row?.predictedTarget);
   const txId = row?.transactionId ?? "";
   const tomorrowISO = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
 
@@ -197,7 +200,10 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
   // Open the email's own HTML in a new tab, exactly as the inbox renders it.
   function openInNewWindow() {
     if (!preview?.html) return;
-    const blob = new Blob([preview.html], { type: "text/html" });
+    const html = workspacePreview
+      ? `<!doctype html><title>Email preview</title><iframe title="Email preview" sandbox="" referrerpolicy="no-referrer" style="position:fixed;inset:0;width:100%;height:100%;border:0" srcdoc="${preview.html.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;")}"></iframe>`
+      : preview.html;
+    const blob = new Blob([html], { type: "text/html" });
     const url = URL.createObjectURL(blob);
     window.open(url, "_blank", "noopener,noreferrer");
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -220,7 +226,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
     // so what's shown is what will land (upgrade phase 2).
     const predicted = row.predictedTarget;
     const loader = predicted
-      ? previewChaseEmailAction({
+      ? (workspacePreview ? getFutureGlassForecastPreview : previewChaseEmailAction)({
           transactionId: row.transactionId,
           target: predicted.kind === "client"
             ? { kind: "client", contactId: predicted.contactId }
@@ -254,20 +260,23 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
             : { ok: false as const, error: res.error },
         )
       : isQueue
-        ? getEmailForPreview(emailId)
+        ? (workspacePreview ? getFutureGlassEmailPreview(row.transactionId, "queue", emailId) : getEmailForPreview(emailId))
         : row.source === "message"
-          ? getMessageForPreview(emailId)
+          ? (workspacePreview ? getFutureGlassEmailPreview(row.transactionId, "message", emailId) : getMessageForPreview(emailId))
           : null;
     if (!loader) return;
+    let superseded = false;
     setLoading(true);
     loader
       .then((res) => {
+        if (workspacePreview && superseded) return;
         if (res.ok) { setPreview(res.data as PreviewData); setSubject(res.data.subject); setText(res.data.text); }
         else setLoadError(res.error);
       })
-      .catch(() => setLoadError("Couldn't load this email."))
-      .finally(() => setLoading(false));
-  }, [row, emailId, isQueue, seedPreview]);
+      .catch(() => { if (!workspacePreview || !superseded) setLoadError("Couldn't load this email."); })
+      .finally(() => { if (!workspacePreview || !superseded) setLoading(false); });
+    return () => { superseded = true; };
+  }, [row, emailId, isQueue, seedPreview, workspacePreview]);
 
   // While editing, re-render the branded email shell from the in-progress
   // subject/body (debounced) so the preview below the editor shows what will
@@ -292,6 +301,23 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
     startSaving(async () => {
       const res = await updateEmailPayload(emailId, { subject, text });
       if (!res.ok) { setSaveError(res.error ?? "Couldn't update email."); return; }
+      if (workspacePreview) {
+        feedback.notify("Email updated");
+        setPreview(null);
+        setLoading(true);
+        try {
+          const fresh = await getFutureGlassEmailPreview(txId, "queue", emailId);
+          if (fresh.ok) { setPreview(fresh.data as PreviewData); setSubject(fresh.data.subject); setText(fresh.data.text); }
+          else setLoadError("The email was saved. Reopen it to load the updated preview.");
+        } catch {
+          setLoadError("The email was saved. Reopen it to load the updated preview.");
+        } finally {
+          setLoading(false);
+          setMode("view");
+          onChanged?.();
+        }
+        return;
+      }
       toast.success("Email updated");
       // Reflect the saved edit in the preview right away so what's on screen
       // matches what will send. Optimistic subject/text first, then re-fetch to
@@ -307,7 +333,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
   if (!row) return null;
   const statusMeta = deliveryStatusMeta(row.deliveryStatus);
   const role = asRole(row.recipientRole);
-  const canEdit = preview?.canEdit ?? false;
+  const canEdit = !(workspacePreview && seedPreview) && (preview?.canEdit ?? false);
   const email = preview?.recipientEmail ?? "";
 
   // The status line that sits under the title — a coloured dot beside the word.
@@ -316,7 +342,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
   const headerStatusLine = (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
       <span style={{ width: 7, height: 7, borderRadius: 999, background: DOT_COLOR[statusMeta.tone] ?? "#F5C451", flexShrink: 0 }} aria-hidden />
-      {row.predictedTarget ? "Predicted" : statusMeta.label}
+      {workspacePreview && row.status === "upcoming" ? "Estimated" : row.predictedTarget ? "Predicted" : statusMeta.label}
     </span>
   );
 
@@ -335,7 +361,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
       {/* Recipient */}
         <Eyebrow>Recipient</Eyebrow>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-          <ContactAvatar contact={{ name: row.recipientName, roleType: row.recipientRole }} size={44} />
+          <ContactAvatar contact={{ name: row.recipientName, roleType: row.recipientRole }} identityRole={workspacePreview ? row.recipientRole === "vendor" ? "seller" : row.recipientRole === "purchaser" ? "buyer" : row.recipientRole === "solicitor" ? "solicitor" : row.recipientRole === "broker" ? "broker" : "other" : undefined} size={44} />
           <div style={{ minWidth: 0 }}>
             <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--agent-text-primary)" }}>{row.recipientName}</p>
             <p style={{ margin: "2px 0 0", fontSize: 13, color: "var(--agent-text-secondary)" }}>
@@ -357,15 +383,15 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <span style={{ fontSize: 15, fontWeight: 600, color: "var(--agent-text-primary)" }}>{preview?.contextLabel ?? automationLabel(row)}</span>
-              {(row.chaseNumber ?? preview?.chaseNumber) ? <Pill tone="default" size="md">Chase {row.chaseNumber ?? preview?.chaseNumber} of 2</Pill> : null}
+              {(row.chaseNumber ?? preview?.chaseNumber) ? <Pill tone="default" size="md">Chase {row.chaseNumber ?? preview?.chaseNumber}{workspacePreview ? (row.chaseMax ? ` of ${row.chaseMax}` : "") : " of 2"}</Pill> : null}
             </div>
             <p style={{ margin: "5px 0 0", fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>{whyText(row)}</p>
             <div style={{ display: "flex", gap: 20, flexWrap: "wrap", marginTop: 12 }}>
               <span style={{ fontSize: 13, color: "var(--agent-text-secondary)", display: "inline-flex", alignItems: "center", gap: 7 }}>
                 <CalendarBlank size={16} weight="regular" style={{ color: "var(--agent-text-muted)", flexShrink: 0 }} aria-hidden />
-                {whenLabel(row)} {fmtWhen(whenDate(row))}
+                {workspacePreview && row.status === "pending" ? "Scheduled for" : workspacePreview && row.status === "upcoming" ? "Estimated date" : whenLabel(row)} {fmtWhen(whenDate(row))}
               </span>
-              {relativeWhen(whenDate(row)) && (
+              {!workspacePreview && relativeWhen(whenDate(row)) && (
                 <span style={{ fontSize: 13, color: "var(--agent-text-secondary)", display: "inline-flex", alignItems: "center", gap: 7 }}>
                   <Clock size={16} weight="regular" style={{ color: "var(--agent-text-muted)", flexShrink: 0 }} aria-hidden />
                   {relativeWhen(whenDate(row))}
@@ -383,10 +409,10 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
         {/* Email preview / edit — same card for queue (client) + message
             (solicitor) rows. Falls back to a timeline pointer only when a
             message genuinely has no recorded body to show. */}
-        {(preview || loading || (loadError && row.source !== "message")) ? (
+        {(preview || loading || (loadError && (workspacePreview || row.source !== "message"))) ? (
           <>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 10 }}>
-              <Eyebrow noMargin>Email preview</Eyebrow>
+              <Eyebrow noMargin>{workspacePreview ? row.status === "upcoming" ? "Current effective preview" : row.status === "pending" ? "Stored queue payload" : "Recorded email content" : "Email preview"}</Eyebrow>
               {mode === "view" && preview?.canOpenInNewWindow && preview?.html && (
                 <button
                   type="button"
@@ -402,7 +428,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
             {loading && <p style={{ fontSize: 13, color: "var(--agent-text-muted)", fontStyle: "italic", margin: 0 }}>Loading…</p>}
             {loadError && <p style={{ fontSize: 13, color: "var(--agent-danger)", margin: 0 }}>{loadError}</p>}
 
-            {preview && (
+            {preview && (!workspacePreview || preview.id === row.id) && (
               /* One white card, To/Subject chrome on top, the email (or its
                  editable body) below. Same card in view + edit so editing never
                  collapses the layout — only the fields swap. Text is explicit
@@ -566,6 +592,22 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
   // size="xl"); the coral SheetBand + status dot become the frosted header
   // title + subtitle; the PaperPlaneTilt header icon is dropped (no icon slot).
   // Body + footer are shared verbatim with the legacy shell.
+  const inspectionNavigation = mode === "view" && navigation && <div className="fgae-preview-nav" aria-label="Email preview navigation" role="group">
+          <button type="button" className="hw-quiet" data-t="coral" onClick={navigation.previous} disabled={!navigation.previous}>Previous</button>
+          <span>{navigation.position} of {navigation.total}</span>
+          <button type="button" className="hw-quiet" data-t="coral" onClick={navigation.next} disabled={!navigation.next}>Next</button>
+        </div>;
+  if (inlineInspection) return <aside className="fg-surface fgae-panel fgae-inspection" aria-label="Email inspection">
+    <header className="fgae-section-head"><h2>{headerTitle(row)}</h2>
+      <button type="button" className="hw-quiet" onClick={onClose}>Close inspection</button>
+    </header>
+    {headerStatusLine}
+    {inspectionNavigation}
+    {body}
+    {footerInner}
+    {footerStyle}
+  </aside>;
+
   if (glass) {
     return (
       <GlassDrawer
@@ -578,6 +620,7 @@ export function EmailDetailDrawer({ row, onClose, onChanged, seedPreview = null,
         subtitle={headerStatusLine}
         footer={<>{footerInner}{footerStyle}</>}
       >
+        {inspectionNavigation}
         {body}
       </GlassDrawer>
     );

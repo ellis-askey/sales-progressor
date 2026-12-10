@@ -11,6 +11,10 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { NeutralEmpty } from "@/app/dev/components/align/hub/states";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
+import { EmailPropertyHeading } from "./OutboxView";
+import { pendingEmailTiming } from "@/lib/agent/automated-email-presentation";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { FeedRowShell } from "@/components/ui/FeedRowShell";
 import { StatusDot } from "@/components/ui/StatusDot";
@@ -41,19 +45,21 @@ function nextLabel(at: Date | null): string {
   return `Next ${at.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" })}`;
 }
 
-export function FilesView({ rows }: { rows: FileAutomationRow[] }) {
+export function FilesView({ rows, futureGlass, snapshotAt }: { rows: FileAutomationRow[]; futureGlass?: boolean; snapshotAt?: Date }) {
   if (rows.length === 0) {
+    if (futureGlass) return <NeutralEmpty heading="No active files to monitor" text="" icon={<House size={18} />} />;
     return <EmptyState icon={<House size={24} weight="regular" />} title="No active files to monitor" description="Files appear here while a sale is in progress." />;
   }
 
   return (
     <div className="space-y-1">
-      {rows.map((r) => <FileRow key={r.txId} row={r} />)}
+      {rows.map((r) => <FileRow key={r.txId} row={r} futureGlass={futureGlass} snapshotAt={snapshotAt} />)}
     </div>
   );
 }
 
-function FileRow({ row: r }: { row: FileAutomationRow }) {
+function FileRow({ row: r, futureGlass, snapshotAt }: { row: FileAutomationRow; futureGlass?: boolean; snapshotAt?: Date }) {
+  const feedback = useShellFeedback();
   const { toast } = useAgentToast();
   const router = useRouter();
   const [acting, startActing] = useTransition();
@@ -69,13 +75,29 @@ function FileRow({ row: r }: { row: FileAutomationRow }) {
       const res = filePaused ? await resumeClientEmails(r.txId) : await pauseClientEmails(r.txId);
       if (res.ok) {
         setLocalPaused(!filePaused);
-        toast.success(filePaused ? "Automation resumed on this file" : "Automation paused on this file");
+        const message = filePaused ? "Client chasing resumed" : "Client chasing paused";
+        if (futureGlass) feedback.notify(message);
+        else toast.success(filePaused ? "Automation resumed on this file" : "Automation paused on this file");
         router.refresh();
       } else {
         toast.error(res.error);
       }
     });
   }
+
+  if (futureGlass) return <div className="fgae-file">
+    <EmailPropertyHeading id={r.txId} address={r.address} photo={r.photoUrl} />
+    <div className="fgae-sale-issue">
+      <StatusDot tone={filePaused || lockedPause ? "muted" : r.clientOptOut ? "info" : meta.tone}
+        label={filePaused ? "Client chasing paused on this file" : lockedPause ? "Client chasing paused" : r.clientOptOut ? "Client opted out" : meta.label} />
+      <p>{r.pendingCount ? r.pendingCount + " pending" : "No pending emails"}
+        {r.pendingCount > 0 && pendingEmailTiming(r.nextSendAt, snapshotAt?.getTime() ?? Date.now()) === "past" && ", includes past scheduled work"}</p>
+      {r.issuesCount > 0 && <StatusDot tone="danger" label={r.issuesCount + (r.issuesCount === 1 ? " issue" : " issues")} />}
+      {!lockedPause && <button type="button" className="hw-quiet" data-t="coral" onClick={toggle} disabled={acting}>
+        {acting ? "Saving…" : filePaused ? "Resume client chasing" : "Pause client chasing"}
+      </button>}
+    </div>
+  </div>;
 
   return (
     <FeedRowShell padding="10px 12px" className="w-full flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">

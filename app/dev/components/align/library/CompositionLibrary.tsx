@@ -19,6 +19,7 @@ import { SolicitorOwnership } from "@/components/enquiries/SolicitorOwnership";
 import { AddSolicitorModal } from "@/components/enquiries/AddSolicitorModal";
 import { EnquiriesLoading } from "@/components/enquiries/EnquiriesLoading";
 import { UpdatesLoading } from "@/components/comms/UpdatesWorkspace";
+import { AutomationCompositionSpecimen, automationCompositionEntries } from "./AutomationSpecimen";
 import { EnquiryCompositionSpecimen, TodoCompositionSpecimen, CompletionDetailSpecimen, CompletionJourneySpecimen, CompletionTodaySpecimen, ReminderGroupSpecimen, UpdatesCompositionSpecimen } from "./IndependentSpecimens";
 import { recordFor } from "../acceptance-registry";
 import "./library.css";
@@ -174,6 +175,8 @@ const pages: Page[] = [
     { id:"todo-task-history",render:()=> <TodoCompositionSpecimen kind="history" /> },
     { id:"todo-reviews",render:()=> <TodoReviewsSpecimen /> },
   ] },
+  { name:"Automated emails", review:"/dev/components/align/review/automated-emails", entries:
+    automationCompositionEntries.map(([id, name]) => ({ id, name, render: () => <AutomationCompositionSpecimen kind={id} /> })) },
   { name:"Updates", review:"/dev/components/align/review/updates", entries:[
     { id:"updates-filter-panels",render:()=> <UpdatesCompositionSpecimen kind="filters" /> },
     { id:"updates-applied-filters",render:()=> <UpdatesCompositionSpecimen kind="applied" /> },
