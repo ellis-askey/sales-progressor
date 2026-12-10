@@ -1,14 +1,22 @@
 "use client";
 
 import { ContactAvatar, type SaleIdentityRole } from "./Avatar";
+import "./avatar-identity.css";
 import { Tooltip } from "./Popover";
 
 type Person = { name: string; role: string; image?: string | null; identityRole?: SaleIdentityRole; organisation?: string | null };
 
-export function AvatarIdentity({ people, size = 24, neutral }: { people: Person[]; size?: number; neutral?: boolean }) {
+export function AvatarIdentity({ people, size = 24, neutral, responsive = false }: { people: Person[]; size?: number; neutral?: boolean; responsive?: boolean }) {
   if (!people.length) return null;
   return (
-    <span className="role-avatar-disclosure">
+    <span className={responsive ? "role-avatar-disclosure role-avatar-responsive" : "role-avatar-disclosure"}>
+      {responsive && <span className="role-avatar-direct">{people.map((person, index) => (
+        <span key={index} className="role-avatar-direct-person">
+          <ContactAvatar contact={{ name: person.name || "?" }} image={person.image} identityRole={person.identityRole ?? "other"} size={size} />
+          <span><strong>{person.name || "Name unavailable"}</strong><small>{[person.role, person.organisation].filter(Boolean).join(", ")}</small></span>
+        </span>
+      ))}</span>}
+      <span className={responsive ? "role-avatar-compact" : undefined}>
       <Tooltip neutral={neutral} placement="bottom-start" triggerLabel={people.length === 1 ? "About " + (people[0].name || "this person") : "View " + people.length + " people"}
         content={<ul className="role-avatar-list">{people.map((person, index) => (
           <li key={index}>
@@ -20,6 +28,7 @@ export function AvatarIdentity({ people, size = 24, neutral }: { people: Person[
           <ContactAvatar key={index} contact={{ name: person.name || "?" }} image={person.image} identityRole={person.identityRole ?? "other"} size={size} />
         ))}{people.length > 3 && <small>+{people.length - 3}</small>}</span>
       </Tooltip>
+      </span>
     </span>
   );
 }

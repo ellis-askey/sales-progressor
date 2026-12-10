@@ -19,6 +19,10 @@ import { SolicitorOwnership } from "@/components/enquiries/SolicitorOwnership";
 import { AddSolicitorModal } from "@/components/enquiries/AddSolicitorModal";
 import { EnquiriesLoading } from "@/components/enquiries/EnquiriesLoading";
 import { UpdatesLoading } from "@/components/comms/UpdatesWorkspace";
+import { FilesMapSpecimen } from "./FilesMapSpecimen";
+import { ForecastSpecimen } from "./ForecastSpecimen";
+import { PipelineSpecimen } from "./PipelineSpecimen";
+import { FilesListSpecimen } from "./FilesListSpecimen";
 import { AutomationCompositionSpecimen, automationCompositionEntries } from "./AutomationSpecimen";
 import { EnquiryCompositionSpecimen, TodoCompositionSpecimen, CompletionDetailSpecimen, CompletionJourneySpecimen, CompletionTodaySpecimen, ReminderGroupSpecimen, UpdatesCompositionSpecimen } from "./IndependentSpecimens";
 import { recordFor } from "../acceptance-registry";
@@ -174,6 +178,32 @@ const pages: Page[] = [
     { id:"todo-task-editor" },
     { id:"todo-task-history",render:()=> <TodoCompositionSpecimen kind="history" /> },
     { id:"todo-reviews",render:()=> <TodoReviewsSpecimen /> },
+  ] },
+  { name:"Files Map", review:"/agent/transactions", entries:[
+    { id:"files-map-overview",render:()=> <FilesMapSpecimen kind="overview" /> },
+    { id:"files-map-legend",render:()=> <FilesMapSpecimen kind="legend" /> },
+    { id:"files-map-ranking",render:()=> <FilesMapSpecimen kind="ranking" /> },
+    { id:"files-map-area",render:()=> <FilesMapSpecimen kind="area" /> },
+    { id:"files-map-property",render:()=> <FilesMapSpecimen kind="property" /> },
+  ] },
+  { name:"Files Forecast", review:"/agent/transactions", entries:[
+    { id:"files-forecast-summary",render:()=> <ForecastSpecimen kind="summary" /> },
+    { id:"files-forecast-chart",render:()=> <ForecastSpecimen kind="chart" /> },
+    { id:"files-forecast-outlook",render:()=> <ForecastSpecimen kind="outlook" /> },
+    { id:"files-forecast-properties",render:()=> <ForecastSpecimen kind="properties" /> },
+    { id:"files-forecast-empty",render:()=> <ForecastSpecimen kind="empty" /> },
+  ] },
+  { name:"Files Pipeline", review:"/agent/transactions", entries:[
+    { id:"files-pipeline-overview",render:()=> <PipelineSpecimen kind="overview" /> },
+    { id:"files-pipeline-stage",render:()=> <PipelineSpecimen kind="stage" /> },
+    { id:"files-pipeline-empty",render:()=> <PipelineSpecimen kind="empty" /> },
+    { id:"files-pipeline-property",render:()=> <PipelineSpecimen kind="property" /> },
+  ] },
+  { name:"Files List", review:"/agent/transactions", entries:[
+    { id:"files-portfolio-summary",render:()=> <FilesListSpecimen kind="summary" /> },
+    { id:"files-property-table",render:()=> <FilesListSpecimen kind="table" /> },
+    { id:"files-list-filters",render:()=> <FilesListSpecimen kind="filters" /> },
+    { id:"files-list-collection",render:()=> <FilesListSpecimen kind="collection" /> },
   ] },
   { name:"Automated emails", review:"/dev/components/align/review/automated-emails", entries:
     automationCompositionEntries.map(([id, name]) => ({ id, name, render: () => <AutomationCompositionSpecimen kind={id} /> })) },

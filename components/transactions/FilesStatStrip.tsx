@@ -6,6 +6,8 @@
 // piles that need attention. The At risk / Gone quiet cards toggle their
 // segment filter; Exchanging links to the month filter.
 
+import Link from "next/link";
+import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { HouseLine, CalendarBlank, Warning, ChatDots } from "@phosphor-icons/react";
 import { StatCards, type StatCardSpec } from "@/components/ui/StatCards";
 import { fileFeePence, type PipelineRow } from "./PipelineBoard";
@@ -25,6 +27,7 @@ function exchangeDateOf(r: PipelineRow): Date | null {
 
 export function FilesStatStrip({
   active,
+  futureGlass = false,
   goneQuietIds,
   monthKey,
   basePath,
@@ -32,6 +35,7 @@ export function FilesStatStrip({
   onToggle,
 }: {
   active: PipelineRow[];
+  futureGlass?: boolean;
   goneQuietIds: Set<string>;
   monthKey: string; // current calendar month, "YYYY-MM"
   basePath: string;
@@ -47,6 +51,22 @@ export function FilesStatStrip({
   const goneQuiet = active.filter((r) => goneQuietIds.has(r.id));
 
   const monthLabel = new Date(y, m - 1, 1).toLocaleDateString("en-GB", { month: "long" });
+
+  if (futureGlass) {
+    const metric = (label: string, rows: PipelineRow[], tone?: string) => (
+      <>
+        <span>{label}</span>
+        <strong data-tone={tone}><AnimatedNumber value={rows.length} format={(value) => Math.round(value).toLocaleString("en-GB")} /></strong>
+        <small>{gbpFull(sumFees(rows))} in expected fees</small>
+      </>
+    );
+    return <section className="fg-files-summary" aria-label="Portfolio summary">
+      <div className="fg-files-metric fg-files-total">{metric("Active sales", active)}</div>
+      <Link className="fg-files-metric" href={`${basePath}?exchanging=${monthKey}`}>{metric(`Expected to exchange in ${monthLabel}`, exchangingThisMonth)}</Link>
+      <button className="fg-files-metric" type="button" aria-pressed={selected.has("risk")} onClick={() => onToggle("risk")}>{metric("At risk", atRisk, "danger")}</button>
+      <button className="fg-files-metric" type="button" aria-pressed={selected.has("quiet")} onClick={() => onToggle("quiet")}>{metric("Gone quiet", goneQuiet, "warning")}</button>
+    </section>;
+  }
 
   const cards: StatCardSpec[] = [
     {

@@ -9,6 +9,9 @@
 // Nothing ticked = every active file, and the List keeps its own status tabs.
 // In narrowed contexts (hub / month filter) the bar is hidden and it's list-only.
 
+import "@/app/dev/futureglass/futureglass.css";
+import "@/app/dev/components/align/hub/hub.css";
+import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
 import { useMemo, useState, useRef, useEffect } from "react";
 import { SquaresFour, Rows, ChartLineUp, MapTrifold, CaretDown } from "@phosphor-icons/react";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
@@ -18,7 +21,7 @@ import { PipelineBoard, type PipelineRow } from "./PipelineBoard";
 import { FilesStatStrip } from "./FilesStatStrip";
 import { FilterMenu } from "./FilterMenu";
 import { Popover } from "@/components/ui/Popover";
-import { ForecastView } from "./ForecastView";
+import { ForecastView, FutureGlassForecast } from "./ForecastView";
 import { MapView } from "./map/MapView";
 import { riskLevelForRow } from "./TransactionRowView";
 import type { FilterSection } from "./FilterMenu";
@@ -39,6 +42,7 @@ const VIEWS: { key: View; label: string; Icon: typeof SquaresFour }[] = [
 
 export function FilesWorkspace({
   transactions,
+  futureGlass = false,
   stageByTx,
   basePath,
   isDirector = false,
@@ -56,6 +60,7 @@ export function FilesWorkspace({
   streetViewKey = null,
 }: {
   transactions: PipelineRow[];
+  futureGlass?: boolean;
   stageByTx: Record<string, DisplayStageKey>;
   basePath: string;
   isDirector?: boolean;
@@ -243,8 +248,14 @@ export function FilesWorkspace({
     });
   }
 
+  const refined = futureGlass;
+  const filterMenu = <FilterMenu sections={sections} counts={counts} selected={selected} onToggle={toggleFilter} onClear={() => setSelected(new Set())} futureGlass={refined} />;
+
   const list = (
     <TransactionListWithSearch
+      futureGlass={futureGlass}
+      filterControl={futureGlass && showViewSwitcher ? filterMenu : undefined}
+      hasFilters={selected.size > 0}
       transactions={scoped}
       basePath={basePath}
       initialStatus={initialStatus}
@@ -255,11 +266,12 @@ export function FilesWorkspace({
     />
   );
 
-  if (!showViewSwitcher) return list;
+  if (!showViewSwitcher) return futureGlass ? <div className="fg-files fg-workspace-content">{list}</div> : list;
 
   return (
-    <div className="space-y-4">
+    <div className={futureGlass ? "space-y-4 fg-files fg-workspace-content" : "space-y-4"}>
       <FilesStatStrip
+        futureGlass={futureGlass}
         active={active}
         goneQuietIds={quietSet}
         monthKey={monthKey}
@@ -271,6 +283,8 @@ export function FilesWorkspace({
       <div className={`files-bar ${viewBarTag.className}`} {...viewBarTag.props} data-bloom>
         {/* Desktop: the four view pills. Mobile/tablet (<=900px): one compact
             "View" dropdown instead, so the bar doesn't crowd (critique #278). */}
+        {refined ? <GlassTabs futureGlass size="sm" aria-label="Files view" className="fg-files-view-tabs" value={view} onValueChange={setView}
+          options={VIEWS.map(({ key, label }) => ({ value: key, label }))} /> : <>
         <div className="files-views">
           {VIEWS.map(({ key, label, Icon }) => (
             <button
@@ -287,22 +301,18 @@ export function FilesWorkspace({
           ))}
         </div>
         <ViewSelect value={view} onChange={setView} />
-
-        <FilterMenu
-          sections={sections}
-          counts={counts}
-          selected={selected}
-          onToggle={toggleFilter}
-          onClear={() => setSelected(new Set())}
-        />
+        </>}
+        {(!refined || view !== "list") && filterMenu}
       </div>
 
       {view === "pipeline" ? (
-        <PipelineBoard transactions={scoped} stageByTx={stageByTx} basePath={basePath} />
+        <PipelineBoard futureGlass={futureGlass} showAgency={showAgencyColumn} transactions={scoped} stageByTx={stageByTx} basePath={basePath} />
       ) : view === "forecast" ? (
-        <ForecastView active={active} monthKey={monthKey} basePath={basePath} monthlyTargetPence={monthlyTargetPence} canEditTarget={isDirector} />
+        futureGlass
+          ? <FutureGlassForecast active={scoped.filter((row) => row.status === "active")} monthKey={monthKey} basePath={basePath} monthlyTargetPence={monthlyTargetPence} canEditTarget={isDirector} showAgency={showAgencyColumn} />
+          : <ForecastView active={active} monthKey={monthKey} basePath={basePath} monthlyTargetPence={monthlyTargetPence} canEditTarget={isDirector} />
       ) : view === "map" ? (
-        <MapView rows={rows} basePath={basePath} streetViewKey={streetViewKey} />
+        <MapView futureGlass={futureGlass} portfolioOnly={showAgencyColumn} rows={futureGlass ? scoped : rows} basePath={basePath} streetViewKey={streetViewKey} />
       ) : (
         list
       )}

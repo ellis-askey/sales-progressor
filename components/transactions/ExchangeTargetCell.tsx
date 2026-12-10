@@ -17,11 +17,13 @@ export function ExchangeTargetCell({
   expectedExchangeDate,
   overridePredictedDate = null,
   createdAt,
+  futureGlass = false,
 }: {
   transactionId: string;
   expectedExchangeDate: Date | null;
   overridePredictedDate?: Date | null;
   createdAt: Date;
+  futureGlass?: boolean;
 }) {
   const [localDate, setLocalDate] = useState<Date | null>(null);
   const [saving, setSaving] = useState(false);
@@ -101,11 +103,11 @@ export function ExchangeTargetCell({
 
   return (
     <div>
-      <p className="text-sm font-semibold" style={{ color: isPast ? "var(--agent-danger)" : "var(--agent-text-primary)" }}>
+      <p className="text-sm font-semibold" style={{ color: isPast && !futureGlass ? "var(--agent-danger)" : "var(--agent-text-primary)" }}>
         W/C {formatDate(weekCommencing(effectiveDate))}
       </p>
       {isPast ? (
-        <p className="text-xs mt-0.5" style={{ color: "var(--agent-danger)" }}>Predicted date passed</p>
+        <p className="text-xs mt-0.5" style={{ color: futureGlass ? "var(--agent-text-secondary)" : "var(--agent-danger)" }}>Predicted date passed</p>
       ) : (
         <p className="text-xs mt-0.5" style={{ color: "var(--agent-text-muted)" }}>
           {weeksAway <= 0 ? "Within a week" : `Approx ${weeksAway} ${weeksAway === 1 ? "week" : "weeks"} away`}

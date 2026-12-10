@@ -118,6 +118,7 @@ export const ACTIONED: Record<string, FC> = {
     return <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
       {roles.map(person => <AvatarIdentity key={person.identityRole} people={[person]} />)}
       <AvatarIdentity people={roles.slice(0, 3)} />
+      <div style={{ width: 240 }}><AvatarIdentity people={roles.slice(0, 2)} responsive /></div>
     </div>;
   },
   "contact-avatars": () => <div style={{ display: "flex", alignItems: "center", gap: 12 }}>

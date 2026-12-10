@@ -1,3 +1,6 @@
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { FloatingDock } from "@/components/agent/FloatingDock";
+import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireSession } from "@/lib/session";
@@ -83,6 +86,7 @@ export default async function AllTransactionsPage({
   searchParams: Promise<{ filter?: string; exchanging?: string }>;
 }) {
   const session = await requireSession();
+  const appearance = await getExperimentalAppearanceState(session);
   const { filter, exchanging } = await searchParams;
 
   const isInternalStaff = session.user.role === "admin" || session.user.role === "sales_progressor" || session.user.role === "viewer" || session.user.role === "superadmin";
@@ -247,6 +251,9 @@ export default async function AllTransactionsPage({
       {/* Canonical PageHeader — present in every state (incl. the onboarding hero),
        * so the page title stays put. Bloom decorations dropped per Stage 2
        * decision A (locked 2026-05-12). */}
+      {appearance.authorized && <FloatingDock storageKey="filesDevCtl.pos.v1" title="Dev" label="Files developer controls">
+        <div className="fdock-row"><span className="fdock-l">Appearance</span><ExperimentalAppearanceSwitch enabled={appearance.enabled} /></div>
+      </FloatingDock>}
       <PageHeader
         title={isDirector || isAdminPowers || isExternalProgressorSeeAll || isViewer ? "All Files" : "My Files"}
       >
@@ -350,6 +357,7 @@ export default async function AllTransactionsPage({
                * client-side (instant) and renders its own per-status empty
                * state. Narrowed mode passes the subset with tabs hidden. */
               <FilesWorkspace
+                futureGlass={appearance.enabled}
                 transactions={rowsWithPhotos}
                 stageByTx={stageByTx}
                 basePath="/agent/transactions"

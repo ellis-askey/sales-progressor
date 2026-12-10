@@ -4,6 +4,8 @@ import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import { calculateRiskScore, RISK_CONFIG, type RiskLevel } from "@/lib/services/risk";
 import type { HealthRaw } from "@/components/transactions/TransactionTable";
+import { Tooltip } from "@/components/ui/Popover";
+import { AnimatedTick } from "@/components/ui/AnimatedTick";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { TrendUp, Eye, Warning, CircleDashed, Handshake, Check, X } from "@phosphor-icons/react";
 
@@ -32,7 +34,7 @@ function buildInput(raw: HealthRaw) {
   } as const;
 }
 
-export function RiskBadgeWithPopover({ raw }: { raw: HealthRaw }) {
+export function RiskBadgeWithPopover({ raw, futureGlass = false }: { raw: HealthRaw; futureGlass?: boolean }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -93,6 +95,7 @@ export function RiskBadgeWithPopover({ raw }: { raw: HealthRaw }) {
   }, [open]);
 
   useEffect(() => {
+    if (futureGlass) return;
     function handle(e: MouseEvent) {
       const t = e.target as Node;
       if (ref.current?.contains(t)) return;
@@ -106,13 +109,30 @@ export function RiskBadgeWithPopover({ raw }: { raw: HealthRaw }) {
       document.removeEventListener("mousedown", handle);
       window.removeEventListener("scroll", handleScroll, true);
     };
-  }, []);
+  }, [futureGlass]);
 
   const risk = calculateRiskScore(buildInput(raw));
   const cfg = RISK_CONFIG[risk.level];
   const mk = RISK_MARK[risk.level];
   const MkIcon = mk.icon;
   const triggered = risk.factors.filter((f) => f.triggered);
+
+  if (futureGlass) return <Tooltip neutral placement="bottom-start" triggerLabel={cfg.label + " risk details"} content={
+    <div className="fg-files-inspect" role="region" aria-label="Risk details">
+      <strong>{cfg.label}</strong>
+      {risk.level === "exchanged" ? <small>Contracts exchanged</small> : risk.level === "no_data" ? <small>Not enough information to assess risk.</small> : <>
+        <small>Risk score {risk.score} of 100</small>
+        <ol>{[...triggered, ...risk.factors.filter((factor) => !factor.triggered)].map((factor, index) => (
+          <li key={factor.label} data-triggered={factor.triggered || undefined} style={{ animationDelay: `${index * 18}ms` }}>
+            {factor.triggered ? <Warning size={13} /> : <AnimatedTick size={13} delayMs={index * 18} />}
+            <span><strong>{factor.label === "No recent activity" && !factor.triggered ? "Activity" : factor.label === "No recent step completed" && !factor.triggered ? "Milestone progress" : factor.label}</strong><small>{factor.detail}</small></span>
+          </li>
+        ))}</ol>
+      </>}
+    </div>
+  }>
+    <span className="fg-files-risk-trigger" style={{ color: mk.color }}><MkIcon size={13} weight="fill" />{cfg.label}</span>
+  </Tooltip>;
 
   return (
     <div
