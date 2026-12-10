@@ -8,8 +8,9 @@
 .fgsh-root {
   /* ── canonical layout tokens (the application content boundary contract) ──── */
   --fgsh-gutter: 10px;
-  --fgsh-rail-expanded: 272px;
+  --fgsh-rail-expanded: 246px;
   --fgsh-rail-collapsed: 78px;               /* room for 44px icon buttons + their focus ring + the reserved scrollbar */
+  --fgsh-rail-transition: 0.34s cubic-bezier(0.2, 0.86, 0.26, 1);
   --fgsh-topbar-depth: 48px;                 /* curved bar flat-centre height */
   --fgsh-content-top: calc(var(--fgsh-topbar-depth) + 14px); /* where page content begins */
   --fgsh-content-gutter: 32px; /* Measured from the viewport or visible rail edge. */
@@ -38,7 +39,6 @@
   --fgsh-tip-bg: #1a1d21;
   --fgsh-tip-fg: #f4f6f8;
   --fgsh-solid: #ffffff;
-  --fgsh-flyout-surface: rgba(255, 255, 255, 0.92);
 
   /* ONE canonical navigation material — shared by the top bar and the rail */
   --fgsh-nav-bg: rgba(255, 255, 255, 0.82);
@@ -65,7 +65,6 @@
   --fgsh-tip-bg: #f4f6f8;
   --fgsh-tip-fg: #1a1d21;
   --fgsh-solid: #202022;
-  --fgsh-flyout-surface: rgba(32, 32, 34, 0.95);
   --fgsh-nav-bg: rgba(32, 32, 34, 0.9);
   --fgsh-nav-border: rgba(255, 255, 255, 0.09);
   --fgsh-nav-highlight: rgba(255, 255, 255, 0.06);
@@ -93,14 +92,14 @@
   padding-left: calc(var(--fgsh-content-gutter) - var(--fgsh-gutter));
   padding-right: var(--fgsh-content-gutter);
   min-width: 0;
-  transition: margin-left 0.34s cubic-bezier(0.2, 0.86, 0.26, 1);
+  transition: margin-left var(--fgsh-rail-transition);
 }
 
 /* ── compact curved top bar — meets the top edge (no gap) ────────────────────── */
 .fgsh-topbar-wrap {
   position: fixed; top: 0; right: var(--fgsh-gutter); left: var(--fgsh-offset);
   height: var(--fgsh-topbar-depth); z-index: 101; pointer-events: none;
-  transition: left 0.34s cubic-bezier(0.2, 0.86, 0.26, 1);
+  transition: left var(--fgsh-rail-transition);
 }
 /* top bar: the shared nav material, but the clip-path means the shadow comes via
    filter: drop-shadow and the border via the hairline svg (not box-shadow/radius). */
@@ -136,14 +135,14 @@
 .fgsh-tbx-action .fgsh-tbx-action-label { display: inline; }
 
 /* Override shared icon button display whenever the persistent rail is visible. */
-@media (min-width: 1023px) { .fgsh-root .fgsh-tbx-nav-trigger.agent-icon-btn { display: none !important; } }
+@media (min-width: 1023px) { .fgsh-root .fgsh-tbx .fgsh-tbx-nav-trigger.agent-icon-btn { display: none !important; } }
 .fgsh-trigger-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 999px; background: var(--fgsh-accent); border: 1.5px solid var(--fgsh-solid); }
 
 /* ── rail (floating glass panel) ────────────────────────────────────────────── */
 .fgsh-rail {
   position: fixed; top: var(--fgsh-gutter); left: var(--fgsh-gutter); bottom: var(--fgsh-gutter);
   width: var(--fgsh-rail-expanded); z-index: 100;
-  transition: width 0.34s cubic-bezier(0.2, 0.86, 0.26, 1), transform 0.42s cubic-bezier(0.2, 0.86, 0.26, 1);
+  transition: width var(--fgsh-rail-transition), transform 0.42s cubic-bezier(0.2, 0.86, 0.26, 1);
 }
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail { width: var(--fgsh-rail-collapsed); }
 .fgsh-rail-shell { position: relative; height: 100%; width: 100%; }
@@ -154,6 +153,13 @@
 
 /* head: collapse/expand — ALWAYS visible */
 .fgsh-rail-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; flex: none; padding-bottom: 2px; }
+.fgsh-rail-visibility { flex: none; min-width: 0; }
+.fgsh-rail-visibility[data-collapsed="true"] { display: flex; justify-content: center; }
+.fgsh-scope-options[data-glass-host] { display: flex; width: 100%; }
+.fgsh-scope-options [role="radio"] { flex: 1; }
+.fgsh-scope-trigger.fgsh-item { flex-direction: column; justify-content: center; gap: 1px; height: 44px; font-size: var(--agent-text-micro, 10px); line-height: 1; }
+.fgsh-scope-trigger:focus-visible { outline: 2px solid var(--agent-border-focus); outline-offset: 2px; }
+.fgsh-scope-popup { padding: 4px; }
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-head { justify-content: center; }
 .fgsh-collapse { width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: var(--fgsh-text-3); display: grid; place-items: center; cursor: pointer; flex: none; transition: background-color 140ms, color 140ms; }
 .fgsh-collapse:not(.fgsh-rail-item):hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
@@ -284,7 +290,7 @@ html[data-theme-reveal]::view-transition-new(root) { z-index: 1; }
 .fgsh-flyout { position: absolute; left: calc(100% + 8px); top: 0; width: var(--fgsh-ctx-w); max-height: calc(100% - 8px); z-index: 120; animation: fgshFlyIn 0.15s cubic-bezier(0.2, 0.86, 0.26, 1); }
 /* Keep the gap between the rail and its flyout traversable. */
 .fgsh-flyout::before { content: ""; position: absolute; inset-block: 0; inset-inline-end: 100%; width: 8px; }
-.fgsh-flyout-inner { max-height: inherit; display: flex; flex-direction: column; padding: 10px; background: var(--fgsh-flyout-surface); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); border: 1px solid var(--fgsh-border); border-radius: 16px; box-shadow: 0 1px 2px rgba(17,20,24,0.05), 0 18px 44px rgba(17,20,24,0.16); }
+.fgsh-flyout-inner { max-height: inherit; display: flex; flex-direction: column; padding: 10px; background: var(--fg-popover-bg); border: 1px solid var(--fgsh-border); border-radius: var(--fg-popover-radius); box-shadow: 0 1px 2px rgba(17,20,24,0.05), 0 18px 44px rgba(17,20,24,0.16); }
 :root[data-theme="dark"] .fgsh-flyout-inner { box-shadow: 0 2px 4px rgba(0,0,0,0.5), 0 20px 48px rgba(0,0,0,0.55); }
 .fgsh-flyout-head { padding: 2px 6px 8px; }
 .fgsh-flyout-title { font-size: 13px; font-weight: 650; color: var(--fgsh-text); text-decoration: none; }
@@ -828,7 +834,7 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
 /* Shared Files refinement. Keep controls and feedback in the toolbar. */
 .fg-files-search-tools > .ui-pop-anchor { flex: none; }
 .fg-files-filter-menu { width: min(316px, calc(100vw - 24px)); padding: 8px; overscroll-behavior: contain; }
-.fg-files-filter-menu .fm-head { position: sticky; top: -8px; z-index: 1; background: var(--agent-surface-elevated); }
+.fg-files-filter-menu .fm-head { position: sticky; top: -8px; z-index: 1; background: var(--fg-popover-bg); }
 .fg-files-filter-menu .fm-section { padding: 5px 0; border-block-start: 1px solid var(--agent-border-subtle); }
 .fg-files-filter-menu .agent-checkbox { align-items: flex-start !important; }
 .fg-files-filter-menu .agent-checkbox > span:last-child { flex: 1; min-width: 0; }

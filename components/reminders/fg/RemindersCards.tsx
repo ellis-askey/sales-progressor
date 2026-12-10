@@ -55,21 +55,22 @@ function splitAddress(address: string): { line: string; location: string } {
   return { line: parts.slice(0, split).join(", "), location: parts.slice(split).join(", ") };
 }
 
-function PropertyHeading({ address, txId, count, status, open, toggle }: {
-  address: string; txId: string; count: number; status: string; open: boolean; toggle: () => void;
+export function ReminderPropertyHeader({ address, href, count, status, open, toggle, children }: {
+  address: string; href: string; count: number; status: string; open: boolean; toggle: () => void; children?: ReactNode;
 }) {
   const { line, location } = splitAddress(address);
-  return <>
+  return <div className="rem-group-head">
     <button type="button" className="hw-icbtn rem-property-toggle" aria-expanded={open}
       aria-label={[address, count + (count === 1 ? " reminder" : " reminders"), status].filter(Boolean).join(", ")} onClick={toggle}>
       <span className="rem-caret" data-open={open || undefined}><CaretRight size={14} weight="bold" /></span>
     </button>
     <div className="rem-group-id">
-      <Link href={"/agent/transactions/" + txId} className="rem-group-addr" title={address}>{line}</Link>
+      <Link href={href} className="rem-group-addr" title={address}>{line}</Link>
       {location && <span className="rem-group-loc">{location}</span>}
     </div>
     <span className="rem-summary">{count} {count === 1 ? "reminder" : "reminders"}{status && <strong>{status}</strong>}</span>
-  </>;
+    {children}
+  </div>;
 }
 
 function groupStatus(logs: AgentReminderLog[], key: GroupKey, now: Date) {
@@ -155,6 +156,34 @@ export type FileCardHandlers = {
 type RowChase = { taskId: string; name: string; chaseCount: number; isBuyer: boolean; contacts: ChaseContact[]; responsible?: "client" | "solicitor" };
 
 // ═══ Property group — one file, built into ReminderRow models + wired actions ═══
+export function ReminderBulkActions({ count, groupSize, onSnooze, onChase, onMarkChased, onComplete }: {
+  count: number; groupSize: number; onSnooze: (choice: SnoozeChoice) => void;
+  onChase: () => void; onMarkChased: () => void; onComplete: () => void;
+}) {
+  return <div className="rem-group-actions">
+    <SnoozeMenu variant="all" groupSize={groupSize} count={count} onConfirm={onSnooze} />
+    <button type="button" className="hw-quiet" data-t="coral" onClick={onChase}>Chase all{count !== groupSize && " (" + count + ")"}</button>
+    <Overflow label="Bulk actions" items={[
+      { key: "allchased", icon: <ArrowsClockwise size={15} />, title: "Mark all as chased", sub: "Advances every chase date. No emails sent.", onClick: onMarkChased },
+      { key: "alldone", icon: <Check size={15} />, title: "Confirm all steps done", sub: "Marks every step complete on the file.", onClick: onComplete },
+    ]} />
+  </div>;
+}
+
+export function ReminderActiveActions({ chaseLabel, disabled, onSnooze, onChase, onMarkChased, onComplete }: {
+  chaseLabel: string; disabled?: boolean; onSnooze: (choice: SnoozeChoice) => void;
+  onChase: () => void; onMarkChased: () => void; onComplete: () => void;
+}) {
+  return <>
+    <SnoozeMenu variant="icon-circle" onConfirm={onSnooze} disabled={disabled} />
+    <button type="button" className="hw-quiet" data-t="coral" disabled={disabled} onClick={onChase}>{chaseLabel}</button>
+    <Overflow items={[
+      { key: "chased", icon: <ArrowsClockwise size={15} />, title: "Mark as chased", sub: "Advances the next chase date. No email is sent.", onClick: onMarkChased },
+      { key: "done", icon: <Check size={15} />, title: "Confirm step done", sub: "Marks the step complete on the file.", onClick: onComplete },
+    ]} />
+  </>;
+}
+
 export function FileGroup({
   propertyOpen, toggleProperty, group, groupKey = "overdue", demo = false, milestoneInfo, autopilot, hideChase, currentUserId, loading, exitingIds, now, cutoff,
   onComplete, onChased, onChaseSent, onSnooze, onChasedAll, onSnoozeAll, onCompleteAll,
@@ -269,15 +298,10 @@ export function FileGroup({
         <button type="button" className="hw-quiet" data-t="coral" onClick={() => onComplete(task.id, code)} disabled={isExiting}>Done</button>
       </>);
     }
-    return (<>
-      <SnoozeMenu variant="icon-circle" onConfirm={(c) => onSnooze(task.id, c)} disabled={isExiting} />
-      <button type="button" className="hw-quiet" data-t="coral" disabled={isExiting}
-        onClick={() => demo ? onChaseSent(task.id) : setRowChase({ taskId: task.id, name, chaseCount: task.chaseCount, isBuyer, contacts: contactsForSide(isBuyer), responsible: info?.responsible ?? undefined })}>{chaseLabel}</button>
-      <Overflow items={[
-        { key: "chased", icon: <ArrowsClockwise size={15} />, title: "Mark as chased", sub: "Advances the next chase date. No email is sent.", onClick: () => onChased(task.id) },
-        { key: "done", icon: <Check size={15} />, title: "Confirm step done", sub: "Marks the step complete on the file.", onClick: () => onComplete(task.id, code) },
-      ]} />
-    </>);
+    return <ReminderActiveActions chaseLabel={chaseLabel} disabled={isExiting}
+      onSnooze={(c) => onSnooze(task.id, c)}
+      onChase={() => demo ? onChaseSent(task.id) : setRowChase({ taskId: task.id, name, chaseCount: task.chaseCount, isBuyer, contacts: contactsForSide(isBuyer), responsible: info?.responsible ?? undefined })}
+      onMarkChased={() => onChased(task.id)} onComplete={() => onComplete(task.id, code)} />;
   };
 
   const rows: { log: AgentReminderLog; task: ChaseTask | null }[] = [
@@ -287,19 +311,13 @@ export function FileGroup({
 
   return (
     <article className="rem-file is-grouped">
-        <div className="rem-group-head">
-          <PropertyHeading address={address} txId={txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} status={groupStatus(logs, groupKey, now)} />
-          {multiBulk && (
-            <div className="rem-group-actions">
-              <SnoozeMenu variant="all" groupSize={logs.length} count={openTasks.length} onConfirm={(c) => onSnoozeAll(allLogIds, allTaskIds, c)} />
-              <button type="button" className="hw-quiet" data-t="coral" onClick={() => demo ? onChasedAll(allTaskIds, allLogIds) : setDrawerAll(true)}>Chase all{openTasks.length !== logs.length && " (" + openTasks.length + ")"}</button>
-              <Overflow label="Bulk actions" items={[
-                { key: "allchased", icon: <ArrowsClockwise size={15} />, title: "Mark all as chased", sub: "Advances every chase date. No emails sent.", onClick: () => onChasedAll(allTaskIds, allLogIds) },
-                { key: "alldone", icon: <Check size={15} />, title: "Confirm all steps done", sub: "Marks every step complete on the file.", onClick: () => onCompleteAll(openTasks.map((x) => ({ taskId: x.task.id, code: x.log.reminderRule.targetMilestoneCode }))) },
-              ]} />
-            </div>
-          )}
-        </div>
+        <ReminderPropertyHeader address={address} href={"/agent/transactions/" + txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} status={groupStatus(logs, groupKey, now)}>
+          {multiBulk && <ReminderBulkActions count={openTasks.length} groupSize={logs.length}
+            onSnooze={(c) => onSnoozeAll(allLogIds, allTaskIds, c)}
+            onChase={() => demo ? onChasedAll(allTaskIds, allLogIds) : setDrawerAll(true)}
+            onMarkChased={() => onChasedAll(allTaskIds, allLogIds)}
+            onComplete={() => onCompleteAll(openTasks.map((x) => ({ taskId: x.task.id, code: x.log.reminderRule.targetMilestoneCode })))} />}
+        </ReminderPropertyHeader>
       <div className="rem-secbody rem-property-body" data-open={propertyOpen || undefined} inert={!propertyOpen}><div className="rem-property-inner">
       <div className="hw-rows">
         {rows.map(({ log, task }) => (
@@ -416,10 +434,9 @@ export function SnoozedGroup({
   const sorted = [...logs].sort((a, b) => +new Date(a.snoozedUntil ?? a.nextDueDate) - +new Date(b.snoozedUntil ?? b.nextDueDate));
   return (
     <article className="rem-file rem-file-snoozed is-grouped">
-        <div className="rem-group-head">
-          <PropertyHeading address={address} txId={txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} status={"Next wake " + formatDate(sorted[0].snoozedUntil ?? sorted[0].nextDueDate)} />
-          <div className="rem-group-actions"><button type="button" className="hw-quiet" data-t="coral" onClick={() => sorted.forEach((l) => onWake(l.id))}>Wake all</button></div>
-        </div>
+        <ReminderPropertyHeader address={address} href={"/agent/transactions/" + txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} status={"Next wake " + formatDate(sorted[0].snoozedUntil ?? sorted[0].nextDueDate)}>
+          {sorted.length > 1 && <div className="rem-group-actions"><button type="button" className="hw-quiet" data-t="coral" onClick={() => sorted.forEach((l) => onWake(l.id))}>Wake all</button></div>}
+        </ReminderPropertyHeader>
       <div className="rem-secbody rem-property-body" data-open={propertyOpen || undefined} inert={!propertyOpen}><div className="rem-property-inner">
       <div className="hw-rows">
         {sorted.map((l) => {

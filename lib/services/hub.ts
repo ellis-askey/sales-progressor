@@ -5,7 +5,7 @@ import type { Prisma, ClientType, FeeVatTreatment } from "@prisma/client";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import type { AgentVisibility } from "./agent";
 import type { FlagKind } from "./problem-detection";
-import { toUKDateStr } from "@/lib/utils";
+import { londonDayBounds, toUKDateStr } from "@/lib/utils";
 import { possessiveClientLabel } from "@/lib/updates-copy";
 import { classifyReminder } from "@/lib/reminders/classify";
 import { solicitorCodesForSide } from "@/lib/solicitor-confirm/codes";
@@ -2499,32 +2499,39 @@ export async function getHubWeeklyForecast(
   vis: AgentVisibility
 ): Promise<WeekBucket[]> {
   const now = new Date();
-
-  // Monday of this week
-  const startOfThisWeek = new Date(now);
-  const day = startOfThisWeek.getDay();
-  startOfThisWeek.setDate(startOfThisWeek.getDate() + (day === 0 ? -6 : 1 - day));
-  startOfThisWeek.setHours(0, 0, 0, 0);
-
+  const { start: today } = londonDayBounds(now);
+  // Do calendar arithmetic on date labels, then resolve each Monday to its
+  // London midnight. Weeks that cross a clock change have different lengths.
+  const monday = new Date(`${toUKDateStr(now)}T00:00:00Z`);
+  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
   const NUM_WEEKS = 5;
+  const boundaries = Array.from({ length: NUM_WEEKS + 1 }, (_, i) => {
+    const date = new Date(monday);
+    date.setUTCDate(date.getUTCDate() + i * 7);
+    return londonDayBounds(date).start;
+  });
   const weeks = Array.from({ length: NUM_WEEKS }, (_, i) => {
-    const start = new Date(startOfThisWeek.getTime() + i * 7 * 86400000);
-    const end = new Date(start.getTime() + 7 * 86400000 - 1);
+    const start = boundaries[i];
+    const end = boundaries[i + 1];
     return { start, end, label: i === 0 ? "This wk" : `+${i}w`, isCurrentWeek: i === 0 };
   });
 
-  const cutoff = weeks[NUM_WEEKS - 1].end;
+  const effectiveDateRange = { gte: today, lt: boundaries[NUM_WEEKS] };
   const txWhere = buildTxWhere(vis);
   // Phase-3 OR scope for the not-yet-exchanged check.
   const activeRoundIds = await loadActiveRoundIds(txWhere);
 
   const transactions = await prisma.propertyTransaction.findMany({
     where: {
-      ...txWhere,
       status: "active",
-      OR: [
-        { overridePredictedDate: { gte: now, lte: cutoff } },
-        { expectedExchangeDate: { gte: now, lte: cutoff } },
+      AND: [
+        txWhere,
+        {
+          OR: [
+            { overridePredictedDate: effectiveDateRange },
+            { overridePredictedDate: null, expectedExchangeDate: effectiveDateRange },
+          ],
+        },
       ],
       NOT: {
         // PHASE 1 4d (a)-CLASS resolved — Phase-3 OR scope below.
@@ -2584,7 +2591,7 @@ export async function getHubWeeklyForecast(
   return weeks.map(({ start, end, label, isCurrentWeek }) => {
     const inWeek = transactions.filter((tx) => {
       const d = tx.overridePredictedDate ?? tx.expectedExchangeDate;
-      return d && d >= start && d <= end;
+      return d && d >= start && d < end;
     });
     const files = inWeek
       .map((tx) => ({

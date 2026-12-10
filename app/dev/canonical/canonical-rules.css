@@ -1,0 +1,11 @@
+.canonical-rule-spec .da { max-width: none; padding: 0; }
+.canonical-rule-spec .da-controls { display: none; }
+.canonical-source :is(h1,h2,h3,h4) { font-weight: 600; margin-block: 1em .4em; }
+.canonical-source :is(p,ul,ol,pre,blockquote,table) { margin-block: .6em; }
+.canonical-source :is(ul,ol) { padding-inline-start: 1.5rem; }
+.canonical-source ul { list-style: disc; }
+.canonical-source ol { list-style: decimal; }
+.canonical-source pre { overflow-x: auto; }
+.canonical-source table { display: block; overflow-x: auto; border-collapse: collapse; }
+.canonical-source :is(th,td) { padding: .4rem .55rem; border: 1px solid var(--agent-border-default); }
+.canonical-source a { color: var(--agent-coral-ink); text-decoration: underline; }

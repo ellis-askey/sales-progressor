@@ -555,7 +555,7 @@ This becomes the canonical order in [BUILD_PLAN.md](../BUILD_PLAN.md). 8 primiti
 Once this catalog is approved:
 
 - **Law 14** (mechanically enforced by pre-commit hook): new files in `components/<domain>/` that match a pattern listed in §2 "to extract" are blocked. Override via `LAWS-OVERRIDE: 14 <reason>` if there's a genuine reason.
-- **Catalog updates require a PR** with founder review. The catalog is the source of truth; the code follows the catalog, not the other way around.
+- **Catalog updates require a PR** with founder review. This catalogue records Current and legacy patterns. Use the [authoritative design-system index](../design-system/INDEX.md) for Future Glass.
 - **Domain folders with 5+ components need a `README.md`** listing each component and a one-line "why this is domain-specific."
 - **Quarterly review** of grandfathered entries.
 

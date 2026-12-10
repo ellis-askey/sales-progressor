@@ -84,3 +84,5 @@
 @media (prefers-contrast: more) {
   .shape::after { border-color: var(--border-strong); }
 }
+
+:global([data-appearance="futureglass"]) .root[data-open] .shape { background: var(--fg-popover-bg); }

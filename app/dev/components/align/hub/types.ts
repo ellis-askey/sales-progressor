@@ -8,7 +8,7 @@
 // data shapes carry only what the UI renders (not the full server shapes), so they
 // map cleanly onto the real service rows at integration.
 
-export type ActionResult = { ok: true } | { ok: false; error?: string; missing?: string[] };
+export type ActionResult = { feedbackDetail?: string; ok: true } | { ok: false; error?: string; missing?: string[]; partial?: { title: string; detail: string } };
 
 // ── Attention section (5 kinds, preserved from AttentionCard) ──
 export type Urgency = "escalated" | "overdue" | "due_today";

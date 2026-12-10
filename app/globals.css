@@ -3721,3 +3721,14 @@ body:has(.agent-shell-root[data-appearance="futureglass"][data-fg-rail]) .proper
   .app-bg-layer { background-image: url(/app-bg-light-mobile.jpg); }
   :root[data-theme="dark"] .app-bg-layer { background-image: url(/app-bg-dark-mobile.jpg); }
 }
+
+/* Future Glass floating surface. Keep this separate from card and input materials. */
+:root {
+  --fg-popover-light-bg: #fff;
+  --fg-popover-dark-bg: linear-gradient(180deg, #202226, #1b2233);
+  --fg-popover-bg: var(--fg-popover-light-bg);
+  --fg-popover-radius: 12px;
+}
+:root:is([data-theme="dark"], [data-night="true"]) {
+  --fg-popover-bg: var(--fg-popover-dark-bg);
+}

@@ -24,6 +24,7 @@ import { trackServerEvent } from "@/lib/analytics/posthog-server";
 import { ANALYTICS_EVENTS } from "@/lib/analytics/events";
 import { roundScopedOR, contactRoundScopedOR, loadActiveRoundIds } from "@/lib/services/round-scope";
 import { normaliseAddressString } from "@/lib/utils/address";
+import { activeClientPortfolioWhere } from "@/lib/progression/client-portfolio";
 
 // Outsourced handover readiness gate lives in its own dependency-free module
 // so it is unit-testable in isolation. Re-exported here for service-layer
@@ -38,7 +39,8 @@ export async function listTransactions(
   agencyId: string,
   agentUserId?: string,
   opts?: { allAgentFiles?: boolean; firmName?: string | null },
-  scope?: AccessScope
+  scope?: AccessScope,
+  clientPortfolio?: { agencyId: string; showFees: boolean },
 ) {
   const now = new Date();
   const totalMilestones = await prisma.milestoneDefinition.count({ where: { code: { notIn: [...RETIRED_ENQUIRY_CODES] } } }); // exclude retired enquiry steps
@@ -49,7 +51,9 @@ export async function listTransactions(
   // outsourced-only rule every other internal tab applies (work-queue.ts,
   // analytics.ts, reminders.ts). Agent callers pass no scope, so this never
   // touches a director/negotiator, who legitimately see their own whole book.
-  if (scope) {
+  if (clientPortfolio && scope?.kind === "business") {
+    whereClause = activeClientPortfolioWhere(scope.businessId, clientPortfolio.agencyId);
+  } else if (scope) {
     const internal = scope.kind !== "agency";
     whereClause = { ...scopeTransactionWhere(scope), ...(internal ? { serviceType: "outsourced" } : {}), status: { not: "draft" } };
   } else if (opts?.allAgentFiles) {
@@ -87,7 +91,7 @@ export async function listTransactions(
       feeBusinessId = u.progressionBusinessId;
     }
   }
-  const businessFeeByAgency = feeBusinessId
+  const businessFeeByAgency = feeBusinessId && clientPortfolio?.showFees !== false
     ? new Map<string, ClientFeeModel | null>(
         (await prisma.progressionBusinessClient.findMany({
           where: { progressionBusinessId: feeBusinessId },
@@ -404,7 +408,7 @@ export async function listTransactions(
     // External business viewer → their rate card for this file's agency (F1).
     const useBusinessRate = businessFeeByAgency != null;
     const feeIsOurs = !!scope && scope.kind !== "agency" && !useBusinessRate;
-    const feePence = useBusinessRate
+    const feePence = clientPortfolio?.showFees === false ? 0 : useBusinessRate
       ? (calculateClientFee(businessFeeByAgency.get(tx.agencyId) ?? null, tx.purchasePrice ?? null, tx.tenure) ?? 0)
       : feeIsOurs
       ? calculateProgressionFeePence({

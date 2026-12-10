@@ -214,7 +214,7 @@ export function WeatherDaySwitcher({
   return (
     <section
       ref={rootRef}
-      className="wxs"
+      className="wxs hw-reveal"
       data-sky={d.sky}
       data-paused={ambientPaused ? "true" : undefined}
       aria-label={`Weather for ${data.locationLabel}`}

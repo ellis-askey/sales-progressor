@@ -137,7 +137,7 @@ export function FeeEngine({
   );
 
   return (
-    <div className="fe">
+    <div className="fe" id="client-progression-fees" style={{ scrollMarginTop: "var(--fgsh-content-top, 62px)" }}>
       <div className="fe-top">
         <div>
           <p className="fe-eyebrow">Client rate</p>

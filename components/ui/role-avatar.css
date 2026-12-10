@@ -17,8 +17,11 @@
 .role-avatar-stack { display: inline-flex; align-items: center; }
 .role-avatar-stack > [data-avatar-role] { box-shadow: 0 0 0 1px var(--agent-surface-elevated); }
 .role-avatar-stack > [data-avatar-role] + [data-avatar-role] { margin-inline-start: -6px; }
+.ui-pop-tooltip[data-appearance="futureglass"]:has(> .role-avatar-list) { padding: 8px 12px; }
 .role-avatar-list { list-style: none; padding: 4px 7px; margin: 0; width: 225px; max-width: calc(100vw - 42px); }
+.ui-pop-tooltip[data-appearance="futureglass"] > .role-avatar-list { padding: 0; width: min(225px, 100%); }
 .role-avatar-list li { display: flex; align-items: center; gap: 9px; padding: 7px 0; }
+.ui-pop-tooltip[data-appearance="futureglass"] > .role-avatar-list li { padding-block: 4px; }
 .role-avatar-list li + li { border-top: 1px solid var(--agent-border-subtle); }
 .role-avatar-list li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .role-avatar-list strong, .role-avatar-list small { display: block; line-height: 1.4; }

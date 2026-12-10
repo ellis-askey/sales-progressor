@@ -18,18 +18,20 @@ const ROLE_COLOUR: Record<string, string> = {
   neutral: "--agent-text-muted", categorical: "--agent-vendor-accent",
 };
 
-export function ColourSpec() {
-  const [theme, setTheme] = useState<Theme>("sunset");
+export function ColourSpec({ embeddedTheme }: { embeddedTheme?: "sunset" | "dark" } = {}) {
+  const [localTheme, setTheme] = useState<Theme>("sunset");
+  const theme = embeddedTheme ?? localTheme;
   const agreed = useMemo<CSSProperties>(() => applyAgreedTokens(theme) as CSSProperties, [theme]);
 
   useEffect(() => {
+    if (embeddedTheme) return;
     const el = document.documentElement; const p = el.getAttribute("data-theme");
     el.setAttribute("data-theme", theme); if (theme === "dark") el.setAttribute("data-night", "true"); else el.removeAttribute("data-night");
     return () => { if (p) el.setAttribute("data-theme", p); else el.removeAttribute("data-theme"); el.removeAttribute("data-night"); };
-  }, [theme]);
+  }, [theme, embeddedTheme]);
 
   return (
-    <div className="agent-shell-root" style={agreed}>
+    <div className={embeddedTheme ? undefined : "agent-shell-root"} style={agreed}>
       <div className="da">
         <div className="da-top">
           <div className="da-eyebrow">Design standard · Colour &amp; semantic states</div>

@@ -17,6 +17,7 @@ import { Button } from "@/components/arc/button/button";
 import { DateField } from "@/components/ui/DateField";
 import { Popover } from "@/components/ui/Popover";
 import { AnimatedClock } from "@/components/ui/AnimatedClock";
+import { SnoozeBell } from "@/components/ui/SnoozeBell";
 import { BellSimpleZ } from "@phosphor-icons/react";
 // Pure date helpers (client-safe) — mirror the server's wake maths so the
 // subtext can preview the exact morning the reminder resurfaces.
@@ -78,9 +79,9 @@ export function SnoozeMenu({
       disabled={disabled}
       title="Snooze"
       aria-label="Snooze"
-      className="agent-icon-btn agent-icon-btn-md"
+      className="agent-icon-btn agent-icon-btn-md hw-snooze"
     >
-      <BellSimpleZ size={16} weight="regular" />
+      <SnoozeBell />
     </button>
   ) : variant === "icon" ? (
     // Compact icon trigger (the file's Next-action card): a snooze bell.
@@ -95,6 +96,11 @@ export function SnoozeMenu({
     >
       <BellSimpleZ size={16} weight="regular" />
     </button>
+  ) : variant === "all" && groupSize !== undefined ? (
+    <button type="button" className="hw-quiet hw-snooze" onClick={reset} disabled={disabled}>
+      <span className="rem-snooze-bell"><SnoozeBell /></span>
+      {label}{count && count !== groupSize ? ` (${count})` : ""}
+    </button>
   ) : (
     <Button
       onClick={reset}
@@ -108,7 +114,7 @@ export function SnoozeMenu({
           icon's own shared rule (no rem-clock-btn class needed). */}
       {variant === "all" ? (
         <>
-          {groupSize === undefined ? <AnimatedClock /> : <BellSimpleZ size={16} weight="regular" />}
+          <AnimatedClock />
           {` ${label}${count && count !== groupSize ? ` (${count})` : ""}`}
         </>
       ) : (

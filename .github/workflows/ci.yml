@@ -17,8 +17,7 @@
 #                            warn-level local rules (no-command-import-outside;
 #                            the grandfathered ownership guards).
 #
-# Playwright e2e and visual regression need a running app + database and are
-# NOT wired here yet - tracked as the next CI increment in the audit's fix plan.
+# The focused Canonical fixture suite is database-free. Signed-in and screenshot-baseline suites run separately.
 
 name: CI
 
@@ -50,6 +49,12 @@ jobs:
 
       - name: Tests
         run: npx jest --ci --silent
+
+      - name: Install Chromium for Canonical
+        run: npx playwright install --with-deps chromium
+
+      - name: Canonical browser regression
+        run: npx playwright test --config playwright.canonical.config.ts
 
       - name: Custom safeguard lint rules
         run: |

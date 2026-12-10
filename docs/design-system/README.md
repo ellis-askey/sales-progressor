@@ -2,12 +2,19 @@
 
 **The canonical design system for The Sales Progressor, built from the app that already exists.**
 
-This is the durable source of truth for the programme. A fresh Claude session —
+The [authoritative design-system index](INDEX.md) is the entry point for all current UI work. This document records the programme and its history. A fresh Claude session —
 or a human — should read this file (and [PROGRESS.md](PROGRESS.md)) **before**
 recommending or changing anything. Conversation history is not a reliable record;
 this directory is.
 
-Workspace: **`/dev/components`**. Design Alignment has three review layers:
+Primary workspace: **`/dev/canonical`**. Components contains deliberately registered specimens.
+Design rules reads the existing authoritative manifests and approved amendments. Acceptance
+uses the shared checklist and displays historic Align evidence separately from
+[Canonical review records](../../app/dev/canonical/acceptance-ledger.ts).
+
+The historical Design Alignment workspace remains at **`/dev/components/align`**.
+Its inventory and approvals remain available. Do not duplicate the governing rules or
+carry historical approval forward as new sign-off. The review workflow has three layers:
 authoritative specifications, canonical controls by category, and actual cards
 and panels by application page. Full workspace fixtures live on dedicated
 development review routes. A page-level acceptance record is an integration
@@ -32,7 +39,9 @@ refining an existing product, not applying a generic UI kit.
 
 **We are not redesigning TSP. We are canonicalising what already exists.**
 
-## 2. Two systems, one destination
+## 2. Historical programme structure
+
+The following transition plan predates Canonical. Use the [active authority hierarchy](INDEX.md).
 
 | | **This library** (`/dev/components`) | **Liquid Glass** (`/dev/design-system`, `docs/reference/design-system/`, `components/liquid/`) |
 |---|---|---|

@@ -77,14 +77,14 @@ founder approval.
 |---|---|
 | **Current product facts** (pricing, roles, scopes, business types, surfaces, stack, flags, launch stage) | [`docs/PRODUCT_TRUTH.md`](docs/PRODUCT_TRUTH.md) — **read first** |
 | **Laws — rationale, history, real enforcement status** | [`docs/LAWS_REFERENCE.md`](docs/LAWS_REFERENCE.md) |
-| **Forward UI** (any new UI / approved redesign: design, materials, tokens, motion, component choice, UI writing) | [`docs/reference/design-system/`](docs/reference/design-system/README.md) — forward authority (TSP Liquid Glass). Showroom `/dev/design-system` |
-| **Canonical design-system programme** (consolidating the shipped app into one eventual law) | [`docs/design-system/`](docs/design-system/README.md) — HQ `/dev/components`. Recommend-don't-decide; no prod migration without sign-off |
-| **Component Acceptance Standard** (the permanent definition of done for ANY component/card/composition/page) | `/dev/components/align/acceptance` + [`acceptance.ts`](app/dev/components/align/acceptance.ts) (checklist, references the rules — don't duplicate) + [`acceptance-registry.ts`](app/dev/components/align/acceptance-registry.ts) (dependency register + baseline). The 8 disciplines live in [`standards.ts`](app/dev/components/align/standards.ts) |
+| **UI work** | [Authoritative design-system index](docs/design-system/INDEX.md) · Future Glass rules, discovery and acceptance. Follow its workflow before UI work. |
+| **Canonical design-system programme** (consolidating the shipped app into one eventual law) | [`docs/design-system/`](docs/design-system/README.md) — HQ `/dev/canonical`. Recommend-don't-decide; no prod migration without sign-off |
+| **Component Acceptance Standard** (the permanent definition of done for ANY component/card/composition/page) | `/dev/canonical?view=acceptance` + [`acceptance.ts`](app/dev/components/align/acceptance.ts) (checklist, references the rules — don't duplicate) + [`acceptance-registry.ts`](app/dev/components/align/acceptance-registry.ts) (historical baseline). The [canonical rule index](app/dev/canonical/rules.ts) covers all eleven disciplines |
 | Discipline-migration roadmap | [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) |
 | Deferred polish backlog | [`docs/POLISH_TBD.md`](docs/POLISH_TBD.md) |
-| Component catalog (closed list) / developer reference | [`docs/reference/COMPONENT_LIBRARY_CATALOG.md`](docs/reference/COMPONENT_LIBRARY_CATALOG.md) · [`COMPONENT_LIBRARY.md`](docs/reference/COMPONENT_LIBRARY.md) |
+| Current and legacy component references | [`docs/reference/COMPONENT_LIBRARY_CATALOG.md`](docs/reference/COMPONENT_LIBRARY_CATALOG.md) · [`COMPONENT_LIBRARY.md`](docs/reference/COMPONENT_LIBRARY.md) |
 | Agent-app internals (glass Lab, portal theme gotcha, z-index, empty states, popups) — read before `/agent/*` work; append new reusable patterns here | [`docs/reference/AGENT_APP_INTERNALS.md`](docs/reference/AGENT_APP_INTERNALS.md) |
-| Any visual decision (colour/spacing/radius/shadow/motion/z-index) | [`docs/reference/DESIGN_TOKENS.md`](docs/reference/DESIGN_TOKENS.md) + [`design/tokens.ts`](design/tokens.ts) |
+| Current baseline tokens | [`docs/reference/DESIGN_TOKENS.md`](docs/reference/DESIGN_TOKENS.md) + [`design/tokens.ts`](design/tokens.ts) |
 | Any modal or drawer | [`docs/reference/MODAL_DRAWER_INDEX.md`](docs/reference/MODAL_DRAWER_INDEX.md) → [`MODAL_DRAWER_SYSTEM.md`](docs/reference/MODAL_DRAWER_SYSTEM.md) |
 | Any user-facing string | [`docs/reference/VOICE.md`](docs/reference/VOICE.md) |
 | Any animation / transition | [`docs/reference/MOTION_GUIDE.md`](docs/reference/MOTION_GUIDE.md) |
@@ -184,17 +184,7 @@ live data OR a typed mock service in [`lib/services/`](lib/services/) returning
 production-shaped data, marked `// lands: <phase/date>`. The seam is always real.
 `[enforced: code review; forbidden-pattern grep NOT built — list in LAWS_REFERENCE]`
 
-**Law 14 — Every UI element is a library component.** Use an existing
-`components/ui/` primitive; if a duplicated pattern isn't one yet, propose it to
-[`COMPONENT_LIBRARY_CATALOG.md`](docs/reference/COMPONENT_LIBRARY_CATALOG.md)
-**before** building. Domain components stay in their folder, which must have a
-`README.md` listing each + why it's domain-specific. Exceptions: the grandfather
-rule (Law 19); and the **2026-11-02 amendment** — `components/liquid/**` and
-`app/dev/**` are the forward Liquid Glass system, catalogued in
-[`design-system/INVENTORY.md`](docs/reference/design-system/INVENTORY.md), not
-the closed catalog; approved components are the default not a ceiling; the hook
-excludes `components/liquid/**`; this governs visuals only, never logic/
-permissions/data. `[enforced: code review; catalog pre-commit check NOT built]`
+**Law 14 — Reuse and register shared UI contracts.** Follow the [design-system index](docs/design-system/INDEX.md). Reuse the approved source and variant. Register reusable components, interaction contracts and meaningful application cards. Ordinary semantic markup and unique composition structure may stay local. Document unsuitable candidates before proposing additions. Preserve Current and authorised exceptions.
 
 **Law 15 — Scripts must justify.** Every new `scripts/` file needs a
 [`docs/SCRIPTS_REGISTRY.md`](docs/SCRIPTS_REGISTRY.md) entry (purpose, lifetime,
@@ -212,12 +202,7 @@ side-effects, desktop+mobile screenshots) and ensure an E2E happy-path test
 exists (write it first if not). Re-capture after; unexplained diffs are
 regressions. `[enforced: Phase-3 PR template requires baseline link]`
 
-**Law 18 — Visual + behavioural regression in CI.** Three layers: (1) Playwright
-visual on `components/ui/` via `/dev/gallery`; (2) Playwright behavioural
-happy-path per surface; (3) multi-tenant access-scope jest suite. **Only layer 3
-+ tsc actually run in CI**; layers 1–2 are run manually (`e2e/gallery-*`,
-`e2e/surface-*`). Visual changes gated by Law 2 evidence + manual spec run.
-`[enforced: CI runs layer 3 + tsc; layers 1–2 manual — see LAWS_REFERENCE]`
+**Law 18 — Rendered and behavioural regression.** CI runs TypeScript, Jest, safeguard lint and the focused database-free Canonical browser pilot. The [design-system index](docs/design-system/INDEX.md) identifies runnable checks and manual obligations. Expand coverage on reconciled Future Glass surfaces. Signed-in parity, visual comparison and assistive-technology evidence require the applicable independent verification.
 
 **Law 19 — Grandfather generously.** If a bespoke pattern can't migrate to a
 canonical primitive without behavioural risk, mark it `outlier-grandfathered` in
@@ -235,15 +220,11 @@ platform/automatically" → "we'll"); no hedging; "sale" not "round"; no titles
 (Mr./Mrs.) in rendered names; no technical codes/enums surfaced; "remove" not
 "delete". `[enforced: pre-commit em-dash grep (warn-only); rest code review]`
 
-**Law 22 — One canonical component library.** `components/ui/` + the
-`/dev/components` workspace are the single source for UI components — reuse or
-build there, never a one-off elsewhere. A new `/dev/*` page is allowed only as a
-logged throwaway prototype (purpose + deletion trigger, like Law 15) and removed
-once its idea ships or is dropped. `[enforced: code review; registry pre-commit check NOT built]`
+**Law 22 — One canonical component library.** Start with the [authoritative design-system index](docs/design-system/INDEX.md). Use `/dev/canonical` for rendered review and register the same implementations that the app renders. Generic design skills, including Impeccable, are advisory and must follow this project's authority and approval workflow. Do not create parallel governing DESIGN.md or PRODUCT.md files. The established shared code remains authoritative. Keep Align for historical specimens and approval evidence. New development prototypes outside these established references must have a logged purpose and deletion trigger, like Law 15. Remove them once the idea ships or is dropped. `[enforced: code review; registry pre-commit check NOT built]`
 
 ---
 
-**Align registration.** Register reusable components and variants in shared
+**Canonical registration.** Register reusable components and variants in shared
 library categories. Register actual application cards and panels in the relevant
 page composition section. Keep full-workspace previews in dedicated development
 review routes. When independent presentation would require a production
@@ -283,8 +264,8 @@ predates them or uses a legacy class. This stance amends no Law.
    motion, no migration or redesign, without founder sign-off on that change
    (a sweep also violates Law 16).
 4. New in-place tweaks to un-migrated pages follow the nearest shipping pattern.
-   **New pages and approved Liquid Glass redesigns reverse this: follow the
-   forward design system** ([`docs/reference/design-system/`](docs/reference/design-system/README.md)).
+   **New pages and approved Future Glass redesigns follow the
+   [authoritative Future Glass design system](docs/design-system/INDEX.md)**.
 5. Scoped changes stay scoped — don't re-token or "tidy" adjacent code (Law 5).
 6. Flag visual-regression risk before implementing — name what would change first.
 7. Impeccable is advisory on shipped production UI — a quality check, not a
@@ -296,7 +277,7 @@ predates them or uses a legacy class. This stance amends no Law.
 **Forward-UI carve-out (2026-11-02, founder-approved).** This stance protects the
 functionality of *everything* and the appearance of *un-migrated production
 pages*. It does **not** constrain the forward visual language: new UI and
-approved redesigns follow TSP Liquid Glass. A production page's appearance
+approved redesigns follow the [authoritative design-system index](docs/design-system/INDEX.md). A production page's appearance
 changes only when individually approved for migration. **Protected foundations**
 (no regression without sign-off): the `/dev/updates-glass` prototype, the
 slab-lens material (`components/liquid/LiquidLens.tsx`), the spring physics
@@ -319,18 +300,18 @@ data changes:
    directions and discard the weak ones before refining.
 
 **Latitude:** `/dev` prototypes — full autonomy, but throwaway + logged (Law 22).
-Forward Liquid Glass — build-then-react (take the ambitious version to a rendered
+Approved Future Glass design scope — build-then-react (take the ambitious version to a rendered
 state across both themes, then review). Shipped un-migrated pages — ask first
 only before changing *appearance*; functionality/logic/permissions/data stay
 protected everywhere, always.
 
 **Component Acceptance Standard — mandatory for ALL UI work (2026-12-07, founder-approved).**
-The permanent definition of done lives at `/dev/components/align/acceptance`
+The permanent definition of done is presented at `/dev/canonical?view=acceptance`
 ([`acceptance.ts`](app/dev/components/align/acceptance.ts) +
 [`acceptance-registry.ts`](app/dev/components/align/acceptance-registry.ts)); it
 **references** the rules in [`standards.ts`](app/dev/components/align/standards.ts)
 — never copy rule values into other files. Every UI session must:
-(1) consult the applicable Design Alignment rules; (2) identify + reuse existing
+(1) consult the applicable Canonical design rules; (2) identify + reuse existing
 approved canonical components (don't hand-roll a substitute that exists); (3)
 investigate all applicable functional + visual states; (4) implement; (5) verify
 **recursive** canonical compliance (a parent isn't signed off while any dependency
@@ -350,12 +331,16 @@ must be recorded as such. Applies to all subsequent UI work, not just Future Gla
 Before final acceptance of every redesigned Future Glass page, walk its reusable
 UI dependency tree, verify each canonical implementation and variant, and link
 existing registrations before adding any missing entries. Reconcile the rules
-and acceptance checklist. Add a dedicated section at the bottom of Align with
-all complete page compositions, built from the application renderers with safe
-fixtures or data adapters. Compare rendered application and specimen states at
+and acceptance checklist. Register complete cards independently in their page-specific
+Canonical composition section using the application renderers with safe fixtures or
+data adapters. Do not bulk-import historical specimens or register a full page as a substitute. Compare rendered application and specimen states at
 matching widths and themes. Track the dependencies, evidence and any open
 verification, including live mutations and assistive technology. A visual
-approval does not close a functional or accessibility check.
+approval does not close a functional or accessibility check. Record page and specimen
+evidence in [the Canonical acceptance ledger](app/dev/canonical/acceptance-ledger.ts).
+Keep historical Align approval, Canonical registration, functional acceptance and
+release readiness separate. Close only requirements supported by recorded evidence.
+Record exact accepted exceptions and preserve previous approvals on the original revision.
 
 ---
 
@@ -391,7 +376,7 @@ stakes are high (production data, security, billing).
 **Anti-drift:** re-read this file and the active package scope on any non-trivial
 task; quote the relevant Law in commit messages; file temptations as POLISH_TBD
 (Law 5); surface contradictions, don't reconcile (Law 6); hard pauses are
-mandatory; show raw evidence (Law 10); check the component catalog before
+mandatory; show raw evidence (Law 10); check the canonical discovery index before
 creating UI (Law 14); respect the grandfather rule (Law 19).
 
 If you change architecture, file structure, the role model, or the Laws, propose

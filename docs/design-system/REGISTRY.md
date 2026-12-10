@@ -1,4 +1,6 @@
-# Component registry
+# Historical component registry
+
+For active Future Glass discovery start at the [authoritative design-system index](INDEX.md). The legacy catalogue and approval data below remain historical evidence.
 
 Every component as it moves through the lifecycle. Populated one entry at a time,
 by review. The **live, rendered source is the code** — `app/dev/components/_ds/`

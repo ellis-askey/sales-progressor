@@ -1,6 +1,6 @@
 # TSP Liquid Glass — design system
 
-**This is the forward visual source of truth for The Sales Progressor.** Any new
+**Historical Liquid Glass reference.** Active Future Glass work starts at the [authoritative design-system index](../../design-system/INDEX.md). The original programme description below records the earlier direction. Any new
 UI, and any page redesign you approve, follows this system. It **progressively
 supersedes** the older visual docs (`DESIGN_TOKENS.md`, `COMPONENT_LIBRARY_CATALOG.md`,
 the "nearest shipping pattern" rule) as pages migrate — those remain authoritative
@@ -27,7 +27,7 @@ would change the steps a user takes or remove information, **stop and ask first.
 
 ## How this applies automatically
 
-CLAUDE.md lists this folder as the first design reference in its source-of-truth
+Historically CLAUDE.md listed this folder as the first design reference in its source-of-truth
 table, and Law 1 ("read the source-of-truth doc first") routes every session here
 before UI work. You don't need to be reminded in-conversation.
 

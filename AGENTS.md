@@ -27,6 +27,13 @@ taking any action, and re-read at the start of any new task:
   explicit approval.** Explain any proposed change, and obtain approval, before
   implementing it.
 
+## UI audits and design-system work
+
+Start UI work at the [authoritative design-system index](docs/design-system/INDEX.md) and follow its complete workflow. Use [Canonical](/dev/canonical) for rendered review.
+Follow the UI audit and evidence workflow in CLAUDE.md. Historical Align approvals remain available
+as evidence for their recorded revisions. Register each reusable component once and each complete
+card in its page-specific section, with safe fixtures and matching application renderers.
+
 ## Why this file is a thin pointer
 
 A previous standalone AGENTS.md (2026-05-23) drifted materially from the

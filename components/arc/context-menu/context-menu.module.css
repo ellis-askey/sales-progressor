@@ -15,3 +15,5 @@
 .destructive .icon { color: currentColor; }
 @keyframes context-item-in { from { opacity: 0; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { .item, .highlight { animation: none; transition: none; } }
+
+:global([data-appearance="futureglass"]) .menu { background: var(--fg-popover-bg); }

@@ -102,7 +102,7 @@ interface ChaseDrawerProps {
   // so the caller can clear the item from its list immediately rather than
   // waiting for the drawer to be dismissed. onSent then only handles dismissal.
   onChaseSent?: () => void;
-  shellSendFeedback?: boolean;
+  shellSendFeedback?: boolean | "hub";
   // ENQUIRY MODE (Hub "enquiries need a nudge"). The recipient (court solicitor) +
   // CC (the side's clients) come through the normal `contacts` + preferRole path —
   // identical to how the enquiry REMINDER renders, so the UI matches exactly. This
@@ -573,7 +573,7 @@ export function ChaseDrawer({
       setAddedContacts((prev) => [...prev, c]);
       setSelectedRecipientId(c.id);
       resetAddForm();
-      toast.success("Contact added");
+      if (shellSendFeedback === "hub") enquiryFeedback.notify("Contact added"); else toast.success("Contact added");
     } catch {
       setAddError("Couldn't add the contact. Try again.");
     } finally {
@@ -630,7 +630,7 @@ export function ChaseDrawer({
       setAddedContacts((prev) => [...prev, c]);
       setSelectedRecipientId(c.id);
       resetAddForm();
-      toast.success("Solicitor added");
+      if (shellSendFeedback === "hub") enquiryFeedback.notify("Solicitor added"); else toast.success("Solicitor added");
     } catch {
       setAddError("Couldn't add the solicitor. Try again.");
     } finally {
@@ -767,7 +767,8 @@ export function ChaseDrawer({
       params.set("body", htmlToText(stripChaseSig(message)));
       const query = params.toString().replace(/\+/g, "%20");
       window.location.href = `mailto:${selectedRecipient.email}?${query}`;
-      toast.success("Opened in your email");
+      if (shellSendFeedback === "hub") enquiryFeedback.notify("Opened in your email");
+      else toast.success("Opened in your email");
       enterSentState();
     } catch {
       setError("Couldn't open your email. Try again.");
@@ -875,6 +876,7 @@ export function ChaseDrawer({
     }
     setIsSending(true);
     setError(null);
+    const activity = shellSendFeedback === "hub" ? enquiryFeedback.publish({ title: "Sending chase" }) : null;
 
     const wasAiGenerated = generatedText.length > 0;
     // Email carries the subject line on the wire; WhatsApp is body only. The
@@ -907,6 +909,7 @@ export function ChaseDrawer({
         });
         if (!commRes.ok) {
           const err = await commRes.json();
+          activity?.remove();
           setError(err.error ?? "Couldn't log this. Try again");
           setIsSending(false);
           return;
@@ -953,6 +956,7 @@ export function ChaseDrawer({
               ? (emailData as { message?: string }).message ?? "Too many emails sent. Wait a few minutes before sending more."
               : `Logged, but the email didn't send: ${emailData.error ?? "unknown error"}`;
             setError(msg);
+            activity?.fail("Chase email did not send", msg);
             onSent();
             onClose();
             return;
@@ -969,12 +973,16 @@ export function ChaseDrawer({
 
       // Chase is away. Clear it from the caller's list NOW (don't wait for the
       // drawer to be dismissed), then settle into the "Sent ✓" offers state.
-      if (!shellSendFeedback) toast.success("Chase sent");
+      if (activity) {
+        if (channel === "whatsapp") activity.info("Opened in WhatsApp");
+        else activity.succeed("Chase sent");
+      } else if (!shellSendFeedback) toast.success("Chase sent");
       onChaseSent?.();
       enterSentState();
     } catch {
       setError("Couldn't send. Try again.");
-      toast.error("Couldn't send chase. Try again or check the recipient");
+      if (activity) activity.remove();
+      else toast.error("Couldn't send chase. Try again or check the recipient");
     } finally {
       setIsSending(false);
     }

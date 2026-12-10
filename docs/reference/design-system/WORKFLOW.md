@@ -1,5 +1,7 @@
 # Liquid Glass — workflow & governance
 
+> Historical Liquid Glass programme reference. For active Future Glass rules, component discovery and enforcement, start at the [authoritative design-system index](../../design-system/INDEX.md). This file preserves the earlier programme and does not supersede current rules.
+
 How we add components and migrate pages without the library going messy, and
 without touching production behaviour.
 

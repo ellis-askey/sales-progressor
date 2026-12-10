@@ -83,11 +83,11 @@ const FILTER_EMPTY: Record<HubFilter, { title: string; description: string }> = 
 export default async function AllTransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ filter?: string; exchanging?: string }>;
+  searchParams: Promise<{ filter?: string; exchanging?: string; clientAgency?: string }>;
 }) {
   const session = await requireSession();
   const appearance = await getExperimentalAppearanceState(session);
-  const { filter, exchanging } = await searchParams;
+  const { filter, exchanging, clientAgency } = await searchParams;
 
   const isInternalStaff = session.user.role === "admin" || session.user.role === "sales_progressor" || session.user.role === "viewer" || session.user.role === "superadmin";
   // "Send a note to our team" only routes somewhere if the agency has a file with
@@ -141,8 +141,11 @@ export default async function AllTransactionsPage({
 
   // Three-way filter priority: hubFilter → monthFilter → statusFilter.
   // Only the highest-priority filter that resolves is used.
-  const hubFilter   = isHubFilter(filter) ? filter : null;
-  const monthFilter = !hubFilter ? parseMonthFilter(exchanging) : null;
+  const portfolio = appearance.enabled && isExternalProgressorSeeAll && txScope?.kind === "business" &&
+    typeof clientAgency === "string" && /^[a-z0-9_-]{1,100}$/i.test(clientAgency)
+    ? { agencyId: clientAgency, showFees: isBusinessOwner } : undefined;
+  const hubFilter   = !portfolio && isHubFilter(filter) ? filter : null;
+  const monthFilter = !portfolio && !hubFilter ? parseMonthFilter(exchanging) : null;
   // Guard against a stale/hand-edited ?filter=: an unknown value used to flow
   // straight through and render "No <value> files". Fall back to "active".
   const isStatusFilter = (v: string | undefined): v is TransactionStatus | "all" =>
@@ -155,14 +158,14 @@ export default async function AllTransactionsPage({
   // rows themselves), so this page no longer fetches getExchangeForecast or
   // renders a standalone month strip. The old ForecastStrip / PostExchangeStrip
   // components were orphaned by the dashboard merge and removed (2026-11-23).
-  const allTransactions = await listTransactions(session.user.agencyId, agentId, opts, txScope ?? undefined);
+  const allTransactions = await listTransactions(session.user.agencyId, agentId, opts, txScope ?? undefined, portfolio);
 
   // Hub / month views narrow to a server-computed subset. The status tabs, by
   // contrast, now filter CLIENT-side (instant) — so in status mode we hand the
   // client every file and let it slice by tab with no server round-trip. This
   // is what makes tab switching immediate; previously every tab click re-ran
   // this whole page (re-list every file, recompute health, re-sign photos).
-  const inNarrowedMode = !!(hubFilter || monthFilter);
+  const inNarrowedMode = !!(portfolio || hubFilter || monthFilter);
   let narrowedSubset = allTransactions;
   if (hubFilter) {
     const idSet = new Set(await getHubFilteredIds(vis, hubFilter));
@@ -283,7 +286,14 @@ export default async function AllTransactionsPage({
           <ActiveFilterBanner label={`Exchanging in ${monthLabel}`} count={narrowedSubset.length} clearHref="/agent/transactions" />
         )}
 
-        {allTransactions.length === 0 ? (
+        {portfolio && (
+          <ActiveFilterBanner label={allTransactions[0]?.agency?.name ? `Active sales · ${allTransactions[0].agency.name}` : "Active client sales"}
+            count={allTransactions.length} clearHref="/agent/transactions" />
+        )}
+        {portfolio && allTransactions.length === 0 ? (
+          <EmptyState title="No active sales for this agency" description="Active files in your business will appear here."
+            action={<Link href="/agent/transactions" className="agent-link">View all files</Link>} />
+        ) : allTransactions.length === 0 ? (
           !isInternalStaff || isBusinessOwner ? (
             // Agency users AND progression-business owners get the onboarding
             // hero; the owner variant points its CTA at Clients.
@@ -357,6 +367,7 @@ export default async function AllTransactionsPage({
                * client-side (instant) and renders its own per-status empty
                * state. Narrowed mode passes the subset with tabs hidden. */
               <FilesWorkspace
+                key={portfolio?.agencyId}
                 futureGlass={appearance.enabled}
                 transactions={rowsWithPhotos}
                 stageByTx={stageByTx}

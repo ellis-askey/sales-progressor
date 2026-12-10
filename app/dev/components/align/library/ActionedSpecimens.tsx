@@ -28,7 +28,7 @@ import { ContactInfoPopover } from "@/components/ui/ContactInfoPopover";
 import { Button } from "@/components/arc/button/button";
 import "@/app/agent/styles/shell-futureglass.css";
 import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
-import type { SaleIdentityRole } from "@/components/ui/Avatar";
+import { RoleAvatarSpecimen } from "./RoleAvatarSpecimen";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { SectionDisclosure } from "@/components/ui/SectionDisclosure";
 import { LabelInput } from "@/components/ui/LabelInput";
@@ -105,22 +105,7 @@ export const ACTIONED: Record<string, FC> = {
     <button type="button" className="fg-icon-secondary" aria-label="Loading contact details" aria-busy="true" disabled><AddressBook size={16} aria-hidden /></button>
     <button type="button" className="fg-icon-secondary" aria-label="Contact details unavailable" disabled><AddressBook size={16} aria-hidden /></button>
   </div>,
-  "avatar-identity": () => {
-    const roles: { name: string; role: string; identityRole: SaleIdentityRole; image?: string }[] = [
-      { name: "Avery Thompson", role: "Estate agent", identityRole: "agent" },
-      { name: "Morgan Avery", role: "Sales progressor", identityRole: "progressor" },
-      { name: "Taylor Morgan", role: "Solicitor", identityRole: "solicitor", image: "/align-missing-avatar-fixture.png" },
-      { name: "Casey Sutton", role: "Buyer", identityRole: "buyer" },
-      { name: "Robin Field", role: "Seller", identityRole: "seller" },
-      { name: "Sam Okafor", role: "Mortgage broker", identityRole: "broker" },
-      { name: "", role: "Unknown role", identityRole: "other" },
-    ];
-    return <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-      {roles.map(person => <AvatarIdentity key={person.identityRole} people={[person]} />)}
-      <AvatarIdentity people={roles.slice(0, 3)} />
-      <div style={{ width: 240 }}><AvatarIdentity people={roles.slice(0, 2)} responsive /></div>
-    </div>;
-  },
+  "avatar-identity": RoleAvatarSpecimen,
   "contact-avatars": () => <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
     <ContactAvatar contact={{ name: "Morgan Avery", roleType: "solicitor" }} art={false} />
     <AvatarStack people={[{ name: "Margaret Hill", roleType: "vendor" }, { name: "Tom Reilly", roleType: "purchaser" }]} />

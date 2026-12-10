@@ -26,3 +26,5 @@
 .check { flex: 0 0 auto; color: var(--foreground); }
 .empty { padding: var(--space-3); color: var(--text-muted); font-size: var(--text-sm); }
 @media (prefers-reduced-motion: reduce) { .control, .chevron, .clear, .option { transition: none; } }
+
+:global([data-appearance="futureglass"]) .popover { background: var(--fg-popover-bg); }

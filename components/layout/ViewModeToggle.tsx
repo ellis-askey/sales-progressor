@@ -31,13 +31,14 @@ const TOKENS: React.CSSProperties = {
   ["--shadow-resting" as string]: "0 2px 6px rgba(255,107,74,0.30)",
 };
 
-export function ViewModeToggle({ initialMode, fullWidth = false }: { initialMode: "all" | "mine"; fullWidth?: boolean }) {
-  const [mode, setMode] = useState<"all" | "mine">(initialMode);
+export type FileViewMode = "all" | "mine";
+
+export function useFileViewMode(initialMode: FileViewMode) {
+  const [mode, setMode] = useState<FileViewMode>(initialMode);
   const [, start] = useTransition();
   const router = useRouter();
 
-  function choose(next: string) {
-    const m = next as "all" | "mine";
+  function choose(m: FileViewMode) {
     if (m === mode) return;
     setMode(m); // optimistic — the pill glides immediately
     start(async () => {
@@ -46,13 +47,19 @@ export function ViewModeToggle({ initialMode, fullWidth = false }: { initialMode
     });
   }
 
+  return { mode, choose };
+}
+
+export function ViewModeToggle({ initialMode, fullWidth = false }: { initialMode: FileViewMode; fullWidth?: boolean }) {
+  const { mode, choose } = useFileViewMode(initialMode);
+
   return (
     <div className="arc-scope" style={{ ...TOKENS, ...(fullWidth ? { display: "block", width: "100%" } : { display: "inline-block" }) }}>
       <SegmentedControl
         label="Show all files or just mine"
         options={[{ value: "all", label: "All" }, { value: "mine", label: "Mine" }]}
         value={mode}
-        onValueChange={choose}
+        onValueChange={(next) => choose(next as FileViewMode)}
         fullWidth={fullWidth}
       />
     </div>

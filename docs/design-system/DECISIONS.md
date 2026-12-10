@@ -101,6 +101,14 @@ with a new, dated entry that references the old one.
 
 ---
 
+### 2026-12-10 · Canonical becomes the primary reference
+
+- Canonical supersedes the Align landing as the primary entry point for ongoing UI audits, rules and acceptance. The manifests and checklists remain shared. Align retains its historical specimens, decisions and approval evidence.
+- The earlier rule to show an all-zero forecast as five zero bars and a neutral note is superseded for the Hub forecast. Keep the five-week window in the header and show one neutral empty state. Retain zero categories within populated charts and preserve meaningful Pipeline history.
+- The earlier translucent Future Glass popup treatment is superseded by solid white in light mode and the agreed graphite-to-slate surface in dark mode. The shared popup tokens govern both inline and portalled surfaces.
+- Hub action feedback uses the shared top-navigation pill for operational progress and confirmed outcomes. Keep contextual validation inline and retain Current's legacy toast behaviour.
+- Register complete cards in the page-specific Canonical section during each authorised audit. Historical Align approval is evidence for the revision it covers. Canonical registration, visual approval, functional acceptance and release readiness each require their own evidence.
+
 ## Template
 
 ```

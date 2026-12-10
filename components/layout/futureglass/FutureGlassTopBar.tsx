@@ -16,7 +16,8 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { List, CaretRight } from "@phosphor-icons/react";
+import { Button } from "@/components/arc/button/button";
+import { ArrowsClockwise, List, CaretRight, type Icon } from "@phosphor-icons/react";
 import type { Crumb } from "@/lib/agent/nav-model.client";
 
 const BAR_H = 48; // compact flat-centre depth
@@ -58,6 +59,19 @@ function Breadcrumb({ crumbs }: { crumbs: Crumb[] }) {
         );
       })}
     </nav>
+  );
+}
+
+export function NavigationMenuButton({ navOpen, hasPendingWork, onOpenNav }: {
+  navOpen: boolean;
+  hasPendingWork: boolean;
+  onOpenNav: () => void;
+}) {
+  return (
+    <button type="button" className="fgsh-tbx-nav-trigger agent-icon-btn agent-icon-btn-md" aria-label={hasPendingWork ? "Open navigation. Items need your attention" : "Open navigation"} aria-expanded={navOpen} onClick={onOpenNav}>
+      <List weight="bold" />
+      {hasPendingWork && <span className="fgsh-trigger-dot" aria-hidden />}
+    </button>
   );
 }
 
@@ -115,10 +129,7 @@ export function FutureGlassTopBar({
       <div className="fgsh-tbx-row">
         <div className="fgsh-tbx-left" ref={leftContent}>
           {onOpenNav && (
-            <button type="button" className="fgsh-tbx-nav-trigger agent-icon-btn agent-icon-btn-md" aria-label={hasPendingWork ? "Open navigation. Items need your attention" : "Open navigation"} aria-expanded={navOpen} onClick={onOpenNav}>
-              <List weight="bold" />
-              {hasPendingWork && <span className="fgsh-trigger-dot" aria-hidden />}
-            </button>
+            <NavigationMenuButton navOpen={navOpen} hasPendingWork={hasPendingWork} onOpenNav={onOpenNav} />
           )}
           <Breadcrumb crumbs={crumbs} />
         </div>
@@ -135,3 +146,19 @@ export function FutureGlassTopBar({
 }
 
 export { BAR_H as FG_TOPBAR_DEPTH };
+
+export function TopBarRefreshButton({ onRefresh, refreshing = false, title = "Refresh data" }: {
+  onRefresh: () => void;
+  refreshing?: boolean;
+  title?: string;
+}) {
+  return <button onClick={onRefresh} disabled={refreshing} title={title} aria-label="Refresh data" type="button" className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh">
+    <ArrowsClockwise size={16} style={{ animation: refreshing ? "agent-spin 700ms linear infinite" : undefined }} />
+  </button>;
+}
+
+export function TopBarActionButton({ label, Icon, onAction }: { label: string; Icon: Icon; onAction: () => void }) {
+  return <Button variant="primary" size="sm" onClick={onAction} className="fgsh-tbx-action" aria-label={label}>
+    <Icon size={15} weight="bold" /> <span className="fgsh-tbx-action-label">{label}</span>
+  </Button>;
+}

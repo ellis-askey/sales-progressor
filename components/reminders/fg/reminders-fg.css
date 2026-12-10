@@ -155,6 +155,8 @@
 .rem-property-toggle:focus-visible::after { outline: 2px solid var(--agent-coral); outline-offset: 2px; }
 .rem-group-id .rem-group-addr { position: relative; z-index: 1; align-self: flex-start; max-width: 100%; text-decoration: none; }
 .rem-group-id:hover .rem-group-addr:not(:hover) { color: var(--agent-text-primary); }
+.rem-snooze-bell { position: relative; display: inline-flex; flex: none; }
+.rem-snooze-bell .hw-snooze-z { top: 2px; }
 .rem-group-actions > * { position: relative; z-index: 1; }
 
 /* Pair the address with its actions and give the requirement the full reading width. */

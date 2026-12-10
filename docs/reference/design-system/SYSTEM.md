@@ -1,5 +1,7 @@
 # Liquid Glass — system spec
 
+> Historical Liquid Glass programme reference. For active Future Glass rules, component discovery and enforcement, start at the [authoritative design-system index](../../design-system/INDEX.md). This file preserves the earlier programme and does not supersede current rules.
+
 Tokens, materials, motion, accessibility and responsive rules. Source of truth in
 code: [`app/styles/liquid-glass.css`](../../../app/styles/liquid-glass.css) (tokens,
 scoped to `.lg-ds`) and [`components/liquid/`](../../../components/liquid/).

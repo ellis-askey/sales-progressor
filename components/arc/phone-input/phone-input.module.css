@@ -100,3 +100,5 @@
   .shape, .shape::after, .check, .slot, .control { transition-duration: 0ms; }
 }
 @media (prefers-contrast: more) { .shape::after { border-color: var(--border-strong); } }
+
+:global([data-appearance="futureglass"]) .field[data-open] .shape { background: var(--fg-popover-bg); }

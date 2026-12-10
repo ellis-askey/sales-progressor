@@ -68,7 +68,7 @@ const AUTHORED: Requirement[] = [
   { id: "components.registered", group: "components", title: "Each canonical dependency is registered in the approved library", enforcement: "manual", refs: ["registry"] },
   { id: "components.no-override", group: "components", title: "No local override undermines a dependency's approved look/behaviour", enforcement: "manual", refs: ["discipline:content"] },
   { id: "components.variants-states", group: "components", title: "Dependencies' applicable variants + states verified", enforcement: "manual", refs: ["registry"] },
-  { id: "components.page-reconciliation", group: "components", title: "Redesigned pages register their actual cards and panels in Align, with full-page previews in dedicated review routes", enforcement: "manual", refs: ["registry", "discipline:content"] },
+  { id: "components.page-reconciliation", group: "components", title: "Redesigned pages register their actual cards and panels in Canonical, with full-page previews in dedicated review routes", enforcement: "manual", refs: ["registry", "discipline:content"] },
   { id: "components.recursive", group: "components", title: "No parent signed off while a dependency is unapproved/unverified (unless accepted exception)", enforcement: "manual", refs: ["registry"] },
   // Visual state coverage (§4)
   { id: "states.populated", group: "states", title: "Default / minimal / maximum content", enforcement: "manual", refs: ["discipline:dimensions"] },
@@ -107,15 +107,18 @@ const AUTHORED: Requirement[] = [
   { id: "functional.parity", group: "functional", title: "Functional parity register — every original capability has an equivalent", enforcement: "manual", refs: ["registry"] },
   { id: "functional.actions", group: "functional", title: "All actions / secondary actions / menu options / navigation present", enforcement: "manual", refs: ["registry"] },
   { id: "functional.rules", group: "functional", title: "Permissions, conditional behaviour, confirmations, validation, business logic, safeguards", enforcement: "manual", refs: ["discipline:content"] },
+  { id: "functional.recovery", group: "functional", title: "Independent compositions recover independently where practical. Failed actions preserve recoverable input and partial success names the completed and remaining work.", enforcement: "manual", refs: ["states.error", "states.action"] },
+  { id: "functional.disclosures", group: "functional", title: "Disclosures give genuine access to represented information and reconcile all visible and total counts. Estimates are identified as estimates.", enforcement: "manual", refs: ["integration.accuracy"] },
   { id: "functional.feedback", group: "functional", title: "Loading, refresh, errors and retry are handled. Applicable Future Glass operations use shared top-navigation pending and confirmed feedback, including from nested overlays, with one accessible announcement and reduced-motion support.", enforcement: "manual", refs: ["discipline:interaction"] },
   // Application integration (§9)
   { id: "integration.data", group: "integration", title: "Connected to genuine data + authoritative services/handlers (no parallel logic)", enforcement: "manual", refs: ["registry"] },
+  { id: "integration.fixture-isolation", group: "integration", title: "Preview fixtures use safe navigation and callbacks. Verify synthetic interactions cannot reach real operational handlers.", enforcement: "mixed", refs: ["integration.parity-env"] },
   { id: "integration.no-fixtures", group: "integration", title: "No fixtures / simulated callbacks in the actual application", enforcement: "manual", refs: ["registry"] },
   { id: "integration.isolation", group: "integration", title: "Permissions + tenant isolation intact; no duplicate side-effects", enforcement: "manual", refs: ["discipline:content"] },
   { id: "integration.accuracy", group: "integration", title: "Counts accurate; errors reflect real failures; success never premature", enforcement: "manual", refs: ["discipline:content"] },
-  { id: "integration.page-specimens", group: "integration", title: "Compare each application composition with the identical Align renderer at matching widths, themes and states. Use safe fixtures and record unresolved verification separately.", enforcement: "manual", refs: ["registry"] },
+  { id: "integration.page-specimens", group: "integration", title: "Compare each application composition with the identical Canonical renderer at matching widths, themes and states. Use safe fixtures and record unresolved verification separately.", enforcement: "manual", refs: ["registry"] },
   { id: "integration.parity-env", group: "integration", title: "Dev review + app consume the EXACT same reusable implementation (only data/callbacks differ)", enforcement: "manual", refs: ["registry"] },
-  { id: "integration.gate", group: "integration", title: "Current mode unchanged; Future Glass access restriction intact", enforcement: "manual", refs: ["registry"] },
+  { id: "integration.gate", group: "integration", title: "Current mode unchanged and Future Glass access restriction intact. For shell visibility changes, verify entitlement, persisted scope, page data and badges, expanded and mobile controls, collapsed popover, focus return, zoom and reduced motion.", enforcement: "manual", refs: ["registry"] },
 ];
 
 export const ACCEPTANCE_CHECKLIST: Requirement[] = [...FOUNDATION_REQS, ...AUTHORED];
@@ -123,4 +126,13 @@ export const CHECKLIST_BY_GROUP = (g: ReqGroup) => ACCEPTANCE_CHECKLIST.filter((
 export const GROUPS: ReqGroup[] = ["foundations", "components", "states", "interaction", "responsive", "accessibility", "functional", "integration"];
 
 export const autoEnforceableCount = () => ACCEPTANCE_CHECKLIST.filter((r) => r.enforcement !== "manual").length;
-export const ACCEPTANCE_VERSION = "1.1 · 2026-12";
+export const ACCEPTANCE_VERSION = "1.2 · 2026-12";
+
+export const FINAL_PAGE_CHECKLIST: Requirement[] = [
+  { id: "page.inventory", group: "components", title: "Inventory the page and reconcile every applicable dependency and complete card", enforcement: "manual", refs: ["registry", "components.page-reconciliation"] },
+  { id: "page.visual-approval", group: "states", title: "Record explicit founder visual approval of the current page revision", enforcement: "manual", refs: ["integration.page-specimens"] },
+  { id: "page.manual-evidence", group: "accessibility", title: "Record rendered, responsive, keyboard and assistive-technology evidence with outstanding gaps", enforcement: "manual", refs: ["accessibility.keyboard", "responsive.widths"] },
+  { id: "page.operational-parity", group: "functional", title: "Validate authorised operations, Current round trip and safeguards using appropriate fixtures or authorised test data", enforcement: "manual", refs: ["functional.parity", "integration.gate"] },
+  { id: "page.final-acceptance", group: "integration", title: "Obtain final sign-off after every applicable check and dependency is resolved", enforcement: "manual", refs: ["components.recursive"] },
+  { id: "page.release-readiness", group: "integration", title: "Record an explicit release-readiness decision for the accepted revision and rollout scope", enforcement: "manual", refs: ["integration.gate"] },
+];

@@ -60,6 +60,8 @@
 .hw-rows { display: flex; flex-direction: column; }
 .hw-row { border-radius: 10px; transition: background-color 160ms cubic-bezier(0.22,1,0.36,1); }
 .hw-row-main { display: grid; grid-template-columns: minmax(128px, 1fr) minmax(0, 1.25fr) auto; align-items: center; column-gap: 16px; padding: 11px 12px; border-top: 1px solid var(--agent-border-subtle); min-width: 0; }
+/* Reserve the same address track across attention and diary rows, regardless of which actions are available. */
+:where(.hw-rows[data-section], .hw-diary) .hw-row-main { grid-template-columns: minmax(128px, 38.5%) minmax(0, 1fr) auto; }
 .hw-row[data-first] .hw-row-main { border-top: 0; }
 /* full-row hover: subtle neutral tint; no elevation / scale / movement / layout shift;
    no pointer (the row itself isn't clickable); only on genuine hover devices. */
@@ -72,7 +74,8 @@
 .hw-prop { display: flex; flex-direction: column; min-width: 0; text-decoration: none; gap: 1px; }
 .hw-prop-l1 { font-size: var(--agent-text-body-sm); font-weight: 540; color: var(--agent-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hw-prop-town { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hw-prop:hover .hw-prop-l1 { color: var(--agent-coral-ink, var(--agent-coral-deep)); }
+.hw-prop:hover .hw-prop-l1, .hw-prop:focus-visible .hw-prop-l1 { color: var(--hw-account-accent, var(--agent-coral-ink)); }
+[data-theme="custom"] { --hw-account-accent: var(--agent-coral-deep); }
 
 /* requirement group — the outstanding thing, with its urgency directly beneath */
 .hw-req { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
@@ -116,6 +119,13 @@
 /* overflow menu */
 .hw-of { position: relative; }
 .hw-menu { position: absolute; top: 34px; right: 0; z-index: 30; width: 260px; background: var(--agent-surface-elevated); border: 1px solid var(--agent-border-default); border-radius: 12px; box-shadow: 0 12px 30px rgba(var(--agent-shadow-rgb),0.16); padding: 5px; animation: hw-menu-in 140ms cubic-bezier(0.2,0.8,0.2,1); }
+[data-appearance="futureglass"] .hw-menu {
+  background: var(--fg-popover-bg);
+  border-radius: var(--fg-popover-radius);
+}
+[data-appearance="futureglass"] .hw-menu-s { color: var(--agent-text-secondary); }
+.hw-menu.hw-menu-portalled { position: static; width: 100%; max-height: 55vh; overflow-y: auto; border: 0; background: transparent; box-shadow: none; animation: none; }
+button.hw-more { background: none; border: 0; cursor: pointer; }
 @keyframes hw-menu-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
 .hw-menu-item { display: flex; gap: 10px; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 8px 9px; cursor: pointer; color: var(--agent-text-primary); }
 .hw-menu-item:hover { background: color-mix(in srgb, var(--agent-text-primary) 5%, transparent); }
@@ -180,7 +190,7 @@
 .hw-sk-l1 { height: 11px; width: 130px; } .hw-sk-town { height: 9px; width: 80px; }
 .hw-sk-why { height: 11px; width: 70%; } .hw-sk-status { height: 10px; width: 56px; } .hw-sk-act { height: 20px; width: 60px; border-radius: 999px; }
 .hw-reveal { animation: hw-reveal 360ms cubic-bezier(0.22,1,0.36,1) both; }
-@keyframes hw-reveal { from { opacity: 0; filter: blur(5px); transform: translateY(4px); } to { opacity: 1; filter: blur(0); transform: none; } }
+@keyframes hw-reveal { from { opacity: 0; filter: blur(5px); transform: translateY(4px); } to { opacity: 1; filter: none; transform: none; } }
 @keyframes hw-shim { 0%,100% { opacity: 0.5; } 50% { opacity: 1; } }
 
 /* weather placeholder — content floor respected */
@@ -406,3 +416,38 @@
    recognisable; the contact shadow is neutral (not a black slab) in dark mode. */
 .hw-pempty-ic, .hw-wx-note-ic, .hw-cempty-ic { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); box-shadow: 0 1px 2px rgba(0,0,0,0.03), 0 3px 8px rgba(0,0,0,0.05), inset 0 1px 0 rgba(255,255,255,0.6); }
 [data-theme="dark"] .hw-pempty-ic, [data-theme="dark"] .hw-wx-note-ic, [data-theme="dark"] .hw-cempty-ic { border-color: color-mix(in srgb, currentColor 30%, transparent); box-shadow: 0 1px 2px rgba(0,0,0,0.28), 0 4px 10px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.08); }
+
+.hw-snooze { position: relative; }
+.hw-snooze-z {
+  position: absolute;
+  top: 6px;
+  left: 53%;
+  font-size: 8px;
+  font-weight: 600;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .hw-snooze:hover:not(:disabled) .hw-snooze-z { animation: hw-snooze-rise 520ms ease-out; }
+  .hw-snooze:hover:not(:disabled) .hw-snooze-z:last-child { animation-delay: 110ms; }
+}
+@keyframes hw-snooze-rise {
+  0% { opacity: 0; transform: translate(0, 1px) scale(.75); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translate(8px, -8px); }
+}
+
+.hw-attention-more, .hw-quiet-wrap .hw-chase-ghost:not(:disabled) {
+  color: var(--hw-account-accent, var(--agent-coral-ink));
+}
+.hw-attention-more:hover, .hw-attention-more:active,
+.hw-quiet-wrap .hw-chase-ghost:hover:not(:disabled),
+.hw-quiet-wrap .hw-chase-ghost:active:not(:disabled) {
+  color: color-mix(in srgb, var(--hw-account-accent, var(--agent-coral-ink)) 80%, var(--agent-text-primary));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hw-reveal, .hw-pempty, .hw-pempty-ic, .hw-cempty { animation: none; }
+}
+:root:is([data-rm="1"], [data-hw-motion="reduced"]) :is(.hw-reveal, .hw-pempty, .hw-pempty-ic, .hw-cempty) { animation: none; }

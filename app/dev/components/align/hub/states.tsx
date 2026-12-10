@@ -16,14 +16,26 @@ export const EMPTY_COPY = {
   enquiries: { t: "All up to date", s: "No enquiries need chasing." },
 } as const;
 
-export function PositiveEmpty({ heading, text }: { heading: string; text: string }) {
+export function PositiveEmptyIcon() {
+  return <span className="hw-pempty-ic" aria-hidden="true"><CheckCircle size={22} weight="fill" /></span>;
+}
+
+function CardEmpty({ heading, text, icon }: { heading: string; text: string; icon?: ReactNode }) {
   return (
     <div className="hw-pempty" role="status">
-      <span className="hw-pempty-ic"><CheckCircle size={22} weight="fill" /></span>
+      {icon ? <span className="hw-pempty-ic" data-neutral aria-hidden="true">{icon}</span> : <PositiveEmptyIcon />}
       <div className="hw-pempty-t">{heading}</div>
       <div className="hw-pempty-s">{text}</div>
     </div>
   );
+}
+
+export function PositiveEmpty({ heading, text }: { heading: string; text: string }) {
+  return <CardEmpty heading={heading} text={text} />;
+}
+
+export function NeutralCardEmpty({ heading, text, icon }: { heading: string; text: string; icon: ReactNode }) {
+  return <CardEmpty heading={heading} text={text} icon={icon} />;
 }
 
 export function NeutralEmpty({ text, heading, icon }: { text: string; heading?: string; icon?: ReactNode }) {
@@ -63,7 +75,7 @@ export function PromptEmpty({ icon, heading, text, actionLabel, onAction }: { ic
 
 export function ErrorState({ onRetry }: { onRetry?: () => void }) {
   return (
-    <div className="hw-error" role="alert">
+    <div className="hw-error hw-reveal" role="alert">
       <span className="hw-error-ic"><WarningCircle size={22} weight="fill" /></span>
       <div className="hw-error-t">We couldn&rsquo;t load this</div>
       <div className="hw-error-s">Something went wrong fetching the latest.{onRetry ? "" : " Try again shortly."}</div>

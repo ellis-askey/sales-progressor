@@ -44,18 +44,17 @@ function useExitAnimation(open: boolean, duration = 120): { render: boolean; clo
   return { render, closing };
 }
 
-// The locked surface recipe. Glass alpha is computed from the active dark mode
-// (portals can't inherit the shell's tokens), everything else rides --agent-*.
-function surfaceStyle(isNight: boolean, neutral = false): CSSProperties {
+// Future Glass uses the floating-surface tokens. Current keeps its legacy glass.
+function surfaceStyle(isNight: boolean, futureGlass: boolean): CSSProperties {
   return {
-    background: isNight && neutral
-      ? "color-mix(in srgb, var(--fg-button-surface, #2c2c2e) 30%, transparent)"
+    background: futureGlass
+      ? (isNight ? "var(--fg-popover-dark-bg)" : "var(--fg-popover-light-bg)")
       : `rgba(${isNight ? "20,26,36" : "255,255,255"}, 0.30)`,
-    backdropFilter: "blur(30px) saturate(200%)",
-    WebkitBackdropFilter: "blur(30px) saturate(200%)",
+    backdropFilter: futureGlass ? undefined : "blur(30px) saturate(200%)",
+    WebkitBackdropFilter: futureGlass ? undefined : "blur(30px) saturate(200%)",
     border: "1px solid var(--agent-border-default)",
     boxShadow: "0 12px 30px rgba(20,12,6,0.16)",
-    borderRadius: 10,
+    borderRadius: futureGlass ? "var(--fg-popover-radius)" : 10,
   };
 }
 
@@ -103,7 +102,7 @@ function FloatLayer({ isNight, theme, appearance, neutral, preset, bare, closing
         transformOrigin: anim === "scale" ? transformOrigin : undefined,
         // While exiting, don't let the fading layer swallow clicks.
         pointerEvents: closing ? "none" : undefined,
-        ...surfaceStyle(isNight, neutral && appearance === "futureglass"),
+        ...surfaceStyle(isNight, appearance === "futureglass"),
         // Full-bleed panels (changelog, notifications, pickers) manage their own
         // internal padding and need the surface to clip their edge-to-edge rows.
         ...(bare ? { padding: 0, overflow: "hidden" } : null),

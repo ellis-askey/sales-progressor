@@ -11,7 +11,7 @@
 //   • On save → the canonical loading skeleton, then the genuine weather reveals.
 // Icons are restrained Phosphor glyphs with a subtle, reduced-motion-aware animation.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Cloud, MapPinSimple } from "@phosphor-icons/react";
 import type { WeatherViewState } from "./weather-types";
 import { WeatherDaySwitcher } from "./WeatherDaySwitcher";
@@ -43,12 +43,13 @@ function WeatherSkeleton() {
   );
 }
 
-function WeatherNote({ icon, title, body }: { icon: React.ReactNode; title: string; body: string }) {
+function WeatherNote({ icon, title, body, onRetry }: { icon: React.ReactNode; title: string; body: string; onRetry?: () => void }) {
   return (
-    <section className="hw-card fg-surface hw-wx-note" role="note">
+    <section className="hw-card fg-surface hw-wx-note hw-reveal" role="note">
       <span className="hw-wx-note-ic">{icon}</span>
       <div className="hw-wx-note-t">{title}</div>
       <div className="hw-wx-note-s">{body}</div>
+      {onRetry && <button type="button" className="hw-more" onClick={onRetry}>Retry weather</button>}
     </section>
   );
 }
@@ -73,8 +74,8 @@ function LocationEditor({ initial, onSave, onCancel, canClear }: { initial: stri
       <div
         className="hw-wx-edit-body"
         onKeyDown={(e) => {
-          if (e.key === "Enter") { e.preventDefault(); if (valid && !busy) commit(trimmed); }
-          if (e.key === "Escape") { e.preventDefault(); onCancel(); }
+          if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); if (valid && !busy) commit(trimmed); }
+          if (e.key === "Escape" && !busy) { e.preventDefault(); onCancel(); }
         }}
       >
         <PostcodeInput value={value} onValueChange={(v) => { setValue(v); setError(null); }} fullWidth autoFocus />
@@ -89,8 +90,14 @@ function LocationEditor({ initial, onSave, onCancel, canClear }: { initial: stri
   );
 }
 
-export function WeatherColumn({ state, onSaveLocation, currentPostcode }: { state: WeatherViewState; onSaveLocation?: SaveLocation; currentPostcode?: string | null }) {
+export function WeatherColumn({ state, onSaveLocation, currentPostcode, onRetry }: { state: WeatherViewState; onSaveLocation?: SaveLocation; currentPostcode?: string | null; onRetry?: () => void }) {
   const [editing, setEditing] = useState(false);
+  const column = useRef<HTMLDivElement>(null);
+  const restoreFocus = useRef(false);
+  function closeEditor() {
+    restoreFocus.current = true;
+    setEditing(false);
+  }
   const [awaiting, setAwaiting] = useState(false);
   const settled = state.status === "ok" || state.status === "stale" || state.status === "error" || state.status === "not-configured";
   // Clear the post-save skeleton once a fresh state ARRIVES. Depend on the state
@@ -98,20 +105,27 @@ export function WeatherColumn({ state, onSaveLocation, currentPostcode }: { stat
   // (ok -> ok, new data) still clears it instead of hanging on the skeleton.
   useEffect(() => { if (settled) setAwaiting(false); }, [state, settled]);
 
+  useEffect(() => {
+    if (editing || awaiting || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    const target = column.current?.querySelector<HTMLElement>("button[aria-label=\"Change postcode\"], .hw-pempty button, .hw-wx-note button");
+    (target ?? column.current)?.focus();
+  }, [editing, awaiting, state]);
+
   const save: SaveLocation = async (pc) => {
     const r = onSaveLocation ? await onSaveLocation(pc) : { ok: false, error: "Saving isn't available here." };
-    if (r.ok) { setEditing(false); setAwaiting(true); }
+    if (r.ok) { closeEditor(); setAwaiting(true); }
     return r;
   };
 
   return (
-    <div className="hw-wx-col">
+    <div className="hw-wx-col" ref={column} tabIndex={-1}>
       {editing && onSaveLocation ? (
-        <LocationEditor initial={currentPostcode ?? ""} onSave={save} onCancel={() => setEditing(false)} canClear={!!currentPostcode} />
+        <LocationEditor initial={currentPostcode ?? ""} onSave={save} onCancel={closeEditor} canClear={!!currentPostcode} />
       ) : awaiting || state.status === "loading" ? (
         <WeatherSkeleton />
       ) : state.status === "error" ? (
-        <WeatherNote icon={<Cloud size={22} weight="fill" aria-hidden />} title="Weather unavailable" body="We couldn't reach the weather service. We'll try again shortly." />
+        <WeatherNote icon={<Cloud size={22} weight="fill" aria-hidden />} title="Weather unavailable" onRetry={onRetry} body="We couldn't reach the weather service. We'll try again shortly." />
       ) : state.status === "not-configured" ? (
         <WeatherNote icon={<Cloud size={22} weight="fill" aria-hidden />} title="Weather coming soon" body="The weather service isn't connected yet." />
       ) : state.status === "no-location" ? (

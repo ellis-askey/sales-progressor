@@ -39,7 +39,7 @@
 .surf-flat-hint { font-size: var(--agent-text-micro); color: var(--agent-text-muted); }
 
 /* DERIVED — Floating (opaque elevated, from the card edge + menu shadow) */
-.surf-floating { background: var(--agent-surface-elevated); border: 1px solid var(--agent-border-default); box-shadow: 0 12px 30px rgba(var(--agent-shadow-rgb), 0.16); color: var(--agent-text-primary); }
+.surf-floating { background: var(--fg-popover-bg); border: 1px solid var(--agent-border-default); box-shadow: 0 12px 30px rgba(var(--agent-shadow-rgb), 0.16); color: var(--agent-text-primary); }
 
 /* DERIVED — Interactive card (= .fg-surface + hover lift + selected) */
 .surf-interactive { transition: transform 160ms cubic-bezier(0.2,0.8,0.2,1), box-shadow 200ms ease, border-color 150ms ease; }
@@ -74,3 +74,6 @@
 
 .surf-decide { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; }
 .surf-decide .da-note { min-width: 150px; }
+
+[data-theme="dark"] .surf-floating { background: var(--fg-popover-dark-bg); }
+[data-theme="light"] .surf-floating { background: var(--fg-popover-light-bg); }
