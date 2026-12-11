@@ -58,21 +58,14 @@ export async function GET(req: NextRequest) {
 
   const isInternalStaff = session.user.role === "sales_progressor" || session.user.role === "admin";
 
-  // Internal / TSP: one signature (Basic), no options.
-  if (isInternalStaff) {
-    const me = await prisma.user.findUnique({ where: { id: session.user.id }, select: { name: true, phone: true, directMobile: true } });
-    const sig = buildInHouseSignoff({
-      name: me?.name ?? session.user.name ?? "",
-      agency: tx.agency?.name ?? "",
-      phone: me?.directMobile ?? me?.phone ?? null,
-    });
-    const signOff = await resolveSignOffPhrase({ userId: session.user.id });
-    const { options, selected } = buildSignatureStyleOptions({ savedMode: "BASIC", hasImage: false, hasCustom: false, hasLogo: false });
-    return NextResponse.json({ kind: "inhouse", html: sig.html, mode: null, missing: [], signOff, addSignOff: shouldAddSignOff(sig.html), styleOptions: options, selectedStyle: selected });
-  }
-
   // External progression business file: the per-client sign-off, with options
-  // (Basic / Logo / Image / Custom) resolved for THAT client's configured signature.
+  // (Basic / Logo / Image / Custom) resolved for THAT client's configured
+  // signature. This MUST be checked before the internal-staff branch: an external
+  // progression business's progressor is role `sales_progressor` too, but she is
+  // NOT TSP and has her own per-client signatures. The chase routes already key
+  // off progressionBusinessId first; the old order short-circuited her into the
+  // basic in-house block, so every email she composed (for every client agency)
+  // lost her signature while her chases kept it.
   if (tx.progressionBusinessId) {
     const [me, link] = await Promise.all([
       prisma.user.findUnique({ where: { id: session.user.id }, select: { name: true, phone: true, directMobile: true } }),
@@ -99,6 +92,22 @@ export async function GET(req: NextRequest) {
     });
     const signOff = await resolveSignOffPhrase({ userId: session.user.id, progressionBusinessId: tx.progressionBusinessId, agencyId: tx.agencyId });
     return NextResponse.json({ kind: "inhouse", html: cs.html, mode: null, missing: [], signOff, addSignOff: shouldAddSignOff(cs.html), styleOptions: options, selectedStyle: selected });
+  }
+
+  // Internal TSP staff on a non-progression file: one standardised in-house block
+  // (Basic only — TSP signs off the same way everywhere). Only reached when the
+  // file has no external progressionBusinessId, so external progressors (handled
+  // above) are unaffected.
+  if (isInternalStaff) {
+    const me = await prisma.user.findUnique({ where: { id: session.user.id }, select: { name: true, phone: true, directMobile: true } });
+    const sig = buildInHouseSignoff({
+      name: me?.name ?? session.user.name ?? "",
+      agency: tx.agency?.name ?? "",
+      phone: me?.directMobile ?? me?.phone ?? null,
+    });
+    const signOff = await resolveSignOffPhrase({ userId: session.user.id });
+    const { options, selected } = buildSignatureStyleOptions({ savedMode: "BASIC", hasImage: false, hasCustom: false, hasLogo: false });
+    return NextResponse.json({ kind: "inhouse", html: sig.html, mode: null, missing: [], signOff, addSignOff: shouldAddSignOff(sig.html), styleOptions: options, selectedStyle: selected });
   }
 
   // Agent path: the agent's own signature + its style options. The logo + agency
