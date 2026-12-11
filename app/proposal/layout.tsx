@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
-import { Fraunces } from "next/font/google";
+import localFont from "next/font/local";
 import "./proposal.css";
 
 // An editorial display serif for pull-quotes and the manifesto close — echoes
 // the printed prospectus. Scoped to the proposal via a CSS variable; the rest of
 // the microsite uses the app's Geist sans, so this "belongs to the family".
-const fraunces = Fraunces({
+const fraunces = localFont({
+  src: [
+    { path: "./fonts/fraunces.ttf", weight: "400 600", style: "normal" },
+    { path: "./fonts/fraunces-italic.ttf", weight: "400 600", style: "italic" },
+  ],
   variable: "--font-fraunces",
-  subsets: ["latin"],
   display: "swap",
-  weight: ["400", "500", "600"],
-  style: ["normal", "italic"],
 });
 
 // Belt-and-braces on top of the root layout's default noindex and robots.txt

@@ -60,6 +60,8 @@
 .hw-rows { display: flex; flex-direction: column; }
 .hw-row { border-radius: 10px; transition: background-color 160ms cubic-bezier(0.22,1,0.36,1); }
 .hw-row-main { display: grid; grid-template-columns: minmax(128px, 1fr) minmax(0, 1.25fr) auto; align-items: center; column-gap: 16px; padding: 11px 12px; border-top: 1px solid var(--agent-border-subtle); min-width: 0; }
+/* Reserve the same address track across attention and diary rows, regardless of which actions are available. */
+:where(.hw-rows[data-section], .hw-diary) .hw-row-main { grid-template-columns: minmax(128px, 38.5%) minmax(0, 1fr) auto; }
 .hw-row[data-first] .hw-row-main { border-top: 0; }
 /* full-row hover: subtle neutral tint; no elevation / scale / movement / layout shift;
    no pointer (the row itself isn't clickable); only on genuine hover devices. */
@@ -72,7 +74,8 @@
 .hw-prop { display: flex; flex-direction: column; min-width: 0; text-decoration: none; gap: 1px; }
 .hw-prop-l1 { font-size: var(--agent-text-body-sm); font-weight: 540; color: var(--agent-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hw-prop-town { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hw-prop:hover .hw-prop-l1 { color: var(--agent-coral-ink, var(--agent-coral-deep)); }
+.hw-prop:hover .hw-prop-l1, .hw-prop:focus-visible .hw-prop-l1 { color: var(--hw-account-accent, var(--agent-coral-ink)); }
+[data-theme="custom"] { --hw-account-accent: var(--agent-coral-deep); }
 
 /* requirement group — the outstanding thing, with its urgency directly beneath */
 .hw-req { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
@@ -96,6 +99,9 @@
 .hw-quiet-wrap { display: inline-flex; align-items: center; gap: 8px; }
 .hw-quiet { background: transparent; border: 0; cursor: pointer; font-size: var(--agent-text-body-sm); font-weight: 500; color: var(--agent-text-secondary); padding: 4px 6px; border-radius: 8px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; transition: color 130ms ease, background-color 130ms ease; }
 .hw-quiet:hover { color: var(--agent-text-primary); background: color-mix(in srgb, var(--agent-text-primary) 5%, transparent); }
+[data-appearance="futureglass"] .hw-quiet { text-decoration: none; }
+[data-appearance="futureglass"] .hw-quiet:active:not(:disabled) { background: var(--agent-surface-nested); }
+[data-appearance="futureglass"] .hw-quiet:focus-visible { outline: 2px solid var(--agent-coral-ink, var(--agent-coral)); outline-offset: 2px; }
 .hw-quiet[data-tone="danger"] { color: var(--agent-danger); } /* #C73E3E ≈ 4.7:1 — AA */
 .hw-quiet[data-strong] { font-weight: 560; color: var(--agent-text-primary); }
 /* coral-as-text uses the agreed AA-safe coral-ink, never coral-deep (2.8:1). ok/accent
@@ -113,6 +119,13 @@
 /* overflow menu */
 .hw-of { position: relative; }
 .hw-menu { position: absolute; top: 34px; right: 0; z-index: 30; width: 260px; background: var(--agent-surface-elevated); border: 1px solid var(--agent-border-default); border-radius: 12px; box-shadow: 0 12px 30px rgba(var(--agent-shadow-rgb),0.16); padding: 5px; animation: hw-menu-in 140ms cubic-bezier(0.2,0.8,0.2,1); }
+[data-appearance="futureglass"] .hw-menu {
+  background: var(--fg-popover-bg);
+  border-radius: var(--fg-popover-radius);
+}
+[data-appearance="futureglass"] .hw-menu-s { color: var(--agent-text-secondary); }
+.hw-menu.hw-menu-portalled { position: static; width: 100%; max-height: 55vh; overflow-y: auto; border: 0; background: transparent; box-shadow: none; animation: none; }
+button.hw-more { background: none; border: 0; cursor: pointer; }
 @keyframes hw-menu-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
 .hw-menu-item { display: flex; gap: 10px; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 8px 9px; cursor: pointer; color: var(--agent-text-primary); }
 .hw-menu-item:hover { background: color-mix(in srgb, var(--agent-text-primary) 5%, transparent); }
@@ -148,12 +161,22 @@
 .hw-empty-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--agent-text-tertiary); }
 
 /* Positive Empty — a reusable variant of the canonical empty state */
-.hw-pempty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 30px 18px; animation: hw-pempty-in 420ms cubic-bezier(0.22,1,0.36,1) both; }
-.hw-pempty-ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; color: var(--agent-success); background: color-mix(in srgb, var(--agent-success) 12%, transparent); margin-bottom: 6px; animation: hw-pempty-pop 520ms cubic-bezier(0.22,1,0.36,1) both; }
+.hw-pempty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 30px 18px; }
+.hw-pempty-ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; color: var(--agent-success); background: color-mix(in srgb, var(--agent-success) 12%, transparent); margin-bottom: 6px; }
 .hw-pempty-t { font-size: var(--agent-text-h4); font-weight: var(--agent-weight-medium); color: var(--agent-text-primary); letter-spacing: -0.01em; }
 .hw-pempty-s { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); }
+.hw-pempty, .hw-cempty { animation: hw-pempty-in 420ms cubic-bezier(0.22,1,0.36,1) both; }
+.hw-pempty-ic, .hw-cempty-ic { animation: hw-pempty-pop 520ms cubic-bezier(0.22,1,0.36,1) both; }
 @keyframes hw-pempty-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes hw-pempty-pop { 0% { opacity: 0; transform: scale(0.8); } 60% { transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
+
+/* Compact Empty — the small canonical empty for secondary cards that stay present when
+   empty (keeps the subtle-material icon tile, reduced footprint). */
+.hw-cempty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; padding: 16px 16px 18px; }
+.hw-cempty-ic { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: var(--agent-success); background: color-mix(in srgb, var(--agent-success) 12%, transparent); margin-bottom: 3px; }
+.hw-cempty-ic[data-neutral] { color: var(--agent-text-tertiary); background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); }
+.hw-cempty-t { font-size: var(--agent-text-body-sm); font-weight: var(--agent-weight-medium); color: var(--agent-text-primary); letter-spacing: -0.01em; }
+.hw-cempty-s { font-size: var(--agent-text-caption); color: var(--agent-text-secondary); line-height: 1.4; }
 
 /* error state */
 .hw-error { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 28px 18px; }
@@ -169,7 +192,7 @@
 .hw-sk-l1 { height: 11px; width: 130px; } .hw-sk-town { height: 9px; width: 80px; }
 .hw-sk-why { height: 11px; width: 70%; } .hw-sk-status { height: 10px; width: 56px; } .hw-sk-act { height: 20px; width: 60px; border-radius: 999px; }
 .hw-reveal { animation: hw-reveal 360ms cubic-bezier(0.22,1,0.36,1) both; }
-@keyframes hw-reveal { from { opacity: 0; filter: blur(5px); transform: translateY(4px); } to { opacity: 1; filter: blur(0); transform: none; } }
+@keyframes hw-reveal { from { opacity: 0; filter: blur(5px); transform: translateY(4px); } to { opacity: 1; filter: none; transform: none; } }
 @keyframes hw-shim { 0%,100% { opacity: 0.5; } 50% { opacity: 1; } }
 
 /* weather placeholder — content floor respected */
@@ -295,16 +318,18 @@
 .hw-cal[data-size="sm"] { width: 48px; --cal-fold: 13px; --cal-day: 22px; }
 .hw-cal[data-size="md"] { width: 60px; --cal-fold: 15px; --cal-day: 26px; }
 .hw-cal[data-size="lg"] { width: 76px; --cal-fold: 18px; --cal-day: 32px; }
+/* Cast from the assembled tile so the folded face cannot clip its own shadow. */
+.hw-cal { filter: drop-shadow(0 1px 1px rgba(60,38,20,0.10)) drop-shadow(0 6px 12px rgba(60,38,20,0.14)); }
+[data-theme="dark"] .hw-cal { filter: drop-shadow(0 1px 1px rgba(0,0,0,0.4)) drop-shadow(0 7px 14px rgba(0,0,0,0.5)); }
 .hw-cal-face {
   position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding: 8px 8px 10px; border-radius: 13px;
   background: linear-gradient(158deg, var(--cal-face-hi) 0%, var(--cal-face-lo) 100%);
   border: 1px solid var(--cal-line);
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.85), inset 0 -1px 0 rgba(60,38,20,0.04);
-  filter: drop-shadow(0 1px 1px rgba(60,38,20,0.10)) drop-shadow(0 6px 12px rgba(60,38,20,0.14));
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cal-fold)), calc(100% - var(--cal-fold)) 100%, 0 100%);
 }
-[data-theme="dark"] .hw-cal-face { box-shadow: inset 0 1px 0 rgba(255,255,255,0.08); filter: drop-shadow(0 1px 1px rgba(0,0,0,0.4)) drop-shadow(0 7px 14px rgba(0,0,0,0.5)); }
+[data-theme="dark"] .hw-cal-face { box-shadow: inset 0 1px 0 rgba(255,255,255,0.08); }
 /* the cast shadow the lifted corner throws onto the leaf (under the flap) */
 .hw-cal::before { content: ""; position: absolute; right: 3px; bottom: 5px; width: var(--cal-fold); height: var(--cal-fold); border-radius: 0 0 11px 0; background: radial-gradient(120% 120% at 100% 100%, var(--cal-under), transparent 72%); }
 /* the turned-up flap itself — lighter top edge catching light, darker toward the tip */
@@ -317,27 +342,44 @@
 @media (prefers-reduced-motion: reduce) { .hw-cal[data-turning] .hw-cal-face { animation: none; } }
 :root[data-hw-motion="reduced"] .hw-cal[data-turning] .hw-cal-face { animation: none; }
 
+/* The calendar tile's cut-corner elevation is a filter: drop-shadow. An ancestor
+   with container-type (.hw-card) clips descendant ink overflow, cropping it — so the
+   diary card opts out of containment. The diary head also lifts above the card body
+   (position + z-index) so the shadow that bleeds below the header isn't painted over
+   by the following .hw-card-body. (The diary runs no container query of its own; the
+   head stays centre-aligned at all widths, which is fine for a tile + title.) */
+.hw-diary { container-type: normal; }
+.hw-diary .hw-card-head { position: relative; z-index: 1; }
 /* diary header — date tile beside the title + dynamic summary */
 .hw-diary-head { display: flex; align-items: center; gap: 12px; }
 .hw-diary-head-text { min-width: 0; }
 .hw-diary-summary { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); margin-top: 2px; }
 
 /* ═══ Three-column operational workspace ═══ */
+/* Scoped under .hw-ws (its own inline-size container) so it never collides with the
+   other .hw-workspace consumers. Named areas keep the recomposition explicit:
+   three readable columns while there's room, else TWO with the weather card beneath
+   the diary at its natural ~one-third width (never a sliver), else a single stacked
+   column. 22fr gives the tall living-sky card room at the top breakpoint, and the
+   switch to two columns happens before it would be squeezed. */
 .hw-ws { container-type: inline-size; }
-.hw-workspace { display: grid; grid-template-columns: 46fr 34fr 20fr; gap: 20px; align-items: start; }
-.hw-col-main, .hw-col-diary, .hw-col-weather { min-width: 0; display: flex; flex-direction: column; }
-/* two columns: attention + diary; the weather pair drops to a horizontal row beneath */
-@container (max-width: 1179px) {
-  .hw-workspace { grid-template-columns: 1fr 1fr; }
-  .hw-col-weather { grid-column: 1 / -1; }
-  .hw-col-weather .hw-wx-col { flex-direction: row; align-items: stretch; }
-  .hw-col-weather .hw-wx-current, .hw-col-weather .hw-wx-fc { flex: 1 1 0; }
+.hw-ws .hw-workspace {
+  display: grid;
+  grid-template-columns: 46fr 32fr 22fr;
+  grid-template-areas: "main diary weather";
+  gap: 20px; align-items: start;
 }
-/* single column */
-@container (max-width: 759px) {
-  .hw-workspace { grid-template-columns: 1fr; }
-  .hw-col-weather { grid-column: auto; }
-  .hw-col-weather .hw-wx-col { flex-direction: column; }
+.hw-ws .hw-col-main { grid-area: main; }
+.hw-ws .hw-col-diary { grid-area: diary; }
+.hw-ws .hw-col-weather { grid-area: weather; }
+.hw-ws .hw-col-main, .hw-ws .hw-col-diary, .hw-ws .hw-col-weather { min-width: 0; display: flex; flex-direction: column; }
+/* two columns: attention (tall, left) + diary over weather (right) */
+@container (max-width: 1340px) {
+  .hw-ws .hw-workspace { grid-template-columns: 1.5fr 1fr; grid-template-areas: "main diary" "main weather"; }
+}
+/* single column: stack in reading order */
+@container (max-width: 820px) {
+  .hw-ws .hw-workspace { grid-template-columns: 1fr; grid-template-areas: "main" "diary" "weather"; }
 }
 
 /* ── weather inline location config ── */
@@ -374,5 +416,40 @@
    tile-bearing variants (positive / neutral-prompt / weather note). The hairline + inset
    highlight are tinted from the icon's own currentColor so the semantic tint stays
    recognisable; the contact shadow is neutral (not a black slab) in dark mode. */
-.hw-pempty-ic, .hw-wx-note-ic { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); box-shadow: 0 1px 2px rgba(0,0,0,0.03), 0 3px 8px rgba(0,0,0,0.05), inset 0 1px 0 rgba(255,255,255,0.6); }
-[data-theme="dark"] .hw-pempty-ic, [data-theme="dark"] .hw-wx-note-ic { border-color: color-mix(in srgb, currentColor 30%, transparent); box-shadow: 0 1px 2px rgba(0,0,0,0.28), 0 4px 10px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.08); }
+.hw-pempty-ic, .hw-wx-note-ic, .hw-cempty-ic { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); box-shadow: 0 1px 2px rgba(0,0,0,0.03), 0 3px 8px rgba(0,0,0,0.05), inset 0 1px 0 rgba(255,255,255,0.6); }
+[data-theme="dark"] .hw-pempty-ic, [data-theme="dark"] .hw-wx-note-ic, [data-theme="dark"] .hw-cempty-ic { border-color: color-mix(in srgb, currentColor 30%, transparent); box-shadow: 0 1px 2px rgba(0,0,0,0.28), 0 4px 10px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.08); }
+
+.hw-snooze { position: relative; }
+.hw-snooze-z {
+  position: absolute;
+  top: 6px;
+  left: 53%;
+  font-size: 8px;
+  font-weight: 600;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .hw-snooze:hover:not(:disabled) .hw-snooze-z { animation: hw-snooze-rise 520ms ease-out; }
+  .hw-snooze:hover:not(:disabled) .hw-snooze-z:last-child { animation-delay: 110ms; }
+}
+@keyframes hw-snooze-rise {
+  0% { opacity: 0; transform: translate(0, 1px) scale(.75); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translate(8px, -8px); }
+}
+
+.hw-attention-more, .hw-chase-ghost:not(:disabled) {
+  color: var(--hw-account-accent, var(--agent-coral-ink));
+}
+.hw-attention-more:hover, .hw-attention-more:active,
+.hw-chase-ghost:hover:not(:disabled),
+.hw-chase-ghost:active:not(:disabled) {
+  color: color-mix(in srgb, var(--hw-account-accent, var(--agent-coral-ink)) 80%, var(--agent-text-primary));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hw-reveal, .hw-pempty, .hw-pempty-ic, .hw-cempty, .hw-cempty-ic { animation: none; }
+}
+:root:is([data-rm="1"], [data-hw-motion="reduced"]) :is(.hw-reveal, .hw-pempty, .hw-pempty-ic, .hw-cempty, .hw-cempty-ic) { animation: none; }

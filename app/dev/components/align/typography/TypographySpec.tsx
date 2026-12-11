@@ -11,16 +11,18 @@ import { TYPO_TOKENS, TYPO_SECTIONS, TYPO_RULES, TYPO_MANIFEST_VERSION, type Typ
 
 const VAL: Record<string, string> = Object.fromEntries(TYPO_TOKENS.map((t) => [t.var, t.proposed]));
 
-export function TypographySpec() {
-  const [theme, setTheme] = useState<"sunset" | "dark">("sunset");
+export function TypographySpec({ embeddedTheme }: { embeddedTheme?: "sunset" | "dark" } = {}) {
+  const [localTheme, setTheme] = useState<"sunset" | "dark">("sunset");
+  const theme = embeddedTheme ?? localTheme;
   useEffect(() => {
+    if (embeddedTheme) return;
     const el = document.documentElement; const p = el.getAttribute("data-theme");
     el.setAttribute("data-theme", theme);
     return () => { if (p) el.setAttribute("data-theme", p); else el.removeAttribute("data-theme"); };
-  }, [theme]);
+  }, [theme, embeddedTheme]);
 
   return (
-    <div className="agent-shell-root">
+    <div className={embeddedTheme ? undefined : "agent-shell-root"}>
       <div className="da">
         <div className="da-top">
           <div className="da-eyebrow">Design standard · Typography</div>

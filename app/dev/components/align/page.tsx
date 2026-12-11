@@ -5,6 +5,11 @@
 
 import { notFound } from "next/navigation";
 import { isExperimentalAppearanceAuthorized, getDesignAlignment } from "@/lib/agent/experimental-appearance";
+import "@/app/agent/styles/themes.css";
+import "@/app/agent/styles/agent-system.css";
+import "@/app/agent/styles/shell-futureglass.css";
+import "@/app/agent/styles/glass-drawer.css";
+import "@/app/agent/styles/agent-hover-link.css";
 import "../../futureglass/studio/studio.css";
 import "../../futureglass/futureglass.css";
 import "../../futureglass/colour/colour.css";

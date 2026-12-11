@@ -5,6 +5,11 @@
 // refreshes and deep links.
 import { RailPageSkeleton } from "@/components/loading/PageSkeletons";
 
-export default function Loading() {
+import { requireSession } from "@/lib/session";
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { AutomationLoading } from "@/components/automated-emails/FutureGlassAutomation";
+
+export default async function Loading() {
+  if ((await getExperimentalAppearanceState(await requireSession())).enabled) return <AutomationLoading />;
   return <RailPageSkeleton title={"Auto emails"} variant={"list"} rows={6} />;
 }

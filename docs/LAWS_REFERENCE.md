@@ -1,3 +1,5 @@
+> Active UI instructions and CI scope are indexed in [Design-system authority](design-system/INDEX.md). The original rationale below is retained for historical context where it predates the current laws.
+
 # Laws — rationale, history & enforcement status
 
 Companion to the operative Laws in [`../CLAUDE.md`](../CLAUDE.md). The root file
@@ -149,7 +151,7 @@ patterns the (unbuilt) grep would target: `onClick={() => {}}`,
 `onClick={() => undefined}`, `// TODO: wire up`, `// TODO: implement`, `disabled`
 paired with `title="Coming soon"`.
 
-## Law 14 — Every UI element is a library component
+## Law 14 — Reuse and register shared UI contracts
 
 **2026-11-02 amendment (founder-approved), full text:** the closed catalogue
 governs the **current production** system. Work in `components/liquid/**` and
@@ -187,7 +189,9 @@ Phase 3 surface remediation, capture every route/action/handler/side-effect and
 desktop+mobile screenshots, and ensure an E2E happy-path test exists (write it
 first if not). Re-capture after; unexplained diffs are regressions.
 
-## Law 18 — Visual + behavioural regression in CI
+## Law 18 — Rendered and behavioural regression
+
+The current CI scope includes the database-free Canonical browser pilot. See [runnable checks](../app/dev/canonical/automated-checks.ts). The following rationale predates that pilot.
 
 **Enforcement reality:** of the three layers, only layer 3 (multi-tenant jest
 suite) plus `tsc` actually run in CI. Layers 1–2 (Playwright visual +
@@ -220,10 +224,10 @@ not "delete", no hedging) are held by code review. Full rules:
 
 ## Law 22 — One canonical component library
 
-**Why:** autonomy on `/dev` is for fast throwaway experiments, not a permanent
-parallel UI library beside the canonical `components/ui/` + `/dev/components`.
-A `/dev/*` page is allowed only as an openly throwaway prototype, logged (purpose
-+ deletion trigger) and removed once its idea ships or is dropped.
+**Why:** the app and `/dev/canonical` need one maintained implementation and one
+set of governing rules. Align is retained for historical records. Temporary development prototypes
+outside the established references must have a logged purpose and deletion trigger, and be
+removed once their idea ships or is dropped. See CLAUDE.md for the governing wording.
 
 ## Migration & override
 

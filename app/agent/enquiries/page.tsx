@@ -6,9 +6,17 @@ import { getOpenEnquiries } from "@/lib/services/enquiries";
 import { resolveAgentVisibility } from "@/lib/services/agent";
 import { agencyUserHasSelfManagedFiles } from "@/lib/agent/self-managed-nav";
 import { getSignedUrlMap } from "@/lib/supabase-storage";
+import { ErrorState } from "@/app/dev/components/align/hub/states";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { EnquiriesTriageList } from "@/components/enquiries/EnquiriesTriageList";
 import { EnquiriesEmptyState } from "@/components/enquiries/EnquiriesEmptyState";
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import "@/app/dev/components/align/hub/hub.css";
+import "@/app/dev/futureglass/futureglass.css";
+import "@/components/enquiries/future-glass.css";
+import { FloatingDock } from "@/components/agent/FloatingDock";
+import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
+import Link from "next/link";
 import { BloomStage } from "@/components/agent/BloomStage";
 
 // Enquiries triage. Internal staff plus customer agency staff (director /
@@ -23,13 +31,23 @@ export default async function EnquiriesPage() {
     notFound();
   }
 
+  const appearance = await getExperimentalAppearanceState(session);
+  const developerControls = appearance.authorized && (
+    <FloatingDock storageKey="enquiriesDevCtl.pos.v1" title="Dev" label="Enquiries developer controls">
+      <div className="fdock-row"><span className="fdock-l">Appearance</span><ExperimentalAppearanceSwitch enabled={appearance.enabled} /></div>
+      <Link href="/dev/enquiries-fg" className="hw-quiet">Preview enquiry states</Link>
+    </FloatingDock>
+  );
+
   // Critique #298: an agency with no self-managed files (outsources everything, or
   // brand new) gets the onboarding empty state — header hidden, the hero is the
   // page. It flips to the real triage once they have an in-house file. Non-agency
   // roles pass the helper and keep the real page.
   if (!(await agencyUserHasSelfManagedFiles(session.user.role, session.user.id, session.user.agencyId))) {
+    if (appearance.enabled) return <div className="fge"><h1 className="sr-only">Enquiries</h1>{developerControls}<EnquiriesEmptyState hasSales={false} /></div>;
     return (
       <div style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
+        {developerControls}
         <PageHeader title="Enquiries" subtitle="See what's outstanding, who has it and what needs chasing." />
         <BloomStage>
           <div className="hub-content-pad" style={{ padding: "0 32px 24px" }}>
@@ -52,11 +70,17 @@ export default async function EnquiriesPage() {
   // Is the current user's mailbox ingest connected? If so, their sent chase emails
   // are captured automatically, so the Email chip stays one-tap; if not, it opens
   // the logger so they can record the send themselves (critique #6).
-  const [rows, outlookCount, imapCount] = await Promise.all([
-    getOpenEnquiries(scope, { ownerUserId: mineOwnerUserId }),
+  const enquiryData = await Promise.all([
+    getOpenEnquiries(scope, { ownerUserId: mineOwnerUserId, includeSolicitorDetails: appearance.enabled }),
     prisma.outlookConnection.count({ where: { userId: session.user.id, needsReconnect: false } }),
     prisma.imapConnection.count({ where: { userId: session.user.id } }),
-  ]);
+  ]).catch((error: unknown) => {
+    if (!appearance.enabled) throw error;
+    console.error("Unable to load Enquiries workspace", error);
+    return null;
+  });
+  if (!enquiryData) return <div className="fge"><h1 className="sr-only">Enquiries</h1>{developerControls}<ErrorState /></div>;
+  const [rows, outlookCount, imapCount] = enquiryData;
   const emailConnected = outlookCount + imapCount > 0;
   // When there are no open loops the list renders its OWN in-content empty state
   // (the stat cards + search stay, like To-Do) rather than the page re-showing the
@@ -68,9 +92,14 @@ export default async function EnquiriesPage() {
       ).catch(() => new Map<string, string>())
     : new Map<string, string>();
 
+  if (appearance.enabled) {
+    return <>{developerControls}<EnquiriesTriageList futureGlass rows={rows} signedPhotos={Object.fromEntries(signed)} emailConnected={emailConnected} /></>;
+  }
+
   return (
     <div style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
-      <PageHeader title="Enquiries" subtitle="See what's outstanding, who has it and what needs chasing.">
+      {developerControls}
+        <PageHeader title="Enquiries" subtitle="See what's outstanding, who has it and what needs chasing.">
       </PageHeader>
       <BloomStage>
       <div className="hub-content-pad" style={{ padding: "0 32px 24px" }}>

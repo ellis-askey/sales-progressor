@@ -35,3 +35,5 @@
 .option:disabled { opacity: .42; cursor: not-allowed; }
 .check { flex: 0 0 auto; }
 @media (prefers-reduced-motion: reduce) { .trigger, .chevron, .option, .clear, .chip, .more { transition: none; } }
+
+:global([data-appearance="futureglass"]) .menu { background: var(--fg-popover-bg); }

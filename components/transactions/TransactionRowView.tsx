@@ -10,6 +10,12 @@ import { ExchangeTargetCell } from "@/components/transactions/ExchangeTargetCell
 import { RiskBadgeWithPopover } from "@/components/transactions/RiskBadgeWithPopover";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
+import { motion } from "motion/react";
+import { DateMenu } from "@/components/completions/CompletionCardMenus";
+import { DateField } from "@/components/ui/DateField";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
+import { AnimatedTick } from "@/components/ui/AnimatedTick";
+import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { UserAvatar, UserAvatarStack } from "@/components/ui/Avatar";
 import { EnvelopeSimple, WhatsappLogo, ChatText, Phone, NotePencil, Check, SealCheck, PaperPlaneTilt, ArrowBendUpLeft, ChatCircleDots, ClockCounterClockwise, TrendUp, TrendDown, Minus, PauseCircle, CheckCircle, Prohibit, WarningCircle, CalendarBlank } from "@phosphor-icons/react";
@@ -95,8 +101,8 @@ export function colLabel(col: FilesColumn, preview?: boolean): string {
 }
 
 // Grid = flexible property column + one track per visible column.
-export function filesGridTemplate(cols: FilesColumn[]): string {
-  return `minmax(240px,1.5fr) ${cols.map((c) => COL_TRACK[c]).join(" ")}`;
+export function filesGridTemplate(cols: FilesColumn[], futureGlass = false): string {
+  return `${futureGlass ? "minmax(240px,1.15fr)" : "minmax(240px,1.5fr)"} ${cols.map((column) => futureGlass && (column === "stage" || column === "reached" || column === "exchange" || column === "keydate") ? "minmax(190px,1fr)" : COL_TRACK[column]).join(" ")}`;
 }
 
 // Minimum list width before the grid beats the mobile card. Below this the card
@@ -310,9 +316,21 @@ function PaceLine({ pace }: { pace: NonNullable<NonNullable<TransactionRow["heal
  * Done stages tick green, the current stage is coral, upcoming are muted.
  * Colours are set explicitly (stamping data-theme on a portal re-declares the
  * light tokens), so it stays legible on dark glass. */
-function JourneyStages({ stage }: { stage: DisplayStageKey }) {
+function JourneyStages({ stage, futureGlass, complete }: { stage: DisplayStageKey; futureGlass?: boolean; complete?: boolean }) {
   const idx = DISPLAY_STAGES.findIndex((s) => s.key === stage);
   const { isNight } = usePortalTheme();
+  if (futureGlass) return <div className="fg-files-inspect">
+    <strong>Progression</strong>
+    <small>{complete ? "All stages complete" : `Current stage ${idx + 1} of ${DISPLAY_STAGES.length}`}</small>
+    <ol>{DISPLAY_STAGES.map((step, index) => {
+      const earlier = index < idx;
+      const current = !complete && index === idx;
+      return <li key={step.key} aria-current={current ? "step" : undefined} style={{ animationDelay: `${index * 18}ms` }}>
+        {complete ? <AnimatedTick size={13} delayMs={index * 18} /> : <span className="fg-files-step-dot" />}
+        <span data-previous={earlier || undefined}>{step.name}</span>{current && <small>Current stage</small>}
+      </li>;
+    })}</ol>
+  </div>;
   const nameColor  = isNight ? "#f1f5f9" : "var(--agent-text-primary)";
   const mutedColor = isNight ? "rgba(226,232,240,0.55)" : "var(--agent-text-muted)";
   const upcomingDot = isNight ? "rgba(255,255,255,0.10)" : "rgba(15,23,42,0.08)";
@@ -349,9 +367,9 @@ function JourneyStages({ stage }: { stage: DisplayStageKey }) {
 /* JourneyHover — wraps the row's journey bar. Hovering (or focusing) reveals a
  * glass popover of all six stages, current one marked. Glass + text colours
  * adapt to night mode; pointer-events:none so it never blocks the row link. */
-function JourneyHover({ stage, children, block = false }: { stage: DisplayStageKey; children: ReactNode; block?: boolean }) {
+function JourneyHover({ stage, children, block = false, futureGlass, complete }: { stage: DisplayStageKey; children: ReactNode; block?: boolean; futureGlass?: boolean; complete?: boolean }) {
   return (
-    <Tooltip content={<JourneyStages stage={stage} />} placement="bottom-start" block={block}>
+    <Tooltip neutral={futureGlass} triggerLabel={futureGlass ? "View progression stages" : undefined} content={<JourneyStages stage={stage} futureGlass={futureGlass} complete={complete} />} placement="bottom-start" block={block}>
       <span style={{ display: block ? "block" : "inline-block", width: block ? "100%" : undefined, maxWidth: "100%", verticalAlign: "top" }}>
         {children}
       </span>
@@ -476,13 +494,13 @@ function longDateOrdinal(input: Date): string {
 // has exchanged, the predicted-exchange date and pace are history: the only forward
 // date is completion, so show that instead. No pace line (the risk pill already
 // reads a calm "Exchanged", so a "Behind" here would contradict it).
-function ExchangeCell({ tx, preview }: { tx: TransactionRow; preview?: boolean }) {
+function ExchangeCell({ tx, preview, futureGlass }: { tx: TransactionRow; preview?: boolean; futureGlass?: boolean }) {
   if (tx.exchangedAt) {
     return (
       <div>
         <p style={{ margin: "0 0 2px", fontSize: 11, fontWeight: 500, color: "var(--agent-text-muted)" }}>Completion scheduled</p>
         <span style={{ fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)" }}>
-          {tx.completionDate ? longDateOrdinal(new Date(tx.completionDate)) : "To be confirmed"}
+          {tx.completionDate ? longDateOrdinal(new Date(tx.completionDate)) : futureGlass ? <DateMenu txId={tx.id} currentIso={null} hasDate={false} futureGlass /> : "To be confirmed"}
         </span>
       </div>
     );
@@ -491,7 +509,7 @@ function ExchangeCell({ tx, preview }: { tx: TransactionRow; preview?: boolean }
   // classic cell keeps the pace line exactly as before.
   if (preview) {
     return (
-      <ExchangeTargetCell transactionId={tx.id} expectedExchangeDate={tx.expectedExchangeDate} overridePredictedDate={tx.overridePredictedDate ?? null} createdAt={tx.createdAt} />
+      <ExchangeTargetCell futureGlass={futureGlass} transactionId={tx.id} expectedExchangeDate={tx.expectedExchangeDate} overridePredictedDate={tx.overridePredictedDate ?? null} createdAt={tx.createdAt} />
     );
   }
   return (
@@ -509,7 +527,7 @@ function ExchangeCell({ tx, preview }: { tx: TransactionRow; preview?: boolean }
 // The on-hold "Due back" cell. The value is clickable — it opens a date popover
 // (the same popup style as the Completions date/fee menus) that sets the return
 // date via extendHoldAction. "Not set" reads like the "Set fee" affordance.
-function ReviewCell({ tx, label }: { tx: TransactionRow; label?: string }) {
+function ReviewCell({ tx, label, futureGlass }: { tx: TransactionRow; label?: string; futureGlass?: boolean }) {
   const h = tx.health?.holdInfo;
   const router = useRouter();
   const { toast } = useAgentToast();
@@ -517,7 +535,7 @@ function ReviewCell({ tx, label }: { tx: TransactionRow; label?: string }) {
     <p style={{ margin: "0 0 2px", fontSize: 11, fontWeight: 600, color: "var(--agent-text-muted)" }}>{label}</p>
   ) : null;
 
-  if (!h) return <div>{caption}<span style={{ fontSize: 13, color: "var(--agent-text-muted)" }}>—</span></div>;
+  if (!h) return <div>{caption}<span style={{ fontSize: 13, color: "var(--agent-text-muted)" }}>{futureGlass ? "Review date unavailable" : "—"}</span></div>;
 
   const current = h.review ? new Date(h.review).toISOString().split("T")[0] : "";
   const value = h.review
@@ -532,18 +550,20 @@ function ReviewCell({ tx, label }: { tx: TransactionRow; label?: string }) {
       <Popover
         preset="popover"
         width={220}
+        neutral={futureGlass}
         placement="bottom-start"
-        trigger={<button type="button" className="files-dueback-btn">{value}</button>}
+        trigger={<button type="button" className={futureGlass ? "hw-more" : "files-dueback-btn"}>{futureGlass ? h.review ? `${h.reviewOverdue ? "Review due " : "Review "}${formatDate(new Date(h.review))}` : "Set review date" : value}</button>}
       >
         {(close) => (
-          <HoldDateForm txId={tx.id} current={current} onSaved={() => { close(); router.refresh(); }} onError={(m) => toast.error(m)} onCancel={close} />
+          <HoldDateForm futureGlass={futureGlass} txId={tx.id} current={current} onSaved={() => { close(); router.refresh(); }} onError={(m) => toast.error(m)} onCancel={close} />
         )}
       </Popover>
     </div>
   );
 }
 
-function HoldDateForm({ txId, current, onSaved, onError, onCancel }: { txId: string; current: string; onSaved: () => void; onError: (m: string) => void; onCancel?: () => void }) {
+function HoldDateForm({ txId, current, onSaved, onError, onCancel, futureGlass }: { txId: string; current: string; onSaved: () => void; onError: (m: string) => void; onCancel?: () => void; futureGlass?: boolean }) {
+  const feedback = useShellFeedback();
   const [val, setVal] = useState(current);
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -552,17 +572,26 @@ function HoldDateForm({ txId, current, onSaved, onError, onCancel }: { txId: str
   async function save() {
     if (!val) return;
     setSaving(true);
-    const res = await extendHoldAction(txId, new Date(`${val}T00:00:00.000Z`));
-    setSaving(false);
-    if (res.ok) onSaved(); else onError(res.error ?? "Couldn't set the date");
+    const operation = futureGlass ? feedback.publish({ title: "Saving review date" }) : undefined;
+    try {
+      const res = await extendHoldAction(txId, new Date(`${val}T00:00:00.000Z`));
+      if (res.ok) { operation?.succeed("Review date updated"); onSaved(); }
+      else { operation?.fail("Review date unavailable"); onError(res.error ?? "Couldn't set the date"); }
+    } catch (error) {
+      if (!futureGlass) throw error;
+      operation?.fail("Could not confirm review date");
+      onError("Could not confirm the review date");
+    } finally {
+      setSaving(false);
+    }
   }
   return (
     <>
-      <p className="comp-pop-label">When should it come back?</p>
-      <div className="comp-date-field" role="button" tabIndex={0} onClick={openPicker} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPicker(); } }}>
+      <p className="comp-pop-label">{futureGlass ? "Review date" : "When should it come back?"}</p>
+      {futureGlass ? <DateField aria-label="Review date" value={val} min={tomorrow} onChange={(event) => setVal(event.target.value)} /> : <div className="comp-date-field" role="button" tabIndex={0} onClick={openPicker} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPicker(); } }}>
         <CalendarBlank size={15} style={{ color: "var(--agent-text-muted)", flexShrink: 0 }} />
         <input ref={inputRef} type="date" value={val} min={tomorrow} onChange={(e) => setVal(e.target.value)} className="comp-date-input" />
-      </div>
+      </div>}
       <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
         {onCancel && (
           <button type="button" onClick={onCancel} style={{ padding: "0 14px", height: 36, borderRadius: 10, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated,#fff)", color: "var(--agent-text-secondary)", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Cancel</button>
@@ -574,12 +603,12 @@ function HoldDateForm({ txId, current, onSaved, onError, onCancel }: { txId: str
 }
 
 // On-hold — how long + the typed reason, inline-editable (hover reveals a pencil).
-function PausedCell({ tx }: { tx: TransactionRow }) {
+function PausedCell({ tx, futureGlass }: { tx: TransactionRow; futureGlass?: boolean }) {
   const h = tx.health?.holdInfo;
-  if (!h) return <span style={{ fontSize: 13, color: "var(--agent-text-muted)" }}>—</span>;
+  if (!h) return <span style={{ fontSize: 13, color: "var(--agent-text-muted)" }}>{futureGlass ? "Pause date unavailable" : "—"}</span>;
   return (
     <div className="paused-cell">
-      <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)" }}>{h.days} days</p>
+      <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)" }}>{h.days} {futureGlass && h.days === 1 ? "day" : "days"}{futureGlass && !h.review && " without a review date"}</p>
       <PausedReason txId={tx.id} reason={h.reason ?? null} />
     </div>
   );
@@ -696,10 +725,10 @@ function keyDateLabel(tx: TransactionRow): string {
     default: return "Key date";
   }
 }
-function KeyDateCell({ tx, preview, caption = true }: { tx: TransactionRow; preview?: boolean; caption?: boolean }) {
+function KeyDateCell({ tx, preview, caption = true, futureGlass }: { tx: TransactionRow; preview?: boolean; caption?: boolean; futureGlass?: boolean }) {
   const inner =
-    tx.status === "active" ? <ExchangeCell tx={tx} preview={preview} />
-    : tx.status === "on_hold" ? <ReviewCell tx={tx} />
+    tx.status === "active" ? <ExchangeCell tx={tx} preview={preview} futureGlass={futureGlass} />
+    : tx.status === "on_hold" ? <ReviewCell tx={tx} futureGlass={futureGlass} />
     : tx.status === "completed" ? <DateCell d={tx.completionDate} />
     : tx.status === "withdrawn" ? <DateCell d={tx.updatedAt} />
     : <span style={{ fontSize: 13, color: "var(--agent-text-muted)" }}>—</span>;
@@ -715,7 +744,7 @@ function KeyDateCell({ tx, preview, caption = true }: { tx: TransactionRow; prev
 // The single "how's it going" marker for a row: the risk badge (active), or an
 // On hold / Completed line. Rendered under the dashes in the grid, and on the
 // Progress eyebrow row in the stacked card.
-function rowStatusNode(tx: TransactionRow, preview?: boolean): ReactNode {
+function rowStatusNode(tx: TransactionRow, preview?: boolean, futureGlass?: boolean): ReactNode {
   if (tx.status === "on_hold") return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 600, color: "var(--agent-warning)" }}><PauseCircle size={14} weight="fill" /> On hold</span>
   );
@@ -725,11 +754,11 @@ function rowStatusNode(tx: TransactionRow, preview?: boolean): ReactNode {
   if (tx.status === "withdrawn") return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 600, color: "var(--agent-text-muted)" }}><Prohibit size={14} weight="fill" /> Withdrawn</span>
   );
-  if (preview && tx.status === "active" && tx.health) return <RiskBadgeWithPopover raw={tx.health} />;
+  if (preview && tx.status === "active" && tx.health) return <RiskBadgeWithPopover raw={tx.health} futureGlass={futureGlass} />;
   return null;
 }
 
-function StageCell({ tx, preview, showStatus = true }: { tx: TransactionRow; preview?: boolean; showStatus?: boolean }) {
+function StageCell({ tx, preview, showStatus = true, futureGlass }: { tx: TransactionRow; preview?: boolean; showStatus?: boolean; futureGlass?: boolean }) {
   if (!tx.boardStage) return <span style={{ fontSize: 12, color: "var(--agent-text-muted)" }}>—</span>;
   // block=true + .files-stagecell CSS makes the bar fill its column (desktop) and
   // the full card width (mobile), instead of its fixed 210px (which overflowed).
@@ -741,10 +770,10 @@ function StageCell({ tx, preview, showStatus = true }: { tx: TransactionRow; pre
   const onHold = tx.status === "on_hold";
   const done = tx.status === "completed";
   const withdrawn = tx.status === "withdrawn";
-  const status = showStatus ? rowStatusNode(tx, preview) : null;
+  const status = showStatus ? rowStatusNode(tx, preview, futureGlass) : null;
   return (
     <div className={`files-stagecell${onHold || done || withdrawn ? " files-stage-faded" : ""}`}>
-      <JourneyHover stage={tx.boardStage} block><JourneyBar stage={tx.boardStage} complete={done} /></JourneyHover>
+      <JourneyHover stage={tx.boardStage} block futureGlass={futureGlass} complete={done}><JourneyBar stage={tx.boardStage} complete={done} /></JourneyHover>
       {status && <div style={{ marginTop: 6 }}>{status}</div>}
     </div>
   );
@@ -800,16 +829,16 @@ function RowMarker({ tx, activeTab, preview }: { tx: TransactionRow; activeTab?:
   return null;
 }
 
-function renderCell(col: FilesColumn, tx: TransactionRow, preview?: boolean): ReactNode {
+function renderCell(col: FilesColumn, tx: TransactionRow, preview?: boolean, futureGlass?: boolean): ReactNode {
   switch (col) {
-    case "stage": return <StageCell tx={tx} preview={preview} />;
+    case "stage": return <StageCell tx={tx} preview={preview} futureGlass={futureGlass} />;
     case "activity": return <ActivityVerbChip tx={tx} />;
-    case "exchange": return <ExchangeCell tx={tx} preview={preview} />;
-    case "keydate": return <KeyDateCell tx={tx} preview={preview} />;
-    case "review": return <ReviewCell tx={tx} />;
-    case "paused": return <PausedCell tx={tx} />;
+    case "exchange": return <ExchangeCell tx={tx} preview={preview} futureGlass={futureGlass} />;
+    case "keydate": return <KeyDateCell tx={tx} preview={preview} futureGlass={futureGlass} />;
+    case "review": return <ReviewCell tx={tx} futureGlass={futureGlass} />;
+    case "paused": return <PausedCell tx={tx} futureGlass={futureGlass} />;
     case "soldfor": return <SoldForCell tx={tx} />;
-    case "exchanged": return <DateCell d={tx.exchangedAt} />;
+    case "exchanged": return futureGlass && !tx.exchangedAt ? <span className="files-town">Exchange date unrecorded</span> : <DateCell d={tx.exchangedAt} />;
     case "completed": return <DateCell d={tx.completionDate} />;
     case "reached": return <ReachedCell tx={tx} />;
     case "withdrawnDate": return <DateCell d={tx.updatedAt} />;
@@ -854,6 +883,8 @@ export function TransactionRowView({
   activeTab,
   onSelect,
   selected = false,
+  futureGlass = false,
+  layoutOrder,
 }: {
   tx: TransactionRow;
   basePath?: string;
@@ -871,6 +902,8 @@ export function TransactionRowView({
   // is absent the row navigates as before (e.g. standalone consumers).
   onSelect?: (id: string) => void;
   selected?: boolean;
+  futureGlass?: boolean;
+  layoutOrder?: number;
 }) {
   // Column set is decided by the active tab (see filesColumns) so the row grid
   // matches the header exactly. Cell CONTENT keys off this row's own status, so
@@ -881,7 +914,7 @@ export function TransactionRowView({
   // same ellis@-only flag the shell provides; defaults false outside a provider.
   const preview = useIsFounder();
   const cols = colsProp ?? filesColumns("all", showAssignedToColumn, showAgencyColumn, preview);
-  const gridCols = filesGridTemplate(cols);
+  const gridCols = filesGridTemplate(cols, futureGlass);
   const divider = !isLast ? "0.5px solid var(--agent-border-subtle)" : undefined;
   const rowTag = useGlassTag("files-row", "Files · row");
 
@@ -894,6 +927,24 @@ export function TransactionRowView({
     }
   }
   const selClass = selected ? " files-row-selected" : "";
+
+  if (futureGlass) {
+    const people: Parameters<typeof AvatarIdentity>[0]["people"] = [];
+    if (tx.agentUser) people.push({ name: tx.agentUser.name, image: tx.agentUser.image, role: jobTitleLabel(tx.agentUser.jobTitle) ?? "Estate agent", identityRole: "agent" });
+    if (tx.assignedUser && tx.assignedUser.id !== tx.agentUser?.id) people.push({ name: tx.assignedUser.name, image: tx.assignedUser.image, role: jobTitleLabel(tx.assignedUser.jobTitle) ?? "Sales progressor", identityRole: "progressor" });
+
+    return <motion.div layout="position" layoutDependency={layoutOrder} className={`fg-files-row${selClass}`}>
+      <div className="fg-files-row-inner" style={{ "--fg-files-columns": gridCols } as import("react").CSSProperties}>
+        <Link href={withFrom(`${basePath}/${tx.id}`, basePath)} onClick={handleClick} aria-current={selected || undefined} className="fg-files-property-link">
+          <PropertyCell tx={tx} activeTab={activeTab} showAgency={showAgencyColumn} preview compact />
+        </Link>
+        {cols.map((col) => <div key={col} className="fg-files-cell">
+          {col !== "keydate" && col !== "exchange" && <span className="fg-files-cell-label">{colLabel(col, true)}</span>}
+          {col === "people" ? people.length ? <AvatarIdentity people={people} size={26} neutral responsive /> : <span className="files-town">Unassigned</span> : renderCell(col, tx, true, true)}
+        </div>)}
+      </div>
+    </motion.div>;
+  }
 
   return (
     <div data-bloom>

@@ -12,11 +12,15 @@
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarBlank } from "@/components/icons/ph";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
+import { DateField } from "@/components/ui/DateField";
 import { PriceInput } from "@/components/ui/PriceInput";
 import { Popover } from "@/components/ui/Popover";
 import { saveCompletionDateAction, saveAgentFeeAction } from "@/app/actions/transactions";
 
-export function DateMenu({ txId, currentIso, hasDate }: { txId: string; currentIso: string | null; hasDate: boolean }) {
+export function DateMenu({ txId, currentIso, hasDate, previewSave, futureGlass }: { txId: string; currentIso: string | null; hasDate: boolean; previewSave?: (id: string, date: string) => void; futureGlass?: boolean }) {
+  const feedback = useShellFeedback();
+  const [dateError, setDateError] = useState(false);
   const router = useRouter();
   const [iso, setIso] = useState(currentIso ? currentIso.split("T")[0] : "");
   const [saving, setSaving] = useState(false);
@@ -30,24 +34,38 @@ export function DateMenu({ txId, currentIso, hasDate }: { txId: string; currentI
       width={220}
       placement="bottom-end"
       trigger={
-        <button type="button" className="comp-menu-trigger">
+        <button type="button" className={futureGlass ? "hw-quiet" : "comp-menu-trigger"} data-t={futureGlass ? "coral" : undefined}>
           {hasDate ? "Change date" : "Set date"}
         </button>
       }
     >
       {(close) => {
         async function save() {
-          if (!iso) return;
+          if (!iso || saving) return;
           setSaving(true);
-          try { await saveCompletionDateAction(txId, iso); close(); router.refresh(); } finally { setSaving(false); }
+          setDateError(false);
+          const operation = futureGlass ? feedback.publish({ title: "Saving completion date" }) : undefined;
+          try {
+            if (previewSave) previewSave(txId, iso);
+            else await saveCompletionDateAction(txId, iso);
+            operation?.succeed("Completion date updated");
+            close();
+            if (!previewSave) router.refresh();
+          } catch (error) {
+            if (!futureGlass) throw error;
+            setDateError(true);
+            operation?.fail("Could not confirm date update", "Check the displayed date before trying again.");
+            if (!previewSave) router.refresh();
+          } finally { setSaving(false); }
         }
         return (
           <>
-            <p className="comp-pop-label">When&rsquo;s it completing?</p>
-            <div className="comp-date-field" role="button" tabIndex={0} onClick={openPicker} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPicker(); } }}>
+            <p className="comp-pop-label">{futureGlass ? "Completion date" : "When’s it completing?"}</p>
+            {futureGlass ? <DateField className="agent-input agent-input-sm" aria-label="Scheduled completion date" value={iso} onChange={event => setIso(event.target.value)} /> : <div className="comp-date-field" role="button" tabIndex={0} onClick={openPicker} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPicker(); } }}>
               <CalendarBlank size={15} style={{ color: "var(--agent-text-muted)", flexShrink: 0 }} />
               <input ref={inputRef} type="date" value={iso} onChange={(e) => setIso(e.target.value)} className="comp-date-input" />
-            </div>
+            </div>}
+            {futureGlass && dateError && <p role="alert">Could not confirm the date update. Check the displayed date before trying again.</p>}
             <button type="button" className="comp-pop-cta" style={{ marginTop: 10 }} disabled={!iso || saving} onClick={save}>{saving ? "Saving…" : "Save date"}</button>
           </>
         );

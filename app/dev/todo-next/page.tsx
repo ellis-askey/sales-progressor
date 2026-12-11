@@ -30,7 +30,7 @@ export default async function TodoNextPage() {
   const ownTasks = session.user.agencyId
     ? await listAllTasksForAgent(session.user.id, session.user.agencyId)
     : [];
-  const inboxTasks = isProgressor ? await listProgressorInboxTasks(session.user.id) : [];
+  const inboxTasks = isProgressor ? await listProgressorInboxTasks(session.user.id, scope) : [];
   const internalTasks = isInternal ? await listInternalSelfAssignedTasks(scope, session.user.id) : [];
   const tasks = [...ownTasks, ...inboxTasks, ...internalTasks];
 

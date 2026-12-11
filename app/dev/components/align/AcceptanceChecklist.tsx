@@ -86,7 +86,7 @@ export function AcceptanceChecklist() {
           <div className="da-section-h"><div><div className="da-section-name">Current baseline</div><p className="da-section-blurb">Genuine status of each tracked component against the checklist. Unassessed dimensions read &ldquo;not verified&rdquo; — never silently passed. No component is signed off.</p></div></div>
           <div className="da-body">
             {COMPONENT_REGISTRY.map((c) => (
-              <div className="acc-comp" key={c.id}>
+              <div className="acc-comp" key={c.id} id={`component-${c.id}`}>
                 <div className="acc-comp-head">
                   <div><div className="acc-comp-name">{c.name}</div><code className="acc-comp-path">{c.canonicalPath}</code></div>
                   <span className="acc-comp-badges">

@@ -7,12 +7,13 @@
 // drawer + hamburger, and content boundaries can be verified at desktop/tablet/
 // mobile widths. Mock data; same components as the live shell (§14).
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowsClockwise, BellSimple, Plus, House, ListChecks, LinkSimple, Bell, PaperPlaneTilt, FileText, DeviceMobile, GearSix, type Icon } from "@phosphor-icons/react";
 import { ThemeSwitch } from "@/components/ui/ThemeSwitch";
 import { ShellGlassProvider } from "@/lib/agent/shell-glass";
 import { buildNavGroups, type AgentShellProps } from "@/components/layout/AgentShell";
 import { FutureGlassRail } from "@/components/layout/futureglass/FutureGlassRail";
+import { FgWorkspace } from "@/components/layout/futureglass/FgWorkspace";
 import { FutureGlassTopBar } from "@/components/layout/futureglass/FutureGlassTopBar";
 import type { NavContext } from "@/lib/agent/nav-sections";
 import type { Crumb } from "@/lib/agent/nav-model.client";
@@ -35,8 +36,16 @@ const FILE_CTX: NavContext = {
 
 export default function FgShellLive() {
   const [expanded, setExpanded] = useState(true);
+  const [isMobile, setIsMobile] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [dark, setDark] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const sync = () => setIsMobile(mq.matches);
+    sync(); mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  const labelled = expanded || isMobile;
 
   const groups = buildNavGroups(ROLE, "director@example.co.uk", true, 3, 2, 5, 1, 0, false);
   const secondary = [...groups.secondary, { href: "/agent/account", label: "Settings", Icon: GearSix as Icon }];
@@ -52,13 +61,13 @@ export default function FgShellLive() {
     </>
   );
   const themeSlot = (
-    <ThemeSwitch theme={dark ? "dark" : "light"} iconOnly={!expanded} bare className={expanded ? "fgsh-theme-row" : "agent-icon-btn agent-icon-btn-md fgsh-theme-icon"} onThemeChange={(n) => setDark(n === "dark")} />
+    <ThemeSwitch theme={dark ? "dark" : "light"} iconOnly={!labelled} bare className={labelled ? "fgsh-theme-row" : "fgsh-item fgsh-rail-item"} onThemeChange={(n) => setDark(n === "dark")} />
   );
   const accountSlot = (
-    <button type="button" className={`fgsh-account${expanded ? "" : " fgsh-account-collapsed"}`} aria-label="Account">
+    <button type="button" className={`fgsh-account${labelled ? "" : " fgsh-account-collapsed"}`} aria-label="Account">
       <span className="fgsh-account-avatar fgsh-spec-avatar">DA</span>
-      {expanded && <span className="fgsh-account-text"><span className="fgsh-account-name">Dana Ashford</span><span className="fgsh-account-sub">Dale &amp; Co</span></span>}
-      {expanded && <span className="fgsh-account-caret"><GearSix size={15} /></span>}
+      {labelled && <span className="fgsh-account-text"><span className="fgsh-account-name">Dana Ashford</span><span className="fgsh-account-sub">Dale &amp; Co</span></span>}
+      {labelled && <span className="fgsh-account-caret"><GearSix size={15} /></span>}
     </button>
   );
 
@@ -66,7 +75,7 @@ export default function FgShellLive() {
     <ShellGlassProvider>
       <div className="agent-shell-root agx-root fgsh-root" data-theme="custom" data-appearance="futureglass" data-fg-rail={expanded ? "expanded" : "collapsed"} style={{ background: dark ? "#111113" : "#eef0f3" }}>
         <div className="fgsh-topbar-wrap">
-          <FutureGlassTopBar crumbs={crumbs} rightControls={rightControls} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} hasPendingWork logoHref="#" />
+          <FutureGlassTopBar crumbs={crumbs} rightControls={rightControls} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} hasPendingWork />
         </div>
         <aside className="fgsh-rail" data-open={navOpen}>
           <FutureGlassRail
@@ -77,7 +86,7 @@ export default function FgShellLive() {
             resolveContext={resolveContext}
             searchSlot={<div className="fgsh-spec-search">Search files, clients, solicitors…</div>}
             accountSlot={accountSlot} themeSlot={themeSlot}
-            workspaceSlot={<div className="fgsh-ws fgsh-ws-static"><span className="fgsh-ws-text"><span className="fgsh-ws-name">Sales Progressor</span><span className="fgsh-ws-firm">Dale &amp; Co</span></span></div>}
+            workspaceSlot={<FgWorkspace firmName="Dale & Co" role="negotiator" />}
             onNavigate={() => setNavOpen(false)}
           />
         </aside>

@@ -10,25 +10,31 @@ import { AnimatedTick } from "./AnimatedTick";
 
 export function Checkbox({
   checked,
+  indeterminate = false,
   onChange,
   label,
   disabled = false,
   id,
+  role = "checkbox",
 }: {
   checked: boolean;
+  indeterminate?: boolean;
   onChange: (next: boolean) => void;
   label?: ReactNode;
   disabled?: boolean;
   id?: string;
+  role?: "checkbox" | "menuitemcheckbox";
 }) {
+  const selected = checked || indeterminate;
   return (
     <button
       type="button"
-      role="checkbox"
+      role={role}
       id={id}
-      aria-checked={checked}
+      className="agent-checkbox"
+      aria-checked={indeterminate ? "mixed" : checked}
       disabled={disabled}
-      onClick={() => onChange(!checked)}
+      onClick={() => onChange(indeterminate || !checked)}
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -45,6 +51,7 @@ export function Checkbox({
     >
       <span
         aria-hidden
+        className="agent-checkbox-mark"
         style={{
           flex: "none",
           width: 20,
@@ -52,12 +59,14 @@ export function Checkbox({
           borderRadius: 6,
           display: "grid",
           placeItems: "center",
-          background: checked ? "var(--agent-coral-deep)" : "var(--agent-surface-elevated)",
-          border: checked ? "none" : "1.5px solid var(--agent-border-strong)",
-          transition: "background 160ms ease, border-color 160ms ease",
+          background: selected ? "var(--agent-coral-deep)" : "var(--fg-checkbox-fill, var(--agent-surface-elevated))",
+          border: selected ? "none" : "1.5px solid var(--fg-checkbox-hover-border, var(--fg-checkbox-border, var(--agent-border-strong)))",
+          transition: "var(--fg-checkbox-transition, background 160ms ease, border-color 160ms ease)",
         }}
       >
-        {checked && <AnimatedTick size={13} color="#fff" strokeWidth={3.5} />}
+        {indeterminate
+          ? <span style={{ width: 10, height: 2, background: "#fff", borderRadius: 2 }} />
+          : checked && <AnimatedTick size={13} color="#fff" strokeWidth={3.5} />}
       </span>
       {label != null && (
         <span style={{ fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.3 }}>{label}</span>

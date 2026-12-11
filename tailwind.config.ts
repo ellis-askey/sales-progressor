@@ -9,6 +9,8 @@ const config: Config = {
     // folder (it was ENOENT-ing there and taking down globals.css / the app).
     "!./components/arc/**",
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
+    // Auth route handlers have no UI classes and need no Tailwind scan.
+    "!./app/api/auth/**",
   ],
   theme: {
     extend: {

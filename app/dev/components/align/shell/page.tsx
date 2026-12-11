@@ -15,6 +15,7 @@ import { ThemeSwitch } from "@/components/ui/ThemeSwitch";
 import { ShellGlassProvider } from "@/lib/agent/shell-glass";
 import { buildNavGroups, type AgentShellProps } from "@/components/layout/AgentShell";
 import { FutureGlassRail } from "@/components/layout/futureglass/FutureGlassRail";
+import { FgWorkspace } from "@/components/layout/futureglass/FgWorkspace";
 import { FutureGlassTopBar } from "@/components/layout/futureglass/FutureGlassTopBar";
 import type { NavContext } from "@/lib/agent/nav-sections";
 import type { Crumb } from "@/lib/agent/nav-model.client";
@@ -72,7 +73,7 @@ export default function FgShellSpecimen() {
     </>
   );
   const themeSlot = (
-    <ThemeSwitch theme={dark ? "dark" : "light"} iconOnly={!expanded} bare className={expanded ? "fgsh-theme-row" : "agent-icon-btn agent-icon-btn-md fgsh-theme-icon"} onThemeChange={(n) => setDark(n === "dark")} />
+    <ThemeSwitch theme={dark ? "dark" : "light"} iconOnly={!expanded} bare className={expanded ? "fgsh-theme-row" : "fgsh-item fgsh-rail-item"} onThemeChange={(n) => setDark(n === "dark")} />
   );
   const accountSlot = (
     <button type="button" className={`fgsh-account${expanded ? "" : " fgsh-account-collapsed"}`} aria-label="Account">
@@ -87,6 +88,8 @@ export default function FgShellSpecimen() {
       <div style={{ padding: 20 }}>
         <header style={{ marginBottom: 14 }}>
           <h1 style={{ fontSize: 18, fontWeight: 650, margin: 0, color: "var(--agent-text-primary, #111)" }}>Future Glass — application shell</h1>
+          <a className="hw-quiet" href="/dev/reminders-fg">Review Reminders feedback states</a>
+          <a className="hw-quiet" href="/dev/enquiries-fg">Review Enquiries workspace</a>
           <p style={{ fontSize: 13, color: "var(--agent-text-secondary, #666)", margin: "4px 0 0", maxWidth: 700 }}>
             Logo + clickable breadcrumb + canonical circular controls in the compact bar. Rail: collapse control (always visible), inline contextual disclosure under <b>Files</b>/<b>Settings</b> when expanded (compact flyout when collapsed), bespoke account card + theme at the foot.
           </p>
@@ -99,7 +102,7 @@ export default function FgShellSpecimen() {
         <div className="agent-shell-root agx-root fgsh-root" data-theme="custom" data-appearance="futureglass" data-fg-rail={expanded ? "expanded" : "collapsed"}
           style={{ position: "relative", height: 560, minHeight: 560, maxHeight: 560, borderRadius: 24, overflow: "hidden", border: "1px solid var(--agent-border-subtle, rgba(0,0,0,0.08))", background: dark ? "#111113" : "#eef0f3" }}>
           <div style={{ position: "absolute", top: 0, right: 10, left: railW + 20, height: 48, zIndex: 101, pointerEvents: "none" }}>
-            <FutureGlassTopBar crumbs={crumbs} rightControls={rightControls} logoHref="#" />
+            <FutureGlassTopBar crumbs={crumbs} rightControls={rightControls} />
           </div>
           <div style={{ position: "absolute", top: 10, left: 10, bottom: 10, width: railW, zIndex: 100 }}>
             <FutureGlassRail
@@ -110,7 +113,7 @@ export default function FgShellSpecimen() {
               resolveContext={resolveContext}
               searchSlot={<div className="fgsh-spec-search">Search files, clients, solicitors…</div>}
               accountSlot={accountSlot} themeSlot={themeSlot}
-              workspaceSlot={<div className="fgsh-ws fgsh-ws-static"><span className="fgsh-ws-text"><span className="fgsh-ws-name">Sales Progressor</span><span className="fgsh-ws-firm">Dale &amp; Co</span></span></div>}
+              workspaceSlot={<FgWorkspace firmName="Dale & Co" role="negotiator" />}
             />
           </div>
           <div style={{ position: "absolute", top: 62, left: railW + 20, right: 16, bottom: 16, display: "grid", placeItems: "center", color: "var(--fgsh-text-3)", fontSize: 13 }}>

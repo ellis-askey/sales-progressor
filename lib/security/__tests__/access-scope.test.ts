@@ -66,7 +66,7 @@ describe("internal staff never see demo files (agency users keep their own demo)
     expect(scopeTransactionWhere(allScope)).toEqual({ isDemo: false, ...TSP_ONLY_TX_WHERE });
   });
   test("assigned scope (internal progressor) excludes demo files", () => {
-    expect(scopeTransactionWhere(assignedScope)).toEqual({ assignedUserId: "sp-user", isDemo: false });
+    expect(scopeTransactionWhere(assignedScope)).toEqual({ assignedUserId: "sp-user", isDemo: false, ...TSP_ONLY_TX_WHERE });
   });
   test("agency scope is NOT demo-filtered — an agency still sees the demo it created", () => {
     expect(scopeTransactionWhere(agencyScope)).toEqual({ agencyId: { in: [AGENCY_A] } });
@@ -81,7 +81,7 @@ describe("canReadTransaction denies cross-agency", () => {
     expect(canReadTransaction(agencyScope, { agencyId: AGENCY_A, assignedUserId: null })).toBe(true);
   });
   test("an assigned SP user only reads files assigned to them", () => {
-    expect(canReadTransaction(assignedScope, { agencyId: AGENCY_B, assignedUserId: "sp-user" })).toBe(true);
+    expect(canReadTransaction(assignedScope, { agencyId: AGENCY_B, assignedUserId: "sp-user", isDemo: false, progressionBusinessId: null })).toBe(true);
     expect(canReadTransaction(assignedScope, { agencyId: AGENCY_B, assignedUserId: "someone-else" })).toBe(false);
   });
   test("admin (all) reads a TSP file (null business)", () => {
@@ -93,5 +93,37 @@ describe("canReadTransaction denies cross-agency", () => {
   test("admin (all) fails CLOSED when progressionBusinessId is not selected (undefined, not null)", () => {
     // A caller that forgets to select the field must be denied, never allowed.
     expect(canReadTransaction(allScope, { agencyId: AGENCY_B, assignedUserId: null })).toBe(false);
+  });
+});
+
+describe("assigned business and demo boundaries", () => {
+  const external = getAccessScope({
+    ...directorSession(AGENCY_A),
+    user: { ...directorSession(AGENCY_A).user, id: "sp-user", role: "sales_progressor", progressionBusinessId: "business-a" },
+  } as Session);
+  const owned = { agencyId: AGENCY_B, assignedUserId: "sp-user", isDemo: false, progressionBusinessId: "business-a" };
+
+  test("uses the same external boundary for lists, direct reads and child records", () => {
+    const where = { assignedUserId: "sp-user", isDemo: false, progressionBusinessId: "business-a" };
+    expect(scopeTransactionWhere(external)).toEqual(where);
+    expect(scopeOwnershipWhere(external, "sale")).toEqual({ id: "sale", ...where });
+    expect(scopeChaseTaskWhere(external, "chase")).toEqual({ id: "chase", transaction: where });
+    expect(scopeReminderLogWhere(external, "reminder")).toEqual({ id: "reminder", transaction: where });
+  });
+
+  test("allows the matching assignment across client agencies and denies stale or demo assignments", () => {
+    expect(canReadTransaction(external, owned)).toBe(true);
+    expect(canReadTransaction(external, { ...owned, assignedUserId: "another-user" })).toBe(false);
+    expect(canReadTransaction(external, { ...owned, progressionBusinessId: "business-b" })).toBe(false);
+    expect(canReadTransaction(external, { ...owned, progressionBusinessId: null })).toBe(false);
+    expect(canReadTransaction(external, { ...owned, isDemo: true })).toBe(false);
+    expect(canReadTransaction(external, { ...owned, isDemo: undefined })).toBe(false);
+  });
+
+  test("allows both representations of TSP but denies an external or demo assignment", () => {
+    expect(canReadTransaction(assignedScope, { ...owned, progressionBusinessId: null })).toBe(true);
+    expect(canReadTransaction(assignedScope, { ...owned, progressionBusinessId: "tsp", progressionBusiness: { isTsp: true } })).toBe(true);
+    expect(canReadTransaction(assignedScope, owned)).toBe(false);
+    expect(canReadTransaction(assignedScope, { ...owned, progressionBusinessId: null, isDemo: true })).toBe(false);
   });
 });

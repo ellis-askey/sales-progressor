@@ -38,6 +38,7 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"], ["json", { outputFile: "e2e/.isolated-results.json" }]],
   use: {
+    launchOptions: { executablePath: process.env.CANONICAL_CHROMIUM },
     baseURL: `http://localhost:${PORT}`,
     // Pre-seeded cookie-consent (written by scripts/e2e-isolated.mjs) so the consent banner never
     // renders — otherwise its SSR→hydration unmount races dismissCookieBanner's click and hangs.

@@ -11,15 +11,19 @@
 // production actions. CSS is self-contained (.cw-*); the .tl-*/.agent-tab bar
 // classes are the shared globals.
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Funnel, Check, ClockCountdown } from "@phosphor-icons/react";
+import { buttonClasses } from "@/components/arc/button/button";
 import { GlassCard } from "@/components/glass/GlassCard";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
-import { UserAvatarStack } from "@/components/ui/Avatar";
+import { UserAvatarStack, type SaleIdentityRole } from "@/components/ui/Avatar";
 import { Popover, Tooltip } from "@/components/ui/Popover";
-import { AgentFeeInline } from "@/components/transaction/AgentFeeInline";
-import { CompletionDetailPanel, completionStatus } from "@/components/completions/CompletionDetailPanel";
+import { AgentFeeInline, type FeeEdit } from "@/components/transaction/AgentFeeInline";
+import { CompletionDetailPanel, completionStatus, feeAmountPence, feeVatSuffix } from "@/components/completions/CompletionDetailPanel";
+import { CompletionCollection, CompletionOverview, completionMoney, type CompletionOverviewData } from "@/components/completions/FutureGlassCompletions";
+import { CompletingTodayCard, type TodayFile } from "@/components/completions/CompletingTodayCard";
+import type { FilePreviewExtras } from "@/app/actions/file-preview";
 import type { CompletionFileRow } from "@/components/completions/CompletionFileRowView";
 
 export type CompletedCompletionRow = {
@@ -36,6 +40,7 @@ export type CompletedCompletionRow = {
   vendorSolicitorName: string | null;
   purchaserSolicitorName: string | null;
   agencyName?: string | null;
+  agencyKey?: string | null;
   assignedUserName?: string | null;
   assignedUserImage?: string | null;
   assignedUserJobTitle?: string | null;
@@ -90,10 +95,10 @@ function jobTitleOr(jobTitle: string | null | undefined, fallback: string): stri
 function toRowPeople(
   agentUserName?: string | null, agentUserImage?: string | null, agentUserJobTitle?: string | null,
   assignedUserName?: string | null, assignedUserImage?: string | null, assignedUserJobTitle?: string | null,
-): { name: string; image: string | null; role: string }[] {
-  const people: { name: string; image: string | null; role: string }[] = [];
-  if (agentUserName) people.push({ name: agentUserName, image: agentUserImage ?? null, role: jobTitleOr(agentUserJobTitle, "Agent") });
-  if (assignedUserName && assignedUserName !== agentUserName) people.push({ name: assignedUserName, image: assignedUserImage ?? null, role: jobTitleOr(assignedUserJobTitle, "Progressor") });
+): { name: string; image: string | null; role: string; identityRole: SaleIdentityRole }[] {
+  const people: { name: string; image: string | null; role: string; identityRole: SaleIdentityRole }[] = [];
+  if (agentUserName) people.push({ name: agentUserName, image: agentUserImage ?? null, role: jobTitleOr(agentUserJobTitle, "Agent"), identityRole: "agent" });
+  if (assignedUserName && assignedUserName !== agentUserName) people.push({ name: assignedUserName, image: assignedUserImage ?? null, role: jobTitleOr(assignedUserJobTitle, "Progressor"), identityRole: "progressor" });
   return people;
 }
 
@@ -159,28 +164,21 @@ function Row({
 // fee is usually already set; agencies see their own commission.
 // A set fee always reads as the resolved amount (percentages are calculated
 // against the sale price) with its VAT treatment, e.g. "£3,050 + VAT".
-function feeAmountPence(row: { agentFeeAmount: number | null; agentFeePercent: number | null; purchasePrice: number | null }): number | null {
-  if (row.agentFeeAmount != null) return row.agentFeeAmount;
-  if (row.agentFeePercent != null && row.purchasePrice != null) return Math.round(row.purchasePrice * row.agentFeePercent / 100);
-  return null;
-}
-function feeVatSuffix(isInclusive: boolean | null): string {
-  return isInclusive === false ? " + VAT" : isInclusive === true ? " incl VAT" : "";
-}
-function CompletedFeeCell({ row, internal }: { row: CompletedCompletionRow; internal: boolean }) {
+function CompletedFeeCell({ row, internal, futureGlass, hideEdit, previewFee }: { row: Pick<CompletedCompletionRow, "id" | "purchasePrice" | "agentFeeAmount" | "agentFeePercent" | "agentFeeIsVatInclusive">; internal: boolean; futureGlass?: boolean; hideEdit?: boolean; previewFee?: (input: FeeEdit) => void }) {
   const router = useRouter();
   if (row.agentFeeAmount != null || row.agentFeePercent != null) {
     const pence = feeAmountPence(row);
-    const txt = pence != null ? `${money(pence)}${feeVatSuffix(row.agentFeeIsVatInclusive)}` : `${row.agentFeePercent}%`;
+    const txt = futureGlass && pence != null ? completionMoney(pence) + feeVatSuffix(row.agentFeeIsVatInclusive) : pence != null ? `${money(pence)}${feeVatSuffix(row.agentFeeIsVatInclusive)}` : `${row.agentFeePercent}%`;
     return <span className="cw-fee"><span className="cw-cell-lab">Fee</span>{txt}</span>;
   }
+  if (hideEdit) return <span>No fee set</span>;
   return (
     <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <Popover
         preset="popover"
         width={252}
         placement="bottom-end"
-        trigger={<button type="button" className="cw-setfee">Set fee</button>}
+        trigger={<button type="button" className={futureGlass ? buttonClasses({ variant: "ghost", size: "sm" }) : "cw-setfee"}>Set fee</button>}
       >
         {(close) => (
           <AgentFeeInline
@@ -190,7 +188,8 @@ function CompletedFeeCell({ row, internal }: { row: CompletedCompletionRow; inte
             agentFeeIsVatInclusive={row.agentFeeIsVatInclusive}
             purchasePrice={row.purchasePrice}
             defaultEditing
-            onDone={() => { close(); router.refresh(); }}
+            previewSave={previewFee} completionFeedback={futureGlass}
+            onDone={() => { close(); if (!previewFee) router.refresh(); }}
             label={internal ? "Agent fee" : "Your commission"}
           />
         )}
@@ -200,19 +199,34 @@ function CompletedFeeCell({ row, internal }: { row: CompletedCompletionRow; inte
 }
 
 export function CompletionsWorkspace({
-  active, completed, internal = false, basePath = "/agent/transactions",
+  active, completed, internal = false, basePath = "/agent/transactions", overview, todayFiles = [], hideFeeEdit, preview,
 }: {
   active: CompletionFileRow[];
   completed: CompletedCompletionRow[];
   internal?: boolean;
   basePath?: string;
+  overview?: CompletionOverviewData;
+  todayFiles?: TodayFile[];
+  hideFeeEdit?: boolean;
+  preview?: {
+    initialTab?: Tab;
+    initialFile?: string;
+    contacts?: Record<string, FilePreviewExtras>;
+    saveDate: (id: string, date: string) => void;
+    saveFee: (input: FeeEdit) => void;
+    complete: (id: string, date: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  };
 }) {
-  const [tab, setTab] = useState<Tab>("active");
+  const [tab, setTab] = useState<Tab>(preview?.initialTab ?? "active");
+  const [queue, setQueue] = useState<"all" | "today" | "overdue">("all");
+  const [agency, setAgency] = useState("");
   const [query, setQuery] = useState("");
   const [sortCol, setSortCol] = useState<SortCol>("completion");
-  const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const [sortDir, setSortDir] = useState<SortDir>(preview?.initialTab === "completed" ? "desc" : "asc");
   const [filters, setFilters] = useState<Set<string>>(new Set());
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(preview?.initialFile ?? null);
+
+  const closeDetails = useCallback(() => setSelectedId(null), []);
 
   function switchTab(next: Tab) {
     setTab(next);
@@ -225,13 +239,15 @@ export function CompletionsWorkspace({
   function handleSort(col: SortCol) {
     if (col === sortCol) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     else { setSortCol(col); setSortDir(col === "price" || col === "fee" || (col === "completion" && tab === "completed") ? "desc" : "asc"); }
-    setSelectedId(null);
+    if (!overview) setSelectedId(null);
   }
   function toggleFilter(key: string) {
     setFilters((prev) => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; });
-    setSelectedId(null);
+    if (!overview) setSelectedId(null);
   }
 
+  const agencies = overview?.feeAudience === "business" ? [...new Map([...active, ...completed].flatMap(row => row.agencyKey && row.agencyName ? [[row.agencyKey, row.agencyName] as const] : [])).entries()].sort((a, b) => a[1].localeCompare(b[1])) : [];
+  const agencyFilter = agencies.some(([key]) => key === agency) ? agency : "";
   const q = query.trim().toLowerCase();
   const dir = sortDir === "asc" ? 1 : -1;
   // One comparator for both tabs (completed rows carry the same sortable fields).
@@ -251,21 +267,27 @@ export function CompletionsWorkspace({
 
   const activeRows = useMemo(() => {
     let rows = active;
-    if (filters.has("overdue")) rows = rows.filter((f) => { const r = completionStatus(f.completionDateIso).rel; return r != null && r < 0; });
+    if (overview && queue !== "all") rows = rows.filter(row => {
+      const relative = completionStatus(row.completionDateIso, overview.today).rel;
+      return queue === "today" ? relative === 0 : relative != null && relative < 0;
+    });
+    if (agencyFilter) rows = rows.filter(row => row.agencyKey === agencyFilter);
+    if (filters.has("overdue")) rows = rows.filter((f) => { const r = completionStatus(f.completionDateIso, overview?.today).rel; return r != null && r < 0; });
     if (filters.has("chain")) rows = rows.filter((f) => (f.chainSize ?? 1) > 1);
     if (filters.has("no_sol")) rows = rows.filter((f) => !f.vendorSolicitorName && !f.purchaserSolicitorName);
     if (filters.has("funds")) rows = rows.filter((f) => !(f.completionFundsSent === true || f.fundsInPlace === "yes"));
     if (q) rows = rows.filter((f) => f.propertyAddress.toLowerCase().includes(q));
     return [...rows].sort(compare);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, filters, q, sortCol, sortDir]);
+  }, [active, filters, q, sortCol, sortDir, overview?.today, queue, agencyFilter]);
 
   const completedRows = useMemo(() => {
     let rows = completed;
+    if (agencyFilter) rows = rows.filter(row => row.agencyKey === agencyFilter);
     if (q) rows = rows.filter((f) => f.propertyAddress.toLowerCase().includes(q));
     return [...rows].sort(compare);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [completed, q, sortCol, sortDir]);
+  }, [completed, q, sortCol, sortDir, agencyFilter]);
 
   const orderedIds = tab === "active" ? activeRows.map((f) => f.id) : completedRows.map((f) => f.id);
   const selIndex = selectedId ? orderedIds.indexOf(selectedId) : -1;
@@ -286,7 +308,7 @@ export function CompletionsWorkspace({
           completionDateIso: selectedCompleted.completionDateIso,
           vendorSolicitorName: selectedCompleted.vendorSolicitorName, purchaserSolicitorName: selectedCompleted.purchaserSolicitorName,
           instructedAtIso: selectedCompleted.instructedAtIso,
-          agencyName: selectedCompleted.agencyName ?? null, photoUrl: selectedCompleted.photoUrl, internal,
+          agencyName: selectedCompleted.agencyName ?? null, photoUrl: selectedCompleted.photoUrl, internal, hideFeeEdit,
         }
       : null;
 
@@ -296,6 +318,46 @@ export function CompletionsWorkspace({
   const rows = tab === "active" ? activeRows : completedRows;
   const emptyFiltered = tab === "active" && active.length > 0 && activeRows.length === 0 && filterCount > 0;
   const emptySearch = !!q && rows.length === 0;
+
+  if (overview) {
+    return (
+      <section className="fgc-root" aria-label="Completions workspace">
+        <h1 className="sr-only">Completions</h1>
+        <CompletionOverview data={overview} schedule={active} tab={tab} queue={queue} onQueue={value => { setQueue(value); if (tab !== "active") switchTab("active"); }} />
+        {tab === "active" && todayFiles.length > 0 && (
+          <details className="fgc-today-detail">
+            <summary>Same-day checks and actions ({todayFiles.length})</summary>
+            <CompletingTodayCard files={todayFiles} futureGlass preview={preview?.complete} />
+          </details>
+        )}
+        <CompletionCollection
+          tab={tab} feeLabel={overview.feeAudience === "agency" ? "Commission" : "Agency commission"} onTab={switchTab} counts={{ active: active.length, completed: completed.length }}
+          query={query} onQuery={setQuery} agencies={agencies} agency={agencyFilter} onAgency={setAgency} queueFiltered={tab === "active" && queue !== "all"} clearQueue={() => setQueue("all")}
+          filters={activeFilters.map(filter => ({ ...filter, checked: filters.has(filter.key) }))}
+          filterCount={filterCount} onFilter={toggleFilter} onClear={() => setFilters(new Set())}
+          sort={sortCol} direction={sortDir} onSort={handleSort}
+          rows={rows.map(row => {
+            const status = completionStatus(row.completionDateIso, overview.today);
+            return {
+              ...row,
+              people: toRowPeople(row.agentUserName, row.agentUserImage, row.agentUserJobTitle, row.assignedUserName, row.assignedUserImage, row.assignedUserJobTitle),
+              status: { label: status.label, tone: status.rel === 0 ? "today" : status.rel != null && status.rel < 0 ? "overdue" : "neutral" },
+              fee: tab === "completed" ? <CompletedFeeCell row={row} internal={internal} futureGlass hideEdit={hideFeeEdit} previewFee={preview?.saveFee} /> : undefined,
+            };
+          })}
+          selected={panelOpen ? selectedId : null} onSelect={setSelectedId}
+        />
+        <CompletionDetailPanel
+          file={panelFile} open={panelOpen} completed={tab === "completed"} basePath={basePath}
+          onClose={closeDetails}
+          onPrev={() => setSelectedId(orderedIds[selIndex - 1] ?? null)}
+          onNext={() => setSelectedId(orderedIds[selIndex + 1] ?? null)}
+          hasPrev={selIndex > 0} hasNext={selIndex >= 0 && selIndex < orderedIds.length - 1}
+          futureGlass feeLabel={overview.feeLabel} ukToday={overview.today} preview={preview?.complete} previewDate={preview?.saveDate} previewFee={preview?.saveFee} fixtureContacts={selectedId ? preview?.contacts?.[selectedId] : undefined}
+        />
+      </section>
+    );
+  }
 
   const countPill = (isActive: boolean, n: number) => (
     <span style={{ fontSize: 10, fontWeight: 500, padding: "1px 7px", borderRadius: 99, marginLeft: 6,

@@ -1,3 +1,4 @@
+import { agentAssignedTransactionWhere } from "@/lib/services/agent";
 import { prisma } from "@/lib/prisma";
 import { calculateOurFee, feeExVat } from "@/lib/services/fees";
 import type { AgentVisibility } from "./agent";
@@ -28,7 +29,7 @@ function buildTxWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInpu
   // Internal staff paths — checked first; agent callers have internalMode undefined.
   // admin_all = TSP: only TSP's own outsourced files, never an external business's.
   if (vis.internalMode === "admin_all") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
-  if (vis.internalMode === "assigned")  return vis.businessId ? { progressionBusinessId: vis.businessId } : { assignedUserId: vis.userId };
+  if (vis.internalMode === "assigned")  return agentAssignedTransactionWhere(vis);
   // Agent paths. isDemo:false — the demo showcase file is never real activity
   // and must not count toward the agency's analytics (deal counts, pipeline
   // value, overdue chases). Its own tabs still show its seeded data; the

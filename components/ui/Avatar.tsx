@@ -1,4 +1,6 @@
 "use client";
+
+import "./role-avatar.css";
 // Shared avatar/initials components for Contact and User records.
 // Centralised gradient definitions — do not duplicate across files.
 
@@ -164,7 +166,7 @@ function contactRoleToSide(roleType: string): Side {
 const MAX_IMG_ATTEMPTS = 10;
 const MAX_BACKOFF = 30_000;
 
-function AvatarImage({ src, size, focusX, focusY, fallback }: { src: string; size: number; focusX: number; focusY: number; fallback: ReactNode }) {
+function AvatarImage({ src, size, focusX, focusY, fallback, showFallbackImmediately }: { showFallbackImmediately?: boolean; src: string; size: number; focusX: number; focusY: number; fallback: ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [givenUp, setGivenUp] = useState(false); // retries exhausted → show art (re-armable)
@@ -217,7 +219,7 @@ function AvatarImage({ src, size, focusX, focusY, fallback }: { src: string; siz
         // the branded art, so a genuinely dead URL is never a blank circle (and
         // the re-arm above can still recover it).
         <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }} aria-hidden>
-          {givenUp ? fallback : <span className="avatar-shimmer" style={{ position: "absolute", inset: 0 }} />}
+          {givenUp || showFallbackImmediately ? fallback : <span className="avatar-shimmer" style={{ position: "absolute", inset: 0 }} />}
         </span>
       )}
       {!givenUp && (
@@ -246,7 +248,10 @@ function AvatarImage({ src, size, focusX, focusY, fallback }: { src: string; siz
 
 // ─── Base avatar ─────────────────────────────────────────────────────────────
 
+export type SaleIdentityRole = "agent" | "progressor" | "solicitor" | "buyer" | "seller" | "broker" | "other";
+
 type AvatarBaseProps = {
+  identityRole?: SaleIdentityRole;
   initials: string;
   side: Side;
   size?: number;
@@ -265,7 +270,7 @@ type AvatarBaseProps = {
   artKind?: "person" | "idcard" | "pound";
 };
 
-function AvatarBase({ initials, side, size = 32, className, image, focusX = 50, focusY = 50, defaultArt = false, artKind = "person" }: AvatarBaseProps) {
+function AvatarBase({ initials, side, size = 32, className, image, focusX = 50, focusY = 50, defaultArt = false, artKind = "person", identityRole }: AvatarBaseProps) {
   const { bg, color } = SIDE_STYLES[side];
   const fontSize = Math.round(size * 0.375);
   // When showing the branded art for a contact side, retint its layers.
@@ -274,8 +279,8 @@ function AvatarBase({ initials, side, size = 32, className, image, focusX = 50, 
   const style: CSSProperties = {
     width: size,
     height: size,
-    background: bg,
-    color,
+    background: identityRole ? "var(--role-avatar-fill)" : bg,
+    color: identityRole ? "var(--role-avatar-ink)" : color,
     borderRadius: "50%",
     display: "inline-flex",
     alignItems: "center",
@@ -306,9 +311,9 @@ function AvatarBase({ initials, side, size = 32, className, image, focusX = 50, 
   );
 
   return (
-    <span style={style} className={className} aria-hidden>
+    <span style={style} className={className} data-avatar-role={identityRole} aria-hidden>
       {image ? (
-        <AvatarImage src={image} size={size} focusX={focusX} focusY={focusY} fallback={artFallback} />
+        <AvatarImage src={image} size={size} focusX={focusX} focusY={focusY} fallback={artFallback} showFallbackImmediately={!!identityRole} />
       ) : (
         artFallback
       )}
@@ -319,6 +324,7 @@ function AvatarBase({ initials, side, size = 32, className, image, focusX = 50, 
 // ─── ContactAvatar ────────────────────────────────────────────────────────────
 
 type ContactAvatarProps = {
+  identityRole?: SaleIdentityRole;
   contact: { name: string; roleType?: string };
   size?: number;
   className?: string;
@@ -338,11 +344,11 @@ type ContactAvatarProps = {
   image?: string | null;
 };
 
-export function ContactAvatar({ contact, size = 32, className, art = true, sideTint, image = null }: ContactAvatarProps) {
+export function ContactAvatar({ contact, size = 32, className, art = true, sideTint, image = null, identityRole }: ContactAvatarProps) {
   const initials = getInitials(contact);
   const side = sideTint ?? (contact.roleType ? contactRoleToSide(contact.roleType) : "fallback");
   const artKind = contact.roleType === "solicitor" ? "idcard" : contact.roleType === "broker" ? "pound" : "person";
-  return <AvatarBase initials={initials} side={side} size={size} className={className} image={image} defaultArt={art} artKind={artKind} />;
+  return <AvatarBase initials={initials} side={side} size={size} className={className} image={image} defaultArt={art && !identityRole} artKind={artKind} identityRole={identityRole} />;
 }
 
 // ─── AvatarStack ──────────────────────────────────────────────────────────────

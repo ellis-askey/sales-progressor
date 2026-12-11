@@ -6,6 +6,7 @@
 // confirmation" is shown honestly and never folded into delivered.
 
 import { EnvelopeSimple } from "@phosphor-icons/react";
+import { NeutralEmpty } from "@/app/dev/components/align/hub/states";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { StatBlock } from "@/components/ui/StatBlock";
 import { StackedBar } from "@/components/ui/StackedBar";
@@ -20,8 +21,9 @@ const BREAKDOWN = [
   { key: "blocked", label: "Blocked", colour: "var(--agent-danger)" },
 ] as const;
 
-export function EmailHealthView({ data }: { data: EmailHealth }) {
+export function EmailHealthView({ data, futureGlass }: { futureGlass?: boolean; data: EmailHealth }) {
   if (data.totalSent === 0) {
+    if (futureGlass) return <NeutralEmpty heading="No delivery records in this period" text="Delivery reporting appears after emails are sent." icon={<EnvelopeSimple size={18} />} />;
     return <EmptyState icon={<EnvelopeSimple size={24} weight="regular" />} title="No automated email activity in this period" description="Delivery health appears once emails have gone out." />;
   }
 

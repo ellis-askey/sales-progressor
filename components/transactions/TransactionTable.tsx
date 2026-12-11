@@ -1,7 +1,10 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
-import { CaretUp, CaretDown } from "@phosphor-icons/react";
+import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
+import { Button } from "@/components/arc/button/button";
+import { MotionConfig } from "motion/react";
+import { CaretUp, CaretDown, SortAscending, SortDescending } from "@phosphor-icons/react";
 import { calculateRiskScore } from "@/lib/services/risk";
 import { DISPLAY_STAGES } from "@/lib/milestones/display-stages";
 import { GlassCard } from "@/components/glass/GlassCard";
@@ -130,12 +133,18 @@ function SortChevron({ col, active, dir }: { col: SortKey; active: SortKey; dir:
 
 export function TransactionTable({
   transactions,
+  futureGlass = false,
+  renderToolbar,
+  emptyResults,
   basePath = "/transactions",
   statusFilter = "all",
   showAgencyColumn = false,
   showAssignedToColumn = true,
 }: {
   transactions: TransactionRow[];
+  futureGlass?: boolean;
+  renderToolbar?: (sortControl: ReactNode) => ReactNode;
+  emptyResults?: ReactNode;
   basePath?: string;
   statusFilter?: FilesTab;
   showAgencyColumn?: boolean;
@@ -197,8 +206,9 @@ export function TransactionTable({
   }, [selectedId, selectedIdx]);
 
   // Tab-aware columns — shared with TransactionRowView so header + rows match.
-  const cols = filesColumns(statusFilter, showAssignedToColumn, showAgencyColumn, preview);
-  const gridCols = filesGridTemplate(cols);
+  const legacyColumns = filesColumns(statusFilter, showAssignedToColumn, showAgencyColumn, preview);
+  const cols = futureGlass && !preview ? [...legacyColumns.filter((column) => column !== "handled"), "people" as const] : legacyColumns;
+  const gridCols = filesGridTemplate(cols, futureGlass);
 
   // Card ↔ grid switch bucket: the smallest container-query threshold that
   // fits this column set (fixed tracks + a readable property column). The
@@ -215,16 +225,37 @@ export function TransactionTable({
     reached: "stage", withdrawnDate: "withdrawnDate",
   };
 
+  const headers = [
+    { label: "Property", key: "property" as SortKey },
+    ...cols.map((column) => ({ label: colLabel(column, preview), key: COL_SORT[column] })),
+    ...(!cols.includes("activity") ? [{ label: "Latest activity", key: "lastActive" as SortKey }] : []),
+    ...(statusFilter === "active" || statusFilter === "all" ? [{ label: "Risk", key: "risk" as SortKey }] : []),
+  ];
+
   return (
     <>
+    {renderToolbar?.(<Popover neutral focusFirstOnKeyboardOpen trigger={<Button variant="secondary" size="sm" aria-haspopup="menu">Sort files</Button>}>
+      {(close) => headers.map(({ label, key }) => key && <PopoverMenuItem key={key}
+        icon={sortKey === key ? sortDir === "asc" ? <SortAscending size={16} /> : <SortDescending size={16} /> : undefined}
+        description={sortKey === key ? (sortDir === "asc" ? "Currently ascending" : "Currently descending") : undefined}
+        onClick={() => { handleSort(key); close(); }}>{label}</PopoverMenuItem>)}
+    </Popover>)}
+    {futureGlass && sorted.length === 0 ? emptyResults : <>
     {/* Design Lab: `myfiles-table`. Default v03 (2026-08-09 page pass). */}
     <GlassCard
       glassId="myfiles-table"
       label="My files · Table"
       defaultVariant="v05"
-      className={`files-table files-switch-${switchBucket}${preview && selectedRow ? " files-table--preview" : ""}`}
+      className={`files-table${futureGlass ? " fg-files-table" : ""} files-switch-${switchBucket}${preview && selectedRow ? " files-table--preview" : ""}`}
       style={{ borderRadius: 20, overflow: "hidden" }}
     >
+      {futureGlass && !renderToolbar && <div className="fg-files-compact-sort">
+        <Popover neutral focusFirstOnKeyboardOpen trigger={<Button variant="secondary" size="xs" aria-haspopup="menu">Sort files</Button>}>
+          {(close) => headers.map(({ label, key }) => key && <PopoverMenuItem key={key} onClick={() => { handleSort(key); close(); }}>
+            {label}{sortKey === key ? (sortDir === "asc" ? " (ascending)" : " (descending)") : ""}
+          </PopoverMenuItem>)}
+        </Popover>
+      </div>}
       {/* Header — desktop only. Token-driven background + border (was bg-white/10
        * + border-white/20 Tailwind). Sort buttons keep the hover-reveal chevron
        * pattern but inherit canonical link colour transitions on hover. */}
@@ -246,6 +277,7 @@ export function TransactionTable({
             <button
               key={label}
               onClick={() => handleSort(key)}
+              aria-label={futureGlass ? `Sort by ${label}${key === sortKey ? `, ${sortDir === "asc" ? "ascending" : "descending"}` : ""}` : undefined}
               className="group/hdr"
               style={{
                 padding: "12px 16px",
@@ -279,10 +311,13 @@ export function TransactionTable({
         )}
       </div>
 
+      <MotionConfig reducedMotion="user">
       {sorted.slice(0, visibleCount).map((tx, i) => (
         <TransactionRowView
           key={tx.id}
           tx={tx}
+          futureGlass={futureGlass}
+          layoutOrder={futureGlass ? i : undefined}
           basePath={basePath}
           isLast={i === sorted.length - 1}
           cols={cols}
@@ -293,6 +328,7 @@ export function TransactionTable({
           selected={preview && tx.id === selectedId}
         />
       ))}
+      </MotionConfig>
       {visibleCount < sorted.length && <div ref={sentinelRef} aria-hidden style={{ height: 1 }} />}
     </GlassCard>
 
@@ -308,6 +344,7 @@ export function TransactionTable({
         hasNext={selectedIdx >= 0 && selectedIdx < sorted.length - 1}
       />
     )}
+    </>}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { agentAssignedTransactionWhere } from "@/lib/services/agent";
 import { prisma } from "@/lib/prisma";
 import type { AgentVisibility } from "./agent";
 import type { TransactionStatus, Prisma } from "@prisma/client";
@@ -25,7 +26,7 @@ export function txWhereWorkQueue(vis: AgentVisibility): Prisma.PropertyTransacti
   // bug in lib/services/reminders.ts:260.
   // admin_all = TSP: only TSP's own outsourced files, never an external business's.
   if (vis.internalMode === "admin_all") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
-  if (vis.internalMode === "assigned")  return vis.businessId ? { progressionBusinessId: vis.businessId } : { assignedUserId: vis.userId };
+  if (vis.internalMode === "assigned")  return agentAssignedTransactionWhere(vis);
   // Agent paths. serviceType: "self_managed" added 2026-08-09 (founder
   // rule): agencies only chase files they progress themselves — outsourced
   // files are the SP team's job, so their file-alerts / reminders don't
@@ -44,7 +45,7 @@ export function txWhereWorkQueue(vis: AgentVisibility): Prisma.PropertyTransacti
   // "Just mine" = files I agreed (agentUserId) OR am assigned to progress
   // (assignedUserId), matching the Hub + reminders.ts so an in-house progressor's
   // work queue isn't empty.
-  return { OR: [{ agentUserId: vis.userId }, { assignedUserId: vis.userId }], serviceType: "self_managed" as const, isDemo: false };
+  return { agencyId: vis.agencyId, OR: [{ agentUserId: vis.userId }, { assignedUserId: vis.userId }], serviceType: "self_managed" as const, isDemo: false };
 }
 
 // Lightweight {id, address} list of the files this user can attach a to-do to

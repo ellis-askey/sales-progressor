@@ -14,11 +14,12 @@
 // state lives in the URL so deep-links and the back button work.
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { EmailRow } from "@/lib/services/automated-emails-list";
 import { EmailDetailDrawer } from "@/components/automated-emails/EmailDetailDrawer";
-import { OutboxView } from "@/components/automated-emails/OutboxView";
+import { ErrorState } from "@/app/dev/components/align/hub/states";
+import { OutboxView, predictedToRows, EmailDateCollection } from "@/components/automated-emails/OutboxView";
 import { FilesView } from "@/components/automated-emails/FilesView";
 import { ChasePerformanceView } from "@/components/automated-emails/ChasePerformanceView";
 import { EmailHealthView } from "@/components/automated-emails/EmailHealthView";
@@ -27,6 +28,8 @@ import type { UpcomingForecast } from "@/lib/services/automated-emails-upcoming"
 import type { FileAutomationRow } from "@/lib/services/automated-emails-coverage";
 import type { ChasePerformance, EmailHealth } from "@/lib/services/automated-emails-analytics";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import { pendingEmailTiming } from "@/lib/agent/automated-email-presentation";
+import { SearchField } from "@/components/ui/SearchField";
 import { DateField } from "@/components/ui/DateField";
 import { Tray, ChartLineUp, EnvelopeSimple, FolderOpen, DownloadSimple } from "@phosphor-icons/react";
 import { Pill } from "@/components/ui/Pill";
@@ -34,12 +37,18 @@ import { GlassTabs } from "@/components/ui/GlassTabs";
 import { FeedRowShell } from "@/components/ui/FeedRowShell";
 import { MultiSelectDropdown } from "@/components/ui/MultiSelectDropdown";
 import { asRole, roleLabel } from "@/components/ui/RoleIcon";
+import { AutomationIssues } from "@/components/automated-emails/NeedsAttentionPanel";
+import { FutureGlassSales } from "@/components/automated-emails/FutureGlassSales";
+import type { NeedsAttention } from "@/lib/services/automated-emails-overview";
 import { BySaleView } from "@/components/automated-emails/BySaleView";
 import type { Cockpit } from "@/lib/services/automated-emails-cockpit";
 
 export type FeedTab = "sale" | "outbox" | "history" | "problems" | "insights";
 
 type Props = {
+  futureGlass?: boolean;
+  snapshotAt?: Date;
+  clientChasingPaused?: boolean;
   rows: EmailRow[];            // the active feed: outbox → queued, history → sent, problems → problem emails
   sentTodayRows: EmailRow[];   // outbox only — what actually went today
   counts: { pending: number; sentLast7d: number; sentLast30d: number; errored: number };
@@ -56,10 +65,12 @@ type Props = {
   // ONE problems number (truth pass): the Problems tab wears the same figure
   // as the banner and the Needs-attention panel.
   needsTotal: number;
+  needs?: NeedsAttention | null;
   // Missing-email setup gaps — not email rows, so the Problems tab renders
   // them as their own strip above the problem emails.
   missingItems: { id: string; name: string; role: string; transactionId: string; address: string }[];
   forecast?: UpcomingForecast | null;
+  forecastPhotos?: Record<string, string | null>;
   fileRows?: FileAutomationRow[] | null;
   chasePerformance?: ChasePerformance | null;
   emailHealth?: EmailHealth | null;
@@ -123,11 +134,20 @@ function countForTab(t: FeedTab, counts: Props["counts"], needsTotal: number, fo
 }
 
 export function AutomatedEmailsListView(props: Props) {
-  const { rows, sentTodayRows, counts, tab, cockpit, showBySale, mineOnly, fileId, fileLabel, showMineToggle, hasMore, needsTotal, missingItems, forecast, fileRows, chasePerformance, emailHealth } = props;
+  const { futureGlass, rows, sentTodayRows, counts, tab, cockpit, showBySale, mineOnly, fileId, fileLabel, showMineToggle, hasMore, needsTotal, missingItems, forecast, fileRows, chasePerformance, emailHealth } = props;
   const TABS = showBySale ? [{ value: "sale" as FeedTab, label: "By sale" }, ...BASE_TABS] : BASE_TABS;
   const router = useRouter();
   const searchParams = useSearchParams();
   const [selected, setSelected] = useState<EmailRow | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    if (!futureGlass || !root.current) return;
+    const observer = new ResizeObserver(([entry]) => setWide(entry.contentRect.width >= 1120));
+    observer.observe(root.current);
+    return () => observer.disconnect();
+  }, [futureGlass]);
+  useEffect(() => { if (futureGlass) setSelected(null); }, [tab, futureGlass]);
   const [searchDraft, setSearchDraft] = useState(searchParams.get("q") ?? "");
 
   const current = {
@@ -164,26 +184,44 @@ export function AutomatedEmailsListView(props: Props) {
 
   const grouped = useMemo(() => (tab === "history" || tab === "problems" ? groupByDay(rows) : null), [rows, tab]);
 
+  const inspectionSnapshot = props.snapshotAt?.getTime() ?? Date.now();
+  const previewRows = futureGlass && selected ? (
+    tab === "outbox" ? [...rows, ...(!anyFilter ? predictedToRows(forecast ?? null, true) : []), ...sentTodayRows]
+      .filter(row => row.status === selected.status && (row.status !== "pending" || pendingEmailTiming(row.scheduledFor, inspectionSnapshot) === pendingEmailTiming(selected.scheduledFor, inspectionSnapshot)))
+      .sort((a, b) => Number(a.scheduledFor ?? a.sentAt) - Number(b.scheduledFor ?? b.sentAt))
+      : tab === "sale" ? predictedToRows(forecast ?? null, true) : rows
+  ) : [];
+  const previewIndex = previewRows.findIndex(row => row.id === selected?.id && row.source === selected?.source);
+  const previewNavigation = previewIndex < 0 || previewRows.length < 2 ? undefined : {
+    position: previewIndex + 1,
+    total: previewRows.length,
+    previous: previewIndex > 0 ? () => setSelected(previewRows[previewIndex - 1]) : undefined,
+    next: previewIndex < previewRows.length - 1 ? () => setSelected(previewRows[previewIndex + 1]) : undefined,
+  };
+
   return (
-    <div className="space-y-3">
+    <div className={futureGlass ? "fgae-feed" : "space-y-3"} ref={root}>
+      <div className={futureGlass && wide && selected ? "fgae-inspecting" : undefined}>
+      <div className={futureGlass ? "fgae-feed-content" : "space-y-3"}>
       {/* Tabs — canonical GlassTabs: a glass segmented track whose selected chip
           sits on an elevated surface, each count riding as a CountBadge. */}
-      <GlassTabs
+      {!futureGlass && <GlassTabs
         tabs={TABS.map((t) => ({ value: t.value, label: t.label, count: countForTab(t.value, counts, needsTotal, forecast) }))}
         current={tab}
         hrefFor={(v) => hrefWith({ tab: v })}
         ariaLabel="Email views"
-      />
+      />}
 
       {/* Toolbar: search + filters — hidden on Insights and the By-sale cockpit
           (neither filters the per-email feed). */}
       {tab !== "insights" && tab !== "sale" && (
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2" data-fg-form={futureGlass ? "" : undefined}>
         <form
           onSubmit={(e) => { e.preventDefault(); go({ q: searchDraft.trim() || null }); }}
           style={{ flex: "1 1 220px", minWidth: 0, display: "flex", gap: 6 }}
         >
-          <input
+          {futureGlass ? <SearchField futureGlass value={searchDraft} onChange={value => { setSearchDraft(value); if (!value) go({ q: null }); }}
+            ariaLabel="Search emails" placeholder="Search address, recipient or subject" /> : <input
             type="search"
             className="agent-input"
             placeholder="Search address, recipient, email, subject"
@@ -191,29 +229,30 @@ export function AutomatedEmailsListView(props: Props) {
             onChange={(e) => setSearchDraft(e.target.value)}
             aria-label="Search emails"
             style={{ flex: 1, minWidth: 0, height: TOOLBAR_H, fontSize: 13.5 }}
-          />
+          />}
         </form>
         {/* Canonical multi-select filters — each a checklist dropdown; an empty
             selection means "all". The whole bar sits at one height (TOOLBAR_H). */}
         <span style={{ flex: "0 1 auto", minWidth: 150 }}>
-          <MultiSelectDropdown placeholder="All types" ariaLabel="Email type" options={CATEGORY_MULTI} value={cats} onChange={(v) => go({ category: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
+          <MultiSelectDropdown futureGlass={futureGlass} placeholder="All types" ariaLabel="Email type" options={CATEGORY_MULTI} value={cats} onChange={(v) => go({ category: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
         </span>
         <span style={{ flex: "0 1 auto", minWidth: 160 }}>
-          <MultiSelectDropdown placeholder="All recipients" ariaLabel="Recipient role" options={ROLE_MULTI} value={roles} onChange={(v) => go({ role: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={160} menuWidth={210} />
+          <MultiSelectDropdown futureGlass={futureGlass} placeholder="All recipients" ariaLabel="Recipient role" options={ROLE_MULTI} value={roles} onChange={(v) => go({ role: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={160} menuWidth={210} />
         </span>
         <span style={{ flex: "0 1 auto", minWidth: 150 }}>
-          <MultiSelectDropdown placeholder="All statuses" ariaLabel="Delivery status" options={STATUS_MULTI} value={statuses} onChange={(v) => go({ status: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
+          <MultiSelectDropdown futureGlass={futureGlass} placeholder="All statuses" ariaLabel="Delivery status" options={STATUS_MULTI} value={statuses} onChange={(v) => go({ status: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
         </span>
         <DateField className="agent-input" aria-label="From date" value={current.from} onChange={(e) => go({ from: e.target.value || null })} style={{ width: 160, flex: "0 1 auto", height: TOOLBAR_H }} />
         {anyFilter && (
-          <button type="button" className="agent-link agent-link-muted" style={{ fontSize: 12 }} onClick={() => { setSearchDraft(""); go({ q: null, category: null, role: null, status: null, from: null }); }}>
+          <button type="button" className={futureGlass ? "hw-quiet" : "agent-link agent-link-muted"} data-t={futureGlass ? "coral" : undefined} style={{ fontSize: 12 }} onClick={() => { setSearchDraft(""); go({ q: null, category: null, role: null, status: null, from: null }); }}>
             Clear filters
           </button>
         )}
         <a
           href={exportHref()}
           download
-          className="agent-btn agent-btn-ghost-bordered autoemails-export"
+          className={futureGlass ? "hw-quiet" : "agent-btn agent-btn-ghost-bordered autoemails-export"}
+          data-t={futureGlass ? "coral" : undefined}
           // .autoemails-export drops the auto margin when the toolbar has
           // wrapped (narrow widths) so Export doesn't sit orphaned on its own
           // right-aligned line.
@@ -246,35 +285,51 @@ export function AutomatedEmailsListView(props: Props) {
 
       {/* Feed */}
       {tab === "sale" ? (
-        cockpit ? <BySaleView cockpit={cockpit} /> : <EmptyState icon={<FolderOpen size={24} weight="regular" />} title="Nothing to show yet" description="When files start chasing, they appear here." />
+        cockpit ? futureGlass ? <FutureGlassSales cockpit={cockpit} estimates={predictedToRows(forecast ?? null, true)} paused={props.clientChasingPaused} selected={selected} onOpen={setSelected} /> : <BySaleView cockpit={cockpit} /> : futureGlass ? <ErrorState onRetry={() => router.refresh()} /> : <EmptyState icon={<FolderOpen size={24} weight="regular" />} title="Nothing to show yet" description="When files start chasing, they appear here." />
       ) : tab === "outbox" ? (
+        <>
         <OutboxView
+          futureGlass={futureGlass}
+          snapshotAt={props.snapshotAt}
+          clientChasingPaused={props.clientChasingPaused}
+          selected={selected}
           sentToday={sentTodayRows}
           pending={rows}
           forecast={forecast ?? null}
-          filtersActive={anyFilter || !!fileId}
+          forecastPhotos={props.forecastPhotos}
+          filtersActive={anyFilter || (!futureGlass && !!fileId)}
           onOpen={setSelected}
         />
+        {futureGlass && hasMore && <button type="button" className="hw-quiet" data-t="coral"
+          onClick={() => go({ limit: String((Number(current.limit) || 200) + 200) })}>Load more queued emails</button>}
+        </>
       ) : tab === "insights" ? (
         <div className="space-y-6">
-          <section>
-            <p className="agent-eyebrow" style={{ marginBottom: 8 }}>Files</p>
-            <FilesView rows={fileRows ?? []} />
+          <section className={futureGlass ? "fg-surface fgae-panel" : undefined}>
+            {futureGlass ? <h2>Files</h2> : <p className="agent-eyebrow" style={{ marginBottom: 8 }}>Files</p>}
+            {futureGlass && fileRows == null ? <ErrorState onRetry={() => router.refresh()} /> : <FilesView futureGlass={futureGlass} snapshotAt={props.snapshotAt} rows={fileRows ?? []} />}
           </section>
-          <section>
-            <p className="agent-eyebrow" style={{ marginBottom: 8 }}>Chase performance</p>
-            {chasePerformance ? <ChasePerformanceView data={chasePerformance} /> : <EmptyState icon={<ChartLineUp size={24} weight="regular" />} title="No chase performance yet" description="It'll build up as chases send." />}
+          <section className={futureGlass ? "fg-surface fgae-panel" : undefined}>
+            {futureGlass ? <h2>Chase performance</h2> : <p className="agent-eyebrow" style={{ marginBottom: 8 }}>Chase performance</p>}
+            {chasePerformance ? <ChasePerformanceView futureGlass={futureGlass} data={chasePerformance} /> : futureGlass ? <ErrorState onRetry={() => router.refresh()} /> : <EmptyState icon={<ChartLineUp size={24} weight="regular" />} title="No chase performance yet" description="It'll build up as chases send." />}
           </section>
-          <section>
-            <p className="agent-eyebrow" style={{ marginBottom: 8 }}>Email health</p>
-            {emailHealth ? <EmailHealthView data={emailHealth} /> : <EmptyState icon={<EnvelopeSimple size={24} weight="regular" />} title="No automated email activity in this period" description="It'll build up as emails send." />}
+          <section className={futureGlass ? "fg-surface fgae-panel" : undefined}>
+            {futureGlass ? <h2>Email health</h2> : <p className="agent-eyebrow" style={{ marginBottom: 8 }}>Email health</p>}
+            {emailHealth ? <EmailHealthView futureGlass={futureGlass} data={emailHealth} /> : futureGlass ? <ErrorState onRetry={() => router.refresh()} /> : <EmptyState icon={<EnvelopeSimple size={24} weight="regular" />} title="No automated email activity in this period" description="It'll build up as emails send." />}
           </section>
         </div>
-      ) : rows.length === 0 && !(tab === "problems" && missingItems.length > 0) ? (
+      ) : futureGlass ? <>
+        {tab === "problems" && <AutomationIssues data={props.needs ?? null} />}
+        <EmailDateCollection rows={rows} onOpen={setSelected} selected={selected} newestFirst
+          heading={tab === "history" ? "Sent emails" : "Email delivery problems"}
+          empty={tab === "history" ? "No sent emails match this view" : "No problem emails match this view"} />
+        {hasMore && <button type="button" className="hw-quiet" data-t="coral"
+          onClick={() => go({ limit: String((Number(current.limit) || 200) + 200) })}>Load more emails</button>}
+      </> : rows.length === 0 && !(tab === "problems" && missingItems.length > 0) ? (
         <EmptyState
           icon={<Tray size={24} weight="regular" />}
           title={emptyTitle(tab, anyFilter || !!fileId)}
-          description={emptyDescription(tab, anyFilter || !!fileId) ?? "Nothing to show here right now."}
+          description={futureGlass && tab === "problems" ? "No problem emails match this view." : emptyDescription(tab, anyFilter || !!fileId) ?? "Nothing to show here right now."}
         />
       ) : (
         <div className="space-y-4">
@@ -338,7 +393,9 @@ export function AutomatedEmailsListView(props: Props) {
         </div>
       )}
 
-      <EmailDetailDrawer row={selected} onClose={() => setSelected(null)} onChanged={() => router.refresh()} />
+      </div>
+      <EmailDetailDrawer inlineInspection={futureGlass && wide} glass={futureGlass} workspacePreview={futureGlass} navigation={previewNavigation} row={selected} onClose={() => setSelected(null)} onChanged={() => router.refresh()} />
+      </div>
     </div>
   );
 }

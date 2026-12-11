@@ -302,7 +302,7 @@ export function UserDropdown({ session, role, userName, userImage, isBusinessOwn
         <div style={{ width: 11, height: 11, flexShrink: 0 }} />
       </div>
 
-      {typeof document !== "undefined" && createPortal(card, document.body)}
+      {pos && createPortal(card, document.body)}
 
       <style>{`
         .uacc-card { --ui-ink: 45,24,16; background: rgba(255,255,255,0.30); backdrop-filter: blur(30px) saturate(200%); -webkit-backdrop-filter: blur(30px) saturate(200%); }

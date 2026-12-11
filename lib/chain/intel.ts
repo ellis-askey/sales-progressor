@@ -1,3 +1,4 @@
+import { canReadTransaction } from "@/lib/security/access-scope";
 // lib/chain/intel.ts
 // Who may SEE and who may EDIT a chain node's private "intel" (break-chain
 // stance / conditions, expected timescale, chain notes, last-checked date).
@@ -47,6 +48,8 @@ export type ChainNodeOwnership = {
   // may VIEW any node (read-only across a shared chain they coordinate) but may NOT
   // EDIT an external progression business's node — that stays theirs to change.
   txProgressionBusinessId: string | null;
+  txIsDemo?: boolean;
+  txIsTsp?: boolean;
 };
 
 // The shape a client sends when saving intel (dates as ISO strings). Kept here so
@@ -81,12 +84,26 @@ export function noteSideKey(v: { agencyId: string | null; businessId?: string | 
   return "tsp-internal";
 }
 
+function canReadAssignedNode(scope: Extract<AccessScope, { kind: "assigned" }>, o: ChainNodeOwnership) {
+  return canReadTransaction(scope, {
+    agencyId: o.txAgencyId ?? "",
+    assignedUserId: o.txAssignedUserId,
+    progressionBusinessId: o.txProgressionBusinessId,
+    progressionBusiness: { isTsp: o.txIsTsp === true },
+    isDemo: o.txIsDemo,
+  });
+}
+
 export function canViewNodeIntel(v: IntelViewer, o: ChainNodeOwnership): boolean {
   // TSP internal team (platform-wide "all" or "assigned" scope) see the intel on
   // any chain they can already access. Distinguished by SCOPE, not role, so an
   // external progression-business member (also role sales_progressor) is NOT
   // treated as TSP internal.
-  if (v.scope.kind === "all" || v.scope.kind === "assigned") return true;
+  if (v.scope.kind === "all" || (v.scope.kind === "assigned" && !v.scope.businessId)) return true;
+  if (v.scope.kind === "assigned") {
+    if (o.transactionId === null) return o.linkCreatedByUserId === v.userId;
+    return canReadAssignedNode(v.scope, o);
+  }
   // External progression-business member: bounded to nodes they personally
   // progress (their own assigned file) or an unclaimed stub they created. Never
   // another agency's or another business's node. (Cross-member visibility within
@@ -123,7 +140,7 @@ export function canEditNodeIntel(
   // (superadmin → "platform") is the platform operator and must have the fullest
   // reach, not the least: an earlier gap left "platform" with no branch at all, so
   // it fell through to false everywhere (critique #300).
-  const tspInternal = v.scope.kind === "all" || v.scope.kind === "platform" || v.scope.kind === "assigned";
+  const tspInternal = v.scope.kind === "all" || v.scope.kind === "platform" || (v.scope.kind === "assigned" && !v.scope.businessId);
   if (o.transactionId === null) {
     // Unclaimed placeholder: TSP internal team, whoever added it, a director in
     // the same agency (mirrors the claimed-node rule: creator / director / us), or
@@ -146,7 +163,7 @@ export function canEditNodeIntel(
   if (v.scope.kind === "all") return o.txProgressionBusinessId == null;
   if (v.scope.kind === "assigned") {
     // sales_progressor: only on the file assigned to them.
-    return o.txAssignedUserId === v.scope.userId;
+    return canReadAssignedNode(v.scope, o);
   }
   if (v.scope.kind === "business") {
     // External progression-business member: only their own assigned file. Never

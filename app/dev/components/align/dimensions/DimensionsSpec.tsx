@@ -7,20 +7,23 @@
 import { useEffect, useState } from "react";
 import { BREAKPOINTS, CONTAINER_TIERS, DIMENSIONS_RULES, HUB_COMPOSITION, DIMENSIONS_MANIFEST_VERSION } from "./manifest";
 
-export function DimensionsSpec() {
-  const [theme, setTheme] = useState<"sunset" | "dark">("sunset");
+export function DimensionsSpec({ embeddedTheme }: { embeddedTheme?: "sunset" | "dark" } = {}) {
+  const [localTheme, setTheme] = useState<"sunset" | "dark">("sunset");
+  const theme = embeddedTheme ?? localTheme;
   useEffect(() => {
+    if (embeddedTheme) return;
     const el = document.documentElement; const p = el.getAttribute("data-theme");
     el.setAttribute("data-theme", theme);
     return () => { if (p) el.setAttribute("data-theme", p); else el.removeAttribute("data-theme"); };
-  }, [theme]);
+  }, [theme, embeddedTheme]);
 
   return (
-    <div className="agent-shell-root">
+    <div className={embeddedTheme ? undefined : "agent-shell-root"}>
       <div className="da">
         <div className="da-top">
           <div className="da-eyebrow">Design standard · Dimensions &amp; responsiveness</div>
           <h1 className="da-title">Dimensions &amp; responsiveness</h1>
+          <p className="da-sub">Assess more than containment. As content width grows, consider fluid sizing, stacking, workspace recomposition or contextual disclosure. Add adjacent context when it helps users work. Preserve comfortable reading measures where a narrow composition is appropriate.</p>
           <p className="da-sub">One breakpoint system, three levels — application, composition, component. Components respond to their own available width, not just the viewport, so a narrow column always looks deliberately designed. Reflow, never shrink. Read-only.</p>
           <div className="da-ver">Agreed · {DIMENSIONS_MANIFEST_VERSION}</div>
         </div>

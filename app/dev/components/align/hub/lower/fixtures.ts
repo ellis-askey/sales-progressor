@@ -20,22 +20,22 @@ export const LOWER_POPULATED: LowerWorkspaceData = {
   },
   forecast: {
     weeks: [
-      { label: "This wk", count: 3, isCurrent: true, feeLabel: "£4.2k", files: [{ address: "12 Oak Lane", feeLabel: "£1.5k" }] },
-      { label: "+1w", count: 5, isCurrent: false, feeLabel: "£6.8k", files: [] },
-      { label: "+2w", count: 2, isCurrent: false, feeLabel: "£2.1k", files: [] },
+      { label: "This wk", count: 3, isCurrent: true, feeLabel: "£4,200.50", compactFeeLabel: "£4.2k", files: [{ address: "12 Oak Lane", feeLabel: "£1,500.50" }] },
+      { label: "+1w", count: 5, isCurrent: false, feeLabel: "£6,800", compactFeeLabel: "£6.8k", files: [{ address: "21 Birch Way", feeLabel: "£1,300" }] },
+      { label: "+2w", count: 2, isCurrent: false, feeLabel: "£2,100", compactFeeLabel: "£2.1k", files: [] },
       { label: "+3w", count: 0, isCurrent: false, feeLabel: null, files: [] },
-      { label: "+4w", count: 4, isCurrent: false, feeLabel: "£5.0k", files: [] },
+      { label: "+4w", count: 4, isCurrent: false, feeLabel: "£5,000", compactFeeLabel: "£5k", files: [] },
     ], total30: 14, busiest: "+1w", showFee: true,
   },
   wins: {
     stats: [
       { key: "ex", big: "7", count: 7, label: "exchanges this month", sub: "£3.1m exchanged", deltaPct: 17 },
       { key: "co", big: "4", count: 4, label: "completions this month", sub: "3 last month", deltaPct: null },
-      { key: "st", big: "23", count: 23, label: "steps confirmed this week", sub: "across 11 files", deltaPct: null },
+      { key: "st", big: "23", count: 23, label: "steps confirmed in the past 7 days", sub: "across 11 files", deltaPct: null },
       { key: "fa", big: "41d", count: null, label: "fastest exchange this month", sub: "Oak Lane", deltaPct: null },
     ], empty: false,
   },
-  insight: { kind: "service-split", selfManaged: 28, outsourced: 14, feeSelf: "£22k", feeOut: "£19k", topAgencies: [{ name: "Meldone", count: 9 }, { name: "Akeman", count: 6 }], savedHours: 35 },
+  insight: { kind: "service-split", selfManaged: 28, outsourced: 14, feeSelfPence: 2_200_000, feeOutPence: 1_900_000, topAgencies: [{ name: "Meldone", count: 9 }, { name: "Akeman", count: 6 }], savedHours: 35 },
   activity: {
     items: [
       { id: "a1", glyph: "milestone", description: "Searches received", context: "12 Oak Lane, Bath", timeAgo: "2h", href: "/agent/transactions/x/milestones?activity=a1" },
@@ -57,7 +57,7 @@ export const LOWER_EMPTY: LowerWorkspaceData = {
   pipeline: { stages: LOWER_POPULATED.pipeline!.stages.map((s) => ({ ...s, count: 0, note: null })), vitals: { activeFiles: 0, exchangingSoon: 0, needAttention: 0, pipelineValue: "£0", pipelineValueSub: null, medianDaysToExchange: null, within12WeekPct: null, weeklyExchanges: [0, 0, 0, 0, 0, 0, 0, 0], comingUp: null } },
   forecast: { weeks: LOWER_POPULATED.forecast!.weeks.map((w) => ({ ...w, count: 0, feeLabel: null, files: [] })), total30: 0, busiest: null, showFee: true },
   wins: { stats: [], empty: true },
-  insight: { kind: "service-split", selfManaged: 0, outsourced: 0, feeSelf: null, feeOut: null, topAgencies: null, savedHours: 0 },
+  insight: { kind: "service-split", selfManaged: 0, outsourced: 0, feeSelfPence: null, feeOutPence: null, topAgencies: null, savedHours: 0 },
   activity: { items: [] },
 };
 

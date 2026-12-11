@@ -13,6 +13,8 @@
 // neighbour — Option A, 2026-10-08). After a successful log the row re-sorts to
 // the bottom and FLIP-animates there: nothing disappears, the cycle just turns.
 
+import { Button } from "@/components/arc/button/button";
+import { PropertyAddress } from "@/components/ui/PropertyAddress";
 import { useState, useTransition, useRef, useLayoutEffect, useCallback, useEffect } from "react";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { addChainEntryAction, toggleChainStepAction, setChainExchangeReadyAction } from "@/app/actions/chain-intel";
@@ -119,7 +121,7 @@ function groupRows(rows: CheckInRow[]): CheckInGroup[] {
   return [...map.values()];
 }
 
-export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole, currentUserImage = null }: { rows: CheckInRow[]; currentUserId: string; currentUserRole?: string | null; currentUserImage?: string | null }) {
+export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole, currentUserImage = null, futureGlass = false, specimen = false }: { futureGlass?: boolean; specimen?: boolean; rows: CheckInRow[]; currentUserId: string; currentUserRole?: string | null; currentUserImage?: string | null }) {
   const { toast } = useAgentToast();
   const [rows, setRows] = useState<CheckInRow[]>(() => sortRows(initialRows));
   // Re-seed when the server rows change — a search-filter change, or a
@@ -228,6 +230,7 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
   // node ready to exchange and logs one "ready to exchange" line), remembering
   // the whole pre-confirm row + the logged entry so Undo can revert cleanly.
   function confirmReady(row: CheckInRow) {
+    if (specimen) return;
     if (busy === row.linkId) return;
     const snapshot = { ...row };
     setBusy(row.linkId);
@@ -264,6 +267,7 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
   // ⋯ menu "Undo confirm ready": restore the whole pre-confirm row (steps +
   // last-update line), retract the readiness, and delete the logged line.
   function undoConfirmReady(row: CheckInRow) {
+    if (specimen) return;
     if (busy === row.linkId) return;
     const snap = undoByLink.get(row.linkId);
     if (!snap) return;
@@ -299,6 +303,7 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
   }
 
   function toggleStep(row: CheckInRow, stepKey: string) {
+    if (specimen) return;
     const busyKey = `${row.linkId}:${stepKey}`;
     if (stepBusy.has(busyKey)) return;
     clearUndo(row.linkId);
@@ -349,6 +354,7 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
   }
 
   function logUpdate(row: CheckInRow) {
+    if (specimen) return;
     const text = draft.trim();
     if (!text) return;
     setBusy(row.linkId);
@@ -530,12 +536,12 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
           <div
             key={row.linkId}
             ref={(el) => setNode(row.linkId, el)}
-            className={rowTag.className}
+            className={futureGlass ? "fg-surface" : rowTag.className}
             {...rowTag.props}
             style={{
               padding: "13px 16px",
               borderRadius: 14,
-              ...(rowTag.picked ? {} : {
+              ...(futureGlass || rowTag.picked ? {} : {
                 background: "var(--agent-surface-elevated, #fff)",
                 border: "1px solid var(--agent-border-subtle)",
                 boxShadow: "0 1px 2px rgba(45,24,16,0.04)",
@@ -548,12 +554,12 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
 
               {/* Property + who */}
               <div style={{ flex: "1 1 220px", minWidth: 0 }}>
-                <p style={{ margin: 0, fontSize: 14, fontWeight: 500, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {futureGlass ? <PropertyAddress address={row.address} sensitive /> : <p style={{ margin: 0, fontSize: 14, fontWeight: 500, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {row.address}
-                </p>
+                </p>}
                 <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--agent-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {who}
-                  {row.firmName ? <span> · {row.firmName}</span> : null}
+                  {row.firmName && (futureGlass ? <span style={{ display: "block" }}>{row.firmName}</span> : <span> · {row.firmName}</span>)}
                 </p>
               </div>
 
@@ -572,7 +578,7 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
               {/* Action — primary Log update, plus the ⋯ overflow for secondary
                   chain actions (View chain, and later Contact / History). */}
               <div className="ciq-action" style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4 }}>
-                {!isOpen && (
+                {!isOpen && (futureGlass ? <Button variant="secondary" size="sm" onClick={() => { setOpenId(row.linkId); setDraft(""); }}>Log update</Button> :
                   <button
                     type="button"
                     className="agent-btn agent-btn-ghost-bordered agent-btn-sm"
@@ -640,7 +646,7 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
               );
             })() : (
               <p style={{ margin: "10px 0 0", fontSize: 12, color: "var(--agent-text-muted)", fontStyle: "italic", lineHeight: 1.5 }}>
-                No updates logged yet. Check in and note what you hear.
+                {futureGlass ? "No check-in updates recorded." : "No updates logged yet. Check in and note what you hear."}
               </p>
             )}
 
@@ -648,12 +654,13 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
             {isOpen && (
               <div className="ciq-logger" style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
                 <textarea
+                  aria-label={futureGlass ? "Private check-in update" : undefined}
                   className="agent-input"
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   autoFocus
                   rows={3}
-                  placeholder="What did you hear? (e.g. spoke to their agent, searches back, chasing solicitor)"
+                  placeholder={futureGlass ? "Record what the agent confirmed. This note is private to your team." : "What did you hear? (e.g. spoke to their agent, searches back, chasing solicitor)"}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) logUpdate(row);
                   }}
@@ -668,13 +675,13 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
                   >
                     Cancel
                   </button>
-                  <button
+                  {futureGlass ? <Button variant="primary" size="sm" onClick={() => logUpdate(row)} disabled={busy === row.linkId || !draft.trim()}>{busy === row.linkId ? "Saving…" : "Save update"}</Button> : <button
                     onClick={() => logUpdate(row)}
                     disabled={busy === row.linkId || !draft.trim()}
                     className="agent-btn agent-btn-color-primary agent-btn-sm"
                   >
                     {busy === row.linkId ? "Saving…" : "Log update"}
-                  </button>
+                  </button>}
                 </div>
               </div>
             )}
@@ -703,7 +710,7 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
                       </span>
                     )}
                     <span style={{ flex: 1 }} />
-                    <span className="ciq-hint">Tap what you hear</span>
+                    {!futureGlass && <span className="ciq-hint">Tap what you hear</span>}
                     <span className={`ciq-chev${open ? " open" : ""}`} aria-hidden>
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
                     </span>

@@ -1,10 +1,11 @@
+import { agentAssignedTransactionWhere } from "@/lib/services/agent";
 import { prisma } from "@/lib/prisma";
 import { applyAgencySolicitorOverrides, resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import type { Prisma, ClientType, FeeVatTreatment } from "@prisma/client";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import type { AgentVisibility } from "./agent";
 import type { FlagKind } from "./problem-detection";
-import { toUKDateStr } from "@/lib/utils";
+import { londonDayBounds, toUKDateStr } from "@/lib/utils";
 import { possessiveClientLabel } from "@/lib/updates-copy";
 import { classifyReminder } from "@/lib/reminders/classify";
 import { solicitorCodesForSide } from "@/lib/solicitor-confirm/codes";
@@ -60,7 +61,7 @@ function buildTxWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInpu
   // admin_all: internal team only touches outsourced files. Filter added
   // 2026-07-06 alongside sibling bugs in reminders.ts + work-queue.ts.
   if (vis.internalMode === "admin_all") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
-  if (vis.internalMode === "assigned")  return vis.businessId ? { progressionBusinessId: vis.businessId } : { assignedUserId: vis.userId };
+  if (vis.internalMode === "assigned")  return agentAssignedTransactionWhere(vis);
   // Agent paths (director / negotiator) — unchanged.
   if (vis.seeAll) {
     return vis.firmName
@@ -77,7 +78,7 @@ function buildTxWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInpu
 function buildTxNested(vis: AgentVisibility): Prisma.PropertyTransactionWhereInput {
   // Internal staff paths.
   if (vis.internalMode === "admin_all") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
-  if (vis.internalMode === "assigned")  return vis.businessId ? { progressionBusinessId: vis.businessId } : { assignedUserId: vis.userId };
+  if (vis.internalMode === "assigned")  return agentAssignedTransactionWhere(vis);
   // Agent paths — unchanged.
   if (vis.seeAll) {
     return vis.firmName
@@ -2498,32 +2499,39 @@ export async function getHubWeeklyForecast(
   vis: AgentVisibility
 ): Promise<WeekBucket[]> {
   const now = new Date();
-
-  // Monday of this week
-  const startOfThisWeek = new Date(now);
-  const day = startOfThisWeek.getDay();
-  startOfThisWeek.setDate(startOfThisWeek.getDate() + (day === 0 ? -6 : 1 - day));
-  startOfThisWeek.setHours(0, 0, 0, 0);
-
+  const { start: today } = londonDayBounds(now);
+  // Do calendar arithmetic on date labels, then resolve each Monday to its
+  // London midnight. Weeks that cross a clock change have different lengths.
+  const monday = new Date(`${toUKDateStr(now)}T00:00:00Z`);
+  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
   const NUM_WEEKS = 5;
+  const boundaries = Array.from({ length: NUM_WEEKS + 1 }, (_, i) => {
+    const date = new Date(monday);
+    date.setUTCDate(date.getUTCDate() + i * 7);
+    return londonDayBounds(date).start;
+  });
   const weeks = Array.from({ length: NUM_WEEKS }, (_, i) => {
-    const start = new Date(startOfThisWeek.getTime() + i * 7 * 86400000);
-    const end = new Date(start.getTime() + 7 * 86400000 - 1);
+    const start = boundaries[i];
+    const end = boundaries[i + 1];
     return { start, end, label: i === 0 ? "This wk" : `+${i}w`, isCurrentWeek: i === 0 };
   });
 
-  const cutoff = weeks[NUM_WEEKS - 1].end;
+  const effectiveDateRange = { gte: today, lt: boundaries[NUM_WEEKS] };
   const txWhere = buildTxWhere(vis);
   // Phase-3 OR scope for the not-yet-exchanged check.
   const activeRoundIds = await loadActiveRoundIds(txWhere);
 
   const transactions = await prisma.propertyTransaction.findMany({
     where: {
-      ...txWhere,
       status: "active",
-      OR: [
-        { overridePredictedDate: { gte: now, lte: cutoff } },
-        { expectedExchangeDate: { gte: now, lte: cutoff } },
+      AND: [
+        txWhere,
+        {
+          OR: [
+            { overridePredictedDate: effectiveDateRange },
+            { overridePredictedDate: null, expectedExchangeDate: effectiveDateRange },
+          ],
+        },
       ],
       NOT: {
         // PHASE 1 4d (a)-CLASS resolved — Phase-3 OR scope below.
@@ -2583,7 +2591,7 @@ export async function getHubWeeklyForecast(
   return weeks.map(({ start, end, label, isCurrentWeek }) => {
     const inWeek = transactions.filter((tx) => {
       const d = tx.overridePredictedDate ?? tx.expectedExchangeDate;
-      return d && d >= start && d <= end;
+      return d && d >= start && d < end;
     });
     const files = inWeek
       .map((tx) => ({
@@ -3677,7 +3685,7 @@ export async function getHubRelistsToAcknowledge(vis: AgentVisibility): Promise<
   if (vis.internalMode === "admin_all") {
     txWhere = { serviceType: "outsourced", status: "active", ...TSP_ONLY_TX_WHERE };
   } else if (vis.internalMode === "assigned") {
-    txWhere = { serviceType: "outsourced", status: "active", ...(vis.businessId ? { progressionBusinessId: vis.businessId } : { assignedUserId: vis.userId }) };
+    txWhere = { serviceType: "outsourced", status: "active", ...agentAssignedTransactionWhere(vis) };
   } else {
     return [];
   }
@@ -3764,7 +3772,7 @@ export async function getHubChainSetupPending(vis: AgentVisibility): Promise<Hub
     // buildTxWhere above.
     txWhere = { status: "active", chainSetupPending: true, serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
   } else if (vis.internalMode === "assigned") {
-    txWhere = { status: "active", chainSetupPending: true, ...(vis.businessId ? { progressionBusinessId: vis.businessId } : { assignedUserId: vis.userId }) };
+    txWhere = { status: "active", chainSetupPending: true, ...agentAssignedTransactionWhere(vis) };
   } else if (vis.seeAll) {
     // Attention rule (founder, 2026-08-08): agency viewers only see
     // chain-setup prompts on files they progress themselves.

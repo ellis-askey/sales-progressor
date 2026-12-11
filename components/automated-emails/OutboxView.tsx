@@ -10,16 +10,26 @@
 // files where every automated chase has been sent and the step is still open.
 
 import { useState } from "react";
+import Link from "next/link";
+import { splitPropertyAddress } from "@/lib/utils";
+import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
+import { roleLabel, asRole } from "@/components/ui/RoleIcon";
+import { CaretRight, EnvelopeSimple } from "@phosphor-icons/react";
+import { NeutralEmpty } from "@/app/dev/components/align/hub/states";
+import { PropertyThumb } from "@/components/ui/PropertyThumb";
+import { StatusDot } from "@/components/ui/StatusDot";
+import { deliveryStatusMeta } from "./deliveryStatus";
 import { Pill } from "@/components/ui/Pill";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { Tray } from "@phosphor-icons/react";
 import { CompactRow, dayKey, dayLabel, rowTime } from "./EmailFeedRow";
+import { pendingEmailTiming } from "@/lib/agent/automated-email-presentation";
 import { nextChaseSendDay } from "@/lib/emails/working-hours";
 import type { EmailRow } from "@/lib/services/automated-emails-list";
 import type { UpcomingForecast } from "@/lib/services/automated-emails-upcoming";
 
 // Predictions → feed rows, carrying the preview identity the drawer needs.
-function predictedToRows(forecast: UpcomingForecast | null): EmailRow[] {
+export function predictedToRows(forecast: UpcomingForecast | null, futureGlass = false): EmailRow[] {
   if (!forecast) return [];
   const out: EmailRow[] = [];
   for (const batch of forecast.predicted) {
@@ -37,9 +47,9 @@ function predictedToRows(forecast: UpcomingForecast | null): EmailRow[] {
         category: "chase",
         transactionId: item.txId,
         transactionAddress: item.address,
-        recipientName: item.recipientLabel,
-        recipientRole: "",
-        subject: `${item.milestoneLabel} chase`,
+        recipientName: futureGlass ? item.recipientName : item.recipientLabel,
+        recipientRole: futureGlass ? item.recipientRole : "",
+        subject: futureGlass ? item.milestoneLabel : `${item.milestoneLabel} chase`,
         status: "upcoming",
         deliveryStatus: "pending",
         scheduledFor: item.predictedFor,
@@ -47,6 +57,7 @@ function predictedToRows(forecast: UpcomingForecast | null): EmailRow[] {
         errorAt: null,
         errorMessage: null,
         chaseNumber: item.chaseNumber,
+        ...(futureGlass ? { chaseMax: item.chaseMax } : {}),
         predictedTarget,
       });
     }
@@ -55,22 +66,35 @@ function predictedToRows(forecast: UpcomingForecast | null): EmailRow[] {
 }
 
 export function OutboxView({
+  futureGlass,
   sentToday,
   pending,
   forecast,
+  forecastPhotos,
+  snapshotAt,
+  clientChasingPaused,
+  selected,
   filtersActive,
   onOpen,
 }: {
+  futureGlass?: boolean;
   sentToday: EmailRow[];
   pending: EmailRow[];
   forecast: UpcomingForecast | null;
+  forecastPhotos?: Record<string, string | null>;
+  snapshotAt?: Date;
+  clientChasingPaused?: boolean;
+  selected?: EmailRow | null;
   filtersActive: boolean;
   onOpen: (row: EmailRow) => void;
 }) {
   // Predictions can't honour the row filters (they're synthetic, composed at
   // view time) — rather than quietly showing unfiltered rows beside filtered
   // ones, they step back and say so.
-  const predictedRows = filtersActive ? [] : predictedToRows(forecast);
+  const predictedRows = filtersActive ? [] : predictedToRows(forecast, futureGlass);
+
+  if (futureGlass) return <AutomationEmailSchedule sentToday={sentToday} queued={pending} snapshotAt={snapshotAt} clientChasingPaused={clientChasingPaused} selected={selected} estimated={predictedRows.map(row => ({ ...row, photoUrl: forecastPhotos?.[row.transactionId] }))}
+    forecastAvailable={forecast !== null} filtersActive={filtersActive} truncated={forecast?.truncated} incomplete={forecast?.incomplete} onOpen={onOpen} />;
 
   const now = new Date();
   const todayK = dayKey(now);
@@ -215,3 +239,102 @@ function DayGroup({
   );
 }
 
+
+const slottedTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
+const scheduleDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "long", year: "numeric" });
+
+export function EmailRecipient({ name, role, image }: { name: string; role: string; image?: string | null }) {
+  const identityRole = role === "purchaser" ? "buyer" : role === "vendor" ? "seller" : role === "solicitor" || role === "broker" ? role : "other";
+  const knownRole = asRole(role);
+  const label = knownRole ? roleLabel(knownRole) : "Recipient";
+  return <div className="fgae-recipient">
+    <AvatarIdentity neutral people={[{ name, role: label, image, identityRole }]} size={30} />
+    <span>{name || label}</span>
+  </div>;
+}
+
+export function EmailPropertyHeading({ id, address, photo }: { id: string; address: string; photo?: string | null }) {
+  const { line, location } = splitPropertyAddress(address);
+  return <div className="fgae-file-heading">
+    <PropertyThumb photoUrl={photo} size={38} />
+    <div><strong>{line}</strong>{location && <small>{location}</small>}</div>
+    <Link className="hw-quiet" data-t="coral" href={`/agent/transactions/\${id}`}>View file</Link>
+  </div>;
+}
+
+export function ScheduledEmailRow({ row, onOpen, pastDue, conditional, selected }: {
+  row: EmailRow; onOpen: (row: EmailRow) => void; pastDue?: boolean; conditional?: boolean; selected?: boolean;
+}) {
+  const status = deliveryStatusMeta(row.deliveryStatus);
+  const time = rowTime(row);
+  const subject = row.subject.replace(row.transactionAddress, "").replace(/[\s,:;–—-]+$/, "").trim();
+  return <div className="fgae-email-row" data-selected={selected || undefined}>
+    <EmailRecipient name={row.recipientName} role={row.recipientRole} />
+    <div className="fgae-email-reason"><strong>{subject || (row.category === "chase" ? "Follow-up" : "Property update")}</strong>
+      {row.chaseNumber && <small>Chase {row.chaseNumber}{row.chaseMax ? ` of \${row.chaseMax}` : ""}</small>}</div>
+    <span className="fgae-email-status">
+      {row.status === "upcoming" ? <Pill size="sm" tone="muted" outline>{conditional ? "If chasing resumes" : "Estimated"}</Pill>
+        : <StatusDot tone={pastDue ? "warning" : status.tone} label={pastDue ? "Still pending" : status.label} />}
+      {row.status !== "upcoming" && time && <small>{slottedTime.format(new Date(time))}</small>}
+    </span>
+    <button type="button" className="hw-quiet fgae-inspect" data-t="coral" aria-label={`Inspect email: \${row.subject}`} aria-pressed={selected} onClick={() => onOpen(row)}>
+      Inspect email <CaretRight size={13} aria-hidden />
+    </button>
+  </div>;
+}
+
+export function EmailDateCollection({ rows, onOpen, heading, empty, detail, pastDue, conditional, newestFirst, selected }: {
+  rows: EmailRow[]; onOpen: (row: EmailRow) => void; heading: string; empty: string; detail?: string;
+  pastDue?: boolean; conditional?: boolean; newestFirst?: boolean; selected?: EmailRow | null;
+}) {
+  const dates = new Map<string, { date: Date | null; files: Map<string, EmailRow[]> }>();
+  const sorted = [...rows].sort((a, b) => (Number(rowTime(a)) - Number(rowTime(b))) * (newestFirst ? -1 : 1));
+  for (const row of sorted) {
+    const date = rowTime(row);
+    const key = date ? dayKey(date) : "";
+    if (!dates.has(key)) dates.set(key, { date, files: new Map() });
+    const files = dates.get(key)!.files;
+    const items = files.get(row.transactionId) ?? [];
+    items.push(row);
+    files.set(row.transactionId, items);
+  }
+  return <section className="fg-surface fgae-panel">
+    <header className="fgae-section-head"><h2>{heading}</h2>{rows.length > 0 && <span>{rows.length}</span>}</header>
+    {detail && <p>{detail}</p>}
+    {!dates.size ? <NeutralEmpty heading={empty} text="" icon={<EnvelopeSimple size={18} />} /> : [...dates].map(([key, group]) =>
+      <div key={key} className="fgae-day">
+        <h3>{group.date ? scheduleDate.format(group.date) : "Date unavailable"}</h3>
+        {[...group.files].map(([id, items]) => <div className="fgae-file" key={id}>
+          <EmailPropertyHeading id={id} address={items[0].transactionAddress} photo={items.find(row => row.photoUrl)?.photoUrl} />
+          {items.map(row => <ScheduledEmailRow key={`\${row.source}-\${row.id}`} row={row} pastDue={pastDue}
+            conditional={conditional && row.emailType === "CLIENT_CHASE"} onOpen={onOpen}
+            selected={selected ? selected.id === row.id && selected.source === row.source : undefined} />)}
+        </div>)}
+      </div>)}
+  </section>;
+}
+
+export function AutomationEmailSchedule({ sentToday, queued, estimated, forecastAvailable, filtersActive, truncated, incomplete, snapshotAt, clientChasingPaused, onOpen, selected }: {
+  sentToday: EmailRow[]; queued: EmailRow[]; estimated: EmailRow[]; forecastAvailable: boolean;
+  filtersActive?: boolean; truncated?: boolean; incomplete?: boolean; snapshotAt?: Date;
+  clientChasingPaused?: boolean; onOpen: (row: EmailRow) => void; selected?: EmailRow | null;
+}) {
+  const snapshot = snapshotAt?.getTime() ?? Date.now();
+  const groups: Record<ReturnType<typeof pendingEmailTiming>, EmailRow[]> = { past: [], scheduled: [], undated: [] };
+  for (const row of queued) groups[pendingEmailTiming(row.scheduledFor, snapshot)].push(row);
+  const { past, scheduled: future, undated } = groups;
+  const recorded = { onOpen, selected };
+  const estimateEmpty = filtersActive ? "Clear filters to see estimates" : !forecastAvailable ? "Chase estimates unavailable" :
+    incomplete ? "No estimates found in the files checked" : "No chases currently estimated";
+  return <div className="fgae-main">
+    <EmailDateCollection {...recorded} heading="Scheduled dispatches" rows={future} empty="No upcoming dispatches in this view" />
+    <EmailDateCollection {...recorded} heading="Chase estimates" rows={estimated} empty={estimateEmpty}
+      conditional={clientChasingPaused}
+      detail={clientChasingPaused ? "Client follow-ups are shown for planning if chasing resumes. All estimates depend on file progress and recipient eligibility." :
+        truncated || incomplete ? "Estimates cover the files checked and depend on eligibility at the time." : "Estimates depend on eligibility when automation runs."} />
+    {past.length > 0 && <EmailDateCollection {...recorded} heading="Past scheduled time" rows={past} newestFirst pastDue
+      empty="No past-dated pending emails" detail="These emails are still pending after their scheduled time. No failure is recorded for these entries." />}
+    {undated.length > 0 && <EmailDateCollection {...recorded} heading="Pending with no scheduled time" rows={undated} empty="" />}
+    <EmailDateCollection {...recorded} heading="Sent today" rows={sentToday} newestFirst empty="No sent emails listed for today" />
+  </div>;
+}

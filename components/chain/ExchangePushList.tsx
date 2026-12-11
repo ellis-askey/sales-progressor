@@ -14,7 +14,7 @@ import { PropertyAddress } from "@/components/ui/PropertyAddress";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import type { ExchangePushSummary } from "@/lib/services/exchange-push";
 
-export function ExchangePushList({ files }: { files: ExchangePushSummary[] }) {
+export function ExchangePushList({ files, futureGlass = false, specimen = false }: { futureGlass?: boolean; specimen?: boolean; files: ExchangePushSummary[] }) {
   // First card open by default so the tab lands on something to work.
   const [open, setOpen] = useState<Set<string>>(() => new Set(files.slice(0, 1).map((f) => f.transactionId)));
   // Baked default (Ellis's export, 2026-10-29): light v02 (faint glass), dark
@@ -48,9 +48,9 @@ export function ExchangePushList({ files }: { files: ExchangePushSummary[] }) {
           return (
             <div
               key={f.transactionId}
-              className={cardTag.className}
+              className={futureGlass ? "fg-surface" : cardTag.className}
               {...cardTag.props}
-              style={{ borderRadius: 14, overflow: "hidden", ...(cardTag.picked ? {} : { border: "1px solid var(--agent-border-subtle)", background: "var(--agent-surface-elevated, #fff)", boxShadow: "0 1px 2px rgba(42,23,16,0.04)" }) }}
+              style={{ borderRadius: 14, overflow: "hidden", ...(futureGlass || cardTag.picked ? {} : { border: "1px solid var(--agent-border-subtle)", background: "var(--agent-surface-elevated, #fff)", boxShadow: "0 1px 2px rgba(42,23,16,0.04)" }) }}
             >
               <button
                 type="button"
@@ -73,7 +73,7 @@ export function ExchangePushList({ files }: { files: ExchangePushSummary[] }) {
               <div style={{ display: "grid", gridTemplateRows: isOpen ? "1fr" : "0fr", transition: "grid-template-rows 320ms cubic-bezier(0.4,0,0.2,1)" }}>
                 <div style={{ overflow: "hidden" }}>
                   <div style={{ padding: "2px 14px 16px" }}>
-                    <ExchangeChecklist push={f.push} />
+                    <ExchangeChecklist push={f.push} specimen={specimen} />
                   </div>
                 </div>
               </div>

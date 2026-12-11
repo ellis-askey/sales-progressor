@@ -22,6 +22,7 @@ import {
 import { toUKDateStr } from "@/lib/utils";
 import { getSignedUrlMap } from "@/lib/supabase-storage";
 import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { FloatingDock } from "@/components/agent/FloatingDock";
 import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
 
 // Static placeholder fill for the empty-state ghost preview (settled, not loading).
@@ -39,11 +40,11 @@ function dayLabel(d: Date | string) {
 
 // Map a service entry to the client render row, resolving the document's signed
 // link from the batch-signed map.
-function toRow(e: UpdateFeedEntry, signed: Map<string, string>): UpdateRow {
-  const base = { id: e.id, atIso: e.at.toISOString(), who: e.who, side: e.side };
+function toRow(e: UpdateFeedEntry, signed: Map<string, string>, futureGlass: boolean): UpdateRow {
+  const base = { id: e.id, atIso: e.at.toISOString(), who: e.who, side: e.side, ...(futureGlass ? { actorRole: e.actorRole, actorImage: e.actorImage } : {}) };
   switch (e.kind) {
     case "milestone":
-      return { ...base, kind: "milestone", code: e.code, stageKey: e.stageKey, sentence: e.sentence, byName: e.byName, byImage: e.byImage };
+      return { ...base, kind: "milestone", code: e.code, stageKey: e.stageKey, sentence: e.sentence, byName: e.byName, byImage: e.byImage, ...(futureGlass && e.presentation ? { presentation: e.presentation, actorRole: e.presentationRole, actorImage: e.presentationImage } : {}) };
     case "price":
       return { ...base, kind: "price", oldPrice: e.oldPrice, newPrice: e.newPrice, reason: e.reason, byName: e.byName };
     case "note":
@@ -76,7 +77,13 @@ export default async function AgentCommsPage() {
     ? resolveInternalVisibility(session.user.id, session.user.role, isAdmin, session.user.progressionBusinessId, session.user.progressionBusinessRole, session.user.canViewAllFiles)
     : await resolveAgentVisibility(session.user.id, session.user.agencyId);
 
-  const entries = await getAgentUpdatesFeed(vis);
+  let failed = false;
+  const entries = await getAgentUpdatesFeed(vis, fg).catch(error => {
+    if (!fg) throw error;
+    failed = true;
+    console.error("Unable to load Updates feed", error);
+    return [];
+  });
 
   // Sign every property photo AND document link in one round trip.
   const signPaths: (string | null)[] = [
@@ -86,19 +93,31 @@ export default async function AgentCommsPage() {
   const signedMap = await getSignedUrlMap(signPaths);
 
   // Per-file snapshot (progress %, stage, next step) for the right column.
-  const snapshotMap = await getFileSnapshots(vis, entries.map((e) => e.transaction.id));
+  let partial = false;
+  const snapshotMap = await getFileSnapshots(vis, entries.map((e) => e.transaction.id)).catch(error => {
+    if (!fg) throw error;
+    partial = !failed && entries.length > 0;
+    console.error("Unable to load Updates property snapshots", error);
+    return new Map();
+  });
 
   // Group into day buckets, each day grouped by transaction.
   const dayOrder: string[] = [];
+  const dayLabels = new Map<string, string>();
   const dayTxMap = new Map<string, Map<string, TxGroup>>();
 
   for (const e of entries) {
-    const label = dayLabel(e.at);
-    if (!dayTxMap.has(label)) {
-      dayTxMap.set(label, new Map());
-      dayOrder.push(label);
+    const relativeLabel = dayLabel(e.at);
+    const label = fg && relativeLabel !== "Today" && relativeLabel !== "Yesterday"
+      ? e.at.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" })
+      : relativeLabel;
+    const key = fg ? toUKDateStr(e.at) : label;
+    dayLabels.set(key, label);
+    if (!dayTxMap.has(key)) {
+      dayTxMap.set(key, new Map());
+      dayOrder.push(key);
     }
-    const txMap = dayTxMap.get(label)!;
+    const txMap = dayTxMap.get(key)!;
     if (!txMap.has(e.transaction.id)) {
       txMap.set(e.transaction.id, {
         transactionId: e.transaction.id,
@@ -110,14 +129,28 @@ export default async function AgentCommsPage() {
         updates: [],
       });
     }
-    txMap.get(e.transaction.id)!.updates.push(toRow(e, signedMap));
+    txMap.get(e.transaction.id)!.updates.push(toRow(e, signedMap, fg));
   }
 
-  const days: DayBucket[] = dayOrder.map((label) => ({
-    label,
-    txGroups: Array.from(dayTxMap.get(label)!.values()),
-    defaultOpen: label === "Today" || label === "Yesterday",
-  }));
+  const days: DayBucket[] = dayOrder.map((key, index) => {
+    const label = dayLabels.get(key)!;
+    return {
+      ...(fg ? { id: key } : {}),
+      label,
+      txGroups: Array.from(dayTxMap.get(key)!.values()),
+      defaultOpen: label === "Today" || label === "Yesterday" || (fg && index === 0),
+    };
+  });
+
+  const dock = appearance.authorized ? <FloatingDock label="Updates developer controls" storageKey="updatesDevCtl.pos.v1">
+    <ExperimentalAppearanceSwitch enabled={fg} />
+  </FloatingDock> : null;
+
+  if (fg) return <>
+    <MarkBellReadOnView />
+    {dock}
+    <CommsActivityFeed days={days} appearance="futureglass" failed={failed} partial={partial} reference={Date.now()} />
+  </>;
 
   // Only the empty state reads this, so resolve it only when we'll show it.
   const progressorCopy = entries.length === 0 ? await getProgressorCopy(session.user.agencyId) : { count: 0, name: null };
@@ -132,13 +165,8 @@ export default async function AgentCommsPage() {
       <MarkBellReadOnView />
       <PageHeader title="Updates" />
 
-      <div className="px-4 md:px-8 pb-4 space-y-4" data-appearance={fg ? "futureglass" : undefined}>
-
-        {appearance.authorized && (
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <ExperimentalAppearanceSwitch enabled={appearance.enabled} />
-          </div>
-        )}
+      {dock}
+      <div className="px-4 md:px-8 pb-4 space-y-4">
 
         {/* Agency users AND progression-business owners get the onboarding hero
             (its copy reads for a progressor as-is). Other internal staff (TSP
@@ -196,7 +224,7 @@ export default async function AgentCommsPage() {
           </>
         )}
 
-        {days.length > 0 && <CommsActivityFeed days={days} appearance={fg ? "futureglass" : "current"} />}
+        {days.length > 0 && <CommsActivityFeed days={days} />}
 
       </div>
     </>

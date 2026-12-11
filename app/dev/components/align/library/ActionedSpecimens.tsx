@@ -8,8 +8,29 @@
 // WebGL glass components initialise client-side; they're gated behind <Client> so
 // they never break SSR and degrade gracefully.
 
-import { useEffect, useState, type ReactNode, type FC } from "react";
+import { useEffect, useId, useState, type ReactNode, type FC } from "react";
+import { DateField } from "@/components/ui/DateField";
+import { AvatarStack, ContactAvatar } from "@/components/ui/Avatar";
+import { ActivityEventContent } from "@/components/ui/ActivityEventContent";
+import { Pill } from "@/components/ui/Pill";
+import { updatesCheckbox } from "@/components/comms/UpdatesWorkspace";
+import { PropertyThumb } from "@/components/ui/PropertyThumb";
+import { TimelineIcon } from "@/components/ui/TimelineIcon";
+import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
+import { SnoozeMenu } from "@/components/reminders/SnoozeMenu";
+import { AutoChaseCountdown } from "@/components/reminders/AutoChaseCountdown";
+import { ClampText } from "@/components/reminders/fg/ReminderRow";
+import { CompactEmpty } from "../hub/states";
+import { AddressBook, BellSimple } from "@phosphor-icons/react";
+import { SearchField } from "@/components/ui/SearchField";
+import { SelectableList } from "@/components/ui/SelectableList";
+import { ContactInfoPopover } from "@/components/ui/ContactInfoPopover";
+import { Button } from "@/components/arc/button/button";
+import "@/app/agent/styles/shell-futureglass.css";
+import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
+import { RoleAvatarSpecimen } from "./RoleAvatarSpecimen";
 import { Checkbox } from "@/components/ui/Checkbox";
+import { SectionDisclosure } from "@/components/ui/SectionDisclosure";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { FilterRail, type FilterRailGroup } from "@/components/ui/FilterRail";
 import { GlassTabs } from "../../../futureglass/liquid-glass";
@@ -35,9 +56,120 @@ function Client({ children }: { children: ReactNode }) {
 }
 
 export const ACTIONED: Record<string, FC> = {
+  pill: () => <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+    <Pill>Milestones</Pill><Pill tone="info">Information</Pill><Pill tone="success">Complete</Pill>
+  </div>,
+  "filter-rail": () => {
+    const [selected, setSelected] = useState<Set<string>>(new Set());
+    return <FilterRail inertWhenCollapsed groups={[{
+      key: "type", heading: "Update type",
+      options: [{ key: "milestone", label: "Milestones" }, { key: "document", label: "Documents" }],
+      selected, renderOption: updatesCheckbox,
+      onToggle: key => setSelected(previous => {
+        const next = new Set(previous);
+        if (next.has(key)) next.delete(key); else next.add(key);
+        return next;
+      }),
+    }]} />;
+  },
+  "activity-event-content": () => <div className="upd-event">
+    <ActivityEventContent marker={<AvatarIdentity size={28} people={[{ name: "Alex Morgan", role: "Sales progressor", identityRole: "progressor" }]} />}
+      actor="Alex Morgan" description="Confirmed that the buyer’s solicitor has received the draft contract pack."
+      dateTime="2026-12-09T09:15:00Z" timeLabel="09:15" />
+  </div>,
+  "future-glass-field-states": () => {
+    const errorId = useId();
+    const [date, setDate] = useState("");
+    const [query, setQuery] = useState("");
+    return <div data-appearance="futureglass" data-fg-form style={{ display: "grid", gap: 12, width: "min(100%, 340px)" }}>
+      <label>Task title<input className="agent-input" placeholder="Enter a title" /></label>
+      <label>Notes<textarea className="agent-input" defaultValue="Confirm the next review date." /></label>
+      <SearchField futureGlass value={query} onChange={setQuery} ariaLabel="Search tasks" placeholder="Search tasks" />
+      <DateField className="agent-input" aria-label="Due date" value={date} onChange={event => setDate(event.target.value)} />
+      <label>Disabled title<input className="agent-input" disabled defaultValue="Pending update" /></label>
+      <label>Read-only title<input className="agent-input" readOnly defaultValue="Imported task" /></label>
+      <label>Invalid title<input className="agent-input agent-input-error" aria-invalid="true" aria-describedby={errorId} />
+        <span id={errorId}>Enter a task title.</span>
+      </label>
+    </div>;
+  },
+  "date-field": () => {
+    const [date, setDate] = useState("");
+    return <DateField value={date} onChange={event => setDate(event.target.value)} aria-label="Expected reply date" className="agent-input agent-input-sm" />;
+  },
+  "quiet-action": () => <a className="hw-more" href="/dev/components/align/hub/operational-workspace">View Hub cards</a>,
+  "future-glass-secondary-icon": () => <div data-appearance="futureglass" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+    <Button variant="secondary" size="sm">Secondary action</Button>
+    <Button variant="secondary" size="sm" disabled>Disabled secondary action</Button>
+    <button type="button" className="fg-icon-secondary" aria-label="Contact details"><AddressBook size={16} aria-hidden /></button>
+    <button type="button" className="fg-icon-secondary" aria-label="Loading contact details" aria-busy="true" disabled><AddressBook size={16} aria-hidden /></button>
+    <button type="button" className="fg-icon-secondary" aria-label="Contact details unavailable" disabled><AddressBook size={16} aria-hidden /></button>
+  </div>,
+  "avatar-identity": RoleAvatarSpecimen,
+  "contact-avatars": () => <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+    <ContactAvatar contact={{ name: "Morgan Avery", roleType: "solicitor" }} art={false} />
+    <AvatarStack people={[{ name: "Margaret Hill", roleType: "vendor" }, { name: "Tom Reilly", roleType: "purchaser" }]} />
+  </div>,
+  "property-thumb": () => (
+    <div data-appearance="futureglass" style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
+      <div><PropertyThumb size={28} /><div className="sx-meta">Compact</div></div>
+      <div><PropertyThumb size={48} /><div className="sx-meta">Property summary</div></div>
+      <div><PropertyThumb size={62} /><div className="sx-meta">Drawer header</div></div>
+      <div><PropertyThumb photoUrl="/dev/workspace-lab/house-a.jpg" size={48} /><div className="sx-meta">Property photo</div></div>
+    </div>
+  ),
+  "timeline-icon": () => <div style={{ display: "flex", gap: 8 }}>
+    <TimelineIcon type="outbound_email" size={24} /><TimelineIcon type="outbound_phone" size={24} /><TimelineIcon type="internal_note" size={24} />
+  </div>,
+  "anchored-popover": () => <Popover trigger={<Button size="sm" variant="secondary">More actions</Button>}>
+    {close => <PopoverMenuItem onClick={close}>Done</PopoverMenuItem>}
+  </Popover>,
+  "snooze-menu": () => {
+    const [confirmed, setConfirmed] = useState(false);
+    return <><SnoozeMenu variant="icon-circle" onConfirm={() => setConfirmed(true)} />
+      {confirmed && <span role="status">Snoozed in preview</span>}</>;
+  },
+  "auto-chase-countdown": () => {
+    const [date] = useState(() => new Date(Date.now() + 86_400_000).toISOString());
+    return <div style={{ display: "grid", gap: 8 }}>
+      <AutoChaseCountdown iso={date} /><AutoChaseCountdown iso={date} pausedUntil={date} />
+    </div>;
+  },
+  "reminder-context": () => <div style={{ width: 210, maxWidth: "100%" }}>
+    <ClampText text="The seller’s solicitor needs to return the completed management pack with the latest service-charge accounts and ground rent statement before the buyer’s solicitor can raise their enquiries." />
+  </div>,
+  "compact-empty": () => <div className="fg-surface" style={{ width: 210, maxWidth: "100%", borderRadius: 14 }}>
+    <CompactEmpty icon={<BellSimple size={16} />} heading="No snoozed reminders" text="" />
+  </div>,
+
+  "future-glass-search": () => {
+    const [query, setQuery] = useState("");
+    return <div className="fgsh-root" data-appearance="futureglass" style={{ minHeight: 0, width: 240 }}>
+      <SearchField futureGlass value={query} onChange={setQuery} ariaLabel="Search properties" placeholder="Search properties" />
+    </div>;
+  },
+  "selectable-list": () => {
+    const [selected, select] = useState("Rosemary Gardens");
+    return <SelectableList selectedKey={selected}>
+      {["Rosemary Gardens", "Apartment 12, The Old School House", "Birch Lane"].map(address => (
+        <Button key={address} variant="ghost" size="sm" data-selectable-row={address} aria-pressed={selected === address} onClick={() => select(address)} style={{ display: "flex", width: "100%", justifyContent: "flex-start" }}>
+          {address}
+        </Button>
+      ))}
+    </SelectableList>;
+  },
+  "contact-info-popover": () => (
+    <div data-appearance="futureglass">
+      <ContactInfoPopover label="Seller’s solicitor" name="Morgan Avery" firm="Example Conveyancing"
+        phone="01632 960001" email="morgan.avery@example.test" />
+    </div>
+  ),
+
   // selection — your note: keep THIS glass checkbox AND the one from /components.
   selection: () => {
     const [seg, setSeg] = useState("list"); const [on, setOn] = useState(true); const [ck, setCk] = useState(true); const [ck2, setCk2] = useState(true);
+    const [mixed, setMixed] = useState(true);
+    const [sectionOpen, setSectionOpen] = useState(true);
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "center" }}>
@@ -47,9 +179,14 @@ export const ACTIONED: Record<string, FC> = {
           <SxRadio selected={true} onSelect={() => {}} label="Option" />
           <SxChip active onClick={() => {}}>At risk</SxChip>
         </div>
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <span className="sx-meta" style={{ minWidth: 150 }}>Plus the /components checkbox</span>
-          <Checkbox checked={ck2} onChange={setCk2} label="At risk" />
+        <div className="fgsh-root" data-appearance="futureglass">
+          <SectionDisclosure contained label="Operational section" open={sectionOpen} onToggle={() => setSectionOpen(open => !open)}>
+            <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+              <Checkbox checked={ck2} onChange={setCk2} label="At risk" />
+              <Checkbox checked={false} disabled onChange={() => {}} label="Unavailable" />
+              <Checkbox checked={!mixed} indeterminate={mixed} onChange={() => setMixed(value => !value)} label="Select all" />
+            </div>
+          </SectionDisclosure>
         </div>
       </div>
     );
@@ -86,10 +223,11 @@ export const ACTIONED: Record<string, FC> = {
   // white box behind the header label. The real LabelInput notches the border (no chip).
   "comp-form": () => {
     const [a, setA] = useState("Alex Morgan"); const [b, setB] = useState(true);
+    const [email, setEmail] = useState("alex@example.test");
     return (
       <div style={{ maxWidth: 420, display: "flex", flexDirection: "column", gap: 18 }}>
         <LabelInput label="Full name" name="name" accent={CORAL} fullWidth value={a} onChange={(e) => setA(e.target.value)} />
-        <LabelInput label="Email address" type="email" name="email" accent={CORAL} fullWidth value="alex@agency.co.uk" onChange={() => {}} />
+        <LabelInput label="Email address" type="email" name="email" accent={CORAL} fullWidth value={email} onChange={event => setEmail(event.target.value)} />
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 0", borderTop: "1px solid var(--sx-hair)" }}>
           <div><div className="sx-body">Daily digest</div><div className="sx-meta">A morning summary of what needs you</div></div>
           <Client><GlassSwitch checked={b} onChange={setB} color={CORAL} size="sm" label="" /></Client>
@@ -200,12 +338,14 @@ export const ACTIONED: Record<string, FC> = {
   // brand rule), a secondary, a ghost, a coral link with a rule-compliant hover, and
   // the destructive action (danger, distinct from coral).
   buttons: () => (
-    <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-      <button className="agent-btn agent-btn-primary agent-btn-md">Send update</button>
-      <button className="agent-btn agent-btn-md">Secondary</button>
-      <button className="agent-btn agent-btn-md" style={{ border: 0, background: "transparent" }}>Ghost</button>
+    <div data-appearance="futureglass" style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+      <Button size="sm">Send update</Button>
+      <Button size="sm" variant="secondary">Secondary</Button>
+      <Button size="sm" variant="ghost">Ghost</Button>
+      <Button size="sm" variant="secondary" loading>Saving</Button>
+      <Button size="sm" variant="secondary" disabled>Disabled</Button>
       <a href="#" className="lib-coral-link" onClick={(e) => e.preventDefault()}>A coral link</a>
-      <button className="agent-btn agent-btn-danger agent-btn-md">Remove</button>
+      <Button size="sm" variant="danger">Remove</Button>
     </div>
   ),
 

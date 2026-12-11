@@ -30,6 +30,7 @@ export type GlassTabsProps<T extends string> = {
   /** Submits the selected value under this name with the form around it. */
   name?: string
   size?: 'sm' | 'md' | 'lg'
+  futureGlass?: boolean
   /** Classes of the selected (resting) pill; its background colour is the lens colour. */
   highlightClassName?: string
   className?: string
@@ -46,6 +47,7 @@ export function GlassTabs<T extends string>({
   value,
   onValueChange,
   name,
+  futureGlass = false,
   size = 'md',
   highlightClassName = 'bg-white dark:bg-neutral-700',
   className = '',
@@ -60,7 +62,7 @@ export function GlassTabs<T extends string>({
       }}
       name={name}
       data-glass-host=""
-      className={`relative isolate inline-flex items-center gap-1 rounded-full bg-black/[0.05] p-1 dark:bg-white/[0.08] ${className}`}
+      className={`relative isolate inline-flex items-center gap-1 rounded-full bg-black/[0.05] p-1 dark:bg-white/[0.08] ${futureGlass ? ' fg-tabs-neutral' : ''} ${className}`}
     >
       <GlassLens value={value} />
       {options.map((o) => {

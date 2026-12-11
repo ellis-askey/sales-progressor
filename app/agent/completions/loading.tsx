@@ -5,6 +5,12 @@
 // refreshes and deep links.
 import { RailPageSkeleton } from "@/components/loading/PageSkeletons";
 
-export default function Loading() {
+import { requireSession } from "@/lib/session";
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { CompletionLoading } from "@/components/completions/FutureGlassCompletions";
+
+export default async function Loading() {
+  const session = await requireSession();
+  if ((await getExperimentalAppearanceState(session)).enabled) return <CompletionLoading />;
   return <RailPageSkeleton title={"Completions"} variant={"cards"} rows={4} />;
 }

@@ -31,10 +31,10 @@ it("business scope → this business's files, plus the viewer's OWN loose to-dos
   ]);
 });
 
-it("see-own (assigned) scope → the viewer's own files + own loose to-dos", async () => {
+it("see-own (assigned) scope → the viewer's assigned TSP files + own loose to-dos", async () => {
   await listInternalSelfAssignedTasks({ kind: "assigned", userId: "u1" }, "u1");
   expect(whereOf().OR).toEqual([
-    { transaction: { assignedUserId: "u1", isDemo: false } },
+    { transaction: { assignedUserId: "u1", isDemo: false, ...TSP_ONLY_TX_WHERE } },
     { transactionId: null, createdById: "u1" },
   ]);
 });
@@ -76,7 +76,7 @@ describe("internal-task mutation scope guards", () => {
     expect(findFirstWhere()).toEqual({
       id: "t1", isInternalSelfAssigned: true,
       OR: [
-        { transaction: { assignedUserId: "u1", isDemo: false } },
+        { transaction: { assignedUserId: "u1", isDemo: false, ...TSP_ONLY_TX_WHERE } },
         { transactionId: null, createdById: "u1" },
       ],
     });

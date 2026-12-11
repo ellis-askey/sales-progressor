@@ -2,14 +2,15 @@
 
 // FgWorkspace — the workspace identity at the top of the expanded rail: the
 // product name "Sales Progressor" with the authenticated agency / progression
-// company name beneath. No logo or avatar here (the brand logo lives in the top
-// bar). For users who can manage the workspace (agency director / business owner)
+// company name beneath. The brand mark links to the Hub. For users who can manage the workspace (agency director / business owner)
 // it is a dropdown trigger (discreet caret) opening the canonical AnchoredPanel
 // menu with real destinations — Workspace settings + Invite a teammate; everyone
 // else sees the identity as static text (no management access). Distinct from the
 // personal account menu (which manages the individual user).
 
 import { useRef, useState } from "react";
+import Link from "next/link";
+import { BrandMark } from "@/components/brand/BrandMark";
 import { useRouter } from "next/navigation";
 import type { UserRole } from "@prisma/client";
 import { CaretDown, GearSix, UserPlus } from "@phosphor-icons/react";
@@ -37,18 +38,17 @@ export function FgWorkspace({
     </span>
   );
 
-  if (!canManage) return <div className="fgsh-ws fgsh-ws-static">{identity}</div>;
-
   return (
-    <>
-      <button ref={ref} type="button" className="fgsh-ws" aria-haspopup="menu" aria-expanded={open} aria-label="Workspace menu" onClick={() => setOpen((o) => !o)}>
+    <div className="fgsh-ws-group">
+      <Link href="/agent/hub" className="fgsh-ws-logo" aria-label="Sales Progressor home"><BrandMark size={24} /></Link>
+      {canManage ? <button ref={ref} type="button" className="fgsh-ws" aria-haspopup="menu" aria-expanded={open} aria-label="Workspace menu" onClick={() => setOpen((o) => !o)}>
         {identity}
         <CaretDown size={13} className="fgsh-ws-caret" aria-hidden />
-      </button>
-      <AnchoredPanel anchorRef={ref} open={open} onClose={() => setOpen(false)} placement="bottom-start" width={222} role="menu">
+      </button> : <div className="fgsh-ws fgsh-ws-static">{identity}</div>}
+      {canManage && <AnchoredPanel anchorRef={ref} open={open} onClose={() => setOpen(false)} placement="bottom-start" width={222} role="menu">
         <PopoverMenuItem icon={<GearSix />} onClick={() => go(settingsHref)}>Workspace settings</PopoverMenuItem>
         <PopoverMenuItem icon={<UserPlus />} onClick={() => go(inviteHref)}>Invite a teammate</PopoverMenuItem>
-      </AnchoredPanel>
-    </>
+      </AnchoredPanel>}
+    </div>
   );
 }

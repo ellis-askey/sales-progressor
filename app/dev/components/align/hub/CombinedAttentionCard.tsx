@@ -9,7 +9,7 @@
 // on every tab so urgent items in an unselected section are never invisible. A preview
 // of each section caps with a "+N more"; a failed request shows the error state.
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { CaretRight } from "@phosphor-icons/react";
 import { GlassTabs, GlassStyles } from "../../../futureglass/liquid-glass";
 import { Client } from "../surfaces/shared";
@@ -53,8 +53,10 @@ function subFor(section: Section, A: AttentionRow[], S: SurveyRow[], E: EnquiryR
   return `${E.length} awaiting follow-up`;
 }
 
-export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loading, error }: {
+export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loading, error, onRetry, preview = false }: {
   attention: AttentionRow[]; surveys: SurveyRow[]; enquiries: EnquiryRow[]; cb: WorkspaceCallbacks;
+  onRetry?: () => void;
+  preview?: boolean;
   loading?: Partial<Record<Section, boolean>>; error?: Partial<Record<Section, boolean>>;
 }) {
   const [removed, setRemoved] = useState<Set<string>>(new Set());
@@ -67,13 +69,18 @@ export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loadi
   const dotE = E.some((r) => r.kind === "stalled") ? "danger" : E.length ? "coral" : null;
 
   const opts = useMemo(() => [
-    { value: "attention" as const, label: <Tab label="Reminders" count={loading?.attention || error?.attention ? null : A.length} dot={dotA} /> },
-    { value: "surveys" as const, label: <Tab label="Surveys" count={loading?.surveys || error?.surveys ? null : S.length} dot={S.length ? "coral" : null} /> },
-    { value: "enquiries" as const, label: <Tab label="Enquiries" count={loading?.enquiries || error?.enquiries ? null : E.length} dot={dotE} /> },
+    { value: "attention" as const, label: <AttentionTabLabel label="Reminders" count={loading?.attention || error?.attention ? null : A.length} dot={dotA} /> },
+    { value: "surveys" as const, label: <AttentionTabLabel label="Surveys" count={loading?.surveys || error?.surveys ? null : S.length} dot={S.length ? "coral" : null} /> },
+    { value: "enquiries" as const, label: <AttentionTabLabel label="Enquiries" count={loading?.enquiries || error?.enquiries ? null : E.length} dot={dotE} /> },
   ], [A.length, S.length, E.length, dotA, dotE, loading, error]);
 
   const items = section === "attention" ? A : section === "surveys" ? S : E;
-  const cap = PREVIEW[section]; const shown = items.slice(0, cap); const more = items.length - shown.length;
+  const [surveysExpanded, setSurveysExpanded] = useState(false);
+  const collectionId = useId();
+  const cap = PREVIEW[section];
+  const shown = items.slice(0, section === "surveys" && surveysExpanded ? items.length : cap);
+  const more = items.length - cap;
+  const moreHref = MORE_HREF[section] && (preview ? "#hub-card-attention" : MORE_HREF[section]);
   const isLoading = loading?.[section]; const isError = error?.[section];
   const sub = subFor(section, A, S, E, loading, error);
 
@@ -84,33 +91,49 @@ export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loadi
           <h3 className="hw-card-title">Needs your attention</h3>
           {sub && <p className="hw-attn-sub" aria-live="polite">{sub}</p>}
         </div>
-        <div className="hw-tabs-wrap">
-          <Client fallback={<div className="hw-tabs-fallback">{opts.map((o) => <button key={o.value} className="hw-tab-fb" data-on={o.value === section || undefined} onClick={() => setSection(o.value)}>{o.label}</button>)}</div>}>
-            <GlassStyles />
-            <GlassTabs<Section> aria-label="Section" value={section} onValueChange={setSection} options={opts} size="md" highlightClassName="bg-white dark:bg-neutral-700" />
-          </Client>
-        </div>
+        <AttentionTabs section={section} onSelect={setSection} options={opts} />
       </div>
 
       <div className="hw-card-body hw-card-body-min">
-        {isError ? <ErrorState />
-          : isLoading ? <RowSkeleton rows={3} />
-            : items.length === 0 ? <PositiveEmpty heading={EMPTY_COPY[EMPTY_KEY[section]].t} text={EMPTY_COPY[EMPTY_KEY[section]].s} />
+        {isError && <ErrorState onRetry={onRetry} />}
+        {isLoading ? <RowSkeleton rows={3} />
+            : items.length === 0 && isError ? null : items.length === 0 ? <PositiveEmpty heading={EMPTY_COPY[EMPTY_KEY[section]].t} text={EMPTY_COPY[EMPTY_KEY[section]].s} />
               : <>
-                <div className="hw-rows hw-reveal" key={section} data-section={section}>
+                <div id={collectionId} className="hw-rows hw-reveal" key={section} data-section={section}>
                   {section === "attention" && (shown as AttentionRow[]).map((r, i) => <AttentionRowView key={r.id} row={r} cb={cb} onResolve={resolve} first={i === 0} />)}
                   {section === "surveys" && (shown as SurveyRow[]).map((r, i) => <SurveyRowView key={r.id} row={r} cb={cb} onResolve={resolve} first={i === 0} />)}
                   {section === "enquiries" && (shown as EnquiryRow[]).map((r, i) => <EnquiryRowView key={r.id} row={r} cb={cb} onResolve={resolve} first={i === 0} />)}
                 </div>
-                {more > 0 && (MORE_HREF[section]
-                  ? <a className="hw-more" href={MORE_HREF[section]} target="_blank" rel="noreferrer">{more} more <CaretRight size={12} /></a>
-                  : <span className="hw-more" style={{ color: "var(--agent-text-muted)" }}>{more} more below</span>)}
+                {more > 0 && (moreHref
+                  ? <AttentionMoreLink count={more} href={moreHref} />
+                  : <button type="button" className="hw-more" aria-controls={collectionId} aria-expanded={surveysExpanded} onClick={() => setSurveysExpanded((open) => !open)}>{surveysExpanded ? "Show fewer" : `Show ${more} more`}</button>)}
               </>}
       </div>
     </section>
   );
 }
 
-function Tab({ label, count, dot }: { label: string; count: number | null; dot: string | null }) {
+export function AttentionTabLabel({ label, count, dot }: { label: string; count: number | null; dot: string | null }) {
   return <span className="hw-tab-inner">{label}{count != null && count > 0 && <span className="hw-tab-count">{count}</span>}{dot && <span className="hw-tab-dot" data-t={dot} />}</span>;
+}
+
+export function AttentionTabs({ section, onSelect, options }: {
+  section: Section;
+  onSelect: (section: Section) => void;
+  options: { value: Section; label: React.ReactNode }[];
+}) {
+  return (
+    <div className="hw-tabs-wrap">
+      <Client fallback={<div className="hw-tabs-fallback">{options.map((o) => <button key={o.value} className="hw-tab-fb" data-on={o.value === section || undefined} onClick={() => onSelect(o.value)}>{o.label}</button>)}</div>}>
+        <GlassStyles />
+        <GlassTabs<Section> aria-label="Section" value={section} onValueChange={onSelect} options={options} size="md" futureGlass />
+      </Client>
+    </div>
+  );
+}
+
+export function AttentionMoreLink({ count, href }: { count: number; href: string }) {
+  return <a className="hw-more hw-attention-more" href={href} target={href.startsWith("#") ? undefined : "_blank"} rel="noreferrer">
+    {count} more <CaretRight size={12} aria-hidden />
+  </a>;
 }

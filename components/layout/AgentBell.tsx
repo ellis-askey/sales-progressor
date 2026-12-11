@@ -70,6 +70,30 @@ function relativeTime(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
+export function AgentBellButton({ count, onClick, triggerClassName }: {
+  count: number;
+  onClick: () => void;
+  triggerClassName?: string;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={triggerClassName ?? "relative w-8 h-8 flex items-center justify-center rounded-lg border border-transparent agent-chip-hover"}
+      title={count > 0 ? `${count} update${count === 1 ? "" : "s"}` : "Updates"}
+      aria-label="Updates"
+    >
+      <Bell
+        className="w-4 h-4"
+        style={{ color: count > 0 ? "var(--agent-coral)" : "var(--agent-text-secondary)" }}
+        weight={count > 0 ? "fill" : "regular"}
+      />
+      {count > 0 && (
+        <CountBadge count={count} tone="danger" size="sm" solid className="absolute -top-0.5 -right-0.5" aria-hidden />
+      )}
+    </button>
+  );
+}
+
 export function AgentBell({ initialClearedAt, triggerClassName }: { initialClearedAt: string | null; triggerClassName?: string }) {
   const feedFade = useVerticalEdgeFade(); // soft edge on the updates feed (#292)
   const [count, setCount] = useState(0);
@@ -135,21 +159,7 @@ export function AgentBell({ initialClearedAt, triggerClassName }: { initialClear
         placement="bottom-end"
         width={340}
         trigger={
-          <button
-            onClick={markRead}
-            className={triggerClassName ?? "relative w-8 h-8 flex items-center justify-center rounded-lg border border-transparent agent-chip-hover"}
-            title={count > 0 ? `${count} update${count === 1 ? "" : "s"}` : "Updates"}
-            aria-label="Updates"
-          >
-            <Bell
-              className="w-4 h-4"
-              style={{ color: count > 0 ? "var(--agent-coral)" : "var(--agent-text-secondary)" }}
-              weight={count > 0 ? "fill" : "regular"}
-            />
-            {count > 0 && (
-              <CountBadge count={count} tone="danger" size="sm" solid className="absolute -top-0.5 -right-0.5" aria-hidden />
-            )}
-          </button>
+          <AgentBellButton count={count} onClick={markRead} triggerClassName={triggerClassName} />
         }
       >
         {(close) => (

@@ -1,0 +1,15 @@
+.role-avatar-responsive { display: block; container: identity / inline-size; }
+.role-avatar-direct { display: none; }
+.role-avatar-direct-person { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.role-avatar-direct-person > span:last-child { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.role-avatar-direct-person strong { font-size: var(--agent-text-caption, 12px); font-weight: 600; }
+.role-avatar-direct-person small { font-size: var(--agent-text-caption, 12px); color: var(--agent-text-secondary); }
+@container identity (min-width: 210px) {
+  .role-avatar-direct { display: grid; gap: 6px; }
+  .role-avatar-compact { display: none; }
+}
+
+@container identity (min-width: 340px) {
+  .role-avatar-direct { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+  .role-avatar-direct-person { flex: 1 1 145px; }
+}

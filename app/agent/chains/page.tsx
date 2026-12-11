@@ -1,3 +1,6 @@
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { FloatingDock } from "@/components/agent/FloatingDock";
+import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getAvatarPublicUrl } from "@/lib/supabase-storage";
@@ -22,6 +25,7 @@ export const dynamic = "force-dynamic";
 // opened per row.
 export default async function AgentChainsPage() {
   const session = await requireSession();
+  const appearance = await getExperimentalAppearanceState(session);
 
   // Internal staff + self-managing agencies (+ named allowlist) may see the
   // chains workspace. Server guard mirrors the nav gate (both use canSeeChains)
@@ -102,10 +106,13 @@ export default async function AgentChainsPage() {
 
   return (
     <>
-      <PageHeader title="Chains" subtitle={subtitle}>
-      </PageHeader>
-      <div className="px-4 md:px-8 pb-4">
+      {appearance.authorized && <FloatingDock storageKey="chainsDevCtl.pos.v1" title="Dev" label="Chains developer controls">
+        <div className="fdock-row"><span className="fdock-l">Appearance</span><ExperimentalAppearanceSwitch enabled={appearance.enabled} /></div>
+      </FloatingDock>}
+      {appearance.enabled ? <h1 className="sr-only">Chains</h1> : <PageHeader title="Chains" subtitle={subtitle} />}
+      <div className={appearance.enabled ? "pb-4" : "px-4 md:px-8 pb-4"}>
         <ChainsWorkspace
+          futureGlass={appearance.enabled}
           chains={chains}
           noChain={noChain}
           checkIns={checkIns}

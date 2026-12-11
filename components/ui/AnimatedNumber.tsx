@@ -5,8 +5,8 @@
 // Hub / Analytics / any data-driven surface.
 //
 // Behaviour (per the Interaction & Accessibility + Typography disciplines):
-//   • Snaps to the value on first mount (NO count-from-zero on every render/refresh).
-//   • Animates only when the value genuinely CHANGES, easing from the previous value
+//   • Snaps to the value on first mount unless the caller opts into a count-up.
+//   • Animates changes in value, easing from the previous value
 //     (ease-out cubic, ~600ms) — retargets smoothly if interrupted.
 //   • Reduced motion (prefers-reduced-motion OR the data-rm contract): snaps, no anim.
 //   • Tabular numerals; `format` owns currency / percent / integer presentation, so no
@@ -22,12 +22,14 @@ export function AnimatedNumber({
   format = (n) => String(Math.round(n)),
   duration = 600,
   className,
+  animateOnMount = false,
   "aria-label": ariaLabel,
 }: {
   value: number;
   format?: (n: number) => string;
   duration?: number;
   className?: string;
+  animateOnMount?: boolean;
   "aria-label"?: string;
 }) {
   // Respect prefers-reduced-motion as well as the global data-rm contract.
@@ -43,9 +45,7 @@ export function AnimatedNumber({
     return () => mq.removeEventListener?.("change", on);
   }, []);
 
-  // Snap on first mount; animate thereafter. useCountUp with initialSnap gives exactly
-  // this (mounts AT the target, eases on later target changes).
-  const display = useCountUp(value, { duration, initialSnap: true });
+  const display = useCountUp(value, { duration: reduced ? 0 : duration, initialSnap: !animateOnMount });
   const shown = reduced ? value : display;
   const text = format(shown);
 

@@ -20,6 +20,15 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
+import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
+import { PropertyThumb } from "@/components/ui/PropertyThumb";
+import { SelectableList } from "@/components/ui/SelectableList";
+import { Tooltip } from "@/components/ui/Popover";
+import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import { CalendarBlank } from "@phosphor-icons/react";
+import { DISPLAY_STAGES } from "@/lib/milestones/display-stages";
 import { GlassCard } from "@/components/glass/GlassCard";
 import { fileFeePence, type PipelineRow } from "./PipelineBoard";
 import { riskLevelForRow } from "./TransactionRowView";
@@ -60,6 +69,44 @@ const shortDate = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", m
 
 type Mode = "fees" | "files";
 
+export function buildForecast(active: PipelineRow[], cy: number, cm: number) {
+  return Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(cy, cm - 1 + i, 1);
+    const y = d.getFullYear();
+    const m = d.getMonth(); // 0-indexed
+    const key = `${y}-${String(m + 1).padStart(2, "0")}`;
+    const files = active.filter((r) => {
+      const ex = exchangeDateOf(r);
+      return ex != null && ex.getFullYear() === y && ex.getMonth() === m;
+    });
+    let likelyFees = 0, riskFees = 0, likelyCount = 0, riskCount = 0;
+    let earliest: Date | null = null, latest: Date | null = null;
+    for (const f of files) {
+      const fee = fileFeePence(f);
+      if (isLikely(f)) { likelyFees += fee; likelyCount++; } else { riskFees += fee; riskCount++; }
+      const ex = exchangeDateOf(f);
+      if (ex) {
+        const wd = windowDaysOf(f);
+        const e = new Date(ex.getTime() - wd * DAY_MS);
+        const l = new Date(ex.getTime() + wd * DAY_MS);
+        if (!earliest || e < earliest) earliest = e;
+        if (!latest || l > latest) latest = l;
+      }
+    }
+    return {
+      key,
+      label: d.toLocaleDateString("en-GB", { month: "short", year: "numeric" }),
+      monthLabel: d.toLocaleDateString("en-GB", { month: "short" }),
+      files,
+      count: files.length,
+      fees: likelyFees + riskFees,
+      likelyFees, riskFees, likelyCount, riskCount,
+      earliest, latest,
+      isCurrent: i === 0,
+    };
+  });
+}
+
 export function ForecastView({
   active,
   monthKey,
@@ -93,40 +140,7 @@ export function ForecastView({
     return () => ro.disconnect();
   }, []);
 
-  const buckets = useMemo(() => Array.from({ length: 12 }, (_, i) => {
-    const d = new Date(cy, cm - 1 + i, 1);
-    const y = d.getFullYear();
-    const m = d.getMonth(); // 0-indexed
-    const key = `${y}-${String(m + 1).padStart(2, "0")}`;
-    const files = active.filter((r) => {
-      const ex = exchangeDateOf(r);
-      return ex != null && ex.getFullYear() === y && ex.getMonth() === m;
-    });
-    let likelyFees = 0, riskFees = 0, likelyCount = 0, riskCount = 0;
-    let earliest: Date | null = null, latest: Date | null = null;
-    for (const f of files) {
-      const fee = fileFeePence(f);
-      if (isLikely(f)) { likelyFees += fee; likelyCount++; } else { riskFees += fee; riskCount++; }
-      const ex = exchangeDateOf(f);
-      if (ex) {
-        const wd = windowDaysOf(f);
-        const e = new Date(ex.getTime() - wd * DAY_MS);
-        const l = new Date(ex.getTime() + wd * DAY_MS);
-        if (!earliest || e < earliest) earliest = e;
-        if (!latest || l > latest) latest = l;
-      }
-    }
-    return {
-      key,
-      label: d.toLocaleDateString("en-GB", { month: "short", year: "numeric" }),
-      files,
-      count: files.length,
-      fees: likelyFees + riskFees,
-      likelyFees, riskFees, likelyCount, riskCount,
-      earliest, latest,
-      isCurrent: i === 0,
-    };
-  }), [active, cy, cm]);
+  const buckets = useMemo(() => buildForecast(active, cy, cm), [active, cy, cm]);
 
   type Bucket = (typeof buckets)[number];
   const n = buckets.length;
@@ -323,4 +337,145 @@ export function ForecastView({
       </div>
     </GlassCard>
   );
+}
+
+type ForecastBucket = ReturnType<typeof buildForecast>[number];
+type Horizon = "monthly" | "cumulative";
+const exactFees = (pence: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", minimumFractionDigits: pence % 100 === 0 ? 0 : 2 }).format(pence / 100);
+const fileCount = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
+const axisLabel = (value: number, mode: Mode) => mode === "fees" ? gbpCompact(value) : String(value);
+
+export function ForecastSummary({ buckets, withoutPrediction, outsideHorizon }: {
+  buckets: ForecastBucket[];
+  withoutPrediction: number;
+  outsideHorizon: number;
+}) {
+  const totals = buckets.reduce((a, b) => ({ higher: a.higher + b.likelyFees, total: a.total + b.fees, files: a.files + b.count }), { higher: 0, total: 0, files: 0 });
+  return <section className="fg-surface fg-forecast-summary" aria-label="Twelve-month forecast">
+    <div><span>Total forecast fees</span><strong><AnimatedNumber value={totals.total} format={exactFees} /></strong><small>Across {fileCount(totals.files)} in the next 12 months</small></div>
+    <div><span>Higher-confidence fees</span><strong><AnimatedNumber value={totals.higher} format={exactFees} /></strong><small>From enquiries onwards, excluding high-risk files</small></div>
+    <div><span>Outside this forecast</span><small>{fileCount(withoutPrediction)} without a predicted date</small><small>{fileCount(outsideHorizon)} dated outside the forecast period</small></div>
+  </section>;
+}
+
+export function ForecastChart({ buckets, mode, horizon, selected, onSelect, target }: {
+  buckets: ForecastBucket[]; mode: Mode; horizon: Horizon; selected: string; onSelect: (key: string) => void; target: number | null;
+}) {
+  let runningLow = 0;
+  let runningHigh = 0;
+  const points = buckets.map((bucket) => {
+    const low = mode === "fees" ? bucket.likelyFees : bucket.likelyCount;
+    const total = mode === "fees" ? bucket.fees : bucket.count;
+    runningLow += low;
+    runningHigh += total;
+    return { bucket, low: horizon === "monthly" ? low : runningLow, total: horizon === "monthly" ? total : runningHigh };
+  });
+  const monthlyTarget = mode === "fees" && horizon === "monthly" ? target : null;
+  const maximum = Math.max(1, monthlyTarget ?? 0, ...points.map((point) => point.total));
+  const ceiling = Math.ceil(maximum / (mode === "fees" ? 200 : 2)) * (mode === "fees" ? 200 : 2);
+  const selectedPoint = points.find(({ bucket }) => bucket.key === selected);
+  return <div className="fg-forecast-chart" aria-label={`${horizon === "monthly" ? "Monthly" : "Cumulative"} ${mode} forecast`}>
+    <div className="fg-forecast-axis" aria-hidden="true"><span>{axisLabel(ceiling, mode)}</span><span>{axisLabel(ceiling / 2, mode)}</span><span>{axisLabel(0, mode)}</span></div>
+    <div className="fg-forecast-plot">
+      {monthlyTarget != null && <div className="fg-forecast-target" aria-hidden="true" style={{ bottom: `calc(19px + (100% - 19px) * ${monthlyTarget / ceiling})` }} />}
+      {points.map(({ bucket, low, total }) => <button type="button" key={bucket.key} aria-pressed={selected === bucket.key} onClick={() => onSelect(bucket.key)}
+        aria-label={`${bucket.label}, ${mode === "fees" ? exactFees(total) : fileCount(total)}, ${mode === "fees" ? exactFees(low) : fileCount(low)} higher confidence`}>
+        <span className="fg-forecast-columns" aria-hidden="true">
+          <span className="fg-forecast-less" style={{ height: `${(total - low) / ceiling * 100}%` }} />
+          <span className="fg-forecast-higher" style={{ height: `${low / ceiling * 100}%` }} />
+        </span>
+        <span className="fg-forecast-month-label" aria-hidden="true">{bucket.monthLabel}</span>
+      </button>)}
+    </div>
+    {selectedPoint && <small className="fg-forecast-chart-readout" aria-live="polite">
+      {horizon === "cumulative" ? "Through " : ""}{selectedPoint.bucket.label}: {mode === "fees" ? exactFees(selectedPoint.total) : fileCount(selectedPoint.total)} total, {mode === "fees" ? exactFees(selectedPoint.low) : fileCount(selectedPoint.low)} higher confidence
+    </small>}
+  </div>;
+}
+
+export function ForecastMonthOutlook({ buckets, selected, onSelect, target }: {
+  buckets: ForecastBucket[]; selected: string; onSelect: (key: string) => void; target: number | null;
+}) {
+  return <section className="fg-surface fg-forecast-outlook" aria-label="Monthly outlook">
+    <h3>Monthly outlook</h3>
+    <SelectableList selectedKey={selected}>
+      {buckets.map((bucket) => {
+        const delta = target == null ? null : bucket.fees - target;
+        return <button key={bucket.key} data-selectable-row={bucket.key} type="button" aria-pressed={bucket.key === selected} onClick={() => onSelect(bucket.key)}>
+          <span><strong>{bucket.label}</strong><small>{bucket.isCurrent ? "This month" : fileCount(bucket.count)}</small></span>
+          <span><strong>{exactFees(bucket.fees)}</strong>{delta != null && (bucket.count > 0 || bucket.isCurrent) && <small>{delta === 0 ? "On target" : `${exactFees(Math.abs(delta))} ${delta > 0 ? "above target" : "below target"}`}</small>}</span>
+        </button>;
+      })}
+    </SelectableList>
+  </section>;
+}
+
+export function ForecastPropertyCollection({ bucket, basePath, showAgency }: { bucket: ForecastBucket; basePath: string; showAgency?: boolean }) {
+  return <section className="fg-surface fg-forecast-details" aria-label="Selected month forecast">
+    <header className="fg-forecast-detail-head">
+      <div><h3>{bucket.label}</h3><small>{fileCount(bucket.count)} with a predicted exchange</small></div>
+      {bucket.count > 0 && <Link href={`${basePath}?exchanging=${bucket.key}`} className="hw-more">View month in List</Link>}
+    </header>
+    {bucket.count > 0 ? <>
+      <div className="fg-forecast-confidence"><span><strong>{exactFees(bucket.likelyFees)}</strong> higher confidence</span><span><strong>{exactFees(bucket.riskFees)}</strong> less certain</span>
+        {bucket.earliest && bucket.latest && <small>Estimated exchange window {shortDate(bucket.earliest)} to {shortDate(bucket.latest)}</small>}
+      </div>
+      <ul className="fg-forecast-files">{bucket.files.map((file) => {
+        const date = exchangeDateOf(file);
+        const stage = DISPLAY_STAGES.find((entry) => entry.key === file.boardStage);
+        const [address, ...location] = file.propertyAddress.split(",").map((part) => part.trim());
+        const people: Parameters<typeof AvatarIdentity>[0]["people"] = [];
+        if (file.agentUser) people.push({ name: file.agentUser.name, image: file.agentUser.image, role: "Estate agent", identityRole: "agent" });
+        if (file.assignedUser && file.assignedUser.id !== file.agentUser?.id) people.push({ name: file.assignedUser.name, image: file.assignedUser.image, role: "Sales progressor", identityRole: "progressor" });
+        return <li key={file.id}>
+          <Link className="fg-forecast-property" href={`${basePath}/${file.id}`}><PropertyThumb photoUrl={file.photoUrl} size={36} /><span><strong>{address}</strong><small>{location.join(", ")}</small>{showAgency && file.agency?.name && <small>{file.agency.name}</small>}</span></Link>
+          <span><strong>{date && shortDate(date)}</strong><small>{stage?.name ?? "Stage unavailable"}</small></span>
+          <span><strong>{exactFees(fileFeePence(file))}</strong><small>{isLikely(file) ? "Higher confidence" : "Less certain"}</small></span>
+          <span>{people.length ? <AvatarIdentity people={people} size={22} neutral /> : <small>Unassigned</small>}</span>
+        </li>;
+      })}</ul>
+    </> : <EmptyState icon={<CalendarBlank size={24} />} title="No forecast files this month" description="Choose another month to see its predicted exchanges." />}
+  </section>;
+}
+
+export function FutureGlassForecast({ active, monthKey, basePath, monthlyTargetPence = null, canEditTarget, showAgency }: {
+  active: PipelineRow[]; monthKey: string; basePath: string; monthlyTargetPence?: number | null; canEditTarget?: boolean; showAgency?: boolean;
+}) {
+  const [year, month] = monthKey.split("-").map(Number);
+  const buckets = useMemo(() => buildForecast(active, year, month), [active, year, month]);
+  const [mode, setMode] = useState<Mode>("fees");
+  const [horizon, setHorizon] = useState<Horizon>("monthly");
+  const [selection, select] = useState<string>();
+  const selected = buckets.find((bucket) => bucket.key === selection) ?? buckets.find((bucket) => bucket.count > 0) ?? buckets[0];
+  const bucketIds = new Set(buckets.flatMap((bucket) => bucket.files.map((file) => file.id)));
+  const withoutPrediction = active.filter((file) => exchangeDateOf(file) == null);
+  const outsideHorizon = active.filter((file) => exchangeDateOf(file) != null && !bucketIds.has(file.id));
+  return <div className="fg-forecast fg-workspace-content">
+    <ForecastSummary buckets={buckets} withoutPrediction={withoutPrediction.length} outsideHorizon={outsideHorizon.length} />
+    <section className="fg-surface fg-forecast-visual" aria-label="Exchange forecast">
+      <header>
+        <div><h2>Exchange forecast</h2><small>{buckets[0].label} to {buckets[buckets.length - 1].label}</small></div>
+        <div className="fg-forecast-controls">
+          <GlassTabs futureGlass size="sm" aria-label="Forecast basis" value={mode} onValueChange={setMode} options={[{ value: "fees", label: "Fees" }, { value: "files", label: "Files" }]} />
+          <GlassTabs futureGlass size="sm" aria-label="Forecast period display" value={horizon} onValueChange={setHorizon} options={[{ value: "monthly", label: "Monthly" }, { value: "cumulative", label: "Cumulative" }]} />
+        </div>
+      </header>
+      <ForecastChart buckets={buckets} mode={mode} horizon={horizon} selected={selected.key} onSelect={select} target={monthlyTargetPence} />
+      <div className="fg-forecast-legend"><span>Higher confidence</span><span>Less certain</span>
+        <Tooltip neutral triggerLabel="About forecast confidence" content="Higher-confidence files are at enquiries or later and are not classified as high risk. All figures are estimates."><span className="hw-more">How this is calculated</span></Tooltip>
+        {canEditTarget ? <MonthlyTargetMenu currentPence={monthlyTargetPence} /> : monthlyTargetPence != null && <small>{exactFees(monthlyTargetPence)} monthly target</small>}
+      </div>
+    </section>
+    {(withoutPrediction.length > 0 || outsideHorizon.length > 0) && <details className="fg-surface fg-forecast-exclusions">
+      <summary>Review files outside the forecast</summary>
+      {([{ label: "No predicted date", files: withoutPrediction }, { label: "Predicted date outside the period", files: outsideHorizon }]).map(({ label, files }) => files.length > 0 && <div key={label}>
+        <h3>{label}</h3>
+        <ul>{files.map((file) => <li key={file.id}><Link className="hw-more" href={`${basePath}/${file.id}`}>{file.propertyAddress}</Link></li>)}</ul>
+      </div>)}
+    </details>}
+    <div className="fg-forecast-workspace">
+      <ForecastMonthOutlook buckets={buckets} selected={selected.key} onSelect={select} target={monthlyTargetPence} />
+      <ForecastPropertyCollection bucket={selected} basePath={basePath} showAgency={showAgency} />
+    </div>
+  </div>;
 }

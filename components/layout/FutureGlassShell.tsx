@@ -20,7 +20,8 @@ import type { UserRole } from "@prisma/client";
 import { ArrowsClockwise, GearSix, Plus } from "@phosphor-icons/react";
 import { AgentBell } from "@/components/layout/AgentBell";
 import { AgentGlobalSearch } from "@/components/layout/AgentGlobalSearch";
-import { ViewModeToggle } from "@/components/layout/ViewModeToggle";
+import { useFileViewMode } from "@/components/layout/ViewModeToggle";
+import { FutureGlassVisibilitySelector } from "./futureglass/FutureGlassVisibilitySelector";
 import { WelcomeModal } from "@/components/agent/WelcomeModal";
 import { OnboardingChecklist } from "@/components/agent/OnboardingChecklist";
 import { AppPathRecorder } from "@/components/agent/AppPathRecorder";
@@ -33,9 +34,9 @@ import { useDarkMode } from "@/lib/agent/use-theme";
 import { getNavBadgeCountsAction } from "@/app/actions/nav-badges";
 import { NAV_BADGES_REFRESH_EVENT } from "@/lib/agent/nav-badges-client";
 import { buildNavGroups, type AgentShellProps } from "@/components/layout/AgentShell";
-import { Button } from "@/components/arc/button/button";
 import { FutureGlassRail, type FgRailCta } from "@/components/layout/futureglass/FutureGlassRail";
-import { FutureGlassTopBar } from "@/components/layout/futureglass/FutureGlassTopBar";
+import { FutureGlassTopBar, TopBarRefreshButton, TopBarActionButton } from "@/components/layout/futureglass/FutureGlassTopBar";
+import { ShellFeedbackProvider, ShellFeedbackIsland } from "@/components/layout/futureglass/shell-feedback";
 import { FgAccount } from "@/components/layout/futureglass/FgAccount";
 import { FgWorkspace } from "@/components/layout/futureglass/FgWorkspace";
 import { ThemeSwitch } from "@/components/ui/ThemeSwitch";
@@ -75,6 +76,7 @@ function FutureGlassShellInner(props: AgentShellProps) {
   } = props;
 
   const pathname = usePathname();
+  const fileVisibility = useFileViewMode(fileViewMode);
   const search = useSearchParams().toString();
   const router = useRouter();
   const role = session.user.role as UserRole;
@@ -87,13 +89,24 @@ function FutureGlassShellInner(props: AgentShellProps) {
   const hasPendingWork = (badges.todo + badges.enquiries + badges.reminders + badges.chains + badges.completions) > 0;
 
   const [expanded, setExpanded] = useState(true);
+  const [isMobile, setIsMobile] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
-  const [refreshedAt, setRefreshedAt] = useState<Date>(() => new Date());
+  const [refreshedAt, setRefreshedAt] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const recentlyViewed = useRecentlyViewed(5, session.user.id);
   const { isDark, setDark } = useDarkMode(themeMode);
 
   useEffect(() => { try { const v = window.localStorage.getItem(RAIL_PREF_KEY); if (v != null) setExpanded(v === "1"); } catch { /* ignore */ } }, []);
+  // Below the desktop breakpoint the rail is an off-canvas drawer that is ALWAYS
+  // the full labelled nav; keep the foot slots (theme + account) in step with that.
+  useEffect(() => {
+    const mq = window.matchMedia("(width < 1023px)");
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  const labelled = expanded || isMobile;
   function toggleExpanded() {
     setExpanded((prev) => { const next = !prev; try { window.localStorage.setItem(RAIL_PREF_KEY, next ? "1" : "0"); } catch { /* ignore */ } return next; });
   }
@@ -162,42 +175,39 @@ function FutureGlassShellInner(props: AgentShellProps) {
   // ── Top-bar right: canonical circular refresh + notifications + contextual action ──
   const rightControls = (
     <>
-      <button onClick={handleRefresh} disabled={refreshing} title={`Refresh · updated ${formatAgentTime(refreshedAt)}`} aria-label="Refresh data" type="button" className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh">
-        <ArrowsClockwise size={16} style={{ animation: refreshing ? "agent-spin 700ms linear infinite" : undefined }} />
-      </button>
+      <TopBarRefreshButton onRefresh={handleRefresh} refreshing={refreshing} title={refreshedAt ? `Refresh · updated ${formatAgentTime(refreshedAt)}` : undefined} />
       <AgentBell initialClearedAt={agentBellClearedAt} triggerClassName="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh" />
+      {pathname === "/agent/to-do" && <span id="fg-todo-primary-action" style={{ display: "contents" }} />}
       {page.action && PageActionIcon && (
-        <Button variant="primary" size="sm" onClick={() => router.push(page.action!.href)} className="fgsh-tbx-action" aria-label={page.action.label}>
-          <PageActionIcon size={15} weight="bold" /> <span className="fgsh-tbx-action-label">{page.action.label}</span>
-        </Button>
+        <TopBarActionButton label={page.action.label} Icon={PageActionIcon} onAction={() => router.push(page.action!.href)} />
       )}
     </>
   );
 
-  // ── Rail foot slots: theme control (+ view toggle) + bespoke account card ──
+  // ── Rail foot slots: theme control + bespoke account card ──
   // Canonical ThemeSwitch: animated icon swap + a "reveal" page-wide transition
   // originating from the control; it drives the SAME useDarkMode persistence.
   const themeSlot = (
     <>
-      {canToggleViewAll && expanded && <div className="fgsh-rail-viewmode"><ViewModeToggle initialMode={fileViewMode} fullWidth /></div>}
       <ThemeSwitch
         theme={isDark ? "dark" : "light"}
-        iconOnly={!expanded}
+        iconOnly={!labelled}
         bare
-        className={expanded ? "fgsh-theme-row" : "agent-icon-btn agent-icon-btn-md fgsh-theme-icon"}
+        className={labelled ? "fgsh-theme-row" : "fgsh-item fgsh-rail-item"}
         onThemeChange={(nextTheme, _variant, trigger) => revealTheme(trigger, () => setDark(nextTheme === "dark"))}
       />
     </>
   );
   const accountSlot = (
-    <FgAccount session={session} role={role} userName={displayName} userImage={userImage ?? null} isBusinessOwner={showClientsNav} isBusinessMember={isBusinessMember} expanded={expanded} />
+    <FgAccount session={session} role={role} userName={displayName} userImage={userImage ?? null} isBusinessOwner={showClientsNav} isBusinessMember={isBusinessMember} expanded={labelled} />
   );
   const searchSlot = <AgentGlobalSearch showSelfPages={hasSelfManagedFiles} />;
 
   return (
+    <ShellFeedbackProvider>
     <div className="agent-shell-root agx-root fgsh-root" data-theme="custom" data-appearance="futureglass" data-fg-rail={expanded ? "expanded" : "collapsed"}>
       <div className="fgsh-topbar-wrap">
-        <FutureGlassTopBar crumbs={crumbs} rightControls={rightControls} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} hasPendingWork={hasPendingWork} />
+        <FutureGlassTopBar crumbs={crumbs} rightControls={rightControls} centerSlot={<ShellFeedbackIsland />} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} hasPendingWork={hasPendingWork} />
       </div>
 
       <aside className="fgsh-rail" data-open={navOpen}>
@@ -212,6 +222,9 @@ function FutureGlassShellInner(props: AgentShellProps) {
           recents={recentlyViewed.map((e) => ({ id: e.id, address: e.address }))}
           resolveContext={resolveContext}
           searchSlot={searchSlot}
+          visibilitySlot={canToggleViewAll ? (showLabels) => (
+            <FutureGlassVisibilitySelector labelled={showLabels} mode={fileVisibility.mode} onChange={fileVisibility.choose} />
+          ) : undefined}
           accountSlot={accountSlot}
           themeSlot={themeSlot}
           workspaceSlot={<FgWorkspace firmName={session.user.firmName} role={role} isBusinessOwner={showClientsNav} isBusinessMember={isBusinessMember} />}
@@ -232,5 +245,6 @@ function FutureGlassShellInner(props: AgentShellProps) {
       {showWelcome && !suppressSimpleWelcome && <WelcomeModal agencyModeProfile={agencyModeProfile ?? "self_progressed"} userName={displayName} progressorName={progressorName} />}
       {!isInternalStaff && !showWelcome && <OnboardingChecklist userId={session.user.id} role={role} />}
     </div>
+    </ShellFeedbackProvider>
   );
 }

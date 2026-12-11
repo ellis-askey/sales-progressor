@@ -1,0 +1,46 @@
+.fg-chains { display:grid; gap:20px; min-width:0; container-type:inline-size; }
+.fg-chain-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; padding:6px; border-radius:16px; }
+.fg-chain-summary > * { display:grid; gap:4px; justify-items:start; text-align:left; padding:12px 14px; border:0; border-radius:11px; color:var(--agent-text-secondary); font-size:13px; background:transparent; }
+.fg-chain-summary strong { font-size:24px; font-weight:600; line-height:1.1; color:var(--agent-text-primary); }
+.fg-chain-summary button { cursor:pointer; transition:background-color 160ms ease; }
+.fg-chain-summary button:hover,.fg-chain-summary button[aria-pressed=true] { background:var(--agent-surface-hover); }
+.fg-chain-toolbar,.fg-chain-search,.fg-chain-actions,.fg-chain-context { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.fg-chains > * { min-width:0; }
+.fg-chain-toolbar { justify-content:space-between; }
+.fg-chain-tabs { flex-wrap:wrap; max-width:100%; min-width:0; }
+.fg-chain-search { flex:1 1 230px; min-width:0; justify-content:flex-end; }
+.fg-chain-search > :first-child { flex:1; min-width:160px; }
+.fg-chain-search small,.fg-chain-card small,.fg-chain-context,.fg-chain-structure { color:var(--agent-text-secondary); font-size:13px; }
+.fg-chain-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:14px; align-items:start; }
+.fg-chain-card { min-width:0; display:grid; gap:14px; padding:16px; border-radius:16px; }
+.fg-chain-property { display:flex; align-items:center; gap:10px; }
+.fg-chain-property > div { flex:1; min-width:0; }
+.fg-chain-property > button { flex:none; }
+.fg-chain-property > strong,.fg-chain-context strong { color:var(--agent-warning); font-weight:600; }
+.fg-chain-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:0; gap:8px; padding:12px 0; border-block:1px solid var(--agent-border-subtle); }
+.fg-chain-metrics div { display:flex; flex-direction:column-reverse; gap:4px; }
+.fg-chain-metrics dt { font-size:12px; color:var(--agent-text-secondary); }
+.fg-chain-metrics dd { margin:0; font-weight:600; font-size:19px; color:var(--agent-text-primary); }
+.fg-chain-context > span:first-child { flex-basis:100%; }
+.fg-chain-structure { border-block-start:1px solid var(--agent-border-subtle); }
+.fg-chain-structure summary { cursor:pointer; padding-block:11px 0; }
+.fg-chain-structure summary span:first-child { font-weight:600; margin-inline:5px 10px; color:var(--agent-text-primary); }
+.fg-chain-structure-body { padding-inline:12px; }
+.fg-chain-structure-body p { margin:12px 0; }
+.fg-chain-links { list-style:none; padding:0; margin:0; }
+.fg-chain-links li { display:flex; align-items:center; gap:9px; min-height:33px; position:relative; }
+.fg-chain-links li:not(:last-child)::before { content:""; position:absolute; inset:24px auto -6px 11px; border-inline-start:1px solid var(--agent-border-strong); }
+.fg-chain-node { position:relative; display:grid; place-items:center; inline-size:23px; block-size:23px; border:1px solid currentColor; border-radius:50%; font-size:11px; font-variant-numeric:tabular-nums; }
+.fg-chain-links [data-kind^=claimed] .fg-chain-node { color:var(--agent-success); }
+.fg-chain-links [data-kind=invited] .fg-chain-node { color:var(--agent-warning); }
+.fg-chain-links [data-kind=bounced] .fg-chain-node,.fg-chain-links [data-kind=declined] .fg-chain-node { color:var(--agent-danger); }
+.fg-chain-links [data-kind=unclaimed_no_email] .fg-chain-node { border-style:dashed; }
+.fg-chain-links [data-own] .fg-chain-node { color:var(--agent-coral-deep); }
+.fg-chain-empty { padding:22px; border-radius:16px; }
+@container (max-width:560px) {
+  .fg-chain-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .fg-chain-toolbar { align-items:stretch; flex-direction:column; }
+  .fg-chain-tabs { align-self:flex-start; border-radius:16px; }
+  .fg-chain-search { flex-basis:auto; }
+}
+@media (prefers-reduced-motion:reduce) { .fg-chain-summary button { transition:none; } }

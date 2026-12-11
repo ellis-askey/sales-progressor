@@ -28,6 +28,7 @@ export function AutoChasePreviewModal({
   pipeline,
   transactionId,
   sendLabel,
+  specimenData,
 }: {
   open: boolean;
   onClose: () => void;
@@ -35,6 +36,7 @@ export function AutoChasePreviewModal({
   pipeline: "client" | "solicitor";
   transactionId: string;
   sendLabel: string; // e.g. "tomorrow at 10:30am"
+  specimenData?: AutoChasePreview;
 }) {
   const { theme, isNight } = usePortalTheme();
   const bodyFade = useVerticalEdgeFade(); // soft edge on the scrollable preview body (#292)
@@ -61,6 +63,7 @@ export function AutoChasePreviewModal({
 
   useEffect(() => {
     if (!open) return;
+    if (specimenData) { setState({ status: "done", data: specimenData }); return; }
     let live = true;
     setState({ status: "loading" });
     const timeout = setTimeout(() => {
@@ -70,7 +73,7 @@ export function AutoChasePreviewModal({
       .then((data) => { if (live) { clearTimeout(timeout); setState({ status: "done", data }); } })
       .catch(() => { if (live) { clearTimeout(timeout); setState({ status: "done", data: { ok: false, error: "Couldn't build the preview." } }); } });
     return () => { live = false; clearTimeout(timeout); };
-  }, [open, logId, pipeline, attempt]);
+  }, [open, logId, pipeline, attempt, specimenData]);
 
   // Escape to close + body scroll lock + focus restore, mirroring the Modal
   // primitive (we can't use it here because we need the bottom-sheet layout).
@@ -178,10 +181,10 @@ export function AutoChasePreviewModal({
 
         {/* Footer */}
         <div style={{ flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 22px 18px", gap: 12, borderTop: "0.5px solid var(--agent-border-subtle)" }}>
-          <span style={{ fontSize: 11.5, color: "var(--agent-text-muted)" }}>Want to change it? Open the file to chase manually or adjust.</span>
-          <Link href={`/agent/transactions/${transactionId}`} className="agent-link" style={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}>
+          <span style={{ fontSize: 11.5, color: "var(--agent-text-muted)" }}>{specimenData ? "Example email for Canonical review." : "Want to change it? Open the file to chase manually or adjust."}</span>
+          {!specimenData && <Link href={`/agent/transactions/${transactionId}`} className="agent-link" style={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}>
             Open in file <LinkArrow />
-          </Link>
+          </Link>}
         </div>
       </div>
 

@@ -212,18 +212,25 @@ function ChaseSplitButton({ item, onResolved, toastSuccess, toastError }: {
 
   function run(fn: (taskId: string) => Promise<unknown>, okMsg: string, okDesc: string) {
     setBusy(true);
-    startTransition(async () => {
+    return new Promise<boolean>((resolve) => startTransition(async () => {
       try {
         const taskId = await ensureTaskId();
-        await fn(taskId);
+        const result = await fn(taskId);
+        if (result && typeof result === "object" && "ok" in result && result.ok === false) {
+          toastError("Reminder no longer available");
+          resolve(false);
+          return;
+        }
         toastSuccess(okMsg, okDesc);
         onResolved();
+        resolve(true);
       } catch {
         toastError("Couldn't do that. Try again.");
+        resolve(false);
       } finally {
         setBusy(false);
       }
-    });
+    }));
   }
 
   const confirmDone = (eventDate?: string | null) =>
@@ -308,18 +315,7 @@ function ChaseSplitButton({ item, onResolved, toastSuccess, toastError }: {
           preferRole={chaseParty(item.targetMilestoneCode) ?? "client"}
           onClose={() => setChaseTaskId(null)}
           onSent={() => {
-            // Mirror the work queue's post-send step: advance the next chase
-            // date on the task, then clear the row in place.
-            const sentTaskId = chaseTaskId;
             setChaseTaskId(null);
-            startTransition(async () => {
-              try {
-                await advanceChaseTaskAction(sentTaskId, pathname);
-              } catch {
-                // The send itself succeeded; the engine will advance on its
-                // next pass, so stay quiet rather than false-alarm.
-              }
-            });
             toastSuccess("Chase sent", `${item.reminderName} chased. Next chase date advanced.`);
             onResolved();
           }}

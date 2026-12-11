@@ -33,7 +33,7 @@ export type PipelineVitals = {
 export type PipelineView = { stages: PipelineStageView[]; vitals: PipelineVitals };
 
 // ── Exchange forecast ──
-export type ForecastWeekView = { label: string; count: number; isCurrent: boolean; feeLabel: string | null; files: { address: string; feeLabel: string | null }[] };
+export type ForecastWeekView = { label: string; count: number; isCurrent: boolean; feeLabel: string | null; compactFeeLabel?: string; files: { address: string; feeLabel: string | null }[] };
 export type ForecastView = { weeks: ForecastWeekView[]; total30: number; busiest: string | null; showFee: boolean };
 
 // ── Wins this month ──
@@ -44,13 +44,27 @@ export type WinsView = { stats: WinStat[]; empty: boolean };
 export type ServiceSplitView = {
   kind: "service-split";
   selfManaged: number; outsourced: number;
-  feeSelf: string | null; feeOut: string | null;   // admin-only
+  feeSelfPence: number | null; feeOutPence: number | null;   // admin-only
   topAgencies: { name: string; count: number }[] | null; // admin-only
   savedHours: number;
 };
 export type ClientsView = {
   kind: "clients";
-  rows: { agencyName: string; activeSales: number; pipeline: string; fee: string | null; feeSet: boolean }[];
+  connectedAgencyCount: number;
+  agenciesHref?: string;
+  rows: ClientPortfolioRow[];
+};
+export type ClientPortfolioRow = {
+  agencyId: string;
+  agencyName: string;
+  logoUrl: string | null;
+  logoTileColor: string | null;
+  brandColor: string | null;
+  activeSales: number;
+  pipelinePence: number;
+  pricedSales: number;
+  filesHref: string;
+  fee?: { kind: "missing"; href?: string } | { kind: "estimated"; pence: number; calculatedSales: number };
 };
 export type InsightView = ServiceSplitView | ClientsView | null; // null = neither (plain progressor)
 

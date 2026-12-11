@@ -11,7 +11,7 @@
 // (agent-dropdown-in, RowActionsMenu, fcl-tip, lum-menu, …).
 // See project_menus_consolidation.
 
-import { useState, useRef, useEffect, useLayoutEffect, useCallback, type ReactNode, type CSSProperties, type Ref, type RefObject } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useId, type ReactNode, type CSSProperties, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { useAnchoredPosition, type Placement } from "@/lib/agent/use-anchored-position";
@@ -44,16 +44,17 @@ function useExitAnimation(open: boolean, duration = 120): { render: boolean; clo
   return { render, closing };
 }
 
-// The locked surface recipe. Glass alpha is computed from the active dark mode
-// (portals can't inherit the shell's tokens), everything else rides --agent-*.
-function surfaceStyle(isNight: boolean): CSSProperties {
+// Future Glass uses the floating-surface tokens. Current keeps its legacy glass.
+function surfaceStyle(isNight: boolean, futureGlass: boolean): CSSProperties {
   return {
-    background: `rgba(${isNight ? "20,26,36" : "255,255,255"}, 0.30)`,
-    backdropFilter: "blur(30px) saturate(200%)",
-    WebkitBackdropFilter: "blur(30px) saturate(200%)",
+    background: futureGlass
+      ? (isNight ? "var(--fg-popover-dark-bg)" : "var(--fg-popover-light-bg)")
+      : `rgba(${isNight ? "20,26,36" : "255,255,255"}, 0.30)`,
+    backdropFilter: futureGlass ? undefined : "blur(30px) saturate(200%)",
+    WebkitBackdropFilter: futureGlass ? undefined : "blur(30px) saturate(200%)",
     border: "1px solid var(--agent-border-default)",
     boxShadow: "0 12px 30px rgba(20,12,6,0.16)",
-    borderRadius: 10,
+    borderRadius: futureGlass ? "var(--fg-popover-radius)" : 10,
   };
 }
 
@@ -75,14 +76,19 @@ function originFor(placement: Placement): string {
   return `${vertical} ${horizontal}`;
 }
 
-function FloatLayer({ isNight, theme, preset, bare, closing, floatRef, pos, width, role, zIndex, anim = "dropdown", transformOrigin, children }: {
-  isNight: boolean; theme: string; preset: Preset; bare?: boolean; closing?: boolean; floatRef: Ref<HTMLDivElement>;
-  pos: { top: number; left: number } | null; width?: number; role?: string; zIndex?: number; anim?: PopAnim; transformOrigin?: string; children: ReactNode;
+function FloatLayer({ isNight, theme, appearance, neutral, preset, bare, closing, floatRef, pos, width, role, zIndex, anim = "dropdown", transformOrigin, children, onMouseEnter, onMouseLeave, id }: {
+  isNight: boolean; theme: string; appearance?: "futureglass"; neutral?: boolean; preset: Preset; bare?: boolean; closing?: boolean; floatRef: Ref<HTMLDivElement>;
+  pos: { top: number; left: number } | null; width?: number; role?: string; zIndex?: number; anim?: PopAnim; transformOrigin?: string; children: ReactNode; onMouseEnter?: () => void; onMouseLeave?: () => void; id?: string;
 }) {
   return createPortal(
     <div
+      id={id}
       ref={floatRef}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       data-theme={theme}
+      data-appearance={appearance}
+      data-fg-neutral={neutral && appearance === "futureglass" ? "" : undefined}
       data-night={isNight ? "" : undefined}
       role={role}
       className={`ui-pop ui-pop-${preset} ${animClass(anim, !!closing)}${isNight ? " nv2-night" : ""}`}
@@ -96,7 +102,7 @@ function FloatLayer({ isNight, theme, preset, bare, closing, floatRef, pos, widt
         transformOrigin: anim === "scale" ? transformOrigin : undefined,
         // While exiting, don't let the fading layer swallow clicks.
         pointerEvents: closing ? "none" : undefined,
-        ...surfaceStyle(isNight),
+        ...surfaceStyle(isNight, appearance === "futureglass"),
         // Full-bleed panels (changelog, notifications, pickers) manage their own
         // internal padding and need the surface to clip their edge-to-edge rows.
         ...(bare ? { padding: 0, overflow: "hidden" } : null),
@@ -115,15 +121,16 @@ function FloatLayer({ isNight, theme, preset, bare, closing, floatRef, pos, widt
   );
 }
 
-export function Popover({ trigger, children, placement = "bottom-start", preset = "menu", bare, width, zIndex, anim = "dropdown" }: {
+export function Popover({ trigger, children, placement = "bottom-start", preset = "menu", bare, neutral, width, zIndex, anim = "dropdown", focusFirstOnKeyboardOpen = false, restoreTriggerFocus = false }: {
   // Pass a function to style the trigger by open state (e.g. rotate a caret /
   // tint when open). The anchor also carries data-open so CSS carets can target
   // `.ui-pop-anchor[data-open]`.
   trigger: ReactNode | ((open: boolean) => ReactNode);
-  children: ReactNode | ((close: () => void) => ReactNode);
+  children: ReactNode | ((close: () => void, appearance?: "futureglass") => ReactNode);
   placement?: Placement;
   preset?: "menu" | "popover";
   bare?: boolean;
+  neutral?: boolean;
   width?: number;
   // Stacking context (default 1400). Raise it when the trigger lives inside an
   // escalated drawer/modal (z 1500) so the menu isn't hidden behind it.
@@ -131,34 +138,45 @@ export function Popover({ trigger, children, placement = "bottom-start", preset 
   // Entrance style. Defaults to the shared translateY dropdown; "scale" opts
   // into the macOS scale-from-origin used by the File Summary popover.
   anim?: PopAnim;
+  focusFirstOnKeyboardOpen?: boolean;
+  restoreTriggerFocus?: boolean;
 }) {
-  const { theme, isNight } = usePortalTheme();
+  const { theme, isNight, appearance } = usePortalTheme();
   const [open, setOpen] = useState(false);
   const { render, closing } = useExitAnimation(open);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
   const pos = useAnchoredPosition(anchorRef, floatRef, render, { placement });
-  const close = () => setOpen(false);
+  const close = () => {
+    setOpen(false);
+    if (restoreTriggerFocus) anchorRef.current?.querySelector<HTMLElement>("button:not(:disabled), [tabindex]")?.focus({ preventScroll: true });
+  };
+  const keyboardOpen = useRef(false);
+  useEffect(() => {
+    if (!focusFirstOnKeyboardOpen || !open || !pos || !keyboardOpen.current) return;
+    keyboardOpen.current = false;
+    floatRef.current?.querySelector<HTMLElement>("button:not(:disabled), a[href], input:not(:disabled)")?.focus({ preventScroll: true });
+  }, [focusFirstOnKeyboardOpen, open, pos]);
 
   useEffect(() => {
     if (!open) return;
     function onDown(e: MouseEvent) {
       const t = e.target as Node;
       if (anchorRef.current?.contains(t) || floatRef.current?.contains(t)) return;
-      close();
+      setOpen(false);
     }
-    function onKey(e: KeyboardEvent) { if (e.key === "Escape") close(); }
+    function onKey(e: KeyboardEvent) { if (e.key === "Escape" && !e.defaultPrevented) close(); }
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
-  }, [open]);
+  }, [open, restoreTriggerFocus]);
 
   return (
     <>
-      <span ref={anchorRef} className="ui-pop-anchor" data-open={open ? "" : undefined} onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen((o) => !o); }}>{typeof trigger === "function" ? trigger(open) : trigger}</span>
+      <span ref={anchorRef} className="ui-pop-anchor" data-open={open ? "" : undefined} onClick={(e) => { e.preventDefault(); e.stopPropagation(); keyboardOpen.current = e.detail === 0; setOpen((o) => !o); }}>{typeof trigger === "function" ? trigger(open) : trigger}</span>
       {render && typeof document !== "undefined" && (
-        <FloatLayer isNight={isNight} theme={theme} preset={preset} bare={bare} closing={closing} floatRef={floatRef} pos={pos} width={width} zIndex={zIndex} anim={anim} transformOrigin={originFor(placement)} role={preset === "menu" ? "menu" : undefined}>
-          {typeof children === "function" ? children(close) : children}
+        <FloatLayer isNight={isNight} theme={theme} appearance={appearance} neutral={neutral} preset={preset} bare={bare} closing={closing} floatRef={floatRef} pos={pos} width={width} zIndex={zIndex} anim={anim} transformOrigin={originFor(placement)} role={preset === "menu" ? "menu" : undefined}>
+          {typeof children === "function" ? children(close, appearance) : children}
         </FloatLayer>
       )}
     </>
@@ -213,7 +231,7 @@ export function AnchoredPanel({
   zIndex?: number;
   children: ReactNode;
 }) {
-  const { theme, isNight } = usePortalTheme();
+  const { theme, isNight, appearance } = usePortalTheme();
   const { render, closing } = useExitAnimation(open);
   const floatRef = useRef<HTMLDivElement>(null);
   const [anchorWidth, setAnchorWidth] = useState<number | undefined>(undefined);
@@ -249,6 +267,7 @@ export function AnchoredPanel({
     <FloatLayer
       isNight={isNight}
       theme={theme}
+      appearance={appearance}
       preset={preset}
       bare={bare}
       closing={closing}
@@ -272,11 +291,13 @@ export function AnchoredPanel({
 // anchor never leaves two floating layers stacked.
 let activeTooltipClose: (() => void) | null = null;
 
-export function Tooltip({ children, content, placement = "top-start", block }: { children: ReactNode; content: ReactNode; placement?: Placement; block?: boolean }) {
-  const { theme, isNight } = usePortalTheme();
+export function Tooltip({ children, content, placement = "top-start", block, triggerLabel, neutral }: { neutral?: boolean; children: ReactNode; content: ReactNode; placement?: Placement; block?: boolean; triggerLabel?: string }) {
+  const panelId = useId();
+  const { theme, isNight, appearance } = usePortalTheme();
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const { render, closing } = useExitAnimation(open);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
   const pos = useAnchoredPosition(anchorRef, floatRef, render, { placement });
@@ -307,6 +328,17 @@ export function Tooltip({ children, content, placement = "top-start", block }: {
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
   }, [pinned]);
 
+  function cancelHover() {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  }
+  useEffect(() => () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); }, []);
+
+  function leaveIdentity() {
+    cancelHover();
+    if (!pinned) hoverTimer.current = setTimeout(hide, 240);
+  }
+
   return (
     <>
       <span
@@ -314,16 +346,27 @@ export function Tooltip({ children, content, placement = "top-start", block }: {
         className="ui-pop-anchor"
         tabIndex={0}
         style={block ? { display: "block", width: "100%" } : undefined}
-        onMouseEnter={show}
-        onMouseLeave={() => { if (!pinned) hide(); }}
+        role={triggerLabel ? "button" : undefined}
+        aria-label={triggerLabel}
+        aria-expanded={triggerLabel ? open : undefined}
+        aria-describedby={triggerLabel && open ? panelId : undefined}
+        onMouseEnter={() => {
+          if (triggerLabel) { cancelHover(); if (!open) hoverTimer.current = setTimeout(show, 160); }
+          else show();
+        }}
+        onMouseLeave={triggerLabel ? leaveIdentity : () => { cancelHover(); if (!pinned) hide(); }}
+        onKeyDown={triggerLabel ? event => {
+          if (event.key === "Escape" && open) { event.stopPropagation(); hide(); }
+          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); show(); setPinned(true); }
+        } : undefined}
         onFocus={show}
         onBlur={() => { if (!pinned) hide(); }}
-        onClick={() => { const next = !pinned; setPinned(next); if (next) show(); else hide(); }}
+        onClick={event => { if (triggerLabel) event.stopPropagation(); const next = !pinned; setPinned(next); if (next) show(); else hide(); }}
       >
         {children}
       </span>
       {render && typeof document !== "undefined" && (
-        <FloatLayer isNight={isNight} theme={theme} preset="tooltip" closing={closing} floatRef={floatRef} pos={pos} role="tooltip">
+        <FloatLayer isNight={isNight} theme={theme} appearance={appearance} neutral={neutral} preset="tooltip" closing={closing} floatRef={floatRef} pos={pos} role="tooltip" id={triggerLabel ? panelId : undefined} onMouseEnter={triggerLabel ? cancelHover : undefined} onMouseLeave={triggerLabel ? leaveIdentity : undefined}>
           {content}
         </FloatLayer>
       )}

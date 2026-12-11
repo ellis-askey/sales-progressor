@@ -8,7 +8,7 @@
 // data shapes carry only what the UI renders (not the full server shapes), so they
 // map cleanly onto the real service rows at integration.
 
-export type ActionResult = { ok: true } | { ok: false; error?: string; missing?: string[] };
+export type ActionResult = { feedbackDetail?: string; ok: true } | { ok: false; error?: string; missing?: string[]; partial?: { title: string; detail: string } };
 
 // ── Attention section (5 kinds, preserved from AttentionCard) ──
 export type Urgency = "escalated" | "overdue" | "due_today";
@@ -71,10 +71,6 @@ export type DiaryEvent = {
 
 // ── Snooze (reminders) — the 4 presets + date + reason, preserved ──
 export type SnoozeChoice = { hours?: number; untilISO?: string; reason?: string };
-export const SNOOZE_PRESETS: { label: string; hours: number }[] = [
-  { label: "Tomorrow", hours: 24 }, { label: "In 2 days", hours: 48 },
-  { label: "In 3 days", hours: 72 }, { label: "Next week", hours: 168 },
-];
 
 // ── The callback adapter: every audited mutation, as a typed async callback ──
 export type WorkspaceCallbacks = {

@@ -1,5 +1,7 @@
 # Liquid Glass — component inventory
 
+> Historical Liquid Glass programme reference. For active Future Glass rules, component discovery and enforcement, start at the [authoritative design-system index](../../design-system/INDEX.md). This file preserves the earlier programme and does not supersede current rules.
+
 The catalogue for the forward system (per the approved Law 14 amendment, this —
 not the production `COMPONENT_LIBRARY_CATALOG.md` — governs `components/liquid/**`).
 

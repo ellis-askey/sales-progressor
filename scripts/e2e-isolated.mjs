@@ -126,6 +126,10 @@ async function main() {
   // isn't in this seed → point it at a seeded director. admin (ellisaskey@) + progressor
   // (ellis@thesalesprogressor) are seeded by email already.
   startEnv.TEST_PASSWORD = "Hartwell2024!";
+  if (process.env.HUB_CANONICAL_AUDIT === "1") {
+    delete startEnv.FUTUREGLASS_AUTHORIZED_USER_ID;
+    startEnv.HUB_CANONICAL_AUDIT = "1";
+  }
   startEnv.TEST_DIRECTOR_EMAIL = "alex@hartwellpartners.co.uk";
   startEnv.TEST_NEGOTIATOR_EMAIL = "emily@hartwellpartners.co.uk"; // seeded negotiator (prisma/seed.ts)
   freeStaticAppPort(APP_PORT); // kill any zombie on 3100 so OUR next start binds (not a stale app)

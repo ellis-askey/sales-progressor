@@ -1,7 +1,12 @@
 "use server";
 
+import { assignedTransactionWhere } from "@/lib/security/access-scope";
+
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
+import { resolveAgentVisibility, resolveInternalVisibility } from "@/lib/services/agent";
+import { hasAdminPowers } from "@/lib/agent-session";
+import { txWhereWorkQueue } from "@/lib/services/work-queue";
 import { requireSession } from "@/lib/session";
 import { getAccessScope, scopeChaseTaskWhere, scopeReminderLogWhere, TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
 import { completeChaseTask, advanceChaseTask, advanceChasesForMilestones, snoozeReminderLog, wakeUpReminderLog, recordManualChase, escalateChaseTask, runReminderEngine, evaluateTransactionReminders, setUkChaseTime, isUniqueViolation, type SnoozeWake, type SnoozeResult } from "@/lib/services/reminders";
@@ -11,6 +16,7 @@ import { createCommunicationRecord } from "@/lib/services/comms";
 import { postChaseEcho, classifyChaseFromCode } from "@/lib/services/chase-echo";
 import { prisma } from "@/lib/prisma";
 import { touchLastActivity } from "@/lib/services/activity";
+import { reminderWakeTime } from "@/lib/reminders/snooze-time";
 import { formatDate } from "@/lib/utils";
 import { pushChaseEscalation } from "@/lib/agent/push-events";
 import type { AccessScope } from "@/lib/security/access-scope";
@@ -219,7 +225,7 @@ export async function snoozeTaskAction(taskId: string, opts: SnoozeOptions, path
   const scope = getAccessScope(session);
   const reason = opts.reason?.trim() || null;
   const wake: SnoozeWake = opts.untilISO ? { untilISO: opts.untilISO } : { hours: opts.hours };
-  const res = await snoozeReminderLog(taskId, wake, reason, scope);
+  const res = await prisma.$transaction((tx) => snoozeReminderLog(taskId, wake, reason, scope, tx));
   await logSnoozeNote({
     transactionId: res.transactionId,
     milestoneNames: [res.milestoneName],
@@ -242,9 +248,11 @@ export async function snoozeManyAction(taskIds: string[], opts: SnoozeOptions, p
   const wake: SnoozeWake = opts.untilISO ? { untilISO: opts.untilISO } : { hours: opts.hours };
 
   const results: SnoozeResult[] = [];
-  for (const id of taskIds) {
+  const succeededTaskIds: string[] = [];
+  for (const id of new Set(taskIds)) {
     try {
-      results.push(await snoozeReminderLog(id, wake, reason, scope));
+      results.push(await prisma.$transaction((tx) => snoozeReminderLog(id, wake, reason, scope, tx)));
+      succeededTaskIds.push(id);
     } catch {
       // A single bad id shouldn't abort the rest of the batch.
     }
@@ -261,6 +269,20 @@ export async function snoozeManyAction(taskIds: string[], opts: SnoozeOptions, p
     });
   }
   revalidateReminderSurfaces(pathname);
+  return { succeededTaskIds };
+}
+
+export async function extendReminderSnoozeAction(logId: string, choice: SnoozeOptions, pathname: string) {
+  const session = await requireSession();
+  const scope = getAccessScope(session);
+  const reason = choice.reason?.trim() || null;
+  const wakeDate = reminderWakeTime(choice);
+  const result = await prisma.reminderLog.updateMany({
+    where: { AND: [scopeReminderLogWhere(scope, logId), { status: "active", snoozedUntil: { gt: new Date() } }] },
+    data: { snoozedUntil: wakeDate, nextDueDate: wakeDate, statusReason: reason },
+  });
+  revalidateReminderSurfaces(pathname);
+  return { ok: result.count === 1 };
 }
 
 export async function wakeupReminderAction(logId: string, pathname: string) {
@@ -360,7 +382,7 @@ async function advanceOneChaseTask(
       reminderLog: { select: { reminderRule: { select: { targetMilestoneCode: true } } } },
     },
   });
-  await advanceChaseTask(taskId, scope);
+  if (!(await advanceChaseTask(taskId, scope))) return false;
   const code = task?.reminderLog?.reminderRule?.targetMilestoneCode ?? null;
   if (task && task.chaseCount === 0 && code) {
     const cls = classifyChaseFromCode(code);
@@ -376,13 +398,15 @@ async function advanceOneChaseTask(
       });
     }
   }
+  return true;
 }
 
 export async function advanceChaseTaskAction(taskId: string, pathname: string) {
   const session = await requireSession();
   const scope = getAccessScope(session);
-  await advanceOneChaseTask(taskId, session, scope);
+  const ok = await advanceOneChaseTask(taskId, session, scope);
   revalidateReminderSurfaces(pathname);
+  return { ok };
 }
 
 // File-level "Mark all chased": every open task on the file advances in one
@@ -391,14 +415,16 @@ export async function advanceChaseTaskAction(taskId: string, pathname: string) {
 export async function advanceManyChaseTasksAction(taskIds: string[], pathname: string) {
   const session = await requireSession();
   const scope = getAccessScope(session);
-  for (const id of taskIds) {
+  const succeededTaskIds: string[] = [];
+  for (const id of new Set(taskIds)) {
     try {
-      await advanceOneChaseTask(id, session, scope);
+      if (await advanceOneChaseTask(id, session, scope)) succeededTaskIds.push(id);
     } catch {
       /* skip bad id, keep the batch going */
     }
   }
   revalidateReminderSurfaces(pathname);
+  return { succeededTaskIds };
 }
 
 // One tap after the WhatsApp check-in copy: stamps a manual chase on every
@@ -476,7 +502,7 @@ export async function escalateTaskAction(taskId: string, pathname: string, reaso
   revalidateReminderSurfaces(pathname);
 }
 
-export async function runReminderEngineAction(pathname: string) {
+export async function runReminderEngineAction(pathname: string, expiredSnoozesOnly = false) {
   const session = await requireSession();
   // Freshness backstop on work-queue mount (PERF-03, 2026-09-18) — kept.
   // What changed (2026-10-12, perf audit follow-up): the revalidate below
@@ -487,11 +513,18 @@ export async function runReminderEngineAction(pathname: string) {
   // fingerprint the viewer's reminder rows before and after and only
   // revalidate when the engine actually wrote something. The fingerprint
   // scope mirrors runReminderEngine's own scoping exactly.
-  const txWhere = session.user.role === "sales_progressor"
-    ? { assignedUserId: session.user.id }
-    : session.user.agencyId
-      ? { agencyId: session.user.agencyId }
-      : {};
+  const u = session.user;
+  const internal = u.role === "admin" || u.role === "sales_progressor" || u.role === "viewer";
+  const visibility = internal
+    ? resolveInternalVisibility(u.id, u.role, hasAdminPowers(session), u.progressionBusinessId, u.progressionBusinessRole, u.canViewAllFiles)
+    : await resolveAgentVisibility(u.id, u.agencyId);
+  const txWhere = {
+    AND: [
+      txWhereWorkQueue(visibility),
+      { status: "active" as const, isDemo: false },
+      ...(visibility.internalMode === "assigned" ? [{ serviceType: "outsourced" as const }] : []),
+    ],
+  };
   const fingerprint = async () => {
     const [logs, tasks] = await Promise.all([
       prisma.reminderLog.aggregate({ where: { transaction: txWhere }, _count: { _all: true }, _max: { updatedAt: true } }),
@@ -503,11 +536,10 @@ export async function runReminderEngineAction(pathname: string) {
     ].join("|");
   };
   const before = await fingerprint();
-  if (session.user.role === "sales_progressor") {
-    await runReminderEngine(undefined, session.user.id);
-  } else {
-    await runReminderEngine(session.user.agencyId || undefined);
-  }
+  const engineWhere = expiredSnoozesOnly
+    ? { AND: [txWhere, { reminderLogs: { some: { status: "active" as const, snoozedUntil: { lte: new Date() } } } }] }
+    : txWhere;
+  await runReminderEngine(undefined, undefined, engineWhere);
   if ((await fingerprint()) !== before) {
     revalidateReminderSurfaces(pathname);
   }
@@ -521,7 +553,7 @@ export async function getTransactionReminderCountAction(transactionId: string): 
     : scope.kind === "platform"
     ? { transactionId }
     : scope.kind === "assigned"
-    ? { transactionId, transaction: { assignedUserId: scope.userId } }
+    ? { transactionId, transaction: assignedTransactionWhere(scope) }
     : scope.kind === "business"
     ? { transactionId, transaction: { progressionBusinessId: scope.businessId } }
     : scope.kind === "demo"

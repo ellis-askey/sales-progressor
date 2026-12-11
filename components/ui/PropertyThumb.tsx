@@ -6,7 +6,7 @@
 // have a photo (critique #284). The coral line-art house shows only when there is
 // genuinely no photo, or if a photo truly fails to load after retries (so we never
 // leave a blank box). Photos are signed upstream via getSignedUrlMap and passed in
-// as photoUrl. Placeholder art + its light/dark switch live in
+// as photoUrl. The appearance-scoped plan and legacy art live in
 // .property-photo-fallback; the loading gradient in .property-thumb-loading (globals.css).
 //
 // Resilience (2026-09-25, extended 2026-10-31): a failed load keeps retrying on a
@@ -79,7 +79,7 @@ export function PropertyThumb({
     flexShrink: 0,
   };
 
-  // No photo, or a photo that truly failed after retries → coral house (never blank).
+  // No photo, or a photo that truly failed after retries → the appearance's shared placeholder.
   if (!photoUrl || givenUp) {
     return <span aria-hidden className="property-photo-fallback property-thumb" style={{ ...box, display: "inline-block" }} />;
   }

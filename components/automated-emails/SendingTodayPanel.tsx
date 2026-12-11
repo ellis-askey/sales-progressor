@@ -25,7 +25,7 @@ const CARD_STYLE = { padding: "18px 20px", borderRadius: "var(--agent-radius-xl)
 
 const timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Europe/London" });
 
-export function SendingTodayPanel({ rows, sentToday = 0, stillToGo }: { rows: SendingTodayRow[]; sentToday?: number; stillToGo?: number }) {
+export function SendingTodayPanel({ rows, sentToday = 0, stillToGo, futureGlass = false }: { rows: SendingTodayRow[]; futureGlass?: boolean; sentToday?: number; stillToGo?: number }) {
   // `stillToGo` is the REAL queued sends due to go out today — not the chase
   // forecast, which over-counted by rolling stale overdue chases onto "today"
   // and predicting ones that never fire (46 shown when 0 were queued). `rows` is
@@ -61,7 +61,7 @@ export function SendingTodayPanel({ rows, sentToday = 0, stillToGo }: { rows: Se
       {/* "Still to send" is the honest name — this list is the remaining
           queue, not today's activity (truth pass 2026-10-21). */}
       <PanelHeader
-        title="Still to send today"
+        title={futureGlass ? "Queue entries scheduled for today" : "Still to send today"}
         badge={<CountBadge count={total} tone="accent" />}
         style={{ marginBottom: 12 }}
       />

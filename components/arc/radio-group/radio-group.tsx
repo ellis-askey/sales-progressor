@@ -8,6 +8,7 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { animate, motion, useReducedMotion } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
+import { measureSelectionRow, travelSelection } from "@/lib/selection-motion";
 import styles from "./radio-group.module.css";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -22,8 +23,8 @@ function place(highlight: HTMLElement | null, row: HTMLElement | null | undefine
   const visible = at.current !== "";
   at.current = next;
   if (!row) { animate(highlight, { opacity: 0 }, { duration: 0 }); return; }
-  const target = { y: row.offsetTop, height: row.offsetHeight, opacity: 1 };
-  if (glide && visible) { animate(highlight, target, { ...motionTokens.spring.morph, opacity: { duration: 0 } }); return; }
+  const target = measureSelectionRow(row);
+  if (glide && visible) { travelSelection(highlight, target); return; }
   // Written to the element too, so the paint that drops the server fallback already shows the highlight in place.
   Object.assign(highlight.style, { transform: `translateY(${target.y}px)`, height: `${target.height}px`, opacity: "1" });
   animate(highlight, target, { duration: 0 });

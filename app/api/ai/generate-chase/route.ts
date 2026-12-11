@@ -78,6 +78,7 @@ export async function POST(req: NextRequest) {
       transaction: {
         include: {
           contacts: true,
+          progressionBusiness: { select: { isTsp: true } },
           // Real solicitors for CC / solicitor-recipient generation (they aren't
           // Contact rows). Side = which FK column they sit in.
           vendorSolicitorContact: { select: { id: true, name: true, phone: true, email: true, secondaryEmail: true } },
@@ -120,6 +121,7 @@ export async function POST(req: NextRequest) {
             transaction: {
               include: {
                 contacts: true,
+                progressionBusiness: { select: { isTsp: true } },
                 agency: { select: { name: true } },
                 communications: {
                   where: { type: "outbound" },

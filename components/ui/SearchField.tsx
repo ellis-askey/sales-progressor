@@ -17,15 +17,17 @@ export function SearchField({
   placeholder = "Search…",
   ariaLabel,
   autoFocus,
+  futureGlass = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   ariaLabel?: string;
   autoFocus?: boolean;
+  futureGlass?: boolean;
 }) {
   return (
-    <div style={{ position: "relative", width: "100%" }}>
+    <div className={futureGlass ? "fg-search-field" : undefined} style={{ position: "relative", width: "100%" }}>
       <MagnifyingGlass
         size={14}
         weight="regular"

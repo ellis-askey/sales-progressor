@@ -11,6 +11,8 @@
 // edit or remove. Both menus portal to the body so they never clip or fall
 // behind the accordion/card.
 
+import { CalendarDateTile } from "@/app/dev/components/align/hub/CalendarDateTile";
+import { Checkbox as ReviewCheckbox } from "@/components/ui/Checkbox";
 import { useState, useTransition, useMemo, useRef, useEffect, createContext, useContext } from "react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { useRevealStagger, useMergedRefs } from "@/lib/agent/use-reveal-stagger";
@@ -22,6 +24,10 @@ import { buttonClasses } from "@/components/arc/button/button";
 import type { ReviewItem, ReviewOrigin } from "@/lib/services/reviews";
 import { reactivateFile, extendHoldAction } from "@/app/actions/automation";
 import { createManualTaskAction, updateManualTaskAction, deleteManualTaskAction } from "@/app/actions/manual-tasks";
+import { PromptEmpty } from "@/app/dev/components/align/hub/states";
+import { TaskPropertyPicker } from "@/components/todos/TaskPropertyPicker";
+import { Button } from "@/components/arc/button/button";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { toUKDateStr } from "@/lib/utils";
 import { DateField } from "@/components/ui/DateField";
@@ -104,15 +110,26 @@ const RV_STYLES = `
 `;
 
 export function ReviewsSection({
+  futureGlass = false,
+  preview = false,
   initialItems,
   initialDone,
   attachableFiles = [],
 }: {
+  futureGlass?: boolean;
+  preview?: boolean;
   initialItems: ReviewItem[];
   initialDone: ReviewItem[];
   attachableFiles?: { id: string; propertyAddress: string }[];
 }) {
-  const { toast } = useAgentToast();
+  const { toast: legacyToast } = useAgentToast();
+  const feedback = useShellFeedback();
+  const toast = futureGlass ? {
+    success: (message: string) => feedback.notify(message),
+    error: (message: string) => {
+      const item = feedback.error(message, undefined, [{ label: "Dismiss", run: () => item.remove() }]);
+    },
+  } : legacyToast;
   const [items, setItems] = useState(initialItems);
   const [done, setDone] = useState(initialDone);
   // Add-a-review mini-form (a review is a to-do flagged isReview + a date).
@@ -131,12 +148,24 @@ export function ReviewsSection({
 
   function resetAdd() { setAddOpen(false); setATitle(""); setATxId(""); setADate(""); }
 
+  function previewUpdate(id: string) {
+    const item = [...items, ...done].find(review => review.kind === "manual" && review.id === id);
+    if (!item || item.kind !== "manual") throw new Error("Review fixture not found");
+    return {
+      title: item.title, notes: item.notes, dueDate: item.reviewDate, transactionId: item.transactionId,
+      transaction: item.address ? { propertyAddress: item.address, photoStoragePath: null } : null,
+    };
+  }
+
   async function handleAddReview() {
     const title = aTitle.trim();
     if (!title || aSaving) return;
     setASaving(true);
     try {
-      const created = await createManualTaskAction({
+      const created = preview ? {
+        id: crypto.randomUUID(), transactionId: aTxId || null, transaction: null, title,
+        notes: null, dueDate: aDate ? new Date(aDate) : null,
+      } : await createManualTaskAction({
         title,
         transactionId: aTxId || undefined,
         dueDate: aDate || undefined,
@@ -204,7 +233,7 @@ export function ReviewsSection({
   function doResume(transactionId: string) {
     setBusyId(transactionId);
     startTransition(async () => {
-      const result = await reactivateFile(transactionId);
+      const result = preview ? { ok: true as const } : await reactivateFile(transactionId);
       if (result.ok) {
         toast.success("Off hold, resumed to its settings");
         removeHold(transactionId);
@@ -218,7 +247,7 @@ export function ReviewsSection({
   function handleExtend(transactionId: string, date: Date | null) {
     setBusyId(transactionId);
     startTransition(async () => {
-      const result = await extendHoldAction(transactionId, date);
+      const result = preview ? { ok: true as const } : await extendHoldAction(transactionId, date);
       if (result.ok) {
         toast.success(date === null ? "Return date removed" : "Return date updated");
         // Reflect the new date in place (or drop if pushed to indefinite).
@@ -240,7 +269,7 @@ export function ReviewsSection({
     setBusyId(id);
     startTransition(async () => {
       try {
-        const updated = await updateManualTaskAction(id, { dueDate: dateStr });
+        const updated = preview ? { dueDate: new Date(dateStr) } : await updateManualTaskAction(id, { dueDate: dateStr });
         setItems((prev) =>
           prev
             .map((i) => (i.kind === "manual" && i.id === id ? { ...i, reviewDate: updated.dueDate } : i))
@@ -257,7 +286,7 @@ export function ReviewsSection({
     setBusyId(id);
     startTransition(async () => {
       try {
-        const updated = await updateManualTaskAction(id, { title: title.trim(), notes: notes.trim() || null });
+        const updated = preview ? { title: title.trim(), notes: notes.trim() || null } : await updateManualTaskAction(id, { title: title.trim(), notes: notes.trim() || null });
         setItems((prev) => prev.map((i) => (i.kind === "manual" && i.id === id ? { ...i, title: updated.title, notes: updated.notes } : i)));
         toast.success("Review updated");
       } catch {
@@ -271,7 +300,7 @@ export function ReviewsSection({
     setBusyId(id);
     startTransition(async () => {
       try {
-        await deleteManualTaskAction(id);
+        if (!preview) await deleteManualTaskAction(id);
         setItems((prev) => prev.filter((i) => !(i.kind === "manual" && i.id === id)));
         setDone((prev) => prev.filter((i) => !(i.kind === "manual" && i.id === id)));
         toast.success("Review removed");
@@ -284,9 +313,9 @@ export function ReviewsSection({
 
   function reopenManual(id: string) {
     setBusyId(id);
-    startTransition(async () => {
+    async function reopen() {
       try {
-        const updated = await updateManualTaskAction(id, { status: "open" });
+        const updated = preview ? previewUpdate(id) : await updateManualTaskAction(id, { status: "open" });
         setDone((prev) => prev.filter((i) => !(i.kind === "manual" && i.id === id)));
         setItems((prev) =>
           [
@@ -305,17 +334,20 @@ export function ReviewsSection({
             },
           ].sort((a, b) => (a.reviewDate?.getTime() ?? Infinity) - (b.reviewDate?.getTime() ?? Infinity)),
         );
+        if (futureGlass) toast.success("Review reopened");
       } catch {
         toast.error("Couldn't reopen. Try again.");
       }
       setBusyId(null);
-    });
+    }
+    if (futureGlass) void reopen();
+    else startTransition(reopen);
   }
 
   async function completeManual(id: string) {
     setBusyId(id);
     try {
-      const updated = await updateManualTaskAction(id, { status: "done" });
+      const updated = preview ? previewUpdate(id) : await updateManualTaskAction(id, { status: "done" });
       setItems((prev) => prev.filter((i) => !(i.kind === "manual" && i.id === id)));
       setDone((prev) => [
         {
@@ -332,6 +364,7 @@ export function ReviewsSection({
         },
         ...prev,
       ]);
+      if (futureGlass) toast.success("Review completed");
     } catch {
       toast.error("Couldn't complete. Try again.");
     }
@@ -345,7 +378,7 @@ export function ReviewsSection({
   const openCount = items.length;
 
   const rowProps = {
-    busyId,
+    busyId, futureGlass,
     onTakeOffHold: doResume,
     onExtend: handleExtend,
     onComplete: completeManual,
@@ -371,35 +404,47 @@ export function ReviewsSection({
           In the collapse so it animates in (pushing the list down) and out
           (tightening up) on save/cancel. */}
       <AccordionBody open={addOpen} innerStyle={{ paddingBottom: addOpen ? 12 : 0 }}>
-        <div className="agent-glass" style={{ borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className={futureGlass ? "fg-surface" : "agent-glass"} style={{ borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
           <input
+            className={futureGlass ? "agent-input" : undefined}
+            aria-label={futureGlass ? "Review title" : undefined}
             ref={aTitleRef}
             value={aTitle}
             onChange={(e) => setATitle(e.target.value)}
             placeholder="What to come back to (e.g. chase the management pack)"
             onKeyDown={(e) => { if (e.key === "Enter") handleAddReview(); if (e.key === "Escape") resetAdd(); }}
-            style={{ width: "100%", padding: "9px 11px", borderRadius: 9, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated)", fontFamily: "inherit", fontSize: 13.5, color: "var(--agent-text-primary)", outline: "none" }}
+            style={futureGlass ? { width: "100%" } : { width: "100%", padding: "9px 11px", borderRadius: 9, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated)", fontFamily: "inherit", fontSize: 13.5, color: "var(--agent-text-primary)", outline: "none" }}
           />
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <select
+            {futureGlass ? <div style={{ flex: "1 1 210px", minWidth: 0 }}>
+              <TaskPropertyPicker files={attachableFiles} value={aTxId} onChange={setATxId} />
+            </div> : <select
               value={aTxId}
               onChange={(e) => setATxId(e.target.value)}
               style={{ flex: "1 1 180px", minWidth: 0, padding: "9px 11px", borderRadius: 9, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated)", fontFamily: "inherit", fontSize: 13, color: "var(--agent-text-primary)" }}
             >
               <option value="">No specific file</option>
               {attachableFiles.map((f) => <option key={f.id} value={f.id}>{f.propertyAddress}</option>)}
-            </select>
+            </select>}
             <DateField value={aDate} min={todayStrFn()} onChange={(e) => setADate(e.target.value)} className="rv-date" wrapperStyle={{ display: "block", flex: "1 1 150px", minWidth: 0 }} />
           </div>
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button type="button" onClick={resetAdd} className="agent-btn agent-btn-sm agent-btn-ghost-bordered">Cancel</button>
-            <button type="button" onClick={handleAddReview} disabled={!aTitle.trim() || aSaving} className="agent-btn agent-btn-sm agent-btn-primary">Add review</button>
+            {futureGlass ? <>
+              <Button type="button" size="sm" variant="secondary" onClick={resetAdd}>Cancel</Button>
+              <Button type="button" size="sm" variant="primary" onClick={handleAddReview} disabled={!aTitle.trim() || aSaving}>Add review</Button>
+            </> : <>
+              <button type="button" onClick={resetAdd} className="agent-btn agent-btn-sm agent-btn-ghost-bordered">Cancel</button>
+              <button type="button" onClick={handleAddReview} disabled={!aTitle.trim() || aSaving} className="agent-btn agent-btn-sm agent-btn-primary">Add review</button>
+            </>}
           </div>
         </div>
       </AccordionBody>
 
       {openCount === 0 && done.length === 0 ? (
-        !addOpen ? (
+        !addOpen ? (futureGlass ? <div className="fg-surface fgtd-empty">
+          <PromptEmpty icon={<CalendarCheck size={22} aria-hidden />} heading="No reviews scheduled"
+            text="Add a review when a property needs your attention again." actionLabel="Add review" onAction={() => setAddOpen(true)} />
+        </div> : (
           // Canonical animated empty state (arc EmptyState).
           <div className="agent-glass-strong agent-empty-card" style={{ borderRadius: "var(--agent-radius-xl)", padding: 8 }}>
             <EmptyState
@@ -409,12 +454,12 @@ export function ReviewsSection({
               action={<button type="button" onClick={() => setAddOpen(true)} className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground" as string]: "#FF6B4A", ["--background" as string]: "#fff", gap: 5 } as React.CSSProperties}><CalendarPlus size={14} weight="bold" /> Add review</button>}
             />
           </div>
-        ) : null
+        )) : null
       ) : (
         <div className="space-y-3">
           {/* Due now — open by default, most-overdue first */}
           {dueItems.length > 0 && (
-            <ReviewDrawer title="Due now" open={dueOpen} onToggle={() => setDueOpen((v) => !v)} accent="var(--agent-warning)">
+            <ReviewDrawer futureGlass={futureGlass} title="Due now" open={dueOpen} onToggle={() => setDueOpen((v) => !v)} accent="var(--agent-warning)">
               <div ref={dueMerged}>
                 {dueItems.map((item, i) => (
                   <ReviewRow key={item.key} item={item} topBorder={i > 0} {...rowProps} />
@@ -425,7 +470,7 @@ export function ReviewsSection({
 
           {/* Upcoming — closed by default */}
           {upcomingItems.length > 0 && (
-            <ReviewDrawer title="Upcoming" count={upcomingItems.length} open={upcomingOpen} onToggle={() => setUpcomingOpen((v) => !v)}>
+            <ReviewDrawer futureGlass={futureGlass} title="Upcoming" count={upcomingItems.length} open={upcomingOpen} onToggle={() => setUpcomingOpen((v) => !v)}>
               <div ref={upcomingMerged}>
                 {upcomingItems.map((item, i) => (
                   <ReviewRow key={item.key} item={item} topBorder={i > 0} {...rowProps} />
@@ -436,7 +481,7 @@ export function ReviewsSection({
 
           {/* Completed manual reviews — same drawer, closed by default */}
           {done.length > 0 && (
-            <ReviewDrawer title="Completed" count={done.length} open={showDone} onToggle={() => setShowDone((v) => !v)} muted>
+            <ReviewDrawer futureGlass={futureGlass} title="Completed" count={done.length} open={showDone} onToggle={() => setShowDone((v) => !v)} muted>
               <div ref={doneReveal}>
                 {done.map((item, i) => (
                   <ReviewRow key={item.key} item={item} topBorder={i > 0} dimmed {...rowProps} />
@@ -454,7 +499,7 @@ export function ReviewsSection({
 // Collapsible group drawer — clickable header, rotating chevron, and the
 // standard agent-acc grid-rows slide open/closed.
 function ReviewDrawer({
-  title, count, open, onToggle, children, accent, muted = false,
+  title, count, open, onToggle, children, accent, muted = false, futureGlass = false,
 }: {
   title: string;
   // Omitted on "Due now": its count duplicates the Reviews tab number
@@ -465,10 +510,11 @@ function ReviewDrawer({
   children: React.ReactNode;
   accent?: string;
   muted?: boolean;
+  futureGlass?: boolean;
 }) {
   const tag = useGlassTag("todo-review-drawer", "To-Do · review drawer", { dark: "v05" });
   return (
-    <div className={`agent-glass ${tag.className}`} {...tag.props} style={{ borderRadius: 12, overflow: "hidden" }}>
+    <div className={futureGlass ? "fg-surface" : `agent-glass ${tag.className}`} {...(futureGlass ? {} : tag.props)} style={{ borderRadius: 12, overflow: "hidden" }}>
       <div
         className="agent-acc-hdr"
         style={{ borderBottom: "none" }}
@@ -485,7 +531,7 @@ function ReviewDrawer({
         </div>
         <CaretDown size={12} weight="bold" aria-hidden style={{ flexShrink: 0, color: "var(--agent-text-muted)", transition: "transform 200ms cubic-bezier(0.4,0,0.2,1)", transform: open ? "rotate(180deg)" : "rotate(0deg)" }} />
       </div>
-      <div className={`agent-acc${open ? " open" : ""}`}>
+      <div className={`agent-acc${open ? " open" : ""}`} inert={futureGlass && !open ? true : undefined}>
         <div className="agent-acc-in">{children}</div>
       </div>
     </div>
@@ -527,13 +573,14 @@ function PortalMenu({
 }
 
 function ReviewRow({
-  item, topBorder, dimmed = false, busyId,
+  item, topBorder, dimmed = false, busyId, futureGlass,
   onTakeOffHold, onExtend, onComplete, onReopen, onSetManualDate, onEditSave, onDelete,
 }: {
   item: ReviewItem;
   topBorder: boolean;
   dimmed?: boolean;
   busyId: string | null;
+  futureGlass: boolean;
   onTakeOffHold: (id: string) => void;
   onExtend: (id: string, date: Date | null) => void;
   onComplete: (id: string) => void;
@@ -551,19 +598,20 @@ function ReviewRow({
   };
 
   if (item.kind === "hold") {
-    return <HoldReviewRow item={item} rowStyle={rowStyle} dimmed={dimmed} due={due} busy={busyId === item.transactionId}
+    return <HoldReviewRow item={item} rowStyle={rowStyle} futureGlass={futureGlass} dimmed={dimmed} due={due} busy={busyId === item.transactionId}
       onTakeOffHold={onTakeOffHold} onExtend={onExtend} />;
   }
-  return <ManualReviewRow item={item} rowStyle={rowStyle} dimmed={dimmed} due={due} busy={busyId === item.id}
+  return <ManualReviewRow item={item} rowStyle={rowStyle} futureGlass={futureGlass} dimmed={dimmed} due={due} busy={busyId === item.id}
     onComplete={onComplete} onReopen={onReopen} onSetManualDate={onSetManualDate} onEditSave={onEditSave} onDelete={onDelete} />;
 }
 
 // ── Hold row: split button + Extend / Remove-date menu ─────────────────────
 function HoldReviewRow({
-  item, rowStyle, dimmed, due, busy, onTakeOffHold, onExtend,
+  item, rowStyle, dimmed, due, busy, futureGlass, onTakeOffHold, onExtend,
 }: {
   item: Extract<ReviewItem, { kind: "hold" }>;
   rowStyle: React.CSSProperties;
+  futureGlass: boolean;
   dimmed: boolean;
   due: { label: string; color: string };
   busy: boolean;
@@ -577,7 +625,8 @@ function HoldReviewRow({
   const [dateVal, setDateVal] = useState("");
 
   return (
-    <div style={{ ...rowStyle, borderLeft: `3px solid ${meta.color}` }}>
+    <div style={{ ...rowStyle, borderLeft: futureGlass ? undefined : `3px solid ${meta.color}` }}>
+      {futureGlass && item.reviewDate && <CalendarDateTile size="sm" date={item.reviewDate} />}
       <div style={{ flex: "1 1 220px", minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <AddressLink href={`/agent/transactions/${item.transactionId}`} address={item.address} />
@@ -617,11 +666,11 @@ function HoldReviewRow({
             <>
               <button className="rv-mi" onClick={() => { setView("date"); setDateVal(""); }}>
                 <span className="rv-ico"><CalendarPlus size={16} /></span>
-                <span>Extend the date<small>Push the return date back</small></span>
+                <span>Extend the date{!futureGlass && <small>Push the return date back</small>}</span>
               </button>
               <button className="rv-mi" onClick={() => { onExtend(item.transactionId, null); setMenuOpen(false); }}>
                 <span className="rv-ico"><XCircle size={16} /></span>
-                <span>Remove the return date<small>Stay on hold, no date set</small></span>
+                <span>Remove the return date{!futureGlass && <small>Stay on hold, no date set</small>}</span>
               </button>
             </>
           ) : (
@@ -644,11 +693,12 @@ function HoldReviewRow({
 }
 
 function ManualReviewRow({
-  item, rowStyle, dimmed, due, busy,
+  item, rowStyle, dimmed, due, busy, futureGlass,
   onComplete, onReopen, onSetManualDate, onEditSave, onDelete,
 }: {
   item: Extract<ReviewItem, { kind: "manual" }>;
   rowStyle: React.CSSProperties;
+  futureGlass: boolean;
   dimmed: boolean;
   due: { label: string; color: string };
   busy: boolean;
@@ -676,7 +726,10 @@ function ManualReviewRow({
 
   return (
     <div style={rowStyle}>
-      <button
+      {futureGlass && item.reviewDate && <CalendarDateTile size="sm" date={item.reviewDate} />}
+      {futureGlass ? <ReviewCheckbox checked={isDone} disabled={busy}
+        label={<span className="sr-only">{isDone ? "Reopen review" : "Complete review"}</span>}
+        onChange={checked => checked ? onComplete(item.id) : onReopen(item.id)} /> : <button
         onClick={() => (isDone ? onReopen(item.id) : onComplete(item.id))}
         disabled={busy}
         aria-label={isDone ? "Reopen review" : "Mark review done"}
@@ -693,7 +746,7 @@ function ManualReviewRow({
         {isDone && (
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
         )}
-      </button>
+      </button>}
 
       <div style={{ flex: "1 1 220px", minWidth: 0 }}>
         {editing ? (

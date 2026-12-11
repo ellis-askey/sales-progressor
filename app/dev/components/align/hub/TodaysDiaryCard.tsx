@@ -9,9 +9,10 @@
 // done chip / neutral empty / skeleton / error). This is the exact reusable card the
 // real Hub and the dev inspector share.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DiaryRowView } from "./rows";
 import { DiaryRowSkeleton, PositiveEmpty, ErrorState } from "./states";
+import { readDiaryDismissals, writeDiaryDismissals } from "./diary-dismissals";
 import { CalendarDateTile } from "./CalendarDateTile";
 import type { DiaryEvent, WorkspaceCallbacks } from "./types";
 
@@ -25,9 +26,25 @@ function summarise(events: DiaryEvent[]): string {
   return parts.join(", ");
 }
 
-export function TodaysDiaryCard({ events, cb, loading, error, dateISO }: { events: DiaryEvent[]; cb: WorkspaceCallbacks; loading?: boolean; error?: boolean; dateISO?: string }) {
+export function TodaysDiaryCard({ events, cb, loading, error, dateISO, persistDismissals = false, onRetry }: { events: DiaryEvent[]; cb: WorkspaceCallbacks; loading?: boolean; error?: boolean; dateISO?: string; persistDismissals?: boolean; onRetry?: () => void }) {
   const [removed, setRemoved] = useState<Set<string>>(new Set());
-  const live = events.filter((e) => !removed.has(e.transactionId));
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const dismissedRef = useRef(dismissed);
+  const [showDismissed, setShowDismissed] = useState(false);
+  const day = new Date().toLocaleDateString("en-CA");
+  useEffect(() => {
+    dismissedRef.current = persistDismissals ? readDiaryDismissals(day) : new Set();
+    setDismissed(dismissedRef.current);
+    setShowDismissed(false);
+  }, [day, persistDismissals]);
+  function updateDismissals(next: Set<string>) {
+    dismissedRef.current = next;
+    setDismissed(next);
+    if (persistDismissals) writeDiaryDismissals(day, next);
+  }
+  const scheduled = events.filter((event) => !removed.has(event.transactionId));
+  const hidden = scheduled.filter((event) => dismissed.has(event.transactionId));
+  const live = scheduled.filter((event) => showDismissed || !dismissed.has(event.transactionId));
   const ordered = [...live].sort((a, b) => (a.type === b.type ? 0 : a.type === "completion" ? -1 : 1));
   const hasExchange = live.some((e) => e.type === "exchange");
   const accent = hasExchange ? "coral" : "ok";
@@ -48,10 +65,23 @@ export function TodaysDiaryCard({ events, cb, loading, error, dateISO }: { event
         </div>
       </div>
       <div className="hw-card-body">
-        {error ? <ErrorState />
+        {error ? <ErrorState onRetry={onRetry} />
           : loading ? <DiaryRowSkeleton rows={2} />
-            : ordered.length === 0 ? <PositiveEmpty heading="Nothing in the diary today" text="No exchanges or completions scheduled." />
-              : <div className="hw-rows hw-reveal">{ordered.map((e, i) => <DiaryRowView key={e.transactionId} ev={e} cb={cb} onResolve={resolve} first={i === 0} />)}</div>}
+            : ordered.length === 0 && hidden.length === 0 ? <PositiveEmpty heading="Nothing in the diary today" text="No exchanges or completions scheduled." />
+              : <>
+                <div className="hw-rows hw-reveal">{ordered.map((e, i) => <DiaryRowView
+                  key={e.transactionId} ev={e} cb={cb} onResolve={resolve}
+                  onSnooze={dismissed.has(e.transactionId) ? undefined : async () => {
+                    await cb.onSnoozeDiary(e);
+                    updateDismissals(new Set([...dismissedRef.current, e.transactionId]));
+                  }} first={i === 0} />)}</div>
+                {hidden.length > 0 && <div className="hw-panel-foot">
+                  <button type="button" className="hw-more" aria-expanded={showDismissed} onClick={() => setShowDismissed(!showDismissed)}>
+                    {showDismissed ? "Hide snoozed events" : `Show snoozed events (${hidden.length})`}
+                  </button>
+                  {showDismissed && <button type="button" className="hw-more" onClick={() => { updateDismissals(new Set()); setShowDismissed(false); }}>Restore snoozed events</button>}
+                </div>}
+              </>}
       </div>
     </section>
   );

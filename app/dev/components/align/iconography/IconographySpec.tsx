@@ -29,18 +29,20 @@ const ICONS: Record<string, ComponentType<{ size?: number; weight?: "regular" | 
   CheckSquare, Flag, LinkSimple, CheckCircle, Warning, WarningCircle, Info, Gear, Eye, CircleNotch,
 };
 
-export function IconographySpec({ decision }: { decision: Rec }) {
-  const [theme, setTheme] = useState<Theme>("sunset");
+export function IconographySpec({ decision, embeddedTheme }: { decision: Rec; embeddedTheme?: Theme }) {
+  const [localTheme, setTheme] = useState<Theme>("sunset");
+  const theme = embeddedTheme ?? localTheme;
   const [rec, setRec] = useState<Rec>(decision);
   const [note, setNote] = useState("");
   const [pending, startTransition] = useTransition();
   const agreed = useMemo<CSSProperties>(() => applyAgreedTokens(theme) as CSSProperties, [theme]);
 
   useEffect(() => {
+    if (embeddedTheme) return;
     const el = document.documentElement; const p = el.getAttribute("data-theme"); const n = el.getAttribute("data-night");
     el.setAttribute("data-theme", theme); if (theme === "dark") el.setAttribute("data-night", "true"); else el.removeAttribute("data-night");
     return () => { if (p) el.setAttribute("data-theme", p); else el.removeAttribute("data-theme"); if (n) el.setAttribute("data-night", n); else el.removeAttribute("data-night"); };
-  }, [theme]);
+  }, [theme, embeddedTheme]);
 
   function decide(status: "approved" | "refine") {
     setRec({ status, note });
@@ -48,13 +50,13 @@ export function IconographySpec({ decision }: { decision: Rec }) {
   }
 
   return (
-    <div className="agent-shell-root" style={agreed}>
+    <div className={embeddedTheme ? undefined : "agent-shell-root"} style={agreed}>
       <div className="da">
         <div className="da-top">
           <div className="da-eyebrow">Design standard · Iconography</div>
           <h1 className="da-title">Iconography</h1>
           <p className="da-sub">One considered icon standard for TSP: Phosphor as the single family, a semantic sizing + weight system, a definitive icon→purpose mapping, colour, alignment and accessibility rules, and the complete searchable catalogue. Recovered from the real audit ({AUDIT_META.uniqueLibraryIcons} unique icons · {AUDIT_META.phosphor} Phosphor · {AUDIT_META.lucide} Lucide · ~{AUDIT_META.approxUsages} usages).</p>
-          <div className="da-ver">Proposed · {ICON_MANIFEST_VERSION}</div>
+          <div className="da-ver">{embeddedTheme ? "Agreed standard" : "Proposed"} · {ICON_MANIFEST_VERSION}</div>
         </div>
 
         <div className="da-controls">
@@ -173,6 +175,7 @@ export function IconographySpec({ decision }: { decision: Rec }) {
         </div>
 
         {/* One overall approval */}
+        {!embeddedTheme && (
         <section className="da-section" data-state={rec?.status === "approved" ? "approved" : undefined}>
           <div className="da-section-h"><div><div className="da-section-name">Approve the iconography standard{rec?.status === "approved" ? <span className="da-badge" style={{ color: "var(--agent-success)", background: "color-mix(in srgb, var(--agent-success) 12%, transparent)", borderColor: "color-mix(in srgb, var(--agent-success) 30%, transparent)" }}>Approved</span> : null}</div><p className="da-section-blurb">One overall approval. On approval this becomes the read-only Iconography specification and the rules feed compliance.</p></div></div>
           <div className="da-body">
@@ -184,6 +187,7 @@ export function IconographySpec({ decision }: { decision: Rec }) {
             </div>
           </div>
         </section>
+        )}
       </div>
     </div>
   );

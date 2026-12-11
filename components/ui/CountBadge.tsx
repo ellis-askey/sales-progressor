@@ -17,6 +17,7 @@
 // Pure presentational: no hooks, renders on server or client.
 
 import type { CSSProperties } from "react";
+import { AnimatedNumber } from "./AnimatedNumber";
 
 export type CountTone = "accent" | "muted" | "danger";
 export type CountSize = "sm" | "md";
@@ -50,7 +51,7 @@ const SIZES: Record<CountSize, { minWidth: number; height: number; padding: stri
   sm: { minWidth: 15, height: 15, padding: "0 4px", fontSize: 9, fontWeight: 600, borderWidth: 1 },
 };
 
-export function CountBadge({
+function OutlineCountBadge({
   count,
   tone = "accent",
   size = "md",
@@ -114,4 +115,19 @@ export function CountBadge({
       {label}
     </span>
   );
+}
+
+type ContextBadgeProps = { value: number } & (
+  | { variant: "navigation" | "navigation-overlay" }
+  | { variant: "reminders"; tone?: "danger" | "warning" | "neutral" | "muted" }
+);
+
+export function CountBadge(props: Parameters<typeof OutlineCountBadge>[0] | ContextBadgeProps) {
+  if (!("variant" in props)) return <OutlineCountBadge {...props} />;
+
+  if (props.variant === "reminders") {
+    return <span className="rem-count" data-tone={props.tone ?? "neutral"}><AnimatedNumber value={props.value} /></span>;
+  }
+
+  return <span className={props.variant === "navigation-overlay" ? "fgsh-badge fgsh-badge-rail" : "fgsh-badge"}>{props.value}</span>;
 }

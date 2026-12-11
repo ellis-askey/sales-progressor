@@ -1,0 +1,11 @@
+// Runnable coverage is deliberately narrower than the full acceptance checklist.
+export const CANONICAL_AUTOMATED_CHECKS = [
+  { id: "navigation-file-visibility", target: "Shared sales scope preference and entitlement", runner: "__tests__/navigation-file-visibility.test.ts", command: "npx jest --runInBand __tests__/navigation-file-visibility.test.ts", requirements: ["functional.rules", "integration.gate"] },
+  { id: "hub-client-portfolio", target: "Your clients portfolio scope and financial states", runner: "__tests__/hub-client-portfolio.test.ts", command: "npx jest --runInBand __tests__/hub-client-portfolio.test.ts", requirements: ["functional.rules", "integration.accuracy"] },
+  { id: "hub-forecast-calendar", target: "Shared Hub forecast eligibility and week allocation", runner: "__tests__/hub-weekly-forecast.test.ts", command: "npx jest --runInBand __tests__/hub-weekly-forecast.test.ts", requirements: ["functional.rules", "integration.accuracy"] },
+  { id: "discovery-integrity", target: "Canonical index and evidence", runner: "__tests__/canonical-governance.test.ts", command: "npx jest --runInBand __tests__/canonical-governance.test.ts", requirements: ["components.registered", "integration.page-specimens"] },
+  { id: "hub-diary-composition", target: "Hub diary renderer", runner: "e2e/canonical.fixture.spec.ts", command: "npx playwright test --config playwright.canonical.config.ts", requirements: ["responsive.widths", "integration.page-specimens"] },
+  { id: "hub-preview-isolation", target: "Hub Diary synthetic navigation and action adapter", runner: "__tests__/hub-diary-preview.test.ts", command: "npx jest --runInBand __tests__/hub-diary-preview.test.ts", requirements: ["integration.fixture-isolation"] },
+  { id: "hub-disclosure-recovery", target: "Hub survey disclosure, Diary snooze and blocked confirmation, Weather editing", runner: "e2e/canonical.fixture.spec.ts", command: "npx playwright test --config playwright.canonical.config.ts", requirements: ["functional.disclosures", "functional.recovery", "accessibility.keyboard"] },
+  { id: "portal-appearance", target: "Shared Future Glass popover", runner: "e2e/canonical.fixture.spec.ts", command: "npx playwright test --config playwright.canonical.config.ts", requirements: ["accessibility.keyboard", "responsive.overlays"] },
+] as const;

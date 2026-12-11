@@ -209,9 +209,5 @@ export async function getBySaleCockpit(
 
 // Internal-staff gate — the cockpit is TSP-only until it's perfected, then this
 // relaxes to roll it out to agencies + external SP.
-export function cockpitEnabledForRole(role: string): boolean {
-  return role === "sales_progressor" || role === "admin" || role === "superadmin";
-}
-
 // Re-exported so callers can keep weekday logic in one place if needed.
 export { isLondonWeekday };

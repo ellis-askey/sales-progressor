@@ -1,5 +1,7 @@
 # Future Glass — enforcement architecture
 
+> Historical Liquid Glass programme reference. For active Future Glass rules, component discovery and enforcement, start at the [authoritative design-system index](../../design-system/INDEX.md). This file preserves the earlier programme and does not supersede current rules.
+
 **Status: proposed. Not enforced against the production application yet.** This
 document records how the approved Future Glass design system will eventually
 become an authoritative engineering system, so that implementing an approved

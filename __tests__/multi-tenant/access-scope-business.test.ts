@@ -89,7 +89,7 @@ describe("getAccessScope - derivation per user type", () => {
     const scope = getAccessScope(
       makeSession({ id: "u_t", role: "sales_progressor", progressionBusinessId: "biz_sarah", progressionBusinessRole: "progressor", canViewAllFiles: false }),
     );
-    expect(scope).toEqual({ kind: "assigned", userId: "u_t" });
+    expect(scope).toEqual({ kind: "assigned", userId: "u_t", businessId: "biz_sarah" });
   });
 
   it("director and negotiator get {kind:'agency'} - UNCHANGED", () => {
@@ -129,14 +129,15 @@ describe("scope -> where helpers", () => {
     });
   });
 
-  it("scopeTransactionWhere: 'all' is scoped to TSP's own files; assigned/agency unchanged", () => {
+  it("scopeTransactionWhere: TSP all and assigned are book-scoped, agency stays agency-scoped", () => {
     // TSP admin ('all') is now bounded to TSP's own files (null progressionBusinessId
     // or the seeded TSP business) so external businesses' files never leak onto a TSP
-    // list. assigned/agency are untouched.
+    // list. Assigned lists also enforce the TSP boundary.
     expect(scopeTransactionWhere({ kind: "all" })).toEqual({ isDemo: false, ...TSP_ONLY_TX_WHERE });
     expect(scopeTransactionWhere({ kind: "assigned", userId: "u_x" })).toEqual({
       assignedUserId: "u_x",
       isDemo: false,
+      ...TSP_ONLY_TX_WHERE,
     });
     expect(scopeTransactionWhere({ kind: "agency", agencyIds: ["ag_x"] })).toEqual({
       agencyId: { in: ["ag_x"] },
@@ -201,10 +202,10 @@ describe("canReadTransaction - fixture isolation matrix", () => {
   // Only the fields canReadTransaction reads.
   const T1 = { agencyId: "ag_donna", assignedUserId: null, progressionBusinessId: null }; // Donna self
   const T2 = { agencyId: "ag_donna", assignedUserId: "u_sarah_owner", progressionBusinessId: "biz_sarah" }; // Donna->Sarah
-  const T3 = { agencyId: "ag_donna", assignedUserId: "u_tsp_prog", progressionBusinessId: null }; // Donna->TSP
+  const T3 = { agencyId: "ag_donna", assignedUserId: "u_tsp_prog", progressionBusinessId: null, isDemo: false }; // Donna->TSP
   const T4 = { agencyId: "ag_james", assignedUserId: "u_sarah_prog2", progressionBusinessId: "biz_sarah" }; // James->Sarah
   const T5 = { agencyId: "ag_james", assignedUserId: null, progressionBusinessId: null }; // James self
-  const T6 = { agencyId: "ag_unrelated", assignedUserId: "u_tsp_prog", progressionBusinessId: null }; // Unrelated->TSP
+  const T6 = { agencyId: "ag_unrelated", assignedUserId: "u_tsp_prog", progressionBusinessId: null, isDemo: false }; // Unrelated->TSP
   const T7 = { agencyId: "ag_other", assignedUserId: "u_other_prog", progressionBusinessId: "biz_other" }; // Other business
   const ALL = { T1, T2, T3, T4, T5, T6, T7 };
 

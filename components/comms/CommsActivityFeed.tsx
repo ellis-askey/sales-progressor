@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef, type Dispatch, type SetStateAction, type ReactNode } from "react";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import { useRouter, usePathname } from "next/navigation";
 import { Tag, ChatCircle, Paperclip, Bell, MagnifyingGlass, X } from "@phosphor-icons/react";
 import { Pill } from "@/components/ui/Pill";
@@ -15,22 +14,11 @@ import { FilterRail, FilterDropdowns, type FilterRailGroup } from "@/components/
 import { IconChip } from "@/components/ui/IconChip";
 import { ActivityRow } from "@/components/ui/ActivityRow";
 import { PropertyAddress } from "@/components/ui/PropertyAddress";
-import { SearchField } from "@/components/ui/SearchField";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import { DISPLAY_STAGES, type DisplayStageKey } from "@/lib/milestones/display-stages";
-import "./comms-futureglass.css";
+import { UpdatesWorkspace, updatesCheckbox } from "./UpdatesWorkspace";
 
-// Appearance variant. "current" is the shipped, default presentation for every
-// user. "futureglass" is the opt-in, account-gated proposed appearance — the page
-// only ever passes it when the server has authorised the viewer AND they opted in
-// (lib/agent/experimental-appearance.ts). It changes PRESENTATION only: the data,
-// filter logic, disclosure, search behaviour and parity are identical. The feed
-// scopes the proposed look under `.cf-fg` (built on the same --agent-* tokens).
 export type CommsAppearance = "current" | "futureglass";
-
-// The authentic glass checkbox ships in its own chunk, loaded only when the FG
-// appearance actually renders it — never for other users or pages.
-const GlassFilterCheck = dynamic(() => import("./GlassFilterCheck"), { ssr: false });
 
 function relativeDate(iso: string) {
   const diff = Date.now() - new Date(iso).getTime();
@@ -70,10 +58,10 @@ export type UpdateKind = "milestone" | "price" | "note" | "reply" | "document" |
 export type UpdateWho = "agent" | "client" | "helper" | "solicitor";
 export type UpdateSide = "vendor" | "purchaser" | null;
 
-type RowBase = { id: string; atIso: string; who: UpdateWho; side: UpdateSide };
+type RowBase = { id: string; actorRole?: string | null; actorImage?: string | null; atIso: string; who: UpdateWho; side: UpdateSide };
 
 export type UpdateRow =
-  | (RowBase & { kind: "milestone"; code: string; stageKey: DisplayStageKey | null; sentence: string; byName: string | null; byImage: string | null })
+  | (RowBase & { kind: "milestone"; presentation?: import("@/lib/future-glass-milestone-update").MilestoneUpdatePresentation; code: string; stageKey: DisplayStageKey | null; sentence: string; byName: string | null; byImage: string | null })
   | (RowBase & { kind: "price"; oldPrice: number | null; newPrice: number; reason: string | null; byName: string | null })
   | (RowBase & { kind: "note"; content: string; byName: string | null; byImage: string | null })
   | (RowBase & { kind: "reply"; content: string })
@@ -91,6 +79,7 @@ export type TxGroup = {
 };
 
 export type DayBucket = {
+  id?: string;
   label: string;
   txGroups: TxGroup[];
   defaultOpen: boolean;
@@ -118,7 +107,7 @@ function Leading({ u }: { u: UpdateRow }) {
   return <IconChip><Paperclip size={14} weight="regular" /></IconChip>;
 }
 
-function UpdateLine({ u, first, fg }: { u: UpdateRow; first: boolean; fg?: boolean }) {
+function UpdateLine({ u, first }: { u: UpdateRow; first: boolean }) {
   const when = relativeDate(u.atIso);
 
   // Main + optional secondary text per kind. IDENTICAL content in both
@@ -155,80 +144,13 @@ function UpdateLine({ u, first, fg }: { u: UpdateRow; first: boolean; fg?: boole
 
   const leading = <Leading u={u} />;
 
-  if (fg) {
-    return <FgActivityRow leading={leading} main={main} secondary={secondary} metaLabel={metaLabel} time={when} first={first} />;
-  }
-
   const meta = metaLabel
     ? <p className="agent-eyebrow" style={{ margin: "2px 0 0", fontWeight: 500 }}>{metaLabel}</p>
     : null;
   return <ActivityRow leading={leading} main={main} meta={meta} secondary={secondary} time={when} first={first} />;
 }
 
-// The proposed activity row. Same information, elevated hierarchy: the timestamp
-// moves to a quiet, tabular, right-aligned slot (freeing the sentence to a single
-// clean line), the sentence sits at a medium weight (not everything bold), the
-// secondary line is calmer, and the meta reads as a quiet tag rather than an
-// uppercase eyebrow. Static rows gain no interactive affordance.
-function FgActivityRow({ leading, main, secondary, metaLabel, time, first }: {
-  leading: ReactNode; main: ReactNode; secondary: string | null; metaLabel: string | null; time: ReactNode; first: boolean;
-}) {
-  return (
-    <div className="cf-fg-row" style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "11px 16px", borderTop: first ? undefined : "0.5px solid var(--agent-border-subtle)" }}>
-      <div style={{ flexShrink: 0, marginTop: 1 }}>{leading}</div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
-          <p style={{ margin: 0, flex: 1, minWidth: 0, fontSize: "var(--agent-text-body-sm)", fontWeight: 500, color: "var(--agent-text-primary)", lineHeight: 1.45, letterSpacing: "-0.004em" }}>{main}</p>
-          <span style={{ flexShrink: 0, fontSize: "var(--agent-text-micro)", color: "var(--agent-text-muted)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{time}</span>
-        </div>
-        {secondary != null && (
-          <p style={{ margin: "3px 0 0", fontSize: "var(--agent-text-caption)", color: "var(--agent-text-secondary)", lineHeight: 1.45, overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{secondary}</p>
-        )}
-        {metaLabel && <span className="cf-fg-meta">{metaLabel}</span>}
-      </div>
-    </div>
-  );
-}
-
-// The proposed file-card header. Same fields, balanced composition: the property
-// identity (slightly larger thumb + address) and the transaction context
-// (status, progress, stage, exchange, next step) read as one considered unit,
-// right-aligned with tabular figures. Stage and exchange each take their own
-// quiet line — no decorative middle-dot separator.
-function FgTxHeader({ tx }: { tx: TxGroup }) {
-  const status = STATUS_META[tx.status];
-  const snap = tx.snapshot;
-  const exchanged = tx.status === "completed" || tx.status === "withdrawn" || snap?.stage === "Post-exchange";
-  const exchange = exchanged ? null : exchangeLabel(tx.expectedExchangeIso);
-  return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 14, padding: "14px 16px", borderBottom: "0.5px solid var(--agent-border-subtle)" }}>
-      <Link href={`/agent/transactions/${tx.transactionId}`} style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 0, textDecoration: "none" }}>
-        <PropertyThumb photoUrl={tx.photoUrl} size={52} />
-        <PropertyAddress address={tx.transactionAddress} />
-      </Link>
-      <div className="hidden sm:flex" style={{ flexDirection: "column", alignItems: "flex-end", gap: 6, flexShrink: 0, minWidth: 168 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {status && <Pill glass tone={status.tone} size="sm">{status.label}</Pill>}
-          {snap && <span style={{ fontSize: "var(--agent-text-caption)", fontWeight: 600, color: "var(--agent-text-primary)", fontVariantNumeric: "tabular-nums" }}>{snap.percent}%</span>}
-        </div>
-        {snap && <ProgressBar percent={snap.percent} width={148} />}
-        {(snap?.stage || exchange) && (
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
-            {snap?.stage && <span style={{ fontSize: "var(--agent-text-micro)", color: "var(--agent-text-secondary)", textAlign: "right" }}>{snap.stage}</span>}
-            {exchange && <span style={{ fontSize: "var(--agent-text-micro)", color: "var(--agent-text-muted)", textAlign: "right" }}>{exchange}</span>}
-          </div>
-        )}
-        {snap?.nextAction && (
-          <span style={{ fontSize: "var(--agent-text-micro)", color: "var(--agent-text-muted)", textAlign: "right", maxWidth: 260, lineHeight: 1.35 }}>
-            Next: {snap.nextAction.replace(/\.$/, "")}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function TxCard({ tx, fg }: { tx: TxGroup; fg?: boolean }) {
+function TxCard({ tx }: { tx: TxGroup }) {
   const status = STATUS_META[tx.status];
   const snap = tx.snapshot;
   // The exchange forecast is only meaningful before exchange. Once a file has
@@ -240,9 +162,6 @@ function TxCard({ tx, fg }: { tx: TxGroup; fg?: boolean }) {
   const tag = useGlassTag("updates-tx-card", "Updates · file card", { light: "cs-501d00a1", dark: "cs-501d00c3" });
   return (
     <div className={`agent-glass overflow-hidden rounded-[12px] ${tag.className}`} {...tag.props} style={{ border: "0.5px solid var(--agent-border-subtle)" }}>
-      {fg ? (
-        <FgTxHeader tx={tx} />
-      ) : (
         /* Header: photo + address, with a light file snapshot on the right */
         <div
           style={{
@@ -278,11 +197,10 @@ function TxCard({ tx, fg }: { tx: TxGroup; fg?: boolean }) {
             )}
           </div>
         </div>
-      )}
 
       {/* Updates */}
       <div>
-        {tx.updates.map((u, i) => <UpdateLine key={`${u.kind}-${u.id}`} u={u} first={i === 0} fg={fg} />)}
+        {tx.updates.map((u, i) => <UpdateLine key={`${u.kind}-${u.id}`} u={u} first={i === 0} />)}
       </div>
     </div>
   );
@@ -298,6 +216,8 @@ const TYPE_OPTIONS: { key: UpdateKind; label: string }[] = [
   { key: "document", label: "Docs" },
   { key: "notification", label: "Alerts" },
 ];
+const FG_TYPES: Partial<Record<UpdateKind, string>> = { milestone: "Milestones", price: "Price changes", document: "Documents" };
+const FG_HEADINGS: Record<string, string> = { type: "Update type", who: "People", side: "Sale side", stage: "Progression stage" };
 const WHO_OPTIONS: { key: UpdateWho; label: string }[] = [
   { key: "agent", label: "Us" },
   { key: "client", label: "Client" },
@@ -324,8 +244,9 @@ const CF_STYLES = `
   .cf-count { font-size:var(--agent-text-caption); color:var(--agent-text-muted); font-variant-numeric:tabular-nums; }
 `;
 
-export function CommsActivityFeed({ days, appearance = "current" }: { days: DayBucket[]; appearance?: CommsAppearance }) {
+export function CommsActivityFeed({ days, appearance = "current", failed, partial, reference = 0, preview = false, previewReducedMotion }: { days: DayBucket[]; appearance?: CommsAppearance; failed?: boolean; partial?: boolean; reference?: number; preview?: boolean; previewReducedMotion?: boolean }) {
   const fg = appearance === "futureglass";
+  const whoOptions = fg ? [...WHO_OPTIONS, { key: "helper" as const, label: "Client representative" }] : WHO_OPTIONS;
   // openDays holds ONLY days the user has explicitly toggled (true = open,
   // false = closed). Empty until they click, so the fallback below can apply
   // "auto-open while filtering / defaultOpen otherwise" — and a manual toggle
@@ -348,59 +269,82 @@ export function CommsActivityFeed({ days, appearance = "current" }: { days: DayB
   // hydrated gates the URL sync until we've read the URL. (The rail's own open
   // state lives inside the canonical FilterRail.)
   const hydrated = useRef(false);
+  const [urlReady, setUrlReady] = useState(false);
+  const filterEdited = useRef(false);
   const railTag = useGlassTag("updates-filter-rail", "Updates · filter rail", { light: "cs-501d00b2", dark: "cs-501d00d4" });
 
   function toggleIn<T>(setter: Dispatch<SetStateAction<Set<T>>>) {
-    return (k: T) => setter((prev) => {
-      const next = new Set(prev);
-      if (next.has(k)) next.delete(k); else next.add(k);
-      return next;
-    });
+    return (key: T) => {
+      filterEdited.current = true;
+      setter(previous => {
+        const next = new Set(previous);
+        if (next.has(key)) next.delete(key); else next.add(key);
+        return next;
+      });
+    };
   }
-  function clearAll() { setTypes(new Set()); setWhos(new Set()); setSides(new Set()); setStages(new Set()); setQuery(""); }
+  function clearAll() {
+    filterEdited.current = true;
+    setTypes(new Set()); setWhos(new Set()); setSides(new Set()); setStages(new Set()); setQuery("");
+  }
   const q = query.trim().toLowerCase();
   const filterActive = types.size > 0 || whos.size > 0 || sides.size > 0 || stages.size > 0 || q.length > 0;
 
   // Hydrate filters from the URL once on mount (?type=&who=&side=&stage=), then
   // keep the URL in sync so a filtered view is shareable and survives refresh.
   useEffect(() => {
+    if (preview) return;
     const sp = new URLSearchParams(window.location.search);
     const rd = (name: string, valid: readonly string[]) =>
       new Set((sp.get(name)?.split(",") ?? []).filter((v) => valid.includes(v)));
     setTypes(rd("type", TYPE_OPTIONS.map((o) => o.key)) as Set<UpdateKind>);
-    setWhos(rd("who", WHO_OPTIONS.map((o) => o.key)) as Set<UpdateWho>);
+    setWhos(rd("who", whoOptions.map((o) => o.key)) as Set<UpdateWho>);
     setSides(rd("side", SIDE_OPTIONS.map((o) => o.key)) as Set<"vendor" | "purchaser">);
     setStages(rd("stage", STAGE_OPTIONS.map((o) => o.key)) as Set<DisplayStageKey>);
     hydrated.current = true;
+    if (fg) setUrlReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    if (!hydrated.current) return; // don't clobber the URL before we've read it
-    const p = new URLSearchParams();
+    if (!hydrated.current || (fg && (!urlReady || !filterEdited.current))) return;
+    const p = fg ? new URLSearchParams(window.location.search) : new URLSearchParams();
+    if (fg) for (const key of ["type", "who", "side", "stage"]) p.delete(key);
     if (types.size) p.set("type", [...types].join(","));
     if (whos.size) p.set("who", [...whos].join(","));
     if (sides.size) p.set("side", [...sides].join(","));
     if (stages.size) p.set("stage", [...stages].join(","));
     const qs = p.toString();
+    if (fg) {
+      const target = qs ? pathname + "?" + qs : pathname;
+      if (target !== window.location.pathname + window.location.search) {
+        window.history.replaceState(null, "", target + window.location.hash);
+      }
+      return;
+    }
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [types, whos, sides, stages]);
+  }, [types, whos, sides, stages, urlReady]);
 
   // One shape drives both the rail and the dropdowns. Sets/keys are cast to
   // strings — the components only ever pass back keys from `options`.
   const railGroups: FilterRailGroup[] = [
     { key: "type",  heading: "Type",  options: TYPE_OPTIONS as { key: string; label: string }[],  selected: types as Set<string>,  onToggle: (k) => toggleIn(setTypes)(k as UpdateKind) },
-    { key: "who",   heading: "Who",   options: WHO_OPTIONS as { key: string; label: string }[],   selected: whos as Set<string>,   onToggle: (k) => toggleIn(setWhos)(k as UpdateWho) },
+    { key: "who",   heading: "Who",   options: whoOptions as { key: string; label: string }[],   selected: whos as Set<string>,   onToggle: (k) => toggleIn(setWhos)(k as UpdateWho) },
     { key: "side",  heading: "Side",  options: SIDE_OPTIONS as { key: string; label: string }[],  selected: sides as Set<string>,  onToggle: (k) => toggleIn(setSides)(k as "vendor" | "purchaser") },
     { key: "stage", heading: "Stage", options: STAGE_OPTIONS as { key: string; label: string }[], selected: stages as Set<string>, onToggle: (k) => toggleIn(setStages)(k as DisplayStageKey) },
   ];
 
-  // Future Glass: render each facet option with the authentic glass checkbox
-  // (lazy-loaded, with a production-checkbox fallback). The filter LOGIC is
-  // untouched — only the control's material changes.
   if (fg) {
-    for (const g of railGroups) {
-      g.renderOption = (o, checked, onToggle) => <GlassFilterCheck option={o} checked={checked} onToggle={onToggle} />;
+    for (const group of railGroups) {
+      group.heading = FG_HEADINGS[group.key];
+      group.renderOption = updatesCheckbox;
+      group.options = group.options.map(option => ({
+        ...option,
+        label: group.key === "type" ? FG_TYPES[option.key as UpdateKind] ?? option.label
+          : group.key === "who" && option.key === "agent" ? "Team"
+          : group.key === "side" ? option.key === "vendor" ? "Seller" : "Buyer"
+          : option.label,
+      }));
     }
   }
 
@@ -438,10 +382,14 @@ export function CommsActivityFeed({ days, appearance = "current" }: { days: DayB
     setOpenDays((prev) => ({ ...prev, [label]: !currentlyOpen }));
   }
 
+  if (fg) return <UpdatesWorkspace days={visibleDays} sourceDays={days} groups={railGroups} query={query} setQuery={setQuery}
+    clear={clearAll} filterActive={filterActive} totalCount={totalCount} visibleCount={visibleCount}
+    openDays={openDays} toggleDay={toggle} failed={failed} partial={partial} reference={reference} previewReducedMotion={preview && previewReducedMotion} />;
+
   return (
     <>
       <style>{CF_STYLES}</style>
-      <div className={`cf-layout${fg ? " cf-fg" : ""}`}>
+      <div className="cf-layout">
         <aside className="cf-side agent-bloom">
           {/* Wide screens: the canonical FilterRail. Small screens: its dropdown fallback. */}
           <div className="cf-rail-wrap">
@@ -466,9 +414,6 @@ export function CommsActivityFeed({ days, appearance = "current" }: { days: DayB
           Future Glass aligns it to the canonical SearchField primitive; the
           current appearance keeps the existing inline agent-input verbatim.
           Same state, same behaviour (local, un-synced, un-debounced). */}
-      {fg ? (
-        <SearchField value={query} onChange={setQuery} placeholder="Search by address" ariaLabel="Search updates by address" />
-      ) : (
         <div style={{ position: "relative" }}>
           <MagnifyingGlass size={16} weight="regular" aria-hidden style={{ position: "absolute", left: 13, top: "50%", transform: "translateY(-50%)", color: "var(--agent-text-muted)", pointerEvents: "none" }} />
           <input
@@ -486,7 +431,6 @@ export function CommsActivityFeed({ days, appearance = "current" }: { days: DayB
             </button>
           )}
         </div>
-      )}
 
       {filterActive && visibleDays.length === 0 && (
         <div className="agent-glass-strong" style={{ borderRadius: "var(--agent-radius-lg)", padding: "12px 24px 20px" }}>
@@ -518,7 +462,7 @@ export function CommsActivityFeed({ days, appearance = "current" }: { days: DayB
             glassId="updates-day-bar"
             glassLabel="Updates · day bar"
           >
-            {txGroups.map((tx) => <TxCard key={tx.transactionId} tx={tx} fg={fg} />)}
+            {txGroups.map((tx) => <TxCard key={tx.transactionId} tx={tx} />)}
           </SectionDisclosure>
         );
       })}

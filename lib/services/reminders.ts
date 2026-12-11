@@ -1,3 +1,4 @@
+import { agentAssignedTransactionWhere } from "@/lib/services/agent";
 // lib/services/reminders.ts — Sprint 3 v2
 // Updated engine: graceDays, repeatEveryDays, escalateAfterChases, priority, chaseCount
 
@@ -17,6 +18,7 @@ import { createCommunicationRecord } from "@/lib/services/comms";
 import type { AgentVisibility } from "@/lib/services/agent";
 import { scopeOwnershipWhere, scopeChaseTaskWhere, scopeReminderLogWhere, type AccessScope } from "@/lib/security/access-scope";
 import { toUKDateStr } from "@/lib/utils";
+import { reminderWakeTime, setUkChaseTime } from "@/lib/reminders/snooze-time";
 import { rollToWorkingDay, addWorkingDays } from "@/lib/emails/working-hours";
 import { chaseHandoverDate, chaseHandoverPhase, type ChaseSnapshot } from "@/lib/reminders/chase-escalation";
 import { COMPLETION_REMINDER_CODES } from "@/lib/reminders/completion-codes";
@@ -68,27 +70,7 @@ export const EXPECTED_DATE_GRACE_DAYS = 0;
 //
 // Was 09:30 UK pre-2026-05-30; moved earlier so reminders surface before
 // any reasonable working day starts.
-export function setUkChaseTime(d: Date): Date {
-  const ukDateStr = toUKDateStr(d);            // "YYYY-MM-DD" in Europe/London
-  const [y, m, dd] = ukDateStr.split("-").map(Number);
-
-  // Candidate at 06:00 UTC on the target UK calendar day.
-  const candidate = new Date(Date.UTC(y, (m as number) - 1, dd, 6, 0, 0, 0));
-
-  // Format candidate in Europe/London; if hour > 6 we're in BST and need
-  // to subtract the offset to land on 06:00 UK.
-  const ukHourStr = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/London",
-    hour: "2-digit",
-    hour12: false,
-  }).format(candidate);
-  const ukHour = parseInt(ukHourStr, 10);
-  const offsetHours = ukHour - 6;
-  if (offsetHours !== 0) {
-    candidate.setUTCHours(candidate.getUTCHours() - offsetHours);
-  }
-  return candidate;
-}
+export { setUkChaseTime };
 
 // ─── Public read helpers (server-only) ───────────────────────────────────────
 
@@ -369,7 +351,7 @@ export async function getAgentReminderLogs(vis: AgentVisibility, opts?: { transa
     // wade past sales they don't touch.
     txWhere = { status: "active" as const, serviceType: "outsourced" as const, ...TSP_ONLY_TX_WHERE };
   } else if (vis.internalMode === "assigned") {
-    txWhere = { ...(vis.businessId ? { progressionBusinessId: vis.businessId } : { assignedUserId: vis.userId }), status: "active" as const, serviceType: "outsourced" as const };
+    txWhere = { ...agentAssignedTransactionWhere(vis), status: "active" as const, serviceType: "outsourced" as const };
   } else {
     // isDemo:false — the demo showcase file now carries seeded reminders (so
     // its own Reminders tab is alive); they must not spill into the agency's
@@ -452,7 +434,7 @@ export async function getAgentReminderLogs(vis: AgentVisibility, opts?: { transa
           clientEmailsPaused: true,
           vendorSolicitorEmailsPaused: true,
           purchaserSolicitorEmailsPaused: true,
-          contacts: { select: { id: true, name: true, roleType: true, email: true, phone: true, portalToken: true, unsubscribedAt: true, emailBouncedAt: true, chasesPausedUntil: true, buyerRoundId: true } },
+          contacts: { select: { id: true, name: true, roleType: true, image: true, email: true, phone: true, portalToken: true, unsubscribedAt: true, emailBouncedAt: true, chasesPausedUntil: true, buyerRoundId: true } },
           // Real solicitors so the work-queue chase drawer can offer the
           // right-side solicitor as a recipient (they aren't Contact rows).
           vendorSolicitorFirm: { select: { id: true, name: true } },
@@ -1405,8 +1387,8 @@ export async function createInitialRemindersInline(
   });
 }
 
-export async function runReminderEngine(agencyId?: string, assignedUserId?: string) {
-  const where = assignedUserId
+export async function runReminderEngine(agencyId?: string, assignedUserId?: string, authorisedWhere?: import("@prisma/client").Prisma.PropertyTransactionWhereInput) {
+  const where = authorisedWhere ? { AND: [authorisedWhere, { status: "active" as const, isDemo: false }] } : assignedUserId
     ? { status: "active" as const, assignedUserId }
     : agencyId
     ? { status: "active" as const, agencyId }
@@ -1529,15 +1511,16 @@ async function deactivateLog(
 // belongs to the actor's scope BEFORE calling this.
 export async function applyChaseToTask(
   chaseTaskId: string,
-  opts?: { origin?: "manual" | "auto" },
-): Promise<void> {
+  opts?: { origin?: "manual" | "auto"; transaction?: Prisma.TransactionClient },
+): Promise<boolean> {
   // Default "manual": the two direct human paths (↻ Chased button, drawer
   // send) are the common callers. The one automated caller (client-chase
   // digest) passes origin:"auto" explicitly. Defaulting to manual fails
   // safe — a forgotten caller over-counts human chases (escalates sooner)
   // rather than under-counting (could miss a stuck file).
   const origin = opts?.origin ?? "manual";
-  const task = await prisma.chaseTask.findUnique({
+  const db = opts?.transaction ?? prisma;
+  const task = await db.chaseTask.findUnique({
     where: { id: chaseTaskId },
     select: {
       id: true,
@@ -1552,7 +1535,7 @@ export async function applyChaseToTask(
       },
     },
   });
-  if (!task) return;
+  if (!task) return false;
 
   const newChaseCount = task.chaseCount + 1;
   const repeatDays = task.reminderLog.reminderRule.repeatEveryDays;
@@ -1568,31 +1551,36 @@ export async function applyChaseToTask(
   // starts. The roll is belt-and-braces for repeatDays = 0 edge data.
   const nextDue = setUkChaseTime(rollToWorkingDay(addWorkingDays(base, repeatDays)));
 
-  await prisma.$transaction([
-    prisma.chaseTask.update({
-      where: { id: chaseTaskId },
-      data: {
-        chaseCount: newChaseCount,
-        // Only a human chase bumps the escalation-facing counter. An
-        // automated digest send moves chaseCount + nextDueDate but leaves
-        // manualChaseCount untouched, so it can't arm escalation alone.
-        ...(origin === "manual" ? { manualChaseCount: task.manualChaseCount + 1 } : {}),
-        priority: "normal",
-        lastChasedAt: new Date(nowTs),
-        // 2026-07-13 (Chunk 6d): chasing the row through clears the manual
-        // escalation trio. If a fresh escalation lands later it should
-        // capture a NEW reason + actor + moment, not resurface the stale
-        // one from a previous cycle.
-        escalationReason: null,
-        escalatedAt: null,
-        escalatedById: null,
-      },
-    }),
-    prisma.reminderLog.update({
-      where: { id: task.reminderLog.id },
-      data: { nextDueDate: nextDue },
-    }),
-  ]);
+  const updateTask = () => db.chaseTask.update({
+    where: { id: chaseTaskId },
+    data: {
+      chaseCount: newChaseCount,
+      // Only a human chase bumps the escalation-facing counter. An
+      // automated digest send moves chaseCount + nextDueDate but leaves
+      // manualChaseCount untouched, so it can't arm escalation alone.
+      ...(origin === "manual" ? { manualChaseCount: task.manualChaseCount + 1 } : {}),
+      priority: "normal",
+      lastChasedAt: new Date(nowTs),
+      // 2026-07-13 (Chunk 6d): chasing the row through clears the manual
+      // escalation trio. If a fresh escalation lands later it should
+      // capture a NEW reason + actor + moment, not resurface the stale
+      // one from a previous cycle.
+      escalationReason: null,
+      escalatedAt: null,
+      escalatedById: null,
+    },
+  });
+  const updateReminder = () => db.reminderLog.update({
+    where: { id: task.reminderLog.id },
+    data: { nextDueDate: nextDue },
+  });
+  if (opts?.transaction) {
+    await updateTask();
+    await updateReminder();
+  } else {
+    await prisma.$transaction([updateTask(), updateReminder()]);
+  }
+  return true;
 }
 
 export async function advanceChaseTask(taskId: string, scope: AccessScope) {
@@ -1603,7 +1591,7 @@ export async function advanceChaseTask(taskId: string, scope: AccessScope) {
   });
   if (!task) throw new Error("Task not found");
   // ↻ Chased button — a human chase.
-  await applyChaseToTask(taskId, { origin: "manual" });
+  return applyChaseToTask(taskId, { origin: "manual" });
 }
 
 /**
@@ -1712,7 +1700,7 @@ export async function snoozeReminderLog(
   db: InjectableDb = prisma,
 ): Promise<SnoozeResult> {
   const task = await db.chaseTask.findFirst({
-    where: scopeChaseTaskWhere(scope, taskId),
+    where: { AND: [scopeChaseTaskWhere(scope, taskId), { status: "pending" }] },
     select: {
       id: true,
       reminderLogId: true,
@@ -1733,11 +1721,7 @@ export async function snoozeReminderLog(
   // compatibility.) Picked dates are stamped at noon UTC so DST can't shift the
   // day. Either way the wake normalises to 06:00 UK and never lands on a
   // weekend or bank holiday — picking a Saturday wakes the following Monday.
-  const quickDays = wake.hours != null ? (wake.hours >= 168 ? 5 : Math.max(1, Math.round(wake.hours / 24))) : 1;
-  const base = wake.untilISO
-    ? new Date(`${wake.untilISO.slice(0, 10)}T12:00:00Z`)
-    : addWorkingDays(new Date(), quickDays);
-  const snoozedUntil = setUkChaseTime(rollToWorkingDay(base));
+  const snoozedUntil = reminderWakeTime(wake);
 
   await db.chaseTask.update({
     where: { id: taskId },

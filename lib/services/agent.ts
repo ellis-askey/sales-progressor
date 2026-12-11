@@ -1,10 +1,11 @@
+import { formatFutureGlassMilestone, milestoneParties, type MilestoneUpdatePresentation } from "@/lib/future-glass-milestone-update";
 import { prisma } from "@/lib/prisma";
 import type { TransactionStatus, Prisma } from "@prisma/client";
 import { getAvatarPublicUrl } from "@/lib/supabase-storage";
 import { roundScopedOR, contactRoundScopedOR, loadActiveRoundIds } from "@/lib/services/round-scope";
 import { detectPhase, feeExVat, calculateFileFeesPence, calculateProgressionFeePence } from "@/lib/services/fees";
 import { calculateClientFee, parseFeeModel } from "@/lib/progression/client-fees";
-import { TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
+import { assignedTransactionWhere, TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
 import { RETIRED_ENQUIRY_CODES } from "@/lib/milestone-prerequisites";
 import { confirmationSentence, resolveConfirmer, bellNotificationSentence, pillLabelForType, BELL_NOTIFICATION_TYPES } from "@/lib/updates-copy";
 import { DISPLAY_STAGES, type DisplayStageKey } from "@/lib/milestones/display-stages";
@@ -26,6 +27,7 @@ export type AgentVisibility = {
   // whole business book (PropertyTransaction.progressionBusinessId), so every
   // member sees all the files their business progresses. Undefined for TSP staff.
   businessId?: string;
+  assignedBusinessId?: string;
   // Whether this user is ALLOWED to see all the agency's files (director, or a
   // negotiator the director granted "All files"). When true the UI shows the
   // personal All/Mine view toggle; when false there's nothing to toggle.
@@ -88,8 +90,15 @@ export function resolveInternalVisibility(
     internalMode: isAdmin ? "admin_all" : "assigned",
     // A non-admin progression-business member with see-all: widen "assigned" to
     // the business book. TSP internal staff (null) keep per-user assigned scope.
+    assignedBusinessId: !isAdmin && !businessSeeAll ? progressionBusinessId ?? undefined : undefined,
     businessId: !isAdmin && progressionBusinessId && businessSeeAll ? progressionBusinessId : undefined,
   };
+}
+
+export function agentAssignedTransactionWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInput {
+  return vis.businessId
+    ? { progressionBusinessId: vis.businessId, isDemo: false }
+    : assignedTransactionWhere({ userId: vis.userId, businessId: vis.assignedBusinessId });
 }
 
 /** Build the Prisma `where` clause for PropertyTransaction based on visibility. */
@@ -98,7 +107,7 @@ function txWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInput {
   // admin_all = TSP founder/admin: only TSP's own outsourced files, never an
   // external progression business's (those live only in the Command Centre).
   if (vis.internalMode === "admin_all") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
-  if (vis.internalMode === "assigned")  return vis.businessId ? { progressionBusinessId: vis.businessId, isDemo: false } : { assignedUserId: vis.userId };
+  if (vis.internalMode === "assigned")  return agentAssignedTransactionWhere(vis);
   // Agent paths unchanged.
   if (vis.seeAll) {
     if (vis.firmName) {
@@ -372,6 +381,7 @@ export async function getAgentCompletions(vis: AgentVisibility) {
         brokerFeeTotal: feeExVat(tx.brokerReferralFee, tx.brokerReferralFeeVat) + feeExVat(tx.onwardBrokerReferralFee, tx.onwardBrokerReferralFeeVat),
         photoStoragePath: tx.photoStoragePath,
         agencyName:       tx.agency?.name ?? null,
+        agencyKey:        tx.agencyId,
         assignedUserName:     tx.assignedUser?.name ?? null,
         assignedUserImage:    getAvatarPublicUrl(tx.assignedUser?.image),
         assignedUserJobTitle: tx.assignedUser?.jobTitle ?? null,
@@ -487,6 +497,7 @@ export async function getAgentCompletedFiles(vis: AgentVisibility, limit = 25) {
     where: { ...txWhere(vis), status: "completed" },
     select: {
       id: true,
+      agencyId: true,
       createdAt: true,
       propertyAddress: true,
       completionDate: true,
@@ -526,6 +537,7 @@ export async function getAgentCompletedFiles(vis: AgentVisibility, limit = 25) {
     brokerFeeTotal: feeExVat(tx.brokerReferralFee, tx.brokerReferralFeeVat) + feeExVat(tx.onwardBrokerReferralFee, tx.onwardBrokerReferralFeeVat),
     photoStoragePath: tx.photoStoragePath,
     agencyName:        tx.agency?.name ?? null,
+    agencyKey:         tx.agencyId,
     assignedUserName:     tx.assignedUser?.name ?? null,
     assignedUserImage:    getAvatarPublicUrl(tx.assignedUser?.image),
     assignedUserJobTitle: tx.assignedUser?.jobTitle ?? null,
@@ -607,11 +619,13 @@ export type UpdateFeedTx = {
 export type UpdateFeedEntry = {
   id: string;
   at: Date;
+  actorRole?: string | null;
+  actorImage?: string | null;
   who: UpdateWho;
   side: UpdateSide;
   transaction: UpdateFeedTx;
 } & (
-  | { kind: "milestone"; code: string; stageKey: DisplayStageKey | null; sentence: string; byName: string | null; byImage: string | null }
+  | { kind: "milestone"; presentation?: MilestoneUpdatePresentation; presentationImage?: string | null; presentationRole?: string; code: string; stageKey: DisplayStageKey | null; sentence: string; byName: string | null; byImage: string | null }
   | { kind: "price"; oldPrice: number | null; newPrice: number; reason: string | null; byName: string | null }
   | { kind: "note"; content: string; byName: string | null; byImage: string | null }
   | { kind: "reply"; content: string }
@@ -652,7 +666,7 @@ async function buildMilestoneStageMap(): Promise<Map<string, DisplayStageKey>> {
   return map;
 }
 
-export async function getAgentUpdatesFeed(vis: AgentVisibility): Promise<UpdateFeedEntry[]> {
+export async function getAgentUpdatesFeed(vis: AgentVisibility, futureGlass = false): Promise<UpdateFeedEntry[]> {
   const txFilter = { ...txWhere(vis), status: { not: DRAFT } };
   const activeRoundIds = await loadActiveRoundIds(txFilter);
   const roundOR = roundScopedOR(activeRoundIds);
@@ -670,11 +684,12 @@ export async function getAgentUpdatesFeed(vis: AgentVisibility): Promise<UpdateF
       take: 120,
       include: {
         transaction: {
-          select: { ...FEED_TX_SELECT, activeBuyerRoundId: true, contacts: { select: { id: true, name: true, roleType: true, image: true, isPrincipal: true, buyerRoundId: true } } },
+          select: { ...FEED_TX_SELECT, activeBuyerRoundId: true, contacts: { select: { id: true, name: true, roleType: true, image: true, isPrincipal: true, buyerRoundId: true, isBusiness: true, companyName: true, createdAt: true, updatedAt: true } } },
         },
         milestoneDefinition: { select: { code: true, name: true, side: true } },
-        completedBy: { select: { name: true, image: true } },
+        completedBy: { select: { name: true, image: true, role: true } },
         confirmedBySolicitorFirm: { select: { name: true } },
+        confirmedByBrokerFirm: { select: { name: true } },
       },
     }),
     prisma.priceHistory.findMany({
@@ -690,7 +705,7 @@ export async function getAgentUpdatesFeed(vis: AgentVisibility): Promise<UpdateF
       where: { transaction: txFilter, type: "internal_note", visibleToClient: true, OR: roundOR },
       orderBy: { createdAt: "desc" },
       take: 50,
-      include: { transaction: { select: FEED_TX_SELECT }, createdBy: { select: { name: true, image: true } } },
+      include: { transaction: { select: FEED_TX_SELECT }, createdBy: { select: { name: true, image: true, role: true } } },
     }),
     // Replies in: a solicitor responding to one of our automatic chases with an
     // expected date or a free-text update. Both are recorded as an EnquiryMovement
@@ -708,16 +723,16 @@ export async function getAgentUpdatesFeed(vis: AgentVisibility): Promise<UpdateF
       where: { transaction: txFilter, OR: roundOR },
       orderBy: { createdAt: "desc" },
       take: 50,
-      include: { transaction: { select: FEED_TX_SELECT }, contact: { select: { name: true, roleType: true } }, uploadedBy: { select: { name: true } } },
+      include: { transaction: { select: FEED_TX_SELECT }, contact: { select: { name: true, roleType: true, image: true } }, uploadedBy: { select: { name: true, image: true, role: true } } },
     }),
   ]);
 
   // PriceHistory carries changedById but no User relation — resolve names once.
   const changerIds = [...new Set(priceRows.map((p) => p.changedById).filter((x): x is string => !!x))];
-  const changerNames = new Map<string, string>();
+  const changers = new Map<string, { name: string | null; role: string; image: string | null }>();
   if (changerIds.length) {
-    const users = await prisma.user.findMany({ where: { id: { in: changerIds } }, select: { id: true, name: true } });
-    for (const u of users) changerNames.set(u.id, u.name ?? "");
+    const users = await prisma.user.findMany({ where: { id: { in: changerIds } }, select: { id: true, name: true, role: true, image: true } });
+    for (const u of users) changers.set(u.id, u);
   }
 
   const entries: UpdateFeedEntry[] = [];
@@ -746,9 +761,33 @@ export async function getAgentUpdatesFeed(vis: AgentVisibility): Promise<UpdateF
       ? (m.transaction.contacts ?? []).find((c) => c.id === m.confirmedByContactId)
         ?? (m.transaction.contacts ?? []).find((c) => c.roleType === side)
       : null;
+    // Event-linked actors are authoritative. Current property assignments are
+    // not evidence of who handled a historical milestone.
+    const exactContact = m.confirmedByPortal
+      ? m.transaction.contacts.find(contact => contact.id === m.confirmedByContactId)
+      : undefined;
+    const source = m.confirmedByPortal ? (exactContact && !exactContact.isPrincipal ? "helper" : "client")
+      : m.confirmedBySolicitorFirmId ? "solicitor"
+      : m.confirmedByBrokerFirmId ? "broker"
+      : m.completedById ? "agent" : "automatic";
+    const presentation = futureGlass ? formatFutureGlassMilestone({
+      code: m.milestoneDefinition.code, side, source,
+      actorName: exactContact?.name ?? (source === "agent" ? m.completedBy?.name
+        : source === "broker" ? m.confirmedByBrokerFirm?.name : null),
+      recordedFirm: m.confirmedBySolicitorFirm?.name,
+      parties: milestoneParties(m.transaction.contacts, side, m.buyerRoundId, m.completedAt ?? m.createdAt),
+      milestoneName: m.milestoneDefinition.name, desktopValuation: !m.eventDate,
+      recordedSummary: m.summaryText,
+    }) : undefined;
     const { contacts: _contacts, ...txCore } = m.transaction;
     entries.push({
       kind: "milestone",
+      ...(presentation ? {
+        presentation,
+        presentationImage: source === "agent" ? m.completedBy?.image ?? null : exactContact?.image ?? null,
+        presentationRole: source === "client" || source === "helper" ? side
+          : source === "agent" ? m.completedBy?.role : source,
+      } : {}),
       id: m.id,
       at: m.completedAt ?? m.createdAt,
       // Advisor confirms don't reach this agency timeline yet (resolveConfirmer
@@ -756,6 +795,7 @@ export async function getAgentUpdatesFeed(vis: AgentVisibility): Promise<UpdateF
       who: (confirmer?.kind === "advisor" ? "agent" : confirmer?.kind) ?? "agent",
       side,
       transaction: txCore,
+      actorRole: confirmer?.kind === "agent" ? m.completedBy?.role : confirmingContact?.roleType,
       code: m.milestoneDefinition.code,
       stageKey: stageMap.get(m.milestoneDefinition.code) ?? null,
       sentence: confirmationSentence({ code: m.milestoneDefinition.code, side, confirmer, sideContacts: principals, milestoneName: m.milestoneDefinition.name, isDesktopValuation: m.milestoneDefinition.code === "PM6" && !m.eventDate }),
@@ -775,10 +815,12 @@ export async function getAgentUpdatesFeed(vis: AgentVisibility): Promise<UpdateF
       who: "agent",
       side: null,
       transaction: p.transaction,
+      actorRole: p.changedById ? changers.get(p.changedById)?.role : null,
+      actorImage: p.changedById ? changers.get(p.changedById)?.image : null,
       oldPrice: p.oldPrice,
       newPrice: p.newPrice,
       reason: p.reason,
-      byName: p.changedById ? (changerNames.get(p.changedById) || null) : null,
+      byName: p.changedById ? (changers.get(p.changedById)?.name || null) : null,
     });
   }
 
@@ -791,6 +833,7 @@ export async function getAgentUpdatesFeed(vis: AgentVisibility): Promise<UpdateF
       who: "agent",
       side: null,
       transaction: n.transaction,
+      actorRole: n.createdBy?.role,
       content: n.content,
       byName: n.createdBy?.name ?? null,
       byImage: n.createdBy?.image ?? null,
@@ -821,6 +864,8 @@ export async function getAgentUpdatesFeed(vis: AgentVisibility): Promise<UpdateF
       who: d.contact ? (d.contact.roleType === "solicitor" ? "solicitor" : "client") : "agent",
       side: sideFromRole(d.contact?.roleType),
       transaction: d.transaction,
+      actorRole: d.contact ? d.contact.roleType : d.uploadedBy?.role,
+      actorImage: d.contact ? d.contact.image : d.uploadedBy?.image,
       documentId: d.id,
       filename: d.filename,
       mimeType: d.mimeType,

@@ -21,9 +21,10 @@ import { useState, useEffect } from "react";
  *     document.body,
  *   );
  */
-export function usePortalTheme(): { theme: string; isNight: boolean } {
+export function usePortalTheme(): { theme: string; isNight: boolean; appearance?: "futureglass" } {
   const [theme, setTheme] = useState("sunset");
   const [isNight, setIsNight] = useState(false);
+  const [appearance, setAppearance] = useState<"futureglass" | undefined>();
 
   useEffect(() => {
     const shell = document.querySelector(".agent-shell-root");
@@ -37,6 +38,7 @@ export function usePortalTheme(): { theme: string; isNight: boolean } {
       // wrapper so the .nv2-night[data-night] rules apply.
       const t = shell?.getAttribute("data-theme");
       if (t) setTheme(t);
+      setAppearance(shell?.getAttribute("data-appearance") === "futureglass" ? "futureglass" : undefined);
       setIsNight(root.dataset.theme === "dark");
     }
 
@@ -44,11 +46,11 @@ export function usePortalTheme(): { theme: string; isNight: boolean } {
 
     const observer = new MutationObserver(sync);
     if (shell) {
-      observer.observe(shell, { attributes: true, attributeFilter: ["data-theme"] });
+      observer.observe(shell, { attributes: true, attributeFilter: ["data-theme", "data-appearance"] });
     }
     observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
     return () => observer.disconnect();
   }, []);
 
-  return { theme, isNight };
+  return { theme, isNight, appearance };
 }

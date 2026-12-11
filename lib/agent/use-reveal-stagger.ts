@@ -34,12 +34,13 @@ export function useMergedRefs<T>(...refs: Array<Ref<T> | null | undefined>): Ref
 // cards to stagger.
 export function useRevealStagger<T extends HTMLElement = HTMLDivElement>(
   open: boolean,
-  opts?: { step?: number; cap?: number },
+  opts?: { step?: number; cap?: number; reducedMotion?: boolean },
 ): RefObject<T | null> {
   const ref = useRef<T>(null);
   const mounted = useRef(false);
   const step = opts?.step ?? 45;
   const cap = opts?.cap ?? 10;
+  const reducedMotion = opts?.reducedMotion ?? false;
 
   useEffect(() => {
     // Skip the initial mount — the page entrance owns the first paint.
@@ -47,7 +48,7 @@ export function useRevealStagger<T extends HTMLElement = HTMLDivElement>(
       mounted.current = true;
       return;
     }
-    if (!open) return;
+    if (!open || reducedMotion) return;
     const root = ref.current;
     if (!root) return;
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
@@ -71,7 +72,7 @@ export function useRevealStagger<T extends HTMLElement = HTMLDivElement>(
       });
     });
     return () => cleanups.forEach((fn) => fn());
-  }, [open, step, cap]);
+  }, [open, step, cap, reducedMotion]);
 
   return ref;
 }

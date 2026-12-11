@@ -17,13 +17,24 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { X } from "@phosphor-icons/react";
+import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
+import { PropertyThumb } from "@/components/ui/PropertyThumb";
+import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
+import { SelectableList } from "@/components/ui/SelectableList";
+import { GlassDrawer } from "@/components/ui/GlassDrawer";
+import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import { DISPLAY_STAGES } from "@/lib/milestones/display-stages";
+import { riskLevelForRow } from "../TransactionRowView";
+import { buttonClasses } from "@/components/arc/button/button";
+import { StageBar } from "@/components/ui/StageBar";
+import { X, MapPin } from "@phosphor-icons/react";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import { GlassCard } from "@/components/glass/GlassCard";
 import { fileFeePence, type PipelineRow } from "../PipelineBoard";
-import { gbpCompact } from "../money";
-import { toMapFile, groupByOutcode } from "@/lib/services/map-data";
+import { gbpCompact, gbpFull } from "../money";
+import { toMapFile, groupByOutcode, type PatchOutcode } from "@/lib/services/map-data";
 import { geocodePostcodes, type LatLng } from "@/lib/geo/geocode";
 import type { MapPatch, MapSale } from "./PropertyMap";
 
@@ -50,10 +61,14 @@ export function MapView({
   rows,
   basePath,
   streetViewKey = null,
+  futureGlass = false,
+  portfolioOnly = false,
 }: {
   rows: PipelineRow[];
   basePath: string;
   streetViewKey?: string | null;
+  futureGlass?: boolean;
+  portfolioOnly?: boolean;
 }) {
   // Dark mode is the app-wide night toggle (isNight), NOT `theme` — `theme` is
   // the agent PALETTE name (sunset/coastal/…), which is never "dark", so the map
@@ -68,6 +83,11 @@ export function MapView({
   const [mode, setMode] = useState<"heat" | "pins">("heat");
   const [selected, setSelected] = useState<string | null>(null);
   const toolbarTag = useGlassTag("files-map-toolbar", "Files · map toolbar");
+  const [inspectId, setInspectId] = useState<string | null>(null);
+  const [geocoding, setGeocoding] = useState(true);
+  const [mapError, setMapError] = useState(false);
+  const marketComparable = !futureGlass || (!portfolioOnly && months !== null);
+  const effectiveShade = marketComparable || (shade !== "share" && shade !== "gaps") ? shade : "sales";
   const [geo, setGeo] = useState<Record<string, LatLng>>({});
   const [market, setMarket] = useState<Record<string, number | null>>({});
   const [marketLoading, setMarketLoading] = useState(false);
@@ -109,11 +129,12 @@ export function MapView({
   // Geocode every postcode we see, once (cached in localStorage thereafter).
   useEffect(() => {
     const pcs = Array.from(new Set(mapFiles.map((f) => f.postcode).filter((p): p is string => !!p)));
-    if (!pcs.length) return;
+    if (!pcs.length) { setGeocoding(false); return; }
+    if (futureGlass) setGeocoding(true);
     let cancelled = false;
-    geocodePostcodes(pcs).then((g) => { if (!cancelled) setGeo(g); });
+    geocodePostcodes(pcs).then((g) => { if (!cancelled) { setGeo(g); setGeocoding(false); } });
     return () => { cancelled = true; };
-  }, [mapFiles]);
+  }, [mapFiles, futureGlass]);
 
   // Status + time filter.
   const filtered = useMemo(() => {
@@ -148,10 +169,11 @@ export function MapView({
   // Land Registry market size for the visible outcodes (top 20). Fills the
   // share bars; failures degrade to "no market data" (null).
   useEffect(() => {
-    const top = patches.slice(0, 20).map((p) => p.outcode);
+    const top = marketComparable ? patches.slice(0, 20).map((p) => p.outcode) : [];
     if (!top.length) { setMarket({}); setMarketLoading(false); return; }
     let cancelled = false;
     setMarketLoading(true);
+    if (futureGlass) setMarket({});
     fetch(`/api/area-sales?outcodes=${encodeURIComponent(top.join(","))}&months=${months ?? 12}`)
       .then((r) => r.json())
       .then((j) => { if (!cancelled) setMarket(j.sales ?? {}); })
@@ -159,7 +181,7 @@ export function MapView({
       .finally(() => { if (!cancelled) setMarketLoading(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outcodeKey, months]);
+  }, [outcodeKey, months, marketComparable, futureGlass]);
 
   // Outcodes actually in the current market fetch (top 20) — only these get a
   // loading shimmer; rows beyond the fetch window keep the plain "—".
@@ -176,11 +198,11 @@ export function MapView({
       if (!pts.length) continue;
       const lat = pts.reduce((s, v) => s + v.lat, 0) / pts.length;
       const lng = pts.reduce((s, v) => s + v.lng, 0) / pts.length;
-      const marketSold = market[p.outcode] ?? null;
+      const marketSold = marketComparable ? market[p.outcode] ?? null : null;
       const yourCompleted = completedByOutcode[p.outcode] ?? 0;
-      const sharePct = marketSold && marketSold > 0 ? Math.min(100, (yourCompleted / marketSold) * 100) : null;
+      const sharePct = marketSold && marketSold > 0 && (!futureGlass || yourCompleted <= marketSold) ? Math.min(100, (yourCompleted / marketSold) * 100) : null;
       out.push({
-        outcode: p.outcode, label: p.label, lat, lng, total: p.total, intensity: 0,
+        outcode: p.outcode, label: futureGlass ? p.outcode : p.label, lat, lng, total: p.total, intensity: 0,
         agreed: p.agreed, completed: p.completed, feePence: p.feePence, sharePct,
         agreedCount: p.agreed, completedCount: p.completed,
       });
@@ -192,18 +214,18 @@ export function MapView({
     //  • gaps   — targeting: busy market × low share (where the instructions
     //    you're missing actually are). Needs market data; 0 until it loads.
     const metric = (p: MapPatch): number => {
-      if (shade === "value") return p.feePence;
-      if (shade === "share") return p.sharePct ?? 0;
-      if (shade === "gaps") {
+      if (effectiveShade === "value") return p.feePence;
+      if (effectiveShade === "share") return p.sharePct ?? 0;
+      if (effectiveShade === "gaps") {
         const ms = market[p.outcode];
-        return ms && ms > 0 ? ms * (1 - (p.sharePct ?? 0) / 100) : 0;
+        return ms && ms > 0 && (!futureGlass || p.sharePct != null) ? ms * (1 - (p.sharePct ?? 0) / 100) : 0;
       }
       return p.total;
     };
     const max = Math.max(1, ...out.map(metric));
     for (const p of out) p.intensity = metric(p) / max;
     return out;
-  }, [patches, geo, market, shade, completedByOutcode]);
+  }, [patches, geo, market, effectiveShade, completedByOutcode, marketComparable, futureGlass]);
 
   // Individual sale pins (Phase 2), jittered off their postcode centroid.
   const sales = useMemo<MapSale[]>(() => {
@@ -239,6 +261,57 @@ export function MapView({
     setClosing(false);
     const s = saleById.current.get(id);
     if (s) setSelectedSale({ id: s.id, address: s.address, lat: s.lat, lng: s.lng });
+  }
+
+  if (futureGlass) {
+    const activeArea = patches.find((patch) => patch.outcode === selected) ?? patches[0];
+    const pin = sales.find((sale) => sale.id === inspectId);
+    const filteredIds = new Set(filtered.map((file) => file.id));
+    const districtIds = new Set(filtered.filter((file) => file.outcode).map((file) => file.id));
+    const inspection = filteredIds.has(inspectId ?? "") ? rows.find((row) => row.id === inspectId) : undefined;
+    const value = rows.reduce((sum, row) => districtIds.has(row.id) ? sum + (row.priceAtExchange ?? row.purchasePrice ?? 0) : sum, 0);
+    return <div className="fg-map fg-workspace-content">
+      <MapPortfolioSummary sales={totalSales} areas={patches.length} completed={patches.reduce((sum, patch) => sum + patch.completed, 0)}
+        value={value} unmapped={filtered.length - geocodedCount} />
+      <section className="fg-surface fg-map-explore" aria-label="Portfolio map">
+        <header className="fg-map-controls">
+          <div><h2>Portfolio map</h2><small>{geocodedCount} of {filtered.length} files located</small></div>
+          <GlassTabs futureGlass size="sm" aria-label="Map display" value={mode} onValueChange={setMode} options={[{ value: "heat", label: "Heat" }, { value: "pins", label: "Pins" }]} />
+          {mode === "heat" && <GlassTabs futureGlass size="sm" aria-label="Heat metric" value={effectiveShade} onValueChange={setShade} options={[
+            { value: "sales", label: "Sales" }, { value: "value", label: "Fees" },
+            ...(marketComparable ? [{ value: "share" as const, label: "Share estimate" }, { value: "gaps" as const, label: "Market gaps" }] : []),
+          ]} />}
+          <GlassTabs futureGlass size="sm" aria-label="Sale status" value={statusFilter} onValueChange={setStatusFilter} options={[{ value: "both", label: "All sales" }, { value: "agreed", label: "Agreed" }, { value: "completed", label: "Completed" }]} />
+          <GlassTabs futureGlass size="sm" aria-label="Reporting period" value={String(months)} onValueChange={(key) => setMonths(key === "null" ? null : Number(key))} options={[
+            { value: "12", label: "12 months" }, { value: "24", label: "24 months" }, { value: "null", label: "All time" },
+          ]} />
+        </header>
+        <div className="fg-map-canvas" style={{ position: "relative", minHeight: 290 }}>
+          {placedPatches.length ? <PropertyMap theme={mapTheme} mode={mode} patches={placedPatches} sales={sales}
+            selectedOutcode={activeArea?.outcode ?? null} onSelectOutcode={setSelected} onSelectSale={setInspectId} onTileError={setMapError} />
+            : <EmptyState icon={<MapPin size={24} />} title={geocoding && filtered.length ? "Locating properties" : filtered.length ? "No locations available" : "No matching properties"}
+              description="Postcode district results are available below when a district is known." />}
+        </div>
+        <MapLegend mode={mode} shade={effectiveShade} unavailable={mapError} />
+      </section>
+      <div className="fg-map-results">
+        <MapAreaRanking patches={board.map(({ patch }) => patch)} selected={activeArea?.outcode} onSelect={setSelected} />
+        <MapAreaDetail patch={activeArea} totalSales={totalSales} rows={rows} basePath={basePath} onInspect={setInspectId}
+          registered={marketComparable ? market[activeArea?.outcode ?? ""] : undefined}
+          completed={completedByOutcode[activeArea?.outcode ?? ""] ?? 0} months={months} marketComparable={marketComparable}
+          marketLoading={marketLoading && marketRequested.has(activeArea?.outcode ?? "")} />
+      </div>
+      {filtered.some((file) => !file.outcode) && <details className="fg-surface fg-map-area">
+        <summary>Files without a postcode district</summary>
+        <ul className="fg-map-files">{filtered.filter((file) => !file.outcode).map((file) => <li key={file.id}>
+          <PropertyThumb size={36} /><Link className="hw-quiet" data-t="coral" href={`${basePath}/${file.id}`}>{file.address}</Link>
+          <button type="button" className="hw-quiet" data-t="coral" onClick={() => setInspectId(file.id)}>Details</button>
+        </li>)}</ul>
+      </details>}
+      <GlassDrawer open={!!inspection} mode="modal" width={520} title="Property details" showUnderline={false} futureGlassForm onClose={() => setInspectId(null)}>
+        {inspection && <MapPropertyInspection key={inspection.id} row={inspection} basePath={basePath} streetView={streetViewKey && pin ? { key: streetViewKey, lat: pin.lat, lng: pin.lng } : undefined} />}
+      </GlassDrawer>
+    </div>;
   }
 
   return (
@@ -364,4 +437,86 @@ function Seg<T extends string | number | null>({ label, value, onChange, opts, w
       </div>
     </div>
   );
+}
+
+export function MapPortfolioSummary({ sales, areas, completed, value, unmapped }: {
+  sales: number; areas: number; completed: number; value: number; unmapped: number;
+}) {
+  return <section className="fg-surface fg-map-overview" aria-label="Geographical overview">
+    <div><strong><AnimatedNumber value={sales} /></strong><small>Sales with a postcode district</small></div>
+    <div><strong><AnimatedNumber value={areas} /></strong><small>Postcode districts</small></div>
+    <div><strong><AnimatedNumber value={completed} /></strong><small>Completed in this view</small></div>
+    <div><strong><AnimatedNumber value={value} format={gbpFull} /></strong><small>Known property value</small></div>
+    {unmapped > 0 && <p>{unmapped} {unmapped === 1 ? "file has" : "files have"} no map location yet</p>}
+  </section>;
+}
+
+export function MapLegend({ mode, shade, unavailable }: { mode: "heat" | "pins"; shade: Shade; unavailable: boolean }) {
+  const metric = { sales: "Sales", value: "Fees", share: "Estimated share", gaps: "Market activity outside the visible portfolio" }[shade];
+  return <div className="fg-map-legend">
+    {unavailable && <span role="status">Some map data could not load. Use the area rankings below.</span>}
+    {mode === "pins" ? <><span>Agreed and completed property pins</span><span>Cluster labels count nearby pins</span></> : <span>{metric}. Larger, stronger markers show higher values.</span>}
+    <span>Postcode centroids by postcodes.io. Basemap © OpenStreetMap contributors and © CARTO.</span>
+  </div>;
+}
+
+export function MapAreaRanking({ patches, selected, onSelect }: {
+  patches: PatchOutcode[]; selected?: string; onSelect: (outcode: string) => void;
+}) {
+  return <section className="fg-surface fg-map-ranking" aria-label="Area rankings">
+    <h3>Postcode districts</h3>
+    {patches.length ? <SelectableList selectedKey={selected}>
+      {patches.map((patch) => <button type="button" key={patch.outcode} data-selectable-row={patch.outcode} aria-pressed={patch.outcode === selected}
+        onClick={() => onSelect(patch.outcode)}><span><strong>{patch.outcode}</strong><small>{patch.agreed} agreed, {patch.completed} completed</small></span><strong>{patch.total}</strong></button>)}
+    </SelectableList> : <p>No postcode districts in this view.</p>}
+  </section>;
+}
+
+export function MapAreaDetail({ patch, rows, totalSales, basePath, onInspect, registered, completed, months, marketComparable, marketLoading }: {
+  patch?: PatchOutcode; rows: PipelineRow[]; totalSales: number; basePath: string; onInspect: (id: string) => void;
+  registered?: number | null; completed: number; months: number | null; marketComparable: boolean; marketLoading: boolean;
+}) {
+  if (!patch) return <section className="fg-surface fg-map-area"><EmptyState icon={<MapPin size={24} />} title="No area to inspect" description="Change the sale status or reporting period to see more properties." /></section>;
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  const share = registered && completed <= registered ? (completed / registered * 100).toFixed(1) : null;
+  return <section className="fg-surface fg-map-area" aria-label="Selected postcode district">
+    <header><h3>{patch.outcode}</h3><small>Postcode district</small></header>
+    <div className="fg-map-area-stats"><span><strong>{patch.agreed}</strong><small>Agreed</small></span><span><strong>{patch.completed}</strong><small>Completed</small></span>
+      <span><strong>{gbpFull(patch.feePence)}</strong><small>Fees associated with files</small></span><span><strong>{totalSales ? (patch.total / totalSales * 100).toFixed(1) : "0"}%</strong><small>Share of district-coded files in this view</small></span></div>
+    {marketComparable && <details className="fg-map-method">
+      <summary>{marketLoading ? "Loading registered market activity" : share !== null ? `${share}% estimated share of registered sales` : "Market share unavailable"}</summary>
+      <p>{completed} visible completed files compared with {registered ?? "an unavailable count of"} HM Land Registry Price Paid transactions in {patch.outcode} over the last {months} months. The numerator counts application files, including completed files missing a completion date by their creation date. No address-level matching or deduplication is performed. Registration delays and cached counts can affect the comparison.</p>
+    </details>}
+    <ul className="fg-map-files">{patch.files.map((file) => <li key={file.id}>
+      <PropertyThumb photoUrl={rowById.get(file.id)?.photoUrl} size={36} />
+      <div><Link className="fg-map-address" href={`${basePath}/${file.id}`}>{file.address.split(",")[0]}</Link>
+        <small>{file.address.split(",").slice(1).join(",").trim()}</small><small>{file.status === "completed" ? "Completed" : "Agreed"}</small></div>
+      <button type="button" className="hw-more" aria-label={`Inspect ${file.address}`} onClick={() => onInspect(file.id)}>Details</button>
+    </li>)}</ul>
+  </section>;
+}
+
+export function MapPropertyInspection({ row, basePath, streetView }: { row: PipelineRow; basePath: string; streetView?: { key: string; lat: number; lng: number } }) {
+  const [showStreet, setShowStreet] = useState(false);
+  const stage = DISPLAY_STAGES.find((item) => item.key === row.boardStage);
+  const risk = riskLevelForRow(row);
+  const price = row.priceAtExchange ?? row.purchasePrice;
+  const date = row.completionDate ?? row.exchangedAt ?? row.overridePredictedDate ?? row.expectedExchangeDate;
+  const people: Parameters<typeof AvatarIdentity>[0]["people"] = [];
+  if (row.agentUser) people.push({ name: row.agentUser.name, image: row.agentUser.image, role: "Estate agent", identityRole: "agent" });
+  if (row.assignedUser && row.assignedUser.id !== row.agentUser?.id) people.push({ name: row.assignedUser.name, image: row.assignedUser.image, role: "Sales progressor", identityRole: "progressor" });
+  return <div className="fg-map-inspection">
+    <header><PropertyThumb photoUrl={row.photoUrl} size={50} /><div><h3>{row.propertyAddress}</h3>{row.agency && <small>{row.agency.name}</small>}</div></header>
+    <dl>
+      {price != null && <div><dt>Property value</dt><dd>{gbpFull(price)}</dd></div>}
+      {stage && <div><dt>Progression</dt><dd><StageBar stage={stage.key} complete={row.status === "completed"} /></dd></div>}
+      {(risk === "high" || risk === "medium") && <div><dt>Risk</dt><dd>{risk === "high" ? "At risk" : "Watch"}</dd></div>}
+      {date && <div><dt>{row.completionDate ? "Completion date" : row.exchangedAt ? "Recorded exchange" : "Predicted exchange"}</dt><dd>{new Date(date).toLocaleDateString("en-GB")}</dd></div>}
+    </dl>
+    {people.length > 0 && <AvatarIdentity people={people} neutral responsive />}
+    <Link href={`${basePath}/${row.id}`} className={buttonClasses({ variant: "primary", size: "md" })}>Open property file</Link>
+    {streetView && <button className="hw-quiet" data-t="coral" type="button" aria-expanded={showStreet} onClick={() => setShowStreet(!showStreet)}>Street View</button>}
+    {streetView && showStreet && <iframe className="map-sv" title="Street View" loading="lazy" referrerPolicy="no-referrer-when-downgrade"
+      src={`https://www.google.com/maps/embed/v1/streetview?key=${streetView.key}&location=${streetView.lat},${streetView.lng}&fov=80`} />}
+  </div>;
 }

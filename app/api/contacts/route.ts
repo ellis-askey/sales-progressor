@@ -1,3 +1,4 @@
+import { assignedTransactionWhere } from "@/lib/security/access-scope";
 // app/api/contacts/route.ts
 // POST: create a contact on a transaction
 // PATCH: update a contact's details
@@ -55,7 +56,7 @@ export async function PATCH(req: NextRequest) {
   const contactWhere =
     scope.kind === "all"      ? { id } :
     scope.kind === "platform" ? { id } :
-    scope.kind === "assigned" ? { id, transaction: { assignedUserId: scope.userId } } :
+    scope.kind === "assigned" ? { id, transaction: assignedTransactionWhere(scope) } :
     scope.kind === "business" ? { id, transaction: { progressionBusinessId: scope.businessId } } :
     scope.kind === "demo"     ? { id, transaction: { id: { in: scope.transactionIds }, isDemo: true } } :
                                  { id, transaction: { agencyId: scope.agencyIds[0] } };

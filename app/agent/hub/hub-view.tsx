@@ -34,6 +34,8 @@ import { EmailSetupPrompt } from "@/components/agent/EmailSetupPrompt";
 import { HubEmptyState } from "@/components/agent/HubEmptyState";
 import { ProgressionOwnerEmptyState } from "@/components/agent/ProgressionOwnerEmptyState";
 import { isBusinessOwnerViewer, isExternalProgressorViewer, getProgressorCopy, businessHasClients, getBusinessClientStage } from "@/lib/services/progression-clients";
+import { getFutureGlassClientPortfolio } from "@/lib/services/hub-client-portfolio";
+import { ClientPortfolioCard } from "@/app/dev/components/align/hub/lower/ClientPortfolioCard";
 import { agencyHasActiveOutsourcedFile } from "@/lib/agent/outsourcing";
 import {
   ForecastHeatBand, ServiceSplitDonut,
@@ -62,7 +64,7 @@ import { HubWorkspaceLive } from "./workspace/HubWorkspaceLive";
 import { toReminderRows, toUnassignedRows, toRelistRows, toChainRows, toSurveyRows, toEnquiryRows, toDiaryEvents, toReminderChasePayloads, toEnquiryChasePayloads } from "./workspace/adapter";
 import { getHubWeatherState } from "@/lib/weather/resolve";
 import { resolveWeatherPostcode } from "@/lib/weather/location";
-import { LowerWorkspace } from "@/app/dev/components/align/hub/lower/LowerWorkspace";
+import { ClientPortfolioUnavailable, LowerWorkspace } from "@/app/dev/components/align/hub/lower/LowerWorkspace";
 import { buildLowerData } from "@/app/dev/components/align/hub/lower/adapter";
 // Server-safe import: hub-view is a server component, so it must build the arc
 // button class string from the non-"use client" module (importing from
@@ -305,7 +307,7 @@ export default async function Hub() {
   const noteTeamLabel = noteCopy.count >= 2 ? "your progressors" : (noteCopy.name ?? "our team");
 
   return (
-    <div data-testid="hub-full-state" style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
+    <div className="agent-shell-aligned" data-testid="hub-full-state" style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
 
       {/* Typed in on mount: the header only renders once the greeting + subtitle
           are known (the loader stays blank), so there's no name-pops-in-late or
@@ -565,36 +567,41 @@ function FullHubBody({
 // source), mapped to the presentation shapes in ./workspace/adapter. The gate that
 // decides whether to render this (RAW identity, default-deny, impersonation-safe)
 // lives in Hub() as `appearance`.
+async function readHubCard<T>(request: Promise<T>): Promise<T | null> {
+  try { return await request; } catch { return null; }
+}
+
 async function OperationalWorkspaceSlot({ ctx }: { ctx: Ctx }) {
   const canSeeUnassigned = !(ctx.isExternalProgressor && !ctx.isBusinessOwner);
   const [reminders, diary, unassigned, relists, chainPending, bookings, enquiries, weather, weatherPostcode] = await Promise.all([
-    getHubAttentionItems(ctx.vis),
-    getHubDiary(ctx.vis),
-    canSeeUnassigned ? getHubUnassignedFiles(ctx.vis) : Promise.resolve([]),
-    getHubRelistsToAcknowledge(ctx.vis),
-    getHubChainSetupPending(ctx.vis),
-    getBookingsToConfirm(ctx.vis, []),
-    getStalledEnquiries(ctx.vis),
-    getHubWeatherState(ctx.session.user.id), // personal (user-level) location; never throws
-    resolveWeatherPostcode(ctx.session.user.id), // the saved postcode, to prefill inline edit
+    readHubCard(getHubAttentionItems(ctx.vis)),
+    readHubCard(getHubDiary(ctx.vis)),
+    canSeeUnassigned ? readHubCard(getHubUnassignedFiles(ctx.vis)) : Promise.resolve([]),
+    readHubCard(getHubRelistsToAcknowledge(ctx.vis)),
+    readHubCard(getHubChainSetupPending(ctx.vis)),
+    readHubCard(getBookingsToConfirm(ctx.vis, [])),
+    readHubCard(getStalledEnquiries(ctx.vis)),
+    readHubCard(getHubWeatherState(ctx.session.user.id)), // personal (user-level) location; never throws
+    readHubCard(resolveWeatherPostcode(ctx.session.user.id)), // the saved postcode, to prefill inline edit
   ]);
   const attention = [
-    ...toReminderRows(reminders),
-    ...toUnassignedRows(unassigned),
-    ...toRelistRows(relists),
-    ...toChainRows(chainPending),
+    ...toReminderRows(reminders ?? []),
+    ...toUnassignedRows(unassigned ?? []),
+    ...toRelistRows(relists ?? []),
+    ...toChainRows(chainPending ?? []),
   ];
   return (
     <SectionReveal order={0}>
       <HubWorkspaceLive
         attention={attention}
-        surveys={toSurveyRows(bookings)}
-        enquiries={toEnquiryRows(enquiries)}
-        diary={toDiaryEvents(diary)}
-        reminderPayloads={toReminderChasePayloads(reminders)}
-        enquiryPayloads={toEnquiryChasePayloads(enquiries)}
+        surveys={toSurveyRows(bookings ?? [])}
+        enquiries={toEnquiryRows(enquiries ?? [])}
+        diary={toDiaryEvents(diary ?? [])}
+        reminderPayloads={toReminderChasePayloads(reminders ?? [])}
+        enquiryPayloads={toEnquiryChasePayloads(enquiries ?? [])}
         canAssign={canSeeUnassigned}
-        weather={weather}
+        error={{ attention: !reminders || !unassigned || !relists || !chainPending, surveys: !bookings, enquiries: !enquiries, diary: !diary }}
+        weather={weather ?? { status: "error" }}
         weatherPostcode={weatherPostcode}
         dateISO={new Date().toISOString()}
       />
@@ -609,29 +616,39 @@ async function LowerWorkspaceSlot({ ctx }: { ctx: Ctx }) {
   const { vis } = ctx;
   const showClients = ctx.isExternalProgressor && !!vis.businessId;
   const showServiceSplit = (!ctx.isProgressor || ctx.isAdmin) && !showClients;
-  const [stages, stats, health, attention, wins, forecast, serviceSplit, clients, activity] = await Promise.all([
-    getHubPipelineStages(vis),
-    getHubPipelineStats(vis),
-    getHubPipelineHealth(vis),
-    getHubAttentionItems(vis),
-    getHubWins(vis),
-    getHubWeeklyForecast(vis),
-    showServiceSplit ? getHubServiceSplit(vis) : Promise.resolve(null),
-    showClients ? getHubClientBreakdown(vis) : Promise.resolve(null),
-    getHubRecentActivityFeed(vis, 6),
+  const clientPortfolio = showClients ? readHubCard(getFutureGlassClientPortfolio(ctx.session, vis)) : null;
+  const [stages, stats, health, attention, wins, forecast, serviceSplit, activity] = await Promise.all([
+    getHubPipelineStages(vis).catch(() => null),
+    getHubPipelineStats(vis).catch(() => null),
+    getHubPipelineHealth(vis).catch(() => null),
+    getHubAttentionItems(vis).catch(() => null),
+    readHubCard(getHubWins(vis)),
+    getHubWeeklyForecast(vis).catch(() => null),
+    showServiceSplit ? readHubCard(getHubServiceSplit(vis)) : Promise.resolve(null),
+    readHubCard(getHubRecentActivityFeed(vis, 6)),
   ]);
-  const samplePaths = Object.values(stages).map((s) => s.sample?.photoStoragePath).filter((p): p is string => !!p);
+  const samplePaths = Object.values(stages ?? {}).map((s) => s.sample?.photoStoragePath).filter((p): p is string => !!p);
   const signed = await getSignedUrlMap(samplePaths).catch(() => new Map<string, string>());
-  const needAttention = new Set(attention.map((a) => a.transaction.id)).size;
+  const needAttention = attention ? new Set(attention.map((a) => a.transaction.id)).size : null;
   const data = buildLowerData(
-    { stages, stats, health, needAttention, wins, forecast, serviceSplit, clients, activity, signedSamplePhotos: Object.fromEntries(signed) },
-    { isAdmin: ctx.isAdmin, isExternalProgressor: ctx.isExternalProgressor, isBusinessOwner: ctx.isBusinessOwner, showServiceSplit, showClients },
+    { stages, stats, health, needAttention, wins, forecast, serviceSplit, activity, signedSamplePhotos: Object.fromEntries(signed) },
+    { isAdmin: ctx.isAdmin, isExternalProgressor: ctx.isExternalProgressor, isBusinessOwner: ctx.isBusinessOwner, showServiceSplit },
   );
   return (
     <SectionReveal order={1}>
-      <LowerWorkspace data={data} />
+      <LowerWorkspace data={data} showUnavailableCharts unavailableInsight={!data.insight && showServiceSplit ? "Service split" : undefined}
+        clientPortfolioSlot={clientPortfolio ? (
+          <Suspense fallback={<ClientPortfolioCard portfolio={null} loading loadingOwner={ctx.isBusinessOwner} />}>
+            <ClientPortfolioSlot result={clientPortfolio} />
+          </Suspense>
+        ) : undefined} />
     </SectionReveal>
   );
+}
+
+async function ClientPortfolioSlot({ result }: { result: ReturnType<typeof getFutureGlassClientPortfolio> }) {
+  const portfolio = await result;
+  return portfolio ? <ClientPortfolioCard portfolio={portfolio} /> : <ClientPortfolioUnavailable />;
 }
 
 // ── Per-section async slots ─────────────────────────────────────────────────

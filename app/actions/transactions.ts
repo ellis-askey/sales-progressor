@@ -3377,22 +3377,21 @@ export async function confirmSaleDetailsAction(input: {
   revalidateTx(input.transactionId);
 }
 
-// Temporary internal-staff toggle: when set to true on a transaction, the
-// buyer/seller portal confirmation email is skipped on milestone confirms.
-// All other side effects of a confirm continue to fire. The toggle lives
-// on the transaction (per-file), but only sales_progressor / admin /
-// superadmin can change it via the UI. See docs/active/honest-chase-count
-// area / the plan file for context.
+// Per-file toggle: when set to true on a transaction, the buyer/seller portal
+// confirmation email is skipped on milestone confirms. All other side effects
+// of a confirm continue to fire. It's surfaced in the file's "Client settings"
+// drawer, which internal staff see on every file and self-managed agencies see
+// on their own files — so access is governed by scopeOwnershipWhere (the same
+// as its per-contact sibling setContactStepConfirmPaused), not a role gate. The
+// earlier internal-staff-only gate threw "Couldn't update. Try again" for the
+// self-managed agency directors the drawer is shown to (Danny Bailey's in-house
+// sale), even though every other switch in the same drawer worked for them.
 export async function toggleSuppressPortalConfirmEmailsAction(
   transactionId: string,
   next: boolean,
   pathname: string,
 ): Promise<void> {
   const session = await requireSession();
-  const role = session.user.role;
-  if (role !== "sales_progressor" && role !== "admin" && role !== "superadmin") {
-    throw new Error("Only internal staff can toggle the portal confirm email suppression.");
-  }
 
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(getAccessScope(session), transactionId),

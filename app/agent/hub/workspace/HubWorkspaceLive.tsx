@@ -24,12 +24,13 @@ import { usePathname, useRouter } from "next/navigation";
 import "@/app/dev/futureglass/futureglass.css";
 import "@/app/dev/components/align/hub/hub.css";
 import { OperationalWorkspace } from "@/app/dev/components/align/hub/OperationalWorkspace";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
+import { useHubActionFeedback } from "@/app/dev/components/align/hub/useHubActionFeedback";
 import type { WorkspaceCallbacks, AttentionRow, SurveyRow, EnquiryRow, DiaryEvent } from "@/app/dev/components/align/hub/types";
 import type { WeatherViewState } from "@/lib/weather/types";
 import { applyAgreedTokens, type Theme } from "@/app/dev/components/align/standards";
 import { ChaseDrawer } from "@/components/chase/ChaseDrawer";
 import { ConfirmReviewTray } from "@/components/confirm-review/ConfirmReviewTray";
-import { useAgentToast } from "@/components/agent/AgentToaster";
 import { withSolicitorRecipients, type ChaseContact } from "@/lib/services/chase-recipients";
 import { chaseParty } from "@/lib/chase/action-holders";
 import { snoozeTaskAction, completeTaskAction, advanceChaseTaskAction, chaseNowFromLogAction } from "@/app/actions/tasks";
@@ -39,7 +40,7 @@ import { confirmProvisionalBookingAction } from "@/app/actions/booking-confirmat
 import { confirmDiaryEventAction } from "@/app/actions/milestones";
 import { setUserWeatherPostcode } from "@/app/actions/user-weather";
 import { usePreview } from "@/app/dev/components/align/hub/preview-store";
-import { DIARY_PREVIEW } from "@/app/dev/components/align/hub/preview-fixtures";
+import { resolveHubDiaryPresentation } from "@/app/dev/components/align/hub/diary-preview";
 import type { ReminderChasePayload, EnquiryChasePayload } from "./adapter";
 
 type Props = {
@@ -53,16 +54,17 @@ type Props = {
   weather: WeatherViewState;
   weatherPostcode: string | null;
   dateISO: string;
+  error?: Partial<Record<"attention" | "surveys" | "enquiries" | "diary", boolean>>;
 };
 
 type ChaseState = { p: ReminderChasePayload; recipients: ChaseContact[]; isBuyer: boolean; prefer: "client" | "solicitor"; taskId: string };
 
-export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminderPayloads, enquiryPayloads, canAssign, weather, weatherPostcode, dateISO }: Props) {
+export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminderPayloads, enquiryPayloads, canAssign, weather, weatherPostcode, dateISO, error }: Props) {
   const router = useRouter();
   const pathname = usePathname();
-  const { toast } = useAgentToast();
+  const feedback = useShellFeedback();
   const preview = usePreview();
-  const diaryData = preview.diary ? DIARY_PREVIEW : diary; // account-exclusive dev preview; never touches real data
+
 
   const [theme, setTheme] = useState<Theme>("sunset");
   const [chase, setChase] = useState<ChaseState | null>(null);
@@ -116,10 +118,9 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
       if (!p) return { ok: false, error: "Couldn't update. Try again." };
       try {
         const taskId = await ensureTaskId(p);
-        await advanceChaseTaskAction(taskId, pathname);
-        toast.success("Marked as chased", { description: "Next chase date advanced. No email was sent." });
+        const result = await advanceChaseTaskAction(taskId, pathname);
         router.refresh();
-        return { ok: true };
+        return result.ok ? { ok: true } : { ok: false, error: "Reminder no longer available" };
       } catch { return { ok: false, error: "Couldn't update. Try again." }; }
     },
     onConfirmStep: async (r, eventDateISO) => {
@@ -129,7 +130,6 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
         const taskId = await ensureTaskId(p);
         const res = await completeTaskAction(taskId, pathname, eventDateISO);
         if ("blocked" in res) return { ok: false, missing: res.missing.map((m) => m.name) };
-        toast.success("Step confirmed");
         router.refresh();
         return { ok: true };
       } catch { return { ok: false, error: "Couldn't confirm. Try again." }; }
@@ -140,7 +140,6 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
       try {
         const taskId = await ensureTaskId(p);
         await snoozeTaskAction(taskId, { hours: c.hours, untilISO: c.untilISO, reason: c.reason ?? null }, pathname);
-        toast.success("Snoozed");
         router.refresh();
         return { ok: true };
       } catch { return { ok: false, error: "Couldn't snooze. Try again." }; }
@@ -149,21 +148,19 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
     onTakeOffHold: async (r, keepPaused) => {
       const res = await reactivateFile(r.transactionId);
       if (!res.ok) return { ok: false, error: res.error };
-      if (keepPaused) { const pr = await pauseClientEmails(r.transactionId); if (!pr.ok) return { ok: false, error: pr.error }; }
-      toast.success("Taken off hold");
+      if (keepPaused) { const pr = await pauseClientEmails(r.transactionId); if (!pr.ok) { router.refresh(); return { ok: false, partial: { title: "File taken off hold", detail: "Client emails could not be paused. Review the email settings on the file." } }; } }
       router.refresh();
       return { ok: true };
     },
     onExtendHold: async (r, untilISO) => {
       const res = await extendHoldAction(r.transactionId, untilISO);
       if (!res.ok) return { ok: false, error: res.error };
-      toast.success("Hold extended");
       router.refresh();
       return { ok: true };
     },
     // ── unassigned / relist / chain ──
     onAssign: async (r, userId) => {
-      try { await assignUserAction(r.transactionId, userId); toast.success("Assigned"); router.refresh(); return { ok: true }; }
+      try { await assignUserAction(r.transactionId, userId); router.refresh(); return { ok: true }; }
       catch { return { ok: false, error: "Couldn't assign. Try again." }; }
     },
     onAcknowledgeRelist: async (r) => {
@@ -178,7 +175,6 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
     onConfirmBooking: async (r, keys, dateISO) => {
       const res = await confirmProvisionalBookingAction({ transactionId: r.transactionId, milestoneDefinitionId: r.milestoneDefinitionId, keyCollectionRequired: keys, eventDate: dateISO, outcome: "confirm" });
       if (!res.ok) return { ok: false, error: "Couldn't confirm. Try again." };
-      toast.success("Booking confirmed");
       router.refresh();
       return { ok: true };
     },
@@ -200,44 +196,55 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
       try {
         const res = await confirmDiaryEventAction({ transactionId: e.transactionId, kind: e.type, completionDate: e.type === "exchange" ? completionDateISO : undefined });
         if (res && "ok" in res && res.ok === false) return { ok: false, missing: (res.missing ?? []).map((m) => m.name) };
-        toast.success(e.type === "exchange" ? "Exchange confirmed" : "Completion confirmed");
         setReviewTx(e.transactionId);
         router.refresh();
         return { ok: true };
       } catch { return { ok: false, error: "Something went wrong. Try again from the file." }; }
     },
     onReviseDate: async (e, dateISO, informed) => {
-      try { await reviseOverdueExchangeDateAction({ transactionId: e.transactionId, newDate: dateISO, bothPartiesInformed: informed }); toast.success("New date saved"); router.refresh(); return { ok: true }; }
+      try { await reviseOverdueExchangeDateAction({ transactionId: e.transactionId, newDate: dateISO, bothPartiesInformed: informed }); router.refresh(); return { ok: true }; }
       catch (err) { return { ok: false, error: err instanceof Error ? err.message : "Couldn't save. Try again." }; }
     },
     onRecalcDate: async (e) => {
       try {
         const r = await recalibrateExchangeDateAction(e.transactionId);
         if (!r.ok) return { ok: false, error: "Couldn't recalculate." };
-        toast.success("Estimate recalculated", r.newDate ? { description: `New expected exchange: ${r.newDate}` } : undefined);
         router.refresh();
-        return { ok: true };
+        return { ok: true, feedbackDetail: r.newDate ? `New expected exchange: ${r.newDate}` : undefined };
       } catch { return { ok: false, error: "Couldn't recalculate." }; }
     },
     onSetCompletionDate: async (e, dateISO) => {
-      try { await saveCompletionDateAction(e.transactionId, dateISO); toast.success("Completion date set"); router.refresh(); return { ok: true }; }
+      try { await saveCompletionDateAction(e.transactionId, dateISO); router.refresh(); return { ok: true }; }
       catch { return { ok: false, error: "Couldn't set the date. Try again." }; }
     },
-    onSnoozeDiary: async () => { /* session-only hide (the card removes the row); the existing diary card keeps its own persisted per-day dismissals */ },
+    onSnoozeDiary: async () => { /* The shared Diary card persists dismissals locally without a server mutation. */ },
     assignableUsers: users,
     can: { assign: canAssign },
-  }), [reminderPayloads, enquiryPayloads, pathname, router, toast, users, canAssign]);
+  }), [reminderPayloads, enquiryPayloads, pathname, router, users, canAssign]);
+
+  const trackedCallbacks = useHubActionFeedback(cb);
+  const diaryPresentation = resolveHubDiaryPresentation(preview.diary, diary, trackedCallbacks);
 
   return (
     <section className="hub-op-workspace" style={tokenStyle} data-appearance="futureglass">
       <OperationalWorkspace
-        attention={attention} surveys={surveys} enquiries={enquiries} diary={diaryData} cb={cb}
-        weather={weather} dateISO={dateISO}
+        attention={attention} surveys={surveys} enquiries={enquiries} diary={diaryPresentation.events} cb={trackedCallbacks}
+        diaryCallbacks={diaryPresentation.callbacks} persistDiaryDismissals={!preview.diary} onRetry={() => router.refresh()}
+        weather={weather} dateISO={dateISO} error={error}
         weatherPostcode={weatherPostcode}
         onSaveWeatherLocation={async (pc) => {
-          const r = await setUserWeatherPostcode(pc);
-          if (r.ok) { toast.success(pc ? "Weather location saved" : "Weather location cleared", pc ? { description: `Showing local weather for ${pc}.` } : undefined); router.refresh(); return { ok: true }; }
-          return { ok: false, error: r.error };
+          const activity = feedback.publish({ title: "Saving weather location" });
+          try {
+            const r = await setUserWeatherPostcode(pc);
+            if (r.ok) {
+              activity.succeed(pc ? "Weather location saved" : "Weather location cleared");
+              router.refresh();
+            } else activity.remove();
+            return r.ok ? { ok: true } : { ok: false, error: r.error };
+          } catch {
+            activity.remove();
+            return { ok: false, error: "Could not save the weather location." };
+          }
         }}
       />
 
@@ -253,11 +260,9 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
           defaultAddRole={chase.isBuyer ? "purchaser" : "vendor"}
           preferRole={chase.prefer}
           onClose={() => setChase(null)}
+          shellSendFeedback="hub"
           onSent={() => {
-            const t = chase.taskId;
             setChase(null);
-            advanceChaseTaskAction(t, pathname).catch(() => {});
-            toast.success("Chase sent", { description: `${chase.p.reminderName} chased. Next chase date advanced.` });
             router.refresh();
           }}
         />
@@ -281,6 +286,7 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
             preferRole="solicitor"
             defaultAddRole={side}
             enquiry
+            shellSendFeedback="hub"
             onClose={() => setEnqChase(null)}
             onSent={() => { setEnqChase(null); router.refresh(); }}
           />

@@ -14,7 +14,7 @@
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
-import { TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
+import { assignedTransactionWhere, TSP_ONLY_TX_WHERE, type AccessScope } from "@/lib/security/access-scope";
 
 export type EmailScopeInput = {
   role: "director" | "negotiator" | "sales_progressor" | "admin" | "superadmin" | "viewer";
@@ -23,6 +23,7 @@ export type EmailScopeInput = {
   hasAdminPowers?: boolean;
   mineOnly?: boolean;
   fileId?: string;
+  accessScope?: AccessScope;
 };
 
 export function buildTxWhere(input: EmailScopeInput): Prisma.PropertyTransactionWhereInput {
@@ -39,7 +40,10 @@ export function buildTxWhere(input: EmailScopeInput): Prisma.PropertyTransaction
     where.isDemo = false;
     where.AND = TSP_ONLY_TX_WHERE.AND;
   } else if (input.role === "sales_progressor") {
-    where.assignedUserId = input.userId;
+    if (input.accessScope?.kind === "assigned") Object.assign(where, assignedTransactionWhere(input.accessScope));
+    else if (input.accessScope?.kind === "business") {
+      Object.assign(where, assignedTransactionWhere({ userId: input.userId, businessId: input.accessScope.businessId }));
+    } else where.assignedUserId = input.userId;
   } else if (input.role === "negotiator" || input.role === "viewer") {
     where.agencyId = input.agencyId ?? "__none__";
     // Own-or-assigned (founder, 2026-11-10): an in-house progressor's feed
@@ -54,6 +58,7 @@ export function buildTxWhere(input: EmailScopeInput): Prisma.PropertyTransaction
   }
 
   if (input.fileId) where.id = input.fileId;
+  if (input.accessScope?.kind === "demo") return { AND: [where, { id: { in: input.accessScope.transactionIds }, isDemo: true }] };
 
   return where;
 }

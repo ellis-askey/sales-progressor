@@ -5,6 +5,8 @@
 // can only ever contain rows the caller may already see (Law 7). Returns a
 // download (Content-Disposition: attachment) so the browser saves the file.
 
+import { getAccessScope } from "@/lib/security/access-scope";
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
 import { requireSession } from "@/lib/session";
 import { hasAdminPowers } from "@/lib/agent-session";
 import { agencyUserHasSelfManagedFiles } from "@/lib/agent/self-managed-nav";
@@ -75,6 +77,7 @@ export async function GET(request: Request) {
     hasAdminPowers: hasAdminPowers(session),
     mineOnly: role === "director" ? mineOnly : false,
     fileId,
+    ...((await getExperimentalAppearanceState(session)).enabled ? { accessScope: getAccessScope(session) } : {}),
   };
 
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());

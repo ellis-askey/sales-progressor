@@ -11,16 +11,20 @@
 // is what the reason field needs on mobile when the keyboard scrolls the window
 // (was critique #276, previously hand-handled).
 
-import { useState } from "react";
+import { cloneElement, useState } from "react";
 import type { CSSProperties } from "react";
 import { Button } from "@/components/arc/button/button";
+import { AccountPrimaryButton } from "@/components/ui/AccountPrimaryButton";
+import { AgentTextarea } from "@/components/ui/AgentTextarea";
 import { DateField } from "@/components/ui/DateField";
 import { Popover } from "@/components/ui/Popover";
 import { AnimatedClock } from "@/components/ui/AnimatedClock";
+import { SnoozeBell } from "@/components/ui/SnoozeBell";
 import { BellSimpleZ } from "@phosphor-icons/react";
 // Pure date helpers (client-safe) — mirror the server's wake maths so the
 // subtext can preview the exact morning the reminder resurfaces.
-import { addWorkingDays, rollToWorkingDay } from "@/lib/emails/working-hours";
+import { reminderWakeTime } from "@/lib/reminders/snooze-time";
+import { toUKDateStr } from "@/lib/utils";
 
 export interface SnoozeChoice {
   hours?: number;
@@ -39,19 +43,40 @@ const QUICK = [
   { label: "Next week", hours: 168 },
 ];
 
+export function SnoozeQuickChoices({ selected, onSelect, disabled }: {
+  selected: number | null;
+  onSelect: (hours: number) => void;
+  disabled?: boolean;
+}) {
+  return <div role="group" aria-label="Quick snooze options"
+    style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
+    {QUICK.map(({ label, hours }) => (
+      <button key={hours} type="button" aria-pressed={selected === hours} disabled={disabled}
+        onClick={() => onSelect(hours)}
+        className={`agent-segment-pill agent-segment-pill-sm${selected === hours ? " on" : ""}`}
+        style={{ width: "100%", justifyContent: "center", textAlign: "center" }}>
+        {label}
+      </button>
+    ))}
+  </div>;
+}
+
 export function SnoozeMenu({
   onConfirm,
   disabled,
   variant = "row",
   label = "Snooze all",
   count,
+  groupSize,
   subtextVerb = "Comes back",
 }: {
-  onConfirm: (choice: SnoozeChoice) => void;
+  onConfirm: (choice: SnoozeChoice) => void | boolean | Promise<void | boolean>;
   disabled?: boolean;
-  variant?: "row" | "all" | "icon";
+  variant?: "row" | "all" | "icon" | "icon-circle" | "hub-icon";
   label?: string;
   count?: number;
+  /** Future Glass property header already displays the group total. */
+  groupSize?: number;
   // "icon" variant: the verb for the subtext ("Comes back" for a reminder,
   // "Sends" for a chase). Default reads as a reminder resurfacing.
   subtextVerb?: string;
@@ -60,13 +85,31 @@ export function SnoozeMenu({
   const [dateVal, setDateVal] = useState("");
   const [reason, setReason] = useState("");
 
-  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const canConfirm = !!hours || !!dateVal;
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const ukToday = toUKDateStr(new Date());
+  const tomorrow = new Date(+new Date(ukToday + "T00:00:00Z") + 86_400_000).toISOString().slice(0, 10);
+  const canConfirm = !!hours || dateVal >= tomorrow;
 
   // Clear the fields each time the popover opens (fires on the trigger click).
-  function reset() { setHours(null); setDateVal(""); setReason(""); }
+  function reset() { if (!failed && !pending) { setHours(null); setDateVal(""); setReason(""); } }
 
-  const triggerBtn = variant === "icon" ? (
+  const triggerBtn = variant === "hub-icon" ? (
+    <button type="button" className="hw-icbtn hw-snooze" aria-label="Snooze" onClick={reset} disabled={disabled}><SnoozeBell /></button>
+  ) : variant === "icon-circle" ? (
+    // Canonical circular icon control (Future Glass rows): a quiet snooze bell on the
+    // shared .agent-icon-btn primitive (40px hit area, neutral hover, focus ring).
+    <button
+      type="button"
+      onClick={reset}
+      disabled={disabled}
+      title="Snooze"
+      aria-label="Snooze"
+      className="agent-icon-btn agent-icon-btn-md hw-snooze"
+    >
+      <SnoozeBell />
+    </button>
+  ) : variant === "icon" ? (
     // Compact icon trigger (the file's Next-action card): a snooze bell.
     <button
       type="button"
@@ -78,6 +121,11 @@ export function SnoozeMenu({
       className="agent-hover-row"
     >
       <BellSimpleZ size={16} weight="regular" />
+    </button>
+  ) : variant === "all" && groupSize !== undefined ? (
+    <button type="button" className="hw-quiet hw-snooze" onClick={reset} disabled={disabled}>
+      <span className="rem-snooze-bell"><SnoozeBell /></span>
+      {label}{count && count !== groupSize ? ` (${count})` : ""}
     </button>
   ) : (
     <Button
@@ -93,7 +141,7 @@ export function SnoozeMenu({
       {variant === "all" ? (
         <>
           <AnimatedClock />
-          {` ${label}${count ? ` (${count})` : ""}`}
+          {` ${label}${count && count !== groupSize ? ` (${count})` : ""}`}
         </>
       ) : (
         <>
@@ -108,23 +156,28 @@ export function SnoozeMenu({
 
   // A disabled trigger must not open — render it bare (the Popover anchor would
   // otherwise still toggle on click).
-  if (disabled) return triggerBtn;
+  if (disabled && !pending) return triggerBtn;
 
   return (
-    <Popover preset="popover" placement="bottom-end" width={232} trigger={triggerBtn}>
-      {(close) => {
-        function confirm() {
-          if (!hours && !dateVal) return;
-          onConfirm(dateVal ? { untilISO: dateVal, reason: reason.trim() || null } : { hours: hours ?? 24, reason: reason.trim() || null });
-          close();
+    <Popover preset="popover" placement="bottom-end" width={232} focusFirstOnKeyboardOpen restoreTriggerFocus trigger={(open) => cloneElement(triggerBtn, { "aria-expanded": open })}>
+      {(close, appearance) => {
+        const ConfirmButton = appearance === "futureglass" ? AccountPrimaryButton : Button;
+        async function confirm() {
+          if (!canConfirm || pending) return;
+          setPending(true);
+          setFailed(false);
+          try {
+            const result = await onConfirm(dateVal ? { untilISO: dateVal, reason: reason.trim() || null } : { hours: hours ?? 24, reason: reason.trim() || null });
+            if (result === false) setFailed(true);
+            else close();
+          } catch {
+            setFailed(true);
+          } finally {
+            setPending(false);
+          }
         }
-        // Preview the exact morning it resurfaces — same working-day maths the
-        // snooze action runs server-side (quick gaps count working days; a
-        // weekend/bank-holiday pick rolls to the next working morning).
-        const quickDays = hours != null ? (hours >= 168 ? 5 : Math.max(1, Math.round(hours / 24))) : 1;
-        const wakeBase = dateVal ? new Date(`${dateVal}T12:00:00Z`) : addWorkingDays(new Date(), quickDays);
-        const wakeLabel = (hours || dateVal)
-          ? rollToWorkingDay(wakeBase).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })
+        const wakeLabel = canConfirm
+          ? reminderWakeTime({ hours: hours ?? undefined, untilISO: dateVal || undefined }).toLocaleDateString("en-GB", { timeZone: "Europe/London", weekday: "long", day: "numeric", month: "short" })
           : null;
         return (
           <>
@@ -132,24 +185,14 @@ export function SnoozeMenu({
               Snooze until
             </p>
 
-            {/* Quick gaps */}
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
-              {QUICK.map((opt) => {
-                const on = hours === opt.hours && !dateVal;
-                return (
-                  <button
-                    key={opt.hours}
-                    onClick={() => { setHours(opt.hours); setDateVal(""); }}
-                    className={`agent-segment-pill agent-segment-pill-sm${on ? " on" : ""}`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+            <div style={{ marginBottom: 8 }}>
+              <SnoozeQuickChoices selected={dateVal ? null : hours} disabled={pending}
+                onSelect={(value) => { setHours(value); setDateVal(""); }} />
             </div>
-
             {/* Or a specific date */}
             <DateField
+              aria-label="Snooze until date"
+              disabled={pending}
               value={dateVal}
               min={tomorrow}
               onChange={(e) => { setDateVal(e.target.value); setHours(null); }}
@@ -159,18 +202,24 @@ export function SnoozeMenu({
             />
 
             {/* Optional reason */}
-            <textarea
+            <AgentTextarea
+              aria-label="Reason for snoozing (optional)"
+              disabled={pending}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Why? (optional)"
               rows={2}
-              className="agent-textarea"
-              style={{ width: "100%", fontSize: 12, resize: "none", marginBottom: 10, lineHeight: 1.4, minHeight: 52, padding: "8px 10px" }}
+              style={{ width: "100%", fontSize: 12, marginBottom: 10, lineHeight: 1.4, minHeight: 52, padding: "8px 10px" }}
             />
 
-            <Button onClick={confirm} disabled={!canConfirm} size="sm" style={{ width: "100%", ["--foreground"]: "#FF6B4A", ["--background"]: "#ffffff" } as CSSProperties}>
-              Snooze{count && count > 1 ? ` all ${count}` : ""}
-            </Button>
+            <ConfirmButton onClick={confirm} disabled={!canConfirm || pending} size="sm"
+              style={{ width: "100%", justifyContent: "center", textAlign: "center",
+                ...(appearance !== "futureglass" ? { "--foreground": "#FF6B4A", "--background": "#ffffff" } : {}),
+              } as CSSProperties}>
+              {pending ? "Snoozing…" : count && count > 1 ? `Snooze all ${count}` : "Snooze"}
+            </ConfirmButton>
+
+            {failed && <p role="alert" style={{ fontSize: 12 }}>Unable to snooze. Your choices are still here so you can try again.</p>}
 
             {/* Wake preview — below the button, naming the real morning. */}
             <p style={{ margin: "8px 0 0", fontSize: 10.5, color: "var(--agent-text-muted)", lineHeight: 1.4, textAlign: "center" }}>

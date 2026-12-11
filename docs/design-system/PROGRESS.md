@@ -5,6 +5,11 @@ session. Update it at the end with confirmed progress only.**
 
 ---
 
+## Alignment library audit (2026-12-09)
+
+The [library integrity audit](ALIGN_LIBRARY_AUDIT.md) records the three review layers,
+the individual composition boundaries and the current verification limits.
+
 ## Current position (2026-11-27)
 
 - **Phase:** Exhaustive **population audit — Phase 0 complete**. The workshop is

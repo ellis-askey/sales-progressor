@@ -15,10 +15,13 @@
 // audited action, panel, busy / success / error / retry / row-removal state is
 // preserved. Urgency is informational: no pills, no tint, no pointer, no hover.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEventHandler, type ReactNode } from "react";
 import { DotsThree, Clock, Check, ArrowsClockwise, CircleNotch, CalendarPlus, DesktopTower, EnvelopeSimpleOpen, Prohibit, UserPlus, Warning } from "@phosphor-icons/react";
-import type { AttentionRow, SurveyRow, EnquiryRow, DiaryEvent, WorkspaceCallbacks, SnoozeChoice, ActionResult } from "./types";
-import { SNOOZE_PRESETS } from "./types";
+import { Popover } from "@/components/ui/Popover";
+import { Button } from "@/components/arc/button/button";
+import { SnoozeMenu, type SnoozeChoice } from "@/components/reminders/SnoozeMenu";
+import type { AttentionRow, SurveyRow, EnquiryRow, DiaryEvent, WorkspaceCallbacks, ActionResult } from "./types";
+
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const splitAddr = (a: string) => { const [l1, ...rest] = a.split(","); return { l1: l1.trim(), town: rest.join(",").trim() }; };
@@ -28,10 +31,11 @@ const splitAddr = (a: string) => { const [l1, ...rest] = a.split(","); return { 
 type Urg = "attention" | "warn" | "info" | "hold" | "pending" | "neutral" | "ok";
 
 // ── property group (address primary, town beneath) ──
-function Property({ address, href }: { address: string; href: string }) {
+export function AttentionPropertyLink({ address, href }: { address: string; href?: string }) {
   const { l1, town } = splitAddr(address);
+  if (!href) return <span className="hw-prop"><span className="hw-prop-l1">{l1}</span>{town && <span className="hw-prop-town">{town}</span>}</span>;
   return (
-    <a className="hw-prop" href={href} target="_blank" rel="noreferrer" title={address}>
+    <a className="hw-prop" href={href} target={href.startsWith("#") ? undefined : "_blank"} rel="noreferrer" title={address}>
       <span className="hw-prop-l1">{l1}</span>
       {town && <span className="hw-prop-town">{town}</span>}
     </a>
@@ -39,7 +43,7 @@ function Property({ address, href }: { address: string; href: string }) {
 }
 
 // ── requirement group (outstanding line + urgency beneath) ──
-function Requirement({ line, urgency, label, lineTitle }: { line: string; urgency: Urg; label: string; lineTitle?: string }) {
+export function AttentionRequirement({ line, urgency, label, lineTitle }: { line: string; urgency: Urg; label: string; lineTitle?: string }) {
   return (
     <div className="hw-req">
       <span className="hw-req-line" title={lineTitle}>{line}</span>
@@ -53,70 +57,79 @@ function Requirement({ line, urgency, label, lineTitle }: { line: string; urgenc
 
 // ── overflow menu ──
 type MenuItem = { key: string; icon?: ReactNode; title: string; sub?: string; danger?: boolean; disabled?: boolean; onClick?: () => void };
-function Overflow({ items, label = "More actions" }: { items: MenuItem[]; label?: string }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", h); document.addEventListener("keydown", k);
-    return () => { document.removeEventListener("mousedown", h); document.removeEventListener("keydown", k); };
-  }, [open]);
+export function ActionPopoverSurface({ children, inline = false, onKeyDown }: { children?: ReactNode; inline?: boolean; onKeyDown?: KeyboardEventHandler<HTMLDivElement> }) {
+  return <div className={inline ? "hw-menu !static min-h-16 max-w-full" : "hw-menu hw-menu-portalled"} onKeyDown={onKeyDown}>{children}</div>;
+}
+
+function Overflow({ items, label = "More actions", circular = false }: { items: MenuItem[]; label?: string; circular?: boolean }) {
+  const trigger = useRef<HTMLButtonElement>(null);
   if (!items.length) return null;
   return (
-    <div className="hw-of" ref={ref}>
-      <button className="hw-icbtn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}><DotsThree size={18} weight="bold" /></button>
-      {open && (
-        <div className="hw-menu" role="menu">
-          {items.map((it) => (
-            <button key={it.key} role="menuitem" className="hw-menu-item" data-danger={it.danger || undefined} disabled={it.disabled} onClick={() => { if (it.disabled) return; setOpen(false); it.onClick?.(); }}>
-              <span className="hw-menu-ic">{it.icon}</span>
-              <span><span className="hw-menu-t">{it.title}</span>{it.sub ? <span className="hw-menu-s">{it.sub}</span> : null}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <Popover placement="bottom-end" width={260} bare focusFirstOnKeyboardOpen trigger={(open) =>
+      <button ref={trigger} type="button" className={circular ? "agent-icon-btn agent-icon-btn-md" : "hw-icbtn"}
+        aria-label={label} aria-haspopup="menu" aria-expanded={open}><DotsThree size={18} weight="bold" /></button>
+    }>
+      {(close) => <ActionPopoverSurface onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          trigger.current?.focus();
+          return;
+        }
+        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+        const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
+        if (!options.length) return;
+        const active = options.indexOf(document.activeElement as HTMLButtonElement);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1
+          : (active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+        event.preventDefault();
+        options[next].focus();
+      }}>
+        {items.map((it) => (
+          <button key={it.key} type="button" role="menuitem" className="hw-menu-item" data-danger={it.danger || undefined}
+            disabled={it.disabled} onClick={() => { close(); trigger.current?.focus(); it.onClick?.(); }}>
+            <span className="hw-menu-ic" aria-hidden>{it.icon}</span>
+            <span><span className="hw-menu-t">{it.title}</span>{it.sub ? <span className="hw-menu-s">{it.sub}</span> : null}</span>
+          </button>
+        ))}
+      </ActionPopoverSurface>}
+    </Popover>
   );
 }
 
 // ── quiet inline text action with busy/result ──
-function QuietAction({ label, busyLabel = "…", onRun, tone, ariaLabel }: { label: string; busyLabel?: string; onRun: () => Promise<ActionResult>; tone?: "coral" | "danger"; ariaLabel?: string }) {
-  const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
-  return (
-    <span className="hw-quiet-wrap">
-      <button className="hw-quiet" data-t={tone === "coral" ? "coral" : undefined} data-tone={tone === "danger" ? "danger" : undefined} aria-label={ariaLabel} disabled={busy} onClick={async () => { setBusy(true); setErr(null); const r = await onRun(); setBusy(false); if (!r.ok) setErr(r.error ?? "Try again"); }}>
-        {busy ? <><CircleNotch size={13} className="hw-spin" /> {busyLabel}</> : label}
-      </button>
-      {err && <button className="hw-retry" onClick={async () => { setBusy(true); setErr(null); const r = await onRun(); setBusy(false); if (!r.ok) setErr(r.error ?? "Try again"); }}>{err} · Retry</button>}
-    </span>
-  );
+export function AccountChaseButton({ label, ariaLabel, disabled, onClick }: {
+  label: ReactNode; ariaLabel?: string; disabled?: boolean; onClick: () => void;
+}) {
+  return <Button variant="ghost" size="sm" className="hw-chase-ghost" aria-label={ariaLabel} disabled={disabled} onClick={onClick}>{label}</Button>;
 }
 
-// ── snooze panel (reminders) ──
-function SnoozePanel({ onPick, onClose }: { onPick: (c: SnoozeChoice) => void; onClose: () => void }) {
-  const [date, setDate] = useState(""); const [reason, setReason] = useState("");
+function QuietAction({ label, busyLabel = "…", onRun, tone, ariaLabel, ghost = false }: { label: string; busyLabel?: string; onRun: () => Promise<ActionResult>; tone?: "coral" | "danger"; ariaLabel?: string; ghost?: boolean }) {
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true); setErr(null);
+    const result = await onRun();
+    setBusy(false);
+    if (!result.ok) setErr(result.error ?? "Try again");
+  };
+  const content = busy ? <><CircleNotch size={13} className="hw-spin" /> {busyLabel}</> : label;
   return (
-    <div className="hw-panel" role="dialog" aria-label="Snooze">
-      <div className="hw-panel-row">
-        {SNOOZE_PRESETS.map((p) => <button key={p.label} className="hw-chip" onClick={() => onPick({ hours: p.hours, reason: reason || undefined })}>{p.label}</button>)}
-      </div>
-      <div className="hw-panel-row">
-        <input type="date" className="hw-input" min={todayISO()} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Snooze until" />
-        <input className="hw-input hw-grow" placeholder="Why? (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
-      </div>
-      <div className="hw-panel-foot">
-        <button className="hw-btn hw-btn-ghost" onClick={onClose}>Cancel</button>
-        <button className="hw-btn hw-btn-primary" disabled={!date} onClick={() => onPick({ untilISO: date, reason: reason || undefined })}>Snooze</button>
-      </div>
-    </div>
+    <span className="hw-quiet-wrap">
+      {ghost ? (
+        <AccountChaseButton label={content} ariaLabel={ariaLabel} disabled={busy} onClick={run} />
+      ) : (
+        <button className="hw-quiet" data-t={tone === "coral" ? "coral" : undefined} data-tone={tone === "danger" ? "danger" : undefined} aria-label={ariaLabel} disabled={busy} onClick={run}>
+          {content}
+        </button>
+      )}
+      {err && <button className="hw-retry" onClick={run}>{err} · Retry</button>}
+    </span>
   );
 }
 
 // ── Attention row (reminder / hold / unassigned / relist / chain) ──
 export function AttentionRowView({ row, cb, onResolve, first }: { row: AttentionRow; cb: WorkspaceCallbacks; onResolve: (id: string) => void; first?: boolean }) {
-  const [panel, setPanel] = useState<null | "snooze" | "confirm-date" | "extend" | "assign" | "resume">(null);
+  const [panel, setPanel] = useState<null | "confirm-date" | "extend" | "assign" | "resume">(null);
+  const [stepError, setStepError] = useState<string | null>(null);
+  const [confirmingStep, setConfirmingStep] = useState(false);
   const [cdate, setCdate] = useState(todayISO());
   const [edate, setEdate] = useState(""); const [assignee, setAssignee] = useState("");
   const run = async (p: Promise<ActionResult>) => { const r = await p; if (r.ok) onResolve(row.id); return r; };
@@ -143,19 +156,17 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
   return (
     <div className="hw-row" data-first={first || undefined}>
       <div className="hw-row-main">
-        <Property address={row.address} href={row.href} />
+        <AttentionPropertyLink address={row.address} href={row.href} />
         {row.kind === "reminder" && row.needsContact
           ? <div className="hw-req"><span className="hw-req-line">{row.milestone}</span><span className="hw-urgency" data-u="neutral"><span className="hw-dot" aria-hidden /><span className="hw-status">Add a client to start chasing</span></span></div>
-          : <Requirement line={line} urgency={urgency} label={label} lineTitle={lineTitle} />}
+          : <AttentionRequirement line={line} urgency={urgency} label={label} lineTitle={lineTitle} />}
         <div className="hw-actions">
-          {row.kind === "reminder" && !row.needsContact && <>
-            <button className="hw-icbtn" aria-label="Snooze" onClick={() => setPanel(panel === "snooze" ? null : "snooze")}><Clock size={16} /></button>
-            <QuietAction label="Chase" busyLabel="Opening" tone="coral" onRun={() => cb.onChase(row)} />
-            <Overflow items={[
-              { key: "chased", icon: <ArrowsClockwise size={15} />, title: "Mark as chased", sub: "Advances the next chase date. No email is sent.", onClick: () => run(cb.onMarkChased(row)) },
-              { key: "done", icon: <Check size={15} />, title: "Confirm step done", sub: "Marks the step complete on the file.", onClick: () => setPanel("confirm-date") },
-            ]} />
-          </>}
+          {row.kind === "reminder" && !row.needsContact && <ReminderRowActions
+            onSnooze={async (choice) => (await run(cb.onSnoozeReminder(row, { ...choice, reason: choice.reason ?? undefined }))).ok}
+            onChase={() => cb.onChase(row)}
+            onMarkChased={() => run(cb.onMarkChased(row))}
+            onConfirm={() => { setStepError(null); setPanel("confirm-date"); }}
+          />}
           {row.kind === "reminder" && row.needsContact && <a className="hw-quiet" data-t="coral" href={row.href} target="_blank" rel="noreferrer">Add client</a>}
           {row.kind === "hold" && <>
             <QuietAction label="Take off hold" busyLabel="Resuming" tone="coral" onRun={() => run(cb.onTakeOffHold(row, false))} />
@@ -167,20 +178,30 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
           {row.kind === "chain" && <QuietAction label="Mark as done" busyLabel="…" tone="coral" onRun={() => run(cb.onDismissChain(row))} />}
         </div>
       </div>
-      {panel === "snooze" && <SnoozePanel onClose={() => setPanel(null)} onPick={async (c) => { setPanel(null); await run(row.kind === "reminder" ? cb.onSnoozeReminder(row, c) : Promise.resolve({ ok: true } as ActionResult)); }} />}
       {panel === "confirm-date" && row.kind === "reminder" && (
-        <div className="hw-panel"><div className="hw-panel-row"><label className="hw-lbl">Date</label><input type="date" className="hw-input" max={todayISO()} value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>
-          <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" onClick={() => setPanel(null)}>Cancel</button><button className="hw-btn hw-btn-primary" onClick={async () => { setPanel(null); await run(cb.onConfirmStep(row, cdate)); }}>Confirm step</button></div></div>
+        <div className="hw-panel"><div className="hw-panel-row"><label className="hw-lbl">Date</label><input type="date" className="hw-input" max={todayISO()} aria-label="Step completion date" value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>
+          {stepError && <p role="alert" className="hw-error-s">{stepError}</p>}
+          <div className="hw-panel-foot">
+            <button className="hw-btn hw-btn-ghost" disabled={confirmingStep} onClick={() => setPanel(null)}>Cancel</button>
+            <button className="hw-btn hw-btn-primary" disabled={confirmingStep || !cdate} onClick={async () => {
+              setConfirmingStep(true);
+              setStepError(null);
+              const result = await run(cb.onConfirmStep(row, cdate));
+              setConfirmingStep(false);
+              if (result.ok) setPanel(null);
+              else setStepError(result.missing?.length ? `Confirm ${result.missing.join(", ")} first.` : result.error ?? "Could not confirm the step.");
+            }}>{confirmingStep ? "Confirming…" : "Confirm step"}</button>
+          </div></div>
       )}
       {panel === "extend" && row.kind === "hold" && (
         <div className="hw-panel"><div className="hw-panel-row"><input type="date" className="hw-input" value={edate} onChange={(e) => setEdate(e.target.value)} aria-label="Extend until" />
-          <button className="hw-btn hw-btn-primary" disabled={!edate} onClick={async () => { setPanel(null); await run(cb.onExtendHold(row, edate)); }}>Set date</button>
-          <button className="hw-btn hw-btn-ghost" onClick={async () => { setPanel(null); await run(cb.onExtendHold(row, null)); }}>Indefinitely</button>
+          <button className="hw-btn hw-btn-primary" disabled={!edate} onClick={async () => { if ((await run(cb.onExtendHold(row, edate))).ok) setPanel(null); }}>Set date</button>
+          <button className="hw-btn hw-btn-ghost" onClick={async () => { if ((await run(cb.onExtendHold(row, null))).ok) setPanel(null); }}>Indefinitely</button>
           <button className="hw-btn hw-btn-ghost" onClick={() => setPanel(null)}>Cancel</button></div></div>
       )}
       {panel === "assign" && row.kind === "unassigned" && (
         <div className="hw-panel"><div className="hw-panel-row"><select className="hw-input hw-grow" value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Assign to"><option value="">Select…</option>{(cb.assignableUsers ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
-          <button className="hw-btn hw-btn-primary" disabled={!assignee} onClick={async () => { setPanel(null); await run(cb.onAssign(row, assignee)); }}>Save</button>
+          <button className="hw-btn hw-btn-primary" disabled={!assignee} onClick={async () => { if ((await run(cb.onAssign(row, assignee))).ok) setPanel(null); }}>Save</button>
           <button className="hw-btn hw-btn-ghost" onClick={() => setPanel(null)}>Cancel</button></div></div>
       )}
     </div>
@@ -200,8 +221,8 @@ export function SurveyRowView({ row, cb, onResolve, first }: { row: SurveyRow; c
   return (
     <div className="hw-row" data-first={first || undefined}>
       <div className="hw-row-main">
-        <Property address={row.address} href={row.href} />
-        <Requirement line={`${row.bookedBy} booked this for ${row.dateLabel}`} urgency="pending" label={row.kind === "valuation" ? "Valuation to confirm" : "Survey to confirm"} />
+        <AttentionPropertyLink address={row.address} href={row.href} />
+        <AttentionRequirement line={`${row.bookedBy} booked this for ${row.dateLabel}`} urgency="pending" label={row.kind === "valuation" ? "Valuation to confirm" : "Survey to confirm"} />
         <div className="hw-actions">
           {row.isPast ? <QuietAction label="Log it" busyLabel="Logging" tone="coral" onRun={() => run(cb.onBookingOutcome(row, "silent"))} />
             : <><button className="hw-quiet" data-t="coral" onClick={() => setPanel((p) => !p)}>{panel ? "Close" : "Confirm"}</button><Overflow items={items} /></>}
@@ -210,7 +231,7 @@ export function SurveyRowView({ row, cb, onResolve, first }: { row: SurveyRow; c
       {panel && (
         <div className="hw-panel"><div className="hw-panel-row"><label className="hw-lbl">Date</label><input type="date" className="hw-input" value={date} onChange={(e) => setDate(e.target.value)} />
           <label className="hw-check"><input type="checkbox" checked={keys} onChange={(e) => setKeys(e.target.checked)} />{noun} collecting keys from us</label></div>
-          <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" onClick={() => setPanel(false)}>Cancel</button><button className="hw-btn hw-btn-primary" disabled={!date} onClick={async () => { setPanel(false); await run(cb.onConfirmBooking(row, keys, date || null)); }}>Confirm booking</button></div></div>
+          <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" onClick={() => setPanel(false)}>Cancel</button><button className="hw-btn hw-btn-primary" disabled={!date} onClick={async () => { if ((await run(cb.onConfirmBooking(row, keys, date || null))).ok) setPanel(false); }}>Confirm booking</button></div></div>
       )}
     </div>
   );
@@ -221,8 +242,8 @@ export function EnquiryRowView({ row, cb, onResolve, first }: { row: EnquiryRow;
   return (
     <div className="hw-row" data-first={first || undefined}>
       <div className="hw-row-main">
-        <Property address={row.address} href={row.href} />
-        <Requirement line={row.withText} urgency={row.kind === "stalled" ? "warn" : "attention"} label={row.kind === "stalled" ? "Gone quiet" : "Chase again"} />
+        <AttentionPropertyLink address={row.address} href={row.href} />
+        <AttentionRequirement line={row.withText} urgency={row.kind === "stalled" ? "warn" : "attention"} label={row.kind === "stalled" ? "Gone quiet" : "Chase again"} />
         <div className="hw-actions"><QuietAction label="Chase" busyLabel="Opening" tone="coral" onRun={() => cb.onChaseEnquiry(row)} /></div>
       </div>
     </div>
@@ -231,13 +252,18 @@ export function EnquiryRowView({ row, cb, onResolve, first }: { row: EnquiryRow;
 
 // ── Diary row ── (same anatomy; the accent dot carries exchange/completion identity,
 // status text stays neutral — diary's meaning differs from reminder urgency.)
-export function DiaryRowView({ ev, cb, onResolve, first }: { ev: DiaryEvent; cb: WorkspaceCallbacks; onResolve: (id: string) => void; first?: boolean }) {
+export function DiaryRowView({ ev, cb, onResolve, onSnooze, first }: { ev: DiaryEvent; cb: WorkspaceCallbacks; onResolve: (id: string) => void; onSnooze?: () => Promise<void>; first?: boolean }) {
   const [panel, setPanel] = useState<null | "confirm" | "revise" | "setdate">(null);
   const [cdate, setCdate] = useState(""); const [informed, setInformed] = useState(false); const [gate, setGate] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const { l1 } = splitAddr(ev.address); const isEx = ev.type === "exchange"; const accent: Urg = isEx ? "attention" : "ok";
   const showConfirm = ev.status === "ready" || (ev.status === "not_ready" && ev.type === "completion");
   const confirmLabel = isEx ? "Confirm exchange" : "Confirm completion";
   const run = async (p: Promise<ActionResult>) => { const r = await p; if (r.ok) onResolve(ev.transactionId); return r; };
+  async function saveDiaryDate(pending: Promise<ActionResult>) {
+    setBusy(true);
+    try { if ((await pending).ok) setPanel(null); }
+    finally { setBusy(false); }
+  }
   const statusLabel = ev.status === "done" ? (isEx ? "Exchanged" : "Completed") : ev.status === "ready" ? "Ready" : "Not ready yet";
 
   const menu: MenuItem[] = [
@@ -245,14 +271,14 @@ export function DiaryRowView({ ev, cb, onResolve, first }: { ev: DiaryEvent; cb:
     ...(isEx ? [ev.readyToExchange
       ? { key: "ready", icon: <Check size={15} />, title: "Ready to exchange", sub: "Set a date with both parties instead.", disabled: true }
       : { key: "recalc", icon: <ArrowsClockwise size={15} />, title: "Recalculate the date", sub: "Re-estimate from today.", onClick: () => run(cb.onRecalcDate(ev)) }] : []),
-    { key: "snooze", icon: <Clock size={15} />, title: "Snooze for today", sub: "Hide it from today's diary.", onClick: async () => { await cb.onSnoozeDiary(ev); onResolve(ev.transactionId); } },
+    ...(onSnooze ? [{ key: "snooze", icon: <Clock size={15} />, title: "Snooze for today", sub: "Hide it from today’s diary.", onClick: onSnooze }] : []),
     ...(ev.status === "not_ready" && isEx ? [{ key: "cx", icon: <Check size={15} />, title: "Confirm exchange", sub: "If it's actually done.", onClick: () => setPanel("confirm") }] : []),
   ];
 
   return (
     <div className="hw-row hw-diary-row" data-first={first || undefined}>
       <div className="hw-row-main">
-        <Property address={ev.address} href={ev.href} />
+        <AttentionPropertyLink address={ev.address} href={ev.href} />
         <div className="hw-req">
           <span className="hw-req-line">{isEx ? "Exchange" : "Completion"}</span>
           <span className="hw-urgency" data-u={ev.status === "done" ? accent : "neutral"}><span className="hw-dot" aria-hidden /><span className="hw-status">{statusLabel}</span></span>
@@ -265,20 +291,45 @@ export function DiaryRowView({ ev, cb, onResolve, first }: { ev: DiaryEvent; cb:
       </div>
       {panel === "confirm" && (
         <div className="hw-panel"><p className="hw-panel-copy">This marks {l1} as {isEx ? "exchanged" : "completed"} and lets the buyer and seller know.</p>
-          {isEx && <div className="hw-panel-row"><label className="hw-lbl">Completion date *</label><input type="date" className="hw-input" min={todayISO()} value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>}
-          {gate && <div className="hw-gate"><Warning size={13} weight="fill" /> {gate}</div>}
+          {isEx && <div className="hw-panel-row"><label className="hw-lbl">Completion date *</label><input type="date" aria-label="Completion date" className="hw-input" min={todayISO()} value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>}
+          {gate && <div className="hw-gate" role="alert"><Warning size={13} weight="fill" /> {gate}</div>}
           <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" disabled={busy} onClick={() => setPanel(null)}>Cancel</button>
             <button className="hw-btn hw-btn-primary" disabled={busy || (isEx && !cdate)} onClick={async () => { setBusy(true); setGate(null); const r = await cb.onConfirmDiary(ev, isEx ? cdate : null); setBusy(false); if (r.ok) { setPanel(null); onResolve(ev.transactionId); } else setGate(r.missing?.length ? `Not ready yet. Confirm ${r.missing.join(", ")} first.` : (r.error ?? "This file isn't ready yet.")); }}>{busy ? "Confirming…" : confirmLabel}</button></div></div>
       )}
       {panel === "revise" && (
         <div className="hw-panel"><div className="hw-panel-row"><input type="date" className="hw-input" min={todayISO()} value={cdate} onChange={(e) => setCdate(e.target.value)} aria-label="New exchange date" /></div>
           <label className="hw-check"><input type="checkbox" checked={informed} onChange={(e) => setInformed(e.target.checked)} />I've spoken to both parties</label>
-          <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" onClick={() => setPanel(null)}>Cancel</button><button className="hw-btn hw-btn-primary" disabled={!cdate || !informed} onClick={async () => { setPanel(null); await cb.onReviseDate(ev, cdate, informed); }}>Save date</button></div></div>
+          <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" onClick={() => setPanel(null)}>Cancel</button><button className="hw-btn hw-btn-primary" disabled={busy || !cdate || !informed} onClick={async () => { await saveDiaryDate(cb.onReviseDate(ev, cdate, informed)); }}>Save date</button></div></div>
       )}
       {panel === "setdate" && (
-        <div className="hw-panel"><div className="hw-panel-row"><label className="hw-lbl">Completion date</label><input type="date" className="hw-input" min={todayISO()} value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>
-          <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" onClick={() => setPanel(null)}>Cancel</button><button className="hw-btn hw-btn-primary" disabled={!cdate} onClick={async () => { setPanel(null); await cb.onSetCompletionDate(ev, cdate); }}>Set date</button></div></div>
+        <div className="hw-panel"><div className="hw-panel-row"><label className="hw-lbl">Completion date</label><input type="date" aria-label="Completion date" className="hw-input" min={todayISO()} value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>
+          <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" onClick={() => setPanel(null)}>Cancel</button><button className="hw-btn hw-btn-primary" disabled={busy || !cdate} onClick={async () => { await saveDiaryDate(cb.onSetCompletionDate(ev, cdate)); }}>Set date</button></div></div>
       )}
     </div>
   );
+}
+
+export function ReminderRowActions({ onSnooze, onChase, onMarkChased, onConfirm }: {
+  onSnooze: (choice: SnoozeChoice) => void | boolean | Promise<void | boolean>;
+  onChase: () => Promise<ActionResult>;
+  onMarkChased: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <>
+      <SnoozeMenu variant="hub-icon" onConfirm={onSnooze} />
+      <QuietAction label="Chase" busyLabel="Opening" tone="coral" ghost onRun={onChase} />
+      <ReminderActionsPopover onMarkChased={onMarkChased} onConfirm={onConfirm} />
+    </>
+  );
+}
+
+export function ReminderActionsPopover({ onMarkChased, onConfirm }: {
+  onMarkChased: () => void;
+  onConfirm: () => void;
+}) {
+  return <Overflow circular items={[
+    { key: "chased", icon: <ArrowsClockwise size={15} />, title: "Mark as chased", sub: "Log a chase and move the next chase date. No email is sent.", onClick: onMarkChased },
+    { key: "done", icon: <Check size={15} />, title: "Confirm step complete", sub: "Record the date this step was completed.", onClick: onConfirm },
+  ]} />;
 }

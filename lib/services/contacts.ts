@@ -1,3 +1,4 @@
+import { assignedTransactionWhere } from "@/lib/security/access-scope";
 // lib/services/contacts.ts
 // Contact database access.
 // Contacts are always validated against the parent transaction's agencyId
@@ -78,7 +79,7 @@ export async function deleteContact(contactId: string, scope: AccessScope, db: D
   const where =
     scope.kind === "all"      ? { id: contactId, transaction: TSP_ONLY_TX_WHERE } :
     scope.kind === "platform" ? { id: contactId } :
-    scope.kind === "assigned" ? { id: contactId, transaction: { assignedUserId: scope.userId } } :
+    scope.kind === "assigned" ? { id: contactId, transaction: assignedTransactionWhere(scope) } :
     scope.kind === "business" ? { id: contactId, transaction: { progressionBusinessId: scope.businessId } } :
     scope.kind === "demo"     ? { id: contactId, transaction: { id: { in: scope.transactionIds }, isDemo: true } } :
                                 { id: contactId, transaction: { agencyId: scope.agencyIds[0] } };

@@ -40,6 +40,7 @@ type Props = {
   // "Save" click on the outer card needed). For ordinary picks, only
   // onChange fires.
   onFirmCreated?: (v: SolicitorSelection) => void;
+  onDetailsSaved?: () => void;
   // The file id, so internal staff can set the assistant CC on outsourced files
   // (the server keys the override to the file's outsourcing agency).
   transactionId?: string;
@@ -57,7 +58,7 @@ type Props = {
   hideAssistant?: boolean;
 };
 
-export function SolicitorPicker({ label, value, onChange, onFirmCreated, transactionId, hideHeader, panelZIndex, hideAssistant }: Props) {
+export function SolicitorPicker({ label, value, onChange, onFirmCreated, onDetailsSaved, transactionId, hideHeader, panelZIndex, hideAssistant }: Props) {
   const [query, setQuery] = useState(value?.firmName ?? "");
   const [firms, setFirms] = useState<Firm[]>([]);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -272,6 +273,7 @@ export function SolicitorPicker({ label, value, onChange, onFirmCreated, transac
       const updated: Handler = await res.json();
       onChange({ ...value, contactName: updated.name ?? name, phone: updated.phone ?? null, email: updated.email ?? null });
       setDetailSaved(true);
+      onDetailsSaved?.();
       setTimeout(() => setDetailSaved(false), 1600);
     } finally {
       setDetailSaving(false);

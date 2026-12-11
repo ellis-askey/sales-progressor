@@ -19,7 +19,7 @@ import { hasAdminPowers, hasSuperAdminPowers } from "@/lib/agent-session";
 export type AccessScope =
   | { kind: "agency";   agencyIds: string[] }  // director, negotiator, viewer
   | { kind: "business"; businessId: string }    // external progression-business member — own business's book
-  | { kind: "assigned"; userId: string }        // TSP sales_progressor — own assigned files
+  | { kind: "assigned"; userId: string; businessId?: string } // own assigned files within the applicable book
   | { kind: "all"; userId?: string }            // admin — TSP's book, no external business
   | { kind: "platform"; userId?: string }       // superadmin (founder) — EVERY file (single-file reach)
   | { kind: "demo"; transactionIds: string[] }; // agent-demo sandbox — ONLY its own files, nothing else
@@ -100,7 +100,7 @@ export function getAccessScope(session: Session): AccessScope {
     const seeAll = progressionBusinessRole === "owner" || canViewAllFiles === true;
     return seeAll
       ? { kind: "business", businessId: progressionBusinessId }
-      : { kind: "assigned", userId: id };
+      : { kind: "assigned", userId: id, businessId: progressionBusinessId };
   }
 
   if (role === "sales_progressor") {
@@ -123,10 +123,18 @@ export function getAccessScope(session: Session): AccessScope {
 // downgraded to the owner's OWN assigned files; every other scope (an agency
 // director filing their agency's mail, an external business its own book) is
 // already correctly bounded and passes through unchanged.
-export function getMailboxFilingScope(session: Session): AccessScope {
+export type MailboxFilingScope = AccessScope | { kind: "mailbox_assigned"; userId: string };
+
+export function mailboxFilingTransactionWhere(scope: MailboxFilingScope): Prisma.PropertyTransactionWhereInput {
+  return scope.kind === "mailbox_assigned"
+    ? { assignedUserId: scope.userId, isDemo: false }
+    : scopeTransactionWhere(scope);
+}
+
+export function getMailboxFilingScope(session: Session): MailboxFilingScope {
   const scope = getAccessScope(session);
   if (scope.kind === "all" || scope.kind === "platform") {
-    return { kind: "assigned", userId: session.user.id };
+    return { kind: "mailbox_assigned", userId: session.user.id };
   }
   return scope;
 }
@@ -141,6 +149,16 @@ export function getMailboxFilingScope(session: Session): AccessScope {
  * "assigned" → assignedUserId = own id (sales_progressor sees their files)
  * "agency"   → agencyId in own agency list (agent sees their agency)
  */
+export function assignedTransactionWhere(
+  scope: { userId: string; businessId?: string },
+): Prisma.PropertyTransactionWhereInput {
+  return {
+    assignedUserId: scope.userId,
+    isDemo: false,
+    ...(scope.businessId ? { progressionBusinessId: scope.businessId } : TSP_ONLY_TX_WHERE),
+  };
+}
+
 export function scopeTransactionWhere(
   scope: AccessScope
 ): Prisma.PropertyTransactionWhereInput {
@@ -171,7 +189,7 @@ export function scopeTransactionWhere(
       ],
     };
   }
-  if (scope.kind === "assigned") return { assignedUserId: scope.userId, isDemo: false };
+  if (scope.kind === "assigned") return assignedTransactionWhere(scope);
   // External progression business — its own book only, keyed on the transaction
   // tag. Demo files are excluded like the other non-agency scopes.
   if (scope.kind === "business") return { progressionBusinessId: scope.businessId, isDemo: false };
@@ -197,7 +215,7 @@ export function scopeOwnershipWhere(
   if (scope.kind === "all")      return { id: transactionId, ...TSP_ONLY_TX_WHERE };
   // Founder: open ANY file, no business wall.
   if (scope.kind === "platform") return { id: transactionId };
-  if (scope.kind === "assigned") return { id: transactionId, assignedUserId: scope.userId };
+  if (scope.kind === "assigned") return { id: transactionId, ...assignedTransactionWhere(scope) };
   if (scope.kind === "business") return { id: transactionId, progressionBusinessId: scope.businessId };
   // agency — agencyIds always has exactly one entry for a non-internal user
   return { id: transactionId, agencyId: scope.agencyIds[0] };
@@ -214,7 +232,7 @@ export function scopeChaseTaskWhere(
   if (scope.kind === "demo")     return { id: taskId, transaction: { id: { in: scope.transactionIds }, isDemo: true } };
   if (scope.kind === "all")      return { id: taskId, transaction: TSP_ONLY_TX_WHERE };
   if (scope.kind === "platform") return { id: taskId };
-  if (scope.kind === "assigned") return { id: taskId, transaction: { assignedUserId: scope.userId } };
+  if (scope.kind === "assigned") return { id: taskId, transaction: assignedTransactionWhere(scope) };
   if (scope.kind === "business") return { id: taskId, transaction: { progressionBusinessId: scope.businessId } };
   return { id: taskId, transaction: { agencyId: scope.agencyIds[0] } };
 }
@@ -229,7 +247,7 @@ export function scopeReminderLogWhere(
   if (scope.kind === "demo")     return { id: logId, transaction: { id: { in: scope.transactionIds }, isDemo: true } };
   if (scope.kind === "all")      return { id: logId, transaction: TSP_ONLY_TX_WHERE };
   if (scope.kind === "platform") return { id: logId };
-  if (scope.kind === "assigned") return { id: logId, transaction: { assignedUserId: scope.userId } };
+  if (scope.kind === "assigned") return { id: logId, transaction: assignedTransactionWhere(scope) };
   if (scope.kind === "business") return { id: logId, transaction: { progressionBusinessId: scope.businessId } };
   return { id: logId, transaction: { agencyId: scope.agencyIds[0] } };
 }
@@ -249,6 +267,8 @@ export function canReadTransaction(
     // Required for the "business" branch. Callers that may pass a business scope
     // MUST select this; when absent it reads as undefined and fails closed.
     progressionBusinessId?: string | null;
+    progressionBusiness?: { isTsp: boolean } | null;
+    isDemo?: boolean;
   }
 ): boolean {
   // Agent-demo sandbox: readable ONLY if this exact tx is one of the sandbox's
@@ -260,7 +280,12 @@ export function canReadTransaction(
   // progressionBusinessId; if it's absent this denies rather than leaks.
   if (scope.kind === "all")      return tx.progressionBusinessId === null;
   if (scope.kind === "platform") return true; // founder reads every file
-  if (scope.kind === "assigned") return tx.assignedUserId === scope.userId;
+  if (scope.kind === "assigned") {
+    if (tx.isDemo !== false || tx.assignedUserId !== scope.userId) return false;
+    return scope.businessId
+      ? tx.progressionBusinessId === scope.businessId
+      : tx.progressionBusinessId === null || tx.progressionBusiness?.isTsp === true;
+  }
   if (scope.kind === "business") return tx.progressionBusinessId === scope.businessId;
   return scope.agencyIds.includes(tx.agencyId);
 }

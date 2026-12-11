@@ -18,7 +18,7 @@ import { resolveEmailTheme } from "@/lib/email/brand-theme";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { buildContactUnsubscribeUrl, buildContactPauseUrl } from "@/lib/email/unsubscribe";
 import { logChaseSend, logEnquiryChaseComm } from "@/lib/enquiries/chase-log";
-import { addWorkingDays } from "@/lib/emails/working-hours";
+import { reminderWakeTime } from "@/lib/reminders/snooze-time";
 import { logActivity } from "@/lib/services/activity";
 import { toUKDateStr } from "@/lib/utils";
 import { sendChainEmail, buildOutboundMessageId, type EmailAttachment } from "@/lib/email";
@@ -347,16 +347,14 @@ export async function sendRaiseChaseAction(input: {
   );
   if (!res.ok) return { ok: false, error: res.reason };
   // Re-arm: out of Needs-you now, back in 3 working days unless raised first.
-  await snoozeEnquiryRaiseAction({ transactionId: input.transactionId, workingDays: 3 });
-  return { ok: true };
+  return snoozeEnquiryRaiseAction({ transactionId: input.transactionId, workingDays: 3 });
 }
 
 export async function markRaiseChasedAction(input: { transactionId: string }): Promise<{ ok: boolean }> {
   await assertInScope(input.transactionId);
   const { markRaiseChased } = await import("@/lib/enquiries/manual-raise-chase");
   await markRaiseChased(input.transactionId);
-  await snoozeEnquiryRaiseAction({ transactionId: input.transactionId, workingDays: 3 });
-  return { ok: true };
+  return snoozeEnquiryRaiseAction({ transactionId: input.transactionId, workingDays: 3 });
 }
 
 // "Snooze" on the escalated-enquiry reminder. Reuses the engine's hold: set a
@@ -373,23 +371,21 @@ export async function snoozeEnquiryRaiseAction(input: {
   reason?: string | null;
 }): Promise<{ ok: boolean }> {
   const userId = await assertInScope(input.transactionId);
-  const until = input.untilISO && /^\d{4}-\d{2}-\d{2}/.test(input.untilISO)
-    ? new Date(`${input.untilISO.slice(0, 10)}T12:00:00Z`)
-    : input.hours && input.hours > 0
-      ? new Date(Date.now() + input.hours * 3_600_000)
-      : addWorkingDays(new Date(), input.workingDays && input.workingDays > 0 ? input.workingDays : 3);
+  const until = reminderWakeTime({ ...input, workingDays: input.workingDays ?? 3 });
   const tx = await prisma.propertyTransaction.findUnique({
     where: { id: input.transactionId },
     select: { activeBuyerRoundId: true },
   });
-  await prisma.milestoneCompletion.updateMany({
+  if (!tx) return { ok: false };
+  const updated = await prisma.milestoneCompletion.updateMany({
     where: {
       transactionId: input.transactionId,
       milestoneDefinition: { is: { code: "PM14" } },
-      ...(tx?.activeBuyerRoundId ? { buyerRoundId: tx.activeBuyerRoundId } : {}),
+      buyerRoundId: tx.activeBuyerRoundId,
     },
     data: { expectedDate: until },
   });
+  if (!updated.count) return { ok: false };
   // A typed reason is worth keeping — it lands on the file's Activity tab, same
   // as a reminder snooze would.
   const reason = input.reason?.trim();

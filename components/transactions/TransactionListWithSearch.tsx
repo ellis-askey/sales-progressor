@@ -6,9 +6,11 @@
 // problem lenses — lives in the one Filter menu on the workspace bar
 // (FilesWorkspace + FilterMenu), so there is a single filter system, not two.
 
-import { useState, useMemo, useEffect } from "react";
+import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { useState, useMemo, useEffect, type ReactNode } from "react";
 import { MagnifyingGlass } from "@phosphor-icons/react";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import { SearchField } from "@/components/ui/SearchField";
 import { SearchTabsBar } from "@/components/ui/SearchTabsBar";
 import { TransactionTable } from "./TransactionTable";
 import type { TransactionRow } from "./TransactionTable";
@@ -19,6 +21,9 @@ type StatusValue = "all" | "draft" | "active" | "on_hold" | "completed" | "withd
 
 export function TransactionListWithSearch({
   transactions,
+  futureGlass = false,
+  filterControl,
+  hasFilters = false,
   basePath = "/transactions",
   initialStatus,
   showStatusTabs = true,
@@ -27,6 +32,9 @@ export function TransactionListWithSearch({
   onStatusChange,
 }: {
   transactions: TransactionRow[];
+  futureGlass?: boolean;
+  filterControl?: ReactNode;
+  hasFilters?: boolean;
   basePath?: string;
   initialStatus?: StatusValue;
   showStatusTabs?: boolean;
@@ -83,22 +91,19 @@ export function TransactionListWithSearch({
     { value: "withdrawn", label: "Withdrawn" },
   ];
 
-  return (
-    <div className="space-y-3">
-      {/* Canonical search + tabs paired card (components/ui/SearchTabsBar). */}
-      <SearchTabsBar
-        query={query}
-        onQueryChange={setQuery}
-        searchPlaceholder="Search by address…"
-        glassId="myfiles-search"
-        glassLabel="My files · Search & tabs"
-        tabs={showStatusTabs ? STATUS_TABS.map((t) => ({ value: t.value, label: t.label, count: statusCounts[t.value] })) : undefined}
-        activeTab={status}
-        onTabChange={(v) => selectStatus(v as Exclude<StatusValue, "draft">)}
-      />
+  const toolbar = (sortControl?: ReactNode) => <div className="fg-files-toolbar">
+        {showStatusTabs && <GlassTabs futureGlass size="sm" aria-label="File status" className="fg-files-status-tabs"
+          value={status} onValueChange={(value) => { if (value !== "draft") selectStatus(value); }}
+          options={STATUS_TABS.map(({ value, label }) => ({ value, label: <>{label} <span className="tabnum">{statusCounts[value]}</span></> }))} />}
+        <div className="fg-files-search-tools">
+          <div className="fg-files-search"><SearchField value={query} onChange={setQuery} placeholder="Search by address" ariaLabel="Search files by address" futureGlass /></div>
+          {filterControl}
+          {sortControl}
+          {(query.trim() || hasFilters || !showStatusTabs) && <span className="fg-files-result" role="status">{filtered.length} {filtered.length === 1 ? "file" : "files"}</span>}
+        </div>
+      </div>;
 
-      {/* Results */}
-      {filtered.length === 0 ? (
+  const emptyResults = (
         <div className="agent-glass-strong" style={{ borderRadius: "var(--agent-radius-xl)", padding: "20px 24px" }}>
           <EmptyState
             icon={<MagnifyingGlass size={24} weight="regular" />}
@@ -115,8 +120,26 @@ export function TransactionListWithSearch({
             ) : undefined}
           />
         </div>
-      ) : (
+  );
+
+  return (
+    <div className="space-y-3">
+      {!futureGlass && <SearchTabsBar
+        query={query}
+        onQueryChange={setQuery}
+        searchPlaceholder="Search by address…"
+        glassId="myfiles-search"
+        glassLabel="My files · Search & tabs"
+        tabs={showStatusTabs ? STATUS_TABS.map((t) => ({ value: t.value, label: t.label, count: statusCounts[t.value] })) : undefined}
+        activeTab={status}
+        onTabChange={(v) => selectStatus(v as Exclude<StatusValue, "draft">)}
+      />}
+
+      {!futureGlass && filtered.length === 0 ? emptyResults : (
         <TransactionTable
+          futureGlass={futureGlass}
+          renderToolbar={futureGlass ? toolbar : undefined}
+          emptyResults={futureGlass ? emptyResults : undefined}
           transactions={filtered}
           basePath={basePath}
           statusFilter={showStatusTabs ? status : "all"}

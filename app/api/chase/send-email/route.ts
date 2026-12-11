@@ -6,7 +6,7 @@ import { recordEvent } from "@/lib/command/events/write";
 import { sendEmail, parseEmailMessage, resolveSenderForTransaction, buildOutboundMessageId } from "@/lib/email";
 import { checkEmailLimit, rateLimitJson } from "@/lib/ratelimit";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
-import { deriveChaseTargetSide } from "@/lib/services/comms";
+import { scopedChaseTask } from "@/lib/services/chase-log";
 import { resolveEmailSignature } from "@/lib/email/signature";
 import { resolveClientSignoff } from "@/lib/email/client-signoff";
 import { sanitizeChaseBodyHtml } from "@/lib/email/sanitize-signature";
@@ -43,12 +43,7 @@ export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session?.user) return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
 
-  const rateLimit = await checkEmailLimit(session.user.id).catch(() => ({ success: true, reset: 0, remaining: 50 }));
-  if (!rateLimit.success) {
-    return NextResponse.json(rateLimitJson(rateLimit), { status: 429 });
-  }
-
-  const { chaseTaskId, transactionId, toEmail, toName, messageText, ccEmails, bodyHtml, attachments, signatureStyle, signOff, signOffInBody, signatureInBody } = await req.json();
+  const { chaseTaskId, chaseTaskIds, transactionId, toEmail, toName, messageText, ccEmails, bodyHtml, attachments, signatureStyle, signOff, signOffInBody, signatureInBody } = await req.json();
   if (!transactionId || !toEmail || !messageText) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
   }
@@ -67,6 +62,22 @@ export async function POST(req: NextRequest) {
     },
   });
   if (!tx) return NextResponse.json({ error: "Transaction not found" }, { status: 404 });
+
+  if ((chaseTaskId != null && typeof chaseTaskId !== "string") ||
+      (chaseTaskIds != null && (!Array.isArray(chaseTaskIds) || chaseTaskIds.some((id) => typeof id !== "string" || !id)))) {
+    return NextResponse.json({ error: "Invalid chase tasks" }, { status: 400 });
+  }
+  const linkedIds = [...new Set([...(chaseTaskId ? [chaseTaskId] : []), ...(chaseTaskIds ?? [])])] as string[];
+  const tasks = await Promise.all(linkedIds.map((id) => scopedChaseTask(transactionId, id, scope)));
+  if (tasks.some((task) => !task)) {
+    return NextResponse.json({ error: "Chase task not found for this property" }, { status: 404 });
+  }
+  const chaseCode = tasks[0]?.reminderLog.reminderRule.targetMilestoneCode;
+
+  const rateLimit = await checkEmailLimit(session.user.id).catch(() => ({ success: true, reset: 0, remaining: 50 }));
+  if (!rateLimit.success) {
+    return NextResponse.json(rateLimitJson(rateLimit), { status: 429 });
+  }
 
   const { subject, body } = parseEmailMessage(messageText);
   const fullSubject = subject.includes(tx.propertyAddress)
@@ -151,9 +162,11 @@ export async function POST(req: NextRequest) {
   const outboundMessageId = buildOutboundMessageId(`chase-${transactionId}-${Date.now()}`);
   const sentAt = new Date();
 
+  let delivered = false;
   try {
     await sendEmail({ to: toEmail, cc: validCcEmails, subject: fullSubject, text: body + signOffText + (signatureInBody ? "" : sig.text), html, from, replyTo, messageId: outboundMessageId, ...(validAttachments.length ? { attachments: validAttachments } : {}) });
 
+    delivered = true;
     const ccSuffix = validCcEmails.length ? ` · CC: ${validCcEmails.join(", ")}` : "";
     // Phase 1 commit 4d post-fix — buyerRoundId stamping at the send-
     // email write site (missed in the initial 4d sweep). The drawer
@@ -162,9 +175,7 @@ export async function POST(req: NextRequest) {
     // always [] here (this is the email-mirror row, not the comm-log
     // row that /api/comms writes), so the contactIds fallback wouldn't
     // help — the side hint is the only correct signal.
-    const targetSide = await deriveChaseTargetSide(chaseTaskId);
-    const stampBuyerRoundId =
-      targetSide === "purchaser" ? tx.activeBuyerRoundId : null;
+    const stampBuyerRoundId = chaseCode?.startsWith("PM") ? tx.activeBuyerRoundId : null;
     await prisma.outboundMessage.create({
       data: {
         transactionId,
@@ -197,6 +208,7 @@ export async function POST(req: NextRequest) {
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Email send failed";
     console.error("[send-email]", message);
+    if (delivered) return NextResponse.json({ ok: true, subject: fullSubject, historyRecorded: false });
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

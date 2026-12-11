@@ -79,17 +79,17 @@ export function PageSectionsProvider({ children }: { children: ReactNode }) {
  * mode). Pass `null`/empty groups to publish nothing.
  */
 export function usePublishSections(ctx: NavContext | null) {
-  const store = useContext(PageSectionsCtx);
+  const publish = useContext(PageSectionsCtx)?.publish;
   const key = ctx?.key ?? null;
   // Serialise the contents so the effect only re-runs on a genuine change, not
   // on every render (the caller usually builds a fresh object each render).
-  const sig = ctx ? JSON.stringify({ key: ctx.key, title: ctx.title, titleHref: ctx.titleHref, groups: ctx.groups.map((g) => ({ label: g.label, items: g.items.map((i) => ({ id: i.id, label: i.label, href: i.href, badge: i.badge })) })) }) : null;
+  const sig = ctx ? JSON.stringify({ key: ctx.key, title: ctx.title, titleHref: ctx.titleHref, groups: ctx.groups.map((g) => ({ label: g.label, items: g.items.map((i) => ({ id: i.id, label: i.label, href: i.href, badge: i.badge, active: i.active })) })) }) : null;
   useEffect(() => {
-    if (!store || !key || !ctx) return;
-    store.publish(key, ctx);
-    return () => store.publish(key, null);
+    if (!publish || !key || !ctx) return;
+    publish(key, ctx);
+    return () => publish(key, null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store, key, sig]);
+  }, [publish, key, sig]);
 }
 
 /** Read any published context for a key (the contextual panel). */
