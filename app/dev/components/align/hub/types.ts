@@ -22,6 +22,7 @@ export type ReminderRow = {
   urgency: Urgency;
   escalationTip?: string;      // tooltip for escalated
   exchangeOverdue?: boolean;
+  readyToExchange?: boolean;
   needsContact?: boolean;      // fallbackKind === "no_contact_on_side"
   href: string;                // → /agent/transactions/{id}/reminders
 };
@@ -94,8 +95,8 @@ export type WorkspaceCallbacks = {
   onChaseEnquiry: (r: EnquiryRow) => Promise<ActionResult>;
   // diary
   onConfirmDiary: (e: DiaryEvent, completionDateISO: string | null) => Promise<ActionResult>;
-  onReviseDate: (e: DiaryEvent, dateISO: string, informed: boolean) => Promise<ActionResult>;
-  onRecalcDate: (e: DiaryEvent) => Promise<ActionResult>;
+  onReviseDate: (e: Pick<DiaryEvent, "transactionId">, dateISO: string, informed: boolean) => Promise<ActionResult>;
+  onRecalcDate: (e: Pick<DiaryEvent, "transactionId">) => Promise<ActionResult>;
   onSetCompletionDate: (e: DiaryEvent, dateISO: string) => Promise<ActionResult>;
   onSnoozeDiary: (e: DiaryEvent) => Promise<void>;
   // assign user options (for the inline assign Select)

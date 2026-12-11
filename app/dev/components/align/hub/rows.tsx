@@ -17,6 +17,7 @@
 
 import { useRef, useState, type KeyboardEventHandler, type ReactNode } from "react";
 import { DotsThree, Clock, Check, ArrowsClockwise, CircleNotch, CalendarPlus, DesktopTower, EnvelopeSimpleOpen, Prohibit, UserPlus, Warning } from "@phosphor-icons/react";
+import { DateField } from "@/components/ui/DateField";
 import { Popover } from "@/components/ui/Popover";
 import { Button } from "@/components/arc/button/button";
 import { SnoozeMenu, type SnoozeChoice } from "@/components/reminders/SnoozeMenu";
@@ -127,9 +128,12 @@ function QuietAction({ label, busyLabel = "…", onRun, tone, ariaLabel, ghost =
 
 // ── Attention row (reminder / hold / unassigned / relist / chain) ──
 export function AttentionRowView({ row, cb, onResolve, first }: { row: AttentionRow; cb: WorkspaceCallbacks; onResolve: (id: string) => void; first?: boolean }) {
-  const [panel, setPanel] = useState<null | "confirm-date" | "extend" | "assign" | "resume">(null);
+  const [panel, setPanel] = useState<null | "confirm-date" | "extend" | "assign" | "resume" | "revise-exchange">(null);
   const [stepError, setStepError] = useState<string | null>(null);
   const [confirmingStep, setConfirmingStep] = useState(false);
+  const [exchangeDate, setExchangeDate] = useState("");
+  const [partiesInformed, setPartiesInformed] = useState(false);
+  const [exchangeBusy, setExchangeBusy] = useState(false);
   const [cdate, setCdate] = useState(todayISO());
   const [edate, setEdate] = useState(""); const [assignee, setAssignee] = useState("");
   const run = async (p: Promise<ActionResult>) => { const r = await p; if (r.ok) onResolve(row.id); return r; };
@@ -161,9 +165,24 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
           ? <div className="hw-req"><span className="hw-req-line">{row.milestone}</span><span className="hw-urgency" data-u="neutral"><span className="hw-dot" aria-hidden /><span className="hw-status">Add a client to start chasing</span></span></div>
           : <AttentionRequirement line={line} urgency={urgency} label={label} lineTitle={lineTitle} />}
         <div className="hw-actions">
-          {row.kind === "reminder" && !row.needsContact && <ReminderRowActions
+          {row.kind === "reminder" && row.exchangeOverdue && <>
+            <SnoozeMenu variant="hub-icon" showReason={false}
+              onConfirm={async (choice) => (await run(cb.onSnoozeReminder(row, { ...choice, reason: undefined }))).ok}
+              disabled={exchangeBusy} />
+            <Overflow circular label="Exchange date actions" items={[
+              { key: "set-date", icon: <CalendarPlus size={15} />, title: "Set a new date", sub: "Once you've spoken to both parties.", disabled: exchangeBusy, onClick: () => { setStepError(null); setPanel("revise-exchange"); } },
+              row.readyToExchange
+                ? { key: "ready", icon: <Check size={15} />, title: "Ready to exchange", sub: "Set a date with both parties instead.", disabled: true }
+                : { key: "recalibrate", icon: <ArrowsClockwise size={15} />, title: "Recalibrate estimate", sub: "Re-estimate from today based on what's left.", disabled: exchangeBusy || panel === "revise-exchange", onClick: async () => {
+                    setExchangeBusy(true);
+                    try { await run(cb.onRecalcDate(row)); }
+                    finally { setExchangeBusy(false); }
+                  } },
+            ]} />
+          </>}
+          {row.kind === "reminder" && !row.exchangeOverdue && !row.needsContact && <ReminderRowActions
             onSnooze={async (choice) => (await run(cb.onSnoozeReminder(row, { ...choice, reason: choice.reason ?? undefined }))).ok}
-            onChase={row.exchangeOverdue ? undefined : () => cb.onChase(row)}
+            onChase={() => cb.onChase(row)}
             onMarkChased={() => run(cb.onMarkChased(row))}
             onConfirm={() => { setStepError(null); setPanel("confirm-date"); }}
           />}
@@ -178,6 +197,30 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
           {row.kind === "chain" && <QuietAction label="Mark as done" busyLabel="…" tone="coral" onRun={() => run(cb.onDismissChain(row))} />}
         </div>
       </div>
+      {panel === "revise-exchange" && row.kind === "reminder" && row.exchangeOverdue && (
+        <div className="hw-panel">
+          <div className="hw-panel-row">
+            <DateField aria-label="New expected exchange date" min={todayISO()} value={exchangeDate} disabled={exchangeBusy} onChange={(event) => setExchangeDate(event.target.value)} />
+          </div>
+          <label className="hw-check">
+            <input type="checkbox" checked={partiesInformed} disabled={exchangeBusy} onChange={(event) => setPartiesInformed(event.target.checked)} />
+            I've spoken to both parties
+          </label>
+          {stepError && <p role="alert" className="hw-error-s">{stepError}</p>}
+          <div className="hw-panel-foot">
+            <button className="hw-btn hw-btn-ghost" disabled={exchangeBusy} onClick={() => setPanel(null)}>Cancel</button>
+            <button className="hw-btn hw-btn-primary" disabled={exchangeBusy || !exchangeDate || !partiesInformed} onClick={async () => {
+              setStepError(null);
+              setExchangeBusy(true);
+              try {
+                const result = await run(cb.onReviseDate(row, exchangeDate, partiesInformed));
+                if (result.ok) setPanel(null);
+                else setStepError(result.error ?? "Could not save the exchange date.");
+              } finally { setExchangeBusy(false); }
+            }}>{exchangeBusy ? "Saving…" : "Save date"}</button>
+          </div>
+        </div>
+      )}
       {panel === "confirm-date" && row.kind === "reminder" && (
         <div className="hw-panel"><div className="hw-panel-row"><label className="hw-lbl">Date</label><input type="date" className="hw-input" max={todayISO()} aria-label="Step completion date" value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>
           {stepError && <p role="alert" className="hw-error-s">{stepError}</p>}
@@ -311,17 +354,15 @@ export function DiaryRowView({ ev, cb, onResolve, onSnooze, first }: { ev: Diary
 
 export function ReminderRowActions({ onSnooze, onChase, onMarkChased, onConfirm }: {
   onSnooze: (choice: SnoozeChoice) => void | boolean | Promise<void | boolean>;
-  onChase?: () => Promise<ActionResult>;
+  onChase: () => Promise<ActionResult>;
   onMarkChased: () => void;
   onConfirm: () => void;
 }) {
   return (
     <>
-      <SnoozeMenu variant="hub-icon" onConfirm={onSnooze} showReason={Boolean(onChase)} />
-      {onChase && <>
-        <QuietAction label="Chase" busyLabel="Opening" tone="coral" ghost onRun={onChase} />
-        <ReminderActionsPopover onMarkChased={onMarkChased} onConfirm={onConfirm} />
-      </>}
+      <SnoozeMenu variant="hub-icon" onConfirm={onSnooze} />
+      <QuietAction label="Chase" busyLabel="Opening" tone="coral" ghost onRun={onChase} />
+      <ReminderActionsPopover onMarkChased={onMarkChased} onConfirm={onConfirm} />
     </>
   );
 }
