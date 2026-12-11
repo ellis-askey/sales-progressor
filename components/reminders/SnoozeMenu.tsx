@@ -69,6 +69,7 @@ export function SnoozeMenu({
   count,
   groupSize,
   subtextVerb = "Comes back",
+  showReason = true,
 }: {
   onConfirm: (choice: SnoozeChoice) => void | boolean | Promise<void | boolean>;
   disabled?: boolean;
@@ -80,6 +81,7 @@ export function SnoozeMenu({
   // "icon" variant: the verb for the subtext ("Comes back" for a reminder,
   // "Sends" for a chase). Default reads as a reminder resurfacing.
   subtextVerb?: string;
+  showReason?: boolean;
 }) {
   const [hours, setHours] = useState<number | null>(null);
   const [dateVal, setDateVal] = useState("");
@@ -202,7 +204,7 @@ export function SnoozeMenu({
             />
 
             {/* Optional reason */}
-            <AgentTextarea
+            {showReason && <AgentTextarea
               aria-label="Reason for snoozing (optional)"
               disabled={pending}
               value={reason}
@@ -210,7 +212,7 @@ export function SnoozeMenu({
               placeholder="Why? (optional)"
               rows={2}
               style={{ width: "100%", fontSize: 12, marginBottom: 10, lineHeight: 1.4, minHeight: 52, padding: "8px 10px" }}
-            />
+            />}
 
             <ConfirmButton onClick={confirm} disabled={!canConfirm || pending} size="sm"
               style={{ width: "100%", justifyContent: "center", textAlign: "center",

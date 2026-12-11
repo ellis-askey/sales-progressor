@@ -76,6 +76,7 @@ export function toReminderRows(items: HubAttentionItem[]): ReminderRow[] {
     milestone: it.reminderName,
     urgency: it.urgency,
     escalationTip: it.escalationReason ?? undefined,
+    exchangeOverdue: it.id.startsWith("xovr-"),
     needsContact: it.fallbackKind === "no_contact_on_side",
     href: remindersHref(it.transaction.id),
   }));

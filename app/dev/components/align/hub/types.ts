@@ -21,6 +21,7 @@ export type ReminderRow = {
   milestone: string;           // reminderName — the outstanding step
   urgency: Urgency;
   escalationTip?: string;      // tooltip for escalated
+  exchangeOverdue?: boolean;
   needsContact?: boolean;      // fallbackKind === "no_contact_on_side"
   href: string;                // → /agent/transactions/{id}/reminders
 };

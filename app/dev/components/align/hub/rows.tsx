@@ -163,7 +163,7 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
         <div className="hw-actions">
           {row.kind === "reminder" && !row.needsContact && <ReminderRowActions
             onSnooze={async (choice) => (await run(cb.onSnoozeReminder(row, { ...choice, reason: choice.reason ?? undefined }))).ok}
-            onChase={() => cb.onChase(row)}
+            onChase={row.exchangeOverdue ? undefined : () => cb.onChase(row)}
             onMarkChased={() => run(cb.onMarkChased(row))}
             onConfirm={() => { setStepError(null); setPanel("confirm-date"); }}
           />}
@@ -311,15 +311,17 @@ export function DiaryRowView({ ev, cb, onResolve, onSnooze, first }: { ev: Diary
 
 export function ReminderRowActions({ onSnooze, onChase, onMarkChased, onConfirm }: {
   onSnooze: (choice: SnoozeChoice) => void | boolean | Promise<void | boolean>;
-  onChase: () => Promise<ActionResult>;
+  onChase?: () => Promise<ActionResult>;
   onMarkChased: () => void;
   onConfirm: () => void;
 }) {
   return (
     <>
-      <SnoozeMenu variant="hub-icon" onConfirm={onSnooze} />
-      <QuietAction label="Chase" busyLabel="Opening" tone="coral" ghost onRun={onChase} />
-      <ReminderActionsPopover onMarkChased={onMarkChased} onConfirm={onConfirm} />
+      <SnoozeMenu variant="hub-icon" onConfirm={onSnooze} showReason={Boolean(onChase)} />
+      {onChase && <>
+        <QuietAction label="Chase" busyLabel="Opening" tone="coral" ghost onRun={onChase} />
+        <ReminderActionsPopover onMarkChased={onMarkChased} onConfirm={onConfirm} />
+      </>}
     </>
   );
 }
