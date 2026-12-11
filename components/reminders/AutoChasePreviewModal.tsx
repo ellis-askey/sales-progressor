@@ -181,10 +181,10 @@ export function AutoChasePreviewModal({
 
         {/* Footer */}
         <div style={{ flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 22px 18px", gap: 12, borderTop: "0.5px solid var(--agent-border-subtle)" }}>
-          <span style={{ fontSize: 11.5, color: "var(--agent-text-muted)" }}>Want to change it? Open the file to chase manually or adjust.</span>
-          <Link href={`/agent/transactions/${transactionId}`} className="agent-link" style={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}>
+          <span style={{ fontSize: 11.5, color: "var(--agent-text-muted)" }}>{specimenData ? "Example email for Canonical review." : "Want to change it? Open the file to chase manually or adjust."}</span>
+          {!specimenData && <Link href={`/agent/transactions/${transactionId}`} className="agent-link" style={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}>
             Open in file <LinkArrow />
-          </Link>
+          </Link>}
         </div>
       </div>
 

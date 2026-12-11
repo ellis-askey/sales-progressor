@@ -1,5 +1,6 @@
 "use client";
 
+import { addWorkingDays } from "@/lib/emails/working-hours";
 import { useState, useTransition, useEffect, useRef, type ReactNode, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -85,16 +86,6 @@ const CORAL_PRIMARY: CSSProperties = { ["--foreground" as string]: "#FF6B4A", ["
 // Urgency, side and fallback chips now live in components/reminders/status-pills.tsx
 // (shared with the property-file Reminders tab).
 
-function isSunday(d: Date) { return d.getDay() === 0; }
-function addBusinessDays(from: Date, days: number): Date {
-  const result = new Date(from);
-  let added = 0;
-  while (added < days) {
-    result.setDate(result.getDate() + 1);
-    if (!isSunday(result)) added++;
-  }
-  return result;
-}
 
 function classifyActive(log: AgentReminderLog, now: Date, upcomingCutoffStr: string): UrgencyGroup | null {
   // Defer to the canonical classifier (lib/reminders/classify.ts) for the
@@ -277,7 +268,7 @@ function SnoozedFileCard({
   loading: string | null;
   exitingIds: Set<string>;
   onWakeup: (logId: string) => void;
-  handleSnooze: (taskId: string, choice: SnoozeChoice) => void;
+  handleSnooze: (taskId: string, choice: SnoozeChoice) => Promise<boolean>;
 }) {
   const isBuyerLog = (l: AgentReminderLog) => !!l.reminderRule.targetMilestoneCode?.startsWith("PM");
   // Soonest to wake first (snoozedUntil == the wake instant).
@@ -403,18 +394,13 @@ function EnquiryEscalationCard({
     setExiting(true);
     startTransition(async () => { router.refresh(); });
   }
-  function snooze(choice: SnoozeChoice) {
-    if (exiting) return;
+  async function snooze(choice: SnoozeChoice) {
+    if (exiting) return false;
+    const result = await snoozeEnquiryRaiseAction({ transactionId: reminder.transactionId, ...choice });
+    if (!result.ok) return false;
     setExiting(true);
-    startTransition(async () => {
-      await snoozeEnquiryRaiseAction({
-        transactionId: reminder.transactionId,
-        hours: choice.hours,
-        untilISO: choice.untilISO,
-        reason: choice.reason,
-      });
-      router.refresh();
-    });
+    router.refresh();
+    return true;
   }
 
   return (
@@ -512,8 +498,8 @@ function SplitFileCard({
   loading: string | null;
   exitingIds: Set<string>;
   handleComplete: (taskId: string) => void;
-  handleSnooze: (taskId: string, choice: SnoozeChoice) => void;
-  handleSnoozeAll: (logIds: string[], taskIds: string[], choice: SnoozeChoice) => void;
+  handleSnooze: (taskId: string, choice: SnoozeChoice) => Promise<boolean>;
+  handleSnoozeAll: (logIds: string[], taskIds: string[], choice: SnoozeChoice) => Promise<boolean>;
   handleChased: (taskId: string, logId?: string) => void;
   handleChasedAll: (items: { taskId: string; logId: string }[]) => void;
   handleCompleteAll: (tasks: { taskId: string; code: string | null }[]) => void;
@@ -1142,9 +1128,7 @@ function SplitFileCard({
           defaultAddRole={soleOpen ? (soleIsBuyer ? "purchaser" : "vendor") : undefined}
           milestones={milestones.length > 1 ? milestones : undefined}
           onClose={() => setDrawerOpen(false)}
-          onChaseSent={() => {
-            openTasks.forEach(({ log, task }) => handleChased(task.id, log.id));
-          }}
+          onChaseSent={() => router.refresh()}
           onSent={() => setDrawerOpen(false)}
         />
       )}
@@ -1161,10 +1145,7 @@ function SplitFileCard({
           defaultAddRole={rowChase.isBuyer ? "purchaser" : "vendor"}
           preferRole={rowChase.responsible}
           onClose={() => setRowChase(null)}
-          onChaseSent={() => {
-            const match = openTasks.find(({ task }) => task.id === rowChase.taskId);
-            handleChased(rowChase.taskId, match?.log.id);
-          }}
+          onChaseSent={() => router.refresh()}
           onSent={() => setRowChase(null)}
         />
       )}
@@ -1260,7 +1241,7 @@ export function AgentRemindersList({ logs, photoByTx, milestoneInfo, autopilot, 
   }, [logs]);
 
   const now = new Date();
-  const upcomingCutoffStr = toUKDateStr(addBusinessDays(now, 3));
+  const upcomingCutoffStr = toUKDateStr(addWorkingDays(now, 3));
 
   // Bell-tab count clears instantly (critique #46): mirror the server's
   // countActionable, minus rows the agent just completed/snoozed (hiddenIds),
@@ -1372,28 +1353,19 @@ export function AgentRemindersList({ logs, photoByTx, milestoneInfo, autopilot, 
     }
     runComplete(taskId);
   }
-  function handleSnooze(taskId: string, choice: SnoozeChoice) {
-    const logId = taskToLogId.get(taskId);
-    if (logId) setExitingIds((prev) => { const next = new Set(prev); next.add(logId); return next; });
-    setTimeout(() => {
-      hideByTaskId(taskId);
-      setOptimisticSnoozeAdd((n) => n + 1);
-      act(taskId, () => snoozeTaskAction(taskId, choice, "/agent/work-queue"));
-    }, 150);
+  async function handleSnooze(taskId: string, choice: SnoozeChoice) {
+    await snoozeTaskAction(taskId, choice, "/agent/work-queue");
+    refreshNavBadges();
+    return true;
   }
-  function handleSnoozeAll(logIds: string[], taskIds: string[], choice: SnoozeChoice) {
-    setExitingIds((prev) => {
-      const next = new Set(prev);
-      logIds.forEach((id) => next.add(id));
-      return next;
-    });
-    setTimeout(() => {
-      setHiddenIds((prev) => { const next = new Set(prev); logIds.forEach((id) => next.add(id)); return next; });
-      setOptimisticSnoozeAdd((n) => n + taskIds.length);
-      act(taskIds[0] ?? "", () => snoozeManyAction(taskIds, choice, "/agent/work-queue"));
-    }, 150);
-  }
-  // "Mark all chased" (Chase all chevron): every open task on the file advances
+  async function handleSnoozeAll(_logIds: string[], taskIds: string[], choice: SnoozeChoice) {
+    const result = await snoozeManyAction(taskIds, choice, "/agent/work-queue");
+    const completed = result.succeededTaskIds.length;
+    if (!completed) return false;
+    if (completed < taskIds.length) toast.error(`${completed} of ${taskIds.length} reminders snoozed`);
+    refreshNavBadges();
+    return true;
+  }  // "Mark all chased" (Chase all chevron): every open task on the file advances
   // in one server round-trip + one revalidate. Same optimistic exit shape as
   // Snooze all; the per-task chase-count bump happens card-side (it owns that
   // state), exactly as optimisticChase wraps handleChased for a single row.
@@ -1428,18 +1400,15 @@ export function AgentRemindersList({ logs, photoByTx, milestoneInfo, autopilot, 
     }, 150);
   }
   function handleChased(taskId: string, logId?: string) {
-    // Optimistic hide — chased row vanishes from the work queue
-    // immediately. Server updates nextDueDate so it'll resurface in the
-    // upcoming bucket when due again.
-    if (logId) {
-      setExitingIds((prev) => { const next = new Set(prev); next.add(logId); return next; });
-      setTimeout(() => {
-        setHiddenIds((prev) => { const next = new Set(prev); next.add(logId); return next; });
-      }, 150);
-    }
-    act(taskId, () => advanceChaseTaskAction(taskId, "/agent/work-queue"));
+    act(taskId, async () => {
+      const result = await advanceChaseTaskAction(taskId, "/agent/work-queue");
+      if (!result.ok) {
+        toast.error("Reminder no longer available");
+        return;
+      }
+      if (logId) setHiddenIds((previous) => new Set(previous).add(logId));
+    });
   }
-
   function toggleCollapse(key: string) {
     setCollapsed((p) => ({ ...p, [key]: !p[key] }));
   }

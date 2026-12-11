@@ -1,3 +1,7 @@
+import { DateField } from "@/components/ui/DateField";
+import { Input } from "@/components/arc/input/input";
+import { AgentTextarea } from "@/components/ui/AgentTextarea";
+import { AccountPrimaryButton } from "@/components/ui/AccountPrimaryButton";
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { getDesignAlignment, getFutureglassApprovals, isExperimentalAppearanceAuthorized } from "@/lib/agent/experimental-appearance";
@@ -12,6 +16,8 @@ import { NavigationMenuSpecimen } from "./NavigationMenuSpecimen";
 import { NavigationVisibilitySpecimen } from "./NavigationVisibilitySpecimen";
 import { ReminderPropertyHeaderSpecimen, ReminderRowSpecimen } from "./RemindersRowSpecimens";
 import { RemindersAttentionCardSpecimen, RemindersUpcomingCardSpecimen, RemindersAutopilotCardSpecimen, RemindersChasedCardSpecimen, RemindersSnoozedCardSpecimen } from "./RemindersCardSpecimens";
+import { ReminderSnoozeSpecimen, SnoozeQuickChoicesSpecimen, ReminderFeedbackSpecimen, ReminderAutopilotSpecimen, RemindersToolbarSpecimen, ReminderChaseDrawerSpecimen, ReminderDateConfirmationSpecimen, ReminderLongContextSpecimen } from "./RemindersWorkflowSpecimens";
+import { CountBadge } from "@/components/ui/CountBadge";
 import { RemindersSearchSpecimen } from "./RemindersSearchSpecimen";
 import { RoleAvatarSpecimen } from "@/app/dev/components/align/library/RoleAvatarSpecimen";
 
@@ -59,6 +65,109 @@ type Specimen = {
 
 // Add each approved example here using the same component the application renders.
 const specimens: Specimen[] = [
+  {
+    id: "shared-count-badge",
+    title: "Count badge",
+    example: <div className="flex flex-wrap items-center gap-3">
+      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={49} variant="navigation" />Navigation</span>
+      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={12} variant="reminders" tone="danger" />Urgent</span>
+      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={4} variant="reminders" tone="warning" />Coming up</span>
+      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={0} variant="reminders" />None</span>
+    </div>,
+    usage: "Navigation uses the account accent. Reminder counts use semantic colours and can show zero.",
+    implementation: "CountBadge · value, variant, tone",
+  },
+  {
+    id: "shared-date-field",
+    title: "Date picker",
+    example: <DateField aria-label="Choose a date" className="agent-input" style={{ width: "100%" }} />,
+    usage: "Choose a calendar date.",
+    implementation: "DateField",
+  },
+  {
+    id: "shared-single-line-input",
+    title: "Single-line input",
+    example: <Input label="Reference" placeholder="Enter a reference" />,
+    usage: "Enter one line of text.",
+    implementation: "Input",
+  },
+  {
+    id: "shared-resizable-textarea",
+    title: "Resizable textarea",
+    example: <AgentTextarea aria-label="Resizable notes" resizable rows={3} placeholder="Enter notes" />,
+    usage: "Drag the handle to expand the field.",
+    implementation: "AgentTextarea · resizable",
+  },
+  {
+    id: "shared-fixed-textarea",
+    title: "Fixed-height textarea",
+    example: <AgentTextarea aria-label="Notes" rows={2} placeholder="Enter notes" />,
+    usage: "Use for a short note in a compact form.",
+    implementation: "AgentTextarea",
+  },
+  {
+    id: "shared-account-primary-button",
+    title: "Account primary button",
+    example: <div className="flex flex-wrap gap-2"><AccountPrimaryButton size="sm">Confirm</AccountPrimaryButton><AccountPrimaryButton size="sm" disabled>Confirm</AccountPrimaryButton></div>,
+    usage: "Uses the account’s configured primary button treatment.",
+    implementation: "AccountPrimaryButton",
+  },
+  {
+    id: "snooze-quick-choices",
+    title: "Quick snooze choices",
+    example: <SnoozeQuickChoicesSpecimen />,
+    usage: "Select one of four working-day presets. The selected choice is announced to assistive technology.",
+    implementation: "SnoozeQuickChoices",
+  },
+  {
+    id: "reminders-snooze-menu",
+    title: "Snooze menu",
+    example: <ReminderSnoozeSpecimen />,
+    usage: "Try the individual and bulk triggers. Confirming only records a local preview result.",
+    implementation: "SnoozeMenu",
+  },
+  {
+    id: "reminders-action-feedback",
+    title: "Reminder action feedback",
+    example: <ReminderFeedbackSpecimen />,
+    usage: "Trigger a simulated outcome and watch the existing top-navigation pill.",
+    implementation: "ShellFeedbackIsland",
+  },
+  {
+    id: "reminders-autopilot-preview",
+    title: "Autopilot countdown and email preview",
+    example: <ReminderAutopilotSpecimen />,
+    usage: "Compare scheduled and paused countdowns, then open a local email preview or its error state.",
+    implementation: "AutoChasePreviewModal",
+  },
+  {
+    id: "reminders-toolbar",
+    title: "Reminders toolbar",
+    example: <RemindersToolbarSpecimen />,
+    usage: "Search the sample attention queue and combine it with the side filter.",
+    implementation: "RemindersWorkspace",
+  },
+  {
+    id: "shared-chase-drawer",
+    title: "Chase drawer",
+    example: <ReminderChaseDrawerSpecimen />,
+    usage: "Inspect the shared composer with fixture data. Sending, contact writes and external handoffs are disabled.",
+    implementation: "ChaseDrawer",
+  },
+  {
+    id: "shared-milestone-date-confirmation",
+    title: "Milestone date confirmation",
+    example: <ReminderDateConfirmationSpecimen />,
+    usage: "Open the real date prompt for an exchange or completion. Confirming only triggers preview feedback.",
+    implementation: "ConfirmMilestoneDateModal",
+  },
+  {
+    id: "reminders-long-context",
+    title: "Long reminder context",
+    example: <ReminderLongContextSpecimen />,
+    usage: "Review the actual reminder row when the description wraps and two people are being chased.",
+    implementation: "ReminderRow",
+  },
   {
     id: "reminders-property-header",
     title: "Reminders property group header",

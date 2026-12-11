@@ -69,13 +69,12 @@
 
 /* ── context string — visible by default, natural supporting text (never a box) ───── */
 .rem-context-wrap { position: relative; margin-top: 2px; }
-.rem-context { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--agent-text-secondary); display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
-.rem-context.rem-context-measure { position: absolute; inset: 0 0 auto; display: block; visibility: hidden; }
-.rem-context.is-open { display: inline; overflow: visible; }
-.rem-readmore { min-height: 24px; font-size: 11.5px; color: var(--agent-text-secondary); text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; padding: 0; cursor: pointer; transition: color 130ms; }
-.rem-readmore:hover { color: var(--agent-text-primary); }
+.rem-context-viewport { overflow: hidden; transition: height 220ms cubic-bezier(.25,0,0,1); }
+.rem-context { display: block; margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--agent-text-secondary); }
+.rem-context[data-clamped] { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.rem-context.rem-context-measure { position: absolute; inset: 0 0 auto; visibility: hidden; }
+.rem-readmore { display: block; min-height: 24px; font-size: 11.5px; color: var(--agent-text-secondary); text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; padding: 0; cursor: pointer; transition: color 130ms; }.rem-readmore:hover { color: var(--agent-text-primary); }
 
-.rem-context.is-open + .rem-readmore { margin-inline-start: 5px; }
 
 /* ── supporting meta: recipient · chase history ──────────────────────────────────── */
 .rem-meta { font-size: var(--agent-text-micro, 11px); color: var(--agent-text-secondary); margin-top: 2px; line-height: 1.4; }
@@ -130,7 +129,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rem-caret, .rem-secbody, .rem-group-addr, .rem-search, .rem-context, .rem-readmore { transition: none; }
+  .rem-caret, .rem-secbody, .rem-group-addr, .rem-search, .rem-context-viewport, .rem-readmore { transition: none; }
   .rem-exit { transition: none; }
   .rem-flash { animation: none; }
 }
@@ -201,3 +200,5 @@
 @container reminder-file (max-width: 640px) {
   .rem-file .rem-group-actions { gap: 2px; }
 }
+
+:root:is([data-rm="1"], [data-hw-motion="reduced"]) .rem-context-viewport { transition: none; }

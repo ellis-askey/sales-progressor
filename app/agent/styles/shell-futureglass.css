@@ -402,13 +402,26 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
 
 /* A field has one focus contour. Its fill and graduated shadow stay shared
    with the rail search, but a field uses its border instead of the outer ring. */
-:root[data-theme] :is(.fgsh-root .rem-search, .fg-search-field) input.agent-input:focus {
+:root[data-theme] .fg-search-field input.agent-input:focus {
   border-color: var(--agent-coral-ink, #C0371B) !important;
   outline: none;
 }
-:root[data-theme="dark"] :is(.fgsh-root .rem-search, .fg-search-field) input.agent-input:focus {
+:root[data-theme="dark"] .fg-search-field input.agent-input:focus {
   border-color: var(--agent-coral-ink, #FF9276) !important;
 }
+/* Reminders search keeps the resting hairline. Focus uses the shared stronger
+   shadow, with a system outline when forced colours suppress shadows. */
+:root[data-theme] .agent-shell-root.fgsh-root .rem-search input.agent-input:focus {
+  border-color: var(--fgsh-border) !important;
+  outline: none;
+}
+@media (forced-colors: active) {
+  :root[data-theme] .agent-shell-root.fgsh-root .rem-search input.agent-input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 :root[data-theme="dark"] [data-appearance="futureglass"] {
   --fg-button-ink: #ededee;
   --fg-button-surface: #2c2c2e;

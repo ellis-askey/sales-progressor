@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useContext } from "react";
+import { SessionContext } from "next-auth/react";
+import { resumeChaseOperation } from "@/lib/reminders/chase-operation";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { buttonClasses } from "@/components/arc/button/button";
@@ -103,6 +105,8 @@ interface ChaseDrawerProps {
   // waiting for the drawer to be dismissed. onSent then only handles dismissal.
   onChaseSent?: () => void;
   shellSendFeedback?: boolean | "hub";
+  /** Canonical review fixture. Network operations and external handoffs are disabled. */
+  specimen?: boolean;
   // ENQUIRY MODE (Hub "enquiries need a nudge"). The recipient (court solicitor) +
   // CC (the side's clients) come through the normal `contacts` + preferRole path —
   // identical to how the enquiry REMINDER renders, so the UI matches exactly. This
@@ -116,7 +120,7 @@ interface ChaseDrawerProps {
   glass?: boolean;
 }
 
-type SendResult = { ok: boolean; emailSent?: boolean; error?: string };
+type SendResult = { ok: boolean; emailSent?: boolean; historyRecorded?: boolean; error?: string };
 
 function TonePill({ tone }: { tone: Tone }) {
   // Coloured dot on the functional tone scale, no filled chip behind it.
@@ -206,6 +210,7 @@ export function ChaseDrawer({
   onSent,
   onChaseSent,
   shellSendFeedback = false,
+  specimen = false,
   enquiry,
   glass = false,
 }: ChaseDrawerProps) {
@@ -370,7 +375,7 @@ export function ChaseDrawer({
   // mode keeps its own no-phrase behaviour (the solicitor-update send appends only
   // the signature), so it's left untouched.
   useEffect(() => {
-    if (enquiry) return;
+    if (enquiry || specimen) return;
     let active = true;
     fetch(`/api/chase/signature-preview?transactionId=${transactionId}`)
       .then((r) => (r.ok ? r.json() : null))
@@ -394,7 +399,7 @@ export function ChaseDrawer({
       })
       .catch(() => {});
     return () => { active = false; };
-  }, [transactionId, enquiry]);
+  }, [transactionId, enquiry, specimen]);
 
   // Append the sign-off phrase + the in-body signature block to a freshly
   // generated body, so a (re)generated chase keeps the signature IN the body like
@@ -414,7 +419,7 @@ export function ChaseDrawer({
   // Guards the rare "custom signature → Basic mid-compose leaves no sign-off" case.
   async function changeSigStyle(s: SigStyle) {
     setSigStyle(s);
-    if (enquiry) return;
+    if (enquiry || specimen) return;
     try {
       const r = await fetch(`/api/chase/signature-preview?transactionId=${transactionId}&style=${s}`);
       if (!r.ok) return;
@@ -542,9 +547,16 @@ export function ChaseDrawer({
   }
 
   // Add a party without leaving the drawer, then select them as the recipient.
+  function blockSpecimenAction() {
+    if (!specimen) return false;
+    setError("This preview does not make changes or send messages.");
+    return true;
+  }
+
   // People go through createContactAction; a solicitor branches off to its own
   // firm+handler create (see handleAddSolicitor).
   async function handleAddContact() {
+    if (blockSpecimenAction()) return;
     setAddError(null);
     if (addParty === "solicitor") { await handleAddSolicitor(); return; }
     if (!addName.trim() || (!addEmail.trim() && !addPhone.trim())) {
@@ -586,6 +598,7 @@ export function ChaseDrawer({
   // firm, a name, a direct line and an email (assistant email stays optional) —
   // the same rule the server enforces via validateHandlerContact.
   async function handleAddSolicitor() {
+    if (blockSpecimenAction()) return;
     if (!solFirm.trim() || !solHandler.trim() || !solEmail.trim() || !solPhone.trim()) {
       setAddError("Firm, handler name, direct line and email are all needed to add a solicitor.");
       return;
@@ -652,6 +665,7 @@ export function ChaseDrawer({
   // ── Enquiry-mode handlers (used only when `enquiry` is set) ─────────────────
   // The loop-aware draft writer — same tone + composer target as a normal chase.
   async function handleEnquiryGenerate() {
+    if (blockSpecimenAction()) return;
     const genId = ++generationIdRef.current;
     setIsGenerating(true);
     setError(null);
@@ -677,6 +691,7 @@ export function ChaseDrawer({
   // quiet clock. No comms-log / keep-others-posted (that's the normal-chase path).
   const enquiryFeedback = useShellFeedback();
   async function handleEnquirySend() {
+    if (blockSpecimenAction()) return;
     if (isHtmlEmpty(message) || isSending) return;
     setIsSending(true);
     setError(null);
@@ -702,6 +717,7 @@ export function ChaseDrawer({
     }
   }
   async function handleEnquiryOpenInEmail() {
+    if (blockSpecimenAction()) return;
     if (isHtmlEmpty(message) || isSending || attachments.length > 0) return;
     setIsSending(true);
     setError(null);
@@ -725,10 +741,15 @@ export function ChaseDrawer({
     }
   }
 
+  const chaseActor = useContext(SessionContext)?.data?.user?.id ?? "";
+  const sendingChase = useRef(false);
+
   async function handleOpenInMyEmail(): Promise<void> {
+    if (blockSpecimenAction()) return;
     if (enquiry) return handleEnquiryOpenInEmail();
     const bodyText = htmlToText(message);
-    if (!bodyText.trim() || !selectedRecipient?.email) return;
+    if (!bodyText.trim() || !selectedRecipient?.email || sendingChase.current) return;
+    sendingChase.current = true;
     setIsSending(true);
     setError(null);
     const wasAiGenerated = generatedText.length > 0;
@@ -737,42 +758,47 @@ export function ChaseDrawer({
     const contactIds = recipientIsSolicitor || !selectedRecipient ? [] : [selectedRecipient.id];
     const taskIdsToLog = isMulti ? milestones!.map((m) => m.chaseTaskId) : [chaseTaskId];
     try {
-      for (const taskId of taskIdsToLog) {
-        const commRes = await fetch("/api/comms", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            transactionId, chaseTaskId: taskId, type: "outbound", method: "email",
-            contactIds, content: effectiveContent,
-            generatedText: wasAiGenerated ? generatedText : undefined,
-            tone, wasAiGenerated, wasEdited,
-          }),
-        });
-        if (!commRes.ok) {
-          const err = await commRes.json();
-          setError(err.error ?? "Couldn't log this. Try again");
-          setIsSending(false);
-          return;
+      const operation = await resumeChaseOperation([chaseActor, transactionId, [...taskIdsToLog].sort(), "handoff", selectedRecipient.email, effectiveCc, effectiveContent]);
+      await operation.run(async (state) => {
+        for (const taskId of new Set(taskIdsToLog)) {
+          const commRes = await fetch("/api/comms", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              transactionId, chaseTaskId: taskId, chaseOperationId: operation.id, type: "outbound", method: "email",
+              contactIds, content: effectiveContent,
+              generatedText: wasAiGenerated ? generatedText : undefined,
+              tone, wasAiGenerated, wasEdited,
+            }),
+          });
+          if (!commRes.ok) {
+            const err = await commRes.json();
+            setError(err.error ?? "Couldn't log this. Try again");
+            setIsSending(false);
+            return;
+          }
         }
-      }
-      const subjTrim = subject.trim();
-      const subj = subjTrim
-        ? (subjTrim.includes(propertyAddress) ? subjTrim : `${subjTrim} (${propertyAddress})`)
-        : `Chase: ${propertyAddress}`;
-      const params = new URLSearchParams();
-      if (effectiveCc.length) params.set("cc", effectiveCc.join(","));
-      params.set("subject", subj);
-      // The signature now lives in the editable body; strip it here so the user's
-      // own mail-app signature (used by "Open in my email") doesn't double up.
-      params.set("body", htmlToText(stripChaseSig(message)));
-      const query = params.toString().replace(/\+/g, "%20");
-      window.location.href = `mailto:${selectedRecipient.email}?${query}`;
-      if (shellSendFeedback === "hub") enquiryFeedback.notify("Opened in your email");
-      else toast.success("Opened in your email");
-      enterSentState();
+        const subjTrim = subject.trim();
+        const subj = subjTrim
+          ? (subjTrim.includes(propertyAddress) ? subjTrim : `${subjTrim} (${propertyAddress})`)
+          : `Chase: ${propertyAddress}`;
+        const params = new URLSearchParams();
+        if (effectiveCc.length) params.set("cc", effectiveCc.join(","));
+        params.set("subject", subj);
+        // The signature now lives in the editable body; strip it here so the user's
+        // own mail-app signature (used by "Open in my email") doesn't double up.
+        params.set("body", htmlToText(stripChaseSig(message)));
+        const query = params.toString().replace(/\+/g, "%20");
+        window.location.href = `mailto:${selectedRecipient.email}?${query}`;
+        if (shellSendFeedback === "hub") enquiryFeedback.notify("Opened in your email");
+        else toast.success("Opened in your email");
+        state.finish();
+        enterSentState();
+      });
     } catch {
       setError("Couldn't open your email. Try again.");
     } finally {
+      sendingChase.current = false;
       setIsSending(false);
     }
   }
@@ -791,6 +817,7 @@ export function ChaseDrawer({
   }
 
   async function handleGenerate() {
+    if (blockSpecimenAction()) return;
     if (enquiry) return handleEnquiryGenerate();
     const genId = ++generationIdRef.current;
     setIsGenerating(true);
@@ -863,6 +890,7 @@ export function ChaseDrawer({
   }
 
   async function handleSend(): Promise<void> {
+    if (blockSpecimenAction()) return;
     if (enquiry) return handleEnquirySend();
     const bodyText = htmlToText(message);
     if (!bodyText.trim()) return;
@@ -874,6 +902,8 @@ export function ChaseDrawer({
       setError("No phone number on file for this recipient.");
       return;
     }
+    if (sendingChase.current) return;
+    sendingChase.current = true;
     setIsSending(true);
     setError(null);
     const activity = shellSendFeedback === "hub" ? enquiryFeedback.publish({ title: "Sending chase" }) : null;
@@ -889,101 +919,135 @@ export function ChaseDrawer({
     const contactIds = recipientIsSolicitor || !selectedRecipient ? [] : [selectedRecipient.id];
     const taskIdsToLog = isMulti ? milestones!.map((m) => m.chaseTaskId) : [chaseTaskId];
 
+    const attempt: { delivery: "ready" | "unconfirmed" | "accepted" } = { delivery: "ready" };
     try {
-      for (const taskId of taskIdsToLog) {
-        const commRes = await fetch("/api/comms", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            transactionId,
-            chaseTaskId: taskId,
-            type: "outbound",
-            method: channel,
-            contactIds,
-            content: effectiveContent,
-            generatedText: wasAiGenerated ? generatedText : undefined,
-            tone,
-            wasAiGenerated,
-            wasEdited,
-          }),
-        });
-        if (!commRes.ok) {
-          const err = await commRes.json();
-          activity?.remove();
-          setError(err.error ?? "Couldn't log this. Try again");
-          setIsSending(false);
+      const operation = await resumeChaseOperation([
+        chaseActor, transactionId, [...taskIdsToLog].sort(), channel,
+        selectedRecipient?.id, selectedRecipient?.email, selectedRecipient?.phone,
+        effectiveCc, effectiveContent, message, sigStyle,
+        attachments.map(({ file }) => [file.name, file.size, file.lastModified]),
+      ]);
+      await operation.run(async (state) => {
+        attempt.delivery = state.delivery;
+        let historyRecorded = state.sentHistoryRecorded !== false;
+        if (attempt.delivery === "unconfirmed") {
+          const message = "Email delivery could not be confirmed. Check sent history before sending again.";
+          setError(message);
+          activity?.fail("Chase not confirmed", message);
           return;
         }
-      }
+        if (channel === "email" && attempt.delivery !== "accepted") {
+          const recipient = selectedRecipient;
+          if (recipient?.email) {
+            const emailAttachments = attachments.length
+              ? await Promise.all(attachments.map((a) => fileToAttachment(a.file)))
+              : undefined;
+            // Only claim the sign-off / signature are in the body when the body
+            // ACTUALLY carries them. The signature is seeded into the body by a
+            // background preview fetch; if that fetch failed, the markers are absent,
+            // so we must NOT set signatureInBody — otherwise the route appends
+            // nothing and the chase goes out unsigned. When absent, the server
+            // re-appends its own resolved signature (the pre-in-body behaviour).
+            const bodyHasSig = message.includes("data-chase-sig=");
+            const bodyHasSignOff = message.includes("data-chase-signoff");
+            state.setDelivery("unconfirmed");
+            attempt.delivery = "unconfirmed";
+            const emailRes = await fetch("/api/chase/send-email", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                chaseTaskId,
+                chaseTaskIds: taskIdsToLog.filter(Boolean),
+                transactionId,
+                toEmail: recipient.email,
+                toName: recipient.name,
+                messageText: effectiveContent,
+                bodyHtml: message,
+                ccEmails: effectiveCc,
+                signatureStyle: sigStyle,
+                // The sign-off / signature live in the editable body when present
+                // (seeded + swapped in place); the route appends only what the body
+                // is missing, so a failed preview-seed can't produce an unsigned send.
+                signOffInBody: bodyHasSignOff,
+                signatureInBody: bodyHasSig,
+                ...(emailAttachments ? { attachments: emailAttachments } : {}),
+              }),
+            });
+            const emailData: SendResult = await emailRes.json();
+            if (!emailRes.ok) {
+              state.setDelivery("ready");
+              attempt.delivery = "ready";
+              const msg = emailRes.status === 429
+                ? (emailData as { message?: string }).message ?? "Too many emails sent. Wait a few minutes before sending more."
+                : `The email did not send: ${emailData.error ?? "unknown error"}`;
+              setError(msg);
+              activity?.fail("Chase email did not send", msg);
+              return;
+            }
+            attempt.delivery = "accepted";
+            historyRecorded = emailData.historyRecorded !== false;
+            state.setDelivery(attempt.delivery, historyRecorded);
+          }
+        }
 
-      if (channel === "email") {
-        const recipient = selectedRecipient;
-        if (recipient?.email) {
-          const emailAttachments = attachments.length
-            ? await Promise.all(attachments.map((a) => fileToAttachment(a.file)))
-            : undefined;
-          // Only claim the sign-off / signature are in the body when the body
-          // ACTUALLY carries them. The signature is seeded into the body by a
-          // background preview fetch; if that fetch failed, the markers are absent,
-          // so we must NOT set signatureInBody — otherwise the route appends
-          // nothing and the chase goes out unsigned. When absent, the server
-          // re-appends its own resolved signature (the pre-in-body behaviour).
-          const bodyHasSig = message.includes("data-chase-sig=");
-          const bodyHasSignOff = message.includes("data-chase-signoff");
-          const emailRes = await fetch("/api/chase/send-email", {
+        for (const taskId of new Set(taskIdsToLog)) {
+          const commRes = await fetch("/api/comms", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              chaseTaskId,
               transactionId,
-              toEmail: recipient.email,
-              toName: recipient.name,
-              messageText: effectiveContent,
-              bodyHtml: message,
-              ccEmails: effectiveCc,
-              signatureStyle: sigStyle,
-              // The sign-off / signature live in the editable body when present
-              // (seeded + swapped in place); the route appends only what the body
-              // is missing, so a failed preview-seed can't produce an unsigned send.
-              signOffInBody: bodyHasSignOff,
-              signatureInBody: bodyHasSig,
-              ...(emailAttachments ? { attachments: emailAttachments } : {}),
+              chaseTaskId: taskId,
+              chaseOperationId: operation.id,
+              type: "outbound",
+              method: channel,
+              contactIds,
+              content: effectiveContent,
+              generatedText: wasAiGenerated ? generatedText : undefined,
+              tone,
+              wasAiGenerated,
+              wasEdited,
             }),
           });
-          const emailData: SendResult = await emailRes.json();
-          if (!emailRes.ok) {
-            const msg = emailRes.status === 429
-              ? (emailData as { message?: string }).message ?? "Too many emails sent. Wait a few minutes before sending more."
-              : `Logged, but the email didn't send: ${emailData.error ?? "unknown error"}`;
-            setError(msg);
-            activity?.fail("Chase email did not send", msg);
-            onSent();
-            onClose();
+          if (!commRes.ok) {
+            const err = await commRes.json();
+            const message = attempt.delivery === "accepted"
+              ? "Email sent. The reminder could not be updated. Try again to update the reminder."
+              : err.error ?? "Could not log this. Try again.";
+            activity?.fail("Unable to update reminder", message);
+            setError(message);
+            setIsSending(false);
             return;
           }
         }
-      }
 
-      if (channel === "whatsapp") {
-        if (selectedRecipient?.phone) {
-          const phone = selectedRecipient.phone.replace(/\D/g, "");
-          window.open(`https://wa.me/${phone}?text=${encodeURIComponent(bodyText)}`, "_blank");
+        if (channel === "whatsapp") {
+          if (selectedRecipient?.phone) {
+            const phone = selectedRecipient.phone.replace(/\D/g, "");
+            window.open(`https://wa.me/${phone}?text=${encodeURIComponent(bodyText)}`, "_blank");
+          }
         }
-      }
 
-      // Chase is away. Clear it from the caller's list NOW (don't wait for the
-      // drawer to be dismissed), then settle into the "Sent ✓" offers state.
-      if (activity) {
-        if (channel === "whatsapp") activity.info("Opened in WhatsApp");
-        else activity.succeed("Chase sent");
-      } else if (!shellSendFeedback) toast.success("Chase sent");
-      onChaseSent?.();
-      enterSentState();
+        // Chase is away. Clear it from the caller's list NOW (don't wait for the
+        // drawer to be dismissed), then settle into the "Sent ✓" offers state.
+        if (activity) {
+          if (channel === "whatsapp") activity.info("Opened in WhatsApp");
+          else if (!historyRecorded) activity.info("Email sent. Sent copy unavailable");
+          else activity.succeed("Chase sent");
+        } else if (!shellSendFeedback) toast.success(historyRecorded ? "Chase sent" : "Email sent. Sent copy unavailable");
+        state.finish();
+        onChaseSent?.();
+        enterSentState();
+      });
     } catch {
-      setError("Couldn't send. Try again.");
-      if (activity) activity.remove();
-      else toast.error("Couldn't send chase. Try again or check the recipient");
+      const message = attempt.delivery === "unconfirmed"
+        ? "Email delivery could not be confirmed. Check sent history before sending again."
+        : attempt.delivery === "accepted"
+          ? "Email sent. The reminder update could not be confirmed."
+          : "Unable to send the chase. Try again.";
+      setError(message);
+      activity?.fail("Chase not confirmed", message);
     } finally {
+      sendingChase.current = false;
       setIsSending(false);
     }
   }

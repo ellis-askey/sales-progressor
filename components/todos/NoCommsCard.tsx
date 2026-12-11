@@ -152,6 +152,7 @@ export function NoCommsCard({ items }: { items: Item[] }) {
                                 reason: choice.reason,
                               });
                               if (res.ok) hideSide(it.transactionId, side.side);
+                              return res.ok;
                             }}
                           />
                         </div>

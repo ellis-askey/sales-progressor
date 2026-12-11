@@ -1,5 +1,7 @@
 "use client";
 
+import { CountBadge } from "@/components/ui/CountBadge";
+
 // FutureGlassRail — the Future Glass left navigation, rebuilt to the reference
 // ("Sidebar state & variations"):
 //   · A collapse/expand control at the TOP, visible in BOTH states (never traps
@@ -48,7 +50,7 @@ function SubItem({ item, pathname, search, onNavigate }: { item: NavContext["gro
       {active && <motion.span layoutId="fgsh-sub-pill" className="fgsh-active-pill" transition={SPRING} />}
       {Ico && <span className="fgsh-ico fgsh-sub-ico"><Ico size={15} weight={active ? "fill" : "regular"} /></span>}
       <span className="fgsh-label">{item.label}</span>
-      {item.badge ? <span className="fgsh-badge">{item.badge}</span> : null}
+      {item.badge ? <CountBadge value={item.badge} variant="navigation" /> : null}
     </>
   );
   const cls = "fgsh-item fgsh-sub-item";
@@ -104,12 +106,12 @@ function NavItemRow({
           {showLabel ? (
             <>
               <span className="fgsh-label">{item.label}</span>
-              {item.badge ? <span className="fgsh-badge">{item.badge}</span> : null}
+              {item.badge ? <CountBadge value={item.badge} variant="navigation" /> : null}
               {item.dot ? <span className="fgsh-dot" /> : null}
             </>
           ) : (
             <>
-              {item.badge ? <span className="fgsh-badge fgsh-badge-rail">{item.badge}</span> : null}
+              {item.badge ? <CountBadge value={item.badge} variant="navigation-overlay" /> : null}
               {item.dot ? <span className="fgsh-dot fgsh-dot-rail" /> : null}
               {hasCtx && <span className="fgsh-ctx-dot-rail" aria-hidden />}
               <span className="fgsh-tip">{item.label}</span>

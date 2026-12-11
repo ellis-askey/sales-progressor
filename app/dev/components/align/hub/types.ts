@@ -71,10 +71,6 @@ export type DiaryEvent = {
 
 // ── Snooze (reminders) — the 4 presets + date + reason, preserved ──
 export type SnoozeChoice = { hours?: number; untilISO?: string; reason?: string };
-export const SNOOZE_PRESETS: { label: string; hours: number }[] = [
-  { label: "Tomorrow", hours: 24 }, { label: "In 2 days", hours: 48 },
-  { label: "In 3 days", hours: 72 }, { label: "Next week", hours: 168 },
-];
 
 // ── The callback adapter: every audited mutation, as a typed async callback ──
 export type WorkspaceCallbacks = {

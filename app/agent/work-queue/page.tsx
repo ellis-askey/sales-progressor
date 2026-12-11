@@ -18,36 +18,6 @@ import { getMilestoneContext, getMilestoneResponsible } from "@/lib/chase/milest
 import { resolveAutopilot, type AutopilotFlags } from "@/lib/services/reminder-autopilot";
 import { Bell } from "@phosphor-icons/react/dist/ssr";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { toUKDateStr } from "@/lib/utils";
-import { classifyReminder } from "@/lib/reminders/classify";
-
-type AgentLog = Awaited<ReturnType<typeof getAgentReminderLogs>>[number];
-
-function isSunday(d: Date) { return d.getDay() === 0; }
-function addBusinessDays(from: Date, days: number): Date {
-  const result = new Date(from);
-  let added = 0;
-  while (added < days) {
-    result.setDate(result.getDate() + 1);
-    if (!isSunday(result)) added++;
-  }
-  return result;
-}
-
-function classifyForStats(log: AgentLog, now: Date, upcomingCutoffStr: string): "overdue" | "due_today" | "coming_up" | null {
-  // Delegates to the canonical helper so the work queue header agrees with
-  // the file-page badges + the hub. Escalated rolls into "overdue" for the
-  // header (it's all urgent). "coming up" is its own narrower window —
-  // anything in the next ~3 business days, not just everything future.
-  const bucket = classifyReminder(log, now);
-  if (bucket === "escalated" || bucket === "overdue") return "overdue";
-  if (bucket === "due_today") return "due_today";
-  if (bucket === "upcoming") {
-    const dueStr = toUKDateStr(log.nextDueDate);
-    if (dueStr <= upcomingCutoffStr) return "coming_up";
-  }
-  return null;
-}
 
 export default async function WorkQueuePage() {
   const session = await requireSession();
@@ -78,15 +48,26 @@ export default async function WorkQueuePage() {
   const vis = isInternalStaff
     ? resolveInternalVisibility(session.user.id, session.user.role, hasAdminPowers(session), session.user.progressionBusinessId, session.user.progressionBusinessRole, session.user.canViewAllFiles)
     : await resolveAgentVisibility(session.user.id, session.user.agencyId);
-  const [reminderLogs, activeFileCount, enquiryEscalations] = await Promise.all([
+  const appearance = await getExperimentalAppearanceState(session);
+  const fg = appearance.enabled;
+  const [remindersResult, filesResult, enquiriesResult] = await Promise.allSettled([
     getAgentReminderLogs(vis),
     prisma.propertyTransaction.count({ where: { ...txWhereWorkQueue(vis), status: { in: ["active", "on_hold"] } } }),
     getEscalatedEnquiryReminders(vis),
   ]);
 
+  if (!fg) {
+    for (const result of [remindersResult, filesResult, enquiriesResult]) {
+      if (result.status === "rejected") throw result.reason;
+    }
+  }
+  const reminderLogs = remindersResult.status === "fulfilled" ? remindersResult.value : [];
+  const activeFileCount = filesResult.status === "fulfilled" ? filesResult.value : null;
+  const enquiryEscalations = enquiriesResult.status === "fulfilled" ? enquiriesResult.value : [];
+
   // Sign the property photos once, keyed by transaction, for the per-file
   // headers in the list. Missing/failed paths fall back to the house glyph.
-  const signedPhotos = await getSignedUrlMap(
+  const signedPhotos = fg ? new Map<string, string>() : await getSignedUrlMap(
     reminderLogs.map((l) => l.transaction.photoStoragePath).filter((p): p is string => !!p),
   );
   const photoByTx = new Map<string, string | null>();
@@ -105,14 +86,14 @@ export default async function WorkQueuePage() {
   // it fires after ("…contracts have exchanged"), so a completion chase no
   // longer prints as an exchange one. Resolved from the DB by code.
   const milestoneNames = targetCodes.size
-    ? new Map(
-        (await prisma.milestoneDefinition.findMany({
-          where: { code: { in: [...targetCodes] } },
-          select: { code: true, name: true },
-        })).map((d) => [d.code, d.name]),
-      )
-    : new Map<string, string>();
-  for (const code of targetCodes) {
+    ? await prisma.milestoneDefinition.findMany({
+        where: { code: { in: [...targetCodes] } },
+        select: { code: true, name: true },
+      }).then((names) => new Map(names.map((item) => [item.code, item.name]))).catch((error: unknown) => {
+        if (!fg) throw error;
+        return new Map<string, string>();
+      })
+    : new Map<string, string>();  for (const code of targetCodes) {
     const ctx = getMilestoneContext(code);
     milestoneInfo[code] = {
       outstanding: ctx?.outstanding ?? "",
@@ -124,12 +105,19 @@ export default async function WorkQueuePage() {
   // Autopilot split: is the system chasing this row, and when next — or is it the
   // agent's? Needs the on/off state of both send pipelines for the files involved.
   const agencyIds = [...new Set(reminderLogs.map((l) => l.transaction.agencyId).filter((a): a is string => !!a))];
-  const [solSettings, agencies] = await Promise.all([
+  const [solResult, agencyResult] = await Promise.allSettled([
     prisma.solicitorChaseSettings.findFirst({ select: { enabledByDefault: true } }),
     agencyIds.length
       ? prisma.agency.findMany({ where: { id: { in: agencyIds } }, select: { id: true, chaseEmailsEnabled: true, solicitorChaseEnabled: true } })
       : Promise.resolve([]),
   ]);
+  if (!fg) {
+    if (solResult.status === "rejected") throw solResult.reason;
+    if (agencyResult.status === "rejected") throw agencyResult.reason;
+  }
+  const solSettings = solResult.status === "fulfilled" ? solResult.value : null;
+  const agencies = agencyResult.status === "fulfilled" ? agencyResult.value : [];
+  const autopilotUnavailable = solResult.status === "rejected" || agencyResult.status === "rejected";
   const flags: AutopilotFlags = {
     clientChaseEnabled: process.env.CLIENT_CHASE_ENABLED === "true",
     solicitorGlobalEnabled: solSettings?.enabledByDefault ?? false,
@@ -142,25 +130,6 @@ export default async function WorkQueuePage() {
   // redesigned RemindersWorkspace renders; everyone else keeps AgentRemindersList.
   // `authorized` controls the Current/Future Glass switch (same control as the Hub
   // and Updates pages); `enabled` applies the redesign.
-  const appearance = await getExperimentalAppearanceState(session);
-  const fg = appearance.enabled;
-
-  const now = new Date();
-  const upcomingCutoffStr = toUKDateStr(addBusinessDays(now, 3));
-
-  // Header stat row — the three groups the list now uses. Snoozed rows excluded
-  // (they're on the Snoozed view). Manual (not auto) splits by urgency: due-now is
-  // "Needs you", the next 3 working days is "Coming up"; further-out manual rows are
-  // hidden and not counted. Auto rows are the "On autopilot" pipeline, any date.
-  let needsYouCount = 0, comingUpCount = 0, autopilotCount = 0;
-  for (const l of reminderLogs) {
-    if (l.snoozedUntil && new Date(l.snoozedUntil) > now) continue;
-    if (autopilot.get(l.id)?.kind === "auto") { autopilotCount++; continue; }
-    const bucket = classifyForStats(l, now, upcomingCutoffStr);
-    if (bucket === "overdue" || bucket === "due_today") needsYouCount++;
-    else if (bucket === "coming_up") comingUpCount++;
-  }
-
   return (
     <>
       {!fg && (
@@ -181,7 +150,7 @@ export default async function WorkQueuePage() {
       )}
 
       <div className={fg ? "pb-4" : "px-4 md:px-8 pb-4 space-y-6"}>
-        {reminderLogs.length === 0 && activeFileCount === 0 ? (
+        {remindersResult.status === "fulfilled" && enquiriesResult.status === "fulfilled" && reminderLogs.length === 0 && enquiryEscalations.length === 0 && activeFileCount === 0 ? (
           isExternalProgressor ? (
             // Polished hero empty state — the only audience that reaches this fresh.
             <RemindersEmptyState isOwner={isBusinessOwner} hasClients={progressorHasClients} />
@@ -204,7 +173,7 @@ export default async function WorkQueuePage() {
           )
         ) : (
           fg ? (
-            <RemindersWorkspace logs={reminderLogs} photoByTx={photoByTx} milestoneInfo={milestoneInfo} autopilot={autopilot} hideChase={session.user.role === "admin"} currentUserId={session.user.id} enquiryEscalations={enquiryEscalations} />
+            <RemindersWorkspace remindersUnavailable={remindersResult.status === "rejected"} enquiriesUnavailable={enquiriesResult.status === "rejected"} autopilotUnavailable={autopilotUnavailable} logs={reminderLogs} photoByTx={photoByTx} milestoneInfo={milestoneInfo} autopilot={autopilot} hideChase={session.user.role === "admin"} currentUserId={session.user.id} enquiryEscalations={enquiryEscalations} />
           ) : (
             <AgentRemindersList logs={reminderLogs} photoByTx={photoByTx} milestoneInfo={milestoneInfo} autopilot={autopilot} hideChase={session.user.role === "admin"} currentUserId={session.user.id} enquiryEscalations={enquiryEscalations} />
           )

@@ -26,3 +26,7 @@ Also surfaced in the workspace: each component entry has a collapsed
 - **Protected because:** why it must not be lost.
 - **Differences:** if implementations diverge, document each and the open question.
 ```
+
+## Reminders property identity
+
+Approved in the Reminders audit corrections. Future Glass Reminders omits property photographs in property-group headers. Current retains its existing photographs. Property identity and navigation remain available through the address.

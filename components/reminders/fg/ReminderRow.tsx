@@ -19,7 +19,7 @@
 // Actions are a right-anchored, TOP-aligned column so their position never depends on the
 // requirement/context length. No decorative middle-dot separators.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CaretRight, Warning, PaperPlaneTilt } from "@phosphor-icons/react";
 import { AvatarStack, ContactAvatar } from "@/components/ui/Avatar";
@@ -34,7 +34,7 @@ export type Recipient = { people?: { name: string; roleType: string; image?: str
 export type ReminderRowModel = {
   id: string;
   variant: ReminderVariant;
-  property?: { line: string; location: string; href: string } | null; // only when ungrouped
+  property?: { line: string; location: string; href?: string } | null; // only when ungrouped
   requirement: string;
   urgency?: { u: ReminderUrg; label: string } | null;
   context?: string | null;
@@ -53,29 +53,48 @@ export type ReminderRowModel = {
 // Canonical Read-more disclosure: clamp to `lines`, reveal the toggle only when the text
 // overflows a full-width measurement that stays independent of the inline toggle.
 export function ClampText({ text, lines = 2 }: { text: string; lines?: number }) {
+  const id = useId();
   const ref = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
-  const [overflows, setOverflows] = useState(false);
+  const [clamped, setClamped] = useState(true);
+  const [size, setSize] = useState({ full: 0, limit: 0 });
+  const overflows = size.full > size.limit + 1;
   useEffect(() => {
-    const el = ref.current; if (!el) return;
+    const el = ref.current;
+    if (!el) return;
     const measure = () => {
       const limit = parseFloat(getComputedStyle(el).lineHeight) * lines;
-      setOverflows(el.getBoundingClientRect().height > limit + 1);
+      const full = el.getBoundingClientRect().height;
+      setSize((previous) => previous.full === full && previous.limit === limit ? previous : { full, limit });
     };
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     measure();
     return () => observer.disconnect();
   }, [text, lines]);
+
+  function toggle() {
+    const next = !open;
+    const root = document.documentElement;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      root.dataset.rm === "1" || root.dataset.hwMotion === "reduced";
+    setClamped(!next && reduced);
+    setOpen(next);
+  }
+
   return (
     <div className="rem-context-wrap">
       <p ref={ref} className="rem-context rem-context-measure" aria-hidden="true">{text}</p>
-      <p className={`rem-context${open && overflows ? " is-open" : ""}`} style={open && overflows ? undefined : ({ WebkitLineClamp: lines } as React.CSSProperties)}>{text}</p>
-      {overflows && <button type="button" className="rem-readmore" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? "Read less" : "Read more"}</button>}
+      <div id={id} className="rem-context-viewport" style={{ height: size.full ? (open || !overflows ? size.full : size.limit) : undefined }}
+        onTransitionEnd={(event) => { if (event.target === event.currentTarget && event.propertyName === "height" && !open) setClamped(true); }}>
+        <p className="rem-context" data-clamped={(!size.full || (overflows && !open && clamped)) || undefined}
+          style={{ WebkitLineClamp: lines }}>{text}</p>
+      </div>
+      {overflows && <button type="button" className="rem-readmore" aria-expanded={open} aria-controls={id}
+        onClick={toggle}>{open ? "Read less" : "Read more"}</button>}
     </div>
   );
 }
-
 function RecipientChip({ r }: { r: Recipient }) {
   const name = r.href ? <Link href={r.href} className="rem-recipient-name rem-recipient-link">{r.name}</Link> : <span className="rem-recipient-name">{r.name}</span>;
   return (
@@ -91,16 +110,17 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
   model: ReminderRowModel; actions?: ReactNode; onViewAutomation?: () => void; grouped?: boolean;
 }) {
   const m = model;
+  const propertyIdentity = m.property && <>
+    <span className="hw-prop-l1">{m.property.line}</span>
+    {m.property.location && <span className="hw-prop-town">{m.property.location}</span>}
+  </>;
   const history = [m.chaseHistory, m.reply].filter(Boolean).join(", ");
   return (
     <div className={`hw-row rem-row rem-row-${m.variant}${grouped ? " rem-row-grouped" : ""}${m.exiting ? " rem-exit" : ""}${m.flashing ? " rem-flash" : ""}`}>
       <div className="hw-row-main">
-        {!grouped && m.property && (
-          <Link className="hw-prop" href={m.property.href} title={`${m.property.line}${m.property.location ? ", " + m.property.location : ""}`}>
-            <span className="hw-prop-l1">{m.property.line}</span>
-            {m.property.location && <span className="hw-prop-town">{m.property.location}</span>}
-          </Link>
-        )}
+        {!grouped && m.property && (m.property.href
+          ? <Link className="hw-prop" href={m.property.href} title={[m.property.line, m.property.location].filter(Boolean).join(", ")}>{propertyIdentity}</Link>
+          : <span className="hw-prop">{propertyIdentity}</span>)}
 
         <div className="hw-req rem-req">
           <span className="hw-req-line">{m.requirement}</span>

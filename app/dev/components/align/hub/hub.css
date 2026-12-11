@@ -440,12 +440,12 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   100% { opacity: 0; transform: translate(8px, -8px); }
 }
 
-.hw-attention-more, .hw-quiet-wrap .hw-chase-ghost:not(:disabled) {
+.hw-attention-more, .hw-chase-ghost:not(:disabled) {
   color: var(--hw-account-accent, var(--agent-coral-ink));
 }
 .hw-attention-more:hover, .hw-attention-more:active,
-.hw-quiet-wrap .hw-chase-ghost:hover:not(:disabled),
-.hw-quiet-wrap .hw-chase-ghost:active:not(:disabled) {
+.hw-chase-ghost:hover:not(:disabled),
+.hw-chase-ghost:active:not(:disabled) {
   color: color-mix(in srgb, var(--hw-account-accent, var(--agent-coral-ink)) 80%, var(--agent-text-primary));
 }
 

@@ -239,19 +239,17 @@ export function NextActionCardConsumer({ transactionId, pathname, confirmation, 
   async function handleSnooze(taskId: string, choice: SnoozeChoice) {
     if (pending) return;
     setError(null);
-    setHeroOut(true);          // hero fades + lifts out
     setPending(true);
-    // Let the exit play, then flip to the next reminder (fades in) and shift
-    // the Up-next list up. The server revalidation replaces the optimistic
-    // promotion with the real next hero moments later.
-    await new Promise((r) => setTimeout(r, 170));
-    setSnoozedId(taskId);
-    setHeroOut(false);
     try {
       await snoozeTaskAction(taskId, choice, pathname);
-    } catch {
+      setHeroOut(true);
+      await new Promise((resolve) => setTimeout(resolve, 170));
+      setSnoozedId(taskId);
+      setHeroOut(false);
+      return true;    } catch {
       setSnoozedId(null); // revert the optimistic advance so the hero returns
       setError("Couldn't snooze this. Try again.");
+      return false;
     } finally {
       setPending(false);
     }

@@ -121,12 +121,12 @@ function FloatLayer({ isNight, theme, appearance, neutral, preset, bare, closing
   );
 }
 
-export function Popover({ trigger, children, placement = "bottom-start", preset = "menu", bare, neutral, width, zIndex, anim = "dropdown", focusFirstOnKeyboardOpen = false }: {
+export function Popover({ trigger, children, placement = "bottom-start", preset = "menu", bare, neutral, width, zIndex, anim = "dropdown", focusFirstOnKeyboardOpen = false, restoreTriggerFocus = false }: {
   // Pass a function to style the trigger by open state (e.g. rotate a caret /
   // tint when open). The anchor also carries data-open so CSS carets can target
   // `.ui-pop-anchor[data-open]`.
   trigger: ReactNode | ((open: boolean) => ReactNode);
-  children: ReactNode | ((close: () => void) => ReactNode);
+  children: ReactNode | ((close: () => void, appearance?: "futureglass") => ReactNode);
   placement?: Placement;
   preset?: "menu" | "popover";
   bare?: boolean;
@@ -139,6 +139,7 @@ export function Popover({ trigger, children, placement = "bottom-start", preset 
   // into the macOS scale-from-origin used by the File Summary popover.
   anim?: PopAnim;
   focusFirstOnKeyboardOpen?: boolean;
+  restoreTriggerFocus?: boolean;
 }) {
   const { theme, isNight, appearance } = usePortalTheme();
   const [open, setOpen] = useState(false);
@@ -146,7 +147,10 @@ export function Popover({ trigger, children, placement = "bottom-start", preset 
   const anchorRef = useRef<HTMLSpanElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
   const pos = useAnchoredPosition(anchorRef, floatRef, render, { placement });
-  const close = () => setOpen(false);
+  const close = () => {
+    setOpen(false);
+    if (restoreTriggerFocus) anchorRef.current?.querySelector<HTMLElement>("button:not(:disabled), [tabindex]")?.focus({ preventScroll: true });
+  };
   const keyboardOpen = useRef(false);
   useEffect(() => {
     if (!focusFirstOnKeyboardOpen || !open || !pos || !keyboardOpen.current) return;
@@ -159,20 +163,20 @@ export function Popover({ trigger, children, placement = "bottom-start", preset 
     function onDown(e: MouseEvent) {
       const t = e.target as Node;
       if (anchorRef.current?.contains(t) || floatRef.current?.contains(t)) return;
-      close();
+      setOpen(false);
     }
-    function onKey(e: KeyboardEvent) { if (e.key === "Escape") close(); }
+    function onKey(e: KeyboardEvent) { if (e.key === "Escape" && !e.defaultPrevented) close(); }
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
-  }, [open]);
+  }, [open, restoreTriggerFocus]);
 
   return (
     <>
       <span ref={anchorRef} className="ui-pop-anchor" data-open={open ? "" : undefined} onClick={(e) => { e.preventDefault(); e.stopPropagation(); keyboardOpen.current = e.detail === 0; setOpen((o) => !o); }}>{typeof trigger === "function" ? trigger(open) : trigger}</span>
       {render && typeof document !== "undefined" && (
         <FloatLayer isNight={isNight} theme={theme} appearance={appearance} neutral={neutral} preset={preset} bare={bare} closing={closing} floatRef={floatRef} pos={pos} width={width} zIndex={zIndex} anim={anim} transformOrigin={originFor(placement)} role={preset === "menu" ? "menu" : undefined}>
-          {typeof children === "function" ? children(close) : children}
+          {typeof children === "function" ? children(close, appearance) : children}
         </FloatLayer>
       )}
     </>

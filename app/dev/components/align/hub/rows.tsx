@@ -19,9 +19,9 @@ import { useRef, useState, type KeyboardEventHandler, type ReactNode } from "rea
 import { DotsThree, Clock, Check, ArrowsClockwise, CircleNotch, CalendarPlus, DesktopTower, EnvelopeSimpleOpen, Prohibit, UserPlus, Warning } from "@phosphor-icons/react";
 import { Popover } from "@/components/ui/Popover";
 import { Button } from "@/components/arc/button/button";
-import { SnoozeBell } from "@/components/ui/SnoozeBell";
-import type { AttentionRow, SurveyRow, EnquiryRow, DiaryEvent, WorkspaceCallbacks, SnoozeChoice, ActionResult } from "./types";
-import { SNOOZE_PRESETS } from "./types";
+import { SnoozeMenu, type SnoozeChoice } from "@/components/reminders/SnoozeMenu";
+import type { AttentionRow, SurveyRow, EnquiryRow, DiaryEvent, WorkspaceCallbacks, ActionResult } from "./types";
+
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const splitAddr = (a: string) => { const [l1, ...rest] = a.split(","); return { l1: l1.trim(), town: rest.join(",").trim() }; };
@@ -96,6 +96,12 @@ function Overflow({ items, label = "More actions", circular = false }: { items: 
 }
 
 // ── quiet inline text action with busy/result ──
+export function AccountChaseButton({ label, ariaLabel, disabled, onClick }: {
+  label: ReactNode; ariaLabel?: string; disabled?: boolean; onClick: () => void;
+}) {
+  return <Button variant="ghost" size="sm" className="hw-chase-ghost" aria-label={ariaLabel} disabled={disabled} onClick={onClick}>{label}</Button>;
+}
+
 function QuietAction({ label, busyLabel = "…", onRun, tone, ariaLabel, ghost = false }: { label: string; busyLabel?: string; onRun: () => Promise<ActionResult>; tone?: "coral" | "danger"; ariaLabel?: string; ghost?: boolean }) {
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   const run = async () => {
@@ -108,9 +114,7 @@ function QuietAction({ label, busyLabel = "…", onRun, tone, ariaLabel, ghost =
   return (
     <span className="hw-quiet-wrap">
       {ghost ? (
-        <Button variant="ghost" size="sm" className="hw-chase-ghost" aria-label={ariaLabel} disabled={busy} onClick={run}>
-          {content}
-        </Button>
+        <AccountChaseButton label={content} ariaLabel={ariaLabel} disabled={busy} onClick={run} />
       ) : (
         <button className="hw-quiet" data-t={tone === "coral" ? "coral" : undefined} data-tone={tone === "danger" ? "danger" : undefined} aria-label={ariaLabel} disabled={busy} onClick={run}>
           {content}
@@ -121,34 +125,9 @@ function QuietAction({ label, busyLabel = "…", onRun, tone, ariaLabel, ghost =
   );
 }
 
-// ── snooze panel (reminders) ──
-function SnoozePanel({ onPick, onClose }: { onPick: (c: SnoozeChoice) => Promise<void>; onClose: () => void }) {
-  const [busy, setBusy] = useState(false);
-  async function submit(choice: SnoozeChoice) {
-    setBusy(true);
-    try { await onPick(choice); } finally { setBusy(false); }
-  }
-  const [date, setDate] = useState(""); const [reason, setReason] = useState("");
-  return (
-    <div className="hw-panel" role="dialog" aria-label="Snooze">
-      <div className="hw-panel-row">
-        {SNOOZE_PRESETS.map((p) => <button key={p.label} className="hw-chip" disabled={busy} onClick={() => submit({ hours: p.hours, reason: reason || undefined })}>{p.label}</button>)}
-      </div>
-      <div className="hw-panel-row">
-        <input type="date" className="hw-input" min={todayISO()} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Snooze until" />
-        <input className="hw-input hw-grow" placeholder="Why? (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
-      </div>
-      <div className="hw-panel-foot">
-        <button className="hw-btn hw-btn-ghost" disabled={busy} onClick={onClose}>Cancel</button>
-        <button className="hw-btn hw-btn-primary" disabled={busy || !date} onClick={() => submit({ untilISO: date, reason: reason || undefined })}>Snooze</button>
-      </div>
-    </div>
-  );
-}
-
 // ── Attention row (reminder / hold / unassigned / relist / chain) ──
 export function AttentionRowView({ row, cb, onResolve, first }: { row: AttentionRow; cb: WorkspaceCallbacks; onResolve: (id: string) => void; first?: boolean }) {
-  const [panel, setPanel] = useState<null | "snooze" | "confirm-date" | "extend" | "assign" | "resume">(null);
+  const [panel, setPanel] = useState<null | "confirm-date" | "extend" | "assign" | "resume">(null);
   const [stepError, setStepError] = useState<string | null>(null);
   const [confirmingStep, setConfirmingStep] = useState(false);
   const [cdate, setCdate] = useState(todayISO());
@@ -183,7 +162,7 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
           : <AttentionRequirement line={line} urgency={urgency} label={label} lineTitle={lineTitle} />}
         <div className="hw-actions">
           {row.kind === "reminder" && !row.needsContact && <ReminderRowActions
-            onSnooze={() => setPanel(panel === "snooze" ? null : "snooze")}
+            onSnooze={async (choice) => (await run(cb.onSnoozeReminder(row, { ...choice, reason: choice.reason ?? undefined }))).ok}
             onChase={() => cb.onChase(row)}
             onMarkChased={() => run(cb.onMarkChased(row))}
             onConfirm={() => { setStepError(null); setPanel("confirm-date"); }}
@@ -199,7 +178,6 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
           {row.kind === "chain" && <QuietAction label="Mark as done" busyLabel="…" tone="coral" onRun={() => run(cb.onDismissChain(row))} />}
         </div>
       </div>
-      {panel === "snooze" && <SnoozePanel onClose={() => setPanel(null)} onPick={async (c) => { if (row.kind === "reminder" && (await run(cb.onSnoozeReminder(row, c))).ok) setPanel(null); }} />}
       {panel === "confirm-date" && row.kind === "reminder" && (
         <div className="hw-panel"><div className="hw-panel-row"><label className="hw-lbl">Date</label><input type="date" className="hw-input" max={todayISO()} aria-label="Step completion date" value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>
           {stepError && <p role="alert" className="hw-error-s">{stepError}</p>}
@@ -332,16 +310,14 @@ export function DiaryRowView({ ev, cb, onResolve, onSnooze, first }: { ev: Diary
 }
 
 export function ReminderRowActions({ onSnooze, onChase, onMarkChased, onConfirm }: {
-  onSnooze: () => void;
+  onSnooze: (choice: SnoozeChoice) => void | boolean | Promise<void | boolean>;
   onChase: () => Promise<ActionResult>;
   onMarkChased: () => void;
   onConfirm: () => void;
 }) {
   return (
     <>
-      <button type="button" className="hw-icbtn hw-snooze" aria-label="Snooze" onClick={onSnooze}>
-        <SnoozeBell />
-      </button>
+      <SnoozeMenu variant="hub-icon" onConfirm={onSnooze} />
       <QuietAction label="Chase" busyLabel="Opening" tone="coral" ghost onRun={onChase} />
       <ReminderActionsPopover onMarkChased={onMarkChased} onConfirm={onConfirm} />
     </>

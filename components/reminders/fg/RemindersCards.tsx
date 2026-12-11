@@ -9,6 +9,7 @@
 // ChaseDrawer). The recipient / milestone / copy construction mirrors the Current list
 // exactly so the chase drawer, affordances and modals behave identically.
 
+import { AccountChaseButton } from "@/app/dev/components/align/hub/rows";
 import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -20,7 +21,7 @@ import { AddClientEmailModal } from "@/components/reminders/AddClientEmailModal"
 import { AddFirmModal } from "@/components/solicitors/AddFirmModal";
 import { FallbackPill } from "@/components/reminders/status-pills";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
-import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
+import { CountBadge } from "@/components/ui/CountBadge";
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { pickLiveChase } from "@/lib/reminders/pick-live-chase";
 import { classifyReminder } from "@/lib/reminders/classify";
@@ -99,8 +100,9 @@ function urgencyOf(log: AgentReminderLog, task: ChaseTask | null, gk: GroupKey, 
 }
 
 type MenuItem = { key: string; icon?: ReactNode; title: string; sub?: string; danger?: boolean; onClick?: () => void };
-function Overflow({ items, label = "More actions" }: { items: MenuItem[]; label?: string }) {
+function Overflow({ items, label = "More actions", disabled }: { items: MenuItem[]; label?: string; disabled?: boolean }) {
   if (!items.length) return null;
+  if (disabled) return <button type="button" className="hw-icbtn" aria-label={label} disabled><DotsThree size={18} weight="bold" /></button>;
   return (
     <Popover placement="bottom-end" width={260} trigger={open => (
       <button type="button" className="hw-icbtn" aria-label={label} aria-haspopup="menu" aria-expanded={open}>
@@ -123,7 +125,7 @@ function Overflow({ items, label = "More actions" }: { items: MenuItem[]; label?
 // ═══ Section card — the .fg-surface container, always present, collapsible ═══
 export function SectionCard({
   tone, icon, title, sub, count, open, onToggle, collapsible = true, children,
-}: { tone: "danger" | "warning" | "neutral" | "muted"; icon: ReactNode; title: string; sub?: string; count: number; open: boolean; onToggle?: () => void; collapsible?: boolean; children: ReactNode }) {
+}: { tone: "danger" | "warning" | "neutral" | "muted"; icon: ReactNode; title: string; sub?: string; count: number | null; open: boolean; onToggle?: () => void; collapsible?: boolean; children: ReactNode }) {
   const id = `section-${title.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "")}`;
   const Head = collapsible ? "button" : "div";
   return (
@@ -135,7 +137,7 @@ export function SectionCard({
           <span className="rem-sec-title">{title}</span>
           {sub && <span className="rem-sec-sub">{sub}</span>}
         </span>
-        <span className="rem-count" data-tone={tone}><AnimatedNumber value={count} /></span>
+        {count !== null && <CountBadge value={count} variant="reminders" tone={tone} />}
       </Head>
       <div className="rem-secbody" data-open={open || undefined} aria-hidden={!open}>
         <div className="rem-secbody-inner">{open ? children : null}</div>
@@ -148,23 +150,23 @@ export type FileCardHandlers = {
   onComplete: (taskId: string, code: string | null) => void;
   onChased: (taskId: string) => void;
   onChaseSent: (taskId: string) => void;
-  onSnooze: (taskId: string, choice: SnoozeChoice) => void;
+  onSnooze: (taskId: string, choice: SnoozeChoice) => void | Promise<boolean>;
   onChasedAll: (taskIds: string[], logIds: string[]) => void;
-  onSnoozeAll: (logIds: string[], taskIds: string[], choice: SnoozeChoice) => void;
+  onSnoozeAll: (logIds: string[], taskIds: string[], choice: SnoozeChoice) => void | Promise<boolean>;
   onCompleteAll: (tasks: { taskId: string; code: string | null }[]) => void;
 };
 
 type RowChase = { taskId: string; name: string; chaseCount: number; isBuyer: boolean; contacts: ChaseContact[]; responsible?: "client" | "solicitor" };
 
 // ═══ Property group — one file, built into ReminderRow models + wired actions ═══
-export function ReminderBulkActions({ count, groupSize, onSnooze, onChase, onMarkChased, onComplete }: {
-  count: number; groupSize: number; onSnooze: (choice: SnoozeChoice) => void;
+export function ReminderBulkActions({ count, groupSize, disabled, onSnooze, onChase, onMarkChased, onComplete }: {
+  count: number; groupSize: number; disabled?: boolean; onSnooze: (choice: SnoozeChoice) => void | boolean | Promise<void | boolean>;
   onChase: () => void; onMarkChased: () => void; onComplete: () => void;
 }) {
   return <div className="rem-group-actions">
-    <SnoozeMenu variant="all" groupSize={groupSize} count={count} onConfirm={onSnooze} />
-    <button type="button" className="hw-quiet" data-t="coral" onClick={onChase}>Chase all{count !== groupSize && " (" + count + ")"}</button>
-    <Overflow label="Bulk actions" items={[
+    <SnoozeMenu variant="all" groupSize={groupSize} count={count} disabled={disabled} onConfirm={onSnooze} />
+    <AccountChaseButton onClick={onChase} disabled={disabled} label={count === groupSize ? "Chase all" : `Chase all (${count})`} />
+    <Overflow label="Bulk actions" disabled={disabled} items={[
       { key: "allchased", icon: <ArrowsClockwise size={15} />, title: "Mark all as chased", sub: "Advances every chase date. No emails sent.", onClick: onMarkChased },
       { key: "alldone", icon: <Check size={15} />, title: "Confirm all steps done", sub: "Marks every step complete on the file.", onClick: onComplete },
     ]} />
@@ -172,13 +174,13 @@ export function ReminderBulkActions({ count, groupSize, onSnooze, onChase, onMar
 }
 
 export function ReminderActiveActions({ chaseLabel, disabled, onSnooze, onChase, onMarkChased, onComplete }: {
-  chaseLabel: string; disabled?: boolean; onSnooze: (choice: SnoozeChoice) => void;
+  chaseLabel: string; disabled?: boolean; onSnooze: (choice: SnoozeChoice) => void | boolean | Promise<void | boolean>;
   onChase: () => void; onMarkChased: () => void; onComplete: () => void;
 }) {
   return <>
     <SnoozeMenu variant="icon-circle" onConfirm={onSnooze} disabled={disabled} />
-    <button type="button" className="hw-quiet" data-t="coral" disabled={disabled} onClick={onChase}>{chaseLabel}</button>
-    <Overflow items={[
+    <AccountChaseButton disabled={disabled} onClick={onChase} label={chaseLabel} />
+    <Overflow disabled={disabled} items={[
       { key: "chased", icon: <ArrowsClockwise size={15} />, title: "Mark as chased", sub: "Advances the next chase date. No email is sent.", onClick: onMarkChased },
       { key: "done", icon: <Check size={15} />, title: "Confirm step done", sub: "Marks the step complete on the file.", onClick: onComplete },
     ]} />
@@ -219,7 +221,8 @@ export function FileGroup({
   const milestones = openTasks.map(({ log, task }) => ({ chaseTaskId: task.id, name: log.reminderRule.name.replace(/^Chase:\s*/i, ""), chaseCount: task.chaseCount }));
   const maxChaseCount = milestones.length ? Math.max(...milestones.map((m) => m.chaseCount)) : 0;
   const allTaskIds = openTasks.map((x) => x.task.id);
-  const allLogIds = logs.map((l) => l.id);
+  const allLogIds = openTasks.map(({ log }) => log.id);
+  const bulkBusy = openTasks.some(({ task, log }) => loading.has(task.id) || exitingIds.has(log.id));
   const soleOpen = openTasks.length === 1 ? openTasks[0] : null;
   const soleIsBuyer = soleOpen ? !!soleOpen.log.reminderRule.targetMilestoneCode?.startsWith("PM") : false;
   const multiBulk = openTasks.length >= 2 && !hideChase;
@@ -291,7 +294,7 @@ export function FileGroup({
     const info = code ? milestoneInfo?.[code] : undefined;
     const name = reminderDisplayName(log, milestoneInfo);
     const isBuyer = !!code?.startsWith("PM");
-    const isExiting = exitingIds.has(log.id);
+    const isExiting = exitingIds.has(log.id) || loading.has(task.id);
     const chaseLabel = (task.manualChaseCount ?? 0) > 0 ? "Chase again" : "Chase";
     if (hideChase) {
       return (<>
@@ -313,7 +316,7 @@ export function FileGroup({
   return (
     <article className="rem-file is-grouped">
         <ReminderPropertyHeader address={address} href={demo ? undefined : "/agent/transactions/" + txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} status={groupStatus(logs, groupKey, now)}>
-          {multiBulk && <ReminderBulkActions count={openTasks.length} groupSize={logs.length}
+          {multiBulk && <ReminderBulkActions count={openTasks.length} groupSize={logs.length} disabled={bulkBusy}
             onSnooze={(c) => onSnoozeAll(allLogIds, allTaskIds, c)}
             onChase={() => demo ? onChasedAll(allTaskIds, allLogIds) : setDrawerAll(true)}
             onMarkChased={() => onChasedAll(allTaskIds, allLogIds)}
@@ -353,7 +356,7 @@ export function FileGroup({
           contacts={soleOpen ? contactsForSide(soleIsBuyer) : allRecipients}
           defaultAddRole={soleOpen ? (soleIsBuyer ? "purchaser" : "vendor") : undefined}
           milestones={milestones.length > 1 ? milestones : undefined}
-          onClose={() => setDrawerAll(false)} onChaseSent={() => onChasedAll(allTaskIds, allLogIds)} onSent={() => setDrawerAll(false)} />
+          onClose={() => setDrawerAll(false)} onChaseSent={() => onChaseSent(milestones[0]?.chaseTaskId ?? "")} onSent={() => setDrawerAll(false)} />
       )}
       {!demo && rowChase && (
         <ChaseDrawer shellSendFeedback chaseTaskId={rowChase.taskId} transactionId={txId} propertyAddress={address}
@@ -376,21 +379,23 @@ export function EnquiryCard({ reminder, demo = false }: { reminder: EnquiryEscal
   const router = useRouter();
   const { line, location } = splitAddress(reminder.propertyAddress);
   const feedback = useShellFeedback();
-  const update = (title: string, action: () => Promise<{ ok: boolean }>) => start(async () => {
+  const update = (title: string, action: () => Promise<{ ok: boolean }>) => new Promise<boolean>((resolve) => start(async () => {
     const handle = feedback.publish({ title: "Updating enquiry", detail: line });
     try {
       const result = demo ? { ok: true } : await action();
       if (!result.ok) {
-        handle.fail("Couldn’t update enquiry", line);
+        handle.fail("Unable to update enquiry", line);
+        resolve(false);
         return;
       }
       handle.succeed(title, line);
       if (!demo) router.refresh();
+      resolve(true);
     } catch {
-      handle.fail("Couldn’t update enquiry", line);
+      handle.fail("Unable to update enquiry", line);
+      resolve(false);
     }
-  });
-  const transactionId = reminder.transactionId;
+  }));  const transactionId = reminder.transactionId;
   const markRaised = () => update("Enquiries marked as raised", () => markEnquiriesRaisedAction({ transactionId }));
   const markChased = () => update("Chase recorded", () => markRaiseChasedAction({ transactionId }));
   const snooze = (choice: SnoozeChoice) => update("Enquiry snoozed", () => snoozeEnquiryRaiseAction({
@@ -398,7 +403,7 @@ export function EnquiryCard({ reminder, demo = false }: { reminder: EnquiryEscal
   }));
   const model: ReminderRowModel = {
     id: reminder.transactionId, variant: "attention",
-    property: { line, location, href: `/agent/transactions/${reminder.transactionId}` },
+    property: { line, location, href: demo ? undefined : `/agent/transactions/${reminder.transactionId}` },
     requirement: "Initial enquiries",
     urgency: { u: "attention", label: "Escalated" },
     context: "The buyer's solicitor needs to raise their enquiries so the sale can move forward.",
@@ -411,7 +416,7 @@ export function EnquiryCard({ reminder, demo = false }: { reminder: EnquiryEscal
       <div className="hw-rows">
         <ReminderRow model={model} actions={<>
           <SnoozeMenu variant="icon-circle" disabled={pending} onConfirm={snooze} />
-          <button type="button" className="hw-quiet" data-t="coral" disabled={pending || demo} onClick={() => setChaseOpen(true)}>Chase</button>
+          <AccountChaseButton disabled={pending || demo} onClick={() => setChaseOpen(true)} label="Chase" />
           <Overflow items={[
             { key: "chased", icon: <ArrowsClockwise size={15} />, title: "Mark as chased", sub: "Re-arms the nudge. No email is sent.", onClick: markChased },
             { key: "raised", icon: <Check size={15} />, title: "Mark enquiries raised", sub: "Confirms the solicitor has raised them.", onClick: markRaised },
@@ -419,7 +424,7 @@ export function EnquiryCard({ reminder, demo = false }: { reminder: EnquiryEscal
         </>} />
       </div>
       {chaseOpen && (
-        <ChaseDrawer chaseTaskId={reminder.chaseTaskId ?? ""} transactionId={reminder.transactionId} propertyAddress={reminder.propertyAddress}
+        <ChaseDrawer shellSendFeedback chaseTaskId={reminder.chaseTaskId ?? ""} transactionId={reminder.transactionId} propertyAddress={reminder.propertyAddress}
           milestoneName={reminder.milestoneName} chaseCount={reminder.nudgeCount} contacts={reminder.contacts} preferRole="solicitor" defaultAddRole="purchaser" enquiry
           onClose={() => setChaseOpen(false)} onChaseSent={markChased} onSent={() => setChaseOpen(false)} />
       )}
@@ -429,8 +434,8 @@ export function EnquiryCard({ reminder, demo = false }: { reminder: EnquiryEscal
 
 // ═══ Snoozed group — the quiet deferred bucket ═══
 export function SnoozedGroup({
-  propertyOpen, toggleProperty, group, milestoneInfo, exitingIds, onWake, demo = false,
-}: { propertyOpen: boolean; toggleProperty: () => void; group: { txId: string; address: string; logs: AgentReminderLog[] }; milestoneInfo?: MilestoneInfo; exitingIds: Set<string>; onWake: (logId: string) => void; demo?: boolean }) {
+  propertyOpen, toggleProperty, group, milestoneInfo, exitingIds, onWake, onExtend, demo = false,
+}: { propertyOpen: boolean; toggleProperty: () => void; group: { txId: string; address: string; logs: AgentReminderLog[] }; milestoneInfo?: MilestoneInfo; exitingIds: Set<string>; onWake: (logId: string) => void; onExtend?: (logId: string, choice: SnoozeChoice) => Promise<boolean>; demo?: boolean }) {
   const { txId, address, logs } = group;
   const sorted = [...logs].sort((a, b) => +new Date(a.snoozedUntil ?? a.nextDueDate) - +new Date(b.snoozedUntil ?? b.nextDueDate));
   return (
@@ -451,7 +456,11 @@ export function SnoozedGroup({
             wake: `Wakes ${formatDate(l.snoozedUntil ?? l.nextDueDate)}`,
             exiting: exitingIds.has(l.id),
           };
-          return <ReminderRow key={l.id} grouped model={model} actions={<button type="button" className="hw-quiet" data-t="coral" onClick={() => onWake(l.id)}>Wake now</button>} />;
+          const firm = info?.responsible === "solicitor"
+            ? (code?.startsWith("PM") ? l.transaction.purchaserSolicitorFirm : l.transaction.vendorSolicitorFirm)
+            : null;
+          if (firm) model.recipient = { name: firm.name, roleType: "solicitor", href: demo ? null : `/agent/partners/solicitor/${firm.id}` };
+          return <ReminderRow key={l.id} grouped model={model} actions={<>{onExtend && <SnoozeMenu variant="all" groupSize={1} label="Extend snooze" onConfirm={(choice) => onExtend(l.id, choice)} />}<button type="button" className="hw-quiet" data-t="coral" onClick={() => onWake(l.id)}>Wake now</button></>} />;
         })}
       </div>
       </div></div>

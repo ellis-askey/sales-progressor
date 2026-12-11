@@ -118,9 +118,9 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
       if (!p) return { ok: false, error: "Couldn't update. Try again." };
       try {
         const taskId = await ensureTaskId(p);
-        await advanceChaseTaskAction(taskId, pathname);
+        const result = await advanceChaseTaskAction(taskId, pathname);
         router.refresh();
-        return { ok: true };
+        return result.ok ? { ok: true } : { ok: false, error: "Reminder no longer available" };
       } catch { return { ok: false, error: "Couldn't update. Try again." }; }
     },
     onConfirmStep: async (r, eventDateISO) => {
@@ -263,9 +263,7 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
           shellSendFeedback="hub"
           onSent={() => {
             setChase(null);
-            void advanceChaseTaskAction(chase.taskId, pathname)
-              .catch(() => feedback.error("Next chase date could not be updated"))
-              .finally(() => router.refresh());
+            router.refresh();
           }}
         />
       )}

@@ -17,6 +17,7 @@ import { touchLastActivity } from "@/lib/services/activity";
 import { buildGreeting } from "@/lib/portal-copy";
 import { scopeOwnershipWhere, TSP_ONLY_TX_WHERE, type AccessScope } from "@/lib/security/access-scope";
 import { extractFirstName } from "@/lib/contacts/displayName";
+import { chaseRecordId, commitChaseLog, scopedChaseTask } from "@/lib/services/chase-log";
 import { applyChaseToTask } from "@/lib/services/reminders";
 import { postChaseEcho } from "@/lib/services/chase-echo";
 import type { EchoSide } from "@/lib/portal/chase-echo-copy";
@@ -1292,7 +1293,7 @@ type StampDecisionInput = {
   targetSide?: "vendor" | "purchaser" | null;
 };
 
-async function decideBuyerSideStamp(input: StampDecisionInput): Promise<boolean> {
+async function decideBuyerSideStamp(input: StampDecisionInput, db: Prisma.TransactionClient = prisma): Promise<boolean> {
   // Authoritative path: caller knows the side.
   if (input.targetSide === "purchaser") return true;
   if (input.targetSide === "vendor") return false;
@@ -1311,7 +1312,7 @@ async function decideBuyerSideStamp(input: StampDecisionInput): Promise<boolean>
   // attribution; a message that includes an identifiable purchaser is not
   // ambiguous.
   if (input.contactIds.length === 0) return false;
-  const contacts = await prisma.contact.findMany({
+  const contacts = await db.contact.findMany({
     where: { id: { in: input.contactIds } },
     select: { id: true, roleType: true, buyerRoundId: true },
   });
@@ -1324,26 +1325,6 @@ async function decideBuyerSideStamp(input: StampDecisionInput): Promise<boolean>
   if (distinctRounds.size > 1) return false;
 
   return true;
-}
-
-// Derive the chase target side from a chaseTaskId. Returns "purchaser"
-// for PM* targets, "vendor" for VM*, null when unknown (no chase task
-// or unrecognised code prefix). Used by createCommunicationRecord and
-// /api/chase/send-email to obtain the side hint without each caller
-// re-implementing the lookup.
-export async function deriveChaseTargetSide(
-  chaseTaskId: string | null | undefined,
-): Promise<"vendor" | "purchaser" | null> {
-  if (!chaseTaskId) return null;
-  const task = await prisma.chaseTask.findUnique({
-    where: { id: chaseTaskId },
-    select: { reminderLog: { select: { reminderRule: { select: { targetMilestoneCode: true } } } } },
-  });
-  const code = task?.reminderLog?.reminderRule?.targetMilestoneCode ?? null;
-  if (!code) return null;
-  if (code.startsWith("PM")) return "purchaser";
-  if (code.startsWith("VM")) return "vendor";
-  return null;
 }
 
 // ─── Mutations ────────────────────────────────────────────────────────────────
@@ -1387,6 +1368,7 @@ export type CreateCommInput = {
   // (the MCP recorder pre-generates the id to claim its queue row, so a concurrent/retried
   // recovery can't create a second record or advance a chase twice). Omit for the default cuid.
   id?: string;
+  chaseOperationId?: string;
   // Optional delivery status. Default (undefined) keeps the schema default `sent`, so every
   // existing native caller is unchanged. The MCP recorder passes `queued` because the email is
   // handed to the outbound queue and HELD (intercept) — it is NOT sent/delivered at record time;
@@ -1394,12 +1376,30 @@ export type CreateCommInput = {
   status?: OutboundStatus;
 };
 
-export async function createCommunicationRecord(input: CreateCommInput) {
-  const tx = await prisma.propertyTransaction.findFirst({
+async function writeCommunicationRecord(input: CreateCommInput, db: Prisma.TransactionClient, inTransaction: boolean) {
+  const tx = await db.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(input.scope, input.transactionId),
     select: { id: true, propertyAddress: true, activeBuyerRoundId: true },
   });
   if (!tx) throw new Error("Transaction not found");
+
+  const chase = input.chaseTaskId ? await scopedChaseTask(input.transactionId, input.chaseTaskId, input.scope, db) : null;
+  if (input.chaseTaskId && !chase) throw new Error("Chase task not found for this property");
+  const code = chase?.reminderLog.reminderRule.targetMilestoneCode;
+  const recordId = input.chaseTaskId && input.chaseOperationId
+    ? chaseRecordId(input.createdById, input.transactionId, input.chaseTaskId, input.chaseOperationId)
+    : input.id;
+  if (input.chaseTaskId && recordId) {
+    const existing = await db.outboundMessage.findUnique({ where: { id: recordId } });
+    if (existing) {
+      if (existing.transactionId !== input.transactionId || existing.chaseTaskId !== input.chaseTaskId ||
+          existing.createdById !== input.createdById || existing.method !== (input.method ?? null) || existing.type !== input.type ||
+          existing.content !== input.content) {
+        throw new Error("Chase operation does not match the existing record");
+      }
+      return { record: existing, tx, replay: true, echo: null, code: null };
+    }
+  }
 
   // Phase 1 commit 4d post-fix — send-time round attribution. Side-hint
   // first (authoritative when present), Phase 0 contactIds fallback
@@ -1413,18 +1413,18 @@ export async function createCommunicationRecord(input: CreateCommInput) {
   if (tx.activeBuyerRoundId) {
     let effectiveTargetSide = input.targetSide ?? null;
     if (effectiveTargetSide == null && input.chaseTaskId) {
-      effectiveTargetSide = await deriveChaseTargetSide(input.chaseTaskId);
+      effectiveTargetSide = code?.startsWith("PM") ? "purchaser" : code?.startsWith("VM") ? "vendor" : null;
     }
     const stampDecision = await decideBuyerSideStamp({
       contactIds: input.contactIds,
       targetSide: effectiveTargetSide,
-    });
+    }, db);
     if (stampDecision) stampBuyerRoundId = tx.activeBuyerRoundId;
   }
 
-  const record = await prisma.outboundMessage.create({
+  const record = await db.outboundMessage.create({
     data: {
-      ...(input.id ? { id: input.id } : {}),
+      ...(recordId ? { id: recordId } : {}),
       ...(input.status ? { status: input.status } : {}),
       transactionId: input.transactionId,
       chaseTaskId: input.chaseTaskId ?? null,
@@ -1450,44 +1450,37 @@ export async function createCommunicationRecord(input: CreateCommInput) {
     },
   });
 
-  // Honest-chase-count: a real outbound chase bumps the counter, stamps
-  // lastChasedAt, resets priority to normal, AND advances the associated
-  // ReminderLog.nextDueDate forward by repeatEveryDays. Same source of
-  // truth as the ↻ Chased button (advanceChaseTask) — see applyChaseToTask
-  // in lib/services/reminders.ts. Without the nextDueDate advance the row
-  // stays classified as overdue after the chase email lands, which is the
-  // bug fixed on 2026-06.
+  let echo: EchoSide | null = null;
   if (input.chaseTaskId && input.type === "outbound") {
-    // Read the pre-chase count + step BEFORE the bump so we can throttle the
-    // portal echo to the FIRST chase of this step (Ellis: first chase per step,
-    // not every repeat). Only for human chases — the auto engine never echoes.
-    const preChase = input.isAutomated
-      ? null
-      : await prisma.chaseTask.findUnique({
-          where: { id: input.chaseTaskId },
-          select: { chaseCount: true, reminderLog: { select: { reminderRule: { select: { targetMilestoneCode: true } } } } },
-        });
-    // An agent-composed outbound chase is a human chase; an automated one
-    // (isAutomated) is not — route so only human chases arm escalation.
-    await applyChaseToTask(input.chaseTaskId, { origin: input.isAutomated ? "auto" : "manual" });
-    // First manual chase of this step → mirror it to the portal(s). Empty
-    // contactIds means the recipient was a solicitor (both sides hear it); a
-    // client contact means we chased the client (only the other side hears it).
-    const code = preChase?.reminderLog?.reminderRule?.targetMilestoneCode ?? null;
-    if (preChase && preChase.chaseCount === 0 && code) {
-      const chasedSide: EchoSide | null = code.startsWith("VM") ? "vendor" : code.startsWith("PM") ? "purchaser" : null;
-      if (chasedSide) {
-        postChaseEcho({
-          transactionId: input.transactionId,
-          code,
-          recipientType: input.contactIds.length === 0 ? "solicitor" : "client",
-          chasedSide,
-          actorUserId: input.createdById,
-        }).catch(() => {});
-      }
+    const advanced = await applyChaseToTask(input.chaseTaskId, {
+      origin: input.isAutomated ? "auto" : "manual",
+      transaction: inTransaction ? db : undefined,
+    });
+    if (!advanced) throw new Error("Chase task is no longer available");
+    if (!input.isAutomated && chase?.chaseCount === 0) {
+      echo = code?.startsWith("VM") ? "vendor" : code?.startsWith("PM") ? "purchaser" : null;
     }
   }
+  return { record, tx, replay: false, echo, code };
+}
 
+export async function createCommunicationRecord(input: CreateCommInput) {
+  if (input.chaseTaskId && input.type === "outbound" && !input.chaseOperationId && !input.id) {
+    throw new Error("A chase operation identity is required");
+  }
+  const { record, tx, replay, echo, code } = input.chaseTaskId
+    ? await commitChaseLog((db) => writeCommunicationRecord(input, db, true))
+    : await writeCommunicationRecord(input, prisma, false);
+  if (replay) return record;
+  if (echo && code) {
+    postChaseEcho({
+      transactionId: input.transactionId,
+      code,
+      recipientType: input.contactIds.length === 0 ? "solicitor" : "client",
+      chasedSide: echo,
+      actorUserId: input.createdById,
+    }).catch(() => {});
+  }
   touchLastActivity(input.transactionId).catch(() => {});
 
   // Notify subscribed contacts when a client-visible update is logged. When an

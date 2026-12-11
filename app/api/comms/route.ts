@@ -18,6 +18,7 @@ export async function POST(req: NextRequest) {
   const {
     transactionId,
     chaseTaskId,
+    chaseOperationId,
     type,
     method,
     contactIds,
@@ -39,10 +40,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Method required for inbound/outbound" }, { status: 400 });
   }
 
+  if (type === "outbound" && chaseTaskId &&
+      (typeof chaseOperationId !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(chaseOperationId))) {
+    return NextResponse.json({ error: "A valid chase operation ID is required" }, { status: 400 });
+  }
+
   try {
     const record = await createCommunicationRecord({
       transactionId,
       chaseTaskId: chaseTaskId ?? null,
+      chaseOperationId: type === "outbound" && chaseTaskId ? chaseOperationId : undefined,
       type: type as CommType,
       method: method as CommMethod | null,
       contactIds: contactIds ?? [],

@@ -21,7 +21,7 @@ jest.mock("@/lib/security/access-scope", () => ({
 }));
 
 const prismaMock = {
-  propertyTransaction: { findUnique: jest.fn() },
+  propertyTransaction: { findUnique: jest.fn(), findMany: jest.fn() },
   milestoneCompletion: { findMany: jest.fn() },
   milestoneDefinition: { findMany: jest.fn(async () => []) },
   reminderRule: { findMany: jest.fn() },
@@ -45,7 +45,7 @@ const prismaMock = {
 };
 jest.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
 
-import { evaluateTransactionReminders } from "@/lib/services/reminders";
+import { runReminderEngine, evaluateTransactionReminders } from "@/lib/services/reminders";
 
 const TX = {
   id: "tx-1",
@@ -223,5 +223,15 @@ describe("evaluateTransactionReminders — batched reads, identical writes", () 
     expect(prismaMock.reminderLog.findMany).not.toHaveBeenCalled();
     expect(prismaMock.reminderLog.update).not.toHaveBeenCalled();
     expect(prismaMock.reminderLog.create).not.toHaveBeenCalled();
+  });
+});
+
+test("page-open engine compounds the authorised filter with active non-demo records", async () => {
+  prismaMock.propertyTransaction.findMany.mockResolvedValueOnce([]);
+  const scoped = { assignedUserId: "progressor", progressionBusinessId: "business" };
+  await expect(runReminderEngine(undefined, undefined, scoped)).resolves.toEqual({ total: 0, processed: 0, errors: 0 });
+  expect(prismaMock.propertyTransaction.findMany).toHaveBeenLastCalledWith({
+    where: { AND: [scoped, { status: "active", isDemo: false }] },
+    select: { id: true },
   });
 });

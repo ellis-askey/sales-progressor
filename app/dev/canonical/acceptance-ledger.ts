@@ -34,7 +34,56 @@ const HUB_CLIENTS_REVISION = "c4c01c65 plus approved local Your clients redesign
 const HUB_FINAL_REVIEW_REVISION = "c4c01c65 plus local Hub finishing pass · 2026-12-10";
 const HUB_REPORT = "docs/design-system/HUB_ACCEPTANCE.md";
 
+const REMINDERS_REVIEW_REVISION = "278d2766 plus local approved Reminders and shared chase corrections · 2026-12-11";
+const REMINDERS_REPORT = "docs/design-system/REMINDERS_ACCEPTANCE.md";
+
+function remindersEvidence(
+  requirement: string, variant: string, state: ResultState, note: string,
+  artifacts: readonly [string, ...string[]] = [REMINDERS_REPORT],
+  evidence: readonly EvidenceKind[] = ["static"],
+): Evidence {
+  return {
+    state, revision: REMINDERS_REVIEW_REVISION, requirement, component: "reminders",
+    variant, theme: "not applicable", viewport: "not applicable",
+    accountRole: "Source review or isolated fixtures. Signed-in role matrix outstanding.",
+    evidence, artifacts, note,
+  };
+}
+
 export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
+  reminders: {
+    revision: REMINDERS_REVIEW_REVISION,
+    requirements: [
+      remindersEvidence("components.page-reconciliation", "Five Future Glass queue cards", "verified",
+        "All five cards resolve to the application RemindersWorkspace renderer and an independent Canonical fixture. Registration does not establish rendered parity.",
+        ["app/dev/canonical/discovery.ts", "app/dev/canonical/RemindersCardSpecimens.tsx", REMINDERS_REPORT]),
+      remindersEvidence("components.registered", "Reminders components and declared dependencies", "not_verified",
+        "Nineteen relevant registrations traverse to 22 valid entries. Full recursive usage and variant acceptance remain outstanding."),
+      remindersEvidence("functional.rules", "Working-day scheduling, scope, snooze and chase actions", "not_verified",
+        "The granular report separates mocked scope, scheduling and action outcomes from the real role and persistence matrix.",
+        [REMINDERS_REPORT, "__tests__/reminder-snooze-time.test.ts", "__tests__/reminder-bulk-actions.test.ts"], ["static", "automated"]),
+      remindersEvidence("integration.isolation", "Shared chase-task scope and communication records", "not_verified",
+        "The approved task-scope correction passed mocked endpoint and shared-service checks, including a foreign task and unauthorised request. The signed-in role matrix remains open.",
+        [REMINDERS_REPORT, "lib/services/chase-log.ts", "__tests__/chase-log-idempotency.test.ts"], ["static", "automated"]),
+      remindersEvidence("functional.recovery", "Confirmed email with lost chase-log response", "not_verified",
+        "Scoped retry IDs and atomic logging and advancement passed mocked rollback and replay tests. Intercepted Chromium confirmed persistence across tabs, closure and reload. Database-backed concurrency and signed-in recovery remain open.",
+        [REMINDERS_REPORT, "__tests__/chase-operation.test.ts", "__tests__/chase-log-idempotency.test.ts"], ["static", "automated", "browser"]),
+      remindersEvidence("integration.page-specimens", "Signed-in Current and Future Glass parity", "not_verified",
+        "The demo route did not respond within the bounded check. Source renderer identity and isolated popover evidence do not cover rendered application parity."),
+      remindersEvidence("page.operational-parity", "Authorised roles and end-to-end operations", "not_verified",
+        "A signed-in isolated data environment with an intercepted email transport was not established. First-use and onboarding are deferred."),
+      remindersEvidence("responsive.widths", "Actual shell and queue at supported widths", "not_verified",
+        "Both themes, navigation states, widths, zoom and overflow remain outstanding on the signed-in route."),
+      remindersEvidence("page.manual-evidence", "Keyboard, touch, motion and assistive technology", "not_verified",
+        "A 390×844 isolated browser fixture passed keyboard selection, focus return and draft recovery. Screen-reader, touch and full-page evidence remain open.",
+        [REMINDERS_REPORT, "components/reminders/SnoozeMenu.tsx", "components/ui/Popover.tsx"], ["browser", "static"]),
+    ],
+    blockers: [
+      { description: "Enforce linked chase-task ownership and durable retry deduplication in the shared logging path.", artifact: REMINDERS_REPORT, resolved: true },
+      { description: "Complete database-backed chase concurrency and isolated signed-in role, operational, rendered-parity, responsive and accessibility verification.", artifact: REMINDERS_REPORT, resolved: false },
+      { description: "Complete production build verification and the applicable first-use and onboarding release obligations.", artifact: REMINDERS_REPORT, resolved: false },
+    ],
+  },
   hub: {
     revision: HUB_FINAL_REVIEW_REVISION,
     visualApproval: {
