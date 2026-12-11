@@ -46,6 +46,25 @@
 .labelPhase { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); white-space: nowrap; }
 .labelPhase svg { flex: none; }
 .primary { color: var(--background); background: var(--foreground); border-color: var(--foreground); }
+.accountPrimary {
+  color: var(--fg-account-button-text, #000000);
+  background: var(--fg-account-button-fill, #ff6b4a);
+  border-color: transparent;
+}
+.accountPrimary:disabled { box-shadow: none; }
+@media (hover: hover) and (pointer: fine) {
+  .accountPrimary:hover:not(:disabled) { filter: brightness(.96); }
+}
+.accountPrimary:active:not(:disabled) { filter: brightness(.9); }
+/* Future Glass keeps hover and press feedback on the button surface. */
+:global([data-appearance="futureglass"]) .button {
+  --shadow-resting: none;
+  transition-property: color, background, border-color, opacity, filter;
+}
+:global([data-appearance="futureglass"]) .button:focus-visible {
+  outline: 2px solid var(--agent-text-primary, #211d18);
+  outline-offset: 2px;
+}
 .secondary { color: var(--foreground); background: var(--surface); border-color: var(--border); }
 .ghost { color: var(--text-secondary); background: transparent; border-color: transparent; }
 .danger { color: var(--danger); background: var(--surface); border-color: var(--border); }

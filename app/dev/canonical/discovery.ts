@@ -81,11 +81,18 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     ruleIds: ["contract.interaction", "contract.colour"], dependencies: [],
     applicability: "future-glass", replacementGuidance: "Use for Chase and its group or repeat labels. The adjacent status communicates urgency.", gallery: false,
   },
+  "shared-action-buttons": {
+    source: "components/arc/button/button.tsx", exportName: "Button",
+    variants: ["neutral primary", "secondary", "ghost", "destructive", "accent outline"],
+    states: ["rest", "hover", "pressed", "focus-visible", "disabled", "pending"],
+    ruleIds: ["contract.components", "contract.interaction", "contract.colour"], dependencies: [],
+    applicability: "future-glass", replacementGuidance: "Use one neutral primary for the main action. Use secondary for supporting actions, ghost for low-emphasis actions and danger for destructive actions.", gallery: true,
+  },
   "shared-account-primary-button": {
     source: "components/ui/AccountPrimaryButton.tsx", exportName: "AccountPrimaryButton",
     variants: ["account primary"], states: ["rest", "hover", "pressed", "focused", "disabled", "pending"],
-    ruleIds: ["contract.interaction", "contract.colour"], dependencies: [],
-    applicability: "future-glass", replacementGuidance: "Use the account primary material for an expressly account-coloured action.", gallery: true,
+    ruleIds: ["contract.interaction", "contract.colour"], dependencies: ["shared-action-buttons"],
+    applicability: "future-glass", replacementGuidance: "Use a flat account-colour fill with a contrasting label for expressly account-coloured actions.", gallery: true,
   },
   "snooze-quick-choices": {
     source: "components/reminders/SnoozeMenu.tsx", exportName: "SnoozeQuickChoices",
@@ -800,6 +807,464 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "dependencies": [],
     "applicability": "shared",
     "replacementGuidance": "Use for changing data values. Opt into entry count-up only where specified.",
+    "gallery": false
+  },
+  "hub-operational-section": {
+    "source": "components/hub/HubOperationalSection.tsx",
+    "exportName": "HubOperationalSection",
+    "variants": [
+      "Future Glass"
+    ],
+    "states": [
+      "mixed workload",
+      "all clear",
+      "many items",
+      "all collapsed",
+      "all expanded",
+      "loading",
+      "partly unavailable",
+      "unavailable",
+      "action fails",
+      "restricted category fixture",
+      "no categories fixture",
+      "one to five authorised categories",
+      "mixed loading and unavailable"
+    ],
+    "ruleIds": [
+      "contract.components",
+      "contract.interaction"
+    ],
+    "dependencies": [
+      "shared-action-buttons",
+      "shared-count-badge",
+      "shared-popover",
+      "hub-triage-row-skeleton",
+      "hub-triage-error",
+      "shared-date-field",
+      "hub-review-resume",
+      "hub-review-withdraw",
+      "hub-operational-risk",
+      "hub-operational-mortgage",
+      "hub-operational-filing",
+      "hub-operational-reviews",
+      "hub-operational-quiet",
+      "hub-operational-accordion",
+      "hub-operational-overflow",
+      "hub-operational-drawer",
+      "reminders-action-feedback",
+      "hub-attention-property",
+      "hub-attention-more",
+      "hub-operational-compact-empty",
+      "hub-card-attention",
+      "hub-card-diary",
+      "hub-card-weather",
+      "hub-card-pipeline"
+    ],
+    "applicability": "future-glass",
+    "replacementGuidance": "Use the live Hub renderer with isolated fixture callbacks for Canonical.",
+    "gallery": true,
+    "composition": {
+      "page": "hub",
+      "consumer": "app/agent/hub/hub-view.tsx",
+      "renderedIn": "app/agent/hub/workspace/HubOperationalLive.tsx",
+      "fixture": {
+        "source": "app/dev/canonical/HubOperationalSpecimens.tsx",
+        "exportName": "HubOperationalSectionSpecimen"
+      }
+    }
+  },
+  "hub-operational-risk": {
+    "source": "components/hub/HubOperationalSection.tsx",
+    "exportName": "OperationalQueueCard",
+    "variants": [
+      "Future Glass"
+    ],
+    "states": [
+      "populated",
+      "empty",
+      "many items",
+      "collapsed",
+      "expanded",
+      "loading",
+      "unavailable",
+      "action fails"
+    ],
+    "ruleIds": [
+      "contract.components",
+      "contract.interaction"
+    ],
+    "dependencies": [
+      "shared-action-buttons",
+      "shared-count-badge",
+      "shared-popover",
+      "hub-triage-row-skeleton",
+      "hub-triage-error",
+      "hub-operational-accordion",
+      "hub-operational-overflow",
+      "hub-operational-drawer",
+      "reminders-action-feedback",
+      "hub-attention-property",
+      "hub-attention-more"
+    ],
+    "applicability": "future-glass",
+    "replacementGuidance": "Use the live Hub renderer with isolated fixture callbacks for Canonical.",
+    "gallery": true,
+    "composition": {
+      "page": "hub",
+      "consumer": "app/agent/hub/hub-view.tsx",
+      "renderedIn": "components/hub/HubOperationalSection.tsx",
+      "fixture": {
+        "source": "app/dev/canonical/HubOperationalSpecimens.tsx",
+        "exportName": "RiskOperationalSpecimen"
+      }
+    }
+  },
+  "hub-operational-mortgage": {
+    "source": "components/hub/HubOperationalSection.tsx",
+    "exportName": "OperationalQueueCard",
+    "variants": [
+      "Future Glass"
+    ],
+    "states": [
+      "populated",
+      "empty",
+      "many items",
+      "collapsed",
+      "expanded",
+      "loading",
+      "unavailable",
+      "action fails",
+      "confirmed expiry conflict",
+      "estimated expiry conflict",
+      "exchange date missing",
+      "expired offer",
+      "renewed offer"
+    ],
+    "ruleIds": [
+      "contract.components",
+      "contract.interaction"
+    ],
+    "dependencies": [
+      "shared-action-buttons",
+      "shared-count-badge",
+      "shared-popover",
+      "hub-triage-row-skeleton",
+      "hub-triage-error",
+      "hub-operational-accordion",
+      "hub-operational-overflow",
+      "hub-operational-drawer",
+      "reminders-action-feedback",
+      "hub-attention-property",
+      "hub-attention-more"
+    ],
+    "applicability": "future-glass",
+    "replacementGuidance": "Use the live Hub renderer with isolated fixture callbacks for Canonical.",
+    "gallery": true,
+    "composition": {
+      "page": "hub",
+      "consumer": "app/agent/hub/hub-view.tsx",
+      "renderedIn": "components/hub/HubOperationalSection.tsx",
+      "fixture": {
+        "source": "app/dev/canonical/HubOperationalSpecimens.tsx",
+        "exportName": "MortgageOperationalSpecimen"
+      }
+    }
+  },
+  "hub-operational-filing": {
+    "source": "components/hub/HubOperationalSection.tsx",
+    "exportName": "OperationalQueueCard",
+    "variants": [
+      "Future Glass"
+    ],
+    "states": [
+      "populated",
+      "empty",
+      "many items",
+      "collapsed",
+      "expanded",
+      "loading",
+      "unavailable",
+      "action fails"
+    ],
+    "ruleIds": [
+      "contract.components",
+      "contract.interaction"
+    ],
+    "dependencies": [
+      "shared-action-buttons",
+      "shared-count-badge",
+      "shared-popover",
+      "hub-triage-row-skeleton",
+      "hub-triage-error",
+      "hub-operational-accordion",
+      "hub-operational-overflow",
+      "hub-operational-drawer",
+      "reminders-action-feedback",
+      "hub-attention-property",
+      "hub-attention-more"
+    ],
+    "applicability": "future-glass",
+    "replacementGuidance": "Use the live Hub renderer with isolated fixture callbacks for Canonical.",
+    "gallery": true,
+    "composition": {
+      "page": "hub",
+      "consumer": "app/agent/hub/hub-view.tsx",
+      "renderedIn": "components/hub/HubOperationalSection.tsx",
+      "fixture": {
+        "source": "app/dev/canonical/HubOperationalSpecimens.tsx",
+        "exportName": "FilingOperationalSpecimen"
+      }
+    }
+  },
+  "hub-operational-reviews": {
+    "source": "components/hub/HubOperationalSection.tsx",
+    "exportName": "OperationalQueueCard",
+    "variants": [
+      "Future Glass"
+    ],
+    "states": [
+      "populated",
+      "empty",
+      "many items",
+      "collapsed",
+      "expanded",
+      "loading",
+      "unavailable",
+      "action fails"
+    ],
+    "ruleIds": [
+      "contract.components",
+      "contract.interaction"
+    ],
+    "dependencies": [
+      "shared-action-buttons",
+      "shared-count-badge",
+      "shared-popover",
+      "hub-triage-row-skeleton",
+      "hub-triage-error",
+      "shared-date-field",
+      "hub-review-resume",
+      "hub-review-withdraw",
+      "hub-operational-accordion",
+      "hub-operational-overflow",
+      "hub-operational-drawer",
+      "reminders-action-feedback",
+      "hub-attention-property",
+      "hub-attention-more"
+    ],
+    "applicability": "future-glass",
+    "replacementGuidance": "Use the live Hub renderer with isolated fixture callbacks for Canonical.",
+    "gallery": true,
+    "composition": {
+      "page": "hub",
+      "consumer": "app/agent/hub/hub-view.tsx",
+      "renderedIn": "components/hub/HubOperationalSection.tsx",
+      "fixture": {
+        "source": "app/dev/canonical/HubOperationalSpecimens.tsx",
+        "exportName": "ReviewsOperationalSpecimen"
+      }
+    }
+  },
+  "hub-operational-quiet": {
+    "source": "components/hub/HubOperationalSection.tsx",
+    "exportName": "OperationalQueueCard",
+    "variants": [
+      "Future Glass"
+    ],
+    "states": [
+      "populated",
+      "empty",
+      "many items",
+      "collapsed",
+      "expanded",
+      "loading",
+      "unavailable",
+      "action fails"
+    ],
+    "ruleIds": [
+      "contract.components",
+      "contract.interaction"
+    ],
+    "dependencies": [
+      "shared-action-buttons",
+      "shared-count-badge",
+      "shared-popover",
+      "hub-triage-row-skeleton",
+      "hub-triage-error",
+      "hub-operational-accordion",
+      "hub-operational-overflow",
+      "hub-operational-drawer",
+      "reminders-action-feedback",
+      "hub-attention-property",
+      "hub-attention-more"
+    ],
+    "applicability": "future-glass",
+    "replacementGuidance": "Use the live Hub renderer with isolated fixture callbacks for Canonical.",
+    "gallery": true,
+    "composition": {
+      "page": "hub",
+      "consumer": "app/agent/hub/hub-view.tsx",
+      "renderedIn": "components/hub/HubOperationalSection.tsx",
+      "fixture": {
+        "source": "app/dev/canonical/HubOperationalSpecimens.tsx",
+        "exportName": "QuietOperationalSpecimen"
+      }
+    }
+  },
+  "hub-operational-accordion": {
+    "source": "components/ui/Accordion.tsx",
+    "exportName": "Accordion",
+    "variants": [
+      "shared"
+    ],
+    "states": [
+      "expanded",
+      "collapsed",
+      "focus"
+    ],
+    "ruleIds": [
+      "contract.components",
+      "contract.interaction"
+    ],
+    "dependencies": [],
+    "applicability": "future-glass",
+    "replacementGuidance": "Reuse the shared implementation in operational specimens.",
+    "gallery": false
+  },
+  "hub-operational-overflow": {
+    "source": "app/dev/components/align/hub/rows.tsx",
+    "exportName": "Overflow",
+    "variants": [
+      "action list", "anchored inline form (Files to review specimen)"
+    ],
+    "states": [
+      "open",
+      "closed",
+      "keyboard navigation",
+      "inline view",
+      "back and focus return",
+      "saving and recoverable failure",
+      "reduced motion"
+    ],
+    "ruleIds": [
+      "contract.components",
+      "contract.interaction"
+    ],
+    "dependencies": [
+      "shared-popover",
+      "action-popover-surface"
+    ],
+    "applicability": "future-glass",
+    "replacementGuidance": "Use the existing overflow renderPanel option for focused inline inputs. Keep the anchor stable, restore focus on Back, and retain values after save failure. Keep consequential confirmations separate.",
+    "gallery": false
+  },
+  "hub-operational-drawer": {
+    "source": "components/ui/GlassDrawer.tsx",
+    "exportName": "GlassDrawer",
+    "variants": [
+      "shared"
+    ],
+    "states": [
+      "open",
+      "closed",
+      "focus"
+    ],
+    "ruleIds": [
+      "contract.components",
+      "contract.interaction"
+    ],
+    "dependencies": [
+      "shared-action-buttons"
+    ],
+    "applicability": "future-glass",
+    "replacementGuidance": "Reuse the shared implementation in operational specimens.",
+    "gallery": false
+  },
+  "hub-operational-compact-empty": {
+    "source": "app/dev/components/align/hub/states.tsx",
+    "exportName": "CompactEmpty",
+    "variants": [
+      "shared"
+    ],
+    "states": [
+      "positive",
+      "neutral"
+    ],
+    "ruleIds": [
+      "contract.components",
+      "contract.interaction"
+    ],
+    "dependencies": [],
+    "applicability": "future-glass",
+    "replacementGuidance": "Reuse the shared implementation in operational specimens.",
+    "gallery": false
+  },
+  "hub-review-resume": {
+    "source": "components/transaction/ResumeFileModal.tsx",
+    "exportName": "ResumeFileModal",
+    "variants": [
+      "Hub triage"
+    ],
+    "states": [
+      "applicable Hub queue state"
+    ],
+    "ruleIds": [
+      "contract.components"
+    ],
+    "dependencies": [],
+    "applicability": "future-glass",
+    "replacementGuidance": "Reuse with the relevant Hub triage composition.",
+    "gallery": false
+  },
+  "hub-review-withdraw": {
+    "source": "components/transaction/WithdrawFileModal.tsx",
+    "exportName": "WithdrawFileModal",
+    "variants": [
+      "Hub triage"
+    ],
+    "states": [
+      "applicable Hub queue state"
+    ],
+    "ruleIds": [
+      "contract.components"
+    ],
+    "dependencies": [],
+    "applicability": "future-glass",
+    "replacementGuidance": "Reuse with the relevant Hub triage composition.",
+    "gallery": false
+  },
+  "hub-triage-row-skeleton": {
+    "source": "app/dev/components/align/hub/states.tsx",
+    "exportName": "RowSkeleton",
+    "variants": [
+      "Hub triage"
+    ],
+    "states": [
+      "applicable Hub queue state"
+    ],
+    "ruleIds": [
+      "contract.components"
+    ],
+    "dependencies": [],
+    "applicability": "future-glass",
+    "replacementGuidance": "Reuse with the relevant Hub triage composition.",
+    "gallery": false
+  },
+  "hub-triage-error": {
+    "source": "app/dev/components/align/hub/states.tsx",
+    "exportName": "ErrorState",
+    "variants": [
+      "Hub triage"
+    ],
+    "states": [
+      "applicable Hub queue state"
+    ],
+    "ruleIds": [
+      "contract.components"
+    ],
+    "dependencies": [],
+    "applicability": "future-glass",
+    "replacementGuidance": "Reuse with the relevant Hub triage composition.",
     "gallery": false
   },
   "hub-card-attention": {

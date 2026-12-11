@@ -46,6 +46,10 @@ import { AttentionCard } from "@/components/hub/AttentionCard";
 import { ExchangeSparkline } from "@/components/hub/ExchangeSparkline";
 import { ExchangeOverdueCard } from "@/components/hub/ExchangeOverdueCard";
 import { FirstSaleHero } from "@/components/hub/FirstSaleHero";
+import { HubOperationalLive } from "@/app/agent/hub/workspace/HubOperationalLive";
+import type { Item, Queue, QueueData } from "@/components/hub/HubOperationalSection";
+import { groupThreads } from "@/lib/hub-filing-threads";
+import { mortgageExpiryContext } from "@/lib/hub-mortgage-conflict";
 import { HubListCard, type HubRowData, type HubRowTone } from "@/components/hub/HubListCard";
 import { BookingsToConfirmCard, type BookingConfirmRow } from "@/components/hub/BookingsToConfirmCard";
 import { StalledEnquiriesCard } from "@/components/hub/StalledEnquiriesCard";
@@ -349,6 +353,11 @@ export default async function Hub() {
         {fgMode && (
           <Suspense fallback={<SectionSkeleton minHeight={180} rows={3} label="Loading your workspace" />}>
             <OperationalWorkspaceSlot ctx={ctx} />
+          </Suspense>
+        )}
+        {fgMode && (
+          <Suspense fallback={<SectionSkeleton minHeight={100} rows={2} label="Loading Hub queues" />}>
+            <FutureGlassTriageSlot ctx={ctx} />
           </Suspense>
         )}
         {/* Future Glass: the redesigned lower workspace (pipeline / performance / insight). */}
@@ -893,6 +902,102 @@ function buildBookingRows(
 // attention+bookings; gone-quiet excludes all three. Bookings are deliberately
 // NOT deduped against attention — confirming a client's booking is a distinct
 // action from an overdue chase, so a file legitimately appears in both.
+async function FutureGlassTriageSlot({ ctx }: { ctx: Ctx }) {
+  const { vis } = ctx;
+  const hasFiles = await readHubCard(hubHasFiles(vis));
+  if (hasFiles === false) return null;
+  const [attention, stats, bookings, filing, reviews] = await Promise.all([
+    readHubCard(getHubAttentionItems(vis)),
+    readHubCard(getHubPipelineStats(vis)),
+    readHubCard(getBookingsToConfirm(vis)),
+    readHubCard(getPendingInboundEmails()),
+    readHubCard(listReviews(getAccessScope(ctx.session),
+      (ctx.session.user.role === "director" || ctx.session.user.role === "negotiator") && !vis.seeAll ? ctx.session.user.id : undefined)),
+  ]);
+  if (stats?.activeFiles === 0 && attention?.length === 0) return null;
+  const attentionIds = attention?.map((row) => row.transaction.id) ?? [];
+  const bookingIds = bookings?.map((row) => row.transactionId) ?? [];
+  const exclusions = [...attentionIds, ...bookingIds];
+  const [risk, mortgage] = await Promise.all([
+    attention && readHubCard(getFilesAtRisk(vis, attentionIds)),
+    attention && bookings && readHubCard(getUpcomingMortgageExpiries(vis, exclusions)),
+  ]);
+  const quiet = mortgage && await readHubCard(getGoneQuietFiles(
+    vis, [...exclusions, ...mortgage.map((row) => row.transactionId)],
+    { isExternalProgressor: ctx.isExternalProgressor },
+  ));
+  const now = new Date();
+  const today = toUKDateStr(now);
+  function property(id: string, address: string) {
+    const [title, ...tail] = address.split(",");
+    return { transactionId: id, title: title.trim(), secondary: tail.join(",").trim(), href: withFrom(`/agent/transactions/${id}`, "/agent/hub") };
+  }
+  function data(queue: Queue, rows: Item[] | null, title?: string): QueueData {
+    return { queue, title, availability: rows ? "ready" : "unavailable", rows: rows ?? [] };
+  }
+  const queues = [
+    data("risk", risk?.map((row) => ({
+      ...property(row.transactionId, row.propertyAddress), id: row.transactionId, signature: "ready_frozen",
+      reason: "", duration: `${row.daysStalled} ${row.daysStalled === 1 ? "day" : "days"} without progress`, timing: `Ready to exchange since ${fmtShortDate(row.readySince)}`,
+    })) ?? null),
+    data("mortgage", mortgage?.map((row) => {
+      const { expired, conflict } = mortgageExpiryContext(row.expiryDate, row.exchangeDate, row.approx, now);
+      const signature = `${row.side}:${row.expiryDate.toISOString().slice(0, 10)}`;
+      const days = (Date.parse(toUKDateStr(row.expiryDate)) - Date.parse(today)) / 86_400_000;
+      const duration = days < 0 ? `${-days} ${days === -1 ? "day" : "days"} ${row.approx ? "past estimate" : "expired"}`
+        : days === 0 ? row.approx ? "Estimated today" : "Due today"
+        : `${days} ${days === 1 ? "day" : "days"} ${row.approx ? "to estimate" : "left"}`;
+      return {
+        ...property(row.transactionId, row.propertyAddress), id: `${row.transactionId}:${signature}`, signature, conflict, duration,
+        timingTone: days <= 7 ? "warning" : "muted",
+        reason: `${row.clientLabel} ${row.side === "seller_onward" ? "onward mortgage offer" : "mortgage offer"}`,
+        timing: `${row.approx ? "Estimated expiry" : expired ? "Expired" : "Expires"} ${fmtShortDate(row.expiryDate)}`,
+        exchange: row.exchangeDate ? `Expected exchange ${fmtShortDate(row.exchangeDate)}` : "Exchange date unknown",
+      };
+    }) ?? null),
+    data("filing", filing && groupThreads(filing).map((thread) => ({
+      id: thread.rows[0].id, title: thread.latest.subject || "No subject", secondary: [thread.uniformDirection === "outbound" ? "To" : thread.uniformDirection === "inbound" ? "From" : "", thread.parties.join(", ")].filter(Boolean).join(" "),
+      reason: thread.candidates.length === 1 && thread.candidates[0].address
+        ? `Suggested file: ${thread.candidates[0].address}`
+        : thread.candidates.length ? `${thread.candidates.length} suggested files` : "No suggested file",
+      timing: `${thread.uniformDirection === "outbound" ? "Sent" : thread.uniformDirection === "inbound" ? "Received" : "Latest email"} ${fmtShortDate(thread.latest.receivedAt)}`,
+      filing: {
+        ids: thread.rows.map((email) => email.id),
+        preview: thread.rows.map((email) => email.preview).filter(Boolean).join("\n\n"),
+        candidates: [...thread.candidates].sort((a, b) => Number(b.status === "active") - Number(a.status === "active")).map((candidate) => ({
+          id: candidate.transactionId, label: [candidate.address || "Property file", candidate.status?.replaceAll("_", " "), candidate.priceLabel].filter(Boolean).join(", "),
+        })),
+      },
+    }))),
+    data("reviews", reviews?.items.flatMap((row) => {
+      if (!row.reviewDate || toUKDateStr(row.reviewDate) > today) return [];
+      const hold = row.kind === "hold";
+      return [{
+        ...(row.transactionId ? property(row.transactionId, row.address ?? "Property file") : { title: row.kind === "manual" ? row.title : (row.address ?? "Property file"), secondary: "" }),
+        id: row.key, hold, reviewId: row.kind === "manual" ? row.id : undefined,
+        signal: hold ? row.origin === "chain_wait" ? "Chain wait" : row.origin === "remarketing" ? "Remarketing" : "On hold" : "Manual review",
+        reason: row.kind === "hold" ? row.reason ?? "Review the hold before deciding what to do next." : [row.address ? row.title : null, row.notes].filter(Boolean).join(". "),
+        timing: `Review due ${fmtShortDate(row.reviewDate)}`,
+      }];
+    }) ?? null),
+    data("quiet", quiet?.map((row) => {
+      const meta = goneQuietMeta(row);
+      const event = row.kind === "portal_gone_quiet" ? row.lastPortalVisitAt
+        : row.kind === "long_silence" ? row.lastContactAt
+        : row.kind === "no_portal_activity" ? row.portalSetupAt : null;
+      const days = event ? daysAgo(event) : null;
+      return {
+        ...property(row.transactionId, row.propertyAddress), id: row.transactionId, signature: "quiet",
+        reason: row.subtext, timing: meta.text ?? "", timingTone: meta.tone,
+        duration: days != null && days > 0 ? `${days} ${days === 1 ? "day" : "days"} ago` : undefined,
+      };
+    }) ?? null, vis.internalMode ? "Files gone quiet" : "Worth a nudge"),
+  ];
+  const first = queues.find((entry) => entry.rows.length > 0);
+  return <HubOperationalLive key={`${vis.userId}:${vis.seeAll}:${vis.internalMode ?? ""}:${vis.agencyId ?? ""}`}
+    queues={queues.map((entry) => ({ ...entry, initiallyOpen: entry.queue === first?.queue }))} />;
+}
+
 async function TriageCardsSlot({ ctx, attentionTxIds, attentionHasReminders, hasExchangeOverdue }: { ctx: Ctx; attentionTxIds: string[]; attentionHasReminders: boolean; hasExchangeOverdue: boolean }) {
   const vis = ctx.vis;
   const canSeeUnassigned = !(ctx.isExternalProgressor && !ctx.isBusinessOwner);

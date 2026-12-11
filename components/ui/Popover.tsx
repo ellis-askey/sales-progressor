@@ -121,7 +121,7 @@ function FloatLayer({ isNight, theme, appearance, neutral, preset, bare, closing
   );
 }
 
-export function Popover({ trigger, children, placement = "bottom-start", preset = "menu", bare, neutral, width, zIndex, anim = "dropdown", focusFirstOnKeyboardOpen = false, restoreTriggerFocus = false }: {
+export function Popover({ trigger, children, placement = "bottom-start", preset = "menu", bare, neutral, width, zIndex, anim = "dropdown", focusFirstOnKeyboardOpen = false, restoreTriggerFocus = false, observeSize = false }: {
   // Pass a function to style the trigger by open state (e.g. rotate a caret /
   // tint when open). The anchor also carries data-open so CSS carets can target
   // `.ui-pop-anchor[data-open]`.
@@ -140,13 +140,14 @@ export function Popover({ trigger, children, placement = "bottom-start", preset 
   anim?: PopAnim;
   focusFirstOnKeyboardOpen?: boolean;
   restoreTriggerFocus?: boolean;
+  observeSize?: boolean;
 }) {
   const { theme, isNight, appearance } = usePortalTheme();
   const [open, setOpen] = useState(false);
   const { render, closing } = useExitAnimation(open);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
-  const pos = useAnchoredPosition(anchorRef, floatRef, render, { placement });
+  const pos = useAnchoredPosition(anchorRef, floatRef, render, { placement, observeSize });
   const close = () => {
     setOpen(false);
     if (restoreTriggerFocus) anchorRef.current?.querySelector<HTMLElement>("button:not(:disabled), [tabindex]")?.focus({ preventScroll: true });

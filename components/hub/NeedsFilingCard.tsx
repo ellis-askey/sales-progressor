@@ -25,6 +25,7 @@ import {
   filePendingEmailsAction,
   dismissPendingEmailsAction,
 } from "@/app/actions/pending-inbound";
+import { groupThreads, type Thread } from "@/lib/hub-filing-threads";
 import type { PendingInboundRow, PendingCandidate } from "@/lib/services/pending-inbound";
 
 function ago(d: Date | string): string {
@@ -53,57 +54,6 @@ const STATUS_RANK: Record<string, number> = { active: 0, on_hold: 1, withdrawn: 
 function statusRank(s?: string): number { return s && s in STATUS_RANK ? STATUS_RANK[s] : 5; }
 
 // "RE: RE: Fwd: Update - 25 Austin Hluse" → "update - 25 austin hluse"
-function threadKey(subject: string): string {
-  let s = subject.trim().toLowerCase();
-  for (;;) {
-    const stripped = s.replace(/^(re|fw|fwd)\s*:\s*/i, "");
-    if (stripped === s) break;
-    s = stripped;
-  }
-  return s.replace(/\s+/g, " ") || "(no subject)";
-}
-
-type Thread = {
-  key: string;
-  rows: PendingInboundRow[]; // newest first (input order)
-  latest: PendingInboundRow;
-  parties: string[]; // distinct display names, newest first
-  candidates: PendingCandidate[]; // union across the thread, deduped by tx
-  uniformDirection: "inbound" | "outbound" | null;
-};
-
-function groupThreads(rows: PendingInboundRow[]): Thread[] {
-  const byKey = new Map<string, PendingInboundRow[]>();
-  const order: string[] = [];
-  for (const r of rows) {
-    const k = threadKey(r.subject);
-    if (!byKey.has(k)) { byKey.set(k, []); order.push(k); }
-    byKey.get(k)!.push(r);
-  }
-  return order.map((key) => {
-    const group = byKey.get(key)!;
-    const parties: string[] = [];
-    for (const r of group) {
-      const name = r.partyName || r.partyEmail;
-      if (name && !parties.includes(name)) parties.push(name);
-    }
-    const candidates: PendingCandidate[] = [];
-    for (const r of group) {
-      for (const c of r.candidates) {
-        if (!candidates.some((x) => x.transactionId === c.transactionId)) candidates.push(c);
-      }
-    }
-    const dirs = new Set(group.map((r) => r.direction));
-    return {
-      key,
-      rows: group,
-      latest: group[0],
-      parties,
-      candidates,
-      uniformDirection: dirs.size === 1 ? group[0].direction : null,
-    };
-  });
-}
 
 export function NeedsFilingCard({ rows, defaultCollapsed = false }: { rows: PendingInboundRow[]; defaultCollapsed?: boolean }) {
   const { toast } = useAgentToast();

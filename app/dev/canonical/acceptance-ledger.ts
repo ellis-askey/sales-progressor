@@ -119,6 +119,7 @@ export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
     ],
     blockers: [
       { description: "Deferred release obligation: verify full Current parity for first-use, onboarding and sender setup after the standard page programme", artifact: HUB_REPORT, resolved: false },
+      { description: "Verify the approved Operational checks section on signed-in Future Glass Hub, including account-scoped record IDs, action permissions and counts against Current", artifact: HUB_REPORT, resolved: false },
       { description: "Complete current signed-in role, operational, accessibility and app-to-specimen parity evidence", artifact: HUB_REPORT, resolved: false },
       { description: "Verify a clean isolated production build and smoke the signed-in routes", artifact: HUB_REPORT, resolved: false },
     ],

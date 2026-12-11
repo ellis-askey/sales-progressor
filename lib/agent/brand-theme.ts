@@ -306,6 +306,11 @@ function appColourVars(cfg: AppColourConfig, dark: boolean): Record<string, stri
     border = `none`;
   }
 
+  vars["--fg-account-button-fill"] = cfg.primary;
+  const primaryLuminance = luminance(cfg.primary);
+  vars["--fg-account-button-text"] = (primaryLuminance + 0.05) / 0.05 >= 1.05 / (primaryLuminance + 0.05)
+    ? "#000000" : "#ffffff";
+
   vars["--agent-btn-bg"] = bg;
   vars["--agent-btn-text"] = text;
   vars["--agent-btn-border"] = border;
@@ -333,7 +338,7 @@ function subsetBody(vars: Record<string, string>, keys: string[]): string { retu
 export function appColourCss(cfg: AppColourConfig): string {
   const light = appColourVars(cfg, false);
   const dark = appColourVars(cfg, true);
-  const portalKeys = [...CORAL_KEYS, ...BTN_KEYS];
+  const portalKeys = [...CORAL_KEYS, ...BTN_KEYS, "--fg-account-button-fill", "--fg-account-button-text"];
   return [
     `.agent-shell-root[data-theme="custom"], [data-theme="custom"] {`, toCssBody(light), `}`,
     `:root[data-theme="dark"] .agent-shell-root[data-theme="custom"],`,

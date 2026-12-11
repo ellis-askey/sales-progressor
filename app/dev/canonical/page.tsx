@@ -1,6 +1,8 @@
+import { HubOperationalSectionSpecimen, RiskOperationalSpecimen, MortgageOperationalSpecimen, FilingOperationalSpecimen, ReviewsOperationalSpecimen, QuietOperationalSpecimen } from "./HubOperationalSpecimens";
 import { DateField } from "@/components/ui/DateField";
 import { Input } from "@/components/arc/input/input";
 import { AgentTextarea } from "@/components/ui/AgentTextarea";
+import { Button } from "@/components/arc/button/button";
 import { AccountPrimaryButton } from "@/components/ui/AccountPrimaryButton";
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
@@ -106,10 +108,35 @@ const specimens: Specimen[] = [
     implementation: "AgentTextarea",
   },
   {
+    id: "shared-action-buttons",
+    title: "Action buttons",
+    example: <div className="grid gap-3">
+      {([
+        ["primary", "Neutral primary", "Save changes"],
+        ["secondary", "Secondary", "Preview"],
+        ["ghost", "Ghost", "Cancel"],
+        ["danger", "Destructive", "Remove"],
+        ["outline", "Accent outline", "Manage"],
+      ] as const).map(([variant, label, action]) => (
+        <div key={variant} className="flex flex-wrap items-center gap-2">
+          <span className="min-w-28 text-sm">{label}</span>
+          <Button variant={variant} size="sm">{action}</Button>
+          <Button variant={variant} size="sm" disabled>{action}</Button>
+        </div>
+      ))}
+    </div>,
+    usage: "Neutral primary leads a form. Secondary supports it, ghost is quieter, and destructive uses semantic red. Use the accent outline where an existing composition calls for it.",
+    implementation: "Button · primary, secondary, ghost, danger, outline",
+  },
+  {
     id: "shared-account-primary-button",
-    title: "Account primary button",
-    example: <div className="flex flex-wrap gap-2"><AccountPrimaryButton size="sm">Confirm</AccountPrimaryButton><AccountPrimaryButton size="sm" disabled>Confirm</AccountPrimaryButton></div>,
-    usage: "Uses the account’s configured primary button treatment.",
+    title: "Account-colour primary",
+    example: <div className="flex flex-wrap gap-2">
+      <AccountPrimaryButton size="sm">Confirm</AccountPrimaryButton>
+      <AccountPrimaryButton size="sm" disabled>Confirm</AccountPrimaryButton>
+      <AccountPrimaryButton size="sm" loading>Saving</AccountPrimaryButton>
+    </div>,
+    usage: "A flat fill using the configured primary colour, with a contrasting label. Use when an action is explicitly account-coloured.",
     implementation: "AccountPrimaryButton",
   },
   {
@@ -373,6 +400,12 @@ const remindersCards = [
 ] as const;
 
 const hubCards = [
+  { id: "hub-operational-section", title: "Operational checks in Hub", Component: HubOperationalSectionSpecimen, wide: true },
+  { id: "hub-operational-risk", title: "Files at risk", Component: RiskOperationalSpecimen, wide: true },
+  { id: "hub-operational-mortgage", title: "Mortgage offers expiring", Component: MortgageOperationalSpecimen, wide: true },
+  { id: "hub-operational-filing", title: "Needs filing", Component: FilingOperationalSpecimen, wide: true },
+  { id: "hub-operational-reviews", title: "Files to review", Component: ReviewsOperationalSpecimen, wide: true },
+  { id: "hub-operational-quiet", title: "Files gone quiet", Component: QuietOperationalSpecimen, wide: true },
   { id: "hub-card-attention", title: "Needs your attention", Component: FullAttentionSpecimen, wide: true },
   { id: "hub-card-diary", title: "Today’s diary", Component: FullDiarySpecimen },
   { id: "hub-card-weather", title: "Weather", Component: FullWeatherSpecimen },
