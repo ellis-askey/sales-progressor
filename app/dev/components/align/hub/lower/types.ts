@@ -34,7 +34,7 @@ export type PipelineVitals = {
 export type PipelineView = { stages: PipelineStageView[]; vitals: PipelineVitals };
 
 // ── Exchange forecast ──
-export type ForecastWeekView = { label: string; count: number; isCurrent: boolean; feeLabel: string | null; compactFeeLabel?: string; feeUnknownCount: number; files: { address: string; feeLabel: string | null }[] };
+export type ForecastWeekView = { label: string; count: number; isCurrent: boolean; feeLabel: string | null; compactFeeLabel?: string; feeUnknownCount?: number; files: { address: string; feeLabel: string | null }[] };
 export type ForecastView = { weeks: ForecastWeekView[]; forecastTotal: number; busiest: string | null; showFee: boolean };
 
 // ── Wins this month ──
@@ -46,7 +46,7 @@ export type ServiceSplitView = {
   kind: "service-split";
   selfManaged: number; outsourced: number;
   feeSelfPence: number | null; feeOutPence: number | null;   // admin-only
-  feeOutUnknownCount: number; // outsourced files with no computable fee (admin-only honesty)
+  feeOutUnknownCount?: number; // outsourced files with no computable fee (admin-only honesty)
   topAgencies: { name: string; count: number }[] | null; // admin-only
   savedHours: number;
 };

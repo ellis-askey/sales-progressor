@@ -75,7 +75,7 @@ export function buildLowerData(raw: LowerRaw, flags: LowerFlags): LowerWorkspace
   const forecastTotal = raw.forecast?.reduce((s, w) => s + w.count, 0) ?? 0;
   const busiest = raw.forecast?.filter((w) => w.count > 0).sort((a, b) => b.count - a.count)[0];
   const forecast = raw.forecast?.length ? {
-    weeks: raw.forecast.map((w) => ({ label: w.label, count: w.count, isCurrent: w.isCurrentWeek, feeLabel: showFee && w.feesPence > 0 ? forecastMoney.format(w.feesPence / 100) : null, compactFeeLabel: showFee && w.feesPence > 0 ? money(w.feesPence) : undefined, feeUnknownCount: w.feeUnknownCount, files: w.files.map((f) => ({ address: f.address, feeLabel: showFee && f.feePence > 0 ? forecastMoney.format(f.feePence / 100) : null })) })),
+    weeks: raw.forecast.map((w) => ({ label: w.label, count: w.count, isCurrent: w.isCurrentWeek, feeLabel: showFee && w.feesPence > 0 ? forecastMoney.format(w.feesPence / 100) : null, compactFeeLabel: showFee && w.feesPence > 0 ? money(w.feesPence) : undefined, feeUnknownCount: w.feeUnknownCount ?? 0, files: w.files.map((f) => ({ address: f.address, feeLabel: showFee && f.feePence > 0 ? forecastMoney.format(f.feePence / 100) : null })) })),
     forecastTotal,
     busiest: busiest ? busiest.label : null,
     showFee,

@@ -186,8 +186,8 @@ function ForecastWeek({ week, max, showFee }: { week: ForecastWeekView; max: num
                 triggerRef.current?.focus();
               }}>×</button>
             </div>
-            {showFee && (week.feeLabel || week.feeUnknownCount > 0) && (
-              <p>{[week.feeLabel ? `${week.feeLabel} expected fees` : null, week.feeUnknownCount > 0 ? `${week.feeUnknownCount} without a price` : null].filter(Boolean).join(", ")}</p>
+            {showFee && (week.feeLabel || (week.feeUnknownCount ?? 0) > 0) && (
+              <p>{[week.feeLabel ? `${week.feeLabel} expected fees` : null, (week.feeUnknownCount ?? 0) > 0 ? `${week.feeUnknownCount} without a price` : null].filter(Boolean).join(", ")}</p>
             )}
             {week.files.length > 0 && <ul>{week.files.map((file, index) => <li key={`${file.address}-${index}`}>
               <span>{file.address}</span>{showFee && file.feeLabel && <span>{file.feeLabel}</span>}

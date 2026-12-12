@@ -1460,7 +1460,7 @@ async function ExchangeForecastCard({ ctx }: { ctx: Ctx }) {
   const next30Days = weeklyForecast.reduce((s, w) => s + w.count, 0);
   // Financial honesty: files in the forecast whose fee can't be computed (no price
   // / unset fee). Surfaced below so the fee figures never read as complete totals.
-  const forecastUnknown = weeklyForecast.reduce((s, w) => s + w.feeUnknownCount, 0);
+  const forecastUnknown = weeklyForecast.reduce((s, w) => s + (w.feeUnknownCount ?? 0), 0);
   // Busiest-week insight under the band: the count is printed on the cells,
   // so this adds the read ("where's the crunch, and how much is riding on it").
   const busiest = weeklyForecast.reduce((a, b) => (b.count > a.count ? b : a), weeklyForecast[0]);

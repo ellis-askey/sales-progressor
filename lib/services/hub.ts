@@ -2539,8 +2539,9 @@ export type WeekBucket = {
   // Financial honesty: files in this week whose fee can't be computed because the
   // sale price (or legacy fee) isn't recorded — so feesPence understates. Genuine
   // free files (self-managed etc.) are NOT counted here. Surfaced as "N without a
-  // price" only when > 0.
-  feeUnknownCount: number;
+  // price" only when > 0. Optional so dev mocks/fixtures can omit it (treated as 0);
+  // the real getHubWeeklyForecast always sets it.
+  feeUnknownCount?: number;
   files: { address: string; feePence: number }[];
 };
 
