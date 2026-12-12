@@ -86,6 +86,7 @@ import { Clock, CheckCircle, Envelope, ChatCircleText, Phone, ChatText, UserCirc
 import { listReviews } from "@/lib/services/reviews";
 import { ReviewsDueCard } from "@/components/hub/ReviewsDueCard";
 import { toUKDateStr, fmtCurrencyPence } from "@/lib/utils";
+import { estimateChaseHoursSaved } from "@/lib/hub-estimates";
 import { getAccessScope } from "@/lib/security/access-scope";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { SectionSkeleton } from "@/components/loading/PageSkeletons";
@@ -303,7 +304,12 @@ export default async function Hub() {
   // components and hide the un-migrated legacy cards — progressively reassembled
   // as each component is redesigned. Everyone else sees the complete Current Hub.
   const appearance = await getExperimentalAppearanceState(session);
-  const fgMode = appearance.enabled;
+  // Restricted Hub cutover (founder-approved 2026-12-12): for the authorised
+  // allowlist (not impersonating), Future Glass is the SOLE Hub appearance —
+  // pref-independent — and the Current/Future Glass switch is removed on Hub (the
+  // HubDevControls overlay below is hidden). Everyone else is unaffected; every
+  // other page still uses the opt-in `enabled`. Reversible via HUB_FG_CUTOVER.
+  const fgMode = appearance.hubFgCutover || appearance.enabled;
 
   // The business progressing this agency's files (null = TSP-outsourced /
   // self-signup → keeps the "our team" framing). Names the "send a note" button.
@@ -347,7 +353,7 @@ export default async function Hub() {
         {/* Developer controls (Current/Future Glass + diary/forecast preview) live in a
             FLOATING overlay outside the page flow — they never occupy layout space or
             shift the composition. Authorised account only. */}
-        {appearance.authorized && <HubDevControls enabled={appearance.enabled} fgMode={fgMode} />}
+        {appearance.authorized && !appearance.hubFgCutover && <HubDevControls enabled={appearance.enabled} fgMode={fgMode} />}
 
         {/* Future Glass: the redesigned operational workspace, rendered exclusively. */}
         {fgMode && (
@@ -1233,8 +1239,10 @@ async function PipelineHealthCard({
               {
                 value: pipelineStats.activeFiles.toLocaleString(),
                 label: "Active files",
+                // Demo drill-down reconciliation: link to the demo-excluded active
+                // filter so the destination list matches this (demo-excluded) count.
                 color: "var(--agent-coral-deep)",
-                href: "/agent/transactions",
+                href: "/agent/transactions?filter=active",
                 delta: pipelineStats.newThisMonth > 0 ? `+${pipelineStats.newThisMonth} this month` : null,
                 deltaTone: "up" as const,
                 sub: null,
@@ -1272,10 +1280,19 @@ async function PipelineHealthCard({
                 delta: null,
                 deltaTone: "up" as const,
                 // One sub-line: our forecast revenue (internal), or what's closing
-                // this month (agency). Never both.
-                sub: isAdmin
-                  ? (pipelineStats.pipelineFeesPence > 0 ? `≈ ${fmtCurrency(pipelineStats.pipelineFeesPence)} our fees` : null)
-                  : (pipelineStats.comingUp.closingThisMonth.total > 0 ? `${fmtCurrency(pipelineStats.comingUp.closingThisMonth.total)} closing` : null),
+                // this month (agency). Financial honesty: when files have no price
+                // yet they contribute £0 to the total, so append "N without a price"
+                // (only when > 0) so the figure never reads as a complete total when
+                // it isn't. Counting only — the £ total itself is unchanged.
+                sub: (() => {
+                  const base = isAdmin
+                    ? (pipelineStats.pipelineFeesPence > 0 ? `≈ ${fmtCurrency(pipelineStats.pipelineFeesPence)} our fees` : null)
+                    : (pipelineStats.comingUp.closingThisMonth.total > 0 ? `${fmtCurrency(pipelineStats.comingUp.closingThisMonth.total)} closing` : null);
+                  const missing = pipelineStats.pipelineUnpricedCount > 0
+                    ? `${pipelineStats.pipelineUnpricedCount} without a price yet`
+                    : null;
+                  return [base, missing].filter(Boolean).join(", ") || null;
+                })(),
                 subTone: (isAdmin ? "fees" : "muted") as "fees" | "muted",
               },
             ] as { value: string; label: string; color: string; href: string | null; delta: string | null; deltaTone: "up" | "down" | "flat"; sub: string | null; subTone: "fees" | "muted" }[]
@@ -1441,6 +1458,9 @@ async function ExchangeForecastCard({ ctx }: { ctx: Ctx }) {
   const weeklyForecast = await getHubWeeklyForecast(ctx.vis);
   const next7Days  = weeklyForecast[0]?.count ?? 0;
   const next30Days = weeklyForecast.reduce((s, w) => s + w.count, 0);
+  // Financial honesty: files in the forecast whose fee can't be computed (no price
+  // / unset fee). Surfaced below so the fee figures never read as complete totals.
+  const forecastUnknown = weeklyForecast.reduce((s, w) => s + w.feeUnknownCount, 0);
   // Busiest-week insight under the band: the count is printed on the cells,
   // so this adds the read ("where's the crunch, and how much is riding on it").
   const busiest = weeklyForecast.reduce((a, b) => (b.count > a.count ? b : a), weeklyForecast[0]);
@@ -1464,7 +1484,7 @@ async function ExchangeForecastCard({ ctx }: { ctx: Ctx }) {
 
         {next30Days === 0 ? (
           <p style={{ fontSize: 13, color: "var(--agent-text-muted)", margin: "0 0 16px", lineHeight: 1.6 }}>
-            No exchange dates in the next 30 days. Add expected exchange dates to your files to see them here.
+            No exchange dates in the next 5 weeks. Add expected exchange dates to your files to see them here.
           </p>
         ) : (
           <>
@@ -1473,6 +1493,11 @@ async function ExchangeForecastCard({ ctx }: { ctx: Ctx }) {
               <p style={{ margin: "10px 0 4px", fontSize: 11, color: "var(--agent-text-muted)" }}>
                 Your biggest week is {busiestWhen}: {busiest.count} {busiest.count === 1 ? "exchange" : "exchanges"}
                 {showForecastFee && busiest.feesPence > 0 && `, ${fmtCurrency(busiest.feesPence)} in fees`}.
+              </p>
+            )}
+            {showForecastFee && forecastUnknown > 0 && (
+              <p style={{ margin: "2px 0 4px", fontSize: 11, color: "var(--agent-text-muted)" }}>
+                Fees exclude {forecastUnknown} {forecastUnknown === 1 ? "sale" : "sales"} without a price yet.
               </p>
             )}
           </>
@@ -1485,7 +1510,7 @@ async function ExchangeForecastCard({ ctx }: { ctx: Ctx }) {
         }}>
           {[
             { label: "This week", count: next7Days },
-            { label: "Next 30 days", count: next30Days },
+            { label: "Next 5 weeks", count: next30Days },
           ].map(({ label, count }) => (
             <div
               key={label}
@@ -1519,6 +1544,10 @@ async function ExchangeForecastCard({ ctx }: { ctx: Ctx }) {
 async function ClientsBreakdownCard({ ctx }: { ctx: Ctx }) {
   const clients = await getHubClientBreakdown(ctx.vis);
   const showFee = ctx.isBusinessOwner;
+  // Financial honesty: sales across all clients with no price recorded yet, so the
+  // pipeline/fee totals understate. Surfaced as a footnote only when > 0 (mirrors
+  // the already-honest Future Glass ClientPortfolioCard).
+  const missingPrice = clients.reduce((s, c) => s + (c.activeSales - c.pricedSales), 0);
   return (
     <SectionReveal order={13}>
       <GlassCard glassId="hub-your-clients" label="Hub · Your clients" defaultVariant="v05" data-testid="hub-your-clients" style={{ padding: "20px 24px", borderRadius: "var(--agent-radius-xl)" }}>
@@ -1549,6 +1578,11 @@ async function ClientsBreakdownCard({ ctx }: { ctx: Ctx }) {
                 } : {}),
               }))}
             />
+            {missingPrice > 0 && (
+              <p style={{ margin: "8px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>
+                {missingPrice} {missingPrice === 1 ? "sale" : "sales"} without a price yet, so these totals may understate.
+              </p>
+            )}
           </div>
         )}
       </GlassCard>
@@ -1558,7 +1592,7 @@ async function ClientsBreakdownCard({ ctx }: { ctx: Ctx }) {
 
 async function ServiceSplitCard({ ctx }: { ctx: Ctx }) {
   const serviceSplit = await getHubServiceSplit(ctx.vis);
-  const savedHours = Math.round(serviceSplit.outsourced * 2.5);
+  const savedHours = estimateChaseHoursSaved(serviceSplit.outsourced);
   const { isAdmin } = ctx;
   // For an invited agency, "our team" is actually the external business that
   // progresses their files; name it. Null (TSP-outsourced / self-signup) keeps
@@ -1634,6 +1668,12 @@ async function ServiceSplitCard({ ctx }: { ctx: Ctx }) {
               );
             })()}
           </div>
+        )}
+
+        {isAdmin && (serviceSplit.feeOutsourcedUnknownCount ?? 0) > 0 && (
+          <p style={{ margin: "6px 0 0", fontSize: 11, color: "var(--agent-text-muted)", lineHeight: 1.5 }}>
+            Outsourced fees exclude {serviceSplit.feeOutsourcedUnknownCount} {serviceSplit.feeOutsourcedUnknownCount === 1 ? "sale" : "sales"} without a price yet.
+          </p>
         )}
 
         {isAdmin && serviceSplit.topAgencies && serviceSplit.topAgencies.length > 0 && (
