@@ -22,7 +22,7 @@ export const FORECAST_PREVIEW: ForecastView = {
     { label: "+3w", count: 0, isCurrent: false, feeLabel: null, files: [] },
     { label: "+4w", count: 9, isCurrent: false, feeLabel: "£12,450", files: [] },
   ],
-  total30: 20,
+  forecastTotal: 20,
   busiest: "+4w",
   showFee: true,
 };

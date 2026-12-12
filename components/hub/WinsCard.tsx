@@ -94,7 +94,11 @@ function buildSlides(wins: HubWins, tier: Tier): Slide[] {
       trend: trendCopy(wins.exchangesThisMonth, wins.exchangesLastMonth),
       // Footnote = the money the headline count can't show; falls back to a plain
       // fact (not a restatement) when no agreed value is on file.
-      footLeft: wins.valueExchangedPence > 0 ? "Agreed value" : "Now legally binding",
+      footLeft: wins.valueExchangedPence > 0
+        // Financial honesty: flag exchanges whose price isn't recorded (they add
+        // £0 to the agreed-value figure) so it never reads as a complete total.
+        ? (wins.valueExchangedUnpricedCount > 0 ? `Agreed value, ${wins.valueExchangedUnpricedCount} without a price` : "Agreed value")
+        : "Now legally binding",
       footRight: wins.valueExchangedPence > 0 ? fmtCurrencyPence(wins.valueExchangedPence) : undefined,
     });
     if (wins.fastestExchangeDays !== null && wins.fastestExchangeAddress) {

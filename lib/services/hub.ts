@@ -15,7 +15,7 @@ import { resolveAutopilot, type AutopilotFlags } from "@/lib/services/reminder-a
 import { roundScopedOR, loadActiveRoundIds } from "@/lib/services/round-scope";
 import { isExchangeOverdueStuck } from "@/lib/services/exchange-prediction";
 import type { ChaseContact, SolicitorRef } from "@/lib/services/chase-recipients";
-import { calculateFileFeesPence, calculateProgressionFeePence, type FileFeesInput } from "@/lib/services/fees";
+import { calculateFileFeesPence, calculateProgressionFeePence, progressionFeeMissing, type FileFeesInput } from "@/lib/services/fees";
 import { calculateClientFee, parseFeeModel } from "@/lib/progression/client-fees";
 import { COMPLETION_REMINDER_CODES } from "@/lib/reminders/completion-codes";
 import { TSP_ONLY_TX_WHERE } from "@/lib/security/access-scope";
@@ -87,6 +87,20 @@ function buildTxNested(vis: AgentVisibility): Prisma.PropertyTransactionWhereInp
   }
   // "Just mine" includes the assigned-progressor slot (see buildTxWhere above).
   return { OR: [{ agentUserId: vis.userId }, { assignedUserId: vis.userId }] };
+}
+
+// Commercial / business-performance reads must EXCLUDE demo sales — demo files
+// otherwise inflate pipeline value, expected fees, wins, forecasts and service
+// summaries. Operational reads (attention, gone-quiet, diary, recent activity)
+// deliberately KEEP demo so a demo file still behaves like a real one for
+// demonstration/testing. The internal branches of buildTxWhere already scope to
+// outsourced/assigned, so the only demo leak was the agency (director/negotiator)
+// branch; spreading isDemo:false here fixes every commercial figure for them and
+// reconciles the Hub with Analytics / work-queue / to-do, which already exclude
+// demo (lib/services/analytics.ts). Agency demo already excluded elsewhere via
+// realSales (getHubSubtitleSignals) — this is the same principle for the aggregates.
+function buildCommercialTxWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInput {
+  return { ...buildTxWhere(vis), isDemo: false };
 }
 
 // ── Hub subtitle signals ──────────────────────────────────────────────────────
@@ -188,7 +202,12 @@ export async function getHubSubtitleSignals(vis: AgentVisibility): Promise<HubSu
     completionsToday,
     exchangesToday,
     exchangingThisWeek,
-    attentionCount: attentionItems.length,
+    // Count UNIQUE sales needing attention, not individual reminder items: a file
+    // with three overdue reminders (and/or an exchange-overdue "xovr-" item) is one
+    // sale. Mirrors the Future Glass lower-vital dedup (hub-view.tsx needAttention)
+    // so the greeting subtitle ("N sales need your attention") reconciles with the
+    // Pipeline vitals. Individual reminder counts elsewhere are deliberately unchanged.
+    attentionCount: new Set(attentionItems.map((i) => i.transaction.id)).size,
   };
 }
 
@@ -234,7 +253,7 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
   const fourteenDaysAgo = new Date(now.getTime() - 14 * 86400000);
-  const txWhere = buildTxWhere(vis);
+  const txWhere = buildCommercialTxWhere(vis);
   // Phase-3: pre-load active round ids for every cross-tx MC filter below.
   const activeRoundIds = await loadActiveRoundIds(txWhere);
 
@@ -396,10 +415,18 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
   const pipelineValuePence = pipelineFiles.reduce(
     (sum, tx) => sum + (tx.purchasePrice ?? 0), 0
   );
+  // Financial honesty: how many files contribute £0 to the value/fee totals only
+  // because their purchase price isn't recorded yet (vs a genuine £0). Counts
+  // nulls — it never re-sums fees, so VAT handling is untouched. The presentations
+  // surface "N without a price yet" ONLY when this is > 0 (no qualifier when the
+  // figures are complete). A missing price also means the file's fee can't be
+  // computed, so this is the honest denominator for the admin "expected fees" line.
+  const pipelineUnpricedCount = pipelineFiles.filter((tx) => tx.purchasePrice == null).length;
 
   const closingThisMonthTotal = closingThisMonthTxs.reduce(
     (sum, tx) => sum + (tx.purchasePrice ?? 0), 0
   );
+  const closingThisMonthUnpricedCount = closingThisMonthTxs.filter((tx) => tx.purchasePrice == null).length;
 
   // Our (Sales Progressor's) forecast revenue — the progression fees we'd earn
   // across the live pipeline, and specifically from files exchanging this week.
@@ -417,6 +444,9 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
     exchangingSoon,
     pipelineValuePence,
     pipelineFeesPence,
+    // Files with no price yet — drives the "N without a price" honesty qualifier
+    // on the pipeline value (and the admin expected-fees line). 0 = fully priced.
+    pipelineUnpricedCount,
     newThisMonth,
     // Coming up
     comingUp: {
@@ -425,6 +455,7 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
       feesThisWeekPence,
       closingThisMonth: {
         total: closingThisMonthTotal, // in pence, same unit as pipelineValuePence
+        unpricedCount: closingThisMonthUnpricedCount,
       },
     },
     // Stalled
@@ -456,7 +487,7 @@ export async function getHubPipelineHealth(vis: AgentVisibility): Promise<{
   const d30 = new Date(now.getTime() - 30 * 86400000);
   const d60 = new Date(now.getTime() - 60 * 86400000);
   const d90 = new Date(now.getTime() - 90 * 86400000);
-  const txWhere = buildTxWhere(vis);
+  const txWhere = buildCommercialTxWhere(vis);
 
   const exchanged = await prisma.propertyTransaction.findMany({
     where: { ...txWhere, exchangedAt: { gte: d90 } },
@@ -503,7 +534,7 @@ export async function getHubPipelineHealth(vis: AgentVisibility): Promise<{
 
 // ── Hub filter helpers (used by /agent/transactions?filter=...) ──────────────
 
-export type HubFilter = "exchanging-this-week" | "completing-this-week" | "closing-this-month" | "exchanging-next-30-days";
+export type HubFilter = "exchanging-this-week" | "completing-this-week" | "closing-this-month" | "exchanging-next-30-days" | "active";
 
 /**
  * Returns IDs of transactions matching a Hub "Coming up" filter.
@@ -519,14 +550,21 @@ export async function getHubFilteredIds(
   const in30Days = new Date(now.getTime() + 30 * 86400000);
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-  const txWhere = buildTxWhere(vis);
+  const txWhere = buildCommercialTxWhere(vis);
 
   // Phase-3: same pre-load + OR scoping as getHubPipelineStats.
   const activeRoundIds = await loadActiveRoundIds(txWhere);
 
   let where: Prisma.PropertyTransactionWhereInput;
 
-  if (filter === "exchanging-next-30-days") {
+  if (filter === "active") {
+    // Demo drill-down reconciliation: the "Active files" headline counts
+    // demo-excluded active files (buildCommercialTxWhere), so its destination
+    // list must narrow to the SAME eligible set. txWhere is already
+    // demo-excluded and this matches the pipelineFiles scope in
+    // getHubPipelineStats exactly, so the destination count equals the headline.
+    where = { ...txWhere, status: "active" };
+  } else if (filter === "exchanging-next-30-days") {
     where = {
       ...txWhere,
       status: "active",
@@ -605,7 +643,7 @@ export async function getMonthExchangingIds(
 ): Promise<string[]> {
   const startOfMonth = new Date(year, month, 1);
   const endOfMonth   = new Date(year, month + 1, 0, 23, 59, 59, 999);
-  const txWhere = buildTxWhere(vis);
+  const txWhere = buildCommercialTxWhere(vis);
 
   // The number means "files with an exchange date in this month, INCLUDING ones
   // that have already exchanged but not yet completed" (critique #292, founder
@@ -1749,7 +1787,7 @@ export async function getHubMomentum(vis: AgentVisibility) {
   const now = new Date();
   const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const txWhere = buildTxWhere(vis);
+  const txWhere = buildCommercialTxWhere(vis);
 
   const exchangeDefs = await prisma.milestoneDefinition.findMany({
     where: { code: { in: ["VM19", "PM26"] } },
@@ -1834,6 +1872,10 @@ export type HubWins = {
   // the same exchange rows the fastest-exchange pick already fetches; files
   // count is the distinct-transaction spread behind stepsConfirmedThisWeek.
   valueExchangedPence: number;
+  // Financial honesty: exchanged files this month whose sale price isn't recorded,
+  // so they contribute £0 to valueExchangedPence. Surfaced as "N without a price"
+  // so the agreed-value figure never reads as a complete total when it isn't.
+  valueExchangedUnpricedCount: number;
   biggestExchangePence: number | null;
   biggestExchangeAddress: string | null;
   stepsFilesThisWeek: number;
@@ -1847,7 +1889,7 @@ export async function getHubWins(vis: AgentVisibility): Promise<HubWins> {
   // "coming up" strip convention).
   const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000);
 
-  const txWhere = buildTxWhere(vis);
+  const txWhere = buildCommercialTxWhere(vis);
   // PHASE 1 4d (a)-CLASS — pre-load active buyer round ids so every cross-tx
   // MilestoneCompletion filter below can scope to (file-level vendor rows)
   // UNION (rows on the active buyer round). Without this, a relisted file
@@ -1983,13 +2025,14 @@ export async function getHubWins(vis: AgentVisibility): Promise<HubWins> {
   // before summing — same distinct-file rule as the counts above.
   const seenExchangeTx = new Set<string>();
   let valueExchangedPence = 0;
+  let valueExchangedUnpricedCount = 0;
   let biggestExchangePence: number | null = null;
   let biggestExchangeAddress: string | null = null;
   for (const row of fastestExchangeRows) {
     const tx = row.transaction;
     if (!tx || seenExchangeTx.has(tx.id)) continue;
     seenExchangeTx.add(tx.id);
-    if (tx.purchasePrice == null) continue;
+    if (tx.purchasePrice == null) { valueExchangedUnpricedCount++; continue; }
     valueExchangedPence += tx.purchasePrice;
     if (biggestExchangePence === null || tx.purchasePrice > biggestExchangePence) {
       biggestExchangePence = tx.purchasePrice;
@@ -2013,6 +2056,7 @@ export async function getHubWins(vis: AgentVisibility): Promise<HubWins> {
     stepsConfirmedThisWeek: stepRowsThisWeek.length,
     newFilesThisMonth,
     valueExchangedPence,
+    valueExchangedUnpricedCount,
     biggestExchangePence,
     biggestExchangeAddress,
     stepsFilesThisWeek: new Set(stepRowsThisWeek.map((r) => r.transactionId)).size,
@@ -2194,7 +2238,7 @@ export async function getHubPipelineStages(vis: AgentVisibility): Promise<HubPip
   const startOfYear = new Date(now.getFullYear(), 0, 1);
   const in7Days = new Date(now.getTime() + 7 * 86400000);
   const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000);
-  const txWhere = buildTxWhere(vis);
+  const txWhere = buildCommercialTxWhere(vis);
   // PHASE 1 4d (a)-CLASS — pre-load active buyer round ids so the cross-tx
   // milestoneCompletions filters below scope to (file-level vendor rows)
   // UNION (rows on the active buyer round). Without this, a relisted file
@@ -2492,6 +2536,11 @@ export type WeekBucket = {
   // 2026-09-18) — the forecast is "what you'll earn", not "what's changing
   // hands".
   feesPence: number;
+  // Financial honesty: files in this week whose fee can't be computed because the
+  // sale price (or legacy fee) isn't recorded — so feesPence understates. Genuine
+  // free files (self-managed etc.) are NOT counted here. Surfaced as "N without a
+  // price" only when > 0.
+  feeUnknownCount: number;
   files: { address: string; feePence: number }[];
 };
 
@@ -2517,7 +2566,7 @@ export async function getHubWeeklyForecast(
   });
 
   const effectiveDateRange = { gte: today, lt: boundaries[NUM_WEEKS] };
-  const txWhere = buildTxWhere(vis);
+  const txWhere = buildCommercialTxWhere(vis);
   // Phase-3 OR scope for the not-yet-exchanged check.
   const activeRoundIds = await loadActiveRoundIds(txWhere);
 
@@ -2614,11 +2663,23 @@ export async function getHubWeeklyForecast(
       // Biggest earner first, so the popup's top three are the ones worth knowing.
       .sort((a, b) => b.feePence - a.feePence)
       .map((f) => ({ address: f.address, feePence: f.feePence }));
+    // Files whose fee is UNKNOWN (not a genuine £0), by the same per-audience fee
+    // path above: external rate-card can't compute, TSP chargeable-but-unpriced,
+    // agency net needs a price. Counted over inWeek (pre-filter) so the TSP path's
+    // drop of unpriced files is still surfaced rather than silently vanishing.
+    const feeUnknownCount = inWeek.filter((tx) =>
+      feeModelByAgency
+        ? (feeModelByAgency.get(tx.agencyId) != null && calculateClientFee(feeModelByAgency.get(tx.agencyId) ?? null, tx.purchasePrice, tx.tenure) == null)
+        : isTspInternal
+          ? progressionFeeMissing(toFeeInput(tx))
+          : tx.purchasePrice == null,
+    ).length;
     return {
       label,
       isCurrentWeek,
       count: files.length,
       feesPence: files.reduce((s, f) => s + f.feePence, 0),
+      feeUnknownCount,
       files,
     };
   });
@@ -2654,8 +2715,12 @@ export async function getHubClientBreakdown(
     const model = feeModelByAgency.get(t.agencyId) ?? null;
     // feeSet drives whether the hub shows the amount or a "Set fee" prompt — a
     // null fee is never shown as £0 (critique: that read as "free").
-    const e = byAgency.get(t.agencyId) ?? { agencyId: t.agencyId, agencyName: t.agency.name, activeSales: 0, pipelinePence: 0, feePence: 0, feeSet: model != null };
+    const e = byAgency.get(t.agencyId) ?? { agencyId: t.agencyId, agencyName: t.agency.name, activeSales: 0, pricedSales: 0, pipelinePence: 0, feePence: 0, feeSet: model != null };
     e.activeSales += 1;
+    // Financial honesty: track how many of this client's sales actually have a
+    // price, so the card can flag incomplete value/fee totals (matches the FG
+    // ClientPortfolioCard's pricedSales pattern) rather than reading £0 as known.
+    e.pricedSales += t.purchasePrice != null ? 1 : 0;
     e.pipelinePence += t.purchasePrice ?? 0;
     e.feePence += calculateClientFee(model, t.purchasePrice ?? null, t.tenure) ?? 0;
     byAgency.set(t.agencyId, e);
@@ -2670,10 +2735,14 @@ export async function getHubServiceSplit(vis: AgentVisibility): Promise<{
   // see our fee income or a cross-agency breakdown.
   feeSelfPence?: number;
   feeOutsourcedPence?: number;
+  // Financial honesty: outsourced files whose fee can't be computed (unpriced /
+  // unset) so feeOutsourcedPence understates. Self-managed is a genuine £0 (free),
+  // so it is never counted here.
+  feeOutsourcedUnknownCount?: number;
   topAgencies?: { name: string; count: number }[];
   agencyCount?: number;
 }> {
-  const txWhere = buildTxWhere(vis);
+  const txWhere = buildCommercialTxWhere(vis);
 
   // Agency-scoped viewer: just the two counts (the card shows their own book +
   // a time-saved line). No fees, no cross-agency data.
@@ -2704,19 +2773,20 @@ export async function getHubServiceSplit(vis: AgentVisibility): Promise<{
     },
   });
 
-  let selfManaged = 0, outsourced = 0, feeSelfPence = 0, feeOutsourcedPence = 0;
+  let selfManaged = 0, outsourced = 0, feeSelfPence = 0, feeOutsourcedPence = 0, feeOutsourcedUnknownCount = 0;
   const byAgency = new Map<string, { name: string; count: number }>();
   for (const tx of files) {
-    const fee = calculateProgressionFeePence(toFeeInput(tx));
+    const input = toFeeInput(tx);
+    const fee = calculateProgressionFeePence(input);
     if (tx.serviceType === "self_managed") { selfManaged++; feeSelfPence += fee; }
-    else { outsourced++; feeOutsourcedPence += fee; }
+    else { outsourced++; feeOutsourcedPence += fee; if (progressionFeeMissing(input)) feeOutsourcedUnknownCount++; }
     const cur = byAgency.get(tx.agencyId) ?? { name: tx.agency?.name ?? "Unknown agency", count: 0 };
     cur.count++;
     byAgency.set(tx.agencyId, cur);
   }
   const topAgencies = [...byAgency.values()].sort((a, b) => b.count - a.count).slice(0, 3);
 
-  return { selfManaged, outsourced, feeSelfPence, feeOutsourcedPence, topAgencies, agencyCount: byAgency.size };
+  return { selfManaged, outsourced, feeSelfPence, feeOutsourcedPence, feeOutsourcedUnknownCount, topAgencies, agencyCount: byAgency.size };
 }
 
 // ── Attention items (active/overdue reminders) ────────────────────────────────

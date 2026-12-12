@@ -70,7 +70,7 @@ export function PipelineBand({ p, onRetry }: { p: PipelineView | null; onRetry?:
       <div className="hw-card-head lw-pipe-head">
         <div className="hw-attn-head-text"><h3 className="hw-card-title">Pipeline</h3></div>
         {v && v.activeFiles > 0 && <div className="lw-pipe-vitals-top">
-          <span className="lw-kpi"><span className="lw-kpi-v"><AnimatedNumber value={v.activeFiles} animateOnMount duration={CHART_DURATION} /></span><span className="lw-kpi-l">active</span></span>
+          <Link href="/agent/transactions?filter=active" className="lw-kpi hw-attention-more" aria-label="Active files"><span className="lw-kpi-v"><AnimatedNumber value={v.activeFiles} animateOnMount duration={CHART_DURATION} /></span><span className="lw-kpi-l">active</span></Link>
           <span className="lw-kpi"><span className="lw-kpi-v">{v.pipelineValue}</span><span className="lw-kpi-l">{v.pipelineValueSub ?? "pipeline value"}</span></span>
         </div>}
       </div>
@@ -82,11 +82,13 @@ export function PipelineBand({ p, onRetry }: { p: PipelineView | null; onRetry?:
           {(hasVitals || hasHistory) && <div className="lw-vitals hw-reveal">
             {v.medianDaysToExchange != null && <Vital label="Median to exchange" value={`${v.medianDaysToExchange}d`} />}
             {v.within12WeekPct != null && <Vital label="Within 12 weeks" value={`${v.within12WeekPct}%`} />}
-            {hasVitals && <Vital label="Exchanging soon" value={`${v.exchangingSoon}`} />}
-            {hasVitals && <Vital label="Need attention" value={`${v.needAttention}`} tone={v.needAttention > 0 ? "attention" : undefined} />}
+            {hasVitals && <Vital label="Exchanging soon" value={`${v.exchangingSoon}`} href={v.exchangingSoon > 0 ? "/agent/transactions?filter=exchanging-next-30-days" : undefined} />}
+            {hasVitals && <Vital label="Need attention" value={`${v.needAttention}`} tone={v.needAttention > 0 ? "attention" : undefined} href={v.needAttention > 0 ? "/agent/work-queue" : undefined} />}
             {hasHistory && <PipelineExchangeTrend values={v.weeklyExchanges} />}
           </div>}
-          {v.comingUp && <div className="lw-coming">{v.comingUp}</div>}
+          {v.closingLinks ? <div className="lw-coming flex flex-wrap gap-x-4 gap-y-2">
+            {v.closingLinks.map(({ label, href }) => <Link key={href} className="hw-attention-more" href={href}>{label}</Link>)}
+          </div> : v.comingUp && <div className="lw-coming">{v.comingUp}</div>}
         </>}
       </ChartState>
     </section>
@@ -121,19 +123,20 @@ export function PipelineExchangeTrend({ values }: { values: PipelineView["vitals
   );
 }
 
-function Vital({ label, value, tone }: { label: string; value: string; tone?: "attention" }) {
+function Vital({ label, value, tone, href }: { label: string; value: string; tone?: "attention"; href?: string }) {
+  if (href) return <Link href={href} className="hw-attention-more"><Vital label={label} value={value} tone={tone} /></Link>;
   return <div className="lw-vital"><span className="lw-vital-l">{label}</span><span className="lw-vital-v" data-u={tone}>{value}</span></div>;
 }
 
 // ── Band 2a: Exchange forecast (proportional week bars) ──
 export function ForecastCard({ f, onRetry }: { f: ForecastView | null; onRetry?: () => void }) {
-  const empty = f?.total30 === 0;
+  const empty = f?.forecastTotal === 0;
   return (
     <section className="hw-card fg-surface lw-fc" aria-label="Exchange forecast">
       <div className="hw-card-head hw-attn-head">
         <div className="hw-attn-head-text">
           <h3 className="hw-card-title">Exchange forecast</h3>
-          {f && <p className="hw-attn-sub">{empty ? `Next ${f.weeks.length} weeks` : `${f.total30} in the next ${f.weeks.length} weeks${f.busiest ? ` · busiest ${forecastWeekLabel(f.busiest).toLowerCase()}` : ""}`}</p>}
+          {f && <p className="hw-attn-sub">{empty ? `Next ${f.weeks.length} weeks` : `${f.forecastTotal} in the next ${f.weeks.length} weeks${f.busiest ? ` · busiest ${forecastWeekLabel(f.busiest).toLowerCase()}` : ""}`}</p>}
         </div>
       </div>
       <div className="hw-card-body">
@@ -183,7 +186,9 @@ function ForecastWeek({ week, max, showFee }: { week: ForecastWeekView; max: num
                 triggerRef.current?.focus();
               }}>×</button>
             </div>
-            {showFee && week.feeLabel && <p>{week.feeLabel} expected fees</p>}
+            {showFee && (week.feeLabel || week.feeUnknownCount > 0) && (
+              <p>{[week.feeLabel ? `${week.feeLabel} expected fees` : null, week.feeUnknownCount > 0 ? `${week.feeUnknownCount} without a price` : null].filter(Boolean).join(", ")}</p>
+            )}
             {week.files.length > 0 && <ul>{week.files.map((file, index) => <li key={`${file.address}-${index}`}>
               <span>{file.address}</span>{showFee && file.feeLabel && <span>{file.feeLabel}</span>}
             </li>)}</ul>}
@@ -265,7 +270,7 @@ export function ServiceSplitChart({ i }: { i: ServiceSplitView }) {
   );
 }
 
-function ServiceSplitShare({ percent, feePence }: { percent: number; feePence: number | null }) {
+function ServiceSplitShare({ percent, feePence, unknownCount = 0 }: { percent: number; feePence: number | null; unknownCount?: number }) {
   const fullFee = feePence == null ? null : moneyFull(feePence);
   return (
     <span className="lw-split-pct">
@@ -277,6 +282,9 @@ function ServiceSplitShare({ percent, feePence }: { percent: number; feePence: n
           <span className="lw-split-fee-compact" aria-hidden="true" title={fullFee}>{moneyCompact(feePence)}</span>
         </>
       )}
+      {/* Financial honesty: outsourced files with no computable fee (keeps the
+          component's own middle-dot separator by design). */}
+      {unknownCount > 0 && <>{" · "}<span className="lw-split-fee-unknown">{unknownCount} without a price</span></>}
     </span>
   );
 }
@@ -286,7 +294,7 @@ export function ServiceSplitLegend({ i }: { i: ServiceSplitView }) {
   return (
     <div className="lw-split-legend">
       <div className="lw-split-row"><LegendItem color="var(--agent-coral-deep)" value={`${i.selfManaged}`} label="Self-managed" /><ServiceSplitShare percent={Math.round((i.selfManaged / total) * 100)} feePence={i.feeSelfPence} /></div>
-      <div className="lw-split-row"><LegendItem color="var(--agent-info)" value={`${i.outsourced}`} label="Our team" /><ServiceSplitShare percent={Math.round((i.outsourced / total) * 100)} feePence={i.feeOutPence} /></div>
+      <div className="lw-split-row"><LegendItem color="var(--agent-info)" value={`${i.outsourced}`} label="Our team" /><ServiceSplitShare percent={Math.round((i.outsourced / total) * 100)} feePence={i.feeOutPence} unknownCount={i.feeOutUnknownCount} /></div>
       {i.savedHours > 0 && <div className="lw-split-saved">Estimated {i.savedHours} {i.savedHours === 1 ? "hour" : "hours"} of chasing saved</div>}
       {i.topAgencies && i.topAgencies.length > 0 && <div className="lw-split-top">Top: {i.topAgencies.map((a) => `${a.name} (${a.count})`).join(", ")}</div>}
     </div>
