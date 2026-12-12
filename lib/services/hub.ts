@@ -2697,7 +2697,7 @@ export async function getHubWeeklyForecast(
  */
 export async function getHubClientBreakdown(
   vis: AgentVisibility,
-): Promise<Array<{ agencyId: string; agencyName: string; activeSales: number; pipelinePence: number; feePence: number; feeSet: boolean }>> {
+): Promise<Array<{ agencyId: string; agencyName: string; activeSales: number; pricedSales: number; pipelinePence: number; feePence: number; feeSet: boolean }>> {
   if (!vis.businessId) return [];
   const [txns, links] = await Promise.all([
     prisma.propertyTransaction.findMany({
@@ -2710,7 +2710,7 @@ export async function getHubClientBreakdown(
     }),
   ]);
   const feeModelByAgency = new Map(links.map((l) => [l.agencyId, parseFeeModel(l.feeModel)]));
-  const byAgency = new Map<string, { agencyId: string; agencyName: string; activeSales: number; pipelinePence: number; feePence: number; feeSet: boolean }>();
+  const byAgency = new Map<string, { agencyId: string; agencyName: string; activeSales: number; pricedSales: number; pipelinePence: number; feePence: number; feeSet: boolean }>();
   for (const t of txns) {
     const model = feeModelByAgency.get(t.agencyId) ?? null;
     // feeSet drives whether the hub shows the amount or a "Set fee" prompt — a
