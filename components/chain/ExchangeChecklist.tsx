@@ -11,7 +11,10 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CaretRight } from "@phosphor-icons/react";
+import { CaretRight, CheckCircle } from "@phosphor-icons/react";
+import { Switch } from "@/app/dev/futureglass/liquid-glass/controls/Switch";
+import { usePortalTheme } from "@/lib/agent/use-portal-theme";
+import "./future-glass-chains.css";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { setChainLinkExchangeReadyAction } from "@/app/actions/chains";
 import type { ExchangePush, ExchangePushRow } from "@/lib/services/exchange-push";
@@ -30,8 +33,10 @@ function rel(iso: string | null): string {
   return `chased ${days} days ago`;
 }
 
-export function ExchangeChecklist({ push, specimen = false }: { push: ExchangePush; specimen?: boolean }) {
+export function ExchangeChecklist({ push, specimen = false, futureGlass: appearance }: { push: ExchangePush; specimen?: boolean; futureGlass?: boolean }) {
   const router = useRouter();
+  const theme = usePortalTheme();
+  const futureGlass = appearance ?? theme.appearance === "futureglass";
   const { toast } = useAgentToast();
   const [rows, setRows] = useState<ExchangePushRow[]>(push.rows);
   const [busy, setBusy] = useState<string | null>(null);
@@ -68,7 +73,8 @@ export function ExchangeChecklist({ push, specimen = false }: { push: ExchangePu
 
   return (
     <div
-      style={{
+      className={futureGlass ? "fg-surface fg-exchange-checklist" : undefined}
+      style={futureGlass ? undefined : {
         border: `1px solid ${allReady ? "rgba(var(--agent-success-rgb, 31,138,74),0.4)" : "rgba(var(--agent-coral-rgb),0.22)"}`,
         borderRadius: 16,
         background: "var(--agent-surface-elevated, #fff)",
@@ -81,7 +87,7 @@ export function ExchangeChecklist({ push, specimen = false }: { push: ExchangePu
           {allReady ? "The whole chain's ready to exchange." : "You're ready. Here's what's holding up the rest of the chain."}
         </h3>
         {!allReady && (
-          <p style={{ margin: 0, fontSize: 12.5, color: "var(--agent-text-muted)", lineHeight: 1.5 }}>
+          <p style={{ margin: 0, fontSize: 12.5, color: futureGlass ? "var(--agent-text-secondary)" : "var(--agent-text-muted)", lineHeight: 1.5 }}>
             Mark each sale as ready once confirmed. We&apos;ll fill in what we know from linked sales, leaving you to confirm the rest as you chase.
           </p>
         )}
@@ -90,10 +96,10 @@ export function ExchangeChecklist({ push, specimen = false }: { push: ExchangePu
       {/* Progress */}
       <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px 6px" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <ProgressBar percent={(readyCount / total) * 100} height={9} color="var(--agent-success)" />
+          <ProgressBar percent={total ? (readyCount / total) * 100 : 0} height={9} color="var(--agent-success)" />
         </div>
         <span style={{ fontSize: 12.5, fontWeight: 800, color: "var(--agent-success)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-          {readyCount} / {total} ready
+          {futureGlass ? `${readyCount} of ${total} ready` : `${readyCount} / ${total} ready`}
         </span>
       </div>
 
@@ -142,16 +148,16 @@ export function ExchangeChecklist({ push, specimen = false }: { push: ExchangePu
               {row.isUs ? (
                 // Our own sale — who confirmed it (the viewer), with their avatar.
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
-                  <UserAvatar user={{ name: confName ?? "", image: confImage }} size={18} />
+                  {futureGlass && !confName ? <CheckCircle size={16} aria-hidden /> : <UserAvatar user={{ name: confName ?? "", image: confImage }} size={18} />}
                   <span style={{ fontSize: 11, fontWeight: 650, color: "var(--agent-text-secondary)" }}>
                     {confName ? `Confirmed by ${confName}` : "Confirmed"}
                   </span>
                 </span>
               ) : row.ready ? (
                 // A chain link that's ready — the canonical tinted success pill.
-                <Pill tone="success">Ready</Pill>
+                futureGlass ? <span className="fg-exchange-ready"><CheckCircle size={16} aria-hidden />Ready</span> : <Pill tone="success">Ready</Pill>
               ) : null /* not ready → no pill; the off toggle + Chase say it all */}
-              {row.chaseable && !row.ready && (
+              {!specimen && row.chaseable && !row.ready && (
                 <button
                   type="button"
                   className="agent-link"
@@ -162,7 +168,10 @@ export function ExchangeChecklist({ push, specimen = false }: { push: ExchangePu
                 </button>
               )}
               {/* Toggle (locked green for our own sale) */}
-              <button
+              {futureGlass ? <Switch checked={row.ready} onChange={() => toggle(row)}
+                disabled={row.isUs || busy === row.linkId} size="sm" label=""
+                ariaLabel={`Ready to exchange: ${row.address}`} theme={theme.isNight ? "dark" : "light"}
+                color={theme.isNight ? "#32d6a1" : "#1f8a4a"} /> : <button
                 onClick={() => toggle(row)}
                 disabled={row.isUs || busy === row.linkId}
                 aria-label={row.ready ? "Ready to exchange" : "Not ready"}
@@ -195,7 +204,7 @@ export function ExchangeChecklist({ push, specimen = false }: { push: ExchangePu
                     transition: "left 250ms cubic-bezier(0.3,1.4,0.5,1)",
                   }}
                 />
-              </button>
+              </button>}
               </div>
             </div>
           );
@@ -211,8 +220,8 @@ export function ExchangeChecklist({ push, specimen = false }: { push: ExchangePu
           <Link
             href={specimen ? "#" : `/agent/transactions/${push.transactionId}`}
             onClick={specimen ? (event) => event.preventDefault() : undefined}
-            className={buttonClasses({ size: "md" })}
-            style={{ background: "var(--agent-success)", color: "#fff" }}
+            className={buttonClasses({ size: "md", ...(futureGlass ? { variant: "primary" as const } : {}) })}
+            style={futureGlass ? undefined : { background: "var(--agent-success)", color: "#fff" }}
           >
             Book the exchange
             <CaretRight size={14} weight="bold" />

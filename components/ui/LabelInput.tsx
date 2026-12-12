@@ -117,7 +117,7 @@ export function LabelInput({
   required?: boolean;
   autoFocus?: boolean;
   corner?: number;
-  size?: "md" | "sm";
+  size?: "md" | "sm" | "app";
   height?: number;
   fontSize?: number;
   topGap?: number;
@@ -135,9 +135,12 @@ export function LabelInput({
   /* the two presets; explicit props below win over them. "sm" changes only the
      height (and drops the top gap for dense forms) — corner and font stay the
      md values so the field keeps its established look, just shorter. */
-  const preset = size === "sm"
-    ? { h: 40, fs: 16, corner: 20, top: 0 as number | undefined }
-    : { h: 48, fs: 16, corner: 20, top: undefined as number | undefined };
+  const presets = {
+    app: { h: 40, fs: 14, corner: 8, top: 0 },
+    sm: { h: 40, fs: 16, corner: 20, top: 0 },
+    md: { h: 48, fs: 16, corner: 20, top: undefined },
+  };
+  const preset = presets[size];
   const H = heightProp ?? preset.h;
   const FS = fontSizeProp ?? preset.fs;
   const topGap = topGapProp ?? preset.top;
@@ -225,7 +228,7 @@ export function LabelInput({
   };
 
   return (
-    <div className="lbi" data-up={up} data-focus={focus} data-filled={value.length > 0} data-full={fullWidth || undefined} data-solid={solid || undefined} data-locked={locked || undefined} ref={root} style={{
+    <div className="lbi" data-size={size} data-up={up} data-focus={focus} data-filled={value.length > 0} data-full={fullWidth || undefined} data-solid={solid || undefined} data-locked={locked || undefined} ref={root} style={{
       "--lbi-lift": `${H / 2}px`,
       "--lbi-fs": `${FS}px`,
       ...(accent ? { "--ink": accent } : {}),

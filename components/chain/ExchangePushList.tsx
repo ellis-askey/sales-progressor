@@ -10,6 +10,7 @@ import { CaretDown } from "@phosphor-icons/react";
 import { ExchangeChecklist } from "@/components/chain/ExchangeChecklist";
 import { Pill } from "@/components/ui/Pill";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
+import { SectionDisclosure } from "@/components/ui/SectionDisclosure";
 import { PropertyAddress } from "@/components/ui/PropertyAddress";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import type { ExchangePushSummary } from "@/lib/services/exchange-push";
@@ -45,12 +46,22 @@ export function ExchangePushList({ files, futureGlass = false, specimen = false 
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {files.map((f) => {
           const isOpen = open.has(f.transactionId);
+          if (futureGlass) return (
+            <SectionDisclosure key={f.transactionId} contained open={isOpen} onToggle={() => toggle(f.transactionId)}
+              label={<span className="fg-exchange-disclosure-label">
+                <PropertyThumb photoUrl={f.push.rows.find(row => row.isUs)?.photoUrl ?? null} size={36} />
+                <PropertyAddress address={f.address} />
+              </span>}
+              right={f.allReady ? <span className="fg-exchange-ready">Ready to book</span> : undefined}>
+              <ExchangeChecklist futureGlass push={f.push} specimen={specimen} />
+            </SectionDisclosure>
+          );
           return (
             <div
               key={f.transactionId}
-              className={futureGlass ? "fg-surface" : cardTag.className}
+              className={cardTag.className}
               {...cardTag.props}
-              style={{ borderRadius: 14, overflow: "hidden", ...(futureGlass || cardTag.picked ? {} : { border: "1px solid var(--agent-border-subtle)", background: "var(--agent-surface-elevated, #fff)", boxShadow: "0 1px 2px rgba(42,23,16,0.04)" }) }}
+              style={{ borderRadius: 14, overflow: "hidden", ...(cardTag.picked ? {} : { border: "1px solid var(--agent-border-subtle)", background: "var(--agent-surface-elevated, #fff)", boxShadow: "0 1px 2px rgba(42,23,16,0.04)" }) }}
             >
               <button
                 type="button"
@@ -73,7 +84,7 @@ export function ExchangePushList({ files, futureGlass = false, specimen = false 
               <div style={{ display: "grid", gridTemplateRows: isOpen ? "1fr" : "0fr", transition: "grid-template-rows 320ms cubic-bezier(0.4,0,0.2,1)" }}>
                 <div style={{ overflow: "hidden" }}>
                   <div style={{ padding: "2px 14px 16px" }}>
-                    <ExchangeChecklist push={f.push} specimen={specimen} />
+                    <ExchangeChecklist futureGlass={false} push={f.push} specimen={specimen} />
                   </div>
                 </div>
               </div>

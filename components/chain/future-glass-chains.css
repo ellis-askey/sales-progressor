@@ -47,3 +47,23 @@
   .fg-chain-search { flex-basis:auto; }
 }
 @media (prefers-reduced-motion:reduce) { .fg-chain-summary button { transition:none; } }
+
+.fg-chain-checkin-progress .ciq-node {
+  background: var(--fgsh-control, var(--fg-button-surface, var(--agent-surface-elevated)));
+  border-color: var(--fgsh-border, var(--agent-border-default));
+}
+.fg-chain-checkin-progress .ciq-step.done .ciq-node {
+  background: var(--agent-coral-deep);
+  box-shadow: none;
+}
+.fg-chain-checkin-progress .ciq-lbl { color: var(--agent-text-secondary); }
+.fg-exchange-checklist { border-radius: 16px; container-type: inline-size; }
+.fg-exchange-disclosure-label, .fg-exchange-ready {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0;
+}
+.fg-exchange-ready { color: var(--agent-success); font-size: 12px; font-weight: 600; }
+@container (max-width: 460px) {
+  .fg-exchange-checklist .exc-row { flex-wrap: wrap; }
+  .fg-exchange-checklist .exc-main { flex-basis: 100%; }
+  .fg-exchange-checklist .exc-ctrls { width: 100%; justify-content: flex-end; padding-left: 40px; }
+}

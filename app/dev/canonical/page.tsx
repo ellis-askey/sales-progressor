@@ -1,3 +1,4 @@
+import { FloatingLabelInputSpecimen, FutureGlassSwitchSpecimen } from "./InputSpecimens";
 import { AnalyticsMetricsSpecimen, AnalyticsComparisonSpecimen, AnalyticsActivitySpecimen, AnalyticsMissingFeesSpecimen, AnalyticsRiskSpecimen, AnalyticsSolicitorsSpecimen } from "./AnalyticsCardSpecimens";
 import { ChainStepsSpecimen, ChainChecklistSpecimen, ChainSummaryCardSpecimen, ChainPortfolioCardSpecimen, ChainSetupCardSpecimen, ChainFreeCardSpecimen, ChainCheckInsCardSpecimen, ChainPushCardSpecimen } from "./ChainsCardSpecimens";
 import { FilesPortfolioCardSpecimen, FilesTableCardSpecimen } from "./FilesCardSpecimens";
@@ -112,6 +113,20 @@ const specimens: Specimen[] = [
     example: <DateField aria-label="Choose a date" className="agent-input" style={{ width: "100%" }} />,
     usage: "Choose a calendar date.",
     implementation: "DateField",
+  },
+  {
+    id: "shared-floating-label-input",
+    title: "Floating-label input",
+    example: <FloatingLabelInputSpecimen />,
+    usage: "Focus or fill the field to lift the label. Hover and focus use the shared input shadows.",
+    implementation: "LabelInput",
+  },
+  {
+    id: "shared-future-glass-switch",
+    title: "Future Glass toggle",
+    example: <FutureGlassSwitchSpecimen />,
+    usage: "Try the labelled switch, Exchange readiness and both disabled states.",
+    implementation: "Switch",
   },
   {
     id: "shared-single-line-input",
@@ -561,7 +576,7 @@ export default async function CanonicalPage({ searchParams }: {
 
 const componentGroups = [
   { title: "Search, sorting and filters", ids: ["reminders-search-field", "enquiry-sort", "files-filter-menu", "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu", "automation-export-action"] },
-  { title: "Inputs and buttons", ids: ["shared-date-field", "shared-single-line-input", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-account-primary-button", "snooze-quick-choices"] },
+  { title: "Inputs and buttons", ids: ["shared-date-field", "shared-single-line-input", "shared-floating-label-input", "shared-future-glass-switch", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-account-primary-button", "snooze-quick-choices"] },
   { title: "Navigation and status", ids: ["navigation-visibility-expanded", "navigation-visibility-collapsed", "navigation-menu-pending-work", "top-bar-refresh", "top-bar-notifications", "top-bar-new-sale", "shared-count-badge", "enquiry-navigation", "reminders-action-feedback"] },
   { title: "Identity, rows and activity", ids: ["role-avatar-fallbacks", "enquiry-contact", "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity", "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress", "chain-exchange-checklist", "automation-email-row", "hub-attention-property", "hub-attention-requirement", "reminders-property-header", "reminders-expanded-row", "reminders-long-context"] },
   { title: "Charts and empty states", ids: ["enquiry-distribution", "pipeline-stage-chart", "pipeline-exchange-trend", "exchange-forecast-bars", "service-split-donut", "service-split-legend", "diary-positive-empty", "positive-empty-icon", "neutral-card-empty", "calendar-date-tile", "todo-progress-meter"] },
@@ -569,11 +584,18 @@ const componentGroups = [
 const groupedIds = new Set(componentGroups.flatMap(group => group.ids));
 
 const reviewedComponentIds = new Set([
-  "reminders-search-field", "enquiry-sort", "files-filter-menu", "enquiry-summary-filters",
-  "hub-attention-tabs", "todo-collections-menu", "automation-export-action",
-  "shared-date-field", "shared-single-line-input", "shared-resizable-textarea",
-  "shared-fixed-textarea", "shared-action-buttons",
-  "navigation-visibility-collapsed", "navigation-menu-pending-work", "top-bar-refresh", "top-bar-new-sale",
+  "reminders-search-field", "enquiry-sort", "files-filter-menu",
+  "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu",
+  "automation-export-action", "shared-date-field", "shared-single-line-input",
+  "shared-floating-label-input", "shared-future-glass-switch", "shared-resizable-textarea",
+  "shared-fixed-textarea", "shared-action-buttons", "shared-account-primary-button",
+  "snooze-quick-choices", "navigation-visibility-expanded", "navigation-visibility-collapsed",
+  "navigation-menu-pending-work", "top-bar-refresh", "top-bar-notifications",
+  "top-bar-new-sale", "shared-count-badge", "enquiry-navigation",
+  "reminders-action-feedback", "role-avatar-fallbacks", "enquiry-contact",
+  "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity",
+  "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress",
+  "chain-exchange-checklist",
 ]);
 
 function ComponentsView() {

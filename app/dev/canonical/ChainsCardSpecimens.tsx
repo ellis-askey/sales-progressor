@@ -180,7 +180,7 @@ function pushWithReadiness(ready: boolean) {
 
 export function ChainChecklistSpecimen() {
   return <States label="Chain exchange checklist state" options={["Waiting on a link", "Ready"]}
-    render={state => <ExchangeChecklist push={pushWithReadiness(state === "Ready").push} specimen />} />;
+    render={state => <ExchangeChecklist futureGlass push={pushWithReadiness(state === "Ready").push} specimen />} />;
 }
 
 export function ChainPushCardSpecimen() {

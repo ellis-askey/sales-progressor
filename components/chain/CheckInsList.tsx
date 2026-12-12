@@ -29,7 +29,8 @@ import { ContactAvatar } from "@/components/ui/Avatar";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { StepDots } from "@/components/ui/StepDots";
-import { Check } from "@phosphor-icons/react";
+import "./future-glass-chains.css";
+import { CaretDown, Check } from "@phosphor-icons/react";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import type { CheckInRow } from "@/lib/services/chains";
 
@@ -233,7 +234,7 @@ export function CheckInProgress({ steps, open, futureGlass, onToggle, onStep, st
 }) {
   const allIn = steps.length === CHECK_IN_STEPS.length;
   return (
-    <div style={{ margin: "12px -16px -13px" }}>
+    <div className={futureGlass ? "fg-chain-checkin-progress" : undefined} style={{ margin: "12px -16px -13px" }}>
       <button
         type="button"
         className={`ciq-bar${open ? " ciq-open" : ""}${allIn ? " ciq-allin" : ""}`}
@@ -251,7 +252,7 @@ export function CheckInProgress({ steps, open, futureGlass, onToggle, onStep, st
         <span style={{ flex: 1 }} />
         {!futureGlass && <span className="ciq-hint">Tap what you hear</span>}
         <span className={`ciq-chev${open ? " open" : ""}`} aria-hidden>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+          {futureGlass ? <CaretDown size={13} weight="bold" /> : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>}
         </span>
       </button>
       <div className={`ciq-body${open ? " open" : ""}`}>

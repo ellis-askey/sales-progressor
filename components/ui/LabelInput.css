@@ -227,3 +227,28 @@
 @keyframes lbi-flip-a { from { filter: blur(3px); opacity: 0.5; } }
 
 @keyframes lbi-flip-b { from { filter: blur(3px); opacity: 0.5; } }
+
+/* The in-app field keeps the floating label and notch, with shared field feedback. */
+.lbi[data-size="app"] {
+  --lbi-app-border: color-mix(in srgb, var(--agent-text-secondary, #4e483f) 22%, transparent);
+}
+.lbi[data-size="app"][data-solid]:not([data-locked]) .lbi-box {
+  background: var(--fg-field-surface, var(--fgsh-control, var(--fill-slab)));
+}
+.lbi[data-size="app"][data-focus] .lbi-ring path {
+  stroke: var(--lbi-app-border);
+  stroke-width: 1;
+}
+.lbi[data-size="app"]:not([data-locked]):not([data-focus="true"]) .lbi-box:hover {
+  box-shadow: var(--fg-search-hover-shadow, 0 1px 2px rgb(0 0 0 / 3%), 0 3px 8px rgb(0 0 0 / 5%));
+}
+.lbi[data-size="app"][data-focus="true"] .lbi-box,
+.lbi[data-size="app"]:not([data-locked]) .lbi-box:focus-within {
+  box-shadow: var(--fg-search-focus-shadow, 0 2px 4px rgb(0 0 0 / 4%), 0 5px 12px rgb(0 0 0 / 7%));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lbi[data-size="app"] .lbi-box { transition: box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+}
+@media (forced-colors: active) {
+  .lbi[data-size="app"] .lbi-box:has(:focus-visible) { outline: 2px solid Highlight; outline-offset: 2px; }
+}
