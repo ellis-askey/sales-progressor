@@ -34,6 +34,8 @@ const mockDb = {
   outboundMessage: {
     findUnique: jest.fn(async ({ where }) => rows.get(where.id) ?? null),
     create: jest.fn(async ({ data }) => { rows.set(data.id ?? "delivery-mirror", data); return data; }),
+    update: jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => { const r = rows.get(where.id); if (r) Object.assign(r, data); return r ?? null; }),
+    delete: jest.fn(async ({ where }: { where: { id: string } }) => { const r = rows.get(where.id); rows.delete(where.id); return r ?? null; }),
   },
 };
 const mockPrisma = {
@@ -61,6 +63,12 @@ jest.mock("@/lib/email", () => ({
   parseEmailMessage: jest.fn(() => ({ subject: "Update", body: "Fixture" })),
   resolveSenderForTransaction: jest.fn(async () => ({})),
   buildOutboundMessageId: jest.fn(() => "fixture-message"),
+  // Mirror the real classifier: no numeric code / 429 / >=500 → transient (uncertain).
+  isTransientSendError: (err: unknown) => {
+    const code = (err as { code?: unknown } | null)?.code;
+    if (typeof code !== "number") return true;
+    return code === 429 || code >= 500;
+  },
 }));
 jest.mock("@/lib/email/signature", () => ({ resolveEmailSignature: jest.fn(async () => ({ html: "", text: "" })) }));
 jest.mock("@/lib/ratelimit", () => ({ checkEmailLimit: jest.fn(async () => ({ success: true })) }));
@@ -166,17 +174,60 @@ test("email transport refuses a multi-chase with a mismatched task before sendin
   expect(mockDb.outboundMessage.create).not.toHaveBeenCalled();
 });
 
-test("a rejected email writes nothing, then a successful retry sends and can be logged exactly once", async () => {
+test("a CONFIRMED rejection (4xx) rolls back the send claim, then the same operation retries, sends, and logs exactly once", async () => {
+  // A confirmed provider rejection carries a numeric 4xx code (isTransientSendError
+  // → false): the message did NOT leave, so the claim is rolled back and the same
+  // operation can retry cleanly. (A no-code / 5xx / 429 error is UNCERTAIN — covered
+  // by the next test — and must NOT roll back or auto-resend.)
   const payload = { ...input, toEmail: "recipient@example.invalid", messageText: "Fixture" };
-  jest.mocked(sendEmail).mockRejectedValueOnce(new Error("Fixture rejection"));
+  jest.mocked(sendEmail).mockRejectedValueOnce(Object.assign(new Error("Fixture rejection"), { code: 400 }));
   expect((await postEmail(request(payload))).status).toBe(500);
-  expect(rows.size).toBe(0);
+  expect(rows.size).toBe(0); // claim rolled back — confirmed failure left nothing
   expect(task.chaseCount).toBe(0);
   expect((await postEmail(request(payload))).status).toBe(200);
   expect(task.chaseCount).toBe(0);
   expect((await postComms(request(input))).status).toBe(201);
   expect((await postComms(request(input))).status).toBe(201);
   expect(sendEmail).toHaveBeenCalledTimes(2);
-  expect(rows.size).toBe(2); // Delivered copy and one linked chase log.
+  expect(rows.size).toBe(2); // Sent mirror (claim flipped to sent) and one linked chase log.
   expect(task.chaseCount).toBe(1);
+});
+
+test("an UNCERTAIN send (no numeric code) keeps the claim queued and never auto-resends", async () => {
+  // A network/timeout error (no numeric code → isTransientSendError true) means the
+  // message MAY have been accepted. The claim is kept "queued", a 502 unconfirmed is
+  // returned, and a repeat of the SAME operation replays the queued claim WITHOUT
+  // sending again — the approved "do not auto-retry where acceptance is uncertain".
+  const payload = { ...input, toEmail: "recipient@example.invalid", messageText: "Fixture" };
+  jest.mocked(sendEmail).mockRejectedValueOnce(new Error("ETIMEDOUT"));
+  const first = await postEmail(request(payload));
+  expect(first.status).toBe(502);
+  expect(await first.json()).toMatchObject({ unconfirmed: true, status: "queued" });
+  expect(rows.size).toBe(1); // claim remains, queued
+  // A retry of the same operation replays the queued claim and does NOT send again.
+  const retry = await postEmail(request(payload));
+  expect(retry.status).toBe(200);
+  expect(await retry.json()).toMatchObject({ unconfirmed: true, status: "queued" });
+  expect(sendEmail).toHaveBeenCalledTimes(1); // no auto-resend
+  expect(rows.size).toBe(1);
+  expect(task.chaseCount).toBe(0);
+});
+
+test("a lost response / concurrent duplicate send is claimed once and never dispatches twice", async () => {
+  const payload = { ...input, toEmail: "recipient@example.invalid", messageText: "Fixture" };
+  await postEmail(request(payload)); // first send succeeds; caller loses the response
+  const [a, b] = await Promise.all([postEmail(request(payload)), postEmail(request(payload))]);
+  expect(a.status).toBe(200);
+  expect(b.status).toBe(200);
+  expect(await a.json()).toMatchObject({ replay: true, status: "sent" });
+  expect(sendEmail).toHaveBeenCalledTimes(1); // claimed once — no duplicate email
+  expect(rows.size).toBe(1); // single sent mirror
+});
+
+test("a genuine later chase (new operation) sends again", async () => {
+  const payload = { ...input, toEmail: "recipient@example.invalid", messageText: "Fixture" };
+  await postEmail(request(payload));
+  await postEmail(request({ ...payload, chaseOperationId: second }));
+  expect(sendEmail).toHaveBeenCalledTimes(2); // distinct operation → fresh claim → real send
+  expect(rows.size).toBe(2);
 });

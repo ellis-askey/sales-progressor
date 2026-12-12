@@ -3,10 +3,10 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { recordEvent } from "@/lib/command/events/write";
-import { sendEmail, parseEmailMessage, resolveSenderForTransaction, buildOutboundMessageId } from "@/lib/email";
+import { sendEmail, parseEmailMessage, resolveSenderForTransaction, buildOutboundMessageId, isTransientSendError } from "@/lib/email";
 import { checkEmailLimit, rateLimitJson } from "@/lib/ratelimit";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
-import { scopedChaseTask } from "@/lib/services/chase-log";
+import { scopedChaseTask, chaseSendId, commitChaseLog } from "@/lib/services/chase-log";
 import { resolveEmailSignature } from "@/lib/email/signature";
 import { resolveClientSignoff } from "@/lib/email/client-signoff";
 import { sanitizeChaseBodyHtml } from "@/lib/email/sanitize-signature";
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session?.user) return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
 
-  const { chaseTaskId, chaseTaskIds, transactionId, toEmail, toName, messageText, ccEmails, bodyHtml, attachments, signatureStyle, signOff, signOffInBody, signatureInBody } = await req.json();
+  const { chaseTaskId, chaseTaskIds, chaseOperationId, transactionId, toEmail, toName, messageText, ccEmails, bodyHtml, attachments, signatureStyle, signOff, signOffInBody, signatureInBody } = await req.json();
   if (!transactionId || !toEmail || !messageText) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
   }
@@ -72,6 +72,16 @@ export async function POST(req: NextRequest) {
   if (tasks.some((task) => !task)) {
     return NextResponse.json({ error: "Chase task not found for this property" }, { status: 404 });
   }
+  // Idempotency identity. A linked chase (one or more chase tasks) MUST carry a
+  // uuid operation id so the send can be claimed server-side — this guarantees
+  // no linked chase-email caller is left without duplicate protection. Unlinked
+  // sends (e.g. the Tasks reach-out modal, which passes no chase tasks) are exempt
+  // and keep their own in-flight guard.
+  const UUID_RE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  if (linkedIds.length && (typeof chaseOperationId !== "string" || !UUID_RE.test(chaseOperationId))) {
+    return NextResponse.json({ error: "A valid chaseOperationId is required for a linked chase" }, { status: 400 });
+  }
+
   const chaseCode = tasks[0]?.reminderLog.reminderRule.targetMilestoneCode;
 
   const rateLimit = await checkEmailLimit(session.user.id).catch(() => ({ success: true, reset: 0, remaining: 50 }));
@@ -156,59 +166,105 @@ export async function POST(req: NextRequest) {
   const appendedSig = signatureInBody ? "" : sig.html;
   const html = `<div style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#111827;line-height:1.6;">${renderedBody}${signOffHtml}${appendedSig}</div>`;
 
-  // Stable RFC Message-ID + full recipient/subject/time on the log row so the
-  // mailbox ingestion can dedup this send instead of double-logging it when the
-  // sent copy is re-ingested from the Sent folder (critique: chase-drawer dup).
-  const outboundMessageId = buildOutboundMessageId(`chase-${transactionId}-${Date.now()}`);
+  // ── Server-side send idempotency (claim-before-send) ──────────────────────
+  // A linked chase derives a deterministic send id from (actor, sale, sorted
+  // task ids, operation id). The OutboundMessage PK is the uniqueness constraint:
+  // we claim the row BEFORE dispatch, so a retry / lost response / concurrent
+  // submit / second tab resolves to the SAME row and never sends a duplicate.
+  // Unlinked sends keep the prior behaviour (random-id mirror, created post-send).
+  const sendId = linkedIds.length ? chaseSendId(session.user.id, transactionId, linkedIds, chaseOperationId) : undefined;
+  // Deterministic RFC Message-ID per operation when claiming (stable across the
+  // claim and the success update); time-seeded only on the unlinked fallback.
+  const outboundMessageId = sendId
+    ? buildOutboundMessageId(sendId)
+    : buildOutboundMessageId(`chase-${transactionId}-${Date.now()}`);
   const sentAt = new Date();
+  const ccSuffix = validCcEmails.length ? ` · CC: ${validCcEmails.join(", ")}` : "";
+  // Phase 1 commit 4d — buyerRoundId stamping: the drawer passes chaseTaskId; a
+  // PM-side rule maps to the active buyer round. contactIds is always [] here (the
+  // email-mirror row, not the comm-log row /api/comms writes).
+  const stampBuyerRoundId = chaseCode?.startsWith("PM") ? tx.activeBuyerRoundId : null;
+  const mirrorData = {
+    transactionId,
+    type: "outbound" as const,
+    method: "email" as const,
+    contactIds: [] as string[],
+    content: `Email to ${toName ? `${toName} (${toEmail})` : toEmail}${ccSuffix}: ${messageText}`,
+    subject: fullSubject,
+    recipientEmail: toEmail,
+    sentEmailHtml: html,
+    sentFromEmail: from,
+    internetMessageId: outboundMessageId,
+    createdById: session.user.id,
+    buyerRoundId: stampBuyerRoundId,
+  };
 
-  let delivered = false;
+  if (sendId) {
+    // find-then-create inside a Serializable txn (commitChaseLog retries P2002),
+    // so a concurrent duplicate resolves to the SAME row (replay) and never sends.
+    const claim = await commitChaseLog(async (db) => {
+      const existing = await db.outboundMessage.findUnique({ where: { id: sendId } });
+      if (existing) return { row: existing, replay: true as const };
+      const row = await db.outboundMessage.create({ data: { ...mirrorData, id: sendId, status: "queued" } });
+      return { row, replay: false as const };
+    });
+    if (claim.replay) {
+      // A prior claim exists — NEVER send again. "queued" = a prior attempt whose
+      // provider acceptance is unconfirmed (do not auto-resend); any further-along
+      // status means the email already left, so report success. Confirmed failures
+      // are rolled back (deleted) below, so they never reach this replay branch.
+      const st = claim.row.status;
+      if (st === "queued") {
+        return NextResponse.json({ ok: false, unconfirmed: true, status: st, subject: fullSubject }, { status: 200 });
+      }
+      return NextResponse.json({ ok: true, replay: true, status: st, subject: fullSubject, historyRecorded: true });
+    }
+  }
+
+  // ── Dispatch ──────────────────────────────────────────────────────────────
   try {
-    await sendEmail({ to: toEmail, cc: validCcEmails, subject: fullSubject, text: body + signOffText + (signatureInBody ? "" : sig.text), html, from, replyTo, messageId: outboundMessageId, ...(validAttachments.length ? { attachments: validAttachments } : {}) });
-
-    delivered = true;
-    const ccSuffix = validCcEmails.length ? ` · CC: ${validCcEmails.join(", ")}` : "";
-    // Phase 1 commit 4d post-fix — buyerRoundId stamping at the send-
-    // email write site (missed in the initial 4d sweep). The drawer
-    // passes chaseTaskId; deriveChaseTargetSide maps it to vendor /
-    // purchaser via the rule's targetMilestoneCode. contactIds is
-    // always [] here (this is the email-mirror row, not the comm-log
-    // row that /api/comms writes), so the contactIds fallback wouldn't
-    // help — the side hint is the only correct signal.
-    const stampBuyerRoundId = chaseCode?.startsWith("PM") ? tx.activeBuyerRoundId : null;
-    await prisma.outboundMessage.create({
-      data: {
-        transactionId,
-        type: "outbound",
-        method: "email",
-        contactIds: [],
-        content: `Email to ${toName ? `${toName} (${toEmail})` : toEmail}${ccSuffix}: ${messageText}`,
-        subject: fullSubject,
-        recipientEmail: toEmail,
-        sentEmailHtml: html,
-        sentFromEmail: from,
-        sentAt,
-        internetMessageId: outboundMessageId,
-        createdById: session.user.id,
-        buyerRoundId: stampBuyerRoundId,
-      },
-    });
-
-    // Command Centre event log — manual chase send from the agent surface.
-    await recordEvent({
-      type: "chase_sent",
-      agencyId: session.user.agencyId || undefined,
-      userId: session.user.id,
-      entityType: "PropertyTransaction",
-      entityId: transactionId,
-      metadata: { via: "manual", toEmail, ccCount: validCcEmails.length, chaseTaskId: chaseTaskId ?? null },
-    });
-
-    return NextResponse.json({ ok: true, subject: fullSubject });
+    await sendEmail({ to: toEmail, cc: validCcEmails, subject: fullSubject, text: body + signOffText + (signatureInBody ? "" : sig.text), html, from, replyTo, messageId: outboundMessageId, outboundMessageId: sendId ?? undefined, ...(validAttachments.length ? { attachments: validAttachments } : {}) });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Email send failed";
     console.error("[send-email]", message);
-    if (delivered) return NextResponse.json({ ok: true, subject: fullSubject, historyRecorded: false });
+    if (sendId) {
+      if (isTransientSendError(err)) {
+        // Uncertain acceptance (network/timeout/429/5xx) — the message MAY have
+        // gone. Keep the claim "queued" so a resend is blocked, and report
+        // unconfirmed. NEVER auto-resend; the SendGrid webhook resolves the queued
+        // row's true delivery state asynchronously.
+        return NextResponse.json({ ok: false, unconfirmed: true, status: "queued", error: message }, { status: 502 });
+      }
+      // Confirmed rejection (4xx) — the message did NOT leave. Roll the claim back
+      // so the SAME operation can retry cleanly.
+      await prisma.outboundMessage.delete({ where: { id: sendId } }).catch(() => {});
+    }
     return NextResponse.json({ error: message }, { status: 500 });
   }
+
+  // ── Post-send bookkeeping (email already accepted for sending) ─────────────
+  try {
+    if (sendId) {
+      await prisma.outboundMessage.update({ where: { id: sendId }, data: { status: "sent", sentAt } });
+    } else {
+      await prisma.outboundMessage.create({ data: { ...mirrorData, sentAt } });
+    }
+  } catch {
+    // The send happened but the mirror write/flip failed; the webhook will still
+    // advance the (queued) row on delivery. Report sent, history uncertain.
+    await recordEvent({ type: "chase_sent", agencyId: session.user.agencyId || undefined, userId: session.user.id, entityType: "PropertyTransaction", entityId: transactionId, metadata: { via: "manual", toEmail, ccCount: validCcEmails.length, chaseTaskId: chaseTaskId ?? null } }).catch(() => {});
+    return NextResponse.json({ ok: true, subject: fullSubject, historyRecorded: false, status: "sent" });
+  }
+
+  // Command Centre event log — manual chase send from the agent surface.
+  await recordEvent({
+    type: "chase_sent",
+    agencyId: session.user.agencyId || undefined,
+    userId: session.user.id,
+    entityType: "PropertyTransaction",
+    entityId: transactionId,
+    metadata: { via: "manual", toEmail, ccCount: validCcEmails.length, chaseTaskId: chaseTaskId ?? null },
+  });
+
+  return NextResponse.json({ ok: true, subject: fullSubject, status: "sent" });
 }

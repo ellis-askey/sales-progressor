@@ -120,7 +120,7 @@ interface ChaseDrawerProps {
   glass?: boolean;
 }
 
-type SendResult = { ok: boolean; emailSent?: boolean; historyRecorded?: boolean; error?: string };
+type SendResult = { ok: boolean; emailSent?: boolean; historyRecorded?: boolean; error?: string; message?: string; replay?: boolean; unconfirmed?: boolean; status?: string };
 
 function TonePill({ tone }: { tone: Tone }) {
   // Coloured dot on the functional tone scale, no filled chip behind it.
@@ -958,6 +958,10 @@ export function ChaseDrawer({
               body: JSON.stringify({
                 chaseTaskId,
                 chaseTaskIds: taskIdsToLog.filter(Boolean),
+                // Server-side send idempotency: the SAME operation id the comms log
+                // uses, so the email send is claimed and a retry / lost response /
+                // concurrent submit cannot dispatch a duplicate.
+                chaseOperationId: operation.id,
                 transactionId,
                 toEmail: recipient.email,
                 toName: recipient.name,
@@ -974,6 +978,17 @@ export function ChaseDrawer({
               }),
             });
             const emailData: SendResult = await emailRes.json();
+            if (emailData.unconfirmed) {
+              // Provider acceptance is uncertain and the server kept the send claim,
+              // so the message may already be on its way — do NOT resend. Leave the
+              // operation "unconfirmed" (a resume will show "check sent history").
+              state.setDelivery("unconfirmed");
+              attempt.delivery = "unconfirmed";
+              const msg = "Email delivery could not be confirmed. Check sent history before sending again.";
+              setError(msg);
+              activity?.fail("Chase not confirmed", msg);
+              return;
+            }
             if (!emailRes.ok) {
               state.setDelivery("ready");
               attempt.delivery = "ready";
@@ -1066,8 +1081,12 @@ export function ChaseDrawer({
 
   // Header copy, shared by the legacy coral band and the forward GlassDrawer.
   const headerTitle = sentCtx ? "Chase sent" : "Send chase";
+  // Honest delivery wording: we can confirm the message was accepted for sending
+  // and logged on the file, not that it has been delivered to the recipient, so we
+  // say "on its way" rather than asserting completed delivery (financial/comms
+  // honesty pass). Delivery is confirmed separately via the provider webhook.
   const headerSubtitle = sentCtx
-    ? "Your follow-up has been sent and logged on the file."
+    ? "Your follow-up is on its way and logged on the file."
     : "A quick reminder to keep things moving.";
 
   // Shared scrollable config + message sections, hoisted so both shells render
