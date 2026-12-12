@@ -11,7 +11,13 @@
 }
 .hop-card { min-width: 0; max-width: 100%; padding: 0 14px; overflow-wrap: anywhere; }
 .hop-card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 2px; min-height: 48px; }
-.hop-card-header.agent-acc-hdr { background: transparent; }
+.hop-card-header.agent-acc-hdr {
+  width: calc(100% + 28px);
+  margin-inline: -14px;
+  padding-inline: 16px;
+  background: transparent;
+}
+.hop-card-header.agent-acc-hdr[aria-expanded="false"] { border-radius: var(--agent-radius-lg); }
 .hop-card-header .hw-card-title, .hop-section-title { margin: 0; font-size: var(--agent-text-h3); }
 .hop-card-title { display: grid; gap: 3px; flex: 1; min-width: 0; }
 .hop-summary { overflow-wrap: anywhere; }

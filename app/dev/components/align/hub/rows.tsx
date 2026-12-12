@@ -203,6 +203,10 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
     if (row.urgency === "escalated") { urgency = "attention"; label = "Escalated"; }
     else if (row.urgency === "overdue") { urgency = "warn"; label = "Overdue"; }
     else { urgency = "info"; label = "Due today"; }
+    if (row.exchangeContext) {
+      const { date, daysPast } = row.exchangeContext;
+      label = `Expected ${date}, ${daysPast} ${daysPast === 1 ? "day" : "days"} overdue`;
+    }
     if (row.escalationTip) lineTitle = row.escalationTip;
   } else if (row.kind === "hold") {
     line = row.dueBack + (row.reason ? ` · ${row.reason}` : ""); urgency = "hold"; label = "On hold"; lineTitle = row.tip;

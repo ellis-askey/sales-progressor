@@ -454,3 +454,14 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   .hw-reveal, .hw-pempty, .hw-pempty-ic, .hw-cempty, .hw-cempty-ic { animation: none; }
 }
 :root:is([data-rm="1"], [data-hw-motion="reduced"]) :is(.hw-reveal, .hw-pempty, .hw-pempty-ic, .hw-cempty, .hw-cempty-ic) { animation: none; }
+
+.hw-triage-stack { display: grid; gap: 16px; }
+.hw-triage-stack:empty { display: none; }
+.hw-triage-toggle { width: 100%; text-align: left; flex-wrap: nowrap; color: var(--agent-text-primary); border: 0; background: transparent; }
+.hw-triage-title { flex: 1; min-width: 0; }
+.hw-triage-title .hw-attn-sub { display: block; }
+.hw-triage-toggle > svg { flex: none; transition: transform 180ms ease; }
+.hw-triage-toggle > svg[data-open="true"] { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .hw-triage-toggle > svg { transition: none; }
+}

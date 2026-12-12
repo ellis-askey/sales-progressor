@@ -19,7 +19,7 @@ import type { AttentionRow, SurveyRow, EnquiryRow, WorkspaceCallbacks } from "./
 
 type Section = "attention" | "surveys" | "enquiries";
 const PREVIEW: Record<Section, number> = { attention: 4, surveys: 5, enquiries: 5 };
-const MORE_HREF: Partial<Record<Section, string>> = { attention: "/agent/work-queue", enquiries: "/agent/enquiries" };
+const MORE_HREF: Partial<Record<Section, string>> = { attention: "/agent/work-queue" };
 const EMPTY_KEY: Record<Section, keyof typeof EMPTY_COPY> = { attention: "reminders", surveys: "surveys", enquiries: "enquiries" };
 
 // Dynamic subheading for the selected segment — real counts, singular/plural, capped.
@@ -76,9 +76,12 @@ export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loadi
 
   const items = section === "attention" ? A : section === "surveys" ? S : E;
   const [surveysExpanded, setSurveysExpanded] = useState(false);
+  const [enquiriesExpanded, setEnquiriesExpanded] = useState(false);
+  const expanded = section === "surveys" ? surveysExpanded : section === "enquiries" && enquiriesExpanded;
+  const toggleExpanded = section === "enquiries" ? setEnquiriesExpanded : setSurveysExpanded;
   const collectionId = useId();
   const cap = PREVIEW[section];
-  const shown = items.slice(0, section === "surveys" && surveysExpanded ? items.length : cap);
+  const shown = items.slice(0, expanded ? items.length : cap);
   const more = items.length - cap;
   const moreHref = MORE_HREF[section] && (preview ? "#hub-card-attention" : MORE_HREF[section]);
   const isLoading = loading?.[section]; const isError = error?.[section];
@@ -106,7 +109,7 @@ export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loadi
                 </div>
                 {more > 0 && (moreHref
                   ? <AttentionMoreLink count={more} href={moreHref} />
-                  : <button type="button" className="hw-more" aria-controls={collectionId} aria-expanded={surveysExpanded} onClick={() => setSurveysExpanded((open) => !open)}>{surveysExpanded ? "Show fewer" : `Show ${more} more`}</button>)}
+                  : <button type="button" className="hw-more" aria-controls={collectionId} aria-expanded={expanded} onClick={() => toggleExpanded((open) => !open)}>{expanded ? "Show fewer" : section === "enquiries" ? `Show all (${items.length})` : `Show ${more} more`}</button>)}
               </>}
       </div>
     </section>

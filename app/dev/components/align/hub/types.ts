@@ -22,6 +22,7 @@ export type ReminderRow = {
   urgency: Urgency;
   escalationTip?: string;      // tooltip for escalated
   exchangeOverdue?: boolean;
+  exchangeContext?: { date: string; daysPast: number };
   readyToExchange?: boolean;
   needsContact?: boolean;      // fallbackKind === "no_contact_on_side"
   href: string;                // → /agent/transactions/{id}/reminders
