@@ -14,10 +14,10 @@ import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
 import { SearchField } from "@/components/ui/SearchField";
 import { Checkbox } from "@/components/ui/Checkbox";
-import { Button } from "@/components/arc/button/button";
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { ChainPortfolioSummary, ChainPortfolioCard, ChainSetupRow } from "./FutureGlassChains";
 import { CountBadge } from "@/components/ui/CountBadge";
+import { CollectionFilterChoice, CollectionFilterGroup, CollectionFilterMenu } from "@/components/ui/CollectionMenus";
 import { Popover } from "@/components/ui/Popover";
 import {
   MagnifyingGlass,
@@ -59,7 +59,7 @@ const isConfirmedNoChain = (s: NoChainSale) => s.noChainConfirmedAt != null && !
 
 // ─── Lightweight filter popover ────────────────────────────────────────────────
 
-function FilterPopover({
+export function ChainFilterPopover({
   tab,
   chainSort,
   setChainSort,
@@ -84,14 +84,30 @@ function FilterPopover({
   active: boolean;
   futureGlass?: boolean;
 }) {
+  if (futureGlass) return <CollectionFilterMenu title="Filter chains" active={active}>
+    {tab === "chains" ? <>
+      <CollectionFilterGroup title="Sort by">{([
+        ["attention", "Needs attention", "Chains with the most agents to invite first"],
+        ["length", "Longest chain", "Chains with the most links first"],
+        ["recent", "Recently agreed", "Latest sale agreed date first"],
+      ] as const).map(([key, label, description]) => <CollectionFilterChoice key={key} description={description} selected={chainSort === key} onSelect={() => setChainSort(key)}>{label}</CollectionFilterChoice>)}</CollectionFilterGroup>
+      <CollectionFilterGroup><Checkbox label="Only with agents to invite" checked={onlyNeedsInvite} onChange={setOnlyNeedsInvite} /></CollectionFilterGroup>
+      <CollectionFilterGroup title="Completeness">{([
+        ["all", "All", "Show chains at every stage of setup"],
+        ["complete", "Complete", "Show chains marked complete"],
+        ["incomplete", "Not complete", "Show chains that have yet to be marked complete"],
+      ] as const).map(([key, label, description]) => <CollectionFilterChoice key={key} description={description} selected={completeness === key} onSelect={() => setCompleteness(key)}>{label}</CollectionFilterChoice>)}</CollectionFilterGroup>
+    </> : <CollectionFilterGroup title="Sort by">{([
+      ["oldest", "Oldest first", "Earliest added sales first"], ["newest", "Newest first", "Most recently added sales first"],
+    ] as const).map(([key, label, description]) => <CollectionFilterChoice key={key} description={description} selected={needsSort === key} onSelect={() => setNeedsSort(key)}>{label}</CollectionFilterChoice>)}</CollectionFilterGroup>}
+  </CollectionFilterMenu>;
+
   return (
     <Popover
       preset="menu"
-      neutral={futureGlass}
-      focusFirstOnKeyboardOpen={futureGlass}
       placement="bottom-end"
       width={240}
-      trigger={futureGlass ? <Button variant="secondary" size="sm" aria-haspopup="menu"><FunnelSimple size={14} />Filters{active && <span aria-label="Active filters">•</span>}</Button> :
+      trigger={
         <button
           type="button"
           className="agent-segment-pill"
@@ -111,7 +127,7 @@ function FilterPopover({
           <FilterRadio label="Longest chain" checked={chainSort === "length"} onClick={() => setChainSort("length")} />
           <FilterRadio label="Recently agreed" checked={chainSort === "recent"} onClick={() => setChainSort("recent")} />
           <FilterDivider />
-          {futureGlass ? <Checkbox role="menuitemcheckbox" label="Only with agents to invite" checked={onlyNeedsInvite} onChange={setOnlyNeedsInvite} /> : <FilterCheck label="Only with agents to invite" checked={onlyNeedsInvite} onClick={() => setOnlyNeedsInvite(!onlyNeedsInvite)} />}
+          <FilterCheck label="Only with agents to invite" checked={onlyNeedsInvite} onClick={() => setOnlyNeedsInvite(!onlyNeedsInvite)} />
           <FilterDivider />
           <FilterGroupLabel>Completeness</FilterGroupLabel>
           <FilterRadio label="All" checked={completeness === "all"} onClick={() => setCompleteness("all")} />
@@ -175,6 +191,17 @@ function FilterCheck({ label, checked, onClick }: { label: string; checked: bool
 }
 
 // ─── Workspace ─────────────────────────────────────────────────────────────────
+
+export function ChainCollectionTabs({ tabs, tab, onSelect }: {
+  tabs: { key: Tab; label: string; count: number }[];
+  tab: Tab;
+  onSelect: (tab: Tab) => void;
+}) {
+  return (
+    <GlassTabs futureGlass size="sm" className="fg-chain-tabs" aria-label="Chain collections" value={tab} onValueChange={onSelect}
+      options={tabs.map(({ key, label, count }) => ({ value: key, label: <>{label} <AnimatedNumber value={count} /></> }))} />
+  );
+}
 
 export function ChainsWorkspace({
   chains,
@@ -350,15 +377,14 @@ export function ChainsWorkspace({
     };
     return <div className="fg-chains fg-workspace-content">
       <ChainPortfolioSummary active={activeSales} linked={filesInChains} needs={needsSetupAll.length} invitations={agentsToInvite}
-        invitationFilter={tab === "chains" && onlyNeedsInvite}
+        invitationFilter={tab === "chains" && onlyNeedsInvite} currentCollection={tab === "chains" || tab === "needs" ? tab : undefined}
         onLinked={() => { select("chains"); setOnlyNeedsInvite(false); }}
         onNeeds={() => select("needs")} onInvitations={() => { select("chains"); setOnlyNeedsInvite(tab !== "chains" || !onlyNeedsInvite); }} />
       <div className="fg-chain-toolbar">
-        <GlassTabs futureGlass size="sm" className="fg-chain-tabs" aria-label="Chain collections" value={tab} onValueChange={select}
-          options={tabs.map(({ key, label, count }) => ({ value: key, label: <>{label} <AnimatedNumber value={count} /></> }))} />
+        <ChainCollectionTabs tabs={tabs} tab={tab} onSelect={select} />
         <div className="fg-chain-search">
           <SearchField futureGlass value={query} onChange={setQuery} ariaLabel="Search chain collections" placeholder="Search property or agent" />
-          {(tab === "chains" || tab === "needs") && <FilterPopover futureGlass tab={tab} chainSort={chainSort} setChainSort={setChainSort} onlyNeedsInvite={onlyNeedsInvite}
+          {(tab === "chains" || tab === "needs") && <ChainFilterPopover futureGlass tab={tab} chainSort={chainSort} setChainSort={setChainSort} onlyNeedsInvite={onlyNeedsInvite}
             setOnlyNeedsInvite={setOnlyNeedsInvite} completeness={completeness} setCompleteness={setCompleteness} needsSort={needsSort} setNeedsSort={setNeedsSort} active={filtersActive} />}
           {(q || filtersActive) && <small role="status">{visible} {visible === 1 ? "result" : "results"}</small>}
         </div>
@@ -563,7 +589,7 @@ export function ChainsWorkspace({
           </div>
 
           {tab !== "nochain" && tab !== "checkins" && tab !== "pushexchange" && (
-            <FilterPopover
+            <ChainFilterPopover
               tab={tab}
               chainSort={chainSort}
               setChainSort={setChainSort}

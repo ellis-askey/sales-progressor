@@ -1,3 +1,12 @@
+import { AnalyticsMetricsSpecimen, AnalyticsComparisonSpecimen, AnalyticsActivitySpecimen, AnalyticsMissingFeesSpecimen, AnalyticsRiskSpecimen, AnalyticsSolicitorsSpecimen } from "./AnalyticsCardSpecimens";
+import { ChainStepsSpecimen, ChainChecklistSpecimen, ChainSummaryCardSpecimen, ChainPortfolioCardSpecimen, ChainSetupCardSpecimen, ChainFreeCardSpecimen, ChainCheckInsCardSpecimen, ChainPushCardSpecimen } from "./ChainsCardSpecimens";
+import { FilesPortfolioCardSpecimen, FilesTableCardSpecimen } from "./FilesCardSpecimens";
+import { AutomationRowSpecimen, AutomationInspectionSpecimen, AutomationStatusCard, AutomationUpcomingCard, AutomationAttentionCard, AutomationBySaleCard, AutomationDispatchCard, AutomationEstimatesCard, AutomationPastCard, AutomationUndatedCard, AutomationSentTodayCard, AutomationHistoryCard, AutomationProblemsCard, AutomationDeliveryCard, AutomationActivityCard, AutomationCoverageSpecimen, AutomationFilesCard, AutomationPerformanceCard, AutomationHealthCard } from "./AutomationCardSpecimens";
+import { AutomationExportSpecimen } from "@/app/dev/components/align/library/AutomationSpecimen";
+import { UpdatesPropertyCardSpecimen } from "./UpdatesCardSpecimens";
+import { TodoProgressMeterSpecimen, TodoProgressCardSpecimen, TodoTaskCollectionCardSpecimen, TodoUpcomingCardSpecimen, TodoRequestsCardSpecimen, TodoReviewsCardSpecimen } from "./TodoCardSpecimens";
+import { CompletionScheduleCardSpecimen, CompletionPerformanceCardSpecimen, CompletionCollectionCardSpecimen } from "./CompletionCardSpecimens";
+import { EnquiryDistributionSpecimen, EnquiryQueueRowsSpecimen, EnquiryNavigationSpecimen, EnquiryContactsSpecimen, EnquiryContactPopoverSpecimen, EnquiryActivityToggleSpecimen, EnquirySummaryCardSpecimen, EnquiryQueueCardSpecimen, EnquiryDetailCardSpecimen } from "./EnquiriesCardSpecimens";
 import { HubOperationalSectionSpecimen, RiskOperationalSpecimen, MortgageOperationalSpecimen, FilingOperationalSpecimen, ReviewsOperationalSpecimen, QuietOperationalSpecimen } from "./HubOperationalSpecimens";
 import { DateField } from "@/components/ui/DateField";
 import { Input } from "@/components/arc/input/input";
@@ -18,14 +27,14 @@ import { NavigationMenuSpecimen } from "./NavigationMenuSpecimen";
 import { NavigationVisibilitySpecimen } from "./NavigationVisibilitySpecimen";
 import { ReminderPropertyHeaderSpecimen, ReminderRowSpecimen } from "./RemindersRowSpecimens";
 import { RemindersAttentionCardSpecimen, RemindersUpcomingCardSpecimen, RemindersAutopilotCardSpecimen, RemindersChasedCardSpecimen, RemindersSnoozedCardSpecimen } from "./RemindersCardSpecimens";
-import { ReminderSnoozeSpecimen, SnoozeQuickChoicesSpecimen, ReminderFeedbackSpecimen, ReminderAutopilotSpecimen, RemindersToolbarSpecimen, ReminderChaseDrawerSpecimen, ReminderDateConfirmationSpecimen, ReminderLongContextSpecimen } from "./RemindersWorkflowSpecimens";
+import { SnoozeQuickChoicesSpecimen, ReminderAutopilotSpecimen, ReminderChaseDrawerSpecimen, ReminderDateConfirmationSpecimen, ReminderLongContextSpecimen } from "./RemindersWorkflowSpecimens";
 import { CountBadge } from "@/components/ui/CountBadge";
-import { RemindersSearchSpecimen } from "./RemindersSearchSpecimen";
+import { SectionDisclosurePatternSpecimen, ActivityPatternSpecimen, CollectionsPatternSpecimen, DateActionPatternSpecimen, ActionMenuPatternSpecimen, FilterPatternSpecimen, SearchPatternSpecimen, SortPatternSpecimen, SummaryFiltersPatternSpecimen, TravellingTabsPatternSpecimen } from "./PatternSpecimens";
 import { RoleAvatarSpecimen } from "@/app/dev/components/align/library/RoleAvatarSpecimen";
 
-import { NewSaleSpecimen, NotificationsSpecimen, RefreshSpecimen } from "./TopBarSpecimens";
+import { NotificationsSpecimen, RefreshSpecimen, TopBarFeedbackSpecimen, TopBarPrimaryActionSpecimen } from "./TopBarSpecimens";
 
-import { HubAttentionMoreSpecimen, HubAttentionPropertySpecimen, HubAttentionRequirementSpecimen, HubAttentionTabsSpecimen, HubReminderActionsSpecimen, HubReminderPopoverSpecimen, HubEmptyPopoverSpecimen } from "./HubAttentionSpecimens";
+import { HubAttentionMoreSpecimen, HubAttentionPropertySpecimen, HubAttentionRequirementSpecimen, HubReminderActionsSpecimen, HubEmptyPopoverSpecimen } from "./HubAttentionSpecimens";
 
 import { NeutralCardEmpty, PositiveEmpty, PositiveEmptyIcon } from "@/app/dev/components/align/hub/states";
 
@@ -67,6 +76,24 @@ type Specimen = {
 
 // Add each approved example here using the same component the application renders.
 const specimens: Specimen[] = [
+  { id: "automation-export-action", title: "Export", example: <AutomationExportSpecimen />, usage: "Download a sample CSV. Automated emails exports the current view and filters.", implementation: "AutomationExportAction" },
+  { id: "automation-email-row", title: "Email activity row", example: <AutomationRowSpecimen />, wide: true, usage: "Compare queued, past-due, conditional and recorded delivery states.", implementation: "ScheduledEmailRow" },
+  { id: "automation-email-inspection", title: "Email inspection drawer", example: <AutomationInspectionSpecimen />, usage: "Inspect a fixture email using the read-only drawer.", implementation: "EmailDetailDrawer" },
+  { id: "todo-collections-menu", title: "Collections menu", example: <CollectionsPatternSpecimen />, usage: "Open Requests, Reviews or Completed from the compact To-Do navigation.", implementation: "TaskCollectionsMenu" },
+  { id: "todo-progress-meter", title: "Progress meter", example: <TodoProgressMeterSpecimen />, usage: "Shows completed and remaining scheduled tasks with the shared progress bar.", implementation: "TaskProgressMeter · ProgressBar" },
+  { id: "chain-check-in-progress", title: "Milestone progress disclosure", example: <ChainStepsSpecimen />, wide: true, usage: "Expand the check-in and confirm individual steps. The markers and count update together.", implementation: "CheckInProgress" },
+  { id: "chain-exchange-checklist", title: "Exchange readiness checklist", example: <ChainChecklistSpecimen />, wide: true, usage: "Compare a chain waiting on a link with one ready to book exchange.", implementation: "ExchangeChecklist" },
+  { id: "updates-date-disclosure", title: "Section disclosure", example: <SectionDisclosurePatternSpecimen />, usage: "Compare Updates date groups, configured chase runs and Chain structure.", implementation: "SectionDisclosure · UpdatesDayDisclosure · ConfiguredChaseRuns" },
+  { id: "enquiry-summary-filters", title: "Summary filters", example: <SummaryFiltersPatternSpecimen />, usage: "Filter by enquiry status. Zero remains visible.", implementation: "EnquirySummaryFilters · CompletionSummaryFilters" },
+  { id: "enquiry-distribution", title: "Distribution bar", example: <EnquiryDistributionSpecimen />, usage: "Distribution of open enquiries by current solicitor side.", implementation: "EnquiryDistribution" },
+  { id: "enquiry-sort", title: "Sort menu", example: <SortPatternSpecimen />, usage: "Compare each page’s trigger, options and selected sort.", implementation: "CollectionSortMenu" },
+  { id: "files-filter-menu", title: "Filter menu", example: <FilterPatternSpecimen />, usage: "Choose filters to see the applied count. Clear resets the selection.", implementation: "CollectionFilterMenu" },
+  { id: "enquiry-queue-rows", title: "Property queue rows", example: <EnquiryQueueRowsSpecimen />, usage: "Select a property and review its solicitor, age and status.", implementation: "PropertyQueueRows" },
+  { id: "enquiry-navigation", title: "Property queue navigation", example: <EnquiryNavigationSpecimen />, usage: "Move through the queue with first, middle, last and single-property states.", implementation: "EnquiryQueueNavigation" },
+  { id: "enquiry-ownership", title: "Solicitor ownership", example: <EnquiryContactsSpecimen />, usage: "See both solicitors, current responsibility and missing contact details.", implementation: "SolicitorOwnership" },
+  { id: "enquiry-contact", title: "Contact details popover", example: <EnquiryContactPopoverSpecimen />, usage: "Inspect a solicitor’s contact information.", implementation: "ContactInfoPopover" },
+  { id: "enquiry-activity", title: "Activity timeline", example: <ActivityPatternSpecimen />, usage: "Inspect recorded updates, the opening event and activity loading or failure.", implementation: "EnquiryActivity · TaskActivity · UpdateEvent" },
+  { id: "enquiry-activity-toggle", title: "Activity disclosure", example: <EnquiryActivityToggleSpecimen />, usage: "Switch between collapsed and expanded activity.", implementation: "EnquiryActivityToggle" },
   {
     id: "shared-count-badge",
     title: "Count badge",
@@ -148,15 +175,15 @@ const specimens: Specimen[] = [
   },
   {
     id: "reminders-snooze-menu",
-    title: "Snooze menu",
-    example: <ReminderSnoozeSpecimen />,
-    usage: "Try the individual and bulk triggers. Confirming only records a local preview result.",
-    implementation: "SnoozeMenu",
+    title: "Date action menu",
+    example: <DateActionPatternSpecimen />,
+    usage: "Compare reminder snooze with task scheduling. Date choices only affect the fixture.",
+    implementation: "SnoozeMenu · TaskScheduleMenu",
   },
   {
     id: "reminders-action-feedback",
-    title: "Reminder action feedback",
-    example: <ReminderFeedbackSpecimen />,
+    title: "Top-nav action feedback",
+    example: <TopBarFeedbackSpecimen />,
     usage: "Trigger a simulated outcome and watch the existing top-navigation pill.",
     implementation: "ShellFeedbackIsland",
   },
@@ -166,13 +193,6 @@ const specimens: Specimen[] = [
     example: <ReminderAutopilotSpecimen />,
     usage: "Compare scheduled and paused countdowns, then open a local email preview or its error state.",
     implementation: "AutoChasePreviewModal",
-  },
-  {
-    id: "reminders-toolbar",
-    title: "Reminders toolbar",
-    example: <RemindersToolbarSpecimen />,
-    usage: "Search the sample attention queue and combine it with the side filter.",
-    implementation: "RemindersWorkspace",
   },
   {
     id: "shared-chase-drawer",
@@ -213,9 +233,9 @@ const specimens: Specimen[] = [
   },
   {
     id: "reminders-search-field",
-    title: "Reminders search",
-    example: <RemindersSearchSpecimen />,
-    usage: "Uses the standalone search field from Reminders. Type to reveal Clear search.",
+    title: "Search field",
+    example: <SearchPatternSpecimen />,
+    usage: "Files defines the shared Future Glass search treatment. Hover adds shadow. Focus deepens it and keeps the neutral border.",
     implementation: "SearchField · value, onChange, placeholder, ariaLabel",
   },
   {
@@ -263,18 +283,18 @@ const specimens: Specimen[] = [
   },
   {
     id: "top-bar-new-sale",
-    title: "New sale",
-    example: <NewSaleSpecimen />,
-    usage: "Starts the new sale flow when offered as the page’s main action.",
+    title: "Top-bar primary action",
+    example: <TopBarPrimaryActionSpecimen />,
+    usage: "Compare New sale, Add task and Add review. The compact treatment retains the accessible name.",
     implementation: "TopBarActionButton · label, Icon, onAction",
   },
   {
     id: "hub-attention-tabs",
-    title: "Attention card tabs",
+    title: "Travelling tabs",
     wide: true,
-    example: <HubAttentionTabsSpecimen />,
-    usage: "Switches between Hub reminders, surveys and enquiries. Counts and urgency dots stay visible on unselected tabs when there is work to do.",
-    implementation: "AttentionTabs · section, onSelect, options",
+    example: <TravellingTabsPatternSpecimen />,
+    usage: "Compare travelling tabs for status, side filters, collections and grouping.",
+    implementation: "GlassTabs · AttentionTabs, ReminderSideFilter, EnquirySideFilter, CompletionTabs",
   },
   {
     id: "hub-attention-requirement",
@@ -306,10 +326,10 @@ const specimens: Specimen[] = [
   },
   {
     id: "hub-reminder-popover",
-    title: "Reminder actions popover",
-    example: <HubReminderPopoverSpecimen />,
-    usage: "Open More actions to log a chase or record the date a step was completed.",
-    implementation: "ReminderActionsPopover · onMarkChased, onConfirm",
+    title: "Action menu",
+    example: <ActionMenuPatternSpecimen />,
+    usage: "Compare Hub, single and bulk reminder actions, and the Enquiries menu with its earlier-update date picker.",
+    implementation: "ReminderActionsPopover · ReminderActiveActions · ReminderBulkActions · RowActions",
   },
   {
     id: "action-popover-surface",
@@ -399,6 +419,73 @@ const remindersCards = [
   { id: "reminders-card-snoozed", title: "Snoozed", Component: RemindersSnoozedCardSpecimen },
 ] as const;
 
+const enquiriesCards = [
+  { id: "enquiry-card-summary", title: "Enquiries summary", Component: EnquirySummaryCardSpecimen },
+  { id: "enquiry-card-queue", title: "Property queue", Component: EnquiryQueueCardSpecimen },
+  { id: "enquiry-card-detail", title: "Enquiry detail", Component: EnquiryDetailCardSpecimen },
+] as const;
+
+const completionsCards = [
+  { id: "completion-card-schedule", title: "Completion schedule", Component: CompletionScheduleCardSpecimen },
+  { id: "completion-card-performance", title: "Completion performance", Component: CompletionPerformanceCardSpecimen },
+  { id: "completion-card-collection", title: "Completion properties", Component: CompletionCollectionCardSpecimen },
+] as const;
+
+const todoCards = [
+  { id: "todo-card-progress", title: "Today’s progress", Component: TodoProgressCardSpecimen },
+  { id: "todo-card-collection", title: "Task collection", Component: TodoTaskCollectionCardSpecimen },
+  { id: "todo-card-upcoming", title: "Coming up", Component: TodoUpcomingCardSpecimen },
+  { id: "todo-card-requests", title: "Outstanding requests", Component: TodoRequestsCardSpecimen },
+  { id: "todo-card-reviews", title: "Reviews", Component: TodoReviewsCardSpecimen },
+] as const;
+
+const updatesCards = [
+  { id: "updates-card-property", title: "Property updates", Component: UpdatesPropertyCardSpecimen },
+] as const;
+
+const automationCards = [
+  { id: "automation-card-status", title: "Automation status", Component: AutomationStatusCard, wide: false },
+  { id: "automation-card-upcoming", title: "Upcoming automation", Component: AutomationUpcomingCard, wide: false },
+  { id: "automation-card-attention", title: "Needs your attention", Component: AutomationAttentionCard, wide: false },
+  { id: "automation-card-sales", title: "Property automation", Component: AutomationBySaleCard, wide: true },
+  { id: "automation-card-dispatch", title: "Scheduled dispatches", Component: AutomationDispatchCard, wide: true },
+  { id: "automation-card-estimates", title: "Chase estimates", Component: AutomationEstimatesCard, wide: true },
+  { id: "automation-card-past", title: "Past scheduled time", Component: AutomationPastCard, wide: true },
+  { id: "automation-card-undated", title: "Pending with no scheduled time", Component: AutomationUndatedCard, wide: true },
+  { id: "automation-card-sent", title: "Sent today", Component: AutomationSentTodayCard, wide: true },
+  { id: "automation-card-history", title: "Sent emails", Component: AutomationHistoryCard, wide: true },
+  { id: "automation-card-problems", title: "Automation issues", Component: AutomationProblemsCard, wide: false },
+  { id: "automation-card-delivery", title: "Email delivery problems", Component: AutomationDeliveryCard, wide: true },
+  { id: "automation-card-activity", title: "Email activity", Component: AutomationActivityCard, wide: false },
+  { id: "automation-card-coverage", title: "Automation coverage", Component: AutomationCoverageSpecimen, wide: false },
+  { id: "automation-card-files", title: "Files", Component: AutomationFilesCard, wide: true },
+  { id: "automation-card-performance", title: "Chase performance", Component: AutomationPerformanceCard, wide: false },
+  { id: "automation-card-health", title: "Email health", Component: AutomationHealthCard, wide: false },
+] as const;
+
+const filesCards = [
+  { id: "files-card-portfolio", title: "Portfolio summary", Component: FilesPortfolioCardSpecimen },
+  { id: "files-card-table", title: "Property table", Component: FilesTableCardSpecimen },
+] as const;
+
+const analyticsCards = [
+  { id: "analytics-metrics", title: "Metrics and financial values", Component: AnalyticsMetricsSpecimen },
+  { id: "analytics-comparison", title: "Proportional comparison", Component: AnalyticsComparisonSpecimen },
+  { id: "analytics-activity", title: "Submission and monthly activity", Component: AnalyticsActivitySpecimen },
+  { id: "analytics-missing-fees", title: "Files missing a fee", Component: AnalyticsMissingFeesSpecimen },
+  { id: "analytics-risk", title: "Files at risk", Component: AnalyticsRiskSpecimen },
+  { id: "analytics-solicitors", title: "Solicitor performance", Component: AnalyticsSolicitorsSpecimen },
+];
+
+const chainsCards = [
+  { id: "chains-card-summary", title: "Chain portfolio summary", Component: ChainSummaryCardSpecimen },
+  { id: "chains-card-portfolio", title: "Chain card", Component: ChainPortfolioCardSpecimen },
+  { id: "chains-card-check-ins", title: "Check-ins", Component: ChainCheckInsCardSpecimen },
+  { id: "chains-card-push", title: "Push to exchange", Component: ChainPushCardSpecimen },
+  { id: "chains-card-setup", title: "Needs chain setup", Component: ChainSetupCardSpecimen },
+  { id: "chains-card-free", title: "No chain", Component: ChainFreeCardSpecimen },
+] as const;
+
 const hubCards = [
   { id: "hub-operational-section", title: "Operational checks in Hub", Component: HubOperationalSectionSpecimen, wide: true },
   { id: "hub-operational-risk", title: "Files at risk", Component: RiskOperationalSpecimen, wide: true },
@@ -448,6 +535,14 @@ export default async function CanonicalPage({ searchParams }: {
     const registrations: CanonicalRegistration[] = [
       ...specimens.map(({ id, title, example }) => ({ id, title, example, kind: "Component" as const })),
       ...remindersCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
+      ...enquiriesCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
+      ...completionsCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
+      ...todoCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
+      ...updatesCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
+      ...automationCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
+      ...filesCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
+      ...analyticsCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
+      ...chainsCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...hubCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
     ];
     content = <CanonicalAcceptance registrations={registrations.filter(({ id }) => CANONICAL_INDEX[id]?.gallery)} inspect={params.inspect} coverage={coverage} approvals={approvals} report={report} />;
@@ -464,17 +559,38 @@ export default async function CanonicalPage({ searchParams }: {
   );
 }
 
+const componentGroups = [
+  { title: "Search, sorting and filters", ids: ["reminders-search-field", "enquiry-sort", "files-filter-menu", "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu", "automation-export-action"] },
+  { title: "Inputs and buttons", ids: ["shared-date-field", "shared-single-line-input", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-account-primary-button", "snooze-quick-choices"] },
+  { title: "Navigation and status", ids: ["navigation-visibility-expanded", "navigation-visibility-collapsed", "navigation-menu-pending-work", "top-bar-refresh", "top-bar-notifications", "top-bar-new-sale", "shared-count-badge", "enquiry-navigation", "reminders-action-feedback"] },
+  { title: "Identity, rows and activity", ids: ["role-avatar-fallbacks", "enquiry-contact", "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity", "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress", "chain-exchange-checklist", "automation-email-row", "hub-attention-property", "hub-attention-requirement", "reminders-property-header", "reminders-expanded-row", "reminders-long-context"] },
+  { title: "Charts and empty states", ids: ["enquiry-distribution", "pipeline-stage-chart", "pipeline-exchange-trend", "exchange-forecast-bars", "service-split-donut", "service-split-legend", "diary-positive-empty", "positive-empty-icon", "neutral-card-empty", "calendar-date-tile", "todo-progress-meter"] },
+];
+const groupedIds = new Set(componentGroups.flatMap(group => group.ids));
+
+const reviewedComponentIds = new Set([
+  "reminders-search-field", "enquiry-sort", "files-filter-menu", "enquiry-summary-filters",
+  "hub-attention-tabs", "todo-collections-menu", "automation-export-action",
+  "shared-date-field", "shared-single-line-input", "shared-resizable-textarea",
+  "shared-fixed-textarea", "shared-action-buttons",
+  "navigation-visibility-collapsed", "navigation-menu-pending-work", "top-bar-refresh", "top-bar-new-sale",
+]);
+
 function ComponentsView() {
   return (
     <>
       <h1 className="text-xl font-semibold">Canonical components</h1>
-      {specimens.length === 0 ? (
-        <p className="text-sm">No components added yet.</p>
-      ) : (
-        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {specimens.map(({ id, title, example, usage, implementation, wide, replay }) => (
+      {[...componentGroups, { title: "Actions and workflows", ids: specimens.filter(specimen => !groupedIds.has(specimen.id)).map(specimen => specimen.id) }].map(group => (
+        <section key={group.title} aria-label={group.title}>
+          <h2 className="mb-3 text-lg font-semibold">{group.title}</h2>
+          <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {group.ids.flatMap(id => specimens.filter(specimen => specimen.id === id)).map(({ id, title, example, usage, implementation, wide, replay }) => (
             <section key={id} id={id} aria-labelledby={`${id}-title`} className={`fg-surface min-w-0 space-y-3 rounded-xl p-3${wide ? " sm:col-span-2" : ""}`}>
-              <h2 id={`${id}-title`} className="text-sm font-semibold">{title}</h2>
+              <h3 id={`${id}-title`} className="text-sm font-semibold">
+                {title}
+                {reviewedComponentIds.has(id)
+                  && <span className="ms-2" style={{ color: "var(--agent-success)" }} aria-hidden="true">✓</span>}
+              </h3>
               {replay ? <ReplayPreview>{example}</ReplayPreview> : example}
               <details>
                 <summary className="w-fit cursor-pointer rounded-sm text-xs text-[var(--agent-text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2">
@@ -487,22 +603,12 @@ function ComponentsView() {
               </details>
             </section>
           ))}
-        </div>
-      )}
-      <section aria-labelledby="reminders-card-previews">
-        <h2 id="reminders-card-previews" className="mb-4 text-lg font-semibold">Reminders cards</h2>
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-          {remindersCards.map(({ id, title, Component }) => (
-            <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
-              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
-              <Component />
-            </section>
-          ))}
-        </div>
-      </section>
-
+          </div>
+        </section>
+      ))}
+      <h2 className="text-xl font-semibold">Complete cards by page</h2>
       <section aria-labelledby="hub-card-previews">
-        <h2 id="hub-card-previews" className="mb-4 text-lg font-semibold">Hub cards</h2>
+        <h2 id="hub-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Hub cards</h2>
         <details className="mb-4 text-sm">
           <summary className="w-fit cursor-pointer">Chart presentation rules</summary>
           <ul className="mt-2 list-disc space-y-1 pl-5">
@@ -514,6 +620,107 @@ function ComponentsView() {
           {hubCards.map(({ id, title, Component, wide }) => (
             <section key={id} id={id} aria-labelledby={id + "-title"} className={wide ? "min-w-0 lg:col-span-2" : "min-w-0"}>
               <h3 id={id + "-title"} className="mb-2 text-sm font-semibold">{title} preview</h3>
+              <Component />
+            </section>
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="reminders-card-previews">
+        <h2 id="reminders-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Reminders cards</h2>
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+          {remindersCards.map(({ id, title, Component }) => (
+            <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <Component />
+            </section>
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="enquiries-card-previews">
+        <h2 id="enquiries-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Enquiries cards</h2>
+        <div className="grid items-start gap-6">
+          {enquiriesCards.map(({ id, title, Component }) => (
+            <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <Component />
+            </section>
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="completions-card-previews">
+        <h2 id="completions-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Completions cards</h2>
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          {completionsCards.map(({ id, title, Component }) => (
+            <section key={id} id={id} aria-labelledby={id + "-title"} className={id === "completion-card-collection" ? "min-w-0 space-y-2 lg:col-span-2" : "min-w-0 space-y-2"}>
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <Component />
+            </section>
+          ))}
+        </div>
+      </section>
+      <section aria-labelledby="todo-card-previews">
+        <h2 id="todo-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">To-Do cards</h2>
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          {todoCards.map(({ id, title, Component }) => (
+            <section key={id} id={id} aria-labelledby={id + "-title"} className={id === "todo-card-collection" || id === "todo-card-reviews" ? "min-w-0 space-y-2 lg:col-span-2" : "min-w-0 space-y-2"}>
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <Component />
+            </section>
+          ))}
+        </div>
+      </section>
+      <section aria-labelledby="updates-card-previews">
+        <h2 id="updates-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Updates cards</h2>
+        {updatesCards.map(({ id, title, Component }) => (
+          <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
+            <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+            <Component />
+          </section>
+        ))}
+      </section>
+      <section aria-labelledby="automation-card-previews">
+        <h2 id="automation-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Automated emails cards</h2>
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          {automationCards.map(({ id, title, Component, wide }) => (
+            <section key={id} id={id} aria-labelledby={id + "-title"} className={wide ? "min-w-0 space-y-2 lg:col-span-2" : "min-w-0 space-y-2"}>
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <Component />
+            </section>
+          ))}
+        </div>
+      </section>
+      <section aria-labelledby="files-card-previews">
+        <h2 id="files-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">All / My Files cards</h2>
+        <div className="grid items-start gap-6">
+          {filesCards.map(({ id, title, Component }) => (
+            <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <Component />
+            </section>
+          ))}
+        </div>
+      </section>
+      <section aria-labelledby="chains-card-previews">
+        <h2 id="chains-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Chains cards</h2>
+        <div className="grid items-start gap-6">
+          {chainsCards.map(({ id, title, Component }) => (
+            <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <Component />
+            </section>
+
+          ))}
+        </div>
+      </section>
+      <section aria-labelledby="analytics-card-previews">
+        <h2 id="analytics-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Analytics cards</h2>
+        <div className="grid items-start gap-6">
+          {analyticsCards.map(({ id, title, Component }) => (
+            <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
               <Component />
             </section>
           ))}

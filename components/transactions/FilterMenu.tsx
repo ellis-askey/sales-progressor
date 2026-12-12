@@ -11,7 +11,7 @@
 
 import { Funnel, CaretDown } from "@phosphor-icons/react";
 import type { FilterKey } from "./segments";
-import { Button } from "@/components/arc/button/button";
+import { CollectionFilterGroup, CollectionFilterMenu } from "@/components/ui/CollectionMenus";
 import { Popover } from "@/components/ui/Popover";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { CountBadge } from "@/components/ui/CountBadge";
@@ -36,15 +36,21 @@ export function FilterMenu({
 }) {
   const n = selected.size;
 
+  if (futureGlass) return <CollectionFilterMenu title="Filter files" count={n} onClear={onClear}
+    footer={n === 0 ? "Choose filters to narrow the collection." : "Rows in a section widen the match; sections narrow it."}>
+    {sections.map(section => <CollectionFilterGroup key={section.title} title={section.title}>
+      {section.items.map(item => <Checkbox key={item.key} checked={selected.has(item.key)} onChange={() => onToggle(item.key)}
+        label={<span className="fg-files-filter-label"><span>{item.key === "stalled" ? "Stalled for 14 days or more" : item.label}</span>
+          {counts[item.key] != null && <span className="tabnum">{counts[item.key]}</span>}</span>} />)}
+    </CollectionFilterGroup>)}
+  </CollectionFilterMenu>;
+
   return (
     <Popover
       preset="popover"
       bare
-      neutral={futureGlass}
-      focusFirstOnKeyboardOpen={futureGlass}
       placement="bottom-end"
       trigger={
-        futureGlass ? <Button type="button" variant="secondary" size="sm" aria-haspopup="dialog"><Funnel size={15} /> Filters{n > 0 && <CountBadge count={n} tone="accent" solid />}</Button> :
         <button type="button" className={`fm-btn${n > 0 ? " active" : ""}`}>
           <Funnel size={15} weight={n > 0 ? "fill" : "regular"} />
           Filter
@@ -53,10 +59,10 @@ export function FilterMenu({
         </button>
       }
     >
-      <div className={futureGlass ? "fm-pop fg-files-filter-menu" : "fm-pop"}>
+      <div className="fm-pop">
         <div className="fm-head">
           <span className="comp-pop-label" style={{ margin: 0 }}>Filter files</span>
-          <button type="button" className={futureGlass ? "hw-more" : "fm-clear"} disabled={n === 0} onClick={onClear}>Clear</button>
+          <button type="button" className="fm-clear" disabled={n === 0} onClick={onClear}>Clear</button>
         </div>
 
         {sections.map((section) => (
@@ -64,11 +70,6 @@ export function FilterMenu({
             <p className="fm-section-title">{section.title}</p>
             {section.items.map((f) => {
               const on = selected.has(f.key);
-              if (futureGlass) {
-                return <Checkbox key={f.key} checked={on} onChange={() => onToggle(f.key)} label={<span className="fg-files-filter-label">
-                  <span>{f.key === "stalled" ? "Stalled for 14 days or more" : f.label}</span><span className="tabnum">{counts[f.key] ?? 0}</span>
-                </span>} />;
-              }
               return (
                 <button
                   key={f.key}
@@ -90,7 +91,7 @@ export function FilterMenu({
 
         <p className="fm-foot">
           {n === 0
-            ? futureGlass ? "Choose filters to narrow the collection." : "Nothing ticked shows every active file."
+            ? "Nothing ticked shows every active file."
             : "Rows in a section widen the match; sections narrow it."}
         </p>
       </div>

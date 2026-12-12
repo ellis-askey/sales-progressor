@@ -8,9 +8,9 @@ import "@/app/dev/components/align/hub/hub.css";
 export function HubAttentionTabsSpecimen() {
   const [section, setSection] = useState<"attention" | "surveys" | "enquiries">("attention");
   return <AttentionTabs section={section} onSelect={setSection} options={[
-    { value: "attention", label: <AttentionTabLabel label="Reminders" count={17} dot="coral" /> },
-    { value: "surveys", label: <AttentionTabLabel label="Surveys" count={0} dot={null} /> },
-    { value: "enquiries", label: <AttentionTabLabel label="Enquiries" count={10} dot="coral" /> },
+    { value: "attention", label: <AttentionTabLabel label="Reminders" count={17} />, indicator: <span className="hw-tab-dot" data-t="coral" aria-hidden="true" /> },
+    { value: "surveys", label: <AttentionTabLabel label="Surveys" count={0} /> },
+    { value: "enquiries", label: <AttentionTabLabel label="Enquiries" count={10} />, indicator: <span className="hw-tab-dot" data-t="coral" aria-hidden="true" /> },
   ]} />;
 }
 

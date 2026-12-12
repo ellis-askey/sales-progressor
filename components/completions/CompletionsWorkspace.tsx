@@ -54,7 +54,7 @@ type Tab = "active" | "completed";
 type SortCol = "property" | "price" | "exchanged" | "completion" | "fee";
 type SortDir = "asc" | "desc";
 
-const FILTERS = [
+export const COMPLETION_FILTERS = [
   { key: "overdue", label: "Overdue", internalOnly: false },
   { key: "chain", label: "In a chain", internalOnly: false },
   { key: "no_sol", label: "No solicitor", internalOnly: false },
@@ -210,6 +210,7 @@ export function CompletionsWorkspace({
   hideFeeEdit?: boolean;
   preview?: {
     initialTab?: Tab;
+    collectionOnly?: boolean;
     initialFile?: string;
     contacts?: Record<string, FilePreviewExtras>;
     saveDate: (id: string, date: string) => void;
@@ -312,7 +313,7 @@ export function CompletionsWorkspace({
         }
       : null;
 
-  const activeFilters = FILTERS.filter((f) => !f.internalOnly || internal);
+  const activeFilters = COMPLETION_FILTERS.filter((f) => !f.internalOnly || internal);
   const filterCount = filters.size;
   const completionLabel = tab === "completed" ? "Completed" : "Completion";
   const rows = tab === "active" ? activeRows : completedRows;
@@ -323,8 +324,8 @@ export function CompletionsWorkspace({
     return (
       <section className="fgc-root" aria-label="Completions workspace">
         <h1 className="sr-only">Completions</h1>
-        <CompletionOverview data={overview} schedule={active} tab={tab} queue={queue} onQueue={value => { setQueue(value); if (tab !== "active") switchTab("active"); }} />
-        {tab === "active" && todayFiles.length > 0 && (
+        {!preview?.collectionOnly && <CompletionOverview data={overview} schedule={active} tab={tab} queue={queue} onQueue={value => { setQueue(value); if (tab !== "active") switchTab("active"); }} />}
+        {!preview?.collectionOnly && tab === "active" && todayFiles.length > 0 && (
           <details className="fgc-today-detail">
             <summary>Same-day checks and actions ({todayFiles.length})</summary>
             <CompletingTodayCard files={todayFiles} futureGlass preview={preview?.complete} />

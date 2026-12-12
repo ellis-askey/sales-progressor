@@ -1,0 +1,17 @@
+[data-appearance="futureglass"] .snooze-quick-choices .agent-segment-pill:not(.on) {
+  background: var(--fg-button-surface, var(--agent-surface-elevated));
+  border-color: var(--fg-button-border, var(--agent-border-default));
+  color: var(--fg-button-ink, var(--agent-text-primary));
+}
+[data-appearance="futureglass"] .snooze-quick-choices .agent-segment-pill:not(.on):hover:not(:disabled) {
+  background: var(--fg-button-hover, var(--agent-hover-tint));
+  border-color: var(--fg-button-border, var(--agent-border-default));
+  color: var(--fg-button-ink, var(--agent-text-primary));
+  transform: none;
+}
+[data-appearance="futureglass"] .snooze-quick-choices .agent-segment-pill.on {
+  background: var(--fg-account-button-fill, #ff6b4a);
+  border-color: transparent;
+  color: var(--fg-account-button-text, #000);
+  box-shadow: none;
+}

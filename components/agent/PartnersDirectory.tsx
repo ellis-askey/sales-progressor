@@ -1,5 +1,7 @@
 "use client";
 
+import { CollectionSortMenu } from "@/components/ui/CollectionMenus";
+import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -43,10 +45,10 @@ export type DirectoryFirm = {
 
 type SortKey = "name" | "active" | "exchange";
 
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: "name", label: "Name" },
-  { key: "active", label: "Most active" },
-  { key: "exchange", label: "Fastest exchange" },
+export const PARTNER_SORTS: { key: SortKey; label: string; description: string }[] = [
+  { key: "name", label: "Name", description: "Firm name, A to Z" },
+  { key: "active", label: "Most active", description: "Firms with the most active files first" },
+  { key: "exchange", label: "Fastest exchange", description: "Shortest average time to exchange first" },
 ];
 
 const CORAL = "var(--agent-coral-deep)";
@@ -92,6 +94,7 @@ export function PartnersDirectory({
   showIncome: boolean;
 }) {
   const [query, setQuery] = useState("");
+  const { appearance } = usePortalTheme();
   const [sort, setSort] = useState<SortKey>("name");
   const [activeOnly, setActiveOnly] = useState(false);
 
@@ -130,7 +133,7 @@ export function PartnersDirectory({
   const noMatches =
     (query.trim().length > 0 || activeOnly) && visibleSolicitors.length === 0 && visibleBrokers.length === 0;
 
-  const sortLabel = SORTS.find((s) => s.key === sort)?.label ?? "Name";
+  const sortLabel = PARTNER_SORTS.find((s) => s.key === sort)?.label ?? "Name";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -159,7 +162,7 @@ export function PartnersDirectory({
           </button>
         </div>
 
-        <Popover
+        {appearance === "futureglass" ? <CollectionSortMenu options={PARTNER_SORTS} selected={sort} active={sort !== "name"} onSelect={setSort} /> : <Popover
           placement="bottom-end"
           trigger={(open) => (
             <button type="button" className="agent-btn agent-btn-secondary agent-btn-sm" style={{ gap: 7 }} aria-haspopup="menu" aria-expanded={open}>
@@ -169,7 +172,7 @@ export function PartnersDirectory({
           )}
         >
           {(close) =>
-            SORTS.map((s) => (
+            PARTNER_SORTS.map((s) => (
               <PopoverMenuItem
                 key={s.key}
                 icon={s.key === sort ? <Check size={15} weight="bold" /> : <span style={{ display: "inline-block", width: 15 }} />}
@@ -179,7 +182,7 @@ export function PartnersDirectory({
               </PopoverMenuItem>
             ))
           }
-        </Popover>
+        </Popover>}
       </div>
 
       {noMatches ? (

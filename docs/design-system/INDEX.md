@@ -21,6 +21,10 @@ Start here for any UI change by Claude Code or Codex. The browser at `/dev/canon
 5. Register approved additions under stable IDs and record revision-scoped evidence. Include the requirement, component, variant, theme, viewport, role and durable artifact references. Use explicit reasons for N/A and founder evidence for accepted exceptions. Aggregate full matrix evidence in the linked artifact. A passing narrow check covers only its documented scope.
 6. Record functional verification, current-revision visual approval, composition coverage and release readiness independently. Resolve blockers before release. Keep missing evidence outstanding.
 
+## Sort and filter controls
+
+Future Glass toolbar menus use the shared [collection menu controls](../../components/ui/CollectionMenus.tsx). The ghost trigger uses a leading icon, sentence-case text, an animated chevron and an active indicator when applicable. Preserve each consumer’s selection semantics, scope, counts, directions and persistence. Distinguish a known zero from unavailable counts. Segmented views, desktop filter rails, date inputs and sortable headings retain their own control contracts.
+
 ## Operational acceptance safeguards
 
 - Give preview data a separate action and navigation adapter. Assert that fixture interactions cannot invoke a live handler.

@@ -61,3 +61,7 @@
   white-space: nowrap;
   overflow: hidden;
 }
+
+/* Native calendar UI follows the Future Glass theme, including portalled fields. */
+[data-appearance="futureglass"] .datefield > input[type="date"] { color-scheme: light; }
+:root[data-theme="dark"] [data-appearance="futureglass"] .datefield > input[type="date"] { color-scheme: dark; }

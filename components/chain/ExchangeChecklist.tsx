@@ -47,11 +47,11 @@ export function ExchangeChecklist({ push, specimen = false }: { push: ExchangePu
   const allReady = readyCount === total;
 
   function toggle(row: ExchangePushRow) {
-    if (specimen) return;
     if (row.isUs) return;
     const next = !row.ready;
     // Optimistic: flip locally, then persist + refresh so the other home updates.
     setRows((prev) => prev.map((r) => (r.linkId === row.linkId ? { ...r, ready: next, source: next ? "confirmed" : "not_yet" } : r)));
+    if (specimen) return;
     setBusy(row.linkId);
     startTransition(async () => {
       // Pass our file id so the confirm is logged to this file's activity feed.

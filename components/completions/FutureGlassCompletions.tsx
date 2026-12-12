@@ -2,17 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarCheck, CaretDown, CaretRight, CaretUp, Funnel, WarningCircle } from "@phosphor-icons/react";
+import { CalendarCheck, CaretDown, CaretRight, CaretUp, WarningCircle } from "@phosphor-icons/react";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
 import type { SaleIdentityRole } from "@/components/ui/Avatar";
+import { CollectionFilterChoice, CollectionFilterGroup, CollectionFilterMenu, CollectionSortMenu } from "@/components/ui/CollectionMenus";
 import { SummaryFilters } from "@/components/ui/SummaryFilters";
 import { SearchField } from "@/components/ui/SearchField";
 import { SelectableList } from "@/components/ui/SelectableList";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { motion, MotionConfig } from "motion/react";
-import { Popover, PopoverMenuItem, PopoverDivider } from "@/components/ui/Popover";
 import { buttonClasses } from "@/components/arc/button/button";
 import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
 import { CompactEmpty, ErrorState } from "@/app/dev/components/align/hub/states";
@@ -67,7 +67,19 @@ const date = (iso: string | null) => iso ? dateFormat.format(new Date(iso)) : "N
 
 type QueueFilter = "all" | "today" | "overdue";
 
-export function CompletionOverview({ data, schedule, tab, queue, onQueue }: {
+export function CompletionSummaryFilters({ active, today, overdue, value, onChange }: {
+  active: number; today: number; overdue: number; value: QueueFilter; onChange: (value: QueueFilter) => void;
+}) {
+  return (
+    <SummaryFilters label="Filter active completions" value={value} onChange={onChange} options={[
+      { value: "all", label: "All active", count: active },
+      { value: "today", label: "Today", count: today },
+      { value: "overdue", label: "Overdue", count: overdue, tone: "attention" },
+    ]} />
+  );
+}
+
+export function CompletionSchedule({ data, schedule, tab, queue, onQueue }: {
   queue: QueueFilter;
   onQueue: (value: QueueFilter) => void;
   data: CompletionOverviewData;
@@ -87,7 +99,6 @@ export function CompletionOverview({ data, schedule, tab, queue, onQueue }: {
   const prioritiseOverdue = today === 0 && overdue > 0;
   const upcoming = Array.from(calendar).filter(([key]) => key > data.today).sort(([a], [b]) => a.localeCompare(b));
   return (
-    <MotionConfig reducedMotion="user"><div className="fgc-overview" data-view={tab}>
       <motion.section layout className="fg-surface fgc-schedule" aria-label="Completion schedule">
         <h2>Completion schedule</h2>
         <div className="fgc-schedule-body">
@@ -109,13 +120,14 @@ export function CompletionOverview({ data, schedule, tab, queue, onQueue }: {
           <div><dt>Active property value</dt><dd><AnimatedNumber value={data.activeValue} format={completionMoney} /></dd></div>
           {data.activeCount > 0 && <div><dt>{data.feeLabel}</dt><dd>{data.feesUnpriced === data.activeCount ? "Rates not available" : <AnimatedNumber value={data.fees} format={completionMoney} />}{!!data.feesUnpriced && data.feesUnpriced < data.activeCount && <small className="fgc-fee-note">{data.feesUnpriced} without a rate</small>}</dd></div>}
         </dl>
-        <SummaryFilters label="Filter active completions" value={tab === "active" ? queue : "all"} onChange={onQueue} options={[
-          { value: "all", label: "All active", count: data.activeCount },
-          { value: "today", label: "Today", count: today },
-          { value: "overdue", label: "Overdue", count: overdue, tone: "attention" },
-        ]} />
+        <CompletionSummaryFilters active={data.activeCount} today={today} overdue={overdue} value={tab === "active" ? queue : "all"} onChange={onQueue} />
         {data.feeAudience === "business" && <p className="fgc-scope-note">Schedule and performance cover your authorised portfolio. Filters apply to the collection.</p>}
       </motion.section>
+  );
+}
+
+export function CompletionPerformance({ data }: { data: CompletionOverviewData }) {
+  return (
       <motion.section layout className="fg-surface fgc-performance" aria-label="Completion performance">
         <h2>Completion performance</h2>
         <div className="fgc-result"><strong><AnimatedNumber value={data.completedCount} /></strong><span>Sales completed in the last 30 days</span></div>
@@ -128,8 +140,48 @@ export function CompletionOverview({ data, schedule, tab, queue, onQueue }: {
           <div><dt>Completed by the 12-week target</dt><dd>{data.onTime == null ? "No recorded targets" : <AnimatedNumber value={data.onTime} format={percent} />}</dd></div>
         </dl>
       </motion.section>
+  );
+}
+
+export function CompletionOverview(props: Parameters<typeof CompletionSchedule>[0]) {
+  return (
+    <MotionConfig reducedMotion="user"><div className="fgc-overview" data-view={props.tab}>
+      <CompletionSchedule {...props} />
+      <CompletionPerformance data={props.data} />
     </div></MotionConfig>
   );
+}
+
+export function CompletionTabs({ tab, onTab, counts }: {
+  tab: CompletionTab; onTab: (tab: CompletionTab) => void; counts: { active: number; completed: number };
+}) {
+  return (
+    <GlassTabs options={[{ value: "active", label: <>Active <AnimatedNumber value={counts.active} /></> }, { value: "completed", label: <>Completed <AnimatedNumber value={counts.completed} /></> }]} value={tab} onValueChange={onTab} futureGlass aria-label="Completion view" />
+  );
+}
+
+export function CompletionFilterMenu({ filters, filterCount, onFilter, onClear }: {
+  filters: ReadonlyArray<{ key: string; label: string; checked: boolean }>;
+  filterCount: number; onFilter: (key: string) => void; onClear: () => void;
+}) {
+  return <CollectionFilterMenu title="Filter active sales" count={filterCount} onClear={onClear}>
+    <CollectionFilterGroup>{filters.map(filter => <Checkbox key={filter.key} checked={filter.checked}
+      label={filter.label} onChange={() => onFilter(filter.key)} />)}</CollectionFilterGroup>
+  </CollectionFilterMenu>;
+}
+
+export function completionSortFields(tab: CompletionTab, feeLabel: string) {
+  const sortFields: [CompletionSort, string][] = [["property", "Property"], ["price", "Agreed price"], ["exchanged", "Exchanged"], ["completion", tab === "active" ? "Completion date" : "Completed"]];
+  if (tab === "completed") sortFields.push(["fee", feeLabel]);
+  return sortFields;
+}
+
+export function CompletionSortMenu({ sortFields, sort, direction, onSort }: {
+  sortFields: ReturnType<typeof completionSortFields>; sort: CompletionSort;
+  direction: "asc" | "desc"; onSort: (key: CompletionSort) => void;
+}) {
+  return <CollectionSortMenu options={sortFields.map(([key, label]) => ({ key, label }))}
+    selected={sort} direction={direction} active={sort !== "completion" || direction !== (sortFields.some(([key, label]) => key === "completion" && label === "Completed") ? "desc" : "asc")} onSelect={onSort} />;
 }
 
 export function CompletionCollection({ tab, onTab, counts, query, onQuery, agencies, agency, onAgency, queueFiltered, clearQueue, filters, filterCount, onFilter, onClear, sort, direction, onSort, rows, selected, onSelect, feeLabel = "Fee" }: {
@@ -168,41 +220,25 @@ export function CompletionCollection({ tab, onTab, counts, query, onQuery, agenc
     return () => observer.disconnect();
   }, []);
   const filtered = !!query || filterCount > 0 || !!agency || queueFiltered;
-  const sortFields: [CompletionSort, string][] = [["property", "Property"], ["price", "Agreed price"], ["exchanged", "Exchanged"], ["completion", tab === "active" ? "Completion date" : "Completed"]];
-  if (tab === "completed") sortFields.push(["fee", feeLabel]);
+  const sortFields = completionSortFields(tab, feeLabel);
   return (
     <section className="fgc-collection" aria-label="Completion properties">
       <div className="fgc-toolbar" ref={toolbar}>
-        <GlassTabs options={[{ value: "active", label: <>Active <AnimatedNumber value={counts.active} /></> }, { value: "completed", label: <>Completed <AnimatedNumber value={counts.completed} /></> }]} value={tab} onValueChange={onTab} futureGlass aria-label="Completion view" />
+        <CompletionTabs counts={counts} tab={tab} onTab={onTab} />
         <div className="fgc-tools">
           <div className="fgc-search" ref={search}><SearchField value={query} onChange={onQuery} placeholder={compactSearch ? "Search" : "Search by address"} ariaLabel="Search completions" futureGlass /></div>
           {agencies.length > 1 && (
-            <Popover preset="menu" width={230} placement="bottom-end" trigger={<button type="button" className="hw-quiet fgc-tool">{agencies.find(([key]) => key === agency)?.[1] || "All agencies"} <CaretDown size={14} aria-hidden /></button>}>
-              {close => <div role="menu" aria-label="Filter by agency">{[["", "All agencies"], ...agencies].map(([key, name]) => (
-                <PopoverMenuItem key={key} onClick={() => { onAgency(key); close(); }}>{name}{key === agency && <span className="sr-only">, selected</span>}</PopoverMenuItem>
-              ))}</div>}
-            </Popover>
+            <CollectionFilterMenu title="Filter by agency" label={agencies.find(([key]) => key === agency)?.[1] || "All agencies"} active={!!agency}>
+              {close => <CollectionFilterGroup>{[["", "All agencies"], ...agencies].map(([key, name]) =>
+                <CollectionFilterChoice key={key} selected={key === agency}
+                  onSelect={() => { onAgency(key); close(); }}>{name}</CollectionFilterChoice>
+              )}</CollectionFilterGroup>}
+            </CollectionFilterMenu>
           )}
           {tab === "active" && (
-            <Popover preset="popover" width={236} placement="bottom-end" trigger={<button type="button" className="hw-quiet fgc-tool"><Funnel size={15} /> Filters{filterCount > 0 && <> ({filterCount})</>}</button>}>
-              <fieldset className="fgc-filter">
-                <legend className="fgc-menu-title">Filter active sales</legend>
-                {filters.map(filter => <div className="fgc-filter-option agent-hover-row" key={filter.key}><Checkbox checked={filter.checked} onChange={() => onFilter(filter.key)} label={filter.label} /></div>)}
-                {filterCount > 0 && <div className="fgc-filter-footer"><PopoverDivider /><button type="button" className="hw-quiet" onClick={onClear}>Clear filters</button></div>}
-              </fieldset>
-            </Popover>
+            <CompletionFilterMenu filters={filters} filterCount={filterCount} onFilter={onFilter} onClear={onClear} />
           )}
-          <Popover preset="popover" width={206} placement="bottom-end" trigger={<button type="button" className="hw-quiet fgc-tool">Sort <CaretDown size={14} aria-hidden /></button>}>
-            {(close) => (
-              <div className="fgc-sort" role="menu" aria-label="Sort completions">
-                <p className="fgc-menu-title">Sort by</p>
-                {sortFields.map(([key, label]) => (
-                  <PopoverMenuItem key={key} icon={sort === key ? <CompletionSortIcon direction={direction} /> : undefined}
-                    onClick={() => { onSort(key); close(); }}>{label}{sort === key && <span className="sr-only">{direction === "asc" ? ", ascending" : ", descending"}</span>}</PopoverMenuItem>
-                ))}
-              </div>
-            )}
-          </Popover>
+          <CompletionSortMenu sortFields={sortFields} sort={sort} direction={direction} onSort={onSort} />
         </div>
       </div>
       <span className="sr-only" role="status">{rows.length} {rows.length === 1 ? "sale" : "sales"}, sorted by {sortFields.find(([key]) => key === sort)?.[1]}, {direction === "asc" ? "ascending" : "descending"}</span>
@@ -287,8 +323,13 @@ export function CompletionJourney({ milestones, durations }: {
   );
 }
 
-export function CompletionLoading() {
-  return <div className="fgc-root" aria-busy="true" aria-label="Loading completions"><div className="fgc-overview"><div className="fg-surface fgc-skeleton fgc-skeleton-summary" /><div className="fg-surface fgc-skeleton fgc-skeleton-summary" /></div><div className="fgc-skeleton fgc-skeleton-toolbar" /><div className="fg-surface">{Array.from({ length: 5 }, (_, i) => <div className="fgc-skeleton fgc-skeleton-row" key={i} />)}</div></div>;
+export function CompletionLoading({ part }: { part?: "overview" | "collection" } = {}) {
+  const summary = <div className="fg-surface fgc-skeleton fgc-skeleton-summary" />;
+  return <div className="fgc-root" aria-busy="true" aria-label="Loading completions">
+    {!part && <div className="fgc-overview">{summary}{summary}</div>}
+    {part === "overview" && summary}
+    {part !== "overview" && <><div className="fgc-skeleton fgc-skeleton-toolbar" /><div className="fg-surface">{Array.from({ length: 5 }, (_, i) => <div className="fgc-skeleton fgc-skeleton-row" key={i} />)}</div></>}
+  </div>;
 }
 
 export function CompletionError({ retry }: { retry?: () => void }) {

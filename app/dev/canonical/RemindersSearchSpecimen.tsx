@@ -8,7 +8,7 @@ export function RemindersSearchSpecimen() {
 
   return (
     <div className="rem-search">
-      <SearchField value={query} onChange={setQuery} placeholder="Search reminders" ariaLabel="Search reminders" />
+      <SearchField futureGlass value={query} onChange={setQuery} placeholder="Search reminders" ariaLabel="Search reminders" />
     </div>
   );
 }

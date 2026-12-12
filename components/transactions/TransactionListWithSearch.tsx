@@ -19,6 +19,29 @@ import type { TransactionRow } from "./TransactionTable";
 // the server. Draft is never rendered as a tab (omitted from STATUS_TABS below).
 type StatusValue = "all" | "draft" | "active" | "on_hold" | "completed" | "withdrawn";
 
+const STATUS_TABS: { value: Exclude<StatusValue, "draft">; label: string }[] = [
+    { value: "all", label: "All" },
+    { value: "active", label: "Active" },
+    { value: "on_hold", label: "On hold" },
+    { value: "completed", label: "Completed" },
+    { value: "withdrawn", label: "Withdrawn" },
+  ];
+
+export function FilesStatusTabs({ status, statusCounts, onStatus }: {
+  status: StatusValue; statusCounts: Record<Exclude<StatusValue, "draft">, number>;
+  onStatus: (value: Exclude<StatusValue, "draft">) => void;
+}) {
+  return (
+    <GlassTabs futureGlass size="sm" aria-label="File status" className="fg-files-status-tabs"
+          value={status} onValueChange={(value) => { if (value !== "draft") onStatus(value); }}
+          options={STATUS_TABS.map(({ value, label }) => ({ value, label: <>{label} <span className="tabnum">{statusCounts[value]}</span></> }))} />
+  );
+}
+
+export function FilesAddressSearch({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return <div className="fg-files-search"><SearchField value={value} onChange={onChange} placeholder="Search by address" ariaLabel="Search files by address" futureGlass /></div>;
+}
+
 export function TransactionListWithSearch({
   transactions,
   futureGlass = false,
@@ -30,6 +53,7 @@ export function TransactionListWithSearch({
   showAgencyColumn = false,
   showAssignedToColumn = true,
   onStatusChange,
+  specimen = false,
 }: {
   transactions: TransactionRow[];
   futureGlass?: boolean;
@@ -43,6 +67,7 @@ export function TransactionListWithSearch({
   // Reports the active status tab up so the workspace Filter menu can count
   // each lens against the slice you're actually looking at.
   onStatusChange?: (status: StatusValue) => void;
+  specimen?: boolean;
 }) {
   // Status tab is client state — switching filters the already-loaded set
   // instantly, with no server round-trip. The URL is kept in sync via
@@ -65,7 +90,7 @@ export function TransactionListWithSearch({
 
   function selectStatus(value: Exclude<StatusValue, "draft">) {
     setStatus(value);
-    if (typeof window !== "undefined") {
+    if (!specimen && typeof window !== "undefined") {
       const url = new URL(window.location.href);
       if (value === "active") url.searchParams.delete("filter");
       else url.searchParams.set("filter", value);
@@ -83,20 +108,10 @@ export function TransactionListWithSearch({
     return result;
   }, [transactions, status, showStatusTabs, query]);
 
-  const STATUS_TABS: { value: Exclude<StatusValue, "draft">; label: string }[] = [
-    { value: "all", label: "All" },
-    { value: "active", label: "Active" },
-    { value: "on_hold", label: "On hold" },
-    { value: "completed", label: "Completed" },
-    { value: "withdrawn", label: "Withdrawn" },
-  ];
-
   const toolbar = (sortControl?: ReactNode) => <div className="fg-files-toolbar">
-        {showStatusTabs && <GlassTabs futureGlass size="sm" aria-label="File status" className="fg-files-status-tabs"
-          value={status} onValueChange={(value) => { if (value !== "draft") selectStatus(value); }}
-          options={STATUS_TABS.map(({ value, label }) => ({ value, label: <>{label} <span className="tabnum">{statusCounts[value]}</span></> }))} />}
+        {showStatusTabs && <FilesStatusTabs status={status} statusCounts={statusCounts} onStatus={selectStatus} />}
         <div className="fg-files-search-tools">
-          <div className="fg-files-search"><SearchField value={query} onChange={setQuery} placeholder="Search by address" ariaLabel="Search files by address" futureGlass /></div>
+          <FilesAddressSearch value={query} onChange={setQuery} />
           {filterControl}
           {sortControl}
           {(query.trim() || hasFilters || !showStatusTabs) && <span className="fg-files-result" role="status">{filtered.length} {filtered.length === 1 ? "file" : "files"}</span>}
@@ -139,6 +154,7 @@ export function TransactionListWithSearch({
         <TransactionTable
           futureGlass={futureGlass}
           renderToolbar={futureGlass ? toolbar : undefined}
+          specimen={specimen}
           emptyResults={futureGlass ? emptyResults : undefined}
           transactions={filtered}
           basePath={basePath}

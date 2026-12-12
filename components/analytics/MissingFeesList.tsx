@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { MissingFeeRow } from "./MissingFeeRow";
 
 type MissingFile = {
@@ -12,7 +12,7 @@ type MissingFile = {
 
 const LIMIT = 3;
 
-export function MissingFeesList({ files, txBasePath }: { files: MissingFile[]; txBasePath: string }) {
+export function MissingFeesList({ files, txBasePath, futureGlass, canEdit, preview }: { files: MissingFile[]; txBasePath: string; futureGlass?: boolean; canEdit?: boolean; preview?: ComponentProps<typeof MissingFeeRow>["preview"] }) {
   const [expanded, setExpanded] = useState(false);
 
   if (files.length === 0) {
@@ -37,6 +37,9 @@ export function MissingFeesList({ files, txBasePath }: { files: MissingFile[]; t
             ownerLine={f.ownerLine}
             awaitingAssignment={f.awaitingAssignment}
             txBasePath={txBasePath}
+            futureGlass={futureGlass}
+            canEdit={canEdit}
+            preview={preview}
           />
         </div>
       ))}

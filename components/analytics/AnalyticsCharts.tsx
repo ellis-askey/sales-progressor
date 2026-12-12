@@ -2,7 +2,7 @@
 
 import {
   BarChart, Bar, Cell, Tooltip, ResponsiveContainer,
-  XAxis, CartesianGrid,
+  XAxis, YAxis, CartesianGrid,
 } from "recharts";
 import type { MonthlyActivityBucket } from "@/lib/services/analytics";
 
@@ -36,7 +36,7 @@ function VolumeTooltip({ active, payload, label }: VolumeTooltipProps) {
   );
 }
 
-export function VolumeBarChart({ data }: { data: VolumeEntry[] }) {
+export function VolumeBarChart({ data, futureGlass = false }: { data: VolumeEntry[]; futureGlass?: boolean }) {
   return (
     <ResponsiveContainer width="100%" height={150}>
       <BarChart
@@ -45,6 +45,7 @@ export function VolumeBarChart({ data }: { data: VolumeEntry[] }) {
         margin={{ top: 8, right: 8, left: 8, bottom: 0 }}
       >
         <CartesianGrid vertical={false} stroke="rgba(180,130,90,0.12)" strokeDasharray="0" />
+        {futureGlass && <YAxis allowDecimals={false} width={32} tick={{ fontSize: 10, fill: "var(--agent-text-secondary)" }} />}
         <XAxis
           dataKey="label"
           tick={{ fontSize: 10, fill: "var(--agent-text-muted)" as string }}
@@ -55,7 +56,7 @@ export function VolumeBarChart({ data }: { data: VolumeEntry[] }) {
           content={<VolumeTooltip />}
           cursor={{ fill: "rgba(var(--agent-coral-base-rgb),0.07)", radius: 4 }}
         />
-        <Bar dataKey="count" radius={[3, 3, 0, 0]}>
+        <Bar isAnimationActive={futureGlass ? false : undefined} dataKey="count" radius={[3, 3, 0, 0]}>
           {data.map((entry, i) => (
             <Cell
               key={i}
@@ -91,7 +92,7 @@ function MixTooltip({ active, payload, label }: MixTooltipProps) {
   );
 }
 
-export function MonthlyMixChart({ data }: { data: MonthlyActivityBucket[] }) {
+export function MonthlyMixChart({ data, futureGlass = false }: { data: MonthlyActivityBucket[]; futureGlass?: boolean }) {
   return (
     <ResponsiveContainer width="100%" height={150}>
       <BarChart
@@ -101,6 +102,7 @@ export function MonthlyMixChart({ data }: { data: MonthlyActivityBucket[] }) {
         margin={{ top: 8, right: 8, left: 8, bottom: 0 }}
       >
         <CartesianGrid vertical={false} stroke="rgba(180,130,90,0.12)" strokeDasharray="0" />
+        {futureGlass && <YAxis allowDecimals={false} width={32} tick={{ fontSize: 10, fill: "var(--agent-text-secondary)" }} />}
         <XAxis
           dataKey="month"
           tick={{ fontSize: 10, fill: "var(--agent-text-muted)" as string }}
@@ -111,8 +113,8 @@ export function MonthlyMixChart({ data }: { data: MonthlyActivityBucket[] }) {
           content={<MixTooltip />}
           cursor={{ fill: "rgba(var(--agent-coral-base-rgb),0.07)", radius: 4 }}
         />
-        <Bar dataKey="created"  name="Created"   fill="var(--agent-coral)"   fillOpacity={0.80} radius={[2, 2, 0, 0]} />
-        <Bar dataKey="exchanged" name="Exchanged" fill="var(--agent-warning)" fillOpacity={0.90} radius={[2, 2, 0, 0]} />
+        <Bar isAnimationActive={futureGlass ? false : undefined} dataKey="created"  name="Created"   fill="var(--agent-coral)"   fillOpacity={0.80} radius={[2, 2, 0, 0]} />
+        <Bar isAnimationActive={futureGlass ? false : undefined} dataKey="exchanged" name="Exchanged" fill="var(--agent-warning)" fillOpacity={0.90} radius={[2, 2, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );

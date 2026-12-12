@@ -157,8 +157,10 @@ export function TopBarRefreshButton({ onRefresh, refreshing = false, title = "Re
   </button>;
 }
 
-export function TopBarActionButton({ label, Icon, onAction }: { label: string; Icon: Icon; onAction: () => void }) {
+export function TopBarActionButton({ label, Icon, onAction, iconSize = 15, iconWeight = "bold" }: {
+  label: string; Icon: Icon; onAction: () => void; iconSize?: number; iconWeight?: "regular" | "bold";
+}) {
   return <Button variant="primary" size="sm" onClick={onAction} className="fgsh-tbx-action" aria-label={label}>
-    <Icon size={15} weight="bold" /> <span className="fgsh-tbx-action-label">{label}</span>
+    <Icon size={iconSize} weight={iconWeight} /> <span className="fgsh-tbx-action-label">{label}</span>
   </Button>;
 }

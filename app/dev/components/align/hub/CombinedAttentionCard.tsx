@@ -69,9 +69,9 @@ export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loadi
   const dotE = E.some((r) => r.kind === "stalled") ? "danger" : E.length ? "coral" : null;
 
   const opts = useMemo(() => [
-    { value: "attention" as const, label: <AttentionTabLabel label="Reminders" count={loading?.attention || error?.attention ? null : A.length} dot={dotA} /> },
-    { value: "surveys" as const, label: <AttentionTabLabel label="Surveys" count={loading?.surveys || error?.surveys ? null : S.length} dot={S.length ? "coral" : null} /> },
-    { value: "enquiries" as const, label: <AttentionTabLabel label="Enquiries" count={loading?.enquiries || error?.enquiries ? null : E.length} dot={dotE} /> },
+    { value: "attention" as const, label: <AttentionTabLabel label="Reminders" count={loading?.attention || error?.attention ? null : A.length} />, indicator: dotA && <span className="hw-tab-dot" data-t={dotA} aria-hidden="true" /> },
+    { value: "surveys" as const, label: <AttentionTabLabel label="Surveys" count={loading?.surveys || error?.surveys ? null : S.length} />, indicator: S.length ? <span className="hw-tab-dot" data-t="coral" aria-hidden="true" /> : null },
+    { value: "enquiries" as const, label: <AttentionTabLabel label="Enquiries" count={loading?.enquiries || error?.enquiries ? null : E.length} />, indicator: dotE && <span className="hw-tab-dot" data-t={dotE} aria-hidden="true" /> },
   ], [A.length, S.length, E.length, dotA, dotE, loading, error]);
 
   const items = section === "attention" ? A : section === "surveys" ? S : E;
@@ -113,18 +113,18 @@ export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loadi
   );
 }
 
-export function AttentionTabLabel({ label, count, dot }: { label: string; count: number | null; dot: string | null }) {
-  return <span className="hw-tab-inner">{label}{count != null && count > 0 && <span className="hw-tab-count">{count}</span>}{dot && <span className="hw-tab-dot" data-t={dot} />}</span>;
+export function AttentionTabLabel({ label, count }: { label: string; count: number | null }) {
+  return <span className="hw-tab-inner">{label}{count != null && count > 0 && <span className="hw-tab-count">{count}</span>}</span>;
 }
 
 export function AttentionTabs({ section, onSelect, options }: {
   section: Section;
   onSelect: (section: Section) => void;
-  options: { value: Section; label: React.ReactNode }[];
+  options: { value: Section; label: React.ReactNode; indicator?: React.ReactNode }[];
 }) {
   return (
     <div className="hw-tabs-wrap">
-      <Client fallback={<div className="hw-tabs-fallback">{options.map((o) => <button key={o.value} className="hw-tab-fb" data-on={o.value === section || undefined} onClick={() => onSelect(o.value)}>{o.label}</button>)}</div>}>
+      <Client fallback={<div className="hw-tabs-fallback">{options.map((o) => <button key={o.value} className="hw-tab-fb" data-on={o.value === section || undefined} onClick={() => onSelect(o.value)}>{o.label}{o.indicator}</button>)}</div>}>
         <GlassStyles />
         <GlassTabs<Section> aria-label="Section" value={section} onValueChange={onSelect} options={options} size="md" futureGlass />
       </Client>

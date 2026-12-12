@@ -271,7 +271,7 @@ export function ScheduledEmailRow({ row, onOpen, pastDue, conditional, selected 
   return <div className="fgae-email-row" data-selected={selected || undefined}>
     <EmailRecipient name={row.recipientName} role={row.recipientRole} />
     <div className="fgae-email-reason"><strong>{subject || (row.category === "chase" ? "Follow-up" : "Property update")}</strong>
-      {row.chaseNumber && <small>Chase {row.chaseNumber}{row.chaseMax ? ` of \${row.chaseMax}` : ""}</small>}</div>
+      {row.chaseNumber && <small>Chase {row.chaseNumber}{row.chaseMax ? ` of ${row.chaseMax}` : ""}</small>}</div>
     <span className="fgae-email-status">
       {row.status === "upcoming" ? <Pill size="sm" tone="muted" outline>{conditional ? "If chasing resumes" : "Estimated"}</Pill>
         : <StatusDot tone={pastDue ? "warning" : status.tone} label={pastDue ? "Still pending" : status.label} />}
@@ -314,9 +314,10 @@ export function EmailDateCollection({ rows, onOpen, heading, empty, detail, past
   </section>;
 }
 
-export function AutomationEmailSchedule({ sentToday, queued, estimated, forecastAvailable, filtersActive, truncated, incomplete, snapshotAt, clientChasingPaused, onOpen, selected }: {
+export function AutomationEmailSchedule({ sentToday, queued, estimated, forecastAvailable, filtersActive, truncated, incomplete, snapshotAt, clientChasingPaused, onOpen, selected, previewPart }: {
   sentToday: EmailRow[]; queued: EmailRow[]; estimated: EmailRow[]; forecastAvailable: boolean;
   filtersActive?: boolean; truncated?: boolean; incomplete?: boolean; snapshotAt?: Date;
+  previewPart?: "estimates";
   clientChasingPaused?: boolean; onOpen: (row: EmailRow) => void; selected?: EmailRow | null;
 }) {
   const snapshot = snapshotAt?.getTime() ?? Date.now();
@@ -326,12 +327,16 @@ export function AutomationEmailSchedule({ sentToday, queued, estimated, forecast
   const recorded = { onOpen, selected };
   const estimateEmpty = filtersActive ? "Clear filters to see estimates" : !forecastAvailable ? "Chase estimates unavailable" :
     incomplete ? "No estimates found in the files checked" : "No chases currently estimated";
-  return <div className="fgae-main">
-    <EmailDateCollection {...recorded} heading="Scheduled dispatches" rows={future} empty="No upcoming dispatches in this view" />
+  const estimates = (
     <EmailDateCollection {...recorded} heading="Chase estimates" rows={estimated} empty={estimateEmpty}
       conditional={clientChasingPaused}
       detail={clientChasingPaused ? "Client follow-ups are shown for planning if chasing resumes. All estimates depend on file progress and recipient eligibility." :
         truncated || incomplete ? "Estimates cover the files checked and depend on eligibility at the time." : "Estimates depend on eligibility when automation runs."} />
+  );
+  if (previewPart === "estimates") return estimates;
+  return <div className="fgae-main">
+    <EmailDateCollection {...recorded} heading="Scheduled dispatches" rows={future} empty="No upcoming dispatches in this view" />
+    {estimates}
     {past.length > 0 && <EmailDateCollection {...recorded} heading="Past scheduled time" rows={past} newestFirst pastDue
       empty="No past-dated pending emails" detail="These emails are still pending after their scheduled time. No failure is recorded for these entries." />}
     {undated.length > 0 && <EmailDateCollection {...recorded} heading="Pending with no scheduled time" rows={undated} empty="" />}

@@ -2,6 +2,8 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
+import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { AnalyticsActivity, AnalyticsComparison, AnalyticsMetrics, AnalyticsPanel, AnalyticsRisk, AnalyticsSolicitors } from "@/components/analytics/FutureGlassAnalytics";
 import { GlassCard } from "@/components/glass/GlassCard";
 import { TodoTabs, type TodoTab } from "@/components/agent/TodoTabs";
 import { BloomStage } from "@/components/agent/BloomStage";
@@ -56,14 +58,16 @@ type TeamMember = { id: string; name: string; role: string };
 type NoFeeFile = { id: string; propertyAddress: string; ownerLine: string | null; awaitingAssignment: boolean };
 
 export type AnalyticsClientShellProps = {
+  futureGlass?: boolean;
+  canEditFees?: boolean;
   transactions: Tx[];
   team: TeamMember[];
-  solicitorStats: SolicitorExchangeStat[];
+  solicitorStats: SolicitorExchangeStat[] | null;
   referralStats: ReferralStat[];
   brokerReferralStats: BrokerReferralStat[];
   monthlyActivity: MonthlyActivityBucket[];
   kpiSparklines: KpiSparklines;
-  filesAtRisk: FilesAtRiskData;
+  filesAtRisk: FilesAtRiskData | null;
   noFeeFiles: NoFeeFile[];
   isDirector: boolean;
   currentUserId: string;
@@ -167,6 +171,8 @@ export function AnalyticsClientShell({
   filterUserId,
   selectedName,
   initialPeriod,
+  futureGlass = false,
+  canEditFees = true,
 }: AnalyticsClientShellProps) {
   const [period, setPeriod] = useState(initialPeriod);
   // Periods reuse the To-Do segmented control (TodoTabs). No count → no count badge.
@@ -408,6 +414,268 @@ export function AnalyticsClientShell({
   const showBoardToggle = salesAvailable && progressionAvailable;
   const noFeeTransactionCount = noFeeFiles.length;
 
+  const supportingSections = <>
+      {referralStats.length > 0 && (
+        <GlassCard glassId="analytics-list-card" label="Analytics · List card" defaultVariant="v05" data-bloom style={{ borderRadius: "var(--agent-radius-xl)", overflow: "hidden" }}>
+          <div style={{ padding: "14px 20px", borderBottom: "0.5px solid var(--agent-border-subtle)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div>
+              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)" }}>Referral income · Conveyancers</p>
+              <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>All-time solicitor referral fees by firm</p>
+            </div>
+            <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "var(--agent-success)" }}>
+              {fmtGBP(referralStats.reduce((s, r) => s + r.feeReceivedPence, 0))}
+            </p>
+          </div>
+          {referralStats.map((r, i) => {
+            const pending = r.feeExpectedPence - r.feeReceivedPence;
+            return (
+              <div
+                key={r.firmId}
+                className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between"
+                style={{ padding: "11px 20px", borderTop: i > 0 ? "0.5px solid var(--agent-border-subtle)" : undefined }}
+              >
+                <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)" }}>{r.firmName}</p>
+                <div style={{ display: "flex", alignItems: "center", gap: 16, flexShrink: 0 }}>
+                  <span style={{ fontSize: 12, color: "var(--agent-text-muted)" }}>{r.referralCount} referral{r.referralCount !== 1 ? "s" : ""}</span>
+                  {r.feeReceivedPence > 0 && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-success)" }}>{fmtGBP(r.feeReceivedPence)} received</span>}
+                  {pending > 0 && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-warning)" }}>{fmtGBP(pending)} pending</span>}
+                </div>
+              </div>
+            );
+          })}
+        </GlassCard>
+      )}
+
+      {/* ── Broker referral income by firm ────────────────────────────────── */}
+      {brokerReferralStats.length > 0 && (
+        <GlassCard glassId="analytics-list-card" label="Analytics · List card" defaultVariant="v05" data-bloom style={{ borderRadius: "var(--agent-radius-xl)", overflow: "hidden" }}>
+          <div style={{ padding: "14px 20px", borderBottom: "0.5px solid var(--agent-border-subtle)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div>
+              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)" }}>Referral income · Brokers</p>
+              <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>All-time mortgage broker referral fees</p>
+            </div>
+            <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "var(--agent-success)" }}>
+              {fmtGBP(brokerReferralStats.reduce((s, r) => s + r.feeReceivedPence, 0))}
+            </p>
+          </div>
+          {brokerReferralStats.map((r, i) => {
+            const pending = r.feeExpectedPence - r.feeReceivedPence;
+            return (
+              <div
+                key={r.firmId}
+                className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between"
+                style={{ padding: "11px 20px", borderTop: i > 0 ? "0.5px solid var(--agent-border-subtle)" : undefined }}
+              >
+                <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)" }}>{r.firmName}</p>
+                <div style={{ display: "flex", alignItems: "center", gap: 16, flexShrink: 0 }}>
+                  <span style={{ fontSize: 12, color: "var(--agent-text-muted)" }}>{r.referralCount} referral{r.referralCount !== 1 ? "s" : ""}</span>
+                  {r.feeReceivedPence > 0 && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-success)" }}>{fmtGBP(r.feeReceivedPence)} received</span>}
+                  {pending > 0 && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-warning)" }}>{fmtGBP(pending)} pending</span>}
+                </div>
+              </div>
+            );
+          })}
+        </GlassCard>
+      )}
+
+      {/* ── Referral income ────────────────────────────────────────────────── */}
+      {referredTxs.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <p className="agent-eyebrow" style={{ paddingLeft: 2 }}>Referral income: {periodLabel.toLowerCase()}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <GlassCard glassId="analytics-stat-card" label="Analytics · Stat card" defaultVariant="v05" data-bloom style={{ padding: "18px 22px", borderRadius: "var(--agent-radius-xl)" }}>
+              <p className="agent-eyebrow" style={{ marginBottom: 2 }}>In pipeline</p>
+              <p style={{ margin: "0 0 8px", fontSize: 11, color: "var(--agent-text-muted)" }}>Active, pre-exchange</p>
+              <p style={{ margin: 0, fontSize: 24, fontWeight: 700, color: "var(--agent-text-primary)", letterSpacing: "-0.02em" }}>{inPipelinePence > 0 ? fmtGBP(inPipelinePence) : "—"}</p>
+              <p style={{ margin: "4px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>{inPipelineTxs.length} file{inPipelineTxs.length !== 1 ? "s" : ""}{noFeeReferralCount > 0 && ` · ${noFeeReferralCount} without a fee recorded`}</p>
+            </GlassCard>
+            <GlassCard glassId="analytics-stat-card" label="Analytics · Stat card" defaultVariant="v05" data-bloom style={{ padding: "18px 22px", borderRadius: "var(--agent-radius-xl)" }}>
+              <p className="agent-eyebrow" style={{ marginBottom: 2 }}>Exchanged, due</p>
+              <p style={{ margin: "0 0 8px", fontSize: 11, color: "var(--agent-text-muted)" }}>Payable on/after completion</p>
+              <p style={{ margin: 0, fontSize: 24, fontWeight: 700, color: "var(--agent-warning)", letterSpacing: "-0.02em" }}>{duePence > 0 ? fmtGBP(duePence) : "—"}</p>
+              <p style={{ margin: "4px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>{dueTxs.length} file{dueTxs.length !== 1 ? "s" : ""}</p>
+            </GlassCard>
+          </div>
+        </div>
+      )}
+
+      {/* ── Files missing a fee ────────────────────────────────────────────── */}
+      <GlassCard glassId="analytics-list-card" label="Analytics · List card" defaultVariant="v05" id="missing-fees" data-bloom style={{ borderRadius: "var(--agent-radius-xl)", overflow: "hidden" }}>
+        <div style={{ padding: "14px 20px", borderBottom: noFeeFiles.length > 0 ? "0.5px solid var(--agent-border-subtle)" : undefined }}>
+          <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)" }}>Files missing a fee</p>
+          {noFeeFiles.length > 0 && (
+            <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>Set the agent fee to include these files in your pipeline total.</p>
+          )}
+        </div>
+        <MissingFeesList files={noFeeFiles} txBasePath="/agent/transactions" futureGlass={futureGlass} canEdit={!futureGlass || canEditFees} />
+      </GlassCard>
+
+      {/* ── Files at risk ──────────────────────────────────────────────────── */}
+      {!futureGlass && filesAtRisk && <div data-bloom><FilesAtRiskPanel data={filesAtRisk} /></div>}
+
+      {/* ── Team leaderboard ───────────────────────────────────────────────── */}
+      {showLeaderboard && (
+        <GlassCard glassId="analytics-list-card" label="Analytics · List card" defaultVariant="v05" data-bloom style={{ borderRadius: "var(--agent-radius-xl)", overflow: "hidden" }}>
+          <div style={{ padding: "14px 20px", borderBottom: "0.5px solid var(--agent-border-subtle)", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <div style={{ minWidth: 0 }}>
+              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)" }}>Team leaderboard</p>
+              <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>
+                {boardViewEffective === "progression"
+                  ? "Live book now, with exchanges and completions"
+                  : "Live pipeline now, with submissions and exchanges"}
+                {boardPeriod !== "all" ? ` over ${boardPeriodLabel}` : ""}
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", flexShrink: 0 }}>
+              {/* The board's OWN time filter — independent of the page period.
+                  Windows the flow columns only; live-book columns ignore it. */}
+              <div role="tablist" aria-label="Leaderboard period" style={{ display: "inline-flex", padding: 2, borderRadius: 10, background: "var(--agent-surface-glass)", border: "0.5px solid var(--agent-border-default)" }}>
+                {([
+                  { key: "all", label: "All time" },
+                  { key: "year", label: "Year" },
+                  { key: "month", label: "Month" },
+                ] as const).map(({ key, label }) => {
+                  const active = boardPeriod === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setBoardPeriod(key)}
+                      style={{
+                        padding: "5px 12px", borderRadius: 8, border: "none", cursor: "pointer",
+                        fontSize: 12, fontWeight: 600, whiteSpace: "nowrap",
+                        transition: "background 0.12s, color 0.12s",
+                        background: active ? "var(--agent-coral)" : "transparent",
+                        color: active ? "#fff" : "var(--agent-text-muted)",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              {showBoardToggle && (
+                <div role="tablist" aria-label="Leaderboard view" style={{ display: "inline-flex", padding: 2, borderRadius: 10, background: "var(--agent-surface-glass)", border: "0.5px solid var(--agent-border-default)" }}>
+                  {([
+                    { key: "sales", label: "Sales" },
+                    { key: "progression", label: "Progression" },
+                  ] as const).map(({ key, label }) => {
+                    const active = boardViewEffective === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setBoardView(key)}
+                        style={{
+                          padding: "5px 12px", borderRadius: 8, border: "none", cursor: "pointer",
+                          fontSize: 12, fontWeight: 600, whiteSpace: "nowrap",
+                          transition: "background 0.12s, color 0.12s",
+                          background: active ? "var(--agent-coral)" : "transparent",
+                          color: active ? "#fff" : "var(--agent-text-muted)",
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+          <LeaderboardTable
+            futureGlass={futureGlass}
+            rows={boardViewEffective === "progression" ? progressionRows : salesRows}
+            columns={boardViewEffective === "progression" ? PROGRESSION_COLUMNS : SALES_COLUMNS}
+            nameHeader={boardViewEffective === "progression" ? "Progressor" : "Negotiator"}
+            defaultSortKey="exchanged"
+            currentUserId={currentUserId}
+            period={period}
+          />
+        </GlassCard>
+      )}
+
+  </>;
+
+  if (futureGlass) {
+    const activity = [
+      { label: "Submitted", value: periodTx.length },
+      { label: "Exchanged", value: exchanged.length },
+      { label: "Completed", value: completed.length },
+    ];
+    const feeCoverage = (known: number, total: number) =>
+      total === 0 ? "No eligible files" : `${known} of ${total} files have a fee${known < total ? ". Total is incomplete." : "."}`;
+    const knownValue = (files: Tx[]) => files.filter(file => file.purchasePrice != null).length;
+
+    return <div className="fg-analytics px-4 pb-6 sm:px-8">
+      <div className="fg-analytics-stack">
+        <div className="fg-analytics-toolbar">
+          <GlassTabs futureGlass aria-label="Reporting period" value={period} onValueChange={handlePeriodChange}
+            options={PERIODS.map(({ key, label }) => ({ value: key, label }))} />
+          <div className="md:hidden"><AnalyticsNotifCta /></div>
+        </div>
+        {filterUserId && <p>Showing results for {selectedName}</p>}
+        <AnalyticsPanel title="Sales performance" context={`${periodLabel}. Counts follow files submitted in this window and their status today.`}>
+          <AnalyticsMetrics items={activity} />
+          {periodTx.length === 0 && period !== "all" && <p>No sales were submitted in this period.</p>}
+          {showDelta && <div className="mt-4 grid gap-2">
+            <p>Compared with the previous full {periodWord}. The current window may still be in progress.</p>
+            {activity.map(({ label, value }, index) => <div key={label} className="flex flex-wrap items-center gap-2">
+              <span>{label}</span>
+              <DeltaPill current={value} previous={[prevPeriodTx.length, prevExchanged.length, prevCompleted.length][index]} periodWord={periodWord} />
+            </div>)}
+          </div>}
+        </AnalyticsPanel>
+        <div className="fg-analytics-grid fg-analytics-grid--weighted">
+          <AnalyticsPanel title="Progress of submitted sales" context="Current outcomes for files submitted in the reporting window.">
+            <AnalyticsComparison items={activity} />
+            <p className="mt-3">
+              {exchangeRate == null ? "No submissions to compare." : `${exchangeRate}% of submitted sales exchanged.`}
+              {completionRate != null && ` ${completionRate}% of exchanged sales completed.`}
+            </p>
+          </AnalyticsPanel>
+          <AnalyticsPanel title="Speed to exchange" context="Exchanges dated within the selected reporting window.">
+            <AnalyticsMetrics items={[{ label: "Average from instruction", value: speedToExchange.avgDays,
+              format: value => `${Math.round(value)} days`,
+              detail: speedToExchange.count ? `Based on ${speedToExchange.count} exchanges. ${speedBadge(speedToExchange.avgDays!).label}` : "No dated exchanges in this window." }]} />
+            {speedToExchange.avgDays != null && <SpeedGauge avgDays={speedToExchange.avgDays} />}
+          </AnalyticsPanel>
+        </div>
+        <AnalyticsPanel title="Property value" context="Agreed prices for files submitted in the selected reporting window.">
+          <AnalyticsMetrics items={[
+            { label: "Submitted property value", value: knownValue(periodTx) ? pipelineValuePence : null, detail: `${knownValue(periodTx)} of ${periodTx.length} prices known`, format: fmtGBP },
+            { label: "Exchanged property value", value: knownValue(exchanged) ? exchangedValuePence : null, detail: `${knownValue(exchanged)} of ${exchanged.length} prices known`, format: fmtGBP },
+          ]} />
+          {showDelta && <p className="mt-3">Previous reporting window, exchanged property value: {fmtGBP(prevExchangedValuePence)}.</p>}
+        </AnalyticsPanel>
+        <div className="fg-analytics-grid fg-analytics-grid--weighted">
+          <AnalyticsPanel title="Estate agency fees" context="Recorded agency fees including VAT, for files submitted in the selected reporting window.">
+            <AnalyticsMetrics items={[
+              { label: "Recorded fees", value: feesAll.length ? totalFeePence : null, format: fmtGBP, detail: feeCoverage(feesAll.length, periodTx.length) },
+              { label: "Fees on exchanged sales", value: feeExchanged.length ? lockedFeePence : null, format: fmtGBP, detail: feeCoverage(feeExchanged.length, exchanged.length) },
+              { label: "Average recorded fee", value: feesAll.length ? avgFeePence : null, format: fmtGBP, detail: feeCoverage(feesAll.length, periodTx.length) },
+            ]} />
+            {noFeeTransactionCount > 0 && <a className="mt-3 inline-block underline" href="#missing-fees">Review files missing a fee <LinkArrow /></a>}
+          </AnalyticsPanel>
+          <AnalyticsPanel title="Fee forecast" context={`Expected exchanges in ${thisMonthLabel}, independent of the reporting selection.`}>
+            <AnalyticsMetrics items={[{ label: "Forecast agency fees", value: thisMonthFees.length ? thisMonthFeePence : null,
+              format: fmtGBP, detail: feeCoverage(thisMonthFees.length, thisMonthForecastTx.length) }]} />
+            {thisMonthForecastTx.length > thisMonthFees.length && noFeeTransactionCount > 0 && <a className="mt-3 inline-block underline" href="#missing-fees">Review missing fees <LinkArrow /></a>}
+          </AnalyticsPanel>
+        </div>
+        <AnalyticsActivity volume={barEntries} history={monthlyActivity} volumeTitle={chartTitle} />
+        <div className="fg-analytics-grid">
+          <AnalyticsSolicitors firms={solicitorStats} />
+          <AnalyticsRisk data={filesAtRisk} />
+        </div>
+        {supportingSections}
+      </div>
+    </div>;
+  }
+
   return (
     <BloomStage className="px-4 py-5 sm:px-8">
 
@@ -636,7 +904,7 @@ export function AnalyticsClientShell({
       </div>
 
       {/* ── Solicitor exchange performance ─────────────────────────────────── */}
-      {solicitorStats.length > 0 && (
+      {!!solicitorStats?.length && (
         <GlassCard glassId="analytics-list-card" label="Analytics · List card" defaultVariant="v05" data-bloom style={{ borderRadius: "var(--agent-radius-xl)", overflow: "hidden" }}>
           <div style={{ padding: "14px 20px", borderBottom: "0.5px solid var(--agent-border-subtle)" }}>
             <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)" }}>Solicitor exchange performance</p>
@@ -663,188 +931,7 @@ export function AnalyticsClientShell({
       )}
 
       {/* ── Solicitor referral income by firm ─────────────────────────────── */}
-      {referralStats.length > 0 && (
-        <GlassCard glassId="analytics-list-card" label="Analytics · List card" defaultVariant="v05" data-bloom style={{ borderRadius: "var(--agent-radius-xl)", overflow: "hidden" }}>
-          <div style={{ padding: "14px 20px", borderBottom: "0.5px solid var(--agent-border-subtle)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <div>
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)" }}>Referral income · Conveyancers</p>
-              <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>All-time solicitor referral fees by firm</p>
-            </div>
-            <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "var(--agent-success)" }}>
-              {fmtGBP(referralStats.reduce((s, r) => s + r.feeReceivedPence, 0))}
-            </p>
-          </div>
-          {referralStats.map((r, i) => {
-            const pending = r.feeExpectedPence - r.feeReceivedPence;
-            return (
-              <div
-                key={r.firmId}
-                className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between"
-                style={{ padding: "11px 20px", borderTop: i > 0 ? "0.5px solid var(--agent-border-subtle)" : undefined }}
-              >
-                <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)" }}>{r.firmName}</p>
-                <div style={{ display: "flex", alignItems: "center", gap: 16, flexShrink: 0 }}>
-                  <span style={{ fontSize: 12, color: "var(--agent-text-muted)" }}>{r.referralCount} referral{r.referralCount !== 1 ? "s" : ""}</span>
-                  {r.feeReceivedPence > 0 && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-success)" }}>{fmtGBP(r.feeReceivedPence)} received</span>}
-                  {pending > 0 && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-warning)" }}>{fmtGBP(pending)} pending</span>}
-                </div>
-              </div>
-            );
-          })}
-        </GlassCard>
-      )}
-
-      {/* ── Broker referral income by firm ────────────────────────────────── */}
-      {brokerReferralStats.length > 0 && (
-        <GlassCard glassId="analytics-list-card" label="Analytics · List card" defaultVariant="v05" data-bloom style={{ borderRadius: "var(--agent-radius-xl)", overflow: "hidden" }}>
-          <div style={{ padding: "14px 20px", borderBottom: "0.5px solid var(--agent-border-subtle)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <div>
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)" }}>Referral income · Brokers</p>
-              <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>All-time mortgage broker referral fees</p>
-            </div>
-            <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "var(--agent-success)" }}>
-              {fmtGBP(brokerReferralStats.reduce((s, r) => s + r.feeReceivedPence, 0))}
-            </p>
-          </div>
-          {brokerReferralStats.map((r, i) => {
-            const pending = r.feeExpectedPence - r.feeReceivedPence;
-            return (
-              <div
-                key={r.firmId}
-                className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between"
-                style={{ padding: "11px 20px", borderTop: i > 0 ? "0.5px solid var(--agent-border-subtle)" : undefined }}
-              >
-                <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)" }}>{r.firmName}</p>
-                <div style={{ display: "flex", alignItems: "center", gap: 16, flexShrink: 0 }}>
-                  <span style={{ fontSize: 12, color: "var(--agent-text-muted)" }}>{r.referralCount} referral{r.referralCount !== 1 ? "s" : ""}</span>
-                  {r.feeReceivedPence > 0 && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-success)" }}>{fmtGBP(r.feeReceivedPence)} received</span>}
-                  {pending > 0 && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-warning)" }}>{fmtGBP(pending)} pending</span>}
-                </div>
-              </div>
-            );
-          })}
-        </GlassCard>
-      )}
-
-      {/* ── Referral income ────────────────────────────────────────────────── */}
-      {referredTxs.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <p className="agent-eyebrow" style={{ paddingLeft: 2 }}>Referral income: {periodLabel.toLowerCase()}</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <GlassCard glassId="analytics-stat-card" label="Analytics · Stat card" defaultVariant="v05" data-bloom style={{ padding: "18px 22px", borderRadius: "var(--agent-radius-xl)" }}>
-              <p className="agent-eyebrow" style={{ marginBottom: 2 }}>In pipeline</p>
-              <p style={{ margin: "0 0 8px", fontSize: 11, color: "var(--agent-text-muted)" }}>Active, pre-exchange</p>
-              <p style={{ margin: 0, fontSize: 24, fontWeight: 700, color: "var(--agent-text-primary)", letterSpacing: "-0.02em" }}>{inPipelinePence > 0 ? fmtGBP(inPipelinePence) : "—"}</p>
-              <p style={{ margin: "4px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>{inPipelineTxs.length} file{inPipelineTxs.length !== 1 ? "s" : ""}{noFeeReferralCount > 0 && ` · ${noFeeReferralCount} without a fee recorded`}</p>
-            </GlassCard>
-            <GlassCard glassId="analytics-stat-card" label="Analytics · Stat card" defaultVariant="v05" data-bloom style={{ padding: "18px 22px", borderRadius: "var(--agent-radius-xl)" }}>
-              <p className="agent-eyebrow" style={{ marginBottom: 2 }}>Exchanged, due</p>
-              <p style={{ margin: "0 0 8px", fontSize: 11, color: "var(--agent-text-muted)" }}>Payable on/after completion</p>
-              <p style={{ margin: 0, fontSize: 24, fontWeight: 700, color: "var(--agent-warning)", letterSpacing: "-0.02em" }}>{duePence > 0 ? fmtGBP(duePence) : "—"}</p>
-              <p style={{ margin: "4px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>{dueTxs.length} file{dueTxs.length !== 1 ? "s" : ""}</p>
-            </GlassCard>
-          </div>
-        </div>
-      )}
-
-      {/* ── Files missing a fee ────────────────────────────────────────────── */}
-      <GlassCard glassId="analytics-list-card" label="Analytics · List card" defaultVariant="v05" id="missing-fees" data-bloom style={{ borderRadius: "var(--agent-radius-xl)", overflow: "hidden" }}>
-        <div style={{ padding: "14px 20px", borderBottom: noFeeFiles.length > 0 ? "0.5px solid var(--agent-border-subtle)" : undefined }}>
-          <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)" }}>Files missing a fee</p>
-          {noFeeFiles.length > 0 && (
-            <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>Set the agent fee to include these files in your pipeline total.</p>
-          )}
-        </div>
-        <MissingFeesList files={noFeeFiles} txBasePath="/agent/transactions" />
-      </GlassCard>
-
-      {/* ── Files at risk ──────────────────────────────────────────────────── */}
-      <div data-bloom><FilesAtRiskPanel data={filesAtRisk} /></div>
-
-      {/* ── Team leaderboard ───────────────────────────────────────────────── */}
-      {showLeaderboard && (
-        <GlassCard glassId="analytics-list-card" label="Analytics · List card" defaultVariant="v05" data-bloom style={{ borderRadius: "var(--agent-radius-xl)", overflow: "hidden" }}>
-          <div style={{ padding: "14px 20px", borderBottom: "0.5px solid var(--agent-border-subtle)", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-            <div style={{ minWidth: 0 }}>
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--agent-text-primary)" }}>Team leaderboard</p>
-              <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>
-                {boardViewEffective === "progression"
-                  ? "Live book now, with exchanges and completions"
-                  : "Live pipeline now, with submissions and exchanges"}
-                {boardPeriod !== "all" ? ` over ${boardPeriodLabel}` : ""}
-              </p>
-            </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", flexShrink: 0 }}>
-              {/* The board's OWN time filter — independent of the page period.
-                  Windows the flow columns only; live-book columns ignore it. */}
-              <div role="tablist" aria-label="Leaderboard period" style={{ display: "inline-flex", padding: 2, borderRadius: 10, background: "var(--agent-surface-glass)", border: "0.5px solid var(--agent-border-default)" }}>
-                {([
-                  { key: "all", label: "All time" },
-                  { key: "year", label: "Year" },
-                  { key: "month", label: "Month" },
-                ] as const).map(({ key, label }) => {
-                  const active = boardPeriod === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setBoardPeriod(key)}
-                      style={{
-                        padding: "5px 12px", borderRadius: 8, border: "none", cursor: "pointer",
-                        fontSize: 12, fontWeight: 600, whiteSpace: "nowrap",
-                        transition: "background 0.12s, color 0.12s",
-                        background: active ? "var(--agent-coral)" : "transparent",
-                        color: active ? "#fff" : "var(--agent-text-muted)",
-                      }}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-              {showBoardToggle && (
-                <div role="tablist" aria-label="Leaderboard view" style={{ display: "inline-flex", padding: 2, borderRadius: 10, background: "var(--agent-surface-glass)", border: "0.5px solid var(--agent-border-default)" }}>
-                  {([
-                    { key: "sales", label: "Sales" },
-                    { key: "progression", label: "Progression" },
-                  ] as const).map(({ key, label }) => {
-                    const active = boardViewEffective === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setBoardView(key)}
-                        style={{
-                          padding: "5px 12px", borderRadius: 8, border: "none", cursor: "pointer",
-                          fontSize: 12, fontWeight: 600, whiteSpace: "nowrap",
-                          transition: "background 0.12s, color 0.12s",
-                          background: active ? "var(--agent-coral)" : "transparent",
-                          color: active ? "#fff" : "var(--agent-text-muted)",
-                        }}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-          <LeaderboardTable
-            rows={boardViewEffective === "progression" ? progressionRows : salesRows}
-            columns={boardViewEffective === "progression" ? PROGRESSION_COLUMNS : SALES_COLUMNS}
-            nameHeader={boardViewEffective === "progression" ? "Progressor" : "Negotiator"}
-            defaultSortKey="exchanged"
-            currentUserId={currentUserId}
-            period={period}
-          />
-        </GlassCard>
-      )}
-
+      {supportingSections}
       </div>
       </TodoTabs>
     </BloomStage>

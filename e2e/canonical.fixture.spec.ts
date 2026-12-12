@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 let script: string;
 let moduleCss = "";
 const css = [
+  "components/ui/collection-menus.css", "app/agent/styles/shell-futureglass.css",
   "app/globals.css", "app/agent/styles/themes.css", "app/agent/styles/agent-system.css",
   "app/dev/futureglass/futureglass.css", "app/dev/components/align/hub/hub.css",
   "app/dev/components/align/hub/lower/lower.css",
@@ -30,7 +31,7 @@ test.beforeAll(async ({}, testInfo) => {
   moduleCss = bundled.outputFiles.find((file) => file.path.endsWith(".css"))?.text ?? "";
 });
 
-async function render(page: Page, theme: "light" | "dark", width: number, composition: "diary" | "popover" | "attention" | "weather" | "forecast" | "clients", empty = false, flags = "", reducedMotion: "reduce" | "no-preference" = "reduce") {
+async function render(page: Page, theme: "light" | "dark", width: number, composition: "diary" | "popover" | "attention" | "weather" | "forecast" | "clients" | "collection-menus" | "hub-tabs", empty = false, flags = "", reducedMotion: "reduce" | "no-preference" = "reduce") {
   await page.setViewportSize({ width, height: 720 });
   await page.emulateMedia({ reducedMotion });
   await page.setContent(`<!doctype html><html data-theme="${theme}" data-night="${theme === "dark"}" data-appearance="futureglass"><head><base href="https://fixture.invalid/"></head><body><main id="fixture" class="agent-shell-root" data-theme="custom" data-appearance="futureglass" data-composition="${composition}" data-empty="${empty}" ${flags}></main></body></html>`);
@@ -217,3 +218,55 @@ for (const theme of ["light", "dark"] as const) {
     await expect(menu).toBeHidden();
   });
 }
+
+test("collection menus support keyboard selection, focus return and clearing", async ({ page }) => {
+  await render(page, "dark", 320, "collection-menus");
+  const sort = page.getByRole("button", { name: /^Sort/ });
+  await sort.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitemradio", { name: "Recent" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitemradio", { name: "Name" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(sort).toBeFocused();
+  await expect(sort).toHaveAttribute("data-active", "true");
+  const filters = page.getByRole("button", { name: /^Filters/ });
+  await filters.click();
+  const overdue = page.getByRole("checkbox", { name: "Overdue" });
+  await overdue.click();
+  await expect(overdue).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(overdue).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Escape");
+  await expect(filters).toBeFocused();
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+});
+
+test("Hub status dots stay visible while selecting tabs", async ({ page }) => {
+  for (const theme of ["light", "dark"] as const) {
+    await render(page, theme, 390, "hub-tabs", false, "", "no-preference");
+    const tabs = page.locator("[data-glass-host]");
+    const dots = tabs.locator("[data-glass-indicator]");
+    await expect(dots).toHaveCount(2);
+    for (const title of ["Surveys", "Enquiries", "Reminders", "Surveys"]) {
+      const tab = tabs.getByText(title, { exact: false }).filter({ visible: true }).first();
+      await tab.click();
+      const frames = await tabs.evaluate(async root => {
+        const results: boolean[] = [];
+        for (let frame = 0; frame < 12; frame++) {
+          await new Promise(requestAnimationFrame);
+          const indicators = Array.from(root.querySelectorAll("[data-glass-indicator]"));
+          results.push(indicators.length === 2 && indicators.every(indicator => {
+            const rect = indicator.getBoundingClientRect();
+            const style = getComputedStyle(indicator);
+            const dot = indicator.firstElementChild;
+            return rect.width > 0 && rect.height > 0 && style.visibility === "visible"
+              && Number(style.zIndex) > 30 && !!dot && getComputedStyle(dot).opacity === "1";
+          }));
+        }
+        return results;
+      });
+      expect(frames.every(Boolean), theme + " during " + title).toBe(true);
+    }
+  }
+});

@@ -20,7 +20,7 @@ import type { ReactNode } from 'react'
 
 import { GlassLens } from './glass-lens'
 
-export type GlassTabOption<T extends string> = { value: T; label: ReactNode; icon?: ReactNode; 'aria-label'?: string }
+export type GlassTabOption<T extends string> = { value: T; label: ReactNode; icon?: ReactNode; indicator?: ReactNode; 'aria-label'?: string }
 
 export type GlassTabsProps<T extends string> = {
   options: readonly GlassTabOption<T>[]
@@ -87,6 +87,7 @@ export function GlassTabs<T extends string>({
             )}
             {o.icon && <span className="relative z-20 flex">{o.icon}</span>}
             {o.label !== undefined && o.label !== null && o.label !== '' && <span className="relative z-20">{o.label}</span>}
+            {o.indicator && <span className="relative z-40 inline-flex" data-glass-indicator="">{o.indicator}</span>}
           </SegmentedControlItem>
         )
       })}

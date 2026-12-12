@@ -5,6 +5,9 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { saveAgentFeeAction } from "@/app/actions/transactions";
+import { Button } from "@/components/arc/button/button";
+import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
+import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
 import { PriceInput } from "@/components/ui/PriceInput";
 import { ScrollFade } from "@/components/ui/ScrollFade";
 import { LinkArrow } from "@/components/ui/LinkArrow";
@@ -18,10 +21,14 @@ type Props = {
   ownerLine: string | null;
   awaitingAssignment?: boolean;
   txBasePath: string;
+  futureGlass?: boolean;
+  canEdit?: boolean;
+  preview?: { save: () => Promise<void>; openFile: () => void };
 };
 
-export function MissingFeeRow({ id, propertyAddress, ownerLine, awaitingAssignment = false, txBasePath }: Props) {
+export function MissingFeeRow({ id, propertyAddress, ownerLine, awaitingAssignment = false, txBasePath, futureGlass = false, canEdit = true, preview }: Props) {
   const router = useRouter();
+  const feedback = useShellFeedback();
   const { theme, isNight } = usePortalTheme();
   // `open` + the bottom sheet are mobile-only; the desktop popover is owned by
   // the Popover primitive.
@@ -80,9 +87,11 @@ export function MissingFeeRow({ id, propertyAddress, ownerLine, awaitingAssignme
       const amount = feeType === "amount" ? amountPence : null;
       const percent = feeType === "percent" ? parseFloat(percentStr) : null;
       setError(null);
+      const operation = futureGlass ? feedback.publish({ kind: "pending", title: "Saving fee" }) : null;
       startTransition(async () => {
         try {
-          await saveAgentFeeAction({
+          if (preview) await preview.save();
+          else await saveAgentFeeAction({
             transactionId: id,
             agentFeeAmount: amount,
             agentFeePercent: percent,
@@ -90,18 +99,21 @@ export function MissingFeeRow({ id, propertyAddress, ownerLine, awaitingAssignme
           });
           onClose();
           setDismissed(true);
-          router.refresh();
+          operation?.succeed("Fee saved");
+          if (!preview) router.refresh();
         } catch {
           setError("Failed to save. Try again.");
+          operation?.fail("Fee could not be saved", "Your entries are still available to retry.");
         }
       });
     }
     return (
       <div className="space-y-2">
-        <div className="flex gap-1.5">
+        {futureGlass ? <GlassTabs futureGlass size="sm" aria-label="Fee format" value={feeType} onValueChange={setFeeType}
+          options={[{ value: "amount", label: "Fixed £" }, { value: "percent", label: "%" }]} /> : <div className="flex gap-1.5">
           {toggleBtn("amount", "Fixed £")}
           {toggleBtn("percent", "%")}
-        </div>
+        </div>}
 
         {feeType === "amount" ? (
           <PriceInput value={amountPence} onChange={setAmountPence} size="sm" placeholder="1,500" />
@@ -130,7 +142,10 @@ export function MissingFeeRow({ id, propertyAddress, ownerLine, awaitingAssignme
 
         {error && <p className="text-xs text-red-500">{error}</p>}
 
-        <div className="flex gap-2 pt-0.5">
+        {futureGlass ? <div className="flex gap-2 pt-0.5">
+          <Button type="button" size="sm" onClick={handleSave} disabled={isPending || !canSave}>{isPending ? "Saving" : "Save fee"}</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={onClose}>Cancel</Button>
+        </div> : <div className="flex gap-2 pt-0.5">
           <button
             onClick={handleSave}
             disabled={isPending || !canSave}
@@ -144,7 +159,7 @@ export function MissingFeeRow({ id, propertyAddress, ownerLine, awaitingAssignme
           >
             Cancel
           </button>
-        </div>
+        </div>}
       </div>
     );
   }
@@ -168,7 +183,7 @@ export function MissingFeeRow({ id, propertyAddress, ownerLine, awaitingAssignme
       {/* Actions */}
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
         {/* Set fee — desktop is a Popover, mobile opens a bottom sheet */}
-        {isMobile ? (
+        {canEdit && (isMobile && !futureGlass ? (
           <button
             onClick={() => { reset(); setOpen(true); }}
             style={{ fontSize: 12, fontWeight: 600, color: "var(--agent-coral-deep)", background: "none", border: "none", cursor: "pointer", padding: "6px 0", minHeight: 36, display: "flex", alignItems: "center" }}
@@ -178,7 +193,7 @@ export function MissingFeeRow({ id, propertyAddress, ownerLine, awaitingAssignme
         ) : (
           <Popover
             preset="popover"
-            bare
+            bare={!futureGlass}
             placement="top-end"
             width={230}
             trigger={
@@ -192,24 +207,24 @@ export function MissingFeeRow({ id, propertyAddress, ownerLine, awaitingAssignme
           >
             {(close) => (
               <>
-                <div style={{ ...SHEET_BAND_STYLE, padding: "12px 14px" }}>
+                {futureGlass ? <h3 className="px-3 pt-3 font-semibold">Set agent fee</h3> : <div style={{ ...SHEET_BAND_STYLE, padding: "12px 14px" }}>
                   <SheetBandHeader kicker="Fee" title="Set agent fee" />
-                </div>
+                </div>}
                 <div style={{ padding: 14 }}>
                   {feeForm(close)}
                 </div>
               </>
             )}
           </Popover>
-        )}
+        ))}
 
         {/* View file — secondary */}
-        <Link
+        {preview ? <Button type="button" variant="ghost" size="sm" onClick={preview.openFile}>View file</Button> : <Link
           href={`${txBasePath}/${id}`}
           style={{ fontSize: 12, color: "var(--agent-text-muted)", textDecoration: "none", padding: "6px 0", minHeight: 36, display: "flex", alignItems: "center" }}
         >
           View file <LinkArrow />
-        </Link>
+        </Link>}
       </div>
 
       {/* Mobile bottom sheet */}

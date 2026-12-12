@@ -11,6 +11,7 @@
 // is what the reason field needs on mobile when the keyboard scrolls the window
 // (was critique #276, previously hand-handled).
 
+import "./snooze-quick-choices.css";
 import { cloneElement, useState } from "react";
 import type { CSSProperties } from "react";
 import { Button } from "@/components/arc/button/button";
@@ -48,7 +49,7 @@ export function SnoozeQuickChoices({ selected, onSelect, disabled }: {
   onSelect: (hours: number) => void;
   disabled?: boolean;
 }) {
-  return <div role="group" aria-label="Quick snooze options"
+  return <div className="snooze-quick-choices" role="group" aria-label="Quick snooze options"
     style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
     {QUICK.map(({ label, hours }) => (
       <button key={hours} type="button" aria-pressed={selected === hours} disabled={disabled}

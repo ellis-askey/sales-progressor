@@ -40,6 +40,13 @@ const VIEWS: { key: View; label: string; Icon: typeof SquaresFour }[] = [
   { key: "map", label: "Map", Icon: MapTrifold },
 ];
 
+export function FilesViewTabs({ view, onView }: { view: View; onView: (view: View) => void }) {
+  return (
+    <GlassTabs futureGlass size="sm" aria-label="Files view" className="fg-files-view-tabs" value={view} onValueChange={onView}
+          options={VIEWS.map(({ key, label }) => ({ value: key, label }))} />
+  );
+}
+
 export function FilesWorkspace({
   transactions,
   futureGlass = false,
@@ -283,8 +290,7 @@ export function FilesWorkspace({
       <div className={`files-bar ${viewBarTag.className}`} {...viewBarTag.props} data-bloom>
         {/* Desktop: the four view pills. Mobile/tablet (<=900px): one compact
             "View" dropdown instead, so the bar doesn't crowd (critique #278). */}
-        {refined ? <GlassTabs futureGlass size="sm" aria-label="Files view" className="fg-files-view-tabs" value={view} onValueChange={setView}
-          options={VIEWS.map(({ key, label }) => ({ value: key, label }))} /> : <>
+        {refined ? <FilesViewTabs view={view} onView={setView} /> : <>
         <div className="files-views">
           {VIEWS.map(({ key, label, Icon }) => (
             <button
