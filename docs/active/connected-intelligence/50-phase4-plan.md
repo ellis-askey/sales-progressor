@@ -1,0 +1,255 @@
+# Phase 4 — discovery & implementation plan: complex & consequential actions
+
+**Status 2026-12-06: discovery + planning only. Planning authorised; implementation is NOT.** No application code, schema, permission/RLS, test execution, deployment or production change was made producing this document — it is a read-only code investigation. Nothing ships until the founder approves this plan (and the decisions in §8). Phases 0–3 are functionally closed subject to their documented limitations (docs 34/39/48/49); those limitations and all production-release gates are preserved, not reopened.
+
+> Numbering: doc-29 Part 8 (Phase 4 = *Complex & consequential actions*). Mirrors the governance of the Phase 2/3 plans (docs 41/45).
+
+Class key (doc 29 Part 5): **A** human-only, never exposed · **B** deferred (safeguards absent) · **C** approval-gated (bound, single-use, connection-bound, server-revalidated) · **D** explicit-instruction internal (audited, no token). **Every Phase-4 write is Class C** — none is safe as class D.
+
+---
+
+## 0. Dominant reality (what Phase 4 actually is)
+
+Phase 4 does **not** introduce new business logic. Every capability already exists and runs daily through the ordinary app; Phase 4 exposes the *same canonical services* behind a consequence preview + bound approval, exactly as Phase 3 did. Three structural facts shape the whole plan:
+
+1. **One confirm/mutation spine.** Milestone confirm/reverse/undo/NR/exchange/completion/reconciliation all funnel through `completeMilestone`/`confirmMilestoneCore` (`lib/services/milestones.ts:1311`/`:1271`) and the authority writer `applyMilestoneTransition` (`lib/services/milestone-transition.ts:165`). `completeMilestone` **already has `skipSystemSideEffects` built for the MCP restricted-transaction path** and is already driven by Phase-2/3 MCP tools — it is the extraction template, not new ground.
+2. **History is append-only.** Every authority change appends one `EvidencePositionDecision` row (`lib/mcp/repo/evidence-decisions.ts:171`); there is **no mutable "current" flag and history is never erased**. A reversal is a *new* decision at a higher seq on the same `positionKey`, carrying `prevDecisionId` + reason. This is the single strongest safeguard in the system and the reason Phase 4 reversals can be exposed at all.
+3. **Extract-service-from-action, never re-implement.** The consequential logic lives partly in services (already injectable) and partly in `requireSession`-bound server actions. Where it is action-bound, Phase 4 does a behaviour-preserving extraction to a `(actor, input, { tx, approval, skipSystemSideEffects })` shape — the exact pattern Phase 3 used for `createSaleFlow` — and both the UI action and the MCP bridge call the one service. No parallel MCP logic (Law 7).
+
+---
+
+## 1. Authoritative scope + reconciliation
+
+Roadmap Phase-4 scope, verbatim (`29-mcp-capability-roadmap.md:367`): *"Milestone reverse/undo/not-required; exchange-reconciliation sweep; booking changes; exchange + completion confirmation beyond the plain milestone path; file status / relist / withdraw / resume — each behind a consequence preview (reuse `getAddressConsequencesAction`/`getUndoImpact`/`getExchangeReconciliationList` patterns) and a bound approval. (doc 28 WS-E; Part-5 class B promoted here with safeguards)."*
+
+The founder's list reconciles 1:1 with the roadmap. Mapping + the capabilities confirmed in code:
+
+| # | Capability (founder list) | Roadmap term | Verified entry points |
+|---|---|---|---|
+| 1 | Milestone reversal / undo / not-required | milestone reverse/undo/not-required | `reverseMilestoneWithCascade`, `executeUndoMilestone` (+ `getUndoImpact`), `markNotRequiredWithCascade` |
+| 2 | Exchange reconciliation | exchange-reconciliation sweep | `getExchangeReconciliationList` / `confirmExchangeReconciliationAction` |
+| 3 | Booking changes | booking changes | PM6 (valuation) / PM9 (survey) confirm + reschedule + provisional-release |
+| 4 | Exchange & completion confirm beyond ordinary | exchange + completion confirmation | VM18/PM25 gate, VM19/PM26 exchange event (+ billing), VM20/PM27 completion (+ auto-complete) |
+| 5 | File status / withdrawal / resumption | file status / withdraw / resume | `changeStatusAction` (hold/withdraw/completed/resume) |
+| 6 | Relisting / buyer-round transitions | relist | `relistTransactionImpl` (relist execution was explicitly deferred from Phase-3 Batch 3E) |
+
+### Omissions, overlaps and ambiguities to resolve before building
+
+- **O1 — "Booking" is PM6/PM9 appointments, not a separate entity.** There is **no generic `bookingDate`/`rescheduleBooking`**. A booking is the survey (PM9) / lender-valuation (PM6) `MilestoneCompletion` + `eventDate` + `awaitingBookingConfirmation`/`keyCollectionRequired` flags + surveyor/valuer fields. "Booking changes" = confirm a booking, reschedule its date (`app/actions/milestones.ts:700`, PM6/PM9 only, the only `rescheduled:true` call site), and confirm/release a buyer-logged *provisional* booking (`confirmProvisionalBookingAction`). The **exchange-day overlay** (`lib/services/exchange-day.ts`) is a separate timestamp-derived client-authority construct, **not** a milestone — see D-EXCLUDE.
+- **O2 — "Exchange reconciliation" has two meanings; Phase 4 is only one.** (a) the **exchange/completion sweep** (`getExchangeReconciliationList` → bulk-complete outstanding steps `reconciledAtExchange:true` when confirming VM19/PM26) — this is the Phase-4 capability; (b) the **nightly self-heal** (`reconcileMilestoneStates`, a `CRON_SECRET` cron that flips `locked→available`) — this is infrastructure, **not** an MCP action, and is out of scope.
+- **O3 — Overlap with Phase 2's `confirm_milestone`.** Plain milestone confirmation already ships (Phase 2). The "beyond ordinary" Phase-4 surface is specifically: the exchange **gate chokepoint** (`EXCHANGE_GATE_LOCKED`), the **reconciliation sweep**, the **billing stamp** (§2.4) and **chain/onward cascade** that ride on VM19/PM26 + VM20/PM27, and the **reversal** path. **Decision D-3:** confirm whether Phase-2 `confirm_milestone` is (or should be) capped to exclude VM18/VM19/VM20/PM25/PM26/PM27 so that exchange/completion confirmation is reached *only* through the Phase-4 preview (which discloses billing + cascade). If Phase-2 already lets these through without the Phase-4 disclosures, that is a gap to close in 4B.
+- **O4 — Service-type switch** (class B, billing-relevant, in Part-5 class B but *not* in the Phase-4 Part-8 line) is **explicitly excluded** from Phase 4 (§8).
+- **O5 — No role gate exists today.** All six capabilities gate on ownership only (`scopeOwnershipWhere`), **not** on director/admin. **Decision D-1** (§8): whether the most consequential MCP actions (withdraw, relist, exchange/completion confirm, milestone reversal) should additionally require director/admin given MCP is a remote agent.
+
+---
+
+## 2. Current application behaviour (code-verified)
+
+For each capability: who / preconditions / records / milestone & dependency / reminder-task-chase-checkpoint / chain / comms / portal / billing-referral-reporting / history & audit / existing reversal-recovery. Verified = read in code; assumptions are flagged.
+
+### 2.1 Milestone reversal / undo / not-required
+- **Who.** Ownership only (`scopeOwnershipWhere`), **no role gate** — any agency role incl. `viewer`, assigned SP, admin/superadmin. UI undo/NR buttons render unconditionally (`MilestoneRow.tsx:807`, `:636`). *(Flag → D-1.)*
+- **Preconditions.** Reverse/undo: row must exist. **NR is server-allow-listed** — `markNotRequiredWithCascade` (`milestones.ts:2736`) hard-codes `NR_MANUAL_ALLOWED_BASE = {PM9, PM24}` + `{PM8}` on cash only, throwing `NOT_REQUIRED_NOT_ALLOWED` otherwise (explicitly to stop NR-ing an exchange blocker). The UI mirrors it; the service is the real gate. (Seed enum vs spec disagree on PM8/PM24 — deliberately unreconciled.)
+- **Records.** No rows deleted. Reverse/undo UPDATE the `MilestoneCompletion` (clear `completedAt/By/summaryText/reconciled*/notRequired*` etc.); NR sets `state:"not_required"` + `notRequiredReason/By/At`. The MilestoneCompletion row's own completion metadata (who/when/summary) is lost on reverse (not restored by re-confirm) — but the **decision log keeps the full history**.
+- **Milestone & dependency.** Bilateral pairs (VM19↔PM26, VM20↔PM27) reverse both sides; downstream completed set re-locks (cascade) or is flagged `outOfOrderCompletion` (target-only); `maybeLockExchangeGate` re-locks VM18/PM25 if a blocker was undone; NR calls `maybeUnlockExchangeGate` + unlocks direct dependents.
+- **Reminder/task/chase/checkpoint.** Reverse/undo cancel active `ReminderLog` (targeting/anchoring reversed codes), pending `ChaseTask`→cancelled, `ClientChaseState`→cancelled; enquiry trackers reopen/close with history preserved; action layer re-runs a FULL `evaluateTransactionReminders` (deliberately un-narrowed for reversals) + `refreshExpectedExchangeDate`.
+- **Chain.** No direct neighbour writes; `cancelQueuedEmailsForReversedMilestones` tears up queued chain exchange/completion emails before they send.
+- **Comms.** **No client/solicitor email fires on reverse/NR/undo** — the opposite: queued-but-unsent portal confirms, completion packs, chain exchange/completion and celebration emails are atomically cancelled. Internal audit note written each time. PM9 undo reopens `QuoteRequest` rows.
+- **Portal.** NR'd steps vanish from the bar + portal; reversed steps revert to pending. No portal email either way.
+- **Billing/referral.** `handleExchangeReversal` (`lib/services/billing-reversal.ts`) un-stamps exchange / issues a `CreditNote` when VM19/PM26 is reversed (bilateral-safe no-op on the second call); `unflipReferralEarnedForMilestone` un-earns PM5 broker / VM20·PM27 solicitor commission but **never touches a `received` fee**. *(Agent-2 flagged "no auto un-stamp"; Agent-1 verified `handleExchangeReversal` does it — 4B acceptance must verify this explicitly.)*
+- **History & audit — KEY.** Every reverse/NR/undo appends one `EvidencePositionDecision` (manual → `mechanism:"manual", actorUserId=user, reason:"undo"`; cascade → `automated`, `actorUserId:null`, carrying the triggering user). `milestoneConfirmStateVersion = status@seq` → a stale MCP approval minted before a reverse is refused at execute (ABA). `decideEvidenceTransition` returns `blocked_manual` — a later email can **never** silently override a human reversal. **Blind spot:** if `EVIDENCE_DECISIONS_DISABLED` or the `EvidencePositionDecision` table is absent, reversals still mutate canonical state but append **no** history (loses audit + ABA). *(→ D-6.)*
+- **Existing recovery.** `maybeReopenCompletedTransaction` re-opens a completed file when a completion milestone is reversed; all writes are atomic `$transaction`; action-layer side-effects are `.catch`-isolated.
+
+### 2.2 Exchange reconciliation sweep
+- **Who / gates.** `requireSession` + `scopeOwnershipWhere`; no role gate. **Preconditions:** triggered when confirming VM19/PM26 (or VM20/PM27); `getExchangeReconciliationList` returns every not-done, non-retired, non-counterpart, non-completion step.
+- **Records / cascade.** `confirmExchangeReconciliationAction` in ONE 30s `$transaction`: sweeps each outstanding step → `complete, reconciledAtExchange:true` (+ optional dates); cancels their ChaseTasks + completes their ReminderLogs; then confirms primary + bilateral counterpart. `completeFileAction` (`/agent/completions`) reuses the same mechanism with null dates.
+- **HIGH RISK.** A single reconciliation can mark *many* steps complete at once, which satisfies prereqs and immediately **opens exchange billing (§2.4) and the chain/onward cascade (§2.5)** — one approval, large blast radius. The preview MUST enumerate the full outstanding set + the billing + cascade consequences.
+
+### 2.3 Exchange & completion confirmation (beyond ordinary)
+- **Exchange gate.** VM18/PM25 carry no `DIRECT_PREREQUISITES`; the only protection is the `locked/available` gate maintained by `maybeUnlockExchangeGate` (opens only when every same-side `blocksExchange` step is complete/NR AND no open blocking checkpoint). `completeMilestone` throws `EXCHANGE_GATE_LOCKED` — the single chokepoint.
+- **Exchange event (VM19/PM26).** Sets `expectedExchangeDate = eventDate`; `maybeStampExchange` stamps `exchangedAt` + billing; bilateral partner auto-confirmed; fires auto-counterpart emails, schedules completion pack (−3d), push. CC event `contracts_exchanged` once.
+- **Completion (VM20/PM27).** `maybeAutoCompleteTransaction` flips `status active→completed` only when BOTH complete on the active round (never throws; also the `completion-safety-net` cron backstop). Reverse → `maybeReopenCompletedTransaction`.
+- **Exchange-day overlay.** Timestamp-derived (`isExchangeDayActive`), NOT a milestone, NOT in the %, self-clears at midnight; drives solicitor emails (3 daily slots, claim-before-send) + client authority. **Recommend EXCLUDE from MCP** (ephemeral, client-authority, low agent value — D-EXCLUDE).
+- **`rollToBusinessDay`** rolls predicted dates off weekends/bank-holidays; does not mutate a confirmed eventDate.
+
+### 2.4 Billing / referral / reporting (financial — HIGH RISK, mostly one-way)
+- `maybeStampExchange` (`billing-trigger.ts:37`) fires on **VM19/PM26** (not completion): `exchangedAt = now()` (NULL-guarded, race-safe); **external progression business** stamps `priceAtExchange` (+ `businessPerSaleChargedAt` if migrated), ring-fenced — **never** sets `billedAtExchange` (no agency accrual); **first-outsourced-free** consumes the agency's one free outsourced file (count-based, acknowledged pre-launch-only concurrency note); normal → `billedAtExchange = now()` + frozen `priceAtExchange`/`serviceTypeAtExchange`.
+- **Three billing flows** (memory `three_billing_flows`, verified): (a) agency→TSP at exchange via `billedAtExchange`; (b) prog-biz→TSP **£5 at ADD** (`businessPerSaleChargedAt` in `createTransaction`); (c) prog-biz→client own rate card off `exchangedAt`. Referral ledger flips "earned" at trigger milestones.
+- **Irreversibility:** exchange confirm consumes first-outsourced-free + stamps billing. Reversal has `handleExchangeReversal` (un-stamp + CreditNote) — 4B must prove this closes the loop (CreditNote, not silent un-charge).
+
+### 2.5 Chain / neighbouring-transaction cascade (cross-file — HIGH RISK)
+- VM19/PM26: `enqueueChainMilestoneNotifications(…,"EXCHANGE")` emails every *other* claimed chain-mate agent (dedup via `OutboundEmailQueue`, respects unsubscribe) + `cascadeOnwardExchange` marks the onward/related-sale tracker exchanged. VM20/PM27: `…"COMPLETION"` + `maybeEnqueueCelebration` (celebration currently HALTED). On staging all held.
+
+### 2.6 File status: hold / withdraw / resume (`changeStatusAction:944`)
+- **Who.** Ownership only, no director gate. **Preconditions:** `completed` requires VM19/PM26 **and** VM20/PM27 complete (round-scoped); `withdrawn` with a chain link needs a `withdrawalReason`.
+- **Records.** Sets `status` + `withdrawnAt`/`fallThroughReason`/`withdrawalReason`; opens/closes `TransactionHoldPeriod`; persists `BuyerRound.chainSnapshot` on withdraw. **Milestone completions are fully retained** (the "how far it got" history).
+- **Withdraw cascade.** Cancels active PM reminders + ChaseTasks + ClientChaseState ("sale fell through"); chain cascade per `CHAIN_CASCADE_RULES[reason]` (cascade/detach up/down) + `splitChainAtBoundary`; neighbour emails via `drain-withdrawal-notifications` cron. Writes archive audit note.
+- **Resume (withdrawn→active) — full resurrection.** Resurrects cancelled reminders/chases/CCS, **clock-shifts them forward by the withdrawn gap** (raw SQL) so nothing reads overdue, reopens enquiry trackers, sets `chainReconnectPending` (one-tap reconnect, not auto). **Does not create a new round** — same buyer resurrected.
+- **Hold→active.** Closes hold, resets enquiry anchors; a `ResumeFileModal` separately offers to resume client-email automation.
+- **Billing.** Withdraw/hold always pre-exchange → no agency fee fired → nothing to reverse; the external £5 is at-add, not status-change.
+
+### 2.7 Relist / buyer-round transition (`relistTransactionImpl:3767`) — HIGHEST RISK
+- **Who.** Ownership only, no director gate. **Preconditions:** `status ∈ {withdrawn, on_hold}`, `exchangedAt === null`, `activeBuyerRoundId` set, tenure + purchaseType present.
+- **13-step single `$transaction`:** snapshot outgoing vendor milestones → archive outgoing round (`status:withdrawn, archivedAt`) → **reset `RELIST_RESET_VM_CODES` (VM2,7,10,16–21) in place** → create new `BuyerRound` (n+1) → new purchaser `Contact` with fresh `portalToken` + `buyerRoundId` → create the new round's PM rows (inline, auto-NR from the new buyer's purchaseType) → mirror buyer fields onto the file, `status:active`, **clear `assignedUserId`** (re-enters "needs assigning") → reminder/chase/checkpoint reset sweeps → chain handling (`splitChainAtBoundary` for on_hold-origin; onward-sale stub/invite for the new buyer) → PriceHistory → internal note.
+- **Billing.** Reuses the SAME `PropertyTransaction` → **no new £5-at-add, no new agency fee** (still pre-exchange). `applyRelistReferralRules` keeps earned buyer-broker fees on the archived round, voids unearned buyer referrals.
+- **Comms/portal.** Seller gets one portal-only reset update; new buyer gets the outsourced intro (outsourced only); file owner gets a bell/push. New buyer gets a fresh portal token; **old buyer's token is deliberately left live and dead-routed** (not nulled).
+- **History.** Outgoing round retained with `vendorMilestoneSnapshot` + `chainSnapshot`; its PM completions remain (round-scoped). `acknowledgeRelistAction` stamps the hub "new buyer" card.
+- **Buyer-round isolation — see §5 (the highest-risk safeguard).**
+
+---
+
+## 3. Canonical architecture (how MCP exposes this)
+
+MCP and the ordinary app share the same services and business rules; MCP adds only the preview + bound approval + atomic consume. The reusable backbone (Phase 0–3, verified):
+
+- **Approval machinery** (`lib/mcp/actions/persistence.ts`): `createPersistentApproval(mcp, actorUserId, binding{action,agencyId,saleId,payloadHash,stateVersion}, display, ttl, grantId)` → human confirms via a NON-`tsp_mcp` connection (DB trigger blocks MCP self-approval) → `consumeAndExecute` (restricted role, tables granted) or `consumeApprovalOnTx(tx, …)` inside an app-client `$transaction` (bridge). Single-use, FOR-UPDATE, idempotency-keyed (23505 → whole-tx rollback), 15m review / 5m execute TTLs, `payloadHash` + `stateVersion` revalidated at execute (stale → re-preview).
+- **Privileged app-client bridge** (`lib/services/mcp-*.ts`, outside `lib/mcp/`): the `executeXWithApproval(params, db = prisma)` shape — injectable `db`, actor-built gate re-applied **in-tx** (`scopeOwnershipWhere`/`requireActorStubManage`/`canActorManageChain`), approval co-committed via `consumeApprovalOnTx`, external sends dispatched **post-commit, live-only, held on staging**. `createSaleFlow`'s `coreTxHook` is the template for wrapping an existing `app/actions` flow. Allow-list `__tests__/mcp/no-privileged-fallback.test.ts` governs `lib/mcp/**` app-client imports.
+- **RLS** (`lib/mcp/db/canonical-rls.ts`): `tsp_mcp` is `SELECT/INSERT/UPDATE`, **never DELETE**, parent-tx-visible `WITH CHECK`. Most Phase-4 milestone tables (`MilestoneCompletion`, `ReminderLog`, `ChaseTask`, `ClientChaseState`, `EnquiryTracker`, `EnquiryRaiseChase`, `Referral`, `ClientMoveInfo`) are **already granted FOR ALL**.
+
+### Per-capability architecture
+
+| Capability | Reuse unchanged | Needs behaviour-preserving extraction | Bridge? | New RLS grant? |
+|---|---|---|---|---|
+| Milestone reverse / undo / NR (4A) | `applyMilestoneTransition`, `getUndoImpact` (read), evidence-decision writers; `confirmMilestoneCore` is the template | `reverseMilestoneWithCascade`, `executeUndoMilestone`, `markNotRequiredWithCascade` → `*Core(tx, scope, {skipSystemSideEffects, decisionApprovalRef})` | **Yes** (app-client bridge, like `executeChainStructureChange`) | No — target tables granted, except **`QuoteRequest`** (PM9 undo) → covered by the bridge (no grant needed) |
+| Exchange / completion confirm + reconciliation (4B) | `completeMilestone` (`skipSystemSideEffects` ready), `maybeStampExchange`, gate lock/unlock, `getExchangeReconciliationList` (read) | `confirmExchangeReconciliationAction`, `maybeAutoCompleteTransaction`/`maybeReopenCompletedTransaction`, `cascadeOnwardExchange`, `enqueueChainMilestoneNotifications` → injected-db variants | **Yes** | No — core is `MilestoneCompletion`; billing/cascade run post-commit on the bridge client |
+| Booking confirm / reschedule / release (4C) | `confirmMilestoneCore` (confirm), reschedule service, `releaseProvisionalBooking` | reschedule path (`milestones.ts:700`) + `confirmProvisionalBookingAction` → actor/db shape | **Yes** | No — but **D-5 blocker: verify `applySurveyBooking` tenancy guard first** |
+| File status hold/withdraw/resume (4D) | `changeStatusAction` internals (cascade, resurrection, chain split) | `changeStatusAction` → `changeStatusFlow(actor, input, {tx, approval})` | **Yes** (like `executeCreateSaleWithApproval`) | No — status columns covered by `mcp_pt_all` + write-guard; cascade via bridge |
+| Relist / buyer-round (4E) | `relistTransactionImpl` already takes a `RelistSessionLike` actor object (closest to MCP-ready) | thin — add an MCP bridge calling `relistTransactionImpl(input, actor)` | **Yes** | No — reuses the same canonical flow |
+
+**Operations that cannot be safely exposed as-is (→ §4 / §8):** exchange-day overlay (ephemeral client-authority); any action when the evidence-decision log is inactive (reversal loses audit/ABA); round deletion (would breach buyer-round isolation — never expose); service-type switch (billing-relevant, class B). The reconciliation sweep is exposable but is the single largest blast radius and demands the fullest preview.
+
+---
+
+## 4. Consequence previews & approval architecture
+
+**The Phase-3 lesson is binding:** every material disclosure must ride on BOTH the MCP tool-response payload (`out(note, payload)`) AND the approval `display` (the TSP-side render). Phase 3 placed disclosures only in `display` and the model never saw them — Phase 4 must not repeat this. Reuse the pure helpers in `lib/mcp/response-accuracy.ts` + `lib/mcp/preview-disclosure.ts` (add analogous Phase-4 helpers there) so the wording is unit-testable and cannot drift from the canonical outcome.
+
+Preview seeds to reuse (all already compute canonical facts): `getUndoImpact` (reversal downstream + three % outcomes), `getExchangeReconciliationList` (exact steps a confirm will sweep), `getAddressConsequencesAction` (`{commCount, milestoneCount}` blast-radius), `getSaleDetailsDelta` (NR/required cascade). None invents consequences.
+
+**Minimum preview content per action (what the user must see before approving):**
+
+- **Reverse / undo milestone:** the milestone + its bilateral partner; the downstream steps that re-lock vs stay-complete-but-out-of-order (from `getUndoImpact`); the before→after % (target-only and cascade); reminders/chases that cancel; **queued emails that will be cancelled**; **whether exchange billing will be reversed (CreditNote) + referral un-earned** (never a received fee); that history is preserved (new decision row, prior position kept).
+- **Not-required:** that the step is in the server allow-list (else refuse with the reason); dependents that unlock; reminders/chases stood down; that it disappears from the client portal.
+- **Exchange reconciliation / confirm exchange:** the **full outstanding-steps list** that will be bulk-completed (`reconciledAtExchange`); the exchange date; **billing consequence** (which flow: agency `billedAtExchange` / first-outsourced-free consumed / external `priceAtExchange` + £5; "no real charge on staging"); **chain/onward cascade** (which neighbour agents get emailed); completion-pack scheduling; irreversibility note (reversible only via the 4A reversal, which issues a CreditNote).
+- **Confirm completion:** that both VM20/PM27 complete → file flips to `completed`; survey emails; that reversal re-opens the file.
+- **Booking confirm / reschedule:** the date change; the diary email that fires (outsourced key-holder only); provisional→confirmed/desktop/not-required outcome; reopened quote requests on PM9 release.
+- **Change status (hold/withdraw/resume):** `{commCount, milestoneCount}` affected; **chain cascade** (which neighbours detach/get notified, per reason); reminders cancelled (withdraw) or resurrected + clock-shifted (resume); `chainReconnectPending` on resume; that completions are retained.
+- **Relist:** the outgoing round archived + its snapshot kept; the VM codes reset; the **new buyer round + fresh portal token**; **the old purchaser's data cleared / dead-routed (buyer-round isolation, §5)**; `assignedUserId` cleared (re-assign needed); referral void/keep; no new charge; seller's portal reset notice + new-buyer intro.
+
+**Binding & safety (reuse the Phase-3 machinery verbatim):**
+- **Material change preview→execute:** bind `payloadHash` (the action's inputs) + `stateVersion`. For milestone actions use `milestoneConfirmStateVersion = status@seq` so a concurrent reverse/confirm invalidates the approval (ABA). For status/relist bind the round id + status + `exchangedAt`-null + chain fingerprint.
+- **Concurrent ordinary-app users:** the in-tx re-applied gate + the `seq`/stateVersion check mean a change by a UI user between preview and execute refuses the stale approval → re-preview. No lock held across the human review window.
+- **Duplicate execution / retry:** single-use approval + `McpIdempotencyKey`; `consumeApprovalOnTx` returns `{replay:true}` on an already-executed ref (graceful no-op).
+- **Partial failure:** core write + approval consume co-commit in one `$transaction` (atomic rollback); post-commit sends are `.catch`-isolated and reported held; relist/withdraw partial-setup follows the existing MANUAL-recovery honesty (`recoverSaleSetupAction`, `chainReconnectPending`) — never claimed automatic.
+- **Cross-tenant / shared-chain:** the bridge re-applies `scopeOwnershipWhere` in-tx; chain cascades only touch the actor's own link + enqueue neighbour notifications through the existing dedup/unsubscribe path (same as the UI).
+
+**Actions to keep UNAVAILABLE through MCP (D-EXCLUDE):** exchange-day overlay start/cancel; the nightly reconcile self-heal (cron, not a user action); chain claim (Class A); service-type switch (class B, billing); buyer-round deletion (isolation breach); document upload/delete/share (Phase-3 carry); **any reversal when the evidence-decision log is inactive** (refuse — preserve audit/ABA).
+
+---
+
+## 5. Evidence & historical integrity
+
+- **Reversal preserves history.** A reverse/undo/NR is a NEW `EvidencePositionDecision` at `seq = MAX+1` on the same `positionKey`, carrying `prevDecisionId` + `reason` + `mechanism`/`actorUserId`, co-committed with the canonical write (`insertDecision`, `evidence-decisions.ts:171`). The prior position stays in the log at its lower seq. **No "current" flag, nothing erased.** The reversal must cross-check `canonicalCurrentState` vs `readCurrentDecision` (divergence = unclassified) and must **not** clobber a `manual` decision (`decideEvidenceTransition` → `blocked_manual`); authority is never ranked by date. Read `31-evidence-chronology-schema-proposal.md` before building the reversal decision path.
+- **EVIDENCE / DECISION / CANONICAL stay distinct** — a reversal appends a DECISION; it does not rewrite the `CorrespondenceAction` evidence ledger (append-only, `REVOKE UPDATE, DELETE`). Correspondence that previously established a position remains.
+- **Blind-spot guard (→ D-6):** reversal tools must refuse (or clearly degrade) when `EVIDENCE_DECISIONS_DISABLED` or the decision table is absent, since the canonical mutation would otherwise proceed with no audit/ABA record.
+
+**Buyer-round isolation (the highest-risk safeguard — relist, 4E).** Two layers, both must be honoured by any MCP relist/buyer-round tool:
+1. **`buyerRoundId` partitioning** — purchaser-side rows (`Contact`, `MilestoneCompletion`, `OutboundMessage`, `PortalMessage`, `Conversation`, `ReminderLog`, `ChaseTask`, `PriceHistory`, `ClientChaseState`, `Referral`, `TransactionDocument`) carry `buyerRoundId`; vendor/shared rows keep it NULL.
+2. **The enforced read scope** `lib/services/milestone-scope.ts` — documented **"PRIVACY-LOAD-BEARING — DO NOT BYPASS"**: `forRound(roundId, txId)` (vendor-null + that round), `vendorOnly()`, `allRoundsForAudit()` (the dangerous one, loud name), **no default** (forces a choice at every call site; grep-auditable). The portal `deadRound` guard dead-routes an old buyer's still-live token (`portal.ts:116`).
+- **The gap, flagged as the top Phase-4 isolation risk:** some buyer data lives in **file-level `PropertyTransaction` columns with no round stamp** (client financials, surveyor/valuer, intro-call, WhatsApp URLs, buyer-broker fee, **`replyToken`**). Relist STEP-9 clears each **by a hand-maintained enumeration** (`transactions.ts:4150`), plus `clientMoveInfo.deleteMany side:purchaser`. There is **no structural/lint guarantee** — a new file-level buyer column or a new per-round model must be added to the clears + go through `milestone-scope`. Because MCP relist reuses the exact `relistTransactionImpl`, it **inherits** these clears (no new risk by reuse) — but **D-4** asks whether to add a structural guard (a test asserting every file-level buyer column is in the clear list) before exposing relist remotely. Also: `onDelete: SetNull` on `buyerRoundId` means a round deletion would silently turn round-children into shared data → **never expose round deletion**.
+
+---
+
+## 6. Testing & acceptance strategy
+
+Reuse the Phase-3 isolated harness infrastructure (`scripts/e2e-isolated.mjs`, `scripts/local-acceptance-serve.ts`, `playwright.isolated.config.ts`, `e2e-fixtures.ts`) and the canonical harness (`mcp:canonical-verify`, embedded Postgres + real RLS + restricted role). **Do not re-run broad historical browser suites unrelated to the changed functionality.** Do not weaken or silently waive any mandatory requirement — each is named below with how it will be met.
+
+Per-capability acceptance (the Part-9 five-gate bar; nothing ships without all five):
+1. **Canonical integration** (`mcp:canonical-verify`, embedded DB): every action variant — restricted-role permit-in-scope / refuse cross-tenant / refuse no-context; class-C approval required + server-revalidated + single-use + connection-bound; idempotency (no double reverse / double billing stamp / double round); the NR allow-list enforced; the exchange-gate chokepoint (`EXCHANGE_GATE_LOCKED`) holds; reconciliation sweep completes exactly the `getExchangeReconciliationList` set; reversal appends a decision row + refuses on stale `status@seq`.
+2. **Permission / tenant-isolation**: cross-tenant + cross-business + no-context refusals via the bridge; **buyer-round isolation** proven (a relist in the harness → assert the new round reads none of the old purchaser's rows via `forRound`, the old portal token dead-routes, and every file-level PII column is cleared).
+3. **Approval binding / stale-state**: payloadHash + stateVersion drift refuses (ABA via `seq`); replay no-ops; expired approval refused.
+4. **Downstream consequence verification** (independent DB read-back): billing stamp / CreditNote on reversal; chain neighbour notifications enqueued-not-delivered on staging; completions retained on withdraw; round partitioning after relist; auto-complete flip + reopen.
+5. **Native MCP preview + execution acceptance**: preview returns the full consequence on the `out(...)` payload (not only `display`); execute via a real approval; DB read-back; delivery honesty (held reported as held). Cover the four highest-risk flows natively (reverse, confirm-exchange-with-sweep, withdraw-with-chain-cascade, relist-with-isolation).
+
+**Ordinary-app regression (carry-forward, not expansion):** the Phase-2 §8.5 UI running-application regression debt and the Phase-3 browser gaps are **inherited open gates** — Phase 4 does not re-own them, but any Phase-4 extraction that changes a shared service's call path (e.g. `changeStatusAction`, `relistTransactionImpl`) **must** include the targeted ordinary-UI regression for that flow (reusing the now-coexisting `local-acceptance-serve` harness), because `tsc` + delegation review are explicitly insufficient for behaviour parity.
+
+---
+
+## 7. Implementation batches (dependency- & risk-ordered)
+
+Sequenced lowest-blast-radius → highest, so the reversal safety net (4A) exists before the irreversible/cross-file actions. Each batch is a separate preview→approve→execute surface; build in order, review gate between.
+
+### Batch 4A — Milestone reversal / undo / not-required  *(build first — it is the safety net)*
+- **Tools:** `preview_reverse_milestone` → `reverse_milestone`; `preview_undo_milestone` → `undo_milestone` (reuse `getUndoImpact`, offer target-only vs cascade); not-required via `preview_set_not_required` → `set_not_required` (allow-list enforced). All Class C.
+- **Canonical services:** extract `reverseMilestoneWithCascade`/`executeUndoMilestone`/`markNotRequiredWithCascade` → `*Core(tx, scope, {skipSystemSideEffects, decisionApprovalRef})`; reuse `applyMilestoneTransition`, `handleExchangeReversal`, `unflipReferralEarnedForMilestone`, `getUndoImpact`.
+- **Approval/permission:** Class C, bound on `status@seq`; D-1 role decision; refuse when decision log inactive (D-6).
+- **Dependencies/downstream:** billing reversal (CreditNote), referral un-earn, queued-email cancellation, gate re-lock, file reopen.
+- **Risks:** reversing an exchanged file (CreditNote correctness); the decision-log blind spot; NR allow-list parity.
+- **Acceptance:** §6 1–5; explicit CreditNote + append-only-decision verification.
+- **Exclusions:** no NR outside the server allow-list; no "restore original completion metadata" (not possible — history is in the decision log, not the row).
+
+### Batch 4B — Exchange & completion confirmation + reconciliation sweep  *(HIGH RISK: billing + chain)*
+- **Tools:** `preview_confirm_exchange` → `confirm_exchange` (VM19/PM26, with the reconciliation sweep surfaced); `preview_confirm_completion` → `confirm_completion` (VM20/PM27 + auto-complete). Class C.
+- **Canonical services:** `completeMilestone` (`skipSystemSideEffects`), `maybeStampExchange`, gate lock/unlock, `confirmExchangeReconciliationAction` (extract), `maybeAutoCompleteTransaction` (inject-db), `getExchangeReconciliationList` (preview).
+- **Approval/permission:** Class C; D-1; D-3 (delineate vs Phase-2 `confirm_milestone`); strongest preview (billing flow + chain cascade + full sweep list).
+- **Dependencies/downstream:** irreversible billing stamp + first-outsourced-free consumption + £5 external; chain/onward neighbour emails; completion-pack scheduling; status flip.
+- **Risks:** one approval → large blast radius (sweep); financial irreversibility; cross-file emails. **Depends on 4A** (reversal is the only remediation).
+- **Acceptance:** §6 1–5 + native confirm-exchange-with-sweep + DB billing read-back + neighbour-notification-held proof.
+- **Exclusions:** exchange-day overlay (D-EXCLUDE); the nightly self-heal cron.
+
+### Batch 4C — Booking (survey PM9 / valuation PM6) confirm / reschedule / release  *(BLOCKED on D-5)*
+- **Tools:** `preview_manage_booking` → `manage_booking` (confirm / reschedule / release-provisional). Class C.
+- **Canonical services:** `confirmMilestoneCore`, the reschedule path (`milestones.ts:700`, PM6/PM9 only), `releaseProvisionalBooking`; diary email `maybeSendBookingDiaryEmail`.
+- **BLOCKER (D-5):** `applySurveyBooking`/agent survey-booking path tenancy was **not** traced to a `scopeOwnershipWhere` guard (roadmap Part 10). **Verify or add the guard before building 4C.**
+- **Risks:** tenancy gap; outsourced-only diary email recipient logic.
+- **Acceptance:** §6 1–5 + the tenancy guard proven.
+
+### Batch 4D — File status: hold / withdraw / resume  *(HIGH RISK: multi-party cascade)*
+- **Tools:** `preview_change_status` → `change_status` (hold / withdraw / resume). Class C.
+- **Canonical services:** extract `changeStatusAction` → `changeStatusFlow(actor, input, {tx, approval})`; reuse `CHAIN_CASCADE_RULES`, `splitChainAtBoundary`, the resurrection + clock-shift logic; `getAddressConsequencesAction` (preview).
+- **Approval/permission:** Class C; D-1 (recommend director-only for withdraw); bind round + status + `exchangedAt`-null + chain fingerprint.
+- **Dependencies/downstream:** chain detach + neighbour notifications; reminder cancel/resurrect; `chainReconnectPending`; hold periods.
+- **Risks:** chain cascade reaches neighbours; resume clock-shift correctness.
+- **Acceptance:** §6 1–5 + **targeted ordinary-UI regression for `changeStatusFlow`** (shared path) + chain-cascade-held proof.
+
+### Batch 4E — Relist / buyer-round transition  *(HIGHEST RISK: buyer-round isolation)*
+- **Tools:** `preview_relist` → `relist`. Class C.
+- **Canonical services:** `relistTransactionImpl(input, actor: RelistSessionLike)` (already actor-shaped — thin MCP bridge only); `applyRelistReferralRules`; `milestone-scope` for every read.
+- **Approval/permission:** Class C; D-1 (recommend director-only); D-4 (isolation structural guard decision before shipping).
+- **Dependencies/downstream:** new round + fresh portal token + old-token dead-route; STEP-9 file-level PII clears; VM reset; referral void/keep; assignment clear; onward-sale chain stub.
+- **Risks:** **buyer-round isolation leakage** (the file-level PII enumeration) — the single highest-risk item in Phase 4; round deletion must never be exposed.
+- **Acceptance:** §6 1–5 + **buyer-round isolation proof** (new round reads none of the old purchaser's rows; old token dead-routes; every file-level PII column cleared) + **targeted ordinary-UI relist regression**.
+- **Exclusions:** no round deletion; no cross-round data carry.
+
+---
+
+## 8. Decisions requiring founder approval · exclusions · blockers
+
+### Decisions needed before implementation
+- **D-1 — Role gating.** The app gates all six capabilities on ownership only (no director/admin). Recommend: keep app parity for reversal/booking/status-hold, but **require director/admin for withdraw, relist, and exchange/completion confirm** (irreversible / financial / multi-party) when driven through MCP. Your call.
+- **D-3 — Exchange/completion vs Phase-2 `confirm_milestone`.** Confirm whether `confirm_milestone` already lets VM18/VM19/VM20/PM25/PM26/PM27 through (bypassing the Phase-4 billing/cascade disclosures). If so, cap it so exchange/completion is reached only via the 4B preview.
+- **D-4 — Buyer-round isolation hardening.** Accept the hand-maintained STEP-9 PII-clear enumeration as-is (MCP relist reuses it, so no *new* risk), or require a structural guard (a test asserting every file-level buyer column is in the clear list) before exposing relist remotely. Recommend the guard as a 4E prerequisite.
+- **D-6 — Reversal when the evidence-decision log is inactive.** Recommend: reversal tools **refuse** when `EVIDENCE_DECISIONS_DISABLED`/table absent (preserve audit + ABA). Confirm the table is present in every MCP-reachable environment.
+- **D-EXCLUDE — confirm the exclusions** below are intended.
+
+### Explicit exclusions / deferrals (Phase 4)
+- Exchange-day overlay start/cancel (ephemeral, client-authority).
+- The nightly reconcile self-heal (infrastructure cron, not an MCP action).
+- Service-type switch (billing-relevant, class B — separate future workflow).
+- Buyer-round / round deletion (would breach isolation — never expose).
+- Document upload / agent delete / share (Phase-3 carry; product gap).
+- Chain claim (Class A, permanently human-only).
+- "Restore original completion metadata" on re-confirm (not possible by design; history lives in the decision log).
+
+### Blockers / preconditions
+- **B-1 (gates 4C):** verify/add the `applySurveyBooking` tenancy guard (read-only verification, then a guarded build).
+- **B-2 (gates 4A/4B reversal):** confirm the `EvidencePositionDecision` table + `EVIDENCE_DECISIONS_DISABLED` posture in every MCP-reachable environment.
+- **B-3 (carried, not a Phase-4 blocker):** the Phase-2 §8.5 ordinary-app UI regression debt + Phase-3 limitations remain open production-release gates; any 4D/4E extraction must add its own targeted UI regression.
+- **Inherited production-release gates** (unchanged, preserved): access-scope finding (`request-survey-recommendation.ts`), GDPR/DP, connection-bound-approval production migration + token-refresh hardening, non-prod email-interception backlog (`SECURITY-FINDINGS.md`).
+
+### Recommended implementation order
+4A (safety net) → 4B (exchange/completion, remediable by 4A) → 4C (booking, after B-1) → 4D (status/withdraw/resume) → 4E (relist, after D-4). Review gate between each batch; nothing built before this plan + D-1/D-3/D-4/D-6 are approved.
+
+---
+
+*Backing: `29-mcp-capability-roadmap.md` Part 8 (scope) + Part 5 (class B) + Part 10 (uncertainties); `28-mcp-capability-audit.md` WS-E; closures `48-phase3-closure.md` / `49-phase2-closure.md`; evidence `31-evidence-chronology-schema-proposal.md`; security `SECURITY-FINDINGS.md`. This plan is read-only discovery; implementation awaits founder approval.*
