@@ -5533,6 +5533,29 @@ model SystemNotification {
   createdAt DateTime @default(now())
 }
 
+// ── BankHoliday ──────────────────────────────────────────────────────────────
+// Persisted mirror of https://www.gov.uk/bank-holidays.json (all three UK
+// divisions; only england-and-wales is used by the working-day logic today),
+// refreshed by the weekly cron app/api/cron/refresh-bank-holidays. The committed
+// literal in lib/dates/closed-days.ts remains the compile-time / client-side
+// fallback; these rows are the server-side source of truth when present. A refresh
+// REPLACES all rows inside one transaction only after the whole fetch validates,
+// so a bad fetch keeps the last-known-good set (never a partial write). date is a
+// "YYYY-MM-DD" key (compares lexically); notes carries "Substitute day" etc.
+model BankHoliday {
+  id        String   @id @default(cuid())
+  division  String // "england-and-wales" | "scotland" | "northern-ireland"
+  date      String // "YYYY-MM-DD"
+  title     String
+  notes     String   @default("")
+  source    String   @default("https://www.gov.uk/bank-holidays.json")
+  fetchedAt DateTime
+
+  @@unique([division, date], map: "bankholiday_division_date_key")
+  @@index([division, date], map: "bankholiday_division_date_idx")
+  @@map("BankHoliday")
+}
+
 // ── Notification ─────────────────────────────────────────────────────────────
 // Per-user, per-event in-app notification queue. DISTINCT from
 // SystemNotification (which is a one-shot platform flag with no userId).

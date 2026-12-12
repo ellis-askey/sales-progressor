@@ -12,6 +12,7 @@ import { getSignedUrlMap } from "@/lib/supabase-storage";
 import { getMilestoneContext, getMilestoneResponsible } from "@/lib/chase/milestone-glossary";
 import { resolveAutopilot, type AutopilotFlags } from "@/lib/services/reminder-autopilot";
 import { toUKDateStr } from "@/lib/utils";
+import { addWorkingDays } from "@/lib/emails/working-hours";
 import { classifyReminder, countActionable } from "@/lib/reminders/classify";
 import { TabBadgeReporter } from "@/components/transaction/TabBadgeReporter";
 import { TabEnter } from "@/components/transaction/TabEnter";
@@ -19,13 +20,11 @@ import { ExchangeToCompletionCard } from "@/components/transaction/ExchangeToCom
 
 export const unstable_dynamicStaleTime = 300;
 
-function isSunday(d: Date) { return d.getDay() === 0; }
-function addBusinessDays(from: Date, days: number): Date {
-  const r = new Date(from);
-  let added = 0;
-  while (added < days) { r.setDate(r.getDate() + 1); if (!isSunday(r)) added++; }
-  return r;
-}
+// "Coming up in 3 working days" cutoff now uses the SHARED working-day helper
+// (weekends + England & Wales bank holidays, Europe/London) so this file's
+// reminders tab matches the work-queue / Future Glass reminders exactly — the
+// previous local copy skipped Sunday only, so the same reminder could read as
+// "coming up" on one screen but not another.
 
 export default async function RemindersTabPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -97,7 +96,7 @@ export default async function RemindersTabPage({ params }: { params: Promise<{ i
 
   // Header stat pills — same three groups as the Reminders page.
   const now = new Date();
-  const upcomingCutoffStr = toUKDateStr(addBusinessDays(now, 3));
+  const upcomingCutoffStr = toUKDateStr(addWorkingDays(now, 3));
   let needsYouCount = 0, comingUpCount = 0, autopilotCount = 0;
   for (const l of reminderLogs) {
     if (l.snoozedUntil && new Date(l.snoozedUntil) > now) continue;
