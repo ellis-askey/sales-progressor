@@ -156,6 +156,7 @@ export function WarmLoginForm() {
             label="Email address"
             type="email"
             name="email"
+            size="auth"
             autoComplete="email"
             accent={emailError ? "#C73E3E" : CORAL}
             fullWidth
@@ -174,6 +175,7 @@ export function WarmLoginForm() {
         <LabelInput
           field="Password"
           name="password"
+          size="auth"
           autoComplete="current-password"
           accent={CORAL}
           fullWidth
@@ -220,6 +222,7 @@ export function WarmLoginForm() {
                   label="Backup code"
                   type="text"
                   name="totp"
+                  size="auth"
                   accent={CORAL}
                   fullWidth
                   autoFocus

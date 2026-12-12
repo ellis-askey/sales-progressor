@@ -118,7 +118,7 @@ const specimens: Specimen[] = [
     id: "shared-floating-label-input",
     title: "Floating-label input",
     example: <FloatingLabelInputSpecimen />,
-    usage: "Focus or fill the field to lift the label. Hover and focus use the shared input shadows.",
+    usage: "Focus or fill the field to lift the label. The app variant uses the shared input shadows; the Auth variant keeps its accent (coral) focus border with no shadow, for the sign-in, register and invite screens.",
     implementation: "LabelInput",
   },
   {

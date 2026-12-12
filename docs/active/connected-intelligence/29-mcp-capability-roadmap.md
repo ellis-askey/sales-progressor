@@ -370,6 +370,15 @@ confirmation beyond the plain milestone path; file status / relist / withdraw / 
 preview (reuse `getAddressConsequencesAction`/`getUndoImpact`/`getExchangeReconciliationList` patterns) and a bound
 approval. *(doc 28 WS-E; Part-5 class B promoted here with safeguards)*
 
+> **Discovery + plan drafted 2026-12-06 — see [`50-phase4-plan.md`](50-phase4-plan.md)** (read-only investigation;
+> **implementation NOT authorised** — awaiting founder approval + decisions D-1/D-3/D-4/D-6). Proposed batches,
+> dependency- & risk-ordered: **4A** milestone reverse/undo/not-required (safety net, built first) → **4B** exchange
+> & completion confirm + reconciliation sweep (HIGH RISK — irreversible billing + chain cascade) → **4C** booking
+> (survey PM9/valuation PM6) confirm/reschedule/release (BLOCKED on verifying the `applySurveyBooking` tenancy
+> guard) → **4D** file status hold/withdraw/resume → **4E** relist/buyer-round (HIGHEST RISK — buyer-round
+> isolation). "Booking" = PM6/PM9 appointment milestones (no generic booking entity). Exchange-day overlay,
+> the nightly reconcile self-heal, service-type switch and round deletion are explicitly excluded.
+
 ### Phase 5 — Professional intelligence & cross-functional workflows
 Combine existing canonical capabilities (no new business logic): evidence-to-action close-the-loop (correspondence
 → chase + enquiry + milestone); portal-signal-aware chasing; chain-aware readiness triage; weekly-brief-on-demand;
