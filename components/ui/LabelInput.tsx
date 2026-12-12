@@ -61,12 +61,10 @@ export function LabelInput({
   /* the field's corner, px — at half the height it is a pill. Defaults to the
      size's own corner when omitted. */
   corner,
-  /* size preset: "md" is the original roomy field (48px / 16px / 20px corner);
-     "app" is the crisp in-app field (40px / 14px / 8px corner) WITH the app
-     chrome (neutral focus border + elevated shadow — see LabelInput.css);
-     "auth" shares app's dimensions but keeps the accent (coral) focus border
-     and has no shadow — the sign-in / register / invite screens; "sm" is a 40px
-     variant that keeps the md corner. Individual dims below still override. */
+  /* size preset: "md" is the roomy auth field (48px / 16px / 20px corner);
+     "sm" matches the agent-app `.agent-input` footprint (40px / 14px / 8px
+     corner, no top gap) so a dense form keeps its original size — only the
+     treatment changes. Individual dims below still override. */
   size = "md",
   /* explicit overrides; each falls back to the size preset */
   height: heightProp,
@@ -119,7 +117,7 @@ export function LabelInput({
   required?: boolean;
   autoFocus?: boolean;
   corner?: number;
-  size?: "md" | "sm" | "app" | "auth";
+  size?: "md" | "sm" | "app";
   height?: number;
   fontSize?: number;
   topGap?: number;
@@ -139,11 +137,6 @@ export function LabelInput({
      md values so the field keeps its established look, just shorter. */
   const presets = {
     app: { h: 40, fs: 14, corner: 8, top: 0 },
-    // "auth" shares the app field's crisp dimensions (40 / 14 / 8px corner) but
-    // is keyed separately (data-size="auth") so it takes the DEFAULT chrome, not
-    // the app chrome: the accent-coloured focus outline is kept (the login's
-    // coral) and the app size's elevated box-shadow is dropped. Auth pages only.
-    auth: { h: 40, fs: 14, corner: 8, top: 0 },
     sm: { h: 40, fs: 16, corner: 20, top: 0 },
     md: { h: 48, fs: 16, corner: 20, top: undefined },
   };

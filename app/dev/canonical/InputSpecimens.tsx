@@ -9,16 +9,29 @@ import { StatePicker } from "./HubCardSpecimens";
 export function FloatingLabelInputSpecimen() {
   const [kind, setKind] = useState("Email");
   const [value, setValue] = useState("");
-  // "Auth" is the sign-in / register / invite variant: the app field's crisp
-  // dimensions (40 / 14 / 8px corner) but keeping the coral accent focus border
-  // and dropping the elevated shadow. Wired via size="auth" on the auth screens.
-  const isAuth = kind === "Auth";
   return <div className="space-y-3">
-    <StatePicker label="Floating-label input variant" options={["Email", "Password", "Filled", "Read only", "Auth"]} value={kind}
+    <StatePicker label="Floating-label input variant" options={["Email", "Password", "Filled", "Read only"]} value={kind}
       onChange={next => { setKind(next); setValue(next === "Filled" || next === "Read only" ? "alex@example.invalid" : ""); }} />
     <LabelInput key={kind} field={kind === "Password" ? "Password" : "Email"} label={kind === "Password" ? "Password" : "Email address"}
-      fullWidth size={isAuth ? "auth" : "app"} accent={isAuth ? "#FF6B4A" : undefined}
+      fullWidth size="app"
       autoComplete="off" locked={kind === "Read only"}
+      value={value} onChange={event => setValue(event.target.value)} />
+  </div>;
+}
+
+export function AuthInputSpecimen() {
+  const [kind, setKind] = useState("Email");
+  const [value, setValue] = useState("");
+  // The sign-in / register / invite field exactly as the auth screens render it:
+  // the floating-label input at its DEFAULT size (48 / 16 / 20px corner) with the
+  // coral accent focus border. WarmLoginForm et al. pass accent + fullWidth and no
+  // size override, so this mirrors them — change here, change on the auth pages.
+  return <div className="space-y-3">
+    <StatePicker label="Auth input variant" options={["Email", "Password"]} value={kind}
+      onChange={next => { setKind(next); setValue(""); }} />
+    <LabelInput key={kind} field={kind === "Password" ? "Password" : "Email"} label={kind === "Password" ? "Password" : "Email address"}
+      fullWidth accent="#FF6B4A"
+      autoComplete="off"
       value={value} onChange={event => setValue(event.target.value)} />
   </div>;
 }

@@ -1,4 +1,4 @@
-import { FloatingLabelInputSpecimen, FutureGlassSwitchSpecimen } from "./InputSpecimens";
+import { AuthInputSpecimen, FloatingLabelInputSpecimen, FutureGlassSwitchSpecimen } from "./InputSpecimens";
 import { AnalyticsMetricsSpecimen, AnalyticsComparisonSpecimen, AnalyticsActivitySpecimen, AnalyticsMissingFeesSpecimen, AnalyticsRiskSpecimen, AnalyticsSolicitorsSpecimen } from "./AnalyticsCardSpecimens";
 import { ChainStepsSpecimen, ChainChecklistSpecimen, ChainSummaryCardSpecimen, ChainPortfolioCardSpecimen, ChainSetupCardSpecimen, ChainFreeCardSpecimen, ChainCheckInsCardSpecimen, ChainPushCardSpecimen } from "./ChainsCardSpecimens";
 import { FilesPortfolioCardSpecimen, FilesTableCardSpecimen } from "./FilesCardSpecimens";
@@ -118,8 +118,15 @@ const specimens: Specimen[] = [
     id: "shared-floating-label-input",
     title: "Floating-label input",
     example: <FloatingLabelInputSpecimen />,
-    usage: "Focus or fill the field to lift the label. The app variant uses the shared input shadows; the Auth variant keeps its accent (coral) focus border with no shadow, for the sign-in, register and invite screens.",
+    usage: "Focus or fill the field to lift the label. Hover and focus use the shared input shadows.",
     implementation: "LabelInput",
+  },
+  {
+    id: "shared-auth-input",
+    title: "Auth input",
+    example: <AuthInputSpecimen />,
+    usage: "The sign-in, register and invite field: the floating-label input at its default size with the coral accent focus border. Mirrors what the auth screens render (accent + fullWidth, no size override).",
+    implementation: "LabelInput · accent coral, fullWidth (auth pages)",
   },
   {
     id: "shared-future-glass-switch",
