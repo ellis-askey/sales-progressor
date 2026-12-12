@@ -9,6 +9,15 @@ test("client portfolio roles and agency Files collection reconcile against dispo
   const database = new URL(process.env.DATABASE_URL ?? "");
   expect(database.hostname).toBe("127.0.0.1");
   expect(database.pathname).toBe("/sp_e2e");
+  // This test exercises the real server services in-process against the disposable
+  // DB. Some transitively import `server-only` (hub-client-portfolio → progression-
+  // clients → client-agent-invite → lib/email → bucket-toggles), whose guard throws
+  // at require-time outside a React Server Component runtime. Neutralise it here by
+  // pre-seeding the module cache with an empty export — the real RSC app and the
+  // production build enforce the boundary normally; this only unblocks the in-process
+  // test import (correcting the test's import strategy, not the product code).
+  const serverOnlyPath = require.resolve("server-only");
+  require.cache[serverOnlyPath] = { id: serverOnlyPath, filename: serverOnlyPath, loaded: true, exports: {}, children: [], paths: [] } as unknown as NodeModule;
   const { prisma } = require("../lib/prisma") as typeof import("../lib/prisma");
   const { getFutureGlassClientPortfolio } = require("../lib/services/hub-client-portfolio") as typeof import("../lib/services/hub-client-portfolio");
   const { listTransactions } = require("../lib/services/transactions") as typeof import("../lib/services/transactions");

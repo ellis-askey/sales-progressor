@@ -81,3 +81,5 @@ export function ChainsWorkspaceSpecimen({ empty }: { empty: boolean }) {
       transactionId: "specimen-chain-free", noChainConfirmedAt: "2026-11-25T12:00:00Z", status: "active" }]}
     checkIns={empty ? [] : [checkIn]} exchangePush={empty ? [] : [push]} />;
 }
+
+export { chain as chainFixture, sale as chainSaleFixture, checkIn as chainCheckInFixture, push as chainPushFixture };

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
+import { CollectionSortMenu } from "@/components/ui/CollectionMenus";
 import { Button } from "@/components/arc/button/button";
 import { MotionConfig } from "motion/react";
 import { CaretUp, CaretDown, SortAscending, SortDescending } from "@phosphor-icons/react";
@@ -28,6 +29,48 @@ const DEFAULT_DIR: Partial<Record<SortKey, SortDir>> = {
   completed: "desc", withdrawnDate: "desc",
   exchange: "asc", review: "asc", property: "asc", status: "asc", risk: "asc",
 };
+
+const COL_SORT: Partial<Record<FilesColumn, SortKey>> = {
+  stage: "stage", activity: "lastActive", exchange: "exchange", keydate: "exchange",
+  review: "review", paused: "paused",
+  soldfor: "soldfor", exchanged: "exchange", completed: "completed",
+  reached: "stage", withdrawnDate: "withdrawnDate",
+};
+
+export function filesSortOptions(cols: FilesColumn[], statusFilter: FilesTab, preview?: boolean) {
+  return [
+    { label: "Property", key: "property" as SortKey },
+    ...cols.map((column) => ({ label: colLabel(column, preview), key: COL_SORT[column] })),
+    ...(!cols.includes("activity") ? [{ label: "Latest activity", key: "lastActive" as SortKey }] : []),
+    ...(statusFilter === "active" || statusFilter === "all" ? [{ label: "Risk", key: "risk" as SortKey }] : []),
+  ];
+}
+
+export function FilesSortMenu({ options, sortKey, sortDir, onSort, futureGlass = false }: {
+  options: ReturnType<typeof filesSortOptions>;
+  sortKey: SortKey;
+  sortDir: SortDir;
+  onSort: (key: SortKey) => void;
+  futureGlass?: boolean;
+}) {
+  if (futureGlass) return <CollectionSortMenu label="Sort files"
+    options={options.flatMap(({ key, label }) => key ? [{ key, label }] : [])}
+    selected={sortKey} direction={sortDir} active={sortKey !== "lastActive" || sortDir !== "desc"} onSelect={onSort} />;
+
+  return (
+    <Popover neutral focusFirstOnKeyboardOpen trigger={<Button variant="secondary" size="sm" aria-haspopup="menu">Sort files</Button>}>
+      {(close) => options.map(({ label, key }) => key && <PopoverMenuItem key={key}
+        icon={sortKey === key ? sortDir === "asc" ? <SortAscending size={16} /> : <SortDescending size={16} /> : undefined}
+        description={sortKey === key ? (sortDir === "asc" ? "Currently ascending" : "Currently descending") : undefined}
+        onClick={() => { onSort(key); close(); }}>{label}</PopoverMenuItem>)}
+    </Popover>
+  );
+}
+
+export function nextFilesSort(current: { key: SortKey; direction: SortDir }, key: SortKey) {
+  const direction: SortDir = current.key === key ? current.direction === "asc" ? "desc" : "asc" : DEFAULT_DIR[key] ?? "asc";
+  return { key, direction };
+}
 
 // Nulls (missing value) always sort last, whichever direction is active.
 function cmpNullable(a: number | null, b: number | null, dir: SortDir, tieA: string, tieB: string): number {
@@ -140,6 +183,7 @@ export function TransactionTable({
   statusFilter = "all",
   showAgencyColumn = false,
   showAssignedToColumn = true,
+  specimen = false,
 }: {
   transactions: TransactionRow[];
   futureGlass?: boolean;
@@ -149,6 +193,7 @@ export function TransactionTable({
   statusFilter?: FilesTab;
   showAgencyColumn?: boolean;
   showAssignedToColumn?: boolean;
+  specimen?: boolean;
 }) {
   // Variant B default sort (2026-05-13): Last activity desc — most recent
   // first. asc on the same column = "stalled first" (oldest activity first).
@@ -158,18 +203,17 @@ export function TransactionTable({
   // Founder preview gate (files redesign, 2026-11-13): the new rows + floating
   // preview + click-to-select are shown to ellis@ only, for prod stress-testing;
   // everyone else gets the classic table and its navigate-on-click behaviour.
-  const preview = useIsFounder();
+  const founder = useIsFounder();
+  const preview = founder && !specimen;
   // Floating preview selection — walks the CURRENT sorted + filtered order.
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   function handleSort(key: SortKey) {
     if (key === sortKey) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+      setSortDir(direction => nextFilesSort({ key: sortKey, direction }, key).direction);
     } else {
-      // A fresh column resets the sort to its natural first-click direction
-      // (see DEFAULT_DIR) — clicking any header clears the previous one.
       setSortKey(key);
-      setSortDir(DEFAULT_DIR[key] ?? "asc");
+      setSortDir(nextFilesSort({ key: sortKey, direction: sortDir }, key).direction);
     }
   }
 
@@ -218,28 +262,11 @@ export function TransactionTable({
   const switchBucket = SWITCH_BUCKETS.find((b) => b >= filesGridMinWidth(cols)) ?? 1160;
 
   // Which columns are sortable (labels come from COL_LABEL, shared with the row).
-  const COL_SORT: Partial<Record<FilesColumn, SortKey>> = {
-    stage: "stage", activity: "lastActive", exchange: "exchange", keydate: "exchange",
-    review: "review", paused: "paused",
-    soldfor: "soldfor", exchanged: "exchange", completed: "completed",
-    reached: "stage", withdrawnDate: "withdrawnDate",
-  };
-
-  const headers = [
-    { label: "Property", key: "property" as SortKey },
-    ...cols.map((column) => ({ label: colLabel(column, preview), key: COL_SORT[column] })),
-    ...(!cols.includes("activity") ? [{ label: "Latest activity", key: "lastActive" as SortKey }] : []),
-    ...(statusFilter === "active" || statusFilter === "all" ? [{ label: "Risk", key: "risk" as SortKey }] : []),
-  ];
+  const headers = filesSortOptions(cols, statusFilter, preview);
 
   return (
     <>
-    {renderToolbar?.(<Popover neutral focusFirstOnKeyboardOpen trigger={<Button variant="secondary" size="sm" aria-haspopup="menu">Sort files</Button>}>
-      {(close) => headers.map(({ label, key }) => key && <PopoverMenuItem key={key}
-        icon={sortKey === key ? sortDir === "asc" ? <SortAscending size={16} /> : <SortDescending size={16} /> : undefined}
-        description={sortKey === key ? (sortDir === "asc" ? "Currently ascending" : "Currently descending") : undefined}
-        onClick={() => { handleSort(key); close(); }}>{label}</PopoverMenuItem>)}
-    </Popover>)}
+    {renderToolbar?.(<FilesSortMenu futureGlass={futureGlass} options={headers} sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />)}
     {futureGlass && sorted.length === 0 ? emptyResults : <>
     {/* Design Lab: `myfiles-table`. Default v03 (2026-08-09 page pass). */}
     <GlassCard
@@ -250,11 +277,7 @@ export function TransactionTable({
       style={{ borderRadius: 20, overflow: "hidden" }}
     >
       {futureGlass && !renderToolbar && <div className="fg-files-compact-sort">
-        <Popover neutral focusFirstOnKeyboardOpen trigger={<Button variant="secondary" size="xs" aria-haspopup="menu">Sort files</Button>}>
-          {(close) => headers.map(({ label, key }) => key && <PopoverMenuItem key={key} onClick={() => { handleSort(key); close(); }}>
-            {label}{sortKey === key ? (sortDir === "asc" ? " (ascending)" : " (descending)") : ""}
-          </PopoverMenuItem>)}
-        </Popover>
+        <FilesSortMenu futureGlass options={headers} sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
       </div>}
       {/* Header — desktop only. Token-driven background + border (was bg-white/10
        * + border-white/20 Tailwind). Sort buttons keep the hover-reveal chevron

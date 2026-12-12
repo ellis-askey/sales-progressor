@@ -116,3 +116,48 @@ The new service/safety stage passed 21 of 21 cases across five Jest suites: fore
 Seven functional scenarios and two Canonical coverage checks have current evidence. Scoped source fingerprints allow those results to survive unrelated changes and mark them for revalidation when a declared dependency changes or cannot be read. This is a deliberately curated dependency list for this pilot, not a complete automatic dependency graph. Every evidence record is validated independently. The pilot reports no verified rendered design, responsive or accessibility checks for the current revision. The mandatory release obligations remain signed-in role and operational parity, the rendered and accessible matrix, a clean production build and signed-in smoke, and the deferred first-use programme.
 
 Pilot governance verification passed seven tests across the pilot and existing governance suites. The final inventory reported 98 checks with no malformed or stale evidence records. After the browser workers exited, the original port 3001 listener was still present. Read-only HTTP probes timed out, so signed-in rendering of the Canonical pilot has not been verified. The existing server was left running.
+
+
+## Future Glass triage parity inventory
+
+The historical nine-composition inventory remains the evidence for its earlier revision. The gallery now includes five separate triage compositions using their application renderers. Previous visual approval does not cover the five new variants or the modified Attention and Pipeline controls.
+
+| Current composition | Future Glass path | Parity to verify |
+| --- | --- | --- |
+| Files at risk | Standalone triage card | Scoped stalled-sale IDs, exclusions, property link, dismissal and reappearance |
+| Bookings to confirm | Surveys tab in Needs your attention | Same collection, every row accessible, survey and valuation actions |
+| Mortgage offers expiring | Standalone triage card | Buyer and seller-onward expiry context, scoped IDs, dismissal and changed offer date |
+| Needs filing | Standalone personal triage card | Personal inbox on both visibility settings, single and grouped filing and dismissals, partial rejection |
+| Files to review | Standalone triage card and Reviews link | Due manual and hold IDs, owner filtering, completion, reschedule, resume, extend, withdraw |
+| Gone quiet / Worth a nudge | Standalone triage card | Agency, external and TSP signal policy, duplicate exclusions, dismissals |
+| Enquiries need a nudge | Enquiries tab | In-place expansion, recipient-side fallback, chase and resulting refresh |
+| Exchange dates passed | Reminders tab | Date context, snooze, both-parties confirmation, recalibration readiness |
+| Needs your attention | Reminders tab | Reminder, assignment, relist and chain actions. Compare capped disclosure destinations |
+| Diary | Today's diary | Confirmation, date changes, working constraints and per-day snooze |
+| Pipeline stages and health | Pipeline | Totals, stage links, Coming up links, stage-specific property drill-in comparison |
+| Wins and forecast | Independent Wins and Exchange forecast cards | Same authoritative inputs, financial gating and date windows |
+| Your clients / Service split | Separate account-specific cards | Applicable viewer visibility, owner-only amounts and existing approved differences |
+| Activity ribbon | Recent activity | Row coverage, original milestone anchor and navigation |
+| Payment banners | Shared account-state banners | Original gates in both appearances |
+| First-sale hero, onboarding empty states and sender setup | Deferred first-use programme | Historical approval does not discharge this obligation |
+
+Source reconciliation reuses the Current triage service calls, exclusions, session scope and actions. The Future Glass branch has its own collapse, loading and retry presentation. These findings are source evidence. Signed-in role comparisons, action results, dark/light and responsive acceptance remain outstanding. Compare explicit record IDs and counts against isolated fixtures for directors, assigned-only and see-all negotiators, self-managed users, external owners and both team scopes, and TSP staff before acceptance.
+
+Further decision required: Current Pipeline stage tiles can display a sample property and a stage-specific collection. Future Glass shows stage summaries and most stage tiles open the general Files destination. Review the intended stage drill-in separately before changing it. The existing shared dismissal action's transaction-level authorisation should also be reviewed separately before changing permissions.
+
+Verification for the restoration working tree: TypeScript passed, and six focused Jest suites passed 25 cases covering registry integrity, acceptance evidence, preview isolation, forecast and visibility. In isolated Edge, the five real Canonical card renderers passed collapse, in-place disclosure, unavailable recovery and simulated dismissal at light 1280px and dark 390px with reduced motion. The fixture blocked network requests and stubbed every imported server action to throw if called. This is fixture evidence, separate from signed-in Current comparison, complete operational action coverage and visual approval.
+
+The same isolated runs also exercised filing a selected email, completing a manual review and dismissing a risk row in both themes. No network request or live action was used. The local signed-in session endpoint on port 3001 refused the connection, so this did not yield evidence of record IDs or counts across actual account scopes.
+
+
+## Approved Operational checks migration and mortgage conflicts
+
+Ellis approved the five layouts and combined section for Future Glass Hub. The app and Canonical now import the same operational section and queue renderer. Canonical passes fixture data and simulated callbacks. Production passes the existing scoped Hub reads and action handlers. The former Future Glass triage variants have been removed. Current retains its separate triage presentation and action entry points.
+
+Mortgage warnings compare the existing effective expected exchange date (manual override when present, automatic estimate otherwise) and offer expiry as UK calendar days. Confirmed expiry before the expected exchange day is a conflict. Estimated expiry before that day is a potential conflict. No warning is derived for a missing date or same-day expiry, and there is no assurance of mortgage validity through completion. The existing offer signature and expiry service govern eligibility, suppression and reappearance after renewal.
+
+TypeScript passed. Four targeted Jest suites passed 18 checks covering mortgage conflict boundaries, discovery integrity and existing scope contracts. This is independent of approval and signed-in parity.
+
+Pre-cutover evidence remains open for signed-in record IDs and counts across agency and progression roles and All/My sales, tenant and action boundaries, full browser zoom and touch matrix, scoped recovery with real reads, isolated end-to-end filing and review mutations, production build/package-size smoke, and Current appearance and behaviour round trip. The initial local checks hit a database connection-pool timeout. The service then recovered. The signed-out Hub returned the expected 307, and the existing signed-in account rendered Needs your attention, Operational checks and Pipeline in that order. The operational section displayed No follow-up needed for all five available categories in that account. This is one signed-in all-clear observation, without a live mutation. Existing deferred first-use obligations remain applicable. The shared dismissal authorisation question remains a separate release check.
+
+The shared live adapter passed isolated Edge checks at light 1280px and dark 390px using stubbed server actions and blocked network access. The runs confirmed the two conflict labels, conditional composition, dismissal using the exact mortgage offer signature, filing retry limited to the failed email, and retry calling refresh. The record/action matrix for other actual accounts and populated signed-in queues remains open.

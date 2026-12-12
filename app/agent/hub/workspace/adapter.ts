@@ -18,6 +18,7 @@ import type {
   StalledEnquiryItem,
   DiaryItem,
 } from "@/lib/services/hub";
+import { toUKDateStr } from "@/lib/utils";
 import type { ChaseContact, SolicitorRef } from "@/lib/services/chase-recipients";
 import type {
   ReminderRow,
@@ -68,6 +69,7 @@ export type EnquiryChasePayload = {
 
 // ── reminders ──
 export function toReminderRows(items: HubAttentionItem[]): ReminderRow[] {
+  const today = toUKDateStr(new Date());
   return items.map((it) => ({
     kind: "reminder",
     id: it.id,
@@ -76,6 +78,12 @@ export function toReminderRows(items: HubAttentionItem[]): ReminderRow[] {
     milestone: it.reminderName,
     urgency: it.urgency,
     escalationTip: it.escalationReason ?? undefined,
+    exchangeOverdue: it.id.startsWith("xovr-"),
+    readyToExchange: it.readyToExchange,
+    exchangeContext: it.id.startsWith("xovr-") && it.exchangeDate ? {
+      date: ukDate(it.exchangeDate),
+      daysPast: Math.max(0, (Date.parse(today) - Date.parse(toUKDateStr(it.exchangeDate))) / 86_400_000),
+    } : undefined,
     needsContact: it.fallbackKind === "no_contact_on_side",
     href: remindersHref(it.transaction.id),
   }));
@@ -168,7 +176,7 @@ export function toEnquiryRows(items: StalledEnquiryItem[]): EnquiryRow[] {
     id: it.transactionId,
     transactionId: it.transactionId,
     address: it.address,
-    withText: `With ${it.solicitorName ?? "the solicitor"} for ${plural(it.quietDays, "working day")}`,
+    withText: `With ${it.solicitorName ?? (it.currentlyWith === "buyer_solicitor" ? "the buyer’s solicitor" : "the seller’s solicitor")} for ${plural(it.quietDays, "day")}`,
     href: txHref(it.transactionId),
   }));
 }

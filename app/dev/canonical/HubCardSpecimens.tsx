@@ -29,15 +29,16 @@ export function StatePicker({ label, options, value, onChange }: {
 const cardStates = ["Populated", "Empty", "Loading", "Error"] as const;
 const actionModes = { Succeed: "succeed", Slow: "slow", Fail: "fail" } satisfies Record<string, SimMode>;
 
-function QueuePreview({ children }: {
+function QueuePreview({ children, states = cardStates }: {
+  states?: readonly string[];
   children: (state: string, callbacks: ReturnType<typeof makeSimCallbacks>) => ReactNode;
 }) {
   const [state, setState] = useState<string>("Populated");
   const [action, setAction] = useState("Succeed");
   const callbacks = useHubActionFeedback(makeSimCallbacks({ mode: actionModes[action as keyof typeof actionModes] }), true);
   return <div className="space-y-3">
-    <StatePicker label="Card state" options={cardStates} value={state} onChange={setState} />
-    {state === "Populated" && <div className="flex flex-wrap items-center gap-2">
+    <StatePicker label="Card state" options={states} value={state} onChange={setState} />
+    {(state === "Populated" || state.startsWith("Exchange alert")) && <div className="flex flex-wrap items-center gap-2">
       <StatePicker label="Action result" options={Object.keys(actionModes)} value={action} onChange={setAction} />
     </div>}
     <ReplayPreview><div key={state}>{children(state, callbacks)}</div></ReplayPreview>
@@ -45,9 +46,14 @@ function QueuePreview({ children }: {
 }
 
 export function FullAttentionSpecimen() {
-  return <QueuePreview>{(state, cb) => <CombinedAttentionCard
+  return <QueuePreview states={[...cardStates, "Exchange alert", "Exchange alert ready"]}>{(state, cb) => <CombinedAttentionCard
     preview
-    attention={state === "Populated" ? [...REMINDERS, ...ATTENTION_EXTRA].map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
+    attention={state.startsWith("Exchange alert") ? [{
+      kind: "reminder", id: "xovr-preview", transactionId: "preview-exchange",
+      address: "20 Williamson Way, Pitstone, LU7 9FU", milestone: "Exchange date passed",
+      urgency: "overdue", exchangeOverdue: true, readyToExchange: state === "Exchange alert ready",
+      href: "#hub-card-attention",
+    }] : state === "Populated" ? [...REMINDERS, ...ATTENTION_EXTRA].map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
     surveys={state === "Populated" ? SURVEYS.map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
     enquiries={state === "Populated" ? ENQUIRIES.map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
     loading={state === "Loading" ? { attention: true, surveys: true, enquiries: true } : undefined}

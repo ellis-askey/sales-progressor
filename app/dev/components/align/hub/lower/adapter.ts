@@ -10,6 +10,7 @@ import type {
 } from "@/lib/services/hub";
 import type { LowerWorkspaceData, PipelineStageView, Tone, WinStat, ActivityGlyph, InsightView } from "./types";
 import { moneyFull, moneyCompact } from "@/lib/format/money";
+import { estimateChaseHoursSaved } from "@/lib/hub-estimates";
 
 // Shared formatters. `money` = compact (pipeline value in the millions, where compact
 // is genuinely appropriate); `moneyFull` = exact with separators (fees in the hundreds/
@@ -52,12 +53,12 @@ const STAGE_DEFS: StageDef[] = [
 
 export type LowerRaw = {
   stages: HubPipelineStages | null;
-  stats: { activeFiles: number; exchangingSoon: number; pipelineValuePence: number; pipelineFeesPence: number; comingUp: { exchangingThisWeek: number; completingThisWeek: number; closingThisMonth: { total: number } } } | null;
+  stats: { activeFiles: number; exchangingSoon: number; pipelineValuePence: number; pipelineFeesPence: number; pipelineUnpricedCount: number; comingUp: { exchangingThisWeek: number; completingThisWeek: number; closingThisMonth: { total: number } } } | null;
   health: { medianDaysToExchange: number | null; within12WeekPct: number | null; weeklyExchanges: number[] } | null;
   needAttention: number | null;
   wins: HubWins | null;
   forecast: WeekBucket[] | null;
-  serviceSplit: { selfManaged: number; outsourced: number; feeSelfPence?: number; feeOutsourcedPence?: number; topAgencies?: { name: string; count: number }[] } | null;
+  serviceSplit: { selfManaged: number; outsourced: number; feeSelfPence?: number; feeOutsourcedPence?: number; feeOutsourcedUnknownCount?: number; topAgencies?: { name: string; count: number }[] } | null;
   activity: RecentActivityItem[] | null;
   signedSamplePhotos: Record<string, string>;
 };
@@ -69,18 +70,20 @@ export function buildLowerData(raw: LowerRaw, flags: LowerFlags): LowerWorkspace
     : null;
 
   const showFee = !flags.isExternalProgressor || flags.isBusinessOwner;
-  const total30 = raw.forecast?.reduce((s, w) => s + w.count, 0) ?? 0;
+  // Sum across every forecast week (currently 5 buckets ≈ 35 days — the window is
+  // week-based, so the on-screen label is derived from weeks.length, not this name).
+  const forecastTotal = raw.forecast?.reduce((s, w) => s + w.count, 0) ?? 0;
   const busiest = raw.forecast?.filter((w) => w.count > 0).sort((a, b) => b.count - a.count)[0];
   const forecast = raw.forecast?.length ? {
-    weeks: raw.forecast.map((w) => ({ label: w.label, count: w.count, isCurrent: w.isCurrentWeek, feeLabel: showFee && w.feesPence > 0 ? forecastMoney.format(w.feesPence / 100) : null, compactFeeLabel: showFee && w.feesPence > 0 ? money(w.feesPence) : undefined, files: w.files.map((f) => ({ address: f.address, feeLabel: showFee && f.feePence > 0 ? forecastMoney.format(f.feePence / 100) : null })) })),
-    total30,
+    weeks: raw.forecast.map((w) => ({ label: w.label, count: w.count, isCurrent: w.isCurrentWeek, feeLabel: showFee && w.feesPence > 0 ? forecastMoney.format(w.feesPence / 100) : null, compactFeeLabel: showFee && w.feesPence > 0 ? money(w.feesPence) : undefined, feeUnknownCount: w.feeUnknownCount ?? 0, files: w.files.map((f) => ({ address: f.address, feeLabel: showFee && f.feePence > 0 ? forecastMoney.format(f.feePence / 100) : null })) })),
+    forecastTotal,
     busiest: busiest ? busiest.label : null,
     showFee,
   } : null;
 
   const w = raw.wins;
   const winStats: WinStat[] = [];
-  if (w && w.exchangesThisMonth > 0) winStats.push({ key: "ex", big: `${w.exchangesThisMonth}`, count: w.exchangesThisMonth, label: w.exchangesThisMonth === 1 ? "exchange this month" : "exchanges this month", sub: w.valueExchangedPence ? `${money(w.valueExchangedPence)} exchanged` : null, deltaPct: w.exchangesLastMonth ? Math.round(((w.exchangesThisMonth - w.exchangesLastMonth) / w.exchangesLastMonth) * 100) : null });
+  if (w && w.exchangesThisMonth > 0) winStats.push({ key: "ex", big: `${w.exchangesThisMonth}`, count: w.exchangesThisMonth, label: w.exchangesThisMonth === 1 ? "exchange this month" : "exchanges this month", sub: w.valueExchangedPence ? `${money(w.valueExchangedPence)} exchanged${w.valueExchangedUnpricedCount > 0 ? `, ${w.valueExchangedUnpricedCount} without a price` : ""}` : null, deltaPct: w.exchangesLastMonth ? Math.round(((w.exchangesThisMonth - w.exchangesLastMonth) / w.exchangesLastMonth) * 100) : null });
   if (w && w.completionsThisMonth > 0) winStats.push({ key: "co", big: `${w.completionsThisMonth}`, count: w.completionsThisMonth, label: w.completionsThisMonth === 1 ? "completion this month" : "completions this month", sub: w.completionsLastMonth ? `${w.completionsLastMonth} last month` : null, deltaPct: null });
   if (w && w.stepsConfirmedThisWeek > 0) winStats.push({ key: "st", big: `${w.stepsConfirmedThisWeek}`, count: w.stepsConfirmedThisWeek, label: "steps confirmed in the past 7 days", sub: w.stepsFilesThisWeek ? `across ${w.stepsFilesThisWeek} ${w.stepsFilesThisWeek === 1 ? "file" : "files"}` : null, deltaPct: null });
   if (w && w.fastestExchangeDays != null && w.fastestExchangeAddress) winStats.push({ key: "fa", big: `${w.fastestExchangeDays}d`, count: null, label: "fastest exchange this month", sub: w.fastestExchangeAddress.split(",")[0], deltaPct: null });
@@ -90,7 +93,7 @@ export function buildLowerData(raw: LowerRaw, flags: LowerFlags): LowerWorkspace
   let insight: InsightView = null;
   if (flags.showServiceSplit && raw.serviceSplit) {
     const ss = raw.serviceSplit;
-    insight = { kind: "service-split", selfManaged: ss.selfManaged, outsourced: ss.outsourced, feeSelfPence: flags.isAdmin ? ss.feeSelfPence ?? null : null, feeOutPence: flags.isAdmin ? ss.feeOutsourcedPence ?? null : null, topAgencies: flags.isAdmin && ss.topAgencies ? ss.topAgencies : null, savedHours: Math.round(ss.outsourced * 2.5) };
+    insight = { kind: "service-split", selfManaged: ss.selfManaged, outsourced: ss.outsourced, feeSelfPence: flags.isAdmin ? ss.feeSelfPence ?? null : null, feeOutPence: flags.isAdmin ? ss.feeOutsourcedPence ?? null : null, feeOutUnknownCount: flags.isAdmin ? ss.feeOutsourcedUnknownCount ?? 0 : 0, topAgencies: flags.isAdmin && ss.topAgencies ? ss.topAgencies : null, savedHours: estimateChaseHoursSaved(ss.outsourced) };
   }
 
   const activity = raw.activity ? { items: raw.activity.map((a) => ({ id: a.id, glyph: glyphFor(a.kind, a.description), description: a.description, context: a.context, timeAgo: timeAgo(a.at), href: `/agent/transactions/${a.transactionId}/milestones?activity=${a.id}` })) } : null;
@@ -127,10 +130,21 @@ function buildPipeline(rawStages: HubPipelineStages, stats: NonNullable<LowerRaw
       pipelineValue: money(stats.pipelineValuePence),
       // Exact expected-fee figure (known calculation, shown accurately — no "≈"); the
       // "expected" label makes clear it's forecast fees, not money already earned.
-      pipelineValueSub: flags.isAdmin ? `${moneyFull(stats.pipelineFeesPence)} expected fees` : (stats.comingUp.closingThisMonth.total ? `${money(stats.comingUp.closingThisMonth.total)} closing` : null),
+      // Financial honesty: append "N without a price" (only when > 0) so the value /
+      // expected-fee total never reads as complete when some files have no price yet.
+      pipelineValueSub: (() => {
+        const base = flags.isAdmin ? `${moneyFull(stats.pipelineFeesPence)} expected fees` : (stats.comingUp.closingThisMonth.total ? `${money(stats.comingUp.closingThisMonth.total)} closing` : null);
+        const missing = stats.pipelineUnpricedCount > 0 ? `${stats.pipelineUnpricedCount} without a price` : null;
+        return [base, missing].filter(Boolean).join(", ") || null;
+      })(),
       medianDaysToExchange: health.medianDaysToExchange,
       within12WeekPct: health.within12WeekPct,
       weeklyExchanges: health.weeklyExchanges ?? [],
+      closingLinks: [
+        { label: `${stats.comingUp.exchangingThisWeek} exchanging this week`, href: `${TX}?filter=exchanging-this-week` },
+        { label: `${stats.comingUp.completingThisWeek} completing this week`, href: `${TX}?filter=completing-this-week` },
+        { label: `${money(stats.comingUp.closingThisMonth.total)} closing this month`, href: `${TX}?filter=closing-this-month` },
+      ],
       comingUp: comingBits.length ? `${comingBits.join(" · ")} this week` : null,
     },
   };

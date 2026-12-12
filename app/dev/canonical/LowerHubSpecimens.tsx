@@ -29,7 +29,7 @@ const revisedForecast = {
   weeks: forecast.weeks.map((week, index) => index === 2
     ? { ...week, count: 4, feeLabel: null }
     : week),
-  total30: forecast.total30 + 2,
+  forecastTotal: forecast.forecastTotal + 2,
 };
 export function ForecastBarsSpecimen() { return <ForecastBars f={forecast} />; }
 export function ServiceSplitChartSpecimen() { return <ServiceSplitChart i={service} />; }

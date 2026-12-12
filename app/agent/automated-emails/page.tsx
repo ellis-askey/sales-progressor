@@ -251,7 +251,7 @@ export default async function AutomatedEmailsPage({
     {dock}
     <AutoRefresh />
     <FutureGlassAutomation overview={overview} needs={needs} coverage={coverage}
-      forecast={forecast} runs={runs} configuredChases={configuredChases} feed={feed} tab={tab} showTemplates={role === "director" || role === "negotiator"} />
+      forecast={forecast} runs={runs} configuredChases={configuredChases} feed={feed} tab={tab} showBySale={cockpitOn} showTemplates={role === "director" || role === "negotiator"} />
   </>;
 
   // Standard agent-page chrome (founder feedback 2026-10-21): PageHeader owns

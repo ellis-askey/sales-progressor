@@ -80,6 +80,20 @@ const BUCKETS: Record<BucketKey, BucketDef> = {
 };
 const SECONDARY: BucketKey[] = ["upcoming", "autopilot", "chased", "snoozed"];
 
+type ReminderSide = "all" | "seller" | "buyer";
+
+export function ReminderSideFilter({ side, setSide }: { side: ReminderSide; setSide: (value: ReminderSide) => void }) {
+  const sideOpts = [{ value: "all" as const, label: "All" }, { value: "seller" as const, label: "Seller" }, { value: "buyer" as const, label: "Buyer" }];
+  return (
+    <div className="hw-tabs-wrap rem-tabs">
+      <Client fallback={<div className="hw-tabs-fallback">{sideOpts.map((o) => <button key={o.value} type="button" className="hw-tab-fb" data-on={o.value === side || undefined} onClick={() => setSide(o.value)}>{o.label}</button>)}</div>}>
+        <GlassStyles />
+        <GlassTabs<ReminderSide> aria-label="Filter by side" value={side} onValueChange={setSide} options={sideOpts} size="md" highlightClassName="rem-selection" />
+      </Client>
+    </div>
+  );
+}
+
 export function RemindersWorkspace({
   logs, milestoneInfo, autopilot, hideChase, currentUserId, enquiryEscalations = [], demo = false, previewOverlay = null, previewCard,
   remindersUnavailable = false, enquiriesUnavailable = false, autopilotUnavailable = false,
@@ -121,7 +135,7 @@ export function RemindersWorkspace({
   }, []);
   const standalone = demo ? previewCard : undefined;
   const [search, setSearch] = useState(standalone?.noMatches ? "No property matches this preview" : "");
-  const [side, setSide] = useState<"all" | "seller" | "buyer">("all");
+  const [side, setSide] = useState<ReminderSide>("all");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ overdue: false, upcoming: false, autopilot: false, chased: true, snoozed: true });
   const [openProperties, setOpenProperties] = useState<Partial<Record<BucketKey, string | null>>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -394,7 +408,6 @@ export function RemindersWorkspace({
     onChasedAll: handleChasedAll, onSnoozeAll: handleSnoozeAll, onCompleteAll: handleCompleteAll,
   });
 
-  const sideOpts = [{ value: "all" as const, label: "All" }, { value: "seller" as const, label: "Seller" }, { value: "buyer" as const, label: "Buyer" }];
 
   // one bucket (permanent — empty state is a card STATE, not a removal)
   const renderBucket = (key: BucketKey, order: number) => {
@@ -465,13 +478,8 @@ export function RemindersWorkspace({
       {/* Command bar — bounded search + travelling-glass side filter. The top nav owns the
           page title; no duplicate heading here. */}
       {(!standalone || standalone.showToolbar) && <div className="rem-toolbar">
-        <div ref={searchBox} className="rem-search"><SearchField value={search} onChange={setSearch} placeholder={wideSearch ? "Search address, reminder or name" : "Search reminders"} ariaLabel="Search reminders" /></div>
-        <div className="hw-tabs-wrap rem-tabs">
-          <Client fallback={<div className="hw-tabs-fallback">{sideOpts.map((o) => <button key={o.value} type="button" className="hw-tab-fb" data-on={o.value === side || undefined} onClick={() => setSide(o.value)}>{o.label}</button>)}</div>}>
-            <GlassStyles />
-            <GlassTabs<typeof side> aria-label="Filter by side" value={side} onValueChange={setSide} options={sideOpts} size="md" highlightClassName="rem-selection" />
-          </Client>
-        </div>
+        <div ref={searchBox} className="rem-search"><SearchField futureGlass value={search} onChange={setSearch} placeholder={wideSearch ? "Search address, reminder or name" : "Search reminders"} ariaLabel="Search reminders" /></div>
+        <ReminderSideFilter side={side} setSide={setSide} />
       </div>}
 
       {standalone ? (

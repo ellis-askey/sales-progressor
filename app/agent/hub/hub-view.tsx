@@ -46,6 +46,10 @@ import { AttentionCard } from "@/components/hub/AttentionCard";
 import { ExchangeSparkline } from "@/components/hub/ExchangeSparkline";
 import { ExchangeOverdueCard } from "@/components/hub/ExchangeOverdueCard";
 import { FirstSaleHero } from "@/components/hub/FirstSaleHero";
+import { HubOperationalLive } from "@/app/agent/hub/workspace/HubOperationalLive";
+import type { Item, Queue, QueueData } from "@/components/hub/HubOperationalSection";
+import { groupThreads } from "@/lib/hub-filing-threads";
+import { mortgageExpiryContext } from "@/lib/hub-mortgage-conflict";
 import { HubListCard, type HubRowData, type HubRowTone } from "@/components/hub/HubListCard";
 import { BookingsToConfirmCard, type BookingConfirmRow } from "@/components/hub/BookingsToConfirmCard";
 import { StalledEnquiriesCard } from "@/components/hub/StalledEnquiriesCard";
@@ -82,6 +86,7 @@ import { Clock, CheckCircle, Envelope, ChatCircleText, Phone, ChatText, UserCirc
 import { listReviews } from "@/lib/services/reviews";
 import { ReviewsDueCard } from "@/components/hub/ReviewsDueCard";
 import { toUKDateStr, fmtCurrencyPence } from "@/lib/utils";
+import { estimateChaseHoursSaved } from "@/lib/hub-estimates";
 import { getAccessScope } from "@/lib/security/access-scope";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { SectionSkeleton } from "@/components/loading/PageSkeletons";
@@ -299,7 +304,12 @@ export default async function Hub() {
   // components and hide the un-migrated legacy cards — progressively reassembled
   // as each component is redesigned. Everyone else sees the complete Current Hub.
   const appearance = await getExperimentalAppearanceState(session);
-  const fgMode = appearance.enabled;
+  // Restricted Hub cutover (founder-approved 2026-12-12): for the authorised
+  // allowlist (not impersonating), Future Glass is the SOLE Hub appearance —
+  // pref-independent — and the Current/Future Glass switch is removed on Hub (the
+  // HubDevControls overlay below is hidden). Everyone else is unaffected; every
+  // other page still uses the opt-in `enabled`. Reversible via HUB_FG_CUTOVER.
+  const fgMode = appearance.hubFgCutover || appearance.enabled;
 
   // The business progressing this agency's files (null = TSP-outsourced /
   // self-signup → keeps the "our team" framing). Names the "send a note" button.
@@ -343,12 +353,17 @@ export default async function Hub() {
         {/* Developer controls (Current/Future Glass + diary/forecast preview) live in a
             FLOATING overlay outside the page flow — they never occupy layout space or
             shift the composition. Authorised account only. */}
-        {appearance.authorized && <HubDevControls enabled={appearance.enabled} fgMode={fgMode} />}
+        {appearance.authorized && !appearance.hubFgCutover && <HubDevControls enabled={appearance.enabled} fgMode={fgMode} />}
 
         {/* Future Glass: the redesigned operational workspace, rendered exclusively. */}
         {fgMode && (
           <Suspense fallback={<SectionSkeleton minHeight={180} rows={3} label="Loading your workspace" />}>
             <OperationalWorkspaceSlot ctx={ctx} />
+          </Suspense>
+        )}
+        {fgMode && (
+          <Suspense fallback={<SectionSkeleton minHeight={100} rows={2} label="Loading Hub queues" />}>
+            <FutureGlassTriageSlot ctx={ctx} />
           </Suspense>
         )}
         {/* Future Glass: the redesigned lower workspace (pipeline / performance / insight). */}
@@ -893,6 +908,102 @@ function buildBookingRows(
 // attention+bookings; gone-quiet excludes all three. Bookings are deliberately
 // NOT deduped against attention — confirming a client's booking is a distinct
 // action from an overdue chase, so a file legitimately appears in both.
+async function FutureGlassTriageSlot({ ctx }: { ctx: Ctx }) {
+  const { vis } = ctx;
+  const hasFiles = await readHubCard(hubHasFiles(vis));
+  if (hasFiles === false) return null;
+  const [attention, stats, bookings, filing, reviews] = await Promise.all([
+    readHubCard(getHubAttentionItems(vis)),
+    readHubCard(getHubPipelineStats(vis)),
+    readHubCard(getBookingsToConfirm(vis)),
+    readHubCard(getPendingInboundEmails()),
+    readHubCard(listReviews(getAccessScope(ctx.session),
+      (ctx.session.user.role === "director" || ctx.session.user.role === "negotiator") && !vis.seeAll ? ctx.session.user.id : undefined)),
+  ]);
+  if (stats?.activeFiles === 0 && attention?.length === 0) return null;
+  const attentionIds = attention?.map((row) => row.transaction.id) ?? [];
+  const bookingIds = bookings?.map((row) => row.transactionId) ?? [];
+  const exclusions = [...attentionIds, ...bookingIds];
+  const [risk, mortgage] = await Promise.all([
+    attention && readHubCard(getFilesAtRisk(vis, attentionIds)),
+    attention && bookings && readHubCard(getUpcomingMortgageExpiries(vis, exclusions)),
+  ]);
+  const quiet = mortgage && await readHubCard(getGoneQuietFiles(
+    vis, [...exclusions, ...mortgage.map((row) => row.transactionId)],
+    { isExternalProgressor: ctx.isExternalProgressor },
+  ));
+  const now = new Date();
+  const today = toUKDateStr(now);
+  function property(id: string, address: string) {
+    const [title, ...tail] = address.split(",");
+    return { transactionId: id, title: title.trim(), secondary: tail.join(",").trim(), href: withFrom(`/agent/transactions/${id}`, "/agent/hub") };
+  }
+  function data(queue: Queue, rows: Item[] | null, title?: string): QueueData {
+    return { queue, title, availability: rows ? "ready" : "unavailable", rows: rows ?? [] };
+  }
+  const queues = [
+    data("risk", risk?.map((row) => ({
+      ...property(row.transactionId, row.propertyAddress), id: row.transactionId, signature: "ready_frozen",
+      reason: "", duration: `${row.daysStalled} ${row.daysStalled === 1 ? "day" : "days"} without progress`, timing: `Ready to exchange since ${fmtShortDate(row.readySince)}`,
+    })) ?? null),
+    data("mortgage", mortgage?.map((row) => {
+      const { expired, conflict } = mortgageExpiryContext(row.expiryDate, row.exchangeDate, row.approx, now);
+      const signature = `${row.side}:${row.expiryDate.toISOString().slice(0, 10)}`;
+      const days = (Date.parse(toUKDateStr(row.expiryDate)) - Date.parse(today)) / 86_400_000;
+      const duration = days < 0 ? `${-days} ${days === -1 ? "day" : "days"} ${row.approx ? "past estimate" : "expired"}`
+        : days === 0 ? row.approx ? "Estimated today" : "Due today"
+        : `${days} ${days === 1 ? "day" : "days"} ${row.approx ? "to estimate" : "left"}`;
+      return {
+        ...property(row.transactionId, row.propertyAddress), id: `${row.transactionId}:${signature}`, signature, conflict, duration,
+        timingTone: days <= 7 ? "warning" : "muted",
+        reason: `${row.clientLabel} ${row.side === "seller_onward" ? "onward mortgage offer" : "mortgage offer"}`,
+        timing: `${row.approx ? "Estimated expiry" : expired ? "Expired" : "Expires"} ${fmtShortDate(row.expiryDate)}`,
+        exchange: row.exchangeDate ? `Expected exchange ${fmtShortDate(row.exchangeDate)}` : "Exchange date unknown",
+      };
+    }) ?? null),
+    data("filing", filing && groupThreads(filing).map((thread) => ({
+      id: thread.rows[0].id, title: thread.latest.subject || "No subject", secondary: [thread.uniformDirection === "outbound" ? "To" : thread.uniformDirection === "inbound" ? "From" : "", thread.parties.join(", ")].filter(Boolean).join(" "),
+      reason: thread.candidates.length === 1 && thread.candidates[0].address
+        ? `Suggested file: ${thread.candidates[0].address}`
+        : thread.candidates.length ? `${thread.candidates.length} suggested files` : "No suggested file",
+      timing: `${thread.uniformDirection === "outbound" ? "Sent" : thread.uniformDirection === "inbound" ? "Received" : "Latest email"} ${fmtShortDate(thread.latest.receivedAt)}`,
+      filing: {
+        ids: thread.rows.map((email) => email.id),
+        preview: thread.rows.map((email) => email.preview).filter(Boolean).join("\n\n"),
+        candidates: [...thread.candidates].sort((a, b) => Number(b.status === "active") - Number(a.status === "active")).map((candidate) => ({
+          id: candidate.transactionId, label: [candidate.address || "Property file", candidate.status?.replaceAll("_", " "), candidate.priceLabel].filter(Boolean).join(", "),
+        })),
+      },
+    }))),
+    data("reviews", reviews?.items.flatMap((row) => {
+      if (!row.reviewDate || toUKDateStr(row.reviewDate) > today) return [];
+      const hold = row.kind === "hold";
+      return [{
+        ...(row.transactionId ? property(row.transactionId, row.address ?? "Property file") : { title: row.kind === "manual" ? row.title : (row.address ?? "Property file"), secondary: "" }),
+        id: row.key, hold, reviewId: row.kind === "manual" ? row.id : undefined,
+        signal: hold ? row.origin === "chain_wait" ? "Chain wait" : row.origin === "remarketing" ? "Remarketing" : "On hold" : "Manual review",
+        reason: row.kind === "hold" ? row.reason ?? "Review the hold before deciding what to do next." : [row.address ? row.title : null, row.notes].filter(Boolean).join(". "),
+        timing: `Review due ${fmtShortDate(row.reviewDate)}`,
+      }];
+    }) ?? null),
+    data("quiet", quiet?.map((row) => {
+      const meta = goneQuietMeta(row);
+      const event = row.kind === "portal_gone_quiet" ? row.lastPortalVisitAt
+        : row.kind === "long_silence" ? row.lastContactAt
+        : row.kind === "no_portal_activity" ? row.portalSetupAt : null;
+      const days = event ? daysAgo(event) : null;
+      return {
+        ...property(row.transactionId, row.propertyAddress), id: row.transactionId, signature: "quiet",
+        reason: row.subtext, timing: meta.text ?? "", timingTone: meta.tone,
+        duration: days != null && days > 0 ? `${days} ${days === 1 ? "day" : "days"} ago` : undefined,
+      };
+    }) ?? null, vis.internalMode ? "Files gone quiet" : "Worth a nudge"),
+  ];
+  const first = queues.find((entry) => entry.rows.length > 0);
+  return <HubOperationalLive key={`${vis.userId}:${vis.seeAll}:${vis.internalMode ?? ""}:${vis.agencyId ?? ""}`}
+    queues={queues.map((entry) => ({ ...entry, initiallyOpen: entry.queue === first?.queue }))} />;
+}
+
 async function TriageCardsSlot({ ctx, attentionTxIds, attentionHasReminders, hasExchangeOverdue }: { ctx: Ctx; attentionTxIds: string[]; attentionHasReminders: boolean; hasExchangeOverdue: boolean }) {
   const vis = ctx.vis;
   const canSeeUnassigned = !(ctx.isExternalProgressor && !ctx.isBusinessOwner);
@@ -1128,8 +1239,10 @@ async function PipelineHealthCard({
               {
                 value: pipelineStats.activeFiles.toLocaleString(),
                 label: "Active files",
+                // Demo drill-down reconciliation: link to the demo-excluded active
+                // filter so the destination list matches this (demo-excluded) count.
                 color: "var(--agent-coral-deep)",
-                href: "/agent/transactions",
+                href: "/agent/transactions?filter=active",
                 delta: pipelineStats.newThisMonth > 0 ? `+${pipelineStats.newThisMonth} this month` : null,
                 deltaTone: "up" as const,
                 sub: null,
@@ -1167,10 +1280,19 @@ async function PipelineHealthCard({
                 delta: null,
                 deltaTone: "up" as const,
                 // One sub-line: our forecast revenue (internal), or what's closing
-                // this month (agency). Never both.
-                sub: isAdmin
-                  ? (pipelineStats.pipelineFeesPence > 0 ? `≈ ${fmtCurrency(pipelineStats.pipelineFeesPence)} our fees` : null)
-                  : (pipelineStats.comingUp.closingThisMonth.total > 0 ? `${fmtCurrency(pipelineStats.comingUp.closingThisMonth.total)} closing` : null),
+                // this month (agency). Financial honesty: when files have no price
+                // yet they contribute £0 to the total, so append "N without a price"
+                // (only when > 0) so the figure never reads as a complete total when
+                // it isn't. Counting only — the £ total itself is unchanged.
+                sub: (() => {
+                  const base = isAdmin
+                    ? (pipelineStats.pipelineFeesPence > 0 ? `≈ ${fmtCurrency(pipelineStats.pipelineFeesPence)} our fees` : null)
+                    : (pipelineStats.comingUp.closingThisMonth.total > 0 ? `${fmtCurrency(pipelineStats.comingUp.closingThisMonth.total)} closing` : null);
+                  const missing = pipelineStats.pipelineUnpricedCount > 0
+                    ? `${pipelineStats.pipelineUnpricedCount} without a price yet`
+                    : null;
+                  return [base, missing].filter(Boolean).join(", ") || null;
+                })(),
                 subTone: (isAdmin ? "fees" : "muted") as "fees" | "muted",
               },
             ] as { value: string; label: string; color: string; href: string | null; delta: string | null; deltaTone: "up" | "down" | "flat"; sub: string | null; subTone: "fees" | "muted" }[]
@@ -1336,6 +1458,9 @@ async function ExchangeForecastCard({ ctx }: { ctx: Ctx }) {
   const weeklyForecast = await getHubWeeklyForecast(ctx.vis);
   const next7Days  = weeklyForecast[0]?.count ?? 0;
   const next30Days = weeklyForecast.reduce((s, w) => s + w.count, 0);
+  // Financial honesty: files in the forecast whose fee can't be computed (no price
+  // / unset fee). Surfaced below so the fee figures never read as complete totals.
+  const forecastUnknown = weeklyForecast.reduce((s, w) => s + (w.feeUnknownCount ?? 0), 0);
   // Busiest-week insight under the band: the count is printed on the cells,
   // so this adds the read ("where's the crunch, and how much is riding on it").
   const busiest = weeklyForecast.reduce((a, b) => (b.count > a.count ? b : a), weeklyForecast[0]);
@@ -1359,7 +1484,7 @@ async function ExchangeForecastCard({ ctx }: { ctx: Ctx }) {
 
         {next30Days === 0 ? (
           <p style={{ fontSize: 13, color: "var(--agent-text-muted)", margin: "0 0 16px", lineHeight: 1.6 }}>
-            No exchange dates in the next 30 days. Add expected exchange dates to your files to see them here.
+            No exchange dates in the next 5 weeks. Add expected exchange dates to your files to see them here.
           </p>
         ) : (
           <>
@@ -1368,6 +1493,11 @@ async function ExchangeForecastCard({ ctx }: { ctx: Ctx }) {
               <p style={{ margin: "10px 0 4px", fontSize: 11, color: "var(--agent-text-muted)" }}>
                 Your biggest week is {busiestWhen}: {busiest.count} {busiest.count === 1 ? "exchange" : "exchanges"}
                 {showForecastFee && busiest.feesPence > 0 && `, ${fmtCurrency(busiest.feesPence)} in fees`}.
+              </p>
+            )}
+            {showForecastFee && forecastUnknown > 0 && (
+              <p style={{ margin: "2px 0 4px", fontSize: 11, color: "var(--agent-text-muted)" }}>
+                Fees exclude {forecastUnknown} {forecastUnknown === 1 ? "sale" : "sales"} without a price yet.
               </p>
             )}
           </>
@@ -1380,7 +1510,7 @@ async function ExchangeForecastCard({ ctx }: { ctx: Ctx }) {
         }}>
           {[
             { label: "This week", count: next7Days },
-            { label: "Next 30 days", count: next30Days },
+            { label: "Next 5 weeks", count: next30Days },
           ].map(({ label, count }) => (
             <div
               key={label}
@@ -1414,6 +1544,10 @@ async function ExchangeForecastCard({ ctx }: { ctx: Ctx }) {
 async function ClientsBreakdownCard({ ctx }: { ctx: Ctx }) {
   const clients = await getHubClientBreakdown(ctx.vis);
   const showFee = ctx.isBusinessOwner;
+  // Financial honesty: sales across all clients with no price recorded yet, so the
+  // pipeline/fee totals understate. Surfaced as a footnote only when > 0 (mirrors
+  // the already-honest Future Glass ClientPortfolioCard).
+  const missingPrice = clients.reduce((s, c) => s + (c.activeSales - c.pricedSales), 0);
   return (
     <SectionReveal order={13}>
       <GlassCard glassId="hub-your-clients" label="Hub · Your clients" defaultVariant="v05" data-testid="hub-your-clients" style={{ padding: "20px 24px", borderRadius: "var(--agent-radius-xl)" }}>
@@ -1444,6 +1578,11 @@ async function ClientsBreakdownCard({ ctx }: { ctx: Ctx }) {
                 } : {}),
               }))}
             />
+            {missingPrice > 0 && (
+              <p style={{ margin: "8px 0 0", fontSize: 11, color: "var(--agent-text-muted)" }}>
+                {missingPrice} {missingPrice === 1 ? "sale" : "sales"} without a price yet, so these totals may understate.
+              </p>
+            )}
           </div>
         )}
       </GlassCard>
@@ -1453,7 +1592,7 @@ async function ClientsBreakdownCard({ ctx }: { ctx: Ctx }) {
 
 async function ServiceSplitCard({ ctx }: { ctx: Ctx }) {
   const serviceSplit = await getHubServiceSplit(ctx.vis);
-  const savedHours = Math.round(serviceSplit.outsourced * 2.5);
+  const savedHours = estimateChaseHoursSaved(serviceSplit.outsourced);
   const { isAdmin } = ctx;
   // For an invited agency, "our team" is actually the external business that
   // progresses their files; name it. Null (TSP-outsourced / self-signup) keeps
@@ -1529,6 +1668,12 @@ async function ServiceSplitCard({ ctx }: { ctx: Ctx }) {
               );
             })()}
           </div>
+        )}
+
+        {isAdmin && (serviceSplit.feeOutsourcedUnknownCount ?? 0) > 0 && (
+          <p style={{ margin: "6px 0 0", fontSize: 11, color: "var(--agent-text-muted)", lineHeight: 1.5 }}>
+            Outsourced fees exclude {serviceSplit.feeOutsourcedUnknownCount} {serviceSplit.feeOutsourcedUnknownCount === 1 ? "sale" : "sales"} without a price yet.
+          </p>
         )}
 
         {isAdmin && serviceSplit.topAgencies && serviceSplit.topAgencies.length > 0 && (

@@ -10,7 +10,7 @@ import { GlassDrawer, WindowControls } from "@/components/ui/GlassDrawer";
 import { PropertyAddress } from "@/components/ui/PropertyAddress";
 import { StatusDot } from "@/components/ui/StatusDot";
 import Link from "next/link";
-import { ArrowRight, Bell, ChatCircle, CheckCircle, Funnel, MagnifyingGlass, Note, Paperclip, Tag, Tray, X } from "@phosphor-icons/react";
+import { ArrowRight, Bell, ChatCircle, CheckCircle, MagnifyingGlass, Note, Paperclip, Tag, Tray, X } from "@phosphor-icons/react";
 import { GlassTabs } from "@/app/dev/futureglass/liquid-glass";
 import { ErrorState, NeutralEmpty, PromptEmpty, RowSkeleton } from "@/app/dev/components/align/hub/states";
 import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
@@ -19,7 +19,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { FilterRail, type FilterRailGroup } from "@/components/ui/FilterRail";
 import { IconChip } from "@/components/ui/IconChip";
 import { Pill } from "@/components/ui/Pill";
-import { Popover } from "@/components/ui/Popover";
+import { CollectionFilterMenu } from "@/components/ui/CollectionMenus";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { SearchField } from "@/components/ui/SearchField";
@@ -107,7 +107,7 @@ function eventContent(event: UpdateRow): { title: ReactNode; detail?: string | n
   }
 }
 
-const UpdateEvent = forwardRef<HTMLLIElement, {
+export const UpdateEvent = forwardRef<HTMLLIElement, {
   event: UpdateRow; transactionId: string; reduced: boolean; entranceDelay: number; groupDocumentAction: boolean;
 }>(function UpdateEvent({ event, transactionId, reduced, entranceDelay, groupDocumentAction }, ref) {
   const { label, icon: Icon } = types[event.kind];
@@ -211,9 +211,10 @@ type Props = {
   partial?: boolean;
   reference: number;
   previewReducedMotion?: boolean;
+  onRetry?: () => void;
 };
 
-export function UpdatesWorkspace({ days, sourceDays, groups, query, setQuery, clear, filterActive, totalCount, visibleCount, openDays, toggleDay, failed, partial, reference, previewReducedMotion }: Props) {
+export function UpdatesWorkspace({ days, sourceDays, groups, query, setQuery, clear, filterActive, totalCount, visibleCount, openDays, toggleDay, failed, partial, reference, previewReducedMotion, onRetry }: Props) {
   const [mode, setMode] = useState<"chronology" | "property">("chronology");
   const [selected, setSelected] = useState<string | null>(null);
   const [wide, setWide] = useState(false);
@@ -273,7 +274,7 @@ export function UpdatesWorkspace({ days, sourceDays, groups, query, setQuery, cl
       <div className="upd-toolbar">
         <SearchField futureGlass value={query} onChange={setQuery} ariaLabel="Search updates by address" placeholder="Search by address" />
         <div className="upd-toolbar-actions">
-          <GlassTabs size="sm" futureGlass aria-label="Group updates" value={mode} onValueChange={setMode} options={[{ value: "chronology", label: "By time" }, { value: "property", label: "By property" }]} />
+          <UpdatesGroupingTabs mode={mode} setMode={setMode} />
           <UpdatesFilterPanel compact activeCount={active.length} reduced={reduced} railGroups={railGroups} />
         </div>
       </div>
@@ -283,7 +284,7 @@ export function UpdatesWorkspace({ days, sourceDays, groups, query, setQuery, cl
         <UpdatesFilterPanel railGroups={railGroups} />
         <div className="upd-stream">
           {partial && <p className="fg-surface upd-partial" role="status">Property progression details are temporarily unavailable. <button className="agent-hover-link agent-hover-link--action" type="button" onClick={() => window.location.reload()}>Retry</button></p>}
-          {failed ? <div className="fg-surface upd-state"><ErrorState onRetry={() => window.location.reload()} /></div> :
+          {failed ? <div className="fg-surface upd-state"><ErrorState onRetry={onRetry ?? (() => window.location.reload())} /></div> :
             !days.length ? <div className="fg-surface upd-state">{filterActive
               ? <PromptEmpty icon={<MagnifyingGlass size={20} />} heading="No matching updates" text="Try a different address or remove some filters." actionLabel="Clear filters" onAction={clear} />
               : <NeutralEmpty icon={<Tray size={20} />} heading="No updates yet" text="Shared notes, milestones and other activity on your files will appear here." />}</div> : null}
@@ -297,7 +298,7 @@ export function UpdatesWorkspace({ days, sourceDays, groups, query, setQuery, cl
               : day.txGroups.map(tx => ({ key: tx.transactionId, property: tx, events: tx.updates }));
             const count = day.txGroups.reduce((sum, tx) => sum + tx.updates.length, 0);
             return <motion.div key={id} layout={reduced ? false : "position"} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={change}>
-              <SectionDisclosure contained reducedMotion={reduced} label={day.label} right={<span className="upd-day-count"><AnimatedNumber value={count} duration={reduced ? 0 : undefined} aria-label={count === 1 ? "1 update" : count + " updates"} /></span>} open={open} onToggle={() => toggleDay(id, open)}>
+              <UpdatesDayDisclosure label={day.label} count={count} open={open} reduced={reduced} onToggle={() => toggleDay(id, open)}>
               <div className="upd-groups" inert={!open || undefined}>
                 <AnimatePresence initial={false} mode="popLayout">
                   {groups.map(({ key, property: tx, events }) => <UpdatesPropertyCard key={key} tx={tx} events={events}
@@ -305,7 +306,7 @@ export function UpdatesWorkspace({ days, sourceDays, groups, query, setQuery, cl
                     onSelect={click => selectProperty(tx.transactionId, click)} />)}
                 </AnimatePresence>
               </div>
-            </SectionDisclosure></motion.div>;
+            </UpdatesDayDisclosure></motion.div>;
           })}
           </AnimatePresence>
         </div>
@@ -322,7 +323,25 @@ export function UpdatesWorkspace({ days, sourceDays, groups, query, setQuery, cl
   );
 }
 
-export function UpdatesFilterPanel({ railGroups, compact = false, reduced = false, activeCount = 0 }: {
+export function UpdatesGroupingTabs({ mode, setMode }: {
+  mode: "chronology" | "property"; setMode: (mode: "chronology" | "property") => void;
+}) {
+  return (
+    <GlassTabs size="sm" futureGlass aria-label="Group updates" value={mode} onValueChange={setMode} options={[{ value: "chronology", label: "By time" }, { value: "property", label: "By property" }]} />
+  );
+}
+
+export function UpdatesDayDisclosure({ label, count, open, reduced, onToggle, children }: {
+  label: string; count: number; open: boolean; reduced: boolean; onToggle: () => void; children?: ReactNode;
+}) {
+  return (
+    <SectionDisclosure contained reducedMotion={reduced} label={label} right={<span className="upd-day-count"><AnimatedNumber value={count} duration={reduced ? 0 : undefined} aria-label={count === 1 ? "1 update" : count + " updates"} /></span>} open={open} onToggle={onToggle}>
+      {children}
+    </SectionDisclosure>
+  );
+}
+
+export function UpdatesFilterPanel({ railGroups, compact = false, activeCount = 0 }: {
   railGroups: FilterRailGroup[];
   compact?: boolean;
   reduced?: boolean;
@@ -331,9 +350,9 @@ export function UpdatesFilterPanel({ railGroups, compact = false, reduced = fals
   if (!compact) return <aside className="upd-desktop-filters" aria-label="Update filters"><FilterRail groups={railGroups} inertWhenCollapsed /></aside>;
   return (
     <div className="upd-compact-filters">
-            <Popover preset="popover" width={280} placement="bottom-end" trigger={open => <Button variant="secondary" size="sm" aria-expanded={open}><Funnel size={16} aria-hidden />Filters <FilterCount count={activeCount} reduced={reduced} /></Button>}>
+            <CollectionFilterMenu title="Filter updates" count={activeCount}>
               <div className="upd-filter-panel"><FilterRail groups={railGroups} inertWhenCollapsed /></div>
-            </Popover>
+            </CollectionFilterMenu>
           </div>
   );
 }

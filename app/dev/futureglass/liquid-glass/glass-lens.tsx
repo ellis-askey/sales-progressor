@@ -99,7 +99,7 @@ function paintOptions(
     // Not a language tag: the default locale's rules apply.
   }
   const walk = (el: Element) => {
-    if (el instanceof HTMLCanvasElement || el.hasAttribute('data-glass-highlight')) return
+    if (el instanceof HTMLCanvasElement || el.hasAttribute('data-glass-highlight') || el.hasAttribute('data-glass-indicator')) return
     const st = getComputedStyle(el)
     if (st.display === 'none' || st.visibility === 'hidden') return
     const r = el.getBoundingClientRect()

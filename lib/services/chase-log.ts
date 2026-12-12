@@ -19,6 +19,17 @@ export function chaseRecordId(actor: string, transactionId: string, taskId: stri
   return "chase_" + createHash("sha256").update(JSON.stringify([actor, transactionId, taskId, operationId])).digest("hex");
 }
 
+// Deterministic id for the EMAIL SEND claim (the OutboundMessage email-mirror
+// row). Distinct "chasesend_" namespace from chaseRecordId ("chase_") so the send
+// claim and the comm-log row never collide on the PK for the same operation. A
+// send can cover a multi-step "Chase all", so it hashes the SORTED task-id array
+// (order-independent). The OutboundMessage primary key is the uniqueness
+// constraint that makes claim-before-send idempotent across retries / tabs /
+// devices. Actor is the server-resolved session id, never a client value.
+export function chaseSendId(actor: string, transactionId: string, taskIds: string[], operationId: string) {
+  return "chasesend_" + createHash("sha256").update(JSON.stringify([actor, transactionId, [...taskIds].sort(), operationId])).digest("hex");
+}
+
 export async function commitChaseLog<T>(write: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {

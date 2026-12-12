@@ -1,5 +1,6 @@
 "use client";
 
+import { CollectionSortMenu } from "@/components/ui/CollectionMenus";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -83,6 +84,7 @@ function rowHref(userId: string, period: string): string {
 }
 
 type Props = {
+  futureGlass?: boolean;
   rows: LeaderboardRow[];
   columns: LbColumn[];
   nameHeader: string;
@@ -91,7 +93,7 @@ type Props = {
   defaultSortKey?: string;
 };
 
-export function LeaderboardTable({ rows, columns, nameHeader, currentUserId, period, defaultSortKey }: Props) {
+export function LeaderboardTable({ rows, columns, nameHeader, currentUserId, period, defaultSortKey, futureGlass = false }: Props) {
   const router = useRouter();
   const initialKey = defaultSortKey && columns.some(c => c.key === defaultSortKey)
     ? defaultSortKey
@@ -175,6 +177,11 @@ export function LeaderboardTable({ rows, columns, nameHeader, currentUserId, per
       {/* ── Mobile cards ── */}
       <div className="md:hidden">
         <div style={{ padding: "10px 16px", borderBottom: "0.5px solid var(--agent-border-subtle)", display: "flex", alignItems: "center", gap: 8 }}>
+          {futureGlass
+            ? <CollectionSortMenu options={columns} selected={activeKey} direction={sortDir}
+                active={activeKey !== (defaultSortKey ?? columns[0]?.key) || sortDir !== "desc"}
+                onSelect={key => { if (key !== activeKey) { setSortKey(key); setSortDir("desc"); } }} />
+            : <>
           <span style={{ fontSize: 11, color: "var(--agent-text-muted)", flexShrink: 0 }}>Sort by</span>
           <select
             value={activeKey}
@@ -186,6 +193,7 @@ export function LeaderboardTable({ rows, columns, nameHeader, currentUserId, per
               <option key={key} value={key}>{label}</option>
             ))}
           </select>
+            </>}
           <button
             onClick={() => setSortDir(d => d === "desc" ? "asc" : "desc")}
             style={{ fontSize: 13, background: "none", border: "none", cursor: "pointer", color: "var(--agent-text-muted)", padding: "4px 2px", minHeight: 36 }}

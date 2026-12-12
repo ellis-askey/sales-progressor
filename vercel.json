@@ -202,6 +202,10 @@
     {
       "path": "/api/cron/todo-reminders",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/refresh-bank-holidays",
+      "schedule": "0 4 * * 1"
     }
   ]
 }

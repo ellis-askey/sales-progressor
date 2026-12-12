@@ -121,7 +121,7 @@ function FloatLayer({ isNight, theme, appearance, neutral, preset, bare, closing
   );
 }
 
-export function Popover({ trigger, children, placement = "bottom-start", preset = "menu", bare, neutral, width, zIndex, anim = "dropdown", focusFirstOnKeyboardOpen = false, restoreTriggerFocus = false }: {
+export function Popover({ trigger, children, placement = "bottom-start", preset = "menu", bare, neutral, width, zIndex, anim = "dropdown", focusFirstOnKeyboardOpen = false, restoreTriggerFocus = false, menuArrowNavigation = false, observeSize = false }: {
   // Pass a function to style the trigger by open state (e.g. rotate a caret /
   // tint when open). The anchor also carries data-open so CSS carets can target
   // `.ui-pop-anchor[data-open]`.
@@ -140,13 +140,15 @@ export function Popover({ trigger, children, placement = "bottom-start", preset 
   anim?: PopAnim;
   focusFirstOnKeyboardOpen?: boolean;
   restoreTriggerFocus?: boolean;
+  menuArrowNavigation?: boolean;
+  observeSize?: boolean;
 }) {
   const { theme, isNight, appearance } = usePortalTheme();
   const [open, setOpen] = useState(false);
   const { render, closing } = useExitAnimation(open);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
-  const pos = useAnchoredPosition(anchorRef, floatRef, render, { placement });
+  const pos = useAnchoredPosition(anchorRef, floatRef, render, { placement, observeSize });
   const close = () => {
     setOpen(false);
     if (restoreTriggerFocus) anchorRef.current?.querySelector<HTMLElement>("button:not(:disabled), [tabindex]")?.focus({ preventScroll: true });
@@ -165,11 +167,23 @@ export function Popover({ trigger, children, placement = "bottom-start", preset 
       if (anchorRef.current?.contains(t) || floatRef.current?.contains(t)) return;
       setOpen(false);
     }
-    function onKey(e: KeyboardEvent) { if (e.key === "Escape" && !e.defaultPrevented) close(); }
+    function onKey(e: KeyboardEvent) {
+      if (e.defaultPrevented) return;
+      if (e.key === "Escape") close();
+      if (!menuArrowNavigation || !floatRef.current?.contains(document.activeElement)) return;
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+      const items = Array.from(floatRef.current.querySelectorAll<HTMLButtonElement>("button[role^=menuitem]:not(:disabled)"));
+      if (!items.length) return;
+      e.preventDefault();
+      const current = items.indexOf(document.activeElement as HTMLButtonElement);
+      const index = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
+        : (current + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      items[index]?.focus();
+    }
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
-  }, [open, restoreTriggerFocus]);
+  }, [open, restoreTriggerFocus, menuArrowNavigation]);
 
   return (
     <>
@@ -183,9 +197,9 @@ export function Popover({ trigger, children, placement = "bottom-start", preset 
   );
 }
 
-export function PopoverMenuItem({ icon, children, description, onClick, tone = "default", disabled }: { icon?: ReactNode; children: ReactNode; description?: ReactNode; onClick?: () => void; tone?: "default" | "danger"; disabled?: boolean }) {
+export function PopoverMenuItem({ icon, children, description, onClick, tone = "default", disabled, checked }: { checked?: boolean; icon?: ReactNode; children: ReactNode; description?: ReactNode; onClick?: () => void; tone?: "default" | "danger"; disabled?: boolean }) {
   return (
-    <button type="button" role="menuitem" disabled={disabled} className={`ui-pop-item${description ? " has-desc" : ""}${tone === "danger" ? " danger" : ""}`} onClick={onClick}>
+    <button type="button" role={checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={checked} disabled={disabled} className={`ui-pop-item${description ? " has-desc" : ""}${tone === "danger" ? " danger" : ""}`} onClick={onClick}>
       {icon && <span className="ui-pop-item-ic">{icon}</span>}
       {description ? (
         <span className="ui-pop-item-txt">{children}<small>{description}</small></span>

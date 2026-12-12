@@ -15,8 +15,10 @@
 // audited action, panel, busy / success / error / retry / row-removal state is
 // preserved. Urgency is informational: no pills, no tint, no pointer, no hover.
 
-import { useRef, useState, type KeyboardEventHandler, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEventHandler, type ReactNode } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { DotsThree, Clock, Check, ArrowsClockwise, CircleNotch, CalendarPlus, DesktopTower, EnvelopeSimpleOpen, Prohibit, UserPlus, Warning } from "@phosphor-icons/react";
+import { DateField } from "@/components/ui/DateField";
 import { Popover } from "@/components/ui/Popover";
 import { Button } from "@/components/arc/button/button";
 import { SnoozeMenu, type SnoozeChoice } from "@/components/reminders/SnoozeMenu";
@@ -56,41 +58,98 @@ export function AttentionRequirement({ line, urgency, label, lineTitle }: { line
 }
 
 // ── overflow menu ──
-type MenuItem = { key: string; icon?: ReactNode; title: string; sub?: string; danger?: boolean; disabled?: boolean; onClick?: () => void };
-export function ActionPopoverSurface({ children, inline = false, onKeyDown }: { children?: ReactNode; inline?: boolean; onKeyDown?: KeyboardEventHandler<HTMLDivElement> }) {
-  return <div className={inline ? "hw-menu !static min-h-16 max-w-full" : "hw-menu hw-menu-portalled"} onKeyDown={onKeyDown}>{children}</div>;
+type PanelControls = { back: () => void; close: () => void };
+type MenuItem = { renderPanel?: (controls: PanelControls) => ReactNode; key: string; icon?: ReactNode; title: string; sub?: string; danger?: boolean; disabled?: boolean; onClick?: () => void };
+export function ActionPopoverSurface({ children, inline = false, onKeyDown, role }: { children?: ReactNode; inline?: boolean; onKeyDown?: KeyboardEventHandler<HTMLDivElement>; role?: 'menu' }) {
+  return <div className={inline ? "hw-menu !static min-h-16 max-w-full" : "hw-menu hw-menu-portalled"} role={role} onKeyDown={onKeyDown}>{children}</div>;
 }
 
-function Overflow({ items, label = "More actions", circular = false }: { items: MenuItem[]; label?: string; circular?: boolean }) {
+function OverflowContent({ items, close, restoreFocus, navigable }: {
+  items: MenuItem[];
+  close: () => void;
+  restoreFocus: () => void;
+  navigable: boolean;
+}) {
+  const [panelKey, setPanelKey] = useState<string>();
+  const panel = items.find((item) => item.key === panelKey);
+  const content = useRef<HTMLDivElement>(null);
+  const returnTo = useRef<string | undefined>(undefined);
+  const [height, setHeight] = useState<number>();
+  const reduced = useReducedMotion();
+
+  useLayoutEffect(() => {
+    const node = content.current;
+    if (!node) return;
+    const measure = () => setHeight(node.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [navigable, panelKey]);
+
+  useLayoutEffect(() => {
+    if (panelKey) content.current?.querySelector<HTMLElement>("[data-panel-focus]")?.focus({ preventScroll: true });
+    else if (returnTo.current) {
+      Array.from(content.current?.querySelectorAll<HTMLButtonElement>("[data-overflow-key]") ?? [])
+        .find((button) => button.dataset.overflowKey === returnTo.current)?.focus({ preventScroll: true });
+      returnTo.current = undefined;
+    }
+  }, [panelKey]);
+
+  function back() {
+    returnTo.current = panelKey;
+    setPanelKey(undefined);
+  }
+
+  const menu = <ActionPopoverSurface role={navigable && !panel ? "menu" : undefined} onKeyDown={(event) => {
+    if (event.key === "Escape") {
+      restoreFocus();
+      return;
+    }
+    if (panel || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
+    if (!options.length) return;
+    const active = options.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1
+      : (active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+    event.preventDefault();
+    options[next].focus();
+  }}>
+    {panel?.renderPanel ? panel.renderPanel({ back, close }) : items.map((it) => (
+        <button key={it.key} type="button" role="menuitem" className="hw-menu-item" data-danger={it.danger || undefined}
+          data-overflow-key={it.key} aria-haspopup={it.renderPanel ? "dialog" : undefined}
+          disabled={it.disabled} onClick={() => {
+            if (it.renderPanel) setPanelKey(it.key);
+            else { close(); restoreFocus(); it.onClick?.(); }
+          }}>
+          <span className="hw-menu-ic" aria-hidden>{it.icon}</span>
+          <span><span className="hw-menu-t">{it.title}</span>{it.sub ? <span className="hw-menu-s">{it.sub}</span> : null}</span>
+        </button>
+      ))}
+  </ActionPopoverSurface>;
+  if (!navigable) return menu;
+  return <motion.div initial={false} animate={{ height: height ?? "auto" }}
+    transition={{ duration: reduced ? 0 : 0.2, ease: "easeOut" }} style={{ overflow: "hidden" }}>
+    <motion.div key={panelKey ?? "menu"} ref={content} initial={reduced ? false : { opacity: 0.65, x: panelKey ? 5 : -5 }}
+      animate={{ opacity: 1, x: 0 }} transition={{ duration: reduced ? 0 : 0.18, ease: "easeOut" }}>
+      {menu}
+    </motion.div>
+  </motion.div>;
+}
+
+export function Overflow({ items, label = "More actions", circular = false }: { items: MenuItem[]; label?: string; circular?: boolean }) {
   const trigger = useRef<HTMLButtonElement>(null);
   if (!items.length) return null;
+  const navigable = items.some((item) => !!item.renderPanel);
+  const restoreFocus = () => trigger.current?.focus({ preventScroll: true });
   return (
-    <Popover placement="bottom-end" width={260} bare focusFirstOnKeyboardOpen trigger={(open) =>
+    <Popover placement="bottom-end" width={260} bare observeSize={navigable} preset={navigable ? "popover" : "menu"} focusFirstOnKeyboardOpen trigger={(open) =>
       <button ref={trigger} type="button" className={circular ? "agent-icon-btn agent-icon-btn-md" : "hw-icbtn"}
-        aria-label={label} aria-haspopup="menu" aria-expanded={open}><DotsThree size={18} weight="bold" /></button>
+        aria-label={label} aria-haspopup={navigable ? "dialog" : "menu"} aria-expanded={open}><DotsThree size={18} weight="bold" /></button>
     }>
-      {(close) => <ActionPopoverSurface onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          trigger.current?.focus();
-          return;
-        }
-        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-        const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
-        if (!options.length) return;
-        const active = options.indexOf(document.activeElement as HTMLButtonElement);
-        const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1
-          : (active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
-        event.preventDefault();
-        options[next].focus();
-      }}>
-        {items.map((it) => (
-          <button key={it.key} type="button" role="menuitem" className="hw-menu-item" data-danger={it.danger || undefined}
-            disabled={it.disabled} onClick={() => { close(); trigger.current?.focus(); it.onClick?.(); }}>
-            <span className="hw-menu-ic" aria-hidden>{it.icon}</span>
-            <span><span className="hw-menu-t">{it.title}</span>{it.sub ? <span className="hw-menu-s">{it.sub}</span> : null}</span>
-          </button>
-        ))}
-      </ActionPopoverSurface>}
+      {(close) => navigable
+        ? <div role="dialog" aria-label={label}><OverflowContent items={items} close={close} restoreFocus={restoreFocus} navigable /></div>
+        : <OverflowContent items={items} close={close} restoreFocus={restoreFocus} navigable={false} />}
     </Popover>
   );
 }
@@ -127,9 +186,12 @@ function QuietAction({ label, busyLabel = "…", onRun, tone, ariaLabel, ghost =
 
 // ── Attention row (reminder / hold / unassigned / relist / chain) ──
 export function AttentionRowView({ row, cb, onResolve, first }: { row: AttentionRow; cb: WorkspaceCallbacks; onResolve: (id: string) => void; first?: boolean }) {
-  const [panel, setPanel] = useState<null | "confirm-date" | "extend" | "assign" | "resume">(null);
+  const [panel, setPanel] = useState<null | "confirm-date" | "extend" | "assign" | "resume" | "revise-exchange">(null);
   const [stepError, setStepError] = useState<string | null>(null);
   const [confirmingStep, setConfirmingStep] = useState(false);
+  const [exchangeDate, setExchangeDate] = useState("");
+  const [partiesInformed, setPartiesInformed] = useState(false);
+  const [exchangeBusy, setExchangeBusy] = useState(false);
   const [cdate, setCdate] = useState(todayISO());
   const [edate, setEdate] = useState(""); const [assignee, setAssignee] = useState("");
   const run = async (p: Promise<ActionResult>) => { const r = await p; if (r.ok) onResolve(row.id); return r; };
@@ -141,6 +203,10 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
     if (row.urgency === "escalated") { urgency = "attention"; label = "Escalated"; }
     else if (row.urgency === "overdue") { urgency = "warn"; label = "Overdue"; }
     else { urgency = "info"; label = "Due today"; }
+    if (row.exchangeContext) {
+      const { date, daysPast } = row.exchangeContext;
+      label = `Expected ${date}, ${daysPast} ${daysPast === 1 ? "day" : "days"} overdue`;
+    }
     if (row.escalationTip) lineTitle = row.escalationTip;
   } else if (row.kind === "hold") {
     line = row.dueBack + (row.reason ? ` · ${row.reason}` : ""); urgency = "hold"; label = "On hold"; lineTitle = row.tip;
@@ -161,7 +227,22 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
           ? <div className="hw-req"><span className="hw-req-line">{row.milestone}</span><span className="hw-urgency" data-u="neutral"><span className="hw-dot" aria-hidden /><span className="hw-status">Add a client to start chasing</span></span></div>
           : <AttentionRequirement line={line} urgency={urgency} label={label} lineTitle={lineTitle} />}
         <div className="hw-actions">
-          {row.kind === "reminder" && !row.needsContact && <ReminderRowActions
+          {row.kind === "reminder" && row.exchangeOverdue && <>
+            <SnoozeMenu variant="hub-icon" showReason={false}
+              onConfirm={async (choice) => (await run(cb.onSnoozeReminder(row, { ...choice, reason: undefined }))).ok}
+              disabled={exchangeBusy} />
+            <Overflow circular label="Exchange date actions" items={[
+              { key: "set-date", icon: <CalendarPlus size={15} />, title: "Set a new date", sub: "Once you've spoken to both parties.", disabled: exchangeBusy, onClick: () => { setStepError(null); setPanel("revise-exchange"); } },
+              row.readyToExchange
+                ? { key: "ready", icon: <Check size={15} />, title: "Ready to exchange", sub: "Set a date with both parties instead.", disabled: true }
+                : { key: "recalibrate", icon: <ArrowsClockwise size={15} />, title: "Recalibrate estimate", sub: "Re-estimate from today based on what's left.", disabled: exchangeBusy || panel === "revise-exchange", onClick: async () => {
+                    setExchangeBusy(true);
+                    try { await run(cb.onRecalcDate(row)); }
+                    finally { setExchangeBusy(false); }
+                  } },
+            ]} />
+          </>}
+          {row.kind === "reminder" && !row.exchangeOverdue && !row.needsContact && <ReminderRowActions
             onSnooze={async (choice) => (await run(cb.onSnoozeReminder(row, { ...choice, reason: choice.reason ?? undefined }))).ok}
             onChase={() => cb.onChase(row)}
             onMarkChased={() => run(cb.onMarkChased(row))}
@@ -178,6 +259,30 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
           {row.kind === "chain" && <QuietAction label="Mark as done" busyLabel="…" tone="coral" onRun={() => run(cb.onDismissChain(row))} />}
         </div>
       </div>
+      {panel === "revise-exchange" && row.kind === "reminder" && row.exchangeOverdue && (
+        <div className="hw-panel">
+          <div className="hw-panel-row">
+            <DateField aria-label="New expected exchange date" min={todayISO()} value={exchangeDate} disabled={exchangeBusy} onChange={(event) => setExchangeDate(event.target.value)} />
+          </div>
+          <label className="hw-check">
+            <input type="checkbox" checked={partiesInformed} disabled={exchangeBusy} onChange={(event) => setPartiesInformed(event.target.checked)} />
+            I've spoken to both parties
+          </label>
+          {stepError && <p role="alert" className="hw-error-s">{stepError}</p>}
+          <div className="hw-panel-foot">
+            <button className="hw-btn hw-btn-ghost" disabled={exchangeBusy} onClick={() => setPanel(null)}>Cancel</button>
+            <button className="hw-btn hw-btn-primary" disabled={exchangeBusy || !exchangeDate || !partiesInformed} onClick={async () => {
+              setStepError(null);
+              setExchangeBusy(true);
+              try {
+                const result = await run(cb.onReviseDate(row, exchangeDate, partiesInformed));
+                if (result.ok) setPanel(null);
+                else setStepError(result.error ?? "Could not save the exchange date.");
+              } finally { setExchangeBusy(false); }
+            }}>{exchangeBusy ? "Saving…" : "Save date"}</button>
+          </div>
+        </div>
+      )}
       {panel === "confirm-date" && row.kind === "reminder" && (
         <div className="hw-panel"><div className="hw-panel-row"><label className="hw-lbl">Date</label><input type="date" className="hw-input" max={todayISO()} aria-label="Step completion date" value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>
           {stepError && <p role="alert" className="hw-error-s">{stepError}</p>}

@@ -50,6 +50,19 @@ export const EXPERIMENTAL_APPEARANCE_EMAILS = [
 /** The agentPreferences JSON key holding the per-account opt-in. */
 export const EXPERIMENTAL_APPEARANCE_PREF_KEY = "experimentalAppearance";
 
+/**
+ * HUB-ONLY restricted cutover (founder-approved 2026-12-12). When true, Future
+ * Glass is the SOLE Hub appearance for the authorised allowlist — pref-independent
+ * — and the Current/Future Glass switch is removed on Hub for them. This is the
+ * single, reversible rollback point: set to false (or env HUB_FG_CUTOVER="false")
+ * to return Hub to the opt-in switch behaviour WITHOUT affecting any other page
+ * (every other page keeps reading the per-account opt-in `enabled`). Scope is Hub
+ * only because only app/agent/hub/hub-view.tsx reads `hubFgCutover`. Impersonation
+ * is unaffected: the cutover requires the non-impersonating real identity (same
+ * guard as `enabled`), so a superadmin viewing-as still sees the target's Current.
+ */
+export const HUB_FG_CUTOVER = process.env.HUB_FG_CUTOVER !== "false";
+
 /** Parse the (optionally comma-separated) env pin into trimmed ids. */
 function pinnedIds(): string[] | null {
   const raw = process.env.FUTUREGLASS_AUTHORIZED_USER_ID;
@@ -120,8 +133,12 @@ export async function isExperimentalAppearanceAuthorized(): Promise<boolean> {
 export type ExperimentalAppearanceState = {
   /** May see and use the Current/Future Glass switch. */
   authorized: boolean;
-  /** The proposed appearance is active for THIS render. */
+  /** The proposed appearance is active for THIS render (per-account opt-in). */
   enabled: boolean;
+  /** Hub-only: Future Glass is the SOLE Hub appearance (pref-independent) for the
+   *  authorised allowlist, not impersonating, with HUB_FG_CUTOVER on. Only
+   *  hub-view reads this; every other page uses `enabled`. */
+  hubFgCutover: boolean;
 };
 
 /**
@@ -142,12 +159,12 @@ export async function getExperimentalAppearanceState(
 ): Promise<ExperimentalAppearanceState> {
   const [real, allowlist] = await Promise.all([getRealIdentity(), resolveAuthorizedUserIds()]);
   const authorized = !!real && allowlist.has(real.id);
-  if (!authorized || !real) return { authorized: false, enabled: false };
+  if (!authorized || !real) return { authorized: false, enabled: false, hubFgCutover: false };
 
   // No active view-as: the effective identity must be the real one. If the
   // founder is viewing-as someone, the page renders the current appearance.
   const notImpersonating = !!effectiveSession && effectiveSession.user.id === real.id;
-  if (!notImpersonating) return { authorized: true, enabled: false };
+  if (!notImpersonating) return { authorized: true, enabled: false, hubFgCutover: false };
 
   // The authorised account's own opt-in, read from their immutable id.
   const user = await prisma.user.findUnique({
@@ -159,7 +176,9 @@ export async function getExperimentalAppearanceState(
       ? (user.agentPreferences as Record<string, unknown>)
       : {};
   const enabled = prefs[EXPERIMENTAL_APPEARANCE_PREF_KEY] === true;
-  return { authorized: true, enabled };
+  // Reached only when authorised AND not impersonating, so the Hub cutover is
+  // simply the reversible flag here. Other pages ignore this and use `enabled`.
+  return { authorized: true, enabled, hubFgCutover: HUB_FG_CUTOVER };
 }
 
 export type FgApprovalRecordLite = { status: string; version: string; note?: string; at: string };

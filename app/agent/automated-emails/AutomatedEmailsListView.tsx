@@ -13,6 +13,8 @@
 // Mine only" pill + file-filter pill. Rows open the EmailDetailDrawer. All
 // state lives in the URL so deep-links and the back button work.
 
+import { CollectionFilterGroup, CollectionFilterMenu } from "@/components/ui/CollectionMenus";
+import { Checkbox as FilterCheckbox } from "@/components/ui/Checkbox";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -125,6 +127,101 @@ const FILTER_KEYS = ["q", "category", "role", "status", "from"];
 // field and Export all sit level in the toolbar.
 const TOOLBAR_H = 40;
 
+export function AutomationChecklistFilters({ futureGlass, cats, roles, statuses, onCategory, onRole, onStatus }: {
+  futureGlass?: boolean; cats: string[]; roles: string[]; statuses: string[];
+  onCategory: (value: string[]) => void; onRole: (value: string[]) => void; onStatus: (value: string[]) => void;
+}) {
+  if (futureGlass) {
+    const groups = [
+      { title: "Email type", label: "All types", options: CATEGORY_MULTI, value: cats, change: onCategory },
+      { title: "Recipient role", label: "All recipients", options: ROLE_MULTI, value: roles, change: onRole },
+      { title: "Delivery status", label: "All statuses", options: STATUS_MULTI, value: statuses, change: onStatus },
+    ];
+    return <>{groups.map(({ title, label, options, value, change }) => <CollectionFilterMenu key={title}
+      title={title} label={label} count={value.length} onClear={() => change([])}>
+      <CollectionFilterGroup>{options.map(option => <FilterCheckbox key={option.value} label={option.label} checked={value.includes(option.value)}
+        onChange={checked => change(checked ? [...value, option.value] : value.filter(item => item !== option.value))} />)}</CollectionFilterGroup>
+    </CollectionFilterMenu>)}</>;
+  }
+  return <>
+      <span style={{ flex: "0 1 auto", minWidth: 150 }}>
+        <MultiSelectDropdown futureGlass={futureGlass} placeholder="All types" ariaLabel="Email type" options={CATEGORY_MULTI} value={cats} onChange={onCategory} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
+      </span>
+      <span style={{ flex: "0 1 auto", minWidth: 160 }}>
+        <MultiSelectDropdown futureGlass={futureGlass} placeholder="All recipients" ariaLabel="Recipient role" options={ROLE_MULTI} value={roles} onChange={onRole} height={TOOLBAR_H} minWidth={160} menuWidth={210} />
+      </span>
+      <span style={{ flex: "0 1 auto", minWidth: 150 }}>
+        <MultiSelectDropdown futureGlass={futureGlass} placeholder="All statuses" ariaLabel="Delivery status" options={STATUS_MULTI} value={statuses} onChange={onStatus} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
+      </span>
+  </>;
+}
+
+export function AutomationToolbar({
+  futureGlass, searchDraft, onSubmit, onSearch, cats, roles, statuses, from, anyFilter,
+  onCategory, onRole, onStatus, onDate, onClear, exportUrl,
+}: {
+  futureGlass?: boolean; searchDraft: string; onSubmit: () => void; onSearch: (value: string) => void;
+  cats: string[]; roles: string[]; statuses: string[]; from: string; anyFilter: boolean;
+  onCategory: (value: string[]) => void; onRole: (value: string[]) => void; onStatus: (value: string[]) => void;
+  onDate: (value: string) => void; onClear: () => void; exportUrl: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-fg-form={futureGlass ? "" : undefined}>
+      <form
+        onSubmit={(e) => { e.preventDefault(); onSubmit(); }}
+        style={{ flex: "1 1 220px", minWidth: 0, display: "flex", gap: 6 }}
+      >
+        {futureGlass ? <SearchField futureGlass value={searchDraft} onChange={onSearch}
+          ariaLabel="Search emails" placeholder="Search address, recipient or subject" /> : <input
+          type="search"
+          className="agent-input"
+          placeholder="Search address, recipient, email, subject"
+          value={searchDraft}
+          onChange={(e) => onSearch(e.target.value)}
+          aria-label="Search emails"
+          style={{ flex: 1, minWidth: 0, height: TOOLBAR_H, fontSize: 13.5 }}
+        />}
+      </form>
+      {/* Canonical multi-select filters — each a checklist dropdown; an empty
+          selection means "all". The whole bar sits at one height (TOOLBAR_H). */}
+      <AutomationChecklistFilters futureGlass={futureGlass} cats={cats} roles={roles} statuses={statuses}
+        onCategory={onCategory} onRole={onRole} onStatus={onStatus} />
+      <DateField className="agent-input" aria-label="From date" value={from} onChange={(e) => onDate(e.target.value)} style={{ width: 160, flex: "0 1 auto", height: TOOLBAR_H }} />
+      {anyFilter && (
+        <button type="button" className={futureGlass ? "hw-quiet" : "agent-link agent-link-muted"} data-t={futureGlass ? "coral" : undefined} style={{ fontSize: 12 }} onClick={onClear}>
+          Clear filters
+        </button>
+      )}
+      <AutomationExportAction href={exportUrl} futureGlass={futureGlass} alignEnd />
+    </div>
+  );
+}
+
+export function AutomationExportAction({ href, futureGlass, alignEnd = false }: {
+  href: string; futureGlass?: boolean; alignEnd?: boolean;
+}) {
+  return <a
+    href={href}
+    download
+    className={futureGlass ? "hw-quiet" : "agent-btn agent-btn-ghost-bordered autoemails-export"}
+    data-t={futureGlass ? "coral" : undefined}
+    style={{ marginLeft: alignEnd ? "auto" : undefined, gap: 6, textDecoration: "none", height: TOOLBAR_H, display: "inline-flex", alignItems: "center" }}
+    aria-label="Export current view as CSV"
+  >
+    <DownloadSimple size={14} weight="bold" aria-hidden />
+    Export
+  </a>;
+}
+
+export function AutomationInsightPanel({ title, futureGlass, children }: {
+  title: string; futureGlass?: boolean; children: React.ReactNode;
+}) {
+  return <section className={futureGlass ? "fg-surface fgae-panel" : undefined}>
+    {futureGlass ? <h2>{title}</h2> : <p className="agent-eyebrow" style={{ marginBottom: 8 }}>{title}</p>}
+    {children}
+  </section>;
+}
+
 // Every countable tab shows its number on every load.
 function countForTab(t: FeedTab, counts: Props["counts"], needsTotal: number, forecast?: UpcomingForecast | null): number | null {
   if (t === "outbox") return counts.pending + (forecast?.predictedTotal ?? 0);
@@ -215,54 +312,16 @@ export function AutomatedEmailsListView(props: Props) {
       {/* Toolbar: search + filters — hidden on Insights and the By-sale cockpit
           (neither filters the per-email feed). */}
       {tab !== "insights" && tab !== "sale" && (
-      <div className="flex flex-wrap items-center gap-2" data-fg-form={futureGlass ? "" : undefined}>
-        <form
-          onSubmit={(e) => { e.preventDefault(); go({ q: searchDraft.trim() || null }); }}
-          style={{ flex: "1 1 220px", minWidth: 0, display: "flex", gap: 6 }}
-        >
-          {futureGlass ? <SearchField futureGlass value={searchDraft} onChange={value => { setSearchDraft(value); if (!value) go({ q: null }); }}
-            ariaLabel="Search emails" placeholder="Search address, recipient or subject" /> : <input
-            type="search"
-            className="agent-input"
-            placeholder="Search address, recipient, email, subject"
-            value={searchDraft}
-            onChange={(e) => setSearchDraft(e.target.value)}
-            aria-label="Search emails"
-            style={{ flex: 1, minWidth: 0, height: TOOLBAR_H, fontSize: 13.5 }}
-          />}
-        </form>
-        {/* Canonical multi-select filters — each a checklist dropdown; an empty
-            selection means "all". The whole bar sits at one height (TOOLBAR_H). */}
-        <span style={{ flex: "0 1 auto", minWidth: 150 }}>
-          <MultiSelectDropdown futureGlass={futureGlass} placeholder="All types" ariaLabel="Email type" options={CATEGORY_MULTI} value={cats} onChange={(v) => go({ category: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
-        </span>
-        <span style={{ flex: "0 1 auto", minWidth: 160 }}>
-          <MultiSelectDropdown futureGlass={futureGlass} placeholder="All recipients" ariaLabel="Recipient role" options={ROLE_MULTI} value={roles} onChange={(v) => go({ role: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={160} menuWidth={210} />
-        </span>
-        <span style={{ flex: "0 1 auto", minWidth: 150 }}>
-          <MultiSelectDropdown futureGlass={futureGlass} placeholder="All statuses" ariaLabel="Delivery status" options={STATUS_MULTI} value={statuses} onChange={(v) => go({ status: v.length ? v.join(",") : null })} height={TOOLBAR_H} minWidth={150} menuWidth={210} />
-        </span>
-        <DateField className="agent-input" aria-label="From date" value={current.from} onChange={(e) => go({ from: e.target.value || null })} style={{ width: 160, flex: "0 1 auto", height: TOOLBAR_H }} />
-        {anyFilter && (
-          <button type="button" className={futureGlass ? "hw-quiet" : "agent-link agent-link-muted"} data-t={futureGlass ? "coral" : undefined} style={{ fontSize: 12 }} onClick={() => { setSearchDraft(""); go({ q: null, category: null, role: null, status: null, from: null }); }}>
-            Clear filters
-          </button>
-        )}
-        <a
-          href={exportHref()}
-          download
-          className={futureGlass ? "hw-quiet" : "agent-btn agent-btn-ghost-bordered autoemails-export"}
-          data-t={futureGlass ? "coral" : undefined}
-          // .autoemails-export drops the auto margin when the toolbar has
-          // wrapped (narrow widths) so Export doesn't sit orphaned on its own
-          // right-aligned line.
-          style={{ marginLeft: "auto", gap: 6, textDecoration: "none", height: TOOLBAR_H, display: "inline-flex", alignItems: "center" }}
-          aria-label="Export current view as CSV"
-        >
-          <DownloadSimple size={14} weight="bold" aria-hidden />
-          Export
-        </a>
-      </div>
+      <AutomationToolbar futureGlass={futureGlass} searchDraft={searchDraft}
+        onSubmit={() => go({ q: searchDraft.trim() || null })}
+        onSearch={value => { setSearchDraft(value); if (futureGlass && !value) go({ q: null }); }}
+        cats={cats} roles={roles} statuses={statuses} from={current.from} anyFilter={anyFilter}
+        onCategory={v => go({ category: v.length ? v.join(",") : null })}
+        onRole={v => go({ role: v.length ? v.join(",") : null })}
+        onStatus={v => go({ status: v.length ? v.join(",") : null })}
+        onDate={date => go({ from: date || null })}
+        onClear={() => { setSearchDraft(""); go({ q: null, category: null, role: null, status: null, from: null }); }}
+        exportUrl={exportHref()} />
       )}
 
       {/* Director toggle + file filter pill */}
@@ -305,18 +364,15 @@ export function AutomatedEmailsListView(props: Props) {
         </>
       ) : tab === "insights" ? (
         <div className="space-y-6">
-          <section className={futureGlass ? "fg-surface fgae-panel" : undefined}>
-            {futureGlass ? <h2>Files</h2> : <p className="agent-eyebrow" style={{ marginBottom: 8 }}>Files</p>}
+          <AutomationInsightPanel title="Files" futureGlass={futureGlass}>
             {futureGlass && fileRows == null ? <ErrorState onRetry={() => router.refresh()} /> : <FilesView futureGlass={futureGlass} snapshotAt={props.snapshotAt} rows={fileRows ?? []} />}
-          </section>
-          <section className={futureGlass ? "fg-surface fgae-panel" : undefined}>
-            {futureGlass ? <h2>Chase performance</h2> : <p className="agent-eyebrow" style={{ marginBottom: 8 }}>Chase performance</p>}
+          </AutomationInsightPanel>
+          <AutomationInsightPanel title="Chase performance" futureGlass={futureGlass}>
             {chasePerformance ? <ChasePerformanceView futureGlass={futureGlass} data={chasePerformance} /> : futureGlass ? <ErrorState onRetry={() => router.refresh()} /> : <EmptyState icon={<ChartLineUp size={24} weight="regular" />} title="No chase performance yet" description="It'll build up as chases send." />}
-          </section>
-          <section className={futureGlass ? "fg-surface fgae-panel" : undefined}>
-            {futureGlass ? <h2>Email health</h2> : <p className="agent-eyebrow" style={{ marginBottom: 8 }}>Email health</p>}
+          </AutomationInsightPanel>
+          <AutomationInsightPanel title="Email health" futureGlass={futureGlass}>
             {emailHealth ? <EmailHealthView futureGlass={futureGlass} data={emailHealth} /> : futureGlass ? <ErrorState onRetry={() => router.refresh()} /> : <EmptyState icon={<EnvelopeSimple size={24} weight="regular" />} title="No automated email activity in this period" description="It'll build up as emails send." />}
-          </section>
+          </AutomationInsightPanel>
         </div>
       ) : futureGlass ? <>
         {tab === "problems" && <AutomationIssues data={props.needs ?? null} />}

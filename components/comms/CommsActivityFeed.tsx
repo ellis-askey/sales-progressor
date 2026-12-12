@@ -16,7 +16,7 @@ import { ActivityRow } from "@/components/ui/ActivityRow";
 import { PropertyAddress } from "@/components/ui/PropertyAddress";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import { DISPLAY_STAGES, type DisplayStageKey } from "@/lib/milestones/display-stages";
-import { UpdatesWorkspace, updatesCheckbox } from "./UpdatesWorkspace";
+import { UpdatesWorkspace, UpdatesFilterPanel, updatesCheckbox } from "./UpdatesWorkspace";
 
 export type CommsAppearance = "current" | "futureglass";
 
@@ -244,7 +244,7 @@ const CF_STYLES = `
   .cf-count { font-size:var(--agent-text-caption); color:var(--agent-text-muted); font-variant-numeric:tabular-nums; }
 `;
 
-export function CommsActivityFeed({ days, appearance = "current", failed, partial, reference = 0, preview = false, previewReducedMotion }: { days: DayBucket[]; appearance?: CommsAppearance; failed?: boolean; partial?: boolean; reference?: number; preview?: boolean; previewReducedMotion?: boolean }) {
+export function CommsActivityFeed({ days, appearance = "current", failed, partial, reference = 0, preview = false, previewReducedMotion, previewFilterPanel, previewRetry }: { days: DayBucket[]; appearance?: CommsAppearance; failed?: boolean; partial?: boolean; reference?: number; preview?: boolean; previewReducedMotion?: boolean; previewFilterPanel?: "rail" | "compact"; previewRetry?: () => void }) {
   const fg = appearance === "futureglass";
   const whoOptions = fg ? [...WHO_OPTIONS, { key: "helper" as const, label: "Client representative" }] : WHO_OPTIONS;
   // openDays holds ONLY days the user has explicitly toggled (true = open,
@@ -382,9 +382,19 @@ export function CommsActivityFeed({ days, appearance = "current", failed, partia
     setOpenDays((prev) => ({ ...prev, [label]: !currentlyOpen }));
   }
 
+  if (fg && preview && previewFilterPanel) {
+    const compact = previewFilterPanel === "compact";
+    const activeCount = railGroups.reduce((count, group) => count + group.selected.size, 0);
+    return <div className="upd-shell" data-appearance="futureglass" style={{ maxWidth: 300 }}>
+      <div className={compact ? "" : "[&_.upd-desktop-filters]:!block"}>
+        <UpdatesFilterPanel compact={compact} railGroups={railGroups} activeCount={activeCount} />
+      </div>
+    </div>;
+  }
+
   if (fg) return <UpdatesWorkspace days={visibleDays} sourceDays={days} groups={railGroups} query={query} setQuery={setQuery}
     clear={clearAll} filterActive={filterActive} totalCount={totalCount} visibleCount={visibleCount}
-    openDays={openDays} toggleDay={toggle} failed={failed} partial={partial} reference={reference} previewReducedMotion={preview && previewReducedMotion} />;
+    openDays={openDays} toggleDay={toggle} failed={failed} partial={partial} reference={reference} previewReducedMotion={preview && previewReducedMotion} onRetry={preview ? previewRetry : undefined} />;
 
   return (
     <>

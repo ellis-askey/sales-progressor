@@ -1,5 +1,6 @@
 "use client";
 
+import { CaretRight, Check } from "@phosphor-icons/react";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { PropertyAddress } from "@/components/ui/PropertyAddress";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
@@ -10,21 +11,21 @@ import "@/app/dev/futureglass/futureglass.css";
 import "@/app/dev/components/align/hub/hub.css";
 import "./future-glass-chains.css";
 
-type Viewer = { currentUserId: string; currentUserRole?: string | null; showAgency?: boolean; specimen?: boolean };
+type Viewer = { currentUserId: string; currentUserRole?: string | null; showAgency?: boolean; specimen?: boolean; onSpecimenOpen?: () => void };
 
-export function ChainPortfolioSummary({ active, linked, needs, invitations, invitationFilter, onLinked, onNeeds, onInvitations }: {
-  active: number; linked: number; needs: number; invitations: number; invitationFilter: boolean;
+export function ChainPortfolioSummary({ active, linked, needs, invitations, invitationFilter, currentCollection, onLinked, onNeeds, onInvitations }: {
+  active: number; linked: number; needs: number; invitations: number; invitationFilter: boolean; currentCollection?: "chains" | "needs";
   onLinked: () => void; onNeeds: () => void; onInvitations: () => void;
 }) {
   const stats = [
     { label: "Active sales", value: active },
-    { label: "Files in chains", value: linked, action: onLinked },
-    { label: "Need chain setup", value: needs, action: onNeeds },
+    { label: "Files in chains", value: linked, action: onLinked, selected: currentCollection === "chains" && !invitationFilter },
+    { label: "Need chain setup", value: needs, action: onNeeds, selected: currentCollection === "needs" },
     { label: "Agents to invite", value: invitations, action: onInvitations, selected: invitationFilter },
   ];
   return <section className="fg-surface fg-chain-summary" aria-label="Chain portfolio">
     {stats.map(({ label, value, action, selected }) => {
-      const content = <><strong><AnimatedNumber value={value} /></strong><span>{label}</span></>;
+      const content = <><strong><AnimatedNumber value={value} /></strong><span className="fg-chain-summary-label">{label}{action && (selected ? <Check size={14} weight="bold" aria-hidden /> : <CaretRight size={14} aria-hidden />)}</span></>;
       return action ? <button key={label} type="button" onClick={action} aria-pressed={selected}>{content}</button> : <div key={label}>{content}</div>;
     })}
   </section>;
@@ -65,13 +66,13 @@ export function ChainStructure({ chain }: { chain: ChainsWorkspaceChain }) {
   </details>;
 }
 
-export function ChainPortfolioCard({ chain, currentUserId, currentUserRole, showAgency, specimen }: Viewer & { chain: ChainsWorkspaceChain }) {
+export function ChainPortfolioCard({ chain, currentUserId, currentUserRole, showAgency, specimen, onSpecimenOpen }: Viewer & { chain: ChainsWorkspaceChain }) {
   return <article className="fg-surface fg-chain-card">
     <header className="fg-chain-property">
       <PropertyThumb photoUrl={chain.ourPhotoUrl} />
       <div><PropertyAddress address={chain.ourAddress ?? "Property details unavailable"} sensitive />
         {showAgency && chain.ourAgencyName && <small>{chain.ourAgencyName}</small>}</div>
-      {specimen ? <button className="hw-more" type="button">Open chain</button> :
+      {specimen ? <button className="hw-more" type="button" onClick={onSpecimenOpen}>Open chain</button> :
         <ViewChainButton transactionId={chain.openTransactionId} currentUserId={currentUserId} currentUserRole={currentUserRole} variant="quiet" />}
     </header>
     <dl className="fg-chain-metrics">
@@ -91,7 +92,7 @@ export function ChainPortfolioCard({ chain, currentUserId, currentUserRole, show
 
 const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" });
 
-export function ChainSetupRow({ sale, currentUserId, currentUserRole, showAgency, specimen, pending, onConfirm, onUndo }: Viewer & {
+export function ChainSetupRow({ sale, currentUserId, currentUserRole, showAgency, specimen, onSpecimenOpen, pending, onConfirm, onUndo }: Viewer & {
   sale: NoChainSale; pending?: boolean; onConfirm: (id: string) => void; onUndo: (id: string) => void;
 }) {
   const confirmedAt = sale.resurfaced ? null : sale.noChainConfirmedAt;
@@ -111,7 +112,7 @@ export function ChainSetupRow({ sale, currentUserId, currentUserRole, showAgency
       {!confirmedAt && detail && <strong>{detail}</strong>}
     </div>
     <div className="fg-chain-actions">
-      {!confirmedAt && (specimen ? <Button variant="primary" size="sm">Set up chain</Button> : <ViewChainButton transactionId={sale.transactionId}
+      {!confirmedAt && (specimen ? <Button variant="primary" size="sm" onClick={onSpecimenOpen}>Set up chain</Button> : <ViewChainButton transactionId={sale.transactionId}
         currentUserId={currentUserId} currentUserRole={currentUserRole} label="Set up chain" variant="futurePrimary" />)}
       <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={() => (confirmedAt ? onUndo : onConfirm)(sale.transactionId)}>
         {confirmedAt ? "Reopen chain setup" : "Confirm no chain"}

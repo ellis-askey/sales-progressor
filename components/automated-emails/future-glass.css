@@ -87,3 +87,5 @@
 [data-rm="1"] .fgae-email-row { transition:none; }
 
 .fgae-configured { margin-block:12px; font-size:13px; }
+
+.fgae-destinations { max-width: 100%; overflow-x: auto; scrollbar-width: thin; padding-block: 2px; }

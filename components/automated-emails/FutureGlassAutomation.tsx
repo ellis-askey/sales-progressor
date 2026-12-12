@@ -13,7 +13,7 @@ import { EmailActivityChart } from "./EmailActivityChart";
 import { AutomationIssues } from "./NeedsAttentionPanel";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { EnvelopeSimple } from "@phosphor-icons/react";
-import type { AutomatedEmailTab } from "@/lib/agent/automated-email-navigation";
+import { AUTOMATED_EMAIL_TABS, AUTOMATED_EMAIL_LABELS, automatedEmailTabHref, type AutomatedEmailTab } from "@/lib/agent/automated-email-navigation";
 import type { AutomationOverview, NeedsAttention } from "@/lib/services/automated-emails-overview";
 import type { AutomationCoverage } from "@/lib/services/automated-emails-coverage";
 import type { UpcomingForecast } from "@/lib/services/automated-emails-upcoming";
@@ -55,17 +55,23 @@ export function AutomationAttention({ needs }: { needs: NeedsAttention | null })
   return <AutomationIssues data={needs} compact />;
 }
 
-export function AutomationSchedule({ overview, forecast, configuredChases = [] }: { overview: AutomationOverview | null; forecast: UpcomingForecast | null; configuredChases?: { label: string; at: string }[] }) {
+export function ConfiguredChaseRuns({ configuredChases }: { configuredChases: { label: string; at: string }[] }) {
   const [showRuns, setShowRuns] = useState(false);
+  return (
+    <SectionDisclosure label="Configured chase runs" open={showRuns} onToggle={() => setShowRuns(value => !value)} contained>
+      <dl className="fgae-schedule">{configuredChases.map(job => <div key={job.label}><dt>{job.label}</dt><dd>{londonTime.format(new Date(job.at))}</dd></div>)}</dl>
+      <p>These are configured run times. A run can finish without sending an email.</p>
+    </SectionDisclosure>
+  );
+}
+
+export function AutomationSchedule({ overview, forecast, configuredChases = [] }: { overview: AutomationOverview | null; forecast: UpcomingForecast | null; configuredChases?: { label: string; at: string }[] }) {
   return <Panel title="Upcoming automation">
     <dl className="fgae-schedule">
       <div><dt>Scheduled for today, still pending</dt><dd>{overview ? <AnimatedNumber value={overview.banner.stillToGoToday} /> : "Unavailable"}</dd></div>
       <div><dt>Estimated chases over the next 14 days</dt><dd>{forecast ? <><AnimatedNumber value={forecast.predictedTotal} />{forecast.truncated || forecast.incomplete ? "+" : ""}</> : "Unavailable"}</dd></div>
     </dl>
-    {configuredChases.length > 0 && <SectionDisclosure label="Configured chase runs" open={showRuns} onToggle={() => setShowRuns(value => !value)} contained>
-      <dl className="fgae-schedule">{configuredChases.map(job => <div key={job.label}><dt>{job.label}</dt><dd>{londonTime.format(new Date(job.at))}</dd></div>)}</dl>
-      <p>These are configured run times. A run can finish without sending an email.</p>
-    </SectionDisclosure>}
+    {configuredChases.length > 0 && <ConfiguredChaseRuns configuredChases={configuredChases} />}
     {forecast?.incomplete && <p>Some files could not be checked for this forecast.</p>}
     <p>Estimated chases depend on file progress and recipient eligibility when automation runs.
       {overview?.banner.automationPaused && " Client follow-ups are conditional on chasing resuming."}</p>
@@ -117,7 +123,14 @@ const destinationTitles: Record<AutomatedEmailTab, string> = {
   problems: "Email problems", insights: "Automation insights",
 };
 
-export function FutureGlassAutomation({ overview, needs, coverage, forecast, runs, configuredChases, feed, tab, showTemplates }: {
+export function AutomationDestinationTabs({ tab, showBySale, onTab }: {
+  tab: AutomatedEmailTab; showBySale: boolean; onTab: (tab: AutomatedEmailTab) => void;
+}) {
+  return <GlassTabs futureGlass size="sm" aria-label="Automated email destinations" value={tab} onValueChange={onTab}
+    options={AUTOMATED_EMAIL_TABS.filter(value => showBySale || value !== "sale").map(value => ({ value, label: AUTOMATED_EMAIL_LABELS[value] }))} />;
+}
+
+export function FutureGlassAutomation({ overview, needs, coverage, forecast, runs, configuredChases, feed, tab, showTemplates, showBySale }: {
   overview: AutomationOverview | null;
   needs: NeedsAttention | null;
   coverage: AutomationCoverage | null;
@@ -127,6 +140,7 @@ export function FutureGlassAutomation({ overview, needs, coverage, forecast, run
   feed: ReactNode;
   tab: AutomatedEmailTab;
   showTemplates: boolean;
+  showBySale: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -140,6 +154,7 @@ export function FutureGlassAutomation({ overview, needs, coverage, forecast, run
       <h1>{destinationTitles[tab]}</h1>
       {showTemplates && <Link className="hw-quiet" data-t="coral" href="/agent/account/email-templates">Email templates</Link>}
     </div>
+    <div className="fgae-destinations"><AutomationDestinationTabs tab={tab} showBySale={showBySale} onTab={value => router.push(automatedEmailTabHref(value))} /></div>
     {tab === "outbox" && <div className="fgae-overview">
       <AutomationStatus overview={overview} runs={runs} />
       <AutomationSchedule overview={overview} forecast={forecast} configuredChases={configuredChases} />

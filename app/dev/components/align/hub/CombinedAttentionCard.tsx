@@ -19,7 +19,7 @@ import type { AttentionRow, SurveyRow, EnquiryRow, WorkspaceCallbacks } from "./
 
 type Section = "attention" | "surveys" | "enquiries";
 const PREVIEW: Record<Section, number> = { attention: 4, surveys: 5, enquiries: 5 };
-const MORE_HREF: Partial<Record<Section, string>> = { attention: "/agent/work-queue", enquiries: "/agent/enquiries" };
+const MORE_HREF: Partial<Record<Section, string>> = { attention: "/agent/work-queue" };
 const EMPTY_KEY: Record<Section, keyof typeof EMPTY_COPY> = { attention: "reminders", surveys: "surveys", enquiries: "enquiries" };
 
 // Dynamic subheading for the selected segment — real counts, singular/plural, capped.
@@ -69,16 +69,19 @@ export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loadi
   const dotE = E.some((r) => r.kind === "stalled") ? "danger" : E.length ? "coral" : null;
 
   const opts = useMemo(() => [
-    { value: "attention" as const, label: <AttentionTabLabel label="Reminders" count={loading?.attention || error?.attention ? null : A.length} dot={dotA} /> },
-    { value: "surveys" as const, label: <AttentionTabLabel label="Surveys" count={loading?.surveys || error?.surveys ? null : S.length} dot={S.length ? "coral" : null} /> },
-    { value: "enquiries" as const, label: <AttentionTabLabel label="Enquiries" count={loading?.enquiries || error?.enquiries ? null : E.length} dot={dotE} /> },
+    { value: "attention" as const, label: <AttentionTabLabel label="Reminders" count={loading?.attention || error?.attention ? null : A.length} />, indicator: dotA && <span className="hw-tab-dot" data-t={dotA} aria-hidden="true" /> },
+    { value: "surveys" as const, label: <AttentionTabLabel label="Surveys" count={loading?.surveys || error?.surveys ? null : S.length} />, indicator: S.length ? <span className="hw-tab-dot" data-t="coral" aria-hidden="true" /> : null },
+    { value: "enquiries" as const, label: <AttentionTabLabel label="Enquiries" count={loading?.enquiries || error?.enquiries ? null : E.length} />, indicator: dotE && <span className="hw-tab-dot" data-t={dotE} aria-hidden="true" /> },
   ], [A.length, S.length, E.length, dotA, dotE, loading, error]);
 
   const items = section === "attention" ? A : section === "surveys" ? S : E;
   const [surveysExpanded, setSurveysExpanded] = useState(false);
+  const [enquiriesExpanded, setEnquiriesExpanded] = useState(false);
+  const expanded = section === "surveys" ? surveysExpanded : section === "enquiries" && enquiriesExpanded;
+  const toggleExpanded = section === "enquiries" ? setEnquiriesExpanded : setSurveysExpanded;
   const collectionId = useId();
   const cap = PREVIEW[section];
-  const shown = items.slice(0, section === "surveys" && surveysExpanded ? items.length : cap);
+  const shown = items.slice(0, expanded ? items.length : cap);
   const more = items.length - cap;
   const moreHref = MORE_HREF[section] && (preview ? "#hub-card-attention" : MORE_HREF[section]);
   const isLoading = loading?.[section]; const isError = error?.[section];
@@ -106,25 +109,25 @@ export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loadi
                 </div>
                 {more > 0 && (moreHref
                   ? <AttentionMoreLink count={more} href={moreHref} />
-                  : <button type="button" className="hw-more" aria-controls={collectionId} aria-expanded={surveysExpanded} onClick={() => setSurveysExpanded((open) => !open)}>{surveysExpanded ? "Show fewer" : `Show ${more} more`}</button>)}
+                  : <button type="button" className="hw-more" aria-controls={collectionId} aria-expanded={expanded} onClick={() => toggleExpanded((open) => !open)}>{expanded ? "Show fewer" : section === "enquiries" ? `Show all (${items.length})` : `Show ${more} more`}</button>)}
               </>}
       </div>
     </section>
   );
 }
 
-export function AttentionTabLabel({ label, count, dot }: { label: string; count: number | null; dot: string | null }) {
-  return <span className="hw-tab-inner">{label}{count != null && count > 0 && <span className="hw-tab-count">{count}</span>}{dot && <span className="hw-tab-dot" data-t={dot} />}</span>;
+export function AttentionTabLabel({ label, count }: { label: string; count: number | null }) {
+  return <span className="hw-tab-inner">{label}{count != null && count > 0 && <span className="hw-tab-count">{count}</span>}</span>;
 }
 
 export function AttentionTabs({ section, onSelect, options }: {
   section: Section;
   onSelect: (section: Section) => void;
-  options: { value: Section; label: React.ReactNode }[];
+  options: { value: Section; label: React.ReactNode; indicator?: React.ReactNode }[];
 }) {
   return (
     <div className="hw-tabs-wrap">
-      <Client fallback={<div className="hw-tabs-fallback">{options.map((o) => <button key={o.value} className="hw-tab-fb" data-on={o.value === section || undefined} onClick={() => onSelect(o.value)}>{o.label}</button>)}</div>}>
+      <Client fallback={<div className="hw-tabs-fallback">{options.map((o) => <button key={o.value} className="hw-tab-fb" data-on={o.value === section || undefined} onClick={() => onSelect(o.value)}>{o.label}{o.indicator}</button>)}</div>}>
         <GlassStyles />
         <GlassTabs<Section> aria-label="Section" value={section} onValueChange={onSelect} options={options} size="md" futureGlass />
       </Client>

@@ -60,9 +60,9 @@ const reviewFixtures: ReviewItem[] = [
     photoStoragePath: null, reviewDate: due(3), reason: "Waiting for the chain to reform", origin: "chain_wait", startedAt: due(-5), placedByName: "Sam Okafor" },
 ];
 
-export function TodoReviewsSpecimen({ empty = false }: { empty?: boolean }) {
+export function TodoReviewsSpecimen({ empty = false, completed = false }: { empty?: boolean; completed?: boolean }) {
   return <ShellFeedbackProvider>
-    <ReviewsSection futureGlass preview attachableFiles={files} initialItems={empty ? [] : reviewFixtures} initialDone={[]} />
+    <ReviewsSection futureGlass preview attachableFiles={files} initialItems={empty || completed ? [] : reviewFixtures} initialDone={completed ? reviewFixtures.flatMap(item => item.kind === "manual" ? [{ ...item, status: "done" as const }] : []) : []} />
   </ShellFeedbackProvider>;
 }
 

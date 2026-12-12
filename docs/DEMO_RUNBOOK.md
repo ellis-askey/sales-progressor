@@ -53,7 +53,7 @@ Verify: hub shows "Pipeline health" stats > 0, "Today's diary" has at least one 
 3. **Needs your attention** — coloured pills. "Red = escalated chases, where we've chased the same milestone repeatedly and now want a human to call. Amber = overdue."
 4. **Pipeline health** (4-tile strip) — "Active files, exchanging soon, needs attention, pipeline value. Each is a link — click 'Exchanging soon' and it filters the file list."
 5. **Stalled-files row** — "Anything where nothing's been logged in 14+ days. Stops files quietly dying."
-6. **Service split donut** (right side) — "How many files you manage vs how many our team is doing for you. The orange slice is files our progression team handles end-to-end — that's the bit that saves agents about 2 hours per file."
+6. **Service split donut** (right side) — "How many files you manage vs how many our team is doing for you. The orange slice is files our progression team handles end-to-end — that's the bit that saves agents about 2.5 hours per file."
 7. **Momentum ring** — "Exchanges this month vs last month. Coral when you're behind, green when you're ahead."
 
 **Transition:** "Let's follow that 'needs your attention' pill." Click **Work queue** in the sidebar (or the red pill on the hub).

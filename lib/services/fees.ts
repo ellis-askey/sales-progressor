@@ -5,6 +5,7 @@ import type { ClientType, Tenure, PurchaseType, FeeVatTreatment } from "@prisma/
 import { computeFee } from "@/lib/billing/fee";
 import { pooledCompletionRaw } from "@/lib/milestones/progress-percent";
 import { isBankHolidayKey, isHolidayOrClosureKey } from "@/lib/dates/closed-days";
+import { toUKDateStr } from "@/lib/utils";
 
 // ─── VAT helpers ───────────────────────────────────────────────────────────────
 // Income is stated ex VAT: VAT is collected for HMRC, never the agency's income.
@@ -128,6 +129,24 @@ export function calculateProgressionFeePence(t: FileFeesInput): number {
 
   const agencyIsFree = t.agencyOverride?.feeTier === "free";
   return !t.freeOnExchange && !t.firstOutsourcedFree && !agencyIsFree ? ourFee : 0;
+}
+
+// Financial honesty: true when a file's progression fee is UNKNOWN (the file IS
+// chargeable, but the fee can't be computed because the sale price — or a legacy
+// fee amount — isn't recorded), as opposed to a genuine £0 (self-managed / free-
+// on-exchange / first-outsourced-free / free-tier). Branches mirror
+// calculateProgressionFeePence exactly, and it only COUNTS (never re-sums money),
+// so VAT handling is untouched. Hub fee aggregates use this to say "N without a
+// price" rather than silently folding an unknown into a complete-looking total.
+export function progressionFeeMissing(t: FileFeesInput): boolean {
+  if (t.serviceType === "self_managed") return false;        // genuine £0 (self-progression is free)
+  if (t.freeOnExchange || t.firstOutsourcedFree) return false; // genuine £0
+  if (t.agencyOverride?.feeTier === "free") return false;      // genuine £0 (free tier)
+  if (t.assignedUser) {
+    return calculateOurFee(t.assignedUser.clientType, t.assignedUser.legacyFee, t.purchasePrice, t.agencyOverride).fee == null;
+  }
+  if (t.agencyOverride?.feeTier === "legacy") return t.agencyOverride.legacyOutsourcedFeePence == null;
+  return false; // no chargeable progression fee configured → genuine £0, not missing
 }
 
 export function calculateFileFeesPence(t: FileFeesInput): number {
@@ -350,30 +369,37 @@ export function computeEffectiveStartDate(
 // a predicted or target date must roll off them just like a weekend.
 //
 // Bank holidays come from the one shared calendar now (previously a duplicate
-// list here). Local-date keys (these predictions are whole-day, TZ-insensitive).
-function toLocalIsoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+// list here). The day-key and weekday are judged on the EUROPE/LONDON calendar,
+// NOT the server-local (UTC on Vercel) clock — otherwise a prediction whose
+// instant sits near the UK midnight boundary (e.g. during BST) could be
+// classified a day off from every email/scheduling path (which already use
+// London). toUKDateStr is the shared Intl en-CA Europe/London formatter.
+function toLondonIsoDate(d: Date): string {
+  return toUKDateStr(d);
+}
+
+// Weekday on the LONDON calendar (0 = Sunday … 6 = Saturday), derived from the
+// London date-key so it can't disagree with toLondonIsoDate near a TZ boundary.
+function londonWeekday(d: Date): number {
+  return new Date(`${toLondonIsoDate(d)}T00:00:00Z`).getUTCDay();
 }
 
 // Weekend + bank holiday. Used by the file-aging metric (businessDaysSince):
 // aging deliberately keeps counting through a closure, so a file that went quiet
 // before the Christmas break still reads as stale in January.
 function isBusinessDay(d: Date): boolean {
-  const day = d.getDay(); // 0 = Sunday, 6 = Saturday (local)
+  const day = londonWeekday(d); // 0 = Sunday, 6 = Saturday (London)
   if (day === 0 || day === 6) return false;
-  return !isBankHolidayKey(toLocalIsoDate(d));
+  return !isBankHolidayKey(toLondonIsoDate(d));
 }
 
 // Weekend + bank holiday + closure window. Used only for a date we SHOW a client
 // (predicted exchange/completion): it must never land on a day nobody's working,
 // including over the Christmas close-down — a completion there is impossible.
 function isDeliverableBusinessDay(d: Date): boolean {
-  const day = d.getDay();
+  const day = londonWeekday(d);
   if (day === 0 || day === 6) return false;
-  return !isHolidayOrClosureKey(toLocalIsoDate(d));
+  return !isHolidayOrClosureKey(toLondonIsoDate(d));
 }
 
 // Exchange (and the 12-week target) never falls on a weekend or an England &
@@ -384,8 +410,13 @@ function isDeliverableBusinessDay(d: Date): boolean {
 export function rollToBusinessDay(d: Date): Date {
   const x = new Date(d);
   // Bound clears the longest cluster (the ~12-day Christmas close-down) with room.
+  // Increment in UTC (+24h) rather than server-local days: the classification is
+  // Europe/London (isDeliverableBusinessDay), and a UTC step keeps the roll
+  // deterministic across the BST/GMT changeover and independent of the runtime's
+  // timezone — a local setDate preserved wall-clock time and drifted the instant
+  // by an hour over a DST boundary.
   for (let i = 0; i < 20 && !isDeliverableBusinessDay(x); i++) {
-    x.setDate(x.getDate() + 1);
+    x.setUTCDate(x.getUTCDate() + 1);
   }
   return x;
 }
@@ -393,14 +424,17 @@ export function rollToBusinessDay(d: Date): Date {
 // How many WORKING days have elapsed since `from` (weekends + E&W bank holidays
 // excluded). Counts business days in (from, now] — same day = 0, the next
 // working day = 1, and so on. Used by the founder cockpit to age files by their
-// last human contact. Local-date based, matching isBusinessDay above.
+// last human contact. LONDON-day based (matching isBusinessDay above), so the
+// count is stable across the UK midnight boundary rather than drifting with the
+// server's UTC clock. Still counts THROUGH closures (isBusinessDay excludes only
+// weekends + bank holidays), unchanged.
 export function businessDaysSince(from: Date, now: Date = new Date()): number {
-  const cursor = new Date(from.getFullYear(), from.getMonth(), from.getDate());
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const cursor = new Date(`${toLondonIsoDate(from)}T00:00:00Z`);
+  const end = new Date(`${toLondonIsoDate(now)}T00:00:00Z`);
   let count = 0;
   let guard = 0;
   while (cursor < end && guard < 3660) {
-    cursor.setDate(cursor.getDate() + 1);
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
     if (isBusinessDay(cursor)) count++;
     guard++;
   }

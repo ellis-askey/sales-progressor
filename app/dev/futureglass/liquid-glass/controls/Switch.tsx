@@ -15,6 +15,7 @@ export type SwitchProps = {
   checked?: boolean
   onChange?: (checked: boolean) => void
   label?: string
+  ariaLabel?: string
   description?: string
   theme?: Theme
   /** Colour of the track while on: a hex, rgb() or named colour, not a CSS variable. Defaults to the kit's blue. */
@@ -43,6 +44,7 @@ export function Switch({
   checked = false,
   onChange,
   label = 'Notifications',
+  ariaLabel,
   description,
   theme,
   color,
@@ -160,6 +162,7 @@ export function Switch({
   const control = (
     <SwitchControl
       id={id}
+      aria-label={ariaLabel}
       checked={on}
       // Pointer presses toggle on pointerup; keyboard and label clicks only arrive here.
       onCheckedChange={(next, details) => {

@@ -10,11 +10,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AddSolicitorModal } from "./AddSolicitorModal";
 import { withFrom } from "@/lib/agent/back-nav";
-import { Popover, AnchoredPanel, PopoverMenuItem, PopoverDivider } from "@/components/ui/Popover";
+import { CollectionSortMenu } from "@/components/ui/CollectionMenus";
+import { AnchoredPanel, PopoverMenuItem, PopoverDivider } from "@/components/ui/Popover";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import type { AutoAnimationPlugin } from "@formkit/auto-animate";
 import {
-  DotsThree, Check, Checks, CaretLeft, CaretRight, FunnelSimple, ListBullets, ArrowsLeftRight, ArrowsClockwise, ArrowRight, ChatCircleDots, CaretDown, MagnifyingGlass,
+  DotsThree, Check, Checks, CaretLeft, CaretRight, ListBullets, ArrowsLeftRight, ArrowsClockwise, ArrowRight, ChatCircleDots, CaretDown, MagnifyingGlass,
   Phone, EnvelopeSimple, CalendarBlank, ClockCountdown, WarningCircle, CheckCircle, PaperPlaneTilt, ArrowClockwise,
 } from "@phosphor-icons/react";
 import {
@@ -110,13 +111,13 @@ function statusPill(r: OpenEnquiryRow): Pill {
 }
 
 type SortKey = "attention" | "quietest" | "recent";
-const sortOptions: { value: SortKey; label: string }[] = [
-  { value: "attention", label: "Needs attention" },
-  { value: "quietest", label: "Quietest first" },
-  { value: "recent", label: "Recently updated" },
+const sortOptions: { value: SortKey; label: string; description: string }[] = [
+  { value: "attention", label: "Needs attention", description: "Stalled enquiries first, followed by those needing a check" },
+  { value: "quietest", label: "Quietest first", description: "Longest time since the last movement first" },
+  { value: "recent", label: "Recently updated", description: "Most recent enquiry movement first" },
 ];
 
-function PropertyQueueRows({ rows, selected, onSelect, listRef, className }: {
+export function PropertyQueueRows({ rows, selected, onSelect, listRef, className }: {
   rows: OpenEnquiryRow[];
   selected?: OpenEnquiryRow;
   onSelect: (id: string) => void;
@@ -209,7 +210,8 @@ export function EnquiriesTriageList({
   glass?: boolean;
   futureGlass?: boolean;
   preview?: {
-    history: EnquiryHistoryEntry[];
+    history: EnquiryHistoryEntry[] | "loading" | "error";
+    dossierOnly?: boolean;
     initialExpandedId?: string;
     outcome: "success" | "failure" | "pending";
     onUpdate?: (id: string, update: PreviewUpdate) => void;
@@ -245,7 +247,7 @@ export function EnquiriesTriageList({
   const queueRef = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
   const [summary, setSummary] = useState<SummaryFilter>("all");
-  const [side, setSide] = useState<"all" | EnquiryCourt>("all");
+  const [side, setSide] = useState<EnquirySide>("all");
   const [sort, setSort] = useState<SortKey>("attention");
 
   // Design Lab tags — make these surfaces pickable without changing their
@@ -409,35 +411,22 @@ export function EnquiriesTriageList({
     }
   }
 
+  const dossierOnly = futureGlass && preview?.dossierOnly;
   const queueNavigation = <EnquiryQueueNavigation selectedIndex={selectedIndex} count={shown.length}
     previous={previous} next={next} setSelectedId={setSelectedId} />;
 
   return (
     <div className={futureGlass ? "fge" : embedded ? "enq-embedded" : undefined}>
-      {futureGlass && <>
-        <GlassStyles />
+      {futureGlass && <GlassStyles />}
+      {futureGlass && !dossierOnly && <>
         <h1 className="sr-only">Enquiries</h1>
         <EnquirySummary tiles={tiles} summary={summary} onChange={setSummary} />
         <div className="fge-toolbar" role="group" aria-label="Search, filter and sort enquiries">
           <div className="fge-search">
             <SearchField futureGlass value={q} onChange={setQ} placeholder="Search enquiries" ariaLabel="Search enquiries" />
           </div>
-          <div className="fge-side">
-            <GlassTabs<typeof side> aria-label="Filter by solicitor" value={side} onValueChange={setSide} size="sm" highlightClassName="fge-selection" options={[
-              { value: "all", label: "All sides" }, { value: "seller_solicitor", label: "Seller’s side" }, { value: "buyer_solicitor", label: "Buyer’s side" },
-            ]} />
-          </div>
-          <div className="fge-sort" role="group" aria-label="Sort enquiries">
-            <Popover placement="bottom-end" width={190} trigger={open => (
-              <button type="button" className="hw-quiet fge-sort-trigger" aria-label={`Sort enquiries: ${sortOptions.find(option => option.value === sort)?.label}`} aria-expanded={open}>
-                <FunnelSimple size={15} aria-hidden /><span>Sort</span><CaretDown size={12} aria-hidden />
-              </button>
-            )}>
-              {close => sortOptions.map(option => (
-                <PopoverMenuItem key={option.value} icon={sort === option.value ? <Check size={14} aria-label="Selected" /> : undefined} onClick={() => { setSort(option.value); close(); }}>{option.label}</PopoverMenuItem>
-              ))}
-            </Popover>
-          </div>
+          <EnquirySideFilter side={side} setSide={setSide} />
+          <EnquirySort sort={sort} setSort={setSort} />
         </div>
       </>}
       {/* Summary tiles — hidden in embedded (single-file) mode. */}
@@ -484,13 +473,13 @@ export function EnquiriesTriageList({
       </div>
       )}
 
-      <Workspace {...(futureGlass && selected ? { className: "fge-workbench" } : {})}>
-      {futureGlass && selected && (
+      <Workspace {...(futureGlass && selected && !dossierOnly ? { className: "fge-workbench" } : {})}>
+      {futureGlass && !dossierOnly && selected && (
         <>
           <EnquiryQueue rows={shown} selected={selected} onSelect={setSelectedId} listRef={queueRef} navigation={queueNavigation} />
         </>
       )}
-      {futureGlass && (selected || queueOpen) && (
+      {futureGlass && !dossierOnly && (selected || queueOpen) && (
           <EnquiryCompactQueue rows={shown} selected={selected} navigation={queueNavigation} queueOpen={queueOpen}
             q={q} onSearch={setQ} onOpen={() => setQueueOpen(true)} onClose={() => setQueueOpen(false)}
             onSelect={id => { setSelectedId(id); setQueueOpen(false); }} />
@@ -806,26 +795,70 @@ export function EnquiryQueueNavigation({ selectedIndex, count, previous, next, s
   );
 }
 
+type EnquirySide = "all" | EnquiryCourt;
+
+export function EnquirySideFilter({ side, setSide }: { side: EnquirySide; setSide: (value: EnquirySide) => void }) {
+  return (
+    <div className="fge-side">
+      <GlassTabs<EnquirySide> aria-label="Filter by solicitor" value={side} onValueChange={setSide} size="sm" highlightClassName="fge-selection" options={[
+        { value: "all", label: "All sides" }, { value: "seller_solicitor", label: "Seller’s side" }, { value: "buyer_solicitor", label: "Buyer’s side" },
+      ]} />
+    </div>
+  );
+}
+
+export function EnquirySort({ sort, setSort }: { sort: SortKey; setSort: (value: SortKey) => void }) {
+  return <CollectionSortMenu options={sortOptions.map(({ value, ...option }) => ({ key: value, ...option }))}
+    selected={sort} active={sort !== sortOptions[0]?.value} onSelect={setSort} />;
+}
+
+export function EnquiryDistribution({ total, withSellers, withBuyers }: { total: number; withSellers: number; withBuyers: number }) {
+  return (
+    <figure className="fge-distribution" aria-label="Distribution by solicitor side">
+      <div className="fge-distribution-track" aria-hidden>
+        <span style={{ inlineSize: `${withSellers * 100 / total}%` }} />
+      </div>
+      <figcaption><span>{withSellers} with sellers</span><span>{withBuyers} with buyers</span></figcaption>
+    </figure>
+  );
+}
+
+export function EnquiryActivityToggle({ futureGlass, expanded, onToggleExpand }: { futureGlass: boolean; expanded: boolean; onToggleExpand: () => void }) {
+  return (
+    <button type="button" className={futureGlass ? "hw-quiet" : "agent-icon-btn agent-icon-btn-md"} aria-label={futureGlass ? (expanded ? "Hide activity" : "Show activity") : (expanded ? "Hide details" : "Show details")} aria-expanded={expanded} onClick={onToggleExpand}>
+      {futureGlass && <span>{expanded ? "Hide activity" : "Activity"}</span>}
+      <CaretDown size={15} weight="bold" style={{ transform: expanded ? "rotate(180deg)" : "none", transition: "transform 200ms" }} />
+    </button>
+  );
+}
+
+type EnquirySummaryCounts = { total: number; needChecking: number; awaiting: number; expected: number };
+
+export function EnquirySummaryFilters({ tiles, summary, onChange }: {
+  tiles: EnquirySummaryCounts;
+  summary: SummaryFilter;
+  onChange: (value: SummaryFilter) => void;
+}) {
+  return (
+    <SummaryFilters<SummaryFilter> label="Filter by enquiry status" value={summary} onChange={onChange} options={[
+      { value: "all", label: "In enquiries", count: tiles.total },
+      { value: "needChecking", label: "Need checking", count: tiles.needChecking, tone: "attention" },
+      { value: "awaiting", label: "Awaiting replies", count: tiles.awaiting },
+      { value: "expected", label: "Expected", count: tiles.expected },
+    ]} />
+  );
+}
+
 export function EnquirySummary({ tiles, summary, onChange }: {
-  tiles: { total: number; needChecking: number; awaiting: number; expected: number; withSellers: number; withBuyers: number };
+  tiles: EnquirySummaryCounts & { withSellers: number; withBuyers: number };
   summary: SummaryFilter;
   onChange: (value: SummaryFilter) => void;
 }) {
   return (
     <section className="fg-surface fge-summary" aria-label="Enquiries summary">
-          <SummaryFilters<SummaryFilter> label="Filter by enquiry status" value={summary} onChange={onChange} options={[
-            { value: "all", label: "In enquiries", count: tiles.total },
-            { value: "needChecking", label: "Need checking", count: tiles.needChecking, tone: "attention" },
-            { value: "awaiting", label: "Awaiting replies", count: tiles.awaiting },
-            { value: "expected", label: "Expected", count: tiles.expected },
-          ]} />
+          <EnquirySummaryFilters tiles={tiles} summary={summary} onChange={onChange} />
           {tiles.total > 0 && (
-            <figure className="fge-distribution" aria-label="Distribution by solicitor side">
-              <div className="fge-distribution-track" aria-hidden>
-                <span style={{ inlineSize: `${tiles.withSellers * 100 / tiles.total}%` }} />
-              </div>
-              <figcaption><span>{tiles.withSellers} with sellers</span><span>{tiles.withBuyers} with buyers</span></figcaption>
-            </figure>
+            <EnquiryDistribution total={tiles.total} withSellers={tiles.withSellers} withBuyers={tiles.withBuyers} />
           )}
         </section>
   );
@@ -883,7 +916,7 @@ function fmtBd(iso: string): string {
   if (iso === todayISO()) return "Today";
   return new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
-function RowActions({
+export function RowActions({
   futureGlass,
   saving,
   row, busy, isSeller, expanded, onToggleExpand, onMenuOpenChange, move, onSatisfy, onSendChase, onMarkChased, onPackHold,
@@ -1073,11 +1106,57 @@ function RowActions({
         </div>
       </AnchoredPanel>
 
-      <button type="button" className={futureGlass ? "hw-quiet" : "agent-icon-btn agent-icon-btn-md"} aria-label={futureGlass ? (expanded ? "Hide activity" : "Show activity") : (expanded ? "Hide details" : "Show details")} aria-expanded={expanded} onClick={onToggleExpand}>
-        {futureGlass && <span>{expanded ? "Hide activity" : "Activity"}</span>}
-        <CaretDown size={15} weight="bold" style={{ transform: expanded ? "rotate(180deg)" : "none", transition: "transform 200ms" }} />
-      </button>
+      <EnquiryActivityToggle futureGlass={futureGlass} expanded={expanded} onToggleExpand={onToggleExpand} />
     </div>
+  );
+}
+
+export function EnquiryActivity({ row, history, futureGlass, onOpenMessage }: {
+  row: OpenEnquiryRow;
+  history: EnquiryHistoryEntry[] | "loading" | "error" | undefined;
+  futureGlass: boolean;
+  onOpenMessage: (id: string | null) => void;
+}) {
+  const activityEntries = futureGlass && Array.isArray(history) ? history.slice(0, 8).map(event => event.id === "raised" || (event.tone === "raised" && +new Date(event.at) === +new Date(row.openedAt)) ? { ...event, by: event.by ?? "Buyer’s solicitor" } : event) : [];
+  if (futureGlass && Array.isArray(history)) {
+    const movement = row.lastMovement;
+    if (movement && !activityEntries.some(event => event.detail === movement.note && +new Date(event.at) === +new Date(movement.occurredAt))) {
+      activityEntries.push({ id: "latest-movement", at: movement.occurredAt, label: "Latest update", detail: movement.note, by: movement.byName, tone: "update", messageId: null });
+    }
+    if (!activityEntries.some(event => event.id === "raised" || (event.tone === "raised" && +new Date(event.at) === +new Date(row.openedAt)))) {
+      activityEntries.push({ id: "opened", at: row.openedAt, label: "Enquiries opened", detail: null, by: "Buyer’s solicitor", tone: "raised", messageId: null });
+    }
+    activityEntries.sort((a, b) => +new Date(b.at) - +new Date(a.at));
+  }
+  return (
+    <div className="enq-detail-col">
+        <p className={futureGlass ? "fge-detail-label" : "agent-eyebrow"} style={{ margin: "0 0 6px" }}>{futureGlass ? "Enquiry activity" : "Chase history"}</p>
+        {history === "error" ? <ErrorState /> : history === "loading" || history === undefined ? (
+          <div className="enq-detail-meta">Loading…</div>
+        ) : (futureGlass ? activityEntries.length === 0 : history.length === 0) ? (
+          <div className="enq-detail-meta">Nothing logged yet.</div>
+        ) : (
+          <ul className={futureGlass ? "enq-timeline fge-chase-timeline" : "enq-timeline"}>
+            {(futureGlass ? activityEntries : history.slice(0, 8)).map((h) => (
+              <li key={h.id}>
+                {futureGlass ? <TimelineIcon type={h.messageId ? "outbound_email" : "internal_note"} size={24} /> : <span className={`enq-dot enq-dot-${h.tone}`} />}
+                {h.messageId ? (
+                  <button type="button" className="enq-tl-open" onClick={() => onOpenMessage(h.messageId)} title="View this email exactly as it was sent">
+                    <span className="enq-tl-date">{fmtDay(h.at)}</span>
+                    <span className="enq-tl-label">{h.label}{h.by ? (futureGlass ? <span className="fge-timeline-actor">{h.by}</span> : ` · ${h.by}`) : ""}</span>
+                  </button>
+                ) : (
+                  <>
+                    <span className="enq-tl-date">{fmtDay(h.at)}</span>
+                    <span className="enq-tl-label">{h.label}{h.by ? (futureGlass ? <span className="fge-timeline-actor">{h.by}</span> : ` · ${h.by}`) : ""}</span>
+                  </>
+                )}
+                {futureGlass && h.detail && h.detail !== h.label && <span className="fge-activity-note">{h.detail}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
   );
 }
 
@@ -1095,17 +1174,6 @@ export function ExpandedDetail({
   busy: boolean;
 }) {
   const [previewMsgId, setPreviewMsgId] = useState<string | null>(null);
-  const activityEntries = futureGlass && Array.isArray(history) ? history.slice(0, 8).map(event => event.id === "raised" || (event.tone === "raised" && +new Date(event.at) === +new Date(row.openedAt)) ? { ...event, by: event.by ?? "Buyer’s solicitor" } : event) : [];
-  if (futureGlass && Array.isArray(history)) {
-    const movement = row.lastMovement;
-    if (movement && !activityEntries.some(event => event.detail === movement.note && +new Date(event.at) === +new Date(movement.occurredAt))) {
-      activityEntries.push({ id: "latest-movement", at: movement.occurredAt, label: "Latest update", detail: movement.note, by: movement.byName, tone: "update", messageId: null });
-    }
-    if (!activityEntries.some(event => event.id === "raised" || (event.tone === "raised" && +new Date(event.at) === +new Date(row.openedAt)))) {
-      activityEntries.push({ id: "opened", at: row.openedAt, label: "Enquiries opened", detail: null, by: "Buyer’s solicitor", tone: "raised", messageId: null });
-    }
-    activityEntries.sort((a, b) => +new Date(b.at) - +new Date(a.at));
-  }
   const nextSteps = (
     <div className="enq-detail-col">
         <p className={futureGlass ? "fge-detail-label" : "agent-eyebrow"} style={{ margin: "0 0 6px" }}>{futureGlass ? "Expected replies" : "Expected"}</p>
@@ -1137,36 +1205,7 @@ export function ExpandedDetail({
         </div>
       </div>
   );
-  const activityTimeline = (
-    <div className="enq-detail-col">
-        <p className={futureGlass ? "fge-detail-label" : "agent-eyebrow"} style={{ margin: "0 0 6px" }}>{futureGlass ? "Enquiry activity" : "Chase history"}</p>
-        {history === "error" ? <ErrorState /> : history === "loading" || history === undefined ? (
-          <div className="enq-detail-meta">Loading…</div>
-        ) : (futureGlass ? activityEntries.length === 0 : history.length === 0) ? (
-          <div className="enq-detail-meta">Nothing logged yet.</div>
-        ) : (
-          <ul className={futureGlass ? "enq-timeline fge-chase-timeline" : "enq-timeline"}>
-            {(futureGlass ? activityEntries : history.slice(0, 8)).map((h) => (
-              <li key={h.id}>
-                {futureGlass ? <TimelineIcon type={h.messageId ? "outbound_email" : "internal_note"} size={24} /> : <span className={`enq-dot enq-dot-${h.tone}`} />}
-                {h.messageId ? (
-                  <button type="button" className="enq-tl-open" onClick={() => setPreviewMsgId(h.messageId)} title="View this email exactly as it was sent">
-                    <span className="enq-tl-date">{fmtDay(h.at)}</span>
-                    <span className="enq-tl-label">{h.label}{h.by ? (futureGlass ? <span className="fge-timeline-actor">{h.by}</span> : ` · ${h.by}`) : ""}</span>
-                  </button>
-                ) : (
-                  <>
-                    <span className="enq-tl-date">{fmtDay(h.at)}</span>
-                    <span className="enq-tl-label">{h.label}{h.by ? (futureGlass ? <span className="fge-timeline-actor">{h.by}</span> : ` · ${h.by}`) : ""}</span>
-                  </>
-                )}
-                {futureGlass && h.detail && h.detail !== h.label && <span className="fge-activity-note">{h.detail}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-  );
+  const activityTimeline = <EnquiryActivity row={row} history={history} futureGlass={futureGlass} onOpenMessage={setPreviewMsgId} />;
 
   if (futureGlass) return (
     <div className="fge-record-detail">

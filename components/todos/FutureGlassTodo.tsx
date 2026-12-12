@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
-import { CalendarBlank, CaretDown, Check, CheckCircle, ClipboardText, DotsThree, House, Tray, Plus } from "@phosphor-icons/react";
+import { CalendarBlank, CaretDown, CheckCircle, ClipboardText, DotsThree, House, Tray, Plus } from "@phosphor-icons/react";
 import { createFutureGlassManualTaskAction, updateFutureGlassManualTaskAction, type CreateManualTaskInput, type UpdateManualTaskData } from "@/app/actions/manual-tasks";
 import { Button } from "@/components/arc/button/button";
 import { GlassTabs } from "@/app/dev/futureglass/liquid-glass";
@@ -17,8 +17,10 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { DateField } from "@/components/ui/DateField";
 import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { SearchField } from "@/components/ui/SearchField";
+import { TopBarActionButton } from "@/components/layout/futureglass/FutureGlassTopBar";
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import type { ManualTaskWithRelations } from "@/lib/services/manual-tasks";
+import { CollectionChoiceMenu, CollectionFilterChoice, CollectionFilterGroup, CollectionFilterMenu } from "@/components/ui/CollectionMenus";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
 import { toUKDateStr } from "@/lib/utils";
 import { TaskPropertyPicker } from "./TaskPropertyPicker";
@@ -76,13 +78,48 @@ type Props = {
   preview?: boolean;
   previewAssignees?: TaskAssignee[];
   failPreview?: boolean;
+  previewInitialView?: View;
+  previewCollectionOnly?: boolean;
 };
 
-export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, reviews, reviewCount, preview, previewAssignees, failPreview }: Props) {
+export function TaskViewTabs({ view, selectView, wide }: { view: View; selectView: (value: View) => void; wide: boolean }) {
+  return (
+    <div className="fgtd-views"><GlassTabs futureGlass size="sm" aria-label="Task views"
+      value={view} onValueChange={selectView} options={wide ? views : dailyViews} /></div>
+  );
+}
+
+export function TaskCollectionsMenu({ view, selectView, reviewCount }: {
+  view: View; selectView: (value: View) => void; reviewCount?: number;
+}) {
+  return <div className="fgtd-compact-nav">
+    <CollectionChoiceMenu selected={view} onSelect={selectView}
+      options={collectionViews.map(option => ({
+        key: option.value,
+        label: option.value === "reviews" && reviewCount ? `${option.label} (${reviewCount})` : option.label,
+      }))}
+      trigger={open => <Button variant="secondary" size="sm" aria-haspopup="menu" aria-expanded={open} aria-label="Task collections">
+        {collectionViews.find(option => option.value === view)?.label ?? "Collections"} <CaretDown size={14} aria-hidden />
+      </Button>} />
+  </div>;
+}
+
+export function TaskFilterMenu({ filter, internal, onFilter }: {
+  filter: Filter; internal: boolean; onFilter: (value: Filter) => void;
+}) {
+  return <CollectionFilterMenu title="Filter tasks" label={filterOptions.find(option => option.value === filter)?.label} active={filter !== "all"}>
+    {close => <CollectionFilterGroup>{filterOptions.filter(option => internal || option.value !== "team").map(option =>
+      <CollectionFilterChoice key={option.value} selected={option.value === filter}
+        onSelect={() => { onFilter(option.value); close(); }}>{option.label}</CollectionFilterChoice>
+    )}</CollectionFilterGroup>}
+  </CollectionFilterMenu>;
+}
+
+export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, reviews, reviewCount, preview, previewAssignees, failPreview, previewInitialView, previewCollectionOnly }: Props) {
   const feedback = useShellFeedback();
   const router = useRouter();
   const [local, setLocal] = useState(() => tasks.filter(task => !task.isReview && !task.isPossible));
-  const [view, setView] = useState<View>("today");
+  const [view, setView] = useState<View>(preview ? previewInitialView ?? "today" : "today");
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [edit, setEdit] = useState<Task | "new" | null>(null);
@@ -272,7 +309,7 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
   const hasFilters = query.trim() !== "" || filter !== "all";
   const nextTasks = view === "today" || view === "inbox" ? [...upcoming].sort((a, b) => dateKey(a.dueDate).localeCompare(dateKey(b.dueDate))).slice(0, 5) : [];
   const pendingRequests = view === "today" || view === "all" ? requests.filter(task => task.status !== "done").slice(0, 3) : [];
-  const hasSupport = nextTasks.length > 0 || pendingRequests.length > 0 || (view === "today" && dailyTotal > 0);
+  const hasSupport = !(preview && previewCollectionOnly) && (nextTasks.length > 0 || pendingRequests.length > 0 || (view === "today" && dailyTotal > 0));
   const filtered = groups.map(group => ({ ...group, rows: group.rows.filter(matches) }));
   const total = filtered.reduce((count, group) => count + group.rows.length, 0);
   let renderedRows = 0;
@@ -334,26 +371,16 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
         </form>;
 
   const actionLabel = view === "reviews" && reviews ? "Add review" : "Add task";
-  const action = <Button variant="primary" size={actionSlot ? "sm" : "md"} className={actionSlot ? "fgsh-tbx-action" : undefined} aria-label={actionLabel}
-    onClick={() => view === "reviews" && reviews ? setReviewOpen(true) : openEditor("new")}><Plus size={16} /><span className={actionSlot ? "fgsh-tbx-action-label" : undefined}>{actionLabel}</span></Button>;
+  const handlePrimaryAction = () => view === "reviews" && reviews ? setReviewOpen(true) : openEditor("new");
+  const action = actionSlot
+    ? <TopBarActionButton label={actionLabel} Icon={Plus} iconSize={16} iconWeight="regular" onAction={handlePrimaryAction} />
+    : <Button variant="primary" size="md" aria-label={actionLabel} onClick={handlePrimaryAction}><Plus size={16} />{actionLabel}</Button>;
   return (
     <MotionConfig reducedMotion="user">
       <main ref={workspaceRef} className="fgtd" data-appearance="futureglass">
         <div className="fgtd-navigation">
-          <div className="fgtd-views"><GlassTabs futureGlass size="sm" aria-label="Task views"
-            value={view} onValueChange={selectView} options={wide ? views : dailyViews} /></div>
-          <div className="fgtd-compact-nav"><Popover preset="menu" placement="bottom-end" width={175} focusFirstOnKeyboardOpen trigger={open => (
-            <Button variant="secondary" size="sm" aria-haspopup="menu" aria-expanded={open} aria-label="Task collections">
-              {collectionViews.find(option => option.value === view)?.label ?? "Collections"} <CaretDown size={14} aria-hidden />
-            </Button>
-          )}>
-            {close => collectionViews.map(option => <PopoverMenuItem key={option.value}
-              icon={option.value === view ? <Check size={14} aria-hidden /> : undefined}
-              onClick={() => { selectView(option.value); close(); }}>
-              {option.label}{option.value === "reviews" && reviewCount ? ` (${reviewCount})` : ""}
-              {option.value === view && <span className="sr-only">, selected</span>}
-            </PopoverMenuItem>)}
-          </Popover></div>
+          <TaskViewTabs view={view} selectView={selectView} wide={wide} />
+          <TaskCollectionsMenu view={view} selectView={selectView} reviewCount={reviewCount} />
           {actionSlot ? createPortal(action, actionSlot) : action}
         </div>
         <div className="fgtd-workspace" data-support={hasSupport || detailIsInline}>
@@ -365,22 +392,7 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
         {view === "reviews" ?  <section className="fgtd-reviews"><ReviewAddContext.Provider value={{ open: reviewOpen, setOpen: setReviewOpen }}>{reviews ?? <div className="fg-surface fgtd-empty"><NeutralEmpty icon={<CalendarBlank size={20} />} heading="No reviews scheduled" text={emptyDescriptions.reviews} /></div>}</ReviewAddContext.Provider></section> : <>
           <div className="fgtd-toolbar">
             <SearchField futureGlass value={query} onChange={value => { setQuery(value); setLimit(80); }} ariaLabel="Search tasks" placeholder="Search tasks" />
-            <Popover preset="menu" placement="bottom-start" width={180} focusFirstOnKeyboardOpen trigger={open => (
-              <Button type="button" variant="secondary" size="sm" className="fgtd-filter"
-                aria-label={`Filter tasks: ${filterOptions.find(option => option.value === filter)?.label}`}
-                aria-haspopup="menu" aria-expanded={open}>
-                {filterOptions.find(option => option.value === filter)?.label} <CaretDown size={14} aria-hidden />
-              </Button>
-            )}>
-              {close => <div>
-                {filterOptions.filter(option => internal || option.value !== "team").map(option => (
-                  <PopoverMenuItem key={option.value} icon={option.value === filter ? <Check size={14} aria-hidden /> : undefined}
-                    onClick={() => { setFilter(option.value); setLimit(80); close(); }}>
-                    {option.label}{option.value === filter && <span className="sr-only">, selected</span>}
-                  </PopoverMenuItem>
-                ))}
-              </div>}
-            </Popover>
+            <TaskFilterMenu filter={filter} internal={internal} onFilter={value => { setFilter(value); setLimit(80); }} />
           </div>
           <section className="fgtd-collection" aria-label="Task collection">
             <h2 tabIndex={-1} ref={listHeading} className="sr-only">{views.find(option => option.value === view)?.label}</h2>
@@ -406,7 +418,7 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
               if (!rows.length) return null;
               return <TaskCollectionGroup key={group.title} title={group.title} count={group.rows.length} rows={rows}
                 requests={view === "requests"} hideDate={"hideDate" in group && group.hideDate === true}
-                pending={pending} today={today} onEdit={openEditor} onStatus={changeStatus}
+                pending={pending} today={today} preview={preview} onEdit={openEditor} onStatus={changeStatus}
                 onDate={(task, date) => { if ((date ?? "") !== dateKey(task.dueDate)) void save(task.id, date ? "Task rescheduled" : "Due date removed", () => patch(task, { dueDate: date })); }}
                 onProperty={preview ? undefined : task => router.push(`/agent/transactions/${task.transactionId}`)} />;
             })}
@@ -419,7 +431,7 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
           {editor}
         </aside> : hasSupport && <aside className="fgtd-support" aria-label="Related task work">
           {view === "today" && dailyTotal > 0 && <TaskDailyProgress dailyTotal={dailyTotal} scheduledCompleted={scheduledCompleted} dailyRemaining={dailyRemaining} />}
-          {nextTasks.length > 0 && <TaskUpcoming nextTasks={nextTasks} onView={() => selectView("upcoming")} openEditor={openEditor} />}
+          {nextTasks.length > 0 && <TaskUpcoming nextTasks={nextTasks} preview={preview} onView={() => selectView("upcoming")} openEditor={openEditor} />}
           {pendingRequests.length > 0 && <TaskRequests pendingRequests={pendingRequests} onView={() => selectView("requests")} openEditor={openEditor} />}
         </aside>}
         </div>
@@ -431,9 +443,9 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
   );
 }
 
-export function TaskCollectionGroup({ title, count, rows, requests, hideDate, pending, today, onEdit, onStatus, onDate, onProperty }: {
+export function TaskCollectionGroup({ title, count, rows, requests, hideDate, pending, today, onEdit, onStatus, onDate, onProperty, preview }: {
   title: string; count: number; rows: Task[]; requests: boolean; hideDate: boolean;
-  pending: ReadonlySet<string>; today: string;
+  pending: ReadonlySet<string>; today: string; preview?: boolean;
   onEdit: (task: Task) => void; onStatus: (task: Task, checked: boolean) => void;
   onDate: (task: Task, date: string | null) => void; onProperty?: (task: Task) => void;
 }) {
@@ -453,7 +465,9 @@ export function TaskCollectionGroup({ title, count, rows, requests, hideDate, pe
                             <time dateTime={dateKey(task.createdAt)}>{shortDate(dateKey(task.createdAt))}</time>
                           </span>
                         </div>}
-                        {task.transactionId && task.transaction && <Link href={`/agent/transactions/${task.transactionId}`} className="fgtd-property"><House size={13} /> {task.transaction.propertyAddress}</Link>}
+                        {task.transactionId && task.transaction && (preview
+                          ? <span className="fgtd-property"><House size={13} /> {task.transaction.propertyAddress}</span>
+                          : <Link href={`/agent/transactions/${task.transactionId}`} className="fgtd-property"><House size={13} /> {task.transaction.propertyAddress}</Link>)}
                       </div>
                       <div className="fgtd-meta">
                         {task.isAgentRequest && !requests && <span>Agent request</span>}
@@ -487,25 +501,33 @@ export function TaskCollectionGroup({ title, count, rows, requests, hideDate, pe
               </section>;
 }
 
+export function TaskProgressMeter({ dailyTotal, scheduledCompleted, dailyRemaining }: {
+  dailyTotal: number; scheduledCompleted: number; dailyRemaining: number;
+}) {
+  return (
+    <div className="fgtd-day-progress">
+    <span><strong><AnimatedNumber value={scheduledCompleted} /></strong> of <AnimatedNumber value={dailyTotal} /> scheduled tasks complete</span>
+    <div role="progressbar" aria-label="Scheduled tasks completed today" aria-valuemin={0} aria-valuemax={dailyTotal} aria-valuenow={scheduledCompleted}>
+      <ProgressBar percent={100 * scheduledCompleted / dailyTotal} />
+    </div>
+    <small>{dailyRemaining ? <><AnimatedNumber value={dailyRemaining} /> remaining</> : <span className="fgtd-progress-complete"><CheckCircle size={14} aria-hidden /> Scheduled work complete</span>}</small>
+  </div>
+  );
+}
+
 export function TaskDailyProgress({ dailyTotal, scheduledCompleted, dailyRemaining }: {
   dailyTotal: number; scheduledCompleted: number; dailyRemaining: number;
 }) {
   return (
     <section className="fg-surface fgtd-support-card">
             <h3>Today’s progress</h3>
-            <div className="fgtd-day-progress">
-            <span><strong><AnimatedNumber value={scheduledCompleted} /></strong> of <AnimatedNumber value={dailyTotal} /> scheduled tasks complete</span>
-            <div role="progressbar" aria-label="Scheduled tasks completed today" aria-valuemin={0} aria-valuemax={dailyTotal} aria-valuenow={scheduledCompleted}>
-              <ProgressBar percent={100 * scheduledCompleted / dailyTotal} />
-            </div>
-            <small>{dailyRemaining ? <><AnimatedNumber value={dailyRemaining} /> remaining</> : <span className="fgtd-progress-complete"><CheckCircle size={14} aria-hidden /> Scheduled work complete</span>}</small>
-          </div>
+            <TaskProgressMeter dailyTotal={dailyTotal} scheduledCompleted={scheduledCompleted} dailyRemaining={dailyRemaining} />
           </section>
   );
 }
 
-export function TaskUpcoming({ nextTasks, onView, openEditor }: {
-  nextTasks: Task[]; onView: () => void; openEditor: (task: Task) => void;
+export function TaskUpcoming({ nextTasks, onView, openEditor, preview }: {
+  nextTasks: Task[]; preview?: boolean; onView: () => void; openEditor: (task: Task) => void;
 }) {
   return (
     <section className="fg-surface fgtd-support-card">
@@ -514,7 +536,8 @@ export function TaskUpcoming({ nextTasks, onView, openEditor }: {
               <CalendarDateTile size="sm" dateISO={dateKey(task.dueDate) + "T12:00:00Z"} />
               <div>
                 <button className="fgtd-row-title" type="button" onClick={() => openEditor(task)}>{task.title}</button>
-                {task.transaction && <Link className="fgtd-property" href={`/agent/transactions/${task.transactionId}`}>{task.transaction.propertyAddress}</Link>}
+                {task.transaction && (preview ? <span className="fgtd-property">{task.transaction.propertyAddress}</span>
+                  : <Link className="fgtd-property" href={`/agent/transactions/${task.transactionId}`}>{task.transaction.propertyAddress}</Link>)}
               </div>
             </li>)}</ul>
           </section>

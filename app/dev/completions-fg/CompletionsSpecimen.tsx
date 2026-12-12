@@ -54,7 +54,7 @@ const contacts: FilePreviewExtras = {
   solicitors: [{ side: "vendor", firmName: "Example Conveyancing", name: "Jamie Carter", email: "jamie.carter@conveyancing.example.test", phone: "01632 960041", secondaryEmail: null }],
 };
 
-export function CompletionsSpecimen({ embedded = false, theme, today }: { embedded?: boolean; theme?: "light" | "dark"; today?: string } = {}) {
+export function CompletionsSpecimen({ embedded = false, theme, today, collectionOnly = false }: { embedded?: boolean; theme?: "light" | "dark"; today?: string; collectionOnly?: boolean } = {}) {
   const [audience, setAudience] = useState<"agency" | "business">("business");
   const [scenario, setScenario] = useState<Scenario>("Active");
   const [mobile, setMobile] = useState(false);
@@ -98,9 +98,9 @@ export function CompletionsSpecimen({ embedded = false, theme, today }: { embedd
     ...source.filter(row => changes[row.id]).map(row => ({ ...row, completionDateIso: changes[row.id] + "T12:00:00Z" })),
   ].map(row => ({ ...row, instructedAtIso: row.instructedAtIso ?? null }));
   return (
-    <div className="agent-shell-root agx-root fgsh-root" data-theme="custom" data-appearance="futureglass" style={{ padding: "clamp(10px, 2vw, 22px)", minHeight: embedded ? undefined : "100vh", maxWidth: mobile ? 390 : undefined, background: night ? "#111113" : "#eef0f3" }}>
+    <div className={collectionOnly ? "[&_.fgc-root]:!pb-0" : "agent-shell-root agx-root fgsh-root"} data-theme="custom" data-appearance="futureglass" style={collectionOnly ? { maxWidth: mobile ? 390 : undefined } : { padding: "clamp(10px, 2vw, 22px)", minHeight: embedded ? undefined : "100vh", maxWidth: mobile ? 390 : undefined, background: night ? "#111113" : "#eef0f3" }}>
       <ShellFeedbackProvider key={scenario}>
-        <div style={{ position: "relative", marginBottom: 18 }}><FutureGlassTopBar crumbs={[{ label: "Completions" }]} centerSlot={<ShellFeedbackIsland />} /></div>
+        {collectionOnly ? <ShellFeedbackIsland /> : <div style={{ position: "relative", marginBottom: 18 }}><FutureGlassTopBar crumbs={[{ label: "Completions" }]} centerSlot={<ShellFeedbackIsland />} /></div>}
         <div role="group" aria-label="Completions review controls" style={{ display: "flex", flexWrap: "wrap", marginBottom: 16, gap: 6 }}>
           <button type="button" className={buttonClasses({ variant: "secondary", size: "sm" })} aria-pressed={embedded ? mobile : dark} onClick={() => embedded ? setMobile(!mobile) : setDark(!dark)}>{embedded ? "Mobile width" : dark ? "Light mode" : "Dark mode"}</button>
           {scenarios.map(item => <button type="button" key={item} className={buttonClasses({ variant: item === scenario ? "secondary" : "ghost", size: "sm" })} aria-pressed={item === scenario} onClick={() => { setChanges({}); setDateChanges({}); setFeeChanges({}); setScenario(item); }}>{item}</button>)}
@@ -111,7 +111,7 @@ export function CompletionsSpecimen({ embedded = false, theme, today }: { embedd
             <option value="success">Action succeeds</option><option value="failure">Action fails</option><option value="pending">Show pending, then succeed</option>
           </select>
         </div>
-        {scenario === "Loading" ? <CompletionLoading /> : scenario === "Error" ? <CompletionError retry={() => setScenario("Active")} /> : (
+        {scenario === "Loading" ? <CompletionLoading part={collectionOnly ? "collection" : undefined} /> : scenario === "Error" ? <CompletionError retry={() => setScenario("Active")} /> : (
           <CompletionsWorkspace active={active} completed={completed} internal={audience === "business"} hideFeeEdit={audience === "business"}
             todayFiles={active.filter(row => row.completionDateIso?.startsWith(now)).map(row => ({
               id: row.id, propertyAddress: row.propertyAddress, purchasers: row.purchasers, purchasePrice: row.purchasePrice, chainSize: row.chainSize ?? 1, solsOk: !!row.vendorSolicitorName && !!row.purchaserSolicitorName, fundsOk: audience === "business" ? row.fundsInPlace === "yes" : null, keysReleased: false,
@@ -126,6 +126,7 @@ export function CompletionsSpecimen({ embedded = false, theme, today }: { embedd
               averageDays: completed.length ? 12 : null, onTime: completed.length ? 91 : null,
             }}
             preview={{
+              collectionOnly,
               initialTab: scenario === "Completed" ? "completed" : "active",
               initialFile: scenario === "Drawer" ? "active0" : undefined,
               contacts: Object.fromEntries(source.filter(row => row.vendorSolicitorName).map(row => [row.id, contacts])),

@@ -17,9 +17,9 @@ export function useAnchoredPosition(
   anchorRef: RefObject<HTMLElement | null>,
   floatRef: RefObject<HTMLElement | null>,
   open: boolean,
-  opts: { placement?: Placement; gap?: number; gutter?: number } = {},
+  opts: { placement?: Placement; gap?: number; gutter?: number; observeSize?: boolean } = {},
 ): AnchoredPos {
-  const { placement = "bottom-start", gap = 6, gutter = 10 } = opts;
+  const { placement = "bottom-start", gap = 6, gutter = 10, observeSize = false } = opts;
   const [pos, setPos] = useState<AnchoredPos>(null);
 
   useLayoutEffect(() => {
@@ -52,19 +52,24 @@ export function useAnchoredPosition(
       const resolved: Placement = below
         ? (placement.endsWith("end") ? "bottom-end" : "bottom-start")
         : (placement.endsWith("end") ? "top-end" : "top-start");
-      setPos({ top, left, placement: resolved });
+      setPos((previous) => previous?.top === top && previous.left === left && previous.placement === resolved
+        ? previous : { top, left, placement: resolved });
     }
 
     compute();
+    const float = floatRef.current;
+    const observer = observeSize && float ? new ResizeObserver(compute) : undefined;
+    if (observer && float) observer.observe(float);
     // `true` = capture, so it also fires for scroll inside nested scroll containers.
     window.addEventListener("scroll", compute, true);
     window.addEventListener("resize", compute);
     return () => {
+      observer?.disconnect();
       window.removeEventListener("scroll", compute, true);
       window.removeEventListener("resize", compute);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, placement, gap, gutter]);
+  }, [open, placement, gap, gutter, observeSize]);
 
   return pos;
 }

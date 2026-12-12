@@ -315,8 +315,12 @@ function ChaseSplitButton({ item, onResolved, toastSuccess, toastError }: {
           preferRole={chaseParty(item.targetMilestoneCode) ?? "client"}
           onClose={() => setChaseTaskId(null)}
           onSent={() => {
+            // The ChaseDrawer owns the authoritative send-time toast (it alone
+            // knows provider-accepted vs sent-copy-unavailable), so this dismissal
+            // handler must NOT fire a second "Chase sent" toast (the Current-mode
+            // double-toast fix). Chase behaviour is unchanged — onResolved() still
+            // clears the row, and Mark-as-chased has its own separate toast.
             setChaseTaskId(null);
-            toastSuccess("Chase sent", `${item.reminderName} chased. Next chase date advanced.`);
             onResolved();
           }}
         />

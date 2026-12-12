@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/arc/button/button";
 import { ChaseDrawer } from "@/components/chase/ChaseDrawer";
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
@@ -9,8 +9,6 @@ import { AutoChaseCountdown } from "@/components/reminders/AutoChaseCountdown";
 import { AutoChasePreviewModal } from "@/components/reminders/AutoChasePreviewModal";
 import { SnoozeMenu, SnoozeQuickChoices } from "@/components/reminders/SnoozeMenu";
 import { ReminderRow } from "@/components/reminders/fg/ReminderRow";
-import { RemindersWorkspace } from "@/components/reminders/fg/RemindersWorkspace";
-import { buildRemindersFixture } from "@/app/dev/reminders-fg/RemindersFgSpecimen";
 import { StatePicker } from "./HubCardSpecimens";
 
 export function SnoozeQuickChoicesSpecimen() {
@@ -27,43 +25,6 @@ export function ReminderSnoozeSpecimen() {
     </div>
     <output className="sr-only">{result}</output>
   </>;
-}
-
-export function ReminderFeedbackSpecimen() {
-  const feedback = useShellFeedback();
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pending = useRef<ReturnType<typeof feedback.publish> | null>(null);
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
-    pending.current?.remove();
-  }, []);
-
-  function show(outcome: "confirmed" | "blocked" | "partial" | "sent" | "email" | "whatsapp") {
-    if (timer.current) clearTimeout(timer.current);
-    pending.current?.remove();
-    const title = outcome === "partial" ? "Snoozing reminders"
-      : outcome === "sent" ? "Sending chase"
-        : outcome === "email" ? "Opening your email" : outcome === "whatsapp" ? "Opening WhatsApp" : "Confirming step";
-    const handle = feedback.publish({ title, detail: "5 Broker Way", channel: "canonical-reminders" });
-    pending.current = handle;
-    timer.current = setTimeout(() => {
-      if (outcome === "blocked") handle.fail("Can't mark done yet", "Confirm the mortgage offer first.");
-      else if (outcome === "partial") handle.fail("2 of 3 reminders snoozed", "One reminder still needs attention.");
-      else if (outcome === "email") handle.info("Opened in your email");
-      else if (outcome === "whatsapp") handle.info("Opened in WhatsApp");
-      else handle.succeed(outcome === "sent" ? "Chase sent" : "Milestone confirmed");
-      timer.current = null;
-    }, 650);
-  }
-
-  return <div className="flex flex-wrap gap-2">
-    <Button size="xs" variant="secondary" onClick={() => show("confirmed")}>Confirm step</Button>
-    <Button size="xs" variant="secondary" onClick={() => show("blocked")}>Blocked step</Button>
-    <Button size="xs" variant="secondary" onClick={() => show("partial")}>Partial success</Button>
-    <Button size="xs" variant="secondary" onClick={() => show("sent")}>Chase sent</Button>
-    <Button size="xs" variant="secondary" onClick={() => show("email")}>Email handoff</Button>
-    <Button size="xs" variant="secondary" onClick={() => show("whatsapp")}>WhatsApp handoff</Button>
-  </div>;
 }
 
 const autoEmail = {
@@ -87,12 +48,6 @@ export function ReminderAutopilotSpecimen() {
     <AutoChasePreviewModal open={opened !== null} onClose={() => setOpened(null)} logId="canonical-autopilot"
       pipeline="client" transactionId="canonical-property" sendLabel="Lender valuation" specimenData={opened === "error" ? autoError : autoEmail} />
   </>;
-}
-
-export function RemindersToolbarSpecimen() {
-  const fixture = useMemo(() => buildRemindersFixture("populated"), []);
-  return <RemindersWorkspace demo logs={fixture.logs} autopilot={fixture.autopilot} currentUserId="me"
-    previewCard={{ bucket: "overdue", showToolbar: true }} />;
 }
 
 export function ReminderChaseDrawerSpecimen() {

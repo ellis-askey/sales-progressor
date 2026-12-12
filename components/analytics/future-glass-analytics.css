@@ -1,0 +1,25 @@
+
+.fg-analytics { container-type: inline-size; }
+.fg-analytics-stack { display: grid; gap: 1rem; }
+.fg-analytics-toolbar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; }
+.fg-analytics-grid { display: grid; gap: 1rem; align-items: start; }
+.fg-analytics-panel { padding: clamp(1rem, 2.5cqi, 1.5rem); min-inline-size: 0; }
+.fg-analytics-panel header { margin-block-end: 1rem; }
+.fg-analytics-panel h2 { font-size: 1.125rem; font-weight: 600; }
+.fg-analytics-panel p, .fg-analytics-detail { color: var(--agent-text-secondary); font-size: .875rem; }
+.fg-analytics-panel header p { margin-top: .25rem; }
+.fg-analytics-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap: 1rem; }
+.fg-analytics-metrics dt { font-weight: 500; }
+.fg-analytics-metrics dd:first-of-type { font-size: clamp(1.5rem,3cqi,2.25rem); line-height: 1.25; font-weight: 650; margin-block: .25rem; overflow-wrap: anywhere; }
+.fg-analytics-metrics dd:first-of-type > span:first-child:not([aria-label]) { font-size: 1rem; }
+.fg-analytics-bars, .fg-analytics-firms { display: grid; gap: .75rem; }
+.fg-analytics-bars li { display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem; }
+.fg-analytics-track { grid-column: 1 / -1; height: .375rem; border-radius: 999px; overflow: hidden; background: var(--agent-border-default); }
+.fg-analytics-track div { height: 100%; border-radius: inherit; background: var(--agent-coral); transition: width .35s ease; }
+.fg-analytics-firms li { display: flex; gap: 1rem; justify-content: space-between; align-items: start; padding-block: .5rem; border-bottom: 1px solid var(--agent-border-subtle); }
+.fg-analytics-firms li > strong { white-space: nowrap; }
+@container (min-width: 46rem) {
+  .fg-analytics-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .fg-analytics-grid--weighted { grid-template-columns: minmax(0,3fr) minmax(0,2fr); }
+}
+@media (prefers-reduced-motion: reduce) { .fg-analytics-track div { transition: none; } }

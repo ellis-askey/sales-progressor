@@ -11,6 +11,7 @@
 // is what the reason field needs on mobile when the keyboard scrolls the window
 // (was critique #276, previously hand-handled).
 
+import "./snooze-quick-choices.css";
 import { cloneElement, useState } from "react";
 import type { CSSProperties } from "react";
 import { Button } from "@/components/arc/button/button";
@@ -48,7 +49,7 @@ export function SnoozeQuickChoices({ selected, onSelect, disabled }: {
   onSelect: (hours: number) => void;
   disabled?: boolean;
 }) {
-  return <div role="group" aria-label="Quick snooze options"
+  return <div className="snooze-quick-choices" role="group" aria-label="Quick snooze options"
     style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
     {QUICK.map(({ label, hours }) => (
       <button key={hours} type="button" aria-pressed={selected === hours} disabled={disabled}
@@ -69,6 +70,7 @@ export function SnoozeMenu({
   count,
   groupSize,
   subtextVerb = "Comes back",
+  showReason = true,
 }: {
   onConfirm: (choice: SnoozeChoice) => void | boolean | Promise<void | boolean>;
   disabled?: boolean;
@@ -80,6 +82,7 @@ export function SnoozeMenu({
   // "icon" variant: the verb for the subtext ("Comes back" for a reminder,
   // "Sends" for a chase). Default reads as a reminder resurfacing.
   subtextVerb?: string;
+  showReason?: boolean;
 }) {
   const [hours, setHours] = useState<number | null>(null);
   const [dateVal, setDateVal] = useState("");
@@ -202,7 +205,7 @@ export function SnoozeMenu({
             />
 
             {/* Optional reason */}
-            <AgentTextarea
+            {showReason && <AgentTextarea
               aria-label="Reason for snoozing (optional)"
               disabled={pending}
               value={reason}
@@ -210,7 +213,7 @@ export function SnoozeMenu({
               placeholder="Why? (optional)"
               rows={2}
               style={{ width: "100%", fontSize: 12, marginBottom: 10, lineHeight: 1.4, minHeight: 52, padding: "8px 10px" }}
-            />
+            />}
 
             <ConfirmButton onClick={confirm} disabled={!canConfirm || pending} size="sm"
               style={{ width: "100%", justifyContent: "center", textAlign: "center",

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { randomUUID } from "crypto";
+import { reminderWakeTime } from "@/lib/reminders/snooze-time";
 import { requireSession } from "@/lib/session";
 import type { Session } from "next-auth";
 import { hasAdminPowers } from "@/lib/agent-session";
@@ -1768,7 +1769,10 @@ export async function recalibrateExchangeDateAction(transactionId: string): Prom
 
 // Hub "Exchange date passed" quick-action: SNOOZE. Suppress the nag for a few
 // working days without setting a fake date — for "I'm on it, check back later".
-export async function snoozeExchangeReminderAction(transactionId: string): Promise<{ ok: boolean }> {
+export async function snoozeExchangeReminderAction(
+  transactionId: string,
+  choice?: { hours?: number; untilISO?: string },
+): Promise<{ ok: boolean }> {
   const session = await requireSession();
   const scope = getAccessScope(session);
   const tx = await prisma.propertyTransaction.findFirst({
@@ -1777,7 +1781,7 @@ export async function snoozeExchangeReminderAction(transactionId: string): Promi
   });
   if (!tx) throw new Error("Transaction not found");
 
-  const until = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000); // ~4 days
+  const until = choice ? reminderWakeTime(choice) : new Date(Date.now() + 4 * 24 * 60 * 60 * 1000);
   await prisma.propertyTransaction.update({
     where: { id: transactionId },
     data: { exchangeReminderSnoozedUntil: until },

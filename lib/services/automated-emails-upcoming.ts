@@ -16,7 +16,7 @@ import { resolveEmailScope, type EmailScopeInput, type ResolvedEmailScope } from
 import { getAutomatedEmailsForTransaction } from "@/lib/services/automated-emails-preview";
 import { CLIENT_CHASE_COUNT_CAP } from "@/lib/services/client-chase-cron";
 import { MILESTONE_LABELS } from "@/lib/email-skeletons/journey-order";
-import { isLondonWeekday } from "@/lib/emails/working-hours";
+import { isLondonWeekday, addWorkingDays } from "@/lib/emails/working-hours";
 import { createTtlMemo } from "@/lib/utils/ttl-memo";
 
 const DAY = 86_400_000;
@@ -103,16 +103,10 @@ function dayLabel(d: Date): string {
   if (k === dayKey(new Date(Date.now() + DAY))) return "Tomorrow";
   return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: "Europe/London" });
 }
-function addWorkingDays(from: Date, n: number): Date {
-  const d = new Date(from.getTime());
-  let added = 0;
-  while (added < n) {
-    d.setTime(d.getTime() + DAY);
-    const dow = d.getUTCDay();
-    if (dow !== 0 && dow !== 6) added++;
-  }
-  return d;
-}
+// Upcoming-send predictions now use the SHARED working-day helper (weekends +
+// England & Wales bank holidays, Europe/London) so a predicted send date matches
+// the actual bank-holiday-aware send scheduling — the previous local copy skipped
+// weekends only and could preview a send on a bank holiday the real send rolls past.
 // Roll a date forward to the next London weekday (today included if it's
 // already a weekday). An open-but-overdue chase goes out on the next run, not on
 // its long-past computed date — this shows it on the day it will actually send.

@@ -133,6 +133,8 @@
 /* ARC Primary button; margin keeps it clear of the bell + the curved shoulder */
 .fgsh-tbx-action { margin-left: 10px; }
 .fgsh-tbx-action .fgsh-tbx-action-label { display: inline; }
+[data-canonical-compact-action] .fgsh-tbx-action .fgsh-tbx-action-label { display: none; }
+[data-canonical-compact-action] .fgsh-tbx-action { padding-inline: 10px; }
 
 /* Override shared icon button display whenever the persistent rail is visible. */
 @media (min-width: 1023px) { .fgsh-root .fgsh-tbx .fgsh-tbx-nav-trigger.agent-icon-btn { display: none !important; } }
@@ -186,11 +188,11 @@
 /* canonical refined-shadow treatment on the real search trigger (library values:
    resting subtle, hover lift, clear focus) — keeps AgentGlobalSearch + ⌘K intact */
 :is(.fgsh-rail-search .agent-search-trigger, :is(.rem-search, .fg-search-field) .agent-input) { box-shadow: 0 1px 2px rgba(17, 20, 24, 0.04); transition: box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 150ms ease; }
-:is(.fgsh-rail-search .agent-search-trigger, :is(.rem-search, .fg-search-field) .agent-input):hover { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 3px 8px rgba(0, 0, 0, 0.05); }
-:is(.fgsh-rail-search .agent-search-trigger, :is(.rem-search, .fg-search-field) .agent-input):focus-within { box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04), 0 5px 12px rgba(0, 0, 0, 0.07); }
+.fgsh-rail-search .agent-search-trigger:hover { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 3px 8px rgba(0, 0, 0, 0.05); }
+.fgsh-rail-search .agent-search-trigger:focus-within { box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04), 0 5px 12px rgba(0, 0, 0, 0.07); }
 :root[data-theme="dark"] :is(.fgsh-rail-search .agent-search-trigger, :is(.rem-search, .fg-search-field) .agent-input) { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
-:root[data-theme="dark"] :is(.fgsh-rail-search .agent-search-trigger, :is(.rem-search, .fg-search-field) .agent-input):hover { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
-:root[data-theme="dark"] :is(.fgsh-rail-search .agent-search-trigger, :is(.rem-search, .fg-search-field) .agent-input):focus-within { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); }
+:root[data-theme="dark"] .fgsh-rail-search .agent-search-trigger:hover { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
+:root[data-theme="dark"] .fgsh-rail-search .agent-search-trigger:focus-within { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); }
 
 /* the ONE vertical scroll region. scrollbar-gutter reserves the scrollbar so it
    never sits over (clips) the nav items / their focus ring on the right. */
@@ -400,26 +402,54 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
   background: var(--fgsh-control) !important;
 }
 
-/* A field has one focus contour. Its fill and graduated shadow stay shared
-   with the rail search, but a field uses its border instead of the outer ring. */
-:root[data-theme] .fg-search-field input.agent-input:focus {
-  border-color: var(--agent-coral-ink, #C0371B) !important;
-  outline: none;
+/* Search, date and textarea share one neutral border and shadow treatment.
+   The default light theme may leave data-theme unset on the document root. */
+[data-appearance="futureglass"] {
+  --fg-search-hover-shadow: 0 1px 2px rgb(0 0 0 / 3%), 0 3px 8px rgb(0 0 0 / 5%);
+  --fg-search-focus-shadow: 0 2px 4px rgb(0 0 0 / 4%), 0 5px 12px rgb(0 0 0 / 7%);
 }
-:root[data-theme="dark"] .fg-search-field input.agent-input:focus {
-  border-color: var(--agent-coral-ink, #FF9276) !important;
+:root[data-theme="dark"] [data-appearance="futureglass"] {
+  --fg-search-hover-shadow: 0 2px 8px rgb(0 0 0 / 40%);
+  --fg-search-focus-shadow: 0 4px 14px rgb(0 0 0 / 50%);
 }
-/* Reminders search keeps the resting hairline. Focus uses the shared stronger
-   shadow, with a system outline when forced colours suppress shadows. */
-:root[data-theme] .agent-shell-root.fgsh-root .rem-search input.agent-input:focus {
-  border-color: var(--fgsh-border) !important;
+:root [data-appearance="futureglass"] :is(
+  :is(.rem-search, .fg-search-field) > input.agent-input,
+  .datefield > input[type="date"],
+  textarea.agent-textarea.canonical-textarea
+):not([aria-invalid="true"], .agent-input-error) {
+  border-color: var(--fg-field-border, var(--fgsh-border, var(--agent-border-default))) !important;
+}
+:root [data-appearance="futureglass"] :is(
+  :is(.rem-search, .fg-search-field) > input.agent-input,
+  .datefield > input[type="date"],
+  textarea.agent-textarea.canonical-textarea
+):hover:not(:focus, :disabled, [readonly]) {
+  box-shadow: var(--fg-search-hover-shadow);
+}
+:root [data-appearance="futureglass"] :is(
+  :is(.rem-search, .fg-search-field) > input.agent-input,
+  .datefield > input[type="date"],
+  textarea.agent-textarea.canonical-textarea
+):focus:not([readonly]) {
   outline: none;
+  box-shadow: var(--fg-search-focus-shadow);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root [data-appearance="futureglass"] :is(
+    :is(.rem-search, .fg-search-field) > input.agent-input,
+    .datefield > input[type="date"],
+    textarea.agent-textarea.canonical-textarea
+  ) { transition: box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root [data-appearance="futureglass"] :is(.datefield > input[type="date"], textarea.agent-textarea.canonical-textarea) { transition: none; }
 }
 @media (forced-colors: active) {
-  :root[data-theme] .agent-shell-root.fgsh-root .rem-search input.agent-input:focus-visible {
-    outline: 2px solid Highlight;
-    outline-offset: 2px;
-  }
+  :root [data-appearance="futureglass"] :is(
+    :is(.rem-search, .fg-search-field) > input.agent-input,
+    .datefield > input[type="date"],
+    textarea.agent-textarea.canonical-textarea
+  ):focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
 }
 
 :root[data-theme="dark"] [data-appearance="futureglass"] {
@@ -563,6 +593,8 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
   font-size: var(--agent-text-small, 13px);
 }
 .fg-files-total { border-inline-start: 0; }
+.fg-files-metric-label { display: flex; align-items: center; gap: 6px; }
+.fg-files-metric-label svg { flex-shrink: 0; }
 .fg-files-metric strong { font-size: clamp(20px, 3vw, 32px); line-height: 1.1; font-weight: 650; }
 .fg-files-metric strong[data-tone="danger"] { color: var(--agent-danger); }
 .fg-files-metric strong[data-tone="warning"] { color: var(--agent-warning); }

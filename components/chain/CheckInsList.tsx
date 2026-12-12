@@ -29,7 +29,8 @@ import { ContactAvatar } from "@/components/ui/Avatar";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { StepDots } from "@/components/ui/StepDots";
-import { Check } from "@phosphor-icons/react";
+import "./future-glass-chains.css";
+import { CaretDown, Check } from "@phosphor-icons/react";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import type { CheckInRow } from "@/lib/services/chains";
 
@@ -119,6 +120,165 @@ function groupRows(rows: CheckInRow[]): CheckInGroup[] {
     g.rows.push(r);
   }
   return [...map.values()];
+}
+
+export function CheckInProgressStyles() {
+  return (
+    <style>{`
+      /* Confirm progress v2 (#235): summary bar + collapsible milestone line. */
+      .ciq-bar {
+        display: flex; align-items: center; gap: 10px; width: 100%;
+        border: 0; border-top: 1px solid var(--agent-border-subtle);
+        background: transparent; font-family: inherit; cursor: pointer;
+        padding: 10px 16px; border-radius: 0 0 14px 14px;
+        transition: background 130ms ease;
+      }
+      .ciq-bar:hover { background: var(--agent-hover-shade, rgba(45,24,16,0.025)); }
+      .ciq-bar:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px rgba(var(--agent-coral-rgb), 0.5); }
+      .ciq-bar.ciq-open { border-radius: 0; }
+      .ciq-barlabel { font-size: 11.5px; font-weight: 600; color: var(--agent-text-secondary); white-space: nowrap; }
+      .ciq-ready { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--agent-success); white-space: nowrap; }
+      .ciq-rdot { width: 6px; height: 6px; border-radius: 99px; background: var(--agent-success); }
+      .ciq-hint { font-size: 11px; font-weight: 600; color: var(--agent-text-muted); white-space: nowrap; }
+      .ciq-chev { flex: 0 0 auto; color: var(--agent-text-muted); display: grid; place-items: center; }
+      .ciq-chev svg { transition: transform 200ms ease; display: block; }
+      .ciq-chev.open svg { transform: rotate(180deg); }
+      /* The update date renders twice: inline beside the text (desktop) and up in
+         the action row, far right (mobile). CSS swaps which is visible. */
+      .ciq-date-top { display: none; }
+      @media (max-width: 640px) {
+        /* Hide the bold "Chain:" heading — just "Your sale is …" stays. */
+        .ciq-chainname { display: none; }
+        /* Drop the "Tap what you hear" hint and send the "Confirm progress · N of
+           8" label over to the right, beside the chevron, so the row isn't
+           cramped on a phone. */
+        .ciq-hint { display: none; }
+        .ciq-barlabel, .ciq-ready { order: 2; }
+        .ciq-chev { order: 3; }
+        /* Move the update date up to the action row's far right (where the green
+           line was), and let the update text take the full width and wrap. */
+        .ciq-action { flex: 1 1 100% !important; }
+        .ciq-date-top { display: inline-block; margin-left: auto; align-self: center; font-size: 11px; line-height: 1.45; color: var(--agent-text-faint, #b8b0a4); white-space: nowrap; }
+        .ciq-date-inline { display: none; }
+      }
+      .ciq-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 240ms cubic-bezier(0.22,1,0.36,1); }
+      .ciq-body > div { overflow: hidden; min-height: 0; }
+      .ciq-body.open { grid-template-rows: 1fr; }
+      .ciq-track { display: flex; padding: 6px 16px 16px; opacity: 0; transition: opacity 180ms ease 60ms; overflow-x: auto; }
+      .ciq-body.open .ciq-track { opacity: 1; }
+      .ciq-step {
+        flex: 1 1 0; min-width: 64px; position: relative;
+        display: flex; flex-direction: column; align-items: center; gap: 6px;
+        border: 0; background: none; font-family: inherit; cursor: pointer; padding: 0;
+      }
+      .ciq-step::before, .ciq-step::after { content: ""; position: absolute; top: 13px; height: 2px; background: var(--agent-border-subtle); width: 50%; }
+      .ciq-step::before { left: 0; } .ciq-step::after { right: 0; }
+      .ciq-step:first-child::before, .ciq-step:last-child::after { display: none; }
+      .ciq-step:disabled { cursor: default; opacity: 0.6; }
+      .ciq-node {
+        position: relative; z-index: 1; width: 27px; height: 27px; border-radius: 50%;
+        background: var(--agent-surface-elevated, #fff); border: 1.5px solid var(--agent-border-default);
+        display: grid; place-items: center; font-size: 12px; color: transparent;
+        transition: border-color 130ms ease, background 130ms ease, transform 130ms ease;
+      }
+      .ciq-step:hover:not(:disabled) .ciq-node { border-color: rgba(var(--agent-coral-rgb), 0.55); transform: scale(1.07); }
+      .ciq-step:focus-visible { outline: none; }
+      .ciq-step:focus-visible .ciq-node { box-shadow: var(--agent-focus-ring); }
+      .ciq-step.done .ciq-node {
+        background: linear-gradient(180deg, var(--agent-coral), var(--agent-coral-deep));
+        border-color: transparent; color: #fff;
+        box-shadow: 0 2px 7px rgba(var(--agent-coral-rgb), 0.32);
+        animation: ciq-pop 200ms ease;
+      }
+      .ciq-lbl { font-size: 10px; font-weight: 600; color: var(--agent-text-muted); line-height: 1.25; text-align: center; max-width: 76px; }
+      .ciq-step.done .ciq-lbl { color: var(--agent-coral-darker); font-weight: 600; }
+      .ciq-step.fin .ciq-lbl { font-weight: 600; color: var(--agent-text-secondary); }
+      .ciq-step.fin .ciq-node { border-style: double; border-width: 3px; }
+      .ciq-step.fin.done .ciq-node { border-style: solid; border-width: 1.5px; }
+      @keyframes ciq-pop { 0% { transform: scale(0.9); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+      @keyframes ciq-logger-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+      .ciq-logger { animation: ciq-logger-in 200ms cubic-bezier(0.22,1,0.36,1); }
+      @media (prefers-reduced-motion: reduce) { .ciq-logger { animation: none; } }
+      /* Last-update line → expandable history (retires the modal). The collapsed
+         line shows the latest entry; clicking reveals the rest, each laid out the
+         same way (avatar + sentence + date) with a thin divider between. */
+      .ciq-upd { display: flex; gap: 8px; align-items: flex-start; width: 100%; text-align: left; background: none; border: 0; font-family: inherit; cursor: pointer; padding: 0; margin-top: 10px; }
+      .ciq-upd:disabled { cursor: default; }
+      .ciq-upd:not(:disabled):hover .ciq-upd-chev { color: var(--agent-text-muted); }
+      .ciq-upd:focus-visible { outline: none; }
+      .ciq-upd:focus-visible .ciq-upd-chev { box-shadow: 0 0 0 2px rgba(var(--agent-coral-rgb), 0.4); border-radius: 6px; }
+      .ciq-upd-chev { flex-shrink: 0; align-self: center; color: var(--agent-text-faint, #b8b0a4); display: grid; place-items: center; }
+      .ciq-upd-chev svg { transition: transform 200ms ease; display: block; }
+      .ciq-upd[aria-expanded="true"] .ciq-upd-chev svg { transform: rotate(180deg); }
+      .ciq-hist { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 240ms cubic-bezier(0.22,1,0.36,1); }
+      .ciq-hist > div { overflow: hidden; min-height: 0; }
+      .ciq-hist.open { grid-template-rows: 1fr; }
+      .ciq-hist-row { display: flex; gap: 8px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--agent-border-subtle); }
+      .ciq-hist-row:first-child { margin-top: 8px; }
+      @media (prefers-reduced-motion: reduce) { .ciq-upd-chev svg, .ciq-hist { transition: none; } }
+      @media (prefers-reduced-motion: reduce) {
+        .ciq-bar, .ciq-md, .ciq-chev svg, .ciq-body, .ciq-track, .ciq-node { transition: none; }
+        .ciq-step.done .ciq-node { animation: none; }
+      }
+    `}</style>
+  );
+}
+
+export function CheckInProgress({ steps, open, futureGlass, onToggle, onStep, stepDisabled }: {
+  steps: readonly string[];
+  open: boolean;
+  futureGlass: boolean;
+  onToggle: () => void;
+  onStep: (step: string) => void;
+  stepDisabled?: (step: string) => boolean;
+}) {
+  const allIn = steps.length === CHECK_IN_STEPS.length;
+  return (
+    <div className={futureGlass ? "fg-chain-checkin-progress" : undefined} style={{ margin: "12px -16px -13px" }}>
+      <button
+        type="button"
+        className={`ciq-bar${open ? " ciq-open" : ""}${allIn ? " ciq-allin" : ""}`}
+        aria-expanded={open}
+        onClick={() => onToggle()}
+      >
+        <StepDots done={steps.length} total={CHECK_IN_STEPS.length} />
+        {allIn ? (
+          <span className="ciq-ready"><span className="ciq-rdot" aria-hidden />Ready to exchange</span>
+        ) : (
+          <span className="ciq-barlabel">
+            Confirm progress · <span style={{ fontVariantNumeric: "tabular-nums" }}>{steps.length} of {CHECK_IN_STEPS.length}</span>
+          </span>
+        )}
+        <span style={{ flex: 1 }} />
+        {!futureGlass && <span className="ciq-hint">Tap what you hear</span>}
+        <span className={`ciq-chev${open ? " open" : ""}`} aria-hidden>
+          {futureGlass ? <CaretDown size={13} weight="bold" /> : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>}
+        </span>
+      </button>
+      <div className={`ciq-body${open ? " open" : ""}`}>
+        <div>
+          <EdgeFadeRow className="ciq-track">
+            {CHECK_IN_STEPS.map((step) => {
+              const done = steps.includes(step.key);
+              return (
+                <button
+                  key={step.key}
+                  type="button"
+                  onClick={() => onStep(step.key)}
+                  disabled={stepDisabled?.(step.key)}
+                  aria-pressed={done}
+                  className={`ciq-step${done ? " done" : ""}${step.finale ? " fin" : ""}`}
+                >
+                  <span className="ciq-node" aria-hidden>{done ? <Check size={11} weight="bold" /> : null}</span>
+                  <span className="ciq-lbl">{step.shortLabel ?? step.label}</span>
+                </button>
+              );
+            })}
+          </EdgeFadeRow>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole, currentUserImage = null, futureGlass = false, specimen = false }: { futureGlass?: boolean; specimen?: boolean; rows: CheckInRow[]; currentUserId: string; currentUserRole?: string | null; currentUserImage?: string | null }) {
@@ -303,7 +463,12 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
   }
 
   function toggleStep(row: CheckInRow, stepKey: string) {
-    if (specimen) return;
+    if (specimen) {
+      setRows(current => current.map(item => item.linkId !== row.linkId ? item : {
+        ...item, steps: item.steps.includes(stepKey) ? item.steps.filter(key => key !== stepKey) : [...item.steps, stepKey],
+      }));
+      return;
+    }
     const busyKey = `${row.linkId}:${stepKey}`;
     if (stepBusy.has(busyKey)) return;
     clearUndo(row.linkId);
@@ -354,9 +519,18 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
   }
 
   function logUpdate(row: CheckInRow) {
-    if (specimen) return;
     const text = draft.trim();
     if (!text) return;
+    if (specimen) {
+      const at = new Date().toISOString();
+      setRows(current => sortRows(current.map(item => item.linkId !== row.linkId ? item : {
+        ...item, lastUpdateAt: at, lastUpdateBody: text, lastUpdateAuthorName: "Fixture agent",
+        history: [{ at, body: text, authorName: "Fixture agent", authorImage: null, authorRole: null }, ...item.history],
+      })));
+      setOpenId(null);
+      setDraft("");
+      return;
+    }
     setBusy(row.linkId);
     startTransition(async () => {
       try {
@@ -410,103 +584,7 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
 
   return (
     <>
-    <style>{`
-      /* Confirm progress v2 (#235): summary bar + collapsible milestone line. */
-      .ciq-bar {
-        display: flex; align-items: center; gap: 10px; width: 100%;
-        border: 0; border-top: 1px solid var(--agent-border-subtle);
-        background: transparent; font-family: inherit; cursor: pointer;
-        padding: 10px 16px; border-radius: 0 0 14px 14px;
-        transition: background 130ms ease;
-      }
-      .ciq-bar:hover { background: var(--agent-hover-shade, rgba(45,24,16,0.025)); }
-      .ciq-bar:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px rgba(var(--agent-coral-rgb), 0.5); }
-      .ciq-bar.ciq-open { border-radius: 0; }
-      .ciq-barlabel { font-size: 11.5px; font-weight: 600; color: var(--agent-text-secondary); white-space: nowrap; }
-      .ciq-ready { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--agent-success); white-space: nowrap; }
-      .ciq-rdot { width: 6px; height: 6px; border-radius: 99px; background: var(--agent-success); }
-      .ciq-hint { font-size: 11px; font-weight: 600; color: var(--agent-text-muted); white-space: nowrap; }
-      .ciq-chev { flex: 0 0 auto; color: var(--agent-text-muted); display: grid; place-items: center; }
-      .ciq-chev svg { transition: transform 200ms ease; display: block; }
-      .ciq-chev.open svg { transform: rotate(180deg); }
-      /* The update date renders twice: inline beside the text (desktop) and up in
-         the action row, far right (mobile). CSS swaps which is visible. */
-      .ciq-date-top { display: none; }
-      @media (max-width: 640px) {
-        /* Hide the bold "Chain:" heading — just "Your sale is …" stays. */
-        .ciq-chainname { display: none; }
-        /* Drop the "Tap what you hear" hint and send the "Confirm progress · N of
-           8" label over to the right, beside the chevron, so the row isn't
-           cramped on a phone. */
-        .ciq-hint { display: none; }
-        .ciq-barlabel, .ciq-ready { order: 2; }
-        .ciq-chev { order: 3; }
-        /* Move the update date up to the action row's far right (where the green
-           line was), and let the update text take the full width and wrap. */
-        .ciq-action { flex: 1 1 100% !important; }
-        .ciq-date-top { display: inline-block; margin-left: auto; align-self: center; font-size: 11px; line-height: 1.45; color: var(--agent-text-faint, #b8b0a4); white-space: nowrap; }
-        .ciq-date-inline { display: none; }
-      }
-      .ciq-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 240ms cubic-bezier(0.22,1,0.36,1); }
-      .ciq-body > div { overflow: hidden; min-height: 0; }
-      .ciq-body.open { grid-template-rows: 1fr; }
-      .ciq-track { display: flex; padding: 6px 16px 16px; opacity: 0; transition: opacity 180ms ease 60ms; overflow-x: auto; }
-      .ciq-body.open .ciq-track { opacity: 1; }
-      .ciq-step {
-        flex: 1 1 0; min-width: 64px; position: relative;
-        display: flex; flex-direction: column; align-items: center; gap: 6px;
-        border: 0; background: none; font-family: inherit; cursor: pointer; padding: 0;
-      }
-      .ciq-step::before, .ciq-step::after { content: ""; position: absolute; top: 13px; height: 2px; background: var(--agent-border-subtle); width: 50%; }
-      .ciq-step::before { left: 0; } .ciq-step::after { right: 0; }
-      .ciq-step:first-child::before, .ciq-step:last-child::after { display: none; }
-      .ciq-step:disabled { cursor: default; opacity: 0.6; }
-      .ciq-node {
-        position: relative; z-index: 1; width: 27px; height: 27px; border-radius: 50%;
-        background: var(--agent-surface-elevated, #fff); border: 1.5px solid var(--agent-border-default);
-        display: grid; place-items: center; font-size: 12px; color: transparent;
-        transition: border-color 130ms ease, background 130ms ease, transform 130ms ease;
-      }
-      .ciq-step:hover:not(:disabled) .ciq-node { border-color: rgba(var(--agent-coral-rgb), 0.55); transform: scale(1.07); }
-      .ciq-step:focus-visible { outline: none; }
-      .ciq-step:focus-visible .ciq-node { box-shadow: var(--agent-focus-ring); }
-      .ciq-step.done .ciq-node {
-        background: linear-gradient(180deg, var(--agent-coral), var(--agent-coral-deep));
-        border-color: transparent; color: #fff;
-        box-shadow: 0 2px 7px rgba(var(--agent-coral-rgb), 0.32);
-        animation: ciq-pop 200ms ease;
-      }
-      .ciq-lbl { font-size: 10px; font-weight: 600; color: var(--agent-text-muted); line-height: 1.25; text-align: center; max-width: 76px; }
-      .ciq-step.done .ciq-lbl { color: var(--agent-coral-darker); font-weight: 600; }
-      .ciq-step.fin .ciq-lbl { font-weight: 600; color: var(--agent-text-secondary); }
-      .ciq-step.fin .ciq-node { border-style: double; border-width: 3px; }
-      .ciq-step.fin.done .ciq-node { border-style: solid; border-width: 1.5px; }
-      @keyframes ciq-pop { 0% { transform: scale(0.9); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
-      @keyframes ciq-logger-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-      .ciq-logger { animation: ciq-logger-in 200ms cubic-bezier(0.22,1,0.36,1); }
-      @media (prefers-reduced-motion: reduce) { .ciq-logger { animation: none; } }
-      /* Last-update line → expandable history (retires the modal). The collapsed
-         line shows the latest entry; clicking reveals the rest, each laid out the
-         same way (avatar + sentence + date) with a thin divider between. */
-      .ciq-upd { display: flex; gap: 8px; align-items: flex-start; width: 100%; text-align: left; background: none; border: 0; font-family: inherit; cursor: pointer; padding: 0; margin-top: 10px; }
-      .ciq-upd:disabled { cursor: default; }
-      .ciq-upd:not(:disabled):hover .ciq-upd-chev { color: var(--agent-text-muted); }
-      .ciq-upd:focus-visible { outline: none; }
-      .ciq-upd:focus-visible .ciq-upd-chev { box-shadow: 0 0 0 2px rgba(var(--agent-coral-rgb), 0.4); border-radius: 6px; }
-      .ciq-upd-chev { flex-shrink: 0; align-self: center; color: var(--agent-text-faint, #b8b0a4); display: grid; place-items: center; }
-      .ciq-upd-chev svg { transition: transform 200ms ease; display: block; }
-      .ciq-upd[aria-expanded="true"] .ciq-upd-chev svg { transform: rotate(180deg); }
-      .ciq-hist { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 240ms cubic-bezier(0.22,1,0.36,1); }
-      .ciq-hist > div { overflow: hidden; min-height: 0; }
-      .ciq-hist.open { grid-template-rows: 1fr; }
-      .ciq-hist-row { display: flex; gap: 8px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--agent-border-subtle); }
-      .ciq-hist-row:first-child { margin-top: 8px; }
-      @media (prefers-reduced-motion: reduce) { .ciq-upd-chev svg, .ciq-hist { transition: none; } }
-      @media (prefers-reduced-motion: reduce) {
-        .ciq-bar, .ciq-md, .ciq-chev svg, .ciq-body, .ciq-track, .ciq-node { transition: none; }
-        .ciq-step.done .ciq-node { animation: none; }
-      }
-    `}</style>
+    <CheckInProgressStyles />
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <p style={{ margin: "0 0 2px", fontSize: 12.5, color: "var(--agent-text-muted)", lineHeight: 1.5 }}>
         Other properties in your chains, grouped by chain with the least recently updated first. Check in, log an update and the property moves to the bottom of its chain. Your notes stay private.
@@ -690,56 +768,9 @@ export function CheckInsList({ rows: initialRows, currentUserId, currentUserRole
                 line. The bar's mini dots mirror the circles one-to-one, so a
                 closed card still shows the read; opening is only for tapping.
                 Negative margins bleed the bar to the card's edges. */}
-            {(() => {
-              const allIn = row.steps.length === CHECK_IN_STEPS.length;
-              const open = stepsOpen.has(row.linkId);
-              return (
-                <div style={{ margin: "12px -16px -13px" }}>
-                  <button
-                    type="button"
-                    className={`ciq-bar${open ? " ciq-open" : ""}${allIn ? " ciq-allin" : ""}`}
-                    aria-expanded={open}
-                    onClick={() => toggleStepsOpen(row.linkId)}
-                  >
-                    <StepDots done={row.steps.length} total={CHECK_IN_STEPS.length} />
-                    {allIn ? (
-                      <span className="ciq-ready"><span className="ciq-rdot" aria-hidden />Ready to exchange</span>
-                    ) : (
-                      <span className="ciq-barlabel">
-                        Confirm progress · <span style={{ fontVariantNumeric: "tabular-nums" }}>{row.steps.length} of {CHECK_IN_STEPS.length}</span>
-                      </span>
-                    )}
-                    <span style={{ flex: 1 }} />
-                    {!futureGlass && <span className="ciq-hint">Tap what you hear</span>}
-                    <span className={`ciq-chev${open ? " open" : ""}`} aria-hidden>
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
-                    </span>
-                  </button>
-                  <div className={`ciq-body${open ? " open" : ""}`}>
-                    <div>
-                      <EdgeFadeRow className="ciq-track">
-                        {CHECK_IN_STEPS.map((step) => {
-                          const done = row.steps.includes(step.key);
-                          return (
-                            <button
-                              key={step.key}
-                              type="button"
-                              onClick={() => toggleStep(row, step.key)}
-                              disabled={stepBusy.has(`${row.linkId}:${step.key}`)}
-                              aria-pressed={done}
-                              className={`ciq-step${done ? " done" : ""}${step.finale ? " fin" : ""}`}
-                            >
-                              <span className="ciq-node" aria-hidden>{done ? <Check size={11} weight="bold" /> : null}</span>
-                              <span className="ciq-lbl">{step.shortLabel ?? step.label}</span>
-                            </button>
-                          );
-                        })}
-                      </EdgeFadeRow>
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
+            <CheckInProgress steps={row.steps} open={stepsOpen.has(row.linkId)} futureGlass={futureGlass}
+              onToggle={() => toggleStepsOpen(row.linkId)} onStep={step => toggleStep(row, step)}
+              stepDisabled={step => stepBusy.has(`${row.linkId}:${step}`)} />
           </div>
         );
           })}

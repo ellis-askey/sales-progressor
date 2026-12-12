@@ -1,6 +1,9 @@
 .fg-chains { display:grid; gap:20px; min-width:0; container-type:inline-size; }
 .fg-chain-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; padding:6px; border-radius:16px; }
 .fg-chain-summary > * { display:grid; gap:4px; justify-items:start; text-align:left; padding:12px 14px; border:0; border-radius:11px; color:var(--agent-text-secondary); font-size:13px; background:transparent; }
+.fg-chain-summary-label { display:flex; align-items:center; gap:6px; }
+.fg-chain-summary-label svg { flex-shrink:0; }
+.fg-chain-summary button:focus-visible { outline:2px solid var(--agent-coral); outline-offset:-3px; }
 .fg-chain-summary strong { font-size:24px; font-weight:600; line-height:1.1; color:var(--agent-text-primary); }
 .fg-chain-summary button { cursor:pointer; transition:background-color 160ms ease; }
 .fg-chain-summary button:hover,.fg-chain-summary button[aria-pressed=true] { background:var(--agent-surface-hover); }
@@ -44,3 +47,23 @@
   .fg-chain-search { flex-basis:auto; }
 }
 @media (prefers-reduced-motion:reduce) { .fg-chain-summary button { transition:none; } }
+
+.fg-chain-checkin-progress .ciq-node {
+  background: var(--fgsh-control, var(--fg-button-surface, var(--agent-surface-elevated)));
+  border-color: var(--fgsh-border, var(--agent-border-default));
+}
+.fg-chain-checkin-progress .ciq-step.done .ciq-node {
+  background: var(--agent-coral-deep);
+  box-shadow: none;
+}
+.fg-chain-checkin-progress .ciq-lbl { color: var(--agent-text-secondary); }
+.fg-exchange-checklist { border-radius: 16px; container-type: inline-size; }
+.fg-exchange-disclosure-label, .fg-exchange-ready {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0;
+}
+.fg-exchange-ready { color: var(--agent-success); font-size: 12px; font-weight: 600; }
+@container (max-width: 460px) {
+  .fg-exchange-checklist .exc-row { flex-wrap: wrap; }
+  .fg-exchange-checklist .exc-main { flex-basis: 100%; }
+  .fg-exchange-checklist .exc-ctrls { width: 100%; justify-content: flex-end; padding-left: 40px; }
+}

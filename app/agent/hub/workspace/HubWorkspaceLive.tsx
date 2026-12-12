@@ -35,7 +35,7 @@ import { withSolicitorRecipients, type ChaseContact } from "@/lib/services/chase
 import { chaseParty } from "@/lib/chase/action-holders";
 import { snoozeTaskAction, completeTaskAction, advanceChaseTaskAction, chaseNowFromLogAction } from "@/app/actions/tasks";
 import { reactivateFile, pauseClientEmails, extendHoldAction } from "@/app/actions/automation";
-import { assignUserAction, acknowledgeRelistAction, clearChainSetupPendingAction, recalibrateExchangeDateAction, saveCompletionDateAction, reviseOverdueExchangeDateAction } from "@/app/actions/transactions";
+import { assignUserAction, acknowledgeRelistAction, clearChainSetupPendingAction, recalibrateExchangeDateAction, saveCompletionDateAction, reviseOverdueExchangeDateAction, snoozeExchangeReminderAction } from "@/app/actions/transactions";
 import { confirmProvisionalBookingAction } from "@/app/actions/booking-confirmation";
 import { confirmDiaryEventAction } from "@/app/actions/milestones";
 import { setUserWeatherPostcode } from "@/app/actions/user-weather";
@@ -138,8 +138,13 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
       const p = reminderPayloads[r.id];
       if (!p) return { ok: false, error: "Couldn't snooze. Try again." };
       try {
-        const taskId = await ensureTaskId(p);
-        await snoozeTaskAction(taskId, { hours: c.hours, untilISO: c.untilISO, reason: c.reason ?? null }, pathname);
+        if (p.id.startsWith("xovr-")) {
+          const result = await snoozeExchangeReminderAction(p.transactionId, c);
+          if (!result.ok) return { ok: false, error: "Couldn't snooze. Try again." };
+        } else {
+          const taskId = await ensureTaskId(p);
+          await snoozeTaskAction(taskId, { hours: c.hours, untilISO: c.untilISO, reason: c.reason ?? null }, pathname);
+        }
         router.refresh();
         return { ok: true };
       } catch { return { ok: false, error: "Couldn't snooze. Try again." }; }

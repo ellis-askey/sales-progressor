@@ -1,3 +1,4 @@
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
@@ -55,6 +56,7 @@ export default async function AgentAnalyticsPage({
   searchParams: Promise<{ user?: string; period?: string }>;
 }) {
   const session = await requireSession();
+  const appearance = await getExperimentalAppearanceState(session);
   const { user: filterUserId, period: rawPeriod } = await searchParams;
   const isDirector = session.user.role === "director";
   const isInternalStaff = session.user.role === "admin" || session.user.role === "sales_progressor" || session.user.role === "viewer";
@@ -90,10 +92,10 @@ export default async function AgentAnalyticsPage({
   const [transactions, team, solicitorStats, monthlyActivity, kpiSparklines, filesAtRisk, referralStats, brokerReferralStats] = await Promise.all([
     getAgentTransactions(effectiveVis),
     canSeeTeamBoard ? getAgencyTeam(session.user.agencyId, vis.firmName) : Promise.resolve([]),
-    getSolicitorExchangeStats(effectiveVis),
+    appearance.enabled ? getSolicitorExchangeStats(effectiveVis).catch(() => null) : getSolicitorExchangeStats(effectiveVis),
     getMonthlyActivity(effectiveVis),
     getKpiTrendsForAgency(effectiveVis, { start: new Date(0), end: pageNow }),
-    getFilesAtRisk(effectiveVis),
+    appearance.enabled ? getFilesAtRisk(effectiveVis).catch(() => null) : getFilesAtRisk(effectiveVis),
     isDirector ? getReferralStats(session.user.agencyId).catch(() => []) : Promise.resolve([]),
     isDirector ? getBrokerReferralStats(session.user.agencyId).catch(() => []) : Promise.resolve([]),
   ]);
@@ -190,9 +192,10 @@ export default async function AgentAnalyticsPage({
   return (
     <div style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
 
-      <PageHeader title="Analytics" subtitle="Performance and revenue across your pipeline.">
+      <PageHeader title={appearance.enabled ? null : "Analytics"} subtitle="Performance and revenue across your pipeline.">
         {isDirector && team.length > 0 && (
           <AnalyticsFilterClient
+            futureGlass={appearance.enabled}
             team={team.map((m) => ({ id: m.id, name: m.name, role: m.role }))}
             currentUserId={filterUserId ?? null}
             basePath="/agent/analytics"
@@ -223,6 +226,8 @@ export default async function AgentAnalyticsPage({
 
       {/* ── Client shell — manages period state, all stats ────────────────── */}
       <AnalyticsClientShell
+        futureGlass={appearance.enabled}
+        canEditFees={session.user.role !== "sales_progressor"}
         transactions={transactions.map(t => ({ ...t, agentFeePercent: t.agentFeePercent != null ? Number(t.agentFeePercent) : null }))}
         team={team.map((m) => ({ id: m.id, name: m.name, role: m.role }))}
         solicitorStats={solicitorStats}

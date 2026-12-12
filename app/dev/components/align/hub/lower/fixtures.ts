@@ -25,7 +25,7 @@ export const LOWER_POPULATED: LowerWorkspaceData = {
       { label: "+2w", count: 2, isCurrent: false, feeLabel: "£2,100", compactFeeLabel: "£2.1k", files: [] },
       { label: "+3w", count: 0, isCurrent: false, feeLabel: null, files: [] },
       { label: "+4w", count: 4, isCurrent: false, feeLabel: "£5,000", compactFeeLabel: "£5k", files: [] },
-    ], total30: 14, busiest: "+1w", showFee: true,
+    ], forecastTotal: 14, busiest: "+1w", showFee: true,
   },
   wins: {
     stats: [
@@ -55,7 +55,7 @@ export const LOWER_PROGRESSOR: LowerWorkspaceData = {
 
 export const LOWER_EMPTY: LowerWorkspaceData = {
   pipeline: { stages: LOWER_POPULATED.pipeline!.stages.map((s) => ({ ...s, count: 0, note: null })), vitals: { activeFiles: 0, exchangingSoon: 0, needAttention: 0, pipelineValue: "£0", pipelineValueSub: null, medianDaysToExchange: null, within12WeekPct: null, weeklyExchanges: [0, 0, 0, 0, 0, 0, 0, 0], comingUp: null } },
-  forecast: { weeks: LOWER_POPULATED.forecast!.weeks.map((w) => ({ ...w, count: 0, feeLabel: null, files: [] })), total30: 0, busiest: null, showFee: true },
+  forecast: { weeks: LOWER_POPULATED.forecast!.weeks.map((w) => ({ ...w, count: 0, feeLabel: null, files: [] })), forecastTotal: 0, busiest: null, showFee: true },
   wins: { stats: [], empty: true },
   insight: { kind: "service-split", selfManaged: 0, outsourced: 0, feeSelfPence: null, feeOutPence: null, topAgencies: null, savedHours: 0 },
   activity: { items: [] },

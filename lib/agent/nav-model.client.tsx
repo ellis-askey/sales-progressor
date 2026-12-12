@@ -18,7 +18,7 @@ import {
   CheckCircle, XCircle, ListChecks, Plus, PaperPlaneTilt, type Icon,
 } from "@phosphor-icons/react";
 import type { UserRole } from "@prisma/client";
-import { cockpitEnabledForRole, resolveAutomatedEmailTab } from "./automated-email-navigation";
+import { AUTOMATED_EMAIL_LABELS, automatedEmailTabHref, cockpitEnabledForRole, resolveAutomatedEmailTab } from "./automated-email-navigation";
 import { accountTabsForRole } from "./account-nav";
 import { isSectionActive, type NavContext, type NavContextInput } from "./nav-sections";
 
@@ -45,11 +45,11 @@ export function resolveStaticContext(input: NavContextInput): NavContext | null 
     const resolved = resolveAutomatedEmailTab(raw, showCockpit, true);
     const base = "/agent/automated-emails";
     const items = [
-      ...(showCockpit ? [{ id: "sale", label: "By sale", href: `${base}?tab=sale`, Icon: Stack as Icon }] : []),
-      { id: "outbox", label: "Schedule", href: `${base}?tab=outbox`, Icon: PlayCircle as Icon },
-      { id: "history", label: "History", href: `${base}?tab=history`, Icon: ClockCounterClockwise as Icon },
-      { id: "problems", label: "Problems", href: `${base}?tab=problems`, Icon: Warning as Icon },
-      { id: "insights", label: "Insights", href: `${base}?tab=insights`, Icon: ChartLineUp as Icon },
+      ...(showCockpit ? [{ id: "sale", label: AUTOMATED_EMAIL_LABELS.sale, href: automatedEmailTabHref("sale"), Icon: Stack as Icon }] : []),
+      { id: "outbox", label: AUTOMATED_EMAIL_LABELS.outbox, href: automatedEmailTabHref("outbox"), Icon: PlayCircle as Icon },
+      { id: "history", label: AUTOMATED_EMAIL_LABELS.history, href: automatedEmailTabHref("history"), Icon: ClockCounterClockwise as Icon },
+      { id: "problems", label: AUTOMATED_EMAIL_LABELS.problems, href: automatedEmailTabHref("problems"), Icon: Warning as Icon },
+      { id: "insights", label: AUTOMATED_EMAIL_LABELS.insights, href: automatedEmailTabHref("insights"), Icon: ChartLineUp as Icon },
     ].map((i) => ({ ...i, active: i.id === resolved }));
     return { key: "autoemails", title: "Automated emails", titleHref: base, groups: [{ items }] };
   }

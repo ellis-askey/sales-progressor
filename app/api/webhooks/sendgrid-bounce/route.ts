@@ -275,7 +275,10 @@ async function stampOutboundMessages(msgIds: string[], update: QueueUpdate): Pro
         data: { deliveredAt: update.deliveredAt },
       });
       await prisma.outboundMessage.updateMany({
-        where: { id: { in: msgIds }, status: "sent" },
+        // "queued" included for the chase send-claim: a delivered event can land
+        // across processes before the route's success-update flips queued→sent.
+        // Excludes bounced/failed so a late delivered never regresses those.
+        where: { id: { in: msgIds }, status: { in: ["queued", "sent"] } },
         data: { status: "delivered" },
       });
       return;
@@ -286,7 +289,7 @@ async function stampOutboundMessages(msgIds: string[], update: QueueUpdate): Pro
         data: { openedAt: update.openedAt },
       });
       await prisma.outboundMessage.updateMany({
-        where: { id: { in: msgIds }, status: { in: ["sent", "delivered"] } },
+        where: { id: { in: msgIds }, status: { in: ["queued", "sent", "delivered"] } },
         data: { status: "opened" },
       });
       return;

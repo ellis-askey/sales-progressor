@@ -54,31 +54,41 @@ test("shared Hub forecast reads same-day and overridden sales from disposable Po
   }
 });
 
-test("signed-in Hub appearance round trip and responsive shell", async ({ page, baseURL }) => {
+test("restricted Hub cutover: Future Glass is the sole Hub appearance for the authorised account, Current for everyone else, across the 14-width matrix in both themes", async ({ page, baseURL, browser }) => {
   test.setTimeout(360_000);
   expect(baseURL).toBe(`http://localhost:${process.env.E2E_APP_PORT ?? "3100"}`);
   const password = process.env.TEST_PASSWORD;
   expect(password).toBeTruthy();
-  await login(page, "ellis@thesalesprogressor.co.uk", password);
-  await page.waitForURL((url) => url.pathname === "/agent/hub", { waitUntil: "commit", timeout: 120_000 });
-  const appearance = page.getByRole("region", { name: "Hub developer controls" })
-    .getByRole("group", { name: "Appearance", exact: true });
-  const current = appearance.getByRole("button", { name: "Current", exact: true });
-  const future = appearance.getByRole("button", { name: "Future Glass", exact: true });
+
   const diary = page.getByRole("region", { name: "Today's diary" });
   const forecast = page.getByRole("region", { name: "Exchange forecast" });
-  await expect(current).toHaveAttribute("aria-pressed", "true", { timeout: 45_000 });
-  await expect(diary).toHaveCount(0);
-  await future.click();
-  await expect(diary).toBeVisible({ timeout: 40_000 });
+  const switchRegion = page.getByRole("region", { name: "Hub developer controls" });
+
+  // ── Authorised identity: Future Glass is the SOLE Hub appearance on load ──
+  await login(page, "ellis@thesalesprogressor.co.uk", password);
+  await page.waitForURL((url) => url.pathname === "/agent/hub", { waitUntil: "commit", timeout: 120_000 });
+  await expect(diary).toBeVisible({ timeout: 45_000 });
   await expect(forecast).toBeVisible();
   await expect(forecast.getByRole("heading", { name: "Exchange forecast" })).toBeVisible();
+  // The Current/Future Glass switch is removed on Hub for the cutover account.
+  await expect(switchRegion).toHaveCount(0);
+
+  // Refresh + direct navigation keep Future Glass (pref-independent cutover).
+  await page.reload();
+  await expect(diary).toBeVisible({ timeout: 45_000 });
+  await expect(switchRegion).toHaveCount(0);
+  await page.goto("/agent/hub");
+  await expect(diary).toBeVisible({ timeout: 45_000 });
+
+  // ── 14-width responsive matrix, BOTH themes. The production Hub has no theme
+  //    toggle button (that control is /dev-only); the app sets html[data-theme]
+  //    from the saved mode via ThemeModeBoot, and the Hub's Future Glass dark
+  //    tokens key off data-theme="dark" — so drive the theme the way the app does. ──
   const widths = [320, 375, 390, 640, 768, 1022, 1023, 1024, 1280, 1440, 1600, 1800, 1920, 2560];
   for (const colorScheme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    const themeToggle = page.getByRole("button", { name: `Switch to ${colorScheme} mode` });
-    if (await themeToggle.count()) await themeToggle.first().click();
+    await page.evaluate((mode) => { document.documentElement.dataset.theme = mode; }, colorScheme);
     await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
@@ -88,13 +98,19 @@ test("signed-in Hub appearance round trip and responsive shell", async ({ page, 
       expect.soft(documentWidth, `${colorScheme} at ${width}px`).toBeLessThanOrEqual(width);
     }
   }
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/dev/canonical?view=acceptance", { timeout: 120_000 });
-  await expect(page.getByRole("heading", { name: "Acceptance", exact: true })).toBeVisible();
-  await page.goto("/agent/hub");
-  await expect(diary).toBeVisible();
-  await current.click();
-  await expect(diary).toHaveCount(0, { timeout: 40_000 });
-  await expect(forecast).toHaveCount(0);
-  await expect(current).toHaveAttribute("aria-pressed", "true");
+
+  // ── Unauthorised identity (a seeded agency director, not on the allowlist):
+  //    Current Hub, no Future Glass, no switch — Current is intact for everyone
+  //    else. Reuse the pre-seeded cookie-consent storage so the banner never races. ──
+  const ctx = await browser.newContext({ storageState: "e2e/.isolated-storage.json" });
+  try {
+    const other = await ctx.newPage();
+    await login(other, process.env.TEST_DIRECTOR_EMAIL ?? "alex@hartwellpartners.co.uk", password);
+    await other.waitForURL((url) => url.pathname === "/agent/hub", { waitUntil: "commit", timeout: 120_000 });
+    await expect(other.getByRole("region", { name: "Today's diary" })).toHaveCount(0, { timeout: 45_000 });
+    await expect(other.getByRole("region", { name: "Exchange forecast" })).toHaveCount(0);
+    await expect(other.getByRole("region", { name: "Hub developer controls" })).toHaveCount(0);
+  } finally {
+    await ctx.close();
+  }
 });
