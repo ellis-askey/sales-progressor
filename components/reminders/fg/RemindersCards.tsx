@@ -89,6 +89,18 @@ function relativeDays(when: Date | string): string {
   const d = Math.floor((Date.now() - new Date(when).getTime()) / 86400000);
   return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
 }
+// Who sent the last chase (mirrors the Current list): Autopilot for an automated
+// send, "you" for the viewer, otherwise the colleague's name. The actor fields are
+// present on the work-queue query (optional on the shared type, omitted by the
+// file-detail query), so this safely returns null when they're absent.
+function lastChaseActor(
+  comm: { isAutomated?: boolean; createdById?: string | null; createdBy?: { name: string | null } | null },
+  currentUserId?: string | null,
+): string | null {
+  if (comm.isAutomated) return "Autopilot";
+  if (comm.createdById && currentUserId && comm.createdById === currentUserId) return "you";
+  return comm.createdBy?.name ?? null;
+}
 function urgencyOf(log: AgentReminderLog, task: ChaseTask | null, gk: GroupKey, now: Date, cutoff: string): { u: ReminderUrg; label: string } | null {
   if (gk === "autopilot" || gk === "chased") return null; // their specialised blocks carry status
   const b = classifyReminder(log, now);
@@ -226,6 +238,14 @@ export function FileGroup({
   const soleOpen = openTasks.length === 1 ? openTasks[0] : null;
   const soleIsBuyer = soleOpen ? !!soleOpen.log.reminderRule.targetMilestoneCode?.startsWith("PM") : false;
   const multiBulk = openTasks.length >= 2 && !hideChase;
+  // #2: "client / solicitor auto-chase is off (or paused)" is a FILE-level fact, so
+  // state it once per file in a footer rather than repeating it on every row (the
+  // autochase_off / solicitor_autochase_off categories from reminder-autopilot.ts).
+  const offReasons = [...new Set(logs
+    .map((l) => autopilot?.get(l.id))
+    .filter((a) => a?.kind === "manual" && (a.category === "autochase_off" || a.category === "solicitor_autochase_off"))
+    .map((a) => (a?.kind === "manual" ? a.reason : null))
+    .filter((r): r is string => !!r))];
 
   const buildModel = (log: AgentReminderLog, task: ChaseTask | null): ReminderRowModel => {
     const name = reminderDisplayName(log, milestoneInfo);
@@ -241,8 +261,25 @@ export function FileGroup({
     const pres = fgReminderPresentation(code, { milestoneName: info?.name || log.reminderRule.name.replace(/^Chase:\s*/i, ""), responsible: info?.responsible ?? null });
     const who = whoToChase({ side, responsible: info?.responsible ?? null, contacts, vendorSolicitor, purchaserSolicitor });
     const chases = task?.manualChaseCount ?? 0;
+    const totalChases = task?.chaseCount ?? 0;
     const escalated = task?.priority === "escalated";
     const fallback = task?.fallbackKind;
+    // #1: the inline fix affordances key off the AUTHORITATIVE autopilot category
+    // (reminder-autopilot.ts), NOT the raw fallbackKind column. fallbackKind never
+    // holds "blocker_solicitor"/"blocker_client_email" (those are ManualCategory
+    // values derived in resolveAutopilot), so the old fallbackKind condition never
+    // fired for real data — the fix buttons only appeared against fabricated fixtures.
+    const manualCat = auto?.kind === "manual" ? auto.category : null;
+    // #5: last-chase attribution (who + when) from the real outbound comm, mirroring
+    // the Current list. Actor: Autopilot (automated) / you / the colleague's name.
+    const lastComm = task?.communications?.[0];
+    const lastActor = lastComm ? lastChaseActor(lastComm, currentUserId) : null;
+    const lastChased = lastComm ? `Last chased ${relativeDays(lastComm.createdAt)}${lastActor ? ` by ${lastActor}` : ""}` : null;
+    // #2: the honest "why this is manual" reason, for the info / solicitor-handover
+    // categories. "exhausted" is suppressed (the chase line already states it); the
+    // blocker categories render as the add-affordances above; off/paused are stated
+    // once per file in the footer, not per row.
+    const manualReason = auto?.kind === "manual" && (auto.category === "info" || auto.category === "solicitor_handover") && auto.reason ? auto.reason : null;
 
     // Recipient = the actual person/firm being chased (avatar + name), distinct from the
     // responsible role stated in the context. No redundant Buyer/Seller label.
@@ -254,18 +291,20 @@ export function FileGroup({
       contact.roleType === side && isActiveRoundContact(contact, tx.activeBuyerRoundId ?? null),
     ) : [];
     const recipient = who ? { people: principals, name: who.name, roleType: recipientRole, image: recipientContact?.image, href: !demo && who.role === "solicitor" && solFirmRec?.id ? `/agent/partners/solicitor/${solFirmRec.id}` : null } : null;
-    const chaseHistory = groupKey === "chased" || chases === 0 ? null : chaseCountPhrase(chases);
+    // #5: an open, never-chased row reads "Not chased yet" (Current parity) rather than
+    // a blank; a chased-at-least-once row shows the count phrase.
+    const chaseHistory = groupKey === "chased" ? null : totalChases === 0 && !lastComm ? "Not chased yet" : chases > 0 ? chaseCountPhrase(chases) : null;
     const chased = groupKey === "chased" ? {
-      sent: task?.lastChasedAt ? `Chase sent ${relativeDays(task.lastChasedAt)}` : null,
+      sent: task?.lastChasedAt ? `Chase sent ${relativeDays(task.lastChasedAt)}${lastActor ? ` by ${lastActor}` : ""}` : null,
       count: chases > 0 ? chaseCountPhrase(chases) : null,
-
       nextDue: `Next chase due ${formatDate(log.nextDueDate)}`,
     } : null;
+    const sideContacts = contacts.filter((c) => c.roleType === side);
 
-    const affordance: ReactNode = fallback === "blocker_solicitor"
+    const affordance: ReactNode = manualCat === "blocker_solicitor"
       ? <button type="button" className="rem-fix" onClick={() => setAddSolFor(side)}>No solicitor on file yet, add one to chase</button>
-      : fallback === "blocker_client_email"
-        ? <button type="button" className="rem-fix" onClick={() => setAddEmailFor({ isBuyer, contacts: contacts.filter((c) => c.roleType === side).map((c) => ({ id: c.id, name: c.name, roleType: c.roleType, email: c.email ?? null })) })}>Add their email to chase them</button>
+      : manualCat === "blocker_client_email"
+        ? <button type="button" className="rem-fix" onClick={() => setAddEmailFor({ isBuyer, contacts: sideContacts.map((c) => ({ id: c.id, name: c.name, roleType: c.roleType, email: c.email ?? null })) })}>{sideContacts.some((c) => c.email) ? "Update their email to chase them" : "Add their email to chase them"}</button>
         : fallback === "no_contact_on_side"
           ? <span className="rem-fallback"><FallbackPill kind="no_contact_on_side" /></span>
           : null;
@@ -278,10 +317,11 @@ export function FileGroup({
       context: pres.context || info?.outstanding || null,
       recipient,
       chaseHistory,
-
+      lastChased,
+      manualReason,
       chased,
       automation: isAuto && auto ? { iso: auto.nextSend, pausedUntil: auto.pausedUntil } : null,
-      escalation: escalated ? `Escalated${task?.escalatedBy?.name ? ` by ${task.escalatedBy.name}` : ""}${task?.escalationReason ? `, ${task.escalationReason}` : ""}` : null,
+      escalation: escalated ? `Escalated${task?.escalatedBy?.name ? ` by ${task.escalatedBy.name}` : ""}${task?.escalatedAt ? ` on ${formatDate(task.escalatedAt)}` : ""}${task?.escalationReason ? `, ${task.escalationReason}` : ""}` : null,
       affordance,
       exiting: exitingIds.has(log.id),
       flashing: loading.has(task?.id ?? log.id),
@@ -297,7 +337,11 @@ export function FileGroup({
     const isExiting = exitingIds.has(log.id) || loading.has(task.id);
     const chaseLabel = (task.manualChaseCount ?? 0) > 0 ? "Chase again" : "Chase";
     if (hideChase) {
+      // #4: admins keep Snooze (Current parity — SnoozeMenu is rendered for every
+      // row there, before the admin Chased/Done pair). Chasing stays hidden; deferring
+      // a reminder is a valid admin action and grants no additional chase permission.
       return (<>
+        <SnoozeMenu variant="icon-circle" onConfirm={(c) => onSnooze(task.id, c)} disabled={isExiting} />
         <button type="button" className="hw-quiet" onClick={() => onChased(task.id)} disabled={isExiting}>Chased</button>
         <button type="button" className="hw-quiet" data-t="coral" onClick={() => onComplete(task.id, code)} disabled={isExiting}>Done</button>
       </>);
@@ -329,14 +373,20 @@ export function FileGroup({
             onViewAutomation={task || autopilot?.get(log.id)?.kind === "auto" ? () => { const a = autopilot?.get(log.id); if (a?.kind === "auto") setPreview({ logId: log.id, pipeline: a.pipeline, sendLabel: reminderDisplayName(log, milestoneInfo) }); } : undefined} />
         ))}
       </div>
+      {offReasons.length > 0 && (
+        <div className="rem-file-footer">
+          {offReasons.map((reason) => <span key={reason} className="rem-file-footer-item">{reason}</span>)}
+        </div>
+      )}
       </div></div>
 
       {/* Modals — same components + handlers as the Current list */}
-      {!demo && addSolFor && (
-        <AddFirmModal prefillName="" onClose={() => setAddSolFor(null)}
+      {addSolFor && (
+        <AddFirmModal prefillName="" demo={demo} onClose={() => setAddSolFor(null)}
           onCreated={async (firm, handler) => {
             const sideKey = addSolFor;
-            if (handler) {
+            // Specimen: the modal already simulated the create; skip the file write + refresh.
+            if (!demo && handler) {
               try {
                 await saveSolicitorsAction(txId, sideKey === "vendor"
                   ? { vendorSolicitorFirmId: firm.id, vendorSolicitorContactId: handler.id }
@@ -344,11 +394,11 @@ export function FileGroup({
               } catch { /* keep the add-solicitor nudge */ }
             }
             setAddSolFor(null);
-            setTimeout(() => router.refresh(), 380);
+            if (!demo) setTimeout(() => router.refresh(), 380);
           }} />
       )}
-      {!demo && addEmailFor && (
-        <AddClientEmailModal contacts={addEmailFor.contacts} isBuyer={addEmailFor.isBuyer} onClose={() => setAddEmailFor(null)} onSaved={() => { setAddEmailFor(null); router.refresh(); }} />
+      {addEmailFor && (
+        <AddClientEmailModal contacts={addEmailFor.contacts} isBuyer={addEmailFor.isBuyer} demo={demo} variant="futureglass" onClose={() => setAddEmailFor(null)} onSaved={() => { setAddEmailFor(null); if (!demo) router.refresh(); }} />
       )}
       {!demo && drawerAll && (
         <ChaseDrawer shellSendFeedback chaseTaskId={milestones[0]?.chaseTaskId ?? ""} transactionId={txId} propertyAddress={address}

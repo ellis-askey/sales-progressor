@@ -63,6 +63,18 @@ export const EXPERIMENTAL_APPEARANCE_PREF_KEY = "experimentalAppearance";
  */
 export const HUB_FG_CUTOVER = process.env.HUB_FG_CUTOVER !== "false";
 
+/**
+ * REMINDERS-ONLY restricted cutover (prepared 2026-12-13; NOT YET ACTIVATED). Mirrors
+ * HUB_FG_CUTOVER but defaults OFF — Reminders stays on the opt-in switch until the founder
+ * activates it by setting REMINDERS_FG_CUTOVER="true". When true, Future Glass is the SOLE
+ * Reminders appearance for the authorised allowlist (pref-independent) and the Current/
+ * Future Glass switch is removed on Reminders for them. Independent of Hub (separate env +
+ * field, so Hub's cutover is untouched), reversible (unset or "false"), and only
+ * app/agent/work-queue/page.tsx reads it, so no other page is affected. Impersonation-safe:
+ * requires the non-impersonating real identity (same guard as `enabled`/`hubFgCutover`).
+ */
+export const REMINDERS_FG_CUTOVER = process.env.REMINDERS_FG_CUTOVER === "true";
+
 /** Parse the (optionally comma-separated) env pin into trimmed ids. */
 function pinnedIds(): string[] | null {
   const raw = process.env.FUTUREGLASS_AUTHORIZED_USER_ID;
@@ -139,6 +151,10 @@ export type ExperimentalAppearanceState = {
    *  authorised allowlist, not impersonating, with HUB_FG_CUTOVER on. Only
    *  hub-view reads this; every other page uses `enabled`. */
   hubFgCutover: boolean;
+  /** Reminders-only: Future Glass is the SOLE Reminders appearance (pref-independent) for
+   *  the authorised allowlist, not impersonating, with REMINDERS_FG_CUTOVER on (defaults
+   *  OFF — not yet activated). Only app/agent/work-queue/page.tsx reads this. */
+  remindersFgCutover: boolean;
 };
 
 /**
@@ -159,12 +175,12 @@ export async function getExperimentalAppearanceState(
 ): Promise<ExperimentalAppearanceState> {
   const [real, allowlist] = await Promise.all([getRealIdentity(), resolveAuthorizedUserIds()]);
   const authorized = !!real && allowlist.has(real.id);
-  if (!authorized || !real) return { authorized: false, enabled: false, hubFgCutover: false };
+  if (!authorized || !real) return { authorized: false, enabled: false, hubFgCutover: false, remindersFgCutover: false };
 
   // No active view-as: the effective identity must be the real one. If the
   // founder is viewing-as someone, the page renders the current appearance.
   const notImpersonating = !!effectiveSession && effectiveSession.user.id === real.id;
-  if (!notImpersonating) return { authorized: true, enabled: false, hubFgCutover: false };
+  if (!notImpersonating) return { authorized: true, enabled: false, hubFgCutover: false, remindersFgCutover: false };
 
   // The authorised account's own opt-in, read from their immutable id.
   const user = await prisma.user.findUnique({
@@ -178,7 +194,7 @@ export async function getExperimentalAppearanceState(
   const enabled = prefs[EXPERIMENTAL_APPEARANCE_PREF_KEY] === true;
   // Reached only when authorised AND not impersonating, so the Hub cutover is
   // simply the reversible flag here. Other pages ignore this and use `enabled`.
-  return { authorized: true, enabled, hubFgCutover: HUB_FG_CUTOVER };
+  return { authorized: true, enabled, hubFgCutover: HUB_FG_CUTOVER, remindersFgCutover: REMINDERS_FG_CUTOVER };
 }
 
 export type FgApprovalRecordLite = { status: string; version: string; note?: string; at: string };

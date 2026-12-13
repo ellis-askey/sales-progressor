@@ -15,7 +15,7 @@ import "@/app/agent/styles/agent-system.css";
 import "@/app/agent/styles/shell-futureglass.css";
 
 type AgentReminderLog = Awaited<ReturnType<typeof getAgentReminderLogs>>[number];
-type Scenario = "populated" | "mixed" | "large" | "empty" | "loading" | "error";
+type Scenario = "populated" | "mixed" | "large" | "empty" | "loading" | "error" | "unavailable";
 
 const DAY = 86400000;
 const iso = (offsetDays: number) => new Date(Date.now() + offsetDays * DAY);
@@ -23,6 +23,10 @@ const iso = (offsetDays: number) => new Date(Date.now() + offsetDays * DAY);
 function mk(opts: {
   id: string; address: string; code: string; ruleName: string; due: number; priority?: "normal" | "escalated";
   manualChases?: number; chaseCount?: number; fallbackKind?: string | null; snoozed?: number | null; tx?: string;
+  // Realistic "genuinely blocked" fixtures: a missing solicitor / client email is modelled
+  // by ACTUALLY omitting the record, so the real autopilot category (set via manual())
+  // drives the affordance — never a fabricated fallbackKind value.
+  noSolicitor?: "vendor" | "purchaser"; noClientEmail?: "vendor" | "purchaser";
 }): AgentReminderLog {
   const txId = opts.tx ?? `${opts.id}-tx`;
   const dueDate = iso(opts.due);
@@ -42,12 +46,13 @@ function mk(opts: {
       id: txId, propertyAddress: opts.address, photoStoragePath: null, activeBuyerRoundId: null, assignedUserId: "me", agencyId: "ag-1",
       clientEmailsPaused: false, vendorSolicitorEmailsPaused: false, purchaserSolicitorEmailsPaused: false,
       contacts: [
-        { id: `${opts.id}-v`, name: "Margaret Hill", roleType: "vendor", email: "m@x.co", phone: null, portalToken: "t", unsubscribedAt: null, emailBouncedAt: null, chasesPausedUntil: null, buyerRoundId: null },
-        { id: `${opts.id}-p`, name: "Tom Reilly", roleType: "purchaser", email: "t@x.co", phone: null, portalToken: "t", unsubscribedAt: null, emailBouncedAt: null, chasesPausedUntil: null, buyerRoundId: null },
+        { id: `${opts.id}-v`, name: "Margaret Hill", roleType: "vendor", email: opts.noClientEmail === "vendor" ? null : "m@x.co", phone: null, portalToken: "t", unsubscribedAt: null, emailBouncedAt: null, chasesPausedUntil: null, buyerRoundId: null },
+        { id: `${opts.id}-p`, name: "Tom Reilly", roleType: "purchaser", email: opts.noClientEmail === "purchaser" ? null : "t@x.co", phone: null, portalToken: "t", unsubscribedAt: null, emailBouncedAt: null, chasesPausedUntil: null, buyerRoundId: null },
       ],
-      vendorSolicitorFirm: { id: "f1", name: "Oakfield Law" }, vendorSolicitorContact: { id: "s1", name: "J. Price", email: "jp@oak.co", phone: null, secondaryEmail: null },
-      purchaserSolicitorFirm: opts.fallbackKind === "blocker_solicitor" ? null : { id: "f2", name: "Barron & Co" },
-      purchaserSolicitorContact: opts.fallbackKind === "blocker_solicitor" ? null : { id: "s2", name: "R. Barron", email: "rb@bc.co", phone: null, secondaryEmail: null },
+      vendorSolicitorFirm: opts.noSolicitor === "vendor" ? null : { id: "f1", name: "Oakfield Law" },
+      vendorSolicitorContact: opts.noSolicitor === "vendor" ? null : { id: "s1", name: "J. Price", email: "jp@oak.co", phone: null, secondaryEmail: null },
+      purchaserSolicitorFirm: opts.noSolicitor === "purchaser" ? null : { id: "f2", name: "Barron & Co" },
+      purchaserSolicitorContact: opts.noSolicitor === "purchaser" ? null : { id: "s2", name: "R. Barron", email: "rb@bc.co", phone: null, secondaryEmail: null },
     },
     handoverDue: false, solicitorHandoverDue: false, solicitorCapped: false,
   } as unknown as AgentReminderLog;
@@ -60,9 +65,16 @@ export function buildRemindersFixture(kind: Scenario): { logs: AgentReminderLog[
   if (kind === "empty" || kind === "loading" || kind === "error") return { logs: [], autopilot: new Map(), enq: [] };
   const logs: AgentReminderLog[] = []; const autopilot = new Map<string, AutopilotStatus>();
   const auto = (l: AgentReminderLog, o: Omit<Extract<AutopilotStatus, { kind: "auto" }>, "kind">) => { logs.push(l); autopilot.set(l.id, { kind: "auto", ...o }); };
+  // A manual reminder with its AUTHORITATIVE autopilot status (reason + category) — the
+  // same shape resolveAutopilot produces in production. This is what drives the add
+  // affordances (#1) and the "why this is manual" reasons (#2), so the specimen exercises
+  // the real category path instead of a fabricated fallbackKind.
+  const manual = (l: AgentReminderLog, o: Omit<Extract<AutopilotStatus, { kind: "manual" }>, "kind">) => { logs.push(l); autopilot.set(l.id, { kind: "manual", ...o }); };
 
   if (kind === "large") {
-    for (let i = 0; i < 8; i++) logs.push(mk({ id: `n${i}`, address: `${3 + i} Maple Avenue, Leeds, LS${i} 4AB`, code: i % 2 ? "PM08" : "VM12", ruleName: "Chase: searches returned", due: -(i + 1), priority: i < 2 ? "escalated" : "normal", manualChases: i % 3, chaseCount: i % 3 }));
+    // 12 property groups (> the 8-file PRIMARY_CAP) so the "+N more" disclosure triggers in
+    // Needs your attention; worst-first keeps the escalated/overdue ones inside the cap.
+    for (let i = 0; i < 12; i++) manual(mk({ id: `n${i}`, address: `${3 + i} Maple Avenue, Leeds, LS${i} 4AB`, code: i % 2 ? "PM08" : "VM12", ruleName: "Chase: searches returned", due: -(i + 1), priority: i < 2 ? "escalated" : "normal", manualChases: i % 3, chaseCount: i % 3 }), { reason: null, category: "info" });
     for (let i = 0; i < 6; i++) logs.push(mk({ id: `u${i}`, address: `${10 + i} Oak Lane, York, YO${i} 7HH`, code: "PM10", ruleName: "Chase: deposit received", due: 1 + (i % 3) }));
     for (let i = 0; i < 6; i++) auto(mk({ id: `a${i}`, address: `${20 + i} Elm Court, Bristol, BS${i} 1TH`, code: "PM12", ruleName: "Chase: searches ordered", due: 1 + i }), { pipeline: i % 2 ? "solicitor" : "client", nextSend: iso(0.1 + i * 0.3).toISOString() });
     for (let i = 0; i < 6; i++) logs.push(mk({ id: `c${i}`, address: `${30 + i} Hill Road, Bath, BA${i} 3AA`, code: "VM16", ruleName: "Chase: contract approved", due: 8 + i, manualChases: 2, chaseCount: 2 }));
@@ -71,9 +83,17 @@ export function buildRemindersFixture(kind: Scenario): { logs: AgentReminderLog[
   }
 
   // needs your attention (grouped file + a blocked file)
-  logs.push(mk({ id: "need1", address: "14 Rosemary Gardens, Harrogate, HG1 2QR", code: "VM12", ruleName: "Chase: searches returned", due: -3, priority: "escalated", manualChases: 3, chaseCount: 3, tx: "txA" }));
-  logs.push(mk({ id: "need2", address: "14 Rosemary Gardens, Harrogate, HG1 2QR", code: "PM08", ruleName: "Chase: mortgage offer", due: -1, manualChases: 1, chaseCount: 1, tx: "txA" }));
-  logs.push(mk({ id: "need3", address: "6 Broker Way, Leeds, LS1 4AB", code: "VM14", ruleName: "Chase: enquiries answered", due: 0, fallbackKind: "blocker_solicitor" }));
+  manual(mk({ id: "need1", address: "14 Rosemary Gardens, Harrogate, HG1 2QR", code: "VM12", ruleName: "Chase: searches returned", due: -3, priority: "escalated", manualChases: 3, chaseCount: 3, tx: "txA" }), { reason: "You've chased and escalated it", category: "info" });
+  manual(mk({ id: "need2", address: "14 Rosemary Gardens, Harrogate, HG1 2QR", code: "PM08", ruleName: "Chase: mortgage offer", due: -1, manualChases: 1, chaseCount: 1, tx: "txA" }), { reason: null, category: "info" });
+  // Genuinely blocked files — the record is ACTUALLY missing, and the authoritative
+  // category drives the affordance (#1) + its modal. No fabricated fallbackKind.
+  manual(mk({ id: "need3", address: "6 Broker Way, Leeds, LS1 4AB", code: "VM14", ruleName: "Chase: enquiries answered", due: 0, noSolicitor: "vendor" }), { reason: "No solicitor on file yet", category: "blocker_solicitor" });
+  manual(mk({ id: "need4", address: "88 Kingsway, Hull, HU1 3DZ", code: "PM08", ruleName: "Chase: mortgage offer", due: -1, noClientEmail: "purchaser" }), { reason: "No email on file for the client", category: "blocker_client_email" });
+  // Manual "why" reasons (#2): a per-row info reason, a solicitor hand-over, and a
+  // file-level auto-chase-off fact (rendered once per file in the footer).
+  manual(mk({ id: "need5", address: "2 Vicarage Close, Ripon, HG4 1LT", code: "PM10", ruleName: "Chase: deposit received", due: -2 }), { reason: "Client opted out of emails", category: "info" });
+  manual(mk({ id: "need6", address: "19 Fountains View, Ripon, HG4 2AB", code: "VM18", ruleName: "Chase: exchange ready", due: -1 }), { reason: "No reply from the solicitor, chase them directly", category: "solicitor_handover" });
+  manual(mk({ id: "need7", address: "7 Abbey Mill, Ripon, HG4 3CD", code: "PM12", ruleName: "Chase: searches ordered", due: 0 }), { reason: "Client auto-chase is off", category: "autochase_off" });
 
   if (kind === "populated") {
     // coming up (incl a long address + long context via an unknown code so the chase
@@ -127,7 +147,7 @@ function RemindersFixture({ embedded = false, theme }: { embedded?: boolean; the
 
   const overlay = scenario === "loading" ? "loading" : scenario === "error" ? "error" : null;
   const btn = (on: boolean): React.CSSProperties => ({ height: 30, padding: "0 12px", borderRadius: 999, border: "1px solid rgba(128,128,128,0.4)", background: on ? "var(--agent-coral,#ff6b4a)" : "transparent", color: on ? "#fff" : (dark ? "#ecedef" : "#1a1d21"), fontSize: 12.5, fontWeight: 600, cursor: "pointer" });
-  const SCN: Scenario[] = ["populated", "mixed", "large", "empty", "loading", "error"];
+  const SCN: Scenario[] = ["populated", "mixed", "large", "empty", "loading", "error", "unavailable"];
 
   return (
     <div className="agent-shell-root fgsh-root" data-appearance="futureglass" style={{ padding: 24, background: dark ? "#111113" : "#eef0f3", minHeight: embedded ? 0 : "100vh", maxWidth: mobile ? 390 : undefined }}>
@@ -150,7 +170,7 @@ function RemindersFixture({ embedded = false, theme }: { embedded?: boolean; the
         }}>Overlapping actions</button>
         {SCN.map((s) => <button key={s} type="button" onClick={() => setScenario(s)} style={btn(scenario === s)}>{s}</button>)}
       </header>
-      <RemindersWorkspace key={scenario} demo logs={logs} autopilot={autopilot} milestoneInfo={milestoneInfo} enquiryEscalations={scenario === "mixed" || scenario === "populated" || scenario === "large" ? enq : []} hideChase={admin} currentUserId="me" previewOverlay={overlay} />
+      <RemindersWorkspace key={scenario} demo logs={logs} autopilot={autopilot} milestoneInfo={milestoneInfo} enquiryEscalations={scenario === "mixed" || scenario === "populated" || scenario === "large" ? enq : []} hideChase={admin} currentUserId="me" previewOverlay={overlay} remindersUnavailable={scenario === "unavailable"} />
     </div>
   );
 }
