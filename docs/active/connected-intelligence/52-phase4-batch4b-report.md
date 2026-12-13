@@ -212,3 +212,60 @@ MCP preview's `status === "available"` gate is correct and matches the app's exc
 Acceptance Rise:** vendor side fully progressed (VM1–VM18 complete/NR), VM19 set to `available` (what
 `unlockDirectDependents` writes), VM20 locked; purchaser side left outstanding — 16 steps (incl. PM25)
 for a genuine joint-exchange reconciliation sweep. No safeguard weakened; no business logic changed.
+
+---
+
+## 9. Native acceptance evidence (staging `kk099z2td` / `815af6fb`, 2026-12-13)
+
+Read-only DB verification of each executed native step. Levels: EXECUTED = approved, run, read back.
+
+### Step 1 — exchange + reconciliation sweep, 1 Acceptance Rise (approval `253465eb…`) — EXECUTED ✓
+- VM19 + PM26 `complete`; **16** purchaser steps `reconciledAtExchange=true` (PM1–6,8–11,13,21–25);
+  **18** EvidencePositionDecision rows carry the approvalRef, all `confirmed`/`manual` (16 swept + VM19
+  + PM26). `exchangedAt=09:34:01Z` (no eventDate supplied → stamp time; `expectedExchangeDate` forecast
+  left unchanged). status stayed `active`; VM20/PM27 unlocked to `available`.
+- **Billing — £0 correctly applied:** `billedAtExchange` stamped, `priceAtExchange=425000`,
+  **`firstOutsourcedFree=true`, `freeReason=first_outsourced_free`** — the canonical first-outsourced-
+  free representation (stamped-but-flagged → £0 net on the invoice; NO CreditNote, by design). No
+  Dec-2026 invoice yet (builds via cron).
+- **Emails:** exactly TWO — the **client** vendor + buyer celebration emails (both the founder's own
+  `+acc-*` synthetic aliases). NO agent/solicitor records. `status=sent` is the correspondence-RECORD
+  status; `sentAt`/`deliveredAt` are NULL (and `deliveredAt` is NULL for all 2898 'sent' rows DB-wide).
+- **Reminders/chases:** none exist on this file — the stand-down clause was a no-op.
+
+### Step 2 — D-3 approval-bypass cap — EXECUTED ✓ (per native session: confirm_milestone/preview_milestone_confirmation refused the consequential code and routed to the dedicated tool; ordinary confirmation unaffected; no approval minted for the capped code)
+
+### Step 3 — completion, 1 Acceptance Rise (approval `09e09bc6…`) — EXECUTED ✓
+- VM20 + PM27 `complete` (09:47:39); **2** approval-linked decisions (`confirmed`/`manual`). status flipped
+  to **`completed`**. `completionDate=2026-12-13` persisted. **Exchange billing stamps UNCHANGED** —
+  completion did not re-bill (`billedAtExchange` still the 09:34 exchange time, `firstOutsourcedFree`
+  intact). No reconciliation needed ("36 earlier steps already complete/NR, left untouched").
+- **Approval page DID disclose the completion date** — `display.rows` included
+  `Completion date = 2026-12-13` and the billing line `already billed for exchange; confirming again
+  does not charge a second time`. (§5 — no finding.)
+- **Notifications:** only ONE outbound in the completion window — an `internal_note` (no recipient/
+  subject). NO client/agent/solicitor completion emails fired (the completion-pack is scheduled at
+  EXCHANGE, not at the completion-milestone confirm).
+- **Manual tasks:** 1 remains `open` after completion.
+- **Future reminders/chases:** completed files are excluded — the generation queries filter
+  `status: "active"` (reminders.ts:352/354/359), and a completed file no longer matches.
+
+### Classification of findings (NOT yet corrected — backlog)
+- **Implementation defects:** none found across steps 1–3.
+- **Inherited canonical behaviour (not MCP-specific):** reconciled steps recorded as `manual` with
+  reason "reconciled at exchange" (the extracted flow matches the UI's sweepCtx; distinguished by
+  `reconciledAtExchange=true` + the reason); an open manual task retained after completion (the flow
+  never touches ManualTask); completed files excluded from future reminder/chase generation.
+- **Reporting / disclosure findings (wording, not data):**
+  1. **Recipient over-statement** — the exchange disclosure's generic "clients, agents and solicitors
+     are notified" over-states the actual canonical fan-out, which emailed only the TWO clients at
+     exchange and sent no client email at completion (only an internal note). The execute responses'
+     "clients were notified" is broader than what canonically fired on these files.
+  2. **Email delivery semantics** — the correspondence record status is "sent" with null `sentAt`/
+     `deliveredAt`; interception is environmental at the send adapter (sandbox/preview does not call
+     SendGrid), not represented as a "held" row status, so the response's "held, never sent" wording
+     is not mirrored by a row field. No evidence of any external delivery.
+
+  These are candidate corrections for a later wording pass (make disclosures/responses state the
+  ACTUAL determinable recipients + an accurate interception/record-status description). No data,
+  billing, permission or safeguard issue. Logged here; not corrected in this batch.
