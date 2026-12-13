@@ -213,6 +213,18 @@ export async function approveBillingAdjustment(
         clearedBilling: true,
       },
     });
+    // Audit IN THE SAME TRANSACTION (financial decision + audit are atomic).
+    await tx.adminAuditLog.create({
+      data: {
+        adminUserId: params.adminUserId,
+        action: "billing_adjustment.approved",
+        targetType: "BillingAdjustmentRequest",
+        targetId: req.id,
+        beforeValue: { status: req.status, transactionId: req.transactionId, chargedAt: req.chargedAt.toISOString() },
+        afterValue: { status: "approved", outcome, creditNoteId: creditNoteId ?? null, amountPence: amountPence ?? 0 },
+        reason: params.decisionReason ?? null,
+      },
+    });
     return { ok: true as const, outcome, creditNoteId, amountPence };
   });
 }
@@ -229,7 +241,10 @@ export async function declineBillingAdjustment(
       where: { id: params.requestId },
       data: { status: "declined", statusChangedAt: new Date(), statusChangedById: params.adminUserId, decisionReason: params.decisionReason ?? null },
     });
-    return { ok: true as const, outcome: "cleared" as const }; // no financial change; shape convenience
+    await tx.adminAuditLog.create({
+      data: { adminUserId: params.adminUserId, action: "billing_adjustment.declined", targetType: "BillingAdjustmentRequest", targetId: params.requestId, beforeValue: { status: req.status }, afterValue: { status: "declined" }, reason: params.decisionReason ?? null },
+    });
+    return { ok: true as const, outcome: "cleared" as const }; // no financial change; the charge stands
   });
 }
 
@@ -244,6 +259,9 @@ export async function requestInfoBillingAdjustment(
     await tx.billingAdjustmentRequest.update({
       where: { id: params.requestId },
       data: { status: "info_requested", statusChangedAt: new Date(), statusChangedById: params.adminUserId, decisionReason: params.decisionReason ?? null },
+    });
+    await tx.adminAuditLog.create({
+      data: { adminUserId: params.adminUserId, action: "billing_adjustment.info_requested", targetType: "BillingAdjustmentRequest", targetId: params.requestId, beforeValue: { status: req.status }, afterValue: { status: "info_requested" }, reason: params.decisionReason ?? null },
     });
     return { ok: true as const, outcome: "cleared" as const };
   });
