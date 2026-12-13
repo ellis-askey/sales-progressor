@@ -4106,11 +4106,160 @@ model OutlookConnection {
   lastError      String?
   needsReconnect Boolean   @default(false)
 
+  // Mailbox purpose (Business OS Batch 2B). "filing" = the existing behaviour:
+  // the sync files mail onto customer property files and feeds interpretation.
+  // "outreach" = the dedicated cold-outreach mailbox: HARD-ISOLATED from the
+  // filing/interpretation pipeline (the sync cron skips it; the send-connection
+  // picker refuses it) and consumed only by the outreach ingestion. Enforced in
+  // backend routing, not UI labelling.
+  purpose String @default("filing")
+
+  // Outreach-sync delta cursors (Batch 2B; used only when purpose="outreach").
+  // Graph delta tokens per folder — no 90-day re-scan on every run.
+  inboxDeltaLink  String?
+  sentDeltaLink   String?
+  lastInboxSyncAt DateTime?
+
+  outreachMessages OutreachMailboxMessage[]
+
   // One row per (user, mailbox): reconnecting the same mailbox updates it,
   // a different mailbox adds a new row.
   @@unique([userId, microsoftUserId])
   @@index([microsoftUserId])
   @@index([agencyId])
+  @@index([purpose])
+}
+
+// ─── Business OS Batch 3A: Dot research intake ────────────────────────────────
+// The RESEARCH UNIVERSE — structured batches of researched estate agencies
+// (Dot's external list) imported for eligibility screening and campaign
+// preparation. Deliberately a SEPARATE staging model from Prospect: a
+// researched-but-never-contacted agency is neither an active prospect nor an
+// archived one. A ResearchContact becomes a Prospect ONLY on first confirmed
+// outreach or manual promotion — so the active pipeline and its metrics stay
+// clean however many thousand rows are imported. Not a second CRM: once
+// promoted, the Prospect is the only relationship record; the research row
+// just points at it (promotedProspectId) and is never worked directly.
+
+model ResearchImportBatch {
+  id           String   @id @default(cuid())
+  fileName     String
+  contentHash  String // sha256 of the normalised file — the idempotent-retry key
+  importedById String?
+  totalRows    Int
+  importedRows Int
+  skippedRows  Int // invalid + duplicates (detail on the rows / in the report)
+  createdAt    DateTime @default(now())
+
+  contacts ResearchContact[]
+
+  @@unique([contentHash])
+  @@index([createdAt])
+}
+
+model ResearchContact {
+  id       String              @id @default(cuid())
+  batchId  String
+  batch    ResearchImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  // Position in the source file; with the unique below it makes chunked import
+  // resumable: re-running createMany with skipDuplicates completes a partial
+  // import without ever double-inserting a row.
+  rowIndex Int
+
+  // Research data (all optional except the agency name — never require what
+  // research can't reasonably provide).
+  agencyName  String
+  branch      String?
+  legalName   String?
+  // Subscriber/entity type for PECR screening:
+  // "ltd" | "llp" | "sole_trader" | "partnership" | "unknown"
+  entityType  String  @default("unknown")
+  website     String?
+  email       String? // normalised lowercase
+  contactName String?
+  contactRole String?
+  phone       String?
+  address     String?
+  town        String?
+  postcode    String?
+
+  // Provenance (preserved verbatim from the research).
+  sourceName         String?
+  sourceUrl          String?
+  researchedAt       DateTime?
+  eligibilityEvidence String?
+  verificationStatus String  @default("unverified") // "verified" | "unverified"
+
+  // Screening results, computed at import and recomputable:
+  // eligibility: "eligible" | "ineligible" | "unknown" — unknown is NEVER
+  // promoted to eligible without evidence (entity type + suppression + customer).
+  eligibility       String  @default("unknown")
+  eligibilityReason String?
+  matchedProspectId String? // existing Prospect (active OR archived) this row matches
+  matchedAgencyId   String? // existing CUSTOMER agency — hard-blocks cold outreach
+  suppressedReason  String? // opted_out | bounced — from the matched prospect
+  duplicateOfId     String? // earlier ResearchContact with the same identity
+
+  // Lifecycle: "researched" → "promoted" (became/attached to a Prospect) or
+  // "excluded" (customer/suppressed/invalid). Never auto-"eligible-and-sending".
+  status             String    @default("researched")
+  promotedProspectId String?
+  promotedAt         DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@unique([batchId, rowIndex])
+  @@index([batchId])
+  @@index([email])
+  @@index([agencyName, postcode])
+  @@index([status, eligibility])
+}
+
+// Raw synced message from a purpose="outreach" mailbox (Business OS Batch 2B).
+// The reconciliation ledger between what exists IN the mailbox and what TSP's
+// prospect records say: every Sent Items + Inbox item lands here exactly once
+// (idempotent on provider id), gets classified, and is then matched to
+// ProspectEmail/Prospect by the processing step. Deliberately NOT connected to
+// OutboundMessage/PendingInboundEmail — outreach correspondence must never
+// enter customer transaction workflows (and vice versa).
+model OutreachMailboxMessage {
+  id           String            @id @default(cuid())
+  connectionId String
+  connection   OutlookConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  folder    String // "inbox" | "sentitems"
+  direction String // "inbound" | "outbound"
+
+  // Stable identities (Graph). providerMessageId = Graph message id (per
+  // mailbox, the idempotency key). internetMessageId = RFC 5322 Message-ID.
+  providerMessageId String
+  internetMessageId String?
+  conversationId    String?
+
+  fromEmail  String
+  toEmail    String?
+  subject    String?
+  receivedAt DateTime
+
+  // Classification by the ingestion step:
+  // outbound: "sent" · inbound: "reply" | "ndr" | "unmatched" | "ignored".
+  // "unmatched" is a work state (surfaced for triage), never silently dropped.
+  classification String @default("unmatched")
+
+  // Matching results (set by processing; plain ids, no FK into the prospect
+  // graph so a prospect archive/delete never cascades into this ledger).
+  matchedProspectId      String?
+  matchedProspectEmailId String?
+  processedAt            DateTime?
+  error                  String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([connectionId, providerMessageId])
+  @@index([connectionId, folder, receivedAt])
+  @@index([internetMessageId])
+  @@index([conversationId])
+  @@index([classification, processedAt])
 }
 
 // A mailbox connected over IMAP with an app-password. Covers Gmail, Yahoo,
@@ -8360,4 +8509,94 @@ model ForecastScenario {
   updatedAt DateTime @updatedAt
 
   @@index([archived])
+}
+
+// ─── Business OS Batch 4C: Support messenger (M1) ────────────────────────────
+//
+// Customer ↔ TSP support messaging (docs/active/business-os/07-SUPPORT-MESSENGER-DESIGN.md §1).
+// Deliberately SEPARATE from the transaction Conversation/Message system — its
+// tenancy and semantics are transaction-scoped; support is org-scoped
+// (agency OR progression business, exactly one). agencyId / businessId /
+// openedById / resolvedById / senderUserId are plain-id references (no
+// back-relations added to Agency/ProgressionBusiness/User — purely additive).
+// Attachments + AI-draft tables are deferred (M3/M4 per the design doc).
+// All customer access goes through lib/services/support/service.ts, which
+// scopes every read/write by the session-derived org (Law 7).
+
+model SupportConversation {
+  id            String    @id @default(cuid())
+  // Exactly one owner — an agency OR a progression business (service-enforced XOR).
+  agencyId      String?
+  businessId    String?
+  openedById    String
+  subject       String?
+  // State machine: open | waiting_customer | waiting_tsp | resolved
+  status        String    @default("open")
+  lastMessageAt DateTime  @default(now())
+  lastPreview   String?
+  resolvedAt    DateTime?
+  resolvedById  String?
+  // Linkage (design §5.5, lands M4): plain-id references, no cascade into
+  // other domains — each domain keeps one authority.
+  linkedFeedbackIds  String[] @default([])
+  linkedExceptionIds String[] @default([])
+  createdAt     DateTime  @default(now())
+
+  messages   SupportMessage[]
+  readStates SupportReadState[]
+
+  @@index([status, lastMessageAt])
+  @@index([agencyId])
+  @@index([businessId])
+}
+
+model SupportMessage {
+  id             String              @id @default(cuid())
+  conversationId String
+  conversation   SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderKind     String // "customer" | "tsp"
+  senderUserId   String
+  body           String
+  clientMsgId    String? // idempotency key (same pattern as transaction Message)
+  aiDraftId      String? // M3: the SupportAiDraft this send was approved from
+  createdAt      DateTime            @default(now())
+  // M2: atomic push-dedupe claim — set once by sendSupportPushForMessage so a
+  // retried/raced dispatch can never notify the same message twice.
+  pushDispatchedAt DateTime?
+
+  @@unique([conversationId, clientMsgId])
+  @@index([conversationId, createdAt])
+}
+
+model SupportReadState {
+  id                String              @id @default(cuid())
+  conversationId    String
+  conversation      SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  side              String // "customer" | "tsp"
+  lastReadAt        DateTime            @default(now())
+  lastReadMessageId String?
+
+  @@unique([conversationId, side])
+}
+
+// M2: a TSP admin device registered for support web push (doc 07 §8 admin
+// side). userId is a plain-id reference to User (same convention as the other
+// Support models — no back-relation, purely additive). Registration happens
+// only through the superadmin-gated /api/command/support/push route; the
+// service layer is authorisation-agnostic. disabledAt (not delete) is the
+// prune/sign-out mechanism so a stale endpoint never gets pushed again but
+// the row remains for auditability; re-registration re-enables it.
+model SupportPushSubscription {
+  id             String    @id @default(cuid())
+  userId         String
+  endpoint       String    @unique
+  p256dh         String
+  auth           String
+  userAgent      String?
+  createdAt      DateTime  @default(now())
+  lastSeenAt     DateTime  @default(now())
+  disabledAt     DateTime?
+  lastNotifiedAt DateTime?
+
+  @@index([userId])
 }
