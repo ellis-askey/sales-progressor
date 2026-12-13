@@ -134,6 +134,79 @@ export type ReverseMilestoneDisclosure = {
   historyPreserved: string;
 };
 
+// ── Phase 4 Batch 4A — milestone UNDO consequence disclosure (undo ≠ reverse). Undo reverses the
+// target PLUS its bilateral partner (VM19↔PM26, VM20↔PM27) and offers two canonical modes from
+// getUndoImpact: cascade (downstream completed steps also reverse) vs target_only (downstream stay
+// complete but are flagged out-of-order). The percents and cascade list are the CANONICAL projections
+// from getUndoImpact — never invented. Shown on BOTH the MCP response and the approval display.
+export type UndoMilestoneDisclosure = {
+  milestone: string;
+  side: "seller" | "buyer";
+  bilateralPartner: string | null;
+  mode: "target_only" | "cascade";
+  downstreamAffected: string[];
+  progress: { currentPercent: number; projectedPercent: number };
+  remindersAndChasesCancelled: boolean;
+  queuedEmailsCancelled: boolean;
+  exchangeGateMayRelock: boolean;
+  billing: string;
+  referral: string;
+  fileReopens: boolean;
+  historyPreserved: string;
+};
+
+export function undoMilestoneDisclosure(opts: {
+  name: string;
+  side: "vendor" | "purchaser";
+  partnerName: string | null;
+  mode: "target_only" | "cascade";
+  cascadeNames: string[];
+  currentPercent: number;
+  targetOnlyPercent: number;
+  cascadePercent: number;
+  isExchangeCode: boolean;
+  isCompletionCode: boolean;
+}): { consequence: string; disclosure: UndoMilestoneDisclosure } {
+  const sideLabel = opts.side === "vendor" ? "seller" : "buyer";
+  const projected = opts.mode === "cascade" ? opts.cascadePercent : opts.targetOnlyPercent;
+  const parts: string[] = [`Undoes "${opts.name}" (${sideLabel} side) back to incomplete.`];
+  if (opts.partnerName) parts.push(`Its bilateral counterpart "${opts.partnerName}" is undone with it (the two sides move together).`);
+  if (opts.mode === "cascade" && opts.cascadeNames.length) {
+    parts.push(`CASCADE mode: ${opts.cascadeNames.length} downstream completed step${opts.cascadeNames.length === 1 ? "" : "s"} also reverse (${opts.cascadeNames.join("; ")}).`);
+  } else if (opts.mode === "target_only" && opts.cascadeNames.length) {
+    parts.push(`TARGET-ONLY mode: ${opts.cascadeNames.length} downstream completed step${opts.cascadeNames.length === 1 ? "" : "s"} stay complete but are flagged as completed out of order (${opts.cascadeNames.join("; ")}).`);
+  }
+  parts.push(`Progress ${opts.currentPercent}% -> ${projected}%.`);
+  parts.push("Reminders/chases on the undone steps are cancelled (history kept); queued-but-unsent client/chain emails for them are cancelled; dependent steps whose prerequisites no longer hold re-lock; the exchange-readiness gate re-locks if a blocker was undone.");
+  const billing = opts.isExchangeCode
+    ? "un-stamps exchange and issues a credit note for the agency exchange fee if one was already invoiced; the external business's £5-at-add charge is NOT reversed"
+    : "no billing effect";
+  const referral = opts.isExchangeCode || opts.isCompletionCode
+    ? "any referral commission earned on these steps is un-earned; a fee already marked received is never touched"
+    : "no referral effect";
+  if (opts.isExchangeCode) parts.push(`Financial: ${billing}; ${referral}.`);
+  if (opts.isCompletionCode) parts.push("The file reopens from completed to active.");
+  parts.push("Every prior confirmation stays in the append-only history; this records new 'reversed' decisions at higher sequences — nothing is erased.");
+  return {
+    consequence: parts.join(" "),
+    disclosure: {
+      milestone: opts.name,
+      side: sideLabel,
+      bilateralPartner: opts.partnerName,
+      mode: opts.mode,
+      downstreamAffected: opts.cascadeNames,
+      progress: { currentPercent: opts.currentPercent, projectedPercent: projected },
+      remindersAndChasesCancelled: true,
+      queuedEmailsCancelled: true,
+      exchangeGateMayRelock: true,
+      billing,
+      referral,
+      fileReopens: opts.isCompletionCode,
+      historyPreserved: "append-only decisions recorded; prior confirmations kept",
+    },
+  };
+}
+
 export function reverseMilestoneDisclosure(opts: {
   name: string;
   side: "vendor" | "purchaser";

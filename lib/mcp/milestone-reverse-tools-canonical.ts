@@ -21,7 +21,7 @@ import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { randomUUID } from "node:crypto";
 import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
 import { createPersistentApproval, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
-import { reverseMilestoneDisclosure } from "@/lib/mcp/preview-disclosure";
+import { reverseMilestoneDisclosure, undoMilestoneDisclosure } from "@/lib/mcp/preview-disclosure";
 import { NR_CASCADE } from "@/lib/milestone-nr-cascade";
 
 type MRow = { code: string; status: string; title: string; side: string; prerequisites: string[] };
@@ -168,6 +168,132 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       } catch (err) {
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "reverse_milestone", action: "reverse_milestone", saleId, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
         return out(`Not reversed: ${(err as Error).message}. If the milestone changed since you previewed, preview again.`, { executed: false });
+      }
+    },
+  );
+
+  // ── UNDO (target + bilateral partner, target_only vs cascade via canonical getUndoImpact) ──
+  const modeArg = { mode: z.enum(["target_only", "cascade"]).describe("cascade: downstream completed steps also reverse; target_only: they stay complete, flagged out-of-order") };
+
+  server.registerTool(
+    "preview_undo_milestone",
+    {
+      title: "Preview undoing a milestone (with its bilateral partner + downstream impact) + mint an approval",
+      description:
+        "Preview undoing a COMPLETED milestone through the canonical undo (getUndoImpact + executeUndoMilestone) and mint a bound approval the user must confirm (you cannot approve it yourself). Undo differs from reverse_milestone: it also undoes the bilateral counterpart (exchange/completion pairs move together) and offers two canonical modes — cascade (downstream completed steps reverse too) or target_only (they stay complete, flagged out-of-order). Discloses the actual downstream list and before/after progress from the canonical projection, reminders/chases cancelled, gate re-lock, and — for an exchange step — the credit-note consequence (the external £5-at-add is NOT reversed). Nothing changes until approved and undo_milestone is called.",
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), ...modeArg },
+    },
+    async (a) => {
+      const saleId = String(a.saleRef);
+      const code = String(a.milestoneCode);
+      const mode = String(a.mode) as "target_only" | "cascade";
+      const r = await resolve(saleId, code);
+      if ("error" in r) return out(`${r.error} No approval issued.`, r.soft ? { undoable: false } : undefined);
+      const { checklist, entry, side } = r;
+
+      // Canonical projection (server-only import kept out of the MCP graph until used). The sale is
+      // already proven in-scope by the restricted-role read above; getUndoImpact is a read-only
+      // projection on that in-scope file (same keyed-privileged-read pattern as getSaleDetailsDelta).
+      const { getUndoImpact, BILATERAL_UNDO_PAIRS } = await import("@/lib/services/milestones");
+      const def = await mcp.withScope(scope, (tx) => tx.milestoneDefinition.findFirst({ where: { code }, select: { id: true } }));
+      if (!def) return out(`Milestone ${code} not found. No approval issued.`);
+      const impact = await getUndoImpact(saleId, def.id);
+      const partnerCode = BILATERAL_UNDO_PAIRS[code] ?? null;
+      const partnerName = partnerCode ? ([...checklist.vendor, ...checklist.purchaser].find((m) => m.code === partnerCode)?.title ?? partnerCode) : null;
+
+      const { consequence, disclosure } = undoMilestoneDisclosure({
+        name: entry.title,
+        side,
+        partnerName,
+        mode,
+        cascadeNames: impact.cascade.map((c) => c.name),
+        currentPercent: impact.currentPercent,
+        targetOnlyPercent: impact.targetOnlyPercent,
+        cascadePercent: impact.cascadePercent,
+        isExchangeCode: EXCHANGE_CODES.has(code) || (partnerCode ? EXCHANGE_CODES.has(partnerCode) : false),
+        isCompletionCode: COMPLETION_CODES.has(code) || (partnerCode ? COMPLETION_CODES.has(partnerCode) : false),
+      });
+
+      const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
+      const stateVersion = await mcp.withScope(scope, (tx) =>
+        milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
+      );
+      const payloadHash = hashPayload({ code, mode });
+      const binding = { action: "undo_milestone", agencyId, saleId, payloadHash, stateVersion };
+      const display = {
+        kind: "generic" as const,
+        heading: `Undo "${entry.title}"${partnerName ? ` (+ "${partnerName}")` : ""}`,
+        rows: [
+          { label: "Milestone", value: entry.title },
+          ...(partnerName ? [{ label: "Bilateral partner", value: partnerName }] : []),
+          { label: "Mode", value: mode === "cascade" ? `cascade (${impact.cascade.length} downstream reverse)` : `target-only (${impact.cascade.length} downstream flagged out-of-order)` },
+          { label: "Progress", value: `${impact.currentPercent}% -> ${mode === "cascade" ? impact.cascadePercent : impact.targetOnlyPercent}%` },
+          ...(disclosure.billing !== "no billing effect" ? [{ label: "Billing", value: "credit note if already invoiced; £5-at-add untouched" }] : []),
+          ...(disclosure.fileReopens ? [{ label: "File", value: "reopens from completed to active" }] : []),
+        ],
+        body: consequence,
+        bodyLabel: "Consequence",
+      };
+      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display, undefined, actor.grantId);
+      const url = approvalUrl(ref);
+      return out(
+        `${consequence} Nothing is changed yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call undo_milestone with the same saleRef + milestoneCode + mode and this approvalRef. The approval link expires in ${Math.round(expiresInS / 60)} minutes.`,
+        { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true, undo: disclosure },
+      );
+    },
+  );
+
+  server.registerTool(
+    "undo_milestone",
+    {
+      title: "Undo a milestone (with bilateral partner) — approved",
+      description:
+        "Execute a user-approved milestone undo through the canonical executeUndoMilestone (target + bilateral partner; cascade or target-only, exactly as previewed), on a bound, single-use, human-confirmed approval. Refused if the position changed since preview (status@seq), if replayed, or if the evidence-decision log is unavailable (fail-closed). Co-commits atomically; every prior confirmation stays in the append-only history. Undo only un-completes — never a way to confirm exchange/completion.",
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), ...modeArg, approvalRef: z.string().min(1).describe("From preview_undo_milestone (must be user-confirmed)") },
+    },
+    async (a) => {
+      const saleId = String(a.saleRef);
+      const code = String(a.milestoneCode);
+      const mode = String(a.mode) as "target_only" | "cascade";
+      const approvalRef = String(a.approvalRef);
+      const r = await resolve(saleId, code);
+      if ("error" in r) return out(r.error, { executed: false });
+      const { entry, side } = r;
+
+      const def = await mcp.withScope(scope, (tx) => tx.milestoneDefinition.findFirst({ where: { code }, select: { id: true } }));
+      if (!def) return out(`Milestone ${code} not found.`, { executed: false });
+      const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
+      const stateVersion = await mcp.withScope(scope, (tx) =>
+        milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
+      );
+      const payloadHash = hashPayload({ code, mode });
+      const binding = { action: "undo_milestone", agencyId, saleId, payloadHash, stateVersion };
+      const actorName = (await mcp.readIdentity(actor.userId))?.name ?? "";
+      const corr = randomUUID();
+      await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "undo_milestone", action: "undo_milestone", saleId, outcome: "attempted", resultSummary: `${code} ${mode}` }).catch(() => {});
+      try {
+        const { executeUndoMilestoneWithApproval } = await import("@/lib/services/mcp-milestone-reverse");
+        const res = await executeUndoMilestoneWithApproval({
+          ref: approvalRef,
+          expected: binding,
+          idempotencyKey: `undo:${saleId}:${code}:${approvalRef}`,
+          actorUserId: actor.userId,
+          actorName,
+          grantId: actor.grantId,
+          scope,
+          transactionId: saleId,
+          milestoneDefinitionId: def.id,
+          mode,
+        });
+        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "undo_milestone", action: "undo_milestone", saleId, outcome: "completed", resultSummary: "replay" in res ? "idempotent replay" : `undone ${code} (${mode})` }).catch(() => {});
+        if ("replay" in res) return out(`That undo was already applied — nothing changed again.`, { executed: false, duplicate: true });
+        return out(
+          `Undone "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side, ${mode === "cascade" ? "with its downstream cascade" : "target only"}). Every prior confirmation is preserved in the append-only history.`,
+          { executed: true, milestone: entry.title, mode },
+        );
+      } catch (err) {
+        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "undo_milestone", action: "undo_milestone", saleId, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
+        return out(`Not undone: ${(err as Error).message}. If the milestone changed since you previewed, preview again.`, { executed: false });
       }
     },
   );

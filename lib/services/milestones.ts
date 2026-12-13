@@ -2626,11 +2626,15 @@ export async function bulkMarkNotRequired(
   milestoneDefinitionIds: string[],
   transactionId: string,
   completedById: string,
-  reason: string
+  reason: string,
+  // Phase 4 (Batch 4A): optional caller-supplied transaction so the MCP cascade path can run the
+  // cascade NRs atomically with the primary NR + approval consume. Absent (UI path) the body runs
+  // in its own transaction exactly as before.
+  tx?: Prisma.TransactionClient,
 ) {
   if (milestoneDefinitionIds.length === 0) return;
 
-  await prisma.$transaction(async (ptx) => {
+  const run = async (ptx: Prisma.TransactionClient) => {
     const txRowForScope = await ptx.propertyTransaction.findUnique({
       where: { id: transactionId },
       select: { activeBuyerRoundId: true, agencyId: true },
@@ -2708,7 +2712,9 @@ export async function bulkMarkNotRequired(
         );
       }
     }
-  });
+  };
+  if (tx) await run(tx);
+  else await prisma.$transaction(run);
 }
 
 // ── markNotRequiredWithCascade ───────────────────────────────────────────────
@@ -2906,10 +2912,21 @@ export async function executeUndoMilestone(input: {
   mode: "target_only" | "cascade";
   completedById: string;
   completedByName: string;
+  // Phase 4 (Batch 4A) MCP bridge path — same contract as reverseMilestoneWithCascade: the
+  // injected client's $transaction FIRST runs approvalHook (bound single-use approval consume +
+  // evidence-decision fail-closed), so approval and undo co-commit atomically; replay = no-op.
+  // decisionApprovalRef is threaded onto the appended decisions. Absent on the ordinary UI path,
+  // which is unchanged (dbClient === prisma, no hook).
+  mcp?: {
+    db: typeof prisma;
+    approvalHook: (tx: Prisma.TransactionClient) => Promise<{ replay: boolean }>;
+    decisionApprovalRef: string | null;
+  };
 }): Promise<void> {
   const { transactionId, milestoneDefinitionId, mode, completedById } = input;
+  const dbClient = input.mcp?.db ?? prisma;
 
-  const targetDef = await prisma.milestoneDefinition.findUnique({
+  const targetDef = await dbClient.milestoneDefinition.findUnique({
     where: { id: milestoneDefinitionId },
     select: { id: true, code: true, name: true, side: true },
   });
@@ -2918,7 +2935,7 @@ export async function executeUndoMilestone(input: {
   const partnerCode = BILATERAL_UNDO_PAIRS[targetDef.code];
   let partnerDef: { id: string; code: string; name: string; side: string } | null = null;
   if (partnerCode) {
-    partnerDef = await prisma.milestoneDefinition.findFirst({
+    partnerDef = await dbClient.milestoneDefinition.findFirst({
       where: { code: partnerCode },
       select: { id: true, code: true, name: true, side: true },
     }) ?? null;
@@ -2944,15 +2961,15 @@ export async function executeUndoMilestone(input: {
     ...(mode === "cascade" ? cascadeItems.map((m) => m.code) : []),
   ]);
 
-  const allDefs = await prisma.milestoneDefinition.findMany({
+  const allDefs = await dbClient.milestoneDefinition.findMany({
     select: { id: true, code: true, side: true },
   });
   const codeToId = new Map(allDefs.map((d) => [d.code, d.id]));
   const idToCode = new Map(allDefs.map((d) => [d.id, d.code]));
   const idToSide = new Map(allDefs.map((d) => [d.id, d.side]));
 
-  const undoScope = await getActiveRoundScope(prisma, transactionId);
-  const allCompletions = await prisma.milestoneCompletion.findMany({
+  const undoScope = await getActiveRoundScope(dbClient, transactionId);
+  const allCompletions = await dbClient.milestoneCompletion.findMany({
     where: { transactionId, ...milestoneScopeWhere(undoScope) },
     select: { milestoneDefinitionId: true, state: true },
   });
@@ -2999,8 +3016,8 @@ export async function executeUndoMilestone(input: {
     ? Array.from(primaryCodes)
     : Array.from(allReverseCodes);
 
-  const undoAgencyId = (await prisma.propertyTransaction.findUnique({ where: { id: transactionId }, select: { agencyId: true } }))?.agencyId ?? null;
-  const undoDecisionsEnabled = await decisionsActive(prisma);
+  const undoAgencyId = (await dbClient.propertyTransaction.findUnique({ where: { id: transactionId }, select: { agencyId: true } }))?.agencyId ?? null;
+  const undoDecisionsEnabled = await decisionsActive(dbClient);
   // The fields a reversal write clears (shared by the primary + cascade loops; identical to the prior data).
   const undoReverseData = {
     completedAt: null,
@@ -3020,7 +3037,14 @@ export async function executeUndoMilestone(input: {
     keyCollectionRequired: null,
   };
 
-  await prisma.$transaction(async (ptx) => {
+  await dbClient.$transaction(async (ptx) => {
+    // MCP path: consume the bound approval (fail-closed on missing evidence infra) BEFORE any
+    // mutation, inside this same transaction — approval-consume + undo co-commit atomically. A
+    // replay (already-executed approval) returns here having changed nothing further.
+    if (input.mcp) {
+      const r = await input.mcp.approvalHook(ptx);
+      if (r.replay) return;
+    }
     // Reverse primary milestones (target + bilateral partner). Compound
     // upsert key (transactionId_milestoneDefinitionId) was dropped in
     // commit 1 of Phase 1; find-by-(tx, def) + update-by-id matches the
@@ -3036,7 +3060,7 @@ export async function executeUndoMilestone(input: {
         ptx,
         { update: { id: row.id, data: { state: toState, ...undoReverseData } } },
         toState,
-        { agencyId: undoAgencyId, side: (idToSide.get(row.milestoneDefinitionId) ?? "vendor") as "vendor" | "purchaser", code: idToCode.get(row.milestoneDefinitionId) ?? "", transactionId, mechanism: "manual", actorUserId: completedById, reason: "undo" },
+        { agencyId: undoAgencyId, side: (idToSide.get(row.milestoneDefinitionId) ?? "vendor") as "vendor" | "purchaser", code: idToCode.get(row.milestoneDefinitionId) ?? "", transactionId, mechanism: "manual", actorUserId: completedById, reason: "undo", approvalRef: input.mcp?.decisionApprovalRef ?? null },
         { decisionsEnabled: undoDecisionsEnabled, priorState: (stateMap.get(row.milestoneDefinitionId) ?? null) as MilestoneAuthorityState | "locked" | null },
       );
     }
@@ -3053,7 +3077,7 @@ export async function executeUndoMilestone(input: {
         ptx,
         { update: { id: row.id, data: { state: toState, ...undoReverseData } } },
         toState,
-        { agencyId: undoAgencyId, side: (idToSide.get(row.milestoneDefinitionId) ?? "vendor") as "vendor" | "purchaser", code: idToCode.get(row.milestoneDefinitionId) ?? "", transactionId, mechanism: "automated", automatedTrigger: "cascade-undo", actorUserId: null, reason: `cascade undo (triggered by user ${completedById})` },
+        { agencyId: undoAgencyId, side: (idToSide.get(row.milestoneDefinitionId) ?? "vendor") as "vendor" | "purchaser", code: idToCode.get(row.milestoneDefinitionId) ?? "", transactionId, mechanism: "automated", automatedTrigger: "cascade-undo", actorUserId: null, reason: `cascade undo (triggered by user ${completedById})`, approvalRef: input.mcp?.decisionApprovalRef ?? null },
         { decisionsEnabled: undoDecisionsEnabled, priorState: (stateMap.get(row.milestoneDefinitionId) ?? null) as MilestoneAuthorityState | "locked" | null },
       );
     }

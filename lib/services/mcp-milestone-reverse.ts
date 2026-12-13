@@ -16,10 +16,34 @@
 //     (ABA) + connection grant, is single-use, and returns {replay} on an already-executed ref.
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
-import { reverseMilestoneWithCascade } from "@/lib/services/milestones";
+import { reverseMilestoneWithCascade, executeUndoMilestone } from "@/lib/services/milestones";
 import { consumeApprovalOnTx, type ApprovalBinding } from "@/lib/mcp/actions/persistence";
 import { decisionsActive } from "@/lib/mcp/repo/evidence-decisions";
 import { scopeOwnershipWhere, type AccessScope } from "@/lib/security/access-scope";
+
+// Shared in-tx pre-mutation guard for every Batch-4A executor: D-6 fail-closed + tenant re-check +
+// bound-approval consume. Returns { replay: true } for an already-executed approval (graceful no-op).
+async function guardAndConsume(
+  tx: Prisma.TransactionClient,
+  p: { ref: string; expected: ApprovalBinding; idempotencyKey: string; actorUserId: string; grantId?: string | null; scope: AccessScope; transactionId: string },
+): Promise<{ replay: boolean }> {
+  if (!(await decisionsActive(tx))) {
+    throw new Error(
+      "Evidence-decision history is unavailable in this environment; the reversal is refused (fail-closed) so it can never change a position without recording what was previously confirmed, by whom and when.",
+    );
+  }
+  const owned = await tx.propertyTransaction.findFirst({
+    where: scopeOwnershipWhere(p.scope, p.transactionId),
+    select: { id: true },
+  });
+  if (!owned) throw new Error("That sale is not within your permitted scope.");
+  const r = await consumeApprovalOnTx(
+    tx,
+    { ref: p.ref, expected: p.expected, idempotencyKey: p.idempotencyKey, actorUserId: p.actorUserId, executingGrantId: p.grantId ?? null },
+    async () => ({}),
+  );
+  return { replay: "replay" in r };
+}
 
 export type ReverseMilestoneExecParams = {
   ref: string;
@@ -48,41 +72,38 @@ export async function executeReverseMilestoneWithApproval(
     mcp: {
       db,
       decisionApprovalRef: params.ref,
+      // In-tx, pre-mutation: D-6 fail-closed + scope re-check + bound-approval consume (single-use,
+      // status@seq ABA, connection-bound). The reversal mutation co-commits right after this hook.
       approvalHook: async (tx: Prisma.TransactionClient) => {
-        // D-6 fail-closed: refuse before ANY mutation when the evidence-decision infrastructure is
-        // absent, so a reversal can never mutate canonical state without recording the authority
-        // decision (preserving append-only history + status@seq ABA protection).
-        if (!(await decisionsActive(tx))) {
-          throw new Error(
-            "Evidence-decision history is unavailable in this environment; the reversal is refused (fail-closed) so it can never change a position without recording what was previously confirmed, by whom and when.",
-          );
-        }
-        // Re-apply tenant/ownership scope AT EXECUTION — never trust the preview's earlier read.
-        const owned = await tx.propertyTransaction.findFirst({
-          where: scopeOwnershipWhere(params.scope, params.transactionId),
-          select: { id: true },
-        });
-        if (!owned) throw new Error("That sale is not within your permitted scope.");
-        // Consume the bound, single-use, connection-bound approval. consumeApprovalOnTx revalidates
-        // action/agency/sale/payloadHash/status@seq and the connection grant, inserts the idempotency
-        // key, and flips the approval to executed — all in THIS tx. applyFn is a no-op: the reversal
-        // mutation co-commits in the wrapper immediately after this hook returns.
-        const r = await consumeApprovalOnTx(
-          tx,
-          {
-            ref: params.ref,
-            expected: params.expected,
-            idempotencyKey: params.idempotencyKey,
-            actorUserId: params.actorUserId,
-            executingGrantId: params.grantId ?? null,
-          },
-          async () => ({}),
-        );
-        if ("replay" in r) {
-          replayed = true;
-          return { replay: true };
-        }
-        return { replay: false };
+        const r = await guardAndConsume(tx, { ...params, transactionId: params.transactionId });
+        if (r.replay) replayed = true;
+        return r;
+      },
+    },
+  });
+  return replayed ? { replay: true } : { ok: true };
+}
+
+export type UndoMilestoneExecParams = ReverseMilestoneExecParams & { mode: "target_only" | "cascade" };
+
+export async function executeUndoMilestoneWithApproval(
+  params: UndoMilestoneExecParams,
+  db: typeof prisma = prisma,
+): Promise<{ ok: true } | { replay: true }> {
+  let replayed = false;
+  await executeUndoMilestone({
+    transactionId: params.transactionId,
+    milestoneDefinitionId: params.milestoneDefinitionId,
+    mode: params.mode,
+    completedById: params.actorUserId,
+    completedByName: params.actorName,
+    mcp: {
+      db,
+      decisionApprovalRef: params.ref,
+      approvalHook: async (tx: Prisma.TransactionClient) => {
+        const r = await guardAndConsume(tx, { ...params, transactionId: params.transactionId });
+        if (r.replay) replayed = true;
+        return r;
       },
     },
   });

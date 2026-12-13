@@ -170,3 +170,34 @@ describe("reverseMilestoneDisclosure — accurate reverse (un-complete) conseque
     expect(disclosure.reinstatedNotRequiredSteps).toEqual(["Local search", "Drainage search"]);
   });
 });
+
+// ── Phase 4 Batch 4A — undo_milestone consequence disclosure (undo ≠ reverse) ──
+import { undoMilestoneDisclosure } from "@/lib/mcp/preview-disclosure";
+describe("undoMilestoneDisclosure — bilateral + mode-accurate undo consequences", () => {
+  const base = { name: "Contracts exchanged", side: "vendor" as const, partnerName: "Contracts exchanged (purchase)", cascadeNames: ["Completion date set", "Completion pack sent"], currentPercent: 82, targetOnlyPercent: 74, cascadePercent: 61 };
+  test("cascade mode: names the bilateral partner, the downstream list, canonical percents", () => {
+    const { consequence, disclosure } = undoMilestoneDisclosure({ ...base, mode: "cascade", isExchangeCode: true, isCompletionCode: false });
+    expect(consequence).toMatch(/bilateral counterpart "Contracts exchanged \(purchase\)"/);
+    expect(consequence).toMatch(/CASCADE mode: 2 downstream completed steps also reverse \(Completion date set; Completion pack sent\)/);
+    expect(consequence).toMatch(/Progress 82% -> 61%/);
+    expect(consequence).toMatch(/credit note/);
+    expect(consequence).toMatch(/£5-at-add charge is NOT reversed/);
+    expect(disclosure.progress.projectedPercent).toBe(61);
+    expect(disclosure.mode).toBe("cascade");
+    expect(disclosure.bilateralPartner).toBe("Contracts exchanged (purchase)");
+  });
+  test("target_only mode: downstream stay complete but flagged out-of-order; target-only percent", () => {
+    const { consequence, disclosure } = undoMilestoneDisclosure({ ...base, mode: "target_only", isExchangeCode: false, isCompletionCode: false });
+    expect(consequence).toMatch(/TARGET-ONLY mode: 2 downstream completed steps stay complete but are flagged as completed out of order/);
+    expect(consequence).toMatch(/Progress 82% -> 74%/);
+    expect(disclosure.progress.projectedPercent).toBe(74);
+    expect(disclosure.billing).toBe("no billing effect");
+  });
+  test("completion code: file reopens; history always preserved", () => {
+    const { consequence, disclosure } = undoMilestoneDisclosure({ ...base, name: "Sale completed", partnerName: "Purchase completed", mode: "cascade", isExchangeCode: false, isCompletionCode: true });
+    expect(consequence).toMatch(/file reopens from completed to active/);
+    expect(consequence).toMatch(/append-only history/);
+    expect(disclosure.fileReopens).toBe(true);
+    expect(disclosure.historyPreserved).toMatch(/append-only/);
+  });
+});
