@@ -2,6 +2,7 @@ import { ParamTabs } from "@/components/command/ui/primitives";
 import { RevenueTab } from "@/components/command/money/tabs/RevenueTab";
 import { QuotesTab } from "@/components/command/money/tabs/QuotesTab";
 import { FirmsTab } from "@/components/command/money/tabs/FirmsTab";
+import { BillingAdjustmentsTab } from "@/components/command/money/tabs/BillingAdjustmentsTab";
 
 // Money workspace (Command Centre consolidation). The former Revenue, Quote
 // inbox and Surveyor-firms landing pages become three tabs of one workspace at
@@ -22,6 +23,7 @@ export const dynamic = "force-dynamic";
 const TABS = [
   { key: "revenue", label: "Revenue" },
   { key: "quotes", label: "Quotes" },
+  { key: "adjustments", label: "Billing adjustments" },
   { key: "firms", label: "Firms" },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
@@ -53,6 +55,7 @@ export default async function MoneyWorkspacePage({
 
       {active === "revenue" && <RevenueTab mode={sp.mode} agency={sp.agency} />}
       {active === "quotes" && <QuotesTab status={sp.status} firmId={sp.firmId} collected={sp.collected} />}
+      {active === "adjustments" && <BillingAdjustmentsTab status={sp.status} />}
       {active === "firms" && <FirmsTab />}
     </div>
   );

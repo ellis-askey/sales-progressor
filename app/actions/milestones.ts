@@ -995,6 +995,7 @@ export async function executeUndoMilestoneAction(input: {
   transactionId: string;
   milestoneDefinitionId: string;
   mode: "target_only" | "cascade";
+  reason?: string;
 }) {
   const session = await requireSession();
   const scope = getAccessScope(session);
@@ -1004,12 +1005,15 @@ export async function executeUndoMilestoneAction(input: {
   });
   if (!tx) throw new Error("Transaction not found");
 
+  // The canonical executeUndoMilestone enforces the mandatory exchange-reversal reason server-side
+  // (EXCHANGE_REVERSAL_REASON_REQUIRED) — we simply forward it; we never substitute a default here.
   await executeUndoMilestone({
     transactionId: input.transactionId,
     milestoneDefinitionId: input.milestoneDefinitionId,
     mode: input.mode,
     completedById: session.user.id,
     completedByName: session.user.name ?? "",
+    reason: input.reason,
   });
 
   // Undoing the survey-booked step reopens any quotes we flipped when it was
@@ -1429,6 +1433,15 @@ export async function confirmExchangeReconciliationFlow(
         where: { id: input.transactionId },
         data: { expectedExchangeDate: new Date(input.eventDate) },
       });
+    }
+
+    // D-8.2: re-confirming exchange withdraws any OPEN billing-adjustment request for this file — the
+    // reason to adjust is gone (the file is exchanged again). Atomic with the re-exchange. Critical:
+    // the approve stale-guard alone would NOT catch this (reconfirm leaves billedAtExchange unchanged),
+    // so without this withdrawal a stale pending request could later credit a currently-exchanged file.
+    if (def.code === "VM19" || def.code === "PM26") {
+      const { withdrawOpenExchangeAdjustments } = await import("@/lib/services/billing-adjustment");
+      await withdrawOpenExchangeAdjustments(ptx, input.transactionId, "Exchange re-confirmed — adjustment no longer applicable");
     }
   }, {
     // Default 5s is too tight: this block does the outstanding sweep, both

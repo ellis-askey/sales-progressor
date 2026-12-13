@@ -14,6 +14,8 @@ import { buildPartyNameContext } from "@/lib/milestones/step-name";
 import { TabEnter } from "@/components/transaction/TabEnter";
 import { ScrollFade } from "@/components/ui/ScrollFade";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
+import { getMyBillingAdjustments } from "@/app/actions/billing-adjustments-agency";
+import { BillingAdjustmentStatus } from "@/components/billing/BillingAdjustmentStatus";
 
 export const unstable_dynamicStaleTime = 300;
 
@@ -42,10 +44,16 @@ export default async function StepsTabPage({ params }: { params: Promise<{ id: s
   // createCommunicationRecord re-checks the business scope as the boundary.
   const canMarkPrivate = progressionBusinessesEnabled() && !!session.user.progressionBusinessId;
 
+  // D-8 Slice B: any exchange-reversal billing adjustment on THIS sale, for the agency it belongs to
+  // (agency-scoped read; returns [] for internal staff, so nothing renders for them). The agency sees
+  // where the request stands and can respond when TSP has asked for more information.
+  const billingAdjustments = await getMyBillingAdjustments(transaction.id);
+
   return (
     <TabEnter stage>
       <div className="flex flex-col min-[1100px]:flex-row gap-4 min-[1100px]:gap-5 min-[1100px]:items-start">
         <div className="min-w-0 min-[1100px]:flex-[3]">
+          <BillingAdjustmentStatus rows={billingAdjustments} />
           <StepsPanel
             transactionId={transaction.id}
             agencyId={session.user.agencyId}

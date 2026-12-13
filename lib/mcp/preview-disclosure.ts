@@ -187,7 +187,7 @@ export function undoMilestoneDisclosure(opts: {
   parts.push("Reminders/chases on the undone steps are cancelled (history kept); queued-but-unsent client/chain emails for them are cancelled; dependent steps whose prerequisites no longer hold re-lock; the exchange-readiness gate re-locks if a blocker was undone.");
   parts.push("After the change commits, the reminder engine re-evaluates the whole file: reminders and chases on the affected steps stand down (history kept), and reminders/chases for OTHER outstanding steps may be created or reactivated as part of that recalculation — the exact items are determined at execution and reported back, not guessed here.");
   const billing = opts.isExchangeCode
-    ? "un-stamps exchange and issues a credit note for the agency exchange fee if one was already invoiced; the external business's £5-at-add charge is NOT reversed"
+    ? "corrects the sale position (un-stamps exchange) but does NOT automatically reverse billing: where an agency exchange fee was charged, a billing adjustment request is submitted to TSP for review (approve credits/removes it, decline leaves it); the external business's £5-at-add charge is never affected"
     : "no billing effect";
   const referral = opts.isExchangeCode || opts.isCompletionCode
     ? "any referral commission earned on these steps is un-earned; a fee already marked received is never touched"
@@ -290,7 +290,7 @@ export function reverseMilestoneDisclosure(opts: {
   parts.push("After the change commits, the reminder engine re-evaluates the whole file: reminders and chases on the affected steps stand down (history kept), and reminders/chases for OTHER outstanding steps may be created or reactivated as part of that recalculation — the exact items are determined at execution and reported back, not guessed here.");
   parts.push(`The exchange-readiness gate re-locks for the ${sideLabel} side if this step was a blocker.`);
   const billing = opts.isExchangeCode
-    ? "un-stamps exchange and issues a credit note for the agency exchange fee if one was already invoiced; the external business's £5-at-add charge is NOT reversed"
+    ? "corrects the sale position (un-stamps exchange) but does NOT automatically reverse billing: where an agency exchange fee was charged, a billing adjustment request is submitted to TSP for review (approve credits/removes it, decline leaves it); the external business's £5-at-add charge is never affected"
     : "no billing effect";
   const referral = opts.isExchangeCode || opts.isCompletionCode
     ? "any referral commission earned on this step is un-earned; a fee already marked received is never touched"
@@ -369,7 +369,7 @@ export function exchangeCompletionDisclosure(opts: {
   if (opts.inChain) parts.push("This sale is part of a chain, so the neighbouring transactions are notified of the change after it commits.");
   parts.push("After it commits, reminders and chases on the reconciled steps stand down, the relevant clients, agents and solicitors are notified (held and never sent in this environment), and the whole file is re-evaluated — the actual messages and any new reminders are reported back, not guessed here.");
   const irreversibleNote = opts.kind === "exchange"
-    ? "Exchange is a legal event: reverse it only with undo_milestone, which un-stamps the exchange and raises a credit note for any agency fee already billed (the external £5-at-add is never reversed). Treat this as final."
+    ? "Exchange is a legal event: reverse it only with undo_milestone, which corrects the sale position but does NOT auto-reverse billing — a billing adjustment request goes to TSP for review (the external £5-at-add is never affected). Completion must be reversed before exchange. Treat this as final."
     : "Completion is the end state: reverse it only with undo_milestone. Treat this as final.";
   parts.push(irreversibleNote);
 

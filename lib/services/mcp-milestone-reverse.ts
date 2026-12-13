@@ -126,6 +126,7 @@ export async function executeUndoMilestoneWithApproval(
     mode: params.mode,
     completedById: params.actorUserId,
     completedByName: params.actorName,
+    reason: params.reason,
     mcp: {
       db,
       decisionApprovalRef: params.ref,

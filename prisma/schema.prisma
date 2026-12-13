@@ -231,6 +231,7 @@ model Agency {
   invoices                      Invoice[]
   pricingAcknowledgements       PricingAcknowledgement[]
   creditNotes                   CreditNote[]
+  billingAdjustmentRequests     BillingAdjustmentRequest[]
   agentEmailLogs                AgentEmailLog[]
   prospect                      Prospect? // the acquisition prospect this agency converted from (Command Centre → Prospects)
   milestoneEmailOverrides       MilestoneEmailOverride[] // this agency's own milestone-email copy (null-agency rows are the SP default)
@@ -1300,6 +1301,7 @@ model PropertyTransaction {
   outsourcedAssignmentNotification OutsourcedAssignmentNotification?
   invoiceLines                     InvoiceLine[]
   creditNotes                      CreditNote[]
+  billingAdjustmentRequests        BillingAdjustmentRequest[]
   fileTimeSessions                 FileTimeSession[]
   portalTimeSessions               PortalTimeSession[]
   notifications                    Notification[]
@@ -6253,6 +6255,76 @@ model CreditNote {
 
   @@index([agencyId])
   @@index([appliedToInvoiceId])
+}
+
+// Phase 4 / D-8 — TSP-reviewed billing adjustment. Reversing exchange corrects the OPERATIONAL
+// position immediately but does NOT auto-reverse billing; where a real >£0 agency charge exists this
+// request is raised and a Command Centre superadmin approves (clear an uninvoiced charge, or credit an
+// issued invoice using its ACTUAL frozen line amounts) or declines. The charge-episode is identified
+// by (transactionId, chargedAt) — chargedAt is the PropertyTransaction.billedAtExchange value at the
+// time of reversal; a stale-guard at approval ensures the episode still matches. Actor ids are plain
+// strings (mirrors AdminAuditLog). Approver authority is enforced at the Command Centre action layer
+// (superadmin-only); the agency/business can never approve its own adjustment.
+enum BillingAdjustmentStatus {
+  pending
+  info_requested
+  approved
+  declined
+  withdrawn
+}
+
+enum BillingAdjustmentKind {
+  exchange_reversal
+}
+
+model BillingAdjustmentRequest {
+  id            String                  @id @default(cuid())
+  kind          BillingAdjustmentKind   @default(exchange_reversal)
+  status        BillingAdjustmentStatus @default(pending)
+  agencyId      String
+  agency        Agency                  @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  transactionId String
+  transaction   PropertyTransaction     @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  milestoneCode String // the exchange code reversed (VM19 / PM26)
+
+  // Charge-episode identity (D-8 §11): the billedAtExchange value at reversal + its billing month.
+  chargedAt        DateTime
+  billingMonthStart DateTime
+
+  // Indicative DISPLAY snapshot captured at request time (frozen basis). The AUTHORITATIVE credit at
+  // approval is read from the actual issued InvoiceLine, never recomputed (safeguard 2).
+  snapshotServiceType     String?
+  snapshotPriceAtExchange Int?
+  snapshotPricingVersion  String?
+  snapshotFeeAmountPence  Int // indicative gross fee at request time (>0 — £0-net files raise no request)
+  snapshotInvoiceId       String? // invoice for the charge month, if one already existed at request time
+  snapshotInvoiceStatus   String?
+
+  requestedByUserId String
+  reason            String
+
+  // Customer response to a TSP "request for further information" (D-8 Slice B). Agency-scoped: only the
+  // requesting agency may set it; doing so re-enters the request into the TSP queue (info_requested → pending).
+  requesterResponse    String?
+  requesterRespondedAt DateTime?
+
+  // Decision
+  statusChangedAt   DateTime?
+  statusChangedById String?
+  decisionReason    String?
+
+  // Outcome of an approval
+  resultCreditNoteId String?
+  clearedBilling     Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([agencyId])
+  @@index([transactionId])
+  @@index([status])
+  // NOTE: a DB partial-unique "one OPEN request per (transactionId, chargedAt)" is added by raw SQL
+  // migration (safeguard 4) and validated manually on staging — db push does not run migration SQL.
 }
 
 // Record of an email sent TO an agency user (or an external agent) that does

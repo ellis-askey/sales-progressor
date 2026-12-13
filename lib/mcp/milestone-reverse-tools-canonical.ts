@@ -12,7 +12,9 @@
 // re-applies scopeOwnershipWhere at execution, enforces evidence-decision fail-closed (D-6), binds
 // status@seq (ABA), is single-use/connection-bound, and co-commits the approval with the reversal.
 // Reversal is NOT a route to confirm exchange/completion (it only un-completes) — it cannot bypass the
-// 4B exchange/completion safeguards; reversing an exchange step instead un-stamps + credit-notes it.
+// 4B exchange/completion safeguards. D-8: reversing an exchange step corrects the sale position but
+// does NOT auto-reverse billing — it raises a TSP billing adjustment request (approve/decline in the
+// Command Centre); the agency/business can never approve its own adjustment.
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AccessScope } from "@/lib/security/access-scope";
@@ -74,7 +76,7 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
     {
       title: "Preview reversing (un-completing) or reinstating a milestone + mint an approval",
       description:
-        "Preview reversing a milestone through the canonical reversal, and mint a bound approval the user must confirm (you cannot approve it yourself). Two cases, same canonical operation: a COMPLETED step reverses back to incomplete; a NOT-REQUIRED step is REINSTATED (made required again, together with its not-required dependent steps). Discloses the actual consequences: dependent steps reinstated, reminders/chases cancelled plus the whole-file reminder recalculation that follows, the exchange gate re-locking, and — for an exchange step — the exchange un-stamp + credit note (the external £5-at-add is NOT reversed) and any referral un-earned. Reversing only un-completes or reinstates; it never confirms exchange/completion. Nothing changes until the user approves and you call reverse_milestone.",
+        "Preview reversing a milestone through the canonical reversal, and mint a bound approval the user must confirm (you cannot approve it yourself). Two cases, same canonical operation: a COMPLETED step reverses back to incomplete; a NOT-REQUIRED step is REINSTATED (made required again, together with its not-required dependent steps). Discloses the actual consequences: dependent steps reinstated, reminders/chases cancelled plus the whole-file reminder recalculation that follows, the exchange gate re-locking, and — for an exchange step — that reversing corrects the sale position but does NOT automatically reverse billing: a billing adjustment request is submitted to TSP for review (the external £5-at-add is never affected). Completion must be reversed before exchange. Reversing only un-completes or reinstates; it never confirms exchange/completion. Nothing changes until the user approves and you call reverse_milestone.",
       inputSchema: { ...saleRef, milestoneCode: z.string().min(1).describe("The milestone code to reverse (e.g. VM7, PM14)"), reason: z.string().optional() },
     },
     async (a) => {
@@ -117,7 +119,7 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
           { label: "Milestone", value: entry.title },
           { label: "Side", value: side === "vendor" ? "seller" : "buyer" },
           ...(reinstated.length ? [{ label: "Reinstates", value: `${reinstated.length} not-required step(s)` }] : []),
-          ...(EXCHANGE_CODES.has(code) ? [{ label: "Billing", value: "credit note if already invoiced; £5-at-add untouched" }] : []),
+          ...(EXCHANGE_CODES.has(code) ? [{ label: "Billing", value: "does NOT auto-reverse billing — a TSP billing adjustment request is raised; £5-at-add untouched" }] : []),
           ...(COMPLETION_CODES.has(code) ? [{ label: "File", value: "reopens from completed to active" }] : []),
         ],
         body: consequence,
@@ -168,6 +170,9 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       try {
         // Dynamic import keeps the server-only reversal graph out of the MCP server's import graph until
         // a reversal actually executes (same discipline as confirm_milestone).
+        if (EXCHANGE_CODES.has(code) && !String(a.reason ?? "").trim()) {
+          return out("A meaningful reason is required to reverse exchange (recorded on the billing adjustment request sent to TSP). Ask the user why, then retry.", { executed: false, reasonRequired: true });
+        }
         const { executeReverseMilestoneWithApproval } = await import("@/lib/services/mcp-milestone-reverse");
         const res = await executeReverseMilestoneWithApproval({
           ref: approvalRef,
@@ -204,7 +209,7 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
     {
       title: "Preview undoing a milestone (with its bilateral partner + downstream impact) + mint an approval",
       description:
-        "Preview undoing a COMPLETED milestone through the canonical undo (getUndoImpact + executeUndoMilestone) and mint a bound approval the user must confirm (you cannot approve it yourself). Undo differs from reverse_milestone: it also undoes the bilateral counterpart (exchange/completion pairs move together) and offers two canonical modes — cascade (downstream completed steps reverse too) or target_only (they stay complete, flagged out-of-order). Discloses the actual downstream list and before/after progress from the canonical projection, reminders/chases cancelled, gate re-lock, and — for an exchange step — the credit-note consequence (the external £5-at-add is NOT reversed). Nothing changes until approved and undo_milestone is called.",
+        "Preview undoing a COMPLETED milestone through the canonical undo (getUndoImpact + executeUndoMilestone) and mint a bound approval the user must confirm (you cannot approve it yourself). Undo differs from reverse_milestone: it also undoes the bilateral counterpart (exchange/completion pairs move together) and offers two canonical modes — cascade (downstream completed steps reverse too) or target_only (they stay complete, flagged out-of-order). Discloses the actual downstream list and before/after progress from the canonical projection, reminders/chases cancelled, gate re-lock, and — for an exchange step — that reversing corrects the sale position but does NOT auto-reverse billing (a billing adjustment request goes to TSP for review; the external £5-at-add is never affected; completion must be reversed before exchange). Nothing changes until approved and undo_milestone is called.",
       inputSchema: { ...saleRef, milestoneCode: z.string().min(1), ...modeArg },
     },
     async (a) => {
@@ -263,7 +268,7 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
           ...(partnerName ? [{ label: "Bilateral partner", value: partnerName }] : []),
           { label: "Mode", value: mode === "cascade" ? `cascade (${impact.cascade.length} downstream reverse)` : `target-only (${impact.cascade.length} downstream flagged out-of-order)` },
           { label: "Progress", value: `${impact.currentPercent}% -> ${mode === "cascade" ? impact.cascadePercent : impact.targetOnlyPercent}%` },
-          ...(disclosure.billing !== "no billing effect" ? [{ label: "Billing", value: "credit note if already invoiced; £5-at-add untouched" }] : []),
+          ...(disclosure.billing !== "no billing effect" ? [{ label: "Billing", value: "does NOT auto-reverse billing — a TSP billing adjustment request is raised; £5-at-add untouched" }] : []),
           ...(disclosure.fileReopens ? [{ label: "File", value: "reopens from completed to active" }] : []),
         ],
         body: consequence,
@@ -284,13 +289,18 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       title: "Undo a milestone (with bilateral partner) — approved",
       description:
         "Execute a user-approved milestone undo through the canonical executeUndoMilestone (target + bilateral partner; cascade or target-only, exactly as previewed), on a bound, single-use, human-confirmed approval. Refused if the position changed since preview (status@seq), if replayed, or if the evidence-decision log is unavailable (fail-closed). Co-commits atomically; every prior confirmation stays in the append-only history. Undo only un-completes — never a way to confirm exchange/completion.",
-      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), ...modeArg, approvalRef: z.string().min(1).describe("From preview_undo_milestone (must be user-confirmed)") },
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), ...modeArg, reason: z.string().optional().describe("Why you are reversing (MANDATORY for exchange/completion — recorded on the billing adjustment request and audit)"), approvalRef: z.string().min(1).describe("From preview_undo_milestone (must be user-confirmed)") },
     },
     async (a) => {
       const saleId = String(a.saleRef);
       const code = String(a.milestoneCode);
       const mode = String(a.mode) as "target_only" | "cascade";
       const approvalRef = String(a.approvalRef);
+      // D-8: reversing exchange raises a TSP billing adjustment request — a meaningful reason is
+      // mandatory (recorded on the request + audit). Ask the user; never invent one.
+      if (EXCHANGE_CODES.has(code) && !String(a.reason ?? "").trim()) {
+        return out("A meaningful reason is required to reverse exchange (it is recorded on the billing adjustment request sent to TSP). Ask the user why, then retry with that reason.", { executed: false, reasonRequired: true });
+      }
       const r = await resolve(saleId, code);
       if ("error" in r) return out(r.error, { executed: false });
       const { checklist, entry, side } = r;
@@ -328,6 +338,7 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
           transactionId: saleId,
           milestoneDefinitionId: def.id,
           mode,
+          reason: a.reason ? String(a.reason) : undefined,
         });
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "undo_milestone", action: "undo_milestone", saleId, outcome: "completed", resultSummary: "replay" in res ? "idempotent replay" : `undone ${code} (${mode})` }).catch(() => {});
         if ("replay" in res) return out(`That undo was already applied — nothing changed again.`, { executed: false, duplicate: true });

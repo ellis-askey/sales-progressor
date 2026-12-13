@@ -145,13 +145,15 @@ describe("reverseMilestoneDisclosure — accurate reverse (un-complete) conseque
     expect(disclosure.fileReopens).toBe(false);
     expect(disclosure.historyPreserved).toMatch(/append-only/);
   });
-  test("exchange code (VM19) discloses credit-note + £5-at-add NOT reversed + referral un-earn", () => {
+  test("exchange code (VM19) discloses D-8 billing-adjustment (NOT auto-reversed) + £5-at-add safe + referral un-earn", () => {
     const { consequence, disclosure } = reverseMilestoneDisclosure({
       name: "Contracts exchanged", side: "purchaser", reinstatedNotRequiredNames: [], isExchangeCode: true, isCompletionCode: false,
     });
-    expect(consequence).toMatch(/credit note/);
-    expect(consequence).toMatch(/£5-at-add charge is NOT reversed/);
-    expect(disclosure.billing).toMatch(/credit note .* £5-at-add .* NOT reversed/);
+    expect(consequence).toMatch(/does NOT automatically reverse billing/);
+    expect(consequence).toMatch(/billing adjustment request is submitted to TSP/);
+    expect(consequence).not.toMatch(/credit note/);
+    expect(consequence).toMatch(/£5-at-add charge is never affected/);
+    expect(disclosure.billing).toMatch(/does NOT automatically reverse billing/);
     expect(disclosure.referral).toMatch(/un-earned|never touched/);
     expect(disclosure.side).toBe("buyer");
   });
@@ -180,8 +182,9 @@ describe("undoMilestoneDisclosure — bilateral + mode-accurate undo consequence
     expect(consequence).toMatch(/bilateral counterpart "Contracts exchanged \(purchase\)"/);
     expect(consequence).toMatch(/CASCADE mode: 2 downstream completed steps also reverse \(Completion date set; Completion pack sent\)/);
     expect(consequence).toMatch(/Progress 82% -> 61%/);
-    expect(consequence).toMatch(/credit note/);
-    expect(consequence).toMatch(/£5-at-add charge is NOT reversed/);
+    expect(consequence).toMatch(/does NOT automatically reverse billing/);
+    expect(consequence).not.toMatch(/credit note/);
+    expect(consequence).toMatch(/£5-at-add charge is never affected/);
     expect(disclosure.progress.projectedPercent).toBe(61);
     expect(disclosure.mode).toBe("cascade");
     expect(disclosure.bilateralPartner).toBe("Contracts exchanged (purchase)");

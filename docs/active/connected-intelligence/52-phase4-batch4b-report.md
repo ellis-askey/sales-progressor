@@ -375,3 +375,79 @@ surfaces `amountKnown` in its payload; the display/body use the scope-appropriat
 
 **Completion previews + other disclosures:** confirmed unaffected — completion hits already-billed /
 ring-fence / free branches before any agency read; no other MCP preview reads agency config.
+
+### F-4B-1 deployment
+Clean fast-forward of 5 commits (4 docs + `3853c518`) onto `origin/staging` (was `815af6fb`, no
+intervening work; concurrent FG/prod-promote untouched). Deployed **`3853c518`** →
+`salesprogressor-m0ww7mmaf` (● Ready) → stable alias repointed. Endpoint `POST /api/mcp`→401,
+`/api/healthz`→200. 88 External fixture intact (VM19 available, £5-at-add 2026-12-06 preserved, not
+yet exchanged). Native step 4 ready to re-run. No production change; all release gates preserved.
+
+---
+
+## 12. Native step 4 evidence (external-progression exchange, Oscar) + findings (2026-12-13)
+
+**Step 4 — 88 External Acceptance Road, as Oscar (business scope), approval `780520ca…` — EXECUTED ✓**
+1. `exchangedAt=10:54:23Z`; VM19 + PM26 `complete`; **19** `reconciledAtExchange=true`; **21** approval-
+   linked decisions (19 swept + VM19 + PM26), all `confirmed`/`manual`. ✓
+2. **Ring-fence held:** `billedAtExchange` **NULL** (agency never billed), `businessPerSaleChargedAt`
+   unchanged (`2026-12-06`), **no CreditNote**, no additional charge. `priceAtExchange=37500000` was
+   stamped — that is the business's own rate-card price snapshot (maybeStampExchange step 1b), NOT an
+   agency billing stamp; `firstOutsourcedFree=false` (correct). The F-4B-1 fix worked natively: the
+   preview succeeded for Oscar and disclosed £0 agency + £5 preserved with no agency config exposed. ✓
+5. Two **client** exchange emails (synthetic seller/buyer `@example.invalid`), record status `sent`,
+   `sentAt`/`deliveredAt` NULL → **intercepted, no external delivery**. ✓
+
+### §3 finding — VM1/VM2 active reminders + pending chases on COMPLETE milestones: FIXTURE ARTEFACT
+VM1 and VM2 are `complete` yet retain an active `ReminderLog` + a pending `ChaseTask` each. Cause: the
+step-4 fixture completed the vendor side (VM1–VM18) via **raw SQL**, which bypasses the service-level
+reminder/chase stand-down that a normal confirmation runs. The exchange reconciliation sweep only
+cancels reminders for the **swept** codes (the 19 outstanding purchaser steps) — VM1/VM2 were already
+complete, so the sweep correctly left them alone. **Not an MCP defect and not Batch-4B-introduced** —
+in normal operation VM1/VM2 would have been completed through the service, cancelling their reminders.
+**Could they send?** On staging, no — the preview/sandbox interception (`VERCEL_ENV=preview` +
+`EMAIL_SANDBOX_MODE`) holds all outbound; and this residual-active-reminder-on-a-complete-step state
+cannot arise through the ordinary service path. (Observation, not a fix: the chase display/candidate
+query keys on the reminder-log status, not on live milestone completeness — worth a canonical check,
+but out of Batch-4B scope.) NOT cancelled (per instruction).
+
+### §4 finding — F-4B-2: automation-state read crashes for non-agency scopes (same root cause as F-4B-1)
+`canonicalAutomationState` (lib/mcp/repo/canonical-detail.ts:522) selects the nested **required**
+`agency` relation (`{ name, chaseEmailsEnabled }`). Under Oscar's business scope the agency is RLS-
+hidden → Prisma "required relation returned null" → the automation-state lookup fails. This is the
+SAME pattern as F-4B-1 (a nested required-agency select on a read reachable by non-agency scopes). The
+result mapping (line 530) already reads `t.agency?.chaseEmailsEnabled` optionally, so the fix is the
+same shape: read the agency's `chaseEmailsEnabled`/`name` via a SEPARATE optional scoped lookup (or
+tolerate null) and, when not visible, treat the agency-level chase flag as not-disabled / disclose
+"agency-level setting not visible in this scope" — the file-level + global pause still apply; the agency
+chase toggle is agency-confidential and the real chase CRON honours it on the privileged client.
+**Proposed, NOT implemented** (per instruction). Pattern sweep: the only other nested-agency MCP read
+(canonical-detail.ts:835) is defensively `.catch(() => null)` (no crash); sale-reader.ts:120 is a
+literal default (not a select). So F-4B-2 is the one remaining crash of this class.
+
+### F-4B-1 closure recommendation
+**Recommend CLOSING F-4B-1** (the exchange/completion billing preview): corrected, deployed
+(`3853c518`/`m0ww7mmaf`), and now proven natively — Oscar's exchange preview + execute succeeded with
+the ring-fence intact and no agency-config exposure, and the focused suite is 15/15. **Open a new
+finding F-4B-2** for the automation-state read (same root pattern, separate read path) to be corrected
+with the same permission-aware approach before Batch 4B closure.
+
+---
+
+## 13. Native step 5 evidence (completion, external-progression file) + step-6 fixture
+
+**Step 5 — 88 External Acceptance Road completion, as Oscar, approval `a2fe51bf…` — EXECUTED ✓**
+- `status=completed`, `completionDate=2026-12-13`; VM20 + PM27 `complete`; **2** approval-linked
+  decisions (`confirmed`/`manual`). **Ring-fence held at completion too:** `billedAtExchange` still
+  NULL, `businessPerSaleChargedAt` unchanged (`2026-12-06`), **no CreditNote, no additional charge**.
+  The file left the active list. (Known fixture reminder artefacts + notification wording findings not
+  re-investigated, per instruction.)
+
+**Step-6 fixture staged — 3 Acceptance Court (Hartwell, outsourced):** vendor side progressed, VM19
+`available`, 19 outstanding for the sweep. Hartwell now has 1 prior outsourced exchange (Rise), so
+Court bills the **BAND FEE** (not first-outsourced-free) — step 6 therefore also covers the normal
+agency-fee exchange path natively for the first time (step 1 was first-free). Step 6 is a two-part
+sequence: (a) exchange Court (band fee stamped); (b) after an issued Dec-2026 Hartwell invoice is in
+place, undo the exchange → post-invoice CreditNote for the gross fee, £5 n/a (agency file), gate
+re-locks. Outstanding for correction before 4B closure: F-4B-2 + the recorded disclosure/reporting
+findings.

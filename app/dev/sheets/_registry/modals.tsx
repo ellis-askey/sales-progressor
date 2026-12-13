@@ -136,6 +136,8 @@ const UNDO_NO_CASCADE: UndoImpact = {
   currentPercent: 62,
   targetOnlyPercent: 58,
   cascadePercent: 58,
+  reversesExchange: false,
+  exchangeBilling: null,
 };
 
 const CASCADE_ITEMS: UndoImpactItem[] = [
@@ -153,6 +155,8 @@ const UNDO_WITH_CASCADE: UndoImpact = {
   currentPercent: 78,
   targetOnlyPercent: 54,
   cascadePercent: 41,
+  reversesExchange: false,
+  exchangeBilling: null,
 };
 
 const SURVEY_OPTIONS: SurveyBookingOption[] = [
