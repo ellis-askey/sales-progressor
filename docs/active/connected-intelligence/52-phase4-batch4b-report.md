@@ -316,3 +316,62 @@ the preview for every non-agency scope, and leaves `maybeStampExchange` + commer
 **Status:** reported for approval; NOT implemented. Native step 4 (external-progression exchange)
 remains BLOCKED until the correction is approved, applied and redeployed. The 88 External fixture is
 staged and ready (VM19 available, 19 outstanding, £5-at-add intact) for re-run after the fix.
+
+---
+
+## 11. F-4B-1 CORRECTION — permission-aware billing disclosure (implemented 2026-12-13)
+
+Approved boundaries: agency billing confidentiality preserved across ALL MCP scopes; no RLS widening;
+no privileged DB fallback.
+
+**Change (lib/services/billing-trigger.ts `describeExchangeBilling`):**
+- No longer selects the REQUIRED `agency` relation on the `propertyTransaction.findUnique` (that was the
+  crash). Scalars only up-front.
+- The agency fee config is read via a SEPARATE optional `db.agency.findFirst` INSIDE the one branch
+  that needs it (first-outsourced-free / normal agency fee), tolerating RLS-null.
+- **Separation of calculation / binding / disclosure:**
+  - *Calculation* — the real fee is computed + stamped at EXECUTE on the privileged client
+    (`maybeStampExchange`/`computeFee`), unchanged.
+  - *Disclosure* — scope-gated: **agency scope** sees the exact fee (reads its own agency via RLS);
+    **external-progression (business)** gets the exact **£0 agency charge (ring-fence) + £5-at-add
+    preserved, no additional charge**; a scope that cannot read the agency (internal `assigned`) gets
+    an honest `agency-indeterminate` — "a fee MAY apply, finalised on the agency's invoice (any
+    first-sale credit/exemption applied there); the exact amount is agency-private and not shown" — it
+    does NOT assert a definite fee (requirement 2). No agency figure ever reaches a non-agency scope.
+  - *Approval binding* — a new `bindingKey` folded into the billing fingerprint encodes exactly what the
+    scope saw: `agency-fee:<pence>` (agency — a within-config fee change invalidates), `ringfence`,
+    `alreadyBilled`, `first-outsourced-free`, `self-free`/`trial-free`/`demo`, or `agency-indeterminate`.
+    **Requirement 1 resolved:** a material-consequence FLIP (ring-fence↔agency, →already-billed, →free)
+    changes the branch and thus the bindingKey → the approval goes stale; a within-config amount change
+    that the non-agency scope never saw does NOT force staleness (and carries no leaked figure) —
+    because it is not part of what that scope approved. The agency scope DOES bind the amount.
+- `all`/`platform` (admin/superadmin) cannot reach the preview at all — `mcpDb.withScope` refuses them
+  (canonical-client.ts:27); they use Command Centre/`commandDb`, never the MCP restricted client.
+
+**No change to:** commercial rules, `maybeStampExchange`, `computeFee`, Agency RLS, the exchange tool's
+flow, or the ordinary app. The exchange tool now binds `billing.bindingKey` (not the raw amount) and
+surfaces `amountKnown` in its payload; the display/body use the scope-appropriate `note`.
+
+**Permission / disclosure matrix (verified):**
+
+| Scope | Reaches MCP preview? | Agency-fee file | External-progression | £5-at-add |
+|---|---|---|---|---|
+| agency | yes | **exact fee** (own) | n/a | n/a |
+| business (external) | yes | n/a (can't see plain agency file — isolation) | **£0 + £5 preserved, no extra** | shown |
+| assigned (internal SP) | yes | **"a fee may apply, on the agency invoice" — no figure** | £0 ring-fence | n/a |
+| all (admin) | **no — refused by mcpDb** | — | — | — |
+| platform (superadmin) | **no — refused by mcpDb** | — | — | — |
+
+**Verification (focused, disposable embedded PG, restricted role + real RLS):**
+- `scripts/phase4b-f4b1-verify.ts` — **15/15 PASS**: agency=exact + amount-bound; assigned=indeterminate,
+  no £ figure, bindingKey `agency-indeterminate`; first-outsourced-free (agency) vs indeterminate
+  (assigned, does not assert a fee); external ring-fence £0 + £5 preserved + no additional charge;
+  already-billed (no second charge, no agency read); **bindingKey flips** indeterminate→ringfence on a
+  material change and is **stable** across a within-config amount change; **negative isolation** (agency
+  B can't see agency A's sale; business can't see a plain agency file); `all`/`platform` refused;
+  **no crash** for the scopes that reach the preview (the original F-4B-1 regression gone).
+- Regression: `phase4b-exchange-verify.ts` **21/21** (billing/CreditNote/gate/£5 unchanged by the
+  refactor); `no-privileged-fallback` **3/3**; `tsc` 0 errors.
+
+**Completion previews + other disclosures:** confirmed unaffected — completion hits already-billed /
+ring-fence / free branches before any agency read; no other MCP preview reads agency config.

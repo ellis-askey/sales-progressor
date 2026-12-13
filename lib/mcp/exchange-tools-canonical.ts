@@ -122,7 +122,7 @@ export function registerCanonicalExchangeTools(server: McpServer, scope: AccessS
         const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
         const baseSv = await mcp.withScope(scope, (tx) => milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }));
         const reconFp = hashPayload({ recon: recon.outstanding.map((o) => o.code).sort() }).slice(0, 12);
-        const billFp = hashPayload({ kind: billing.kind, amount: billing.amountPence, already: billing.alreadyBilled }).slice(0, 12);
+        const billFp = hashPayload({ bind: billing.bindingKey }).slice(0, 12); // scope-appropriate: no agency figure leaks into a non-agency binding; a material-consequence flip still changes it
         const stateVersion = svWith(baseSv, [`x:${reconFp}`, `b:${billFp}`]);
 
         const payloadHash = hashPayload({ code, eventDate: a.eventDate ? String(a.eventDate) : null, completionDate: a.completionDate ? String(a.completionDate) : null, outstanding: recon.outstanding.map((o) => o.code).sort() });
@@ -145,7 +145,7 @@ export function registerCanonicalExchangeTools(server: McpServer, scope: AccessS
         const url = approvalUrl(ref);
         return out(
           `${consequence}\nNothing is changed yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call ${execName} with the same arguments and this approvalRef. The approval expires in ${Math.round(expiresInS / 60)} minutes.`,
-          { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true, confirmable: true, reconciliation: { outstanding: recon.outstanding.map((o) => ({ code: o.code, name: o.name })), alreadyDoneCount: ctx.alreadyDoneCount }, billing: { kind: billing.kind, willBillAgency: billing.willBillAgency, amountPence: billing.amountPence, alreadyBilled: billing.alreadyBilled, note: billing.note }, [`${kind}`]: disclosure },
+          { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true, confirmable: true, reconciliation: { outstanding: recon.outstanding.map((o) => ({ code: o.code, name: o.name })), alreadyDoneCount: ctx.alreadyDoneCount }, billing: { kind: billing.kind, willBillAgency: billing.willBillAgency, amountKnown: billing.amountKnown, amountPence: billing.amountKnown ? billing.amountPence : null, alreadyBilled: billing.alreadyBilled, businessPerSaleAtAdd: billing.businessPerSaleAtAdd, note: billing.note }, [`${kind}`]: disclosure },
         );
       },
     );
@@ -170,7 +170,7 @@ export function registerCanonicalExchangeTools(server: McpServer, scope: AccessS
         const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
         const baseSv = await mcp.withScope(scope, (tx) => milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }));
         const reconFp = hashPayload({ recon: recon.outstanding.map((o) => o.code).sort() }).slice(0, 12);
-        const billFp = hashPayload({ kind: billing.kind, amount: billing.amountPence, already: billing.alreadyBilled }).slice(0, 12);
+        const billFp = hashPayload({ bind: billing.bindingKey }).slice(0, 12); // scope-appropriate: no agency figure leaks into a non-agency binding; a material-consequence flip still changes it
         const stateVersion = svWith(baseSv, [`x:${reconFp}`, `b:${billFp}`]);
         const payloadHash = hashPayload({ code, eventDate: a.eventDate ? String(a.eventDate) : null, completionDate: a.completionDate ? String(a.completionDate) : null, outstanding: recon.outstanding.map((o) => o.code).sort() });
         const binding = { action, agencyId, saleId, payloadHash, stateVersion };

@@ -608,3 +608,10 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
   duplicate-charge prevention, reconciliation determinants, on the disposable embedded Postgres.
 - **Lifetime:** retain until Phase 4 closure (later batches touch exchange billing). **Author:**
   Connected Intelligence. **Date:** 2026-12-13. **Deletion criteria:** Phase 4 closed.
+
+### scripts/phase4b-f4b1-verify.ts
+- **Purpose:** Phase 4 Batch 4B F-4B-1 verification — permission-aware exchange billing disclosure
+  across the MCP access scopes (restricted role + real RLS): agency=exact, external=£0+£5-preserved,
+  internal assigned=indeterminate (no figure), approval-binding invalidation, negative isolation,
+  no-crash regression. **Lifetime:** retain until Phase 4 closure. **Author:** Connected Intelligence.
+  **Date:** 2026-12-13. **Deletion criteria:** Phase 4 closed.

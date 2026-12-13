@@ -208,76 +208,121 @@ export async function maybeStampExchange(
 // this prediction matches the actual post-confirm stamp, so any drift from maybeStampExchange is
 // caught (the carried Batch-4A financial assertion).
 export type ExchangeBillingOutcome = {
-  willBillAgency: boolean;
-  amountPence: number;          // the agency fee that will accrue (0 when free/not-billed)
-  alreadyBilled: boolean;       // billedAtExchange already set — re-confirm does NOT double-charge
+  willBillAgency: boolean;        // true only when a >£0 agency fee is KNOWN to apply (agency scope)
+  amountPence: number;            // exact agency fee, only when known (0 otherwise)
+  amountKnown: boolean;           // false when the agency's billing config is not visible to this scope
+  alreadyBilled: boolean;         // billedAtExchange already set — re-confirm does NOT double-charge
   kind:
     | "already-billed"
     | "demo"
     | "trial-free"
     | "self-managed-free"
-    | "external-progression"    // billed to the progression business, never the agency
+    | "external-progression"      // billed to the progression business, never the agency
     | "first-outsourced-free"
-    | "agency-fee";
-  note: string;                 // plain-English, VOICE-safe consequence line
-  businessPerSaleAtAdd: boolean; // the external £5-at-add already taken (never re-charged at exchange)
+    | "agency-fee"
+    | "agency-indeterminate";     // agency billing applies but its config is confidential to this scope
+  note: string;                   // scope-appropriate, VOICE-safe consequence line
+  businessPerSaleAtAdd: boolean;  // the external £5-at-add already taken (never re-charged at exchange)
+  // The approval-binding component folded into the MCP stateVersion. It encodes EXACTLY what this
+  // scope was shown and consented to — so a change to the APPROVED-VISIBLE consequence invalidates the
+  // approval, without leaking any agency figure into a non-agency scope's binding. For agency scope it
+  // includes the exact amount (they approved a figure); for a confidential scope it is the coarse
+  // classification (they approved "a fee may apply, finalised on the invoice"), which a within-config
+  // amount change does not alter — but a ring-fence / already-billed / free-vs-billable flip DOES.
+  bindingKey: string;
 };
 
+// Separation of concerns (F-4B-1): the canonical CALCULATION of the real fee happens at EXECUTE on the
+// privileged client (maybeStampExchange/computeFee) regardless of who previews. describeExchangeBilling
+// is the PREVIEW read-mirror: it runs on the caller's (possibly restricted) client and DISCLOSES only
+// what that scope is authorised to see. Agency billing config is confidential to the agency itself
+// (matching the Invoice RLS: never exposed to external-business or internal scopes). So a scope that
+// cannot read the Agency row (business / assigned / all / platform) is NEVER shown agency figures; it
+// gets the ring-fence £0 (external files) or an honest "a fee may apply, finalised on the agency's
+// invoice" (agency files). NO privileged fallback, NO agency-config exposure, NO RLS widening.
 export async function describeExchangeBilling(
   transactionId: string,
   // Prisma.TransactionClient so the MCP preview can pass its restricted, scoped read client; the
   // ordinary caller/default uses the module client. (PrismaClient is assignable to TransactionClient.)
   db: Prisma.TransactionClient = prisma,
 ): Promise<ExchangeBillingOutcome> {
+  // Scalars only — NEVER the required `agency` relation here (a scope that can't see the Agency row
+  // would get a "required relation returned null" error). Agency config is read separately + optionally
+  // in the one branch that needs it, tolerating RLS-null.
   const txn = await db.propertyTransaction.findUnique({
     where: { id: transactionId },
     select: {
-      freeOnExchange: true, purchasePrice: true, priceAtExchange: true, isDemo: true,
+      freeOnExchange: true, purchasePrice: true, isDemo: true,
       serviceType: true, agencyId: true, progressionBusinessId: true, isMigrated: true,
       businessPerSaleChargedAt: true, pricingVersion: true, billedAtExchange: true,
-      agency: { select: { feeTier: true, legacyOutsourcedFeePence: true, firstOutsourcedFreeEligible: true, vatRegisteredAt: true, vatRateBps: true } },
     },
   });
   if (!txn) {
-    return { willBillAgency: false, amountPence: 0, alreadyBilled: false, kind: "demo", note: "No billing effect.", businessPerSaleAtAdd: false };
+    return { willBillAgency: false, amountPence: 0, amountKnown: true, alreadyBilled: false, kind: "demo", note: "No billing effect.", businessPerSaleAtAdd: false, bindingKey: "none" };
   }
 
   // Already billed (bilateral re-entry / re-confirm after a prior exchange): never double-charges.
   if (txn.billedAtExchange != null) {
-    return { willBillAgency: false, amountPence: 0, alreadyBilled: true, kind: "already-billed", businessPerSaleAtAdd: txn.businessPerSaleChargedAt != null, note: "This sale has already been billed for exchange; confirming again does not charge a second time." };
+    return { willBillAgency: false, amountPence: 0, amountKnown: true, alreadyBilled: true, kind: "already-billed", businessPerSaleAtAdd: txn.businessPerSaleChargedAt != null, note: "This sale has already been billed for exchange; confirming again does not charge a second time.", bindingKey: "alreadyBilled" };
   }
 
-  // External progression business: billed to the business (its own per-sale charge), never the agency.
-  // Mirrors maybeStampExchange step 1b (isTspBusiness guard). The £5-at-add was taken when the sale
-  // was added (or deferred to here only for a migrated file); it is never a duplicate at exchange.
+  // External progression business: billed to the business (its own per-sale charge), NEVER the agency
+  // (ring-fence, maybeStampExchange step 1b). The £0-to-agency here is a RULE outcome, not agency config
+  // — safe to disclose to the external business itself. The £5-at-add status is the business's own
+  // billing on its own sale. No agency read.
   if (!(await isTspBusiness(txn.progressionBusinessId))) {
     const perSaleNow = txn.isMigrated && txn.businessPerSaleChargedAt == null;
     return {
-      willBillAgency: false, amountPence: 0, alreadyBilled: false, kind: "external-progression",
+      willBillAgency: false, amountPence: 0, amountKnown: true, alreadyBilled: false, kind: "external-progression",
       businessPerSaleAtAdd: txn.businessPerSaleChargedAt != null,
       note: perSaleNow
-        ? "Progressed by an external progression business: the agency is not charged. This brought-in sale's £5 per-sale charge to the progression business is recorded now (it was not taken at add)."
-        : "Progressed by an external progression business: the agency is not charged at exchange. The £5 per-sale charge was already taken when the sale was added, so it is not charged again.",
+        ? "Progressed by an external progression business: there is no agency exchange charge (£0 to the agency). This brought-in sale's £5 per-sale charge is recorded now (it was not taken when the sale was added). No additional charge."
+        : "Progressed by an external progression business: there is no agency exchange charge (£0 to the agency). The £5 per-sale charge was already taken when the sale was added and is unaffected — no additional charge.",
+      bindingKey: "ringfence",
     };
   }
 
-  if (txn.isDemo) return { willBillAgency: false, amountPence: 0, alreadyBilled: false, kind: "demo", businessPerSaleAtAdd: false, note: "Demo file: never billed." };
+  if (txn.isDemo) return { willBillAgency: false, amountPence: 0, amountKnown: true, alreadyBilled: false, kind: "demo", businessPerSaleAtAdd: false, note: "Demo file: never billed.", bindingKey: "demo" };
 
   if (txn.serviceType === "self_managed" && !isFlatFiftyVersion(txn.pricingVersion)) {
-    return { willBillAgency: false, amountPence: 0, alreadyBilled: false, kind: "self-managed-free", businessPerSaleAtAdd: false, note: "The agency runs this sale itself, so exchange is not billed." };
+    return { willBillAgency: false, amountPence: 0, amountKnown: true, alreadyBilled: false, kind: "self-managed-free", businessPerSaleAtAdd: false, note: "The agency runs this sale itself, so exchange is not billed.", bindingKey: "self-free" };
   }
-  if (txn.freeOnExchange) return { willBillAgency: false, amountPence: 0, alreadyBilled: false, kind: "trial-free", businessPerSaleAtAdd: false, note: "This file is on a free-at-exchange grant, so exchange is not billed." };
+  if (txn.freeOnExchange) return { willBillAgency: false, amountPence: 0, amountKnown: true, alreadyBilled: false, kind: "trial-free", businessPerSaleAtAdd: false, note: "This file is on a free-at-exchange grant, so exchange is not billed.", bindingKey: "trial-free" };
 
-  // First-outsourced-free giveaway (mirrors step 3). Eligibility gate first.
+  // A TSP/agency file that would bill the agency. The exact fee (and the first-outsourced-free
+  // determination) depend on the AGENCY's confidential billing config. Read it on the SAME scoped
+  // client — tolerating null (findFirst on Agency, NOT the required relation). Visible only to agency
+  // scope (RLS mcp_agency_self keys on agency_ids); null for business/assigned/all/platform.
+  const agency = await db.agency.findFirst({
+    where: { id: txn.agencyId },
+    select: { feeTier: true, legacyOutsourcedFeePence: true, firstOutsourcedFreeEligible: true, vatRegisteredAt: true, vatRateBps: true },
+  });
+
+  if (!agency) {
+    // CONFIDENTIAL: this scope may not see the agency's billing config. Do NOT assert a definite fee —
+    // first-outsourced-free or another exemption may apply but cannot be determined here. Disclose the
+    // material possibility honestly; the exact outcome is finalised on the agency's invoice at execute.
+    return {
+      willBillAgency: false, amountPence: 0, amountKnown: false, alreadyBilled: false, kind: "agency-indeterminate",
+      businessPerSaleAtAdd: false,
+      note: "Recording exchange may incur the agency's standard exchange fee, applied on the agency's invoice (any first-sale free credit or exemption is applied there). The exact amount is the agency's confidential billing information and is not shown in this view.",
+      // Coarse binding: the within-config amount / first-free-vs-fee distinction is NOT part of what
+      // this scope saw, so it must not force staleness. A ring-fence / already-billed / free flip DOES
+      // change the disclosed consequence and lands in a DIFFERENT branch (different bindingKey) → stale.
+      bindingKey: "agency-indeterminate",
+    };
+  }
+
+  // Agency scope — authorised to see its own figures. First-outsourced-free giveaway (mirrors step 3).
   if (txn.serviceType === "outsourced" && !isFlatFiftyVersion(txn.pricingVersion)) {
-    const ineligible = txn.agency?.feeTier === "legacy" || txn.agency?.firstOutsourcedFreeEligible === false;
+    const ineligible = agency.feeTier === "legacy" || agency.firstOutsourcedFreeEligible === false;
     const priorOutsourcedExchanged = ineligible
       ? 1
       : await db.propertyTransaction.count({
           where: { agencyId: txn.agencyId, id: { not: transactionId }, serviceType: "outsourced", exchangedAt: { not: null }, isMigrated: false },
         });
     if (priorOutsourcedExchanged === 0) {
-      return { willBillAgency: true, amountPence: 0, alreadyBilled: false, kind: "first-outsourced-free", businessPerSaleAtAdd: false, note: "This is the agency's first outsourced sale to reach exchange, so the exchange fee is on us: it is recorded then fully credited, showing as £0 on the invoice." };
+      return { willBillAgency: true, amountPence: 0, amountKnown: true, alreadyBilled: false, kind: "first-outsourced-free", businessPerSaleAtAdd: false, note: "This is the agency's first outsourced sale to reach exchange, so the exchange fee is on us: it is recorded then fully credited, showing as £0 on the invoice.", bindingKey: "first-outsourced-free" };
     }
   }
 
@@ -286,16 +331,18 @@ export async function describeExchangeBilling(
   const fee = computeFee(
     txn.serviceType,
     txn.purchasePrice,
-    txn.agency ? { vatRegisteredAt: txn.agency.vatRegisteredAt, vatRateBps: txn.agency.vatRateBps } : null,
-    txn.agency ? { feeTier: txn.agency.feeTier, legacyOutsourcedFeePence: txn.agency.legacyOutsourcedFeePence } : null,
+    { vatRegisteredAt: agency.vatRegisteredAt, vatRateBps: agency.vatRateBps },
+    { feeTier: agency.feeTier, legacyOutsourcedFeePence: agency.legacyOutsourcedFeePence },
     txn.pricingVersion,
   );
   const gbp = (fee.totalPence / 100).toFixed(2);
   return {
-    willBillAgency: fee.totalPence > 0, amountPence: fee.totalPence, alreadyBilled: false, kind: "agency-fee",
+    willBillAgency: fee.totalPence > 0, amountPence: fee.totalPence, amountKnown: true, alreadyBilled: false, kind: "agency-fee",
     businessPerSaleAtAdd: false,
     note: fee.totalPence > 0
       ? `Confirming exchange records the agency's exchange fee of £${gbp} (${fee.bandLabel}) on this month's invoice.`
       : "No agency exchange fee applies to this sale.",
+    // Agency scope approved a specific figure, so bind it — a within-config fee change invalidates.
+    bindingKey: `agency-fee:${fee.totalPence}`,
   };
 }
