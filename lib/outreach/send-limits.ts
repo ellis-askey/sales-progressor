@@ -32,6 +32,19 @@ export function warmupDailyCap(sendingAgeDays: number): number {
   return Math.min(cap, OUTREACH_SEND_LIMITS.EXPERIMENT_DAILY_CAP);
 }
 
+// Midnight Europe/London expressed as a UTC instant — the boundary every daily
+// allowance count keys on. Lives here (dependency-free) so both the batch
+// planner (launch.ts) and the post-claim atomic check (experiment-send.ts)
+// count against the IDENTICAL day window.
+export function startOfLondonDay(now: Date): Date {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).formatToParts(now);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)!.value);
+  const londonWallAsUTC = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"), get("second"));
+  const offset = londonWallAsUTC - now.getTime();
+  const midnightWallAsUTC = Date.UTC(get("year"), get("month") - 1, get("day"), 0, 0, 0);
+  return new Date(midnightWallAsUTC - offset);
+}
+
 // The AI outreach identity. Experiment sends MUST use this. There is NO fallback
 // to the manual PROSPECT_FROM_EMAIL / ellis@ identity.
 export function aiOutreachSender(): { email: string; name: string } | null {

@@ -5,6 +5,7 @@ import { ActivationTab } from "@/components/command/growth/tabs/ActivationTab";
 import { EngagementTab } from "@/components/command/growth/tabs/EngagementTab";
 import { RetentionTab } from "@/components/command/growth/tabs/RetentionTab";
 import { ExperimentsTab } from "@/components/command/growth/tabs/ExperimentsTab";
+import { InboxTab } from "@/components/command/growth/tabs/InboxTab";
 
 // Growth workspace (consolidation Phases 1-4). The former standalone
 // /command/growth (Trends) page becomes a tabbed workspace shell. All six
@@ -31,6 +32,7 @@ export const dynamic = "force-dynamic";
 // their tabs ship.
 const TABS = [
   { key: "trends", label: "Trends" },
+  { key: "inbox", label: "Inbox" },
   { key: "acquisition", label: "Acquisition" },
   { key: "activation", label: "Activation" },
   { key: "engagement", label: "Engagement" },
@@ -70,6 +72,7 @@ export default async function GrowthWorkspacePage({
       <ParamTabs options={[...TABS]} active={active} hrefFor={hrefFor} />
 
       {active === "trends" && <TrendsTab mode={sp.mode} agency={sp.agency} />}
+      {active === "inbox" && <InboxTab />}
       {active === "acquisition" && (
         <AcquisitionTab view={sp.view} period={sp.period} tier={sp.tier} range={sp.range} />
       )}

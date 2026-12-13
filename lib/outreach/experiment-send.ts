@@ -25,7 +25,7 @@ import { advanceFlowAfterSend, haltActiveFlows } from "@/lib/prospects/flow-ops"
 import { sendProspectOutreach } from "@/lib/prospects/send";
 import { verifyEmailDeliverable } from "@/lib/prospects/email-verify";
 import { buildProspectUnsubscribeUrl } from "@/lib/email/unsubscribe";
-import { aiOutreachSender, OUTREACH_SEND_LIMITS } from "./send-limits";
+import { aiOutreachSender, startOfLondonDay, OUTREACH_SEND_LIMITS } from "./send-limits";
 
 export class AISenderMissingError extends Error {
   constructor() {
@@ -49,10 +49,44 @@ const defaultTransport: SendTransport = (a) => sendProspectOutreach(a);
 
 export type StepSendOutcome =
   | "accepted"
+  | "uncertain_submission" // ambiguous provider result — consumes allowance, NEVER auto-retried
+  | "deferred_allowance"   // post-claim atomic check lost: cap reached under concurrency; step left pending
   | "failed_before_acceptance"
   | "skipped_suppressed"
   | "in_flight"
   | "already_terminal";
+
+/**
+ * Post-claim atomic allowance enforcement (Batch 5 §3.1). The DB-unique claim
+ * serialises writers; counting AFTER our own claim means every competing
+ * worker sees everyone's claims, so collectively the cap cannot be exceeded —
+ * whichever claims land beyond the cap self-revert to pending (a later cycle
+ * sends them). Conservative: sending + uncertain + accepted all count.
+ * Exported for the isolated-DB concurrency test.
+ */
+export async function enforceAllowanceAfterClaim(
+  peId: string,
+  dailyCap: number,
+  dayStart: Date,
+): Promise<"within" | "deferred"> {
+  const used = await commandDb.prospectEmail.count({
+    where: {
+      experimentId: { not: null },
+      OR: [
+        { sendState: "accepted", acceptedAt: { gte: dayStart } },
+        { sendState: { in: ["sending", "uncertain"] }, dispatchStartedAt: { gte: dayStart } },
+      ],
+    },
+  });
+  if (used <= dailyCap) return "within";
+  // Over cap including our own claim → release OURS back to pending (not
+  // failed: nothing happened; a later cycle may send it within allowance).
+  await commandDb.prospectEmail.updateMany({
+    where: { id: peId, sendState: "sending" },
+    data: { sendState: "pending", dispatchStartedAt: null },
+  });
+  return "deferred";
+}
 
 function personalise(text: string, firstName: string, agencyName: string): string {
   return text
@@ -66,6 +100,9 @@ export async function sendExperimentStep(params: {
   stepId: string;
   transport?: SendTransport;
   now?: Date;
+  /** Today's mailbox-wide cap (warm-up tier). When provided, the step performs
+   *  the post-claim atomic allowance check (§3.1) before transporting. */
+  dailyCap?: number;
 }): Promise<StepSendOutcome> {
   const transport = params.transport ?? defaultTransport;
   const now = params.now ?? new Date();
@@ -86,12 +123,31 @@ export async function sendExperimentStep(params: {
   const sender = aiOutreachSender();
   if (!sender) throw new AISenderMissingError();
 
-  // Send-time suppression re-check (cohort freeze: skip, never replace).
+  // Send-time suppression + stopping-condition re-check (cohort freeze: skip,
+  // never replace). Archived counts as suppressed. Option-D stop conditions
+  // (Batch 4B, G11): a reply, a conversion, any post-contact status, or a
+  // manual sales touch in the last 7 days stops the automated sequence — human
+  // activity always outranks automation.
+  const MANUAL_TOUCH_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
   const prospect = await commandDb.prospect.findUnique({
     where: { id: prospectId },
-    select: { optedOutAt: true, bouncedAt: true, agencyName: true, contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1, select: { name: true } } },
+    select: {
+      optedOutAt: true, bouncedAt: true, archivedAt: true, convertedAgencyId: true,
+      status: true, agencyName: true,
+      activities: {
+        where: { type: "call_logged", occurredAt: { gte: new Date(now.getTime() - MANUAL_TOUCH_WINDOW_MS) } },
+        select: { id: true },
+        take: 1,
+      },
+      contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1, select: { name: true } },
+    },
   });
-  const suppressed = !prospect || prospect.optedOutAt || prospect.bouncedAt;
+  const stoppedByHuman =
+    !!prospect &&
+    (prospect.convertedAgencyId !== null ||
+      ["replied", "interested", "trial", "active", "lost"].includes(prospect.status) ||
+      prospect.activities.length > 0);
+  const suppressed = !prospect || prospect.optedOutAt || prospect.bouncedAt || prospect.archivedAt || stoppedByHuman;
 
   // Locate or create the dedupe-keyed ProspectEmail.
   const existing = await commandDb.prospectEmail.findUnique({ where: { sendDedupeKey: dedupeKey } });
@@ -162,6 +218,14 @@ export async function sendExperimentStep(params: {
   });
   if (claim.count === 0) return "in_flight"; // someone else claimed it
 
+  // §3.1 post-claim atomic allowance check: the warm-up cap is shared across
+  // campaigns, steps and workers; the planner's pre-read of "remaining" is
+  // advisory only. Counting AFTER our claim is the authoritative admission.
+  if (typeof params.dailyCap === "number") {
+    const admission = await enforceAllowanceAfterClaim(pe.id, params.dailyCap, startOfLondonDay(now));
+    if (admission === "deferred") return "deferred_allowance";
+  }
+
   try {
     const { sgMessageId } = await transport({ to: step.toEmail, subject, text: body, replyToken: pe.replyToken!, prospectEmailId: pe.id, from: sender, unsubscribeUrl: buildProspectUnsubscribeUrl(prospectId) });
     await commandDb.prospectEmail.update({ where: { id: pe.id }, data: { sendState: "accepted", acceptedAt: new Date(), sgMessageId } });
@@ -169,6 +233,26 @@ export async function sendExperimentStep(params: {
     await advanceFlowAfterSend(step.flowId, step.stepIndex);
     return "accepted";
   } catch (e) {
+    // AMBIGUOUS failure (§3.3): the Graph transport throws a tagged
+    // UncertainSendError when the SEND call failed AFTER a draft was created —
+    // the provider may have dispatched it. This is TERMINAL-until-evidence:
+    // the row parks as `uncertain` (holding its allowance slot and its
+    // provider draft id), the flow step stays visibly un-sent, and ONLY
+    // reconcileUncertainSends (mailbox lookup by immutable id) or explicit
+    // human resolution can move it. It must never fall through to the
+    // retryable branch below — that would be the double-send path.
+    if (e instanceof Error && e.name === "UncertainSendError") {
+      const m = /^UNCERTAIN_SEND:([^:]+):/.exec(e.message);
+      await commandDb.prospectEmail.update({
+        where: { id: pe.id },
+        data: {
+          sendState: "uncertain",
+          sgMessageId: m?.[1] ?? undefined, // immutable draft id when captured — reconciliation's lookup key
+          failReason: e.message.slice(0, 200),
+        },
+      });
+      return "uncertain_submission";
+    }
     // The transport threw BEFORE acceptance -> known-not-sent -> safe to retry.
     await commandDb.prospectEmail.update({
       where: { id: pe.id },

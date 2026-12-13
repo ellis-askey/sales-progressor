@@ -29,6 +29,10 @@ export async function findOutlookSendConnection(address: string): Promise<ConnRo
       email: { equals: email, mode: "insensitive" },
       needsReconnect: false,
       scope: { contains: "Mail.Send" },
+      // Customer/operational sends must never go out through the dedicated
+      // cold-outreach mailbox (purpose="outreach") — and outreach must never
+      // fall back to a customer mailbox. Strict separation both ways.
+      purpose: "filing",
     },
     select: { id: true, email: true, accessToken: true, refreshToken: true, tokenExpiresAt: true, scope: true },
   });
