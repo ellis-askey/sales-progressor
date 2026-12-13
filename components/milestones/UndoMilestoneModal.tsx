@@ -28,9 +28,11 @@ export function UndoMilestoneModal({
   const [reason, setReason] = useState("");
 
   const hasCascade = undoData.cascade.length > 0;
-  // D-8 Slice B: reversing exchange needs a meaningful reason (enforced server-side too) and must
-  // disclose that it does NOT remove any fee — a billing adjustment request goes to TSP for review.
-  const reversesExchange = undoData.reversesExchange;
+  // D-8: reversing exchange needs a meaningful reason (enforced server-side too) and must disclose that
+  // it does NOT remove any fee — a billing adjustment request goes to TSP for review. This is true when
+  // the target/partner is exchange (both modes) OR when a downstream exchange step reverses with it in
+  // CASCADE mode — so the requirement is mode-aware (an indirect cascade reversal still counts).
+  const reversesExchange = undoData.reversesExchange || (undoMode === "cascade" && undoData.cascadeReversesExchange);
   const reasonOk = !reversesExchange || reason.trim().length > 0;
 
   function optionStyle(mode: UndoMode): React.CSSProperties {

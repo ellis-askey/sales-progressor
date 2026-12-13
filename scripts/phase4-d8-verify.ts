@@ -188,6 +188,32 @@ async function main(): Promise<void> {
     const after = (await admin.query(`SELECT status, "requesterResponse" r FROM "BillingAdjustmentRequest" WHERE id=$1`, [rid])).rows[0];
     check("respond (owning agency): ok, status back to pending, response recorded", respOk.ok && after.status === "pending" && after.r === "Here is the completion statement.");
 
+    // ── 9. REVIEW FIXES — cascade-aware reason guard + billing-position fingerprint (handler-level) ──
+    say("\n=== 9. Indirect-cascade reason guard + billing fingerprint ===");
+    const { assertExchangeReversalReason } = await import("@/lib/services/milestones");
+    // 9a. The canonical guard enforces a reason when ANY code in the reversed set is an exchange code —
+    //     including a DOWNSTREAM cascade code (VM19) alongside a non-exchange target (VM10). This is the
+    //     exact gap: an indirect cascade reversal that reverses exchange must still carry a reason.
+    const guardThrows = (codes: string[], reason: string) => { try { assertExchangeReversalReason(codes, reason); return ""; } catch (e) { return (e as Error).message; } };
+    check("guard: cascade set [VM10,VM19] with NO reason is refused", guardThrows(["VM10", "VM19"], "") === "EXCHANGE_REVERSAL_REASON_REQUIRED");
+    check("guard: cascade set [VM10,VM19] WITH a reason passes", guardThrows(["VM10", "VM19"], "contracts not exchanged") === "");
+    check("guard: non-exchange set [VM10,VM11] needs no reason (ordinary reversal unaffected)", guardThrows(["VM10", "VM11"], "") === "");
+    check("guard: whitespace-only reason on an exchange set is refused", guardThrows(["PM26"], "   ") === "EXCHANGE_REVERSAL_REASON_REQUIRED");
+
+    // 9b. The billing fingerprint (bound into the MCP stateVersion) tracks the ACTUAL disclosed financial
+    //     position: it changes when the net fee moves or the charge is cleared, so a stale approval is refused.
+    await resetFile({ serviceType: "outsourced", purchasePrice: 40000000, progressionBusinessId: null });
+    await maybeStampExchange(sale, "VM19");
+    const discBilled = await bax.describeExchangeReversalBilling(prisma, sale);
+    const fpBilled = bax.exchangeReversalBillingFingerprint(discBilled);
+    check("fingerprint on a billed sale encodes willRaiseRequest + the £ amount", discBilled.willRaiseRequest && fpBilled === `1:1:${discBilled.amountPence}`, fpBilled);
+    // Clear the charge (as an approval would) WITHOUT touching milestone positions → fingerprint MUST change.
+    await admin.query(`UPDATE "PropertyTransaction" SET "billedAtExchange"=NULL,"priceAtExchange"=NULL WHERE id=$1`, [sale]);
+    const discCleared = await bax.describeExchangeReversalBilling(prisma, sale);
+    const fpCleared = bax.exchangeReversalBillingFingerprint(discCleared);
+    check("fingerprint CHANGES when the charge is cleared (approval would go stale)", fpBilled !== fpCleared && !discCleared.willRaiseRequest, `${fpBilled} -> ${fpCleared}`);
+    check("fingerprint is deterministic (same disclosure → same value)", bax.exchangeReversalBillingFingerprint(discBilled) === fpBilled);
+
     await prisma.$disconnect();
   } finally {
     await admin.end().catch(() => {});

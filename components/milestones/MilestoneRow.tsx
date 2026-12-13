@@ -510,8 +510,10 @@ export function MilestoneRow({ def, transactionId, onConfirmStart, onConfirmFail
 
   function doUndo(mode: "target_only" | "cascade", reason?: string) {
     if (!undoData || loading) return;
-    // D-8 Slice B: exchange reversal needs a meaningful reason (also enforced server-side).
-    if (undoData.reversesExchange && !reason?.trim()) return;
+    // D-8: exchange reversal needs a meaningful reason (also enforced server-side). Mode-aware — an
+    // indirect cascade reversal that reverses exchange via a downstream step counts too.
+    const reversesExchange = undoData.reversesExchange || (mode === "cascade" && undoData.cascadeReversesExchange);
+    if (reversesExchange && !reason?.trim()) return;
     setShowUndoModal(false);
     onUndoStart?.();
     setLoading(true);
@@ -520,7 +522,7 @@ export function MilestoneRow({ def, transactionId, onConfirmStart, onConfirmFail
       addOptimistic("reverse");
       try {
         await executeUndoMilestoneAction({ transactionId, milestoneDefinitionId: def.id, mode, reason });
-        if (data.reversesExchange && data.exchangeBilling?.willRaiseRequest) {
+        if (reversesExchange && data.exchangeBilling?.willRaiseRequest) {
           // The operational reversal is immediate; the fee is not removed — a request awaits TSP review.
           toast.info("Exchange reversed", {
             description: "We’ve sent a billing adjustment request to TSP. It’s awaiting review. The charge stands unless it’s approved.",

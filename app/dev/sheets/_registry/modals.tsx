@@ -137,6 +137,7 @@ const UNDO_NO_CASCADE: UndoImpact = {
   targetOnlyPercent: 58,
   cascadePercent: 58,
   reversesExchange: false,
+  cascadeReversesExchange: false,
   exchangeBilling: null,
 };
 
@@ -156,6 +157,7 @@ const UNDO_WITH_CASCADE: UndoImpact = {
   targetOnlyPercent: 54,
   cascadePercent: 41,
   reversesExchange: false,
+  cascadeReversesExchange: false,
   exchangeBilling: null,
 };
 

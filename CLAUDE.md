@@ -90,6 +90,7 @@ founder approval.
 | Any animation / transition | [`docs/reference/MOTION_GUIDE.md`](docs/reference/MOTION_GUIDE.md) |
 | Any hover/focus/active/disabled state | [`docs/reference/HOVER_STATES.md`](docs/reference/HOVER_STATES.md) |
 | Before committing / declaring done | [`docs/DEFINITION_OF_DONE.md`](docs/DEFINITION_OF_DONE.md) |
+| **How to deliver a completed run** (commit + push to the feature branch + report; NO merge/deploy without explicit approval; external GitHub review happens on the branch first) | [`docs/DEVELOPMENT_WORKFLOW.md`](docs/DEVELOPMENT_WORKFLOW.md) — **standing instruction, 2026-12-13** |
 | How to add a screen / primitive / modal / email / migration | [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md) |
 | Recurring decisions log (z-index, terminology, env-var conventions) | [`docs/DECISIONS.md`](docs/DECISIONS.md) |
 | **Auth / permissions / tenant isolation / ownership checks** (any query touching agency data, any client-supplied ID) | Law 7 + [`lib/security/access-scope.ts`](lib/security/access-scope.ts) + [`docs/reference/AGENT_SECURITY.md`](docs/reference/AGENT_SECURITY.md) |

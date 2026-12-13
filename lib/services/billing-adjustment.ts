@@ -203,6 +203,18 @@ export async function respondToInfoRequest(
   });
 }
 
+/**
+ * A short, stable fingerprint of the DISCLOSED exchange-reversal billing consequence, for binding into
+ * an MCP approval's stateVersion (D-8). If the financial position a user approved against changes
+ * materially before execution — the net fee moves (e.g. a fee-tier / first-free / freeOnExchange flag
+ * flips) or the charge is cleared so no request would be raised — the fingerprint changes and the bound
+ * approval becomes stale (refused), exactly like a change to the milestone position. Computed from the
+ * same describeExchangeReversalBilling the preview disclosed, so preview and execution agree byte-for-byte.
+ */
+export function exchangeReversalBillingFingerprint(d: ExchangeReversalDisclosure): string {
+  return `${d.willRaiseRequest ? 1 : 0}:${d.amountKnown ? 1 : 0}:${d.amountPence}`;
+}
+
 /** Agency-scoped read: the billing-adjustment requests for an agency's own sales, newest first. */
 export async function getBillingAdjustmentsForAgency(
   db: typeof prisma,
