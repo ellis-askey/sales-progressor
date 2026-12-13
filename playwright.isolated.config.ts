@@ -23,6 +23,13 @@ export default defineConfig({
     "chain-tab.spec.ts",
     "new-v2-cutover.spec.ts",
     "polish-*.spec.ts",
+    // CC Monitoring + Research (Business OS): sign in as the seeded hybrid-
+    // superadmin (TOTP/step-up bypassed for hybrid by design), so the old "no
+    // superadmin session" assumption below does not apply to these specs.
+    "isolated-cc-monitoring.spec.ts",
+    "isolated-cc-research.spec.ts",
+    "isolated-cc-growth-inbox.spec.ts",
+    "isolated-support.spec.ts",
   ],
   // Structurally incompatible with THIS harness (not app regressions):
   //  - surface-new-sale-wizard-isolated self-serves on its own port (local-acceptance-serve), so it
