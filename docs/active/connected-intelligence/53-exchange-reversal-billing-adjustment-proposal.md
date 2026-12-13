@@ -275,3 +275,43 @@ marginal pricing lands, adjustments stay correct with no rework. But **D-8 canno
 Boardwalk marginal pricing until that pricing is built**; priority-10 Boardwalk verification is deferred
 with that dependency noted. The other priority-10 models (£50 flat, individual/legacy per-file, external
 £5-at-add) exist and WILL be verified.
+
+---
+
+## 12. Implementation status — financial core (2026-12-13, commit `71d69f43`, NOT deployed)
+
+Founder answers applied: Boardwalk marginal pricing DEFERRED (build forward-compatible); **financial
+core first, surfaces next**. Core implemented + verified locally on `mcp/phase4-batch-4b`; no deploy,
+no Stripe, no real invoice. Batch 4B native acceptance remains paused at step 6A.
+
+**DONE + verified (embedded disposable Postgres):**
+- Schema: `BillingAdjustmentRequest` model + enums + relations + migration (additive table via db push;
+  the partial-unique "one OPEN request per (transactionId, chargedAt)" is raw SQL needing MANUAL
+  staging apply + validation — safeguard 4).
+- `lib/services/billing-adjustment.ts`: reverseExchangeOperational / raiseExchangeReversalAdjustment /
+  approve / decline / requestInfo / withdrawOpenExchangeAdjustments. Branch-at-approval, credit the
+  ACTUAL issued line (never recompute — safeguards 2 + 6, forward-compatible with marginal pricing),
+  charge-episode stale-guard (3), always-clear-on-approve (D-8.1), transactional + idempotent (5),
+  £0-net + external skip + £5-at-add preserved (D-8.3), atomic request-raise in the reversal tx (1).
+- Reversal rewire (UI + MCP via the canonical services); D-8.2 reconfirm auto-withdraw (atomic,
+  safety-critical); D-8.5 completion-before-exchange guard (canonical → UI + MCP).
+- Verification: `phase4-d8-verify` 18/18 (full scenario matrix + safeguards incl. credit=actual-line
+  11111 not a recompute); `phase4a-ui-parity` 44/44 (operational reversal unaffected); tsc 0.
+- The priority-10 pricing models that EXIST were covered by the service-level fee path (£50 flat /
+  sliding band / legacy / self-£0 via `computeFee`; external £5-at-add; first-free £0). Boardwalk
+  marginal monthly pricing deferred (does not exist; D-8 designed compatible).
+
+**PENDING (surfaces — next pass, before staging deploy + the report's native re-acceptance):**
+- Command Centre **Billing adjustments** tab + approve/decline/request-info actions (superadmin-only,
+  `requireSuperadmin` + `commandDb`) + `recordAdminAction` audit — mirroring the Quote-request inbox.
+- Ordinary UX: required reason field + permission-aware billing disclosure + "awaiting review" + the
+  customer-facing status visibility (safeguard 7).
+- MCP reverse/undo disclosure wording: "reversing corrects the sale position but does NOT auto-reverse
+  billing; a billing adjustment request is submitted to TSP."
+- Focused CONCURRENCY tests (safeguard 5): concurrent approve, reconfirm-vs-approve race, invoice
+  issuance between request and approval, duplicate-request DB-constraint (once the raw-SQL index is
+  applied on staging), via the embedded harness.
+- Update the SUPERSEDED `phase4b-exchange-verify.ts` §3 (asserts the old auto-credit-on-reversal — now
+  removed); do NOT run it meanwhile (per founder).
+- D-8.5 guard runtime assertion + D-8.2 flow-integration assertion (service-level withdraw already
+  tested; the confirm→withdraw hook is wired, needs an integration/native check).
