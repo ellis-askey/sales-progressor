@@ -104,6 +104,28 @@ Phase-2 `confirm_milestone` cap (D-3) remains a 4B deliverable, unchanged by thi
   argument-identical (no `mcp`/`opts` passed anywhere in app code — verified by grep) and tsc-proven,
   but behaviour-parity by test remains open (§5) and folds into the standing §8.5 debt vehicle.
 
+### 4b. Combined Batch-4A acceptance run (`mcp:canonical-verify`, disposable embedded PG) — 2026-12-13
+
+Result: **270 PASS / 5 FAIL.** Classification, with evidence:
+- **4 FAILs — ManualTask cluster ("permission denied for table User" on `manualTask.create`, + its
+  three downstream checks): NOT a Batch-4A defect — a pre-existing staging-tree harness regression
+  from concurrent work.** Proof: the branch's entire diff vs base `e6256c23` is exactly the ten 4A
+  files; `canonical-write.ts`, `canonical-rls.ts`, `prisma/schema.prisma` and `manual-tasks.ts` are
+  untouched (empty diff). Since the last recorded green run (281 ALL PASS at the Phase-3 commits), one
+  schema-touching commit landed on staging — `6f179d7c` (Future Glass Hub/weather/appearance) — adding
+  `User` columns; the harness's **column-scoped** `User` SELECT grant doesn't include them, so any
+  task-path `include` of a user row (Prisma selects all scalars) now trips RLS in the harness.
+  **Reported for review (owner: the FG/appearance workstream or an RLS regen)** — fixing a grant is
+  outside the 4A mandate (no permission changes) and was not silently absorbed.
+- **1 FAIL — "3E CONTROL … TOCTOU is real — landed=1": the documented pre-existing timing-flaky
+  CONTROL demonstration** (docs 47/48: "timing-flaky and unrelated"). The GUARDED counterpart check
+  PASSED (the advisory lock works; no false contention).
+- A base-commit A/B run was attempted and crashed environmentally (the known mixed-client read at
+  `canonical-detail.ts:793` uses the module prisma, which in the synthetic-env worktree points at a
+  dead URL) — classification therefore rests on the diff proof above, which is stronger.
+- **No check exercising Batch-4A code failed.** The class-C machinery checks (unapproved/approved/
+  replay/stale/self-approve-blocked) all passed in the 270.
+
 ## 5. Outstanding limitations / deferred
 
 1. Native MCP preview + execute acceptance (§6) — the batch's real acceptance gate; needs staging
