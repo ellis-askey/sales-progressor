@@ -21,7 +21,7 @@ const COMPLETION_CODES_D85 = new Set(["VM20", "PM27"]);
 // D-8: a user-initiated EXCHANGE reversal must carry a meaningful reason (recorded on the billing
 // adjustment request + audit). Enforced server-side in the canonical reversal entry points so UI, MCP
 // and the action all obey it — NEVER substitute a default reason for a user-initiated exchange reversal.
-function assertExchangeReversalReason(reversingCodes: string[], reason: string | undefined | null): void {
+export function assertExchangeReversalReason(reversingCodes: string[], reason: string | undefined | null): void {
   if (reversingCodes.some((c) => EXCHANGE_CODES.has(c)) && !(reason && reason.trim())) {
     throw Object.assign(new Error("EXCHANGE_REVERSAL_REASON_REQUIRED"), { userMessage: "A meaningful reason is required to reverse exchange. It is recorded on the billing adjustment request sent to TSP." });
   }
@@ -2944,9 +2944,13 @@ export type UndoImpact = {
   currentPercent: number;
   targetOnlyPercent: number;
   cascadePercent: number;
-  /** True when this undo reverses an exchange milestone — the UI must then collect a mandatory reason. */
+  /** True when the TARGET (or its bilateral partner) is an exchange milestone — a reason is required in
+   *  BOTH undo modes. */
   reversesExchange: boolean;
-  /** Permission-aware billing consequence, present only for an exchange reversal (D-8 Slice B). */
+  /** True when a DOWNSTREAM cascade step is an exchange milestone — reversing exchange only in CASCADE
+   *  mode (target-only leaves it complete). The UI must require a reason when cascade mode is selected. */
+  cascadeReversesExchange: boolean;
+  /** Permission-aware billing consequence, present when reversing exchange either directly or via cascade. */
   exchangeBilling: ExchangeReversalDisclosure | null;
 };
 
@@ -3042,9 +3046,10 @@ export async function getUndoImpact(
 
   // D-8 Slice B: does this undo reverse exchange? (target or its bilateral partner is an exchange code.)
   const reversesExchange = [target.code, partnerCode].filter(Boolean).some((c) => EXCHANGE_CODES.has(c as string));
-  const exchangeBilling = reversesExchange ? await describeExchangeReversalBilling(prisma, transactionId) : null;
+  const cascadeReversesExchange = cascade.some((c) => EXCHANGE_CODES.has(c.code));
+  const exchangeBilling = (reversesExchange || cascadeReversesExchange) ? await describeExchangeReversalBilling(prisma, transactionId) : null;
 
-  return { cascade, currentPercent, targetOnlyPercent, cascadePercent, reversesExchange, exchangeBilling };
+  return { cascade, currentPercent, targetOnlyPercent, cascadePercent, reversesExchange, cascadeReversesExchange, exchangeBilling };
 }
 
 // ── executeUndoMilestone ──────────────────────────────────────────────────────
@@ -3111,6 +3116,13 @@ export async function executeUndoMilestone(input: {
     ...primaryCodes,
     ...(mode === "cascade" ? cascadeItems.map((m) => m.code) : []),
   ]);
+
+  // D-8 (cascade fix): the mandatory-reason requirement applies to the ACTUAL reversed set — including
+  // downstream cascade codes in cascade mode — because raiseExchangeReversalAdjustment keys the billing
+  // adjustment on this full set. So an INDIRECT cascade reversal that reverses an exchange step (its
+  // target/partner are not exchange, but a downstream exchange step reverses with it) must also carry a
+  // reason. Enforced here, before the transaction, across every caller (UI action, MCP execution, direct).
+  assertExchangeReversalReason([...allReverseCodes], input.reason);
 
   const allDefs = await dbClient.milestoneDefinition.findMany({
     select: { id: true, code: true, side: true },
