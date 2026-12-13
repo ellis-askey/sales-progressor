@@ -49,7 +49,10 @@ export default async function WorkQueuePage() {
     ? resolveInternalVisibility(session.user.id, session.user.role, hasAdminPowers(session), session.user.progressionBusinessId, session.user.progressionBusinessRole, session.user.canViewAllFiles)
     : await resolveAgentVisibility(session.user.id, session.user.agencyId);
   const appearance = await getExperimentalAppearanceState(session);
-  const fg = appearance.enabled;
+  // Future Glass applies when the restricted Reminders cutover is on for this authorised,
+  // non-impersonating identity (REMINDERS_FG_CUTOVER — defaults OFF, not yet activated) OR
+  // when they've opted in via the switch. Everyone else keeps Current. Mirrors the Hub.
+  const fg = appearance.remindersFgCutover || appearance.enabled;
   const [remindersResult, filesResult, enquiriesResult] = await Promise.allSettled([
     getAgentReminderLogs(vis),
     prisma.propertyTransaction.count({ where: { ...txWhereWorkQueue(vis), status: { in: ["active", "on_hold"] } } }),
@@ -143,7 +146,7 @@ export default async function WorkQueuePage() {
 
       {/* Moveable Current/Future Glass switch — floating (out of document flow, never
           shifts the page), same control + behaviour as the Hub's dev dock. Account-gated. */}
-      {appearance.authorized && (
+      {appearance.authorized && !appearance.remindersFgCutover && (
         <FloatingDock storageKey={"remindersDevCtl.pos.v1" /* gitleaks:allow — localStorage key name */} title="Dev" label="Reminders developer controls">
           <div className="fdock-row"><span className="fdock-l">Appearance</span><ExperimentalAppearanceSwitch enabled={fg} /></div>
         </FloatingDock>

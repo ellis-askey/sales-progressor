@@ -21,7 +21,7 @@ import { addWorkingDays } from "@/lib/emails/working-hours";
 import { useRef, useState, useTransition, useEffect, useMemo, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { SearchField } from "@/components/ui/SearchField";
-import { Warning, Clock, Robot, PaperPlaneTilt, CheckCircle, MoonStars, CaretRight } from "@phosphor-icons/react";
+import { Warning, Clock, Robot, PaperPlaneTilt, CheckCircle, MoonStars, CaretRight, MagnifyingGlass } from "@phosphor-icons/react";
 import { GlassTabs, GlassStyles } from "@/app/dev/futureglass/liquid-glass";
 import { Client } from "@/app/dev/components/align/surfaces/shared";
 import { PositiveEmpty, CompactEmpty, RowSkeleton, ErrorState } from "@/app/dev/components/align/hub/states";
@@ -49,6 +49,10 @@ type UrgencyGroup = "escalated" | "overdue" | "due_today" | "upcoming";
 export type BucketKey = GroupKey | "snoozed";
 const PATH = "/agent/work-queue";
 const SECONDARY_CAP = 4; // property groups shown before "+N more" in a secondary bucket
+// #8: property groups shown in "Needs your attention" before "+N more". worst-first
+// ordering means the most urgent files are always inside the cap; an active search or
+// side filter bypasses it so every match stays reachable.
+const PRIMARY_CAP = 8;
 
 // ── pure helpers (identical logic to the Current list) ───────────────────────────
 function classifyActive(log: AgentReminderLog, now: Date, cutoff: string): UrgencyGroup | null {
@@ -137,7 +141,21 @@ export function RemindersWorkspace({
   const [search, setSearch] = useState(standalone?.noMatches ? "No property matches this preview" : "");
   const [side, setSide] = useState<ReminderSide>("all");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ overdue: false, upcoming: false, autopilot: false, chased: true, snoozed: true });
-  const [openProperties, setOpenProperties] = useState<Partial<Record<BucketKey, string | null>>>({});
+  // #3: property groups expand INDEPENDENTLY (multi-open) — opening one never collapses
+  // another. Primary ("Needs your attention") files default open so the busiest column
+  // shows its reminders without a click (Current parity, bounded by PRIMARY_CAP); the
+  // quieter secondary buckets default closed. propToggles holds explicit per-file overrides.
+  const [propToggles, setPropToggles] = useState<Map<string, boolean>>(new Map());
+  const propertyOpen = (bucket: BucketKey, txId: string) => {
+    const k = `${bucket}:${txId}`;
+    return propToggles.has(k) ? propToggles.get(k)! : bucket === "overdue";
+  };
+  const togglePropertyOpen = (bucket: BucketKey, txId: string) => setPropToggles((previous) => {
+    const k = `${bucket}:${txId}`;
+    const next = new Map(previous);
+    next.set(k, !(previous.has(k) ? previous.get(k)! : bucket === "overdue"));
+    return next;
+  });
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [exitingIds, setExitingIds] = useState<Set<string>>(new Set());
@@ -179,7 +197,10 @@ export function RemindersWorkspace({
         return wake > scheduleFrom && wake <= +refreshedAt;
       });
       setClock(refreshedAt);
-      if (expired) void runReminderEngineAction(PATH, true).finally(() => router.refresh()).catch(() => {});
+      // #7: a snooze-expiry wake is a meaningful change — give one quiet cue. The routine
+      // visibility/midnight refresh below stays silent (data is never replaced with
+      // skeletons, so a background refresh must not distract).
+      if (expired) void runReminderEngineAction(PATH, true).finally(() => { router.refresh(); feedback.notify("Reminders updated"); }).catch(() => {});
       else router.refresh();
     }
     const timer = window.setTimeout(refresh, Math.max(0, nextWake - Date.now()));
@@ -198,6 +219,26 @@ export function RemindersWorkspace({
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [clock, demo, logs, router]);
+  // #6: section deep-links (#section-…) from the Hub, nav badges and direct URLs. Reveal the
+  // target bucket (it may be collapsed by default), then smooth-scroll to it; the section's
+  // scroll-margin clears the sticky shell. Filters and permissions are untouched.
+  useEffect(() => {
+    if (demo || standalone) return;
+    const idToBucket: Record<string, BucketKey> = {
+      "section-needs-your-attention": "overdue", "section-coming-up": "upcoming",
+      "section-on-autopilot": "autopilot", "section-chased": "chased", "section-snoozed": "snoozed",
+    };
+    const reveal = () => {
+      const hash = decodeURIComponent(window.location.hash.slice(1));
+      const bucket = idToBucket[hash];
+      if (!bucket) return;
+      setCollapsed((previous) => ({ ...previous, [bucket]: false, [`${bucket}-empty`]: false }));
+      requestAnimationFrame(() => document.getElementById(hash)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    };
+    reveal();
+    window.addEventListener("hashchange", reveal);
+    return () => window.removeEventListener("hashchange", reveal);
+  }, [demo, standalone]);
   const cutoff = useMemo(() => toUKDateStr(addWorkingDays(now, 3)), [now]);
 
   const visibleLogs = logs.filter((l) => !hiddenIds.has(l.id));
@@ -372,7 +413,18 @@ export function RemindersWorkspace({
   const handleWakeup = (logId: string) => { const d = addrOfLog(logId); easeOut([logId], () => { setHiddenIds((s) => new Set(s).add(logId)); act(logId, () => wakeupReminderAction(logId, PATH), { pending: "Waking", success: "Reminder woken", detail: d, error: "Couldn't wake the reminder" }, () => unhide([logId])); }); };
 
   // ── grouping (same logic as Current) ───────────────────────────────────────────
-  const safeActive = autopilotUnavailable ? [] : activeFiltered;
+  // #9: when the autopilot classification is degraded (chase-settings failed to load), the
+  // auto/manual split is only untrustworthy for FLAG-DEPENDENT reminders (whether a pipeline
+  // is on/off). Reminders that are the agent's regardless of those flags — escalated,
+  // solicitor hand-over, blocked (no email/solicitor), exhausted, and other contact-driven
+  // reasons — stay available and chaseable. The uncertain rest fall behind each bucket's
+  // unavailable / partial-data treatment (never shown with a chase that could double-send),
+  // instead of blanking every reminder as before.
+  const flagIndependentManual = (l: AgentReminderLog) => {
+    const a = autopilot?.get(l.id);
+    return a?.kind === "manual" && a.category !== "autochase_off" && a.category !== "solicitor_autochase_off";
+  };
+  const safeActive = autopilotUnavailable ? activeFiltered.filter(flagIndependentManual) : activeFiltered;
   const manual = safeActive.filter((l) => autopilot?.get(l.id)?.kind !== "auto");
   const auto = safeActive.filter((l) => autopilot?.get(l.id)?.kind === "auto");
   const isDueNow = (l: AgentReminderLog) => { const c = classifyActive(l, now, cutoff); return c === "escalated" || c === "overdue" || c === "due_today"; };
@@ -419,7 +471,9 @@ export function RemindersWorkspace({
     const count = fileGroups.reduce((n, g) => n + g.logs.length, 0) + enq.length;
     const unavailable = remindersUnavailable || (!isSnoozed && autopilotUnavailable) || (primary && enquiriesUnavailable);
     const sub = unavailable ? undefined : primary ? needsSub : def.sub;
-    const retry = unavailable && !demo ? () => router.refresh() : undefined;
+    // #10: the retry affordance is part of the genuine unavailable state, so it renders in
+    // the specimen too (a no-op there — a demo can't re-fetch); in the live app it refreshes.
+    const retry = unavailable ? (demo ? () => {} : () => router.refresh()) : undefined;
 
     let body: ReactNode;
     if (previewOverlay === "error") {
@@ -429,22 +483,26 @@ export function RemindersWorkspace({
     } else if (unavailable && count === 0) {
       body = <ErrorState onRetry={retry} />;
     } else if (count === 0) {
-      body = filtered
-        ? <CompactEmpty icon={def.empty.icon} heading="No matching reminders" text="" />
-        : primary
-          ? <PositiveEmpty heading={def.empty.heading} text={def.empty.text} />
-          : <CompactEmpty icon={def.empty.icon} heading={def.empty.heading} text={def.empty.text} tone={def.empty.positive ? "positive" : "neutral"} />;
+      body = q
+        // #7: a search with no results gets its own intentional treatment (the term echoed
+        // back), distinct from a side-filter empty and from a genuinely empty bucket.
+        ? <CompactEmpty icon={<MagnifyingGlass size={16} />} heading="No matching reminders" text={`Nothing matches "${search.trim()}".`} />
+        : side !== "all"
+          ? <CompactEmpty icon={def.empty.icon} heading={`No ${side === "seller" ? "seller" : "buyer"} reminders here`} text="" />
+          : primary
+            ? <PositiveEmpty heading={def.empty.heading} text={def.empty.text} />
+            : <CompactEmpty icon={def.empty.icon} heading={def.empty.heading} text={def.empty.text} tone={def.empty.positive ? "positive" : "neutral"} />;
     } else {
       const open = expanded.has(key);
-      const shown = primary ? fileGroups : open ? fileGroups : fileGroups.slice(0, SECONDARY_CAP);
-      const selected = openProperties[key];
-      const activeProperty = selected === null || shown.some(g => g.txId === selected)
-        ? selected : shown[0]?.txId;
+      // #8: cap the visible property GROUPS so a very busy book never becomes one endless
+      // scroll. worst-first ordering keeps the most urgent files inside the cap; "+N more"
+      // reveals the rest, and an active search/filter bypasses the cap so every match stays
+      // reachable. The count badge always shows the true total, so nothing is silently hidden.
+      const cap = primary ? PRIMARY_CAP : SECONDARY_CAP;
+      const shown = open || filtered ? fileGroups : fileGroups.slice(0, cap);
       const disclosure = (id: string) => ({
-        propertyOpen: activeProperty === id,
-        toggleProperty: () => setOpenProperties(previous => ({
-          ...previous, [key]: activeProperty === id ? null : id,
-        })),
+        propertyOpen: propertyOpen(key, id),
+        toggleProperty: () => togglePropertyOpen(key, id),
       });
       const hiddenReminders = fileGroups.slice(shown.length).reduce((n, g) => n + g.logs.length, 0);
       body = (<>

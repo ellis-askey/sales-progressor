@@ -114,8 +114,15 @@ async function main() {
     MCP_TOKEN_SECRET: "e2e-isolated-mcp-token-secret-placeholder-0123456789",
   };
   for (const [k, v] of Object.entries(DUMMIES)) if (!buildEnv[k]) buildEnv[k] = v;
-  console.log(`[e2e] building app to ${DIST} ...`);
-  execSync("npx next build", { env: buildEnv, stdio: "inherit" });
+  // E2E_SKIP_BUILD=1 reuses an existing .next-e2e (the app build is independent of the
+  // Playwright specs, so iterating on a spec needs no rebuild). Falls back to a real build
+  // if the dir is absent. Use ONLY when the app source is unchanged since the last build.
+  if (process.env.E2E_SKIP_BUILD === "1" && existsSync(DIST)) {
+    console.log(`[e2e] E2E_SKIP_BUILD=1 — reusing existing ${DIST} (no rebuild)`);
+  } else {
+    console.log(`[e2e] building app to ${DIST} ...`);
+    execSync("npx next build", { env: buildEnv, stdio: "inherit" });
+  }
 
   // START with external keys BLANKED (isolation) on the separate port + dist dir.
   const startEnv = { ...buildEnv, NODE_ENV: "production", PORT: String(APP_PORT), EMAIL_SANDBOX_MODE: "true" };
@@ -129,6 +136,13 @@ async function main() {
   if (process.env.HUB_CANONICAL_AUDIT === "1") {
     delete startEnv.FUTUREGLASS_AUTHORIZED_USER_ID;
     startEnv.HUB_CANONICAL_AUDIT = "1";
+  }
+  if (process.env.REMINDERS_CANONICAL_AUDIT === "1") {
+    // Reminders signed-in audit: resolve the authorised account by email (clear any id pin) and
+    // activate the restricted Reminders cutover in THIS isolated env ONLY — production stays OFF.
+    delete startEnv.FUTUREGLASS_AUTHORIZED_USER_ID;
+    startEnv.REMINDERS_CANONICAL_AUDIT = "1";
+    startEnv.REMINDERS_FG_CUTOVER = "true";
   }
   startEnv.TEST_DIRECTOR_EMAIL = "alex@hartwellpartners.co.uk";
   startEnv.TEST_NEGOTIATOR_EMAIL = "emily@hartwellpartners.co.uk"; // seeded negotiator (prisma/seed.ts)

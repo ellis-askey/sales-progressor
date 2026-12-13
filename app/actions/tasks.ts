@@ -313,6 +313,11 @@ export async function chaseNowFromLogAction(
           id: true,
           transactionId: true,
           status: true,
+          // Finding C: inherit the buyer round + the file's assignee so a chaseNow task
+          // matches the engine / read-path creates (relist KEY 1 round-match, correct
+          // assignee display + teammate re-pooling).
+          buyerRoundId: true,
+          transaction: { select: { assignedUserId: true } },
           chaseTasks: {
             where: { status: "pending" },
             select: { id: true },
@@ -335,6 +340,12 @@ export async function chaseNowFromLogAction(
           status: "pending",
           priority: "normal",
           chaseCount: 0,
+          // Finding C: match every other create path (engine + read-path self-heal). A VM
+          // (vendor) log carries buyerRoundId null, so inheriting it reproduces the correct
+          // file-level null automatically; a PM (purchaser) log carries its round, so the
+          // relist round-keyed cancellation (KEY 1) catches it directly, not only via KEY 3.
+          buyerRoundId: log.buyerRoundId,
+          assignedToId: log.transaction.assignedUserId,
         },
         select: { id: true },
       });

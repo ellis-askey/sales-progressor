@@ -70,6 +70,7 @@ const FILE_ALLOWLIST: Record<string, string> = {
   "app/actions/portal-onward.ts": "Portal-token auth: resolveVendor(token) → Contact by portalToken, vendor-gated. No session scoping. 2026-10-27.",
   "app/actions/portal-related-sale.ts": "Portal-token auth: resolvePurchaser(token) → Contact by portalToken, purchaser-gated. No session scoping. 2026-10-27.",
   "app/actions/broker-callback.ts": "Portal-token auth: requestBrokerCallbackAction(token) → Contact by portalToken. No session scoping. 2026-10-27.",
+  "app/actions/request-survey-recommendation.ts": "Portal-token auth: contact by unguessable @unique portalToken (randomUUID v4) → that contact's own transaction by FK; the only effect is an email to the file's own agent + an audit note on the same tx. No NextAuth session to scope. Isolation covered by __tests__/survey/request-survey-recommendation-isolation.test.ts (finding E). 2026-12-13.",
 };
 
 function walk(dir: string, out: string[] = []): string[] {

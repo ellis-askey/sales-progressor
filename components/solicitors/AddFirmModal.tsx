@@ -18,9 +18,11 @@ type Props = {
   // endpoint — POST /api/solicitor-firms find-or-creates the firm and
   // attaches the new handler.
   lockFirm?: boolean;
+  /** Specimen/demo: skip the POST /api/solicitor-firms persist and simulate success. Validation still runs. */
+  demo?: boolean;
 };
 
-export function AddFirmModal({ prefillName, onClose, onCreated, lockFirm = false }: Props) {
+export function AddFirmModal({ prefillName, onClose, onCreated, lockFirm = false, demo = false }: Props) {
   const [firmName, setFirmName] = useState(prefillName);
   const [handlerName, setHandlerName] = useState("");
   const [handlerPhone, setHandlerPhone] = useState("");
@@ -112,6 +114,11 @@ export function AddFirmModal({ prefillName, onClose, onCreated, lockFirm = false
     setError(null);
 
     try {
+      if (demo) {
+        // Specimen: simulate a successful create without persisting (validation above still runs).
+        onCreated({ id: "demo-firm", name: titleCaseKeepAcronyms(firmName) }, null);
+        return;
+      }
       const res = await fetch("/api/solicitor-firms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

@@ -4,7 +4,29 @@
 
 **Maintenance rule:** When CC ships a PR that requires founder action, CC must add the action to this file. When Ellis completes a task, strike it through with `~~` markdown but leave it visible.
 
-Last updated: 2026-12-07
+Last updated: 2026-12-13
+
+---
+
+## Reminders restricted cutover — ACTIVATED this release (2026-12-13)
+
+Released this session following Hub's process. The cutover code (the `REMINDERS_FG_CUTOVER`
+mechanism + the verified refinements and backend corrections A–E) is committed and promoted to
+staging then production by **cherry-pick** — so the unrelated working-tree workstreams
+(prospects / outreach / MCP / command / Outlook) and their DB migration never ship with it —
+and **`REMINDERS_FG_CUTOVER="true"` is set in the Vercel staging + production envs by Claude**
+(authenticated as ellis-askey). This makes Future Glass the sole Reminders appearance for
+exactly `ellis@thesalesprogressor.co.uk` + `ellis+boardwalk@thesalesprogressor.co.uk` and
+removes the Current/Future Glass switch for them; every other user keeps Current. **Rollback:**
+unset or set `REMINDERS_FG_CUTOVER="false"` in Vercel. Independent of Hub (`HUB_FG_CUTOVER`),
+so Hub's completed cutover is unaffected. No migration (backend A–E are code-only).
+
+**No manual step required from you.**
+
+Wider-release obligations (tracked separately, NOT blocking this restricted cutover): first-use /
+onboarding parity, physical screen-reader / assistive-technology verification, rendered pixel
+parity, the coral `.rem-fix` affordance contrast decision, and the lost-chase-log-response
+concurrency test.
 
 ---
 
@@ -1619,3 +1641,65 @@ up the rest:
 Note: the standard TSP cookie-consent bar currently also shows on the proposal
 (it's the shared app banner). Say the word if you'd like it suppressed on this
 surface only.
+
+## Business OS Phase 0 — manual tasks (2026-12-13; full detail in docs/active/business-os/03-PHASE0-DISCOVERY.md §14)
+
+1. **Sentry read access (unlocks the exceptions feed + Claude Code diagnostics).**
+   In Sentry: Settings → Auth Tokens → create an org token with read-only scopes
+   (`org:read`, `project:read`, `event:read` — no write scopes). Provide as env
+   vars `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` (Vercel prod +
+   staging + local .env). Separately, in an interactive Claude Code session run
+   `/mcp` and authenticate the Sentry connector.
+2. **Better Uptime:** no trace in code or env — confirm whether an account
+   exists at all. If not and you want uptime monitoring: create one, add an
+   HTTPS monitor on `/api/healthz`, and say the word so Phase 1 can wire
+   heartbeat monitors for the critical crons.
+3. **Dot:** confirm which product/plan Dot actually is (research points to
+   OpenAI "Dots" on ChatGPT Business — doc 03 §9), and answer the 8 capability
+   questions in doc 03 §9 (the pivotal one: can it call a custom OAuth MCP
+   server with WRITE actions inside a scheduled/recurring run?).
+4. **Outreach mailbox/domain:** confirm the dedicated cold-outreach domain +
+   M365 mailbox exist; verify SPF/DKIM/DMARC on that domain; provide the
+   mailbox address; create one extra TEST mailbox for the proof of capability.
+5. **Marketing compliance (before ANY cold send):** approve Ltd/LLP-only entity
+   screening for automated email; subscribe to TPS + CTPS screening for call
+   lists (re-screen ≤28 days); approve the LIA + privacy-notice wording when
+   drafted (the notice must name the public data source, linked in first-touch
+   emails).
+6. **Decision Q11:** one outreach mailbox capped ~50/day vs a second
+   mailbox/domain to reach the eventual 100/day (practitioner consensus says
+   don't push one M365 mailbox to 100).
+7. **Decisions from the Phase 0 report:** Batch 1 approval (doc 03 §16), reset
+   scope (archive all 363 vs 362 + review the 1 touched), and whether
+   guaranteed pre-send enforcement is required (decides Dot architecture A vs D).
+
+## Business OS Batch 2 — manual tasks update (2026-12-13; detail in docs/active/business-os/05-BATCH2-RESET-MAILBOX.md)
+
+**Change to an earlier item:** Dot configuration is NO LONGER a January
+prerequisite (Option D decision — TSP sends via Graph; Dot is optional later).
+Item 3 of the Phase 0 list above becomes optional/deferred.
+
+Still required (carried forward): Sentry read token + env vars; Claude Code
+Sentry `/mcp` authentication; Better Uptime confirmation; compliance pack
+(entity screening, TPS/CTPS subscription, LIA + privacy notice) before ANY send.
+
+New for the Outlook-first dispatch path:
+1. **Dedicated outreach mailbox + domain:** confirm they exist; verify
+   SPF/DKIM/DMARC on the outreach domain; provide the mailbox address.
+2. **Microsoft Graph authentication (when the dispatch batch is authorised):**
+   Recommended start = the EXISTING delegated flow — you sign the normal
+   Outlook connect flow into the outreach account once (needs
+   MICROSOFT_CLIENT_ID/SECRET/TENANT_ID app to allow that account; no tenant
+   permission changes). If unattended refresh proves unreliable, the
+   app-identity alternative requires: an app registration with APPLICATION
+   permissions Mail.Read + Mail.Send, admin consent, AND an Exchange
+   ApplicationAccessPolicy restricting the app to ONLY the outreach mailbox
+   (`New-ApplicationAccessPolicy -AppId <appId> -PolicyScopeGroupId
+   <outreach-mailbox> -AccessRight RestrictAccess`) — without that policy the
+   app could read/send as every mailbox in the tenant. Do nothing yet; decide
+   at the dispatch batch.
+3. **Controlled test mailbox:** one extra M365 mailbox for dispatch-batch
+   testing (never the real outreach mailbox, never real prospects).
+4. **Prospect reset production run:** when ready, approve the execution
+   procedure in doc 05 §4 (plan output → your approval → guarded one-shot →
+   verification evidence). Nothing runs without that approval.

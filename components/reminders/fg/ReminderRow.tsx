@@ -39,8 +39,10 @@ export type ReminderRowModel = {
   urgency?: { u: ReminderUrg; label: string } | null;
   context?: string | null;
   recipient?: Recipient | null;
-  chaseHistory?: string | null;   // "Chased twice"
+  chaseHistory?: string | null;   // "Chased twice" / "Not chased yet"
+  lastChased?: string | null;     // "Last chased 3 days ago by you / Autopilot / <name>"
   reply?: string | null;          // "No reply yet"
+  manualReason?: string | null;   // autopilot "why this is manual" (info / solicitor-handover)
   chased?: ChasedStatus | null;   // chased variant's status block
   automation?: { iso: string; pausedUntil?: string | null } | null;
   wake?: string | null;
@@ -138,6 +140,8 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
 
           {history && <span className="rem-meta">{history}</span>}
 
+          {m.lastChased && <span className="rem-meta rem-last-chased">{m.lastChased}</span>}
+
           {m.chased && (
             <div className="rem-chased">
               {m.chased.sent && <span className="rem-chased-sent"><PaperPlaneTilt size={12} weight="fill" /> {m.chased.sent}</span>}
@@ -156,6 +160,7 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
           {m.wake && <span className="rem-wake"><CaretRight size={11} weight="bold" /> {m.wake}</span>}
 
           {m.escalation && <span className="rem-esc"><Warning size={12} weight="fill" /> {m.escalation}</span>}
+          {m.manualReason && <span className="rem-reason">{m.manualReason}</span>}
           {m.affordance}
         </div>
 
