@@ -1380,6 +1380,15 @@ export async function getStalledEnquiries(vis: AgentVisibility): Promise<Stalled
         is: {
           status: "active",
           ...txNested,
+          // Audit A (cross-page reconciliation): mirror the AUTHORITATIVE enquiry
+          // eligibility filter (lib/services/enquiries.ts enquiryTxWhere) so this
+          // "gone quiet" card provably agrees with the Enquiries nav badge /
+          // countEscalatedEnquiries (critique #6). Agency viewers chase only their
+          // OWN self-managed files (outsourced files belong to the progressor's book);
+          // internal + external-progression-business viewers see the outsourced book;
+          // demo files never count. Values match txNested where it already sets them.
+          isDemo: false,
+          serviceType: vis.internalMode ? "outsourced" : { not: "outsourced" },
           ...(vis.internalMode ? {} : { agencyId: vis.agencyId }),
         },
       },

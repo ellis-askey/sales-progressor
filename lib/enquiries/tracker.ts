@@ -323,18 +323,30 @@ export async function logEnquiryMovement(args: {
     status: "accepted",
     createdByUserId: args.createdByUserId ?? null,
   };
+  // A logged movement that ADVANCES THE CLOCK (handover, touch) releases an
+  // in-flight automated chase claim (Audit B+D): the cron's finalise is guarded on
+  // its own claim, so nulling it makes that automated send yield to this movement,
+  // and the accompanying clock advance keeps the cadence gate from re-firing early.
+  // The RELABEL branch deliberately does NOT clear the claim (audit §4): a pure
+  // court-correction leaves the cadence untouched, so clearing a RETAINED-uncertain
+  // claim here would re-arm an already-possibly-sent chase with no clock advance → a
+  // duplicate. A relabel during an in-flight claim is harmless — the cron's
+  // claim-guarded finalise still advances lastChasedAt, which doesn't conflict with
+  // the currentlyWith change.
   const trackerData: Prisma.EnquiryTrackerUncheckedUpdateInput = relabel
-    ? // Correction only: move the court, leave the cadence + stall alone.
+    ? // Correction only: move the court, leave the cadence + stall + claim alone.
       { ...(flips ? { currentlyWith: flips } : {}) }
     : touch
       ? // Soft signal (still with them / solicitors spoken): a short breather
         // only. Leaves lastMovementAt + escalatedAt exactly where they are
         // (honest escalation) and never flips the court. (critique #282)
         {
+          chaseClaimedAt: null,
           lastTouchAt: anchorAt,
           lastChasedAt: null, // the touch breather now governs the next chase
         }
       : {
+          chaseClaimedAt: null,
           lastMovementAt: anchorAt,
           lastChasedAt: null, // any movement clears the chase leash (they responded)
           lastTouchAt: null, // a genuine reply supersedes any earlier soft touch
@@ -424,6 +436,11 @@ export async function markEnquiryChased(args: {
     lastChasedAt: now,
     lastTouchAt: null, // a chase we made supersedes any earlier soft touch
     chaseCount: { increment: 1 },
+    // A human chase (or the manual-send path, which calls this) supersedes any
+    // in-flight automated claim (Audit B+D): the cron's finalise is guarded on
+    // its own claim, so nulling it here makes the automated send yield to this
+    // one and re-arms the loop for the next scheduled run.
+    chaseClaimedAt: null,
   };
   if (db === prisma) {
     await prisma.$transaction([

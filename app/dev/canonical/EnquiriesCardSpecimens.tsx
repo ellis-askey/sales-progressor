@@ -1,19 +1,27 @@
 "use client";
 
-import { ChatCircleDots } from "@phosphor-icons/react";
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { ChatCircleDots, ArrowClockwise, CheckCircle } from "@phosphor-icons/react";
+import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import {
   EnquiriesTriageList, EnquiryActivity, EnquiryActivityToggle, EnquiryCompactQueue,
-  EnquiryDistribution, EnquiryQueue, EnquiryQueueNavigation, EnquirySort, EnquirySummary, EnquirySummaryFilters,
-  PropertyQueueRows,
+  EnquiryQueue, EnquiryQueueNavigation, EnquirySort, EnquirySummary, EnquirySummaryFilters,
+  PropertyQueueRows, RowActions, surfaceOutcome, type ChaseOutcome,
 } from "@/components/enquiries/EnquiriesTriageList";
 import { ContactInfoPopover } from "@/components/ui/ContactInfoPopover";
 import { SolicitorOwnership } from "@/components/enquiries/SolicitorOwnership";
 import { EnquiriesLoading } from "@/components/enquiries/EnquiriesLoading";
+import { EnquiryEmailPreview } from "@/components/enquiries/EnquiryEmailPreview";
+import { AddSolicitorModal } from "@/components/enquiries/AddSolicitorModal";
+import { AddFirmModal } from "@/components/solicitors/AddFirmModal";
+import { RatioMeter } from "@/components/ui/RatioMeter";
+import { SplitButton } from "@/components/ui/SplitButton";
+import { PopoverMenuItem } from "@/components/ui/Popover";
 import { CompactEmpty, ErrorState } from "@/app/dev/components/align/hub/states";
-import { ShellFeedbackIsland, ShellFeedbackProvider } from "@/components/layout/futureglass/shell-feedback";
+import { ShellFeedbackIsland, ShellFeedbackProvider, useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { enquiryFixtureHistory, enquiryFixtureRow } from "@/app/dev/enquiries-fg/EnquiriesSpecimen";
 import type { OpenEnquiryRow } from "@/lib/services/enquiries";
+import type { EnquiryChaseEmail } from "@/app/actions/enquiries";
+import type { SolicitorSelection } from "@/components/solicitors/SolicitorPicker";
 import { StatePicker } from "./HubCardSpecimens";
 
 function ReviewStates({ label, options, children }: {
@@ -24,15 +32,6 @@ function ReviewStates({ label, options, children }: {
     <StatePicker label={label} options={options} value={state} onChange={setState} />
     <div className="fge !pb-0 [&_.fge]:!pb-0" key={state}>{children(state, () => setState(options[0]))}</div>
   </div>;
-}
-
-export function EnquiryDistributionSpecimen() {
-  return <ReviewStates label="Solicitor distribution" options={["Balanced", "Seller majority", "All buyers", "All sellers"]}>
-    {state => {
-      const sellers = state === "All buyers" ? 0 : state === "All sellers" ? 8 : state === "Seller majority" ? 6 : 4;
-      return <EnquiryDistribution total={8} withSellers={sellers} withBuyers={8 - sellers} />;
-    }}
-  </ReviewStates>;
 }
 
 export function EnquirySummaryFiltersSpecimen() {
@@ -171,4 +170,193 @@ function Dossier({ state }: { state: string }) {
       })),
     }} />
   </ShellFeedbackProvider>;
+}
+
+// §1 — the canonical split-button (tone + caret modes). ChaseSplitButton and the
+// enquiries action cluster both render this control.
+export function EnquirySplitButtonSpecimen() {
+  const [log, setLog] = useState("");
+  const [open, setOpen] = useState(false);
+  return <ReviewStates label="Split button" options={["Coral · menu", "Success · controlled", "Neutral · menu", "Solo", "Disabled"]}>
+    {state => {
+      if (state === "Solo") return <div className="fge !pb-0"><SplitButton solo tone="coral" label="Chase" onClick={() => setLog("Primary action")} />{log && <p role="status" style={{ marginTop: 8 }}>{log}. Fixture only.</p>}</div>;
+      if (state === "Disabled") return <div className="fge !pb-0"><SplitButton disabled tone="coral" label="Chase" onClick={() => {}} menu={() => null} /></div>;
+      if (state === "Success · controlled") return <div className="fge !pb-0">
+        <SplitButton tone="success" label="Mark satisfied" icon={<CheckCircle size={14} weight="fill" />} onClick={() => setLog("Primary action")} caretExpanded={open} onCaretClick={() => setOpen(o => !o)} />
+        <p role="status" style={{ marginTop: 8 }}>Controlled caret toggles a caller-owned menu (open: {String(open)}).{log ? ` ${log}.` : ""}</p>
+      </div>;
+      const tone = state.startsWith("Coral") ? "coral" : "neutral";
+      return <div className="fge !pb-0">
+        <SplitButton tone={tone} label={tone === "coral" ? "Chase" : "Update"} onClick={() => setLog("Primary action")}
+          menu={(close) => (<>
+            <PopoverMenuItem icon={<ArrowClockwise size={15} weight="bold" />} onClick={() => { setLog("Mark chased"); close(); }}>Mark chased</PopoverMenuItem>
+            <PopoverMenuItem icon={<CheckCircle size={15} weight="fill" />} onClick={() => { setLog("Mark done"); close(); }}>Mark done</PopoverMenuItem>
+          </>)} />
+        {log && <p role="status" style={{ marginTop: 8 }}>{log}. Fixture only.</p>}
+      </div>;
+    }}
+  </ReviewStates>;
+}
+
+// The enquiry row action cluster (RowActions): primary + Send a chase + Mark as
+// chased + overflow (Future Glass), or the canonical SplitButton + icon actions
+// (Current). Pending, success, failure and disabled are all reachable here.
+export function EnquiryActionClusterSpecimen() {
+  return <ReviewStates label="Action cluster" options={["Future Glass · seller", "Future Glass · buyer", "Current · seller", "Busy"]}>
+    {state => <ActionCluster state={state} />}
+  </ReviewStates>;
+}
+
+function ActionCluster({ state }: { state: string }) {
+  const futureGlass = !state.startsWith("Current");
+  const row = enquiryFixtureRow(state.includes("buyer") ? 1 : 0);
+  const [expanded, setExpanded] = useState(false);
+  const [log, setLog] = useState("");
+  return <ShellFeedbackProvider>
+    <ShellFeedbackIsland />
+    <div className="fge !pb-0">
+      <RowActions
+        futureGlass={futureGlass} saving={false} row={row} busy={state === "Busy"}
+        isSeller={row.currentlyWith === "seller_solicitor"} expanded={expanded}
+        onToggleExpand={() => setExpanded(e => !e)} onMenuOpenChange={() => {}}
+        move={(_, msg) => setLog(msg)} onSatisfy={() => setLog("Enquiries satisfied")}
+        onSendChase={() => setLog("Send a chase")} onMarkChased={() => setLog("Marked as chased")}
+        onPackHold={(held) => setLog(held ? "On hold, waiting on the pack" : "Loop resumed")} />
+      {log && <p role="status" style={{ marginTop: 8 }}>{log}. Fixture only.</p>}
+    </div>
+  </ShellFeedbackProvider>;
+}
+
+// Chase email preview drawer (glass variant): rendered email, loading and
+// unavailable — all demo-safe via the fixture prop (no server read).
+const fixtureEmail: EnquiryChaseEmail = {
+  subject: "Enquiries chase for 14 Rosemary Gardens",
+  recipientName: "Morgan Avery",
+  recipientEmail: "seller@example.test",
+  html: "<p>Dear Morgan,</p><p>Following up on the outstanding enquiry replies for 14 Rosemary Gardens. Could you let us know when we can expect them?</p><p>Kind regards,<br/>The progression team</p>",
+  sentAt: new Date(),
+};
+
+export function EnquiryEmailPreviewSpecimen() {
+  return <ReviewStates label="Chase email preview" options={["Rendered email", "Loading", "Unavailable"]}>
+    {state => <EmailPreview state={state} />}
+  </ReviewStates>;
+}
+
+function EmailPreview({ state }: { state: string }) {
+  const [open, setOpen] = useState(false);
+  const fixture = useMemo(() => state === "Loading" ? { loading: true } : state === "Unavailable" ? { error: "Couldn't load this email." } : { email: fixtureEmail }, [state]);
+  return <div className="fge !pb-0">
+    <button type="button" className="hw-quiet" onClick={() => setOpen(true)}>Open email preview</button>
+    {open && <EnquiryEmailPreview glass messageId="fixture-email" fixture={fixture} onClose={() => setOpen(false)} />}
+  </div>;
+}
+
+// Anatomy-matched loading skeleton: full, or one region. Resize below 700px to
+// see the single-column + mobile-picker layout; honours reduced motion.
+export function EnquiriesLoadingSpecimen() {
+  return <ReviewStates label="Loading skeleton" options={["Full", "Summary", "Queue", "Detail"]}>
+    {state => state === "Full" ? <EnquiriesLoading /> : <EnquiriesLoading part={state.toLowerCase() as "summary" | "queue" | "detail"} />}
+  </ReviewStates>;
+}
+
+// The ONE authoritative RatioMeter — including the Enquiries "distribution bar"
+// configuration (two-segment coral seller / info buyer). Variants: balanced,
+// single-sided, all-one-side, genuine-zero, partial (parts don't fill the whole),
+// empty, loading, unavailable. It fills the available width like the real
+// distribution bar; toggle the page theme to review light and dark.
+export function RatioMeterSpecimen() {
+  return <ReviewStates label="Ratio meter" options={["Distribution (balanced)", "Seller majority", "All one side", "Genuine zero", "Partial data", "Empty", "Loading", "Unavailable"]}>
+    {state => <Meter state={state} />}
+  </ReviewStates>;
+}
+
+function Meter({ state }: { state: string }) {
+  const parts = useMemo(() => {
+    const [sellers, buyers] = state === "Seller majority" ? [7, 1] : state === "All one side" ? [8, 0] : state === "Genuine zero" ? [0, 8] : state === "Partial data" ? [3, 2] : [5, 3];
+    return [{ value: sellers, color: "var(--agent-coral)", label: "with sellers" }, { value: buyers, color: "var(--agent-info)", label: "with buyers" }];
+  }, [state]);
+  const meterState = state === "Empty" ? "empty" : state === "Loading" ? "loading" : state === "Unavailable" ? "unavailable" : state === "Partial data" ? "partial" : "ready";
+  // Partial: parts sum to 5 but the whole is 8, so the unfilled remainder shows.
+  const total = state === "Partial data" ? 8 : parts[0].value + parts[1].value;
+  return <RatioMeter label="Distribution by solicitor side" state={meterState} parts={parts} total={total} />;
+}
+
+// Assign a solicitor firm to a transaction side (AddSolicitorModal). Demo-safe via
+// fixtureSelection — Add runs validation and confirms without a server write.
+const fixtureSolicitorSelection: SolicitorSelection = {
+  firmId: "demo-firm", firmName: "Example Conveyancing", contactId: "demo-handler",
+  contactName: "Morgan Avery", phone: "01632 960001", email: "seller@example.test",
+};
+
+export function AddSolicitorModalSpecimen() {
+  const [open, setOpen] = useState(false);
+  const [log, setLog] = useState("");
+  return <div className="fge !pb-0">
+    <button type="button" className="hw-quiet" onClick={() => { setOpen(true); setLog(""); }}>Add the seller’s solicitor</button>
+    {log && <p role="status" style={{ marginTop: 8 }}>{log}</p>}
+    {open && <AddSolicitorModal glass transactionId="fixture-enquiry-0" side="vendor" fixtureSelection={fixtureSolicitorSelection}
+      onAdded={() => setLog("Solicitor assigned. Fixture only, nothing saved.")} onClose={() => setOpen(false)} />}
+  </div>;
+}
+
+// Create a new solicitor firm + case handler (AddFirmModal). Demo-safe via the
+// demo prop — validation runs and a create is simulated without persisting.
+export function AddFirmModalSpecimen() {
+  const [open, setOpen] = useState<null | "new" | "handler">(null);
+  const [log, setLog] = useState("");
+  return <div className="fge !pb-0" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+    <button type="button" className="hw-quiet" onClick={() => { setOpen("new"); setLog(""); }}>Add solicitor firm</button>
+    <button type="button" className="hw-quiet" onClick={() => { setOpen("handler"); setLog(""); }}>Add case handler</button>
+    {log && <p role="status" style={{ width: "100%" }}>{log}</p>}
+    {open && <AddFirmModal demo prefillName={open === "new" ? "Carter & Wells Solicitors" : "Example Conveyancing"} lockFirm={open === "handler"}
+      onCreated={(firm) => { setLog(`Created ${firm.name}. Fixture only, nothing saved.`); setOpen(null); }} onClose={() => setOpen(null)} />}
+  </div>;
+}
+
+// §14 — background refresh + selection recovery. Marking the viewed property
+// satisfied removes its row; the real recovery logic auto-advances and the shell
+// feedback announces "Enquiries resolved for …". The button fires the quiet
+// focus-refresh cue ("Enquiries updated"), which can't run under a preview.
+export function EnquiryRefreshRecoverySpecimen() {
+  const [rows, setRows] = useState<OpenEnquiryRow[]>(() => [0, 1, 2].map(enquiryFixtureRow));
+  return <ShellFeedbackProvider>
+    <ShellFeedbackIsland />
+    <div className="fge !pb-0">
+      <RefreshControls onReset={() => setRows([0, 1, 2].map(enquiryFixtureRow))} />
+      <EnquiriesTriageList futureGlass rows={rows} signedPhotos={{}} preview={{
+        history: enquiryFixtureHistory, outcome: "success",
+        onUpdate: (id, update) => { if (update.type === "satisfied") setRows(previous => previous.filter(row => row.transactionId !== id)); },
+      }} />
+    </div>
+  </ShellFeedbackProvider>;
+}
+
+function RefreshControls({ onReset }: { onReset: () => void }) {
+  const feedback = useShellFeedback();
+  return <div role="group" aria-label="Refresh demonstration" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+    <button type="button" className="hw-quiet" onClick={() => feedback.notify("Enquiries updated")}>Simulate background refresh</button>
+    <button type="button" className="hw-quiet" onClick={onReset}>Reset queue</button>
+  </div>;
+}
+
+// §15 — partial-success + uncertain-communication feedback. Each button runs the
+// real surfaceOutcome mapping through the real shell feedback island.
+export function EnquiryPartialSuccessSpecimen() {
+  return <ShellFeedbackProvider>
+    <ShellFeedbackIsland />
+    <div className="fge !pb-0"><PartialSuccessControls /></div>
+  </ShellFeedbackProvider>;
+}
+
+function PartialSuccessControls() {
+  const feedback = useShellFeedback();
+  const fire = (outcome: ChaseOutcome) => {
+    const handle = feedback.publish({ title: "Logging chase", channel: "enquiries" });
+    window.setTimeout(() => surfaceOutcome(handle, "Chased by email", outcome), 500);
+  };
+  return <div role="group" aria-label="Chase outcomes" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+    {(["sent", "logged", "failed", "uncertain"] as ChaseOutcome[]).map(outcome =>
+      <button key={outcome} type="button" className="hw-quiet" onClick={() => fire(outcome)} style={{ textTransform: "capitalize" }}>{outcome}</button>)}
+  </div>;
 }

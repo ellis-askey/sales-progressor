@@ -15,7 +15,7 @@ jest.mock("@/lib/prisma", () => ({
     enquiryRaiseChase: { findFirst: jest.fn(), updateMany: jest.fn() },
   },
 }));
-jest.mock("@/lib/email", () => ({ sendChainEmail: jest.fn() }));
+jest.mock("@/lib/email", () => ({ sendChainEmail: jest.fn(), classifyChainSendError: jest.fn(() => "uncertain") }));
 jest.mock("@/lib/services/solicitor-cc", () => ({ solicitorCcForAgency: jest.fn(), resolveSolicitorContactForAgency: jest.fn() }));
 jest.mock("@/lib/email/agency-sender", () => ({
   resolveAgencySenderForTransaction: jest.fn().mockResolvedValue({ from: "A <a@x>", replyTo: "a@x" }),
@@ -28,6 +28,12 @@ jest.mock("../chase", () => ({ baseUrl: () => "https://portal.test" }));
 jest.mock("../chase-log", () => ({
   logChaseSend: jest.fn().mockResolvedValue(undefined),
   logEnquiryChaseComm: jest.fn().mockResolvedValue(undefined),
+  // Claim-first reliability (§2): the manual raise chase now pre-creates a
+  // "queued" operation record before the send and flips it sent/failed on the
+  // outcome. Mocked so the ledger-stamp + recipient assertions still drive.
+  createEnquiryChaseRecord: jest.fn().mockResolvedValue(undefined),
+  markEnquiryChaseSent: jest.fn().mockResolvedValue(undefined),
+  markEnquiryChaseFailed: jest.fn().mockResolvedValue(undefined),
 }));
 
 import { prisma } from "@/lib/prisma";

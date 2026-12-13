@@ -1,13 +1,15 @@
 "use client";
 
-// Canonical hub split-button — a label button joined to a RowActionMenu caret. Extracted
-// 2026-11-21 from the hub attention cards that each hand-joined agent-btn +
-// RowActionMenu (Chase, Take off hold, Done). The dropdown is the existing canonical
-// RowActionMenu, UNCHANGED — this only standardises the joined button + caret shell.
+// Hub split-button — a label button joined to a RowActionMenu caret. Now a thin
+// preset over the canonical components/ui/SplitButton (supplied-caret mode): the
+// shared control renders the joined wrapper + primary button, and the hub's own
+// RowActionMenu is passed in as the caret, so the dropdown, its animations,
+// interactions and `accent` propagation are UNCHANGED. Appearance is byte-equivalent
+// to the previous hand-joined markup (ghost/primary/accent, flat coral, flexShrink).
 
 import type { ReactNode, CSSProperties } from "react";
 import { RowActionMenu, type RowMenuItem } from "@/components/hub/RowActionMenu";
-import { buttonClasses } from "@/components/arc/button/button";
+import { SplitButton } from "@/components/ui/SplitButton";
 
 /** Coral token override — keeps the primary split-button on brand (flat coral). */
 const CORAL_TOKENS = { ["--foreground" as string]: "#FF6B4A", ["--background" as string]: "#ffffff" } as CSSProperties;
@@ -30,7 +32,7 @@ export function HubSplitButton({
   variant?: "ghost" | "primary";
   /** Extra class on the inline-flex wrapper (e.g. the row's "hub-r-actions"). */
   className?: string;
-  /** Extra style on the label button, merged after the base (e.g. a tone `color`). */
+  /** Extra style merged after the base (e.g. a tone `color`). */
   buttonStyle?: CSSProperties;
   /**
    * Solid accent fill (a colour or CSS var, e.g. "var(--agent-success)"). When set,
@@ -47,17 +49,17 @@ export function HubSplitButton({
     : null;
   const solid = accent != null || variant === "primary";
   return (
-    <div className={className} style={{ display: "inline-flex", flexShrink: 0 }}>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={onClick}
-        className={buttonClasses({ variant: solid ? "primary" : "outline", size: "sm" })}
-        style={{ gap: 5, borderTopRightRadius: 0, borderBottomRightRadius: 0, ...(variant === "primary" ? CORAL_TOKENS : null), ...accentTokens, ...buttonStyle }}
-      >
-        {label}
-      </button>
-      <RowActionMenu joined disabled={disabled} items={items} accent={accent} />
-    </div>
+    <SplitButton
+      as="div"
+      className={className}
+      wrapperStyle={{ flexShrink: 0 }}
+      dim={false}
+      variant={solid ? "primary" : "outline"}
+      label={label}
+      onClick={onClick}
+      disabled={disabled}
+      buttonStyle={{ ...(variant === "primary" ? CORAL_TOKENS : null), ...accentTokens, ...buttonStyle }}
+      caret={<RowActionMenu joined disabled={disabled} items={items} accent={accent} />}
+    />
   );
 }

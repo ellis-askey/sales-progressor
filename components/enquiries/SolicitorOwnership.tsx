@@ -52,7 +52,7 @@ export function SolicitorOwnership({ row, onTransfer, onEdit, busy }: {
               } : undefined}>
               {active && <motion.span aria-hidden layoutId={marker} transition={motionTokens.spring.morph} className="fge-party-selection" />}
               {details?.handler || details?.firm
-                ? <ContactAvatar contact={{ name: details.handler || details.firm || label, roleType: "solicitor" }} size={28} art={false} className="fge-solicitor-avatar" />
+                ? <ContactAvatar contact={{ name: details.handler || details.firm || label, roleType: "solicitor" }} size={28} identityRole={side === "vendor" ? "seller" : "buyer"} className="fge-solicitor-avatar" />
                 : <Buildings size={18} aria-hidden />}
               <span className="fge-party-copy">
                 <span>{label}{active && <span className="sr-only">, currently responsible</span>}</span>

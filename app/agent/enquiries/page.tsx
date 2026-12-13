@@ -32,9 +32,15 @@ export default async function EnquiriesPage() {
   }
 
   const appearance = await getExperimentalAppearanceState(session);
-  const developerControls = appearance.authorized && (
+  // Future Glass applies when the restricted Enquiries cutover is on for this authorised,
+  // non-impersonating identity (ENQUIRIES_FG_CUTOVER — defaults OFF) OR when they've opted
+  // in via the switch. Everyone else keeps Current. Mirrors the Hub and Reminders cutovers.
+  const fg = appearance.enquiriesFgCutover || appearance.enabled;
+  // The moveable Current/Future Glass switch is removed once the cutover is on (FG is then
+  // the sole appearance for the authorised allowlist), exactly like Reminders.
+  const developerControls = appearance.authorized && !appearance.enquiriesFgCutover && (
     <FloatingDock storageKey="enquiriesDevCtl.pos.v1" title="Dev" label="Enquiries developer controls">
-      <div className="fdock-row"><span className="fdock-l">Appearance</span><ExperimentalAppearanceSwitch enabled={appearance.enabled} /></div>
+      <div className="fdock-row"><span className="fdock-l">Appearance</span><ExperimentalAppearanceSwitch enabled={fg} /></div>
       <Link href="/dev/enquiries-fg" className="hw-quiet">Preview enquiry states</Link>
     </FloatingDock>
   );
@@ -44,7 +50,7 @@ export default async function EnquiriesPage() {
   // page. It flips to the real triage once they have an in-house file. Non-agency
   // roles pass the helper and keep the real page.
   if (!(await agencyUserHasSelfManagedFiles(session.user.role, session.user.id, session.user.agencyId))) {
-    if (appearance.enabled) return <div className="fge"><h1 className="sr-only">Enquiries</h1>{developerControls}<EnquiriesEmptyState hasSales={false} /></div>;
+    if (fg) return <div className="fge"><h1 className="sr-only">Enquiries</h1>{developerControls}<EnquiriesEmptyState hasSales={false} /></div>;
     return (
       <div style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
         {developerControls}
@@ -71,11 +77,11 @@ export default async function EnquiriesPage() {
   // are captured automatically, so the Email chip stays one-tap; if not, it opens
   // the logger so they can record the send themselves (critique #6).
   const enquiryData = await Promise.all([
-    getOpenEnquiries(scope, { ownerUserId: mineOwnerUserId, includeSolicitorDetails: appearance.enabled }),
+    getOpenEnquiries(scope, { ownerUserId: mineOwnerUserId, includeSolicitorDetails: fg }),
     prisma.outlookConnection.count({ where: { userId: session.user.id, needsReconnect: false } }),
     prisma.imapConnection.count({ where: { userId: session.user.id } }),
   ]).catch((error: unknown) => {
-    if (!appearance.enabled) throw error;
+    if (!fg) throw error;
     console.error("Unable to load Enquiries workspace", error);
     return null;
   });
@@ -92,7 +98,7 @@ export default async function EnquiriesPage() {
       ).catch(() => new Map<string, string>())
     : new Map<string, string>();
 
-  if (appearance.enabled) {
+  if (fg) {
     return <>{developerControls}<EnquiriesTriageList futureGlass rows={rows} signedPhotos={Object.fromEntries(signed)} emailConnected={emailConnected} /></>;
   }
 

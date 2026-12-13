@@ -39,6 +39,11 @@ export async function logChaseSend(
 // callers wrap it in .catch() so it can never break a send.
 export async function logEnquiryChaseComm(
   args: {
+    // Pre-generated OutboundMessage id. Passed so the row's id matches the
+    // `outboundMessageId` the send advertised to SendGrid (customArgs), which is
+    // the key the delivery/bounce webhook joins events back on (§F). Omit → a
+    // fresh cuid is generated as before.
+    id?: string;
     transactionId: string;
     agencyId?: string | null;
     subject: string;
@@ -75,6 +80,7 @@ export async function logEnquiryChaseComm(
   const sentAt = status === "sent" ? at : null;
   await db.outboundMessage.create({
     data: {
+      id: args.id ?? undefined,
       transactionId: args.transactionId,
       agencyId: args.agencyId ?? null,
       type: "outbound",
@@ -101,6 +107,97 @@ export async function logEnquiryChaseComm(
       isEnquiryChase: true,
     },
   });
+}
+
+// Audit §2 — the PRE-SEND operation record (claim-first reliability). Written
+// BEFORE sendChainEmail so that (a) EVERY attempt — including a manual uncertain
+// send and each uncertain message in a mixed-recipient batch — is durably
+// recorded, and (b) a SendGrid delivery/bounce webhook arriving before we
+// finalise still matches an existing row (§2.2/§2.3). id = the obmId the send
+// advertises to SendGrid (customArgs.outboundMessageId), so the webhook joins
+// delivery events to THIS row. status "queued" with sentAt null (see
+// logEnquiryChaseComm) — never read as a confirmed send until marked "sent".
+// Internal only (contactIds [], visibleToClient false). Thin wrapper over
+// logEnquiryChaseComm so the row shape stays in one place.
+export async function createEnquiryChaseRecord(
+  args: {
+    id: string;
+    transactionId: string;
+    agencyId?: string | null;
+    subject: string;
+    body: string;
+    html?: string | null;
+    fromEmail?: string | null;
+    recipientEmail: string;
+    recipientName?: string | null;
+    createdById?: string | null;
+    internetMessageId?: string | null;
+  },
+  db: Db = prisma,
+): Promise<void> {
+  await logEnquiryChaseComm({ ...args, status: "queued" }, db);
+}
+
+// Flip a pre-created "queued" chase record to "sent" once the provider accepts
+// the send (2xx): queued → sent, stamping sentAt so the activity feed reads it
+// as a real send. §F's delivery webhook then advances it delivered/bounced.
+// Guarded on `status: "queued"` so if the webhook already raced the row forward
+// to delivered/bounced/opened we never clobber it back to "sent"; and updateMany
+// (not update) so a missing row — e.g. the pre-create failed — no-ops instead of
+// throwing and breaking the send flow. Matched by the obmId.
+export async function markEnquiryChaseSent(id: string, sentAt: Date, db: Db = prisma): Promise<void> {
+  await db.outboundMessage.updateMany({ where: { id, status: "queued" }, data: { status: "sent", sentAt } });
+}
+
+// Flip a pre-created "queued" chase record to "failed" when the provider ANSWERED
+// non-2xx (classifyChainSendError "not_sent", i.e. a 4xx): the email did NOT go
+// out. queued → failed, stamping failedAt. Guarded on `status: "queued"` (same
+// no-clobber reasoning) and matched by the obmId. An UNCERTAIN outcome (5xx /
+// transport) deliberately does NOT call this — the row is LEFT "queued" as the
+// durable unconfirmed record the webhook may still resolve.
+export async function markEnquiryChaseFailed(id: string, failedAt: Date, reason?: string | null, db: Db = prisma): Promise<void> {
+  await db.outboundMessage.updateMany({ where: { id, status: "queued" }, data: { status: "failed", failedAt, failureReason: reason ?? null } });
+}
+
+// Audit §2.3 — raise the file owner to verify an UNCERTAIN enquiry send. The
+// durable OutboundMessage is created BEFORE the send (createEnquiryChaseRecord)
+// and LEFT "queued" on an uncertain outcome, so this does NOT create a row — it
+// only raises the owner bell (the cron retains its claim, blocking a resend
+// until a human resolves it). No-op when ownerId is null (no one to raise to).
+// Never throws. Defaults the bell type to the reply-loop stalled type; the raise
+// cron passes "enquiries_raise_stalled".
+export async function notifyUncertainEnquirySend(
+  args: {
+    transactionId: string;
+    ownerId?: string | null;
+    address: string;
+    // Human-readable "who the chase was to" (firm/handler) for the bell copy.
+    solicitorLabel?: string | null;
+    side?: "seller" | "buyer";
+    notificationType?: string;
+  },
+  db: Db = prisma,
+): Promise<void> {
+  if (!args.ownerId) return;
+  try {
+    await db.notification.create({
+      data: {
+        userId: args.ownerId,
+        type: args.notificationType ?? "enquiries_stalled",
+        transactionId: args.transactionId,
+        payload: {
+          address: args.address,
+          ...(args.side ? { side: args.side } : {}),
+          message: `A chase to ${args.solicitorLabel ?? "the solicitor"} for ${args.address} may not have sent. Worth checking before we try it again.`,
+          // Lets a surface distinguish this from an ordinary stall without
+          // changing the shared payload the existing renderer reads.
+          uncertainSend: true,
+        },
+      },
+    });
+  } catch (err) {
+    console.error(`[enquiry-chase] uncertain notify failed for ${args.transactionId}:`, err);
+  }
 }
 
 // Stamp the most recent still-unopened send to this recipient as opened.
