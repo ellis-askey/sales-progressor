@@ -169,6 +169,10 @@ export function undoMilestoneDisclosure(opts: {
   cascadePercent: number;
   isExchangeCode: boolean;
   isCompletionCode: boolean;
+  // D-8: the ACTUAL permission-aware billing consequence for THIS sale, from describeExchangeReversalBilling
+  // (run on the restricted MCP read client by the caller). When present it replaces the generic exchange
+  // billing sentence so an authorised director sees the real figure; null/absent falls back to generic.
+  billingNote?: string | null;
 }): { consequence: string; disclosure: UndoMilestoneDisclosure } {
   const sideLabel = opts.side === "vendor" ? "seller" : "buyer";
   const projected = opts.mode === "cascade" ? opts.cascadePercent : opts.targetOnlyPercent;
@@ -187,7 +191,9 @@ export function undoMilestoneDisclosure(opts: {
   parts.push("Reminders/chases on the undone steps are cancelled (history kept); queued-but-unsent client/chain emails for them are cancelled; dependent steps whose prerequisites no longer hold re-lock; the exchange-readiness gate re-locks if a blocker was undone.");
   parts.push("After the change commits, the reminder engine re-evaluates the whole file: reminders and chases on the affected steps stand down (history kept), and reminders/chases for OTHER outstanding steps may be created or reactivated as part of that recalculation — the exact items are determined at execution and reported back, not guessed here.");
   const billing = opts.isExchangeCode
-    ? "corrects the sale position (un-stamps exchange) but does NOT automatically reverse billing: where an agency exchange fee was charged, a billing adjustment request is submitted to TSP for review (approve credits/removes it, decline leaves it); the external business's £5-at-add charge is never affected"
+    ? (opts.billingNote && opts.billingNote.trim()
+        ? opts.billingNote
+        : "corrects the sale position (un-stamps exchange) but does NOT automatically reverse billing: where an agency exchange fee was charged, a billing adjustment request is submitted to TSP for review (approve credits/removes it, decline leaves it); the external business's £5-at-add charge is never affected")
     : "no billing effect";
   const referral = opts.isExchangeCode || opts.isCompletionCode
     ? "any referral commission earned on these steps is un-earned; a fee already marked received is never touched"
@@ -276,6 +282,8 @@ export function reverseMilestoneDisclosure(opts: {
   // True when the step is currently NOT REQUIRED (not complete): the same canonical reversal
   // REINSTATES it as a required step (clears the not-required marking), rather than un-completing.
   reinstateFromNotRequired?: boolean;
+  // D-8: actual permission-aware billing consequence for THIS sale (describeExchangeReversalBilling).
+  billingNote?: string | null;
 }): { consequence: string; disclosure: ReverseMilestoneDisclosure } {
   const sideLabel = opts.side === "vendor" ? "seller" : "buyer";
   const parts: string[] = [
@@ -290,7 +298,9 @@ export function reverseMilestoneDisclosure(opts: {
   parts.push("After the change commits, the reminder engine re-evaluates the whole file: reminders and chases on the affected steps stand down (history kept), and reminders/chases for OTHER outstanding steps may be created or reactivated as part of that recalculation — the exact items are determined at execution and reported back, not guessed here.");
   parts.push(`The exchange-readiness gate re-locks for the ${sideLabel} side if this step was a blocker.`);
   const billing = opts.isExchangeCode
-    ? "corrects the sale position (un-stamps exchange) but does NOT automatically reverse billing: where an agency exchange fee was charged, a billing adjustment request is submitted to TSP for review (approve credits/removes it, decline leaves it); the external business's £5-at-add charge is never affected"
+    ? (opts.billingNote && opts.billingNote.trim()
+        ? opts.billingNote
+        : "corrects the sale position (un-stamps exchange) but does NOT automatically reverse billing: where an agency exchange fee was charged, a billing adjustment request is submitted to TSP for review (approve credits/removes it, decline leaves it); the external business's £5-at-add charge is never affected")
     : "no billing effect";
   const referral = opts.isExchangeCode || opts.isCompletionCode
     ? "any referral commission earned on this step is un-earned; a fee already marked received is never touched"
