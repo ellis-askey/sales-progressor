@@ -56,7 +56,16 @@ export default withAuth(
     const isHybridSuperadmin = isHybridSuperadminEmail(email);
 
     // â”€â”€ Command centre gate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    if (pathname.startsWith("/command")) {
+    // Exact-path exemptions (Support M2): the PWA manifest is fetched by the
+    // browser's manifest loader WITHOUT credentials (spec default), and a
+    // service-worker script must never arrive via a redirect or registration
+    // fails. Both routes serve constant, non-sensitive static content (a
+    // manifest JSON and a notification-display SW with no fetch handler and
+    // no data access) — nothing tenant- or user-scoped is exposed. Exact
+    // string match only; everything else under /command stays gated.
+    const isSupportPwaAsset =
+      pathname === "/command/support/manifest" || pathname === "/command/support/sw.js";
+    if (pathname.startsWith("/command") && !isSupportPwaAsset) {
       // 1. Superadmin role required — or a hybrid-superadmin email (one-off
       //    exception for the platform owner). The 2FA step-up flow below is
       //    skipped for hybrid users per product decision.
@@ -281,6 +290,13 @@ export default withAuth(
       // they must bypass the NextAuth session gate so Vercel Crons can reach them.
       authorized: ({ req, token }) => {
         const { pathname } = req.nextUrl;
+        // Support M2 PWA assets — static manifest JSON + notification SW.
+        // The manifest loader fetches without credentials, so these must pass
+        // the session gate (see the exact-path exemption in the middleware
+        // body for the rationale). Exact match only.
+        if (pathname === "/command/support/manifest" || pathname === "/command/support/sw.js") {
+          return true;
+        }
         if (pathname.startsWith("/portal")) return true;
         // Public agent-demo launcher/restart — provisions + mints its own scoped
         // session, so it must reach the gate logged-out (like /portal).

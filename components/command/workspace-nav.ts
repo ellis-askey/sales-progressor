@@ -13,6 +13,7 @@ import {
   LineChart,
   Map,
   Target,
+  LifeBuoy,
 } from "lucide-react";
 
 export interface WorkspaceNavItem {
@@ -61,6 +62,9 @@ export const WORKSPACE_NAV: WorkspaceNavSection[] = [
     items: [
       { href: "/command/agencies", label: "Agencies & agents", Icon: Users },
       { href: "/command/businesses", label: "Progression companies", Icon: Building2 },
+      // Support messenger (Business OS Batch 4C, M1) — the one new workspace
+      // approved in the Business OS IA (doc 07 §4).
+      { href: "/command/support", label: "Support", Icon: LifeBuoy },
       { href: "/command/trials/boardwalk", label: "Boardwalk trial", Icon: Rocket },
     ],
   },

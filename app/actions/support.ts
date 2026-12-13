@@ -1,0 +1,148 @@
+"use server";
+
+// Support messenger (Business OS Batch 4C, M1) — customer-side server actions.
+// Agents (director/negotiator) + progression-business members only; viewers are
+// blocked (forbidViewer) and buyers/sellers have no path here at all (/agent/*
+// never serves them). The actor is built ENTIRELY from the session — agencyId /
+// progressionBusinessId are never accepted from client input (Law 7).
+
+import { requireSession, forbidViewer } from "@/lib/session";
+import { hasSuperAdminPowers } from "@/lib/agent-session";
+import {
+  listMyConversations,
+  getConversation,
+  startConversation,
+  sendMessage,
+  markRead,
+  unreadCountFor,
+  type SupportActor,
+  type SupportConversationSummary,
+  type SupportConversationDetail,
+  type SupportMessageRow,
+} from "@/lib/services/support/service";
+import {
+  createLiveWebPushSender,
+  sendSupportPushForMessage,
+} from "@/lib/services/support/push";
+
+type Result<T> = { ok: true; data: T } | { ok: false; error: string };
+
+/** M2: notify the TSP admin's devices about a customer message. Awaited (so
+ *  serverless doesn't kill it mid-flight) but fully swallowed — a push
+ *  failure must NEVER break the message send. The service itself only pushes
+ *  customer-originated messages and dedupes atomically, so calling this for
+ *  any message id is safe. */
+async function dispatchSupportPushSafe(messageId: string): Promise<void> {
+  try {
+    const sender = await createLiveWebPushSender();
+    if (sender) await sendSupportPushForMessage(messageId, sender);
+  } catch {
+    // Swallowed by design: message delivery is the product, push is best-effort.
+  }
+}
+
+/** Session → actor. Rejects users with no customer org unless superadmin
+ *  (internal staff are not customers; superadmin may read for oversight). */
+async function requireSupportActor(): Promise<
+  { ok: true; actor: SupportActor } | { ok: false; error: string }
+> {
+  const session = await requireSession();
+  if (forbidViewer(session)) return { ok: false, error: "Viewers can't use support messaging." };
+  const actor: SupportActor = {
+    userId: session.user.id,
+    agencyId: session.user.agencyId || null,
+    businessId: session.user.progressionBusinessId || null,
+    isSuperadmin: hasSuperAdminPowers(session),
+  };
+  if (!actor.agencyId && !actor.businessId && !actor.isSuperadmin) {
+    return { ok: false, error: "Support messaging is for agency and progression-business accounts." };
+  }
+  return { ok: true, actor };
+}
+
+export async function listSupportConversationsAction(): Promise<Result<SupportConversationSummary[]>> {
+  const gate = await requireSupportActor();
+  if (!gate.ok) return gate;
+  try {
+    return { ok: true, data: await listMyConversations(gate.actor) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Couldn't load conversations." };
+  }
+}
+
+export async function getSupportConversationAction(
+  conversationId: string,
+): Promise<Result<SupportConversationDetail | null>> {
+  const gate = await requireSupportActor();
+  if (!gate.ok) return gate;
+  try {
+    return { ok: true, data: await getConversation(gate.actor, conversationId) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Couldn't load the conversation." };
+  }
+}
+
+export async function startSupportConversationAction(input: {
+  subject?: string;
+  body: string;
+  clientMsgId?: string;
+}): Promise<Result<SupportConversationDetail>> {
+  const gate = await requireSupportActor();
+  if (!gate.ok) return gate;
+  try {
+    const detail = await startConversation(gate.actor, {
+      subject: input.subject ?? null,
+      body: input.body,
+      clientMsgId: input.clientMsgId ?? null,
+    });
+    // The opening message is a customer message — notify the admin's devices.
+    const firstMessage = detail.messages[0];
+    if (firstMessage) await dispatchSupportPushSafe(firstMessage.id);
+    return { ok: true, data: detail };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Couldn't start the conversation." };
+  }
+}
+
+export async function sendSupportMessageAction(input: {
+  conversationId: string;
+  body: string;
+  clientMsgId?: string;
+}): Promise<Result<SupportMessageRow>> {
+  const gate = await requireSupportActor();
+  if (!gate.ok) return gate;
+  try {
+    const message = await sendMessage(gate.actor, {
+      conversationId: input.conversationId,
+      body: input.body,
+      clientMsgId: input.clientMsgId ?? null,
+    });
+    // Customer messages notify the admin's devices; the push service itself
+    // skips TSP-originated sends, so a superadmin using this action is inert.
+    await dispatchSupportPushSafe(message.id);
+    return { ok: true, data: message };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Couldn't send — try again." };
+  }
+}
+
+export async function markSupportReadAction(conversationId: string): Promise<Result<null>> {
+  const gate = await requireSupportActor();
+  if (!gate.ok) return gate;
+  try {
+    await markRead(gate.actor, conversationId);
+    return { ok: true, data: null };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Couldn't mark as read." };
+  }
+}
+
+export async function supportUnreadCountAction(): Promise<Result<number>> {
+  const gate = await requireSupportActor();
+  if (!gate.ok) return gate;
+  try {
+    return { ok: true, data: await unreadCountFor(gate.actor) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Couldn't load unread count." };
+  }
+}

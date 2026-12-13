@@ -319,7 +319,32 @@ export function CommandSidebar({
       <div className="px-3 py-3 border-t border-[#1f1f1f] flex-shrink-0">
         <p className="text-[10px] text-[#404040] truncate mb-1.5" title={adminEmail}>{adminEmail}</p>
         <button
-          onClick={() => signOut({ callbackUrl: "/login" })}
+          onClick={async () => {
+            // Support M2 privacy: best-effort unsubscribe this device from
+            // support push BEFORE signing out, so a signed-out (or handed-
+            // over) device stops receiving customer-name notifications.
+            // Scoped to /command and fully swallowed — sign-out itself must
+            // never be blocked by push cleanup.
+            if (window.location.pathname.startsWith("/command")) {
+              try {
+                if ("serviceWorker" in navigator) {
+                  const reg = await navigator.serviceWorker.getRegistration("/command/support");
+                  const sub = await reg?.pushManager.getSubscription();
+                  if (sub) {
+                    await fetch("/api/command/support/push", {
+                      method: "DELETE",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ endpoint: sub.endpoint }),
+                    }).catch(() => {});
+                    await sub.unsubscribe();
+                  }
+                }
+              } catch {
+                // Best-effort only.
+              }
+            }
+            signOut({ callbackUrl: "/login" });
+          }}
           className="text-[11px] text-[#2e2e2e] hover:text-[#525252] transition-colors"
         >
           Sign out
