@@ -12,6 +12,9 @@ import { ProspectPipeline } from "@/components/command/prospects/ProspectPipelin
 import { FollowUpQueue } from "@/components/command/prospects/FollowUpQueue";
 import { ProspectInsights } from "@/components/command/prospects/ProspectInsights";
 import { ProspectImport } from "@/components/command/prospects/ProspectImport";
+import { ResearchIntake } from "@/components/command/prospects/ResearchIntake";
+import { getResearchOverview } from "@/lib/command/research-intake";
+import { commandDb } from "@/lib/command/prisma";
 import InfoTip from "@/components/command/shared/InfoTip";
 import type { ProspectStatus, ProspectSource } from "@prisma/client";
 
@@ -26,10 +29,11 @@ export const dynamic = "force-dynamic";
 // default. The drain cron backs this up if anything still runs long.
 export const maxDuration = 300;
 
-type View = "all" | "pipeline" | "followups" | "insights" | "import";
+type View = "all" | "pipeline" | "followups" | "insights" | "import" | "research";
 type SP = { q?: string; status?: string; source?: string; data?: string; view?: string; bucket?: string };
 
-const parseView = (v: string | undefined): View => (v === "pipeline" || v === "followups" || v === "insights" || v === "import" ? v : "all");
+const parseView = (v: string | undefined): View =>
+  v === "pipeline" || v === "followups" || v === "insights" || v === "import" || v === "research" ? v : "all";
 const parseBucket = (b: string | undefined): FollowUpBucket => (b === "overdue" || b === "upcoming" || b === "all" ? b : "today");
 const parseStatus = (r: string | undefined): ProspectStatus | null => (PROSPECT_STATUSES.includes(r as ProspectStatus) ? (r as ProspectStatus) : null);
 const parseSource = (r: string | undefined): ProspectSource | null => (PROSPECT_SOURCES.includes(r as ProspectSource) ? (r as ProspectSource) : null);
@@ -87,9 +91,9 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
 
       {/* View tabs */}
       <div className="flex flex-wrap gap-1.5">
-        {(["all", "pipeline", "followups", "insights", ...(aiOn ? (["import"] as View[]) : [])] as View[]).map((v) => (
+        {(["all", "pipeline", "followups", "insights", "research", ...(aiOn ? (["import"] as View[]) : [])] as View[]).map((v) => (
           <Link key={v} href={href({ view: v === "all" ? undefined : v })} className={pill(v === view)}>
-            {v === "all" ? "All prospects" : v === "pipeline" ? "Pipeline" : v === "followups" ? "Follow-ups" : v === "insights" ? "Insights" : "Import"}
+            {v === "all" ? "All prospects" : v === "pipeline" ? "Pipeline" : v === "followups" ? "Follow-ups" : v === "insights" ? "Insights" : v === "research" ? "Research" : "Import"}
           </Link>
         ))}
       </div>
@@ -141,6 +145,8 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
       {view === "insights" && <ProspectInsights funnel={await getAcquisitionFunnel()} chainLeads={await getChainLeads()} />}
 
       {view === "import" && <ProspectImport />}
+
+      {view === "research" && <ResearchIntake overview={await getResearchOverview(commandDb)} />}
     </div>
   );
 }
