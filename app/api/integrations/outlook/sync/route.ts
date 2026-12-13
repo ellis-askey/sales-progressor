@@ -22,7 +22,9 @@ export async function POST(req: Request) {
   }
 
   const conn = await prisma.outlookConnection.findFirst({
-    where: { id: body.connectionId, userId: session.user.id },
+    // purpose="outreach" mailboxes are excluded: manual "Check now" runs the
+    // property-file matcher, which the outreach mailbox must never enter.
+    where: { id: body.connectionId, userId: session.user.id, purpose: "filing" },
     select: {
       id: true,
       email: true,

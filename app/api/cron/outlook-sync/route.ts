@@ -25,7 +25,12 @@ export async function GET(req: NextRequest) {
   }
 
   return runJob("outlook-sync", async () => {
+  // FILING mailboxes only. The dedicated outreach mailbox (purpose="outreach",
+  // Business OS Batch 2B) is hard-excluded here: its mail must never be filed
+  // onto customer property files or fed to interpretation — it has its own
+  // ingestion pipeline. Backend isolation, not a UI label.
   const connections = await prisma.outlookConnection.findMany({
+    where: { purpose: "filing" },
     select: {
       id: true, email: true, agencyId: true, accessToken: true, refreshToken: true, tokenExpiresAt: true, scope: true, lastSentSyncAt: true,
       user: { select: { id: true, role: true, agencyId: true, email: true, progressionBusinessId: true, progressionBusinessRole: true, canViewAllFiles: true } },

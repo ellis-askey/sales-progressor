@@ -16,7 +16,7 @@ import { createHash } from "crypto";
 import { commandDb } from "@/lib/command/prisma";
 import { contentHash, type ApprovalSnapshot } from "./approval";
 import { segmentValue, type SegmentDimension } from "./segments";
-import { aiOutreachSender, isWithinBusinessHours, scheduleForBusinessHours, warmupDailyCap, OUTREACH_SEND_LIMITS } from "./send-limits";
+import { aiOutreachSender, isWithinBusinessHours, scheduleForBusinessHours, warmupDailyCap, startOfLondonDay, OUTREACH_SEND_LIMITS } from "./send-limits";
 import { sendExperimentStep, recoverStaleSending, type SendTransport, type StepSendOutcome } from "./experiment-send";
 
 const STATUS_ELIGIBLE = new Set(["new", "contacted"]);
@@ -482,18 +482,22 @@ export async function launchExperimentToProspects(params: {
 
 // ── Batched send processor (initial + follow-ups) ────────────────────────────
 
-function startOfLondonDay(now: Date): Date {
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).formatToParts(now);
-  const get = (t: string) => Number(parts.find((p) => p.type === t)!.value);
-  const londonWallAsUTC = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"), get("second"));
-  const offset = londonWallAsUTC - now.getTime();
-  const midnightWallAsUTC = Date.UTC(get("year"), get("month") - 1, get("day"), 0, 0, 0);
-  return new Date(midnightWallAsUTC - offset);
-}
-
+// CONSERVATIVE allowance accounting (Batch 5 §3.1): everything that may have
+// consumed provider capacity today counts against the cap — accepted sends,
+// in-flight "sending" claims and AMBIGUOUS "uncertain" submissions (an
+// uncertain email may well have gone out; releasing its slot could breach the
+// warm-up ladder). Keyed on dispatchStartedAt so claims count the moment they
+// are made, before any provider response.
 async function dailyAcceptedCount(now: Date): Promise<number> {
+  const dayStart = startOfLondonDay(now);
   return commandDb.prospectEmail.count({
-    where: { experimentId: { not: null }, sendState: "accepted", acceptedAt: { gte: startOfLondonDay(now) } },
+    where: {
+      experimentId: { not: null },
+      OR: [
+        { sendState: "accepted", acceptedAt: { gte: dayStart } },
+        { sendState: { in: ["sending", "uncertain"] }, dispatchStartedAt: { gte: dayStart } },
+      ],
+    },
   });
 }
 
@@ -530,7 +534,7 @@ export async function processExperimentSends(params: { experimentId?: string; tr
     where: {
       status: { in: ["queued", "scheduled"] },
       scheduledFor: { lte: now },
-      flow: { status: "active", experimentId: params.experimentId ?? { not: null } },
+      flow: { status: "active", experimentId: params.experimentId ?? { not: null }, prospect: { archivedAt: null } },
     },
     orderBy: [{ flowId: "asc" }, { stepIndex: "asc" }],
     take: batchLimit,
@@ -541,8 +545,13 @@ export async function processExperimentSends(params: { experimentId?: string; tr
   let sent = 0;
   for (const s of due) {
     if (sent >= perRunCap || sent >= dailyRemaining) break;
-    const outcome: StepSendOutcome = await sendExperimentStep({ stepId: s.id, transport: params.transport, now });
+    // dailyCap is passed down so the step performs its own POST-CLAIM atomic
+    // check — two overlapping workers each read a stale "remaining" here, but
+    // the loser's claim self-reverts inside sendExperimentStep (§3.1).
+    const outcome: StepSendOutcome = await sendExperimentStep({ stepId: s.id, transport: params.transport, now, dailyCap });
     if (outcome === "accepted") { tally.accepted++; sent++; }
+    else if (outcome === "uncertain_submission") { tally.uncertain++; sent++; } // conservative: consumes allowance
+    else if (outcome === "deferred_allowance") { tally.pending++; break; } // cap reached under concurrency — stop the batch
     else if (outcome === "failed_before_acceptance") tally.failed++;
     else if (outcome === "skipped_suppressed") tally.suppressed++;
   }

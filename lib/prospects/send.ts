@@ -4,8 +4,6 @@
 // SendGrid Inbound Parse can match replies to the ProspectEmail. Distinct from
 // the transactional lib/email.ts path on purpose (different sender + tracking).
 
-import { applyDevEmailRedirect } from "@/lib/email";
-
 const FROM_EMAIL = process.env.PROSPECT_FROM_EMAIL ?? "ellis@salesprogressorapp.co.uk";
 const FROM_NAME = process.env.PROSPECT_FROM_NAME ?? "Ellis Askey";
 // Subdomain that MX-routes to SendGrid Inbound Parse (Ellis sets this up).
@@ -25,6 +23,11 @@ const SITE_URL = process.env.PROSPECT_SITE_URL ?? "https://www.thesalesprogresso
 // practice). Rendered only when set; unset = the unsubscribe line still shows,
 // the address line is simply omitted.
 const POSTAL_ADDRESS = process.env.OUTREACH_POSTAL_ADDRESS?.trim() ?? "";
+
+// Identity + footer helpers retained for the preview renderer and future
+// Graph-sender parity; referenced (post-declaration) so the Option-D lockout
+// below leaves no unused-symbol noise:
+void FROM_EMAIL; void FROM_NAME; void INBOUND_DOMAIN; void unsubFooterText;
 
 function unsubFooterText(url: string): string {
   const lines = [
@@ -77,40 +80,19 @@ export async function sendProspectOutreach(args: {
   // unsubscribe footer and sets the List-Unsubscribe / one-click headers.
   unsubscribeUrl?: string;
 }): Promise<{ sgMessageId: string | null }> {
-  const sgMail = (await import("@sendgrid/mail")).default;
-  sgMail.setApiKey(process.env.SENDGRID_API_KEY ?? "");
-  const isSandbox = process.env.EMAIL_SANDBOX_MODE === "true";
-
-  // Footer + List-Unsubscribe only on the standard signature template (plain
-  // cold outreach). A caller-supplied `html` (e.g. the invitation) owns its own
-  // design + footer, so we don't inject into it.
-  const unsub = !args.html ? args.unsubscribeUrl : undefined;
-  const text = args.html
-    ? args.text
-    : `${args.text}\n\nEllis Askey\nOperations Director, The Sales Progressor\nellis@thesalesprogressor.co.uk${unsub ? unsubFooterText(unsub) : ""}`;
-  const html = args.html ?? renderProspectEmailHtml(args.text, unsub ? unsubFooterHtml(unsub) : undefined);
-  const headers = unsub
-    ? {
-        // https one-click (primary) + a tokenised mailto that lands in Inbound
-        // Parse, where the reply-opt-out detector suppresses them.
-        "List-Unsubscribe": `<${unsub}>, <mailto:reply+${args.replyToken}@${INBOUND_DOMAIN}?subject=unsubscribe>`,
-        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-      }
-    : undefined;
-
-  const [res] = await sgMail.send(applyDevEmailRedirect({
-    to: args.to,
-    from: args.from ?? { email: FROM_EMAIL, name: FROM_NAME },
-    replyTo: `reply+${args.replyToken}@${INBOUND_DOMAIN}`,
-    subject: args.subject,
-    text,
-    html,
-    customArgs: { prospectEmailId: args.prospectEmailId },
-    trackingSettings: { openTracking: { enable: true }, clickTracking: { enable: true, enableText: false } },
-    mailSettings: { sandboxMode: { enable: isSandbox } },
-    ...(headers ? { headers } : {}),
-  }));
-
-  const header = res?.headers?.["x-message-id"];
-  return { sgMessageId: typeof header === "string" ? header : null };
+  // OPTION D LOCKOUT (Business OS Batch 4B, founder decision 2026-12-13):
+  // SendGrid is permanently disconnected from COLD OUTREACH. Every legacy
+  // cold-outreach entry point funnels through this chokepoint (campaign
+  // dispatch via the default transport, manual prospect sends, flow sends,
+  // the agency-invitation variant) — so the architecture is enforced here,
+  // unconditionally, with NO override: prospect email leaves only through the
+  // TSP-controlled Graph dispatch engine (lib/outreach/graph-dispatch.ts).
+  // Transactional/operational SendGrid (lib/email.ts & friends) is unaffected.
+  // The original SendGrid implementation (dynamic @sendgrid/mail import,
+  // signature template + List-Unsubscribe headers, open/click tracking,
+  // x-message-id capture) was REMOVED with this lockout — recover it from git
+  // history if the architecture decision is ever formally reversed.
+  throw new Error(
+    "SendGrid cold outreach is disconnected (Option D). Prospect email is sent only via the Graph dispatch engine — see lib/outreach/graph-dispatch.ts.",
+  );
 }
