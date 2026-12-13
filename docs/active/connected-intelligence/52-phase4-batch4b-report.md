@@ -153,3 +153,50 @@ notification); (e) a completion-ready sale (exchange already recorded).
   authorisation, then §6. Re-run the broad `mcp:canonical-verify` on the deploy host (clean PG).
 - Carried from Batch 4A as DISCHARGED here: explicit exchange-gate state assertions ✓ and
   financial-reversal/CreditNote assertions ✓ (§4).
+
+---
+
+## 8. Staging integration, automated verification & deployment evidence (2026-12-13)
+
+### Integration + deployment
+- `origin/staging` was at `37a97bd7` (the PM24 deposit commit) — **no intervening work**; a clean
+  fast-forward of exactly two commits: `313cf64a` (Batch 4A closure docs) + `815af6fb` (Batch 4B).
+  Verified the diff vs `origin/staging` is only the intended 4A-closure + 4B files; no overlapping
+  canonical-service change from another session. Isolated worktree throughout; concurrent Future Glass
+  / prod-promote work untouched.
+- Deployed commit **`815af6fb`** → deployment **`salesprogressor-kk099z2td`** (● Ready, 09:19 UTC) →
+  stable alias `salesprogressor-git-staging-ellis-askeys-projects.vercel.app` re-pointed.
+- Endpoint: `GET /api/mcp` → 405 (POST-only) · unauth `POST /api/mcp` → 401 (OAuth) · `/api/healthz` → 200.
+- Config: `EvidencePositionDecision` present on staging (48 rows), `EVIDENCE_DECISIONS_DISABLED` unset →
+  evidence infra live; `VERCEL_ENV=preview` structural interception + `EMAIL_SANDBOX_MODE` → external
+  comms held; billing collection is dark (stamps are DB-only; the Stripe collection cron is not run
+  against staging). No production deploy or mutation.
+
+### Outstanding automated verification — ONE clean isolated run
+`mcp:canonical-verify` on the disposable embedded Postgres (synthetic `.env`), run in ISOLATION after
+killing stray embedded-PG processes and clearing the stale cross-session pgdata: **271 PASS / 4 FAIL.**
+- **The 4 FAILs are all the pre-existing F-4A-1 ManualTask/`User.image` grant regression** (create
+  task / get_sale_tasks / lastActivityAt bump / manage_task fixture) — NOT Batch 4B, owned by the FG
+  to-do workstream, unresolved there. The 3E TOCTOU control flake did not recur this run.
+- **No Batch-4B check failed and no new regression appeared** — the `confirmExchangeReconciliationFlow`
+  extraction + the D-3 cap left every existing check green (reverse/undo/NR, confirm_milestone for
+  ordinary codes, chain, email, approvals machinery, etc.).
+- Retained as existing evidence: Batch-4B focused suite **21/21** and Batch-4A parity **44/44** (both
+  re-run in isolation). These are runtime canonical/service-parity checks, NOT browser verification.
+
+### Native acceptance fixture readiness
+- Step 1 staged on **1 Acceptance Rise** (outsourced, Hartwell): VM18 set to complete (one faithful
+  row) so `canonicalMilestones` recomputes VM19 as `available` (its only prerequisite). Many earlier
+  vendor + purchaser steps remain outstanding → a genuine reconciliation sweep. The agency is eligible
+  with 0 prior outsourced exchanges → the preview will disclose **first-outsourced-free (£0, recorded
+  then credited)** — a real, correct financial consequence to verify.
+- Remaining fixtures prepared just-in-time as the sequence advances (one step at a time): the band fee
+  on **3 Acceptance Court** AFTER Rise exchanges (prior becomes 1); self-managed-free + chain on **1
+  Acceptance Way / 99 Acceptance Road**; external-progression + £5-at-add on **88 External Acceptance
+  Road**; completion on an exchanged sale; the 4A undo CreditNote after a synthetic issued invoice;
+  the D-3 cap on any exchange/completion code. All synthetic staging records only — no live payment
+  collection, no external delivery.
+
+### §6 step-1 note
+Step 1 below is run as **first-outsourced-free + sweep** (the natural Rise state); the band-fee path is
+exercised on a later step once Rise has exchanged. Both billing paths are covered without flag-flipping.
