@@ -24,9 +24,13 @@ export async function convertProspectFromSignup(
   if (!contact?.prospectId) return { matched: false };
 
   const prospectId = contact.prospectId;
+  // Conversion is the one legitimate automatic reactivation: an archived
+  // prospect that registers IS a customer now — clear archivedAt so the
+  // conversion shows in the live funnel. Suppression flags stay untouched
+  // (conversion is not outreach; opt-outs remain recorded).
   await commandDb.prospect.update({
     where: { id: prospectId },
-    data: { convertedAgencyId: agencyId, convertedAt: new Date(), status: "active", nextFollowUpAt: null },
+    data: { convertedAgencyId: agencyId, convertedAt: new Date(), status: "active", nextFollowUpAt: null, archivedAt: null },
   });
   const ag = await commandDb.agency.findUnique({ where: { id: agencyId }, select: { signupSource: true } });
   if (ag && !ag.signupSource) {
