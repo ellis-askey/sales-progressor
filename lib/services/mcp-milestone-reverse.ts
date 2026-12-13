@@ -21,15 +21,17 @@ import { consumeApprovalOnTx, type ApprovalBinding } from "@/lib/mcp/actions/per
 import { decisionsActive } from "@/lib/mcp/repo/evidence-decisions";
 import { scopeOwnershipWhere, type AccessScope } from "@/lib/security/access-scope";
 
-// Shared in-tx pre-mutation guard for every Batch-4A executor: D-6 fail-closed + tenant re-check +
+// Shared in-tx pre-mutation guard for every Batch-4A/4B executor: D-6 fail-closed + tenant re-check +
 // bound-approval consume. Returns { replay: true } for an already-executed approval (graceful no-op).
-async function guardAndConsume(
+// Exported so the Batch-4B exchange/completion bridge (lib/services/mcp-exchange.ts) reuses the
+// IDENTICAL guard — one safeguard implementation across every consequential milestone operation.
+export async function guardAndConsume(
   tx: Prisma.TransactionClient,
   p: { ref: string; expected: ApprovalBinding; idempotencyKey: string; actorUserId: string; grantId?: string | null; scope: AccessScope; transactionId: string },
 ): Promise<{ replay: boolean }> {
   if (!(await decisionsActive(tx))) {
     throw new Error(
-      "Evidence-decision history is unavailable in this environment; the reversal is refused (fail-closed) so it can never change a position without recording what was previously confirmed, by whom and when.",
+      "Evidence-decision history is unavailable in this environment; the operation is refused (fail-closed) so it can never change a position without recording what was previously confirmed, by whom and when.",
     );
   }
   const owned = await tx.propertyTransaction.findFirst({

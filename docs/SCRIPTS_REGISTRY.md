@@ -601,3 +601,10 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
   on the app path), on the disposable embedded Postgres (canonical harness; never staging/prod).
 - **Lifetime:** until Batch 4A is formally closed (then delete). **Author:** Connected Intelligence.
   **Date:** 2026-12-13. **Deletion criteria:** 4A closure record exists and native acceptance passed.
+
+### scripts/phase4b-exchange-verify.ts
+- **Purpose:** Phase 4 Batch 4B canonical verification — the two carried-4A assertions (exchange-gate
+  state; financial-reversal/CreditNote + £5-at-add preservation) + billing-preview-matches-stamp,
+  duplicate-charge prevention, reconciliation determinants, on the disposable embedded Postgres.
+- **Lifetime:** retain until Phase 4 closure (later batches touch exchange billing). **Author:**
+  Connected Intelligence. **Date:** 2026-12-13. **Deletion criteria:** Phase 4 closed.

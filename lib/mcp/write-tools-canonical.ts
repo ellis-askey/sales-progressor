@@ -23,6 +23,16 @@ import { milestoneCounterpartOutcome, enquiryLoopOutcome } from "@/lib/mcp/respo
 
 type MRow = { code: string; status: string; title: string; side: string; prerequisites: string[] };
 type ToolOutput = { content: Array<{ type: "text"; text: string }> };
+
+// D-3 (Phase 4 Batch 4B): the consequential codes that ordinary confirm_milestone must refuse so they
+// can only go through the dedicated exchange/completion preview+approval tools (which disclose the
+// billing, reconciliation sweep, chain effects and near-irreversibility). Readiness gate (VM18/PM25)
+// + exchange (VM19/PM26) + completion (VM20/PM27). Kept here next to the only tool that enforces it.
+const EXCHANGE_CAP_CODES = new Set(["VM19", "PM26"]);
+const COMPLETION_CAP_CODES = new Set(["VM20", "PM27"]);
+const GATE_CAP_CODES = new Set(["VM18", "PM25"]);
+const D3_CONSEQUENTIAL_CODES = new Set([...EXCHANGE_CAP_CODES, ...COMPLETION_CAP_CODES, ...GATE_CAP_CODES]);
+
 function out(note: string, payload?: unknown): ToolOutput {
   return payload === undefined
     ? { content: [{ type: "text", text: note }] }
@@ -141,6 +151,13 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
       inputSchema: { ...saleRef, milestoneCode: z.string().min(1).describe("e.g. VM12 / PM20"), eventDate: z.string().optional(), correspondenceRef: z.string().optional().describe("The source inbound email this confirmation is based on (from search_inbound_correspondence)") },
     },
     async (a) => {
+      // D-3 cap mirrored at preview so the AI is routed to the dedicated tool BEFORE an approval is
+      // ever minted (not just refused at execute).
+      const previewCode = String(a.milestoneCode);
+      if (D3_CONSEQUENTIAL_CODES.has(previewCode)) {
+        const tool = COMPLETION_CAP_CODES.has(previewCode) ? "preview_confirm_completion" : "preview_confirm_exchange";
+        return out(`${previewCode} records ${EXCHANGE_CAP_CODES.has(previewCode) ? "exchange of contracts" : COMPLETION_CAP_CODES.has(previewCode) ? "completion" : "exchange readiness"} — a consequential event. Use ${tool} instead; it previews the reconciliation sweep, the exact billing effect and the chain consequences before you confirm. No approval issued here.`, { confirmable: false, useInstead: tool });
+      }
       const p = await canonicalMilestonePreview(mcp, scope, actor, { saleId: String(a.saleRef), milestoneCode: String(a.milestoneCode), eventDate: a.eventDate ? String(a.eventDate) : undefined, correspondenceRef: a.correspondenceRef ? String(a.correspondenceRef) : undefined });
       if (!p) return out(`No sale found for "${a.saleRef}" within your permitted scope.`);
       const url = p.approvalRef ? approvalUrl(p.approvalRef) : null;
@@ -168,6 +185,21 @@ export function registerCanonicalWriteTools(server: McpServer, scope: AccessScop
       const entry = [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === code);
       if (!entry) return out(`${code} is not applicable to this sale.`);
       if (entry.status !== "available") return out(`"${entry.title}" cannot be confirmed (${entry.status}).`, { executed: false });
+      // D-3 (Phase 4 Batch 4B): confirm_milestone must NOT be a back door to the consequential
+      // exchange / completion / readiness-gate events — those carry billing, a reconciliation sweep,
+      // chain effects and near-irreversibility, so they require the dedicated preview+approval tools
+      // whose previews disclose all of that. Capped at BOTH preview and execute. Every ordinary step
+      // stays confirmable here. (Confirming one of these via completeMilestone would otherwise trigger
+      // maybeStampExchange + the bilateral cascade without the exchange-specific disclosure.)
+      if (D3_CONSEQUENTIAL_CODES.has(code)) {
+        const tool = COMPLETION_CAP_CODES.has(code) ? "preview_confirm_completion" : EXCHANGE_CAP_CODES.has(code) ? "preview_confirm_exchange" : null;
+        return out(
+          tool
+            ? `"${entry.title}" records ${EXCHANGE_CAP_CODES.has(code) ? "exchange of contracts" : "completion"} — a consequential event with billing, a reconciliation sweep and chain effects. Use ${tool} instead, which shows the full consequences before you confirm. Not confirmed here.`
+            : `"${entry.title}" is the exchange-readiness gate and is handled as part of recording exchange — use preview_confirm_exchange (it reconciles the readiness steps). Not confirmed here.`,
+          { executed: false, useInstead: tool ?? "preview_confirm_exchange" },
+        );
+      }
       const side = checklist.vendor.some((m) => m.code === code) ? "vendor" : "purchaser";
       const nameOf = (c: string): string => [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === c)?.title ?? c;
 

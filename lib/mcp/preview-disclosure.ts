@@ -314,3 +314,78 @@ export function reverseMilestoneDisclosure(opts: {
     },
   };
 }
+
+// ─── Phase 4 Batch 4B — exchange / completion consequence disclosure ───────────────────────────────
+// Pure phrasing of the canonical confirm-exchange/completion consequences, surfaced on BOTH the raw
+// MCP response payload AND the human approval display. The exact reconciliation list, billing outcome
+// and chain membership are computed from canonical services by the caller and passed in; this helper
+// only turns them into honest prose (distinguishing guaranteed effects from dynamic post-commit ones).
+export type ExchangeCompletionDisclosure = {
+  kind: "exchange" | "completion";
+  primaryName: string;
+  partnerName: string | null;
+  reconcileNames: string[];      // outstanding steps that WILL be swept to complete
+  alreadyDoneCount: number;      // steps already complete/not-required (NOT re-touched)
+  billingNote: string;           // from describeExchangeBilling
+  willBillAgency: boolean;
+  amountPence: number;
+  inChain: boolean;
+  irreversibleNote: string;
+};
+
+export function exchangeCompletionDisclosure(opts: {
+  kind: "exchange" | "completion";
+  primaryName: string;
+  partnerName: string | null;
+  reconcileNames: string[];
+  alreadyDoneCount: number;
+  eventDateKnown: boolean;
+  billingNote: string;
+  willBillAgency: boolean;
+  amountPence: number;
+  inChain: boolean;
+}): { consequence: string; disclosure: ExchangeCompletionDisclosure } {
+  const parts: string[] = [];
+  const verb = opts.kind === "exchange" ? "Records exchange of contracts" : "Records completion";
+  parts.push(`${verb} by confirming "${opts.primaryName}"${opts.partnerName ? ` and its matching step "${opts.partnerName}" on the other side (both sides move together)` : ""}.`);
+
+  if (opts.reconcileNames.length) {
+    parts.push(`${opts.reconcileNames.length} outstanding step${opts.reconcileNames.length === 1 ? "" : "s"} will be reconciled (marked complete) so the file is consistent at ${opts.kind}: ${opts.reconcileNames.join("; ")}. These are recorded as reconciled-at-exchange, distinct from steps independently confirmed earlier.`);
+  } else {
+    parts.push("No outstanding steps need reconciling — everything earlier is already complete or not required.");
+  }
+  if (opts.alreadyDoneCount) parts.push(`${opts.alreadyDoneCount} earlier step${opts.alreadyDoneCount === 1 ? " is" : "s are"} already complete or not required and ${opts.alreadyDoneCount === 1 ? "is" : "are"} left untouched.`);
+
+  if (opts.kind === "exchange") {
+    parts.push("The exchange-readiness gate is satisfied and the exchange date is set" + (opts.eventDateKnown ? "." : " (none supplied, so it is left unset)."));
+  } else {
+    parts.push("Once both sides' completion is recorded the file moves to completed and drops out of the active list.");
+  }
+
+  // Billing — the exact canonical outcome for THIS file.
+  parts.push(opts.billingNote);
+
+  // Chain + comms + reversibility — honest about what is dynamic post-commit.
+  if (opts.inChain) parts.push("This sale is part of a chain, so the neighbouring transactions are notified of the change after it commits.");
+  parts.push("After it commits, reminders and chases on the reconciled steps stand down, the relevant clients, agents and solicitors are notified (held and never sent in this environment), and the whole file is re-evaluated — the actual messages and any new reminders are reported back, not guessed here.");
+  const irreversibleNote = opts.kind === "exchange"
+    ? "Exchange is a legal event: reverse it only with undo_milestone, which un-stamps the exchange and raises a credit note for any agency fee already billed (the external £5-at-add is never reversed). Treat this as final."
+    : "Completion is the end state: reverse it only with undo_milestone. Treat this as final.";
+  parts.push(irreversibleNote);
+
+  return {
+    consequence: parts.join(" "),
+    disclosure: {
+      kind: opts.kind,
+      primaryName: opts.primaryName,
+      partnerName: opts.partnerName,
+      reconcileNames: opts.reconcileNames,
+      alreadyDoneCount: opts.alreadyDoneCount,
+      billingNote: opts.billingNote,
+      willBillAgency: opts.willBillAgency,
+      amountPence: opts.amountPence,
+      inChain: opts.inChain,
+      irreversibleNote,
+    },
+  };
+}

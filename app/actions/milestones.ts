@@ -23,7 +23,7 @@ import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope
 import { prisma } from "@/lib/prisma";
 import { normalizePhone, cleanEmail } from "@/lib/utils";
 import { saveCompletionDateAction } from "@/app/actions/transactions";
-import type { PurchaseType } from "@prisma/client";
+import type { PurchaseType, Prisma } from "@prisma/client";
 import {
   completeMilestone,
   markNotRequiredWithCascade,
@@ -1085,7 +1085,25 @@ export async function getExchangeReconciliationList(input: {
   });
   if (!tx) throw new Error("Transaction not found");
 
-  const def = await prisma.milestoneDefinition.findUnique({
+  return computeExchangeReconciliationList(input.transactionId, input.milestoneDefinitionId);
+}
+
+// Phase 4 Batch 4B — behaviour-preserving extraction of the reconciliation-list computation so the
+// MCP exchange/completion preview can reuse the IDENTICAL canonical list (outstanding = not yet
+// complete/not-required, retired enquiry codes excluded, completion codes excluded on an exchange
+// confirm, round-scoped). Callers are responsible for the ownership guard (the action above keeps
+// scopeOwnershipWhere; the MCP tool proves scope via its restricted-role read first).
+export async function computeExchangeReconciliationList(
+  transactionId: string,
+  milestoneDefinitionId: string,
+  db: typeof prisma = prisma,
+): Promise<{
+  outstanding: { id: string; name: string; side: string; code: string; eventDateRequired: boolean }[];
+  counterDefId: string | null;
+  skipModal: boolean;
+}> {
+  const input = { transactionId, milestoneDefinitionId };
+  const def = await db.milestoneDefinition.findUnique({
     where: { id: input.milestoneDefinitionId },
     select: { code: true },
   });
@@ -1094,7 +1112,7 @@ export async function getExchangeReconciliationList(input: {
   const counterCode = BILATERAL_PAIRS[def.code];
   let counterDefId: string | null = null;
   if (counterCode) {
-    const counterDef = await prisma.milestoneDefinition.findFirst({
+    const counterDef = await db.milestoneDefinition.findFirst({
       where: { code: counterCode },
       select: { id: true },
     });
@@ -1107,7 +1125,7 @@ export async function getExchangeReconciliationList(input: {
   // they require exchange as a prerequisite. Exclude them so they don't appear
   // in the reconciliation list when confirming VM19 or PM26.
   if (def.code === "VM19" || def.code === "PM26") {
-    const completionDefs = await prisma.milestoneDefinition.findMany({
+    const completionDefs = await db.milestoneDefinition.findMany({
       where: { code: { in: ["VM20", "PM27"] } },
       select: { id: true },
     });
@@ -1120,7 +1138,7 @@ export async function getExchangeReconciliationList(input: {
   // old rows linger in `available`, so without this exclusion they'd be presented
   // as outstanding at exchange (and swept to complete). Every other surface
   // already filters them; this one was missed.
-  const allDefs = await prisma.milestoneDefinition.findMany({
+  const allDefs = await db.milestoneDefinition.findMany({
     where: { id: { notIn: excludeIds }, code: { notIn: [...RETIRED_ENQUIRY_CODES] } },
     select: { id: true, name: true, side: true, code: true, eventDateRequired: true, orderIndex: true },
     orderBy: [{ side: "asc" }, { orderIndex: "asc" }],
@@ -1129,12 +1147,12 @@ export async function getExchangeReconciliationList(input: {
   // Round-scoped: the reconciliation list filters out already-done
   // milestones so a relisted file's archived PMs aren't presented as
   // already-done on the new round.
-  const txRowForReconScope = await prisma.propertyTransaction.findUnique({
+  const txRowForReconScope = await db.propertyTransaction.findUnique({
     where: { id: input.transactionId },
     select: { activeBuyerRoundId: true },
   });
   const reconScope = forRound(txRowForReconScope?.activeBuyerRoundId ?? null, input.transactionId);
-  const completions = await prisma.milestoneCompletion.findMany({
+  const completions = await db.milestoneCompletion.findMany({
     where: {
       transactionId: input.transactionId,
       state: { in: ["complete", "not_required"] },
@@ -1162,15 +1180,64 @@ export async function confirmExchangeReconciliationAction(input: {
   const session = await requireSession();
   const scope = getAccessScope(session);
 
-  // Phase 4 (PERF-12): ownership guard + def read run concurrently; both
-  // definition selects carry the full hint shape so the completeMilestone
-  // calls below skip their own definition re-reads.
+  // Ownership guard stays HERE (the flow below is caller-guarded, like createSaleFlow).
+  const txGuard = await prisma.propertyTransaction.findFirst({
+    where: scopeOwnershipWhere(scope, input.transactionId),
+    select: { id: true },
+  });
+  if (!txGuard) throw new Error("Transaction not found");
+
+  // Phase 4 Batch 4B: the whole operation is extracted BEHAVIOUR-PRESERVINGLY into
+  // confirmExchangeReconciliationFlow (the createSaleFlow pattern): the UI path passes the session
+  // actor + Next's after() for the deferred fan-out and keeps its revalidates; the MCP bridge passes
+  // its own actor + an immediate-await deferred runner + the approval hook. One implementation.
+  const result = await confirmExchangeReconciliationFlow(
+    { userId: session.user.id, userName: session.user.name ?? "", role: session.user.role ?? null },
+    input,
+    { runDeferred: (fn) => after(fn) },
+  );
+
+  revalidateTx(input.transactionId);
+  revalidatePath("/portal", "layout");
+  return result;
+}
+
+// Phase 4 Batch 4B — the canonical exchange/completion confirmation + reconciliation sweep, extracted
+// verbatim from the action above. `opts.mcp` (bridge path) consumes the bound approval INSIDE the
+// same 30s transaction BEFORE any mutation and threads decisionApprovalRef onto every decision the
+// operation appends (sweep + primary + counterpart). `opts.runDeferred` carries the post-response
+// fan-out (push + portal/auto-counterpart emails + completion pack + exchange reminder re-eval):
+// the UI passes Next's after(); the bridge awaits it inline. Revalidates live in the ACTION wrapper.
+export async function confirmExchangeReconciliationFlow(
+  actor: { userId: string; userName: string; role: string | null },
+  input: {
+    transactionId: string;
+    milestoneDefinitionId: string;
+    eventDate?: string | null;
+    outstandingIds: string[];
+    outstandingDates: Record<string, string>;
+    completionDate?: string;
+  },
+  opts?: {
+    runDeferred?: (fn: () => Promise<void>) => void;
+    mcp?: {
+      db: typeof prisma;
+      approvalHook: (tx: Prisma.TransactionClient) => Promise<{ replay: boolean }>;
+      decisionApprovalRef: string | null;
+    };
+  },
+): Promise<{ triggeredCelebration: boolean; propertyAddress?: string; replay?: boolean }> {
+  const db = opts?.mcp?.db ?? prisma;
+  const deferred: Array<() => Promise<void>> = [];
+  const runDeferred = opts?.runDeferred ?? ((fn: () => Promise<void>) => { deferred.push(fn); });
+  const decisionApprovalRef = opts?.mcp?.decisionApprovalRef ?? null;
+
   const [tx, def] = await Promise.all([
-    prisma.propertyTransaction.findFirst({
-      where: scopeOwnershipWhere(scope, input.transactionId),
+    db.propertyTransaction.findUnique({
+      where: { id: input.transactionId },
       select: { id: true, propertyAddress: true },
     }),
-    prisma.milestoneDefinition.findUnique({
+    db.milestoneDefinition.findUnique({
       where: { id: input.milestoneDefinitionId },
       select: { code: true, name: true, summaryTemplate: true, side: true },
     }),
@@ -1184,7 +1251,7 @@ export async function confirmExchangeReconciliationAction(input: {
     select: { id: true; code: true; name: true; summaryTemplate: true; side: true };
   }>>>;
   if (counterCode) {
-    counterDef = await prisma.milestoneDefinition.findFirst({
+    counterDef = await db.milestoneDefinition.findFirst({
       where: { code: counterCode },
       select: { id: true, code: true, name: true, summaryTemplate: true, side: true },
     });
@@ -1192,7 +1259,7 @@ export async function confirmExchangeReconciliationAction(input: {
   const counterDefId = counterDef?.id;
 
   const outstandingDefs = input.outstandingIds.length > 0
-    ? await prisma.milestoneDefinition.findMany({
+    ? await db.milestoneDefinition.findMany({
         where: { id: { in: input.outstandingIds } },
         select: { id: true, code: true },
       })
@@ -1200,7 +1267,15 @@ export async function confirmExchangeReconciliationAction(input: {
 
   const now = new Date();
 
-  await prisma.$transaction(async (ptx) => {
+  let replayed = false;
+  await db.$transaction(async (ptx) => {
+    // MCP path: consume the bound, single-use approval (fail-closed on missing evidence infra) BEFORE
+    // any mutation, in THIS transaction — approval consume + sweep + confirmations co-commit
+    // atomically. A replay (already-executed approval) returns having changed nothing.
+    if (opts?.mcp) {
+      const r = await opts.mcp.approvalHook(ptx);
+      if (r.replay) { replayed = true; return; }
+    }
     // Phase 4 (PERF-12): one round read for the whole transaction — the
     // sweep, the bilateral check and both completeMilestone calls each used
     // to issue their own copy of this query inside the same ptx.
@@ -1240,7 +1315,7 @@ export async function confirmExchangeReconciliationAction(input: {
             select: { id: true, state: true },
           });
           // Exchange-reconciliation sweep: an agent explicitly reconciling outstanding steps to complete.
-          const sweepCtx = { agencyId: sweepAgencyId, side: (sweepSideById.get(defId) ?? "vendor") as "vendor" | "purchaser", code: sweepCodeById.get(defId) ?? "", transactionId: input.transactionId, mechanism: "manual" as const, actorUserId: session.user.id, reason: "reconciled at exchange" };
+          const sweepCtx = { agencyId: sweepAgencyId, side: (sweepSideById.get(defId) ?? "vendor") as "vendor" | "purchaser", code: sweepCodeById.get(defId) ?? "", transactionId: input.transactionId, mechanism: "manual" as const, actorUserId: actor.userId, reason: "reconciled at exchange", approvalRef: decisionApprovalRef };
           if (existing) {
             return (await applyMilestoneTransition(
               ptx,
@@ -1251,7 +1326,7 @@ export async function confirmExchangeReconciliationAction(input: {
                     state: "complete",
                     completedAt: new Date(now.getTime() + i),
                     eventDate: dateStr ? new Date(dateStr) : null,
-                    completedById: session.user.id,
+                    completedById: actor.userId,
                     notRequiredReason: null,
                     // 2026-07-13 (Chunk 6a): if the row was previously NR'd,
                     // reconciling it to "complete" should drop the NR
@@ -1279,7 +1354,7 @@ export async function confirmExchangeReconciliationAction(input: {
                   state: "complete",
                   completedAt: new Date(now.getTime() + i),
                   eventDate: dateStr ? new Date(dateStr) : null,
-                  completedById: session.user.id,
+                  completedById: actor.userId,
                   reconciledAtExchange: true,
                   buyerRoundId: sweepSideById.get(defId) === "purchaser" ? activeBuyerRoundIdSweep : null,
                 },
@@ -1317,12 +1392,13 @@ export async function confirmExchangeReconciliationAction(input: {
     }
 
     // 2. Primary milestone
-    const sweepConfirmer = { kind: "user" as const, id: session.user.id, name: session.user.name ?? "" };
+    const sweepConfirmer = { kind: "user" as const, id: actor.userId, name: actor.userName };
     await completeMilestone({
       transactionId: input.transactionId,
       milestoneDefinitionId: input.milestoneDefinitionId,
       confirmer: sweepConfirmer,
       eventDate: input.eventDate ? new Date(input.eventDate) : null,
+      decisionApprovalRef,
     }, ptx, { def, activeBuyerRoundId });
 
     // 3. Bilateral counterpart — prereqs now satisfied by the sweep above
@@ -1342,6 +1418,7 @@ export async function confirmExchangeReconciliationAction(input: {
           milestoneDefinitionId: counterDefId,
           confirmer: sweepConfirmer,
           eventDate: input.eventDate ? new Date(input.eventDate) : null,
+          decisionApprovalRef,
         }, ptx, { def: counterDef ?? undefined, activeBuyerRoundId });
       }
     }
@@ -1362,6 +1439,8 @@ export async function confirmExchangeReconciliationAction(input: {
     timeout: 30000,
     maxWait: 10000,
   });
+
+  if (replayed) return { triggeredCelebration: false, replay: true };
 
   // 2026-07-13 fix (Chunk 2a): sync re-eval so any reminder rules that
   // were dormant waiting on the reconciled milestones' eventDate wake up
@@ -1396,7 +1475,7 @@ export async function confirmExchangeReconciliationAction(input: {
     });
   }
 
-  after(async () => {
+  runDeferred(async () => {
     if (!isCompletionConfirm) {
       await evaluateTransactionReminders(input.transactionId, {
         anchorCodes: anchorCodesForEval,
@@ -1433,7 +1512,7 @@ export async function confirmExchangeReconciliationAction(input: {
     // isBilateralCounterpartComplete cannot be allowed to throw — defaults to
     // false on error, which means the email assembler uses the pre-handoff
     // Section set (safer than the post-handoff one if state is unclear).
-    const confirmerRoute_re = roleToConfirmerRoute(session.user.role);
+    const confirmerRoute_re = roleToConfirmerRoute(actor.role ?? undefined);
     const counterpartComplete_re = await isBilateralCounterpartComplete(input.transactionId, code).catch(() => false);
     const handoffDirection_re = computeHandoffDirection(code, counterpartComplete_re);
 
@@ -1441,7 +1520,7 @@ export async function confirmExchangeReconciliationAction(input: {
       input.transactionId,
       code,
       input.eventDate ?? null,
-      session.user.id,
+      actor.userId,
       confirmerRoute_re,
       handoffDirection_re,
     ).catch(() => {});
@@ -1451,7 +1530,7 @@ export async function confirmExchangeReconciliationAction(input: {
     await fireAutoCounterpartEmails(
       input.transactionId,
       code,
-      session.user.id,
+      actor.userId,
       confirmerRoute_re,
     ).catch(() => {});
     if (code === "VM19" || code === "PM26") {
@@ -1459,8 +1538,7 @@ export async function confirmExchangeReconciliationAction(input: {
     }
   });
 
-  revalidateTx(input.transactionId);
-  revalidatePath("/portal", "layout");
+  // (Revalidates live in the ACTION wrapper — the flow is transport-agnostic.)
 
   // Completion date sync for VM20/PM27 (confirmed at completion).
   // Wrapped — the milestone is already saved by this point; the date
@@ -1468,7 +1546,7 @@ export async function confirmExchangeReconciliationAction(input: {
   if ((def.code === "VM20" || def.code === "PM27") && input.eventDate) {
     try {
       const actualDate = new Date(input.eventDate);
-      const txData = await prisma.propertyTransaction.findFirst({
+      const txData = await db.propertyTransaction.findFirst({
         where: { id: input.transactionId },
         select: { completionDate: true },
       });
@@ -1476,11 +1554,10 @@ export async function confirmExchangeReconciliationAction(input: {
       const dateMismatch = !existingDate ||
         Math.abs(actualDate.getTime() - existingDate.getTime()) > 12 * 3600 * 1000;
       if (dateMismatch) {
-        await prisma.propertyTransaction.update({
+        await db.propertyTransaction.update({
           where: { id: input.transactionId },
           data: { completionDate: actualDate },
         });
-        revalidateTx(input.transactionId);
       }
     } catch (err) {
       console.error("[confirmExchangeReconciliationAction] completionDate sync failed:", err);
@@ -1496,10 +1573,9 @@ export async function confirmExchangeReconciliationAction(input: {
   // completion milestones were already ticked. Same helper + same gate as
   // confirmMilestoneAction line 232.
   if (def.code === "VM20" || def.code === "PM27") {
-    const flipped = await maybeAutoCompleteTransaction(input.transactionId, {
-      actorUserId: session.user.id,
+    await maybeAutoCompleteTransaction(input.transactionId, {
+      actorUserId: actor.userId,
     });
-    if (flipped) revalidateTx(input.transactionId);
   }
 
   // Expected completion date captured at exchange time (VM19/PM26).
@@ -1507,11 +1583,10 @@ export async function confirmExchangeReconciliationAction(input: {
   // update is a downstream polish step.
   if ((def.code === "VM19" || def.code === "PM26") && input.completionDate) {
     try {
-      await prisma.propertyTransaction.update({
+      await db.propertyTransaction.update({
         where: { id: input.transactionId },
         data: { completionDate: new Date(input.completionDate) },
       });
-      revalidateTx(input.transactionId);
     } catch (err) {
       console.error("[confirmExchangeReconciliationAction] expected completionDate update failed:", err);
     }
@@ -1519,6 +1594,12 @@ export async function confirmExchangeReconciliationAction(input: {
 
   // Push + email fan-out for this reconciliation now lives in the after()
   // block above (Phase 1A) — same recipients and conditions, post-response.
+
+  // Bridge path (no runDeferred passed): run the collected fan-out NOW, awaited, best-effort — the
+  // same content the UI defers via after(). Each helper carries its own .catch.
+  for (const fn of deferred) {
+    await fn().catch((err) => console.error("[confirmExchangeReconciliationFlow] deferred fan-out failed:", err));
+  }
 
   const isExchangeCode = def.code === "VM19" || def.code === "PM26";
   return {
