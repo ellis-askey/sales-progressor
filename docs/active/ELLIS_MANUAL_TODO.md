@@ -1703,3 +1703,120 @@ New for the Outlook-first dispatch path:
 4. **Prospect reset production run:** when ready, approve the execution
    procedure in doc 05 §4 (plan output → your approval → guarded one-shot →
    verification evidence). Nothing runs without that approval.
+
+## Business OS Batch 3 — corrections + new manual tasks (2026-12-13)
+
+**CORRECTION to the Batch 2 Graph item:** Application Access Policies are
+LEGACY ("don't create new ones" — Microsoft). If/when the app-identity route is
+chosen, use **Application RBAC** instead, and grant NOTHING tenant-wide in
+Entra (RBAC unions with Entra grants — an Entra-level Mail.Send would defeat
+the scoping):
+  New-ServicePrincipal -AppId <appId> -ObjectId <spObjectId>
+  New-ManagementScope -Name "TSP outreach mailbox" -RecipientRestrictionFilter "Alias -eq '<outreachAlias>'"
+  New-ManagementRoleAssignment -App <spObjectId> -Role "Application Mail.ReadWrite" -CustomResourceScope "TSP outreach mailbox"
+  New-ManagementRoleAssignment -App <spObjectId> -Role "Application Mail.Send" -CustomResourceScope "TSP outreach mailbox"
+  # Negative test (expect InScope: False for every row):
+  Test-ServicePrincipalAuthorization -Identity <spObjectId> -Resource <anyOtherMailbox>
+Recommended start remains the DELEGATED flow (sign the outreach account into
+the existing connect flow once) — do nothing until the dispatch batch is
+authorised. If delegated is used: exclude the outreach account from any
+Conditional Access sign-in-frequency policy (it breaks unattended refresh).
+
+**Operational requirements for the outreach mailbox (before any dispatch):**
+- NO inbox rules that move messages out of the Inbox (rule-moved replies can
+  evade the Inbox delta sync).
+- NO archive policy on the mailbox (archive moves break immutable message ids).
+
+**Blocks local development: nothing.** Blocking external verification only:
+Sentry token + /mcp auth · Better Uptime confirmation · outreach mailbox/domain
++ DNS auth + test mailbox · compliance pack (entity screening sign-off,
+TPS/CTPS, LIA + privacy notice) · physical iPhone install+push test (messenger
+M2) · authorised deploy for migrations + production job observation.
+Blocking eventual activation only: production reset execution approval
+(doc 06 §1.1 plan + checksum) · G2b live-pilot authorisation.
+
+## Business OS Batch 4 — status update (2026-12-13)
+
+**COMPLETED BY YOU (recorded; TSP-side verification status in brackets):**
+- Sentry read integration + SENTRY_READ_TOKEN in Vercel [client rewired to it;
+  live read verified only on deployment — token is production-only]
+- Sentry MCP authenticated in Claude Code [usable from any NEW session; this
+  working session predates the auth — first new session should do a read-only
+  issue list as the verification]
+- Better Stack account, 2 monitors, read-only BETTERSTACK_API_TOKEN (prod-only)
+  [integration built + mock-verified; live read happens on deployment]
+- Outreach domain in M365 (GoDaddy DNS — Cloudflare reference corrected),
+  shared mailbox hello@salesprogressorapp.co.uk with Full Access + Send As,
+  Sent-Items copies ON, MX/SPF/Autodiscover/verification records [recorded;
+  NOT yet functionally verified]
+
+**STILL OPEN (yours):**
+1. DKIM: wait for Defender to recognise the two CNAMEs, then ENABLE DKIM for
+   salesprogressorapp.co.uk (Defender → Email authentication). Until enabled,
+   the mailbox is not send-ready.
+2. Shared-mailbox smoke test: send/receive one normal email by hand from
+   hello@ via Outlook (proves the mailbox itself works).
+3. Controlled test recipient inbox (any external mailbox you control) for the
+   dispatch activation tests.
+4. Better Stack: confirm you received a test notification; APPROVE adding one
+   more monitor on https://portal.thesalesprogressor.co.uk/api/healthz?depth=db
+   (expects HTTP 200) — this one distinguishes app-up from database-ready.
+   Not configured yet (needs your approval).
+5. Graph auth at ACTIVATION (not now): sign the connect flow in ONCE with your
+   member account using the outreach variant we'll add then — it must request
+   Mail.ReadWrite.Shared + Mail.Send.Shared (shared-mailbox scopes; the normal
+   agent connect stays narrow). Set OUTREACH_MAILBOX_ADDRESS=
+   hello@salesprogressorapp.co.uk in Vercel. OUTREACH_DISPATCH_ENABLED stays
+   UNSET (kill-switch off) until you explicitly authorise the pilot.
+6. Compliance pack unchanged: TPS/CTPS, LIA, privacy notice, provider
+   suitability + isolation review BEFORE any live outreach.
+
+Dot research handoff: template downloadable at Command Centre → Prospects →
+Research (header contract in doc 08 §6). Large files split automatically.
+
+## Batch 5 — Support M2 (installable support workspace + admin push)
+
+Code is complete but push stays INERT until these are done (full detail +
+acceptance script: doc 07 §16):
+
+1. ~~npm install web-push~~ — ALREADY SATISFIED: `web-push` ^3.6.7 is already
+   in package.json (the agent/portal push in lib/services/push.ts uses it).
+   No install needed.
+2. VAPID keys: agent push already requires `VAPID_PUBLIC_KEY`,
+   `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — VERIFY they exist in Vercel
+   production AND preview (`vercel env ls production`). If generating fresh:
+   `npx web-push generate-vapid-keys`, and set
+   `VAPID_SUBJECT=mailto:ellis@thesalesprogressor.co.uk`.
+3. ADD `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (same value as `VAPID_PUBLIC_KEY`) to
+   Vercel production AND preview — the support push API serves it to the
+   client for the subscribe call.
+4. Apply migration `20261213180000_support_messenger_m2` staging-first, then
+   production via `migrate deploy` (Law 3) — NOT applied anywhere yet.
+5. iPhone acceptance: run the numbered physical-device script in doc 07 §16
+   (iOS ≥ 16.4; Add to Home Screen is REQUIRED for iOS web push; includes
+   teardown). Record results in the batch record.
+
+## Batch 5 — remaining founder items (full detail: docs/active/business-os/09 + 10 + 11)
+
+1. **Privacy policy (legal clock running):** review + approve the proposed
+   wording in doc 10 §C (new §12 "Marketing our own service to estate
+   agencies" + the §3 "no marketing" sentence amendment), ideally with the
+   solicitor. UK GDPR Article 14 expects the transparency information to be in
+   place within ONE MONTH of each research batch being collected — research is
+   already underway, so this is the one compliance item with a deadline.
+   Publishing is NOT done by Claude without your explicit approval.
+2. **LIA sign-off:** read doc 10 §B (one page of substance); if you agree,
+   say so and the sign-off date gets recorded. Review annually or on any scope
+   change (consumer data / individual subscribers / bought lists would
+   invalidate it).
+3. **TPS/CTPS manual procedure:** doc 10 §D is your pre-call-session checklist
+   (CTPS lookup, 28-day validity, record in prospect notes). No software will
+   be built for this (your decision, recorded).
+4. **Release approval:** doc 09 §4.3 (what ships) + §4.5 (staging-first
+   procedure) await your separate go-ahead. Note the schema entanglement rule
+   in §4.3 — the concurrent enquiries migration ships with any schema commit.
+5. **Better Stack healthz monitor:** still approved-in-principle only — tell
+   me when to configure `?depth=db` monitoring and it becomes a 5-minute task.
+6. **Outlook activation:** doc 11 Phases A–E in order, each gated on you;
+   Phase A (Entra delegated scopes Mail.ReadWrite.Shared + Mail.Send.Shared +
+   admin consent) is the first ~15-minute manual step when you choose to start.
