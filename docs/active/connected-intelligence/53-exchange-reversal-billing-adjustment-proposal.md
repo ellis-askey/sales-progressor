@@ -1,0 +1,226 @@
+# Exchange reversal → billing adjustment — founder-level commercial decision D-8 + proposal
+
+**Status 2026-12-13: PROPOSAL for founder review. NOT implemented, NOT deployed.** Batch 4B native
+acceptance is PAUSED at step 6A (no synthetic invoice issued; the automatic-credit-note reverse test is
+held). This supersedes the previous auto-billing-reversal behaviour for exchange, pending approval.
+
+Preserved unaffected: all completed Batch 4B acceptance evidence (doc 52 §9–13), F-4B-1 (closed),
+F-4B-2 (open), and the recorded disclosure/reporting findings.
+
+---
+
+## D-8 (founder, 2026-12-13) — reversing exchange no longer auto-reverses billing
+
+**Confirming exchange creates the billing obligation. Reversing exchange corrects the OPERATIONAL
+position only — it must no longer automatically remove a charge, raise a credit note, or refund an
+agency.** Operational reversal and financial reversal become SEPARATE actions: the user reverses the
+sale position immediately (no wait for financial approval); where a real agency charge exists, a
+**billing adjustment request** is submitted to TSP and reviewed by a superadmin in the Command Centre,
+who approves (removes the uninvoiced charge, or raises a credit note against an issued invoice, via the
+existing canonical financial services) or declines (the charge stands). An agency or external
+progression business can never approve its own adjustment. Strategic frame: priority is the 2027
+software business; new TSP-managed outsourced progression is being discontinued (existing files
+complete), so legacy billing must stay supported with NO unnecessary expansion.
+
+---
+
+## 1. Current behaviour and affected services (audited 2026-12-13)
+
+- **No separate financial ledger.** The exchange liability lives as columns on `PropertyTransaction`:
+  `billedAtExchange` + the frozen basis `priceAtExchange`, `serviceTypeAtExchange`, `pricingVersion`,
+  `firstOutsourcedFree`/`freeReason`. The monthly accrual cron (`lib/billing/accrual.ts`) materialises
+  these into `Invoice`/`InvoiceLine`, keyed entirely on `billedAtExchange` within the London billing
+  month. `running-total.ts` shows the live pipeline off the same field. **So the charge "is" the
+  `billedAtExchange` stamp until it is invoiced.**
+- **Operational vs financial are field-separated** on the row: `exchangedAt` (every exchange, incl.
+  trial) is operational; `billedAtExchange` (only when it bills) is financial. A trial/free/external
+  file exchanges without billing.
+- **`maybeStampExchange`** (`lib/services/billing-trigger.ts`) sets `exchangedAt` always; sets
+  `billedAtExchange` only on the first-outsourced-free (£0 net, flagged) + normal-bill branches;
+  ring-fences external progression (never sets `billedAtExchange`; stamps the business's own
+  `priceAtExchange`/`businessPerSaleChargedAt`).
+- **`handleExchangeReversal`** (`lib/services/billing-reversal.ts`) is the ONLY place `exchangedAt` is
+  cleared (lines 68–74) AND the ONLY place billing is reversed: branch (a) pre-invoice clears
+  `billedAtExchange`/`priceAtExchange`; branch (b) post-invoice writes a `CreditNote` for the gross
+  `computeFee`. Never touches `businessPerSaleChargedAt` (the external £5-at-add). Called from exactly
+  two sites — `executeUndoMilestone` and `reverseMilestoneWithCascade` (both `lib/services/milestones.ts`,
+  inside the reversal `$transaction`) — and BOTH are reached identically by the UI and the MCP 4A
+  reverse/undo bridge. **The operational reversal (milestone-state reverts, re-locks, gate re-check)
+  already lives OUTSIDE this helper; the helper contributes only the `exchangedAt` un-stamp + the
+  billing reversal.** The seam is `billing-reversal.ts:76` (above = operational/keep; below = financial/
+  replace).
+- **Referral un-earn** (`unflipReferralEarnedForMilestone`) is keyed on PM5/VM20/PM27, never VM19/PM26,
+  and only flips `earned→pending` (never a `received` fee) — exchange reversal does not touch referrals.
+- **Reversal UX today** (`UndoMilestoneModal`) shows mode + progress %, **no reason field, no billing
+  consequence** — the de-bill/credit happens silently server-side. `getUndoImpact` carries no billing
+  fields.
+- **Command Centre** `/command/money` workspace (superadmin-only, `commandDb` full-access, 2FA/step-up)
+  surfaces revenue/invoices (`lib/command/revenue.ts`) and has the **Quote-request inbox** as a working
+  review-and-act queue (`QuotesTab` + `app/actions/quote-requests.ts` decision actions +
+  `recordAdminAction`→`AdminAuditLog`). No billing-adjustment/reversal concept exists anywhere.
+- **No existing request/approval model for billing.** `CreditNote` is a system-written side-effect with
+  no status/approver. Lifecycle precedents to mirror: `McpApproval` (proposed→approved/rejected→executed)
+  and `QuoteRequest` (status + statusReason + statusChangedAt/ById).
+
+**Affected services:** `billing-reversal.ts` (split), the two reversal call sites in `milestones.ts`,
+the MCP 4A reverse/undo tools + disclosures, `UndoMilestoneModal` + undo actions/impact, accrual's
+orphan-line sweep (depends on `billedAtExchange` clearing — must stay consistent), and the Command
+Centre Money workspace. `maybeStampExchange`, `computeFee`, accrual/issuance, and the external £5-at-add
+are REUSED unchanged.
+
+## 2. Proposed canonical architecture
+
+**Principle: split `handleExchangeReversal` at line 76.** Keep the operational un-stamp; remove the
+automatic financial reversal from the reversal path; replace it with "raise a billing adjustment
+request" when — and only when — a real >£0 agency charge exists.
+
+- **`reverseExchangeOperational(tx, transactionId, code)`** (extracted from `handleExchangeReversal`
+  lines 68–74): clears `exchangedAt` only. Always runs in the reversal `$transaction`. No financial
+  effect. (Milestone-state reverts stay where they already are.)
+- The two reversal call sites stop calling the financial branches. Instead, after the operational
+  reversal commits, if `billedAtExchange` is set AND the net agency fee is >£0 (i.e. a chargeable
+  agency file — not trial/self/demo/external/first-free-£0), **create a `BillingAdjustmentRequest`
+  (status `pending`)** capturing the frozen fee basis. `billedAtExchange`/`priceAtExchange` are **left
+  in place** → the charge keeps invoicing normally until TSP decides. (Audit confirms: not clearing
+  them simply leaves the charge; accrual re-materialises the line.)
+- **TSP approval executor** (Command Centre, superadmin, `commandDb`) REUSES the exact existing branch
+  logic, now behind approval: approve → if the charge is still uninvoiced, clear `billedAtExchange` +
+  `priceAtExchange` (branch-a logic) so accrual drops the line AND a later genuine reconfirm re-charges;
+  if already on an issued invoice, write a `CreditNote` for the gross `computeFee` (branch-b logic) AND
+  clear `billedAtExchange` (so the file is off TSP's forward books and a genuine reconfirm re-charges —
+  see §7). Decline → leave everything intact. All via the canonical `computeFee`/`CreditNote` — no new
+  billing math.
+- **MCP + UI parity:** both reverse through the same split helper → both raise the request → neither
+  removes billing automatically. The MCP preview/response discloses this (see §5). Approval is Command
+  Centre-only; there is NO MCP tool to approve an adjustment.
+
+## 3. Proposed user journey (ordinary TSP UI + MCP)
+
+Reversing an exchanged, chargeable file:
+1. Explain the **operational** consequences (as today: steps reverted, gate re-locks, position
+   corrected) — unchanged.
+2. **Require a reason** for reversing exchange (new; `UndoMilestoneModal` gains a required reason field;
+   `executeUndoMilestoneAction` + `getUndoImpact` gain a reason param + a billing-consequence field).
+3. **Show the applicable billing consequence subject to permissions** — reuse the F-4B-1 permission-
+   aware `describeExchangeBilling` disclosure (agency sees the exact fee; non-agency scopes see the
+   permission-appropriate line).
+4. State plainly: **"Reversing exchange does not remove the exchange fee. A billing adjustment request
+   will be sent to TSP for review."**
+5. On confirm: operational reversal proceeds immediately (no wait); a `BillingAdjustmentRequest` is
+   submitted automatically where a charge exists; the user sees **"billing adjustment awaiting TSP
+   review."** No financial approval blocks the operational correction.
+
+## 4. Command Centre workflow
+
+New **Billing adjustments** tab in `/command/money` (mirrors the Quote-request inbox):
+- **Queue** (`commandDb.billingAdjustmentRequest`, status-filtered `pending/info_requested/approved/
+  declined/withdrawn`), mirroring `QuotesTab` (ParamTabs + TableShell + StatusBadge + stale-pending
+  banner).
+- **Each request shows:** agency + property; the original exchange confirmation + fee (frozen basis:
+  amount, VAT, serviceType, pricingVersion, fee tier); applicable invoice info (building vs issued +
+  invoice id); requesting user; reason + supporting info; exchange/reversal history; current billing +
+  adjustment status.
+- **Decision actions** (`app/actions/billing-adjustments.ts`, mirroring `quote-requests.ts`:
+  `requireSuperadmin` → load before → `commandDb` update → `recordAdminAction` →
+  `revalidatePath("/command/money")`): **approve** (apply the canonical financial reversal per §2),
+  **decline** (charge stands), **request info** (status only). Every decision writes an `AdminAuditLog`
+  row (`targetType: "BillingAdjustmentRequest"`), permanently auditable via System → Monitoring → Audit
+  (which already greens the `approved` action badge).
+
+## 5. MCP parity + safeguards
+
+- MCP reverse/undo (4A) raises the request exactly as the UI does; the **preview + execute response
+  must state** that reversing corrects the sale position but does NOT auto-reverse billing, and that a
+  billing adjustment request has been/will be submitted to TSP — on BOTH carriers.
+- Existing 4A safeguards intact: human approval of the REVERSAL, connection-bound single-use approvals,
+  compound stateVersion/ABA, tenant isolation, D-6 fail-closed, append-only EvidencePositionDecision.
+- **An agency or external progression business can never approve its own financial adjustment** — there
+  is no MCP approval tool; approval is Command Centre superadmin-only (`requireSuperadmin` + `commandDb`).
+- The billing-adjustment request + decisions have their own append-only `AdminAuditLog` trail, separate
+  from the operational EvidencePositionDecision history.
+
+## 6. Financial scenario matrix
+
+| Scenario | Operational | Financial (new behaviour) |
+|---|---|---|
+| Reverse before invoicing | `exchangedAt` cleared; steps reverted | charge STAYS (`billedAtExchange` kept); `pending` request raised; charge keeps building until TSP decides |
+| Reverse after invoicing | as above | issued charge STAYS; `pending` request raised; approve → CreditNote (gross fee) + clear `billedAtExchange` |
+| Reconfirm while request pending | re-exchanges (`exchangedAt` set) | `billedAtExchange` still set → NULL-guard blocks a 2nd stamp → ONE charge; pending request auto-withdrawn (decision D-8.2) |
+| Reconfirm after decline | re-exchanges | charge never removed → one charge stands |
+| Reconfirm after approval | re-exchanges | approval cleared `billedAtExchange` → reconfirm re-stamps → a fresh single charge (no free re-exchange — decision D-8.1) |
+| Multiple reversals / repeat requests | each reverts position | one-pending-request-per-tx dedup; no duplicate charge, no duplicate credit |
+| First-outsourced-free (£0 net) | reverts | NO request (nothing to adjust); `billedAtExchange` kept, nets £0; reconfirm no-ops |
+| Standard £50 flat-fifty / sliding-scale fee | reverts | request for the exact `computeFee`; approve removes/credits it |
+| Individual/tiered pricing | reverts | `computeFee` + pricingVersion + agency override honoured via the frozen basis |
+| Legacy outsourced fixed fee | reverts | `computeFee` legacy branch honoured; supported, no expansion |
+| External progression business | reverts; `exchangedAt` cleared | NO agency charge ever → NO request; **£5-at-add (`businessPerSaleChargedAt`) untouched** |
+
+## 7. Edge cases & abuse prevention
+
+- **Free re-exchange after a post-invoice credit (key risk):** if approval only wrote a CreditNote and
+  kept `billedAtExchange`, a reconfirm's NULL-guard would block a new charge → the agency re-exchanges
+  having netted to £0. **Mitigation (decision D-8.1):** approving ANY reversal clears `billedAtExchange`
+  (the CreditNote handles the already-invoiced money); a genuine reconfirm then re-stamps a fresh charge.
+- **Duplicate requests / credits:** one `pending` request per transaction (service-level transactional
+  guard; optional DB partial-unique as hardening — raw SQL, needs manual staging apply per Law 3 / the
+  db-push caveat). Reuse the existing unapplied-`CreditNote` dedup guard so approval never double-credits.
+- **Pending request on reconfirm (decision D-8.2):** auto-withdraw a `pending` exchange-reversal request
+  when the file is re-exchanged (the reason to adjust is gone); record the withdrawal in the audit.
+- **£0-net files raise no request** (decision D-8.3): trial/self/demo/external/first-free never had a
+  real agency charge, so no adjustment is needed; operational reversal only.
+- **Only a real >£0 agency charge triggers a request** — external ring-fence confirmed never raises one
+  and never touches the £5-at-add.
+- **`maybeReopenCompletedTransaction`** (runs post-reversal) reasons today about "don't strand a
+  completed file with a billing reversal against it" — review its comment premise under the new design
+  (it governs status reopen, not billing); likely unaffected but confirm.
+- **Idempotent approval:** the Command Centre approve executor must be idempotent (re-approve = no
+  second credit/clear) — guard on request status + the unapplied-credit lookup.
+
+## 8. Required schema / permission / service changes
+
+- **Schema (additive):** new `BillingAdjustmentRequest` model — `id, agencyId→Agency, transactionId→
+  PropertyTransaction, kind("exchange_reversal"), milestoneCode, status(pending|approved|declined|
+  info_requested|withdrawn), frozen basis {feeAmountPence, vatPence, serviceTypeAtExchange,
+  priceAtExchange, pricingVersion, firstOutsourcedFree}, invoiceId? (if already invoiced at request),
+  requestedByUserId, reason, supportingInfo?, decisionReason?, statusChangedAt?, statusChangedById?,
+  resultCreditNoteId?, createdAt, updatedAt`, indexes on `(agencyId)`, `(transactionId)`, `(status)`.
+  Pure additive table + nullable columns + ordinary indexes → reaches staging via `db push`. The
+  one-pending-per-tx partial-unique (optional hardening) is raw SQL → manual staging apply.
+- **Permissions:** raising a request = the existing reverse permission (agency/assigned/business, own
+  files). Approving = **superadmin-only** (`requireSuperadmin` + `commandDb`), never the agency/business,
+  never via MCP.
+- **Services:** split `handleExchangeReversal` (operational-only + request-raise); new
+  `app/actions/billing-adjustments.ts` (superadmin decisions, reuse `computeFee`/`CreditNote`/branch-a
+  clear); extend `UndoMilestoneModal` + undo action/impact (reason + billing disclosure + "awaiting
+  review" confirmation); MCP reverse/undo disclosures updated; a new `BillingAdjustmentsTab` + queue
+  loader. Reuse `recordAdminAction`, the Quote-inbox UI primitives, `describeExchangeBilling`
+  (permission-aware disclosure).
+
+## 9. Implementation & focused acceptance plan (on approval)
+
+Incremental slices, isolated worktree, staging-first, focused tests only:
+1. Split `handleExchangeReversal` → operational-only; stop auto-reversing billing; raise the request
+   (behind a flag if desired). Focused: reversal leaves `billedAtExchange` intact; request created for
+   >£0 agency files; none for £0-net/external; `exchangedAt` still cleared; £5-at-add untouched.
+2. `BillingAdjustmentRequest` model + migration (staging db-push; manual-apply any raw SQL).
+3. Command Centre Billing-adjustments tab + decision actions + audit; approve applies branch-a clear /
+   branch-b credit idempotently; decline leaves intact. Focused: the full §6 scenario matrix incl. the
+   reconfirm abuse vectors (D-8.1/D-8.2), duplicate-request/credit prevention, legacy/tiered/first-free,
+   external ring-fence + £5 preservation.
+4. UX reason + billing disclosure + "awaiting review"; MCP disclosure parity.
+5. Native acceptance: reverse (request raised, no auto-credit) → Command Centre approve/decline →
+   verify the financial outcome + audit; the reconfirm scenarios.
+
+## 10. Founder decisions still required
+
+- **D-8.1** Approving a reversal clears `billedAtExchange` (post-invoice: plus a CreditNote), so a
+  genuine reconfirm re-charges and there is no free re-exchange. **(Recommended — prevents the abuse
+  vector.)**
+- **D-8.2** Reconfirming exchange auto-withdraws a still-`pending` adjustment request. **(Recommended.)**
+- **D-8.3** No adjustment request is raised for £0-net files (trial/self/demo/external/first-free) —
+  operational reversal only. **(Recommended.)**
+- **D-8.4** Scope now = exchange only (VM19/PM26). Completion reversal (VM20/PM27) currently un-earns
+  referrals (`earned→pending`, never `received`) — confirm that stays automatic (not a TSP-approved
+  adjustment), since it's not an agency software charge. **(Recommended: leave as-is.)**
+- **D-8.5** Whether reversing a COMPLETED, exchanged file first requires undoing completion (operational
+  prerequisite) — confirm the expected operational flow (not a billing question).
