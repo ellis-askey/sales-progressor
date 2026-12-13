@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { commandDb } from "@/lib/command/prisma";
 import { sendEmail } from "@/lib/email";
+import { runJob } from "@/lib/cron/run-job";
 
 export const maxDuration = 60;
 
@@ -109,6 +110,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Run-record only (Batch 1); route is on-demand (not in vercel.json).
+  return runJob("content-batch", async () => {
   const date = todayDateString();
 
   // Avoid double-sending
@@ -171,4 +174,5 @@ export async function GET(req: NextRequest) {
   });
 
   return NextResponse.json({ ok: true, sent: drafts.length, date });
+  });
 }

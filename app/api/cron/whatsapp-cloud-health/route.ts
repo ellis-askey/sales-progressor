@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isCloudConfigured } from "@/lib/integrations/whatsapp-cloud/config";
 import { bridgeGlobalStatus } from "@/lib/integrations/whatsapp/bridge-client";
+import { runJob } from "@/lib/cron/run-job";
 
 const QUIET_MS = 48 * 60 * 60 * 1000;
 // Bridge-capture silence threshold. 72h, not 48h, so a genuinely quiet weekend
@@ -25,6 +26,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
   }
 
+  // Run-record only (Batch 1): the watchdog itself is now watched — if this
+  // job stops firing, the status page flags it as overdue instead of silence.
+  return runJob("whatsapp-cloud-health", async () => {
   const now = Date.now();
   const alerts: string[] = [];
 
@@ -111,5 +115,6 @@ export async function GET(req: NextRequest) {
       : "not configured",
     checked: numbers.length,
     alerts: alerts.length,
+  });
   });
 }

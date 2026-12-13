@@ -9,6 +9,8 @@ export type CronGroup =
   | "Chasing & reminders"
   | "Emails & digests"
   | "Billing & payments"
+  | "Growth & prospects"
+  | "Content & marketing"
   | "Housekeeping & safety nets"
   | "Integrations";
 
@@ -16,7 +18,9 @@ export const CRON_GROUP_ORDER: CronGroup[] = [
   "Chasing & reminders",
   "Emails & digests",
   "Billing & payments",
+  "Growth & prospects",
   "Analytics & insights",
+  "Content & marketing",
   "Housekeeping & safety nets",
   "Integrations",
 ];
@@ -69,6 +73,33 @@ export const CRON_INFO: Record<string, CronInfo> = {
 
   // Integrations
   "outlook-sync":        { label: "Outlook sync",           group: "Integrations", desc: "Hourly on workdays: pulls in connected Outlook mailboxes so email replies attach to the right file." },
+  "whatsapp-promises":   { label: "WhatsApp promises",      group: "Integrations", desc: "Every half hour on workdays: fires reminders for promises spotted in captured WhatsApp messages." },
+  "whatsapp-cloud-health": { label: "WhatsApp watchdog",    group: "Integrations", desc: "Twice daily: checks the WhatsApp bridge and business numbers for silence, expiring tokens or failed sends, and emails an alert." },
+
+  // Growth & prospects
+  "prospect-import-drain": { label: "Prospect import drain", group: "Growth & prospects", desc: "Every 10 minutes: works through the queue of prospect research imports." },
+  "prospect-flow-tick":  { label: "Prospect flow tick",     group: "Growth & prospects", desc: "Weekday mornings: advances prospect outreach sequences to their next due step." },
+  "prospect-followup-digest": { label: "Prospect follow-up digest", group: "Growth & prospects", desc: "Weekday mornings: emails the list of prospect follow-ups due today." },
+  "outreach-send":       { label: "Outreach sender",        group: "Growth & prospects", desc: "Every 20 minutes in working hours: sends due cold-outreach emails within the warm-up cap. Dormant until outreach is switched on." },
+
+  // Content & marketing (on-demand routes live here too)
+  "content-batch":       { label: "Content batch email",    group: "Content & marketing", desc: "On demand: emails the day's approved social drafts as one batch to post." },
+  "content-inbox":       { label: "Content inbox refresh",  group: "Content & marketing", desc: "On demand: refreshes the content idea inbox from signals, topics and saved thoughts." },
+  "content-schedule-reminder": { label: "Posting reminder", group: "Content & marketing", desc: "On demand: emails a digest of posts scheduled to publish today." },
+  "content-topics":      { label: "Topic generator",        group: "Content & marketing", desc: "On demand: turns the week's real platform activity into suggested content topics." },
+
+  // Remaining scheduled jobs that previously fell back to a raw name
+  "booking-morning":     { label: "Booking reminders",      group: "Emails & digests", desc: "Weekday mornings: sends the day's booking reminder emails." },
+  "invoice-completion-reminders": { label: "Completion-invoice nudges", group: "Billing & payments", desc: "Daily: nudges progression businesses about client invoices due at completion." },
+  "business-client-invoices": { label: "Business client invoicing", group: "Billing & payments", desc: "First of the month: builds and emails each progression business's client invoices." },
+  "area-sales-warm":     { label: "Area-sales cache warm",  group: "Housekeeping & safety nets", desc: "Nightly: pre-computes local sold-price comparables so pages load instantly." },
+  "reconcile-milestone-states": { label: "Milestone reconciler", group: "Housekeeping & safety nets", desc: "Nightly: repairs any milestone left in a drifted or inconsistent state." },
+  "draft-sales-cleanup": { label: "Draft-sale cleanup",     group: "Housekeeping & safety nets", desc: "Nightly: removes stale never-finished draft sales." },
+  "risk-history":        { label: "Risk history snapshot",  group: "Analytics & insights", desc: "Nightly: records each live file's risk level so trends can be charted." },
+  "platform-update-drafts": { label: "What's-new drafter",  group: "Content & marketing", desc: "Every 15 minutes: drafts customer-facing 'what's new' notes from newly deployed releases. Never publishes anything itself." },
+  "expire-join-requests": { label: "Join-request expiry",   group: "Housekeeping & safety nets", desc: "Daily: expires stale requests to join an agency." },
+  "todo-reminders":      { label: "To-do reminders",        group: "Chasing & reminders", desc: "Every 5 minutes: delivers due Boardwalk to-do reminders in-app and by email." },
+  "refresh-bank-holidays": { label: "Bank-holiday refresh", group: "Housekeeping & safety nets", desc: "Mondays: refreshes the UK bank-holiday list used for working-day maths." },
 };
 
 export function cronInfo(name: string): CronInfo {
