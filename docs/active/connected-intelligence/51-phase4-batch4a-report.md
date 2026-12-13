@@ -297,3 +297,34 @@ decision-noise suppression (explicitly invited by the finding); milestone ROW be
 
 The already-incomplete-partner undo (F3) and the approval reuse/ABA/cross-grant matrix (F2) are
 machine-verified in the harness replicating the native case exactly; native repetition is optional.
+
+
+---
+
+## 12. Final deposit decision (founder, 2026-12-13) — implementation + verification
+
+**Decision (recorded in doc 50 D-7):** PM24 is ALWAYS NR-eligible (professional judgment; no
+hard-coded purchase-method/chain/funding restriction); a MEANINGFUL reason is MANDATORY server-side.
+
+**Implementation:**
+- `markNotRequiredWithCascade` (shared canonical service) now refuses missing/empty/whitespace-only
+  reasons (`NOT_REQUIRED_REASON_REQUIRED`) BEFORE any read or write — one enforcement point covering
+  the ordinary application, the API route and MCP. The ordinary UI already required a trimmed reason
+  client-side for PM24 (inline "Reason *" input, confirm disabled until non-empty; PM9 uses its canned
+  confirmation; the API route already validated) — so NO UI change was needed; the correction closes
+  the server-side gap with the existing reason-entry interface reused as-is.
+- MCP `preview_set_not_required` + `set_not_required`: whitespace-only reasons refused before any
+  approval is minted/consumed, with ask-the-user wording ("never invent a reason"); the schema
+  instructs the model that the reason must be the USER'S. The reason was already bound in the approval
+  payloadHash, shown in the preview + approval display rows, threaded onto the decision (approvalRef +
+  reason) and written to the audit note — unchanged.
+- No other milestone's eligibility, dependencies or cascade behaviour touched (founder-confirmed
+  correct as-is).
+
+**Focused verification (parity suite section 7, disposable embedded DB) — ALL PASS:**
+empty + whitespace reasons refused server-side; PM24 NR executes on a MORTGAGE purchase with a valid
+user reason (no method restriction); the reason preserved on the milestone row, the evidence-position
+decision AND the audit note; PM24 subsequently REINSTATED via the canonical reversal with the original
+NR decision + reason remaining in the append-only history; VM4 still refused with a valid reason
+(allow-list untouched). Plus the full sections 1–6 re-run green (UI parity, F2a–e machinery, F3
+no-duplicate, F4 both-decisions-carry-ref, F6 reinstate).

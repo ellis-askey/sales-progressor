@@ -2775,6 +2775,14 @@ export async function markNotRequiredWithCascade(input: {
   };
 }) {
   const dbClient = input.mcp?.db ?? prisma;
+  // Mandatory reason (founder decision, 2026-12-13): marking a step not required is a professional
+  // judgment the platform cannot verify (PM24 especially — the platform may not know whether a
+  // separate deposit transfer is needed), so a MEANINGFUL reason is required SERVER-SIDE here in the
+  // shared canonical service, covering the ordinary application, the API route and MCP alike.
+  // Missing/empty/whitespace-only reasons are refused before any read or write.
+  if (!input.reason || !input.reason.trim()) {
+    throw Object.assign(new Error("NOT_REQUIRED_REASON_REQUIRED"), { targetCode: null });
+  }
   const def = await dbClient.milestoneDefinition.findUnique({
     where: { id: input.milestoneDefinitionId },
     select: { code: true, name: true, side: true },

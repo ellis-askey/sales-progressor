@@ -349,11 +349,16 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       title: "Preview marking a milestone not required + mint an approval",
       description:
         "Preview marking a milestone NOT REQUIRED through the canonical markNotRequiredWithCascade, and mint a bound approval the user must confirm (you cannot approve it yourself). The application's own rule (enforced here AND at execution): PM9 'buyer has booked their private survey' (its dependent PM10 'survey report' goes not-required with it) and PM24 'buyer has transferred the deposit' (legitimate when no separate deposit is transferred — e.g. the buyer's funds are locked in the equity or proceeds of a related sale; a progressor judgment, recorded in the reason) can be marked not required on ANY purchase method; PM8 'searches ordered' (its dependent PM13 goes with it) only on a cash purchase. cash_from_proceeds files auto-skip PM24/PM5/PM6/PM11 separately at configuration level. Anything else is refused — marking other steps not-required would overstate progress. Not-required counts as SATISFIED: dependent steps unlock and the exchange gate may OPEN, so the disclosures state that explicitly. Optionally change the purchase method in the same action. This changes applicability — it is not a reversal; use preview_reverse_milestone to un-complete a step (or to reinstate a not-required one). Nothing changes until approved and set_not_required is called.",
-      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), reason: z.string().min(1).describe("Why the step is not required — recorded on the decision"), newPurchaseType: z.enum(["mortgage", "cash_buyer", "cash_from_proceeds"]).optional() },
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), reason: z.string().min(1).describe("The USER'S stated reason why the step is not required (MANDATORY, recorded on the decision and audit trail). Ask the user for it — NEVER invent a reason or assume e.g. that no separate deposit transfer is needed."), newPurchaseType: z.enum(["mortgage", "cash_buyer", "cash_from_proceeds"]).optional() },
     },
     async (a) => {
       const saleId = String(a.saleRef);
       const code = String(a.milestoneCode);
+      // Mandatory meaningful reason (founder decision 2026-12-13) — enforced here, at execution, AND
+      // in the shared canonical service. The reason must come from the user; never invented.
+      if (!String(a.reason ?? "").trim()) {
+        return out("A meaningful reason is required to mark a step not required. Ask the user WHY (e.g. for the deposit step: how the deposit is funded) and pass their reason — do not invent one. No approval issued.", { allowed: false, reasonRequired: true });
+      }
       const checklist = (await canonicalMilestones(mcp, scope, saleId)) as Checklist | null;
       if (!checklist) return out(`No sale found for "${saleId}" within your permitted scope. No approval issued.`);
       const entry = [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === code);
@@ -425,6 +430,9 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       const saleId = String(a.saleRef);
       const code = String(a.milestoneCode);
       const approvalRef = String(a.approvalRef);
+      if (!String(a.reason ?? "").trim()) {
+        return out("A meaningful reason is required (the same one the user approved). Nothing was changed.", { executed: false, reasonRequired: true });
+      }
       const checklist = (await canonicalMilestones(mcp, scope, saleId)) as Checklist | null;
       if (!checklist) return out(`No sale found for "${saleId}" within your permitted scope.`);
       const entry = [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === code);
@@ -489,9 +497,12 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
           { executed: true, milestone: entry.title, side: side === "vendor" ? "seller" : "buyer", cascadedNotRequired: cascadedN.map((m) => m.title), observedRecalc: delta },
         );
       } catch (err) {
-        const msg = (err as Error).message === "NOT_REQUIRED_NOT_ALLOWED"
+        const rawMsg = (err as Error).message;
+        const msg = rawMsg === "NOT_REQUIRED_NOT_ALLOWED"
           ? "the application allows not-required only for the survey booking step (PM9), the buyer deposit step (PM24 — when no separate deposit is transferred, e.g. funded from a related sale's equity or proceeds), and searches (PM8) on a cash purchase"
-          : (err as Error).message;
+          : rawMsg === "NOT_REQUIRED_REASON_REQUIRED"
+            ? "a meaningful reason is required — ask the user why the step is not required"
+            : rawMsg;
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "set_not_required", action: "set_not_required", saleId, outcome: "failed", resultSummary: msg }).catch(() => {});
         return out(`Not changed: ${msg}. If the milestone changed since you previewed, preview again.`, { executed: false });
       }

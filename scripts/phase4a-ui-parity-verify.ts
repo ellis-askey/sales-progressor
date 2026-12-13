@@ -236,6 +236,53 @@ async function main(): Promise<void> {
     const bothHaveRef = casc.rows.length === 2 && casc.rows.every((r: { approvalRef: string | null }) => r.approvalRef === apF.ref);
     check("F4: BOTH the primary (PM9) and the CASCADED (PM10) decisions carry the originating approvalRef", bothHaveRef, JSON.stringify(casc.rows.map((r: { approvalRef: string | null; decidedState: string }) => ({ s: r.decidedState, ref: r.approvalRef === apF.ref ? "ok" : r.approvalRef }))));
 
+
+    // ═══ 7. DEPOSIT DECISION (2026-12-13) — PM24 always eligible; MEANINGFUL reason mandatory
+    // server-side in the shared canonical service; reason preserved; reinstate retained ═══
+    say("\n=== 7. PM24 deposit decision: mandatory reason + eligibility + preservation + reinstate ===");
+    const pm24b = await defByCode("PM24");
+    // (a) Missing/empty/whitespace reasons REFUSED by the SHARED service (covers UI + API + MCP).
+    for (const [label, badReason] of [["empty", ""], ["whitespace", "   "]] as Array<[string, string]>) {
+      let msg = "";
+      try {
+        await markNotRequiredWithCascade({ transactionId: txId, milestoneDefinitionId: pm24b, completedById: actor, completedByName: "Fic Director", reason: badReason });
+      } catch (e) { msg = (e as Error).message; }
+      check(`deposit: ${label} reason REFUSED server-side (NOT_REQUIRED_REASON_REQUIRED)`, msg === "NOT_REQUIRED_REASON_REQUIRED");
+    }
+    // (b) PM24 eligible on a MORTGAGE purchase (no chain/funding restriction) with a valid reason.
+    //     (PM24 was NR'd then reinstated earlier via F4/F6 — re-run NR now on the mortgage-method sale.)
+    const saleType = (await prisma.propertyTransaction.findUnique({ where: { id: txId }, select: { purchaseType: true } }))?.purchaseType;
+    check("deposit: fixture sale is a MORTGAGE purchase (eligibility must not depend on method)", saleType === "mortgage", String(saleType));
+    // PM24 is still not_required from section 3 — REINSTATE it first so this NR is a genuine fresh
+    // authority transition (re-NR-ing an already-NR step is a correct no-op: no duplicate decision).
+    if ((await stateOf("PM24")) === "not_required") {
+      await reverseMilestoneWithCascade({ transactionId: txId, milestoneDefinitionId: pm24b, completedById: actor, completedByName: "Fic Director", reason: "reset for deposit-decision checks" });
+    }
+    check("deposit setup: PM24 required again before the fresh NR", (await stateOf("PM24")) !== "not_required");
+    const reasonText = "Buyer's deposit is funded from the equity in their related sale (no separate transfer)";
+    await markNotRequiredWithCascade({ transactionId: txId, milestoneDefinitionId: pm24b, completedById: actor, completedByName: "Fic Director", reason: reasonText });
+    check("deposit: PM24 NR executes on a mortgage purchase with a valid user reason", (await stateOf("PM24")) === "not_required");
+    // (c) The reason is preserved on the ROW, the DECISION and the internal NOTE.
+    const pm24Row = await prisma.milestoneCompletion.findFirst({ where: { transactionId: txId, milestoneDefinitionId: pm24b }, select: { notRequiredReason: true } });
+    check("deposit: reason preserved on the milestone row", pm24Row?.notRequiredReason === reasonText);
+    const pm24Dec = await admin.query(`SELECT count(*)::int n FROM "EvidencePositionDecision" WHERE "targetId"=$1 AND "decidedState"='not_required' AND reason=$2`, [txId, reasonText]);
+    check("deposit: reason preserved on the evidence-position decision", pm24Dec.rows[0].n >= 1, `rows=${pm24Dec.rows[0].n}`);
+    const pm24Note = await prisma.outboundMessage.findFirst({ where: { transactionId: txId, type: "internal_note", content: { contains: reasonText } }, select: { id: true } });
+    check("deposit: reason preserved in the audit note", !!pm24Note);
+    // (d) Reinstate PM24 afterwards via the canonical reversal — history kept.
+    const decsBeforeReinstate = await decisions();
+    await reverseMilestoneWithCascade({ transactionId: txId, milestoneDefinitionId: pm24b, completedById: actor, completedByName: "Fic Director", reason: "deposit transfer needed after all" });
+    check("deposit: PM24 reinstated via canonical reversal", (await stateOf("PM24")) !== "not_required");
+    check("deposit: reinstatement appended a decision (prior NR decision preserved, nothing erased)", (await decisions()) > decsBeforeReinstate);
+    const nrDecStill = await admin.query(`SELECT count(*)::int n FROM "EvidencePositionDecision" WHERE "targetId"=$1 AND "decidedState"='not_required' AND reason=$2`, [txId, reasonText]);
+    check("deposit: the original NR decision with its reason remains in the append-only history", nrDecStill.rows[0].n >= 1);
+    // (e) Other milestones unchanged: VM4 still refused (allow-list untouched by the reason guard).
+    let vm4Msg = "";
+    try {
+      await markNotRequiredWithCascade({ transactionId: txId, milestoneDefinitionId: await defByCode("VM4"), completedById: actor, completedByName: "Fic Director", reason: "valid reason, ineligible step" });
+    } catch (e) { vm4Msg = (e as Error).message; }
+    check("deposit: other milestones unchanged — VM4 still NOT_REQUIRED_NOT_ALLOWED with a valid reason", vm4Msg === "NOT_REQUIRED_NOT_ALLOWED");
+
     await prisma.$disconnect();
   } finally {
     await admin.end().catch(() => {});
