@@ -224,3 +224,54 @@ Incremental slices, isolated worktree, staging-first, focused tests only:
   adjustment), since it's not an agency software charge. **(Recommended: leave as-is.)**
 - **D-8.5** Whether reversing a COMPLETED, exchanged file first requires undoing completion (operational
   prerequisite) — confirm the expected operational flow (not a billing question).
+
+---
+
+## 11. Architecture resolution (pre-coding, 2026-12-13) — charge identity, historical lines, reconfirm
+
+Founder approved D-8.1–8.5 + 10 safeguards. Audited the billing engine to resolve the three named
+ambiguities before coding. Facts (anchors in the audit):
+
+### Charge-episode identity (safeguard 3)
+There is NO persisted per-charge id. A charge episode is identified by **(transactionId, `billedAtExchange`
+value, billingMonthStart(billedAtExchange))**. `billedAtExchange` is a fresh `now()` per stamp, NULL-
+guarded, cleared on approval (D-8.1) → a re-exchange mints a new timestamp = a new episode.
+**Resolution:** a `BillingAdjustmentRequest` captures `chargedAt` (= the `billedAtExchange` value at
+request time) + `billingMonthStart` + `transactionId` as the charge-episode key. At APPROVAL, the tx's
+current `billedAtExchange` MUST still equal `chargedAt`; if it is null (already resolved) or a different
+timestamp (reversed+reconfirmed into a new episode), the request is STALE → refused/withdrawn. This is
+what prevents a credit landing on the wrong/reused episode.
+
+### Historical invoice integrity (safeguards 2 + 6)
+A BUILDING invoice line is RE-COMPUTED every accrual run (not frozen); only an ISSUED invoice's line is
+frozen. The current branch-(b) credit RECOMPUTES via `computeFee` — **that is the bug safeguard 2
+forbids.** **Resolution:** the branch is decided at APPROVAL, not request time (an invoice may have
+issued in between — safeguard 6):
+- Invoice for (agency, chargedAt-month) is ISSUED → **read the ACTUAL issued InvoiceLine**
+  (invoiceId + transactionId + fee-kind) and credit its EXACT stored `totalPence`/`vatPence` — never
+  recompute. Then clear `billedAtExchange` (D-8.1).
+- Uninvoiced (building/absent) → clear `billedAtExchange` + `priceAtExchange`; accrual drops/re-derives
+  the building line. No CreditNote (no frozen original exists to credit).
+
+### Reconfirmation (D-8.1 / D-8.2)
+Reversal no longer clears `billedAtExchange`, so a reconfirm-while-open is NULL-guarded → no second
+charge; the open request is auto-withdrawn on reconfirm (D-8.2, audited). After an APPROVED adjustment
+(billedAtExchange cleared), a reconfirm stamps a NEW episode → a fresh, single charge + new line; the
+old charge/credit are historical and untouched (no reuse, no corruption).
+
+### Atomicity + DB dedup (safeguards 1 + 4)
+Request creation runs INSIDE the reversal `$transaction` (UI + MCP) → atomic with the operational
+reversal. DB-level dedup: a **partial-unique index on (transactionId, chargedAt) WHERE status IN
+('pending','info_requested')** — raw SQL, so it is applied + validated MANUALLY on staging (db push
+does not run migration SQL). Service-level transactional guard in addition.
+
+### MATERIAL FINDING — Boardwalk marginal monthly pricing does NOT exist (verification priority 10)
+The billing engine prices every exchange PER FILE via `computeFee` (sale-price bands / flat-£50 /
+legacy / self-£0). There is **no marginal monthly tiered pricing** ("first 30 £50, 31–60 £40, 60+ £30")
+and no infrastructure for it (no per-month aggregate/count/sequence input). It is net-new and NOT part
+of D-8. **D-8 is designed to be forward-compatible with it** — because the credit reads the ACTUAL
+issued line amount (never recomputes) and uninvoiced removal lets accrual re-derive the month — so when
+marginal pricing lands, adjustments stay correct with no rework. But **D-8 cannot be VERIFIED against
+Boardwalk marginal pricing until that pricing is built**; priority-10 Boardwalk verification is deferred
+with that dependency noted. The other priority-10 models (£50 flat, individual/legacy per-file, external
+£5-at-add) exist and WILL be verified.
