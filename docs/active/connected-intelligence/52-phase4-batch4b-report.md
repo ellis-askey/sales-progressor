@@ -431,3 +431,23 @@ literal default (not a select). So F-4B-2 is the one remaining crash of this cla
 the ring-fence intact and no agency-config exposure, and the focused suite is 15/15. **Open a new
 finding F-4B-2** for the automation-state read (same root pattern, separate read path) to be corrected
 with the same permission-aware approach before Batch 4B closure.
+
+---
+
+## 13. Native step 5 evidence (completion, external-progression file) + step-6 fixture
+
+**Step 5 — 88 External Acceptance Road completion, as Oscar, approval `a2fe51bf…` — EXECUTED ✓**
+- `status=completed`, `completionDate=2026-12-13`; VM20 + PM27 `complete`; **2** approval-linked
+  decisions (`confirmed`/`manual`). **Ring-fence held at completion too:** `billedAtExchange` still
+  NULL, `businessPerSaleChargedAt` unchanged (`2026-12-06`), **no CreditNote, no additional charge**.
+  The file left the active list. (Known fixture reminder artefacts + notification wording findings not
+  re-investigated, per instruction.)
+
+**Step-6 fixture staged — 3 Acceptance Court (Hartwell, outsourced):** vendor side progressed, VM19
+`available`, 19 outstanding for the sweep. Hartwell now has 1 prior outsourced exchange (Rise), so
+Court bills the **BAND FEE** (not first-outsourced-free) — step 6 therefore also covers the normal
+agency-fee exchange path natively for the first time (step 1 was first-free). Step 6 is a two-part
+sequence: (a) exchange Court (band fee stamped); (b) after an issued Dec-2026 Hartwell invoice is in
+place, undo the exchange → post-invoice CreditNote for the gross fee, £5 n/a (agency file), gate
+re-locks. Outstanding for correction before 4B closure: F-4B-2 + the recorded disclosure/reporting
+findings.
