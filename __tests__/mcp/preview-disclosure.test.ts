@@ -201,3 +201,30 @@ describe("undoMilestoneDisclosure — bilateral + mode-accurate undo consequence
     expect(disclosure.historyPreserved).toMatch(/append-only/);
   });
 });
+
+// ── Phase 4 Batch 4A — set_not_required consequence disclosure (applicability ≠ reversal) ──
+import { notRequiredDisclosure } from "@/lib/mcp/preview-disclosure";
+describe("notRequiredDisclosure — NR-specific consequences (gate may OPEN, reversible, history kept)", () => {
+  test("names the step, states satisfied-semantics (dependents unlock, gate may OPEN), portal removal", () => {
+    const { consequence, disclosure } = notRequiredDisclosure({
+      name: "Survey booked", side: "purchaser", cascadedNames: [], newPurchaseType: null, wasComplete: false,
+    });
+    expect(consequence).toMatch(/Marks "Survey booked" \(buyer side\) as not required/);
+    expect(consequence).toMatch(/exchange-readiness gate may OPEN/);
+    expect(consequence).toMatch(/disappears from the progress bar and the client portal/);
+    expect(consequence).toMatch(/append-only history/);
+    expect(consequence).toMatch(/can be reversed later/);
+    expect(disclosure.exchangeGateMayOpen).toBe(true);
+    expect(disclosure.historyPreserved).toMatch(/reversible/);
+  });
+  test("cascaded dependents + purchase-method change + currently-complete warning are all disclosed", () => {
+    const { consequence, disclosure } = notRequiredDisclosure({
+      name: "Searches ordered", side: "purchaser", cascadedNames: ["Search results received"], newPurchaseType: "cash_buyer", wasComplete: true,
+    });
+    expect(consequence).toMatch(/currently COMPLETE, so this also removes its completion/);
+    expect(consequence).toMatch(/dependent steps are marked not required with it \(Search results received\)/);
+    expect(consequence).toMatch(/purchase method changes to cash buyer/);
+    expect(disclosure.cascadedNotRequired).toEqual(["Search results received"]);
+    expect(disclosure.purchaseTypeChange).toBe("cash_buyer");
+  });
+});

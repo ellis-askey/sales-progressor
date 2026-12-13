@@ -207,6 +207,57 @@ export function undoMilestoneDisclosure(opts: {
   };
 }
 
+// ── Phase 4 Batch 4A — mark-NOT-REQUIRED consequence disclosure (applicability change, not a
+// reversal). NR is server-allow-listed (PM9/PM24 + PM8 on cash — markNotRequiredWithCascade throws
+// NOT_REQUIRED_NOT_ALLOWED otherwise); NR counts as SATISFIED for prerequisites, so it can unlock
+// dependents and may OPEN the exchange gate — the opposite risk direction from a reversal. Shown on
+// BOTH the MCP response payload and the approval display.
+export type NotRequiredDisclosure = {
+  milestone: string;
+  side: "seller" | "buyer";
+  cascadedNotRequired: string[];
+  purchaseTypeChange: string | null;
+  dependentsMayUnlock: boolean;
+  exchangeGateMayOpen: boolean;
+  remindersStoodDown: boolean;
+  portal: string;
+  historyPreserved: string;
+};
+
+export function notRequiredDisclosure(opts: {
+  name: string;
+  side: "vendor" | "purchaser";
+  cascadedNames: string[];
+  newPurchaseType: string | null;
+  wasComplete: boolean;
+}): { consequence: string; disclosure: NotRequiredDisclosure } {
+  const sideLabel = opts.side === "vendor" ? "seller" : "buyer";
+  const parts: string[] = [
+    `Marks "${opts.name}" (${sideLabel} side) as not required${opts.wasComplete ? " — it is currently COMPLETE, so this also removes its completion" : ""}.`,
+  ];
+  if (opts.cascadedNames.length) {
+    parts.push(`Its dependent steps are marked not required with it (${opts.cascadedNames.join("; ")}).`);
+  }
+  if (opts.newPurchaseType) parts.push(`The sale's purchase method changes to ${opts.newPurchaseType.replace(/_/g, " ")}.`);
+  parts.push("Not-required counts as satisfied: steps waiting on it unlock, and the exchange-readiness gate may OPEN if this was the last outstanding blocker on its side.");
+  parts.push("Reminders and chases targeting the step stand down (history kept). The step disappears from the progress bar and the client portal.");
+  parts.push("The prior position is preserved in the append-only history; this records a new 'not required' decision with who/when/why — nothing is erased, and it can be reversed later.");
+  return {
+    consequence: parts.join(" "),
+    disclosure: {
+      milestone: opts.name,
+      side: sideLabel,
+      cascadedNotRequired: opts.cascadedNames,
+      purchaseTypeChange: opts.newPurchaseType,
+      dependentsMayUnlock: true,
+      exchangeGateMayOpen: true,
+      remindersStoodDown: true,
+      portal: "step no longer shown",
+      historyPreserved: "append-only decision recorded; prior position kept; reversible",
+    },
+  };
+}
+
 export function reverseMilestoneDisclosure(opts: {
   name: string;
   side: "vendor" | "purchaser";

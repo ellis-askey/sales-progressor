@@ -2482,9 +2482,17 @@ export async function markNotRequired(
   milestoneDefinitionId: string,
   completedById: string,
   completedByName: string,
-  reason: string
+  reason: string,
+  // Phase 4 (Batch 4A): MCP path options. `tx` runs the AUTHORITY write on the caller's transaction
+  // (so the NR row + decision co-commit with the approval consume); `deferSideEffects` skips the
+  // post-write side-effect block — the caller runs runNotRequiredSideEffects after commit (every item
+  // in it is derived/self-healing: the nightly reconcile re-unlocks dependents, the reminders engine
+  // deactivates NR-targeted logs on its next pass). `decisionApprovalRef` is threaded onto the
+  // appended decision. Absent (UI path), behaviour is byte-identical to before.
+  opts?: { tx?: Prisma.TransactionClient; deferSideEffects?: boolean; decisionApprovalRef?: string | null },
 ) {
-  const def = await prisma.milestoneDefinition.findUnique({
+  const readDb = opts?.tx ?? prisma;
+  const def = await readDb.milestoneDefinition.findUnique({
     where: { id: milestoneDefinitionId },
     select: { name: true, code: true, side: true },
   });
@@ -2493,7 +2501,7 @@ export async function markNotRequired(
   // write are atomic; partial unique index catches concurrent-create
   // races. Replaces the prior `prisma.milestoneCompletion.upsert` whose
   // compound key (transactionId_milestoneDefinitionId) no longer exists.
-  const completion = await prisma.$transaction(async (ptx) => {
+  const runAuthorityWrite = async (ptx: Prisma.TransactionClient) => {
     const txRowForScope = await ptx.propertyTransaction.findUnique({
       where: { id: transactionId },
       select: { activeBuyerRoundId: true, agencyId: true },
@@ -2505,7 +2513,7 @@ export async function markNotRequired(
       where: { transactionId, milestoneDefinitionId, ...milestoneScopeWhere(scope) },
       select: { id: true, state: true },
     });
-    const nrCtx: MilestoneDecisionContext = { agencyId: txRowForScope?.agencyId ?? null, side: (def?.side ?? "vendor") as "vendor" | "purchaser", code: def?.code ?? "", transactionId, mechanism: "manual", actorUserId: completedById, reason };
+    const nrCtx: MilestoneDecisionContext = { agencyId: txRowForScope?.agencyId ?? null, side: (def?.side ?? "vendor") as "vendor" | "purchaser", code: def?.code ?? "", transactionId, mechanism: "manual", actorUserId: completedById, reason, approvalRef: opts?.decisionApprovalRef ?? null };
     // 2026-07-13 (Chunk 6a): stamp NR attribution on the dedicated fields.
     // Keep completedById set (existing timeline reads still key off it) but
     // add notRequiredById + notRequiredAt so the UI can render "Marked not
@@ -2559,14 +2567,37 @@ export async function markNotRequired(
       nrCtx,
       { decisionsEnabled: nrDecisionsEnabled },
     )).completion;
-  });
+  };
+  const completion = opts?.tx ? await runAuthorityWrite(opts.tx) : await prisma.$transaction(runAuthorityWrite);
 
-  // NR also unlocks dependents (NR counts as satisfied for prereq purposes)
-  if (def?.code) {
-    await unlockDirectDependents(transactionId, def.code, undefined, "not_required_satisfied");
+  // Post-write side-effects (dependents unlock, gate, note, chase cancel, reminder re-eval, CC event).
+  // UI path: inline, same order as always. MCP path (deferSideEffects): the bridge runs the identical
+  // helper after the atomic commit — each item is derived/self-healing, never an authority mutation.
+  if (!opts?.deferSideEffects) {
+    await runNotRequiredSideEffects({ transactionId, defCode: def?.code ?? null, defSide: (def?.side ?? null) as MilestoneSide | null, defName: def?.name ?? null, completedById, reason });
   }
-  if (def?.side) {
-    await maybeUnlockExchangeGate(transactionId, def.side, completedById);
+
+  return completion;
+}
+
+// Extracted VERBATIM from markNotRequired's post-write block (Phase 4 Batch 4A) so the UI path runs
+// it inline (unchanged order/behaviour) and the MCP bridge runs the SAME code post-commit. Not new
+// business logic — a behaviour-preserving extraction.
+export async function runNotRequiredSideEffects(input: {
+  transactionId: string;
+  defCode: string | null;
+  defSide: MilestoneSide | null;
+  defName: string | null;
+  completedById: string;
+  reason: string;
+}): Promise<void> {
+  const { transactionId, defCode, defSide, defName, completedById, reason } = input;
+  // NR also unlocks dependents (NR counts as satisfied for prereq purposes)
+  if (defCode) {
+    await unlockDirectDependents(transactionId, defCode, undefined, "not_required_satisfied");
+  }
+  if (defSide) {
+    await maybeUnlockExchangeGate(transactionId, defSide, completedById);
   }
 
   await prisma.outboundMessage.create({
@@ -2574,7 +2605,7 @@ export async function markNotRequired(
       transactionId,
       type: "internal_note",
       contactIds: [],
-      content: `"${def?.name ?? "milestone"}" marked as not required. Reason: ${reason}`,
+      content: `"${defName ?? "milestone"}" marked as not required. Reason: ${reason}`,
       createdById: completedById,
     },
   });
@@ -2585,10 +2616,10 @@ export async function markNotRequired(
   // (findEscalationCandidates) later escalates the still-active chase and hands
   // the agent a spurious "client silent for 14 days" task for a step that is
   // already resolved.
-  if (def?.code) {
+  if (defCode) {
     try {
       await prisma.clientChaseState.updateMany({
-        where: { transactionId, milestoneCode: def.code, status: "active" },
+        where: { transactionId, milestoneCode: defCode, status: "active" },
         data: { status: "cancelled", statusReason: "Milestone marked not required" },
       });
     } catch (err) {
@@ -2614,10 +2645,8 @@ export async function markNotRequired(
     userId: completedById,
     entityType: "PropertyTransaction",
     entityId: transactionId,
-    metadata: { code: def?.code, side: def?.side, reason },
+    metadata: { code: defCode ?? undefined, side: defSide ?? undefined, reason },
   });
-
-  return completion;
 }
 
 // ── bulkMarkNotRequired ──────────────────────────────────────────────────────
@@ -2726,10 +2755,24 @@ export async function markNotRequiredWithCascade(input: {
   completedByName: string;
   reason: string;
   purchaseType?: PurchaseType;
+  // Phase 4 (Batch 4A) MCP bridge path. The UI path today is a SEQUENCE of separate transactions
+  // (cascade bulk NR → purchaseType update → primary NR), each atomic alone but not together; it is
+  // unchanged. The MCP path must never consume an approval while the consequential writes can
+  // partially execute, so with `mcp` set the AUTHORITY core (approval consume + cascade NRs +
+  // purchaseType + primary NR row/decision) runs in ONE transaction on the injected client; the
+  // derived/self-healing side-effects (dependents unlock, gate re-check, note, chase cancel, reminder
+  // re-eval, CC event) run post-commit via runNotRequiredSideEffects — the same code the UI runs
+  // inline, mirroring the accepted confirmMilestoneCore skipSystemSideEffects pattern.
+  mcp?: {
+    db: typeof prisma;
+    approvalHook: (tx: Prisma.TransactionClient) => Promise<{ replay: boolean }>;
+    decisionApprovalRef: string | null;
+  };
 }) {
-  const def = await prisma.milestoneDefinition.findUnique({
+  const dbClient = input.mcp?.db ?? prisma;
+  const def = await dbClient.milestoneDefinition.findUnique({
     where: { id: input.milestoneDefinitionId },
-    select: { code: true },
+    select: { code: true, name: true, side: true },
   });
   if (!def?.code) throw new Error("Milestone not found");
 
@@ -2747,7 +2790,7 @@ export async function markNotRequiredWithCascade(input: {
   const NR_MANUAL_ALLOWED_CASH = new Set(["PM8"]);
   const effectivePurchaseType =
     input.purchaseType ??
-    (await prisma.propertyTransaction.findUnique({
+    (await dbClient.propertyTransaction.findUnique({
       where: { id: input.transactionId },
       select: { purchaseType: true },
     }))?.purchaseType ??
@@ -2760,20 +2803,64 @@ export async function markNotRequiredWithCascade(input: {
     throw Object.assign(new Error("NOT_REQUIRED_NOT_ALLOWED"), { targetCode: def.code });
   }
 
+  let cascadeDefIds: string[] = [];
   if (def?.code && NR_CASCADE[def.code]) {
     const cascadeCodes = NR_CASCADE[def.code];
-    const cascadeDefs = await prisma.milestoneDefinition.findMany({
+    const cascadeDefs = await dbClient.milestoneDefinition.findMany({
       where: { code: { in: cascadeCodes } },
       select: { id: true },
     });
-    if (cascadeDefs.length > 0) {
-      await bulkMarkNotRequired(
-        cascadeDefs.map((d) => d.id),
+    cascadeDefIds = cascadeDefs.map((d) => d.id);
+  }
+
+  // ── MCP path: ONE atomic transaction — approval consume + every authority write ──
+  if (input.mcp) {
+    const { mcp } = input;
+    let replayed = false;
+    const completion = await mcp.db.$transaction(async (tx) => {
+      const r = await mcp.approvalHook(tx);
+      if (r.replay) {
+        replayed = true;
+        return null;
+      }
+      if (cascadeDefIds.length > 0) {
+        await bulkMarkNotRequired(cascadeDefIds, input.transactionId, input.completedById, input.reason, tx);
+      }
+      if (input.purchaseType) {
+        await tx.propertyTransaction.update({
+          where: { id: input.transactionId },
+          data: { purchaseType: input.purchaseType },
+        });
+      }
+      return markNotRequired(
         input.transactionId,
+        input.milestoneDefinitionId,
         input.completedById,
-        input.reason
+        input.completedByName,
+        input.reason,
+        { tx, deferSideEffects: true, decisionApprovalRef: mcp.decisionApprovalRef },
       );
-    }
+    });
+    if (replayed) return null;
+    // Derived/self-healing side-effects AFTER the atomic commit — the identical helper the UI runs
+    // inline. Best-effort: a hiccup here never un-commits the authority change, and every item is
+    // recovered by the engine/cron passes (reconcile, reminders engine, escalation pass).
+    await runNotRequiredSideEffects({
+      transactionId: input.transactionId,
+      defCode: def.code,
+      defSide: (def.side ?? null) as MilestoneSide | null,
+      defName: def.name ?? null,
+      completedById: input.completedById,
+      reason: input.reason,
+    }).catch((err) => {
+      console.error(`[markNotRequiredWithCascade/mcp] post-commit side-effects failed for ${input.transactionId}:`, err);
+    });
+    return completion;
+  }
+
+  // ── UI path (unchanged behaviour): sequence of separate transactions, side-effects inline ──
+  if (cascadeDefIds.length > 0) {
+    await bulkMarkNotRequired(cascadeDefIds, input.transactionId, input.completedById, input.reason);
   }
 
   if (input.purchaseType) {

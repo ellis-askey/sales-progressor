@@ -21,7 +21,7 @@ import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
 import { randomUUID } from "node:crypto";
 import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
 import { createPersistentApproval, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
-import { reverseMilestoneDisclosure, undoMilestoneDisclosure } from "@/lib/mcp/preview-disclosure";
+import { reverseMilestoneDisclosure, undoMilestoneDisclosure, notRequiredDisclosure } from "@/lib/mcp/preview-disclosure";
 import { NR_CASCADE } from "@/lib/milestone-nr-cascade";
 
 type MRow = { code: string; status: string; title: string; side: string; prerequisites: string[] };
@@ -294,6 +294,137 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       } catch (err) {
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "undo_milestone", action: "undo_milestone", saleId, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
         return out(`Not undone: ${(err as Error).message}. If the milestone changed since you previewed, preview again.`, { executed: false });
+      }
+    },
+  );
+
+  // ── NOT-REQUIRED (applicability change; the server allow-list PM9/PM24 + PM8-on-cash is the real gate) ──
+  server.registerTool(
+    "preview_set_not_required",
+    {
+      title: "Preview marking a milestone not required + mint an approval",
+      description:
+        "Preview marking a milestone NOT REQUIRED through the canonical markNotRequiredWithCascade, and mint a bound approval the user must confirm (you cannot approve it yourself). Only the steps the application itself allows can be marked not required (the survey booking steps, and searches on a cash purchase) — anything else is refused here AND at execution by the canonical allow-list. Not-required counts as SATISFIED: dependent steps unlock and the exchange gate may OPEN, so the disclosures state that explicitly. Optionally change the purchase method in the same action (e.g. switching to cash). This changes applicability — it is not a reversal; use preview_reverse_milestone to un-complete a step. Nothing changes until approved and set_not_required is called.",
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), reason: z.string().min(1).describe("Why the step is not required — recorded on the decision"), newPurchaseType: z.enum(["mortgage", "cash_buyer", "cash_from_proceeds"]).optional() },
+    },
+    async (a) => {
+      const saleId = String(a.saleRef);
+      const code = String(a.milestoneCode);
+      const checklist = (await canonicalMilestones(mcp, scope, saleId)) as Checklist | null;
+      if (!checklist) return out(`No sale found for "${saleId}" within your permitted scope. No approval issued.`);
+      const entry = [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === code);
+      if (!entry) return out(`${code} is not applicable to this sale. No approval issued.`);
+      if (entry.status === "not_required") return out(`"${entry.title}" is already marked not required. No approval issued.`, { alreadyNotRequired: true });
+      const side = checklist.vendor.some((m) => m.code === code) ? "vendor" : "purchaser";
+
+      // Mirror the canonical allow-list BEFORE minting (never mint an approval the service will
+      // refuse). The service re-enforces this at execution — it stays the real gate.
+      const sale = await mcp.withScope(scope, (tx) => tx.propertyTransaction.findFirst({ where: { id: saleId }, select: { purchaseType: true } }));
+      const effectiveType = (a.newPurchaseType as string | undefined) ?? sale?.purchaseType ?? null;
+      const isCash = effectiveType === "cash_buyer" || effectiveType === "cash_from_proceeds";
+      const allowed = code === "PM9" || code === "PM24" || (isCash && code === "PM8");
+      if (!allowed) {
+        return out(`"${entry.title}" cannot be marked not required — the application only allows the survey booking steps (and searches on a cash purchase) to be marked not required, because marking anything else would overstate progress. No approval issued.`, { allowed: false });
+      }
+
+      const cascadeCodes = NR_CASCADE[code] ?? [];
+      const cascaded = cascadeCodes.length
+        ? [...checklist.vendor, ...checklist.purchaser].filter((m) => cascadeCodes.includes(m.code) && m.status !== "not_required")
+        : [];
+      const { consequence, disclosure } = notRequiredDisclosure({
+        name: entry.title,
+        side,
+        cascadedNames: cascaded.map((m) => m.title),
+        newPurchaseType: (a.newPurchaseType as string | undefined) ?? null,
+        wasComplete: entry.status === "complete",
+      });
+
+      const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
+      const stateVersion = await mcp.withScope(scope, (tx) =>
+        milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
+      );
+      const payloadHash = hashPayload({ code, reason: String(a.reason), newPurchaseType: (a.newPurchaseType as string | undefined) ?? null });
+      const binding = { action: "set_not_required", agencyId, saleId, payloadHash, stateVersion };
+      const display = {
+        kind: "generic" as const,
+        heading: `Mark "${entry.title}" not required`,
+        rows: [
+          { label: "Milestone", value: entry.title },
+          { label: "Side", value: side === "vendor" ? "seller" : "buyer" },
+          { label: "Reason", value: String(a.reason) },
+          ...(cascaded.length ? [{ label: "Also not required", value: `${cascaded.length} dependent step(s)` }] : []),
+          ...(a.newPurchaseType ? [{ label: "Purchase method", value: String(a.newPurchaseType).replace(/_/g, " ") }] : []),
+          { label: "Exchange gate", value: "may open (not-required counts as satisfied)" },
+        ],
+        body: consequence,
+        bodyLabel: "Consequence",
+      };
+      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display, undefined, actor.grantId);
+      const url = approvalUrl(ref);
+      return out(
+        `${consequence} Nothing is changed yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call set_not_required with the same arguments and this approvalRef. The approval link expires in ${Math.round(expiresInS / 60)} minutes.`,
+        { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true, notRequired: disclosure },
+      );
+    },
+  );
+
+  server.registerTool(
+    "set_not_required",
+    {
+      title: "Mark a milestone not required — approved",
+      description:
+        "Execute a user-approved not-required change through the canonical markNotRequiredWithCascade, on a bound, single-use, human-confirmed approval. The approval consume + the dependent-step cascade + any purchase-method change + the primary not-required decision commit in ONE atomic transaction; the derived side-effects (dependent unlocks, exchange-gate re-check, reminder stand-down) run immediately after commit and are self-healing. Refused if the position changed since preview (status@seq), if replayed, if the evidence-decision log is unavailable (fail-closed), or if the step is outside the application's allow-list. The prior position stays in the append-only history and the change is reversible.",
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), reason: z.string().min(1), newPurchaseType: z.enum(["mortgage", "cash_buyer", "cash_from_proceeds"]).optional(), approvalRef: z.string().min(1).describe("From preview_set_not_required (must be user-confirmed)") },
+    },
+    async (a) => {
+      const saleId = String(a.saleRef);
+      const code = String(a.milestoneCode);
+      const approvalRef = String(a.approvalRef);
+      const checklist = (await canonicalMilestones(mcp, scope, saleId)) as Checklist | null;
+      if (!checklist) return out(`No sale found for "${saleId}" within your permitted scope.`);
+      const entry = [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === code);
+      if (!entry) return out(`${code} is not applicable to this sale.`, { executed: false });
+      if (entry.status === "not_required") return out(`"${entry.title}" is already marked not required — nothing to change.`, { executed: false, alreadyNotRequired: true });
+      const side = checklist.vendor.some((m) => m.code === code) ? "vendor" : "purchaser";
+
+      const def = await mcp.withScope(scope, (tx) => tx.milestoneDefinition.findFirst({ where: { code }, select: { id: true } }));
+      if (!def) return out(`Milestone ${code} not found.`, { executed: false });
+      const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
+      const stateVersion = await mcp.withScope(scope, (tx) =>
+        milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
+      );
+      const payloadHash = hashPayload({ code, reason: String(a.reason), newPurchaseType: (a.newPurchaseType as string | undefined) ?? null });
+      const binding = { action: "set_not_required", agencyId, saleId, payloadHash, stateVersion };
+      const actorName = (await mcp.readIdentity(actor.userId))?.name ?? "";
+      const corr = randomUUID();
+      await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "set_not_required", action: "set_not_required", saleId, outcome: "attempted", resultSummary: code }).catch(() => {});
+      try {
+        const { executeMarkNotRequiredWithApproval } = await import("@/lib/services/mcp-milestone-reverse");
+        const res = await executeMarkNotRequiredWithApproval({
+          ref: approvalRef,
+          expected: binding,
+          idempotencyKey: `notrequired:${saleId}:${code}:${approvalRef}`,
+          actorUserId: actor.userId,
+          actorName,
+          grantId: actor.grantId,
+          scope,
+          transactionId: saleId,
+          milestoneDefinitionId: def.id,
+          reason: String(a.reason),
+          purchaseType: a.newPurchaseType as ("mortgage" | "cash_buyer" | "cash_from_proceeds") | undefined,
+        });
+        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "set_not_required", action: "set_not_required", saleId, outcome: "completed", resultSummary: "replay" in res ? "idempotent replay" : `not-required ${code}` }).catch(() => {});
+        if ("replay" in res) return out(`That change was already applied — nothing changed again.`, { executed: false, duplicate: true });
+        return out(
+          `Marked "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side) not required. Dependent steps unlock and the exchange gate re-checks; the prior position is preserved in the append-only history and this is reversible.`,
+          { executed: true, milestone: entry.title, side: side === "vendor" ? "seller" : "buyer" },
+        );
+      } catch (err) {
+        const msg = (err as Error).message === "NOT_REQUIRED_NOT_ALLOWED"
+          ? "the application only allows the survey booking steps (and searches on a cash purchase) to be marked not required"
+          : (err as Error).message;
+        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "set_not_required", action: "set_not_required", saleId, outcome: "failed", resultSummary: msg }).catch(() => {});
+        return out(`Not changed: ${msg}. If the milestone changed since you previewed, preview again.`, { executed: false });
       }
     },
   );

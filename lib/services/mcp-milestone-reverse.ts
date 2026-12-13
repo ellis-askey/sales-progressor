@@ -15,8 +15,8 @@
 //   • bound approval: consumeApprovalOnTx revalidates action/agency/sale/payloadHash/status@seq
 //     (ABA) + connection grant, is single-use, and returns {replay} on an already-executed ref.
 import { prisma } from "@/lib/prisma";
-import type { Prisma } from "@prisma/client";
-import { reverseMilestoneWithCascade, executeUndoMilestone } from "@/lib/services/milestones";
+import type { Prisma, PurchaseType } from "@prisma/client";
+import { reverseMilestoneWithCascade, executeUndoMilestone, markNotRequiredWithCascade } from "@/lib/services/milestones";
 import { consumeApprovalOnTx, type ApprovalBinding } from "@/lib/mcp/actions/persistence";
 import { decisionsActive } from "@/lib/mcp/repo/evidence-decisions";
 import { scopeOwnershipWhere, type AccessScope } from "@/lib/security/access-scope";
@@ -85,6 +85,33 @@ export async function executeReverseMilestoneWithApproval(
 }
 
 export type UndoMilestoneExecParams = ReverseMilestoneExecParams & { mode: "target_only" | "cascade" };
+
+export type MarkNotRequiredExecParams = ReverseMilestoneExecParams & { reason: string; purchaseType?: PurchaseType };
+
+export async function executeMarkNotRequiredWithApproval(
+  params: MarkNotRequiredExecParams,
+  db: typeof prisma = prisma,
+): Promise<{ ok: true } | { replay: true }> {
+  let replayed = false;
+  await markNotRequiredWithCascade({
+    transactionId: params.transactionId,
+    milestoneDefinitionId: params.milestoneDefinitionId,
+    completedById: params.actorUserId,
+    completedByName: params.actorName,
+    reason: params.reason,
+    purchaseType: params.purchaseType,
+    mcp: {
+      db,
+      decisionApprovalRef: params.ref,
+      approvalHook: async (tx: Prisma.TransactionClient) => {
+        const r = await guardAndConsume(tx, { ...params, transactionId: params.transactionId });
+        if (r.replay) replayed = true;
+        return r;
+      },
+    },
+  });
+  return replayed ? { replay: true } : { ok: true };
+}
 
 export async function executeUndoMilestoneWithApproval(
   params: UndoMilestoneExecParams,
