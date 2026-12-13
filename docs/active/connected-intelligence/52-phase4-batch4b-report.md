@@ -200,3 +200,15 @@ killing stray embedded-PG processes and clearing the stale cross-session pgdata:
 ### §6 step-1 note
 Step 1 below is run as **first-outsourced-free + sweep** (the natural Rise state); the band-fee path is
 exercised on a later step once Rise has exchanged. Both billing paths are covered without flag-flipping.
+
+### §8 fixture correction (native step-1 blocked then fixed)
+Native step 1 initially refused: VM19/PM26 read as `locked`. **Root cause = fixture, not a defect.**
+`canonicalMilestones` (canonical-detail.ts:171) treats a PERSISTED completion row as authoritative
+(`status = c.state`); the prereq-based recompute runs ONLY for codes with no row. VM19 had a persisted
+`locked` row, so setting VM18 complete did not flip it — the ordinary app flips VM19→available via
+`unlockDirectDependents` when VM18 is CONFIRMED through the service, which a raw-SQL update skips. The
+MCP preview's `status === "available"` gate is correct and matches the app's exchange entry point
+(`getExchangeReconciliationList` is only reachable once VM19 is available). **Corrected fixture on 1
+Acceptance Rise:** vendor side fully progressed (VM1–VM18 complete/NR), VM19 set to `available` (what
+`unlockDirectDependents` writes), VM20 locked; purchaser side left outstanding — 16 steps (incl. PM25)
+for a genuine joint-exchange reconciliation sweep. No safeguard weakened; no business logic changed.
