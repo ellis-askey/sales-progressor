@@ -269,3 +269,50 @@ Read-only DB verification of each executed native step. Levels: EXECUTED = appro
   These are candidate corrections for a later wording pass (make disclosures/responses state the
   ACTUAL determinable recipients + an accurate interception/record-status description). No data,
   billing, permission or safeguard issue. Logged here; not corrected in this batch.
+
+---
+
+## 10. DEFECT F-4B-1 — exchange/completion preview crashes for non-agency scopes (describeExchangeBilling)
+
+**Discovered:** native step 4, as Oscar (external progression business, `business` scope) on 88 External
+Acceptance Road. `preview_confirm_exchange` (VM19) threw:
+`Invalid prisma.propertyTransaction.findUnique() invocation: Inconsistent query result: Field agency is required to return data, got null instead.` (PM26 correctly refused — still locked.)
+
+**Classification: IMPLEMENTATION DEFECT (Batch-4B-introduced). Not a fixture issue, not an isolation hole.**
+- 88 External's `agencyId=acc-p3-client-agency` is non-null and the Agency row exists (privileged read).
+  `PropertyTransaction.agency` is a REQUIRED relation (schema L493).
+- `describeExchangeBilling` (billing-trigger.ts:238) eagerly selects the required `agency` relation on
+  the RESTRICTED scoped client. The Agency RLS policy `mcp_agency_self` (canonical-rls.ts:373) exposes
+  an Agency row ONLY when `id = ANY(app.agency_ids)` — i.e. only to an **agency-scope** actor. Oscar is
+  **business-scope** (agency_ids empty), so the client Agency is legitimately hidden → Prisma gets null
+  for a required relation → throws BEFORE any billing branch runs.
+- **This is correct isolation** (an external business must not read the client agency's billing config);
+  the defect is that the preview demands the relation up-front even though it does not need it for an
+  external-progression file (that branch returns before the agency-fee/first-free branches).
+
+**Affected scope (broader than external-progression):** the MCP exchange/completion PREVIEW
+(`describeExchangeBilling` on the restricted client) fails for ANY non-agency scope — `business`
+(external progression) AND `assigned`/`all`/`platform` (internal sales_progressor / admin / superadmin),
+whose `agency_ids` are empty. So an internal progressor previewing exchange on any file would also hit
+it. Native steps 1–3 passed only because Emily is an agency-scope director (agency visible). **The
+EXECUTE path is unaffected** — the bridge runs `maybeStampExchange` on the privileged app client, which
+reads the agency fine; but the crash blocks the preview, so no approval can be minted. The ordinary app
+is unaffected: its UI never calls `describeExchangeBilling` (billing is computed at stamp-time on the
+privileged client).
+
+**Proposed correction (preserves isolation; NO privileged fallback; no RLS/commercial change):**
+Make `describeExchangeBilling` not require the agency relation up-front:
+1. Select only the scalar fields it always needs (no nested `agency`).
+2. Read the agency fee config via a SEPARATE optional scoped lookup, ONLY inside the first-outsourced-
+   free + normal agency-fee branches that use it, tolerating null.
+3. When the agency row is not readable on the current scope (RLS-hidden), return an honest degraded
+   billing disclosure for the agency-fee branch — "an agency exchange fee applies; the exact amount is
+   finalised at execution" — rather than crashing. External-progression / demo / self-managed / trial
+   files return before this point and are unaffected (exact as today). The EXECUTE still computes and
+   stamps the fee correctly on the privileged client.
+This keeps the external-business ring-fence intact (it still never sees agency billing config), fixes
+the preview for every non-agency scope, and leaves `maybeStampExchange` + commercial rules untouched.
+
+**Status:** reported for approval; NOT implemented. Native step 4 (external-progression exchange)
+remains BLOCKED until the correction is approved, applied and redeployed. The 88 External fixture is
+staged and ready (VM19 available, 19 outstanding, £5-at-add intact) for re-run after the fix.
