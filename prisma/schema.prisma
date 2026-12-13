@@ -6303,6 +6303,11 @@ model BillingAdjustmentRequest {
   requestedByUserId String
   reason            String
 
+  // Customer response to a TSP "request for further information" (D-8 Slice B). Agency-scoped: only the
+  // requesting agency may set it; doing so re-enters the request into the TSP queue (info_requested → pending).
+  requesterResponse    String?
+  requesterRespondedAt DateTime?
+
   // Decision
   statusChangedAt   DateTime?
   statusChangedById String?

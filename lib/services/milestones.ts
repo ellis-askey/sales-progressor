@@ -13,11 +13,20 @@ import { cascadeOnwardExchange } from "@/lib/services/onward";
 import { computeAutoNrCodes } from "@/lib/milestone-auto-nr";
 import { maybeStampExchange } from "@/lib/services/billing-trigger";
 import { EXCHANGE_CODES } from "@/lib/services/billing-trigger";
-import { reverseExchangeOperational, raiseExchangeReversalAdjustment } from "@/lib/services/billing-adjustment";
+import { reverseExchangeOperational, raiseExchangeReversalAdjustment, describeExchangeReversalBilling, type ExchangeReversalDisclosure } from "@/lib/services/billing-adjustment";
 
 // D-8.5: completion must be reversed before exchange can be reversed on a completed file. Enforced in
 // the canonical reversal services so UI and MCP behave identically. Throws REVERSE_COMPLETION_FIRST.
 const COMPLETION_CODES_D85 = new Set(["VM20", "PM27"]);
+// D-8: a user-initiated EXCHANGE reversal must carry a meaningful reason (recorded on the billing
+// adjustment request + audit). Enforced server-side in the canonical reversal entry points so UI, MCP
+// and the action all obey it — NEVER substitute a default reason for a user-initiated exchange reversal.
+function assertExchangeReversalReason(reversingCodes: string[], reason: string | undefined | null): void {
+  if (reversingCodes.some((c) => EXCHANGE_CODES.has(c)) && !(reason && reason.trim())) {
+    throw Object.assign(new Error("EXCHANGE_REVERSAL_REASON_REQUIRED"), { userMessage: "A meaningful reason is required to reverse exchange. It is recorded on the billing adjustment request sent to TSP." });
+  }
+}
+
 async function assertCompletionReversedBeforeExchange(
   db: typeof prisma | Prisma.TransactionClient,
   transactionId: string,
@@ -2935,6 +2944,10 @@ export type UndoImpact = {
   currentPercent: number;
   targetOnlyPercent: number;
   cascadePercent: number;
+  /** True when this undo reverses an exchange milestone — the UI must then collect a mandatory reason. */
+  reversesExchange: boolean;
+  /** Permission-aware billing consequence, present only for an exchange reversal (D-8 Slice B). */
+  exchangeBilling: ExchangeReversalDisclosure | null;
 };
 
 export async function getUndoImpact(
@@ -3027,7 +3040,11 @@ export async function getUndoImpact(
     (sidePercent("vendor", allRemovedIds) + sidePercent("purchaser", allRemovedIds)) / 2
   );
 
-  return { cascade, currentPercent, targetOnlyPercent, cascadePercent };
+  // D-8 Slice B: does this undo reverse exchange? (target or its bilateral partner is an exchange code.)
+  const reversesExchange = [target.code, partnerCode].filter(Boolean).some((c) => EXCHANGE_CODES.has(c as string));
+  const exchangeBilling = reversesExchange ? await describeExchangeReversalBilling(prisma, transactionId) : null;
+
+  return { cascade, currentPercent, targetOnlyPercent, cascadePercent, reversesExchange, exchangeBilling };
 }
 
 // ── executeUndoMilestone ──────────────────────────────────────────────────────
@@ -3064,6 +3081,7 @@ export async function executeUndoMilestone(input: {
 
   // D-8.5: refuse reversing exchange while completion is recorded (reverse completion first).
   await assertCompletionReversedBeforeExchange(dbClient, transactionId, [targetDef.code, BILATERAL_UNDO_PAIRS[targetDef.code]].filter(Boolean) as string[]);
+  assertExchangeReversalReason([targetDef.code, BILATERAL_UNDO_PAIRS[targetDef.code]].filter(Boolean) as string[], input.reason);
 
   const partnerCode = BILATERAL_UNDO_PAIRS[targetDef.code];
   let partnerDef: { id: string; code: string; name: string; side: string } | null = null;
@@ -3386,7 +3404,7 @@ export async function executeUndoMilestone(input: {
     const allReverseCodesArr = [...allReverseCodes];
     if (allReverseCodesArr.some((c) => EXCHANGE_CODES.has(c))) {
       await reverseExchangeOperational(ptx, transactionId);
-      await raiseExchangeReversalAdjustment(ptx, { transactionId, reversedCodes: allReverseCodesArr, requestedByUserId: completedById, reason: input.reason ?? "Exchange reversed (undo)" });
+      await raiseExchangeReversalAdjustment(ptx, { transactionId, reversedCodes: allReverseCodesArr, requestedByUserId: completedById, reason: (input.reason ?? "").trim() });
     }
 
     // Referral ledger (audit MILE-004): un-earn any commission the reversed
@@ -3452,7 +3470,10 @@ export async function reverseMilestoneWithCascade(input: {
   });
 
   // D-8.5: refuse reversing exchange while completion is recorded.
-  if (def?.code) await assertCompletionReversedBeforeExchange(dbClient, input.transactionId, [def.code]);
+  if (def?.code) {
+    await assertCompletionReversedBeforeExchange(dbClient, input.transactionId, [def.code]);
+    assertExchangeReversalReason([def.code], input.reason);
+  }
 
   let nrCascadedIds: string[] = [];
   if (def?.code && NR_CASCADE[def.code]) {
@@ -3528,7 +3549,7 @@ export async function reverseMilestoneWithCascade(input: {
     // No-op for the common NR-reinstate / cash-switch reverses (no exchange code reversed).
     if (reversedCodes.some((c) => EXCHANGE_CODES.has(c))) {
       await reverseExchangeOperational(tx, input.transactionId);
-      await raiseExchangeReversalAdjustment(tx, { transactionId: input.transactionId, reversedCodes, requestedByUserId: input.completedById, reason: input.reason ?? "Exchange reversed" });
+      await raiseExchangeReversalAdjustment(tx, { transactionId: input.transactionId, reversedCodes, requestedByUserId: input.completedById, reason: (input.reason ?? "").trim() });
     }
     // Referral ledger (audit MILE-004) — mirror executeUndoMilestone so this
     // path also un-earns a commission when its trigger step is reversed.

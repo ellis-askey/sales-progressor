@@ -73,7 +73,7 @@ const MOCK_UNDO_CASCADE: UndoImpact = {
     { id: "m2", name: "Enquiries raised", side: "Vendor", code: "VM05", reconciledAtExchange: false },
     { id: "m3", name: "Enquiries answered", side: "Vendor", code: "VM06", reconciledAtExchange: true },
   ],
-  currentPercent: 68, targetOnlyPercent: 62, cascadePercent: 51,
+  currentPercent: 68, targetOnlyPercent: 62, cascadePercent: 51, reversesExchange: false, exchangeBilling: null,
 };
 const MOCK_RECON_ITEMS: ReconciliationItem[] = [
   { id: "r1", name: "Mortgage offer received", side: "Purchaser", code: "PM08", eventDateRequired: false },

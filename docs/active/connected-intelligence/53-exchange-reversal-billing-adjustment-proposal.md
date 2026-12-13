@@ -321,9 +321,33 @@ no Stripe, no real invoice. Batch 4B native acceptance remains paused at step 6A
 ## 13. Surfaces slice — pre-deployment report (2026-12-13, NOT deployed)
 
 Branch `mcp/phase4-batch-4b`. Commits: `71d69f43` (core) · `edd09b3a` (A) · `86cbe663` (C) ·
-`114649f8` (D). Nothing pushed/deployed; no Stripe, no real invoice; native acceptance still paused.
+`114649f8` (D) · Slice B (this commit). Nothing pushed/deployed; no Stripe, no real invoice; native
+acceptance still paused.
 
 ### Implemented + verified
+- **B — ordinary exchange-reversal UX + mandatory reason (server) + customer status/respond-to-info**:
+  - **Server-side mandatory reason (the founder's hard requirement).** The silent default-reason
+    substitution is REMOVED. `assertExchangeReversalReason` throws `EXCHANGE_REVERSAL_REASON_REQUIRED`
+    in BOTH canonical reversal entry points (`executeUndoMilestone` + `reverseMilestoneWithCascade`),
+    *before any mutation*, whenever an exchange code (VM19/PM26) is reversed without a meaningful reason.
+    So the agent action, MCP, and any future caller all obey it — no path defaults the reason.
+  - **Permission-aware disclosure** (`describeExchangeReversalBilling`): reads the frozen basis on the
+    scoped client, tolerating an unreadable Agency row (`amountKnown:false` → discloses the consequence,
+    not the figure). Reuses the F-4B-1 confidentiality posture.
+  - **Undo modal** (`UndoMilestoneModal`): mandatory reason textarea + the "reversing exchange does not
+    remove the fee" callout + "awaiting review" wording; confirm gated until a reason is present;
+    `getUndoImpact` now returns `reversesExchange` + `exchangeBilling`; `executeUndoMilestoneAction`
+    forwards the reason (never defaults); the "Exchange reversed — awaiting TSP review" toast on submit.
+  - **Customer-facing status + respond-to-info** (`BillingAdjustmentStatus` on the Steps tab,
+    `app/actions/billing-adjustments-agency.ts`): agency-scoped read (renders nothing for internal
+    staff); shows each request's status, TSP's decision reason, the agency's own reply; and an inline
+    respond box when TSP has asked for more information. `respondToInfoRequest` is agency-scoped (a
+    different agency → `not_found`) and flips `info_requested → pending`. The agency can ONLY supply
+    information — never approve/decline/credit/clear.
+  - **Verified** (`phase4-d8-verify.ts §8`, 10/10): both no-reason refusals fire *before* any mutation;
+    disclosure states the fee + "does not remove" for a billed sale and raises nothing for a never-billed
+    one; respond-to-info transitions correctly incl. tenant isolation (wrong agency = not_found) and the
+    pending-not-yet-info guard.
 - **A — Command Centre Billing Adjustments** (`/command/money` tab + `app/actions/billing-adjustments.ts`
   + `BillingAdjustmentsTab` + `BillingAdjustmentDecision`): status-filtered queue showing property,
   agency, original charge + VAT + actual invoice line, requester, reason, exchange/reversal history;
@@ -343,28 +367,39 @@ Branch `mcp/phase4-batch-4b`. Commits: `71d69f43` (core) · `edd09b3a` (A) · `8
   (independent, no reuse); credit == the ACTUAL issued line (never recompute); atomic decision+audit.
   A real multi-episode bug was found + fixed here (the coarse credit-reuse that blocked a second
   episode's legitimate credit → replaced with the status-flip lock).
-- **Core** (`71d69f43`, `phase4-d8-verify.ts` 18/18): see §12.
-- **Regression:** `phase4a-ui-parity` 44/44 (operational reversal unaffected); `phase4b-exchange-verify`
-  14/14 (§3 superseded→D-8 pointer); `preview-disclosure`+`no-privileged-fallback` 31/31; tsc 0.
+- **Core** (`71d69f43`, `phase4-d8-verify.ts §1–7` 18/18): see §12.
+- **Regression (re-run after Slice B):** `phase4a-ui-parity` 44/44 (operational reversal unaffected —
+  one fixture at line 135 updated to supply a reason for its PM26 exchange reversal, since the new
+  server guard correctly refuses a blank one); `phase4b-exchange-verify` 14/14; `phase4-d8-concurrency`
+  13/13; `preview-disclosure`+`no-privileged-fallback` 31/31; tsc 0.
 
 **Verification level:** service-/DB-/type-level on the disposable embedded Postgres. **NO browser
-screenshots** (no app server stood up in this env) — the Command Centre tab + decision control are
-structure/convention-verified against the Quote-inbox pattern + tsc, NOT browser-rendered. Flagged
-honestly; browser verification is part of the native/staging pass.
+screenshots** (no app server stood up in this env) — the Command Centre tab + decision control, the undo
+modal, and the customer `BillingAdjustmentStatus` panel are structure/convention + tsc verified, NOT
+browser-rendered or interaction-tested. Flagged honestly; browser + interaction + a11y verification is
+part of the native/staging pass.
+
+**Concurrency honesty (per founder instruction):** only the concurrent-approval scenario in
+`phase4-d8-concurrency §2` is a genuine `Promise.all` race (verified: exactly one credit via the
+conditional status-flip lock). The DB partial-unique duplicate-request protection is proven *logically*
+on the embedded DB (sequential inserts), NOT under true concurrent inserts — that is validated on
+staging against the real Postgres partial index. The reconfirm-vs-approve and issuance-vs-approve
+scenarios are **sequential** and are NOT claimed as concurrent race verification.
 
 ### Permissions
 Approve/decline/request-info: superadmin-only (`requireSuperadmin` + `commandDb`); no agency/business
 path; no MCP approval tool. Raising a request = the existing reverse permission (own files). Agency
 billing confidentiality preserved (F-4B-1 permission-aware disclosure reused).
 
-### Outstanding (next pass, before deploy)
-- **B — ordinary UX NOT yet built**: the `UndoMilestoneModal` does not yet prompt for a mandatory
-  reason or show the permission-aware billing disclosure + "awaiting review" confirmation; and there is
-  no customer-facing adjustment-status surface / respond-to-info UI. **Server behaviour is complete and
-  safe** (the reversal raises the request with a default reason; MCP already requires a reason), so this
-  is purely additive UI — no dead controls, nothing broken. Must be built + the £50-model native
-  acceptance run before deploy.
-- F-4B-2 + the disclosure/reporting findings remain for the consolidated pre-closure correction pass.
+### Outstanding (before deploy / at the staging pass)
+- **Browser + interaction + a11y verification** of all four surfaces (Command Centre queue/decision,
+  undo modal reason+disclosure, customer status panel, respond-to-info) — not possible in this
+  app-server-less env; part of the native/staging pass.
+- **True-concurrent DB partial-unique validation** on the real staging Postgres (two parallel OPEN
+  inserts for the same `(transactionId, chargedAt)` → the 2nd rejected). Proven logically here only.
+- **F-4B-2** (automation-state read crashes for non-agency scopes — `canonical-detail.ts:522`) + the
+  disclosure/reporting findings remain for the consolidated pre-closure correction pass (retained, not
+  addressed in this slice to keep one concern per PR).
 
 ### Exact staging migration + raw-SQL constraint validation plan
 1. Deploy the branch to staging via the standard git-triggered process. `prisma db push` creates the

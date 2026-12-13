@@ -131,8 +131,10 @@ async function main(): Promise<void> {
     const vm19Decisions = async () => (await admin.query(`SELECT count(*)::int n FROM "EvidencePositionDecision" d JOIN "MilestoneDefinition" md ON md.code = d."positionFamily" OR TRUE WHERE d."targetId"=$1 AND d."positionFamily" LIKE '%VM19%'`, [txId])).rows[0].n as number;
     const vm19DecsBefore = await vm19Decisions();
     const vm19NotesBefore = (await admin.query(`SELECT count(*)::int n FROM "OutboundMessage" WHERE "transactionId"=$1 AND type='internal_note' AND content LIKE '%confirmation undone%'`, [txId])).rows[0].n as number;
-    // Cascade-undo PM26: its bilateral partner VM19 is ALREADY incomplete.
-    await executeUndoMilestone({ transactionId: txId, milestoneDefinitionId: pm26, mode: "cascade", completedById: actor, completedByName: "Fic Director" });
+    // Cascade-undo PM26: its bilateral partner VM19 is ALREADY incomplete. PM26 is an exchange code, so
+    // D-8 Slice B requires a reason server-side (this is the fixture supplying one — the guard itself is
+    // verified in phase4-d8-verify.ts §8).
+    await executeUndoMilestone({ transactionId: txId, milestoneDefinitionId: pm26, mode: "cascade", completedById: actor, completedByName: "Fic Director", reason: "f3 cascade undo" });
     const vm19DecsAfter = await vm19Decisions();
     const vm19NotesAfter = (await admin.query(`SELECT count(*)::int n FROM "OutboundMessage" WHERE "transactionId"=$1 AND type='internal_note' AND content LIKE '%confirmation undone%'`, [txId])).rows[0].n as number;
     check("F3: NO new reversal decision appended for the already-incomplete partner VM19", vm19DecsAfter === vm19DecsBefore, `${vm19DecsBefore} -> ${vm19DecsAfter}`);

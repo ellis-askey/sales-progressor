@@ -23,6 +23,8 @@ CREATE TABLE "BillingAdjustmentRequest" (
   "snapshotInvoiceStatus" TEXT,
   "requestedByUserId" TEXT NOT NULL,
   "reason" TEXT NOT NULL,
+  "requesterResponse" TEXT,
+  "requesterRespondedAt" TIMESTAMP(3),
   "statusChangedAt" TIMESTAMP(3),
   "statusChangedById" TEXT,
   "decisionReason" TEXT,

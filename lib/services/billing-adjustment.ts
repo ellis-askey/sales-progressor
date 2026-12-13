@@ -113,6 +113,113 @@ export async function raiseExchangeReversalAdjustment(
   return created.id;
 }
 
+export type ExchangeReversalDisclosure = {
+  /** Does this sale carry a real >£0 agency charge that a reversal would raise a request for? */
+  willRaiseRequest: boolean;
+  /** Could THIS scope read the agency's billing config to state an amount? (permission-aware). */
+  amountKnown: boolean;
+  /** Net chargeable pence (0 when unknown / not chargeable). */
+  amountPence: number;
+  /** Plain-English consequence for the UI. */
+  note: string;
+};
+
+/**
+ * Permission-aware disclosure for the ordinary reversal UX (D-8 Slice B). Describes what reversing
+ * exchange does to BILLING — WITHOUT recomputing authoritative amounts and WITHOUT leaking agency
+ * billing config to a scope that cannot see it. Pass the SAME scoped read client the surface uses: a
+ * scope that cannot read the Agency row gets `amountKnown:false` (we still disclose that a request
+ * will be raised, just not the figure). Read-only; never mutates.
+ */
+export async function describeExchangeReversalBilling(
+  db: Db,
+  transactionId: string,
+): Promise<ExchangeReversalDisclosure> {
+  const txn = await db.propertyTransaction.findUnique({
+    where: { id: transactionId },
+    select: {
+      agencyId: true, billedAtExchange: true, priceAtExchange: true, serviceType: true,
+      serviceTypeAtExchange: true, pricingVersion: true, firstOutsourcedFree: true,
+    },
+  });
+  // Never billed (external ring-fence / self / trial / demo) → reversal has no billing effect.
+  if (!txn || txn.billedAtExchange === null) {
+    return { willRaiseRequest: false, amountKnown: true, amountPence: 0, note: "Reversing exchange won't change any billing on this sale." };
+  }
+  // Agency config is CONFIDENTIAL — read separately on the scoped client, tolerating null (a scope that
+  // can't see the Agency row). findFirst, not the required relation, so a null never errors.
+  const agency = await db.agency.findFirst({
+    where: { id: txn.agencyId },
+    select: { vatRegisteredAt: true, vatRateBps: true, feeTier: true, legacyOutsourcedFeePence: true },
+  });
+  if (!agency) {
+    // Can't see the fee basis → disclose the consequence, not the figure.
+    return { willRaiseRequest: true, amountKnown: false, amountPence: 0, note: "This sale was billed for exchange. Reversing exchange does not remove that charge. We'll send a billing adjustment request to TSP for review." };
+  }
+  const grossFee = computeFee(
+    txn.serviceTypeAtExchange ?? txn.serviceType,
+    txn.priceAtExchange,
+    { vatRegisteredAt: agency.vatRegisteredAt, vatRateBps: agency.vatRateBps },
+    { feeTier: agency.feeTier, legacyOutsourcedFeePence: agency.legacyOutsourcedFeePence },
+    txn.pricingVersion,
+  );
+  const netPence = txn.firstOutsourcedFree ? 0 : grossFee.totalPence;
+  if (netPence <= 0) {
+    return { willRaiseRequest: false, amountKnown: true, amountPence: 0, note: "Reversing exchange won't change any billing on this sale (there's no net charge to adjust)." };
+  }
+  const pounds = `£${(netPence / 100).toFixed(2)}`;
+  return {
+    willRaiseRequest: true,
+    amountKnown: true,
+    amountPence: netPence,
+    note: `This sale was billed ${pounds} for exchange. Reversing exchange does not remove that charge. We'll send a billing adjustment request to TSP for review.`,
+  };
+}
+
+/**
+ * Customer response to a TSP "request for further information" (D-8 Slice B). AGENCY-SCOPED: the caller
+ * must pass the acting user's agencyId, and the request must belong to it — this never runs on commandDb
+ * and can only move a request the agency owns. Records the response and re-enters the request into the
+ * TSP queue (info_requested → pending). Idempotent via the status guard.
+ */
+export async function respondToInfoRequest(
+  db: typeof prisma,
+  params: { requestId: string; agencyId: string; userId: string; response: string },
+): Promise<{ ok: true } | { ok: false; reason: "not_found" | "not_open" }> {
+  const response = params.response.trim();
+  if (!response) return { ok: false, reason: "not_open" };
+  return db.$transaction(async (tx) => {
+    const req = await tx.billingAdjustmentRequest.findFirst({
+      where: { id: params.requestId, agencyId: params.agencyId },
+      select: { id: true, status: true },
+    });
+    if (!req) return { ok: false, reason: "not_found" as const };
+    if (req.status !== "info_requested") return { ok: false, reason: "not_open" as const };
+    await tx.billingAdjustmentRequest.update({
+      where: { id: req.id },
+      data: { requesterResponse: response, requesterRespondedAt: new Date(), status: "pending", statusChangedAt: new Date(), statusChangedById: params.userId },
+    });
+    return { ok: true as const };
+  });
+}
+
+/** Agency-scoped read: the billing-adjustment requests for an agency's own sales, newest first. */
+export async function getBillingAdjustmentsForAgency(
+  db: typeof prisma,
+  agencyId: string,
+  transactionId?: string,
+) {
+  return db.billingAdjustmentRequest.findMany({
+    where: { agencyId, ...(transactionId ? { transactionId } : {}) },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true, status: true, transactionId: true, milestoneCode: true, snapshotFeeAmountPence: true,
+      reason: true, requesterResponse: true, decisionReason: true, createdAt: true, statusChangedAt: true,
+      resultCreditNoteId: true,
+    },
+  });
+}
+
 /** D-8.2: withdraw any OPEN (pending/info_requested) exchange-reversal request for a transaction —
  *  called when the file is re-exchanged (the reason to adjust is gone). Audited by the caller. */
 export async function withdrawOpenExchangeAdjustments(db: Db, transactionId: string, reason: string): Promise<number> {

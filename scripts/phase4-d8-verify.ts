@@ -141,6 +141,53 @@ async function main(): Promise<void> {
     const w = await prisma.$transaction((tx) => bax.withdrawOpenExchangeAdjustments(tx, sale, "re-confirmed"));
     check("withdraw sets the open request to withdrawn (count 1), none left open", w === 1 && (await openReqs()) === 0);
 
+    // ── 8. SLICE B — mandatory reason (server), permission-aware disclosure, respond-to-info ──
+    say("\n=== 8. Slice B: mandatory reason + disclosure + respond-to-info ===");
+    const { reverseMilestoneWithCascade, executeUndoMilestone } = await import("@/lib/services/milestones");
+    const vm19 = (await admin.query(`SELECT id FROM "MilestoneDefinition" WHERE code='VM19' LIMIT 1`)).rows[0]?.id as string | undefined;
+    check("VM19 definition present in seed (precondition)", !!vm19);
+
+    // 8a. SERVER-SIDE mandatory reason — reversing exchange with NO reason is refused (both paths),
+    //     BEFORE any mutation. This is the founder's "do not silently substitute a default" guarantee.
+    await resetFile({ serviceType: "outsourced", purchasePrice: 40000000, progressionBusinessId: null });
+    await maybeStampExchange(sale, "VM19");
+    let threwReverse = "";
+    if (vm19) {
+      try { await reverseMilestoneWithCascade({ transactionId: sale, milestoneDefinitionId: vm19, completedById: actor, completedByName: "x" }); }
+      catch (e) { threwReverse = (e as Error).message; }
+    }
+    check("reverseMilestoneWithCascade refuses exchange reversal with no reason", threwReverse === "EXCHANGE_REVERSAL_REASON_REQUIRED", threwReverse);
+    check("the refusal happened BEFORE any mutation (exchange still stamped)", (await admin.query(`SELECT "exchangedAt" e FROM "PropertyTransaction" WHERE id=$1`, [sale])).rows[0].e !== null);
+    let threwUndo = "";
+    if (vm19) {
+      try { await executeUndoMilestone({ transactionId: sale, milestoneDefinitionId: vm19, mode: "target_only", completedById: actor, completedByName: "x", reason: "   " }); }
+      catch (e) { threwUndo = (e as Error).message; }
+    }
+    check("executeUndoMilestone refuses exchange reversal with a blank/whitespace reason", threwUndo === "EXCHANGE_REVERSAL_REASON_REQUIRED", threwUndo);
+
+    // 8b. Permission-aware disclosure: a billed outsourced sale discloses the fee + 'does not remove'.
+    const disc = await bax.describeExchangeReversalBilling(prisma, sale);
+    check("disclosure: a billed sale will raise a request, amount known, >£0", disc.willRaiseRequest && disc.amountKnown && disc.amountPence > 0);
+    check("disclosure note states the fee is not removed", /does not remove/i.test(disc.note));
+    await resetFile({ serviceType: "self_managed", purchasePrice: 40000000, progressionBusinessId: null });
+    const discSelf = await bax.describeExchangeReversalBilling(prisma, sale);
+    check("disclosure: a never-billed (self-managed) sale raises no request", !discSelf.willRaiseRequest && discSelf.amountPence === 0);
+
+    // 8c. Respond-to-info: agency-scoped, flips info_requested → pending, records the response;
+    //     wrong agency = not_found; responding when not info_requested = not_open.
+    await resetFile({ serviceType: "outsourced", purchasePrice: 40000000, progressionBusinessId: null });
+    await maybeStampExchange(sale, "VM19");
+    let rid = "";
+    await prisma.$transaction(async (tx) => { await bax.reverseExchangeOperational(tx, sale); rid = (await bax.raiseExchangeReversalAdjustment(tx, { transactionId: sale, reversedCodes: ["VM19"], requestedByUserId: actor, reason: "operator reason" }))!; });
+    const respBeforeInfo = await bax.respondToInfoRequest(prisma, { requestId: rid, agencyId: agencyA, userId: actor, response: "early" });
+    check("respond rejected while the request is still pending (not info_requested)", !respBeforeInfo.ok && respBeforeInfo.reason === "not_open");
+    await bax.requestInfoBillingAdjustment(prisma, { requestId: rid, adminUserId: "admin", decisionReason: "Need the solicitor's note" });
+    const respWrongAgency = await bax.respondToInfoRequest(prisma, { requestId: rid, agencyId: "some-other-agency", userId: "intruder", response: "hi" });
+    check("respond from a DIFFERENT agency = not_found (tenant isolation)", !respWrongAgency.ok && respWrongAgency.reason === "not_found");
+    const respOk = await bax.respondToInfoRequest(prisma, { requestId: rid, agencyId: agencyA, userId: actor, response: "Here is the completion statement." });
+    const after = (await admin.query(`SELECT status, "requesterResponse" r FROM "BillingAdjustmentRequest" WHERE id=$1`, [rid])).rows[0];
+    check("respond (owning agency): ok, status back to pending, response recorded", respOk.ok && after.status === "pending" && after.r === "Here is the completion statement.");
+
     await prisma.$disconnect();
   } finally {
     await admin.end().catch(() => {});

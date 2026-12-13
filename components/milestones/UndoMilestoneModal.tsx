@@ -11,7 +11,7 @@ interface UndoMilestoneModalProps {
   milestoneId: string;
   undoData: UndoImpact;
   isPending: boolean;
-  onConfirm: (mode: UndoMode) => void;
+  onConfirm: (mode: UndoMode, reason?: string) => void;
   onCancel: () => void;
 }
 
@@ -25,8 +25,13 @@ export function UndoMilestoneModal({
 }: UndoMilestoneModalProps) {
   const [undoMode, setUndoMode] = useState<UndoMode>("target_only");
   const [cascadeExpanded, setCascadeExpanded] = useState(false);
+  const [reason, setReason] = useState("");
 
   const hasCascade = undoData.cascade.length > 0;
+  // D-8 Slice B: reversing exchange needs a meaningful reason (enforced server-side too) and must
+  // disclose that it does NOT remove any fee — a billing adjustment request goes to TSP for review.
+  const reversesExchange = undoData.reversesExchange;
+  const reasonOk = !reversesExchange || reason.trim().length > 0;
 
   function optionStyle(mode: UndoMode): React.CSSProperties {
     const active = undoMode === mode;
@@ -58,10 +63,10 @@ export function UndoMilestoneModal({
             Cancel
           </button>
           <button
-            onClick={() => onConfirm(undoMode)}
-            disabled={isPending}
+            onClick={() => onConfirm(undoMode, reversesExchange ? reason.trim() : undefined)}
+            disabled={isPending || !reasonOk}
             className="agent-btn-color-primary"
-            style={{ flex: 1, padding: "10px 16px", borderRadius: 12, fontWeight: 600, fontSize: 14, border: "none", cursor: isPending ? "not-allowed" : "pointer", transition: "filter 150ms ease, box-shadow 150ms ease, transform 150ms ease" }}
+            style={{ flex: 1, padding: "10px 16px", borderRadius: 12, fontWeight: 600, fontSize: 14, border: "none", cursor: isPending || !reasonOk ? "not-allowed" : "pointer", opacity: !reasonOk ? 0.5 : 1, transition: "filter 150ms ease, box-shadow 150ms ease, transform 150ms ease" }}
           >
             {isPending
               ? "Undoing…"
@@ -72,6 +77,45 @@ export function UndoMilestoneModal({
         </>
       }
     >
+          {reversesExchange && (
+            /* D-8 Slice B — exchange reversal: billing disclosure + mandatory reason */
+            <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 16 }}>
+              <div style={{ borderRadius: 12, border: "1px solid var(--agent-coral-deep)", background: "var(--agent-coral-bg-tint)", padding: "14px 16px" }}>
+                <p style={{ fontSize: 13, fontWeight: 600, color: "rgba(15,23,42,0.85)", margin: "0 0 6px" }}>
+                  Reversing exchange does not remove the fee
+                </p>
+                <p style={{ fontSize: 13, color: "rgba(15,23,42,0.70)", margin: 0, lineHeight: 1.5 }}>
+                  {undoData.exchangeBilling?.note
+                    ?? "This corrects the sale’s position back to before exchange. It does not change any billing on its own."}
+                </p>
+                {undoData.exchangeBilling?.willRaiseRequest && (
+                  <p style={{ fontSize: 12, color: "rgba(15,23,42,0.55)", margin: "8px 0 0", lineHeight: 1.5 }}>
+                    When you undo this, the request goes to TSP and is marked awaiting review. The charge
+                    stands unless TSP approves the adjustment.
+                  </p>
+                )}
+              </div>
+              <div>
+                <label htmlFor={`undo-reason-${milestoneId}`} style={{ display: "block", fontSize: 13, fontWeight: 600, color: "rgba(15,23,42,0.80)", marginBottom: 6 }}>
+                  Why are you reversing exchange?
+                </label>
+                <textarea
+                  id={`undo-reason-${milestoneId}`}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  disabled={isPending}
+                  rows={3}
+                  placeholder="Give a clear reason. It’s recorded on the request sent to TSP."
+                  style={{ width: "100%", boxSizing: "border-box", borderRadius: 10, border: "1.5px solid rgba(15,23,42,0.12)", background: "rgba(255,255,255,0.6)", padding: "10px 12px", fontSize: 14, color: "rgba(15,23,42,0.85)", resize: "vertical", fontFamily: "inherit" }}
+                />
+                {!reasonOk && (
+                  <p style={{ fontSize: 12, color: "var(--agent-coral-deep)", margin: "6px 0 0" }}>
+                    A reason is required to reverse exchange.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
           {!hasCascade ? (
             /* No cascade — simple confirmation */
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>

@@ -995,6 +995,7 @@ export async function executeUndoMilestoneAction(input: {
   transactionId: string;
   milestoneDefinitionId: string;
   mode: "target_only" | "cascade";
+  reason?: string;
 }) {
   const session = await requireSession();
   const scope = getAccessScope(session);
@@ -1004,12 +1005,15 @@ export async function executeUndoMilestoneAction(input: {
   });
   if (!tx) throw new Error("Transaction not found");
 
+  // The canonical executeUndoMilestone enforces the mandatory exchange-reversal reason server-side
+  // (EXCHANGE_REVERSAL_REASON_REQUIRED) — we simply forward it; we never substitute a default here.
   await executeUndoMilestone({
     transactionId: input.transactionId,
     milestoneDefinitionId: input.milestoneDefinitionId,
     mode: input.mode,
     completedById: session.user.id,
     completedByName: session.user.name ?? "",
+    reason: input.reason,
   });
 
   // Undoing the survey-booked step reopens any quotes we flipped when it was

@@ -508,19 +508,29 @@ export function MilestoneRow({ def, transactionId, onConfirmStart, onConfirmFail
     }
   }
 
-  function doUndo(mode: "target_only" | "cascade") {
+  function doUndo(mode: "target_only" | "cascade", reason?: string) {
     if (!undoData || loading) return;
+    // D-8 Slice B: exchange reversal needs a meaningful reason (also enforced server-side).
+    if (undoData.reversesExchange && !reason?.trim()) return;
     setShowUndoModal(false);
     onUndoStart?.();
     setLoading(true);
+    const data = undoData;
     startTransition(async () => {
       addOptimistic("reverse");
       try {
-        await executeUndoMilestoneAction({ transactionId, milestoneDefinitionId: def.id, mode });
-        const count = mode === "cascade" ? undoData.cascade.length : 0;
-        toast.info("Step undone", {
-          description: count > 0 ? `+${count} linked step${count > 1 ? "s" : ""} also undone` : displayName,
-        });
+        await executeUndoMilestoneAction({ transactionId, milestoneDefinitionId: def.id, mode, reason });
+        if (data.reversesExchange && data.exchangeBilling?.willRaiseRequest) {
+          // The operational reversal is immediate; the fee is not removed — a request awaits TSP review.
+          toast.info("Exchange reversed", {
+            description: "We’ve sent a billing adjustment request to TSP. It’s awaiting review. The charge stands unless it’s approved.",
+          });
+        } else {
+          const count = mode === "cascade" ? data.cascade.length : 0;
+          toast.info("Step undone", {
+            description: count > 0 ? `+${count} linked step${count > 1 ? "s" : ""} also undone` : displayName,
+          });
+        }
       } catch (err: unknown) {
         setError(softenServerError(err, "Could not undo this step."));
       } finally {
@@ -1226,7 +1236,7 @@ export function MilestoneRow({ def, transactionId, onConfirmStart, onConfirmFail
           milestoneId={def.id}
           undoData={undoData}
           isPending={loading}
-          onConfirm={(mode) => doUndo(mode)}
+          onConfirm={(mode, reason) => doUndo(mode, reason)}
           onCancel={() => setShowUndoModal(false)}
         />
       )}
