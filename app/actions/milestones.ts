@@ -1430,6 +1430,15 @@ export async function confirmExchangeReconciliationFlow(
         data: { expectedExchangeDate: new Date(input.eventDate) },
       });
     }
+
+    // D-8.2: re-confirming exchange withdraws any OPEN billing-adjustment request for this file — the
+    // reason to adjust is gone (the file is exchanged again). Atomic with the re-exchange. Critical:
+    // the approve stale-guard alone would NOT catch this (reconfirm leaves billedAtExchange unchanged),
+    // so without this withdrawal a stale pending request could later credit a currently-exchanged file.
+    if (def.code === "VM19" || def.code === "PM26") {
+      const { withdrawOpenExchangeAdjustments } = await import("@/lib/services/billing-adjustment");
+      await withdrawOpenExchangeAdjustments(ptx, input.transactionId, "Exchange re-confirmed — adjustment no longer applicable");
+    }
   }, {
     // Default 5s is too tight: this block does the outstanding sweep, both
     // bilateral completeMilestone fan-outs (6-10 queries each), and the

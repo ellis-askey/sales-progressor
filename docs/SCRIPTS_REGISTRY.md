@@ -615,3 +615,10 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
   internal assigned=indeterminate (no figure), approval-binding invalidation, negative isolation,
   no-crash regression. **Lifetime:** retain until Phase 4 closure. **Author:** Connected Intelligence.
   **Date:** 2026-12-13. **Deletion criteria:** Phase 4 closed.
+
+### scripts/phase4-d8-verify.ts
+- **Purpose:** D-8 financial-core verification — exchange reversal → billing-adjustment request (no
+  auto-credit), approve credits the ACTUAL issued line / clears, decline, withdraw, stale-guard,
+  idempotency, £0-net + external ring-fence skip, £5-at-add preservation — on the disposable embedded
+  Postgres. **Lifetime:** until Phase 4 closure. **Author:** Connected Intelligence. **Date:**
+  2026-12-13. **Deletion criteria:** Phase 4 closed.

@@ -35,6 +35,13 @@ import { EXCHANGE_CODES } from "@/lib/services/billing-trigger";
 import { billingMonthStart } from "@/lib/billing/period";
 import { computeFee } from "@/lib/billing/fee";
 
+/**
+ * @deprecated D-8 (2026-12-13): superseded by the operational/financial split in
+ * lib/services/billing-adjustment.ts. Reversing exchange no longer auto-reverses billing — the
+ * operational un-stamp is `reverseExchangeOperational` and the financial reversal is a TSP-approved
+ * `BillingAdjustmentRequest`. This function is NO LONGER CALLED in production (only the superseded
+ * phase4b-exchange-verify §3 + archived scripts reference it); retained until those are removed.
+ */
 export async function handleExchangeReversal(
   transactionId: string,
   milestoneCode: string,

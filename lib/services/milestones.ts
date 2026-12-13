@@ -12,7 +12,34 @@ import { touchLastActivity } from "@/lib/services/activity";
 import { cascadeOnwardExchange } from "@/lib/services/onward";
 import { computeAutoNrCodes } from "@/lib/milestone-auto-nr";
 import { maybeStampExchange } from "@/lib/services/billing-trigger";
-import { handleExchangeReversal } from "@/lib/services/billing-reversal";
+import { EXCHANGE_CODES } from "@/lib/services/billing-trigger";
+import { reverseExchangeOperational, raiseExchangeReversalAdjustment } from "@/lib/services/billing-adjustment";
+
+// D-8.5: completion must be reversed before exchange can be reversed on a completed file. Enforced in
+// the canonical reversal services so UI and MCP behave identically. Throws REVERSE_COMPLETION_FIRST.
+const COMPLETION_CODES_D85 = new Set(["VM20", "PM27"]);
+async function assertCompletionReversedBeforeExchange(
+  db: typeof prisma | Prisma.TransactionClient,
+  transactionId: string,
+  reversingCodes: string[],
+): Promise<void> {
+  if (!reversingCodes.some((c) => EXCHANGE_CODES.has(c))) return;
+  const done = await db.milestoneCompletion.findFirst({
+    where: {
+      transactionId,
+      state: "complete",
+      milestoneDefinition: { code: { in: ["VM20", "PM27"] } },
+    },
+    select: { milestoneDefinition: { select: { code: true } } },
+  });
+  if (done) {
+    throw Object.assign(
+      new Error("REVERSE_COMPLETION_FIRST"),
+      { userMessage: "Completion is recorded on this sale. Reverse completion first, then reverse exchange." },
+    );
+  }
+  void COMPLETION_CODES_D85;
+}
 import { recordEvent } from "@/lib/command/events/write";
 import { recordAvailabilityTransition, type AvailabilityCause } from "@/lib/services/milestone-availability-history";
 import { computeReconcileUnlocks } from "@/lib/milestones/reconcile";
@@ -3012,6 +3039,9 @@ export async function executeUndoMilestone(input: {
   mode: "target_only" | "cascade";
   completedById: string;
   completedByName: string;
+  // D-8: reason for reversing exchange (required at the UI/MCP layer; recorded on the billing
+  // adjustment request). Optional here for backward compatibility with existing callers.
+  reason?: string;
   // Phase 4 (Batch 4A) MCP bridge path — same contract as reverseMilestoneWithCascade: the
   // injected client's $transaction FIRST runs approvalHook (bound single-use approval consume +
   // evidence-decision fail-closed), so approval and undo co-commit atomically; replay = no-op.
@@ -3031,6 +3061,9 @@ export async function executeUndoMilestone(input: {
     select: { id: true, code: true, name: true, side: true },
   });
   if (!targetDef) throw new Error("Milestone definition not found");
+
+  // D-8.5: refuse reversing exchange while completion is recorded (reverse completion first).
+  await assertCompletionReversedBeforeExchange(dbClient, transactionId, [targetDef.code, BILATERAL_UNDO_PAIRS[targetDef.code]].filter(Boolean) as string[]);
 
   const partnerCode = BILATERAL_UNDO_PAIRS[targetDef.code];
   let partnerDef: { id: string; code: string; name: string; side: string } | null = null;
@@ -3347,14 +3380,13 @@ export async function executeUndoMilestone(input: {
       }
     }
 
-    // Payments: reverse the exchange stamp / write a CreditNote if invoice issued.
-    // Fires for every reversed milestone code; the helper short-circuits for
-    // non-VM19/PM26 codes. Bilateral-safe: VM19+PM26 both fire here in the same
-    // ptx, second call is a no-op via the helper's NULL guard (branch a) or
-    // existing-credit lookup (branch b). See lib/services/billing-reversal.ts.
-    for (const defId of allReverseIds) {
-      const code = idToCode.get(defId);
-      if (code) await handleExchangeReversal(transactionId, code, ptx);
+    // D-8: reversing exchange corrects the OPERATIONAL position only (clear exchangedAt) and no
+    // longer auto-reverses billing. Where a real >£0 agency charge exists, raise a TSP billing
+    // adjustment request IN THIS transaction (atomic). The external £5-at-add is never touched.
+    const allReverseCodesArr = [...allReverseCodes];
+    if (allReverseCodesArr.some((c) => EXCHANGE_CODES.has(c))) {
+      await reverseExchangeOperational(ptx, transactionId);
+      await raiseExchangeReversalAdjustment(ptx, { transactionId, reversedCodes: allReverseCodesArr, requestedByUserId: completedById, reason: input.reason ?? "Exchange reversed (undo)" });
     }
 
     // Referral ledger (audit MILE-004): un-earn any commission the reversed
@@ -3418,6 +3450,9 @@ export async function reverseMilestoneWithCascade(input: {
     where: { id: input.milestoneDefinitionId },
     select: { code: true, side: true },
   });
+
+  // D-8.5: refuse reversing exchange while completion is recorded.
+  if (def?.code) await assertCompletionReversedBeforeExchange(dbClient, input.transactionId, [def.code]);
 
   let nrCascadedIds: string[] = [];
   if (def?.code && NR_CASCADE[def.code]) {
@@ -3489,14 +3524,11 @@ export async function reverseMilestoneWithCascade(input: {
     });
     const reversedCodes = reversedDefs.map((d) => d.code);
 
-    // Mirror executeUndoMilestone's exchange handling (audit MILE-001/MILE-002):
-    // this path could previously reverse VM19/PM26 while leaving the file
-    // stamped exchanged + billed, and left queued "contracts exchanged" /
-    // completion emails to drain after the undo. The billing helper
-    // short-circuits for non-exchange codes, so this is a no-op for the
-    // common NR-reinstate / cash-switch reverses.
-    for (const code of reversedCodes) {
-      await handleExchangeReversal(input.transactionId, code, tx);
+    // D-8: operational un-stamp + raise a TSP billing adjustment request (no auto billing reversal).
+    // No-op for the common NR-reinstate / cash-switch reverses (no exchange code reversed).
+    if (reversedCodes.some((c) => EXCHANGE_CODES.has(c))) {
+      await reverseExchangeOperational(tx, input.transactionId);
+      await raiseExchangeReversalAdjustment(tx, { transactionId: input.transactionId, reversedCodes, requestedByUserId: input.completedById, reason: input.reason ?? "Exchange reversed" });
     }
     // Referral ledger (audit MILE-004) — mirror executeUndoMilestone so this
     // path also un-earns a commission when its trigger step is reversed.
