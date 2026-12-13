@@ -113,3 +113,63 @@ export function commercialFeeGateMessage(role: string | null, purpose: "amend" |
   const verb = purpose === "read" ? "Reading" : "Amending";
   return `${verb} commercial fee data requires director (or admin) permission, which this account doesn't have.`;
 }
+
+// ── Phase 4 Batch 4A — milestone REVERSAL consequence disclosure (reverse_milestone). PHRASES the
+// canonical consequences reverseMilestoneWithCascade will apply, from facts the tool already read
+// (the milestone, the currently-not-required NR_CASCADE steps it reinstates, and whether the code is
+// an exchange or completion code). Reverse ≠ undo: reverseMilestoneWithCascade reverses the primary
+// step + its NR_CASCADE only (no bilateral partner, no downstream unless the caller passes ids), so
+// this disclosure deliberately does NOT claim a downstream or bilateral cascade. Returned on BOTH the
+// MCP response payload and the approval display so the model and the human see identical facts.
+export type ReverseMilestoneDisclosure = {
+  milestone: string;
+  side: "seller" | "buyer";
+  reinstatedNotRequiredSteps: string[];
+  remindersAndChasesCancelled: boolean;
+  queuedEmailsCancelled: boolean;
+  exchangeGateMayRelock: boolean;
+  billing: string;
+  referral: string;
+  fileReopens: boolean;
+  historyPreserved: string;
+};
+
+export function reverseMilestoneDisclosure(opts: {
+  name: string;
+  side: "vendor" | "purchaser";
+  reinstatedNotRequiredNames: string[];
+  isExchangeCode: boolean;
+  isCompletionCode: boolean;
+}): { consequence: string; disclosure: ReverseMilestoneDisclosure } {
+  const sideLabel = opts.side === "vendor" ? "seller" : "buyer";
+  const parts: string[] = [`Reverses "${opts.name}" (${sideLabel} side) back to incomplete.`];
+  if (opts.reinstatedNotRequiredNames.length) {
+    parts.push(`Also reinstates ${opts.reinstatedNotRequiredNames.length} step${opts.reinstatedNotRequiredNames.length === 1 ? "" : "s"} that were marked not-required (${opts.reinstatedNotRequiredNames.join("; ")}).`);
+  }
+  parts.push("Any active reminder or chase on the reversed step(s) is cancelled (history kept), and queued-but-unsent client/chain emails for them are cancelled.");
+  parts.push(`The exchange-readiness gate re-locks for the ${sideLabel} side if this step was a blocker.`);
+  const billing = opts.isExchangeCode
+    ? "un-stamps exchange and issues a credit note for the agency exchange fee if one was already invoiced; the external business's £5-at-add charge is NOT reversed"
+    : "no billing effect";
+  const referral = opts.isExchangeCode || opts.isCompletionCode
+    ? "any referral commission earned on this step is un-earned; a fee already marked received is never touched"
+    : "no referral effect";
+  if (opts.isExchangeCode) parts.push(`Financial: ${billing}; ${referral}.`);
+  if (opts.isCompletionCode) parts.push("The file reopens from completed to active.");
+  parts.push("The prior confirmation is preserved in the append-only history (who/when/basis); this records a new 'reversed' decision at a higher sequence — nothing is erased.");
+  return {
+    consequence: parts.join(" "),
+    disclosure: {
+      milestone: opts.name,
+      side: sideLabel,
+      reinstatedNotRequiredSteps: opts.reinstatedNotRequiredNames,
+      remindersAndChasesCancelled: true,
+      queuedEmailsCancelled: true,
+      exchangeGateMayRelock: true,
+      billing,
+      referral,
+      fileReopens: opts.isCompletionCode,
+      historyPreserved: "append-only decision recorded; prior confirmation kept",
+    },
+  };
+}

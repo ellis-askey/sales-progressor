@@ -2303,7 +2303,11 @@ export async function reverseMilestone(
   completedById: string,
   completedByName: string,
   reason?: string,
-  tx?: Prisma.TransactionClient
+  tx?: Prisma.TransactionClient,
+  // Phase 4 (Batch 4A): when an MCP reversal drives this, the bound approval ref is
+  // threaded onto the appended EvidencePositionDecision row so the append-only history
+  // records WHICH approval authorised the reversal. Null on the ordinary UI path (unchanged).
+  decisionApprovalRef?: string | null,
 ) {
   const db = tx ?? prisma;
 
@@ -2358,7 +2362,7 @@ export async function reverseMilestone(
       },
     },
     "available",
-    { agencyId: revAgencyId, side: (def?.side ?? "vendor") as "vendor" | "purchaser", code: def?.code ?? "", transactionId, mechanism: "manual", actorUserId: completedById, reason: reason ?? null },
+    { agencyId: revAgencyId, side: (def?.side ?? "vendor") as "vendor" | "purchaser", code: def?.code ?? "", transactionId, mechanism: "manual", actorUserId: completedById, reason: reason ?? null, approvalRef: decisionApprovalRef ?? null },
     { priorState: row.state as MilestoneAuthorityState | "locked" },
   );
 
@@ -3266,9 +3270,21 @@ export async function reverseMilestoneWithCascade(input: {
   reason?: string;
   downstreamIds?: string[];
   newPurchaseType?: PurchaseType;
+  // Phase 4 (Batch 4A) MCP bridge path. When present, the reversal runs on the injected
+  // app client and its $transaction FIRST invokes approvalHook (which consumes the bound,
+  // single-use approval + enforces evidence-decision fail-closed), so the approval and the
+  // reversal co-commit atomically. A `replay` result (already-executed approval) is a no-op.
+  // decisionApprovalRef is threaded onto the appended EvidencePositionDecision rows. Absent on
+  // the ordinary UI path, which is byte-for-byte unchanged (dbClient === prisma, no hook).
+  mcp?: {
+    db: typeof prisma;
+    approvalHook: (tx: Prisma.TransactionClient) => Promise<{ replay: boolean }>;
+    decisionApprovalRef: string | null;
+  };
 }) {
+  const dbClient = input.mcp?.db ?? prisma;
   // ── Reads (before transaction to avoid holding the connection open) ─────────
-  const def = await prisma.milestoneDefinition.findUnique({
+  const def = await dbClient.milestoneDefinition.findUnique({
     where: { id: input.milestoneDefinitionId },
     select: { code: true, side: true },
   });
@@ -3276,12 +3292,12 @@ export async function reverseMilestoneWithCascade(input: {
   let nrCascadedIds: string[] = [];
   if (def?.code && NR_CASCADE[def.code]) {
     const cascadeCodes = NR_CASCADE[def.code];
-    const cascadeDefs = await prisma.milestoneDefinition.findMany({
+    const cascadeDefs = await dbClient.milestoneDefinition.findMany({
       where: { code: { in: cascadeCodes } },
       select: { id: true },
     });
-    const nrCascadedScope = await getActiveRoundScope(prisma, input.transactionId);
-    const nrCascaded = await prisma.milestoneCompletion.findMany({
+    const nrCascadedScope = await getActiveRoundScope(dbClient, input.transactionId);
+    const nrCascaded = await dbClient.milestoneCompletion.findMany({
       where: {
         transactionId: input.transactionId,
         milestoneDefinitionId: { in: cascadeDefs.map((d) => d.id) },
@@ -3294,7 +3310,14 @@ export async function reverseMilestoneWithCascade(input: {
   }
 
   // ── All writes in a single atomic transaction ─────────────────────────────
-  await prisma.$transaction(async (tx) => {
+  await dbClient.$transaction(async (tx) => {
+    // MCP path: consume the bound approval (fail-closed on missing evidence infra) BEFORE any
+    // mutation, inside this same transaction, so approval-consume + reversal are atomic. A replay
+    // (already-executed approval) returns here having changed nothing further.
+    if (input.mcp) {
+      const r = await input.mcp.approvalHook(tx);
+      if (r.replay) return;
+    }
     if (nrCascadedIds.length > 0) {
       await bulkReverseMilestones(nrCascadedIds, input.transactionId, input.completedById, input.completedByName, tx);
     }
@@ -3310,7 +3333,7 @@ export async function reverseMilestoneWithCascade(input: {
       await bulkReverseMilestones(input.downstreamIds, input.transactionId, input.completedById, input.completedByName, tx);
     }
 
-    await reverseMilestone(input.transactionId, input.milestoneDefinitionId, input.completedById, input.completedByName, input.reason, tx);
+    await reverseMilestone(input.transactionId, input.milestoneDefinitionId, input.completedById, input.completedByName, input.reason, tx, input.mcp?.decisionApprovalRef ?? null);
 
     if (def?.side) {
       await maybeLockExchangeGate(input.transactionId, def.side, tx);

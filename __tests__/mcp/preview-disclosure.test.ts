@@ -15,6 +15,7 @@
  *   5. sale-details amend preview names the ACTUAL affected milestone dependencies + reminder/chase
  *   6. referral READ refusal uses read-appropriate wording, not "Amending…"
  */
+import { reverseMilestoneDisclosure } from "@/lib/mcp/preview-disclosure";
 import {
   emailPreviewPayload,
   portalInviteReuseNote,
@@ -126,5 +127,46 @@ describe("commercialFeeGateMessage — read vs amend wording", () => {
   test("an AMEND refusal says 'Amending'", () => {
     const m = commercialFeeGateMessage("negotiator", "amend");
     expect(m).toMatch(/^Amending commercial fee data requires director/);
+  });
+});
+
+// ── Phase 4 Batch 4A — reverse_milestone consequence disclosure (reverse ≠ undo) ──
+describe("reverseMilestoneDisclosure — accurate reverse (un-complete) consequences", () => {
+  test("names the step + side, states reminder/chase cancel, gate re-lock, append-only history", () => {
+    const { consequence, disclosure } = reverseMilestoneDisclosure({
+      name: "Draft contract issued", side: "vendor", reinstatedNotRequiredNames: [], isExchangeCode: false, isCompletionCode: false,
+    });
+    expect(consequence).toMatch(/Reverses "Draft contract issued" \(seller side\) back to incomplete/);
+    expect(consequence).toMatch(/reminder or chase .* is cancelled/);
+    expect(consequence).toMatch(/exchange-readiness gate re-locks/);
+    expect(consequence).toMatch(/append-only history/);
+    expect(disclosure.side).toBe("seller");
+    expect(disclosure.billing).toBe("no billing effect");
+    expect(disclosure.fileReopens).toBe(false);
+    expect(disclosure.historyPreserved).toMatch(/append-only/);
+  });
+  test("exchange code (VM19) discloses credit-note + £5-at-add NOT reversed + referral un-earn", () => {
+    const { consequence, disclosure } = reverseMilestoneDisclosure({
+      name: "Contracts exchanged", side: "purchaser", reinstatedNotRequiredNames: [], isExchangeCode: true, isCompletionCode: false,
+    });
+    expect(consequence).toMatch(/credit note/);
+    expect(consequence).toMatch(/£5-at-add charge is NOT reversed/);
+    expect(disclosure.billing).toMatch(/credit note .* £5-at-add .* NOT reversed/);
+    expect(disclosure.referral).toMatch(/un-earned|never touched/);
+    expect(disclosure.side).toBe("buyer");
+  });
+  test("completion code (PM27) discloses the file reopens to active", () => {
+    const { consequence, disclosure } = reverseMilestoneDisclosure({
+      name: "Purchase completed", side: "purchaser", reinstatedNotRequiredNames: [], isExchangeCode: false, isCompletionCode: true,
+    });
+    expect(consequence).toMatch(/file reopens from completed to active/);
+    expect(disclosure.fileReopens).toBe(true);
+  });
+  test("names reinstated not-required steps (reverse's NR_CASCADE)", () => {
+    const { consequence, disclosure } = reverseMilestoneDisclosure({
+      name: "Searches ordered", side: "purchaser", reinstatedNotRequiredNames: ["Local search", "Drainage search"], isExchangeCode: false, isCompletionCode: false,
+    });
+    expect(consequence).toMatch(/reinstates 2 steps.*Local search; Drainage search/);
+    expect(disclosure.reinstatedNotRequiredSteps).toEqual(["Local search", "Drainage search"]);
   });
 });

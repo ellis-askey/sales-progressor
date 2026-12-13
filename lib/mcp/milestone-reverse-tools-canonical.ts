@@ -1,0 +1,174 @@
+// lib/mcp/milestone-reverse-tools-canonical.ts
+//
+// Phase 4 Batch 4A — MCP milestone REVERSAL (preview_reverse_milestone + reverse_milestone).
+// Un-completes a COMPLETED milestone through the canonical reverseMilestoneWithCascade, behind a
+// bound, single-use, human-confirmed approval. No parallel business logic (Law 7): the preview
+// phrases the canonical consequences, the execute delegates to the lib/services/mcp-milestone-reverse
+// bridge (dynamically imported so the server-only reversal graph stays out of the MCP import graph,
+// exactly like confirm_milestone). This file imports NO @/lib/prisma (the privileged app client lives
+// behind the bridge's default param), so it stays clean of the no-privileged-fallback allow-list.
+//
+// Scope + safety: reads are scoped through the restricted role (canonicalMilestones); the bridge
+// re-applies scopeOwnershipWhere at execution, enforces evidence-decision fail-closed (D-6), binds
+// status@seq (ABA), is single-use/connection-bound, and co-commits the approval with the reversal.
+// Reversal is NOT a route to confirm exchange/completion (it only un-completes) — it cannot bypass the
+// 4B exchange/completion safeguards; reversing an exchange step instead un-stamps + credit-notes it.
+import { z } from "zod";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { AccessScope } from "@/lib/security/access-scope";
+import type { McpActor } from "@/lib/mcp/audit";
+import type { McpPrisma } from "@/lib/mcp/db/canonical-client";
+import { randomUUID } from "node:crypto";
+import { canonicalMilestones } from "@/lib/mcp/repo/canonical-detail";
+import { createPersistentApproval, hashPayload, recordPersistentAudit } from "@/lib/mcp/actions/persistence";
+import { reverseMilestoneDisclosure } from "@/lib/mcp/preview-disclosure";
+import { NR_CASCADE } from "@/lib/milestone-nr-cascade";
+
+type MRow = { code: string; status: string; title: string; side: string; prerequisites: string[] };
+type Checklist = { vendor: MRow[]; purchaser: MRow[] };
+type ToolOutput = { content: Array<{ type: "text"; text: string }> };
+function out(note: string, payload?: unknown): ToolOutput {
+  return payload === undefined
+    ? { content: [{ type: "text", text: note }] }
+    : { content: [{ type: "text", text: note }, { type: "text", text: JSON.stringify(payload, null, 2) }] };
+}
+
+// Milestone-code DISCLOSURE labels (which consequence text to surface) — not business logic; the
+// actual billing/reopen cascade lives in the canonical services (billing-trigger EXCHANGE_CODES /
+// maybeReopenCompletedTransaction). Kept in sync by the canonical-verify coverage.
+const EXCHANGE_CODES = new Set(["VM19", "PM26"]);
+const COMPLETION_CODES = new Set(["VM20", "PM27"]);
+
+export function registerCanonicalMilestoneReverseTools(server: McpServer, scope: AccessScope, actor: McpActor, mcp: McpPrisma, baseUrl?: string): void {
+  const saleRef = { saleRef: z.string().min(1).describe("The sale id") };
+  const agencyId = scope.kind === "agency" ? scope.agencyIds[0] : scope.kind === "business" ? scope.businessId : "";
+  const approvalUrl = (ref: string): string | null => {
+    if (!baseUrl) return null;
+    const u = new URL("/confirm-action", baseUrl);
+    u.searchParams.set("ref", ref);
+    return u.href;
+  };
+
+  async function resolve(saleId: string, code: string): Promise<{ checklist: Checklist; entry: MRow; side: "vendor" | "purchaser" } | { error: string; soft?: boolean }> {
+    const checklist = (await canonicalMilestones(mcp, scope, saleId)) as Checklist | null;
+    if (!checklist) return { error: `No sale found for "${saleId}" within your permitted scope.` };
+    const entry = [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === code);
+    if (!entry) return { error: `${code} is not applicable to this sale.` };
+    if (entry.status !== "complete") return { error: `"${entry.title}" is ${entry.status}, so there is nothing to reverse.`, soft: true };
+    const side = checklist.vendor.some((m) => m.code === code) ? "vendor" : "purchaser";
+    return { checklist, entry, side };
+  }
+
+  server.registerTool(
+    "preview_reverse_milestone",
+    {
+      title: "Preview reversing (un-completing) a milestone + mint an approval",
+      description:
+        "Preview reversing a COMPLETED milestone back to incomplete through the canonical reversal, and mint a bound approval the user must confirm (you cannot approve it yourself). Discloses the actual consequences: any not-required steps reinstated, reminders/chases cancelled, the exchange gate re-locking, and — for an exchange step — the exchange un-stamp + credit note (the external £5-at-add is NOT reversed) and any referral un-earned. Reversing only un-completes; it never confirms exchange/completion. Nothing changes until the user approves and you call reverse_milestone.",
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1).describe("The milestone code to reverse (e.g. VM7, PM14)"), reason: z.string().optional() },
+    },
+    async (a) => {
+      const saleId = String(a.saleRef);
+      const code = String(a.milestoneCode);
+      const r = await resolve(saleId, code);
+      if ("error" in r) return out(`${r.error} No approval issued.`, r.soft ? { reversible: false } : undefined);
+      const { checklist, entry, side } = r;
+
+      const cascadeCodes = NR_CASCADE[code] ?? [];
+      const reinstated = cascadeCodes.length
+        ? [...checklist.vendor, ...checklist.purchaser].filter((m) => cascadeCodes.includes(m.code) && m.status === "not_required")
+        : [];
+      const { consequence, disclosure } = reverseMilestoneDisclosure({
+        name: entry.title,
+        side,
+        reinstatedNotRequiredNames: reinstated.map((m) => m.title),
+        isExchangeCode: EXCHANGE_CODES.has(code),
+        isCompletionCode: COMPLETION_CODES.has(code),
+      });
+
+      // Bind status@seq so a concurrent confirm/reverse between preview and execute makes this approval
+      // stale (ABA), recomputed by the SAME helper the execute path uses.
+      const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
+      const stateVersion = await mcp.withScope(scope, (tx) =>
+        milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
+      );
+      const payloadHash = hashPayload({ code, reason: a.reason ? String(a.reason) : null });
+      const binding = { action: "reverse_milestone", agencyId, saleId, payloadHash, stateVersion };
+      const display = {
+        kind: "generic" as const,
+        heading: `Reverse "${entry.title}"`,
+        rows: [
+          { label: "Milestone", value: entry.title },
+          { label: "Side", value: side === "vendor" ? "seller" : "buyer" },
+          ...(reinstated.length ? [{ label: "Reinstates", value: `${reinstated.length} not-required step(s)` }] : []),
+          ...(EXCHANGE_CODES.has(code) ? [{ label: "Billing", value: "credit note if already invoiced; £5-at-add untouched" }] : []),
+          ...(COMPLETION_CODES.has(code) ? [{ label: "File", value: "reopens from completed to active" }] : []),
+        ],
+        body: consequence,
+        bodyLabel: "Consequence",
+      };
+      const { ref, expiresInS } = await createPersistentApproval(mcp, actor.userId, binding, display, undefined, actor.grantId);
+      const url = approvalUrl(ref);
+      return out(
+        `${consequence} Nothing is changed yet. Give the user this approval link as a Markdown link labelled "Open for approval" (present the link, not the raw URL); you cannot approve it yourself:${url ? `\n[Open for approval](${url})` : ""}\nThen call reverse_milestone with the same saleRef + milestoneCode and this approvalRef. The approval link expires in ${Math.round(expiresInS / 60)} minutes.`,
+        { approvalRef: ref, approvalUrl: url, requiresUserConfirmation: true, reverse: disclosure },
+      );
+    },
+  );
+
+  server.registerTool(
+    "reverse_milestone",
+    {
+      title: "Reverse (un-complete) a milestone — approved",
+      description:
+        "Execute a user-approved milestone reversal through the canonical reverseMilestoneWithCascade, on the restricted connection's bound, single-use, human-confirmed approval. Succeeds only if the user independently approved this exact reversal; refused if the position changed since preview (status@seq), if replayed, or if the evidence-decision log is unavailable (fail-closed). Co-commits the reversal + approval atomically; the prior confirmation is preserved in the append-only history. Reversing only un-completes — it is never a way to confirm exchange/completion.",
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), approvalRef: z.string().min(1).describe("From preview_reverse_milestone (must be user-confirmed)"), reason: z.string().optional() },
+    },
+    async (a) => {
+      const saleId = String(a.saleRef);
+      const code = String(a.milestoneCode);
+      const approvalRef = String(a.approvalRef);
+      const r = await resolve(saleId, code);
+      if ("error" in r) return out(r.error, { executed: false });
+      const { entry, side } = r;
+
+      const def = await mcp.withScope(scope, (tx) => tx.milestoneDefinition.findFirst({ where: { code }, select: { id: true } }));
+      if (!def) return out(`Milestone ${code} not found.`, { executed: false });
+      const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
+      const stateVersion = await mcp.withScope(scope, (tx) =>
+        milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
+      );
+      const payloadHash = hashPayload({ code, reason: a.reason ? String(a.reason) : null });
+      const binding = { action: "reverse_milestone", agencyId, saleId, payloadHash, stateVersion };
+      const actorName = (await mcp.readIdentity(actor.userId))?.name ?? "";
+      const corr = randomUUID();
+      await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "reverse_milestone", action: "reverse_milestone", saleId, outcome: "attempted", resultSummary: code }).catch(() => {});
+      try {
+        // Dynamic import keeps the server-only reversal graph out of the MCP server's import graph until
+        // a reversal actually executes (same discipline as confirm_milestone).
+        const { executeReverseMilestoneWithApproval } = await import("@/lib/services/mcp-milestone-reverse");
+        const res = await executeReverseMilestoneWithApproval({
+          ref: approvalRef,
+          expected: binding,
+          idempotencyKey: `reverse:${saleId}:${code}:${approvalRef}`,
+          actorUserId: actor.userId,
+          actorName,
+          grantId: actor.grantId,
+          scope,
+          transactionId: saleId,
+          milestoneDefinitionId: def.id,
+          reason: a.reason ? String(a.reason) : undefined,
+        });
+        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "reverse_milestone", action: "reverse_milestone", saleId, outcome: "completed", resultSummary: "replay" in res ? "idempotent replay" : `reversed ${code}` }).catch(() => {});
+        if ("replay" in res) return out(`That reversal was already applied — nothing changed again.`, { executed: false, duplicate: true });
+        return out(
+          `Reversed "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side) back to incomplete. The prior confirmation is preserved in the append-only history; a new reversal decision was recorded.`,
+          { executed: true, milestone: entry.title, side: side === "vendor" ? "seller" : "buyer" },
+        );
+      } catch (err) {
+        await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "reverse_milestone", action: "reverse_milestone", saleId, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
+        return out(`Not reversed: ${(err as Error).message}. If the milestone changed since you previewed, preview again.`, { executed: false });
+      }
+    },
+  );
+}
