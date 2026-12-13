@@ -18,6 +18,11 @@ import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { getDesignAlignment, getFutureglassApprovals, isExperimentalAppearanceAuthorized } from "@/lib/agent/experimental-appearance";
 import "@/app/dev/futureglass/futureglass.css";
+// Load the real agent-app stylesheet too, so /canonical renders inputs, buttons
+// and fields exactly as production does (the .agent-input coral border, the
+// .agent-btn system, etc.). Without this, /canonical under-shows the real look
+// and misleads — it must mirror what actually ships.
+import "@/app/agent/styles/agent-system.css";
 import "@/app/agent/styles/themes.css";
 import "@/app/agent/styles/agent-system.css";
 import { resolveAgentSession } from "@/lib/agent-session";
