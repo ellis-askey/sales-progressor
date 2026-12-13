@@ -89,6 +89,23 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       const { checklist, entry, side } = r;
       const reinstateFromNotRequired = entry.status === "not_required";
 
+      // D-8: an EXCHANGE reversal must carry a meaningful reason — enforced HERE, BEFORE any approval is
+      // minted (not only at execution). No reason → no approval. Ordinary (non-exchange) reversals are
+      // unaffected. The same guard runs again at execution (defence in depth).
+      const reasonStr = a.reason ? String(a.reason).trim() : "";
+      if (EXCHANGE_CODES.has(code) && !reasonStr) {
+        return out("A meaningful reason is required to reverse exchange — it is recorded on the billing adjustment request sent to TSP. Ask the user why, then preview again with that reason. No approval issued.", { reasonRequired: true, requiresUserConfirmation: false });
+      }
+      // D-8: the ACTUAL permission-aware billing consequence for THIS sale, read on the restricted MCP
+      // client so an authorised director sees the real £ figure (and a scope that cannot read it still
+      // gets the consequence without the number). Mirrors the exchange-confirm describeExchangeBilling path.
+      const reverseBilling = EXCHANGE_CODES.has(code)
+        ? await mcp.withScope(scope, async (tx) => {
+            const { describeExchangeReversalBilling } = await import("@/lib/services/billing-adjustment");
+            return describeExchangeReversalBilling(tx, saleId);
+          })
+        : null;
+
       const cascadeCodes = NR_CASCADE[code] ?? [];
       const reinstated = cascadeCodes.length
         ? [...checklist.vendor, ...checklist.purchaser].filter((m) => cascadeCodes.includes(m.code) && m.status === "not_required")
@@ -100,6 +117,7 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
         isExchangeCode: EXCHANGE_CODES.has(code),
         isCompletionCode: COMPLETION_CODES.has(code),
         reinstateFromNotRequired,
+        billingNote: reverseBilling?.note ?? null,
       });
 
       // Bind status@seq + the reinstate-set fingerprint so a concurrent confirm/reverse OR a change to
@@ -119,7 +137,8 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
           { label: "Milestone", value: entry.title },
           { label: "Side", value: side === "vendor" ? "seller" : "buyer" },
           ...(reinstated.length ? [{ label: "Reinstates", value: `${reinstated.length} not-required step(s)` }] : []),
-          ...(EXCHANGE_CODES.has(code) ? [{ label: "Billing", value: "does NOT auto-reverse billing — a TSP billing adjustment request is raised; £5-at-add untouched" }] : []),
+          ...(reverseBilling ? [{ label: "Billing", value: reverseBilling.note }] : []),
+          ...(reasonStr ? [{ label: "Reason", value: reasonStr }] : []),
           ...(COMPLETION_CODES.has(code) ? [{ label: "File", value: "reopens from completed to active" }] : []),
         ],
         body: consequence,
@@ -210,12 +229,13 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       title: "Preview undoing a milestone (with its bilateral partner + downstream impact) + mint an approval",
       description:
         "Preview undoing a COMPLETED milestone through the canonical undo (getUndoImpact + executeUndoMilestone) and mint a bound approval the user must confirm (you cannot approve it yourself). Undo differs from reverse_milestone: it also undoes the bilateral counterpart (exchange/completion pairs move together) and offers two canonical modes — cascade (downstream completed steps reverse too) or target_only (they stay complete, flagged out-of-order). Discloses the actual downstream list and before/after progress from the canonical projection, reminders/chases cancelled, gate re-lock, and — for an exchange step — that reversing corrects the sale position but does NOT auto-reverse billing (a billing adjustment request goes to TSP for review; the external £5-at-add is never affected; completion must be reversed before exchange). Nothing changes until approved and undo_milestone is called.",
-      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), ...modeArg },
+      inputSchema: { ...saleRef, milestoneCode: z.string().min(1), ...modeArg, reason: z.string().optional().describe("Why you are reversing (MANDATORY for exchange/completion — recorded on the billing adjustment request and audit)") },
     },
     async (a) => {
       const saleId = String(a.saleRef);
       const code = String(a.milestoneCode);
       const mode = String(a.mode) as "target_only" | "cascade";
+      const reasonStr = a.reason ? String(a.reason).trim() : "";
       const r = await resolve(saleId, code);
       if ("error" in r) return out(`${r.error} No approval issued.`, r.soft ? { undoable: false } : undefined);
       const { checklist, entry, side } = r;
@@ -232,6 +252,22 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       const partnerName = partnerCode ? (partnerEntry?.title ?? partnerCode) : null;
       const partnerAlreadyIncomplete = !!partnerEntry && partnerEntry.status !== "complete" && partnerEntry.status !== "not_required";
 
+      // Undo moves the bilateral exchange pair together, so EITHER side being an exchange code makes this
+      // an exchange reversal.
+      const isExchangeUndo = EXCHANGE_CODES.has(code) || (partnerCode ? EXCHANGE_CODES.has(partnerCode) : false);
+      // D-8: refuse an exchange reversal with no meaningful reason BEFORE minting any approval. Ordinary
+      // (non-exchange) undos are unaffected. Execution enforces the same again (defence in depth).
+      if (isExchangeUndo && !reasonStr) {
+        return out("A meaningful reason is required to reverse exchange — it is recorded on the billing adjustment request sent to TSP. Ask the user why, then preview again with that reason. No approval issued.", { reasonRequired: true, requiresUserConfirmation: false });
+      }
+      // D-8: actual permission-aware billing consequence for THIS sale (restricted read client).
+      const undoBilling = isExchangeUndo
+        ? await mcp.withScope(scope, async (tx) => {
+            const { describeExchangeReversalBilling } = await import("@/lib/services/billing-adjustment");
+            return describeExchangeReversalBilling(tx, saleId);
+          })
+        : null;
+
       const { consequence, disclosure } = undoMilestoneDisclosure({
         name: entry.title,
         side,
@@ -242,8 +278,9 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
         currentPercent: impact.currentPercent,
         targetOnlyPercent: impact.targetOnlyPercent,
         cascadePercent: impact.cascadePercent,
-        isExchangeCode: EXCHANGE_CODES.has(code) || (partnerCode ? EXCHANGE_CODES.has(partnerCode) : false),
+        isExchangeCode: isExchangeUndo,
         isCompletionCode: COMPLETION_CODES.has(code) || (partnerCode ? COMPLETION_CODES.has(partnerCode) : false),
+        billingNote: undoBilling?.note ?? null,
       });
 
       // Compound stateVersion (2026-12-13): target status@seq + the bilateral partner's status@seq +
@@ -258,7 +295,9 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
           : "none";
         return svWith(t, [`p:${pSv}`, `c:${hashPayload({ cascade: impact.cascade.map((x) => x.code).sort() }).slice(0, 12)}`]);
       });
-      const payloadHash = hashPayload({ code, mode });
+      // D-8: bind the reason into the approval payload so a no-reason approval can NEVER be executed with
+      // a reason (and vice-versa) — the exact reason the user confirmed is what execution must supply.
+      const payloadHash = hashPayload({ code, mode, reason: reasonStr || null });
       const binding = { action: "undo_milestone", agencyId, saleId, payloadHash, stateVersion };
       const display = {
         kind: "generic" as const,
@@ -268,7 +307,8 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
           ...(partnerName ? [{ label: "Bilateral partner", value: partnerName }] : []),
           { label: "Mode", value: mode === "cascade" ? `cascade (${impact.cascade.length} downstream reverse)` : `target-only (${impact.cascade.length} downstream flagged out-of-order)` },
           { label: "Progress", value: `${impact.currentPercent}% -> ${mode === "cascade" ? impact.cascadePercent : impact.targetOnlyPercent}%` },
-          ...(disclosure.billing !== "no billing effect" ? [{ label: "Billing", value: "does NOT auto-reverse billing — a TSP billing adjustment request is raised; £5-at-add untouched" }] : []),
+          ...(undoBilling ? [{ label: "Billing", value: undoBilling.note }] : []),
+          ...(reasonStr ? [{ label: "Reason", value: reasonStr }] : []),
           ...(disclosure.fileReopens ? [{ label: "File", value: "reopens from completed to active" }] : []),
         ],
         body: consequence,
@@ -296,9 +336,10 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       const code = String(a.milestoneCode);
       const mode = String(a.mode) as "target_only" | "cascade";
       const approvalRef = String(a.approvalRef);
+      const reasonStr = a.reason ? String(a.reason).trim() : "";
       // D-8: reversing exchange raises a TSP billing adjustment request — a meaningful reason is
-      // mandatory (recorded on the request + audit). Ask the user; never invent one.
-      if (EXCHANGE_CODES.has(code) && !String(a.reason ?? "").trim()) {
+      // mandatory (recorded on the request + audit), enforced INDEPENDENTLY at execution. Ask the user; never invent one.
+      if (EXCHANGE_CODES.has(code) && !reasonStr) {
         return out("A meaningful reason is required to reverse exchange (it is recorded on the billing adjustment request sent to TSP). Ask the user why, then retry with that reason.", { executed: false, reasonRequired: true });
       }
       const r = await resolve(saleId, code);
@@ -320,7 +361,10 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
           : "none";
         return svWith(t, [`p:${pSv}`, `c:${hashPayload({ cascade: impactX.cascade.map((x) => x.code).sort() }).slice(0, 12)}`]);
       });
-      const payloadHash = hashPayload({ code, mode });
+      // Must MATCH the preview binding exactly (reason included), so a no-reason approval can never be
+      // consumed by a reason-bearing execution — invalidating the two approvals minted under the old
+      // (reason-free) preview as well.
+      const payloadHash = hashPayload({ code, mode, reason: reasonStr || null });
       const binding = { action: "undo_milestone", agencyId, saleId, payloadHash, stateVersion };
       const actorName = (await mcp.readIdentity(actor.userId))?.name ?? "";
       const corr = randomUUID();

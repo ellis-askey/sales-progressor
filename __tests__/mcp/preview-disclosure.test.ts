@@ -205,6 +205,36 @@ describe("undoMilestoneDisclosure — bilateral + mode-accurate undo consequence
   });
 });
 
+// D-8 fix: the ACTUAL permission-aware billing consequence (describeExchangeReversalBilling.note) is
+// threaded into the disclosure for an exchange reversal, replacing the generic text — so an authorised
+// director sees the real £ figure. Non-exchange reversals are unaffected.
+describe("D-8: billingNote threading (actual £ consequence, permission-aware)", () => {
+  const REAL = "This sale was billed £50.00 for exchange. Reversing exchange does not remove that charge. We'll send a billing adjustment request to TSP for review.";
+  const base = { name: "Contracts exchanged", side: "vendor" as const, partnerName: "Contracts exchanged (purchase)", cascadeNames: [], currentPercent: 82, targetOnlyPercent: 74, cascadePercent: 61 };
+  test("undo exchange + billingNote: disclosure uses the ACTUAL £50 note", () => {
+    const { consequence, disclosure } = undoMilestoneDisclosure({ ...base, mode: "cascade", isExchangeCode: true, isCompletionCode: false, billingNote: REAL });
+    expect(disclosure.billing).toBe(REAL);
+    expect(consequence).toContain("£50.00");
+  });
+  test("undo exchange, NO billingNote: falls back to the generic text", () => {
+    const { disclosure } = undoMilestoneDisclosure({ ...base, mode: "cascade", isExchangeCode: true, isCompletionCode: false });
+    expect(disclosure.billing).toMatch(/does NOT automatically reverse billing/);
+    expect(disclosure.billing).not.toContain("£50.00");
+  });
+  test("non-exchange: billingNote is ignored (no billing effect)", () => {
+    const { disclosure } = undoMilestoneDisclosure({ ...base, mode: "cascade", isExchangeCode: false, isCompletionCode: false, billingNote: REAL });
+    expect(disclosure.billing).toBe("no billing effect");
+  });
+  test("reverse exchange + billingNote: disclosure uses the ACTUAL £50 note", () => {
+    const { disclosure } = reverseMilestoneDisclosure({ name: "Contracts exchanged", side: "vendor", reinstatedNotRequiredNames: [], isExchangeCode: true, isCompletionCode: false, billingNote: REAL });
+    expect(disclosure.billing).toBe(REAL);
+  });
+  test("reverse non-exchange: billingNote ignored", () => {
+    const { disclosure } = reverseMilestoneDisclosure({ name: "Searches ordered", side: "purchaser", reinstatedNotRequiredNames: [], isExchangeCode: false, isCompletionCode: false, billingNote: REAL });
+    expect(disclosure.billing).toBe("no billing effect");
+  });
+});
+
 // ── Phase 4 Batch 4A — set_not_required consequence disclosure (applicability ≠ reversal) ──
 import { notRequiredDisclosure } from "@/lib/mcp/preview-disclosure";
 describe("notRequiredDisclosure — NR-specific consequences (gate may OPEN, reversible, history kept)", () => {
