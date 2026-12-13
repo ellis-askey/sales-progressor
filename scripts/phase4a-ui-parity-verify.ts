@@ -114,6 +114,128 @@ async function main(): Promise<void> {
     const nrDecision = await admin.query(`SELECT "decidedState", "approvalRef" FROM "EvidencePositionDecision" ORDER BY "createdAt" DESC LIMIT 1`);
     check("NR: decision 'not_required', NO approvalRef on the UI path", nrDecision.rows[0]?.decidedState === "not_required" && nrDecision.rows[0]?.approvalRef === null, JSON.stringify(nrDecision.rows[0]));
 
+
+    // ═══ 4. CORRECTION BATCH (2026-12-13) — F3: no duplicate reversal decision on an
+    // already-incomplete bilateral partner (replicates the native VM7/PM7 finding) ═══
+    say("\n=== 4. F3: bilateral undo with partner ALREADY incomplete ===");
+    const vm19 = await defByCode("VM19");
+    const pm26 = await defByCode("PM26");
+    // Fixture setup (synthetic, bypassing gates): ensure completion ROWS exist, then set complete.
+    for (const defId of [vm19, pm26]) {
+      const existing = await prisma.milestoneCompletion.findFirst({ where: { transactionId: txId, milestoneDefinitionId: defId }, select: { id: true } });
+      if (!existing) await prisma.milestoneCompletion.create({ data: { transactionId: txId, milestoneDefinitionId: defId, state: "complete", completedAt: new Date(), completedById: actor } });
+    }
+    await admin.query(`UPDATE "MilestoneCompletion" SET state='complete', "completedAt"=now() WHERE "transactionId"=$1 AND "milestoneDefinitionId" IN ($2,$3)`, [txId, vm19, pm26]);
+    // Reverse VM19 alone (it becomes available) — one legitimate 'reversed' decision.
+    await reverseMilestoneWithCascade({ transactionId: txId, milestoneDefinitionId: vm19, completedById: actor, completedByName: "Fic Director", reason: "f3 setup" });
+    const vm19Decisions = async () => (await admin.query(`SELECT count(*)::int n FROM "EvidencePositionDecision" d JOIN "MilestoneDefinition" md ON md.code = d."positionFamily" OR TRUE WHERE d."targetId"=$1 AND d."positionFamily" LIKE '%VM19%'`, [txId])).rows[0].n as number;
+    const vm19DecsBefore = await vm19Decisions();
+    const vm19NotesBefore = (await admin.query(`SELECT count(*)::int n FROM "OutboundMessage" WHERE "transactionId"=$1 AND type='internal_note' AND content LIKE '%confirmation undone%'`, [txId])).rows[0].n as number;
+    // Cascade-undo PM26: its bilateral partner VM19 is ALREADY incomplete.
+    await executeUndoMilestone({ transactionId: txId, milestoneDefinitionId: pm26, mode: "cascade", completedById: actor, completedByName: "Fic Director" });
+    const vm19DecsAfter = await vm19Decisions();
+    const vm19NotesAfter = (await admin.query(`SELECT count(*)::int n FROM "OutboundMessage" WHERE "transactionId"=$1 AND type='internal_note' AND content LIKE '%confirmation undone%'`, [txId])).rows[0].n as number;
+    check("F3: NO new reversal decision appended for the already-incomplete partner VM19", vm19DecsAfter === vm19DecsBefore, `${vm19DecsBefore} -> ${vm19DecsAfter}`);
+    check("F3: exactly ONE new 'confirmation undone' note (PM26 only, none for VM19)", vm19NotesAfter === vm19NotesBefore + 1, `${vm19NotesBefore} -> ${vm19NotesAfter}`);
+    const pm26State = await stateOf("PM26");
+    check("F3: PM26 itself reversed", pm26State !== "complete", pm26State);
+
+    // ═══ 5. F6: REINSTATE a not-required step via the canonical reversal (PM9 -> PM10) ═══
+    say("\n=== 5. F6: reinstate not-required via reverseMilestoneWithCascade ===");
+    const pm9 = await defByCode("PM9");
+    const pm10 = await defByCode("PM10");
+    await markNotRequiredWithCascade({ transactionId: txId, milestoneDefinitionId: pm9, completedById: actor, completedByName: "Fic Director", reason: "f6 setup" });
+    check("F6 setup: PM9 + PM10 both not_required (canonical cascade)", (await stateOf("PM9")) === "not_required" && (await stateOf("PM10")) === "not_required");
+    await reverseMilestoneWithCascade({ transactionId: txId, milestoneDefinitionId: pm9, completedById: actor, completedByName: "Fic Director", reason: "make required again" });
+    const pm9After = await stateOf("PM9");
+    const pm10After = await stateOf("PM10");
+    check("F6: PM9 reinstated (required again, not not_required)", pm9After !== "not_required" && pm9After !== "complete", pm9After);
+    check("F6: PM10 reinstated with it (NR_CASCADE reversal)", pm10After !== "not_required", pm10After);
+    const pm9Row = await prisma.milestoneCompletion.findFirst({ where: { transactionId: txId, milestoneDefinitionId: pm9 }, select: { notRequiredById: true, notRequiredAt: true, notRequiredReason: true } });
+    check("F6: PM9 NR attribution cleared on reinstate", !pm9Row?.notRequiredById && !pm9Row?.notRequiredAt && !pm9Row?.notRequiredReason);
+
+    // ═══ 6. F2+F4: approval machinery against REAL milestone positions (bridge path) ═══
+    say("\n=== 6. F2+F4: approval reuse / ABA / cross-grant / missing-ref + cascade approvalRef ===");
+    const { McpPrisma } = await import("@/lib/mcp/db/canonical-client");
+    const mcp = new McpPrisma(pg.mcpUrl);
+    const { createPersistentApproval } = await import("@/lib/mcp/actions/persistence");
+    const { executeReverseMilestoneWithApproval, executeMarkNotRequiredWithApproval } = await import("@/lib/services/mcp-milestone-reverse");
+    const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
+    const { hashPayload } = await import("@/lib/mcp/actions/persistence");
+    const scopeA = { kind: "agency", agencyIds: [FIC.agencyA] } as import("@/lib/security/access-scope").AccessScope;
+    const approve = async (ref: string) => { await admin.query(`UPDATE "McpApproval" SET status='approved', confirmed_at=now(), confirmed_by_user_id=$1 WHERE id=$2 AND status='proposed'`, [actor, ref]); };
+    const agencyA = FIC.agencyA;
+    const svFor = async (code: string, status: string) => {
+      return mcp.withScope(scopeA, (tx) => milestoneConfirmStateVersion(tx, { agencyId: agencyA, side: code.startsWith("V") ? "vendor" : "purchaser", transactionId: txId, code, status }));
+    };
+
+    // Setup: VM1 complete again (it was undone in section 2).
+    await completeMilestone({ transactionId: txId, milestoneDefinitionId: vm1, confirmer: { kind: "user", id: actor, name: "Fic Director" } });
+    check("F2 setup: VM1 complete", (await stateOf("VM1")) === "complete");
+
+    // (a) Approved execute via the BRIDGE — consumed exactly once; decision carries approvalRef.
+    const svA = `${await svFor("VM1", "complete")}|r:${hashPayload({ reinstated: [] }).slice(0, 12)}`;
+    const bindA = { action: "reverse_milestone", agencyId: agencyA, saleId: txId, payloadHash: hashPayload({ code: "VM1", reason: "f2a" }), stateVersion: svA };
+    const apA = await createPersistentApproval(mcp, actor, bindA, { kind: "test" }, undefined, "grant-1");
+    await approve(apA.ref);
+    const resA = await executeReverseMilestoneWithApproval({ ref: apA.ref, expected: bindA, idempotencyKey: `t:a:${apA.ref}`, actorUserId: actor, actorName: "Fic Director", grantId: "grant-1", scope: scopeA, transactionId: txId, milestoneDefinitionId: vm1, reason: "f2a" });
+    check("F2a: approved bridge execute reversed VM1", "ok" in resA && (await stateOf("VM1")) !== "complete");
+    const decA = await admin.query(`SELECT "approvalRef" FROM "EvidencePositionDecision" ORDER BY "createdAt" DESC LIMIT 1`);
+    check("F2a: decision carries the approvalRef", decA.rows[0]?.approvalRef === apA.ref, JSON.stringify(decA.rows[0]));
+
+    // (b) CONSUMED-approval reuse AFTER the milestone becomes complete again → replay no-op, no mutation.
+    await completeMilestone({ transactionId: txId, milestoneDefinitionId: vm1, confirmer: { kind: "user", id: actor, name: "Fic Director" } });
+    const resB = await executeReverseMilestoneWithApproval({ ref: apA.ref, expected: bindA, idempotencyKey: `t:a:${apA.ref}`, actorUserId: actor, actorName: "Fic Director", grantId: "grant-1", scope: scopeA, transactionId: txId, milestoneDefinitionId: vm1, reason: "f2a" });
+    check("F2b: consumed approval re-used after re-confirm -> REPLAY no-op, milestone STAYS complete", "replay" in resB && (await stateOf("VM1")) === "complete");
+
+    // (c) ABA: approval minted pre-reversal (complete@seqN), position goes complete->incomplete->complete,
+    //     stale approval REFUSED even though the STATUS matches again (seq advanced).
+    const svC = `${await svFor("VM1", "complete")}|r:${hashPayload({ reinstated: [] }).slice(0, 12)}`;
+    const bindC = { action: "reverse_milestone", agencyId: agencyA, saleId: txId, payloadHash: hashPayload({ code: "VM1", reason: "f2c" }), stateVersion: svC };
+    const apC = await createPersistentApproval(mcp, actor, bindC, { kind: "test" }, undefined, "grant-1");
+    await approve(apC.ref);
+    // Position cycles: reverse (UI) then re-confirm — same status 'complete', HIGHER seq.
+    await reverseMilestoneWithCascade({ transactionId: txId, milestoneDefinitionId: vm1, completedById: actor, completedByName: "Fic Director", reason: "aba cycle" });
+    await completeMilestone({ transactionId: txId, milestoneDefinitionId: vm1, confirmer: { kind: "user", id: actor, name: "Fic Director" } });
+    let abaMsg = "";
+    try {
+      await executeReverseMilestoneWithApproval({ ref: apC.ref, expected: { ...bindC, stateVersion: `${await svFor("VM1", "complete")}|r:${hashPayload({ reinstated: [] }).slice(0, 12)}` }, idempotencyKey: `t:c:${apC.ref}`, actorUserId: actor, actorName: "Fic Director", grantId: "grant-1", scope: scopeA, transactionId: txId, milestoneDefinitionId: vm1, reason: "f2c" });
+    } catch (e) { abaMsg = (e as Error).message; }
+    check("F2c: ABA — approval minted before the complete->incomplete->complete cycle is REFUSED stale, milestone untouched", /stale|changed since/i.test(abaMsg) && (await stateOf("VM1")) === "complete", abaMsg.slice(0, 80));
+    const apCrow = await admin.query(`SELECT status FROM "McpApproval" WHERE id=$1`, [apC.ref]);
+    check("F2c: refused approval row remains 'approved' (presentation only — it can never consume: seq is monotonic) ", apCrow.rows[0]?.status === "approved");
+
+    // (d) Cross-connection grant mismatch REFUSED.
+    const svD = `${await svFor("VM1", "complete")}|r:${hashPayload({ reinstated: [] }).slice(0, 12)}`;
+    const bindD = { action: "reverse_milestone", agencyId: agencyA, saleId: txId, payloadHash: hashPayload({ code: "VM1", reason: "f2d" }), stateVersion: svD };
+    const apD = await createPersistentApproval(mcp, actor, bindD, { kind: "test" }, undefined, "grant-1");
+    await approve(apD.ref);
+    let xMsg = "";
+    try {
+      await executeReverseMilestoneWithApproval({ ref: apD.ref, expected: bindD, idempotencyKey: `t:d:${apD.ref}`, actorUserId: actor, actorName: "Fic Director", grantId: "grant-OTHER", scope: scopeA, transactionId: txId, milestoneDefinitionId: vm1, reason: "f2d" });
+    } catch (e) { xMsg = (e as Error).message; }
+    check("F2d: cross-connection (different grant) execution REFUSED, milestone untouched", xMsg.length > 0 && (await stateOf("VM1")) === "complete", xMsg.slice(0, 80));
+
+    // (e) Missing/unknown approval ref REFUSED.
+    let mMsg = "";
+    try {
+      await executeReverseMilestoneWithApproval({ ref: "no-such-ref", expected: bindD, idempotencyKey: "t:e", actorUserId: actor, actorName: "Fic Director", grantId: "grant-1", scope: scopeA, transactionId: txId, milestoneDefinitionId: vm1, reason: "f2d" });
+    } catch (e) { mMsg = (e as Error).message; }
+    check("F2e: unknown approvalRef REFUSED", /unknown approval/i.test(mMsg), mMsg.slice(0, 60));
+
+    // (f) F4: NR via the bridge — the CASCADED decision (PM10) also carries the approvalRef.
+    //     (PM9/PM10 were reinstated in section 5, so they are NR-able again.)
+    const nrCascSv = hashPayload({ cascaded: ["PM10"] }).slice(0, 12);
+    const svF = `${await svFor("PM9", (await stateOf("PM9")) as string)}|c:${nrCascSv}`;
+    const bindF = { action: "set_not_required", agencyId: agencyA, saleId: txId, payloadHash: hashPayload({ code: "PM9", reason: "f4", newPurchaseType: null }), stateVersion: svF };
+    const apF = await createPersistentApproval(mcp, actor, bindF, { kind: "test" }, undefined, "grant-1");
+    await approve(apF.ref);
+    const resF = await executeMarkNotRequiredWithApproval({ ref: apF.ref, expected: bindF, idempotencyKey: `t:f:${apF.ref}`, actorUserId: actor, actorName: "Fic Director", grantId: "grant-1", scope: scopeA, transactionId: txId, milestoneDefinitionId: pm9, reason: "f4" });
+    check("F4 setup: bridge NR executed (PM9+PM10 not_required)", "ok" in resF && (await stateOf("PM9")) === "not_required" && (await stateOf("PM10")) === "not_required");
+    const casc = await admin.query(`SELECT "decidedState", "basisKind", "approvalRef", reason FROM "EvidencePositionDecision" WHERE "targetId"=$1 ORDER BY "createdAt" DESC LIMIT 2`, [txId]);
+    const bothHaveRef = casc.rows.length === 2 && casc.rows.every((r: { approvalRef: string | null }) => r.approvalRef === apF.ref);
+    check("F4: BOTH the primary (PM9) and the CASCADED (PM10) decisions carry the originating approvalRef", bothHaveRef, JSON.stringify(casc.rows.map((r: { approvalRef: string | null; decidedState: string }) => ({ s: r.decidedState, ref: r.approvalRef === apF.ref ? "ok" : r.approvalRef }))));
+
     await prisma.$disconnect();
   } finally {
     await admin.end().catch(() => {});

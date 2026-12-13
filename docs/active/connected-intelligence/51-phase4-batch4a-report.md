@@ -242,3 +242,58 @@ untouched by the batch — zero diff.)
 - Access: the existing staging accounts (Emily via the MCP OAuth connector; Oscar for step 4).
 - Status: **native acceptance NOT yet performed — nothing is claimed.** Steps run one at a time with
   the founder; doc 51 §6 is the sequence of record.
+
+
+---
+
+## 9. Native acceptance evidence — eight-step sequence (2026-12-13, as reported from the native session)
+
+Verification levels: **EXECUTED** (approved + run + read back) | **PREVIEW** (approval minted, not run) |
+**PARTIAL** (behaviour observed but not independently distinguishing) | **DEFECT/FINDING** (raised).
+
+| # | Step | Outcome |
+|---|---|---|
+| 1 | Reverse VM7 (2 Acceptance Chase) | **EXECUTED** — preview disclosed consequences on both carriers; approved; reversed; read-back confirmed. |
+| 2 | Replay of the executed VM7 reversal | **PARTIAL** — no additional mutation (correct), but the refusal surfaced as "already incomplete" (tool-layer) rather than "approval consumed"; approval-reuse/ABA now independently established by the section-10 automated machinery tests. |
+| 3 | PM7 undo: target-only PREVIEWED + approved (never executed); cascade undo **EXECUTED** | Cascade semantics correct; the unused target-only approval remained visible as `approved` after its later no-mutation refusal (presentation-only — see section 10, F2); **FINDING F3**: the already-reversed partner VM7 received a duplicate `reversed` decision + a second "confirmation undone" note (the original reversal and its reason remained intact). |
+| 4 | Cross-tenant refusals | **EXECUTED** (refused as designed; no approval minted). |
+| 5 | Fail-closed inspection | **PARTIAL** — code-level verification per the sequence note; the env-level kill-switch check remains a harness item; the in-tx guard path is additionally covered by the section-10 machinery tests. |
+| 6 | Not-required PM24 | **PREVIEW x2 accepted, no execution** — raised as F1. Investigation outcome: the canonical rule ALLOWS PM24 NR on any purchase method (deposit funded from a related sale's equity/proceeds — a progressor judgment; UI `NR_ALLOWED_BASE`), so the acceptance was CORRECT; the defect was the tool WORDING omitting PM24's semantics (fixed — F1/F7). |
+| 7 | Not-required PM9 | **EXECUTED** — PM9 + PM10 both marked not required (canonical cascade, founder-confirmed correct). **DEFECT F4**: the cascaded PM10 decision lacked the approvalRef. **FINDING F5**: the post-commit whole-file reminder recalculation created 5 new chases + 5 reminders (VM1, VM2, PM1, PM2, PM5) the preview had not disclosed. **FINDING F6**: no MCP route existed to reinstate the NR step despite the preview calling it reversible. |
+| 8 | Audit trail | **EXECUTED** — attempted/completed/failed pairs present. |
+
+**Core functionality accepted by the founder; formal sign-off withheld pending the section-10 corrections.**
+
+## 10. Correction batch (2026-12-13) — finding → root cause → correction → verification
+
+| F | Root cause | Correction | Verification |
+|---|---|---|---|
+| **F1 PM24** | NOT a logic defect. The canonical rule (UI `NR_ALLOWED_BASE` in MilestoneRow.tsx = service `NR_MANUAL_ALLOWED_BASE` = {PM9, PM24} on ANY purchase method, + PM8 on cash; PM24's eligibility is a progressor judgment — "a buyer whose funds are locked in the equity of a related sale transfers no separate deposit" — with NO machine-checkable chain/funding condition in the application; the `cash_from_proceeds` AUTO-skip of PM24 is separate, in milestone-auto-nr.ts) was already SHARED by UI, service and MCP. The MCP wording misdescribed the rule | Tool description, preview and refusal wording now state the ACTUAL rule including PM24's deposit rationale, the PM9→PM10 / PM8→PM13 cascades and the auto-skip note. No new business rule invented; the service allow-list is unchanged and still re-enforced at execution against live configuration (a purchase-method change after approval re-derives eligibility at execute) | Rule-parity verified by inspection (UI and service sets identical); eligible/ineligible paths in the parity suite (PM24 NR executes on a mortgage-method synthetic file; VM4 refused; PM8-on-mortgage refused by the same live check) |
+| **F2 approvals** | Native evidence showed no-mutation protection but could not independently distinguish consumed/stale refusals; status wording listed only send_email/confirm_milestone | (a) Automated machinery tests against REAL milestone positions on the embedded DB: consumed-approval reuse after a re-confirm → replay no-op, milestone untouched; complete→incomplete→complete ABA → stale refusal (seq is monotonic), milestone untouched; cross-connection grant mismatch refused; unknown ref refused. (b) `approved`-after-refusal: investigated — **presentation-only**, not a safety issue: a tool-layer refusal never touches the approval row; the row can never consume against a changed position (stateVersion/status@seq) and hard-expires via the 5-minute execution TTL. No lifecycle change made, per instruction. (c) check_approval_status wording now names the execute-tool family generically. (d) ADDITIVE hardening: all three 4A pairs now bind a **compound stateVersion** — target status@seq + (undo) the bilateral partner's status@seq + the canonical cascade/reinstate-set fingerprint — so material partner/downstream drift after approval refuses as stale | Parity suite section 6 (F2a–F2e) PASS; tsc clean |
+| **F3 duplicate reversal** | **Inherited canonical behaviour** (pre-dates 4A; the UI undo does the same): applyMilestoneTransition compared raw states (available ≠ locked), so the derived RE-LOCK of an already-reversed bilateral partner appended a duplicate `reversed` decision; the undo note loop wrote "confirmation undone" unconditionally for both primary ids | Authority-FAMILY comparison in applyMilestoneTransition (available↔locked are the same authority position — decidedStateFor maps both to `reversed`; the ROW write still lands; ABA unaffected because the status half of status@seq still changes). Undo notes now written only for steps that were actually complete/not-required before. The undo preview explicitly distinguishes an already-incomplete partner ("not reversed again") from a genuine bilateral reversal | Parity suite section 4 replicates the native case (VM19 already reversed, PM26 cascade-undone): NO new decision for the partner, exactly ONE new note; disclosure unit test |
+| **F4 cascade approvalRef** | The bulk cascade writers (bulkMarkNotRequired / bulkReverseMilestones) did not receive the approval ref — only the primary decisions were threaded | Optional decisionApprovalRef threaded through both bulk writers from the `mcp` opt (8 call sites); the manual-primary vs automated-cascade mechanism distinction is preserved; the ordinary UI path passes nothing (ref stays null) | Parity suite section 6 (F4): PM9 primary AND PM10 cascaded decisions both carry the originating approvalRef; UI-path checks still assert approvalRef NULL |
+| **F5 recalc disclosure** | Expected canonical behaviour, undisclosed: the NR side-effects run evaluateTransactionReminders — a WHOLE-FILE re-evaluation that also materialises missing reminders/chases for other outstanding steps (the five created items were legitimate first-run materialisation on that sale). Nothing is suppressed | All three disclosures now carry the honest recalculation line (items may be created or reactivated; exact items determined at execution and reported back). The set_not_required execute response reports the OBSERVED before→after active-reminder and pending-chase counts, distinguishing actual changes from possibilities. Both carriers updated | Disclosure unit tests (recalc line present in all three); observed-delta payload in the execute response |
+| **F6 reinstatement** | The canonical reinstate path EXISTS — reverseMilestone(WithCascade) on a not_required row clears the NR marking (its own comments document this) and reinstates the NR_CASCADE dependants — but the MCP reverse tool only accepted `complete` | preview_reverse_milestone / reverse_milestone now also accept `not_required` → REINSTATE semantics (the SAME canonical operation; no parallel implementation). Dedicated REQUIRED-AGAIN disclosure (dependants reinstated with it, returns to checklist/portal, recalc line); Class C bound approval, tenant re-check, compound stateVersion, fail-closed and append-only history all apply unchanged. Refusals from other tools now point to this route | Parity suite section 5: PM9+PM10 NR → canonical reinstate → both required again, NR attribution cleared, decisions appended; disclosure unit test |
+| **F7 wording** | Descriptions/refusals omitted PM24, implied the partner is always reversed, and described only generic effects | All reconciled through the F1/F3/F5/F6 wording changes; check_approval_status lists the execute-tool family | Unit tests + review of every changed string |
+
+No blanket approval invalidation was introduced; the approval lifecycle and binding are unchanged
+except the ADDITIVE consequence-set fingerprint. The only canonical behaviour change is the F3
+decision-noise suppression (explicitly invited by the finding); milestone ROW behaviour is identical.
+
+## 11. Minimal native re-acceptance sequence (corrected / previously-unverified behaviour only)
+
+1. **PM24 NR end-to-end (closes native step 6):** as Emily on 2 Acceptance Chase, preview marking
+   PM24 not required ("deposit funded from the equity in the buyer's related sale") → wording must
+   state the deposit rationale + gate-may-OPEN + recalc line → approve → execute → the response
+   reports the observed reminder/chase delta; read back PM24 not_required with the reason; the
+   decision carries the approvalRef.
+2. **Reinstate (closes F6):** preview reversing the not-required PM9 on 2 Acceptance Chase → preview
+   must read as REQUIRED AGAIN naming PM10 → approve → execute → read back PM9+PM10 outstanding
+   again, NR attribution cleared, prior decisions preserved in the append-only history (PM9 AND PM10
+   reinstatement decisions both carrying the approvalRef — F4 closure in the same step).
+3. **Approval-status wording (closes the F2 presentation item):** check_approval_status on the step-1
+   consumed approval → `executed`; on a fresh unexecuted preview → the wording names the generic
+   execute-tool family.
+
+The already-incomplete-partner undo (F3) and the approval reuse/ABA/cross-grant matrix (F2) are
+machine-verified in the harness replicating the native case exactly; native repetition is optional.

@@ -255,7 +255,7 @@ export function registerCanonicalCommsTools(server: McpServer, scope: AccessScop
       const s = await readPersistentApprovalStatus(mcp, actor.userId, String(a.approvalRef));
       const human: Record<string, string> = {
         pending: "Pending — the user has not approved it yet. Wait for them to open the link and approve, before the approval window expires.",
-        approved: "Approved — you may now execute (call send_email / confirm_milestone with this approvalRef). Note: approval and execution have SEPARATE deadlines; once approved there is a short execution window, so execute promptly.",
+        approved: "Approved — you may now execute: call the EXECUTE tool matching the preview that minted this approval (e.g. send_email, confirm_milestone, reverse_milestone, undo_milestone, set_not_required, invite_to_portal, create_sale, amend_sale_details) with this approvalRef. Note: approval and execution have SEPARATE deadlines; once approved there is a short execution window, so execute promptly.",
         rejected: "Rejected — the user declined. Do NOT execute; ask them how to proceed.",
         expired: "Expired — the window passed. Re-run the preview to propose it again.",
         executed: "Already executed — the action is done; do not repeat it.",

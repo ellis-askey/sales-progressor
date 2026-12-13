@@ -194,11 +194,21 @@ async function applyMilestoneTransitionOnTx(
     // no-op signal comes from priorState instead — so behaviour is preserved and duplicate decisions are
     // still suppressed on a reconfirm.
     const res = await db.milestoneCompletion.updateMany({ where: { id: write.update.id, ...(write.update.guard ?? {}) }, data: write.update.data });
+    // AUTHORITY-FAMILY comparison (Phase 4 Batch 4A correction, 2026-12-13): `available` and `locked`
+    // are the SAME authority position ("not confirmed" — decidedStateFor maps both to 'reversed').
+    // A derived re-lock (available → locked because a prerequisite was just reversed) is a dependency
+    // recalculation, NOT a new authority decision — recording it appended a duplicate 'reversed'
+    // decision against an already-reversed position (observed in native acceptance: cascade-undoing
+    // PM7 re-logged a reversal of the already-reversed VM7). The ROW write still lands either way;
+    // only the duplicate decision is suppressed. ABA safety is unaffected: the stateVersion string
+    // is `<status>@<seq>`, and available→locked still changes the status half.
+    const authorityFamily = (s: MilestoneAuthorityState | "locked" | null | undefined): string =>
+      s === "complete" ? "confirmed" : s === "not_required" ? "not_required" : s == null ? "(none)" : "reversed";
     changed = write.update.guard
       ? res.count > 0
       : opts.priorState === undefined
         ? res.count > 0
-        : opts.priorState !== toState;
+        : authorityFamily(opts.priorState) !== authorityFamily(toState);
     completion = await db.milestoneCompletion.findUniqueOrThrow({ where: { id: write.update.id } });
   } else {
     completion = await db.milestoneCompletion.create({ data: write.create.data }); // P2002 propagates to caller's catch

@@ -49,30 +49,43 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
     return u.href;
   };
 
-  async function resolve(saleId: string, code: string): Promise<{ checklist: Checklist; entry: MRow; side: "vendor" | "purchaser" } | { error: string; soft?: boolean }> {
+  async function resolve(saleId: string, code: string, allowed: Array<string> = ["complete"]): Promise<{ checklist: Checklist; entry: MRow; side: "vendor" | "purchaser" } | { error: string; soft?: boolean }> {
     const checklist = (await canonicalMilestones(mcp, scope, saleId)) as Checklist | null;
     if (!checklist) return { error: `No sale found for "${saleId}" within your permitted scope.` };
     const entry = [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === code);
     if (!entry) return { error: `${code} is not applicable to this sale.` };
-    if (entry.status !== "complete") return { error: `"${entry.title}" is ${entry.status}, so there is nothing to reverse.`, soft: true };
+    if (!allowed.includes(entry.status)) {
+      const hint = entry.status === "not_required" && !allowed.includes("not_required")
+        ? " To make a not-required step required again, use preview_reverse_milestone (it reinstates it)."
+        : "";
+      return { error: `"${entry.title}" is ${entry.status}, so this action does not apply.${hint}`, soft: true };
+    }
     const side = checklist.vendor.some((m) => m.code === code) ? "vendor" : "purchaser";
     return { checklist, entry, side };
   }
 
+  // Consequence-set fingerprint folded into the approval's stateVersion (correction batch 2026-12-13):
+  // binds the MATERIAL consequences shown at preview (bilateral partner position, cascade/reinstate
+  // set) so a change to them after approval makes the approval stale, not just the target's own seq.
+  const svWith = (base: string, extras: string[]): string => [base, ...extras].join("|");
+
   server.registerTool(
     "preview_reverse_milestone",
     {
-      title: "Preview reversing (un-completing) a milestone + mint an approval",
+      title: "Preview reversing (un-completing) or reinstating a milestone + mint an approval",
       description:
-        "Preview reversing a COMPLETED milestone back to incomplete through the canonical reversal, and mint a bound approval the user must confirm (you cannot approve it yourself). Discloses the actual consequences: any not-required steps reinstated, reminders/chases cancelled, the exchange gate re-locking, and — for an exchange step — the exchange un-stamp + credit note (the external £5-at-add is NOT reversed) and any referral un-earned. Reversing only un-completes; it never confirms exchange/completion. Nothing changes until the user approves and you call reverse_milestone.",
+        "Preview reversing a milestone through the canonical reversal, and mint a bound approval the user must confirm (you cannot approve it yourself). Two cases, same canonical operation: a COMPLETED step reverses back to incomplete; a NOT-REQUIRED step is REINSTATED (made required again, together with its not-required dependent steps). Discloses the actual consequences: dependent steps reinstated, reminders/chases cancelled plus the whole-file reminder recalculation that follows, the exchange gate re-locking, and — for an exchange step — the exchange un-stamp + credit note (the external £5-at-add is NOT reversed) and any referral un-earned. Reversing only un-completes or reinstates; it never confirms exchange/completion. Nothing changes until the user approves and you call reverse_milestone.",
       inputSchema: { ...saleRef, milestoneCode: z.string().min(1).describe("The milestone code to reverse (e.g. VM7, PM14)"), reason: z.string().optional() },
     },
     async (a) => {
       const saleId = String(a.saleRef);
       const code = String(a.milestoneCode);
-      const r = await resolve(saleId, code);
+      // complete -> un-complete; not_required -> REINSTATE (the same canonical reversal clears the
+      // not-required marking and makes the step required again; its NR_CASCADE dependants reinstate too).
+      const r = await resolve(saleId, code, ["complete", "not_required"]);
       if ("error" in r) return out(`${r.error} No approval issued.`, r.soft ? { reversible: false } : undefined);
       const { checklist, entry, side } = r;
+      const reinstateFromNotRequired = entry.status === "not_required";
 
       const cascadeCodes = NR_CASCADE[code] ?? [];
       const reinstated = cascadeCodes.length
@@ -84,14 +97,17 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
         reinstatedNotRequiredNames: reinstated.map((m) => m.title),
         isExchangeCode: EXCHANGE_CODES.has(code),
         isCompletionCode: COMPLETION_CODES.has(code),
+        reinstateFromNotRequired,
       });
 
-      // Bind status@seq so a concurrent confirm/reverse between preview and execute makes this approval
-      // stale (ABA), recomputed by the SAME helper the execute path uses.
+      // Bind status@seq + the reinstate-set fingerprint so a concurrent confirm/reverse OR a change to
+      // the not-required dependants between preview and execute makes this approval stale (ABA),
+      // recomputed by the SAME helpers the execute path uses.
       const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
-      const stateVersion = await mcp.withScope(scope, (tx) =>
+      const baseSv = await mcp.withScope(scope, (tx) =>
         milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
       );
+      const stateVersion = svWith(baseSv, [`r:${hashPayload({ reinstated: reinstated.map((m) => m.code).sort() }).slice(0, 12)}`]);
       const payloadHash = hashPayload({ code, reason: a.reason ? String(a.reason) : null });
       const binding = { action: "reverse_milestone", agencyId, saleId, payloadHash, stateVersion };
       const display = {
@@ -128,16 +144,22 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       const saleId = String(a.saleRef);
       const code = String(a.milestoneCode);
       const approvalRef = String(a.approvalRef);
-      const r = await resolve(saleId, code);
+      const r = await resolve(saleId, code, ["complete", "not_required"]);
       if ("error" in r) return out(r.error, { executed: false });
-      const { entry, side } = r;
+      const { checklist, entry, side } = r;
+      const reinstateFromNotRequired = entry.status === "not_required";
 
       const def = await mcp.withScope(scope, (tx) => tx.milestoneDefinition.findFirst({ where: { code }, select: { id: true } }));
       if (!def) return out(`Milestone ${code} not found.`, { executed: false });
+      const cascadeCodesX = NR_CASCADE[code] ?? [];
+      const reinstatedX = cascadeCodesX.length
+        ? [...checklist.vendor, ...checklist.purchaser].filter((m) => cascadeCodesX.includes(m.code) && m.status === "not_required")
+        : [];
       const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
-      const stateVersion = await mcp.withScope(scope, (tx) =>
+      const baseSv = await mcp.withScope(scope, (tx) =>
         milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
       );
+      const stateVersion = svWith(baseSv, [`r:${hashPayload({ reinstated: reinstatedX.map((m) => m.code).sort() }).slice(0, 12)}`]);
       const payloadHash = hashPayload({ code, reason: a.reason ? String(a.reason) : null });
       const binding = { action: "reverse_milestone", agencyId, saleId, payloadHash, stateVersion };
       const actorName = (await mcp.readIdentity(actor.userId))?.name ?? "";
@@ -162,8 +184,10 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "reverse_milestone", action: "reverse_milestone", saleId, outcome: "completed", resultSummary: "replay" in res ? "idempotent replay" : `reversed ${code}` }).catch(() => {});
         if ("replay" in res) return out(`That reversal was already applied — nothing changed again.`, { executed: false, duplicate: true });
         return out(
-          `Reversed "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side) back to incomplete. The prior confirmation is preserved in the append-only history; a new reversal decision was recorded.`,
-          { executed: true, milestone: entry.title, side: side === "vendor" ? "seller" : "buyer" },
+          reinstateFromNotRequired
+            ? `Made "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side) required again${reinstatedX.length ? `, together with ${reinstatedX.length} dependent step${reinstatedX.length === 1 ? "" : "s"} (${reinstatedX.map((m) => m.title).join("; ")})` : ""}. It returns to the checklist and client portal as outstanding; the prior not-required decision is preserved in the append-only history.`
+            : `Reversed "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side) back to incomplete. The prior confirmation is preserved in the append-only history; a new reversal decision was recorded.`,
+          { executed: true, milestone: entry.title, side: side === "vendor" ? "seller" : "buyer", reinstated: reinstateFromNotRequired },
         );
       } catch (err) {
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "reverse_milestone", action: "reverse_milestone", saleId, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
@@ -199,12 +223,15 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       if (!def) return out(`Milestone ${code} not found. No approval issued.`);
       const impact = await getUndoImpact(saleId, def.id);
       const partnerCode = BILATERAL_UNDO_PAIRS[code] ?? null;
-      const partnerName = partnerCode ? ([...checklist.vendor, ...checklist.purchaser].find((m) => m.code === partnerCode)?.title ?? partnerCode) : null;
+      const partnerEntry = partnerCode ? [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === partnerCode) ?? null : null;
+      const partnerName = partnerCode ? (partnerEntry?.title ?? partnerCode) : null;
+      const partnerAlreadyIncomplete = !!partnerEntry && partnerEntry.status !== "complete" && partnerEntry.status !== "not_required";
 
       const { consequence, disclosure } = undoMilestoneDisclosure({
         name: entry.title,
         side,
         partnerName,
+        partnerAlreadyIncomplete,
         mode,
         cascadeNames: impact.cascade.map((c) => c.name),
         currentPercent: impact.currentPercent,
@@ -214,10 +241,18 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
         isCompletionCode: COMPLETION_CODES.has(code) || (partnerCode ? COMPLETION_CODES.has(partnerCode) : false),
       });
 
+      // Compound stateVersion (2026-12-13): target status@seq + the bilateral partner's status@seq +
+      // the canonical cascade-set fingerprint — so a material change to the partner or the downstream
+      // consequences after approval refuses execution as stale, not just a change to the target itself.
       const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
-      const stateVersion = await mcp.withScope(scope, (tx) =>
-        milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
-      );
+      const partnerSide = partnerEntry ? (checklist.vendor.some((m) => m.code === partnerCode) ? "vendor" : "purchaser") : null;
+      const stateVersion = await mcp.withScope(scope, async (tx) => {
+        const t = await milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status });
+        const pSv = partnerEntry && partnerCode && partnerSide
+          ? await milestoneConfirmStateVersion(tx, { agencyId, side: partnerSide, transactionId: saleId, code: partnerCode, status: partnerEntry.status })
+          : "none";
+        return svWith(t, [`p:${pSv}`, `c:${hashPayload({ cascade: impact.cascade.map((x) => x.code).sort() }).slice(0, 12)}`]);
+      });
       const payloadHash = hashPayload({ code, mode });
       const binding = { action: "undo_milestone", agencyId, saleId, payloadHash, stateVersion };
       const display = {
@@ -258,14 +293,23 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       const approvalRef = String(a.approvalRef);
       const r = await resolve(saleId, code);
       if ("error" in r) return out(r.error, { executed: false });
-      const { entry, side } = r;
+      const { checklist, entry, side } = r;
 
       const def = await mcp.withScope(scope, (tx) => tx.milestoneDefinition.findFirst({ where: { code }, select: { id: true } }));
       if (!def) return out(`Milestone ${code} not found.`, { executed: false });
+      const { getUndoImpact: undoImpactFn, BILATERAL_UNDO_PAIRS: PAIRS } = await import("@/lib/services/milestones");
+      const impactX = await undoImpactFn(saleId, def.id);
+      const partnerCodeX = PAIRS[code] ?? null;
+      const partnerEntryX = partnerCodeX ? [...checklist.vendor, ...checklist.purchaser].find((m) => m.code === partnerCodeX) ?? null : null;
+      const partnerSideX = partnerEntryX ? (checklist.vendor.some((m) => m.code === partnerCodeX) ? "vendor" : "purchaser") : null;
       const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
-      const stateVersion = await mcp.withScope(scope, (tx) =>
-        milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
-      );
+      const stateVersion = await mcp.withScope(scope, async (tx) => {
+        const t = await milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status });
+        const pSv = partnerEntryX && partnerCodeX && partnerSideX
+          ? await milestoneConfirmStateVersion(tx, { agencyId, side: partnerSideX, transactionId: saleId, code: partnerCodeX, status: partnerEntryX.status })
+          : "none";
+        return svWith(t, [`p:${pSv}`, `c:${hashPayload({ cascade: impactX.cascade.map((x) => x.code).sort() }).slice(0, 12)}`]);
+      });
       const payloadHash = hashPayload({ code, mode });
       const binding = { action: "undo_milestone", agencyId, saleId, payloadHash, stateVersion };
       const actorName = (await mcp.readIdentity(actor.userId))?.name ?? "";
@@ -304,7 +348,7 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
     {
       title: "Preview marking a milestone not required + mint an approval",
       description:
-        "Preview marking a milestone NOT REQUIRED through the canonical markNotRequiredWithCascade, and mint a bound approval the user must confirm (you cannot approve it yourself). Only the steps the application itself allows can be marked not required (the survey booking steps, and searches on a cash purchase) — anything else is refused here AND at execution by the canonical allow-list. Not-required counts as SATISFIED: dependent steps unlock and the exchange gate may OPEN, so the disclosures state that explicitly. Optionally change the purchase method in the same action (e.g. switching to cash). This changes applicability — it is not a reversal; use preview_reverse_milestone to un-complete a step. Nothing changes until approved and set_not_required is called.",
+        "Preview marking a milestone NOT REQUIRED through the canonical markNotRequiredWithCascade, and mint a bound approval the user must confirm (you cannot approve it yourself). The application's own rule (enforced here AND at execution): PM9 'buyer has booked their private survey' (its dependent PM10 'survey report' goes not-required with it) and PM24 'buyer has transferred the deposit' (legitimate when no separate deposit is transferred — e.g. the buyer's funds are locked in the equity or proceeds of a related sale; a progressor judgment, recorded in the reason) can be marked not required on ANY purchase method; PM8 'searches ordered' (its dependent PM13 goes with it) only on a cash purchase. cash_from_proceeds files auto-skip PM24/PM5/PM6/PM11 separately at configuration level. Anything else is refused — marking other steps not-required would overstate progress. Not-required counts as SATISFIED: dependent steps unlock and the exchange gate may OPEN, so the disclosures state that explicitly. Optionally change the purchase method in the same action. This changes applicability — it is not a reversal; use preview_reverse_milestone to un-complete a step (or to reinstate a not-required one). Nothing changes until approved and set_not_required is called.",
       inputSchema: { ...saleRef, milestoneCode: z.string().min(1), reason: z.string().min(1).describe("Why the step is not required — recorded on the decision"), newPurchaseType: z.enum(["mortgage", "cash_buyer", "cash_from_proceeds"]).optional() },
     },
     async (a) => {
@@ -324,7 +368,7 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       const isCash = effectiveType === "cash_buyer" || effectiveType === "cash_from_proceeds";
       const allowed = code === "PM9" || code === "PM24" || (isCash && code === "PM8");
       if (!allowed) {
-        return out(`"${entry.title}" cannot be marked not required — the application only allows the survey booking steps (and searches on a cash purchase) to be marked not required, because marking anything else would overstate progress. No approval issued.`, { allowed: false });
+        return out(`"${entry.title}" cannot be marked not required — the application allows this only for the survey booking step (PM9, with its survey-report dependent), the buyer deposit step (PM24, when no separate deposit is transferred — e.g. funded from a related sale's equity or proceeds), and searches (PM8) on a cash purchase. Marking anything else not-required would overstate progress. No approval issued.`, { allowed: false, eligible: ["PM9", "PM24", "PM8 (cash files only)"] });
       }
 
       const cascadeCodes = NR_CASCADE[code] ?? [];
@@ -340,9 +384,10 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       });
 
       const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
-      const stateVersion = await mcp.withScope(scope, (tx) =>
+      const baseSv = await mcp.withScope(scope, (tx) =>
         milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
       );
+      const stateVersion = svWith(baseSv, [`c:${hashPayload({ cascaded: cascaded.map((m) => m.code).sort() }).slice(0, 12)}`]);
       const payloadHash = hashPayload({ code, reason: String(a.reason), newPurchaseType: (a.newPurchaseType as string | undefined) ?? null });
       const binding = { action: "set_not_required", agencyId, saleId, payloadHash, stateVersion };
       const display = {
@@ -373,7 +418,7 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
     {
       title: "Mark a milestone not required — approved",
       description:
-        "Execute a user-approved not-required change through the canonical markNotRequiredWithCascade, on a bound, single-use, human-confirmed approval. The approval consume + the dependent-step cascade + any purchase-method change + the primary not-required decision commit in ONE atomic transaction; the derived side-effects (dependent unlocks, exchange-gate re-check, reminder stand-down) run immediately after commit and are self-healing. Refused if the position changed since preview (status@seq), if replayed, if the evidence-decision log is unavailable (fail-closed), or if the step is outside the application's allow-list. The prior position stays in the append-only history and the change is reversible.",
+        "Execute a user-approved not-required change through the canonical markNotRequiredWithCascade, on a bound, single-use, human-confirmed approval. The approval consume + the dependent-step cascade (PM9->PM10, PM8->PM13) + any purchase-method change + the primary not-required decision commit in ONE atomic transaction; derived side-effects (dependent unlocks, gate re-check, the whole-file reminder recalculation — which may also CREATE or reactivate reminders/chases for other outstanding steps) follow immediately after commit, and the response reports the OBSERVED reminder/chase delta. Refused if the position or its cascade set changed since preview (compound stateVersion), if replayed, if the evidence-decision log is unavailable (fail-closed), or if the step is outside the application's rule (PM9; PM24 — no separate deposit transferred; PM8 on cash files). The prior position stays in the append-only history and is reversible via preview_reverse_milestone.",
       inputSchema: { ...saleRef, milestoneCode: z.string().min(1), reason: z.string().min(1), newPurchaseType: z.enum(["mortgage", "cash_buyer", "cash_from_proceeds"]).optional(), approvalRef: z.string().min(1).describe("From preview_set_not_required (must be user-confirmed)") },
     },
     async (a) => {
@@ -389,12 +434,23 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
 
       const def = await mcp.withScope(scope, (tx) => tx.milestoneDefinition.findFirst({ where: { code }, select: { id: true } }));
       if (!def) return out(`Milestone ${code} not found.`, { executed: false });
+      const cascadeCodesN = NR_CASCADE[code] ?? [];
+      const cascadedN = cascadeCodesN.length
+        ? [...checklist.vendor, ...checklist.purchaser].filter((m) => cascadeCodesN.includes(m.code) && m.status !== "not_required")
+        : [];
       const { milestoneConfirmStateVersion } = await import("@/lib/services/milestone-transition");
-      const stateVersion = await mcp.withScope(scope, (tx) =>
+      const baseSv = await mcp.withScope(scope, (tx) =>
         milestoneConfirmStateVersion(tx, { agencyId, side, transactionId: saleId, code, status: entry.status }),
       );
+      const stateVersion = svWith(baseSv, [`c:${hashPayload({ cascaded: cascadedN.map((m) => m.code).sort() }).slice(0, 12)}`]);
       const payloadHash = hashPayload({ code, reason: String(a.reason), newPurchaseType: (a.newPurchaseType as string | undefined) ?? null });
       const binding = { action: "set_not_required", agencyId, saleId, payloadHash, stateVersion };
+      // Snapshot reminder/chase counts BEFORE executing so the response reports the ACTUAL observed
+      // recalculation delta (created/reactivated/cancelled), never a guess (correction batch, F5).
+      const remindersBefore = await mcp.withScope(scope, async (tx) => ({
+        reminders: await tx.reminderLog.count({ where: { transactionId: saleId, status: "active" } }),
+        chases: await tx.chaseTask.count({ where: { transactionId: saleId, status: "pending" } }),
+      })).catch(() => null);
       const actorName = (await mcp.readIdentity(actor.userId))?.name ?? "";
       const corr = randomUUID();
       await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "set_not_required", action: "set_not_required", saleId, outcome: "attempted", resultSummary: code }).catch(() => {});
@@ -415,13 +471,26 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
         });
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "set_not_required", action: "set_not_required", saleId, outcome: "completed", resultSummary: "replay" in res ? "idempotent replay" : `not-required ${code}` }).catch(() => {});
         if ("replay" in res) return out(`That change was already applied — nothing changed again.`, { executed: false, duplicate: true });
+        // Observed recalculation delta (actual, post-commit): active reminders + pending chases now
+        // vs before. The engine may CREATE reminders/chases for other outstanding steps as part of
+        // its whole-file re-evaluation — report what actually happened.
+        const remindersAfter = await mcp.withScope(scope, async (tx) => ({
+          reminders: await tx.reminderLog.count({ where: { transactionId: saleId, status: "active" } }),
+          chases: await tx.chaseTask.count({ where: { transactionId: saleId, status: "pending" } }),
+        })).catch(() => null);
+        const delta = remindersBefore && remindersAfter
+          ? { activeReminders: `${remindersBefore.reminders} -> ${remindersAfter.reminders}`, pendingChases: `${remindersBefore.chases} -> ${remindersAfter.chases}` }
+          : null;
+        const deltaLine = delta
+          ? ` Reminder recalculation (observed): active reminders ${delta.activeReminders}, pending chases ${delta.pendingChases} — the engine re-evaluated the whole file, so items for other outstanding steps may have been created or reactivated.`
+          : "";
         return out(
-          `Marked "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side) not required. Dependent steps unlock and the exchange gate re-checks; the prior position is preserved in the append-only history and this is reversible.`,
-          { executed: true, milestone: entry.title, side: side === "vendor" ? "seller" : "buyer" },
+          `Marked "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side) not required${cascadedN.length ? `, together with its dependent step${cascadedN.length === 1 ? "" : "s"} (${cascadedN.map((m) => m.title).join("; ")})` : ""}. Dependent steps unlock and the exchange gate re-checks; the prior position is preserved in the append-only history and this is reversible (preview_reverse_milestone reinstates it).${deltaLine}`,
+          { executed: true, milestone: entry.title, side: side === "vendor" ? "seller" : "buyer", cascadedNotRequired: cascadedN.map((m) => m.title), observedRecalc: delta },
         );
       } catch (err) {
         const msg = (err as Error).message === "NOT_REQUIRED_NOT_ALLOWED"
-          ? "the application only allows the survey booking steps (and searches on a cash purchase) to be marked not required"
+          ? "the application allows not-required only for the survey booking step (PM9), the buyer deposit step (PM24 — when no separate deposit is transferred, e.g. funded from a related sale's equity or proceeds), and searches (PM8) on a cash purchase"
           : (err as Error).message;
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "set_not_required", action: "set_not_required", saleId, outcome: "failed", resultSummary: msg }).catch(() => {});
         return out(`Not changed: ${msg}. If the milestone changed since you previewed, preview again.`, { executed: false });

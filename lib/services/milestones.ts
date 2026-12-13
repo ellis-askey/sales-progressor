@@ -2384,7 +2384,10 @@ export async function bulkReverseMilestones(
   transactionId: string,
   completedById: string,
   completedByName: string,
-  tx?: Prisma.TransactionClient
+  tx?: Prisma.TransactionClient,
+  // Phase 4 (Batch 4A): the originating human approval, threaded onto every CASCADED decision so all
+  // consequential decisions trace to the approved action. Null on the ordinary UI path (unchanged).
+  decisionApprovalRef?: string | null,
 ) {
   if (milestoneDefinitionIds.length === 0) return;
 
@@ -2454,7 +2457,7 @@ export async function bulkReverseMilestones(
           },
         },
         "locked",
-        { agencyId: revAgencyId, side: (d?.side ?? "vendor") as "vendor" | "purchaser", code: d?.code ?? "", transactionId, mechanism: "automated", automatedTrigger: "cascade-reversal", actorUserId: null, reason: `cascade reversal (triggered by user ${completedById})` },
+        { agencyId: revAgencyId, side: (d?.side ?? "vendor") as "vendor" | "purchaser", code: d?.code ?? "", transactionId, mechanism: "automated", automatedTrigger: "cascade-reversal", actorUserId: null, reason: `cascade reversal (triggered by user ${completedById})`, approvalRef: decisionApprovalRef ?? null },
         { decisionsEnabled: revDecisionsEnabled, priorState: row.state as MilestoneAuthorityState | "locked" },
       );
     })
@@ -2658,8 +2661,10 @@ export async function bulkMarkNotRequired(
   reason: string,
   // Phase 4 (Batch 4A): optional caller-supplied transaction so the MCP cascade path can run the
   // cascade NRs atomically with the primary NR + approval consume. Absent (UI path) the body runs
-  // in its own transaction exactly as before.
+  // in its own transaction exactly as before. decisionApprovalRef threads the originating human
+  // approval onto every cascaded decision (null on the UI path).
   tx?: Prisma.TransactionClient,
+  decisionApprovalRef?: string | null,
 ) {
   if (milestoneDefinitionIds.length === 0) return;
 
@@ -2697,7 +2702,7 @@ export async function bulkMarkNotRequired(
       });
       // A cascaded sibling NR is an AUTOMATED consequence of the primary mark; the primary actor is
       // preserved in `reason`, never presented as a per-row progressor request (obs #12).
-      const ctx: MilestoneDecisionContext = { agencyId: bulkNrAgencyId, side: (sideMap.get(defId) ?? "vendor") as "vendor" | "purchaser", code: codeMap.get(defId) ?? "", transactionId, mechanism: "automated", automatedTrigger: "cascade-not-required", actorUserId: null, reason: `cascade not-required (triggered by user ${completedById}): ${reason}` };
+      const ctx: MilestoneDecisionContext = { agencyId: bulkNrAgencyId, side: (sideMap.get(defId) ?? "vendor") as "vendor" | "purchaser", code: codeMap.get(defId) ?? "", transactionId, mechanism: "automated", automatedTrigger: "cascade-not-required", actorUserId: null, reason: `cascade not-required (triggered by user ${completedById}): ${reason}`, approvalRef: decisionApprovalRef ?? null };
       if (existing) {
         await applyMilestoneTransition(
           ptx,
@@ -2824,7 +2829,7 @@ export async function markNotRequiredWithCascade(input: {
         return null;
       }
       if (cascadeDefIds.length > 0) {
-        await bulkMarkNotRequired(cascadeDefIds, input.transactionId, input.completedById, input.reason, tx);
+        await bulkMarkNotRequired(cascadeDefIds, input.transactionId, input.completedById, input.reason, tx, mcp.decisionApprovalRef);
       }
       if (input.purchaseType) {
         await tx.propertyTransaction.update({
@@ -3294,11 +3299,17 @@ export async function executeUndoMilestone(input: {
       }
     }
 
-    // Communication records — primary milestones
+    // Communication records — primary milestones. Only for steps that were actually complete or
+    // not-required before this undo (Phase 4 Batch 4A correction, 2026-12-13): a bilateral partner
+    // that was ALREADY incomplete is not "undone" again — it only re-locks via the dependency
+    // recalculation, so writing another "confirmation undone" note against it was misleading
+    // duplicate history (observed in native acceptance: VM7 during the PM7 cascade undo).
     const modeNote = mode === "target_only"
       ? " Downstream milestones kept as-is."
       : "";
     for (const defId of primaryIds) {
+      const prior = stateMap.get(defId);
+      if (prior !== "complete" && prior !== "not_required") continue;
       const defName = defId === milestoneDefinitionId
         ? targetDef.name
         : (partnerDef?.name ?? "milestone");
@@ -3430,7 +3441,7 @@ export async function reverseMilestoneWithCascade(input: {
       if (r.replay) return;
     }
     if (nrCascadedIds.length > 0) {
-      await bulkReverseMilestones(nrCascadedIds, input.transactionId, input.completedById, input.completedByName, tx);
+      await bulkReverseMilestones(nrCascadedIds, input.transactionId, input.completedById, input.completedByName, tx, input.mcp?.decisionApprovalRef ?? null);
     }
 
     if (input.newPurchaseType) {
@@ -3441,7 +3452,7 @@ export async function reverseMilestoneWithCascade(input: {
     }
 
     if (input.downstreamIds && input.downstreamIds.length > 0) {
-      await bulkReverseMilestones(input.downstreamIds, input.transactionId, input.completedById, input.completedByName, tx);
+      await bulkReverseMilestones(input.downstreamIds, input.transactionId, input.completedById, input.completedByName, tx, input.mcp?.decisionApprovalRef ?? null);
     }
 
     await reverseMilestone(input.transactionId, input.milestoneDefinitionId, input.completedById, input.completedByName, input.reason, tx, input.mcp?.decisionApprovalRef ?? null);

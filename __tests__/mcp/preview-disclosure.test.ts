@@ -166,7 +166,7 @@ describe("reverseMilestoneDisclosure — accurate reverse (un-complete) conseque
     const { consequence, disclosure } = reverseMilestoneDisclosure({
       name: "Searches ordered", side: "purchaser", reinstatedNotRequiredNames: ["Local search", "Drainage search"], isExchangeCode: false, isCompletionCode: false,
     });
-    expect(consequence).toMatch(/reinstates 2 steps.*Local search; Drainage search/);
+    expect(consequence).toMatch(/reinstates 2 dependent steps.*Local search; Drainage search/);
     expect(disclosure.reinstatedNotRequiredSteps).toEqual(["Local search", "Drainage search"]);
   });
 });
@@ -226,5 +226,33 @@ describe("notRequiredDisclosure — NR-specific consequences (gate may OPEN, rev
     expect(consequence).toMatch(/purchase method changes to cash buyer/);
     expect(disclosure.cascadedNotRequired).toEqual(["Search results received"]);
     expect(disclosure.purchaseTypeChange).toBe("cash_buyer");
+  });
+});
+
+// Phase 4A correction batch (2026-12-13): reinstate + partner-already-incomplete + recalc honesty
+describe("corrections: reinstate / partner-already-incomplete / recalc honesty", () => {
+  test("reverse with reinstateFromNotRequired reads as REQUIRED AGAIN (not un-complete)", () => {
+    const { consequence } = reverseMilestoneDisclosure({
+      name: "Buyer has booked their private survey", side: "purchaser", reinstatedNotRequiredNames: ["Buyer has received the survey report"], isExchangeCode: false, isCompletionCode: false, reinstateFromNotRequired: true,
+    });
+    expect(consequence).toMatch(/REQUIRED AGAIN \(it is currently marked not required\)/);
+    expect(consequence).toMatch(/returns to the checklist, the progress bar and the client portal/);
+    expect(consequence).toMatch(/reinstates 1 dependent step/);
+  });
+  test("undo with partnerAlreadyIncomplete says NOT reversed again (no duplicate decision)", () => {
+    const { consequence } = undoMilestoneDisclosure({
+      name: "Buyer signed contracts", side: "purchaser", partnerName: "Seller signed contracts", partnerAlreadyIncomplete: true, mode: "cascade", cascadeNames: [], currentPercent: 50, targetOnlyPercent: 45, cascadePercent: 45, isExchangeCode: false, isCompletionCode: false,
+    });
+    expect(consequence).toMatch(/ALREADY incomplete — it is not reversed again \(no new reversal is recorded/);
+    expect(consequence).not.toMatch(/undone with it/);
+  });
+  test("all three disclosures carry the honest recalc line (creation/reactivation possible)", () => {
+    const r = reverseMilestoneDisclosure({ name: "X", side: "vendor", reinstatedNotRequiredNames: [], isExchangeCode: false, isCompletionCode: false });
+    const u = undoMilestoneDisclosure({ name: "X", side: "vendor", partnerName: null, mode: "cascade", cascadeNames: [], currentPercent: 1, targetOnlyPercent: 1, cascadePercent: 1, isExchangeCode: false, isCompletionCode: false });
+    const n = notRequiredDisclosure({ name: "X", side: "vendor", cascadedNames: [], newPurchaseType: null, wasComplete: false });
+    for (const d of [r.consequence, u.consequence, n.consequence]) {
+      expect(d).toMatch(/may be created or reactivated as part of that recalculation/);
+      expect(d).toMatch(/determined at execution and reported back/);
+    }
   });
 });

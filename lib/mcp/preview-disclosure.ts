@@ -159,6 +159,9 @@ export function undoMilestoneDisclosure(opts: {
   name: string;
   side: "vendor" | "purchaser";
   partnerName: string | null;
+  // True when the bilateral partner is ALREADY incomplete: it is NOT reversed again (no new decision,
+  // no new note after the 2026-12-13 correction) — it only re-locks via the dependency recalculation.
+  partnerAlreadyIncomplete?: boolean;
   mode: "target_only" | "cascade";
   cascadeNames: string[];
   currentPercent: number;
@@ -170,7 +173,11 @@ export function undoMilestoneDisclosure(opts: {
   const sideLabel = opts.side === "vendor" ? "seller" : "buyer";
   const projected = opts.mode === "cascade" ? opts.cascadePercent : opts.targetOnlyPercent;
   const parts: string[] = [`Undoes "${opts.name}" (${sideLabel} side) back to incomplete.`];
-  if (opts.partnerName) parts.push(`Its bilateral counterpart "${opts.partnerName}" is undone with it (the two sides move together).`);
+  if (opts.partnerName && opts.partnerAlreadyIncomplete) {
+    parts.push(`Its bilateral counterpart "${opts.partnerName}" is ALREADY incomplete — it is not reversed again (no new reversal is recorded against it); it simply stays incomplete and may re-lock while its prerequisite is outstanding.`);
+  } else if (opts.partnerName) {
+    parts.push(`Its bilateral counterpart "${opts.partnerName}" is undone with it (the two sides move together).`);
+  }
   if (opts.mode === "cascade" && opts.cascadeNames.length) {
     parts.push(`CASCADE mode: ${opts.cascadeNames.length} downstream completed step${opts.cascadeNames.length === 1 ? "" : "s"} also reverse (${opts.cascadeNames.join("; ")}).`);
   } else if (opts.mode === "target_only" && opts.cascadeNames.length) {
@@ -178,6 +185,7 @@ export function undoMilestoneDisclosure(opts: {
   }
   parts.push(`Progress ${opts.currentPercent}% -> ${projected}%.`);
   parts.push("Reminders/chases on the undone steps are cancelled (history kept); queued-but-unsent client/chain emails for them are cancelled; dependent steps whose prerequisites no longer hold re-lock; the exchange-readiness gate re-locks if a blocker was undone.");
+  parts.push("After the change commits, the reminder engine re-evaluates the whole file: reminders and chases on the affected steps stand down (history kept), and reminders/chases for OTHER outstanding steps may be created or reactivated as part of that recalculation — the exact items are determined at execution and reported back, not guessed here.");
   const billing = opts.isExchangeCode
     ? "un-stamps exchange and issues a credit note for the agency exchange fee if one was already invoiced; the external business's £5-at-add charge is NOT reversed"
     : "no billing effect";
@@ -240,7 +248,8 @@ export function notRequiredDisclosure(opts: {
   }
   if (opts.newPurchaseType) parts.push(`The sale's purchase method changes to ${opts.newPurchaseType.replace(/_/g, " ")}.`);
   parts.push("Not-required counts as satisfied: steps waiting on it unlock, and the exchange-readiness gate may OPEN if this was the last outstanding blocker on its side.");
-  parts.push("Reminders and chases targeting the step stand down (history kept). The step disappears from the progress bar and the client portal.");
+  parts.push("The step disappears from the progress bar and the client portal.");
+  parts.push("After the change commits, the reminder engine re-evaluates the whole file: reminders and chases on the affected steps stand down (history kept), and reminders/chases for OTHER outstanding steps may be created or reactivated as part of that recalculation — the exact items are determined at execution and reported back, not guessed here.");
   parts.push("The prior position is preserved in the append-only history; this records a new 'not required' decision with who/when/why — nothing is erased, and it can be reversed later.");
   return {
     consequence: parts.join(" "),
@@ -264,13 +273,21 @@ export function reverseMilestoneDisclosure(opts: {
   reinstatedNotRequiredNames: string[];
   isExchangeCode: boolean;
   isCompletionCode: boolean;
+  // True when the step is currently NOT REQUIRED (not complete): the same canonical reversal
+  // REINSTATES it as a required step (clears the not-required marking), rather than un-completing.
+  reinstateFromNotRequired?: boolean;
 }): { consequence: string; disclosure: ReverseMilestoneDisclosure } {
   const sideLabel = opts.side === "vendor" ? "seller" : "buyer";
-  const parts: string[] = [`Reverses "${opts.name}" (${sideLabel} side) back to incomplete.`];
+  const parts: string[] = [
+    opts.reinstateFromNotRequired
+      ? `Makes "${opts.name}" (${sideLabel} side) REQUIRED AGAIN (it is currently marked not required): the not-required marking is cleared and the step returns to the checklist, the progress bar and the client portal as an outstanding step.`
+      : `Reverses "${opts.name}" (${sideLabel} side) back to incomplete.`,
+  ];
   if (opts.reinstatedNotRequiredNames.length) {
-    parts.push(`Also reinstates ${opts.reinstatedNotRequiredNames.length} step${opts.reinstatedNotRequiredNames.length === 1 ? "" : "s"} that were marked not-required (${opts.reinstatedNotRequiredNames.join("; ")}).`);
+    parts.push(`Also reinstates ${opts.reinstatedNotRequiredNames.length} dependent step${opts.reinstatedNotRequiredNames.length === 1 ? "" : "s"} currently marked not-required (${opts.reinstatedNotRequiredNames.join("; ")}).`);
   }
   parts.push("Any active reminder or chase on the reversed step(s) is cancelled (history kept), and queued-but-unsent client/chain emails for them are cancelled.");
+  parts.push("After the change commits, the reminder engine re-evaluates the whole file: reminders and chases on the affected steps stand down (history kept), and reminders/chases for OTHER outstanding steps may be created or reactivated as part of that recalculation — the exact items are determined at execution and reported back, not guessed here.");
   parts.push(`The exchange-readiness gate re-locks for the ${sideLabel} side if this step was a blocker.`);
   const billing = opts.isExchangeCode
     ? "un-stamps exchange and issues a credit note for the agency exchange fee if one was already invoiced; the external business's £5-at-add charge is NOT reversed"
