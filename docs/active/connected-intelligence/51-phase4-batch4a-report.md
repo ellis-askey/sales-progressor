@@ -181,3 +181,64 @@ held/suppressed comms reported as such; nothing claims delivery.
   authorisation, then §6.
 - No blockers found during implementation; no new business rules introduced; no billing behaviour
   touched (reuse of `handleExchangeReversal` only); no schema/RLS/permission change.
+
+---
+
+## 8. Staging integration, regression & deployment evidence (2026-12-13)
+
+### Integration
+- `origin/staging` had advanced `e6256c23` → `7f392745` (16 intervening commits: Future Glass Hub/Auth
+  work + the two Phase-4 doc commits `a07c7403`/`b7a41bc1` pushed there by the concurrent session).
+  **No intervening commit touched any Batch-4A file** (verified per-file before integrating).
+- Rebased `mcp/phase4-batch-4a` onto `origin/staging` in the isolated worktree (`--empty=drop`
+  collapsed the two already-present doc cherry-picks). Result: exactly **5 commits** —
+  `0e27ea3d` (D-4 decision) · `f05657a2` (slice 1 reverse) · `bb2f56cf` (slice 2 undo) ·
+  `e1e65d2f` (slice 3 NR) · `3d284966` (§4b classification). Rebased-tree verification:
+  tsc 0 errors; disclosure+fallback suites 28/28.
+- Fast-forward pushed `mcp/phase4-batch-4a:staging` → **origin/staging = `3d284966`**. The local
+  `staging` ref and the main working tree (concurrent Future Glass / prod-promote work) were not
+  touched; all work ran in the isolated worktree.
+
+### Targeted ordinary-app runtime verification — ALL 15 CHECKS PASSED
+`scripts/phase4a-ui-parity-verify.ts` (registered; disposable embedded Postgres + canonical seed; the
+module prisma pointed at the embedded DB) drove the three UI-path flows EXACTLY as the application
+calls them (no mcp/opts) and asserted canonical runtime behaviour, not just types:
+- REVERSE: VM1 confirmed → reversed → state `available`; EvidencePositionDecision appended (0→1);
+  internal note written; decision = `reversed`/`manual`/actor-stamped/**approvalRef NULL on the UI path**.
+- UNDO (target_only): VM1 reversed; downstream VM3 **stays complete with `outOfOrderCompletion:true`**;
+  `getUndoImpact` returns the canonical three-percent projection.
+- NOT-REQUIRED: non-allow-listed VM4 **refused** (`NOT_REQUIRED_NOT_ALLOWED`); PM24 → `not_required`;
+  decision appended; side-effects ran inline (note present); approvalRef NULL on the UI path.
+This verifies the extensions are inert on the ordinary path at runtime. (UI components themselves are
+untouched by the batch — zero diff.)
+
+### Deployment (git-triggered + stable alias)
+- Deployed commit: **`3d284966`** → deployment **`salesprogressor-nymekkokl`** (status ● Ready,
+  created 2026-12-13 06:28 UTC) → stable URL `salesprogressor-git-staging-ellis-askeys-projects.vercel.app`
+  re-aliased via `npm run staging:alias`.
+- Endpoint: `GET /api/mcp` → 405 (POST-only) · unauth `POST /api/mcp` → 401 (OAuth) · `/api/healthz` → 200.
+- Config verified: `EVIDENCE_DECISIONS_DISABLED` NOT set (default active) + **`EvidencePositionDecision`
+  present on staging (36 rows)** — evidence infra live; `EMAIL_SANDBOX_MODE` + `VERCEL_ENV=preview`
+  structural interception (external comms held); billing dark (DB stamps only, no Stripe call on
+  staging); `PROGRESSION_BUSINESSES_ENABLED` present; MCP env vars injected (branch-scoped build).
+
+### Outstanding findings register (updated)
+- **F-4A-1 (live MCP regression, NOT Batch 4A — owner: FG to-do workstream / RLS regen).**
+  `create_task` (and any task path using `createManualTask`'s includes) is broken on LIVE staging:
+  `4e8cb362` added `image` to the `assignedTo`/`createdBy` User selects in `lib/services/manual-tasks.ts`,
+  and the staging `tsp_mcp` column-scoped `User` SELECT grant (12 of 61 columns, verified read-only via
+  information_schema) does NOT include `image` → `permission denied for table User`. This is the same
+  root cause as the four harness FAILs in §4b. The security model worked as designed (undeclared read
+  refused); the functional regression needs either the `image` column added to the grant (+ regen SQL)
+  or `image` dropped from the service selects. **Not remediated here** (outside the 4A mandate — no
+  permission changes); does not touch the 4A acceptance sequence (no task tools in §6).
+- The 3E CONTROL timing flake remains as documented (§4b).
+
+### Native acceptance readiness
+- Fixtures: ready WITHOUT staging mutation. Step 1 target: **“2 Acceptance Chase, Testfield, AC1 2AA”**
+  (Emily's scope) has **VM7 complete** (non-financial, reversible); `1 Acceptance Rise` carries the
+  enquiry-loop codes for later steps; `99 Acceptance Rd` / `88 External` / Oscar cover the
+  financial/cross-tenant steps. PM24 is NR-eligible on the ZZ3 sales.
+- Access: the existing staging accounts (Emily via the MCP OAuth connector; Oscar for step 4).
+- Status: **native acceptance NOT yet performed — nothing is claimed.** Steps run one at a time with
+  the founder; doc 51 §6 is the sequence of record.

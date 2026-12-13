@@ -594,3 +594,10 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
 - **Author:** Claude (MCP Phase 3), 2026-12-06
 - **Deletion criteria:** delete with scripts/e2e-isolated.mjs when a shared CI e2e harness supersedes it.
 - **Justification:** reusable test tooling; reuses the canonical create builders (no parallel logic) so every fixture is a legitimate application state; physically cannot touch staging/production (loopback-only guard). Test data lives here, never in prisma/seed.ts.
+
+### scripts/phase4a-ui-parity-verify.ts
+- **Purpose:** Phase 4 Batch 4A targeted ordinary-app runtime verification — proves the three UI-path
+  flows (milestone reverse / undo / not-required) behave canonically with NO mcp/opts (extensions inert
+  on the app path), on the disposable embedded Postgres (canonical harness; never staging/prod).
+- **Lifetime:** until Batch 4A is formally closed (then delete). **Author:** Connected Intelligence.
+  **Date:** 2026-12-13. **Deletion criteria:** 4A closure record exists and native acceptance passed.
