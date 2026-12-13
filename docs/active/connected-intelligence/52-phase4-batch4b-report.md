@@ -375,3 +375,10 @@ surfaces `amountKnown` in its payload; the display/body use the scope-appropriat
 
 **Completion previews + other disclosures:** confirmed unaffected — completion hits already-billed /
 ring-fence / free branches before any agency read; no other MCP preview reads agency config.
+
+### F-4B-1 deployment
+Clean fast-forward of 5 commits (4 docs + `3853c518`) onto `origin/staging` (was `815af6fb`, no
+intervening work; concurrent FG/prod-promote untouched). Deployed **`3853c518`** →
+`salesprogressor-m0ww7mmaf` (● Ready) → stable alias repointed. Endpoint `POST /api/mcp`→401,
+`/api/healthz`→200. 88 External fixture intact (VM19 available, £5-at-add 2026-12-06 preserved, not
+yet exchanged). Native step 4 ready to re-run. No production change; all release gates preserved.
