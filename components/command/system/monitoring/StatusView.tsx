@@ -1,16 +1,31 @@
 import { commandDb } from "@/lib/command/prisma";
-import vercelConfig from "@/vercel.json";
 import { cronInfo, CRON_GROUP_ORDER, type CronGroup } from "@/lib/command/cron-info";
 import { nextRun } from "@/lib/cron/next-run";
+import { getCronRegistry, type CronRegistryEntry } from "@/lib/cron/registry";
+import { deriveJobStatus, type DerivedJobStatus, type CronJobState } from "@/lib/cron/health";
+import { getSentryIssues, isSentryReadConfigured } from "@/lib/command/sentry-read";
+import { getUptimeStatus } from "@/lib/command/betterstack-read";
+import {
+  collectCronExceptions,
+  collectSentryExceptions,
+  collectEmailExceptions,
+  collectWhatsAppExceptions,
+  collectOutreachMailboxExceptions,
+  collectUptimeExceptions,
+  sortExceptions,
+  type CronFailureAgg,
+  type SourceHealth,
+  type HealthState,
+} from "@/lib/command/exceptions";
 import InfoTip from "@/components/command/shared/InfoTip";
 import { getRecentSendFailures, emailTypeLabel } from "@/lib/services/send-failures";
 
-// System workspace → Monitoring → Status view ("System status"). Verbatim from
-// /command/health (consolidation): the scheduled background jobs cross-
-// referenced against JobRun rows, client-email send failures (24h), recent runs
-// and deployment history. Read-only; loaders unchanged (no infra/background
-// processing touched). Only the former page <h1> is dropped (shell + strips
-// label it).
+// System workspace → Monitoring → Status view ("System status").
+// Batch 1 (Business OS, T01/T03/T08): operational exceptions feed v1 + Sentry
+// issue reads + exact scheduled-job identity (lib/cron/registry) + honest job
+// states (ok / failed / overdue / never ran / running / interrupted / not
+// scheduled) with grace periods derived from each job's own cadence.
+// Read-only: no job behaviour, retries or side effects are touched.
 
 function fmtTs(d: Date | null): string {
   if (!d) return "—";
@@ -41,16 +56,6 @@ function cronToHuman(expr: string): string {
   return expr;
 }
 
-// The scheduled cron jobs are the source of truth in vercel.json. The Status
-// page cross-references them against JobRun rows so untracked jobs are visible
-// rather than silently missing.
-const SCHEDULED_JOBS: { name: string; schedule: string }[] = (vercelConfig.crons ?? [])
-  .map((c: { path: string; schedule: string }) => ({
-    name: c.path.split("/").pop() ?? c.path,
-    schedule: c.schedule,
-  }))
-  .sort((a, b) => a.name.localeCompare(b.name));
-
 function duration(start: Date, end: Date | null): string {
   if (!end) return "running…";
   const ms = new Date(end).getTime() - new Date(start).getTime();
@@ -59,84 +64,295 @@ function duration(start: Date, end: Date | null): string {
   return `${Math.round(ms / 60_000)}m`;
 }
 
+const STATE_BADGE: Record<CronJobState, { label: string; cls: string }> = {
+  ok:            { label: "ok",            cls: "bg-emerald-950 text-emerald-400 border border-emerald-900" },
+  failed:        { label: "failed",        cls: "bg-red-950 text-red-400 border border-red-900" },
+  overdue:       { label: "overdue",       cls: "bg-red-950 text-red-400 border border-red-900" },
+  never_ran:     { label: "never ran",     cls: "bg-amber-950 text-amber-400 border border-amber-900" },
+  running:       { label: "running",       cls: "bg-sky-950 text-sky-400 border border-sky-900" },
+  interrupted:   { label: "interrupted",   cls: "bg-amber-950 text-amber-400 border border-amber-900" },
+  not_scheduled: { label: "not scheduled", cls: "bg-neutral-800 text-neutral-500" },
+  not_logged:    { label: "not logged",    cls: "bg-neutral-800 text-neutral-500" },
+};
+
+const HEALTH_CHIP: Record<HealthState, string> = {
+  healthy:        "bg-emerald-950 text-emerald-400 border-emerald-900",
+  degraded:       "bg-amber-950 text-amber-400 border-amber-900",
+  failed:         "bg-red-950 text-red-400 border-red-900",
+  stale:          "bg-amber-950 text-amber-400 border-amber-900",
+  unknown:        "bg-neutral-800 text-neutral-400 border-neutral-700",
+  not_configured: "bg-neutral-900 text-neutral-500 border-neutral-700 border-dashed",
+};
+
+const HEALTH_LABEL: Record<HealthState, string> = {
+  healthy: "healthy",
+  degraded: "degraded",
+  failed: "failed",
+  stale: "stale",
+  unknown: "unknown",
+  not_configured: "not configured",
+};
+
+const SEVERITY_DOT: Record<string, string> = {
+  critical: "bg-red-500",
+  error: "bg-red-400",
+  warning: "bg-amber-400",
+};
+
 export async function StatusView() {
-  const since7 = new Date();
-  since7.setUTCDate(since7.getUTCDate() - 7);
-
-  const [allJobs, recentRuns, deployments, sendFailures] = await Promise.all([
-    commandDb.$queryRaw<Array<{
-      jobName: string;
-      lastRunAt: Date;
-      lastSuccess: boolean | null;
-      totalRuns: bigint;
-      failedRuns: bigint;
-    }>>`
-      SELECT
-        "jobName",
-        MAX("startedAt") AS "lastRunAt",
-        BOOL_AND("success") FILTER (WHERE "startedAt" = (
-          SELECT MAX(jr2."startedAt") FROM "JobRun" jr2 WHERE jr2."jobName" = "JobRun"."jobName"
-        )) AS "lastSuccess",
-        COUNT(*) AS "totalRuns",
-        COUNT(*) FILTER (WHERE "success" = false) AS "failedRuns"
-      FROM "JobRun"
-      WHERE "startedAt" >= ${since7}
-      GROUP BY "jobName"
-      ORDER BY "lastRunAt" DESC
-    `,
-    commandDb.jobRun.findMany({
-      where: { startedAt: { gte: since7 } },
-      orderBy: { startedAt: "desc" },
-      take: 50,
-    }),
-    commandDb.deployment.findMany({
-      orderBy: { deployedAt: "desc" },
-      take: 10,
-    }),
-    getRecentSendFailures(new Date(), 24, commandDb),
-  ]);
-
-  // Loosely match each scheduled cron to any JobRun stats that report in (job
-  // names aren't identical to paths — e.g. "rollup-metrics" ↔ "rollup-metrics-nightly").
-  const findStat = (name: string) =>
-    allJobs.find((j) => j.jobName === name || j.jobName.includes(name) || name.includes(j.jobName)) ?? null;
-
   const now = new Date();
-  const scheduled = SCHEDULED_JOBS.map((job) => {
-    const info = cronInfo(job.name);
-    return { ...job, stat: findStat(job.name), info, nextRunAt: nextRun(job.schedule, now) };
+  const since7 = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  // Latest-run lookback must exceed the monthly jobs' period, or a healthy
+  // monthly job reads as "never ran" most of the month.
+  const since60 = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000);
+
+  const registry = getCronRegistry();
+
+  const [latestRuns, failureAggs, lastErrors, recentRuns, deployments, sendFailures, whatsAppErrorNumbers, sentry, outreachConn, outreachUnmatched, uptime] =
+    await Promise.all([
+      commandDb.$queryRaw<Array<{ jobName: string; startedAt: Date; finishedAt: Date | null; success: boolean | null }>>`
+        SELECT DISTINCT ON ("jobName") "jobName", "startedAt", "finishedAt", "success"
+        FROM "JobRun"
+        WHERE "startedAt" >= ${since60}
+        ORDER BY "jobName", "startedAt" DESC
+      `,
+      commandDb.$queryRaw<Array<{ jobName: string; failures: bigint; firstAt: Date; lastAt: Date }>>`
+        SELECT "jobName", COUNT(*) AS "failures", MIN("startedAt") AS "firstAt", MAX("startedAt") AS "lastAt"
+        FROM "JobRun"
+        WHERE "startedAt" >= ${since7} AND "success" = false
+        GROUP BY "jobName"
+      `,
+      commandDb.$queryRaw<Array<{ jobName: string; errorMessage: string | null }>>`
+        SELECT DISTINCT ON ("jobName") "jobName", "errorMessage"
+        FROM "JobRun"
+        WHERE "startedAt" >= ${since7} AND "success" = false
+        ORDER BY "jobName", "startedAt" DESC
+      `,
+      commandDb.jobRun.findMany({
+        where: { startedAt: { gte: since7 } },
+        orderBy: { startedAt: "desc" },
+        take: 50,
+      }),
+      commandDb.deployment.findMany({ orderBy: { deployedAt: "desc" }, take: 10 }),
+      getRecentSendFailures(new Date(), 24, commandDb),
+      commandDb.whatsAppBusinessNumber.findMany({
+        where: { status: "error" },
+        select: { phoneNumberId: true, displayPhone: true, lastError: true, updatedAt: true },
+      }),
+      getSentryIssues({ statsPeriod: "7d", limit: 25 }),
+      // Migration-resilient (the /command/mcp `safe()` precedent): until the
+      // Batch 2B migration reaches this environment, these columns/tables —
+      // or even the CLIENT PROPERTY on an older generated client — may not
+      // exist. Promise.resolve().then(...) defers the property access into the
+      // chain so a synchronous throw also lands in .catch; Monitoring renders
+      // "not configured", never a crash.
+      Promise.resolve()
+        .then(() =>
+          commandDb.outlookConnection.findFirst({
+            where: { purpose: "outreach" },
+            select: { email: true, needsReconnect: true, lastError: true, lastInboxSyncAt: true },
+          }),
+        )
+        .catch(() => null),
+      Promise.resolve()
+        .then(() => commandDb.outreachMailboxMessage.count({ where: { classification: "unmatched", processedAt: null } }))
+        .catch(() => 0),
+      getUptimeStatus(),
+    ]);
+
+  const latestByJob = new Map(latestRuns.map((r) => [r.jobName, r]));
+  const errByJob = new Map(lastErrors.map((r) => [r.jobName, r.errorMessage]));
+  const aggByJob = new Map<string, CronFailureAgg>(
+    failureAggs.map((a) => [
+      a.jobName,
+      {
+        jobName: a.jobName,
+        failures7d: Number(a.failures),
+        firstFailureAt: a.firstAt,
+        lastFailureAt: a.lastAt,
+        lastErrorMessage: errByJob.get(a.jobName) ?? null,
+      },
+    ]),
+  );
+
+  // Exact identity: registry jobName ↔ JobRun.jobName. No substring matching.
+  const jobs = registry.map((entry: CronRegistryEntry) => {
+    const info = cronInfo(entry.name);
+    const last = latestByJob.get(entry.jobName) ?? null;
+    const status: DerivedJobStatus = deriveJobStatus(
+      entry,
+      last ? { startedAt: last.startedAt, finishedAt: last.finishedAt, success: last.success } : null,
+      now,
+    );
+    return {
+      entry,
+      info,
+      label: info.label,
+      status,
+      lastRunAt: last?.startedAt ?? null,
+      failureAgg: aggByJob.get(entry.jobName) ?? null,
+      nextRunAt: entry.schedule ? nextRun(entry.schedule, now) : null,
+    };
   });
-  const reportingCount = scheduled.filter((s) => s.stat).length;
-  const failing = scheduled.filter((s) => s.stat?.lastSuccess === false).length;
+
+  // Operational exceptions feed v1 — collectors are pure; data fetched above.
+  const cron = collectCronExceptions(jobs, now);
+  const sentryCol = collectSentryExceptions(sentry);
+  const email = collectEmailExceptions(sendFailures, now);
+  const watchdogJob = jobs.find((j) => j.entry.name === "whatsapp-cloud-health");
+  const whatsapp = collectWhatsAppExceptions(
+    whatsAppErrorNumbers,
+    { lastRunAt: watchdogJob?.lastRunAt ?? null, stateKnown: Boolean(watchdogJob?.lastRunAt) },
+    now,
+  );
+  const outreachMailbox = collectOutreachMailboxExceptions(outreachConn, outreachUnmatched, now);
+  const uptimeCol = collectUptimeExceptions(uptime, now);
+
+  const openExceptions = sortExceptions(
+    [...uptimeCol.exceptions, ...cron.exceptions, ...sentryCol.exceptions, ...email.exceptions, ...whatsapp.exceptions, ...outreachMailbox.exceptions].filter(
+      (e) => e.status === "open",
+    ),
+  );
+  const recoveredExceptions = sortExceptions(
+    [...cron.exceptions].filter((e) => e.status === "recovered"),
+  );
+  const sourceHealths: SourceHealth[] = [uptimeCol.health, cron.health, sentryCol.health, email.health, whatsapp.health, outreachMailbox.health];
+
+  const notProd = process.env.VERCEL_ENV !== "production";
+  const failingNow = jobs.filter((j) => j.status.state === "failed").length;
+  const overdueNow = jobs.filter((j) => j.status.state === "overdue").length;
 
   // Group jobs by category, preserving the defined group order.
-  const byGroup = new Map<CronGroup, typeof scheduled>();
+  const byGroup = new Map<CronGroup, typeof jobs>();
   for (const g of CRON_GROUP_ORDER) byGroup.set(g, []);
-  for (const s of scheduled) {
-    const arr = byGroup.get(s.info.group) ?? [];
-    arr.push(s);
-    byGroup.set(s.info.group, arr);
+  for (const j of jobs) {
+    const arr = byGroup.get(j.info.group) ?? [];
+    arr.push(j);
+    byGroup.set(j.info.group, arr);
   }
+  for (const [g, arr] of byGroup) byGroup.set(g, arr.sort((a, b) => a.label.localeCompare(b.label)));
 
   return (
     <div className="space-y-8">
       <div>
         <p className="text-sm text-neutral-400">
-          The {scheduled.length} background jobs that keep the platform running, what each one does, when it last ran, and when it&rsquo;s next due.
+          The {jobs.filter((j) => j.entry.schedule).length} scheduled background jobs (+
+          {jobs.filter((j) => !j.entry.schedule).length} on-demand), what each does, when it last ran, and
+          anything that currently needs attention.
         </p>
-        <p className="text-[12px] text-neutral-600 mt-1">
-          {failing > 0 ? (
-            <span className="text-red-400">{failing} job{failing > 1 ? "s" : ""} failed on its last run. </span>
-          ) : (
-            <span className="text-emerald-400/80">No failures on the last run. </span>
-          )}
-          {reportingCount} of {scheduled.length} report a live status; the rest run on schedule but don&rsquo;t log a result yet.
-        </p>
+        {notProd && (
+          <p className="text-[12px] text-amber-400/80 mt-1">
+            This is not the production environment — scheduled jobs fire on production, so run records and
+            overdue states here reflect this environment&rsquo;s database, not the live schedule.
+          </p>
+        )}
       </div>
 
-      {/* Client email delivery — genuine send failures in the last 24h. The
-          ops alert for silently dead-lettered client sends; mirrors the footer
-          on the daily founder brief. */}
+      {/* ───────────────── Operational exceptions (feed v1) ───────────────── */}
+      <section>
+        <h2 className="text-[11px] font-semibold text-neutral-500 uppercase tracking-wider mb-3">
+          Operational exceptions
+        </h2>
+
+        {/* Source health strip — every source states its own health; absence of
+            exceptions from an unreadable source is never shown as healthy. */}
+        <div className="flex flex-wrap gap-2 mb-3">
+          {sourceHealths.map((h) => (
+            <div
+              key={h.source}
+              className={`px-3 py-1.5 rounded-lg border text-[11px] ${HEALTH_CHIP[h.state]}`}
+              title={h.detail}
+            >
+              <span className="font-medium">{h.source}</span>
+              <span className="mx-1.5 opacity-50">·</span>
+              <span>{HEALTH_LABEL[h.state]}</span>
+              <span className="ml-1.5 opacity-60">
+                {h.checkedAt ? `checked ${fmtTs(h.checkedAt)}` : "never checked"}
+              </span>
+            </div>
+          ))}
+        </div>
+        <p className="text-[11px] text-neutral-600 mb-3">
+          {sourceHealths.map((h) => `${h.source}: ${h.detail}`).join(" · ")}
+        </p>
+
+        {openExceptions.length === 0 ? (
+          <div className="border border-neutral-800 rounded-xl bg-neutral-900 px-5 py-4">
+            <p className="text-sm text-neutral-400">
+              No open operational exceptions from the sources that could be read.
+            </p>
+            <p className="text-[11px] text-neutral-600 mt-0.5">
+              Sources marked “not configured”, “unknown” or “stale” above are not being monitored — that is
+              not the same as healthy.
+            </p>
+          </div>
+        ) : (
+          <div className="border border-neutral-800 rounded-xl bg-neutral-900 overflow-hidden divide-y divide-neutral-800">
+            {openExceptions.map((e) => (
+              <div key={e.id} className="px-5 py-3 flex items-start gap-3">
+                <span className={`w-2 h-2 rounded-full shrink-0 mt-1.5 ${SEVERITY_DOT[e.severity]}`} />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs text-neutral-200">{e.title}</p>
+                  {e.detail && <p className="text-[11px] text-neutral-500 mt-0.5 break-words">{e.detail}</p>}
+                  <p className="text-[10px] text-neutral-600 mt-1">
+                    <span className="font-mono">{e.id}</span>
+                    {e.affected ? ` · ${e.affected}` : ""}
+                    {` · ${e.count}× `}
+                    {e.firstSeen ? ` · first ${fmtTs(e.firstSeen)}` : ""}
+                    {e.lastSeen ? ` · last ${fmtTs(e.lastSeen)}` : ""}
+                  </p>
+                  {e.refs.length > 0 && (
+                    <p className="text-[10px] mt-1">
+                      {e.refs.map((r, i) =>
+                        r.href ? (
+                          <a
+                            key={i}
+                            href={r.href}
+                            target={r.href.startsWith("http") ? "_blank" : undefined}
+                            rel="noreferrer"
+                            className="text-sky-400 hover:text-sky-300 underline decoration-sky-800 mr-3"
+                          >
+                            {r.label} ↗
+                          </a>
+                        ) : (
+                          <span key={i} className="text-neutral-500 font-mono mr-3" title={r.hint}>
+                            {r.label}
+                          </span>
+                        ),
+                      )}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {recoveredExceptions.length > 0 && (
+          <div className="mt-2 border border-neutral-800/60 rounded-xl bg-neutral-950/40 overflow-hidden divide-y divide-neutral-800/60">
+            {recoveredExceptions.map((e) => (
+              <div key={`rec:${e.id}`} className="px-5 py-2 flex items-start gap-3 opacity-70">
+                <span className="w-2 h-2 rounded-full shrink-0 mt-1.5 bg-neutral-600" />
+                <p className="text-[11px] text-neutral-500 flex-1 min-w-0">
+                  {e.title}
+                  {e.lastSeen ? ` · last failure ${fmtTs(e.lastSeen)}` : ""}
+                  <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-neutral-800 text-neutral-500">recovered</span>
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!isSentryReadConfigured() && (
+          <p className="text-[11px] text-neutral-600 mt-2">
+            To light up Sentry here: set <span className="font-mono">SENTRY_READ_TOKEN</span> (the dedicated
+            read-only integration token — never the deploy token), <span className="font-mono">SENTRY_ORG</span> and{" "}
+            <span className="font-mono">SENTRY_PROJECT</span>.
+          </p>
+        )}
+      </section>
+
+      {/* Client email delivery — genuine send failures in the last 24h. */}
       <section>
         <h2 className="text-[11px] font-semibold text-neutral-500 uppercase tracking-wider mb-3">
           Client email delivery — last 24h
@@ -176,10 +392,27 @@ export async function StatusView() {
         )}
       </section>
 
-      {/* Scheduled jobs, grouped */}
+      {/* Scheduled jobs, grouped — exact identity, honest states */}
+      <div>
+        <p className="text-[12px] text-neutral-600">
+          {failingNow > 0 || overdueNow > 0 ? (
+            <span className="text-red-400">
+              {failingNow > 0 ? `${failingNow} job${failingNow > 1 ? "s" : ""} failing` : ""}
+              {failingNow > 0 && overdueNow > 0 ? " · " : ""}
+              {overdueNow > 0 ? `${overdueNow} job${overdueNow > 1 ? "s" : ""} overdue` : ""}
+              .{" "}
+            </span>
+          ) : (
+            <span className="text-emerald-400/80">All scheduled jobs on time and succeeding. </span>
+          )}
+          Every job is matched to its run records by exact name; overdue means a scheduled fire passed its
+          grace period (¼ of the job&rsquo;s own cadence, 15&nbsp;min–24&nbsp;h) with no run.
+        </p>
+      </div>
+
       {CRON_GROUP_ORDER.map((group) => {
-        const jobs = byGroup.get(group) ?? [];
-        if (jobs.length === 0) return null;
+        const groupJobs = byGroup.get(group) ?? [];
+        if (groupJobs.length === 0) return null;
         return (
           <section key={group}>
             <h2 className="text-[11px] font-semibold text-neutral-500 uppercase tracking-wider mb-3">{group}</h2>
@@ -189,37 +422,52 @@ export async function StatusView() {
                   <tr className="bg-neutral-950/60">
                     <th className="text-left px-5 py-2.5 text-[10px] font-mono uppercase tracking-wider text-neutral-500">Job</th>
                     <th className="text-left px-4 py-2.5 text-[10px] font-mono uppercase tracking-wider text-neutral-500">Schedule</th>
-                    <th className="text-center px-4 py-2.5 text-[10px] font-mono uppercase tracking-wider text-neutral-500">Last status</th>
+                    <th className="text-center px-4 py-2.5 text-[10px] font-mono uppercase tracking-wider text-neutral-500">Status</th>
                     <th className="text-right px-4 py-2.5 text-[10px] font-mono uppercase tracking-wider text-neutral-500">Last run</th>
                     <th className="text-right px-4 py-2.5 text-[10px] font-mono uppercase tracking-wider text-neutral-500">Next run</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-800">
-                  {jobs.map((j) => (
-                    <tr key={j.name} className="hover:bg-neutral-950/40 transition-colors align-top">
-                      <td className="px-5 py-3">
-                        <div className="text-xs text-neutral-200 font-medium">{j.info.label}</div>
-                        {j.info.desc && <div className="text-[11px] text-neutral-500 mt-0.5 max-w-md leading-relaxed">{j.info.desc}</div>}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-neutral-400 whitespace-nowrap">{cronToHuman(j.schedule)}</td>
-                      <td className="px-4 py-3 text-center whitespace-nowrap">
-                        {!j.stat ? (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-500">
-                            not logged
-                            <span className="ml-1 inline-block align-middle"><InfoTip label="Not logged">This job runs on schedule, but it doesn&rsquo;t record whether it succeeded yet, so we can&rsquo;t show a status.</InfoTip></span>
+                  {groupJobs.map((j) => {
+                    const badge = STATE_BADGE[j.status.state];
+                    return (
+                      <tr key={j.entry.name} className="hover:bg-neutral-950/40 transition-colors align-top">
+                        <td className="px-5 py-3">
+                          <div className="text-xs text-neutral-200 font-medium">{j.label}</div>
+                          {j.info.desc && (
+                            <div className="text-[11px] text-neutral-500 mt-0.5 max-w-md leading-relaxed">{j.info.desc}</div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-neutral-400 whitespace-nowrap">
+                          {j.entry.schedule ? cronToHuman(j.entry.schedule) : <span className="text-neutral-600">on demand</span>}
+                        </td>
+                        <td className="px-4 py-3 text-center whitespace-nowrap">
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full ${badge.cls}`}>
+                            {badge.label}
+                            {j.status.state === "not_scheduled" && (
+                              <span className="ml-1 inline-block align-middle">
+                                <InfoTip label="Not scheduled">
+                                  This route exists and is callable on demand, but it is intentionally not in the
+                                  deployment schedule — so it is never counted as overdue or failed for not running.
+                                </InfoTip>
+                              </span>
+                            )}
+                            {j.status.state === "never_ran" && (
+                              <span className="ml-1 inline-block align-middle">
+                                <InfoTip label="Never ran">
+                                  No run record exists for this job{j.status.missedFireAt ? " although its schedule has already passed — it may not be executing" : " yet"}.
+                                </InfoTip>
+                              </span>
+                            )}
                           </span>
-                        ) : j.stat.lastSuccess === false ? (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-950 text-red-400 border border-red-900">failed</span>
-                        ) : (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-900">ok</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right text-xs text-neutral-400 whitespace-nowrap">
-                        {j.stat ? fmtTs(j.stat.lastRunAt) : <span className="text-neutral-600">—</span>}
-                      </td>
-                      <td className="px-4 py-3 text-right text-xs text-neutral-500 whitespace-nowrap">{fmtTs(j.nextRunAt)}</td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="px-4 py-3 text-right text-xs text-neutral-400 whitespace-nowrap">
+                          {j.lastRunAt ? fmtTs(j.lastRunAt) : <span className="text-neutral-600">—</span>}
+                        </td>
+                        <td className="px-4 py-3 text-right text-xs text-neutral-500 whitespace-nowrap">{fmtTs(j.nextRunAt)}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -233,7 +481,7 @@ export async function StatusView() {
           Recent runs — last 50
         </h2>
         {recentRuns.length === 0 ? (
-          <p className="text-sm text-neutral-600">No runs yet.</p>
+          <p className="text-sm text-neutral-600">No runs recorded in the last 7 days.</p>
         ) : (
           <div className="bg-neutral-900 border border-neutral-800 rounded-xl overflow-hidden divide-y divide-neutral-800">
             {recentRuns.map((r) => (

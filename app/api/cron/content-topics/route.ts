@@ -3,6 +3,7 @@ import { aiEnabled } from "@/lib/ai/enabled";
 import { prisma } from "@/lib/prisma";
 import { commandDb } from "@/lib/command/prisma";
 import { anthropic } from "@/lib/anthropic";
+import { runJob } from "@/lib/cron/run-job";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -12,6 +13,8 @@ export async function GET(req: NextRequest) {
   if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Run-record only (Batch 1); route is on-demand (not in vercel.json).
+  return runJob("content-topics", async () => {
   // AI master switch (#291): skip cleanly when AI is off.
   if (!(await aiEnabled())) return NextResponse.json({ ok: true, skipped: "ai_disabled" });
 
@@ -137,4 +140,5 @@ Return a JSON array only. No markdown, no commentary. Format:
   });
 
   return NextResponse.json({ ok: true, created: validTopics.length });
+  });
 }

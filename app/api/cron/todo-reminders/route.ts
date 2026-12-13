@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { buildFrom } from "@/lib/email/from-name";
 import { notify } from "@/lib/todo/service";
+import { runJob } from "@/lib/cron/run-job";
 
 // Boardwalk To Do reminder dispatcher. Runs every 5 minutes via Vercel Cron
 // (vercel.json) — reminders fire whether or not anyone has a browser open.
@@ -17,6 +18,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Run-record only (Batch 1): the work below is unchanged; a logging failure
+  // inside runJob never blocks the reminders themselves.
+  return runJob("todo-reminders", async () => {
   const due = await prisma.todoReminder.findMany({
     where: { sentAt: null, remindAt: { lte: new Date() } },
     take: 100,
@@ -64,4 +68,5 @@ export async function GET(req: NextRequest) {
   }
 
   return NextResponse.json({ success: true, processed: due.length, sent });
+  });
 }

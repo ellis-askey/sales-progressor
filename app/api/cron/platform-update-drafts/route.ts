@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { prisma } from "@/lib/prisma";
 import { processProductionRelease } from "@/lib/platform-updates/auto-draft";
+import { runJob } from "@/lib/cron/run-job";
 
 // Phase 3: auto-draft Platform Updates from production releases (vercel.json
 // cron). Reads the LIVE production commit from its own runtime env
@@ -16,6 +17,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Run-record only (Batch 1). NOTE: this route deliberately never throws and
+  // always returns 200 (deploy isolation, see header) — so JobRun records that
+  // it RAN; internally-handled errors still surface via Sentry, not here.
+  return runJob("platform-update-drafts", async () => {
   try {
     const headSha = process.env.VERCEL_GIT_COMMIT_SHA;
     // Only act on real production deployments (guards local/staging/preview).
@@ -65,4 +70,5 @@ export async function GET(req: NextRequest) {
     // Never fail the cron.
     return NextResponse.json({ ok: false, handled: true });
   }
+  });
 }

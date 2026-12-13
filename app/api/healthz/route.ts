@@ -28,14 +28,35 @@
 //     surfaces in its UI for the same deploy.
 
 import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const BUILT_AT = new Date().toISOString();
 
-export async function GET() {
-  return NextResponse.json({
+// Batch 4A (§4.3): the public Better Stack monitors prove entry-point
+// availability only. `?depth=db` adds a BOUNDED database-readiness probe
+// (SELECT 1, 3s budget) so one authorised uptime monitor can distinguish
+// "app serving" from "app serving AND database ready" — 200 when ready,
+// 503 when the app is up but the DB isn't. No schema/table/infra details
+// are exposed; db state is a single word. The default (no param) response
+// is unchanged and does zero DB work, so the existing 3-minute monitors
+// add no database load.
+async function dbReady(): Promise<boolean> {
+  try {
+    await Promise.race([
+      prisma.$queryRaw`SELECT 1`,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 3000)),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function GET(req: Request) {
+  const base = {
     commitSha: process.env.VERCEL_GIT_COMMIT_SHA ?? "unknown",
     builtAt: BUILT_AT,
     // Echo Vercel deployment metadata that's already public via the
@@ -44,5 +65,11 @@ export async function GET() {
       environment: process.env.VERCEL_ENV ?? "local",
       region: process.env.VERCEL_REGION ?? null,
     },
-  });
+  };
+  const depth = new URL(req.url).searchParams.get("depth");
+  if (depth === "db") {
+    const ready = await dbReady();
+    return NextResponse.json({ ...base, db: ready ? "ready" : "unavailable" }, { status: ready ? 200 : 503 });
+  }
+  return NextResponse.json(base);
 }

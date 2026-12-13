@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { commandDb } from "@/lib/command/prisma";
 import { sendEmail } from "@/lib/email";
+import { runJob } from "@/lib/cron/run-job";
 
 // Scheduled-post reminder (docs/active/content-brand/SPEC.md, Phase 5.1). "Scheduled"
 // means prepared + reminded, not auto-published. This emails a digest of posts
@@ -24,6 +25,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Run-record only (Batch 1); route is on-demand (not in vercel.json).
+  return runJob("content-schedule-reminder", async () => {
   const now = new Date();
   const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
 
@@ -51,4 +54,5 @@ export async function GET(req: NextRequest) {
   }).catch(() => {});
 
   return NextResponse.json({ ok: true, due: due.length });
+  });
 }

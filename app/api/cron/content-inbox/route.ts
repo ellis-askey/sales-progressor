@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { aiEnabled } from "@/lib/ai/enabled";
 import { refreshInbox } from "@/lib/command/content/inbox";
+import { runJob } from "@/lib/cron/run-job";
 
 // Content inbox refresh (docs/active/content-brand/SPEC.md, Phase 1.3). Pulls
 // fresh candidates from the signal engine + topic queue + saved thoughts,
@@ -18,9 +19,12 @@ export async function GET(req: NextRequest) {
   if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Run-record only (Batch 1); route is on-demand (not in vercel.json).
+  return runJob("content-inbox", async () => {
   // AI master switch (#291): skip cleanly when AI is off.
   if (!(await aiEnabled())) return NextResponse.json({ ok: true, skipped: "ai_disabled" });
 
   const result = await refreshInbox(new Date());
   return NextResponse.json({ ok: true, ...result });
+  });
 }
