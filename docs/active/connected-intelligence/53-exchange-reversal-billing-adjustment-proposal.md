@@ -315,3 +315,79 @@ no Stripe, no real invoice. Batch 4B native acceptance remains paused at step 6A
   removed); do NOT run it meanwhile (per founder).
 - D-8.5 guard runtime assertion + D-8.2 flow-integration assertion (service-level withdraw already
   tested; the confirm→withdraw hook is wired, needs an integration/native check).
+
+---
+
+## 13. Surfaces slice — pre-deployment report (2026-12-13, NOT deployed)
+
+Branch `mcp/phase4-batch-4b`. Commits: `71d69f43` (core) · `edd09b3a` (A) · `86cbe663` (C) ·
+`114649f8` (D). Nothing pushed/deployed; no Stripe, no real invoice; native acceptance still paused.
+
+### Implemented + verified
+- **A — Command Centre Billing Adjustments** (`/command/money` tab + `app/actions/billing-adjustments.ts`
+  + `BillingAdjustmentsTab` + `BillingAdjustmentDecision`): status-filtered queue showing property,
+  agency, original charge + VAT + actual invoice line, requester, reason, exchange/reversal history;
+  approve (explicit confirm naming the exact credit/clear) / decline / request-info; superadmin-only;
+  **decision + `AdminAuditLog` commit atomically in the executor's transaction**.
+- **C — MCP parity**: superseded auto-credit-note wording removed from the reverse/undo disclosures,
+  tool descriptions and Billing rows; replaced with "reversing corrects the sale position but does NOT
+  auto-reverse billing — a TSP billing adjustment request is raised (£5-at-add never affected;
+  completion must be reversed before exchange)". Exchange reversal via MCP now REQUIRES a meaningful
+  reason (reverse + undo refuse an exchange reversal without one); reason threaded to the request.
+  No MCP tool approves an adjustment.
+- **D — financial integrity / concurrency** (`phase4-d8-concurrency.ts` 13/13): DB partial-unique
+  rejects a duplicate OPEN request per charge episode (raw SQL applied to the embedded DB = logical
+  proof of the staging constraint); concurrent approvals → exactly one credit (conditional
+  status-flip lock); invoice issued between request and approval → credits the now-issued line;
+  reconfirm-withdraw then approve → not_open; repeated lifecycles + multiple distinct-episode credits
+  (independent, no reuse); credit == the ACTUAL issued line (never recompute); atomic decision+audit.
+  A real multi-episode bug was found + fixed here (the coarse credit-reuse that blocked a second
+  episode's legitimate credit → replaced with the status-flip lock).
+- **Core** (`71d69f43`, `phase4-d8-verify.ts` 18/18): see §12.
+- **Regression:** `phase4a-ui-parity` 44/44 (operational reversal unaffected); `phase4b-exchange-verify`
+  14/14 (§3 superseded→D-8 pointer); `preview-disclosure`+`no-privileged-fallback` 31/31; tsc 0.
+
+**Verification level:** service-/DB-/type-level on the disposable embedded Postgres. **NO browser
+screenshots** (no app server stood up in this env) — the Command Centre tab + decision control are
+structure/convention-verified against the Quote-inbox pattern + tsc, NOT browser-rendered. Flagged
+honestly; browser verification is part of the native/staging pass.
+
+### Permissions
+Approve/decline/request-info: superadmin-only (`requireSuperadmin` + `commandDb`); no agency/business
+path; no MCP approval tool. Raising a request = the existing reverse permission (own files). Agency
+billing confidentiality preserved (F-4B-1 permission-aware disclosure reused).
+
+### Outstanding (next pass, before deploy)
+- **B — ordinary UX NOT yet built**: the `UndoMilestoneModal` does not yet prompt for a mandatory
+  reason or show the permission-aware billing disclosure + "awaiting review" confirmation; and there is
+  no customer-facing adjustment-status surface / respond-to-info UI. **Server behaviour is complete and
+  safe** (the reversal raises the request with a default reason; MCP already requires a reason), so this
+  is purely additive UI — no dead controls, nothing broken. Must be built + the £50-model native
+  acceptance run before deploy.
+- F-4B-2 + the disclosure/reporting findings remain for the consolidated pre-closure correction pass.
+
+### Exact staging migration + raw-SQL constraint validation plan
+1. Deploy the branch to staging via the standard git-triggered process. `prisma db push` creates the
+   `BillingAdjustmentRequest` table + enums + ordinary indexes + FKs (all additive).
+2. **The partial-unique index is NOT created by db push** — apply it MANUALLY on staging via the
+   session pooler / `DIRECT_URL`:
+   `CREATE UNIQUE INDEX "BillingAdjustmentRequest_open_per_charge_uq" ON "BillingAdjustmentRequest"("transactionId","chargedAt") WHERE "status" IN ('pending','info_requested');`
+   Then validate: insert two OPEN requests for the same `(transactionId, chargedAt)` → the 2nd must be
+   rejected (the embedded-DB proof in `phase4-d8-concurrency.ts §1` mirrors this exactly).
+3. Production (later, separate, on approval): the migration SQL runs via `prisma migrate deploy` (the
+   migration file already contains the table + the partial-unique). Resolve `_prisma_migrations` per the
+   deploy convention.
+
+### Revised native acceptance sequence (D-8, after the UX slice + staging deploy)
+1. Reverse an exchanged chargeable file (Emily): operational reversal proceeds immediately; UI shows the
+   reason prompt + "does not remove the fee" + "awaiting review"; DB: billedAtExchange KEPT, one pending
+   request, no auto-credit.
+2. Command Centre: the request appears with property/agency/fee/VAT/invoice/reason/history; approve →
+   (uninvoiced) billedAtExchange cleared OR (issued) CreditNote == actual line + billedAtExchange
+   cleared; AdminAuditLog written. Decline on another → charge stands.
+3. Reconfirm exchange on a file with a pending request → request auto-withdrawn; one charge stands.
+4. Reconfirm after an approved adjustment → fresh single charge (D-8.1).
+5. D-8.5: attempt to reverse exchange on a completed file (UI + MCP) → refused "reverse completion first".
+6. MCP parity: undo/reverse exchange via MCP requires a reason + discloses "no auto billing reversal /
+   request to TSP"; agency/business cannot approve.
+7. £50-model + legacy + external £5-at-add fixtures (NOT Boardwalk marginal — deferred, not claimed).
