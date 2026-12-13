@@ -136,6 +136,57 @@ async function main(): Promise<void> {
     const st = (await admin.query(`SELECT status FROM "BillingAdjustmentRequest" WHERE id=$1`, [r6])).rows[0].status;
     check("declined status persisted; charge intact", st === "declined" && (await admin.query(`SELECT "billedAtExchange" b FROM "PropertyTransaction" WHERE id=$1`, [sale])).rows[0].b !== null);
 
+    // ══ 7. GENUINE concurrent races (Promise.all) — the three staging scenarios, run as real races on
+    //       real Postgres (embedded). NOT sequential. Each asserts the invariant that survives ANY
+    //       interleaving; the partial-unique + the conditional status-flip lock + the episode guard are
+    //       what make the outcome safe under true concurrency. (To be re-run against staging once a DB
+    //       connection is available — see doc 53 §13.) ══
+    const openCount = async () => (await admin.query(`SELECT count(*)::int n FROM "BillingAdjustmentRequest" WHERE "transactionId"=$1 AND status IN ('pending','info_requested')`, [sale])).rows[0].n as number;
+    const statusOf = async (id: string) => (await admin.query(`SELECT status FROM "BillingAdjustmentRequest" WHERE id=$1`, [id])).rows[0]?.status as string;
+    const billed = async () => (await admin.query(`SELECT "billedAtExchange" b FROM "PropertyTransaction" WHERE id=$1`, [sale])).rows[0].b as Date | null;
+
+    // 7a. CONCURRENT REVERSAL REQUESTS for the same episode → exactly ONE open request survives.
+    say("\n=== 7a. GENUINE RACE: concurrent reversal requests (same episode) ===");
+    await resetFile(); await maybeStampExchange(sale, "VM19");
+    const race7a = await Promise.allSettled([raise(), raise(), raise()]);
+    const fulfilled7a = race7a.filter((r) => r.status === "fulfilled").length;
+    check("concurrent raises: exactly ONE OPEN request exists (partial-unique + guard hold)", (await openCount()) === 1);
+    check("concurrent raises: no more than one distinct INSERT won (others deduped or DB-rejected)", fulfilled7a >= 1 && (await openCount()) === 1);
+
+    // 7b. RECONFIRM (withdraw) racing APPROVAL on the SAME request → never both effects.
+    say("\n=== 7b. GENUINE RACE: reconfirm-withdraw vs approve ===");
+    await resetFile(); await maybeStampExchange(sale, "VM19");
+    const cb7 = await billed();
+    await issueInvoice(cb7!, 25000, 5000); // issued, so a winning approve would credit 30000
+    const rid7b = (await raise())!;
+    const [wR, aR] = await Promise.allSettled([
+      prisma.$transaction((tx) => bax.withdrawOpenExchangeAdjustments(tx, sale, "reconfirmed")),
+      bax.approveBillingAdjustment(prisma, { requestId: rid7b, adminUserId: "admin" }),
+    ]);
+    const st7b = await statusOf(rid7b);
+    const credits7b = await creditCount();
+    const approved7b = aR.status === "fulfilled" && aR.value.ok;
+    check("race outcome is terminal: approved XOR withdrawn (never both, never still open)", st7b === "approved" || st7b === "withdrawn");
+    check("credit exists IFF the approve won (no credit on a withdrawn request)", credits7b === (st7b === "approved" ? 1 : 0));
+    check("billedAtExchange cleared IFF approved (D-8.1); kept if withdrawn-only", (await billed()) === null ? st7b === "approved" : st7b === "withdrawn", `status=${st7b} approvedResult=${approved7b}`);
+    void wR;
+
+    // 7c. INVOICE ISSUANCE racing APPROVAL → credit-the-actual-line OR clean clear, never a double-charge.
+    say("\n=== 7c. GENUINE RACE: invoice issuance vs approve ===");
+    await resetFile(); await maybeStampExchange(sale, "VM19");
+    const cc7 = await billed();
+    const rid7c = (await raise())!; // raised while uninvoiced
+    const [, aR7c] = await Promise.allSettled([
+      issueInvoice(cc7!, 20000, 4000), // issuance commits on the admin connection, concurrently
+      bax.approveBillingAdjustment(prisma, { requestId: rid7c, adminUserId: "admin" }),
+    ]);
+    const okR7c = aR7c.status === "fulfilled" && aR7c.value.ok;
+    const res7c = aR7c.status === "fulfilled" ? aR7c.value : null;
+    const credits7c = await creditCount();
+    check("approve succeeded exactly once", okR7c);
+    check("outcome is EITHER credited(24000 actual line) OR cleared — never a recompute, never double", !!res7c && res7c.ok && ((res7c.outcome === "credited" && res7c.amountPence === 24000 && credits7c === 1) || (res7c.outcome === "cleared" && credits7c === 0)), res7c && res7c.ok ? `${res7c.outcome}/${res7c.amountPence ?? 0}` : "n/a");
+    check("billedAtExchange cleared regardless (D-8.1)", (await billed()) === null);
+
     await prisma.$disconnect();
   } finally {
     await admin.end().catch(() => {});
