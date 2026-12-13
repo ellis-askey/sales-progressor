@@ -378,6 +378,12 @@ approval. *(doc 28 WS-E; Part-5 class B promoted here with safeguards)*
 > guard) → **4D** file status hold/withdraw/resume → **4E** relist/buyer-round (HIGHEST RISK — buyer-round
 > isolation). "Booking" = PM6/PM9 appointment milestones (no generic booking entity). Exchange-day overlay,
 > the nightly reconcile self-heal, service-type switch and round deletion are explicitly excluded.
+>
+> **Batch 4A (milestone reverse/undo/not-required) functionally accepted + CLOSED 2026-12-13** — native
+> re-acceptance against staging `37a97bd7` / `salesprogressor-eaqh7c1k2`; evidence, D-7 deposit decision
+> and accepted limitations in [`51-phase4-batch4a-report.md`](51-phase4-batch4a-report.md) §13–16.
+> Batches 4B–4E not started; 4B carries two explicit acceptance requirements from 4A (exchange-gate
+> state assertions + financial-reversal billing assertions). Batch closure ≠ Phase-4 closure.
 
 ### Phase 5 — Professional intelligence & cross-functional workflows
 Combine existing canonical capabilities (no new business logic): evidence-to-action close-the-loop (correspondence

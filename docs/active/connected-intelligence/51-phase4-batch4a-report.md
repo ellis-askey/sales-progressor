@@ -1,5 +1,12 @@
 # Phase 4 — Batch 4A implementation & acceptance report
 
+**Status 2026-12-13 (final): Batch 4A (milestone reversal / undo / not-required) FUNCTIONALLY
+ACCEPTED AND CLOSED by the founder, subject to the documented limitations (sections 13–16), following
+targeted native re-acceptance against staging deployment `salesprogressor-eaqh7c1k2` (commit
+`37a97bd7`). Batch 4A closure is NOT Phase 4 closure, NOT production-release authorisation, and waives
+no inherited gate. Batches 4B–4E remain not started.** (The original status line below is preserved as
+the historical record of the implementation stage.)
+
 **Status 2026-12-13: Batch 4A (milestone reversal / undo / not-required) IMPLEMENTED on the isolated
 branch `mcp/phase4-batch-4a` (worktree off `staging`), locally verified, NOT deployed, NOT pushed.**
 Batches 4B–4E are untouched. Native MCP acceptance (the sequence in §6) and the consolidated staging
@@ -328,3 +335,129 @@ decision AND the audit note; PM24 subsequently REINSTATED via the canonical reve
 NR decision + reason remaining in the append-only history; VM4 still refused with a valid reason
 (allow-list untouched). Plus the full sections 1–6 re-run green (UI parity, F2a–e machinery, F3
 no-duplicate, F4 both-decisions-carry-ref, F6 reinstate).
+
+
+---
+
+## 13. Final native re-acceptance evidence (2026-12-13, staging `salesprogressor-eaqh7c1k2` / `37a97bd7`)
+
+All three §11 steps EXECUTED natively with human approval and read-back, on 2 Acceptance Chase.
+
+### 13.1 Deposit — PM24 (approval `d3c0d850-4037-4639-ac3e-2697db740780`)
+- PM24 marked not required after explicit human approval. Exact user reason — *"The buyer is selling
+  their current home and their deposit is funded entirely through equity from that related sale, so no
+  separate deposit transfer is required."* — preserved verbatim in the EvidencePositionDecision AND
+  the activity log; the decision linked to the approval; approval status became `executed`.
+- Observed recalculation: active reminders 5 → 5; pending chases 5 → 5. All other milestones and the
+  observed billing records unchanged.
+- **D-7 remains authoritative:** PM24 always eligible (existing permissions + applicable milestone
+  state only; NO purchase-method or chain conditions), mandatory meaningful user reason.
+- Mandatory-reason REJECTION and PM24 REINSTATEMENT were verified through the automated suite only —
+  not independently through native execution.
+
+### 13.2 Survey reinstatement — PM9/PM10 (approval `3964c35c-915c-48b8-901b-256346c57d02`)
+- PM9 reinstated `not_required` → `available`; PM10 automatically reinstated `not_required` →
+  `locked`, correctly respecting its dependency on PM9. Both ORIGINAL not-required decisions preserved;
+  both NEW reversal decisions carry the originating approvalRef; manual-primary vs automated-cascade
+  attribution preserved. PM24 + unrelated milestones unchanged. Approval became `executed`.
+
+### 13.3 Fresh survey not-required cascade (approval `510cb928-2f5c-4896-90d9-aaeea85d7c6d`)
+- PM9 marked not required (attributed manually to Emily Chen); PM10 automatically cascaded (attributed
+  to the automated cascade); BOTH new decisions carry the same originating approvalRef; the exact user
+  reason preserved in the decision history; all previous decisions retained. PM24 + unrelated
+  milestones unchanged; active reminders 5 → 5, pending chases 5 → 5.
+- The corrected generic `check_approval_status` wording verified BEFORE execution; the `executed`
+  status correctly reported afterwards.
+- **Founder confirmation:** PM9 and PM10 must continue to cascade together per the existing canonical
+  application logic (unchanged).
+
+## 14. Full Batch 4A requirement reconciliation (plan → implementation → acceptance)
+
+Levels: **N-EXEC** native execution + read-back · **N-PREV** native preview-only · **AUTO** automated
+database-backed (embedded disposable DB) · **PARITY** runtime ordinary-app service parity ·
+**BROWSER** browser-level · **OUTSTANDING/DEFERRED**. Automated verification is never described as
+native; native no-mutation results are distinguished from the automated consumed/stale/ABA proofs.
+
+| Requirement | Verification level(s) |
+|---|---|
+| reverse_milestone — un-complete a completed step | **N-EXEC** (VM7, original step 1) + AUTO + PARITY |
+| reverse_milestone — reinstate a not-required step (F6) | **N-EXEC** (PM9→available + PM10→locked, §13.2) + AUTO (§5 incl. attribution clearing); PM24 reinstatement AUTO only |
+| undo_milestone — cascade mode | **N-EXEC** (PM7 cascade, original step 3) + AUTO |
+| undo_milestone — target_only mode | **N-PREV** (approved, never executed natively) + **AUTO execution-verified** (downstream stays complete, flagged out-of-order). NOT native-execution-verified |
+| set_not_required — PM9 (+PM10 cascade) | **N-EXEC ×2** (original step 7; fresh §13.3 with both decisions carrying the approvalRef) + AUTO |
+| set_not_required — PM24 (D-7) | **N-EXEC** (§13.1) + AUTO (mortgage-method eligibility; reason preservation on row/decision/note) |
+| Mandatory meaningful reason (D-7, server-side shared service) | **AUTO** (empty + whitespace refused; valid passes). Native: the valid-reason path executed; the REJECTION path not natively exercised |
+| Bound, single-use, connection-bound approvals | **N-EXEC** (three approvals consumed exactly once, `executed` read back) + AUTO machinery (unapproved/replay/stale/cross-grant/unknown-ref) |
+| Replay / consumed-approval reuse | Native showed **no-mutation** (tool-layer "already incomplete" refusals — step 2/3); the CONSUMED-approval distinction (replay no-op after re-confirm) is **AUTO** (F2b) |
+| ABA / stale-state (complete→incomplete→complete) | **AUTO** (F2c — refused stale, milestone untouched; approved-row-remains proven presentation-only). Native evidence was no-mutation only |
+| Cross-connection grant binding | **AUTO** (F2d). Cross-TENANT refusal: **N-EXEC** (original step 4) |
+| Compound stateVersion (partner + cascade-set drift) | **AUTO** (bound in all three pairs; drift refusal via the same consumeApprovalOnTx path proven in F2c) |
+| D-6 evidence-infrastructure fail-closed | Code-level + **AUTO** guard path (pre-mutation `decisionsActive` in guardAndConsume); env-level kill-switch flip not exercised natively (staging infra verified PRESENT — 36+ rows) |
+| Append-only history + attribution (manual vs automated, approvalRef on primary AND cascade) | **N-EXEC** (§13.2/§13.3) + AUTO (F4; F3 no-duplicate replication) |
+| Duplicate-reversal suppression (F3) | **AUTO** (exact native-case replication: no new decision for the already-incomplete partner, one note). The native occurrence predated the fix; not re-run natively (accepted) |
+| Reminder/chase recalculation disclosure + observed delta (F5) | **N-EXEC** (5→5 deltas reported in §13.1/§13.3) + unit tests for the disclosure line |
+| Exchange-gate OPEN/re-lock consequences | **Partially AUTO**: gate lock/unlock helpers execute inside every reversal/NR in the parity suite WITHOUT explicit gate-state assertions; disclosure wording unit-tested. Not exercised natively (non-financial fixtures). **DEFERRED: explicit gate-state assertions → fold into 4B** (whose core subject is the exchange gate) |
+| Financial reversal (exchange un-stamp / CreditNote / £5-at-add untouched) | **Partially AUTO**: `handleExchangeReversal` executed during the embedded VM19 reversal (F3 fixture) without error, but WITHOUT explicit billing-state/CreditNote assertions; disclosure wording unit-tested. Not exercised natively. **DEFERRED → 4B native + automated billing assertions** (4B is the financial batch) |
+| Tenant isolation / existing permissions (no elevation) | **N-EXEC** (step 4) + AUTO (bridge scopeOwnershipWhere re-check) + design (ownership parity, D-1) |
+| Atomic approval consume + core mutation | **AUTO** (co-commit in one tx; NR multi-tx fix) + N-EXEC outcomes consistent |
+| Both-carrier consequence disclosure | **N-EXEC** for the consequence text + approval display; **LIMITATION** — the raw MCP preview payload's reason field was not independently verified (see §15) |
+| Ordinary-app regression for the three flows | **PARITY** (44/44 runtime service-parity checks, UI path argument-identical). **NOT browser-level** — browser coverage remains outstanding (inherited debt vehicle) |
+| Communication safeguards | AUTO/ENV (staging interception structural; no external sends in 4A tools beyond cancellations) |
+
+**No original Batch 4A acceptance requirement is unaccounted for.** The two deferred items (explicit
+exchange-gate state assertions; financial-reversal billing assertions) transfer to Batch 4B, whose
+scope is exactly those subsystems — recorded as carried requirements, not waived.
+
+## 15. Accepted non-blocking limitations (Batch 4A closure)
+
+1. **Milestone read-back shows a generic "Marked not required"** rather than the exact reason, although
+   the exact reason IS preserved in the decision history and activity log. Presentation-level; address
+   in a reads pass.
+2. **The raw MCP preview payload does not explicitly include the submitted reason** (it appears in the
+   consequence text + approval display rows). Both carriers were NOT independently verified for this
+   specific field; do not claim otherwise. Additive payload field recommended in a later pass.
+3. **Native Claude referenced outdated PM24 eligibility guidance** during re-acceptance. The DEPLOYED
+   server behaviour and tool descriptions are confirmed corrected (`37a97bd7` served by `eaqh7c1k2`);
+   the stale guidance is attributed to client-side caching of tool descriptions/conversation context —
+   distinguish cached-client wording from deployed server behaviour. Reconnect/refresh clears it.
+4. **Reinstatement execution does not report observed reminder/chase counts** (only the NR execute
+   does). Additive parity improvement for a later pass.
+5. **The NR cascade records PM10's decision correctly but writes no separate PM10 activity note** —
+   inherited canonical behaviour (one user action, one note); decisions carry the full trail.
+6. **Reminder/chase execution reporting is aggregate counts, not item-level changes.** Honest but
+   coarse; item-level reporting is a later enhancement.
+7. **Exchange-gate + financial-reversal consequences: automated coverage is indirect** (helpers execute
+   without explicit state assertions); not exercised natively on the non-financial fixtures. Carried
+   into 4B as explicit requirements (§14).
+8. **Browser-level regression coverage remains incomplete**; the 44/44 runtime service-parity evidence
+   is NOT browser verification. Inherited debt vehicle (Phase-2 §8.5) unchanged.
+9. Mandatory-reason rejection + PM24 reinstatement: automated-only verification (accepted).
+10. Historical records preserved as-is: pre-correction decisions (e.g. the duplicate VM7 reversal from
+    the original run, decisions without approvalRefs) are NOT retrospectively rewritten or populated.
+
+## 16. Formal sign-off — Batch 4A
+
+**Decision (founder, 2026-12-13): Batch 4A is functionally ACCEPTED and CLOSED, subject to the
+limitations in §15.**
+
+- **Implementation:** complete (slices 1–3 + F1–F7 correction batch + D-7 deposit decision).
+- **Functional acceptance:** granted on the native evidence in §9 + §13 and the automated evidence in
+  §4b/§10/§12 (44/44), with the verification-level distinctions in §14.
+- **Batch 4A closure ≠ Phase 4 closure:** Batches 4B–4E are not started; the Phase-4 plan (doc 50)
+  governs them unchanged.
+- **Not a production-release authorisation:** all inherited Phase-2/3 limitations, security findings
+  (SECURITY-FINDINGS.md), GDPR requirements, production-release gates and operational safeguards are
+  preserved. **F-4A-1** (ManualTask/User.image grant regression) remains a SEPARATE finding owned by
+  the FG to-do workstream.
+- **Outstanding operational cleanup (recorded, NOT performed):** acc-p3 staging fixtures (now incl.
+  the 2 Acceptance Chase PM9/PM10/PM24 acceptance states + their decisions — legitimate history, keep);
+  Oscar Owner staging password (`password`, weak — rotate); executed approvals `d3c0d850…`,
+  `3964c35c…`, `510cb928…` (terminal, no action) and the never-executed PM7 target-only approval
+  (expired via TTL); `PROGRESSION_BUSINESSES_ENABLED` staging-scope flag (intentional);
+  `scripts/phase4a-ui-parity-verify.ts` now meets its registered deletion criteria (delete after the
+  closure push, or retain until Phase-4 end — founder's call); the isolated worktree
+  `mcp/phase4-batch-4a` + scratchpad build dirs (remove after the final consolidation push).
+- **Blockers to Batch 4B: none identified.** 4B's prerequisites per doc 50 — Batch 4A delivered (the
+  reversal safety net now exists and is natively proven), the D-3 confirm_milestone cap specified, and
+  the two §14 carried requirements (explicit gate-state + billing assertions) folded into 4B's
+  acceptance criteria. 4B remains NOT authorised until the founder approves its start.

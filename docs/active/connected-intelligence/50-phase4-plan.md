@@ -187,6 +187,12 @@ Per-capability acceptance (the Part-9 five-gate bar; nothing ships without all f
 Sequenced lowest-blast-radius → highest, so the reversal safety net (4A) exists before the irreversible/cross-file actions. Each batch is a separate preview→approve→execute surface; build in order, review gate between.
 
 ### Batch 4A — Milestone reversal / undo / not-required  *(build first — it is the safety net)*
+
+> **CLOSED — functionally accepted by the founder 2026-12-13** (see `51-phase4-batch4a-report.md`
+> §13–16 for the native + automated evidence, the D-7 deposit decision, and the accepted limitations).
+> Deployed to staging `37a97bd7` / `salesprogressor-eaqh7c1k2`. Two carried requirements transfer into
+> Batch 4B's acceptance criteria: explicit exchange-gate state assertions and financial-reversal
+> (CreditNote / billing-stamp) assertions. Batch 4A closure is not Phase-4 closure.
 - **Tools:** `preview_reverse_milestone` → `reverse_milestone`; `preview_undo_milestone` → `undo_milestone` (reuse `getUndoImpact`, offer target-only vs cascade); not-required via `preview_set_not_required` → `set_not_required` (allow-list enforced). All Class C.
 - **Canonical services:** extract `reverseMilestoneWithCascade`/`executeUndoMilestone`/`markNotRequiredWithCascade` → `*Core(tx, scope, {skipSystemSideEffects, decisionApprovalRef})`; reuse `applyMilestoneTransition`, `handleExchangeReversal`, `unflipReferralEarnedForMilestone`, `getUndoImpact`.
 - **Approval/permission:** Class C, bound on `status@seq`; **ownership parity (no director-only — D-1)**; always human-approved. **D-6 fail-closed (approved):** the bridge MUST call `decisionsActive(tx)` and **abort the whole `$transaction` before any canonical mutation** if it returns false (`EVIDENCE_DECISIONS_DISABLED` or table absent) — today's gate is fail-OPEN (mutation lands first, append skipped), so this pre-mutation guard is a hard 4A requirement.
