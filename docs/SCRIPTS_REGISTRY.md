@@ -622,3 +622,9 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
   idempotency, £0-net + external ring-fence skip, £5-at-add preservation — on the disposable embedded
   Postgres. **Lifetime:** until Phase 4 closure. **Author:** Connected Intelligence. **Date:**
   2026-12-13. **Deletion criteria:** Phase 4 closed.
+
+### scripts/phase4-d8-concurrency.ts
+- **Purpose:** D-8 concurrency + DB-constraint verification — applies the raw-SQL partial-unique to the
+  embedded DB and proves duplicate-OPEN rejection; concurrent approvals (one credit), invoice issued
+  between request and approval, repeated charge lifecycles + multiple distinct-episode credits, atomic
+  decision+audit. **Lifetime:** until Phase 4 closure. **Author:** Connected Intelligence. 2026-12-13.

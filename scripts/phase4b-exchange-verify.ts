@@ -45,7 +45,6 @@ async function main(): Promise<void> {
   try {
     const { prisma } = await import("@/lib/prisma");
     const { maybeStampExchange, describeExchangeBilling } = await import("@/lib/services/billing-trigger");
-    const { handleExchangeReversal } = await import("@/lib/services/billing-reversal");
 
     const txId = FIC.saleA1;
     const agencyId = FIC.agencyA;
@@ -113,59 +112,14 @@ async function main(): Promise<void> {
     const describeAfter = await describeExchangeBilling(txId, prisma);
     check("describeExchangeBilling reports already-billed (no second charge) after the stamp", describeAfter.alreadyBilled && describeAfter.kind === "already-billed");
 
-    // ═══ 3. CreditNote carried assertion: post-invoice reversal credits; £5-at-add preserved ═══
-    say("\n=== 3. Exchange reversal: CreditNote post-invoice, clear pre-invoice, £5-at-add preserved ===");
-    // 3a. Pre-invoice reversal → billing fields cleared, NO CreditNote.
-    await resetFile({ serviceType: "outsourced", freeOnExchange: false, isDemo: false, progressionBusinessId: null, pricingVersion: null, purchasePrice: 40000000 });
-    await maybeStampExchange(txId, "VM19");
-    await admin.query(`DELETE FROM "CreditNote" WHERE "transactionId"=$1`, [txId]);
-    await handleExchangeReversal(txId, "VM19", undefined);
-    const afterPre = await billedRow();
-    const creditsPre = (await admin.query(`SELECT count(*)::int n FROM "CreditNote" WHERE "transactionId"=$1`, [txId])).rows[0].n;
-    check("pre-invoice reversal clears billedAtExchange, writes NO CreditNote", !afterPre.billed && creditsPre === 0, `billed=${afterPre.billed} credits=${creditsPre}`);
-
-    // 3b. Post-invoice reversal → CreditNote for the gross fee; billing fields kept.
-    await resetFile({ serviceType: "outsourced", freeOnExchange: false, isDemo: false, progressionBusinessId: null, pricingVersion: null, purchasePrice: 40000000 });
-    await maybeStampExchange(txId, "VM19");
-    const billedAt = (await admin.query(`SELECT "billedAtExchange" FROM "PropertyTransaction" WHERE id=$1`, [txId])).rows[0].billedAtExchange as Date;
-    // Issue an invoice for that billing month so the reversal takes branch (b).
-    const monthStart = new Date(Date.UTC(billedAt.getUTCFullYear(), billedAt.getUTCMonth(), 1));
-    await admin.query(`INSERT INTO "Invoice" (id, "agencyId", "monthStart", status, "createdAt", "updatedAt") VALUES ($1,$2,$3,'issued',now(),now()) ON CONFLICT ("agencyId","monthStart") DO UPDATE SET status='issued'`, [`inv-4b-verify`, agencyId, monthStart]);
-    await admin.query(`DELETE FROM "CreditNote" WHERE "transactionId"=$1`, [txId]);
-    await handleExchangeReversal(txId, "VM19", undefined);
-    await handleExchangeReversal(txId, "PM26", undefined); // bilateral fire — must NOT double-credit
-    const credits = (await admin.query(`SELECT "amountPence", reason FROM "CreditNote" WHERE "transactionId"=$1`, [txId])).rows;
-    check("post-invoice reversal writes exactly ONE CreditNote (no bilateral double-credit)", credits.length === 1, `count=${credits.length}`);
-    check("CreditNote amount === the gross fee that was billed", credits[0]?.amountPence === canonicalFee.totalPence, `${credits[0]?.amountPence} vs ${canonicalFee.totalPence}`);
-    const afterPost = await billedRow();
-    check("post-invoice reversal KEEPS billedAtExchange (history) + clears exchangedAt", afterPost.billed && !afterPost.exch);
-
-    // 3c. External progression business: £5-at-add (businessPerSaleChargedAt) preserved across reversal,
-    //     agency never billed, no CreditNote.
-    // isTspBusiness compares against the canonical TSP row (isTsp=true) — seed it (idempotent) so the
-    // external-vs-TSP determination works, then use a SEPARATE external business (isTsp=false default).
-    await admin.query(`INSERT INTO "ProgressionBusiness" (id, name, "isTsp", "createdAt", "updatedAt") VALUES ('progression_business_tsp','The Sales Progressor', true, now(), now()) ON CONFLICT (id) DO NOTHING`);
-    let bizId = (await admin.query(`SELECT id FROM "ProgressionBusiness" WHERE "isTsp"=false LIMIT 1`)).rows[0]?.id ?? null;
-    if (!bizId) {
-      const ins = await admin.query(`INSERT INTO "ProgressionBusiness" (id, name, "isTsp", "createdAt", "updatedAt") VALUES (gen_random_uuid(),'4B Verify External Progression Co', false, now(), now()) RETURNING id`);
-      bizId = ins.rows[0].id;
-    }
-    if (bizId) {
-      const addStamp = new Date("2026-01-15T00:00:00Z");
-      await resetFile({ serviceType: "outsourced", freeOnExchange: false, isDemo: false, progressionBusinessId: bizId, businessPerSaleChargedAt: addStamp, isMigrated: false, pricingVersion: null });
-      const predBiz = await describeExchangeBilling(txId, prisma);
-      check("external-progression: preview says agency NOT billed, £5 taken at add", predBiz.kind === "external-progression" && !predBiz.willBillAgency && predBiz.businessPerSaleAtAdd);
-      await maybeStampExchange(txId, "VM19");
-      const bizBilled = await billedRow();
-      check("external-progression: exchangedAt set, agency billedAtExchange NOT set, £5-at-add intact", bizBilled.exch && !bizBilled.billed && String(bizBilled.businessPerSaleChargedAt) === String(addStamp));
-      await admin.query(`DELETE FROM "CreditNote" WHERE "transactionId"=$1`, [txId]);
-      await handleExchangeReversal(txId, "VM19", undefined);
-      const bizAfter = await billedRow();
-      const bizCredits = (await admin.query(`SELECT count(*)::int n FROM "CreditNote" WHERE "transactionId"=$1`, [txId])).rows[0].n;
-      check("external-progression reversal: £5-at-add STILL preserved, no agency CreditNote", String(bizAfter.businessPerSaleChargedAt) === String(addStamp) && bizCredits === 0, `perSale=${bizAfter.businessPerSaleChargedAt} credits=${bizCredits}`);
-    } else {
-      say("  (skipped 3c external-progression — no ProgressionBusiness in the seed)");
-    }
+    // ═══ 3. SUPERSEDED by D-8 (2026-12-13) ═══
+    // The old automatic credit-note-on-reversal behaviour is REMOVED: reversing exchange no longer
+    // auto-reverses billing. The financial reversal is now a TSP-approved billing adjustment —
+    // verified by scripts/phase4-d8-verify.ts (reversal raises a request, no auto-credit; approve
+    // credits the actual issued line / clears; decline; stale; £0/external skip; £5 preserved) and
+    // scripts/phase4-d8-concurrency.ts (DB partial-unique, concurrent approvals, invoice-issued-
+    // between, multiple distinct-episode credits, atomic decision+audit). Do NOT resume the old test.
+    say("\n=== 3. (superseded by D-8 — see phase4-d8-verify.ts + phase4-d8-concurrency.ts) ===");
 
     // ═══ 4. GATE-state carried assertion: VM18 flips available when every vendor blocker clears, and
     //        stays shut while any blocker is incomplete ═══

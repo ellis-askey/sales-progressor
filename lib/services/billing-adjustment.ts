@@ -155,6 +155,16 @@ export async function approveBillingAdjustment(
       return { ok: false, reason: "stale" as const };
     }
 
+    // Concurrency lock (safeguard 5): flip open→approved CONDITIONALLY. This row-locks the request, so
+    // two concurrent approves serialise — the loser's updateMany matches 0 rows (status already
+    // approved) and returns not_open BEFORE creating any credit. This replaces a transaction-wide
+    // credit-reuse guard, which would have wrongly blocked a DIFFERENT episode's legitimate credit.
+    const claimed = await tx.billingAdjustmentRequest.updateMany({
+      where: { id: req.id, status: { in: ["pending", "info_requested"] } },
+      data: { status: "approved", statusChangedAt: new Date(), statusChangedById: params.adminUserId, decisionReason: params.decisionReason ?? null, clearedBilling: true },
+    });
+    if (claimed.count === 0) return { ok: false, reason: "not_open" as const };
+
     // Branch AT APPROVAL: is the charge on an issued invoice now?
     const invoice = await tx.invoice.findUnique({
       where: { agencyId_monthStart: { agencyId: txn.agencyId, monthStart: req.billingMonthStart } },
@@ -173,22 +183,19 @@ export async function approveBillingAdjustment(
         select: { totalPence: true },
       });
       if (line && line.totalPence > 0) {
-        // Dedup: never double-credit this transaction.
-        const existingCredit = await tx.creditNote.findFirst({ where: { transactionId: req.transactionId, appliedAt: null }, select: { id: true } });
-        if (existingCredit) {
-          creditNoteId = existingCredit.id;
-        } else {
-          const cn = await tx.creditNote.create({
-            data: {
-              agencyId: txn.agencyId,
-              transactionId: req.transactionId,
-              amountPence: line.totalPence,
-              reason: `Exchange reversal approved — ${req.milestoneCode} on ${new Date().toISOString().slice(0, 10)} (credit of the invoiced exchange fee)`,
-            },
-            select: { id: true },
-          });
-          creditNoteId = cn.id;
-        }
+        // We hold the approve-claim (only one approve reaches here per request), so create this
+        // request's credit. Per-episode: distinct requests credit independently; the request status
+        // guard (above) prevents a second credit for THIS request.
+        const cn = await tx.creditNote.create({
+          data: {
+            agencyId: txn.agencyId,
+            transactionId: req.transactionId,
+            amountPence: line.totalPence,
+            reason: `Exchange reversal approved — ${req.milestoneCode} on ${new Date().toISOString().slice(0, 10)} (credit of the invoiced exchange fee)`,
+          },
+          select: { id: true },
+        });
+        creditNoteId = cn.id;
         outcome = "credited";
         amountPence = line.totalPence;
       }
@@ -202,16 +209,10 @@ export async function approveBillingAdjustment(
       data: { billedAtExchange: null, priceAtExchange: null },
     });
 
+    // Record the credit outcome on the (already-approved) request.
     await tx.billingAdjustmentRequest.update({
       where: { id: req.id },
-      data: {
-        status: "approved",
-        statusChangedAt: new Date(),
-        statusChangedById: params.adminUserId,
-        decisionReason: params.decisionReason ?? null,
-        resultCreditNoteId: creditNoteId ?? null,
-        clearedBilling: true,
-      },
+      data: { resultCreditNoteId: creditNoteId ?? null },
     });
     // Audit IN THE SAME TRANSACTION (financial decision + audit are atomic).
     await tx.adminAuditLog.create({
