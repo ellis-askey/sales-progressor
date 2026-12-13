@@ -100,7 +100,7 @@ export async function previewStep(
 // Driven by the daily cron.
 export async function queueDueSteps(now: Date = new Date()): Promise<number> {
   const due = await commandDb.prospectFlowStep.findMany({
-    where: { status: "scheduled", scheduledFor: { lte: now }, flow: { status: "active" } },
+    where: { status: "scheduled", scheduledFor: { lte: now }, flow: { status: "active", prospect: { archivedAt: null } } },
     select: { id: true },
     take: 200,
   });

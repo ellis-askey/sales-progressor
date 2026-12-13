@@ -92,7 +92,10 @@ function activationFrom(
 }
 
 async function loadFunnelData(): Promise<{ rows: FunnelRow[]; genuineAgencyIds: string[] }> {
+  // Archived prospects (e.g. the 2027 pipeline reset) stay out of the live
+  // funnel — they aren't part of the active acquisition story.
   const prospects = await commandDb.prospect.findMany({
+    where: { archivedAt: null },
     select: {
       source: true,
       groupId: true,

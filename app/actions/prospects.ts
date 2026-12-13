@@ -169,6 +169,11 @@ export async function bulkArchiveProspectsAction(ids: string[]): Promise<{ ok: t
   await requireSuperAdmin();
   if (!ids.length) return { ok: false, error: "Nothing selected." };
   await commandDb.prospect.updateMany({ where: { id: { in: ids } }, data: { archivedAt: new Date() } });
+  // Archiving also halts any active outreach flow — an archived prospect must
+  // never have queued steps waiting to send (the root of several leaks).
+  for (const id of ids) {
+    await haltActiveFlows(id, "archived").catch(() => {});
+  }
   revalidatePath("/command/prospects");
   return { ok: true, n: ids.length };
 }
@@ -438,9 +443,11 @@ export async function convertProspectAction(prospectId: string, agencyId: string
   const p = await commandDb.prospect.findUnique({ where: { id: prospectId }, select: { source: true } });
   if (!p) return { ok: false, error: "Prospect not found." };
 
+  // Manual conversion also reactivates an archived record (legitimate: it's a
+  // customer now, and it must appear in live conversion reporting).
   await commandDb.prospect.update({
     where: { id: prospectId },
-    data: { convertedAgencyId: agencyId, convertedAt: new Date(), status: "active", lostAt: null, lostReason: null, nextFollowUpAt: null },
+    data: { convertedAgencyId: agencyId, convertedAt: new Date(), status: "active", lostAt: null, lostReason: null, nextFollowUpAt: null, archivedAt: null },
   });
   if (!agency.signupSource) {
     await commandDb.agency.update({ where: { id: agencyId }, data: { signupSource: `prospect:${p.source}` } }).catch(() => {});

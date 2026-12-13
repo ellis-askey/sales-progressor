@@ -164,7 +164,7 @@ function startOfLondonDay(now: Date): Date {
 
 export async function getOutreachSendsSummary(now: Date = new Date()): Promise<OutreachSendsSummary> {
   const [queued, sent, delivered, opened, clicked, bounced, replied, firstSend, todaySent] = await Promise.all([
-    commandDb.prospectFlowStep.count({ where: { status: { in: ["scheduled", "queued"] }, flow: { status: "active", experimentId: { not: null } } } }),
+    commandDb.prospectFlowStep.count({ where: { status: { in: ["scheduled", "queued"] }, flow: { status: "active", experimentId: { not: null }, prospect: { archivedAt: null } } } }),
     commandDb.prospectEmail.count({ where: { experimentId: { not: null }, sendState: "accepted" } }),
     commandDb.prospectEmail.count({ where: { experimentId: { not: null }, deliveredAt: { not: null } } }),
     commandDb.prospectEmail.count({ where: { experimentId: { not: null }, openedAt: { not: null } } }),

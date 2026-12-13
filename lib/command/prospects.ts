@@ -341,7 +341,7 @@ export async function getReadyFlowSteps(): Promise<
   Array<{ prospectId: string; agencyName: string; stepLabel: string; subject: string | null; queuedAt: Date | null }>
 > {
   const steps = await commandDb.prospectFlowStep.findMany({
-    where: { status: "queued", flow: { status: "active" } },
+    where: { status: "queued", flow: { status: "active", prospect: { archivedAt: null } } },
     include: { flow: { include: { prospect: { select: { id: true, agencyName: true } } } } },
     orderBy: { queuedAt: "asc" },
     take: 100,

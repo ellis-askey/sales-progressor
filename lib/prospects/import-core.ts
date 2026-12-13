@@ -137,8 +137,9 @@ export async function importOne(
   location: string | null,
   createdById: string | null,
 ): Promise<{ status: "imported" | "needs_review" | "exists"; prospectId?: string }> {
+  // Dedupe against ALL prospects including archived ones — re-importing an
+  // agency we archived must match the existing record, never mint a duplicate.
   const candidates = await commandDb.prospect.findMany({
-    where: { archivedAt: null },
     select: { id: true, agencyName: true, location: true, website: true, groupId: true },
   });
   const nName = normName(agency);
