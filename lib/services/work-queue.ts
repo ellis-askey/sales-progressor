@@ -25,7 +25,7 @@ export function txWhereWorkQueue(vis: AgentVisibility): Prisma.PropertyTransacti
   // the agency's own work queue). Fixed 2026-07-06 alongside the sibling
   // bug in lib/services/reminders.ts:260.
   // admin_all = TSP: only TSP's own outsourced files, never an external business's.
-  if (vis.internalMode === "admin_all") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
+  if (vis.internalMode === "admin_all") return { serviceType: "outsourced", isDemo: false, ...TSP_ONLY_TX_WHERE }; // isDemo:false — finding A, paired with reminders.ts + agent.ts admin_all
   if (vis.internalMode === "assigned")  return agentAssignedTransactionWhere(vis);
   // Agent paths. serviceType: "self_managed" added 2026-08-09 (founder
   // rule): agencies only chase files they progress themselves — outsourced

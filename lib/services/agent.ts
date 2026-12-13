@@ -106,7 +106,7 @@ function txWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInput {
   // Internal staff paths — checked first; agent callers have internalMode undefined.
   // admin_all = TSP founder/admin: only TSP's own outsourced files, never an
   // external progression business's (those live only in the Command Centre).
-  if (vis.internalMode === "admin_all") return { serviceType: "outsourced", ...TSP_ONLY_TX_WHERE };
+  if (vis.internalMode === "admin_all") return { serviceType: "outsourced", isDemo: false, ...TSP_ONLY_TX_WHERE }; // isDemo:false — finding A, paired with reminders.ts + work-queue.ts admin_all
   if (vis.internalMode === "assigned")  return agentAssignedTransactionWhere(vis);
   // Agent paths unchanged.
   if (vis.seeAll) {

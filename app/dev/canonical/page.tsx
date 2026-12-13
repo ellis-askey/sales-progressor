@@ -32,7 +32,7 @@ import "@/app/agent/styles/shell-futureglass.css";
 import { NavigationMenuSpecimen } from "./NavigationMenuSpecimen";
 import { NavigationVisibilitySpecimen } from "./NavigationVisibilitySpecimen";
 import { ReminderPropertyHeaderSpecimen, ReminderRowSpecimen } from "./RemindersRowSpecimens";
-import { RemindersAttentionCardSpecimen, RemindersUpcomingCardSpecimen, RemindersAutopilotCardSpecimen, RemindersChasedCardSpecimen, RemindersSnoozedCardSpecimen } from "./RemindersCardSpecimens";
+import { RemindersAttentionCardSpecimen, RemindersUpcomingCardSpecimen, RemindersAutopilotCardSpecimen, RemindersChasedCardSpecimen, RemindersSnoozedCardSpecimen, RemindersEnquiryCardSpecimen, RemindersSnoozedGroupSpecimen } from "./RemindersCardSpecimens";
 import { SnoozeQuickChoicesSpecimen, ReminderAutopilotSpecimen, ReminderChaseDrawerSpecimen, ReminderDateConfirmationSpecimen, ReminderLongContextSpecimen } from "./RemindersWorkflowSpecimens";
 import { CountBadge } from "@/components/ui/CountBadge";
 import { SectionDisclosurePatternSpecimen, ActivityPatternSpecimen, CollectionsPatternSpecimen, DateActionPatternSpecimen, ActionMenuPatternSpecimen, FilterPatternSpecimen, SearchPatternSpecimen, SortPatternSpecimen, SummaryFiltersPatternSpecimen, TravellingTabsPatternSpecimen } from "./PatternSpecimens";
@@ -444,6 +444,8 @@ const remindersCards = [
   { id: "reminders-card-autopilot", title: "On autopilot", Component: RemindersAutopilotCardSpecimen },
   { id: "reminders-card-chased", title: "Chased", Component: RemindersChasedCardSpecimen },
   { id: "reminders-card-snoozed", title: "Snoozed", Component: RemindersSnoozedCardSpecimen },
+  { id: "reminders-enquiry-card", title: "Enquiry escalation card", Component: RemindersEnquiryCardSpecimen },
+  { id: "reminders-snoozed-group", title: "Snoozed group (Wake / Extend)", Component: RemindersSnoozedGroupSpecimen },
 ] as const;
 
 const enquiriesCards = [

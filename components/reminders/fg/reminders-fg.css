@@ -33,7 +33,9 @@
 .rem-sec-ic { display: inline-flex; flex: none; color: var(--agent-text-muted); }
 .rem-sec[data-tone="danger"] .rem-sec-ic { color: var(--agent-danger, #d7372b); }
 .rem-sec[data-tone="warning"] .rem-sec-ic { color: var(--agent-warning, #b06a00); }
-.rem-sec[data-tone="muted"] .rem-sec-ic { color: var(--agent-success-ink, #0a7d3b); }
+/* #10: automation is a quiet INFORMATIONAL accent (blue), never success/completion
+   green — matches the auto eyebrow + left-border inside the section (--agent-info). */
+.rem-sec[data-tone="muted"] .rem-sec-ic { color: var(--agent-info, #2d6fe0); }
 .rem-sec-label { display: flex; align-items: baseline; gap: 9px; flex: 1; min-width: 0; }
 .rem-sec-title { font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; flex: none; }
 .rem-sec-sub { font-size: 12px; color: var(--agent-text-muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -113,6 +115,14 @@
 .rem-fix { align-self: flex-start; margin-top: 3px; font-size: 11.5px; font-weight: 500; color: var(--agent-coral-ink, var(--agent-coral-deep, #e04e2a)); background: none; border: 0; padding: 0; cursor: pointer; transition: color 130ms; }
 .rem-fix:hover { color: var(--agent-coral, #ff6b4a); }
 .rem-fallback { margin-top: 3px; }
+/* #5: last-chase attribution, dimmer than the primary meta line. */
+.rem-last-chased { color: var(--agent-text-muted); }
+/* #2: the autopilot "why this is manual" reason. Informational, so muted ink — coral
+   is reserved for actions/links per the colour discipline (the add affordances keep it). */
+.rem-reason { align-self: flex-start; margin-top: 3px; font-size: 11.5px; color: var(--agent-text-muted); line-height: 1.4; }
+/* #2: file-level client/solicitor auto-chase off/paused footer — stated once per file. */
+.rem-file-footer { display: flex; flex-direction: column; gap: 2px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--agent-border-subtle, rgba(17,20,24,0.07)); }
+.rem-file-footer-item { font-size: 11.5px; color: var(--agent-text-muted); line-height: 1.4; }
 
 /* ── optimistic transients ───────────────────────────────────────────────────────── */
 .rem-exit { opacity: 0; transform: translateX(8px); transition: opacity 150ms ease, transform 150ms ease; }

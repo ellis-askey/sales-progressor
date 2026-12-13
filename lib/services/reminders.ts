@@ -349,14 +349,23 @@ export async function getAgentReminderLogs(vis: AgentVisibility, opts?: { transa
     // own reminder queue — surfacing them here (bug pre-2026-07-06, spotted
     // via "8 Goodwins Mead" on Cesare & Co) forces the internal team to
     // wade past sales they don't touch.
-    txWhere = { status: "active" as const, serviceType: "outsourced" as const, ...TSP_ONLY_TX_WHERE };
+    // isDemo:false — a never-expiring TSP-business portal-preview demo is outsourced +
+    // TSP-owned, so without this it would surface on the internal cross-file queue
+    // (finding A). Paired with txWhereWorkQueue + agent.ts admin_all so the list and
+    // the file count stay consistent. The file-scoped tab (opts.transactionId) is
+    // unfiltered, so a demo file's own Reminders tab is unaffected.
+    txWhere = { status: "active" as const, serviceType: "outsourced" as const, isDemo: false, ...TSP_ONLY_TX_WHERE };
   } else if (vis.internalMode === "assigned") {
     txWhere = { ...agentAssignedTransactionWhere(vis), status: "active" as const, serviceType: "outsourced" as const };
   } else {
     // isDemo:false — the demo showcase file now carries seeded reminders (so
     // its own Reminders tab is alive); they must not spill into the agency's
     // cross-file reminder queue. Mirrors the work-queue guard.
-    const baseTxWhere = { agencyId: vis.agencyId, status: "active" as const, serviceType: { not: "outsourced" as const }, isDemo: false };
+    // serviceType positive allow-list (finding B): "self_managed" states the authoritative
+    // rule (agencies only chase files they progress themselves) and matches txWhereWorkQueue.
+    // Identical result to the old { not: "outsourced" } on the current two-value enum, but
+    // safe if a third service type is ever added.
+    const baseTxWhere = { agencyId: vis.agencyId, status: "active" as const, serviceType: "self_managed" as const, isDemo: false };
     txWhere = vis.seeAll
       ? vis.firmName
         ? { ...baseTxWhere, agentUser: { firmName: vis.firmName } }
@@ -373,7 +382,16 @@ export async function getAgentReminderLogs(vis: AgentVisibility, opts?: { transa
   // page gated access, and its tab must surface that file's reminders even when
   // it's on hold or the demo. Everything downstream (hand-over, autopilot) is
   // unchanged, so the tab is the Reminders page scoped to one property.
-  if (opts?.transactionId) txWhere = { id: opts.transactionId };
+  if (opts?.transactionId) {
+    // Finding D: keep tenant isolation on the file-scoped tab. Agency users AND the id with
+    // their agencyId, so a cross-agency id returns nothing (the demo / on-hold file still
+    // shows — it belongs to their agency, and status/serviceType aren't re-applied here).
+    // Internal staff (agencyId null) are already proven to have access to this exact file
+    // upstream (loadFilePageContext → getTransactionByScopeCached / ownership guard), so
+    // their id stays as-is rather than re-applying the narrower cross-file internal scope,
+    // which could over-filter a file legitimately opened via platform / all scope.
+    txWhere = vis.agencyId ? { agencyId: vis.agencyId, id: opts.transactionId } : { id: opts.transactionId };
+  }
 
   // PHASE 1 (b)-CLASS — drives chase decisions, restructured as
   // two-step. The orphan filter below removes stale logs whose target

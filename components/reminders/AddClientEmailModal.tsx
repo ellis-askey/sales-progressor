@@ -14,6 +14,7 @@ import { ScrollFade } from "@/components/ui/ScrollFade";
 import { buttonClasses } from "@/components/arc/button/button";
 import { SavingPulse } from "@/components/ui/SavingPulse";
 import { ContactAvatar } from "@/components/ui/Avatar";
+import { LabelInput } from "@/components/ui/LabelInput";
 import { saveContactEmailAction } from "@/app/actions/transactions";
 
 type SideContact = { id: string; name: string; roleType: string; email: string | null };
@@ -25,12 +26,23 @@ export function AddClientEmailModal({
   isBuyer,
   onClose,
   onSaved,
+  demo = false,
+  variant = "current",
 }: {
   contacts: SideContact[];
   isBuyer: boolean;
   onClose: () => void;
   onSaved: () => void;
+  /** Specimen/demo: skip the persist (saveContactEmailAction) and simulate success. Validation still runs. */
+  demo?: boolean;
+  /** "futureglass" renders the canonical Future Glass treatment — the floating-label
+   *  input (placeholder becomes the title), side-coloured initials, a Buyer/Seller
+   *  subtitle and a field-led valid/invalid signal. "current" (default) keeps the
+   *  legacy look untouched for the un-migrated reminders list. */
+  variant?: "current" | "futureglass";
 }) {
+  const fg = variant === "futureglass";
+  const sideLabel = isBuyer ? "Buyer" : "Seller";
   // Default to the first contact that's missing an email (the one blocking the
   // chase), else the first on the side.
   const initialId = (contacts.find((c) => !c.email) ?? contacts[0])?.id ?? null;
@@ -70,7 +82,7 @@ export function AddClientEmailModal({
     setSaving(true);
     setError(null);
     try {
-      await saveContactEmailAction(selected.id, email);
+      if (!demo) await saveContactEmailAction(selected.id, email);
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save. Try again.");
@@ -120,10 +132,21 @@ export function AddClientEmailModal({
                 >
                   {selected ? (
                     <>
-                      <ContactAvatar contact={{ name: selected.name, roleType: selected.roleType }} size={34} />
-                      <span style={{ flex: 1, minWidth: 0, textAlign: "left", fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {selected.name}
-                      </span>
+                      <ContactAvatar contact={{ name: selected.name, roleType: selected.roleType }} art={!fg} size={34} />
+                      {fg ? (
+                        <span style={{ flex: 1, minWidth: 0, textAlign: "left", overflow: "hidden" }}>
+                          <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {selected.name}
+                          </span>
+                          <span style={{ display: "block", fontSize: 12, fontWeight: 500, color: "var(--agent-text-muted)", marginTop: 1 }}>
+                            {sideLabel}
+                          </span>
+                        </span>
+                      ) : (
+                        <span style={{ flex: 1, minWidth: 0, textAlign: "left", fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {selected.name}
+                        </span>
+                      )}
                     </>
                   ) : (
                     <span style={{ flex: 1, textAlign: "left", fontSize: 14, color: "var(--agent-text-muted)" }}>Choose a client</span>
@@ -143,7 +166,7 @@ export function AddClientEmailModal({
                         onClick={() => pick(c.id)}
                         className="ace-option"
                       >
-                        <ContactAvatar contact={{ name: c.name, roleType: c.roleType }} size={28} />
+                        <ContactAvatar contact={{ name: c.name, roleType: c.roleType }} art={!fg} size={28} />
                         <span style={{ flex: 1, minWidth: 0, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {c.name}
                           {c.email && <span style={{ color: "var(--agent-text-muted)", fontWeight: 400 }}> · has email</span>}
@@ -157,26 +180,61 @@ export function AddClientEmailModal({
               </div>
 
               {/* Email */}
-              <div>
-                <label className="flex items-center text-xs font-semibold text-slate-900/65 mb-1.5">
-                  Email address
-                  {emailValid
-                    ? <CheckCircle size={13} weight="fill" color="#059669" style={{ marginLeft: 4, flexShrink: 0 }} />
-                    : touched && !emailValid
-                      ? <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--agent-coral-deep)", display: "inline-block", marginLeft: 4, flexShrink: 0 }} />
-                      : null}
-                </label>
-                <input
-                  type="text"
-                  inputMode="email"
-                  autoFocus
-                  value={email}
-                  onChange={(e) => { setEmail(e.target.value); setError(null); }}
-                  onBlur={() => { setTouched(true); setEmail((v) => v.trim().toLowerCase()); }}
-                  placeholder="e.g. jamie@email.co.uk"
-                  className={`glass-input agent-focus w-full px-3 py-2.5 text-sm${touched && !emailValid ? " agent-input-error" : ""}`}
-                />
-              </div>
+              {fg ? (
+                // Canonical floating-label input — the label IS the placeholder until
+                // you are in it. The field itself carries the state: the outline and
+                // lifted label turn green once the address is valid, danger once a
+                // touched field is wrong. A micro-line confirms what the email is for.
+                <div>
+                  <LabelInput
+                    field="Email"
+                    label="Email address"
+                    size="app"
+                    fullWidth
+                    inputMode="email"
+                    autoComplete="off"
+                    autoFocus
+                    value={email}
+                    onChange={(e) => { setEmail(e.target.value); setError(null); }}
+                    onBlur={() => { setTouched(true); setEmail((v) => v.trim().toLowerCase()); }}
+                    accent={
+                      emailValid
+                        ? "var(--agent-success-ink, #0a7d3b)"
+                        : touched && email.trim() !== ""
+                          ? "var(--agent-danger, #d7372b)"
+                          : undefined
+                    }
+                  />
+                  {emailValid ? (
+                    <p style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 550, color: "var(--agent-success-ink, #0a7d3b)", marginTop: 7 }}>
+                      <CheckCircle size={13} weight="fill" /> We&rsquo;ll chase the {isBuyer ? "buyer" : "seller"} here.
+                    </p>
+                  ) : touched && email.trim() !== "" && !error ? (
+                    <p className="agent-helper-error" style={{ fontSize: 12, marginTop: 7 }}>That email address doesn&rsquo;t look right</p>
+                  ) : null}
+                </div>
+              ) : (
+                <div>
+                  <label className="flex items-center text-xs font-semibold text-slate-900/65 mb-1.5">
+                    Email address
+                    {emailValid
+                      ? <CheckCircle size={13} weight="fill" color="#059669" style={{ marginLeft: 4, flexShrink: 0 }} />
+                      : touched && !emailValid
+                        ? <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--agent-coral-deep)", display: "inline-block", marginLeft: 4, flexShrink: 0 }} />
+                        : null}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="email"
+                    autoFocus
+                    value={email}
+                    onChange={(e) => { setEmail(e.target.value); setError(null); }}
+                    onBlur={() => { setTouched(true); setEmail((v) => v.trim().toLowerCase()); }}
+                    placeholder="e.g. jamie@email.co.uk"
+                    className={`glass-input agent-focus w-full px-3 py-2.5 text-sm${touched && !emailValid ? " agent-input-error" : ""}`}
+                  />
+                </div>
+              )}
 
               {error && <p className="agent-helper-error" style={{ fontSize: 12 }}>{error}</p>}
             </div>
