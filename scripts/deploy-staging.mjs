@@ -32,7 +32,9 @@ let url;
 try {
   // Preview deploy (no --prod). Blocks until the build is READY; stdout ends with the deployment URL.
   // A failed build throws here, so we never reach the alias step and the stable URL is left untouched.
-  const out = sh("npx vercel deploy --yes");
+  // --archive=tgz uploads the project as a single tgz (reliable for large source trees; avoids the
+  // partial/stale upload that can accompany a many-file deploy). Safeguard added after the 2026-12-13 incident.
+  const out = sh("npx vercel deploy --yes --archive=tgz");
   url = out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("https://")).pop();
 } catch (e) {
   console.error("Deploy FAILED — the stable staging URL still points at the last working deployment.");
