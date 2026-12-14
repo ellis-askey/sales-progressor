@@ -206,6 +206,14 @@
     {
       "path": "/api/cron/refresh-bank-holidays",
       "schedule": "0 4 * * 1"
+    },
+    {
+      "path": "/api/cron/support-drafts",
+      "schedule": "*/2 * * * *"
+    },
+    {
+      "path": "/api/cron/exceptions-reconcile",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

@@ -146,6 +146,23 @@ async function main() {
   }
   startEnv.TEST_DIRECTOR_EMAIL = "alex@hartwellpartners.co.uk";
   startEnv.TEST_NEGOTIATOR_EMAIL = "emily@hartwellpartners.co.uk"; // seeded negotiator (prisma/seed.ts)
+  // Business OS e2e wiring (Support M3, Batch 7 §2.1): deterministic draft
+  // generator + a short debounce so isolated-support-drafts.spec.ts can exercise
+  // the FULL AI-draft lifecycle (cron → ready → use/edit/send → stale →
+  // regenerate) with NO live model calls (ANTHROPIC_API_KEY is blanked above
+  // regardless; the generator seam also hard-ignores the flag on Vercel
+  // production — lib/services/support/drafts.ts). The spec drives the
+  // support-drafts cron route with CRON_SECRET; guarantee a value when the
+  // local .env has none so the route's bearer check is a real comparison.
+  startEnv.SUPPORT_DRAFT_TEST_GENERATOR = "true";
+  startEnv.SUPPORT_DRAFT_DEBOUNCE_SECONDS = "2";
+  if (!startEnv.CRON_SECRET) startEnv.CRON_SECRET = "e2e-isolated-cron-secret";
+  // Business OS Batch 8E (isolated-outreach-connect.spec.ts): the outreach
+  // connection card derives its status from OUTREACH_MAILBOX_ADDRESS. A fixed
+  // test value keeps the card's env-state deterministic; it ENABLES nothing
+  // (dispatch + replies have their own switches, both left unset = off) and no
+  // Microsoft credential exists in this harness, so no Graph call can succeed.
+  startEnv.OUTREACH_MAILBOX_ADDRESS = "hello@salesprogressorapp.co.uk";
   freeStaticAppPort(APP_PORT); // kill any zombie on 3100 so OUR next start binds (not a stale app)
   console.log(`[e2e] starting app on http://localhost:${APP_PORT} (external services blanked) ...`);
   appProc = spawn("npx", ["next", "start", "-p", String(APP_PORT)], { env: startEnv, stdio: "inherit", shell: process.platform === "win32" });
