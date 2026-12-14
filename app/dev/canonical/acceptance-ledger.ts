@@ -53,6 +53,22 @@ function enquiriesEvidence(
   };
 }
 
+const COMPLETIONS_REVIEW_REVISION = "local — Completions FG restricted cutover · 2026-12-14";
+const COMPLETIONS_SPEC = "e2e/surface-completions-canonical-audit.spec.ts";
+
+function completionsEvidence(
+  requirement: string, variant: string, state: ResultState, note: string,
+  artifacts: readonly [string, ...string[]] = [COMPLETIONS_SPEC],
+  evidence: readonly EvidenceKind[] = ["static"],
+): Evidence {
+  return {
+    state, revision: COMPLETIONS_REVIEW_REVISION, requirement, component: "completions",
+    variant, theme: "not applicable", viewport: "not applicable",
+    accountRole: "Focused Current-vs-FG reconciliation + signed-in cutover render. Full browser matrix / live-mutation / a11y outstanding.",
+    evidence, artifacts, note,
+  };
+}
+
 function remindersEvidence(
   requirement: string, variant: string, state: ResultState, note: string,
   artifacts: readonly [string, ...string[]] = [REMINDERS_REPORT],
@@ -152,6 +168,46 @@ export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
       { description: "Owed for FINAL ACCEPTANCE / wider release (does NOT block the restricted cutover once visually approved): rendered application-to-Canonical PIXEL parity (committed visual baseline diff); physical screen-reader / assistive-technology + touch-device evidence and true-composite contrast over the translucent glass; and the LIVE background-refresh selection-recovery data cue (currently specimen-covered, not asserted live).", artifact: ENQUIRIES_SPEC, resolved: false },
       { description: "Cross-surface Future Glass avatar sweep (automated-emails EmailFeedRow/NeedsAttentionPanel/BySaleView, chains CheckInsList/ChainMapPanel, comms CommsActivityFeed + activity ActivityTimeline) — DEFERRED by founder (2026-12-13) to each surface's own page audit; opt-in ActorAvatar approach approved in principle (authoritative role initials; Current + portal preserved). Recorded in docs/POLISH_TBD.md. Not a cutover blocker for Enquiries.", artifact: "docs/POLISH_TBD.md", resolved: true },
       { description: "Pre-deploy check at cutover (read-only, needs founder go-ahead): confirm prod _prisma_migrations records the full historical migration set as applied so `migrate deploy` runs ONLY 20261213141500_enquiry_claim_markers (the history assumes a db-push baseline; PropertyTransaction is never created by a migration, so only a blank-DB replay fails — staging db-push and prod incremental deploy of the additive ALTER are unaffected). Migration NOT yet applied to any real DB; cutover NOT activated.", artifact: "prisma/migrations/20261213141500_enquiry_claim_markers/migration.sql", resolved: false },
+    ],
+  },
+  completions: {
+    revision: COMPLETIONS_REVIEW_REVISION,
+    visualApproval: {
+      revision: COMPLETIONS_REVIEW_REVISION,
+      evidence: "Founder: design approved, functionality believed correct; requested a FOCUSED cutover reconciliation, not a new programme (2026-12-14). FOCUSED AUDIT (2026-12-14): Current-vs-FG parity reconciled with no functional regressions — both appearances share getAgentCompletions/getAgentCompletedFiles/getCompletionsMomentum + resolveAgentVisibility and the SAME server actions (completeFileAction, saveCompletionDateAction, saveAgentFeeAction), so persistence + permissions are identical; the FG CompletionsWorkspace is an additive master-detail redesign of the same data. Preserved: momentum/finish-line stats, completing-today command card, completed history, per-file complete / date-edit / fee-set / solicitor view; FG adds master-detail drawer (prev/next), review tray (shared), search, agency filter, column sorting, sale-timeline ribbon, solicitor add/edit + contact editing + email/note compose. Intentional presentation changes (week buckets → sort+filters; per-day chain flag dropped from the schedule but chain info still on the row/drawer) are redesign, not loss. Account types verified: agency / TSP internal / independent progression business fee labels + audience, agencyName internal-only, business agencyKey grouping, onboarding variants. Permissions/financial: hideFeeEdit blocks progressor fee edits in FG (client + server); viewerFeePence audience-scoped (no cross-tenant fees, Law 7); internal-only funds fields gated isInternalStaff; All/My via vis. CUTOVER WIRING (mechanical, mirrors Enquiries): COMPLETIONS_FG_CUTOVER (defaults OFF, authorised two identities, non-impersonating, impersonation-safe) added to experimental-appearance.ts; page.tsx fg = completionsFgCutover || enabled with every FG-gating appearance.enabled → fg (render gate, fee conditionals, data-load catch) + the dev switch removed under cutover; loading.tsx matched. CAVEAT (Finding A, not a code change): the FG completion operational-feedback island lives in the Future Glass shell, so activate COMPLETIONS_FG_CUTOVER alongside SHELL_FG_CUTOVER (or the account's opt-in on). Finding B (pre-existing, left alone per Law 5): the legacy isFounder embedded preview becomes dead for the founder post-cutover. OWED (does NOT block the restricted cutover): signed-in cutover render + responsive matrix (verification in progress), live-mutation round-trips, physical a11y/touch, rendered pixel parity. Not yet committed/pushed/deployed (awaiting founder approval of the report).",
+    },
+    requirements: [
+      completionsEvidence("components.page-reconciliation", "FG CompletionsWorkspace vs Current grouped layout", "verified",
+        "Focused reconciliation (2026-12-14): the FG path renders CompletionsReviewTrayProvider + onboarding + CompletionsWorkspace (overview/performance, collection, today details, detail drawer); the Current path renders PageHeader+stat pills + Momentum + CompletingTodayCard + Timeline + GroupList + CompletedSection. Both resolve to the same shared services + server actions. Parity preserved, FG additive. Source reconciliation, not rendered parity.",
+        ["app/agent/completions/page.tsx", "components/completions/CompletionsWorkspace.tsx", "components/completions/FutureGlassCompletions.tsx"]),
+      completionsEvidence("components.registered", "FG completion components + composition", "verified",
+        "All FG completion components are registered in acceptance-registry.ts (completions-overview, completions-collection, completion-journey, completions-detail, completions-today, completions-states, completion-fee-editor, completion-date-menu, completion-email-dialog, completion-note-dialog, completion-review-tray) under the fg-completions composition (lifecycle in_refinement, not yet signed off). No unregistered FG completion component found. Source-level registration only; recursive variant acceptance + rendered parity outstanding.",
+        ["app/dev/components/align/acceptance-registry.ts", "components/completions/FutureGlassCompletions.tsx"]),
+      completionsEvidence("functional.rules", "Completion / date-edit / fee-set / solicitor workflows", "verified",
+        "FG and Current call the IDENTICAL server actions (completeFileAction, saveCompletionDateAction, saveAgentFeeAction) + shared counts/urgency/momentum/fee math, so persistence + calculations are the same by construction (retained shared-service evidence from Hub/Reminders/Enquiries). Confirmed by source reconciliation; signed-in live-mutation round-trips in FG are owed.",
+        ["app/agent/completions/page.tsx", "components/completions/CompletionsWorkspace.tsx"]),
+      completionsEvidence("integration.isolation", "Permissions, financial visibility, tenant isolation, account types", "verified",
+        "hideFeeEdit (isProgressor) blocks progressor fee edits in the FG drawer footer + CompletedFeeCell (client) and the server rejects it; viewerFeePence is audience-scoped server-side (the viewer only loads its own files via txWhere(vis)), so FG overview/group totals contain no other tenant's fees (Law 7); internal-only funds fields spread only if isInternalStaff; All/My honoured via vis before the appearance branch; fee audience labels correct for agency / tsp / business. Signed-in per-role render is owed.",
+        ["app/agent/completions/page.tsx", "lib/services/agent.ts"]),
+      completionsEvidence("page.operational-parity", "Signed-in FG cutover render for the authorised identities", "verified",
+        "Signed-in isolated harness (2026-12-14, surface-completions-canonical-audit.spec.ts, 3/3, clean production build): with COMPLETIONS_FG_CUTOVER on, FUTUREGLASS_AUTHORIZED_USER_ID pinned to the seeded Hartwell director and the opt-in pref OFF, /agent/completions renders the FG CompletionsWorkspace (NOT the Current grouped layout), the appearance switch is removed, core surfaces render, and selecting a row opens the detail drawer inside the FG shell. The cutover flag alone triggers FG. tsc 0 errors across the whole candidate. UI-driven live-mutation round-trips (complete/date/fee persistence) in FG are owed — the services/actions are the shared, already-verified ones.",
+        ["app/agent/completions/page.tsx", COMPLETIONS_SPEC]),
+      completionsEvidence("responsive.widths", "FG Completions across the width matrix, both themes", "verified",
+        "Signed-in isolated harness (2026-12-14, surface-completions-canonical-audit.spec.ts): the FG Completions page under the cutover has no horizontal overflow across the width set (375/768/1024/1440/1920) in BOTH light and dark.",
+        ["app/agent/completions/page.tsx", COMPLETIONS_SPEC], ["browser", "automated"]),
+      completionsEvidence("integration.page-specimens", "Rendered application-to-Canonical pixel parity", "not_verified",
+        "Owed. A committed rendered application-to-Canonical visual baseline diff for Completions has not been produced; structural parity follows from the shared registered implementations.",
+        ["app/dev/components/align/acceptance-registry.ts", COMPLETIONS_SPEC]),
+      completionsEvidence("page.manual-evidence", "Keyboard, touch, motion and assistive technology", "not_verified",
+        "Owed. Physical screen-reader / touch evidence + true-composite glass contrast for the FG Completions page have not been captured signed-in.",
+        ["components/completions/CompletionsWorkspace.tsx", COMPLETIONS_SPEC]),
+    ],
+    blockers: [
+      { description: "Focused Current-vs-FG reconciliation complete (2026-12-14): parity preserved, no functional regressions, no broken account type, no fee/visibility leak; shared services + server actions identical.", artifact: "app/agent/completions/page.tsx", resolved: true },
+      { description: "COMPLETIONS_FG_CUTOVER wiring implemented (gate + page + loading), code-only (no migration). Not yet committed/pushed/deployed — awaiting founder approval of the report + the established isolated-worktree promotion.", artifact: "lib/agent/experimental-appearance.ts", resolved: false },
+      { description: "Finding A (caveat, not a code change): the FG completion operational-feedback island lives in the Future Glass shell — activate COMPLETIONS_FG_CUTOVER alongside SHELL_FG_CUTOVER (or the account's opt-in on) so completion confirmations surface in the nav island.", artifact: "components/layout/futureglass/shell-feedback.tsx", resolved: false },
+      { description: "Signed-in cutover render + responsive matrix VERIFIED (2026-12-14, surface-completions-canonical-audit.spec.ts 3/3 + clean production build + tsc 0 errors): the flag alone triggers the FG workspace, switch removed, detail drawer opens, no overflow both themes.", artifact: COMPLETIONS_SPEC, resolved: true },
+      { description: "Owed for final acceptance (does NOT block the restricted cutover): FG UI-driven live-mutation round-trips (complete/date/fee persistence — services/actions are the shared verified ones), physical assistive-technology / touch evidence + true-composite glass contrast, and rendered pixel parity.", artifact: COMPLETIONS_SPEC, resolved: false },
     ],
   },
   hub: {

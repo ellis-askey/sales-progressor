@@ -133,6 +133,24 @@ async function main() {
     console.log(`[e2e] SHELL audit: pinning FUTUREGLASS_AUTHORIZED_USER_ID to the seeded director ${shellDirectorId}`);
   }
 
+  // COMPLETIONS signed-in audit: isolates the PURE Completions cutover. Seeds the Hartwell
+  // director with >= 1 EXCHANGED self-managed file carrying a completionDate (so the FG
+  // Completions workspace renders POPULATED) but — like the SHELL block, and UNLIKE the
+  // ENQUIRIES block — does NOT opt them into the experimental appearance pref. A SEPARATE helper
+  // (scripts/e2e-completions-fixtures.ts) keeps the shell/enquiries workstreams untouched. Capture
+  // the director id to pin FUTUREGLASS_AUTHORIZED_USER_ID + activate COMPLETIONS_FG_CUTOVER (and
+  // SHELL_FG_CUTOVER, since the FG completion operational-feedback island lives in the FG shell) in
+  // the start env below. Additive + conditional — ordinary isolated runs are untouched.
+  let completionsDirectorId = null;
+  if (process.env.COMPLETIONS_CANONICAL_AUDIT === "1") {
+    const out = execSync("node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/e2e-completions-fixtures.ts", { env: dbEnv, encoding: "utf8" });
+    process.stdout.write(out);
+    const m = out.match(/\[completions-fixtures\] DIRECTOR_ID=(\S+)/);
+    completionsDirectorId = m ? m[1] : null;
+    if (!completionsDirectorId) throw new Error("COMPLETIONS audit: could not resolve the seeded director id from the completions fixtures output.");
+    console.log(`[e2e] COMPLETIONS audit: pinning FUTUREGLASS_AUTHORIZED_USER_ID to the seeded director ${completionsDirectorId}`);
+  }
+
   // BUILD with full env (so it compiles like staging) but the embedded DB + isolated dist dir.
   const buildEnv = { ...dbEnv, E2E_DIST_DIR: DIST, NEXTAUTH_URL: `http://localhost:${APP_PORT}` };
   // Dummy values for env vars that are present in Vercel but NOT in local .env and are REQUIRED at
@@ -198,6 +216,19 @@ async function main() {
     startEnv.SHELL_CANONICAL_AUDIT = "1";
     startEnv.SHELL_FG_CUTOVER = "true";
     if (shellDirectorId) startEnv.FUTUREGLASS_AUTHORIZED_USER_ID = shellDirectorId;
+  }
+  if (process.env.COMPLETIONS_CANONICAL_AUDIT === "1") {
+    // Completions signed-in audit: isolate the PURE Completions cutover. PIN
+    // FUTUREGLASS_AUTHORIZED_USER_ID to the seeded director so they resolve authorized=true,
+    // turn on COMPLETIONS_FG_CUTOVER so the Future Glass Completions CONTENT is their sole
+    // appearance (pref-independent), and ALSO turn on SHELL_FG_CUTOVER so the Future Glass shell
+    // (which hosts the completion operational-feedback island) is present — in THIS isolated env
+    // ONLY; production stays on the Ellis-only allowlist with both cutovers OFF. The fixtures do
+    // NOT opt the director in, so this proves the cutover flag alone triggers Future Glass.
+    startEnv.COMPLETIONS_CANONICAL_AUDIT = "1";
+    startEnv.COMPLETIONS_FG_CUTOVER = "true";
+    startEnv.SHELL_FG_CUTOVER = "true";
+    if (completionsDirectorId) startEnv.FUTUREGLASS_AUTHORIZED_USER_ID = completionsDirectorId;
   }
   startEnv.TEST_DIRECTOR_EMAIL = "alex@hartwellpartners.co.uk";
   startEnv.TEST_NEGOTIATOR_EMAIL = "emily@hartwellpartners.co.uk"; // seeded negotiator (prisma/seed.ts)

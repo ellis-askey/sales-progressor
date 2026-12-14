@@ -57,9 +57,15 @@ const SHOW_SETUP_GUIDE = false;
 export default async function AgentCompletionsPage() {
   const session = await requireSession();
   const appearance = await getExperimentalAppearanceState(session);
-  const dock = appearance.authorized ? (
+  // Future Glass applies when the restricted Completions cutover is on for this authorised,
+  // non-impersonating identity (COMPLETIONS_FG_CUTOVER — defaults OFF) OR when they've opted in
+  // via the switch. Everyone else keeps Current. Mirrors the Hub/Reminders/Enquiries cutovers.
+  const fg = appearance.completionsFgCutover || appearance.enabled;
+  // The moveable Current/Future Glass switch is removed once the cutover is on (FG is then the
+  // sole appearance for the authorised allowlist), exactly like Enquiries.
+  const dock = appearance.authorized && !appearance.completionsFgCutover ? (
     <FloatingDock storageKey={"completions" + "DevCtl.pos.v1"} title="Dev" label="Completions developer controls">
-      <div className="fdock-row"><span className="fdock-l">Appearance</span><ExperimentalAppearanceSwitch enabled={appearance.enabled} /></div>
+      <div className="fdock-row"><span className="fdock-l">Appearance</span><ExperimentalAppearanceSwitch enabled={fg} /></div>
     </FloatingDock>
   ) : null;
   const isInternalStaff = session.user.role === "admin" || session.user.role === "sales_progressor" || session.user.role === "viewer";
@@ -83,7 +89,7 @@ export default async function AgentCompletionsPage() {
     getAgentCompletedFiles(vis),
     getCompletionsMomentum(vis),
   ]).catch(error => {
-    if (!appearance.enabled) throw error;
+    if (!fg) throw error;
     console.error("[Completions] Could not load workspace", error);
     return null;
   });
@@ -182,7 +188,7 @@ export default async function AgentCompletionsPage() {
   // founder workspace (flat list) and the current grouped list, so they never drift.
   const toCompletionRow = (f: typeof files[number]): CompletionFileRow => ({
     id:                    f.id,
-    ...(appearance.enabled ? { viewerFeePence: f.viewerFeePence } : {}),
+    ...(fg ? { viewerFeePence: f.viewerFeePence } : {}),
     propertyAddress:       f.propertyAddress,
     purchasePrice:         f.purchasePrice ?? null,
     agentFeeAmount:        f.agentFeeAmount ?? null,
@@ -199,7 +205,7 @@ export default async function AgentCompletionsPage() {
     completionDateIso:     f.completionDate ? new Date(f.completionDate).toISOString() : null,
     vendorSolicitorName:   f.vendorSolicitorName ?? null,
     purchaserSolicitorName: f.purchaserSolicitorName ?? null,
-    ...(appearance.enabled && feeAudience === "business" ? { agencyKey: f.agencyKey } : {}),
+    ...(fg && feeAudience === "business" ? { agencyKey: f.agencyKey } : {}),
     agencyName:            isInternalStaff ? (f.agencyName ?? null) : undefined,
     photoUrl:              signed(f.photoStoragePath),
     internal:              isInternalStaff,
@@ -233,7 +239,7 @@ export default async function AgentCompletionsPage() {
     purchasers:        f.purchasers,
     vendorSolicitorName:    f.vendorSolicitorName ?? null,
     purchaserSolicitorName: f.purchaserSolicitorName ?? null,
-    ...(appearance.enabled && feeAudience === "business" ? { agencyKey: f.agencyKey } : {}),
+    ...(fg && feeAudience === "business" ? { agencyKey: f.agencyKey } : {}),
     agencyName:        isInternalStaff ? (f.agencyName ?? null) : undefined,
     assignedUserName:     f.assignedUserName ?? null,
     assignedUserImage:    f.assignedUserImage ?? null,
@@ -294,7 +300,7 @@ export default async function AgentCompletionsPage() {
           />
   ) : null;
 
-  if (appearance.enabled) {
+  if (fg) {
     return (
       <CompletionsReviewTrayProvider>
         {dock}

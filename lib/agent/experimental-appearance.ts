@@ -104,6 +104,21 @@ export const ENQUIRIES_FG_CUTOVER = process.env.ENQUIRIES_FG_CUTOVER === "true";
  */
 export const SHELL_FG_CUTOVER = process.env.SHELL_FG_CUTOVER === "true";
 
+/**
+ * COMPLETIONS-ONLY restricted cutover (founder-approved 2026-12-14). Mirrors
+ * ENQUIRIES_FG_CUTOVER and defaults OFF — Completions stays on the opt-in switch until the
+ * founder activates it by setting COMPLETIONS_FG_CUTOVER="true". When true, Future Glass is
+ * the SOLE Completions appearance for the authorised allowlist (pref-independent) and the
+ * Current/Future Glass switch is removed on Completions for them. Independent of Hub, Reminders
+ * and Enquiries (separate env + field), reversible (unset or "false"), and only
+ * app/agent/completions/page.tsx + app/agent/completions/loading.tsx read it, so no other page
+ * is affected. Impersonation-safe (same guard as `enabled`). Code-only: the Completions FG and
+ * Current presentations share the same services + server actions, so a rollback reverts only the
+ * presentation. NOTE: the FG completion operational-feedback island lives in the Future Glass
+ * shell, so activate this alongside SHELL_FG_CUTOVER (or with the account's opt-in on).
+ */
+export const COMPLETIONS_FG_CUTOVER = process.env.COMPLETIONS_FG_CUTOVER === "true";
+
 /** Parse the (optionally comma-separated) env pin into trimmed ids. */
 function pinnedIds(): string[] | null {
   const raw = process.env.FUTUREGLASS_AUTHORIZED_USER_ID;
@@ -193,6 +208,10 @@ export type ExperimentalAppearanceState = {
    *  SHELL_FG_CUTOVER on (defaults OFF). Independent of the per-page content cutovers.
    *  Only app/agent/layout.tsx reads this. */
   shellFgCutover: boolean;
+  /** Completions-only: Future Glass is the SOLE Completions appearance (pref-independent) for
+   *  the authorised allowlist, not impersonating, with COMPLETIONS_FG_CUTOVER on (defaults
+   *  OFF). Only app/agent/completions/page.tsx + loading.tsx read this. */
+  completionsFgCutover: boolean;
 };
 
 /**
@@ -213,12 +232,12 @@ export async function getExperimentalAppearanceState(
 ): Promise<ExperimentalAppearanceState> {
   const [real, allowlist] = await Promise.all([getRealIdentity(), resolveAuthorizedUserIds()]);
   const authorized = !!real && allowlist.has(real.id);
-  if (!authorized || !real) return { authorized: false, enabled: false, hubFgCutover: false, remindersFgCutover: false, enquiriesFgCutover: false, shellFgCutover: false };
+  if (!authorized || !real) return { authorized: false, enabled: false, hubFgCutover: false, remindersFgCutover: false, enquiriesFgCutover: false, shellFgCutover: false, completionsFgCutover: false };
 
   // No active view-as: the effective identity must be the real one. If the
   // founder is viewing-as someone, the page renders the current appearance.
   const notImpersonating = !!effectiveSession && effectiveSession.user.id === real.id;
-  if (!notImpersonating) return { authorized: true, enabled: false, hubFgCutover: false, remindersFgCutover: false, enquiriesFgCutover: false, shellFgCutover: false };
+  if (!notImpersonating) return { authorized: true, enabled: false, hubFgCutover: false, remindersFgCutover: false, enquiriesFgCutover: false, shellFgCutover: false, completionsFgCutover: false };
 
   // The authorised account's own opt-in, read from their immutable id.
   const user = await prisma.user.findUnique({
@@ -232,7 +251,7 @@ export async function getExperimentalAppearanceState(
   const enabled = prefs[EXPERIMENTAL_APPEARANCE_PREF_KEY] === true;
   // Reached only when authorised AND not impersonating, so the Hub cutover is
   // simply the reversible flag here. Other pages ignore this and use `enabled`.
-  return { authorized: true, enabled, hubFgCutover: HUB_FG_CUTOVER, remindersFgCutover: REMINDERS_FG_CUTOVER, enquiriesFgCutover: ENQUIRIES_FG_CUTOVER, shellFgCutover: SHELL_FG_CUTOVER };
+  return { authorized: true, enabled, hubFgCutover: HUB_FG_CUTOVER, remindersFgCutover: REMINDERS_FG_CUTOVER, enquiriesFgCutover: ENQUIRIES_FG_CUTOVER, shellFgCutover: SHELL_FG_CUTOVER, completionsFgCutover: COMPLETIONS_FG_CUTOVER };
 }
 
 export type FgApprovalRecordLite = { status: string; version: string; note?: string; at: string };

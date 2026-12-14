@@ -11,6 +11,9 @@ import { CompletionLoading } from "@/components/completions/FutureGlassCompletio
 
 export default async function Loading() {
   const session = await requireSession();
-  if ((await getExperimentalAppearanceState(session)).enabled) return <CompletionLoading />;
+  // Match the page's FG gate (COMPLETIONS_FG_CUTOVER || opt-in) so the cutover allowlist gets the
+  // FG loading silhouette, not the Current RailPageSkeleton, before the FG workspace paints.
+  const a = await getExperimentalAppearanceState(session);
+  if (a.completionsFgCutover || a.enabled) return <CompletionLoading />;
   return <RailPageSkeleton title={"Completions"} variant={"cards"} rows={4} />;
 }
