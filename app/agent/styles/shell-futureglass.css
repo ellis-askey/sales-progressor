@@ -104,18 +104,22 @@
 /* top bar: the shared nav material, but the clip-path means the shadow comes via
    filter: drop-shadow and the border via the hairline svg (not box-shadow/radius). */
 .fgsh-tbx {
-  position: relative; width: 100%; pointer-events: auto;
+  position: relative; width: 100%; container-type: inline-size;
+  color: var(--fgsh-text);
+}
+.fgsh-tbx-material {
+  position: absolute; inset: 0; pointer-events: auto;
   background: var(--fgsh-nav-bg);
   -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5);
-  color: var(--fgsh-text); filter: var(--fgsh-tbx-drop);
+  filter: var(--fgsh-tbx-drop);
 }
-.fgsh-tbx-edge { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.fgsh-tbx-edge path { fill: none; stroke: var(--fgsh-nav-border); stroke-width: 1; }
+.fgsh-tbx-edge { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.fgsh-tbx-edge > path { fill: none; stroke: var(--fgsh-nav-border); stroke-width: 1; }
 
 /* content sits in the FLAT interior only (padding clears the curved shoulders) */
 /* padding tracks the transparent shoulder zone (~14% each side, = the flat-centre
    start) so controls never sit over the curved shoulders and clip. */
-.fgsh-tbx-row { position: absolute; top: 0; left: 0; right: 0; height: var(--fgsh-topbar-depth); display: flex; align-items: center; gap: 14px; padding: 0 clamp(48px, 16%, 240px); }
+.fgsh-tbx-row { position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: var(--fgsh-topbar-depth); display: flex; align-items: center; gap: 14px; padding: 0 max(48px, calc(var(--fgsh-tbx-flat-inset) + 2%)); }
 .fgsh-tbx-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
 .fgsh-tbx-right { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; flex: none; }
 
@@ -130,14 +134,24 @@
 
 /* canonical circular controls: refresh + bell both use .agent-icon-btn */
 .fgsh-tbx-refresh { color: var(--fgsh-text-2); }
+.fgsh-tbx-refresh-wide { display: none; }
 /* ARC Primary button; margin keeps it clear of the bell + the curved shoulder */
 .fgsh-tbx-action { margin-left: 10px; }
+.fgsh-tbx-left > *, .fgsh-tbx-right > * { pointer-events: auto; }
+@container (max-width: 420px) {
+  .fgsh-tbx .fgsh-tbx-action .fgsh-tbx-action-label { display: none; }
+  .fgsh-tbx .fgsh-tbx-action { padding-inline: 10px; margin-left: 2px; }
+}
 .fgsh-tbx-action .fgsh-tbx-action-label { display: inline; }
 [data-canonical-compact-action] .fgsh-tbx-action .fgsh-tbx-action-label { display: none; }
 [data-canonical-compact-action] .fgsh-tbx-action { padding-inline: 10px; }
 
 /* Override shared icon button display whenever the persistent rail is visible. */
-@media (min-width: 1023px) { .fgsh-root .fgsh-tbx .fgsh-tbx-nav-trigger.agent-icon-btn { display: none !important; } }
+@media (min-width: 1023px) {
+  .fgsh-root .fgsh-tbx .fgsh-tbx-nav-trigger.agent-icon-btn { display: none !important; }
+  .fgsh-tbx-refresh-wide { display: flex; flex: none; }
+  .fgsh-tbx-refresh-compact { display: none; }
+}
 .fgsh-trigger-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 999px; background: var(--fgsh-accent); border: 1.5px solid var(--fgsh-solid); }
 
 /* ── rail (floating glass panel) ────────────────────────────────────────────── */
@@ -332,7 +346,7 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
 
 /* phones: icon-only action + compact interior; keep only the current crumb */
 @media (max-width: 640px) {
-  .fgsh-tbx-row { padding: 0 clamp(30px, 11%, 60px); }            /* flatter shoulders at this width leave room */
+  .fgsh-tbx-row { padding-inline: max(30px, calc(var(--fgsh-tbx-flat-inset) + 3px)); }
   .fgsh-tbx-action .fgsh-tbx-action-label { display: none; }
   .fgsh-tbx-action { padding: 0 10px !important; }
   .fgsh-crumb-link { display: none; }                             /* current page (+ sep) only */

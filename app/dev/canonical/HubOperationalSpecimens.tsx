@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/arc/button/button";
-import { HubOperationalSection, OperationalQueueCard, ORDER, TITLES, type Queue, type QueueHandler, type Item, type Availability } from "@/components/hub/HubOperationalSection";
+import { HubChecksPipelineLayout, HubOperationalSection, OperationalQueueCard, ORDER, TITLES, type Queue, type QueueHandler, type Item, type Availability } from "@/components/hub/HubOperationalSection";
 import { OperationalWorkspace } from "@/app/dev/components/align/hub/OperationalWorkspace";
 import { PipelineBand } from "@/app/dev/components/align/hub/lower/LowerWorkspace";
 import { LOWER_POPULATED } from "@/app/dev/components/align/hub/lower/fixtures";
@@ -96,7 +96,8 @@ export function HubOperationalSectionSpecimen() {
   const availability = (queue: Queue): Availability => recovered.has(queue) ? "ready" : state === "Loading" || (state === "Mixed loading" && queue === "reviews") ? "loading"
     : state === "Unavailable" || ((state === "Partly unavailable" || state === "Mixed loading") && queue === "mortgage") ? "unavailable" : "ready";
   const firstPopulated = queues.find((queue) => availability(queue) === "ready" && total(queue) > 0);
-  const [context, setContext] = useState(true);
+  const [context, setContext] = useState(false);
+  const [width, setWidth] = useState("Available width");
   const previewCallbacks = makeSimCallbacks({ mode: "succeed" });
   const anchor = "#hub-operational-section";
   const pipeline = LOWER_POPULATED.pipeline;
@@ -106,22 +107,31 @@ export function HubOperationalSectionSpecimen() {
       <StatePicker label="Example viewer" options={VIEWERS} value={viewer} onChange={(value) => { setViewer(value as Viewer); setRecovered(new Set()); }} />
       <StatePicker label="Authorised category count" options={["1", "2", "3", "4", "5"]} value={categoryCount}
         onChange={(value) => { setCategoryCount(value); setRecovered(new Set()); }} />
+      <StatePicker label="Composition width" options={["Available width", "Narrow preview"]} value={width} onChange={setWidth} />
       <Button variant="ghost" size="sm" aria-pressed={context} onClick={() => setContext((value) => !value)}>Show Hub context</Button>
     </div>
-    <div className="hop-context">
+    <div className="hop-context" style={{ maxWidth: width === "Narrow preview" ? 760 : undefined }}>
       {context && <div inert><OperationalWorkspace
         attention={REMINDERS.map((row) => ({ ...row, href: anchor }))}
         surveys={SURVEYS.map((row) => ({ ...row, href: anchor }))}
         enquiries={ENQUIRIES.map((row) => ({ ...row, href: anchor }))}
         diary={DIARY.map((row) => ({ ...row, href: anchor }))}
         weather={WEATHER_BY_ID.wet} dateISO="2026-12-10T12:00:00Z" cb={previewCallbacks} /></div>}
-      <HubOperationalSection simulateNavigation key={state + viewer + categoryCount} queues={queues.map((queue) => ({
-        queue, availability: availability(queue), rows: fixtureRows(queue, total(queue), viewer),
-        title: queue === "quiet" && viewer === "Self-managed agency" ? "Worth a nudge" : undefined,
-        initiallyOpen: state === "All expanded" || (state !== "All collapsed" && queue === firstPopulated),
-      }))} onAction={simulate(state === "Action fails")}
-        onRetry={(queue) => setRecovered((current) => new Set([...current, queue]))} />
-      {context && pipeline && <div inert><PipelineBand p={{ ...pipeline, stages: pipeline.stages.map((stage) => ({ ...stage, href: anchor })) }} /></div>}
+      <HubChecksPipelineLayout
+        pipeline={pipeline && <div className="lw" inert><PipelineBand p={{ ...pipeline, stages: pipeline.stages.map((stage) => ({ ...stage, href: anchor })) }} /></div>}
+        checks={
+          <HubOperationalSection compact simulateNavigation key={state + viewer + categoryCount}
+            initiallyShowDetails={state === "All expanded"}
+            queues={queues.map((queue) => ({
+              queue, availability: availability(queue), rows: fixtureRows(queue, total(queue), viewer),
+              title: queue === "quiet" && viewer === "Self-managed agency" ? "Worth a nudge" : undefined,
+              initiallyOpen: state === "All expanded" || (state !== "All collapsed" && queue === firstPopulated),
+            }))}
+            onAction={simulate(state === "Action fails")}
+            onRetry={(queue) => setRecovered((current) => new Set([...current, queue]))}
+          />
+        }
+      />
     </div>
   </>;
 }

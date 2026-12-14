@@ -1,7 +1,7 @@
 "use client";
 
-import { useId, useRef, useState, useTransition } from "react";
-import { ArrowLeft, CalendarBlank, Clock, Prohibit, X, Check } from "@phosphor-icons/react";
+import { useId, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { ArrowLeft, CalendarBlank, Clock, Prohibit, X, CheckCircle } from "@phosphor-icons/react";
 import type { WithdrawalReason } from "@prisma/client";
 import { Button } from "@/components/arc/button/button";
 import { CountBadge } from "@/components/ui/CountBadge";
@@ -12,6 +12,7 @@ import { AttentionPropertyLink, Overflow } from "@/app/dev/components/align/hub/
 import { ResumeFileModal } from "@/components/transaction/ResumeFileModal";
 import { WithdrawFileModal } from "@/components/transaction/WithdrawFileModal";
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
+import { useHubRowFocus } from "@/app/dev/components/align/hub/useHubRowFocus";
 import { CompactEmpty, ErrorState, RowSkeleton } from "@/app/dev/components/align/hub/states";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import "@/components/reminders/fg/reminders-fg.css";
@@ -41,6 +42,10 @@ function todayInputDate() {
 }
 
 type Detail = { item: Item; action: "file" | "property" | "resume" | "withdraw" };
+
+function queueItemCount(items: Item[]) {
+  return items.reduce((total, item) => total + (item.filing?.ids.length ?? 1), 0);
+}
 
 function ReviewDatePanel({ item, back, save, pending, error }: {
   item: Item;
@@ -85,12 +90,14 @@ const EMPTY: Record<Queue, string> = {
   reviews: "No reviews due", quiet: "No engagement follow-ups flagged",
 };
 
-export function OperationalQueueCard({ queue, title: titleOverride, rows, availability, initiallyOpen = false, onAction, onRetry, onResolved, reviewsHref, simulateNavigation }: QueueData & {
+export function OperationalQueueCard({ queue, title: titleOverride, rows, availability, initiallyOpen = false, onAction, onRetry, onResolved, reviewsHref, simulateNavigation, focusRequest, onPartialFiling }: QueueData & {
   onAction: QueueHandler;
   onRetry: (queue: Queue) => void;
   onResolved: (queue: Queue, id: string) => void;
   reviewsHref?: string;
   simulateNavigation?: boolean;
+  focusRequest?: number;
+  onPartialFiling?: (id: string, remainingIds: string[]) => void;
 }) {
   const id = useId();
   const title = titleOverride ?? TITLES[queue];
@@ -100,7 +107,7 @@ export function OperationalQueueCard({ queue, title: titleOverride, rows, availa
     ? { ...item, filing: { ...item.filing, ids: item.filing.ids.filter((id) => remainingById[item.id].includes(id)) } }
     : item);
   const [pending, startTransition] = useTransition();
-  const count = items.reduce((total, item) => total + (item.filing?.ids.length ?? 1), 0);
+  const count = queueItemCount(items);
   const [open, setOpen] = useState(initiallyOpen);
   const [limit, setLimit] = useState(3);
   const [itemsRef] = useAutoAnimate<HTMLUListElement>();
@@ -109,6 +116,11 @@ export function OperationalQueueCard({ queue, title: titleOverride, rows, availa
   const card = useRef<HTMLElement>(null);
   const [error, setError] = useState<{ id: string; message: string; inline?: boolean } | null>(null);
   const expandable = availability === "ready" && items.length > 0;
+  useLayoutEffect(() => {
+    if (!focusRequest) return;
+    setOpen(true);
+    card.current?.focus();
+  }, [focusRequest]);
 
   function show(item: Item, action: Detail["action"]) {
     setError(null);
@@ -125,7 +137,10 @@ export function OperationalQueueCard({ queue, title: titleOverride, rows, availa
         const result = await onAction(queue, item, operation);
         if (!result.ok) {
           const remainingIds = result.remainingIds;
-          if (remainingIds) setRemainingById((previous) => ({ ...previous, [item.id]: remainingIds }));
+          if (remainingIds) {
+            if (onPartialFiling) onPartialFiling(item.id, remainingIds);
+            else setRemainingById((previous) => ({ ...previous, [item.id]: remainingIds }));
+          }
           const message = result.error ?? "Couldn’t complete this action. Try again.";
           setError({ id: item.id, message, inline: !!onSuccess });
           status.fail("Action unsuccessful", message);
@@ -209,7 +224,7 @@ export function OperationalQueueCard({ queue, title: titleOverride, rows, availa
               aria-label={`${label}: ${item.title}`} onClick={() => primaryAction(item)}>{label}</Button>;
             const overflow = <Overflow circular items={menu(item).map((entry) => ({ ...entry, disabled: pending || entry.disabled }))}
               label={`More actions: ${item.title}`} />;
-            return <li key={item.id} className="hop-item">
+            return <li key={item.id} className="hop-item" data-hub-row={queue + ":" + item.id}>
               {queue === "risk" && <>
                 <div className="hop-row-main">
                   {property}
@@ -317,31 +332,97 @@ export function OperationalQueueCard({ queue, title: titleOverride, rows, availa
   );
 }
 
-export function HubOperationalSection({ queues, onAction, onRetry, reviewsHref, simulateNavigation }: {
+export function HubOperationalSection({ queues, onAction, onRetry, reviewsHref, simulateNavigation, compact = false, initiallyShowDetails = false }: {
   queues: QueueData[];
   onAction: QueueHandler;
   onRetry: (queue: Queue) => void;
   reviewsHref?: string;
   simulateNavigation?: boolean;
+  compact?: boolean;
+  initiallyShowDetails?: boolean;
 }) {
   const [dismissed, setDismissed] = useState<Partial<Record<Queue, Set<string>>>>({});
   const [sectionRef] = useAutoAnimate<HTMLElement>();
+  const [detailsOpen, setDetailsOpen] = useState(initiallyShowDetails);
+  const [remainingFiling, setRemainingFiling] = useState<Record<string, string[]>>({});
+  const detailsId = useId();
+  const { region, beforeRemove, rememberFocus } = useHubRowFocus();
+  const [requestedQueue, setRequestedQueue] = useState<{ queue: Queue; request: number } | null>(null);
   const visible = queues.map(({ rows, ...entry }) => ({
-    ...entry, rows: rows.filter((item) => !dismissed[entry.queue]?.has(item.id)),
+    ...entry,
+    rows: rows.filter((item) => !dismissed[entry.queue]?.has(item.id)).map((item) => {
+      const remaining = remainingFiling[item.id];
+      return entry.queue === "filing" && item.filing && remaining
+        ? { ...item, filing: { ...item.filing, ids: item.filing.ids.filter((id) => remaining.includes(id)) } }
+        : item;
+    }),
   }));
   if (!visible.length) return null;
   const allClear = visible.every((entry) => entry.availability === "ready" && entry.rows.length === 0);
   function onResolved(queue: Queue, id: string) {
+    if (compact) beforeRemove(queue + ":" + id);
     setDismissed((current) => ({ ...current, [queue]: new Set([...current[queue] ?? [], id]) }));
   }
+  const categories = visible.map(({ title, queue }) => title ?? TITLES[queue]).join(", ");
+  const cards = <div className="hop-grid">
+    {visible.map((entry) => <OperationalQueueCard key={entry.queue} {...entry} focusRequest={requestedQueue?.queue === entry.queue ? requestedQueue.request : undefined} reviewsHref={reviewsHref} simulateNavigation={simulateNavigation}
+      onAction={onAction} onRetry={onRetry} onResolved={onResolved}
+      onPartialFiling={compact && entry.queue === "filing" ? (id, ids) => setRemainingFiling((current) => ({ ...current, [id]: ids })) : undefined} />)}
+  </div>;
+
+  if (compact) {
+    const showDetails = !allClear && detailsOpen;
+    return (
+      <section ref={region} onFocusCapture={(event) => rememberFocus(event.target)} className="hop-section hop-pipeline-checks" data-details-open={showDetails || undefined} aria-label="Operational checks">
+        <div className="hw-card fg-surface">
+          <div className="hw-card-head"><h2 className="hw-card-title" data-hub-focus-fallback tabIndex={-1}>Operational checks</h2></div>
+          {allClear ? (
+            <CompactEmpty icon={<CheckCircle size={15} weight="fill" />} heading="No follow-up needed"
+              text={categories} tone="positive" />
+          ) : (
+            <div className="hop-pipeline-summary">
+              <dl className="hop-pipeline-counts">
+                {visible.map(({ queue, title, availability, rows }) => (
+                  <div key={queue}>
+                    <dt>{availability === "unavailable" || rows.length > 0 ? (
+                        <Button type="button" size="xs" variant="ghost" className="hop-pipeline-queue-link"
+                          aria-controls={detailsId} onClick={() => {
+                            setDetailsOpen(true);
+                            setRequestedQueue((current) => ({ queue, request: (current?.request ?? 0) + 1 }));
+                          }}>{title ?? TITLES[queue]}</Button>
+                      ) : title ?? TITLES[queue]}</dt>
+                    <dd data-availability={availability}>
+                      {availability === "loading" ? "Checking…" : availability === "unavailable" ? "Unavailable" : queueItemCount(rows)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <Button type="button" size="sm" variant="ghost" aria-expanded={showDetails} aria-controls={detailsId}
+                onClick={() => { if (showDetails) setRequestedQueue(null); setDetailsOpen((open) => !open); }}>
+                {showDetails ? "Hide checks" : "Show checks"}
+              </Button>
+            </div>
+          )}
+        </div>
+        <div id={detailsId} hidden={!showDetails}>{!allClear && cards}</div>
+      </section>
+    );
+  }
+
   return <section ref={sectionRef} className="hop-section" aria-label="Operational checks">
     <h2 className="hw-card-title hop-section-title">Operational checks</h2>
     {allClear ? <div className="hw-card fg-surface">
-      <CompactEmpty icon={<Check size={15} />} heading="No follow-up needed"
-        text={visible.map(({ title, queue }) => title ?? TITLES[queue]).join(", ")} tone="positive" />
-    </div> : <div className="hop-grid">
-      {visible.map((entry) => <OperationalQueueCard key={entry.queue} {...entry} reviewsHref={reviewsHref} simulateNavigation={simulateNavigation}
-        onAction={onAction} onRetry={onRetry} onResolved={onResolved} />)}
-    </div>}
+      <CompactEmpty icon={<CheckCircle size={15} weight="fill" />} heading="No follow-up needed"
+        text={categories} tone="positive" />
+    </div> : cards}
   </section>;
+}
+
+export function HubChecksPipelineLayout({ checks, pipeline }: { checks: ReactNode; pipeline: ReactNode }) {
+  return <div className="hop-pipeline-composition">
+    <div className="hop-pipeline-layout">
+      <div className="hop-pipeline-slot">{checks}</div>
+      <div className="hop-pipeline-chart">{pipeline}</div>
+    </div>
+  </div>;
 }

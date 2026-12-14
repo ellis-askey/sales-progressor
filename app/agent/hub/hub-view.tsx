@@ -47,7 +47,7 @@ import { ExchangeSparkline } from "@/components/hub/ExchangeSparkline";
 import { ExchangeOverdueCard } from "@/components/hub/ExchangeOverdueCard";
 import { FirstSaleHero } from "@/components/hub/FirstSaleHero";
 import { HubOperationalLive } from "@/app/agent/hub/workspace/HubOperationalLive";
-import type { Item, Queue, QueueData } from "@/components/hub/HubOperationalSection";
+import { HubChecksPipelineLayout, type Item, type Queue, type QueueData } from "@/components/hub/HubOperationalSection";
 import { groupThreads } from "@/lib/hub-filing-threads";
 import { mortgageExpiryContext } from "@/lib/hub-mortgage-conflict";
 import { HubListCard, type HubRowData, type HubRowTone } from "@/components/hub/HubListCard";
@@ -310,6 +310,7 @@ export default async function Hub() {
   // HubDevControls overlay below is hidden). Everyone else is unaffected; every
   // other page still uses the opt-in `enabled`. Reversible via HUB_FG_CUTOVER.
   const fgMode = appearance.hubFgCutover || appearance.enabled;
+  const lowerWorkspace = fgMode ? readLowerWorkspace(ctx) : null;
 
   // The business progressing this agency's files (null = TSP-outsourced /
   // self-signup → keeps the "our team" framing). Names the "send a note" button.
@@ -361,16 +362,20 @@ export default async function Hub() {
             <OperationalWorkspaceSlot ctx={ctx} />
           </Suspense>
         )}
-        {fgMode && (
-          <Suspense fallback={<SectionSkeleton minHeight={100} rows={2} label="Loading Hub queues" />}>
-            <FutureGlassTriageSlot ctx={ctx} />
-          </Suspense>
-        )}
-        {/* Future Glass: the redesigned lower workspace (pipeline / performance / insight). */}
-        {fgMode && (
-          <Suspense fallback={<SectionSkeleton minHeight={220} rows={3} label="Loading your pipeline" />}>
-            <LowerWorkspaceSlot ctx={ctx} />
-          </Suspense>
+        {lowerWorkspace && (
+          <>
+            <HubChecksPipelineLayout
+              checks={<Suspense fallback={<div data-checks-loading><SectionSkeleton minHeight={100} rows={2} label="Loading Hub queues" /></div>}>
+                <FutureGlassTriageSlot ctx={ctx} />
+              </Suspense>}
+              pipeline={<Suspense fallback={<SectionSkeleton minHeight={220} rows={3} label="Loading your pipeline" />}>
+                <LowerWorkspaceSlot result={lowerWorkspace} part="pipeline" />
+              </Suspense>}
+            />
+            <Suspense fallback={<SectionSkeleton minHeight={180} rows={2} label="Loading Hub activity and performance" />}>
+              <LowerWorkspaceSlot result={lowerWorkspace} part="cards" />
+            </Suspense>
+          </>
         )}
 
         {/* Payments — account-state banners, kept in both modes (an account-blocked
@@ -615,7 +620,7 @@ async function OperationalWorkspaceSlot({ ctx }: { ctx: Ctx }) {
         reminderPayloads={toReminderChasePayloads(reminders ?? [])}
         enquiryPayloads={toEnquiryChasePayloads(enquiries ?? [])}
         canAssign={canSeeUnassigned}
-        error={{ attention: !reminders || !unassigned || !relists || !chainPending, surveys: !bookings, enquiries: !enquiries, diary: !diary }}
+        error={{ attention: !reminders || !relists || !chainPending, unassigned: !unassigned, surveys: !bookings, enquiries: !enquiries, diary: !diary }}
         weather={weather ?? { status: "error" }}
         weatherPostcode={weatherPostcode}
         dateISO={new Date().toISOString()}
@@ -627,7 +632,7 @@ async function OperationalWorkspaceSlot({ ctx }: { ctx: Ctx }) {
 // The redesigned lower Hub — pipeline + performance + insight, beneath the
 // operational workspace, in Future Glass mode. Reuses the SAME services + role
 // gating as the legacy cards (buildLowerData reshapes, never recomputes).
-async function LowerWorkspaceSlot({ ctx }: { ctx: Ctx }) {
+async function readLowerWorkspace(ctx: Ctx) {
   const { vis } = ctx;
   const showClients = ctx.isExternalProgressor && !!vis.businessId;
   const showServiceSplit = (!ctx.isProgressor || ctx.isAdmin) && !showClients;
@@ -649,11 +654,16 @@ async function LowerWorkspaceSlot({ ctx }: { ctx: Ctx }) {
     { stages, stats, health, needAttention, wins, forecast, serviceSplit, activity, signedSamplePhotos: Object.fromEntries(signed) },
     { isAdmin: ctx.isAdmin, isExternalProgressor: ctx.isExternalProgressor, isBusinessOwner: ctx.isBusinessOwner, showServiceSplit },
   );
+  return { data, clientPortfolio, showServiceSplit, businessOwner: ctx.isBusinessOwner };
+}
+
+async function LowerWorkspaceSlot({ result, part }: { result: ReturnType<typeof readLowerWorkspace>; part: "pipeline" | "cards" }) {
+  const { data, clientPortfolio, showServiceSplit, businessOwner } = await result;
   return (
     <SectionReveal order={1}>
-      <LowerWorkspace data={data} showUnavailableCharts unavailableInsight={!data.insight && showServiceSplit ? "Service split" : undefined}
-        clientPortfolioSlot={clientPortfolio ? (
-          <Suspense fallback={<ClientPortfolioCard portfolio={null} loading loadingOwner={ctx.isBusinessOwner} />}>
+      <LowerWorkspace data={data} part={part} showUnavailableCharts unavailableInsight={!data.insight && showServiceSplit ? "Service split" : undefined}
+        clientPortfolioSlot={part === "cards" && clientPortfolio ? (
+          <Suspense fallback={<ClientPortfolioCard portfolio={null} loading loadingOwner={businessOwner} />}>
             <ClientPortfolioSlot result={clientPortfolio} />
           </Suspense>
         ) : undefined} />

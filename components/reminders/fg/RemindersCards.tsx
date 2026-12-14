@@ -10,7 +10,7 @@
 // exactly so the chase drawer, affordances and modals behave identically.
 
 import { AccountChaseButton } from "@/app/dev/components/align/hub/rows";
-import { useState, useTransition, type ReactNode } from "react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CaretRight, ArrowsClockwise, Check, DotsThree } from "@phosphor-icons/react";
@@ -21,6 +21,9 @@ import { AddClientEmailModal } from "@/components/reminders/AddClientEmailModal"
 import { AddFirmModal } from "@/components/solicitors/AddFirmModal";
 import { FallbackPill } from "@/components/reminders/status-pills";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
+import { InlineStepConfirmation, type StepConfirmationResult } from "@/components/milestones/InlineStepConfirmation";
+import { milestoneNeedsDatePrompt } from "@/components/milestones/ConfirmMilestoneDateModal";
+import { getEventDateLabel } from "@/lib/portal-copy";
 import { CountBadge } from "@/components/ui/CountBadge";
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { pickLiveChase } from "@/lib/reminders/pick-live-chase";
@@ -65,12 +68,14 @@ export function ReminderPropertyHeader({ address, href, count, status, open, tog
       aria-label={[address, count + (count === 1 ? " reminder" : " reminders"), status].filter(Boolean).join(", ")} onClick={toggle}>
       <span className="rem-caret" data-open={open || undefined}><CaretRight size={14} weight="bold" /></span>
     </button>
-    <div className="rem-group-id">
-      {href ? <Link href={href} className="rem-group-addr" title={address}>{line}</Link>
-        : <span className="rem-group-addr" title={address}>{line}</span>}
-      {location && <span className="rem-group-loc">{location}</span>}
+    <div className="rem-group-info">
+      <div className="rem-group-id">
+        {href ? <Link href={href} className="rem-group-addr" title={address}>{line}</Link>
+          : <span className="rem-group-addr" title={address}>{line}</span>}
+        {location && <span className="rem-group-loc">{location}</span>}
+      </div>
+      <span className="rem-summary"><span>{count} {count === 1 ? "reminder" : "reminders"}</span>{status && <strong>{status}</strong>}</span>
     </div>
-    <span className="rem-summary">{count} {count === 1 ? "reminder" : "reminders"}{status && <strong>{status}</strong>}</span>
     {children}
   </div>;
 }
@@ -116,7 +121,7 @@ function Overflow({ items, label = "More actions", disabled }: { items: MenuItem
   if (!items.length) return null;
   if (disabled) return <button type="button" className="hw-icbtn" aria-label={label} disabled><DotsThree size={18} weight="bold" /></button>;
   return (
-    <Popover placement="bottom-end" width={260} trigger={open => (
+    <Popover placement="bottom-end" width={260} focusFirstOnKeyboardOpen restoreTriggerFocus menuArrowNavigation trigger={open => (
       <button type="button" className="hw-icbtn" aria-label={label} aria-haspopup="menu" aria-expanded={open}>
         <DotsThree size={18} weight="bold" />
       </button>
@@ -141,15 +146,15 @@ export function SectionCard({
   const id = `section-${title.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "")}`;
   const Head = collapsible ? "button" : "div";
   return (
-    <section className="hw-card fg-surface rem-sec" data-tone={tone} id={id} style={{ scrollMarginTop: 80 }}>
-      <Head type={collapsible ? "button" : undefined} className="rem-sechdr" aria-expanded={collapsible ? open : undefined} onClick={collapsible ? onToggle : undefined}>
+    <section className="hw-card fg-surface rem-sec" data-tone={tone} data-hub-focus-scope id={id} style={{ scrollMarginTop: 80 }}>
+      <Head type={collapsible ? "button" : undefined} className="rem-sechdr" data-hub-focus-fallback tabIndex={collapsible ? undefined : -1} aria-expanded={collapsible ? open : undefined} onClick={collapsible ? onToggle : undefined}>
         {collapsible && <span className="rem-caret" data-open={open || undefined}><CaretRight size={13} weight="bold" /></span>}
         <span className="rem-sec-ic">{icon}</span>
         <span className="rem-sec-label">
           <span className="rem-sec-title">{title}</span>
           {sub && <span className="rem-sec-sub">{sub}</span>}
         </span>
-        {count !== null && <CountBadge value={count} variant="reminders" tone={tone} />}
+        {count !== null && <CountBadge value={count} variant="reminders" tone={tone} blurOnChange />}
       </Head>
       <div className="rem-secbody" data-open={open || undefined} aria-hidden={!open}>
         <div className="rem-secbody-inner">{open ? children : null}</div>
@@ -159,7 +164,7 @@ export function SectionCard({
 }
 
 export type FileCardHandlers = {
-  onComplete: (taskId: string, code: string | null) => void;
+  onComplete: (taskId: string, date: string) => Promise<StepConfirmationResult>;
   onChased: (taskId: string) => void;
   onChaseSent: (taskId: string) => void;
   onSnooze: (taskId: string, choice: SnoozeChoice) => void | Promise<boolean>;
@@ -191,7 +196,7 @@ export function ReminderActiveActions({ chaseLabel, disabled, onSnooze, onChase,
 }) {
   return <>
     <SnoozeMenu variant="icon-circle" onConfirm={onSnooze} disabled={disabled} />
-    <AccountChaseButton disabled={disabled} onClick={onChase} label={chaseLabel} />
+    <AccountChaseButton compactSecondary disabled={disabled} onClick={onChase} label={chaseLabel} />
     <Overflow disabled={disabled} items={[
       { key: "chased", icon: <ArrowsClockwise size={15} />, title: "Mark as chased", sub: "Advances the next chase date. No email is sent.", onClick: onMarkChased },
       { key: "done", icon: <Check size={15} />, title: "Confirm step done", sub: "Marks the step complete on the file.", onClick: onComplete },
@@ -210,6 +215,20 @@ export function FileGroup({
 } & FileCardHandlers) {
   const { txId, address, logs } = group;
   const [drawerAll, setDrawerAll] = useState(false);
+  const [confirmingTask, setConfirmingTask] = useState<string | null>(null);
+  const confirmTrigger = useRef<HTMLElement | null>(null);
+  function openConfirmation(taskId: string) {
+    confirmTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setConfirmingTask(taskId);
+  }
+  function closeConfirmation() {
+    setConfirmingTask(null);
+    requestAnimationFrame(() => {
+      if (confirmTrigger.current?.isConnected && confirmTrigger.current !== document.body) {
+        confirmTrigger.current.focus({ preventScroll: true });
+      }
+    });
+  }
   const [rowChase, setRowChase] = useState<RowChase | null>(null);
   const [addSolFor, setAddSolFor] = useState<"vendor" | "purchaser" | null>(null);
   const [addEmailFor, setAddEmailFor] = useState<{ isBuyer: boolean; contacts: { id: string; name: string; roleType: string; email: string | null }[] } | null>(null);
@@ -343,13 +362,13 @@ export function FileGroup({
       return (<>
         <SnoozeMenu variant="icon-circle" onConfirm={(c) => onSnooze(task.id, c)} disabled={isExiting} />
         <button type="button" className="hw-quiet" onClick={() => onChased(task.id)} disabled={isExiting}>Chased</button>
-        <button type="button" className="hw-quiet" data-t="coral" onClick={() => onComplete(task.id, code)} disabled={isExiting}>Done</button>
+        <button type="button" className="hw-quiet" data-t="coral" onClick={() => openConfirmation(task.id)} disabled={isExiting}>Done</button>
       </>);
     }
     return <ReminderActiveActions chaseLabel={chaseLabel} disabled={isExiting}
       onSnooze={(c) => onSnooze(task.id, c)}
       onChase={() => demo ? onChaseSent(task.id) : setRowChase({ taskId: task.id, name, chaseCount: task.chaseCount, isBuyer, contacts: contactsForSide(isBuyer), responsible: info?.responsible ?? undefined })}
-      onMarkChased={() => onChased(task.id)} onComplete={() => onComplete(task.id, code)} />;
+      onMarkChased={() => onChased(task.id)} onComplete={() => openConfirmation(task.id)} />;
   };
 
   const rows: { log: AgentReminderLog; task: ChaseTask | null }[] = [
@@ -369,8 +388,20 @@ export function FileGroup({
       <div className="rem-secbody rem-property-body" data-open={propertyOpen || undefined} inert={!propertyOpen}><div className="rem-property-inner">
       <div className="hw-rows">
         {rows.map(({ log, task }) => (
-          <ReminderRow key={log.id} grouped model={buildModel(log, task)} actions={buildActions(log, task)}
+          <div key={log.id} className="rem-row-slot" data-hub-row={log.id}><ReminderRow grouped model={buildModel(log, task)} actions={buildActions(log, task)}
             onViewAutomation={task || autopilot?.get(log.id)?.kind === "auto" ? () => { const a = autopilot?.get(log.id); if (a?.kind === "auto") setPreview({ logId: log.id, pipeline: a.pipeline, sendLabel: reminderDisplayName(log, milestoneInfo) }); } : undefined} />
+            {task && confirmingTask === task.id && propertyOpen && (
+              <InlineStepConfirmation
+                dateLabel={milestoneNeedsDatePrompt(log.reminderRule.targetMilestoneCode)
+                  ? getEventDateLabel(log.reminderRule.targetMilestoneCode!) : undefined}
+                onCancel={closeConfirmation}
+                onConfirm={async (date) => {
+                  const result = await onComplete(task.id, date);
+                  if (result.ok) setConfirmingTask(null);
+                  return result;
+                }} />
+            )}
+          </div>
         ))}
       </div>
       {offReasons.length > 0 && (
@@ -510,7 +541,7 @@ export function SnoozedGroup({
             ? (code?.startsWith("PM") ? l.transaction.purchaserSolicitorFirm : l.transaction.vendorSolicitorFirm)
             : null;
           if (firm) model.recipient = { name: firm.name, roleType: "solicitor", href: demo ? null : `/agent/partners/solicitor/${firm.id}` };
-          return <ReminderRow key={l.id} grouped model={model} actions={<>{onExtend && <SnoozeMenu variant="all" groupSize={1} label="Extend snooze" onConfirm={(choice) => onExtend(l.id, choice)} />}<button type="button" className="hw-quiet" data-t="coral" onClick={() => onWake(l.id)}>Wake now</button></>} />;
+          return <div key={l.id} className="rem-row-slot" data-hub-row={l.id}><ReminderRow grouped model={model} actions={<>{onExtend && <SnoozeMenu variant="all" groupSize={1} label="Extend snooze" onConfirm={(choice) => onExtend(l.id, choice)} />}<button type="button" className="hw-quiet" data-t="coral" onClick={() => onWake(l.id)}>Wake now</button></>} /></div>;
         })}
       </div>
       </div></div>

@@ -36,7 +36,11 @@ export const DIARY: DiaryEvent[] = [
   { type: "exchange", transactionId: tx(16), address: "Rose Cottage, Dedham CO7 6AD", status: "not_ready", href: "/agent/transactions/tx-16" },
 ];
 
-export const ASSIGNABLE_USERS = [{ id: "u-a", name: "Priya Shah" }, { id: "u-b", name: "Alex Morgan" }, { id: "u-c", name: "Dan Okafor" }];
+export const ASSIGNABLE_USERS = [
+  { id: "u-a", name: "Priya Shah", jobTitle: "Senior sales progressor", image: "/agent-avatar-fallback.png" },
+  { id: "u-b", name: "Alex Morgan", role: "sales_progressor" },
+  { id: "u-c", name: "Dan Okafor", role: "admin" },
+];
 
 export type SimMode = "succeed" | "fail" | "slow";
 export type SimRef = { mode: SimMode };

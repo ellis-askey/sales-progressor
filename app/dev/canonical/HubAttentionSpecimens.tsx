@@ -1,17 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { AttentionMoreLink, AttentionTabLabel, AttentionTabs } from "@/app/dev/components/align/hub/CombinedAttentionCard";
+import { PersonPicker } from "@/components/ui/PersonPicker";
+import { ASSIGNABLE_USERS } from "@/app/dev/components/align/hub/fixtures";
+import { AttentionMoreLink, AttentionTabLabel, AttentionTabs, type AttentionSection } from "@/app/dev/components/align/hub/CombinedAttentionCard";
 import { ActionPopoverSurface, AttentionPropertyLink, AttentionRequirement, ReminderActionsPopover, ReminderRowActions } from "@/app/dev/components/align/hub/rows";
 import "@/app/dev/components/align/hub/hub.css";
 
 export function HubAttentionTabsSpecimen() {
-  const [section, setSection] = useState<"attention" | "surveys" | "enquiries">("attention");
+  const [section, setSection] = useState<AttentionSection>("attention");
   return <AttentionTabs section={section} onSelect={setSection} options={[
     { value: "attention", label: <AttentionTabLabel label="Reminders" count={17} />, indicator: <span className="hw-tab-dot" data-t="coral" aria-hidden="true" /> },
     { value: "surveys", label: <AttentionTabLabel label="Surveys" count={0} /> },
     { value: "enquiries", label: <AttentionTabLabel label="Enquiries" count={10} />, indicator: <span className="hw-tab-dot" data-t="coral" aria-hidden="true" /> },
+    { value: "unassigned", label: <AttentionTabLabel label="Unassigned" count={7} />, indicator: <span className="hw-tab-dot" data-t="danger" aria-hidden="true" /> },
   ]} />;
+}
+
+export function PersonPickerSpecimen() {
+  const [value, setValue] = useState("");
+  return <PersonPicker people={ASSIGNABLE_USERS} value={value} onChange={setValue} />;
 }
 
 export function HubReminderActionsSpecimen() {

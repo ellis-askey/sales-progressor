@@ -152,7 +152,7 @@ export default async function WorkQueuePage() {
         </FloatingDock>
       )}
 
-      <div className={fg ? "pb-4" : "px-4 md:px-8 pb-4 space-y-6"}>
+      <div className={fg ? "pb-24" : "px-4 md:px-8 pb-4 space-y-6"}>
         {remindersResult.status === "fulfilled" && enquiriesResult.status === "fulfilled" && reminderLogs.length === 0 && enquiryEscalations.length === 0 && activeFileCount === 0 ? (
           isExternalProgressor ? (
             // Polished hero empty state — the only audience that reaches this fresh.

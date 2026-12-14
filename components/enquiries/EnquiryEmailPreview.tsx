@@ -22,13 +22,22 @@ const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short
 const timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Europe/London" });
 const fmtWhen = (d: Date | null | undefined) => (d ? `${dateFmt.format(new Date(d))} at ${timeFmt.format(new Date(d))}` : "");
 
-export function EnquiryEmailPreview({ messageId, onClose, glass = false }: { messageId: string | null; onClose: () => void; glass?: boolean }) {
+export function EnquiryEmailPreview({ messageId, onClose, glass = false, fixture }: {
+  messageId: string | null;
+  onClose: () => void;
+  glass?: boolean;
+  // Demo/preview only (Canonical specimen): bypass getEnquiryChaseEmailAction and
+  // render a simulated loading / error / ready state — no server read. Undefined
+  // in production, so the live fetch path is unchanged.
+  fixture?: { loading?: boolean; error?: string; email?: EnquiryChaseEmail };
+}) {
   const [preview, setPreview] = useState<EnquiryChaseEmail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!messageId) return;
+    if (fixture) { setPreview(fixture.email ?? null); setError(fixture.error ?? null); setLoading(!!fixture.loading); return; }
     setPreview(null); setError(null); setLoading(true);
     let live = true;
     getEnquiryChaseEmailAction(messageId)
@@ -40,7 +49,7 @@ export function EnquiryEmailPreview({ messageId, onClose, glass = false }: { mes
       .catch(() => { if (live) setError("Couldn't load this email."); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [messageId]);
+  }, [messageId, fixture]);
 
   // Open the email's own HTML in a new tab, exactly as the inbox renders it.
   function openInNewWindow() {

@@ -62,7 +62,7 @@ function formatAgentTime(d: Date): string {
 
 const ADMIN_NAV_EMAILS = new Set(["ellis@thesalesprogressor.co.uk"]);
 
-export function buildNavGroups(role: UserRole, email: string | null | undefined, hasSelfManagedFiles: boolean, todoDueCount: number, enquiriesOpenCount: number, remindersCount: number, chainsCount: number, completionsCount: number, showClients: boolean = false, whatsNewVisible: boolean = false, whatsNewUnread: boolean = false) {
+export function buildNavGroups(role: UserRole, email: string | null | undefined, hasSelfManagedFiles: boolean, todoDueCount: number, enquiriesOpenCount: number, remindersCount: number, chainsCount: number, completionsCount: number, showClients: boolean = false, whatsNewVisible: boolean = false, whatsNewUnread: boolean = false, supportVisible: boolean = false) {
   // Critique #298: the self-progression surfaces (Reminders, Enquiries, Auto
   // emails, Chains) are always shown for agency users now. Each page shows an
   // onboarding empty state until the agency has an in-house file, then flips to
@@ -109,6 +109,10 @@ export function buildNavGroups(role: UserRole, email: string | null | undefined,
       // What's new (Phase 2): only present once the founder has published an
       // update this viewer may see (whatsNewVisible). Subtle unread dot.
       ...(whatsNewVisible ? [{ href: "/agent/whats-new", label: "What's new", Icon: Sparkle, dot: whatsNewUnread }] : []),
+      // Support messenger (Business OS Batch 4C, M1): a direct line to TSP for
+      // customer orgs only — agency users (not viewers) + progression-business
+      // members. Internal staff aren't customers, so they don't see it.
+      ...(supportVisible ? [{ href: "/agent/support", label: "Message us", Icon: ChatCircleDots }] : []),
       { href: "/agent/partners",    label: "Partners",    Icon: Buildings     },
       // Progressor Network, founder-gated while it's proven out with Boardwalk +
       // Annalise (see lib/security/founder.ts). Promote to `main` when it opens up.
@@ -331,7 +335,7 @@ export function AgentShell({ children, session, showWelcome, suppressSimpleWelco
   const isInternalStaff = role === "admin" || role === "sales_progressor";
   const isDirector      = role === "director";
   const [badges, setBadges] = useState({ todo: todoDueCount, enquiries: enquiriesOpenCount, reminders: remindersCount, chains: chainsCount, completions: completionsCount, whatsNewVisible, whatsNewUnread });
-  const navGroups   = buildNavGroups(role, session.user.email, hasSelfManagedFiles, badges.todo, badges.enquiries, badges.reminders, badges.chains, badges.completions, showClientsNav, badges.whatsNewVisible, badges.whatsNewUnread);
+  const navGroups   = buildNavGroups(role, session.user.email, hasSelfManagedFiles, badges.todo, badges.enquiries, badges.reminders, badges.chains, badges.completions, showClientsNav, badges.whatsNewVisible, badges.whatsNewUnread, role === "director" || role === "negotiator" || isBusinessMember);
   // Migrate sale nav shortcut. Restored (founder, 2026-11-11) after the import
   // path was hardened to replicate completeMilestone's persistent side-effects
   // (mirror-pair completions, exchange stamp, mortgage-offer expiry, referral

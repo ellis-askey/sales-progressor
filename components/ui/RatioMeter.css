@@ -1,0 +1,32 @@
+/* Canonical RatioMeter — see RatioMeter.tsx. Minimal, theme-aware styling; the
+   bar itself is drawn by StackedBar. A consumer class on the <figure> (e.g.
+   .fge-distribution) can size/position it; these are gentle defaults. */
+
+.rmeter { margin: 0; }
+
+.rmeter figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--agent-text-secondary);
+}
+
+/* Non-ready states reuse the StackedBar track look so the footprint never shifts. */
+.rmeter-track {
+  border-radius: 6px;
+  background: var(--agent-surface-nested, rgba(15, 23, 42, 0.05));
+}
+.rmeter[data-state="loading"] .rmeter-track { animation: rmeter-pulse 1.3s ease-in-out infinite; }
+.rmeter-state { color: var(--agent-text-secondary); }
+@keyframes rmeter-pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+/* Canonical, interruptible width easing so a change in the ratio glides rather
+   than snaps. StackedBar renders a flex track whose children are the segments. */
+.rmeter > div > div { transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .rmeter > div > div { transition: none; }
+  .rmeter[data-state="loading"] .rmeter-track { animation: none; }
+}

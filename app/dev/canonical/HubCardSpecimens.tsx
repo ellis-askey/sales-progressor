@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/arc/button/button";
 import { CombinedAttentionCard } from "@/app/dev/components/align/hub/CombinedAttentionCard";
 import { TodaysDiaryCard } from "@/app/dev/components/align/hub/TodaysDiaryCard";
+import { OperationalWorkspace } from "@/app/dev/components/align/hub/OperationalWorkspace";
 import { WeatherColumn } from "@/app/dev/components/align/hub/WeatherCard";
 import { ATTENTION_EXTRA, DIARY, ENQUIRIES, REMINDERS, SURVEYS, makeSimCallbacks, type SimMode } from "@/app/dev/components/align/hub/fixtures";
 import { WEATHER_STATES } from "@/app/dev/components/align/hub/weather-fixtures";
@@ -38,38 +39,62 @@ function QueuePreview({ children, states = cardStates }: {
   const callbacks = useHubActionFeedback(makeSimCallbacks({ mode: actionModes[action as keyof typeof actionModes] }), true);
   return <div className="space-y-3">
     <StatePicker label="Card state" options={states} value={state} onChange={setState} />
-    {(state === "Populated" || state.startsWith("Exchange alert")) && <div className="flex flex-wrap items-center gap-2">
+    {(state === "Populated" || state.startsWith("Exchange alert") || (state === "Hold and assignment" || state === "Long queues" || state === "Many unassigned")) && <div className="flex flex-wrap items-center gap-2">
       <StatePicker label="Action result" options={Object.keys(actionModes)} value={action} onChange={setAction} />
     </div>}
     <ReplayPreview><div key={state}>{children(state, callbacks)}</div></ReplayPreview>
   </div>;
 }
 
+function longQueue<T extends { id: string; address: string; href: string }>(rows: readonly T[]): T[] {
+  return Array.from({ length: 16 }, (_, index) => ({
+    ...rows[index % rows.length], id: `preview-queue-${index}`, address: `${index + 1} Example Lane, Exampleton`, href: "#hub-card-attention",
+  }));
+}
+
 export function FullAttentionSpecimen() {
-  return <QueuePreview states={[...cardStates, "Exchange alert", "Exchange alert ready"]}>{(state, cb) => <CombinedAttentionCard
+  return <QueuePreview states={[...cardStates, "Exchange alert", "Exchange alert ready", "Hold and assignment", "Many unassigned", "Unassigned loading", "Unassigned unavailable", "Assignment restricted", "Long queues", "Two-column Hub", "Short queue Hub"]}>{(state, cb) => state === "Two-column Hub" || state === "Short queue Hub" ? (
+    <div style={{ maxWidth: 1100 }}>
+      <OperationalWorkspace preview attention={longQueue(REMINDERS)} surveys={longQueue(SURVEYS)}
+        enquiries={state === "Short queue Hub" ? [] : longQueue(ENQUIRIES)} diary={[]} cb={cb}
+        weather={WEATHER_STATES.find(({ id }) => id === "clear")?.state} dateISO="2026-12-14T12:00:00Z" />
+    </div>
+  ) : <CombinedAttentionCard
     preview
     attention={state.startsWith("Exchange alert") ? [{
       kind: "reminder", id: "xovr-preview", transactionId: "preview-exchange",
       address: "20 Williamson Way, Pitstone, LU7 9FU", milestone: "Exchange date passed",
       urgency: "overdue", exchangeOverdue: true, readyToExchange: state === "Exchange alert ready",
       href: "#hub-card-attention",
-    }] : state === "Populated" ? [...REMINDERS, ...ATTENTION_EXTRA].map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
-    surveys={state === "Populated" ? SURVEYS.map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
-    enquiries={state === "Populated" ? ENQUIRIES.map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
-    loading={state === "Loading" ? { attention: true, surveys: true, enquiries: true } : undefined}
-    error={state === "Error" ? { attention: true, surveys: true, enquiries: true } : undefined}
-    cb={cb}
+    }] : state === "Many unassigned" ? longQueue(ATTENTION_EXTRA.filter((row) => row.kind === "unassigned")) : state === "Hold and assignment" ? ATTENTION_EXTRA.filter((row) => row.kind === "hold" || row.kind === "unassigned").map((row) => ({ ...row, href: "#hub-card-attention" })) : (state === "Populated" || state === "Assignment restricted") ? [...REMINDERS, ...ATTENTION_EXTRA].map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
+    surveys={state === "Long queues" ? longQueue(SURVEYS) : state === "Populated" ? SURVEYS.map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
+    enquiries={state === "Long queues" ? longQueue(ENQUIRIES) : state === "Populated" ? ENQUIRIES.map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
+    loading={state === "Loading" ? { attention: true, surveys: true, enquiries: true, unassigned: true } : state === "Unassigned loading" ? { unassigned: true } : undefined}
+    error={state === "Error" ? { attention: true, surveys: true, enquiries: true, unassigned: true } : state === "Unassigned unavailable" ? { unassigned: true } : undefined}
+    cb={state === "Assignment restricted" ? { ...cb, can: { ...cb.can, assign: false } } : cb}
   />}</QueuePreview>;
 }
 
 export function FullDiarySpecimen() {
-  return <QueuePreview>{(state, cb) => <TodaysDiaryCard
-    events={state === "Populated" ? DIARY.map((event) => ({ ...event, href: "#hub-card-diary" })) : []}
-    loading={state === "Loading"}
-    error={state === "Error"}
-    cb={cb}
-    dateISO="2026-12-10T12:00:00Z"
-  />}</QueuePreview>;
+  const widths = { "Wide column": 600, "Typical column": 440, "Narrow column": 340 } as const;
+  const [width, setWidth] = useState<keyof typeof widths>("Typical column");
+  const completed = { ...DIARY[0], transactionId: "preview-completed", address: "54 Example Road, Exampleton, EX1 2AB", status: "done" as const };
+  return <div className="space-y-3">
+    <StatePicker label="Diary preview width" options={Object.keys(widths)} value={width}
+      onChange={(next) => setWidth(next as keyof typeof widths)} />
+    <QueuePreview states={[...cardStates, "Single completion"]}>{(state, cb) => (
+      <div style={{ maxWidth: widths[width] }}>
+        <TodaysDiaryCard
+          events={(state === "Populated" ? [completed, ...DIARY] : state === "Single completion" ? [completed] : [])
+            .map((event) => ({ ...event, href: "#hub-card-diary" }))}
+          loading={state === "Loading"}
+          error={state === "Error"}
+          cb={cb}
+          dateISO="2026-12-14T12:00:00Z"
+        />
+      </div>
+    )}</QueuePreview>
+  </div>;
 }
 
 const extraWeather: { label: string; kind: WeatherKind; isDay?: boolean }[] = [
@@ -96,13 +121,16 @@ const weatherStates = [
 export function FullWeatherSpecimen() {
   const feedback = useShellFeedback();
   const [label, setLabel] = useState("Wet");
+  const [saveOutcome, setSaveOutcome] = useState("Save succeeds");
   const [postcode, setPostcode] = useState<string | null>("TN9 1AA");
   const [revision, setRevision] = useState(0);
   const selected = weatherStates.find((option) => option.label === label) ?? weatherStates[0];
   return <div className="space-y-3">
     <StatePicker label="Weather state" options={weatherStates.map((option) => option.label)} value={label}
       onChange={(next) => { setLabel(next); setPostcode(next === "No location" ? null : "TN9 1AA"); }} />
+    <StatePicker label="Weather location save outcome" options={["Save succeeds", "Save fails"]} value={saveOutcome} onChange={setSaveOutcome} />
     <ReplayPreview><WeatherColumn key={label + revision} state={selected.state} currentPostcode={postcode} onSaveLocation={async (next) => {
+      if (saveOutcome === "Save fails") return { ok: false, error: "Could not update the weather location. Try again." };
       setPostcode(next);
       setLabel(next ? "Clear" : "No location");
       setRevision((value) => value + 1);

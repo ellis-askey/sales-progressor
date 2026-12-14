@@ -14,6 +14,7 @@ export const EMPTY_COPY = {
   reminders: { t: "You're all caught up", s: "Nothing needs your attention right now." },
   surveys: { t: "All up to date", s: "No surveys need confirming." },
   enquiries: { t: "All up to date", s: "No enquiries need chasing." },
+  unassigned: { t: "All files assigned", s: "No files are waiting to be assigned." },
 } as const;
 
 export function PositiveEmptyIcon() {

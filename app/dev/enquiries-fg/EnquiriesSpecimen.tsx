@@ -46,6 +46,7 @@ function fixture(i: number): OpenEnquiryRow {
     needsAttention: stalled || partial, stalled, nextChaseAt: day(stalled ? -3 : partial ? 0 : 7),
     chaseBar: { stage: stalled ? "escalated" : expected ? "hold" : "chase", progress: stalled ? 1 : quietDays / 7 },
     openedAt: day(-21), partial,
+    attentionBucket: held ? "onHold" : stalled || partial ? "needChecking" : expected ? "expected" : "awaiting",
     lastMovement: variant === 4 ? { note: "Replies sent in full", kind: "replies_sent", occurredAt: day(0), byName: "Demo agent" } : null,
     clientNames: i % 2 ? "Taylor" : "Morgan", vendorSolicitor: "Example Conveyancing",
     purchaserSolicitor: "Example Legal", vendorSolicitorEmail: null, purchaserSolicitorEmail: null, parties: [],

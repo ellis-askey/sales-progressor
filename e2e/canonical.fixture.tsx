@@ -2,16 +2,20 @@ import { createRoot } from "react-dom/client";
 import { HubAttentionTabsSpecimen } from "@/app/dev/canonical/HubAttentionSpecimens";
 import { useState } from "react";
 import { CollectionFilterGroup, CollectionFilterMenu, CollectionSortMenu } from "@/components/ui/CollectionMenus";
+import { InlineStepConfirmation } from "@/components/milestones/InlineStepConfirmation";
+import { DateField } from "@/components/ui/DateField";
+import { CountBadge } from "@/components/ui/CountBadge";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
 import { TodaysDiaryCard } from "@/app/dev/components/align/hub/TodaysDiaryCard";
 import { CombinedAttentionCard } from "@/app/dev/components/align/hub/CombinedAttentionCard";
 import { WeatherColumn } from "@/app/dev/components/align/hub/WeatherCard";
-import { ForecastCard } from "@/app/dev/components/align/hub/lower/LowerWorkspace";
+import { HubChecksPipelineLayout, HubOperationalSection } from "@/components/hub/HubOperationalSection";
+import { ForecastCard, PipelineBand } from "@/app/dev/components/align/hub/lower/LowerWorkspace";
 import { LOWER_POPULATED, LOWER_EMPTY } from "@/app/dev/components/align/hub/lower/fixtures";
 import { ClientPortfolioCard } from "@/app/dev/components/align/hub/lower/ClientPortfolioCard";
 import { CLIENT_PORTFOLIO_MANY, CLIENT_PORTFOLIO_MEMBER, CLIENT_PORTFOLIO_OWNER, CLIENT_PORTFOLIO_ZERO } from "@/app/dev/canonical/client-portfolio-fixtures";
-import { DIARY, SURVEYS, makeSimCallbacks } from "@/app/dev/components/align/hub/fixtures";
+import { ATTENTION_EXTRA, DIARY, SURVEYS, makeSimCallbacks } from "@/app/dev/components/align/hub/fixtures";
 
 const root = document.getElementById("fixture")!;
 const params = root.dataset;
@@ -37,12 +41,51 @@ function CollectionMenusFixture() {
     </CollectionFilterMenu>
   </div>;
 }
-createRoot(root).render(params.composition === "diary"
+function ReminderConfirmationFixture() {
+  const [count, setCount] = useState(10);
+  const [open, setOpen] = useState(false);
+  const [rejected, setRejected] = useState(false);
+  return <section className="hw-card">
+    <CountBadge value={count} variant="reminders" tone="danger" blurOnChange />
+    {open ? <InlineStepConfirmation onCancel={() => setOpen(false)} onConfirm={async () => {
+      if (!rejected) {
+        setRejected(true);
+        return { ok: false, error: "Confirm Searches ordered first." };
+      }
+      setCount((value) => value - 1);
+      setOpen(false);
+      return { ok: true };
+    }} /> : <button type="button" onClick={() => setOpen(true)}>Confirm step done</button>}
+  </section>;
+}
+createRoot(root).render(params.composition === "date-field" ? (
+  <><DateField aria-label="Expected date" className="agent-input" /><button type="button">Outside field</button></>
+) : params.composition === "confirm-reminder" ? <ReminderConfirmationFixture /> : params.composition === "diary"
   ? <TodaysDiaryCard events={params.empty === "true" ? [] : DIARY} cb={callbacks} persistDismissals={params.persist === "true"} dateISO="2026-12-10" />
+  : params.composition === "checks" ? (
+    <HubChecksPipelineLayout
+      checks={<HubOperationalSection compact simulateNavigation
+        queues={[
+          { queue: "risk", availability: params.empty === "true" ? "ready" : "unavailable", rows: [] },
+          { queue: "reviews", availability: "ready", rows: params.empty === "true" ? [] : [
+            { id: "review-1", title: "1 Review Road", secondary: "Testfield", reason: "Check updated documents", timing: "Due today" },
+          ] },
+          ...(params.partial ? [{
+            queue: "filing" as const, availability: "ready" as const, rows: [{
+              id: "combined-email", title: "Linked emails", secondary: "", reason: "Two linked updates", timing: "Today",
+              filing: { ids: ["email-1", "email-2"], preview: "Synthetic messages", candidates: [{ id: "property-1", label: "1 Review Road" }] },
+            }],
+          }] : []),
+        ]} onAction={async (_queue, item) => item.filing?.ids.length === 2
+          ? { ok: false, remainingIds: ["email-2"], error: "1 filed. Try again for the remaining email." }
+          : { ok: true }} onRetry={() => {}} />}
+      pipeline={<div className="lw" inert><PipelineBand p={LOWER_POPULATED.pipeline} /></div>}
+    />
+  )
   : params.composition === "hub-tabs" ? <HubAttentionTabsSpecimen />
   : params.composition === "attention"
-    ? <CombinedAttentionCard attention={[]} enquiries={[]} surveys={Array.from({ length: 7 }, (_, index) => ({
-        ...SURVEYS[index % SURVEYS.length], id: `fixture-survey-${index}`, address: `${index + 1} Survey Lane, Bath`,
+    ? <CombinedAttentionCard attention={params.assign ? ATTENTION_EXTRA.filter((row) => row.kind === "unassigned") : []} enquiries={[]} surveys={Array.from({ length: params.assign ? 0 : params.long ? 16 : params.short ? 3 : 7 }, (_, index) => ({
+        ...SURVEYS[index % SURVEYS.length], id: `fixture-survey-${index}`, isPast: params.short === "true", address: `${index + 1} Survey Lane, Bath`,
       }))} cb={callbacks} />
   : params.composition === "weather"
     ? <WeatherColumn state={{ status: params.fail === "true" ? "error" : "no-location" }}

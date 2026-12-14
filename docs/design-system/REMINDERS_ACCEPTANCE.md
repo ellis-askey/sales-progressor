@@ -81,3 +81,18 @@ The repeat check ran 82 passing tests across nine suites. Targeted TypeScript an
 - lib/reminders/chase-operation.ts aa50a38da41590d10e54552a2a0d36c1226e18691246f18031efec4bee015afb
 - __tests__/chase-operation.test.ts 870f4866ca6550df5cc637d7a63a1e1be58f2c7805d536235fbabdaa1723bef8
 - __tests__/chase-log-idempotency.test.ts 748d157691106653dc50eb1835ccf69de0003171e00027aa465f3c7b1986e102
+
+
+## Section count motion and inline step confirmation
+
+Future Glass section badges use a short digit transition when the count changes, including changes to or from zero. The exact count remains available to assistive technology and reduced motion shows it directly. The single-reminder confirmation shares Hub's inline date editor. It defaults to the current UK date, retains the selected date after rejection and only removes the reminder after successful confirmation. Bulk date prompts remain separate and preserve their existing scope.
+
+A disposable Edge fixture passed at 409px for initial focus, failure with the original date retained, successful retry, the final count and reduced motion. The existing Hub diary blocked-confirmation fixture also passed. These checks used synthetic callbacks. A fresh signed-in pass should verify focus and scroll position after the row moves, section and navigation badge agreement after chase, snooze, wake and completion, and the final-item empty states. Earlier signed-in service results remain evidence of their original scope.
+
+## Local verification follow-up · 14 December 2026
+
+When an active reminder leaves Needs your attention, keyboard focus can move to the next visible action in the same section. When the section empties, the header takes focus and the empty message remains visible. The live page reserves space beneath the last card for the floating controls. Action links for missing information and the address hover keep legible text and use an underline to show the link state. The shared Reminders card previews use the same styles.
+
+The signed-in width checks covered 14 widths in light and dark and the Current layout for a seeded agency director. Disposable Postgres checks covered permission boundaries and the saved results of chase, snooze, extend, wake and completion. At 375 px, after snoozing the first visible reminder, focus advanced to the next row and the property and section counts dropped together. After the last one, the section kept focus and displayed the empty message. The displayed reminders were still snoozed after reload, and the last card safely cleared the dock. The final automated contrast sample reported no text below its thresholds. The layout reflowed at 150%, 175% and 200% CSS zoom.
+
+The administrator account used for the browser interaction check has no Reminders navigation badge. Separate database-backed checks verified the badge for a business owner and an assigned-only member before and after snooze or completion. On-screen badge agreement across every action and role, physical touch, screen-reader use, native zoom and performance with production-sized books remain open.

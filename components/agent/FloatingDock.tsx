@@ -18,9 +18,9 @@ const MARGIN = 12;
 const clamp = (x: number, min: number, max: number) => Math.min(max, Math.max(min, x));
 
 export function FloatingDock({
-  storageKey, title = "Dev", label = "Developer controls", children,
+  storageKey, title = "Dev", label = "Developer controls", className = "", children,
 }: {
-  storageKey: string; title?: string; label?: string; children: ReactNode;
+  storageKey: string; title?: string; label?: string; className?: string; children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
@@ -78,7 +78,7 @@ export function FloatingDock({
   };
 
   return (
-    <div ref={ref} className="fdock" role="region" aria-label={label} style={pos ? { left: pos.x, top: pos.y, visibility: "visible" } : { visibility: "hidden" }}>
+    <div ref={ref} className={`fdock ${className}`} role="region" aria-label={label} style={pos ? { left: pos.x, top: pos.y, visibility: "visible" } : { visibility: "hidden" }}>
       <div className="fdock-bar">
         <button type="button" className="fdock-handle" aria-label="Move controls (drag, or arrow keys)" onPointerDown={onHandleDown} onPointerMove={onHandleMove} onPointerUp={onHandleUp} onKeyDown={nudge}><DotsSixVertical size={14} weight="bold" /></button>
         <span className="fdock-title">{title}</span>

@@ -133,8 +133,14 @@ export default async function AgentLayout({ children }: { children: React.ReactN
   // Everyone else, and the authorised account with Future Glass off, keeps the
   // unchanged experimental shell (or the legacy AgentShell behind the shell gate).
   const fgAppearance = await getExperimentalAppearanceState(session);
+  // The Future Glass SHELL (top + left nav) applies when the restricted shell cutover is on for
+  // this authorised, non-impersonating identity (SHELL_FG_CUTOVER — defaults OFF) OR when they've
+  // opted in via the appearance switch. The shell is INDEPENDENT of each page's CONTENT cutover:
+  // a page whose content isn't cut over still renders its Current content inside the FG shell.
+  // Everyone else (and the authorised account with the shell off + opt-in off) keeps the unchanged
+  // experimental shell (or the legacy AgentShell behind the shell gate).
   const Shell = usesExperimentalShell(session.user.email)
-    ? (fgAppearance.enabled ? FutureGlassShell : AgentShellExperimental)
+    ? ((fgAppearance.shellFgCutover || fgAppearance.enabled) ? FutureGlassShell : AgentShellExperimental)
     : AgentShell;
 
   // AI master switch (#291): mirror the global flag to client AI-trigger

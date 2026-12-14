@@ -519,9 +519,13 @@ export function FeedbackWidget({ portalToken, checklistAware, userId, glass = fa
         <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
           {/* Browse help tile + divider hidden 2026-07-07: the /help
               surface is not finished yet. Uncomment when it ships. */}
-          <CategoryCard icon={<IconBug />}      title="Report an issue"        description="Something's not working" onClick={() => selectCategory("bug")} />
+          {/* Support messenger is the CONVERSATION with TSP (Business OS M1-M4);
+              this widget keeps the quick contextual forms (screenshot of the
+              current screen rides along). One coherent set of doors, no
+              disconnected channels — Batch 8 §4.3. */}
+          <CategoryCard icon={<IconQuestion />} title="Message us" description="Start a conversation with the TSP team" onClick={() => { close(); window.location.assign("/agent/support"); }} />
+          <CategoryCard icon={<IconBug />}      title="Report an issue"        description="Something's not working — we'll attach this screen" onClick={() => selectCategory("bug")} />
           <CategoryCard icon={<IconBulb />}     title="Suggest an improvement" description="Share your idea"         onClick={() => selectCategory("suggestion")} />
-          <CategoryCard icon={<IconQuestion />} title="Ask a question"         description="Get help and advice"     onClick={() => selectCategory("question")} />
         </div>
       );
     }

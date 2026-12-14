@@ -18,6 +18,7 @@
 
 import type { CSSProperties } from "react";
 import { AnimatedNumber } from "./AnimatedNumber";
+import { BlurCount } from "./BlurCount";
 
 export type CountTone = "accent" | "muted" | "danger";
 export type CountSize = "sm" | "md";
@@ -119,14 +120,14 @@ function OutlineCountBadge({
 
 type ContextBadgeProps = { value: number } & (
   | { variant: "navigation" | "navigation-overlay" }
-  | { variant: "reminders"; tone?: "danger" | "warning" | "neutral" | "muted" }
+  | { variant: "reminders"; tone?: "danger" | "warning" | "neutral" | "muted"; blurOnChange?: boolean }
 );
 
 export function CountBadge(props: Parameters<typeof OutlineCountBadge>[0] | ContextBadgeProps) {
   if (!("variant" in props)) return <OutlineCountBadge {...props} />;
 
   if (props.variant === "reminders") {
-    return <span className="rem-count" data-tone={props.tone ?? "neutral"}><AnimatedNumber value={props.value} /></span>;
+    return <span className="rem-count" data-tone={props.tone ?? "neutral"}>{props.blurOnChange ? <BlurCount value={props.value} /> : <AnimatedNumber value={props.value} />}</span>;
   }
 
   return <span className={props.variant === "navigation-overlay" ? "fgsh-badge fgsh-badge-rail" : "fgsh-badge"}>{props.value}</span>;

@@ -429,6 +429,7 @@ export async function sendChainEmail({
   templateVersion,
   trackOpens,
   messageId,
+  outboundMessageId,
 }: {
   to: string;
   // Optional CC — used to copy a solicitor handler's assistant/secretary on
@@ -454,6 +455,8 @@ export async function sendChainEmail({
   // Deterministic RFC Message-ID (see sendEmail.messageId). Omit → no header,
   // behaviour identical to before.
   messageId?: string;
+  // Audit F: see the destructured param note above.
+  outboundMessageId?: string;
 }): Promise<void> {
   if (isNonDeliverableRecipient(to)) {
     console.log(`[chain-email] skipped reserved recipient to=${to} subject="${subject}"`);
@@ -475,7 +478,7 @@ export async function sendChainEmail({
   const chainBcc = process.env.CHAIN_EMAIL_BCC?.trim();
 
   const tags = analyticsTags(emailType, templateVersion);
-  const customArgs = { ...(queueId ? { queueId } : {}), ...tags.customArgs };
+  const customArgs = { ...(queueId ? { queueId } : {}), ...(outboundMessageId ? { outboundMessageId } : {}), ...tags.customArgs };
 
   // Dev-redirect first (as in sendEmail), then try the agent's own mailbox.
   // Sandbox mode stays on the SendGrid path — validate-without-delivering is a
@@ -512,6 +515,37 @@ export async function sendChainEmail({
     ...(messageId ? { headers: { "Message-ID": messageId } } : {}),
     mailSettings: { sandboxMode: { enable: isSandbox } },
   });
+}
+
+/**
+ * Audit B+D: classify a THROWN sendChainEmail error for the enquiry claim-first
+ * safeguard. sendChainEmail resolves on SendGrid's 202 (accepted) and throws
+ * otherwise, so a caught error is one of two kinds:
+ *   • "not_sent"  — the provider ANSWERED with a non-2xx HTTP status (4xx/5xx),
+ *     i.e. the request reached SendGrid and was NOT accepted/queued (a 202 would
+ *     have resolved). The email definitely did not go out → it is SAFE to retry
+ *     at the next scheduled run (a confirmed failure, which may be transient —
+ *     NOT treated as permanent; a genuinely-invalid recipient surfaces later via
+ *     the bounce webhook / contact suppression).
+ *   • "uncertain" — a transport error with NO provider response (network drop,
+ *     timeout, DNS, socket reset). SendGrid MAY have accepted the message before
+ *     the response was lost, so we must NOT auto-resend — the claim is retained
+ *     and the outcome surfaced for a human to confirm.
+ * This deliberately does NOT treat every 5xx/timeout as a permanent failure.
+ */
+export function classifyChainSendError(err: unknown): "not_sent" | "uncertain" {
+  const e = err as { code?: unknown; response?: { statusCode?: unknown } } | null | undefined;
+  const status = typeof e?.response?.statusCode === "number" ? e.response.statusCode : (typeof e?.code === "number" ? e.code : undefined);
+  // Conservative classification (audit §2.1 — do NOT treat every non-2xx as a
+  // confirmed non-send). Only a definitive CLIENT rejection (4xx — bad request /
+  // invalid recipient / payload) is a "not_sent" that is safe to retry: SendGrid
+  // answered and did not accept, so nothing went out. A 5xx is an AMBIGUOUS
+  // server-side error (the message may have been partially accepted before the
+  // error), and any non-numeric code (ETIMEDOUT / ECONNRESET / EAI_AGAIN …) or
+  // missing status is a transport failure with no answer — BOTH are treated as
+  // "uncertain" so we never resend something that might already be in flight.
+  if (typeof status === "number" && status >= 400 && status < 500) return "not_sent";
+  return "uncertain";
 }
 
 // Returns true if this user has globally unsubscribed from all platform emails.

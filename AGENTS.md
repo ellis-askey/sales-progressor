@@ -29,7 +29,7 @@ taking any action, and re-read at the start of any new task:
 
 ## UI audits and design-system work
 
-Start UI work at the [authoritative design-system index](docs/design-system/INDEX.md) and follow its complete workflow. Use [Canonical](/dev/canonical) for rendered review.
+Start UI work at the [authoritative design-system index](docs/design-system/INDEX.md) and follow its complete workflow and definition of done. Align an edited hand-rolled control in the same change and record its Canonical entry or owning composition before handing off. Use [Canonical](/dev/canonical) for rendered review.
 Follow the UI audit and evidence workflow in CLAUDE.md. Historical Align approvals remain available
 as evidence for their recorded revisions. Register each reusable component once and each complete
 card in its page-specific section, with safe fixtures and matching application renderers.

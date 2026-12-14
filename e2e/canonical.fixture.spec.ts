@@ -8,9 +8,9 @@ const css = [
   "components/ui/collection-menus.css", "app/agent/styles/shell-futureglass.css",
   "app/globals.css", "app/agent/styles/themes.css", "app/agent/styles/agent-system.css",
   "app/dev/futureglass/futureglass.css", "app/dev/components/align/hub/hub.css",
-  "app/dev/components/align/hub/lower/lower.css",
+  "app/dev/components/align/hub/lower/lower.css", "components/hub/hub-operational.css",
   "app/dev/components/align/hub/lower/clients.css",
-  "components/ui/role-avatar.css",
+  "components/ui/role-avatar.css", "components/ui/blur-count.css", "components/ui/DateField.css",
   "app/dev/components/align/hub/weather-switcher.css",
 ].map((path) => readFileSync(path, "utf8")).join("\n");
 
@@ -31,7 +31,7 @@ test.beforeAll(async ({}, testInfo) => {
   moduleCss = bundled.outputFiles.find((file) => file.path.endsWith(".css"))?.text ?? "";
 });
 
-async function render(page: Page, theme: "light" | "dark", width: number, composition: "diary" | "popover" | "attention" | "weather" | "forecast" | "clients" | "collection-menus" | "hub-tabs", empty = false, flags = "", reducedMotion: "reduce" | "no-preference" = "reduce") {
+async function render(page: Page, theme: "light" | "dark", width: number, composition: "diary" | "popover" | "attention" | "weather" | "forecast" | "clients" | "collection-menus" | "hub-tabs" | "checks" | "confirm-reminder" | "date-field", empty = false, flags = "", reducedMotion: "reduce" | "no-preference" = "reduce") {
   await page.setViewportSize({ width, height: 720 });
   await page.emulateMedia({ reducedMotion });
   await page.setContent(`<!doctype html><html data-theme="${theme}" data-night="${theme === "dark"}" data-appearance="futureglass"><head><base href="https://fixture.invalid/"></head><body><main id="fixture" class="agent-shell-root" data-theme="custom" data-appearance="futureglass" data-composition="${composition}" data-empty="${empty}" ${flags}></main></body></html>`);
@@ -136,6 +136,151 @@ test("Hub survey count expands to every represented result", async ({ page }) =>
   await expect(page.getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("button", { name: "Show fewer" }).click();
   await expect(page.getByRole("link", { name: /Survey Lane/ })).toHaveCount(5);
+});
+
+test("Hub retains the queue layout and focus when resolving the third remaining row", async ({ page }) => {
+  await render(page, "light", 1060, "attention", false, 'data-short="true"');
+  const card = page.getByRole("region", { name: "Needs your attention" });
+  await card.getByRole("button", { name: "Log it" }).first().press("Enter");
+  await expect(card.getByRole("link", { name: /Survey Lane/ })).toHaveCount(2);
+  await expect(card.getByRole("button", { name: "Log it" }).first()).toBeFocused();
+  await expect(card).not.toHaveAttribute("data-short-queue");
+  await page.evaluate(() => {
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+  });
+  await expect(card).toHaveAttribute("data-short-queue", "");
+});
+
+test("Hub booking failure keeps the selected date and offers a retry", async ({ page }) => {
+  await render(page, "dark", 390, "attention", false, 'data-fail="true"');
+  const card = page.getByRole("region", { name: "Needs your attention" });
+  await card.getByRole("button", { name: "Confirm", exact: true }).first().click();
+  const booking = card.getByLabel("Booking date");
+  await booking.fill("2027-02-14");
+  await card.getByRole("button", { name: "Confirm booking" }).click();
+  await expect(card.getByRole("alert")).toBeVisible();
+  await expect(booking).toHaveValue("2027-02-14");
+  await expect(card.getByRole("button", { name: "Confirm booking" })).toBeEnabled();
+});
+
+test("Hub opens an affected operational queue directly and keeps Pipeline in view", async ({ page }) => {
+  await render(page, "light", 1300, "checks");
+  const checks = page.getByRole("region", { name: "Operational checks" });
+  const chart = page.locator(".hop-pipeline-chart");
+  const sameLine = async () => Math.abs((await checks.boundingBox())!.y - (await chart.boundingBox())!.y) < 1;
+  expect(await sameLine()).toBe(true);
+  await checks.getByRole("button", { name: "Files at risk", exact: true }).press("Enter");
+  await expect(checks.getByRole("region", { name: "Files at risk" })).toBeFocused();
+  await expect(checks.getByRole("button", { name: "Retry" })).toBeVisible();
+  expect(await sameLine()).toBe(false);
+  await checks.getByRole("button", { name: "Hide checks" }).click();
+  expect(await sameLine()).toBe(true);
+  for (const width of [320, 390, 768, 1023, 1300, 1920, 2400]) {
+    await page.setViewportSize({ width, height: 720 });
+    expect(await sameLine(), "at " + width + "px").toBe(width >= 1060);
+    expect(await page.locator("html").evaluate((root) => root.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await render(page, "dark", 390, "checks", true);
+  await expect(checks.getByText("No follow-up needed")).toBeVisible();
+  await expect(checks.getByRole("button", { name: "Show checks" })).toHaveCount(0);
+});
+
+test("Hub partial filing updates the summary and retries only the remaining email", async ({ page }) => {
+  await render(page, "light", 1300, "checks", false, 'data-partial="true"');
+  const checks = page.getByRole("region", { name: "Operational checks" });
+  const summary = checks.locator(".hop-pipeline-counts > div").filter({ hasText: "Needs filing" });
+  await expect(summary.locator("dd")).toHaveText("2");
+  await summary.getByRole("button", { name: "Needs filing" }).click();
+  await checks.getByRole("button", { name: /Review email/ }).click();
+  const drawer = page.getByRole("dialog", { name: "Review email" });
+  await drawer.getByRole("radio", { name: "1 Review Road" }).check();
+  await drawer.getByRole("button", { name: "File email" }).click();
+  await expect(drawer.getByRole("alert")).toContainText("1 filed");
+  await expect(summary.locator("dd")).toHaveText("1");
+  await drawer.getByRole("button", { name: "File email" }).click();
+  await expect(drawer).toBeHidden();
+  await expect(summary.locator("dd")).toHaveText("0");
+});
+
+test("Hub assignment preserves the selected person on failure", async ({ page }) => {
+  await render(page, "dark", 390, "attention", false, 'data-assign="true" data-fail="true"');
+  const card = page.getByRole("region", { name: "Needs your attention" });
+  await card.getByRole("button", { name: "Assign", exact: true }).press("Enter");
+  const picker = card.getByRole("button", { name: "Choose assignee" });
+  await picker.press("Enter");
+  await page.getByRole("menuitemradio", { name: /Alex Morgan/ }).press("Enter");
+  await expect(card.getByRole("button", { name: "Assign to: Alex Morgan" })).toBeFocused();
+  await card.getByRole("button", { name: "Save", exact: true }).press("Enter");
+  await expect(card.getByRole("alert")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Assign to: Alex Morgan" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+});
+
+test("Hub scroll fade clears at the last row and can reveal it with the keyboard", async ({ page }) => {
+  await render(page, "light", 1280, "attention", false, 'data-long="true"', "no-preference");
+  await page.getByRole("button", { name: "Show all (16)" }).press("Enter");
+  const queue = page.getByRole("region", { name: "Surveys and valuations" });
+  await expect(queue).toBeFocused();
+  await expect.poll(() => queue.evaluate((el) => el.style.getPropertyValue("--hw-scroll-edge-alpha"))).toBe("0");
+  await queue.press("End");
+  await expect.poll(() => queue.evaluate((el) => el.style.getPropertyValue("--hw-scroll-edge-alpha"))).toBe("1");
+  await expect(queue.getByRole("link", { name: /16 Survey Lane/ })).toBeInViewport({ ratio: 0.9 });
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`Date field swaps its placeholder for native editing on focus (${theme})`, async ({ page }) => {
+    await render(page, theme, 409, "date-field");
+    const date = page.getByLabel("Expected date");
+    const placeholder = page.getByText("Choose a date");
+    await expect(placeholder).toBeVisible();
+    await expect(date).toHaveCSS("color", "rgba(0, 0, 0, 0)");
+    await page.keyboard.press("Tab");
+    await expect(date).toBeFocused();
+    await expect(placeholder).toBeHidden();
+    await expect(date).not.toHaveCSS("color", "rgba(0, 0, 0, 0)");
+    await expect(date).toHaveValue("");
+    await page.keyboard.press("Tab");
+    await expect(placeholder).toBeVisible();
+
+    const pickerCalls = await date.evaluateHandle(node => {
+      const calls = { count: 0 };
+      (node as HTMLInputElement).showPicker = () => { calls.count++; };
+      return calls;
+    });
+    await date.click({ position: { x: 12, y: 12 } });
+    await expect(placeholder).toBeHidden();
+    expect(await pickerCalls.jsonValue()).toEqual({ count: 1 });
+    await date.fill("2026-12-15");
+    await page.getByRole("button", { name: "Outside field" }).click();
+    await expect(date).toHaveValue("2026-12-15");
+    await expect(placeholder).toHaveCount(0);
+  });
+}
+
+test("Reminders confirms inline, keeps the date on failure, then swaps the count", async ({ page }) => {
+  await render(page, "light", 409, "confirm-reminder", false, "", "no-preference");
+  const badge = page.locator(".rem-count");
+  await expect(badge.locator(".blur-count-value")).toHaveText("10");
+  await page.getByRole("button", { name: "Confirm step done" }).press("Enter");
+  const panel = page.getByRole("form", { name: "Confirm step" });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const date = panel.getByLabel("Step completion date");
+  await expect(date).toBeFocused();
+  await date.fill("2026-08-27");
+  const submit = panel.getByRole("button", { name: "Confirm step", exact: true });
+  await submit.click();
+  await expect(panel.getByRole("alert")).toHaveText("Confirm Searches ordered first.");
+  await expect(date).toHaveValue("2026-08-27");
+  await expect(badge.locator(".blur-count-value")).toHaveText("10");
+  await submit.click();
+  await expect(panel).toHaveCount(0);
+  await expect(badge.locator(".blur-count-value")).toHaveText("9");
+  await expect(badge.locator(".blur-count-digit")).toHaveText(["9"]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(badge.locator(".blur-count-motion")).toBeHidden();
+  await expect(badge.locator(".blur-count-value")).toHaveCSS("color", await badge.evaluate((el) => getComputedStyle(el).color));
 });
 
 test("Hub Diary snooze survives remount and can be revealed and restored", async ({ page }) => {
@@ -247,8 +392,8 @@ test("Hub status dots stay visible while selecting tabs", async ({ page }) => {
     await render(page, theme, 390, "hub-tabs", false, "", "no-preference");
     const tabs = page.locator("[data-glass-host]");
     const dots = tabs.locator("[data-glass-indicator]");
-    await expect(dots).toHaveCount(2);
-    for (const title of ["Surveys", "Enquiries", "Reminders", "Surveys"]) {
+    await expect(dots).toHaveCount(3);
+    for (const title of ["Surveys", "Enquiries", "Unassigned", "Reminders", "Surveys"]) {
       const tab = tabs.getByText(title, { exact: false }).filter({ visible: true }).first();
       await tab.click();
       const frames = await tabs.evaluate(async root => {
@@ -256,7 +401,7 @@ test("Hub status dots stay visible while selecting tabs", async ({ page }) => {
         for (let frame = 0; frame < 12; frame++) {
           await new Promise(requestAnimationFrame);
           const indicators = Array.from(root.querySelectorAll("[data-glass-indicator]"));
-          results.push(indicators.length === 2 && indicators.every(indicator => {
+          results.push(indicators.length === 3 && indicators.every(indicator => {
             const rect = indicator.getBoundingClientRect();
             const style = getComputedStyle(indicator);
             const dot = indicator.firstElementChild;

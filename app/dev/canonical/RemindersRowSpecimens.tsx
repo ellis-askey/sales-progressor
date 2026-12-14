@@ -28,18 +28,18 @@ export function ReminderPropertyHeaderSpecimen() {
 
 export function ReminderRowSpecimen({ survey = false }: { survey?: boolean }) {
   const [feedback, setFeedback] = useState("");
-  return <>
+  return <div className="rem-file">
     <ReminderRow grouped model={{
       id: survey ? "canonical-survey" : "canonical-valuation", variant: "attention",
       requirement: survey ? "Survey booked" : "Lender valuation booked",
       urgency: { u: "warn", label: "Overdue since 27 Aug 2026" },
       context: survey ? "The buyer needs to confirm that their survey has been booked." : "The buyer needs to confirm that the lender’s valuation has been booked and is progressing.",
       recipient: { name: "Sam Okafor", roleType: "purchaser" },
-    }} actions={<ReminderActiveActions chaseLabel="Chase"
+    }} actions={<ReminderActiveActions chaseLabel={survey ? "Chase again" : "Chase"}
       onSnooze={() => setFeedback("Preview: reminder snoozed")}
       onChase={() => setFeedback("Preview: chase this reminder")}
       onMarkChased={() => setFeedback("Preview: reminder marked as chased")}
       onComplete={() => setFeedback("Preview: step confirmed")} />} />
     <span role="status" className="sr-only">{feedback}</span>
-  </>;
+  </div>;
 }

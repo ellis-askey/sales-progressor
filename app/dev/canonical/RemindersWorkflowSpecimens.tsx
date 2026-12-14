@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Button } from "@/components/arc/button/button";
 import { ChaseDrawer } from "@/components/chase/ChaseDrawer";
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
+import { InlineStepConfirmation } from "@/components/milestones/InlineStepConfirmation";
+import { getEventDateLabel } from "@/lib/portal-copy";
 import { ConfirmMilestoneDateModal } from "@/components/milestones/ConfirmMilestoneDateModal";
 import { AutoChaseCountdown } from "@/components/reminders/AutoChaseCountdown";
 import { AutoChasePreviewModal } from "@/components/reminders/AutoChasePreviewModal";
@@ -69,15 +71,22 @@ export function ReminderChaseDrawerSpecimen() {
 }
 
 export function ReminderDateConfirmationSpecimen() {
-  const [code, setCode] = useState<string | null>(null);
+  const [mode, setMode] = useState("Inline step");
+  const [open, setOpen] = useState(false);
   const feedback = useShellFeedback();
   return <>
-    <div className="flex gap-2">
-      <Button size="xs" variant="secondary" onClick={() => setCode("VM19")}>Exchange date</Button>
-      <Button size="xs" variant="secondary" onClick={() => setCode("VM20")}>Completion date</Button>
-    </div>
-    {code && <ConfirmMilestoneDateModal open milestoneCode={code} onClose={() => setCode(null)}
-      onConfirm={(date) => { setCode(null); feedback.notify("Preview: milestone confirmed", date); }} />}
+    <StatePicker label="Confirmation variant" options={["Inline step", "Inline rejection", "Bulk exchange", "Bulk completion"]} value={mode}
+      onChange={(next) => { setMode(next); setOpen(false); }} />
+    <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>Open confirmation</Button>
+    {open && (mode.startsWith("Inline") ? <InlineStepConfirmation key={mode}
+      onCancel={() => setOpen(false)} dateLabel={getEventDateLabel("VM19")}
+      onConfirm={async (date) => {
+        if (mode === "Inline rejection") return { ok: false, error: "Confirm Seller contract signed first." };
+        setOpen(false);
+        feedback.notify("Preview: milestone confirmed", date);
+        return { ok: true };
+      }} /> : <ConfirmMilestoneDateModal open milestoneCode={mode === "Bulk exchange" ? "VM19" : "VM20"}
+      onClose={() => setOpen(false)} onConfirm={(date) => { setOpen(false); feedback.notify("Preview: milestone confirmed", date); }} />)}
   </>;
 }
 

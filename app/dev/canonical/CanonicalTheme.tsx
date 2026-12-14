@@ -73,7 +73,7 @@ export function CanonicalTheme({ children }: { children: ReactNode }) {
       <AppBackground />
       <div className="fgsh-topbar-wrap">
         <FutureGlassTopBar crumbs={[{ label: "Canonical" }]} centerSlot={<ShellFeedbackIsland />}
-          rightControls={<TopBarRefreshButton refreshing={refreshing} onRefresh={previewRefresh} />}
+          refreshControl={<TopBarRefreshButton refreshing={refreshing} onRefresh={previewRefresh} />}
           navOpen={navOpen} onOpenNav={() => setNavOpen(true)} />
       </div>
       <aside className="fgsh-rail" data-open={navOpen}>

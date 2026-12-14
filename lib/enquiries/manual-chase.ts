@@ -5,6 +5,7 @@
 // signature, same tokenised /s/ update link. Used by app/actions/enquiries.ts
 // (compose + send) and app/api/ai/generate-enquiry-chase (the draft writer).
 
+import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { buildEnquiryChaseEmail } from "@/lib/enquiries/chase-email";
@@ -14,12 +15,12 @@ import { resolveClientSignoff } from "@/lib/email/client-signoff";
 import { signSolicitorToken } from "@/lib/solicitor-confirm/token";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import type { EnquiryCourt } from "@/lib/enquiries/tracker";
-import { sendChainEmail, buildOutboundMessageId, type EmailAttachment } from "@/lib/email";
+import { sendChainEmail, buildOutboundMessageId, classifyChainSendError, type EmailAttachment } from "@/lib/email";
 import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { resolveEmailSignature } from "@/lib/email/signature";
 import { sanitizeChaseBodyHtml } from "@/lib/email/sanitize-signature";
 import { markEnquiryChased } from "@/lib/enquiries/tracker";
-import { logChaseSend, logEnquiryChaseComm } from "@/lib/enquiries/chase-log";
+import { logChaseSend, logEnquiryChaseComm, createEnquiryChaseRecord, markEnquiryChaseSent, markEnquiryChaseFailed } from "@/lib/enquiries/chase-log";
 
 export type EnquiryChaseContext = {
   tx: { id: string; propertyAddress: string; agencyId: string | null };
@@ -207,7 +208,10 @@ export type SendEnquiryChaseResult = {
   ok: boolean;
   error?: string;
   mailto?: { to: string; cc: string[]; subject: string; body: string };
-  outcome?: "sent" | "held" | "logged" | "failed";
+  // "uncertain": the send threw a 5xx/transport error with no definitive provider
+  // answer — SendGrid MAY have accepted it, so we do NOT auto-resend and LEAVE the
+  // pre-created record "queued" for the delivery webhook to resolve (§2.3).
+  outcome?: "sent" | "held" | "logged" | "failed" | "uncertain";
 };
 
 // The canonical core of the manual enquiry chase send, shared by the UI server action
@@ -275,11 +279,27 @@ export async function sendEnquiryChase(
   const text = `${bodyText}${tailText}\n\n${sig.text}`;
 
   const now = new Date();
-  const outboundMessageId = buildOutboundMessageId(`enq-${ctx.tx.id}-${ctx.seller ? "v" : "p"}-${now.getTime()}`);
+  // Deterministic RFC Message-ID (reply-matching) — kept SEPARATE from the
+  // OutboundMessage row id (obmId) below. (§F) obmId is pre-generated so the send
+  // can advertise it to SendGrid (customArgs.outboundMessageId) and the pre-created
+  // row IS that id — the key the delivery/bounce webhook joins events back on.
+  const rfcMessageId = buildOutboundMessageId(`enq-${ctx.tx.id}-${ctx.seller ? "v" : "p"}-${now.getTime()}`);
+  const obmId = randomUUID();
+
+  // PRE-CREATE the "queued" operation record BEFORE sending (§2.2/§2.3): a durable
+  // record of the attempt, and a row a racing delivery/bounce webhook can match.
+  // internetMessageId only when we actually deliver (a held MCP send never hits the
+  // wire, so there is no RFC Message-ID to reconcile a reply against).
+  await createEnquiryChaseRecord({
+    id: obmId,
+    transactionId: ctx.tx.id, agencyId: ctx.agencyId, subject, body: text, html,
+    fromEmail: ctx.from, recipientEmail: toEmail, recipientName: ctx.solFirm?.name ?? ctx.solContact?.name ?? null,
+    createdById: actor.userId, internetMessageId: deliver ? rfcMessageId : null,
+  }).catch((e) => console.error(`[enquiry-chase] manual pre-create record failed for ${ctx.tx.id}:`, e));
 
   // External send — ONLY when delivering (the staging MCP intercept passes deliver=false,
-  // holding it). NEVER inside a DB transaction. A genuine send failure returns early and
-  // does NOT advance the chase.
+  // holding it). NEVER inside a DB transaction. A failed/uncertain send returns early and
+  // does NOT advance the chase (no quiet-clock reset, no ChaseSend).
   if (deliver) {
     try {
       await sendChainEmail({
@@ -290,26 +310,30 @@ export async function sendEnquiryChase(
         html,
         from: ctx.from,
         replyTo: ctx.replyTo,
-        messageId: outboundMessageId,
+        messageId: rfcMessageId,
+        outboundMessageId: obmId,
         ...(input.attachments && input.attachments.length ? { attachments: input.attachments } : {}),
       });
     } catch (err) {
       console.error(`[enquiry-chase] manual send failed for ${ctx.tx.id}:`, err);
-      return { ok: false, error: "Couldn't send. Try again.", outcome: "failed" };
+      if (classifyChainSendError(err) === "not_sent") {
+        // 4xx — provider answered, the email did NOT go. Flip queued → failed.
+        await markEnquiryChaseFailed(obmId, now).catch(() => {});
+        return { ok: false, error: "Couldn't send. Try again.", outcome: "failed" };
+      }
+      // 5xx / transport — uncertain. LEAVE the record "queued" (the delivery webhook
+      // may still resolve it); do NOT resend. The draft is preserved (ok:false).
+      return { ok: false, error: "We couldn't confirm that send. Check the file before trying again.", outcome: "uncertain" };
     }
+    // ACCEPTED → flip queued → sent.
+    await markEnquiryChaseSent(obmId, now).catch(() => {});
   }
+  // A held send (deliver=false) LEAVES the record "queued" — it never hit the wire,
+  // so it is accurately unconfirmed until released, exactly as before.
 
-  // Downstream (success or deliberate hold): quiet-clock reset + ChaseSend + comm.
+  // Downstream (success or deliberate hold): quiet-clock reset + ChaseSend.
   await markEnquiryChased({ transactionId: ctx.tx.id, recordMovement: false });
   await logChaseSend({ transactionId: ctx.tx.id, kind: "reply_loop", recipient: ctx.court, recipientName: ctx.solFirm?.name ?? null }).catch(() => {});
-  await logEnquiryChaseComm({
-    transactionId: ctx.tx.id, agencyId: ctx.agencyId, subject, body: text, html,
-    fromEmail: ctx.from, recipientEmail: toEmail, recipientName: ctx.solFirm?.name ?? ctx.solContact?.name ?? null,
-    createdById: actor.userId, sentAt: now, internetMessageId: deliver ? outboundMessageId : null,
-    // Held (MCP staging intercept): record as "queued" (held in the pipeline), never "sent", so the
-    // chase history + delivery records don't claim an external delivery that didn't happen.
-    status: deliver ? "sent" : "queued",
-  }).catch(() => {});
 
   return { ok: true, outcome: deliver ? "sent" : "held" };
 }

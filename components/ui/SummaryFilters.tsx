@@ -1,14 +1,16 @@
 "use client";
 
 import { GlassTabs } from "@/app/dev/futureglass/liquid-glass";
+import { BlurCount } from "./BlurCount";
 import { AnimatedNumber } from "./AnimatedNumber";
 import "./summary-filters.css";
 
 type SummaryOption<T extends string> = { value: T; label: string; count: number; tone?: "attention" };
 const formatCount = (count: number) => Math.round(count).toLocaleString();
 
-export function SummaryFilters<T extends string>({ label, options, value, onChange }: {
+export function SummaryFilters<T extends string>({ label, options, value, onChange, blurOnChange = false }: {
   label: string;
+  blurOnChange?: boolean;
   options: readonly SummaryOption<T>[];
   value: T;
   onChange: (value: T) => void;
@@ -25,7 +27,7 @@ export function SummaryFilters<T extends string>({ label, options, value, onChan
         "aria-label": `${option.label}, ${formatCount(option.count)}`,
         label: (
           <span className="summary-filter-content" data-tone={option.count > 0 ? option.tone : undefined}>
-            <AnimatedNumber className="summary-filter-count" value={option.count} format={formatCount} />
+            {blurOnChange ? <span className="summary-filter-count"><BlurCount value={option.count} /></span> : <AnimatedNumber className="summary-filter-count" value={option.count} format={formatCount} />}
             <span>{option.label}</span>
           </span>
         ),

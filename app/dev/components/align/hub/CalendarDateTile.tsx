@@ -12,7 +12,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-export type CalendarDateTileProps = { date?: Date; dateISO?: string; size?: "sm" | "md" | "lg"; className?: string };
+export type CalendarDateTileProps = { date?: Date; dateISO?: string; size?: "sm" | "md" | "lg"; showWeekday?: boolean; className?: string };
 
 const TZ = "Europe/London";
 function parts(d: Date) {
@@ -23,7 +23,7 @@ function parts(d: Date) {
   return { month, day, weekday, key };
 }
 
-export function CalendarDateTile({ date, dateISO, size = "md", className }: CalendarDateTileProps) {
+export function CalendarDateTile({ date, dateISO, size = "md", showWeekday = true, className }: CalendarDateTileProps) {
   const d = date ?? (dateISO ? new Date(dateISO) : new Date());
   const { month, day, weekday, key } = parts(d);
   const [turning, setTurning] = useState(false);
@@ -44,7 +44,7 @@ export function CalendarDateTile({ date, dateISO, size = "md", className }: Cale
       <div className="hw-cal-face" key={key} suppressHydrationWarning>
         <span className="hw-cal-month">{month}</span>
         <span className="hw-cal-day">{day}</span>
-        <span className="hw-cal-wd">{weekday}</span>
+        {showWeekday && <span className="hw-cal-wd">{weekday}</span>}
       </div>
     </div>
   );
