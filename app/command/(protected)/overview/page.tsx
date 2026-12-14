@@ -13,6 +13,7 @@ import InfoTip from "@/components/command/shared/InfoTip";
 import AutoRefresh from "@/components/command/shared/AutoRefresh";
 import { Sparkline } from "@/components/command/shared/Sparkline";
 import { AcknowledgeButton } from "@/components/command/AcknowledgeButton";
+import { DailyOpsPanel } from "@/components/command/overview/DailyOpsPanel";
 
 function fmtDelta(v: number): string {
   return v >= 0 ? `+${v}%` : `${v}%`;
@@ -423,6 +424,11 @@ export default async function OverviewPage({
         <h1 className="text-2xl font-semibold text-neutral-100">Today</h1>
         <AutoRefresh intervalMs={60000} />
       </div>
+
+      {/* Daily operations — the founder's morning band (Business OS Batch 6D,
+          doc 09 §9): calls vs the 20-a-day bar, honest outreach counts,
+          correspondence, support and operational health. */}
+      <DailyOpsPanel />
 
       {/* Needs you — the actionable queue, surfaced first. Only shows when there
           is something to do. */}
