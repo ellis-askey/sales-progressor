@@ -10,6 +10,7 @@ import { ManagedByTag } from "@/components/command/businesses/ManagedByTag";
 import InfoTip from "@/components/command/shared/InfoTip";
 import { StatusFilterSelect } from "@/components/command/agencies/StatusFilterSelect";
 import { AgentHelpButton } from "@/components/command/agencies/AgentHelpButton";
+import { NewCustomerAccountButton } from "@/components/command/customers/NewCustomerAccountButton";
 import { fmtDuration, fmtHoursShort, fmtRelative, initials, avColor } from "@/lib/command/format";
 import type { AgencyModeProfile, ClientType } from "@prisma/client";
 
@@ -310,11 +311,14 @@ export default async function AgenciesPage({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-neutral-100">Agencies &amp; agents</h1>
-        <p className="text-sm text-neutral-400 mt-1">
-          Who&rsquo;s who, who&rsquo;s actually using the platform, and who&rsquo;s gone quiet. Rows open the Agency File, where everything is edited.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-neutral-100">Agencies &amp; agents</h1>
+          <p className="text-sm text-neutral-400 mt-1">
+            Who&rsquo;s who, who&rsquo;s actually using the platform, and who&rsquo;s gone quiet. Rows open the Agency File, where everything is edited.
+          </p>
+        </div>
+        <NewCustomerAccountButton />
       </div>
 
       {/* summary tiles (agent usage; follow the sidebar scope) */}

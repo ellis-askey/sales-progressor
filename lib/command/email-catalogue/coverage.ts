@@ -41,6 +41,7 @@ const KIND_COVERAGE: Record<AgentEmailKind, Coverage> = {
   password_reset: { specimenId: "password-reset" },
   client_agent_setup: { specimenId: "progression-client-agent-invite" },
   teammate_setup: { specimenId: "progression-teammate-invite" },
+  customer_account_setup: { specimenId: "agency-invitation", note: "CC-provisioned customer account: the existing agency-invitation body carrying a live set-password link instead of /register" },
   client_invoice: { specimenId: null, note: "business→client invoice (billing suite); the PDF + covering email aren't a catalogue specimen" },
   completion_reminder: { specimenId: null, note: "day-before-completion heads-up (billing suite); not a catalogue specimen" },
   network_connect_request: { specimenId: "network-connect-request" },

@@ -50,6 +50,10 @@ export type AgentEmailKind =
   // Onboarding email for a progression business's newly-added TEAM member
   // (a progressor colleague): also carries a live set-password link.
   | "teammate_setup"
+  // Command Centre provisioned customer account (Batch 8B): the set-own-
+  // password invitation for a newly created agency director or progression
+  // business owner. Carries a live set-password link, so redacted.
+  | "customer_account_setup"
   // A progression business's monthly invoice to one of its client agencies
   // (billing suite), with the branded PDF attached.
   | "client_invoice"
@@ -64,7 +68,7 @@ export type AgentEmailKind =
   | "network_connect_declined";
 
 // Kinds whose rendered body must not be stored (contains a live secret link).
-const REDACTED_KINDS: ReadonlySet<AgentEmailKind> = new Set<AgentEmailKind>(["password_reset", "client_agent_setup", "teammate_setup"]);
+const REDACTED_KINDS: ReadonlySet<AgentEmailKind> = new Set<AgentEmailKind>(["password_reset", "client_agent_setup", "teammate_setup", "customer_account_setup"]);
 
 // Fixed audience bucket per kind, for the platform on/off switches. Kinds NOT
 // listed are FILE-DRIVEN (milestone_agent / milestone_progressor / portal_message)
@@ -76,6 +80,7 @@ const FIXED_BUCKET: Partial<Record<AgentEmailKind, AudienceBucket>> = {
   domain_auth: "platform_admin",
   client_agent_setup: "progression_invite",
   teammate_setup: "progression_invite",
+  customer_account_setup: "platform_admin",
   client_invoice: "external_progression",
   completion_reminder: "external_progression",
   network_connect_request: "external_progression",
