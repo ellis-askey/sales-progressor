@@ -25,6 +25,7 @@ import { titleCaseKeepAcronyms } from "@/lib/utils";
 import { formatUKPhone } from "@/lib/utils/address";
 import { DateField } from "@/components/ui/DateField";
 import { useAiEnabled } from "@/components/ai/AiEnabledProvider";
+import { CreateCustomerAccount, CustomerLifecyclePanel } from "@/components/command/customers/CreateCustomerAccount";
 
 function fmtDateTime(d: Date | null): string {
   if (!d) return "—";
@@ -46,7 +47,11 @@ export function ProspectDrawer({ id: initialId, onClose }: { id: string; onClose
   const [d, setD] = useState<ProspectDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [pending, startTransition] = useTransition();
-  const [panel, setPanel] = useState<null | "note" | "contact" | "edit" | "call" | "followup" | "lost" | "email" | "invite" | "convert" | "group">(null);
+  const [panel, setPanel] = useState<null | "note" | "contact" | "edit" | "call" | "followup" | "lost" | "email" | "invite" | "convert" | "group" | "account">(null);
+  // Frozen at the moment the account panel opens: a creation in progress keeps
+  // showing its own result (invitation state, honest send errors, reissue)
+  // even though the drawer reloads as converted underneath it.
+  const [accountMode, setAccountMode] = useState<"create" | "lifecycle">("create");
   const [researching, setResearching] = useState(false);
   const [researchErr, setResearchErr] = useState<string | null>(null);
   const aiOn = useAiEnabled();
@@ -150,6 +155,15 @@ export function ProspectDrawer({ id: initialId, onClose }: { id: string; onClose
               <ActionBtn onClick={() => setPanel(panel === "contact" ? null : "contact")} active={panel === "contact"}>Add contact</ActionBtn>
               <ActionBtn onClick={() => setPanel(panel === "edit" ? null : "edit")} active={panel === "edit"}>Edit details</ActionBtn>
               {!d.group && <ActionBtn onClick={() => setPanel(panel === "group" ? null : "group")} active={panel === "group"}>Part of a business</ActionBtn>}
+              <ActionBtn
+                onClick={() => {
+                  if (panel !== "account") setAccountMode(d.convertedAgency ? "lifecycle" : "create");
+                  setPanel(panel === "account" ? null : "account");
+                }}
+                active={panel === "account"}
+              >
+                {d.convertedAgency ? "Customer account" : "Create customer account"}
+              </ActionBtn>
               {!d.convertedAgency && <ActionBtn onClick={() => setPanel(panel === "convert" ? null : "convert")} active={panel === "convert"}>Won / convert</ActionBtn>}
               <ActionBtn onClick={() => setPanel(panel === "lost" ? null : "lost")} active={panel === "lost"}>Mark lost</ActionBtn>
             </div>
@@ -166,6 +180,25 @@ export function ProspectDrawer({ id: initialId, onClose }: { id: string; onClose
             {panel === "contact" && <ContactPanel canShare={!!d.group} groupName={d.group?.name ?? null} onSave={(input) => startTransition(async () => { await addProspectContactAction(id, input); after(); })} pending={pending} />}
             {panel === "edit" && <EditPanel d={d} onSave={(patch) => startTransition(async () => { await updateProspectAction(id, patch); after(); })} pending={pending} />}
             {panel === "convert" && <ConvertPanel onConvert={async (agencyId) => { const r = await convertProspectAction(id, agencyId); if (r.ok) after(); return r; }} />}
+            {panel === "account" && (
+              <div className="bg-neutral-900 border border-neutral-800 rounded-lg p-3">
+                {accountMode === "lifecycle" && d.convertedAgency ? (
+                  <CustomerLifecyclePanel kind="agency" orgId={d.convertedAgency.id} />
+                ) : (
+                  <CreateCustomerAccount
+                    prospectId={id}
+                    prefill={{
+                      orgName: d.agencyName,
+                      directorName: d.contacts.find((c) => c.isPrimary)?.name ?? d.contacts[0]?.name ?? "",
+                      directorEmail: primaryEmail ?? "",
+                    }}
+                    // Refresh the drawer + list without closing the panel, so the
+                    // invitation state and reissue control stay in view.
+                    onCreated={() => { load(); router.refresh(); }}
+                  />
+                )}
+              </div>
+            )}
             {panel === "group" && <GroupPanel
               onLink={async (groupId) => { const r = await linkProspectToGroupAction(id, groupId); if (r.ok) after(); return r; }}
               onCreate={async (name) => { const r = await createGroupAndLinkAction(id, name); if (r.ok) after(); return r; }}
