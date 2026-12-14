@@ -19,6 +19,10 @@ import {
 } from "@/lib/command/exceptions";
 import InfoTip from "@/components/command/shared/InfoTip";
 import { getRecentSendFailures, emailTypeLabel } from "@/lib/services/send-failures";
+import ExceptionRecordCard, {
+  type ExceptionRecordView,
+  type ExceptionEventView,
+} from "@/components/command/system/monitoring/ExceptionRecordCard";
 
 // System workspace → Monitoring → Status view ("System status").
 // Batch 1 (Business OS, T01/T03/T08): operational exceptions feed v1 + Sentry
@@ -218,6 +222,139 @@ export async function StatusView() {
   );
   const sourceHealths: SourceHealth[] = [uptimeCol.health, cron.health, sentryCol.health, email.health, whatsapp.health, outreachMailbox.health];
 
+  // ── Persistent exception records (Batch 8D) ────────────────────────────────
+  // The feed renders FROM the reconciled OperationalExceptionRecord rows (the
+  // /api/cron/exceptions-reconcile job writes them every 5 minutes — a page
+  // render never writes). Migration-resilient (the `safe()` precedent): until
+  // the 20261214110000 migration reaches this environment the tables may not
+  // exist, so these reads degrade to null and the live-only rendering below
+  // takes over — never a crash.
+  const ACTIVE_RECORD_STATUSES = ["open", "acknowledged", "investigating"];
+  const [activeRecordsRaw, historyRecordsRaw] = await Promise.all([
+    Promise.resolve()
+      .then(() =>
+        commandDb.operationalExceptionRecord.findMany({
+          where: { status: { in: ACTIVE_RECORD_STATUSES } },
+          include: { events: { orderBy: { at: "desc" as const }, take: 10 } },
+        }),
+      )
+      .catch(() => null),
+    Promise.resolve()
+      .then(() =>
+        commandDb.operationalExceptionRecord.findMany({
+          where: { status: { in: ["recovered", "resolved"] } },
+          include: { events: { orderBy: { at: "desc" as const }, take: 10 } },
+          orderBy: { updatedAt: "desc" as const },
+          take: 20,
+        }),
+      )
+      .catch(() => null),
+  ]);
+  const ledgerAvailable = activeRecordsRaw !== null && historyRecordsRaw !== null;
+
+  // Severity first, then lifecycle status (open before acknowledged before
+  // investigating), then recency — per the founder's sort decision.
+  const SEV_ORDER: Record<string, number> = { critical: 0, error: 1, warning: 2 };
+  const STATUS_SORT: Record<string, number> = { open: 0, acknowledged: 1, investigating: 2 };
+  const activeRecords = (activeRecordsRaw ?? []).slice().sort((a, b) => {
+    const s = (SEV_ORDER[a.lastSeverity] ?? 3) - (SEV_ORDER[b.lastSeverity] ?? 3);
+    if (s !== 0) return s;
+    const st = (STATUS_SORT[a.status] ?? 9) - (STATUS_SORT[b.status] ?? 9);
+    if (st !== 0) return st;
+    return b.lastSeenAt.getTime() - a.lastSeenAt.getTime();
+  });
+  const historyRecords = historyRecordsRaw ?? [];
+
+  // Resolve actor names for acknowledgement/resolution and the event history.
+  const actorIds = new Set<string>();
+  for (const r of [...activeRecords, ...historyRecords]) {
+    if (r.acknowledgedById) actorIds.add(r.acknowledgedById);
+    if (r.resolvedById) actorIds.add(r.resolvedById);
+    for (const ev of r.events) if (ev.actorUserId) actorIds.add(ev.actorUserId);
+  }
+  const actors = actorIds.size
+    ? await commandDb.user.findMany({ where: { id: { in: [...actorIds] } }, select: { id: true, name: true } })
+    : [];
+  const actorName = new Map(actors.map((u) => [u.id, u.name ?? "Unknown user"]));
+
+  type RecordWithEvents = (typeof activeRecords)[number];
+  function toRecordView(r: RecordWithEvents): ExceptionRecordView {
+    const refsRaw = (r.diagnosticRefs as { refs?: Array<{ label?: unknown; href?: unknown; hint?: unknown }>; affected?: unknown } | null) ?? null;
+    const refs = Array.isArray(refsRaw?.refs)
+      ? refsRaw.refs
+          .filter((x) => typeof x?.label === "string")
+          .map((x) => ({
+            label: x.label as string,
+            ...(typeof x.href === "string" ? { href: x.href } : {}),
+            ...(typeof x.hint === "string" ? { hint: x.hint } : {}),
+          }))
+      : [];
+    const events: ExceptionEventView[] = r.events.map((ev) => ({
+      kind: ev.kind,
+      note: ev.note,
+      at: fmtTs(ev.at),
+      actor: ev.actorUserId ? actorName.get(ev.actorUserId) ?? "Unknown user" : null,
+    }));
+    // The copy-diagnostics payload: the record + its recent events, with ISO
+    // timestamps and the whitelisted refs — enough to investigate from the
+    // authoritative sources without pasting screenshots around.
+    const diagnosticsJson = JSON.stringify(
+      {
+        exceptionKey: r.exceptionKey,
+        status: r.status,
+        severity: r.lastSeverity,
+        source: r.source,
+        title: r.lastTitle,
+        detail: r.lastDetail,
+        affected: typeof refsRaw?.affected === "string" ? refsRaw.affected : null,
+        occurrenceCount: r.occurrenceCount,
+        reopenCount: r.reopenCount,
+        firstSeenAt: r.firstSeenAt.toISOString(),
+        lastSeenAt: r.lastSeenAt.toISOString(),
+        acknowledgedAt: r.acknowledgedAt?.toISOString() ?? null,
+        resolvedAt: r.resolvedAt?.toISOString() ?? null,
+        resolutionNote: r.resolutionNote,
+        refs,
+        events: r.events.map((ev) => ({
+          kind: ev.kind,
+          note: ev.note,
+          at: ev.at.toISOString(),
+          actorUserId: ev.actorUserId,
+        })),
+      },
+      null,
+      2,
+    );
+    return {
+      id: r.id,
+      exceptionKey: r.exceptionKey,
+      status: r.status as ExceptionRecordView["status"],
+      severity: r.lastSeverity,
+      source: r.source,
+      title: r.lastTitle,
+      detail: r.lastDetail,
+      affected: typeof refsRaw?.affected === "string" ? refsRaw.affected : null,
+      occurrenceCount: r.occurrenceCount,
+      reopenCount: r.reopenCount,
+      firstSeen: fmtTs(r.firstSeenAt),
+      lastSeen: fmtTs(r.lastSeenAt),
+      acknowledgedBy: r.acknowledgedById ? actorName.get(r.acknowledgedById) ?? "Unknown user" : null,
+      resolvedBy: r.resolvedById ? actorName.get(r.resolvedById) ?? "Unknown user" : null,
+      resolvedAt: r.resolvedAt ? fmtTs(r.resolvedAt) : null,
+      resolutionNote: r.resolutionNote,
+      refs,
+      events,
+      diagnosticsJson,
+    };
+  }
+  const activeRecordViews = activeRecords.map(toRecordView);
+  const historyRecordViews = historyRecords.map(toRecordView);
+
+  // Live findings the reconciler hasn't persisted yet (new since its last run,
+  // or a recurrence of a resolved/recovered record awaiting its reopen).
+  const activeKeys = new Set(activeRecords.map((r) => r.exceptionKey));
+  const notYetRecorded = ledgerAvailable ? openExceptions.filter((e) => !activeKeys.has(e.id)) : [];
+
   const notProd = process.env.VERCEL_ENV !== "production";
   const failingNow = jobs.filter((j) => j.status.state === "failed").length;
   const overdueNow = jobs.filter((j) => j.status.state === "overdue").length;
@@ -276,7 +413,7 @@ export async function StatusView() {
           {sourceHealths.map((h) => `${h.source}: ${h.detail}`).join(" · ")}
         </p>
 
-        {openExceptions.length === 0 ? (
+        {ledgerAvailable && activeRecordViews.length === 0 && notYetRecorded.length === 0 ? (
           <div className="border border-neutral-800 rounded-xl bg-neutral-900 px-5 py-4">
             <p className="text-sm text-neutral-400">
               No open operational exceptions from the sources that could be read.
@@ -286,13 +423,36 @@ export async function StatusView() {
               not the same as healthy.
             </p>
           </div>
-        ) : (
+        ) : null}
+
+        {/* Persistent lifecycle records (Batch 8D) — the feed is rendered FROM
+            the reconciled records, with acknowledge/investigate/note/resolve
+            controls. The reconcile cron writes; this render only reads. */}
+        {ledgerAvailable && activeRecordViews.length > 0 && (
           <div className="border border-neutral-800 rounded-xl bg-neutral-900 overflow-hidden divide-y divide-neutral-800">
-            {openExceptions.map((e) => (
+            {activeRecordViews.map((r) => (
+              <ExceptionRecordCard key={r.id} record={r} />
+            ))}
+          </div>
+        )}
+
+        {/* Live findings the reconciler hasn't persisted yet. When the ledger
+            is unavailable (migration not applied here) this is the WHOLE live
+            list, exactly as before. */}
+        {(ledgerAvailable ? notYetRecorded : openExceptions).length > 0 && (
+          <div className={`border border-neutral-800 rounded-xl bg-neutral-900 overflow-hidden divide-y divide-neutral-800 ${ledgerAvailable && activeRecordViews.length > 0 ? "mt-2" : ""}`}>
+            {(ledgerAvailable ? notYetRecorded : openExceptions).map((e) => (
               <div key={e.id} className="px-5 py-3 flex items-start gap-3">
                 <span className={`w-2 h-2 rounded-full shrink-0 mt-1.5 ${SEVERITY_DOT[e.severity]}`} />
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs text-neutral-200">{e.title}</p>
+                  <p className="text-xs text-neutral-200">
+                    {e.title}
+                    {ledgerAvailable && (
+                      <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-950 text-amber-400 border border-amber-900 whitespace-nowrap">
+                        not yet recorded — next reconcile run
+                      </span>
+                    )}
+                  </p>
                   {e.detail && <p className="text-[11px] text-neutral-500 mt-0.5 break-words">{e.detail}</p>}
                   <p className="text-[10px] text-neutral-600 mt-1">
                     <span className="font-mono">{e.id}</span>
@@ -328,7 +488,31 @@ export async function StatusView() {
           </div>
         )}
 
-        {recoveredExceptions.length > 0 && (
+        {!ledgerAvailable && (
+          <p className="text-[11px] text-neutral-600 mt-2">
+            The persistent exception ledger isn&rsquo;t in this environment yet (migration
+            20261214110000 not applied) — the list above is live-only, with no acknowledge/resolve
+            history.
+          </p>
+        )}
+
+        {/* Recovered + resolved history — persisted records, collapsed. */}
+        {ledgerAvailable && historyRecordViews.length > 0 && (
+          <details className="mt-2">
+            <summary className="text-[11px] text-neutral-500 cursor-pointer hover:text-neutral-300 select-none">
+              Recovered and resolved — recent {historyRecordViews.length}
+            </summary>
+            <div className="mt-2 border border-neutral-800/60 rounded-xl bg-neutral-950/40 overflow-hidden divide-y divide-neutral-800/60">
+              {historyRecordViews.map((r) => (
+                <ExceptionRecordCard key={r.id} record={r} />
+              ))}
+            </div>
+          </details>
+        )}
+
+        {/* Live cron recovered-this-week strip — only when the ledger can't
+            hold the history in this environment (unchanged legacy behaviour). */}
+        {!ledgerAvailable && recoveredExceptions.length > 0 && (
           <div className="mt-2 border border-neutral-800/60 rounded-xl bg-neutral-950/40 overflow-hidden divide-y divide-neutral-800/60">
             {recoveredExceptions.map((e) => (
               <div key={`rec:${e.id}`} className="px-5 py-2 flex items-start gap-3 opacity-70">
