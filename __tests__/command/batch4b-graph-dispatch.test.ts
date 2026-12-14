@@ -97,8 +97,10 @@ describe("draft-first transport (§5.3, immutable-id pattern)", () => {
     const calls: string[] = [];
     const client: GraphMailClient = {
       createDraft: async (mb, m) => { calls.push(`draft:${mb}:${m.to}`); return { id: "IMMUTABLE-1" }; },
+      createReplyDraft: async () => ({ id: "REPLY-DRAFT" }),
       sendDraft: async (mb, id) => { calls.push(`send:${mb}:${id}`); },
       getMessage: async () => null,
+      getMessageContent: async () => null,
       listDelta: async () => ({ messages: [], cursor: null, reset: false }),
     };
     const transport = createGraphTransport(client, MAILBOX);
@@ -110,8 +112,10 @@ describe("draft-first transport (§5.3, immutable-id pattern)", () => {
   it("a draft-creation failure throws plainly (engine records failed_before_acceptance)", async () => {
     const client: GraphMailClient = {
       createDraft: async () => { throw new Error("403"); },
+      createReplyDraft: async () => ({ id: "REPLY-DRAFT" }),
       sendDraft: async () => {},
       getMessage: async () => null,
+      getMessageContent: async () => null,
       listDelta: async () => ({ messages: [], cursor: null, reset: false }),
     };
     await expect(createGraphTransport(client, MAILBOX)(args)).rejects.toThrow("403");
@@ -120,8 +124,10 @@ describe("draft-first transport (§5.3, immutable-id pattern)", () => {
   it("a SEND failure is AMBIGUOUS: tagged UncertainSendError carrying the draft id, never retried here", async () => {
     const client: GraphMailClient = {
       createDraft: async () => ({ id: "IMMUTABLE-9" }),
+      createReplyDraft: async () => ({ id: "REPLY-DRAFT" }),
       sendDraft: async () => { throw new Error("timeout"); },
       getMessage: async () => null,
+      getMessageContent: async () => null,
       listDelta: async () => ({ messages: [], cursor: null, reset: false }),
     };
     const err = await createGraphTransport(client, MAILBOX)(args).catch((e) => e as Error);
