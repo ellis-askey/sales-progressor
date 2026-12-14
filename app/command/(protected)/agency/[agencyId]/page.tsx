@@ -20,6 +20,8 @@ import { ParamTabs } from "@/components/command/ui/primitives";
 import { getAgencyRevenueDetail } from "@/lib/command/revenue";
 import { AgencyBillingPanel } from "@/components/command/agency/AgencyBillingPanel";
 import { ConnectedToTspControl } from "@/components/command/agency/ConnectedToTspControl";
+import { getCustomerHealth } from "@/lib/command/customer-health";
+import { CustomerHealthCard } from "@/components/command/customer-health/CustomerHealthCard";
 
 export const dynamic = "force-dynamic";
 
@@ -76,6 +78,9 @@ export default async function AgencyFilePage({
   // route uses. Fetched lazily — only when that tab is open — and null for
   // internal agencies (same as the revenue route, which 404s for them).
   const revenue = active === "billing" ? await getAgencyRevenueDetail(agencyId) : null;
+  // Customer health (Batch 8C) — explainable state + onboarding from
+  // authoritative records only; fetched only when Overview is open.
+  const health = active === "overview" ? await getCustomerHealth({ kind: "agency", id: agencyId }) : null;
 
   return (
     <div className="space-y-6">
@@ -141,6 +146,7 @@ export default async function AgencyFilePage({
             <StatCard label="Exchange overdue" value={String(salesExchangeOverdue)} tone={salesExchangeOverdue > 0 ? "warn" : "default"} href={hrefFor("sales")} />
             <StatCard label="Client emails paused" value={String(reach.pausedFiles.length)} tone={reach.pausedFiles.length > 0 ? "warn" : "default"} href={hrefFor("comms")} />
           </div>
+          {health && <CustomerHealthCard health={health} />}
           {setup ? (
             <section>
               <div className="flex items-center gap-2.5 mb-3">

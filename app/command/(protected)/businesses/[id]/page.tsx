@@ -9,6 +9,8 @@ import { ParamTabs } from "@/components/command/ui/primitives";
 import { ViewAsButton } from "@/components/command/ViewAsButton";
 import { eventLabel } from "@/lib/command/event-labels";
 import { formatGBP, formatShortDate } from "@/lib/command/revenue";
+import { getCustomerHealth } from "@/lib/command/customer-health";
+import { CustomerHealthCard } from "@/components/command/customer-health/CustomerHealthCard";
 
 export const dynamic = "force-dynamic";
 
@@ -52,11 +54,14 @@ export default async function BusinessDetailPage({
   // Lazy per-tab loads (same loaders the single page used, fetched only when the
   // owning tab is open — no slower than before on any tab).
   const needWatch = active === "overview" || active === "team" || active === "setup";
-  const [watch, friction, sending, perSaleCharges] = await Promise.all([
+  const [watch, friction, sending, perSaleCharges, health] = await Promise.all([
     needWatch ? getBusinessWatch(b) : Promise.resolve(null),
     active === "overview" ? getBusinessFriction(id) : Promise.resolve(null),
     active === "clients" || active === "setup" ? getBusinessSendingIdentity(id) : Promise.resolve(null),
     active === "billing" ? getBusinessPerSaleCharges(id) : Promise.resolve(null),
+    // Customer health (Batch 8C) — explainable state + onboarding from
+    // authoritative records only; fetched only when Overview is open.
+    active === "overview" ? getCustomerHealth({ kind: "business", id }) : Promise.resolve(null),
   ]);
   const setupChecks = watch?.setup ?? [];
   const setupDone = setupChecks.filter((c) => c.state === "done").length;
@@ -109,6 +114,9 @@ export default async function BusinessDetailPage({
             <Fact label="Sends as" value={senderText} sub={b.senderVerified ? "verified" : b.senderEmail || b.senderDomain ? "not verified yet" : undefined} />
             <Fact label="Clients · Team" value={`${b.clients.filter((c) => !c.archived).length} · ${b.members.filter((m) => !m.deactivated).length}`} />
           </div>
+
+          {/* Customer health (Batch 8C) — explainable state, reasons, onboarding */}
+          {health && <CustomerHealthCard health={health} />}
 
           {/* Friction — started-but-stalled patterns, spotted before they raise them */}
           <SectionCard

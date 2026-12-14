@@ -73,6 +73,9 @@ function makeDb(over: AnyRec = {}): DispatchDb & AnyRec {
       findMany: jest.fn(async () => []),
       createMany: jest.fn(async (a: { data: unknown[] }) => ({ count: a.data.length })),
       update: jest.fn(async (_args: unknown) => ({})),
+      // Batch 7 §2.2: resolving an uncertain send to accepted/not-sent now also
+      // stamps/releases any conversational-reply ledger claim pointing at it.
+      updateMany: jest.fn(async (_args: unknown) => ({ count: 0 })),
       count: jest.fn(async () => 0),
       groupBy: jest.fn(async () => []),
     },
@@ -91,8 +94,10 @@ function makeDb(over: AnyRec = {}): DispatchDb & AnyRec {
 
 const emptyDeltaClient: GraphMailClient = {
   createDraft: async () => ({ id: "d" }),
+  createReplyDraft: async () => ({ id: "rd" }),
   sendDraft: async () => {},
   getMessage: async () => null,
+  getMessageContent: async () => null,
   listDelta: async () => ({ messages: [], cursor: "https://graph.microsoft.com/v1.0/new-delta", reset: false }),
 };
 
