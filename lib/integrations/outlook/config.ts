@@ -20,6 +20,22 @@ export const OUTLOOK_SCOPES = [
   "Mail.Send",
 ] as const;
 
+// Delegated scopes for the SEPARATE outreach connection (Business OS Batch 8E,
+// runbook doc 11 Phase B). The member credential signs in; every Graph call
+// targets /users/{OUTREACH_MAILBOX_ADDRESS} (the shared mailbox has no sign-in),
+// so the `.Shared` variants are REQUIRED — plain Mail.Read / Mail.Send only
+// cover the signed-in user's own mailbox and are deliberately NOT requested
+// here (the outreach token should not be able to read the member's own mail).
+// Mail.ReadWrite.Shared (not Mail.Read.Shared) because dispatch CREATES drafts.
+export const OUTREACH_OUTLOOK_SCOPES = [
+  "offline_access",
+  "User.Read",
+  "Mail.ReadWrite.Shared",
+  "Mail.Send.Shared",
+] as const;
+
+export const OUTREACH_OUTLOOK_SCOPE_STRING = OUTREACH_OUTLOOK_SCOPES.join(" ");
+
 // Thrown when Microsoft rejects the refresh token (expired / revoked / consent
 // withdrawn). Signals the mailbox needs RECONNECTING — distinct from transient
 // (5xx / network) failures. The sync flow catches it to flag needsReconnect.
@@ -73,6 +89,26 @@ export function getOutlookConfig(): OutlookConfig {
   };
 }
 
+/**
+ * OAuth app credentials for the OUTREACH connection (Business OS Batch 8E).
+ * A config seam, not a decision: by default the outreach flow reuses the
+ * existing Entra app registration (same client id/secret, same redirect URI —
+ * only the scope set differs). If the founder later chooses a SEPARATE Entra
+ * app registration for outreach (stronger blast-radius isolation), setting
+ * OUTREACH_MS_CLIENT_ID + OUTREACH_MS_CLIENT_SECRET switches this flow to it
+ * with no code change. Tenant + redirect URI stay shared either way (a second
+ * app registers the same callback URL).
+ */
+export function outreachOAuthConfig(): OutlookConfig {
+  const base = getOutlookConfig();
+  const clientId = process.env.OUTREACH_MS_CLIENT_ID;
+  const clientSecret = process.env.OUTREACH_MS_CLIENT_SECRET;
+  if (clientId && clientSecret) {
+    return { ...base, clientId, clientSecret };
+  }
+  return base;
+}
+
 /** Whether the integration is configured at all (used to render a helpful UI state). */
 export function isOutlookConfigured(): boolean {
   return Boolean(
@@ -83,19 +119,28 @@ export function isOutlookConfigured(): boolean {
   );
 }
 
+// Per-flow overrides for the OAuth helpers below. Defaults preserve the
+// existing (filing) behaviour exactly; the outreach flow passes
+// { scope: OUTREACH_OUTLOOK_SCOPE_STRING, oauth: outreachOAuthConfig() }.
+export type OAuthFlowOptions = {
+  scope?: string;
+  oauth?: OutlookConfig;
+};
+
 /**
  * Builds the Microsoft authorization-code-flow URL to redirect the user to.
  * An optional loginHint pre-selects a specific mailbox at Microsoft's sign-in
- * (the user can still switch accounts).
+ * (the user can still switch accounts). `opts.scope` selects the scope set
+ * (defaults to the existing filing scopes — existing callers are unchanged).
  */
-export function buildAuthorizeUrl(state: string, loginHint?: string): string {
-  const cfg = getOutlookConfig();
+export function buildAuthorizeUrl(state: string, loginHint?: string, opts: OAuthFlowOptions = {}): string {
+  const cfg = opts.oauth ?? getOutlookConfig();
   const params = new URLSearchParams({
     client_id: cfg.clientId,
     response_type: "code",
     redirect_uri: cfg.redirectUri,
     response_mode: "query",
-    scope: OUTLOOK_SCOPE_STRING,
+    scope: opts.scope ?? OUTLOOK_SCOPE_STRING,
     state,
     // Force the account picker/consent so a user who is signed into a different
     // Microsoft account in the browser can choose the right mailbox.
@@ -114,15 +159,15 @@ export type OutlookTokenResponse = {
 };
 
 /** Exchanges an authorization code for tokens, server-side. Never call from the client. */
-export async function exchangeCodeForTokens(code: string): Promise<OutlookTokenResponse> {
-  const cfg = getOutlookConfig();
+export async function exchangeCodeForTokens(code: string, opts: OAuthFlowOptions = {}): Promise<OutlookTokenResponse> {
+  const cfg = opts.oauth ?? getOutlookConfig();
   const body = new URLSearchParams({
     client_id: cfg.clientId,
     client_secret: cfg.clientSecret,
     grant_type: "authorization_code",
     code,
     redirect_uri: cfg.redirectUri,
-    scope: OUTLOOK_SCOPE_STRING,
+    scope: opts.scope ?? OUTLOOK_SCOPE_STRING,
   });
 
   const res = await fetch(cfg.tokenUrl, {
@@ -147,15 +192,20 @@ export async function exchangeCodeForTokens(code: string): Promise<OutlookTokenR
   return (await res.json()) as OutlookTokenResponse;
 }
 
-/** Exchanges a refresh token for a fresh access token. Never call from the client. */
-export async function refreshAccessToken(refreshToken: string): Promise<OutlookTokenResponse> {
-  const cfg = getOutlookConfig();
+/**
+ * Exchanges a refresh token for a fresh access token. Never call from the client.
+ * Outreach connections pass their own scope string + OAuth config (a refresh
+ * token is bound to the app that issued it, and asking for scopes the grant
+ * doesn't carry is rejected) — filing callers are unchanged by default.
+ */
+export async function refreshAccessToken(refreshToken: string, opts: OAuthFlowOptions = {}): Promise<OutlookTokenResponse> {
+  const cfg = opts.oauth ?? getOutlookConfig();
   const body = new URLSearchParams({
     client_id: cfg.clientId,
     client_secret: cfg.clientSecret,
     grant_type: "refresh_token",
     refresh_token: refreshToken,
-    scope: OUTLOOK_SCOPE_STRING,
+    scope: opts.scope ?? OUTLOOK_SCOPE_STRING,
   });
 
   const res = await fetch(cfg.tokenUrl, {

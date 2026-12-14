@@ -84,6 +84,35 @@ export function createLiveGraphMailClient(): GraphMailClient | null {
       return { id: body.id };
     },
 
+    async createReplyDraft(targetMailbox, providerMessageId, body) {
+      if (targetMailbox.toLowerCase() !== mailbox) throw new Error(`Refusing reply draft for non-outreach mailbox ${targetMailbox}`);
+      const t = await token();
+      if (!t) throw new Error("Outreach member credential unavailable");
+      // createReply (NOT a bare message create) so Graph itself preserves the
+      // conversation threading (conversationId, In-Reply-To/References) and the
+      // shared-mailbox From identity — the reply goes out AS hello@… in the
+      // SAME thread the prospect answered. Immutable id so the stored id
+      // survives Drafts→Sent Items, same as the campaign draft-first pattern.
+      const created = await graphFetch(t, `/users/${encodeURIComponent(mailbox)}/messages/${encodeURIComponent(providerMessageId)}/createReply`, {
+        method: "POST",
+        immutable: true,
+        body: JSON.stringify({}),
+      });
+      if (created.status !== 201) throw new Error(`Graph reply draft create failed (${created.status})`);
+      const draft = (await created.json()) as { id?: string };
+      if (!draft.id) throw new Error("Graph reply draft create returned no id");
+      // Replace the quoted-reply HTML body with our plain-text content. A PATCH
+      // failure here still throws BEFORE any send attempt — the caller records
+      // failed_before_acceptance and the unsent draft is left in Drafts.
+      const patched = await graphFetch(t, `/users/${encodeURIComponent(mailbox)}/messages/${encodeURIComponent(draft.id)}`, {
+        method: "PATCH",
+        immutable: true,
+        body: JSON.stringify({ body: { contentType: "Text", content: body.text } }),
+      });
+      if (!patched.ok) throw new Error(`Graph reply draft body update failed (${patched.status})`);
+      return { id: draft.id };
+    },
+
     async sendDraft(targetMailbox, id) {
       if (targetMailbox.toLowerCase() !== mailbox) throw new Error(`Refusing send for non-outreach mailbox ${targetMailbox}`);
       const t = await token();
@@ -109,6 +138,29 @@ export function createLiveGraphMailClient(): GraphMailClient | null {
       if (!res.ok) throw new Error(`Graph get message failed (${res.status})`);
       const body = (await res.json()) as { id: string; sentDateTime?: string | null; isDraft?: boolean | null };
       return { id: body.id, sentDateTime: body.sentDateTime ?? null, isDraft: body.isDraft ?? null };
+    },
+
+    async getMessageContent(targetMailbox, providerMessageId) {
+      if (targetMailbox.toLowerCase() !== mailbox) throw new Error(`Refusing content read for non-outreach mailbox ${targetMailbox}`);
+      const t = await token();
+      if (!t) throw new Error("Outreach member credential unavailable");
+      // uniqueBody is Graph's "new content only" (without the quoted history);
+      // body is the full rendered message. We prefer uniqueBody and fall back
+      // to body when it is missing/empty. Immutable id so the same stored id
+      // works regardless of folder moves. RAW content leaves this function —
+      // the caller (lib/outreach/message-content.ts) sanitises before caching.
+      const res = await graphFetch(t, `/users/${encodeURIComponent(mailbox)}/messages/${encodeURIComponent(providerMessageId)}?$select=body,uniqueBody`, {
+        method: "GET",
+        immutable: true,
+      });
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`Graph message content read failed (${res.status})`);
+      type GraphBody = { contentType?: string | null; content?: string | null } | null;
+      const data = (await res.json()) as { body?: GraphBody; uniqueBody?: GraphBody };
+      const pick = data.uniqueBody?.content?.trim() ? data.uniqueBody : data.body;
+      if (!pick?.content) return { bodyHtml: null, bodyText: null };
+      const isHtml = (pick.contentType ?? "").toLowerCase() === "html";
+      return isHtml ? { bodyHtml: pick.content, bodyText: null } : { bodyHtml: null, bodyText: pick.content };
     },
 
     async listDelta(targetMailbox, folder, cursor) {

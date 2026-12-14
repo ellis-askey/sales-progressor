@@ -10,11 +10,15 @@ import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { encryptSecret } from "@/lib/security/token-crypto";
+import { hasSuperAdminPowers } from "@/lib/agent-session";
 import {
   exchangeCodeForTokens,
   fetchGraphMe,
   OUTLOOK_SCOPE_STRING,
+  OUTREACH_OUTLOOK_SCOPE_STRING,
+  outreachOAuthConfig,
 } from "@/lib/integrations/outlook/config";
+import { storeOutreachConnection } from "@/lib/integrations/outlook/outreach-connect";
 import { verifyOutlookState, OUTLOOK_STATE_COOKIE } from "@/lib/integrations/outlook/state";
 import { assertOwnerOfClient } from "@/lib/services/progression-clients";
 
@@ -59,6 +63,53 @@ export async function GET(req: Request) {
   const verified = verifyOutlookState(cookieState, state ?? undefined, session.user.id);
   if (!code || !verified.ok) {
     return finish({ outlook: "error", reason: "state" });
+  }
+
+  // ── Outreach branch (Business OS Batch 8E, runbook doc 11 Phase B) ──────────
+  // The signed state carries purpose:"outreach" (set only by the superadmin-
+  // gated connect-outreach route — it cannot be forged without breaking the
+  // HMAC). This branch is a Command Centre feature: re-check superadmin here
+  // (defence in depth), exchange the code with the OUTREACH scope set, validate
+  // the GRANTED scopes, and store the single purpose:"outreach" connection.
+  // It returns before the filing/per-client logic below and NEVER touches a
+  // purpose:"filing" connection. No SendGrid, no fallback sender of any kind.
+  if (verified.purpose === "outreach") {
+    back = new URL("/command/growth", url.origin);
+    back.searchParams.set("tab", "inbox");
+    if (!hasSuperAdminPowers(session)) {
+      return finish({ outreach: "error", reason: "forbidden" });
+    }
+    try {
+      const tokens = await exchangeCodeForTokens(code, {
+        scope: OUTREACH_OUTLOOK_SCOPE_STRING,
+        oauth: outreachOAuthConfig(),
+      });
+      if (!tokens.refresh_token) {
+        return finish({ outreach: "error", reason: "no_refresh_token" });
+      }
+      // The MEMBER identity — expected and correct: the shared mailbox has no
+      // sign-in; sending-as is enforced by /users/{OUTREACH_MAILBOX_ADDRESS}
+      // targeting in the Graph client, never by this credential's own address.
+      const me = await fetchGraphMe(tokens.access_token);
+      if (!me.email) {
+        return finish({ outreach: "error", reason: "no_identity" });
+      }
+      const stored = await storeOutreachConnection(prisma, {
+        userId: session.user.id,
+        me,
+        tokens: { ...tokens, refresh_token: tokens.refresh_token },
+        grantedScopeFallback: OUTREACH_OUTLOOK_SCOPE_STRING,
+      });
+      if (!stored.ok) {
+        return finish({ outreach: "error", reason: stored.reason });
+      }
+      // scopesOk false = stored unusable (needsReconnect + honest lastError):
+      // Entra admin consent for the .Shared scopes hasn't been granted yet.
+      return finish({ outreach: stored.scopesOk ? "connected" : "missing_scopes" });
+    } catch (err) {
+      console.error("[outlook] outreach connect failed:", (err as Error).message);
+      return finish({ outreach: "error", reason: "exchange" });
+    }
   }
 
   // Per-client inbound mailbox: the signed state carries the client agency. Send

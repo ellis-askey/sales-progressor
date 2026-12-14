@@ -503,7 +503,10 @@ async function dailyAcceptedCount(now: Date): Promise<number> {
 
 // The domain's sending age in days = days since the first accepted outreach send.
 // Drives the warm-up ramp. Zero (day one) until the first email is accepted.
-async function sendingAgeDays(now: Date): Promise<number> {
+// Exported (Batch 6D) so the Daily Operations panel computes TODAY'S allowance
+// through the IDENTICAL path the engine uses (sendingAgeDays → warmupDailyCap)
+// instead of re-deriving it.
+export async function sendingAgeDays(now: Date): Promise<number> {
   const first = await commandDb.prospectEmail.findFirst({
     where: { experimentId: { not: null }, acceptedAt: { not: null } },
     orderBy: { acceptedAt: "asc" },
