@@ -31,3 +31,6 @@
 
 # Chains developer dock position in browser localStorage.
 b801653a9b1e3a2d9b9603d850b4e44fbb38f0c5:app/agent/chains/page.tsx:generic-api-key:109
+
+# Enquiries developer dock position in browser localStorage (polish moved line 36->42).
+1de59078030ac46d959a9b877a41347bcf51656a:app/agent/enquiries/page.tsx:generic-api-key:42
