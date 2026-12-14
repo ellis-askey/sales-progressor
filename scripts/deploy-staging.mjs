@@ -34,6 +34,7 @@ try {
   // A failed build throws here, so we never reach the alias step and the stable URL is left untouched.
   // --archive=tgz uploads the project as a single tgz (reliable for large source trees; avoids the
   // partial/stale upload that can accompany a many-file deploy). Safeguard added after the 2026-12-13 incident.
+  // (Also avoids Vercel's 15000-file + 10mb per-file upload caps when the local tree carries build artifacts.)
   const out = sh("npx vercel deploy --yes --archive=tgz");
   url = out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("https://")).pop();
 } catch (e) {

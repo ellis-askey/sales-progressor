@@ -79,6 +79,23 @@ onboarding parity; and the deferred cross-surface Future Glass avatar sweep (rec
 
 ---
 
+
+## Future Glass application-shell cutover — pending production deploy (2026-12-14)
+
+Independent `SHELL_FG_CUTOVER` gate (defaults OFF) makes the Future Glass navigation shell (top +
+left nav) the sole shell app-wide for exactly `ellis@thesalesprogressor.co.uk` +
+`ellis+boardwalk@thesalesprogressor.co.uk`, independent of each page's content cutover — pages
+awaiting cutover keep their Current content inside the Future Glass shell. Everyone else keeps
+Current. Also corrects the Hub Operational-checks all-clear to the canonical positive-empty
+treatment (filled CheckCircle in a green tile) at compact proportions.
+
+- `SHELL_FG_CUTOVER="true"` is set in Vercel **Production** + **Preview (staging)** by CC.
+- **Rollback:** unset / `"false"` `SHELL_FG_CUTOVER` — reverts only the shell for the two
+  identities; the Hub, Reminders and Enquiries cutovers and everyone else's Current are unaffected.
+- Code-only (no migration). Isolated worktree commit `49e09f7a` + this docs commit.
+- **No manual step required from you** beyond the already-set env var.
+
+---
 ## Future Glass Hub weather — WeatherAPI live locally; production setup pending (2026-12-07)
 
 The Hub weather column (current conditions + 3-day forecast) is **fully wired and
