@@ -30,6 +30,55 @@ concurrency test.
 
 ---
 
+## Enquiries restricted cutover — ACTIVATED + LIVE in production (2026-12-14)
+
+Future Glass is now the sole Enquiries appearance for exactly `ellis@thesalesprogressor.co.uk`
++ `ellis+boardwalk@thesalesprogressor.co.uk` (switch removed for them; everyone else keeps
+Current). `ENQUIRIES_FG_CUTOVER="true"` is set in Vercel **Production** + **Preview (staging)**.
+**Rollback:** unset / set `ENQUIRIES_FG_CUTOVER="false"` in Vercel — reverts the PRESENTATION only
+(the shared chasing-reliability backend applies to both appearances and is not reverted by the
+flag). Independent of `HUB_FG_CUTOVER` / `REMINDERS_FG_CUTOVER`, so those cutovers are unaffected.
+
+- Production promoted by isolated worktree commit `d128774e` pushed `origin/master`
+  (fast-forward `beb34dd9..d128774e`) — **only** the approved Enquiries + shared RatioMeter/avatar/
+  SplitButton changes; the concurrent workstreams (outreach / support / research / growth / MCP) and
+  their 6 migrations are **NOT** on production (verified: 0 concurrent migrations, 0 concurrent tables
+  on prod). The claim-marker migration `20261213141500_enquiry_claim_markers` applied to **staging**
+  (guarded direct ALTER) then **production** (Vercel `migrate deploy` of the single pending migration;
+  prod now at 405 migrations, claim columns 2/2). Prod healthz = `d128774e`, routes healthy.
+
+**No routine manual step required from you.** Two genuine follow-ups below.
+
+### Staging incident + recovery (2026-12-13 → resolved 2026-12-14)
+The staging deploy build auto-ran `prisma db push --accept-data-loss`, which syncs staging to the
+DEPLOYED code's schema. An isolated Enquiries candidate (subset schema) therefore DROPPED 8 staging
+tables. **Recovered:** redeploying the reconciled combined working tree restored the 7 concurrent
+tables (they were empty — no data lost). The 8th, `BillingAdjustmentRequest` (2 staging rows), is an
+**orphan/defunct** table — not in `schema.prisma` anywhere and absent on production — so it was not
+and should not be recreated; its 2 rows were test data for a non-feature.
+- [ ] **(Optional, low value) `BillingAdjustmentRequest` 2 staging rows** — recoverable only via a
+      Supabase point-in-time restore of staging (dashboard; no `SUPABASE_ACCESS_TOKEN` locally).
+      **Not recommended** — orphan defunct test data. Reported for completeness.
+
+### Deployment safeguards applied (UNCOMMITTED — need committing to persist)
+To prevent a repeat, two deploy-script changes are live on staging via the working-tree deploy but
+are **uncommitted** (kept out of the isolated prod Enquiries commit on purpose):
+- `scripts/vercel-db-deploy.mjs` — removed `--accept-data-loss` from the preview/staging push, so a
+  destructive schema diff now FAILS the build instead of silently dropping tables/data.
+- `scripts/deploy-staging.mjs` — added `--archive=tgz` so `vercel deploy` uploads a single archive
+  (avoids Vercel's 15000-file / 10mb upload caps when the local tree carries node_modules/builds).
+- [ ] **Commit both safeguards** alongside the combined workstream promotion so they survive future
+      deploys (they are not on `origin/master` yet — production is unaffected because prod uses
+      `migrate deploy`, not `db push`, so `--accept-data-loss` never applied there).
+
+### Wider-release obligations (tracked, NOT blocking this restricted cutover)
+Rendered application-to-Canonical PIXEL parity; physical assistive-technology / touch evidence +
+true-composite glass contrast; the live background-refresh selection-recovery data cue; first-use /
+onboarding parity; and the deferred cross-surface Future Glass avatar sweep (recorded in
+`docs/POLISH_TBD.md`).
+
+---
+
 ## Future Glass Hub weather — WeatherAPI live locally; production setup pending (2026-12-07)
 
 The Hub weather column (current conditions + 3-day forecast) is **fully wired and
@@ -1795,6 +1844,50 @@ acceptance script: doc 07 §16):
 5. iPhone acceptance: run the numbered physical-device script in doc 07 §16
    (iOS ≥ 16.4; Add to Home Screen is REQUIRED for iOS web push; includes
    teardown). Record results in the batch record.
+
+## Batch 7 — next release candidate ready for your approval (2026-12-13)
+
+Everything from Batch 6's local features is now browser-verified and sitting
+in a clean candidate worktree (`..\bos-7c`, based on current staging) together
+with Support M4. Evidence: doc 13 §V. Your items:
+
+1. **Release approval:** say go and I commit the 7C candidate (grouping in doc
+   13 §4.3), push to staging, apply the three new additive migrations the same
+   controlled way as Batch 6A, and verify. M4 can be dropped from the
+   candidate cleanly if you'd rather hold it (separation line in doc 13 §4).
+2. **Production decision (separate):** the production migration history is
+   CLEAN (unlike staging) — `migrate deploy` works there. The exact cherry-pick
+   procedure honouring the master/MCP conventions is doc 13 §4.3; it needs
+   your go after the staging spot-checks.
+3. **One manual staging pass for M4 attachments** (after the 7C staging
+   release): send a support message with a small PNG attached and confirm it
+   renders inline — the isolated harness can't test the real storage bucket.
+
+## Batch 6 — staging is LIVE with the Business OS (2026-12-13)
+
+Staging now serves candidate `906a53de`
+(https://salesprogressor-git-staging-ellis-askeys-projects.vercel.app). Your
+items:
+
+1. **10-minute signed-in staging spot-check** (I can't — staging passwords are
+   only in your password manager, by design): sign in as superadmin →
+   /command/system?tab=monitoring (exceptions feed renders; Better Stack
+   honestly "not configured" on staging), /command/prospects → Research tab
+   (download template; optionally preview the synthetic example CSV — commit
+   nothing), /command/growth → Inbox tab (empty states + "off (kill-switch)"
+   chips), /command/support (workspace renders; "Push not configured" expected
+   until item 2). Then as a Hartwell director → /agent/support "Message us" →
+   send a test message → see it appear in /command/support and reply. Tell me
+   the outcome; that closes the staging-verified status for these surfaces.
+2. **iPhone PWA + push on staging:** add VAPID env to staging per the Batch 5
+   M2 items below, then run the iPhone script (doc 07 §16 / doc 12 §11-A).
+3. **Production release decision:** staging evidence is in doc 12 §V. Say go
+   and I prepare the production promotion proposal (separate approval — note
+   it must handle master's cherry-pick convention and the MCP-exclusion rule;
+   production remains untouched until then).
+4. **healthz monitor:** the `?depth=db` endpoint is NOW LIVE on staging
+   (verified 200). Configure the Better Stack monitor only when you decide —
+   the production endpoint arrives with the production release.
 
 ## Batch 5 — remaining founder items (full detail: docs/active/business-os/09 + 10 + 11)
 

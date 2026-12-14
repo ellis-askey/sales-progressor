@@ -323,4 +323,89 @@ BOS additions).
 
 ---
 
-## §V — Verification evidence (appended at batch close)
+## §V — Verification evidence (Batch 6, 2026-12-13)
+
+### Candidate verification (worktree `bos-6a`, branch `release/business-os-6a`)
+
+- Initially frozen at 7 commits on `origin/staging@1b8b3d61`; tip `0df8440c`.
+  Staging then advanced by 4 MCP-only commits (5 files, zero overlap) →
+  clean rebase; **final candidate tip `906a53de`** (same 7 BOS commits:
+  schema e6f4e190 · monitoring 93a82d44 · prospects d59d065f · outreach
+  86ae90f3 · research 0296f3bf · support 0b79621b · docs 906a53de).
+- **TypeScript:** plain `tsc --noEmit` exit 0 (no bypass config needed — the
+  worktree has no corrupt dev artefacts).
+- **Production build:** `next build` exit 0, 526 pages. (Two earlier build
+  failures were environmental: the local Vercel dev env pull has
+  `ADMIN_TOTP_ENCRYPTION_KEY`/`ADMIN_AUDIT_HMAC_KEY` EMPTY, and command config
+  fails fast at import — correct behaviour; built with harness-style
+  placeholders locally; Vercel staging holds real values.)
+- **Jest (full):** 215 suites / 2,405 tests — 24 failed in EXACTLY the 11
+  documented baseline suites; zero new failures. One genuine candidate gap was
+  caught by this run and fixed before freeze: `lib/integrations/outlook/send.ts`
+  (the Batch 2B purpose-isolation filter) was missing from the manifest — the
+  mailbox-foundations static guard failed until it was added. A full
+  modified-file sweep then confirmed no other missing BOS files.
+- **Authenticated browser (exact candidate):** 32/32 — Growth Inbox 2 ·
+  Monitoring 3 · Research 3 · Support round-trip 4 · agent smoke 12 · admin
+  smoke 8, under the isolated harness (disposable DB, :3100, keys blanked).
+- Verified allowance invariants + §3.2 hardening inside the candidate
+  (batch5-dispatch-corrections 17/17 incl. the new parked-uncertain and
+  controlled-resolution tests).
+
+### Staging schema application (controlled, §3.3)
+
+- Pre-flight: staging ref `etidawkbqctarmsdjoxp` confirmed via guarded pooler
+  connection; `_prisma_migrations` historical-only (239 rows, newest
+  2026-11-12) while newer MCP objects exist without rows → `migrate deploy`
+  ruled out; verbatim per-file SQL execution chosen.
+- Executed in per-file transactions with a destructive-verb guard, in order:
+  130000 → 150000 → 170000 → 180000; each recorded into `_prisma_migrations`
+  (checksum + note). All 7 tables + 5 columns verified present post-apply.
+- Rollback artefact: [`artifacts/staging-rollback-batch6a.sql`](artifacts/staging-rollback-batch6a.sql)
+  (inverse DDL, BOS objects only).
+- **Observation:** `EnquiryTracker.chaseClaimedAt` was ABSENT at the 16:30
+  pre-flight and EXISTS on staging at apply time (18:25) — the Enquiries
+  workstream applied its own migration to the staging DB in the interim, per
+  its documented staging-first flow. Not applied by us (our four files contain
+  no such statement; the guard enforces it). Compatible both ways: the BOS
+  candidate's Prisma schema omits those fields, and extra DB columns are
+  invisible to the client. Recorded so neither workstream is surprised.
+
+### Staging deployment + verification (§3.3/§3.4)
+
+- Push: `b613f8e3..906a53de  release/business-os-6a -> staging` (fast-forward
+  after the clean rebase). Vercel build went Ready; branch alias repointed:
+  `salesprogressor-git-staging-ellis-askeys-projects.vercel.app` →
+  `salesprogressor-7i7xzvviu-ellis-askeys-projects.vercel.app`.
+- **Deployed-build identity proven:** `/api/healthz` returns
+  `commitSha: 906a53de…` — the exact verified candidate.
+- Unauthenticated verification battery — 11/11 PASS:
+  healthz 200 · healthz?depth=db 200 (db ready) · support PWA manifest 200
+  with /command/support scope · support service worker 200 with
+  `Service-Worker-Allowed: /command/support`, push handler present, NO fetch
+  handler (zero caching) · /command/support, /command/system, /agent/support
+  and the push API all 307 → login (gates intact) · login page 200 ·
+  **privacy policy UNCHANGED** (proposed marketing section absent — §7
+  honoured) · **dispatch cron responds `blocked: graph_client_not_configured`**
+  (no mailbox, kill-switch unset — campaigns cannot send; no live prospects
+  exist in staging's prospect pipeline regardless).
+- Signed-in staging content checks: NOT performed by this session — the
+  staging account passwords live only in the founder's password manager
+  (deliberate; the repo is public), and guessing against the rate-limited
+  login would repeat the 2026-06-04 incident. Mitigation: every signed-in
+  surface was browser-verified (32/32) against the IDENTICAL revision locally;
+  the founder's 10-minute signed-in staging spot-check is listed in
+  ELLIS_MANUAL_TODO (Monitoring, Research, Growth Inbox, Support both sides,
+  Daily-Ops absence — it is NOT in this release). Status for these surfaces:
+  **staging-deployed, locally browser-verified, founder staging spot-check
+  pending** — not marked "staging verified" beyond what was actually run.
+- No real customer notifications were triggered (no writes performed against
+  staging; push is inert pending VAPID env); Better Stack's production-only
+  token untouched (staging Monitoring will honestly show its source as
+  not-configured); no appearance/feature gates changed.
+
+### Record-keeping note
+
+The candidate's docs commit (`906a53de`) carries the project record as of the
+freeze; this §V and later staging-verification results live in the MAIN tree's
+copy of doc 12 and ship with the next release's docs commit.

@@ -338,3 +338,21 @@ home screen — Safari tab notifications do not exist on iOS.
 Record pass/fail per step in the batch record. Airplane-mode launch shows the
 browser's offline error by design (no cached shell — privacy decision above);
 session expiry redirects to login per the middleware.
+
+
+## 17. M4 implemented (Batch 7B, 2026-12-13)
+
+Code complete, NOT deployed; migration 20261213230000_support_messenger_m4 (additive:
+SupportConversation.kind + SupportAttachment) NOT applied to any shared database (Law 3).
+Attachments reuse the transaction-documents direct-upload pipeline (same bucket, 25 MB /
+3 files / pdf-jpeg-png-doc-docx) under org-scoped support/<org>/ prefixes; serving is a
+membership-checked route minting 120 s signed URLs per request, no public URLs. No
+scanStatus: no scanning pipeline exists in the codebase (MessageAttachment.scanStatus is
+schema-only), so the column is deliberately omitted. Kind (question|bug|suggestion) is set
+by the customer, reclassifiable by the admin, filtered by chips inside the one inbox, no
+new nav. Suggestions also create a FeedbackSubmission (linked both ways via
+linkedFeedbackIds); incident linking writes ONLY the linkedExceptionIds array + a TSP-only
+system note, and resolve never touches an incident (tested). Office hours: Mon-Fri
+09:00-17:30 London, bank-holiday/closure aware, one honest line, no SLA. Isolated e2e
+proves the storage-less honest-failure upload path; the real-bucket happy path needs one
+manual staging pass.
