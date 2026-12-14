@@ -1617,12 +1617,15 @@
   .agent-input::placeholder {
     color: var(--agent-text-muted);
   }
+  /* Hover/focus highlight is neutral, not coral (founder-approved 2026-12-13;
+     previewed at /dev/input-border-impact). Agent-app inputs only — auth uses
+     LabelInput (its own coral) and Command/Portal/Boardwalk don't use .agent-input. */
   .agent-input:hover:not(:disabled):not(:focus) {
-    border-color: var(--agent-coral);
+    border-color: var(--agent-border-default);
   }
   .agent-input:focus {
     outline: none;
-    border-color: var(--agent-coral-deep);
+    border-color: var(--agent-text-secondary);
     background: rgba(255, 255, 255, 0.72);
     box-shadow: none;
   }
