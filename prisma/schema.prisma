@@ -4251,6 +4251,25 @@ model OutreachMailboxMessage {
   processedAt            DateTime?
   error                  String?
 
+  // Growth inbox response workflow (Business OS Batch 6C). respondedAt is the
+  // ATOMIC duplicate-prevention claim for conversational replies: stamped by
+  // updateMany({ where: { id, respondedAt: null } }) before any Graph call, so
+  // two sessions can never both reply to the same inbound message. It is
+  // reverted ONLY when the attempt provably never reached the send call.
+  // respondedByEmailId = the ProspectEmail row recording our reply (plain id,
+  // no FK — same rule as the matched* columns above).
+  respondedAt        DateTime?
+  respondedByEmailId String?
+
+  // On-demand message-content cache (Batch 7 §2.2 correction A). The ledger's
+  // source of truth stays metadata; the body is fetched from Graph ONCE when a
+  // conversation is opened, sanitised on the server (never cached raw) and
+  // cached here. bodyFetchedAt set = cache populated (both body columns may
+  // still be null for an empty message).
+  bodyText          String?
+  bodyHtmlSanitised String?
+  bodyFetchedAt     DateTime?
+
   createdAt DateTime @default(now())
 
   @@unique([connectionId, providerMessageId])
@@ -8477,6 +8496,10 @@ model SupportConversation {
   businessId    String?
   openedById    String
   subject       String?
+  // M4: customer-chosen classification — "question" | "bug" | "suggestion".
+  // Settable at creation (kind picker) and editable by the admin; never a
+  // separate queue, just a chip + an inbox filter (doc 07 §3/§7).
+  kind          String    @default("question")
   // State machine: open | waiting_customer | waiting_tsp | resolved
   status        String    @default("open")
   lastMessageAt DateTime  @default(now())
@@ -8491,6 +8514,7 @@ model SupportConversation {
 
   messages   SupportMessage[]
   readStates SupportReadState[]
+  draft      SupportDraft?
 
   @@index([status, lastMessageAt])
   @@index([agencyId])
@@ -8511,8 +8535,35 @@ model SupportMessage {
   // retried/raced dispatch can never notify the same message twice.
   pushDispatchedAt DateTime?
 
+  attachments SupportAttachment[]
+
   @@unique([conversationId, clientMsgId])
   @@index([conversationId, createdAt])
+}
+
+// M4: a file attached to a support message. Mirrors the house attachment shape
+// (TodoAttachment / MessageAttachment: storagePath + fileName + mimeType +
+// sizeBytes) and reuses the transaction-documents direct-upload pipeline
+// (lib/upload/document-upload.ts limits + lib/supabase-storage.ts signed
+// upload/read URLs — same private bucket). storagePath is always an OBJECT
+// PATH under the owning org's `support/<org>/` prefix, never a signed URL;
+// serving re-verifies conversation membership and signs per request. No
+// scanStatus: no scanning pipeline exists in the codebase today
+// (MessageAttachment.scanStatus is schema-only with zero readers/writers, and
+// neither todo nor document attachments record one) — adding the column
+// without the pipeline would be a half-build (Law 13).
+model SupportAttachment {
+  id        String         @id @default(cuid())
+  messageId String
+  message   SupportMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  fileName    String
+  mimeType    String
+  sizeBytes   Int
+  storagePath String
+  createdAt   DateTime @default(now())
+
+  @@index([messageId])
 }
 
 model SupportReadState {
@@ -8546,4 +8597,91 @@ model SupportPushSubscription {
   lastNotifiedAt DateTime?
 
   @@index([userId])
+}
+
+// M3: the ONE AI-prepared suggested reply per conversation (doc 07 §6 + the
+// Batch 4 founder clarification: a draft should already be WAITING when the
+// conversation opens — an intelligent messenger, not an on-demand AI tool).
+// Lifecycle: preparing → ready → (stale | consumed by a TSP reply) with
+// failed as the honest error state. basedOnMessageId pins the draft to the
+// newest customer message it answers, so polling never regenerates a fresh
+// draft and a newer message makes it stale. claimedAt is the atomic
+// concurrency claim (lib/services/support/drafts.ts); inputChars/outputChars
+// are cost-ish accounting. error doubles as the stale reason for audit.
+model SupportDraft {
+  id               String              @id @default(cuid())
+  conversationId   String              @unique
+  conversation     SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  status           String // "preparing" | "ready" | "stale" | "failed"
+  body             String
+  basedOnMessageId String
+  model            String?
+  inputChars       Int                 @default(0)
+  outputChars      Int                 @default(0)
+  error            String?
+  preparedAt       DateTime?
+  claimedAt        DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@index([preparedAt])
+}
+
+// Business OS Batch 8D — persistent operational exception lifecycle.
+// One record per STABLE collector exception id (lib/command/exceptions.ts —
+// e.g. "cron:signals:failed"), reconciled every 5 minutes by
+// /api/cron/exceptions-reconcile. Lifecycle: open → acknowledged →
+// investigating → recovered (SOURCE-derived: the collector stopped reporting
+// it — NOT the same as resolved) → resolved (OPERATOR-confirmed, note
+// required) → reopened (back to open, reopenCount++). A resolved record whose
+// source reports the problem again starts a NEW open cycle — resolution never
+// suppresses a genuine recurrence. Records are never silently deleted;
+// history lives append-only in OperationalExceptionEvent.
+model OperationalExceptionRecord {
+  id               String    @id @default(cuid())
+  // THE stable collector exception id, e.g. "cron:signals:failed".
+  exceptionKey     String    @unique
+  // open | acknowledged | investigating | recovered | resolved
+  status           String    @default("open")
+  // cron | sentry | email | whatsapp | uptime
+  source           String
+  lastSeverity     String // critical | error | warning
+  lastTitle        String
+  lastDetail       String?
+  // Whitelisted diagnostic references carried from the collector (refs +
+  // affected): Sentry shortId + permalink + culprit, cron jobName + route,
+  // uptime monitor/incident links — enough to investigate without copy-paste.
+  diagnosticRefs   Json?
+  firstSeenAt      DateTime
+  lastSeenAt       DateTime
+  occurrenceCount  Int       @default(1)
+  acknowledgedAt   DateTime?
+  acknowledgedById String?
+  resolvedAt       DateTime?
+  resolvedById     String?
+  resolutionNote   String?
+  reopenCount      Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  events OperationalExceptionEvent[]
+
+  @@index([status, lastSeenAt])
+  @@index([lastSeenAt])
+}
+
+// Append-only lifecycle history for an exception record. kind: seen |
+// acknowledged | investigating_started | note_added | source_recovered |
+// resolved | reopened. actorUserId is a plain-id User reference (same
+// convention as the Support models) and is null for source-derived events.
+model OperationalExceptionEvent {
+  id          String                     @id @default(cuid())
+  recordId    String
+  record      OperationalExceptionRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  kind        String
+  note        String?
+  actorUserId String?
+  at          DateTime                   @default(now())
+
+  @@index([recordId, at])
 }
