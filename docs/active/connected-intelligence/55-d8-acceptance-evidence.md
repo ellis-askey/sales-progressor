@@ -52,11 +52,34 @@ Two gaps in the MCP **execution** response (the preview is correct; these are at
 Both are retained for the consolidated Batch 4B correction pass, alongside F-4B-2, the VAT-disclosure
 question, and the unverified dark-mode / blank-reason browser checks.
 
-## Next acceptance step — Command Centre decision
+## Command Centre + agency decision acceptance — PASS (2026-12-14)
 
-Two pending adjustment requests now exist (S1 + S2), each £50, episode-bound, with a real reason.
-The next acceptance verifies the superadmin decision path in the Command Centre (`/command/money` →
-Adjustments): the queue shows each request with property/agency/fee/VAT/invoice/reason/history; an
-**approve** on an uninvoiced charge clears `billedAtExchange` (no credit) and writes an `AdminAuditLog`
-atomically; a **decline** leaves the charge; request-info round-trips to the agency. To be run on
-explicit approval — not executed here.
+Prerequisite: a 2026-12-13 deploy incident dropped the `BillingAdjustmentRequest` table (an isolated
+`db push --accept-data-loss` against a subset schema); the table + enum + partial-unique were restored
+and the two £50 requests recreated through canonical services (bound to the original charge episodes,
+surviving reversal-decision evidence preserved). Durable safeguards shipped (no `--accept-data-loss`,
+raw-constraint re-apply, post-sync verification) and proven on staging `b6d68c61` (deploy `559bdqd4k`):
+the table + partial-unique survived the deploy's db push.
+
+Decisions taken in the Command Centre + agency portal; read-only DB verification afterwards:
+
+**S1 — APPROVED (uninvoiced charge cleared)**
+- request `status=approved`, `clearedBilling=true`, `resultCreditNoteId=none`; decision reason recorded;
+  `AdminAuditLog`: 1 row `billing_adjustment.approved` (pending→approved) with the reason.
+- `billedAtExchange` **CLEARED (null)** + `priceAtExchange` released (D-8.1) → the £50 obligation is removed.
+- **No CreditNote** (uninvoiced → cleared, not credited). Sale operationally unexchanged (`exchangedAt` null).
+
+**S2 — DECLINED after info request (charge stands)**
+- info-request round-trip: `AdminAuditLog` `billing_adjustment.info_requested` (admin asked for written
+  solicitor confirmation) → agency responded (`requesterResponse` recorded, 09:44:20) → `billing_adjustment.declined`.
+- request `status=declined`, `clearedBilling=false`, `resultCreditNoteId=none`; both admin reasons + the
+  agency response retained.
+- `billedAtExchange` **RETAINED** (17:01:12.084) + `priceAtExchange` £300k → the **£50 obligation stands**.
+- **No CreditNote**; no financial mutation. Sale operationally unexchanged (`exchangedAt` null).
+
+**Integrity:** exactly one request per sale (no duplicates); zero CreditNotes; the only financial change
+was S1's authorised clear; S2's charge untouched. Agency sees "Approved. The charge was cleared." (S1)
+and "Declined. The charge stands." (S2). The full D-8 lifecycle — reverse → raise → review → info-request
+→ respond → decide — is verified through both the ordinary UI and native MCP, with identical financial
+semantics. Billing/payment remain production-only; staging simulated the lifecycle with no real invoices,
+payments or customer communications.
