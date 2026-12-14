@@ -272,6 +272,33 @@ Next review: **2026-09-26** (Q3 review).
 
 ---
 
+## Future Glass avatar fallbacks — illustrated SVG still on four surfaces (2026-12-13)
+
+During the Enquiries FG cutover the solicitor avatars were migrated to the authoritative
+role-based **initials** system (seller's solicitor → seller colour family, buyer's → buyer
+family; `ContactAvatar identityRole`). The same illustrated-SVG fallback still appears on four
+other Future Glass surfaces and must move to role-based initials **during each surface's own page
+audit** (founder-directed 2026-12-13 — do NOT sweep now):
+
+- **Automated emails** — `components/automated-emails/EmailFeedRow.tsx:112`, `NeedsAttentionPanel.tsx:87`,
+  `BySaleView.tsx:71,166` (`ContactAvatar` → pass `identityRole` mapped from `recipientRole`; template
+  already at `components/automated-emails/EmailDetailDrawer.tsx:367`).
+- **Chains** — `components/chain/CheckInsList.tsx:694,712`, `ChainMapPanel.tsx:927` (`ContactAvatar` → `identityRole`).
+- **Updates / Comms** — `components/comms/CommsActivityFeed.tsx` (`ActorAvatar`).
+- **Activity** — `components/activity/ActivityTimeline.tsx` (`ActorAvatar`).
+
+`ContactInfoPopover.tsx:48` is already correct (`art={false}` + `identityRole`).
+
+**Approved approach (in principle, 2026-12-13):** add an **opt-in** Future Glass mode to `ActorAvatar`
+that renders the authoritative role-based initials, **preserving Current and portal appearances**
+(the default stays the illustrated art for Current/portal callers — the FG flag is additive, never
+changes shared defaults). The `ContactAvatar` surfaces just pass `identityRole` on their FG paths.
+Do **not** implement in any file currently being edited by another workstream.
+
+- **Decision:** `defer` — each surface fixed in its own Future Glass page audit; no cross-surface sweep.
+
+---
+
 ## Decisions locked at Phase 0 sign-off (2026-06-26)
 
 - **Decision vocabulary:** five values (`migrate` / `grandfather` / `defer-Qx` / `tbd` / `closed`). Locked.

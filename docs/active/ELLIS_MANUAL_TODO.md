@@ -30,6 +30,72 @@ concurrency test.
 
 ---
 
+## Enquiries restricted cutover — ACTIVATED + LIVE in production (2026-12-14)
+
+Future Glass is now the sole Enquiries appearance for exactly `ellis@thesalesprogressor.co.uk`
++ `ellis+boardwalk@thesalesprogressor.co.uk` (switch removed for them; everyone else keeps
+Current). `ENQUIRIES_FG_CUTOVER="true"` is set in Vercel **Production** + **Preview (staging)**.
+**Rollback:** unset / set `ENQUIRIES_FG_CUTOVER="false"` in Vercel — reverts the PRESENTATION only
+(the shared chasing-reliability backend applies to both appearances and is not reverted by the
+flag). Independent of `HUB_FG_CUTOVER` / `REMINDERS_FG_CUTOVER`, so those cutovers are unaffected.
+
+- Production promoted by isolated worktree commit `d128774e` pushed `origin/master`
+  (fast-forward `beb34dd9..d128774e`) — **only** the approved Enquiries + shared RatioMeter/avatar/
+  SplitButton changes; the concurrent workstreams (outreach / support / research / growth / MCP) and
+  their 6 migrations are **NOT** on production (verified: 0 concurrent migrations, 0 concurrent tables
+  on prod). The claim-marker migration `20261213141500_enquiry_claim_markers` applied to **staging**
+  (guarded direct ALTER) then **production** (Vercel `migrate deploy` of the single pending migration;
+  prod now at 405 migrations, claim columns 2/2). Prod healthz = `d128774e`, routes healthy.
+
+**No routine manual step required from you.** Two genuine follow-ups below.
+
+### Staging incident + recovery (2026-12-13 → resolved 2026-12-14)
+The staging deploy build auto-ran `prisma db push --accept-data-loss`, which syncs staging to the
+DEPLOYED code's schema. An isolated Enquiries candidate (subset schema) therefore DROPPED 8 staging
+tables. **Recovered:** redeploying the reconciled combined working tree restored the 7 concurrent
+tables (they were empty — no data lost). The 8th, `BillingAdjustmentRequest` (2 staging rows), is an
+**orphan/defunct** table — not in `schema.prisma` anywhere and absent on production — so it was not
+and should not be recreated; its 2 rows were test data for a non-feature.
+- [ ] **(Optional, low value) `BillingAdjustmentRequest` 2 staging rows** — recoverable only via a
+      Supabase point-in-time restore of staging (dashboard; no `SUPABASE_ACCESS_TOKEN` locally).
+      **Not recommended** — orphan defunct test data. Reported for completeness.
+
+### Deployment safeguards applied (UNCOMMITTED — need committing to persist)
+To prevent a repeat, two deploy-script changes are live on staging via the working-tree deploy but
+are **uncommitted** (kept out of the isolated prod Enquiries commit on purpose):
+- `scripts/vercel-db-deploy.mjs` — removed `--accept-data-loss` from the preview/staging push, so a
+  destructive schema diff now FAILS the build instead of silently dropping tables/data.
+- `scripts/deploy-staging.mjs` — added `--archive=tgz` so `vercel deploy` uploads a single archive
+  (avoids Vercel's 15000-file / 10mb upload caps when the local tree carries node_modules/builds).
+- [ ] **Commit both safeguards** alongside the combined workstream promotion so they survive future
+      deploys (they are not on `origin/master` yet — production is unaffected because prod uses
+      `migrate deploy`, not `db push`, so `--accept-data-loss` never applied there).
+
+### Wider-release obligations (tracked, NOT blocking this restricted cutover)
+Rendered application-to-Canonical PIXEL parity; physical assistive-technology / touch evidence +
+true-composite glass contrast; the live background-refresh selection-recovery data cue; first-use /
+onboarding parity; and the deferred cross-surface Future Glass avatar sweep (recorded in
+`docs/POLISH_TBD.md`).
+
+---
+
+
+## Future Glass application-shell cutover — pending production deploy (2026-12-14)
+
+Independent `SHELL_FG_CUTOVER` gate (defaults OFF) makes the Future Glass navigation shell (top +
+left nav) the sole shell app-wide for exactly `ellis@thesalesprogressor.co.uk` +
+`ellis+boardwalk@thesalesprogressor.co.uk`, independent of each page's content cutover — pages
+awaiting cutover keep their Current content inside the Future Glass shell. Everyone else keeps
+Current. Also corrects the Hub Operational-checks all-clear to the canonical positive-empty
+treatment (filled CheckCircle in a green tile) at compact proportions.
+
+- `SHELL_FG_CUTOVER="true"` is set in Vercel **Production** + **Preview (staging)** by CC.
+- **Rollback:** unset / `"false"` `SHELL_FG_CUTOVER` — reverts only the shell for the two
+  identities; the Hub, Reminders and Enquiries cutovers and everyone else's Current are unaffected.
+- Code-only (no migration). Isolated worktree commit `49e09f7a` + this docs commit.
+- **No manual step required from you** beyond the already-set env var.
+
+---
 ## Future Glass Hub weather — WeatherAPI live locally; production setup pending (2026-12-07)
 
 The Hub weather column (current conditions + 3-day forecast) is **fully wired and
