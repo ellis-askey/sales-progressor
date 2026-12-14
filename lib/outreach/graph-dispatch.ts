@@ -50,9 +50,27 @@ export type GraphMailClient = {
   createDraft(mailbox: string, msg: { to: string; subject: string; text: string }): Promise<{ id: string }>;
   /** POST /users/{mailbox}/messages/{id}/send → 202 (returns nothing). */
   sendDraft(mailbox: string, id: string): Promise<void>;
+  /**
+   * Conversational reply draft (Batch 6C): POST
+   * /users/{mailbox}/messages/{providerMessageId}/createReply with
+   * Prefer: IdType="ImmutableId", then PATCH the draft body as Text content.
+   * Graph's createReply preserves conversation threading (same conversationId,
+   * In-Reply-To/References headers) and the shared-mailbox From identity.
+   * Returns the reply draft's immutable id; sent via the same sendDraft above.
+   */
+  createReplyDraft(mailbox: string, providerMessageId: string, body: { text: string }): Promise<{ id: string }>;
   /** GET /users/{mailbox}/messages/{id} (immutable id) → null when 404.
    *  isDraft distinguishes "sitting unsent in Drafts" from "actually sent". */
   getMessage(mailbox: string, id: string): Promise<{ id: string; sentDateTime?: string | null; isDraft?: boolean | null } | null>;
+  /**
+   * On-demand message content read (Batch 7 §2.2 correction A): GET
+   * /users/{mailbox}/messages/{id}?$select=body,uniqueBody with the immutable
+   * Prefer header. Prefers uniqueBody (the NEW content without quoted history)
+   * and falls back to body. Returns null when the message no longer exists
+   * (404). The RAW content crosses this seam exactly once — callers must
+   * sanitise before storing or rendering (lib/outreach/message-content.ts).
+   */
+  getMessageContent(mailbox: string, providerMessageId: string): Promise<{ bodyHtml: string | null; bodyText: string | null } | null>;
   /**
    * Folder delta page (Batch 5 §3.4 — the REAL sync path). `cursor` is the
    * stored delta/next link (null = fresh baseline). Returns the page plus the
@@ -320,7 +338,17 @@ export async function reconcileUncertainSends(
       // The ONLY automatic resolution: positive evidence of sending (it left
       // Drafts). Mere existence is not enough — a failed send leaves the
       // draft in place, where the immutable id still resolves.
-      await db.prospectEmail.update({ where: { id: row.id }, data: { sendState: "accepted", acceptedAt: found.sentDateTime ? new Date(found.sentDateTime) : now } });
+      const acceptedAt = found.sentDateTime ? new Date(found.sentDateTime) : now;
+      await db.prospectEmail.update({ where: { id: row.id }, data: { sendState: "accepted", acceptedAt } });
+      // Batch 7 §2.2 correction B: if this row is a conversational REPLY still
+      // holding its ledger claim (respondedByEmailId), the inbound message is
+      // only now provably answered — stamp respondedAt. Replies never stamp it
+      // at claim time; acceptance evidence is the only thing that does. No-op
+      // for campaign rows (no ledger claim points at them).
+      await db.outreachMailboxMessage.updateMany({
+        where: { respondedByEmailId: row.id, respondedAt: null },
+        data: { respondedAt: acceptedAt },
+      });
       resolvedAccepted++;
     } else if (found && found.isDraft === true && pastWindow) {
       // NOT sufficient evidence of non-sending (async send processing may
@@ -374,7 +402,18 @@ export async function resolveUncertainSend(
       where: { id: row.id, sendState: "uncertain" },
       data: { sendState: "failed_before_acceptance", failReason: `manually resolved: confirmed NOT sent — ${note}` },
     });
-    return res.count === 1 ? { ok: true, outcome: "confirmed_not_sent" } : { ok: false, error: "Already resolved by another session." };
+    if (res.count !== 1) return { ok: false, error: "Already resolved by another session." };
+    // Batch 7 §2.2 correction B (mirror of the confirmed_sent hook): a reply
+    // confirmed NEVER sent releases its ledger claim, because everywhere in the
+    // reply state machine failed_before_acceptance means "claim released, retry
+    // possible" (reply-send.ts). respondedAt was never stamped (it only stamps
+    // on acceptance evidence), so there is nothing else to undo. No-op for
+    // campaign rows.
+    await db.outreachMailboxMessage.updateMany({
+      where: { respondedByEmailId: row.id, respondedAt: null },
+      data: { respondedByEmailId: null },
+    });
+    return { ok: true, outcome: "confirmed_not_sent" };
   }
 
   const res = await db.prospectEmail.updateMany({
@@ -382,6 +421,14 @@ export async function resolveUncertainSend(
     data: { sendState: "accepted", acceptedAt: now, failReason: `manually resolved: confirmed sent — ${note}` },
   });
   if (res.count !== 1) return { ok: false, error: "Already resolved by another session." };
+
+  // Batch 7 §2.2 correction B: a conversational REPLY resolved to "sent" has
+  // only now provably answered its inbound message — stamp respondedAt on the
+  // ledger row still holding this claim. No-op for campaign rows.
+  await db.outreachMailboxMessage.updateMany({
+    where: { respondedByEmailId: row.id, respondedAt: null },
+    data: { respondedAt: now },
+  });
 
   // Mirror the engine's success path: mark the owning flow step sent and
   // advance the sequence. sendDedupeKey = "<experimentId>:<prospectId>:<stepIndex>".

@@ -26,6 +26,8 @@ import {
   fetchFolderMessagesSince,
   fetchMessageById,
   OutlookAuthError,
+  OUTREACH_OUTLOOK_SCOPE_STRING,
+  outreachOAuthConfig,
 } from "./config";
 
 // Re-export the shared types so existing importers of this module keep working.
@@ -59,6 +61,11 @@ export type ConnRow = {
   // Set when this is a per-client inbound mailbox (client page), so file-matching
   // is pinned to that one agency; null/undefined for the owner's own mailbox.
   agencyId?: string | null;
+  // "filing" (default) | "outreach" (Business OS Batch 8E). Outreach rows
+  // refresh with their OWN scope set + OAuth app config: a refresh token is
+  // bound to the app that issued it, and asking for the filing scopes on an
+  // outreach grant (or vice versa) is rejected by Microsoft.
+  purpose?: string | null;
 };
 
 // ─── Access token (refresh if near expiry) ────────────────────────────────────
@@ -67,7 +74,11 @@ export async function getValidAccessToken(conn: ConnRow): Promise<string> {
   if (conn.tokenExpiresAt.getTime() - EXPIRY_BUFFER_MS > Date.now()) {
     return decryptSecret(conn.accessToken);
   }
-  const tokens = await refreshAccessToken(decryptSecret(conn.refreshToken));
+  const refreshOpts =
+    conn.purpose === "outreach"
+      ? { scope: OUTREACH_OUTLOOK_SCOPE_STRING, oauth: outreachOAuthConfig() }
+      : {};
+  const tokens = await refreshAccessToken(decryptSecret(conn.refreshToken), refreshOpts);
   await prisma.outlookConnection.update({
     where: { id: conn.id },
     data: {
