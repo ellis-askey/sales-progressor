@@ -100,6 +100,8 @@ export const CRON_INFO: Record<string, CronInfo> = {
   "expire-join-requests": { label: "Join-request expiry",   group: "Housekeeping & safety nets", desc: "Daily: expires stale requests to join an agency." },
   "todo-reminders":      { label: "To-do reminders",        group: "Chasing & reminders", desc: "Every 5 minutes: delivers due Boardwalk to-do reminders in-app and by email." },
   "refresh-bank-holidays": { label: "Bank-holiday refresh", group: "Housekeeping & safety nets", desc: "Mondays: refreshes the UK bank-holiday list used for working-day maths." },
+  "support-drafts":      { label: "Support reply drafts",   group: "Chasing & reminders", desc: "Every 2 minutes: prepares a suggested reply for support conversations waiting on us, so one is ready to review — a person always edits and sends it." },
+  "exceptions-reconcile": { label: "Exceptions reconciler", group: "Housekeeping & safety nets", desc: "Every 5 minutes: records operational problems into the persistent exceptions ledger so each one keeps its history, notes and an honest resolved-or-not status." },
 };
 
 export function cronInfo(name: string): CronInfo {
