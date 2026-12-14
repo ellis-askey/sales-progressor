@@ -44,6 +44,7 @@ export default async function SupportPage() {
           initialConversations={conversations.map((c) => ({
             id: c.id,
             subject: c.subject,
+            kind: c.kind,
             status: c.status,
             lastMessageAt: c.lastMessageAt.toISOString(),
             lastPreview: c.lastPreview,
