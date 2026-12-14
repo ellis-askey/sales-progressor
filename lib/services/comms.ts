@@ -835,7 +835,13 @@ export async function getActivityTimeline(
           ? { state: "bounced" as const, reason: c.failureReason ?? null }
           : c.deliveredAt || c.status === "delivered" || c.status === "opened" || c.status === "clicked"
             ? { state: "delivered" as const, reason: null }
-            : { state: "sent" as const, reason: null }
+            // Audit §2.2: a still-"queued" row is UNCONFIRMED / in-flight (the
+            // claim-first engine pre-creates each attempt as "queued" and flips it
+            // to "sent" only on confirmed provider acceptance). It is NOT a sent
+            // chase, so show no delivery dot until it's confirmed — never a "sent".
+            : c.status === "queued"
+              ? null
+              : { state: "sent" as const, reason: null }
         : null,
     rawOriginal: (() => {
       if (c.type !== "inbound") return null;

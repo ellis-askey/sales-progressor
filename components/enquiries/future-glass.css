@@ -88,8 +88,9 @@
 }
 
 .fge-distribution { min-width: min(100%, 168px); margin: 0; }
-.fge-distribution-track { height: 5px; border-radius: 6px; overflow: hidden; background: var(--agent-info); }
-.fge-distribution-track > span { display: block; height: 100%; background: var(--agent-coral); }
+/* The live bar is now drawn by the canonical RatioMeter (§11); this class sizes
+   its <figure>. The figcaption rule stays so both RatioMeter's caption and the
+   loading skeleton's own figcaption read the two figures spaced apart. */
 .fge-distribution figcaption { display: flex; justify-content: space-between; gap: 10px; margin-top: 5px; font-size: 11px; color: var(--agent-text-secondary); }
 .fge-toolbar { grid-template-columns: minmax(145px, 275px) max-content max-content; }
 .fge-sort-trigger, .fge-picker .hw-quiet { min-height: 36px; }
@@ -123,14 +124,16 @@
 .fge-party-contact button { min-width: 30px; min-height: 30px; }
 .fge :is(.enq-substatus, .enq-detail-meta, .enq-tl-date, .datefield__ph, .enq-detail-b[data-empty]) { color: var(--agent-text-secondary) !important; }
 
-.fge-solicitor-avatar { background: var(--fgsh-text) !important; color: var(--fgsh-solid) !important; }
+/* §12: the solicitor avatar is resolved through the shared ContactAvatar's
+   canonical role-token path (identityRole="solicitor" in SolicitorOwnership) — the
+   old `background/color !important` override is gone. Nothing to force here. */
 
 /* Align the queue header and mobile picker with the filtered record position. */
 .fge-summary { border-radius: 12px; inline-size: fit-content; max-inline-size: 100%; justify-content: flex-start; gap: 9px 20px; padding: 10px 14px; margin-block-end: 10px; }
 .fge-summary .fge-distribution { margin-inline-start: 0; }
 .fge-queue-head { align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .fge-queue-head h2 { font-size: var(--agent-text-body, 15px); letter-spacing: -.01em; }
-.fge-queue-address { font-size: var(--agent-text-body-sm, 13px); font-weight: 540; line-height: 1.35; }
+.fge-queue-address { font-size: var(--agent-text-body-sm, 13px); font-weight: 550; line-height: 1.35; }
 .fge-record-nav { flex: none; }
 .fge-dossier-head { grid-template-rows: none; }
 .fge .enq-idlink { grid-row: 1; }
@@ -174,3 +177,38 @@
 .fge-queue-list > .selectable-list-surface { inset-inline: 6px; }
 .fge-price { font-weight: 600; color: var(--agent-text-primary); font-variant-numeric: tabular-nums; }
 .fge-tenure { color: var(--agent-text-secondary); }
+
+/* ─── §7 Anatomy-matched loading skeleton (EnquiriesLoading) ────────────────────
+   Reuses the real .fge-* structure + container so it collapses responsively and
+   reveals into place with no layout shift. Fill + pulse + reduced-motion come from
+   the canonical .hw-sk primitive (hub.css) and .avatar-shimmer (globals.css); the
+   rules below only set each placeholder's dimensions. */
+.fge-sk-filters { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fge-sk-chip { height: 22px; width: 76px; border-radius: 999px; }
+.fge-sk-track { display: block; width: 100%; height: 5px; border-radius: 6px; }
+.fge-sk-cap { height: 10px; width: 62px; }
+.fge-sk-search { display: block; width: 100%; height: 36px; border-radius: 10px; }
+.fge-sk-side { display: block; width: 150px; height: 36px; border-radius: 999px; }
+.fge-sk-sort { display: block; width: 96px; height: 36px; border-radius: 10px; }
+.fge-sk-qhead { height: 14px; width: 120px; }
+.fge-sk-row { cursor: default; }
+.fge-sk-row:hover { background: transparent; }
+.fge-sk-qstatus { height: 11px; width: 104px; }
+.fge-sk-caret { width: 14px; height: 14px; border-radius: 4px; flex: none; }
+.fge-sk-thumb { width: 40px; height: 40px; border-radius: 12px; flex: none; }
+.fge-sk-addr { height: 16px; width: 170px; }
+.fge-sk-town2 { height: 11px; width: 120px; margin-top: 5px; }
+.fge-sk-pill { height: 18px; width: 92px; border-radius: 999px; }
+.fge-sk-ohead { height: 13px; width: 140px; }
+.fge-sk-avatar { width: 28px; height: 28px; border-radius: 50%; flex: none; }
+.fge-sk-pl { height: 12px; width: 84px; }
+.fge-sk-pl2 { height: 12px; width: 122px; margin-top: 5px; }
+.fge-next-steps:has(.fge-sk-nslabel) { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fge-sk-nslabel { height: 12px; width: 92px; }
+.fge-sk-nsval { height: 30px; width: 164px; border-radius: 10px; }
+.fge-sk-alabel { display: block; height: 12px; width: 110px; margin-bottom: 10px; }
+.fge-sk-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.fge-sk-timeline li { display: flex; align-items: center; gap: 8px; }
+.fge-sk-tdot { width: 24px; height: 24px; border-radius: 50%; flex: none; }
+.fge-sk-tline { height: 12px; flex: 1; max-width: 240px; }
+.fge-sk-picker { display: block; height: 36px; width: 170px; border-radius: 10px; }

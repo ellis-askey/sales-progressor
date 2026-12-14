@@ -6155,6 +6155,17 @@ model EnquiryTracker {
   // never resets the escalation clock. (critique #282)
   lastTouchAt      DateTime?
   chaseCount       Int          @default(0)
+  // Audit B+D claim marker (enquiries reliability). A dedicated, nullable claim
+  // slot — SEPARATE from lastChasedAt/chaseCount so a pending/failed/uncertain
+  // claim is NEVER read as a successful chase in the UI, history or counters.
+  // The automated reply-loop cron atomically claims this (updateMany where null)
+  // BEFORE sending, so overlapping scheduled runs cannot send the same chase
+  // twice. Cleared on confirmed acceptance (then lastChasedAt/chaseCount advance)
+  // or confirmed failure (retry next run); RETAINED on uncertain provider
+  // acceptance (no auto-resend) and reconciled against the OutboundMessage +
+  // SendGrid delivery record. A stale non-null value is surfaced for review, not
+  // blindly retried. See lib/enquiries/chase.ts.
+  chaseClaimedAt   DateTime?
   escalatedAt      DateTime?
   snoozedUntil     DateTime?
   // Set when enquiries are marked satisfied — the loop is closed.
@@ -6201,6 +6212,14 @@ model EnquiryRaiseChase {
   lastNudgedAt  DateTime?
   lastTarget    RaiseChaseTarget?
   nudgeCount    Int               @default(0)
+  // Audit B+D claim marker (enquiries reliability) — the raise-chase sibling of
+  // EnquiryTracker.chaseClaimedAt. SEPARATE from lastNudgedAt/nudgeCount so a
+  // pending/failed/uncertain nudge is never counted as a successful one. The
+  // raise cron claims this atomically before sending; cleared on confirmed
+  // acceptance (lastNudgedAt/nudgeCount advance) or confirmed failure (retry
+  // next run); retained on uncertain acceptance (no auto-resend). See
+  // lib/enquiries/raise-chase.ts.
+  nudgeClaimedAt DateTime?
   // Set once when the 2-week + 3-day ceiling escalates to the file owner.
   escalatedAt   DateTime?
   // Set when enquiries are marked raised — the chase is done.

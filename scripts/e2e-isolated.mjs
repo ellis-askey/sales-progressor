@@ -101,6 +101,21 @@ async function main() {
   // through the CANONICAL builders, kept OUT of prisma/seed.ts (normal app seed). Loopback-guarded.
   execSync("node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/e2e-fixtures.ts", { env: dbEnv, stdio: "inherit" });
 
+  // ENQUIRIES signed-in audit: open EnquiryTracker loops on the seeded Hartwell
+  // director's self-managed sales (canonical lifecycle) and opt that director into the
+  // experimental appearance, so the Future Glass Enquiries page renders POPULATED for
+  // them. Capture the director id (emitted on stdout) to pin FUTUREGLASS_AUTHORIZED_USER_ID
+  // in the start env below. Additive + conditional — ordinary isolated runs are untouched.
+  let enquiriesDirectorId = null;
+  if (process.env.ENQUIRIES_CANONICAL_AUDIT === "1") {
+    const out = execSync("node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/e2e-enquiries-fixtures.ts", { env: dbEnv, encoding: "utf8" });
+    process.stdout.write(out);
+    const m = out.match(/\[enquiries-fixtures\] DIRECTOR_ID=(\S+)/);
+    enquiriesDirectorId = m ? m[1] : null;
+    if (!enquiriesDirectorId) throw new Error("ENQUIRIES audit: could not resolve the seeded director id from the enquiries fixtures output.");
+    console.log(`[e2e] ENQUIRIES audit: pinning FUTUREGLASS_AUTHORIZED_USER_ID to the seeded director ${enquiriesDirectorId}`);
+  }
+
   // BUILD with full env (so it compiles like staging) but the embedded DB + isolated dist dir.
   const buildEnv = { ...dbEnv, E2E_DIST_DIR: DIST, NEXTAUTH_URL: `http://localhost:${APP_PORT}` };
   // Dummy values for env vars that are present in Vercel but NOT in local .env and are REQUIRED at
@@ -143,6 +158,17 @@ async function main() {
     delete startEnv.FUTUREGLASS_AUTHORIZED_USER_ID;
     startEnv.REMINDERS_CANONICAL_AUDIT = "1";
     startEnv.REMINDERS_FG_CUTOVER = "true";
+  }
+  if (process.env.ENQUIRIES_CHASE_AUDIT === "1") startEnv.ENQUIRIES_CHASE_AUDIT = "1";
+  if (process.env.ENQUIRIES_CANONICAL_AUDIT === "1") {
+    // Enquiries signed-in audit: the OPPOSITE of the Hub block — Enquiries renders off
+    // the existing opt-in `enabled` appearance gate (NO Enquiries cutover flag exists,
+    // and none is added). PIN FUTUREGLASS_AUTHORIZED_USER_ID to the seeded director so
+    // that director resolves authorized=true; the fixtures opted them in, so `enabled`
+    // is true and the Future Glass Enquiries page renders for them in THIS isolated env
+    // ONLY — production stays on the Ellis-only allowlist, unaffected.
+    startEnv.ENQUIRIES_CANONICAL_AUDIT = "1";
+    if (enquiriesDirectorId) startEnv.FUTUREGLASS_AUTHORIZED_USER_ID = enquiriesDirectorId;
   }
   startEnv.TEST_DIRECTOR_EMAIL = "alex@hartwellpartners.co.uk";
   startEnv.TEST_NEGOTIATOR_EMAIL = "emily@hartwellpartners.co.uk"; // seeded negotiator (prisma/seed.ts)

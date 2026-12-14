@@ -10,9 +10,10 @@
 // Reuses the reply-loop chase's master switch, weekday guard, base URL and the
 // replyable per-agency / EXP sender. Gated OFF until the switch is flipped.
 
+import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
-import { sendChainEmail } from "@/lib/email";
+import { sendChainEmail, classifyChainSendError } from "@/lib/email";
 import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
@@ -25,7 +26,7 @@ import { isChaseEnabled, isWeekdayLondon, baseUrl } from "./chase";
 import { isHolidayOrClosureDay } from "@/lib/emails/working-hours";
 import { raiseChaseDecision } from "./raise-chase-decision";
 import { buildRaiseBuyerEmail, buildRaiseSolicitorEmail } from "./raise-chase-email";
-import { logChaseSend, logEnquiryChaseComm } from "./chase-log";
+import { logChaseSend, createEnquiryChaseRecord, markEnquiryChaseSent, markEnquiryChaseFailed, notifyUncertainEnquirySend } from "./chase-log";
 import { getEnquiryOverride, consumeEnquirySkip } from "@/lib/services/chase-overrides";
 import { wrapEditedBody } from "@/lib/email/wrap-edited-body";
 
@@ -218,106 +219,203 @@ export async function runRaiseChaseCron(now: Date): Promise<{
     // Brand theme for the client-styled buyer nudge (agency colours; coral default).
     const theme = resolveEmailTheme((tx.agency?.emailTheme ?? null) as EmailThemeInput | null);
 
-    let didSend = false;
-    try {
-      if (decision.target === "buyer") {
-        // Eligible buyer contacts only (mirrors the client-chase eligibility:
-        // has email + portal access, not unsubscribed, not paused per-person or
-        // per-file).
-        if (!tx.clientEmailsPaused) {
-          const buyers = tx.contacts.filter(
-            (c) =>
-              c.roleType === "purchaser" &&
-              isActiveRoundContact(c, tx.activeBuyerRoundId) &&
-              c.email &&
-              c.portalToken &&
-              !c.unsubscribedAt &&
-              !c.emailsPausedAt &&
-              !(c.chasesPausedUntil && c.chasesPausedUntil > now),
-          );
-          for (const b of buyers) {
-            const mail = buildRaiseBuyerEmail({
-              firstName: firstNameOf(b.name),
-              address: tx.propertyAddress,
-              senderName,
-              // Client-facing: always the client's agency brand, never the SP substitution.
-              agencyName: tx.agency?.name ?? agencyName,
-              fileUrl: `${baseUrl()}/portal/${b.portalToken}`,
-              theme,
-              agentSignatureHtml: sigHtml,
-              agentSignatureText: sigText,
-            });
-            const outSubject = override?.subjectOverride ?? mail.subject;
-            const outText = editedBody ?? mail.text;
-            const outHtml = editedBody ? wrapEditedBody(editedBody) : mail.html;
-            await sendChainEmail({ to: b.email as string, subject: outSubject, text: outText, html: outHtml, from, replyTo });
-            await logChaseSend({ transactionId: tx.id, kind: "raise", recipient: "buyer", recipientName: b.name }).catch(() => {});
-            await logEnquiryChaseComm({
-              transactionId: tx.id,
-              agencyId: tx.agencyId,
-              subject: outSubject,
-              body: outText,
-              html: outHtml,
-              fromEmail: from,
-              recipientEmail: b.email as string,
-              recipientName: b.name,
-              createdById: ownerId ?? null,
-              sentAt: now,
-            }).catch(() => {});
-            didSend = true;
-          }
-        }
-      } else {
-        const eff = await resolveSolicitorContactForAgency(tx.purchaserSolicitorContact, tx.agencyId);
-        const email = eff?.email ?? tx.purchaserSolicitorContact?.email;
-        const psPaused = tx.purchaserSolicitorEmailsPaused || (tx.purchaserSolicitorEmailsPausedUntil != null && tx.purchaserSolicitorEmailsPausedUntil > new Date());
-        if (email && !psPaused) {
-          const token = signSolicitorToken(tx.id, "purchaser");
-          const clientNames = tx.contacts.filter((c) => c.roleType === "purchaser" && isActiveRoundContact(c, tx.activeBuyerRoundId)).map((c) => c.name);
-          const mail = buildRaiseSolicitorEmail({
+    // CLAIM FIRST (concurrency guard, Audit B+D — the raise-chase sibling of the
+    // reply-loop claim). Atomically mark THIS run as the owner of the in-flight
+    // nudge before sending. A second concurrent run, or a retained/stale claim
+    // from an earlier UNCERTAIN nudge awaiting a human's verification, loses the
+    // race (count 0) and is skipped — so we never double-nudge and never blindly
+    // retry an uncertain send. No auto-reclaim of stale claims.
+    const claim = await prisma.enquiryRaiseChase.updateMany({
+      where: { id: ch.id, nudgeClaimedAt: null },
+      data: { nudgeClaimedAt: now },
+    });
+    if (claim.count === 0) continue;
+
+    // Advance the ledger + clear the claim in ONE no-clobber write guarded on OUR
+    // claim: a concurrent legitimate op that cleared the claim makes this no-op.
+    const finaliseNudge = () =>
+      prisma.enquiryRaiseChase.updateMany({
+        where: { id: ch.id, nudgeClaimedAt: now },
+        data: { lastNudgedAt: now, lastTarget: decision.target, nudgeCount: { increment: 1 }, nudgeClaimedAt: null },
+      });
+    // Release the claim WITHOUT advancing — a confirmed non-send retries next run.
+    const releaseClaim = () =>
+      prisma.enquiryRaiseChase.updateMany({
+        where: { id: ch.id, nudgeClaimedAt: now },
+        data: { nudgeClaimedAt: null },
+      });
+
+    let accepted = false;   // at least one recipient send returned 2xx
+    let attempted = false;  // we actually tried to send to someone
+    // EVERY uncertain recipient in the batch (not just the first). Each one gets a
+    // durable "queued" record (pre-created, left queued) AND an owner bell below —
+    // fired even when ANOTHER recipient's send accepted, so a partially-successful
+    // batch never conceals an unresolved communication. Never auto-resent.
+    const uncertainRecipients: { recipientName: string | null; side: "seller" | "buyer" }[] = [];
+
+    if (decision.target === "buyer") {
+      // Eligible buyer contacts only (mirrors the client-chase eligibility:
+      // has email + portal access, not unsubscribed, not paused per-person or
+      // per-file).
+      if (!tx.clientEmailsPaused) {
+        const buyers = tx.contacts.filter(
+          (c) =>
+            c.roleType === "purchaser" &&
+            isActiveRoundContact(c, tx.activeBuyerRoundId) &&
+            c.email &&
+            c.portalToken &&
+            !c.unsubscribedAt &&
+            !c.emailsPausedAt &&
+            !(c.chasesPausedUntil && c.chasesPausedUntil > now),
+        );
+        for (const b of buyers) {
+          const mail = buildRaiseBuyerEmail({
+            firstName: firstNameOf(b.name),
             address: tx.propertyAddress,
-            clientNames,
-            sellerFirmName: tx.vendorSolicitorFirm?.name ?? undefined,
-            recipientFirstName: eff?.name ? firstNameOf(eff.name) : undefined,
             senderName,
-            agencyName,
-            provideUpdateUrl: `${baseUrl()}/s/${token}`,
-            now,
+            // Client-facing: always the client's agency brand, never the SP substitution.
+            agencyName: tx.agency?.name ?? agencyName,
+            fileUrl: `${baseUrl()}/portal/${b.portalToken}`,
+            theme,
             agentSignatureHtml: sigHtml,
             agentSignatureText: sigText,
           });
           const outSubject = override?.subjectOverride ?? mail.subject;
           const outText = editedBody ?? mail.text;
           const outHtml = editedBody ? wrapEditedBody(editedBody) : mail.html;
-          await sendChainEmail({ to: email, cc: eff?.secondaryEmail ? [eff.secondaryEmail] : undefined, subject: outSubject, text: outText, html: outHtml, from, replyTo });
-          await logChaseSend({ transactionId: tx.id, kind: "raise", recipient: "buyer_solicitor", recipientName: tx.purchaserSolicitorFirm?.name ?? null }).catch(() => {});
-          await logEnquiryChaseComm({
+          // One obmId PER recipient (each is its own OutboundMessage row / §F key).
+          const obmId = randomUUID();
+          attempted = true;
+          // PRE-CREATE this recipient's "queued" record BEFORE its send, so EACH
+          // attempt in the batch (incl. each uncertain one) is durably recorded and
+          // a racing webhook finds a row (§2.2/§2.3).
+          await createEnquiryChaseRecord({
+            id: obmId,
             transactionId: tx.id,
             agencyId: tx.agencyId,
             subject: outSubject,
             body: outText,
             html: outHtml,
             fromEmail: from,
-            recipientEmail: email,
-            recipientName: tx.purchaserSolicitorFirm?.name ?? null,
+            recipientEmail: b.email as string,
+            recipientName: b.name,
             createdById: ownerId ?? null,
-            sentAt: now,
-          }).catch(() => {});
-          didSend = true;
+          }).catch((e) => console.error(`[raise-chase] pre-create record failed for chase ${ch.id}:`, e));
+          try {
+            await sendChainEmail({ to: b.email as string, subject: outSubject, text: outText, html: outHtml, from, replyTo, outboundMessageId: obmId });
+            // ACCEPTED → flip THIS recipient's record queued → sent.
+            await markEnquiryChaseSent(obmId, now).catch(() => {});
+            accepted = true;
+            await logChaseSend({ transactionId: tx.id, kind: "raise", recipient: "buyer", recipientName: b.name }).catch(() => {});
+          } catch (err) {
+            console.error(`[raise-chase] buyer send failed for chase ${ch.id}:`, err);
+            if (classifyChainSendError(err) === "uncertain") {
+              // UNCERTAIN → LEAVE this recipient's record "queued" (durable
+              // unconfirmed record; §F may still resolve it). Collect it so the
+              // owner is raised for THIS recipient below — even if another buyer in
+              // the batch accepted — and so the claim is retained when none did.
+              uncertainRecipients.push({ recipientName: b.name, side: "buyer" });
+            } else {
+              // "not_sent" (4xx) → flip THIS recipient's record queued → failed.
+              await markEnquiryChaseFailed(obmId, now).catch(() => {});
+            }
+          }
         }
       }
-    } catch (err) {
-      console.error(`[raise-chase] send failed for chase ${ch.id}:`, err);
+    } else {
+      const eff = await resolveSolicitorContactForAgency(tx.purchaserSolicitorContact, tx.agencyId);
+      const email = eff?.email ?? tx.purchaserSolicitorContact?.email;
+      const psPaused = tx.purchaserSolicitorEmailsPaused || (tx.purchaserSolicitorEmailsPausedUntil != null && tx.purchaserSolicitorEmailsPausedUntil > new Date());
+      if (email && !psPaused) {
+        const token = signSolicitorToken(tx.id, "purchaser");
+        const clientNames = tx.contacts.filter((c) => c.roleType === "purchaser" && isActiveRoundContact(c, tx.activeBuyerRoundId)).map((c) => c.name);
+        const mail = buildRaiseSolicitorEmail({
+          address: tx.propertyAddress,
+          clientNames,
+          sellerFirmName: tx.vendorSolicitorFirm?.name ?? undefined,
+          recipientFirstName: eff?.name ? firstNameOf(eff.name) : undefined,
+          senderName,
+          agencyName,
+          provideUpdateUrl: `${baseUrl()}/s/${token}`,
+          now,
+          agentSignatureHtml: sigHtml,
+          agentSignatureText: sigText,
+        });
+        const outSubject = override?.subjectOverride ?? mail.subject;
+        const outText = editedBody ?? mail.text;
+        const outHtml = editedBody ? wrapEditedBody(editedBody) : mail.html;
+        const obmId = randomUUID();
+        attempted = true;
+        // PRE-CREATE the "queued" record BEFORE the send (§2.2/§2.3).
+        await createEnquiryChaseRecord({
+          id: obmId,
+          transactionId: tx.id,
+          agencyId: tx.agencyId,
+          subject: outSubject,
+          body: outText,
+          html: outHtml,
+          fromEmail: from,
+          recipientEmail: email,
+          recipientName: tx.purchaserSolicitorFirm?.name ?? null,
+          createdById: ownerId ?? null,
+        }).catch((e) => console.error(`[raise-chase] pre-create record failed for chase ${ch.id}:`, e));
+        try {
+          await sendChainEmail({ to: email, cc: eff?.secondaryEmail ? [eff.secondaryEmail] : undefined, subject: outSubject, text: outText, html: outHtml, from, replyTo, outboundMessageId: obmId });
+          // ACCEPTED → flip queued → sent.
+          await markEnquiryChaseSent(obmId, now).catch(() => {});
+          accepted = true;
+          await logChaseSend({ transactionId: tx.id, kind: "raise", recipient: "buyer_solicitor", recipientName: tx.purchaserSolicitorFirm?.name ?? null }).catch(() => {});
+        } catch (err) {
+          console.error(`[raise-chase] solicitor send failed for chase ${ch.id}:`, err);
+          if (classifyChainSendError(err) === "uncertain") {
+            // UNCERTAIN → LEAVE the record "queued" (durable; §F may resolve it).
+            uncertainRecipients.push({ recipientName: tx.purchaserSolicitorFirm?.name ?? null, side: "buyer" });
+          } else {
+            // "not_sent" (4xx) → flip queued → failed.
+            await markEnquiryChaseFailed(obmId, now).catch(() => {});
+          }
+        }
+      }
     }
 
-    // Advance the schedule whether or not the email went (an unreachable party
-    // shouldn't stall the cadence — the time-based escalation still protects the
-    // file). Only count a real send.
-    await prisma.enquiryRaiseChase.update({
-      where: { id: ch.id },
-      data: { lastNudgedAt: now, lastTarget: decision.target, nudgeCount: { increment: 1 } },
-    }).catch(() => {});
-    if (didSend) sent++;
+    // Resolve the CLAIM + cadence against the cases:
+    //  • ACCEPTED (≥1 send 2xx): advance the ledger + clear the claim, count it.
+    //  • NO RECIPIENT (nobody to email — paused / none eligible): preserve the
+    //    existing "don't stall the cadence for an unreachable party" behaviour —
+    //    advance + clear the claim, but do NOT count a send.
+    //  • UNCERTAIN & NONE ACCEPTED (a transport error with no answer): RETAIN the
+    //    claim (no advance, no release) so the cron never blindly resends.
+    //  • NOT_SENT (none accepted, provider answered non-2xx): release the claim,
+    //    retry next scheduled run, NOT counted.
+    //  • CONCURRENT LEGIT OP cleared the claim: finaliseNudge no-ops (count 0).
+    if (accepted) {
+      await finaliseNudge().catch(() => {});
+      sent++;
+    } else if (!attempted) {
+      await finaliseNudge().catch(() => {});
+    } else if (uncertainRecipients.length > 0) {
+      // None accepted, ≥1 uncertain → RETAIN the claim (leave it set; the owner
+      // bell(s) below prompt a human to verify before the next scheduled run).
+    } else {
+      await releaseClaim().catch(() => {});
+    }
+
+    // Raise the owner for EVERY uncertain recipient — including in an otherwise-
+    // ACCEPTED batch — so a partially-successful nudge never hides an unresolved
+    // send. Each recipient's "queued" record was already pre-created + left queued
+    // above (§F may still resolve it); this only adds the owner bell. We never
+    // auto-resend an uncertain recipient (the claim is retained when none accepted;
+    // when one accepted, the cadence has advanced, so the loop won't re-fire early).
+    for (const u of uncertainRecipients) {
+      await notifyUncertainEnquirySend({
+        transactionId: tx.id,
+        ownerId,
+        address: tx.propertyAddress,
+        solicitorLabel: u.recipientName,
+        side: u.side,
+        notificationType: "enquiries_raise_stalled",
+      });
+    }
   }
 
   return { enabled: true, considered: chases.length, sent, escalated };

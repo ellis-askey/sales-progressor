@@ -17,10 +17,11 @@
 // page, and the same master on/off switch (SolicitorChaseSettings), which is
 // OFF by default. See docs/active/enquiries-stage-rework-SPEC.md.
 
+import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { loadBusinessChaseGate, businessChaseAllows } from "@/lib/services/progressor-chase-prefs";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
-import { sendChainEmail, buildOutboundMessageId } from "@/lib/email";
+import { sendChainEmail, buildOutboundMessageId, classifyChainSendError } from "@/lib/email";
 import { resolveSolicitorContactForAgency } from "@/lib/services/solicitor-cc";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { resolveAgentSignatureForFile } from "@/lib/email/agent-signature-for-file";
@@ -29,7 +30,7 @@ import { addWorkingDays, isHolidayOrClosureDay } from "@/lib/emails/working-hour
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { signSolicitorToken } from "@/lib/solicitor-confirm/token";
 import { buildEnquiryChaseEmail } from "./chase-email";
-import { logChaseSend, logEnquiryChaseComm } from "./chase-log";
+import { logChaseSend, createEnquiryChaseRecord, markEnquiryChaseSent, markEnquiryChaseFailed, notifyUncertainEnquirySend } from "./chase-log";
 import { getEnquiryOverride, consumeEnquirySkip } from "@/lib/services/chase-overrides";
 import { wrapEditedBody } from "@/lib/email/wrap-edited-body";
 import { ENQUIRY_FIRST_CHASE_WORKING_DAYS as FIRST_CHASE_DAYS, ENQUIRY_REPEAT_CHASE_WORKING_DAYS as REPEAT_CHASE_DAYS, ENQUIRY_ESCALATE_WORKING_DAYS as ESCALATE_WORKING_DAYS, ENQUIRY_TOUCH_FOLLOWUP_WORKING_DAYS as TOUCH_FOLLOWUP_DAYS } from "./cadence";
@@ -294,42 +295,135 @@ export async function runEnquiryChaseCron(now: Date): Promise<{
     const finalText = editedBody ?? mail.text;
     const finalHtml = editedBody ? wrapEditedBody(editedBody) : mail.html;
 
-    // Deterministic outbound Message-ID, stored on the OutboundMessage record
-    // below so an inbound reply can be matched to this enquiry chase.
-    const outboundMessageId = buildOutboundMessageId(
+    // CLAIM FIRST (concurrency guard, Audit B+D). Atomically mark THIS run as the
+    // owner of the in-flight chase before sending. A second concurrent run — or a
+    // retained/stale claim left by an earlier UNCERTAIN send awaiting a human's
+    // verification — loses the race (count 0) and is skipped, so we never
+    // double-send and never blindly retry an uncertain send. A human chase or a
+    // logged movement nulls the claim (tracker.ts), which both re-arms the loop
+    // and makes the finalise below yield to that real action. No auto-reclaim of
+    // stale claims: a non-null claim is resolved by a human, never by the cron.
+    const claim = await prisma.enquiryTracker.updateMany({
+      where: { id: t.id, chaseClaimedAt: null },
+      data: { chaseClaimedAt: now },
+    });
+    if (claim.count === 0) continue;
+
+    // Deterministic RFC Message-ID, stored on the OutboundMessage record below so
+    // an inbound reply can be matched to this enquiry chase. Kept SEPARATE from
+    // the OutboundMessage row id (obmId) — different keys, different purposes.
+    const rfcMessageId = buildOutboundMessageId(
       `enq-${tx.id}-${seller ? "v" : "p"}-${now.getTime()}`,
     );
+    // Pre-generate the OutboundMessage id so the send can advertise it to SendGrid
+    // (customArgs.outboundMessageId) and the activity-feed row IS that id — the
+    // key the delivery/bounce webhook joins events back on (§F).
+    const obmId = randomUUID();
+    const recipientLabel = (seller ? tx.vendorSolicitorFirm?.name : tx.purchaserSolicitorFirm?.name) ?? handlerName ?? null;
+
+    // PRE-CREATE the operation record BEFORE sending (§2.2/§2.3): a durable
+    // "queued" (sentAt null) OutboundMessage so this attempt is recorded even if
+    // the process dies mid-send, and so a delivery/bounce webhook that races in
+    // before we finalise still finds a row. Awaited (so the row exists before the
+    // send) but its failure never breaks the send.
+    await createEnquiryChaseRecord({
+      id: obmId,
+      transactionId: tx.id,
+      agencyId: tx.agencyId,
+      subject: finalSubject,
+      body: finalText,
+      html: finalHtml,
+      fromEmail: from,
+      recipientEmail: email,
+      recipientName: recipientLabel,
+      createdById: ownerId ?? null,
+      internetMessageId: rfcMessageId,
+    }).catch((e) => console.error(`[enquiry-chase] pre-create record failed for ${t.id}:`, e));
+
+    let accepted = false;
     try {
-      await sendChainEmail({ to: email, cc: effSol?.secondaryEmail ? [effSol.secondaryEmail] : undefined, subject: finalSubject, text: finalText, html: finalHtml, from, replyTo, messageId: outboundMessageId });
-      await prisma.enquiryTracker.update({
-        where: { id: t.id },
-        data: { lastChasedAt: now, lastTouchAt: null, chaseCount: { increment: 1 } },
-      });
-      await logChaseSend({
-        transactionId: tx.id,
-        kind: "reply_loop",
-        recipient: seller ? "seller_solicitor" : "buyer_solicitor",
-        recipientName: (seller ? tx.vendorSolicitorFirm?.name : tx.purchaserSolicitorFirm?.name) ?? null,
-      }).catch(() => {});
-      // Record it on the file's internal activity timeline (never client-facing).
-      await logEnquiryChaseComm({
-        transactionId: tx.id,
-        agencyId: tx.agencyId,
-        subject: finalSubject,
-        body: finalText,
-        html: finalHtml,
-        fromEmail: from,
-        recipientEmail: email,
-        recipientName: (seller ? tx.vendorSolicitorFirm?.name : tx.purchaserSolicitorFirm?.name) ?? handlerName ?? null,
-        createdById: ownerId ?? null,
-        sentAt: now,
-        internetMessageId: outboundMessageId,
-      }).catch(() => {});
-      sent++;
+      await sendChainEmail({ to: email, cc: effSol?.secondaryEmail ? [effSol.secondaryEmail] : undefined, subject: finalSubject, text: finalText, html: finalHtml, from, replyTo, messageId: rfcMessageId, outboundMessageId: obmId });
+      accepted = true;
     } catch (err) {
       console.error(`[enquiry-chase] send failed for tracker ${t.id}:`, err);
+      if (classifyChainSendError(err) === "not_sent") {
+        // Provider ANSWERED non-2xx (4xx) → the email did NOT go out. Flip the
+        // record queued → failed, release the claim so the next scheduled run
+        // retries; this attempt is NOT counted.
+        await markEnquiryChaseFailed(obmId, now).catch(() => {});
+        await prisma.enquiryTracker.updateMany({ where: { id: t.id, chaseClaimedAt: now }, data: { chaseClaimedAt: null } });
+      } else {
+        // UNCERTAIN (5xx / transport error, no definitive provider answer):
+        // SendGrid MAY have accepted it. LEAVE the record "queued" (it IS the
+        // durable unconfirmed record the delivery webhook can still resolve, §F),
+        // RETAIN the claim (do NOT clear, do NOT resend), and raise the owner to
+        // verify before it retries.
+        await notifyUncertainEnquirySend({
+          transactionId: tx.id,
+          ownerId,
+          address: tx.propertyAddress,
+          solicitorLabel: recipientLabel,
+          side: seller ? "seller" : "buyer",
+        });
+      }
+      continue;
     }
+
+    // ACCEPTED — flip the record queued → sent (sentAt stamped; §F's webhook then
+    // advances it delivered/bounced), then finalise with a NO-CLOBBER conditional
+    // write guarded on OUR claim, clearing the claim in the same statement. If a
+    // concurrent human chase or a logged movement cleared the claim first
+    // (tracker.ts nulls it), this matches 0 rows and no-ops: the automated send
+    // yields to that real action and is not counted, never overwriting a human
+    // chase / buyer-round change / completed stage. The email went out either way,
+    // so the record stays "sent".
+    await markEnquiryChaseSent(obmId, now).catch(() => {});
+    const advanced = await prisma.enquiryTracker.updateMany({
+      where: { id: t.id, chaseClaimedAt: now },
+      data: { lastChasedAt: now, lastTouchAt: null, chaseCount: { increment: 1 }, chaseClaimedAt: null },
+    });
+    await logChaseSend({
+      transactionId: tx.id,
+      kind: "reply_loop",
+      recipient: seller ? "seller_solicitor" : "buyer_solicitor",
+      recipientName: (seller ? tx.vendorSolicitorFirm?.name : tx.purchaserSolicitorFirm?.name) ?? null,
+    }).catch(() => {});
+    if (advanced.count > 0) sent++;
   }
 
   return { enabled: true, considered: trackers.length, sent, escalated };
+}
+
+// Stale-claim surfacing (Audit B+D, safe reconciliation — NO blind retry).
+// Returns the reply-loop trackers and raise-chases whose claim marker has been
+// held longer than `windowMinutes`. A lingering claim means an interrupted run
+// or an UNCERTAIN send that is still awaiting a human's verification — it is
+// NEVER auto-cleared or auto-retried here. The cron deliberately skips any
+// claimed row (claim-first `updateMany` returns count 0), so this exists only
+// so a monitoring surface or the file owner can investigate. Clearing a claim —
+// a human chase via markEnquiryChased, or a logged movement, both of which now
+// null the marker (tracker.ts) — re-arms the loop for the next scheduled run.
+export async function getStaleEnquiryClaims(windowMinutes = 20): Promise<{
+  windowMinutes: number;
+  trackers: { id: string; transactionId: string; chaseClaimedAt: Date }[];
+  raiseChases: { id: string; transactionId: string; nudgeClaimedAt: Date }[];
+}> {
+  const cutoff = new Date(Date.now() - windowMinutes * 60_000);
+  const [trackerRows, raiseRows] = await Promise.all([
+    prisma.enquiryTracker.findMany({
+      where: { chaseClaimedAt: { not: null, lt: cutoff } },
+      select: { id: true, transactionId: true, chaseClaimedAt: true },
+    }),
+    prisma.enquiryRaiseChase.findMany({
+      where: { nudgeClaimedAt: { not: null, lt: cutoff } },
+      select: { id: true, transactionId: true, nudgeClaimedAt: true },
+    }),
+  ]);
+  return {
+    windowMinutes,
+    trackers: trackerRows
+      .filter((r): r is { id: string; transactionId: string; chaseClaimedAt: Date } => r.chaseClaimedAt != null),
+    raiseChases: raiseRows
+      .filter((r): r is { id: string; transactionId: string; nudgeClaimedAt: Date } => r.nudgeClaimedAt != null),
+  };
 }

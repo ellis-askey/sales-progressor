@@ -1,0 +1,6 @@
+/* Canonical SplitButton — see SplitButton.tsx. The joined radii, divider and slab
+   tokens are applied inline (so they beat the arc Button base); this file carries
+   only the container alignment. `display:inline-flex` stays inline on the span so a
+   caller's responsive layout hook (e.g. .enq-a-desktop / .rem-chase-split) can add
+   width or flip visibility without fighting a competing display declaration. */
+.split-btn { align-items: stretch; }

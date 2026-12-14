@@ -65,6 +65,15 @@ export type OpenEnquiryRow = {
   canHoldForPack: boolean;
   needsAttention: boolean; // your move now (drives the nav count + list ordering)
   stalled: boolean; // the alarming kind — gone dark, nobody chasing (red vs amber)
+  // Audit C: the single AUTHORITATIVE attention classification, so the Future
+  // Glass summary figures + interactive filters use the same eligibility as the
+  // nav badge / countEscalatedEnquiries (no client-side re-derivation of due-date
+  // rules). Exactly one bucket per open loop:
+  //   onHold       — waiting on the management pack (clock paused)
+  //   needChecking — needsAttention: your move now (=== the nav-badge predicate)
+  //   expected     — a reply date is set and still ahead (promised)
+  //   awaiting     — open, chasing on schedule, nothing owed from you yet
+  attentionBucket: "onHold" | "needChecking" | "expected" | "awaiting";
   nextChaseAt: Date | null; // when the auto-chase is next due
   // Two-stage silence countdown for the track fill (progress 0..1 within stage):
   //   chase     — coral, 0 → 7 working days since last movement (full = chase)
@@ -208,6 +217,16 @@ export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionI
     const needsAttention = enquiryNeedsAttention(t, now); // already false while held
     const stalled = enquiryStalled(t, now); // already false while held
     const resting = heldForPack || !!restingUntil;
+    // Audit C: authoritative attention bucket, derived from the same service
+    // fields the figures use — never re-computed client-side. Priority order
+    // matters (a held loop is on-hold even if a promise date exists).
+    const attentionBucket: OpenEnquiryRow["attentionBucket"] = heldForPack
+      ? "onHold"
+      : needsAttention
+        ? "needChecking"
+        : restingReason === "promise"
+          ? "expected"
+          : "awaiting";
     const status: EnquiryTrackerStatus = resting ? "snoozed" : stalled ? "stalled" : "chasing";
     // No "next chase" while resting (held or promised) or once genuinely escalated.
     // First chase after 6 working days, then every 5.
@@ -280,6 +299,7 @@ export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionI
       canHoldForPack: tx.hasManagementPack === true || tx.tenure === "leasehold",
       needsAttention,
       stalled,
+      attentionBucket,
       nextChaseAt,
       chaseBar,
       openedAt: t.openedAt,
@@ -362,7 +382,13 @@ export async function getEnquiryHistory(scope: AccessScope, transactionId: strin
   // purpose:"chase") keeps milestone / solicitor chases and other notes out of the
   // enquiry timeline, which used to pollute it (critique #19b).
   const chaseComms = await prisma.outboundMessage.findMany({
-    where: { transactionId, isEnquiryChase: true, ...(roundStart ? { createdAt: { gte: roundStart } } : {}) },
+    // Audit §2.2: only GENUINELY-SENT chases belong in the history. The claim-first
+    // engine pre-creates each attempt as status "queued" (sentAt null) and flips it
+    // to "sent" (sentAt set) only on confirmed provider acceptance; a "failed" (4xx)
+    // or still-"queued" (uncertain / in-flight) row is NOT a sent chase and must
+    // never show as one. `sentAt: { not: null }` captures exactly the confirmed
+    // sends (including later delivered/bounced, which keep their sentAt).
+    where: { transactionId, isEnquiryChase: true, sentAt: { not: null }, ...(roundStart ? { createdAt: { gte: roundStart } } : {}) },
     orderBy: { sentAt: "desc" },
     select: { id: true, sentAt: true, createdAt: true, recipientName: true, method: true },
     take: 30,
