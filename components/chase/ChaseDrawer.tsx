@@ -107,6 +107,7 @@ interface ChaseDrawerProps {
   shellSendFeedback?: boolean | "hub";
   /** Canonical review fixture. Network operations and external handoffs are disabled. */
   specimen?: boolean;
+  specimenDraft?: { html: string; outcome: "failed" | "uncertain" };
   // ENQUIRY MODE (Hub "enquiries need a nudge"). The recipient (court solicitor) +
   // CC (the side's clients) come through the normal `contacts` + preferRole path —
   // identical to how the enquiry REMINDER renders, so the UI matches exactly. This
@@ -195,6 +196,8 @@ async function fileToAttachment(file: File): Promise<{ content: string; filename
   return { content: base64, filename: file.name, type: file.type || "application/octet-stream" };
 }
 
+const ENQUIRY_DELIVERY_UNCONFIRMED = "We couldn’t confirm delivery. Check sent history before starting another chase.";
+
 export function ChaseDrawer({
   chaseTaskId,
   transactionId,
@@ -211,6 +214,7 @@ export function ChaseDrawer({
   onChaseSent,
   shellSendFeedback = false,
   specimen = false,
+  specimenDraft,
   enquiry,
   glass = false,
 }: ChaseDrawerProps) {
@@ -327,7 +331,7 @@ export function ChaseDrawer({
   const [subject, setSubject] = useState(defaultSubject);
   const [subjectDirty, setSubjectDirty] = useState(false);
   // message holds the composer's HTML body; plain-text forms are derived on send.
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(specimen ? specimenDraft?.html ?? "" : "");
   const [attachments, setAttachments] = useState<MessageAttachment[]>([]);
   // The sign-off now lives in the editable message body (seeded there, like the
   // New email composer), not a separate picker. `signOff` is the sender's saved
@@ -464,7 +468,10 @@ export function ChaseDrawer({
   const [generatedText, setGeneratedText] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSending, setIsSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    if (!specimen || !specimenDraft) return null;
+    return specimenDraft.outcome === "uncertain" ? ENQUIRY_DELIVERY_UNCONFIRMED : "Couldn't send. Try again.";
+  });
   const { toast } = useAgentToast();
   const [generatedContext, setGeneratedContext] = useState<{ primaryContact: { name: string; role: string } | null } | null>(null);
   // Once a chase is sent, the drawer settles into the "Sent ✓" offers state
@@ -690,35 +697,67 @@ export function ChaseDrawer({
   // server-side, appends the sender's signature, logs it, and resets the loop's
   // quiet clock. No comms-log / keep-others-posted (that's the normal-chase path).
   const enquiryFeedback = useShellFeedback();
+  const enquirySendLocked = useRef(false);
+  const [enquiryDeliveryUncertain, setEnquiryDeliveryUncertain] = useState(specimen && specimenDraft?.outcome === "uncertain");
   async function handleEnquirySend() {
     if (blockSpecimenAction()) return;
-    if (isHtmlEmpty(message) || isSending) return;
+    if (isHtmlEmpty(message) || isSending || enquirySendLocked.current || enquiryDeliveryUncertain) return;
+    enquirySendLocked.current = true;
     setIsSending(true);
     setError(null);
     const activity = shellSendFeedback ? enquiryFeedback.publish({ title: "Sending chase", channel: "enquiry-chase" }) : null;
+    let started = false;
+    const showUnconfirmed = () => {
+      setEnquiryDeliveryUncertain(true);
+      activity?.fail("Chase delivery unconfirmed");
+      setError(ENQUIRY_DELIVERY_UNCONFIRMED);
+    };
     try {
-      const emailAttachments = attachments.length ? await Promise.all(attachments.map((a) => fileToAttachment(a.file))) : undefined;
-      const res = await sendEnquiryChaseAction({
-        transactionId, subject, bodyHtml: message, bodyText: htmlToText(message), ccContactIds: ccdContacts.map((c) => c.id),
-        ...(emailAttachments ? { attachments: emailAttachments } : {}),
+      const emailAttachments = attachments.length ? await Promise.all(attachments.map(a => fileToAttachment(a.file))) : undefined;
+      const ccContactIds = ccdContacts.map(c => c.id);
+      const operation = await resumeChaseOperation([
+        "enquiry", chaseActor, transactionId, selectedRecipient?.email, subject, message,
+        [...ccContactIds].sort(), attachments.map(({ file }) => [file.name, file.size, file.lastModified]),
+      ]);
+      let handled = false;
+      await operation.run(async state => {
+        handled = true;
+        if (state.delivery !== "ready") { showUnconfirmed(); return; }
+        state.setDelivery("unconfirmed");
+        started = true;
+        const res = await sendEnquiryChaseAction({
+          transactionId, subject, bodyHtml: message, bodyText: htmlToText(message), ccContactIds,
+          ...(emailAttachments ? { attachments: emailAttachments } : {}),
+        });
+        if (res.ok) {
+          state.setDelivery("accepted");
+          if (activity) activity.succeed("Chase sent"); else toast.success("Chase sent");
+          onChaseSent?.(); onSent(); onClose();
+          state.finish();
+        } else if (res.outcome === "uncertain") {
+          showUnconfirmed();
+        } else {
+          state.finish();
+          activity?.fail("Chase couldn’t be sent");
+          setError(res.error ?? "Couldn't send. Try again.");
+        }
       });
-      if (res.ok) {
-        if (activity) activity.succeed("Chase sent"); else toast.success("Chase sent");
-        onChaseSent?.(); onSent(); onClose();
-      } else {
-        activity?.fail("Chase couldn’t be sent");
-        setError(res.error ?? "Couldn't send. Try again.");
-      }
+      if (!handled) showUnconfirmed();
     } catch {
-      activity?.fail("Chase couldn’t be sent");
-      setError("Couldn't send. Try again.");
+      if (started) showUnconfirmed();
+      else {
+        activity?.fail("Chase couldn’t be prepared");
+        setError("Couldn’t prepare this chase. Your draft is still here.");
+      }
     } finally {
+      enquirySendLocked.current = false;
       setIsSending(false);
     }
   }
   async function handleEnquiryOpenInEmail() {
     if (blockSpecimenAction()) return;
-    if (isHtmlEmpty(message) || isSending || attachments.length > 0) return;
+    if (isHtmlEmpty(message) || isSending || attachments.length > 0 || enquirySendLocked.current || enquiryDeliveryUncertain) return;
+    enquirySendLocked.current = true;
     setIsSending(true);
     setError(null);
     try {
@@ -737,6 +776,7 @@ export function ChaseDrawer({
     } catch {
       setError("Couldn't open your email. Try again.");
     } finally {
+      enquirySendLocked.current = false;
       setIsSending(false);
     }
   }
@@ -1527,7 +1567,7 @@ export function ChaseDrawer({
     <>
           <button
             onClick={handleSend}
-            disabled={bodyEmpty || isSending}
+            disabled={bodyEmpty || isSending || enquiryDeliveryUncertain}
             className={buttonClasses({ variant: "primary", size: "md" })}
             style={{ width: "100%", ["--foreground"]: channel === "whatsapp" ? "#22c55e" : "#FF6B4A", ["--background"]: "#ffffff" } as CSSProperties}
           >
@@ -1542,7 +1582,7 @@ export function ChaseDrawer({
             <>
               <button
                 onClick={handleOpenInMyEmail}
-                disabled={bodyEmpty || !selectedRecipient?.email || isSending || hasAttachments}
+                disabled={bodyEmpty || !selectedRecipient?.email || isSending || hasAttachments || enquiryDeliveryUncertain}
                 title={hasAttachments ? "Remove attachments to use your own email app" : "Opens your own email app with this ready to send"}
                 className={buttonClasses({ variant: "secondary", size: "md" })}
                 style={{ width: "100%", marginTop: 8 }}

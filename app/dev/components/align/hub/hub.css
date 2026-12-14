@@ -20,15 +20,11 @@
 @container (max-width: 480px) { .hw-card-head-tight { align-items: flex-start; } .hw-tabs-wrap { width: 100%; } }
 
 /* attention header — heading + dynamic subheading left, segmented control top-right */
-.hw-attn-head { align-items: flex-start; padding-bottom: 12px; flex-wrap: nowrap; }
-.hw-attn-head-text { min-width: 0; }
+.hw-attn-head { align-items: flex-start; padding-bottom: 12px; flex-wrap: wrap; row-gap: 10px; }
+.hw-attn-head-text { flex: 1 1 min-content; min-width: 0; }
+.hw-attn-head-text .hw-card-title { white-space: nowrap; }
 .hw-attn-sub { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); margin-top: 2px; font-variant-numeric: tabular-nums; }
-.hw-attn-head .hw-tabs-wrap { flex: none; }
-/* drop the control beneath only when the card's own width can't hold both */
-@container (max-width: 560px) {
-  .hw-attn-head { flex-direction: column; align-items: stretch; gap: 10px; }
-  .hw-attn-head .hw-tabs-wrap { width: 100%; }
-}
+.hw-attn-head .hw-tabs-wrap { flex: none; width: auto; max-inline-size: 100%; }
 /* segmented control — contextual visual-weight refinement (the canonical GlassTabs +
    its travelling lens are untouched; this only quiets the inactive track and tunes
    spacing within THIS card, so production consumers of GlassTabs are unaffected). */
@@ -355,7 +351,7 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-diary { container-type: normal; }
 .hw-diary .hw-card-head { position: relative; z-index: 1; }
 /* diary header — date tile beside the title + dynamic summary */
-.hw-diary-head { display: flex; align-items: center; gap: 12px; }
+.hw-diary-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; width: 100%; }
 .hw-diary-head-text { min-width: 0; }
 .hw-diary-summary { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); margin-top: 2px; }
 
@@ -373,17 +369,35 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   grid-template-areas: "main diary weather";
   gap: 20px; align-items: start;
 }
+.hw-ws .hw-col-side { display: contents; }
 .hw-ws .hw-col-main { grid-area: main; }
 .hw-ws .hw-col-diary { grid-area: diary; }
 .hw-ws .hw-col-weather { grid-area: weather; }
 .hw-ws .hw-col-main, .hw-ws .hw-col-diary, .hw-ws .hw-col-weather { min-width: 0; display: flex; flex-direction: column; }
 /* two columns: attention (tall, left) + diary over weather (right) */
 @container (max-width: 1340px) {
-  .hw-ws .hw-workspace { grid-template-columns: 1.5fr 1fr; grid-template-areas: "main diary" "main weather"; }
+  .hw-ws .hw-col-side { grid-area: side; min-width: 0; display: grid; gap: 20px; }
+  .hw-ws .hw-col-side > div { grid-area: auto; }
+  .hw-ws .hw-workspace { grid-template-columns: 1.5fr 1fr; grid-template-areas: "main side"; --hw-fit-attention: 1; }
 }
-/* single column: stack in reading order */
+/* Put the support cards together when the selected queue is short or the side-by-side queue is too narrow. */
+@container (max-width: 1340px) {
+  .hw-ws .hw-workspace:has(.hw-col-main > [data-short-queue]) {
+    grid-template-columns: 1fr;
+    grid-template-areas: "main" "side";
+    --hw-fit-attention: 0;
+  }
+  .hw-ws .hw-workspace:has(.hw-col-main > [data-short-queue]) .hw-col-side {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @container (max-width: 820px) {
-  .hw-ws .hw-workspace { grid-template-columns: 1fr; grid-template-areas: "main" "diary" "weather"; }
+  .hw-ws .hw-workspace { grid-template-columns: 1fr; grid-template-areas: "main" "side"; --hw-fit-attention: 0; }
+  .hw-ws .hw-col-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 660px) {
+  .hw-ws .hw-workspace .hw-col-side,
+  .hw-ws .hw-workspace:has(.hw-col-main > [data-short-queue]) .hw-col-side { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ── weather inline location config ── */
@@ -468,3 +482,63 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .hw-triage-toggle > svg { transition: none; }
 }
+
+.hw-attention-list .hw-rows[data-scrollable] {
+  max-block-size: min(30rem, 65dvh);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  /* Fade the rows into the actual card surface, with a solid mask over the scrollbar. */
+  mask-image:
+    linear-gradient(to bottom, #000 calc(100% - 36px), rgb(0 0 0 / var(--hw-scroll-edge-alpha, 1))),
+    linear-gradient(to right, transparent calc(100% - var(--hw-scroll-gutter, 0px)), #000 0);
+}
+.hw-exchange-date-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.hw-exchange-date-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; max-inline-size: 100%; }
+.hw-exchange-date-panel .hw-panel-foot { margin-inline-start: auto; flex-wrap: wrap; }
+.hw-exchange-date-panel .hw-error-s { flex-basis: 100%; }
+.hw-additional-row { animation: hw-additional-row 180ms ease-out both; }
+@keyframes hw-additional-row { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .hw-additional-row { animation: none; } }
+:root:is([data-rm="1"], [data-hw-motion="reduced"]) .hw-additional-row { animation: none; }
+
+/* Scope diary width queries to the body, clear of the date tile shadow. */
+.hw-diary .hw-card-body {
+  container: diary-body / inline-size;
+  min-height: 0;
+  padding-inline: 16px;
+}
+.hw-diary .hw-pempty { padding-block: 16px 20px; }
+.hw-diary .hw-rows[data-has-events] { border-top: 1px solid var(--agent-border-subtle); }
+.hw-diary .hw-row-main {
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 26%) auto;
+  grid-template-areas: "prop req act";
+  column-gap: 10px;
+  align-items: center;
+}
+.hw-diary .hw-row-main > .hw-prop { grid-area: prop; }
+.hw-diary .hw-row-main > .hw-req { grid-area: req; }
+.hw-diary .hw-row-main > .hw-actions { grid-area: act; justify-content: flex-end; }
+@container diary-body (max-width: 360px) {
+  .hw-diary .hw-row-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "prop prop" "req act";
+    align-items: center;
+    row-gap: 6px;
+  }
+}
+
+/* Single-field panels wrap at their actual content width, including browser zoom. */
+.hw-panel-compact { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
+.hw-panel-compact .hw-panel-row { margin-bottom: 0; }
+.hw-panel-compact .hw-panel-foot { margin-inline-start: auto; flex-wrap: wrap; }
+.hw-panel-compact .hw-error-s { flex-basis: 100%; }
+.hw-wx-edit-foot { flex-wrap: wrap; }
+
+/* Four tabs can scroll in very narrow cards. */
+.hw-tabs-wrap[data-four-tabs] { max-width: 100%; }
+@container (max-width: 480px) {
+  .hw-tabs-wrap[data-four-tabs] { overflow-x: auto; padding: 3px; }
+}
+
+.hw-assignment-panel { inline-size: fit-content; max-inline-size: calc(100% - 24px); }
+.hw-assignment-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

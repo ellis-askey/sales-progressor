@@ -70,7 +70,7 @@ export function PipelineBand({ p, onRetry }: { p: PipelineView | null; onRetry?:
       <div className="hw-card-head lw-pipe-head">
         <div className="hw-attn-head-text"><h3 className="hw-card-title">Pipeline</h3></div>
         {v && v.activeFiles > 0 && <div className="lw-pipe-vitals-top">
-          <Link href="/agent/transactions?filter=active" className="lw-kpi hw-attention-more" aria-label="Active files"><span className="lw-kpi-v"><AnimatedNumber value={v.activeFiles} animateOnMount duration={CHART_DURATION} /></span><span className="lw-kpi-l">active</span></Link>
+          <Link href="/agent/transactions?filter=active" className="lw-kpi hw-attention-more" aria-label="Active files"><span className="lw-kpi-v"><AnimatedNumber value={v.activeFiles} duration={CHART_DURATION} /></span><span className="lw-kpi-l">active</span></Link>
           <span className="lw-kpi"><span className="lw-kpi-v">{v.pipelineValue}</span><span className="lw-kpi-l">{v.pipelineValueSub ?? "pipeline value"}</span></span>
         </div>}
       </div>
@@ -102,7 +102,7 @@ export function PipelineStages({ stages }: { stages: PipelineView["stages"] }) {
       {stages.map((s) => (
         <div key={s.id} role="listitem" className="lw-stage-item">
           <Link href={s.href} className="lw-stage" data-empty={s.count === 0 || undefined} data-completed={s.id === "completed" || undefined}>
-            <span className="lw-stage-n"><AnimatedNumber value={s.count} animateOnMount duration={CHART_DURATION} /></span>
+            <span className="lw-stage-n"><AnimatedNumber value={s.count} duration={CHART_DURATION} /></span>
             <ChartFill value={s.count} max={max} />
             <span className="lw-stage-l">{s.label}</span>
             <span className="lw-stage-note" data-u={s.noteTone}>{s.note}</span>
@@ -325,8 +325,8 @@ export function ClientPortfolioUnavailable() {
   return <ClientPortfolioCard portfolio={null} onRetry={() => router.refresh()} />;
 }
 
-export function LowerWorkspace({ data, showUnavailableCharts = false, unavailableInsight, clientPortfolioSlot }: {
-  data: LowerWorkspaceData; showUnavailableCharts?: boolean; unavailableInsight?: string; clientPortfolioSlot?: React.ReactNode;
+export function LowerWorkspace({ data, showUnavailableCharts = false, unavailableInsight, clientPortfolioSlot, part }: {
+  data: LowerWorkspaceData; showUnavailableCharts?: boolean; unavailableInsight?: string; clientPortfolioSlot?: React.ReactNode; part?: "pipeline" | "cards";
 }) {
   const router = useRouter();
   const onRetry = () => router.refresh();
@@ -348,11 +348,11 @@ export function LowerWorkspace({ data, showUnavailableCharts = false, unavailabl
   // Two independently-stacking columns for the lower cards: each column flows on its
   // own, so a short card never leaves a gap beside a taller neighbour (deterministic,
   // not masonry — reading order is stable). Collapses to one column on a narrow
-  // container. Pipeline is always the full-width lead.
+  // container. The Hub can place Pipeline in a separate composition.
   return (
     <div className="lw" style={tokenStyle}>
-      {(pipeline || showUnavailableCharts) && <PipelineBand p={pipeline} onRetry={onRetry} />}
-      {(forecast || showUnavailableCharts || wins || insight || activity || clientPortfolioSlot) && (
+      {part !== "cards" && (pipeline || showUnavailableCharts) && <PipelineBand p={pipeline} onRetry={onRetry} />}
+      {part !== "pipeline" && (forecast || showUnavailableCharts || wins || insight || activity || clientPortfolioSlot) && (
         <div className="lw-cols">
           <div className="lw-col">
             {(forecast || showUnavailableCharts) && <ForecastCard f={forecast} onRetry={onRetry} />}

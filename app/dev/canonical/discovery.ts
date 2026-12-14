@@ -124,25 +124,25 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   "enquiry-navigation": {"source": "components/enquiries/EnquiriesTriageList.tsx", "exportName": "EnquiryQueueNavigation", "variants": ["Future Glass"], "states": ["first", "middle", "last", "one property"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": [], "applicability": "future-glass", "replacementGuidance": "Reuse EnquiryQueueNavigation for this Enquiries presentation.", "gallery": true},
   "enquiry-ownership": {"source": "components/enquiries/SolicitorOwnership.tsx", "exportName": "SolicitorOwnership", "variants": ["Future Glass"], "states": ["seller responsible", "buyer responsible", "missing contact", "busy"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["contact-avatar", "enquiry-contact"], "applicability": "future-glass", "replacementGuidance": "Reuse SolicitorOwnership for this Enquiries presentation.", "gallery": true},
   "enquiry-contact": {"source": "components/ui/ContactInfoPopover.tsx", "exportName": "ContactInfoPopover", "variants": ["Future Glass"], "states": ["closed", "open", "contact details"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["shared-popover", "contact-avatar"], "applicability": "future-glass", "replacementGuidance": "Reuse ContactInfoPopover for this Enquiries presentation.", "gallery": true},
-  "enquiry-activity": {"source": "components/enquiries/EnquiriesTriageList.tsx", "exportName": "EnquiryActivity", "variants": ["Future Glass", "To-Do", "Updates"], "states": ["populated", "opening event only", "loading", "unavailable"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["todo-activity", "updates-activity-event"], "applicability": "future-glass", "replacementGuidance": "Reuse EnquiryActivity for this Enquiries presentation.", "gallery": true},
+  "enquiry-activity": {"source": "components/enquiries/EnquiriesTriageList.tsx", "exportName": "EnquiryActivity", "variants": ["Future Glass", "To-Do", "Updates"], "states": ["populated", "opening event only", "loading", "unavailable", "retry"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["todo-activity", "updates-activity-event"], "applicability": "future-glass", "replacementGuidance": "Reuse EnquiryActivity for this Enquiries presentation.", "gallery": true},
   "enquiry-activity-toggle": {"source": "components/enquiries/EnquiriesTriageList.tsx", "exportName": "EnquiryActivityToggle", "variants": ["Future Glass"], "states": ["collapsed", "expanded"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": [], "applicability": "future-glass", "replacementGuidance": "Reuse EnquiryActivityToggle for this Enquiries presentation.", "gallery": true},
   "enquiry-card-summary": {"source": "components/enquiries/EnquiriesTriageList.tsx", "exportName": "EnquirySummary", "variants": ["Future Glass"], "states": ["selected filter", "populated", "one-sided", "zero", "loading", "unavailable"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["shared-ratio-meter", "enquiry-summary-filters"], "applicability": "future-glass", "replacementGuidance": "Reuse EnquirySummary for this Enquiries presentation.", "gallery": true, "composition": {"page": "/agent/enquiries", "consumer": "app/agent/enquiries/page.tsx", "renderedIn": "components/enquiries/EnquiriesTriageList.tsx", "fixture": {"source": "app/dev/canonical/EnquiriesCardSpecimens.tsx", "exportName": "EnquirySummaryCardSpecimen"}}},
   "enquiry-card-queue": {"source": "components/enquiries/EnquiriesTriageList.tsx", "exportName": "EnquiryQueue", "variants": ["Future Glass"], "states": ["selected row", "single property", "many properties", "compact picker", "empty", "loading", "unavailable"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["enquiry-queue-rows", "enquiry-navigation", "reminders-search-field"], "applicability": "future-glass", "replacementGuidance": "Reuse EnquiryQueue for this Enquiries presentation.", "gallery": true, "composition": {"page": "/agent/enquiries", "consumer": "app/agent/enquiries/page.tsx", "renderedIn": "components/enquiries/EnquiriesTriageList.tsx", "fixture": {"source": "app/dev/canonical/EnquiriesCardSpecimens.tsx", "exportName": "EnquiryQueueCardSpecimen"}}},
-  "enquiry-card-detail": {"source": "components/enquiries/EnquiriesTriageList.tsx", "exportName": "EnquiriesTriageList", "variants": ["Future Glass"], "states": ["seller and buyer responsibility", "activity collapsed and expanded", "activity loading and unavailable", "expected replies", "partial replies", "on hold", "missing solicitor", "pending action", "failed action", "empty", "loading", "unavailable"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["enquiry-ownership", "enquiry-activity", "enquiry-activity-toggle", "enquiry-action-cluster", "enquiry-email-preview", "shared-date-field", "shared-popover", "shared-action-buttons"], "applicability": "future-glass", "replacementGuidance": "Reuse EnquiriesTriageList for this Enquiries presentation.", "gallery": true, "composition": {"page": "/agent/enquiries", "consumer": "app/agent/enquiries/page.tsx", "renderedIn": "app/agent/enquiries/page.tsx", "fixture": {"source": "app/dev/canonical/EnquiriesCardSpecimens.tsx", "exportName": "EnquiryDetailCardSpecimen"}}},
+  "enquiry-card-detail": {"source": "components/enquiries/EnquiriesTriageList.tsx", "exportName": "EnquiriesTriageList", "variants": ["Future Glass"], "states": ["seller and buyer responsibility", "activity collapsed and expanded", "activity loading and unavailable", "expected replies", "partial replies", "on hold", "missing solicitor", "missing solicitor on phone", "pending action", "failed action", "empty", "loading", "unavailable"], "ruleIds": ["contract.components", "contract.interaction", "contract.spacing"], "dependencies": ["enquiry-ownership", "enquiry-activity", "enquiry-activity-toggle", "enquiry-action-cluster", "enquiry-email-preview", "shared-date-field", "shared-popover", "shared-action-buttons"], "applicability": "future-glass", "replacementGuidance": "Align the header, expected replies and activity to one card inset. Check the compact missing-solicitor state with the standard secondary button padding.", "gallery": true, "composition": {"page": "/agent/enquiries", "consumer": "app/agent/enquiries/page.tsx", "renderedIn": "app/agent/enquiries/page.tsx", "fixture": {"source": "app/dev/canonical/EnquiriesCardSpecimens.tsx", "exportName": "EnquiryDetailCardSpecimen"}}},
   "shared-split-button": {"source": "components/ui/SplitButton.tsx", "exportName": "SplitButton", "variants": ["coral", "success", "neutral", "outline/ghost", "menu-owning", "controlled caret", "supplied caret (hub RowActionMenu)", "solo"], "states": ["rest", "hover", "pressed", "focus-visible", "disabled", "menu open"], "ruleIds": ["contract.components", "contract.interaction", "contract.colour"], "dependencies": ["shared-action-buttons", "shared-popover"], "applicability": "shared", "replacementGuidance": "THE one split-button. Pass `menu` for a self-contained Popover, `caretExpanded`+`onCaretClick` for a caller-owned menu, or `caret` to supply a ready-made caret+menu node. ChaseSplitButton (reminders), the enquiries action cluster and HubSplitButton (hub, supplies its RowActionMenu) all delegate here.", "gallery": true},
   "shared-ratio-meter": {"source": "components/ui/RatioMeter.tsx", "exportName": "RatioMeter", "variants": ["distribution bar (two-segment)", "proportional split"], "states": ["balanced", "single-sided", "all one side", "genuine zero", "partial", "empty", "loading", "unavailable"], "ruleIds": ["contract.components", "contract.motion"], "dependencies": ["shared-stacked-bar"], "applicability": "shared", "replacementGuidance": "The one authoritative proportional meter. It composes StackedBar and adds the math, genuine-zero/partial handling, states, accessible values and reduced-motion easing. The Enquiries distribution bar is this meter in its two-segment config (EnquirySummary renders it directly).", "gallery": true},
-  "enquiry-action-cluster": {"source": "components/enquiries/EnquiriesTriageList.tsx", "exportName": "RowActions", "variants": ["Future Glass", "Current"], "states": ["seller primary", "buyer primary", "mark satisfied armed", "menu open", "backdate popover", "pending", "disabled"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["shared-split-button", "shared-popover", "shared-date-field", "shared-action-buttons"], "applicability": "future-glass", "replacementGuidance": "Reuse RowActions for the enquiry row action cluster. Preserve every action and the shared menu content.", "gallery": true},
+  "enquiry-action-cluster": {"source": "components/enquiries/EnquiriesTriageList.tsx", "exportName": "RowActions", "variants": ["Future Glass", "Current"], "states": ["seller primary and secondary order", "buyer primary", "phone wrapping", "mark satisfied armed", "menu open", "backdate popover", "pending", "disabled"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["shared-split-button", "shared-popover", "shared-date-field", "shared-action-buttons"], "applicability": "future-glass", "replacementGuidance": "Put the primary action first. Keep the overflow with the workflow actions and align Activity to the right, including when it wraps.", "gallery": true},
   "enquiry-email-preview": {"source": "components/enquiries/EnquiryEmailPreview.tsx", "exportName": "EnquiryEmailPreview", "variants": ["Future Glass (glass drawer)", "legacy drawer"], "states": ["rendered email", "loading", "unavailable", "open in new window"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": [], "applicability": "future-glass", "replacementGuidance": "Reuse EnquiryEmailPreview to show a sent chase true-to-inbox. The fixture prop drives demo-safe loading/error/ready states with no server read.", "gallery": true},
   "enquiry-loading": {"source": "components/enquiries/EnquiriesLoading.tsx", "exportName": "EnquiriesLoading", "variants": ["full", "summary", "queue", "detail"], "states": ["full", "summary", "queue", "detail", "wide (>700)", "compact (<700)", "reduced motion"], "ruleIds": ["contract.components", "contract.motion"], "dependencies": ["enquiry-card-summary", "enquiry-card-queue", "enquiry-card-detail"], "applicability": "future-glass", "replacementGuidance": "Use EnquiriesLoading as the route loading fallback. It mirrors the real .fge-* workspace anatomy and reveals into place with no layout shift.", "gallery": true},
   "enquiry-add-solicitor": {"source": "components/enquiries/AddSolicitorModal.tsx", "exportName": "AddSolicitorModal", "variants": ["assign to a transaction side", "edit assignment", "glass"], "states": ["pick firm + handler", "validation", "saving", "saved", "demo-safe simulated save"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["shared-chase-drawer"], "applicability": "future-glass", "replacementGuidance": "Reuse AddSolicitorModal to assign an existing or new firm+handler to a sale side (wraps SolicitorPicker + saveSolicitorsAction). fixtureSelection gives a demo-safe save. Distinct from AddFirmModal.", "gallery": true},
   "solicitor-add-firm": {"source": "components/solicitors/AddFirmModal.tsx", "exportName": "AddFirmModal", "variants": ["new firm", "add case handler (lockFirm)"], "states": ["empty", "validation errors", "saving", "demo-safe simulated create"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": [], "applicability": "shared", "replacementGuidance": "Reuse AddFirmModal to create a brand-new firm + case handler record. The demo prop simulates the create without persisting. Distinct from AddSolicitorModal (which assigns a firm to a sale).", "gallery": true},
-  "enquiry-refresh-recovery": {"source": "components/enquiries/EnquiriesTriageList.tsx", "exportName": "EnquiriesTriageList", "variants": ["Future Glass"], "states": ["content stays visible on refresh", "selection auto-advance", "enquiries resolved cue", "enquiries updated cue"], "ruleIds": ["contract.components", "contract.interaction", "contract.motion"], "dependencies": ["enquiry-card-detail", "reminders-action-feedback"], "applicability": "future-glass", "replacementGuidance": "The master/detail selection auto-advances (never mismatched); a resolved file announces via the shell feedback, and a focus refresh keeps content visible with a quiet updated cue.", "gallery": true},
+  "enquiry-refresh-recovery": {"source": "components/enquiries/EnquiriesTriageList.tsx", "exportName": "EnquiriesTriageList", "variants": ["Future Glass"], "states": ["content stays visible on refresh", "next or previous property after removal", "empty queue focus", "phone and tablet toolbar", "enquiries resolved cue", "enquiries updated cue"], "ruleIds": ["contract.components", "contract.interaction", "contract.motion"], "dependencies": ["enquiry-card-detail", "reminders-action-feedback"], "applicability": "future-glass", "replacementGuidance": "Preserve selection and focus when a property leaves the queue. Review the complete toolbar and card at phone, tablet and available widths.", "gallery": true},
   "enquiry-partial-success": {"source": "components/enquiries/EnquiriesTriageList.tsx", "exportName": "surfaceOutcome", "variants": ["Future Glass"], "states": ["sent", "logged", "failed", "uncertain"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["reminders-action-feedback"], "applicability": "future-glass", "replacementGuidance": "Surface a send/chase outcome honestly through the shell feedback: a clean success for sent, informational for logged/uncertain, and a persistent error (draft kept) for a failed send.", "gallery": true},
   "shared-count-badge": {
     source: "components/ui/CountBadge.tsx",
     exportName: "CountBadge",
     variants: ["navigation", "collapsed rail overlay", "reminder status"],
-    states: ["account primary", "urgent", "coming up", "neutral", "zero"],
+    states: ["blurred digit swap on Reminders section count change", "account primary", "urgent", "coming up", "neutral", "zero"],
     ruleIds: ["contract.colour", "contract.typography", "contract.components"],
     dependencies: ["shared-animated-number"],
     applicability: "future-glass",
@@ -164,14 +164,15 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     source: "components/ui/DateField.tsx",
     exportName: "DateField",
     variants: ["native date picker"],
-    states: ["empty", "selected", "disabled", "minimum date"],
+    states: ["empty", "focused for keyboard entry", "selected", "disabled", "minimum date"],
     ruleIds: ["contract.interaction", "contract.components"],
     dependencies: [],
     applicability: "shared",
-    replacementGuidance: "Reuse the native DateField with an accessible name and the limits for the workflow.",
+    replacementGuidance: "Reuse the native DateField with an accessible name and workflow limits. Show the friendly placeholder only while the empty field is idle.",
     gallery: true,
   },
-  "shared-floating-label-input": {"source":"components/ui/LabelInput.tsx","exportName":"LabelInput","variants":["In-app email","In-app password"],"states":["empty","focused","filled","read only","password revealed"],"ruleIds":["contract.components","contract.interaction"],"dependencies":[],"applicability":"shared","replacementGuidance":"Use LabelInput with size app for forms that need a persistent floating label.","gallery":true},
+  "shared-auth-input": {"source":"components/ui/LabelInput.tsx","exportName":"LabelInput","variants":["Auth email","Auth password"],"states":["empty","focused","filled","password revealed"],"ruleIds":["contract.components","contract.interaction"],"dependencies":["shared-floating-label-input"],"applicability":"shared","replacementGuidance":"Use the shared LabelInput for sign-in email and password fields.","gallery":true},
+  "shared-floating-label-input": {"source":"components/ui/LabelInput.tsx","exportName":"LabelInput","variants":["In-app email","In-app password","Hub weather postcode via PostcodeInput"],"states":["empty","focused","filled","read only","password revealed"],"ruleIds":["contract.components","contract.interaction"],"dependencies":[],"applicability":"shared","replacementGuidance":"Use LabelInput with size app for forms that need a persistent floating label.","gallery":true},
   "shared-single-line-input": {
     source: "components/arc/input/input.tsx",
     exportName: "Input",
@@ -202,7 +203,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   },
   "shared-account-chase-button": {
     source: "app/dev/components/align/hub/rows.tsx", exportName: "AccountChaseButton",
-    variants: ["account-coloured ghost"], states: ["rest", "hover", "pressed", "focused", "disabled"],
+    variants: ["account-coloured ghost", "compact secondary for Reminders row actions"], states: ["rest", "hover", "pressed", "focused", "disabled"],
     ruleIds: ["contract.interaction", "contract.colour"], dependencies: [],
     applicability: "future-glass", replacementGuidance: "Use for Chase and its group or repeat labels. The adjacent status communicates urgency.", gallery: false,
   },
@@ -280,15 +281,26 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     replacementGuidance: "Inspect the shared composer with fixture data, including the enquiry-escalation variant (enquiry prop, prefer solicitor). Sending, contact writes and external handoffs are disabled.",
     gallery: true,
   },
+  "shared-inline-step-confirmation": {
+    source: "components/milestones/InlineStepConfirmation.tsx",
+    exportName: "InlineStepConfirmation",
+    variants: ["Hub", "Reminders"],
+    states: ["today", "earlier date", "saving", "rejected with date retained", "cancelled"],
+    ruleIds: ["contract.components", "contract.interaction"],
+    dependencies: ["shared-date-field", "shared-action-buttons"],
+    applicability: "future-glass",
+    replacementGuidance: "Use the shared inline date form for a single step confirmation. Keep the form open and retain the date on failure.",
+    gallery: false,
+  },
   "shared-milestone-date-confirmation": {
     source: "components/milestones/ConfirmMilestoneDateModal.tsx",
     exportName: "ConfirmMilestoneDateModal",
-    variants: ["exchange","completion"],
-    states: ["today","earlier date"],
+    variants: ["bulk exchange", "bulk completion", "single inline step"],
+    states: ["today", "earlier date", "inline rejection"],
     ruleIds: ["contract.components", "contract.interaction"],
-    dependencies: [],
+    dependencies: ["shared-inline-step-confirmation"],
     applicability: "shared",
-    replacementGuidance: "Open the real date prompt for an exchange or completion. Confirming only triggers preview feedback.",
+    replacementGuidance: "Use the existing date dialog for bulk exchange and completion prompts, and InlineStepConfirmation for an individual row.",
     gallery: true,
   },
   "reminders-long-context": {
@@ -411,7 +423,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     composition: {
       page: "reminders",
       consumer: "app/agent/work-queue/page.tsx",
-      renderedIn: "app/agent/work-queue/page.tsx",
+      renderedIn: "components/reminders/fg/RemindersWorkspace.tsx",
       fixture: { source: "app/dev/canonical/RemindersCardSpecimens.tsx", exportName: "RemindersEnquiryCardSpecimen" },
     },
   },
@@ -428,7 +440,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     composition: {
       page: "reminders",
       consumer: "app/agent/work-queue/page.tsx",
-      renderedIn: "app/agent/work-queue/page.tsx",
+      renderedIn: "components/reminders/fg/RemindersWorkspace.tsx",
       fixture: { source: "app/dev/canonical/RemindersCardSpecimens.tsx", exportName: "RemindersSnoozedGroupSpecimen" },
     },
   },
@@ -436,7 +448,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     source: "components/reminders/fg/RemindersCards.tsx",
     exportName: "ReminderPropertyHeader",
     variants: ["active reminders", "snoozed reminders"],
-    states: ["collapsed", "expanded", "single reminder", "bulk actions"],
+    states: ["collapsed", "expanded", "single reminder", "bulk actions", "counts wrap beneath the address"],
     ruleIds: ["contract.components", "contract.typography", "contract.motion"],
     dependencies: ["shared-snooze-bell", "shared-popover"],
     applicability: "future-glass",
@@ -453,9 +465,9 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     source: "components/reminders/fg/ReminderRow.tsx",
     exportName: "ReminderRow",
     variants: ["attention", "upcoming", "autopilot", "chased", "snoozed"],
-    states: ["with recipient", "with context", "single action", "bulk group content"],
+    states: ["with recipient", "with context", "single action", "bulk group content", "compact Chase and Chase again actions"],
     ruleIds: ["contract.components", "contract.content"],
-    dependencies: ["shared-snooze-bell", "contact-avatar", "shared-popover", "shared-account-chase-button", "reminders-snooze-menu"],
+    dependencies: ["shared-snooze-bell", "contact-avatar", "shared-popover", "shared-account-chase-button", "reminders-snooze-menu", "shared-inline-step-confirmation"],
     applicability: "future-glass",
     replacementGuidance: "Use the shared row with a resolved reminder model and the applicable actions.",
     gallery: true,
@@ -566,7 +578,8 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "source": "components/layout/futureglass/FutureGlassTopBar.tsx",
     "exportName": "TopBarRefreshButton",
     "variants": [
-      "shell"
+      "shell · wide leading slot",
+      "shell · compact trailing slot"
     ],
     "states": [
       "ready",
@@ -972,7 +985,8 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "source": "components/hub/HubOperationalSection.tsx",
     "exportName": "HubOperationalSection",
     "variants": [
-      "Future Glass"
+      "Future Glass",
+      "Compact layout beside Pipeline with full-width expanded checks"
     ],
     "states": [
       "mixed workload",
@@ -987,13 +1001,17 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
       "restricted category fixture",
       "no categories fixture",
       "one to five authorised categories",
-      "mixed loading and unavailable"
+      "mixed loading and unavailable",
+      "wide side-by-side and narrow stacked layout",
+      "show and hide full-width queue details",
+      "open an actionable category directly from the summary"
     ],
     "ruleIds": [
       "contract.components",
       "contract.interaction"
     ],
     "dependencies": [
+      "hub-card-pipeline",
       "shared-action-buttons",
       "shared-count-badge",
       "shared-popover",
@@ -1426,6 +1444,39 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "replacementGuidance": "Reuse with the relevant Hub triage composition.",
     "gallery": false
   },
+  "shared-checkbox": {
+    source: "components/ui/Checkbox.tsx",
+    exportName: "Checkbox",
+    variants: ["Hub exchange date confirmation"],
+    states: ["unchecked", "checked", "disabled"],
+    ruleIds: ["contract.components", "contract.interaction"],
+    dependencies: [],
+    applicability: "future-glass",
+    replacementGuidance: "Reuse Checkbox for the confirmation gate in the exchange date editor.",
+    gallery: false,
+  },
+  "hub-exchange-date-editor": {
+    source: "app/dev/components/align/hub/rows.tsx",
+    exportName: "ExchangeDateEditor",
+    variants: ["Needs your attention", "Today's diary"],
+    states: ["empty date", "confirmation required", "ready to save", "saving", "save failed"],
+    ruleIds: ["contract.components", "contract.interaction"],
+    dependencies: ["shared-date-field", "shared-checkbox", "shared-action-buttons"],
+    applicability: "future-glass",
+    replacementGuidance: "Use the shared inline editor to revise the expected exchange date. The picker, confirmation checkbox and right-aligned actions share a row when they fit. The actions wrap together below at narrower widths. The owning Hub card fixtures demonstrate the workflow.",
+    gallery: false,
+  },
+  "person-picker": {
+    source: "components/ui/PersonPicker.tsx",
+    exportName: "PersonPicker",
+    variants: ["Hub Unassigned"],
+    states: ["closed", "open", "selected", "image", "initials", "job title", "role fallback", "disabled"],
+    ruleIds: ["contract.components", "contract.interaction"],
+    dependencies: ["shared-popover", "contact-avatar", "shared-action-buttons"],
+    applicability: "future-glass",
+    replacementGuidance: "Use PersonPicker for compact single-person selection. The caller supplies eligible people and owns persistence.",
+    gallery: true,
+  },
   "hub-card-attention": {
     "source": "app/dev/components/align/hub/CombinedAttentionCard.tsx",
     "exportName": "CombinedAttentionCard",
@@ -1436,7 +1487,18 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
       "populated",
       "empty",
       "loading",
-      "error"
+      "error",
+      "step confirmation",
+      "hold extension",
+      "Unassigned tab with its own count, empty, loading, unavailable and long queue states",
+      "Unassigned hidden for viewers without assignment access",
+      "assignee selection",
+      "survey and valuation confirmation",
+      "long survey and enquiry queues with a scroll-position fade on desktop and batches on phones",
+      "preview count adapts to the adjacent diary and weather stack in the two-column layout",
+      "short selected queue above an even diary and weather row at intermediate widths",
+      "single-line heading with tabs below until both fit side by side",
+      "focus moves after resolution and the short layout waits until the user leaves the queue"
     ],
     "ruleIds": [
       "contract.components"
@@ -1446,7 +1508,13 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
       "hub-attention-requirement",
       "hub-attention-property",
       "hub-reminder-actions",
-      "hub-attention-more"
+      "hub-attention-more",
+      "hub-exchange-date-editor",
+      "shared-inline-step-confirmation",
+      "person-picker",
+      "shared-date-field",
+      "shared-checkbox",
+      "shared-action-buttons"
     ],
     "applicability": "future-glass",
     "replacementGuidance": "Reuse the complete renderer for this page and pass scoped data through its existing adapter.",
@@ -1465,20 +1533,26 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "source": "app/dev/components/align/hub/TodaysDiaryCard.tsx",
     "exportName": "TodaysDiaryCard",
     "variants": [
-      "Hub card"
+      "Hub card",
+      "Compact diary layout in wide, typical and narrow columns"
     ],
     "states": [
       "populated",
       "empty",
       "loading",
-      "error"
+      "error",
+      "exchange confirmation",
+      "completion date selection"
     ],
     "ruleIds": [
       "contract.components"
     ],
     "dependencies": [
       "calendar-date-tile",
-      "diary-positive-empty"
+      "diary-positive-empty",
+      "hub-exchange-date-editor",
+      "shared-date-field",
+      "shared-action-buttons"
     ],
     "applicability": "future-glass",
     "replacementGuidance": "Reuse the complete renderer for this page and pass scoped data through its existing adapter.",
@@ -1503,12 +1577,13 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
       "forecast",
       "loading",
       "missing location",
-      "unavailable"
+      "unavailable",
+      "postcode editor with cancel, clear, save and error"
     ],
     "ruleIds": [
       "contract.motion"
     ],
-    "dependencies": [],
+    "dependencies": ["shared-floating-label-input", "shared-action-buttons"],
     "applicability": "future-glass",
     "replacementGuidance": "Reuse the complete renderer for this page and pass scoped data through its existing adapter.",
     "composition": {

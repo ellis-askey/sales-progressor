@@ -25,7 +25,7 @@ import { sendChainEmail, buildOutboundMessageId, type EmailAttachment } from "@/
 import { solicitorCcForAgency } from "@/lib/services/solicitor-cc";
 import { resolveEmailSignature } from "@/lib/email/signature";
 import { sanitizeChaseBodyHtml } from "@/lib/email/sanitize-signature";
-import { resolveEnquiryChaseContext, enquiryChaseTextToHtml, sendEnquiryChase } from "@/lib/enquiries/manual-chase";
+import { resolveEnquiryChaseContext, enquiryChaseTextToHtml, sendEnquiryChase, type SendEnquiryChaseResult } from "@/lib/enquiries/manual-chase";
 import {
   logEnquiryMovement,
   markEnquiryChased,
@@ -586,7 +586,7 @@ export async function sendEnquiryChaseAction(input: {
   ccContactIds: string[];
   attachments?: EmailAttachment[];
   logOnly?: boolean;
-}): Promise<{ ok: boolean; error?: string; mailto?: { to: string; cc: string[]; subject: string; body: string } }> {
+}): Promise<{ ok: boolean; error?: string; outcome?: SendEnquiryChaseResult["outcome"]; mailto?: { to: string; cc: string[]; subject: string; body: string } }> {
   const session = await getServerSession(authOptions);
   if (!session?.user) return { ok: false, error: "Unauthorised" };
   const scope = getAccessScope(session);
@@ -605,5 +605,5 @@ export async function sendEnquiryChaseAction(input: {
     revalidatePath(`/agent/transactions/${input.transactionId}`);
     revalidatePath(`/transactions/${input.transactionId}`);
   }
-  return res.mailto ? { ok: res.ok, error: res.error, mailto: res.mailto } : { ok: res.ok, error: res.error };
+  return { ok: res.ok, error: res.error, outcome: res.outcome, mailto: res.mailto };
 }

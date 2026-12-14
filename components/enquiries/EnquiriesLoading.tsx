@@ -109,8 +109,8 @@ export function EnquiriesLoading({ part }: { part?: "summary" | "queue" | "detai
     <div className="fge" aria-busy="true" aria-label="Loading enquiries">
       <SummarySkeleton />
       <div className="fge-toolbar" aria-hidden>
-        <span className="hw-sk fge-sk-search" />
-        <span className="hw-sk fge-sk-side" />
+        <span className="hw-sk fge-search fge-sk-search" />
+        <span className="hw-sk fge-side fge-sk-side" />
         <span className="hw-sk fge-sk-sort" />
       </div>
       <div className="fge-workbench">

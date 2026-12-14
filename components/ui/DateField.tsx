@@ -8,7 +8,8 @@
 // the browser's dd/mm/yyyy mask via CSS (.datefield[data-empty] …-datetime-edit
 // → transparent) and (b) overlay a placeholder span that REUSES the input's own
 // className + style, so its padding / font / box line the text up in exactly the
-// spot the native value would. Nothing about the input's dimensions changes.
+// spot the native value would. Focus hides the overlay and reveals the editable
+// date segments. Nothing about the input's dimensions changes.
 //
 // Works for controlled (value) AND uncontrolled (defaultValue) inputs: the empty
 // state is tracked internally so the overlay disappears the moment a date is
@@ -19,9 +20,6 @@
 // broken ("I click Choose a date and nothing happens"). showPicker() is called
 // on click, guarded for browsers without it and for non-gesture errors.
 //
-// Browser note: the mask-hide uses the WebKit/Blink ::-webkit-datetime-edit
-// pseudo-element, so Chrome / Edge / Safari get the friendly text. Firefox falls
-// back to its own date field — no breakage, just no custom empty text there.
 
 import React, { useEffect, useState } from "react";
 import "./DateField.css";

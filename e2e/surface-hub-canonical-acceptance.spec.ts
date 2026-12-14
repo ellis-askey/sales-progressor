@@ -99,6 +99,26 @@ test("restricted Hub cutover: Future Glass is the sole Hub appearance for the au
     }
   }
 
+  await page.setViewportSize({ width: 1440, height: 900 });
+  if (process.env.SHELL_FG_CUTOVER === "true") {
+    const railToggle = page.getByRole("button", { name: /^(Expand|Collapse) navigation$/ });
+    const shell = page.locator(".fgsh-root");
+    const startingRail = await shell.getAttribute("data-fg-rail", { timeout: 8_000 });
+    await railToggle.click();
+    await expect(shell).not.toHaveAttribute("data-fg-rail", startingRail!);
+    await expect(diary).toBeVisible();
+    await railToggle.click();
+    await expect(shell).toHaveAttribute("data-fg-rail", startingRail!);
+  }
+
+  await page.setViewportSize({ width: 1024, height: 900 });
+  for (const zoom of ["150%", "200%"]) {
+    await page.evaluate((value) => { document.documentElement.style.setProperty("zoom", value); }, zoom);
+    const overflow = await page.locator("html").evaluate((root) => root.scrollWidth - root.clientWidth);
+    expect.soft(overflow, `Hub at ${zoom} CSS zoom`).toBeLessThanOrEqual(1);
+  }
+  await page.evaluate(() => { document.documentElement.style.removeProperty("zoom"); });
+
   // ── Unauthorised identity (a seeded agency director, not on the allowlist):
   //    Current Hub, no Future Glass, no switch — Current is intact for everyone
   //    else. Reuse the pre-seeded cookie-consent storage so the banner never races. ──

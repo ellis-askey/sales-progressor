@@ -40,7 +40,7 @@ import { RoleAvatarSpecimen } from "@/app/dev/components/align/library/RoleAvata
 
 import { NotificationsSpecimen, RefreshSpecimen, TopBarFeedbackSpecimen, TopBarPrimaryActionSpecimen } from "./TopBarSpecimens";
 
-import { HubAttentionMoreSpecimen, HubAttentionPropertySpecimen, HubAttentionRequirementSpecimen, HubReminderActionsSpecimen, HubEmptyPopoverSpecimen } from "./HubAttentionSpecimens";
+import { HubAttentionMoreSpecimen, HubAttentionPropertySpecimen, HubAttentionRequirementSpecimen, HubReminderActionsSpecimen, HubEmptyPopoverSpecimen, PersonPickerSpecimen } from "./HubAttentionSpecimens";
 
 import { NeutralCardEmpty, PositiveEmpty, PositiveEmptyIcon } from "@/app/dev/components/align/hub/states";
 
@@ -106,8 +106,8 @@ const specimens: Specimen[] = [
   { id: "enquiry-loading", title: "Loading skeleton", example: <EnquiriesLoadingSpecimen />, wide: true, usage: "The anatomy-matched route skeleton: full or one region. Resize below 700px for the single-column + mobile-picker layout; honours reduced motion.", implementation: "EnquiriesLoading · part" },
   { id: "enquiry-add-solicitor", title: "Assign solicitor", example: <AddSolicitorModalSpecimen />, usage: "Assign an existing or new firm+handler to a sale side. Demo-safe: Add validates and confirms without a server write.", implementation: "AddSolicitorModal · fixtureSelection" },
   { id: "solicitor-add-firm", title: "Add solicitor firm", example: <AddFirmModalSpecimen />, usage: "Create a new firm + case handler, or add a handler to an existing firm. Demo-safe: the create is simulated without persisting.", implementation: "AddFirmModal · demo" },
-  { id: "enquiry-refresh-recovery", title: "Refresh and selection recovery", example: <EnquiryRefreshRecoverySpecimen />, wide: true, replay: true, usage: "Mark the viewed property satisfied — the row leaves, selection auto-advances and the shell feedback announces it. The button fires the quiet focus-refresh cue.", implementation: "EnquiriesTriageList · selection recovery + background refresh" },
-  { id: "enquiry-partial-success", title: "Partial-success feedback", example: <EnquiryPartialSuccessSpecimen />, usage: "Each button runs the real outcome mapping through the shell feedback: sent, logged, failed and uncertain.", implementation: "surfaceOutcome · ShellFeedbackIsland" },
+  { id: "enquiry-refresh-recovery", title: "Refresh and selection recovery", example: <EnquiryRefreshRecoverySpecimen />, wide: true, replay: true, usage: "Review the complete workspace at phone and tablet widths. Resolve a property to check neighbour selection or the final-item empty state.", implementation: "EnquiriesTriageList · selection recovery + background refresh" },
+  { id: "enquiry-partial-success", title: "Partial-success feedback", example: <EnquiryPartialSuccessSpecimen />, usage: "Review sent, logged, failed and unconfirmed feedback. The draft previews show when resending is available and when it is blocked.", implementation: "surfaceOutcome · ShellFeedbackIsland" },
   {
     id: "shared-count-badge",
     title: "Count badge",
@@ -124,7 +124,7 @@ const specimens: Specimen[] = [
     id: "shared-date-field",
     title: "Date picker",
     example: <DateField aria-label="Choose a date" className="agent-input" style={{ width: "100%" }} />,
-    usage: "Choose a calendar date.",
+    usage: "Choose a calendar date or type it using the native date segments. The placeholder is visible while the empty field is idle and clears on focus.",
     implementation: "DateField",
   },
   {
@@ -219,7 +219,7 @@ const specimens: Specimen[] = [
     id: "reminders-action-feedback",
     title: "Top-nav action feedback",
     example: <TopBarFeedbackSpecimen />,
-    usage: "Trigger a simulated outcome and watch the existing top-navigation pill.",
+    usage: "Trigger a simulated outcome in the shared top bar. At compact widths the breadcrumb fades away while feedback is visible, then fades back. With reduced motion the swap is immediate.",
     implementation: "ShellFeedbackIsland",
   },
   {
@@ -240,8 +240,8 @@ const specimens: Specimen[] = [
     id: "shared-milestone-date-confirmation",
     title: "Milestone date confirmation",
     example: <ReminderDateConfirmationSpecimen />,
-    usage: "Open the real date prompt for an exchange or completion. Confirming only triggers preview feedback.",
-    implementation: "ConfirmMilestoneDateModal",
+    usage: "Compare a single inline confirmation with the existing bulk date prompts. The rejection fixture keeps the selected date.",
+    implementation: "InlineStepConfirmation · ConfirmMilestoneDateModal",
   },
   {
     id: "reminders-long-context",
@@ -306,7 +306,7 @@ const specimens: Specimen[] = [
     id: "top-bar-refresh",
     title: "Refresh data",
     example: <RefreshSpecimen />,
-    usage: "Refreshes the current workspace. Click the example to see the disabled, spinning state.",
+    usage: "Refreshes the current workspace. At 1023px and above it takes the menu button’s place before the page title. At narrower widths it stays on the right. Click the example to see the disabled, spinning state.",
     implementation: "TopBarRefreshButton · refreshing, onRefresh",
   },
   {
@@ -321,7 +321,7 @@ const specimens: Specimen[] = [
     title: "Top-bar primary action",
     example: <TopBarPrimaryActionSpecimen />,
     usage: "Compare New sale, Add task and Add review. The compact treatment retains the accessible name.",
-    implementation: "TopBarActionButton · label, Icon, onAction",
+    implementation: "TopBarActionButton · label, Icon, onAction. The shared top bar draws its curve on first paint and keeps actions inside the flat section at every width.",
   },
   {
     id: "hub-attention-tabs",
@@ -353,10 +353,17 @@ const specimens: Specimen[] = [
     implementation: "ReminderRowActions · onSnooze, onChase, onMarkChased, onConfirm",
   },
   {
+    id: "person-picker",
+    title: "Person picker",
+    example: <PersonPickerSpecimen />,
+    usage: "Used in Hub’s Unassigned tab. Shows eligible people with a profile image or initials and a title or role. Selecting a person sets the draft assignee before Save.",
+    implementation: "PersonPicker · Popover, PopoverMenuItem, ContactAvatar",
+  },
+  {
     id: "hub-attention-more",
     title: "More results link",
     example: <HubAttentionMoreSpecimen />,
-    usage: "Uses the account’s primary colour and opens the full list in a new tab.",
+    usage: "Uses the account’s primary colour. In Hub, the Reminders link opens the full list in the same tab. Surveys and Enquiries expand within their card.",
     implementation: "AttentionMoreLink · count, href",
   },
   {
@@ -394,7 +401,7 @@ const specimens: Specimen[] = [
     title: "Calendar date tile",
     example: <CalendarDateReplay />,
     usage: "Shows the month, day and weekday in the diary header, using the Europe/London timezone.",
-    implementation: "CalendarDateTile · dateISO, size",
+    implementation: "CalendarDateTile · dateISO, size, showWeekday (hidden visually in Today’s diary)",
   },
   {
     id: "pipeline-stage-chart",
@@ -598,9 +605,9 @@ export default async function CanonicalPage({ searchParams }: {
 
 const componentGroups = [
   { title: "Search, sorting and filters", ids: ["reminders-search-field", "enquiry-sort", "files-filter-menu", "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu", "automation-export-action"] },
-  { title: "Inputs and buttons", ids: ["shared-date-field", "shared-single-line-input", "shared-floating-label-input", "shared-future-glass-switch", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-account-primary-button", "shared-split-button", "snooze-quick-choices"] },
+  { title: "Inputs and buttons", ids: ["shared-date-field", "shared-single-line-input", "shared-floating-label-input", "shared-auth-input", "shared-future-glass-switch", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-account-primary-button", "shared-split-button", "snooze-quick-choices"] },
   { title: "Navigation and status", ids: ["navigation-visibility-expanded", "navigation-visibility-collapsed", "navigation-menu-pending-work", "top-bar-refresh", "top-bar-notifications", "top-bar-new-sale", "shared-count-badge", "enquiry-navigation", "reminders-action-feedback"] },
-  { title: "Identity, rows and activity", ids: ["role-avatar-fallbacks", "enquiry-contact", "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity", "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress", "chain-exchange-checklist", "automation-email-row", "hub-attention-property", "hub-attention-requirement", "reminders-property-header", "reminders-expanded-row", "reminders-long-context"] },
+  { title: "Identity, rows and activity", ids: ["role-avatar-fallbacks", "person-picker", "enquiry-contact", "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity", "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress", "chain-exchange-checklist", "automation-email-row", "hub-attention-property", "hub-attention-requirement", "reminders-property-header", "reminders-expanded-row", "reminders-long-context"] },
   { title: "Charts and empty states", ids: ["shared-ratio-meter", "pipeline-stage-chart", "pipeline-exchange-trend", "exchange-forecast-bars", "service-split-donut", "service-split-legend", "diary-positive-empty", "positive-empty-icon", "neutral-card-empty", "calendar-date-tile", "todo-progress-meter"] },
 ];
 const groupedIds = new Set(componentGroups.flatMap(group => group.ids));

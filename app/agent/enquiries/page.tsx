@@ -39,7 +39,7 @@ export default async function EnquiriesPage() {
   // The moveable Current/Future Glass switch is removed once the cutover is on (FG is then
   // the sole appearance for the authorised allowlist), exactly like Reminders.
   const developerControls = appearance.authorized && !appearance.enquiriesFgCutover && (
-    <FloatingDock storageKey="enquiriesDevCtl.pos.v1" title="Dev" label="Enquiries developer controls">
+    <FloatingDock storageKey="enquiriesDevCtl.pos.v1" title="Dev" className="enquiries-dev-dock" label="Enquiries developer controls">
       <div className="fdock-row"><span className="fdock-l">Appearance</span><ExperimentalAppearanceSwitch enabled={fg} /></div>
       <Link href="/dev/enquiries-fg" className="hw-quiet">Preview enquiry states</Link>
     </FloatingDock>
@@ -99,7 +99,7 @@ export default async function EnquiriesPage() {
     : new Map<string, string>();
 
   if (fg) {
-    return <>{developerControls}<EnquiriesTriageList futureGlass rows={rows} signedPhotos={Object.fromEntries(signed)} emailConnected={emailConnected} /></>;
+    return <><EnquiriesTriageList futureGlass rows={rows} signedPhotos={Object.fromEntries(signed)} emailConnected={emailConnected} />{developerControls}</>;
   }
 
   return (

@@ -21,6 +21,20 @@ Start here for any UI change by Claude Code or Codex. The browser at `/dev/canon
 5. Register approved additions under stable IDs and record revision-scoped evidence. Include the requirement, component, variant, theme, viewport, role and durable artifact references. Use explicit reasons for N/A and founder evidence for accepted exceptions. Aggregate full matrix evidence in the linked artifact. A passing narrow check covers only its documented scope.
 6. Record functional verification, current-revision visual approval, composition coverage and release readiness independently. Resolve blockers before release. Keep missing evidence outstanding.
 
+## Definition of done for UI changes
+
+Reconcile Canonical in the same change as the application. Trace the affected UI to its registered source before editing it. If the UI is hand-rolled, replace it with the appropriate canonical implementation as part of the edit. If none fits, document the gap and follow the existing approval workflow for a new reusable component, variant or composition. Apply this to the UI in scope, without widening the change to unrelated legacy code or changing Current.
+
+- **Reusable controls and interactions:** Update the shared renderer. Record where it is used and show page-specific variants under the existing component entry. Add a standalone entry for a genuinely new reusable contract.
+- **Complete cards and compositions:** Register the actual app renderer and add its safe fixture in the owning page section of Canonical. Demonstrate all applicable variants and states, including loading, empty, unavailable, and action outcomes where applicable.
+- **Local markup and styling:** Keep ordinary markup local. When it changes a represented card or page, make the change visible through that composition's specimen. A local declaration needs a reason and cannot substitute for aligning a reusable control.
+
+Before handing off, name the affected Canonical IDs and describe what the reader can see in each specimen. The [pull-request template](../../.github/pull_request_template.md) specifies the declaration required by CI for reconciled Future Glass UI files, including app and shared styles. List every flagged path and name the registered gallery entry or the local-markup reason. This check verifies declaration coverage and IDs. Review and rendered acceptance still establish parity, state coverage, and whether a local exception is justified.
+
+## Form actions
+
+Use the shared ghost button for Cancel when it only closes an editor or abandons unsaved changes. Use secondary for an alternate action such as clearing a saved weather postcode, and primary for Save or Confirm. Use the destructive treatment for consequential removal. For single-field inline editors, place the field and actions on one row when they fit. Let them wrap at the available panel width and keep errors on a separate line.
+
 ## Sort and filter controls
 
 Future Glass toolbar menus use the shared [collection menu controls](../../components/ui/CollectionMenus.tsx). The ghost trigger uses a leading icon, sentence-case text, an animated chevron and an active indicator when applicable. Preserve each consumer’s selection semantics, scope, counts, directions and persistence. Distinguish a known zero from unavailable counts. Segmented views, desktop filter rails, date inputs and sortable headings retain their own control contracts.

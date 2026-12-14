@@ -1,3 +1,4 @@
+import type { PersonPickerOption } from "@/components/ui/PersonPicker";
 // types.ts — the typed PRESENTATION interfaces for the Hub operational workspace.
 // These are the exact props the reusable components take. The dev review page feeds
 // fixtures + simulated callbacks; production feeds real data + real server-action
@@ -101,7 +102,9 @@ export type WorkspaceCallbacks = {
   onSetCompletionDate: (e: DiaryEvent, dateISO: string) => Promise<ActionResult>;
   onSnoozeDiary: (e: DiaryEvent) => Promise<void>;
   // assign user options (for the inline assign Select)
-  assignableUsers?: { id: string; name: string }[];
+  assignableUsers?: PersonPickerOption[];
+  assigneesStatus?: "loading" | "ready" | "error";
+  onRetryAssignees?: () => void;
   // permissions — hide/disable actions a user can't take
   can?: { assign?: boolean };
 };

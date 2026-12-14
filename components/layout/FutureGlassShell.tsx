@@ -175,7 +175,6 @@ function FutureGlassShellInner(props: AgentShellProps) {
   // ── Top-bar right: canonical circular refresh + notifications + contextual action ──
   const rightControls = (
     <>
-      <TopBarRefreshButton onRefresh={handleRefresh} refreshing={refreshing} title={refreshedAt ? `Refresh · updated ${formatAgentTime(refreshedAt)}` : undefined} />
       <AgentBell initialClearedAt={agentBellClearedAt} triggerClassName="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh" />
       {pathname === "/agent/to-do" && <span id="fg-todo-primary-action" style={{ display: "contents" }} />}
       {page.action && PageActionIcon && (
@@ -207,7 +206,7 @@ function FutureGlassShellInner(props: AgentShellProps) {
     <ShellFeedbackProvider>
     <div className="agent-shell-root agx-root fgsh-root" data-theme="custom" data-appearance="futureglass" data-fg-rail={expanded ? "expanded" : "collapsed"}>
       <div className="fgsh-topbar-wrap">
-        <FutureGlassTopBar crumbs={crumbs} rightControls={rightControls} centerSlot={<ShellFeedbackIsland />} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} hasPendingWork={hasPendingWork} />
+        <FutureGlassTopBar crumbs={crumbs} refreshControl={<TopBarRefreshButton onRefresh={handleRefresh} refreshing={refreshing} title={refreshedAt ? `Refresh · updated ${formatAgentTime(refreshedAt)}` : undefined} />} rightControls={rightControls} centerSlot={<ShellFeedbackIsland />} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} hasPendingWork={hasPendingWork} />
       </div>
 
       <aside className="fgsh-rail" data-open={navOpen}>

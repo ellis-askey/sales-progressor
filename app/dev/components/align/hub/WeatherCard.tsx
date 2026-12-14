@@ -16,6 +16,7 @@ import { Cloud, MapPinSimple } from "@phosphor-icons/react";
 import type { WeatherViewState } from "./weather-types";
 import { WeatherDaySwitcher } from "./WeatherDaySwitcher";
 import { PromptEmpty } from "./states";
+import { Button } from "@/components/arc/button/button";
 import { PostcodeInput } from "@/components/ui/PostcodeInput";
 import { isLikelyPostcode } from "@/lib/weather/postcode";
 
@@ -81,9 +82,9 @@ function LocationEditor({ initial, onSave, onCancel, canClear }: { initial: stri
         <PostcodeInput value={value} onValueChange={(v) => { setValue(v); setError(null); }} fullWidth autoFocus />
         {error && <p className="hw-wx-edit-err" role="alert">{error}</p>}
         <div className="hw-wx-edit-foot">
-          <button type="button" className="hw-btn hw-btn-ghost" disabled={busy} onClick={onCancel}>Cancel</button>
-          {canClear && <button type="button" className="hw-btn hw-btn-ghost" disabled={busy} onClick={() => commit(null)}>Clear</button>}
-          <button type="button" className="hw-btn hw-btn-primary" disabled={!valid || busy} onClick={() => commit(trimmed)}>{busy ? "Saving…" : "Save"}</button>
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
+          {canClear && <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => commit(null)}>Clear</Button>}
+          <Button type="button" size="sm" disabled={!valid || busy} onClick={() => commit(trimmed)}>{busy ? "Saving…" : "Save"}</Button>
         </div>
       </div>
     </section>

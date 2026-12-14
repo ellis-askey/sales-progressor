@@ -19,6 +19,7 @@
 // are applied on the section wrapper so the live Hub renders identically to the
 // reviewed specimen.
 
+import type { PersonPickerOption } from "@/components/ui/PersonPicker";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import "@/app/dev/futureglass/futureglass.css";
@@ -54,7 +55,7 @@ type Props = {
   weather: WeatherViewState;
   weatherPostcode: string | null;
   dateISO: string;
-  error?: Partial<Record<"attention" | "surveys" | "enquiries" | "diary", boolean>>;
+  error?: Partial<Record<"attention" | "surveys" | "enquiries" | "unassigned" | "diary", boolean>>;
 };
 
 type ChaseState = { p: ReminderChasePayload; recipients: ChaseContact[]; isBuyer: boolean; prefer: "client" | "solicitor"; taskId: string };
@@ -70,7 +71,9 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
   const [chase, setChase] = useState<ChaseState | null>(null);
   const [enqChase, setEnqChase] = useState<EnquiryChasePayload | null>(null);
   const [reviewTx, setReviewTx] = useState<string | null>(null);
-  const [users, setUsers] = useState<{ id: string; name: string }[]>([]);
+  const [users, setUsers] = useState<PersonPickerOption[]>([]);
+  const [assigneesStatus, setAssigneesStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [assigneesAttempt, setAssigneesAttempt] = useState(0);
 
   // Track the live agent theme so the agreed tokens match (dev preview parity).
   useEffect(() => {
@@ -88,13 +91,20 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
   // Assignable users — the same endpoint the existing AttentionCard assign uses.
   useEffect(() => {
     if (!canAssign) return;
-    let on = true;
-    fetch("/api/agency/users")
-      .then((r) => (r.ok ? r.json() : []))
-      .then((list: { id: string; name: string | null }[]) => { if (on && Array.isArray(list)) setUsers(list.map((u) => ({ id: u.id, name: u.name ?? "Unnamed" }))); })
-      .catch(() => {});
-    return () => { on = false; };
-  }, [canAssign]);
+    const request = new AbortController();
+    setAssigneesStatus("loading");
+    fetch("/api/agency/users?profile=1", { signal: request.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Could not load assignees.");
+        const list: (Omit<PersonPickerOption, "name"> & { name: string | null })[] = await response.json();
+        if (!request.signal.aborted) {
+          setUsers(list.map((person) => ({ ...person, name: person.name ?? "Unnamed" })));
+          setAssigneesStatus("ready");
+        }
+      })
+      .catch(() => { if (!request.signal.aborted) setAssigneesStatus("error"); });
+    return () => request.abort();
+  }, [canAssign, assigneesAttempt]);
 
   const ensureTaskId = async (p: ReminderChasePayload) => p.taskId ?? (await chaseNowFromLogAction(p.id, pathname)).taskId;
 
@@ -224,8 +234,10 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
     },
     onSnoozeDiary: async () => { /* The shared Diary card persists dismissals locally without a server mutation. */ },
     assignableUsers: users,
+    assigneesStatus,
+    onRetryAssignees: () => setAssigneesAttempt((attempt) => attempt + 1),
     can: { assign: canAssign },
-  }), [reminderPayloads, enquiryPayloads, pathname, router, users, canAssign]);
+  }), [reminderPayloads, enquiryPayloads, pathname, router, users, canAssign, assigneesStatus]);
 
   const trackedCallbacks = useHubActionFeedback(cb);
   const diaryPresentation = resolveHubDiaryPresentation(preview.diary, diary, trackedCallbacks);

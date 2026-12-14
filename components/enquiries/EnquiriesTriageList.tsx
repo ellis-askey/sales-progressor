@@ -5,7 +5,7 @@
 // Reuses the enquiry tracker actions; the chase-history timeline loads on expand.
 // Internal only for now. Spec: docs/active/enquiries-triage/00-spec.md.
 
-import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AddSolicitorModal } from "./AddSolicitorModal";
@@ -351,13 +351,24 @@ export function EnquiriesTriageList({
     return list;
   }, [rows, q, side, sort, activeSummary, summaryBuckets]);
 
-  const selected = futureGlass ? shown.find(row => row.transactionId === selectedId) ?? shown[0] : undefined;
+  const selectionFilters = JSON.stringify([q, side, sort, activeSummary]);
+  const previousSelection = useRef({ id: null as string | null, index: 0, filters: selectionFilters });
+  const recoveryTarget = useRef<HTMLElement | null>(null);
+  const focusWasInRecord = useRef(false);
+  const fallbackIndex = previousSelection.current.filters === selectionFilters ? previousSelection.current.index : 0;
+  const selected = futureGlass
+    ? shown.find(row => row.transactionId === selectedId) ?? shown[Math.min(fallbackIndex, shown.length - 1)]
+    : undefined;
   const visibleSelectionId = selected?.transactionId;
-  useEffect(() => {
-    if (visibleSelectionId) setSelectedId(visibleSelectionId);
-  }, [visibleSelectionId]);
-
   const selectedIndex = selected ? shown.indexOf(selected) : -1;
+  useLayoutEffect(() => {
+    const oldId = previousSelection.current.id;
+    previousSelection.current = { id: visibleSelectionId ?? null, index: Math.max(0, selectedIndex), filters: selectionFilters };
+    if (visibleSelectionId !== selectedId) setSelectedId(visibleSelectionId ?? null);
+    if (oldId && oldId !== visibleSelectionId && focusWasInRecord.current && document.activeElement === document.body) {
+      recoveryTarget.current?.focus();
+    }
+  }, [selectedId, selectedIndex, selectionFilters, visibleSelectionId]);
   const previous = shown[selectedIndex - 1];
   const next = shown[selectedIndex + 1];
   useEffect(() => {
@@ -436,9 +447,8 @@ export function EnquiriesTriageList({
   }, [rowsSignature, futureGlass, preview, feedback]);
 
   // ── §14 Selection recovery ─────────────────────────────────────────────────
-  // The master/detail selection already auto-advances to shown[0] (`?? shown[0]`
-  // below), so the visible dossier and its actions can never belong to a file
-  // that has left the filtered queue. On top of that: when the file we were
+  // Selection moves to a neighbouring file when the current file leaves the queue.
+  // When the file we were
   // actually viewing leaves the book entirely (its enquiries concluded, or
   // another user resolved/reassigned them), give one quiet, named cue — but NOT
   // when the user simply picked another property, and NOT on an in-place sort.
@@ -478,7 +488,7 @@ export function EnquiriesTriageList({
           if (!preview) {
             refreshNavBadges();
             if (futureGlass && history[id]) {
-              void getEnquiryHistoryAction(id).then(entries => setHistory(h => ({ ...h, [id]: entries }))).catch(() => {});
+              void loadHistory(id);
             }
           }
         }
@@ -492,10 +502,13 @@ export function EnquiriesTriageList({
     });
   }
 
-  async function toggleExpand(id: string) {
+  function toggleExpand(id: string) {
     if (expandedId === id) { setExpandedId(null); return; }
     setExpandedId(id);
-    if (!history[id]) {
+    if (!history[id]) void loadHistory(id);
+  }
+
+  async function loadHistory(id: string) {
       setHistory((h) => ({ ...h, [id]: "loading" }));
       try {
         const entries = preview ? preview.history : await getEnquiryHistoryAction(id);
@@ -503,7 +516,6 @@ export function EnquiriesTriageList({
       } catch {
         setHistory((h) => ({ ...h, [id]: futureGlass ? "error" : [] }));
       }
-    }
   }
 
   const dossierOnly = futureGlass && preview?.dossierOnly;
@@ -511,10 +523,14 @@ export function EnquiriesTriageList({
     previous={previous} next={next} setSelectedId={setSelectedId} />;
 
   return (
-    <div className={futureGlass ? "fge" : embedded ? "enq-embedded" : undefined}>
+    <div className={futureGlass ? "fge" : embedded ? "enq-embedded" : undefined}
+      onFocusCapture={futureGlass ? event => {
+        if (event.currentTarget.contains(event.target)) focusWasInRecord.current = !!event.target.closest("[data-tx]");
+      } : undefined}>
       {futureGlass && <GlassStyles />}
       {futureGlass && !dossierOnly && <>
         <h1 className="sr-only">Enquiries</h1>
+        <span className="sr-only" role="status">{selected ? `${selected.address}, ${selectedIndex + 1} of ${shown.length}` : "No enquiries in this view"}</span>
         <EnquirySummary tiles={tiles} summary={summary} onChange={setSummary} />
         <div className="fge-toolbar" role="group" aria-label="Search, filter and sort enquiries">
           <div className="fge-search">
@@ -591,6 +607,7 @@ export function EnquiriesTriageList({
           const detail = (
             <ExpandedDetail
               futureGlass={futureGlass} expanded={expanded} row={r} history={history[r.transactionId]}
+              onRetryHistory={() => void loadHistory(r.transactionId)}
               emailConnected={emailConnected} busy={busy}
               onLog={mode => setLogSheet({ row: r, mode })}
               onChase={(method, details) => run(r.transactionId, () => logEnquiryChaseAction({ transactionId: r.transactionId, method, ...details }), `Logged: chased by ${method}`)}
@@ -617,7 +634,7 @@ export function EnquiriesTriageList({
               >
                 {/* Photo + address are one link: hovering anywhere (photo or
                     town) highlights the address, clicking opens the file. */}
-                <Link href={preview ? "#" : withFrom(`/agent/transactions/${r.transactionId}`, "/agent/enquiries")} onClick={preview ? e => e.preventDefault() : undefined} className="enq-idlink" aria-label={`Open ${line1.trim()}`}>
+                <Link href={preview ? "#" : withFrom(`/agent/transactions/${r.transactionId}`, "/agent/enquiries")} onClick={preview ? e => e.preventDefault() : undefined} className="enq-idlink" ref={futureGlass ? node => { recoveryTarget.current = node; } : undefined} aria-label={`Open ${line1.trim()}`}>
                   <PropertyThumb photoUrl={signedPhoto} size={futureGlass ? 40 : 52} />
                   <div className="enq-idcol">
                     {/* Address + town stay a block on the left; tenure/price is a
@@ -694,7 +711,7 @@ export function EnquiriesTriageList({
           );
         })}
         {shown.length === 0 && futureGlass && (
-          <div className="fg-surface">
+          <div className="fg-surface" tabIndex={-1} ref={node => { recoveryTarget.current = node; }}>
             <CompactEmpty icon={rows.length ? <MagnifyingGlass size={20} /> : <ChatCircleDots size={20} />}
               heading={!rows.length ? "No sales at enquiry stage" : summary !== "all" && tiles[summary] === 0 ? summaryEmpty[summary] : "No matching enquiries"}
               text={rows.length ? (summary === "all" ? "Try another search or solicitor filter." : "Try another summary, search or solicitor filter.") : "Sales will appear here when they reach the enquiries stage."} />
@@ -840,6 +857,10 @@ export function EnquiriesTriageList({
             shellSendFeedback={futureGlass}
             onClose={() => setChaseOpen(false)}
             onSent={() => {}}
+            onChaseSent={() => {
+              refreshNavBadges();
+              if (expandedId === chaseRow.transactionId) void loadHistory(chaseRow.transactionId);
+            }}
           />
         );
       })()}
@@ -924,7 +945,7 @@ export function EnquirySummaryFilters({ tiles, summary, onChange }: {
   onChange: (value: SummaryFilter) => void;
 }) {
   return (
-    <SummaryFilters<SummaryFilter> label="Filter by enquiry status" value={summary} onChange={onChange} options={[
+    <SummaryFilters<SummaryFilter> blurOnChange label="Filter by enquiry status" value={summary} onChange={onChange} options={[
       { value: "all", label: "In enquiries", count: tiles.total },
       { value: "needChecking", label: "Need checking", count: tiles.needChecking, tone: "attention" },
       { value: "awaiting", label: "Awaiting replies", count: tiles.awaiting },
@@ -1094,6 +1115,7 @@ export function RowActions({
   // ── Normal: split (desktop) / menu (tablet+mobile) ──
   const primaryGreen = !isSeller; // buyer-side primary is "Mark satisfied" (green)
   const onPrimary = isSeller ? () => doRepliesSent() : () => setSatisfyArmed(true);
+  const chasePrimary = isSeller || (!row.awaitingPack && (row.stalled || row.needsAttention));
   const primaryLabel = isSeller ? "Replies sent" : "Mark satisfied";
   const primaryIcon = isSeller ? <PaperPlaneTilt size={14} weight="fill" /> : <CheckCircle size={14} weight="fill" />;
 
@@ -1114,21 +1136,19 @@ export function RowActions({
       ];
 
   const pick = (fn: () => void) => { changeMenu(false); fn(); };
+  const sendChase = <button type="button" className={buttonClasses({ variant: chasePrimary ? "primary" : "secondary", size: "sm" })} disabled={busy} onClick={onSendChase}><PaperPlaneTilt size={15} /> Send a chase</button>;
+  const progress = <button type="button" className={buttonClasses({ variant: chasePrimary ? "secondary" : "primary", size: "sm" })} disabled={busy} onClick={onPrimary}>{primaryIcon} {primaryLabel}</button>;
 
   return (
     <div className="enq-actions2" ref={wrapRef}>
-      {futureGlass && <>
-        <button type="button" className="hw-quiet" data-t="coral" disabled={busy} onClick={onPrimary}>{primaryIcon} {primaryLabel}</button>
-        <button type="button" className="hw-quiet" disabled={busy} onClick={onSendChase}><PaperPlaneTilt size={15} /> Send a chase</button>
-        {/* Mark as chased — a directly-accessible quiet action (restored from the overflow,
-            audit §2). Quiet weight, not a primary: it sits below "Send a chase" in the
-            hierarchy. Same onMarkChased handler as the menu item, so logging / eligibility /
-            permissions / side-effects and the pending/success/failure/disabled states are
-            identical. Still mirrored in the overflow menu below, like Send a chase. */}
-        <button type="button" className="hw-quiet" disabled={busy} onClick={onMarkChased}><ArrowClockwise size={15} /> Mark as chased</button>
-        <button type="button" ref={overflowRef} className="agent-icon-btn agent-icon-btn-md" disabled={busy} aria-label="More actions" aria-expanded={menuOpen} onClick={() => changeMenu(!menuOpen)}><DotsThree size={20} weight="bold" /></button>
+      {futureGlass && <div className="fge-action-group">
+        {chasePrimary ? <>{sendChase}{progress}</> : <>{progress}{sendChase}</>}
+        <span className="fge-action-pair">
+          <button type="button" className="hw-quiet" disabled={busy} onClick={onMarkChased}><ArrowClockwise size={15} /> Mark as chased</button>
+          <button type="button" ref={overflowRef} className="agent-icon-btn agent-icon-btn-md" disabled={busy} aria-label="More actions" aria-expanded={menuOpen} onClick={() => changeMenu(!menuOpen)}><DotsThree size={20} weight="bold" /></button>
+        </span>
         {saving && <span className="fge-local-save" role="status">Saving…</span>}
-      </>}
+      </div>}
       {!futureGlass && <>
       {/* Desktop: I've-chased + send-a-chase + calendar + split button */}
       {/* Canonical icon buttons (.agent-icon-btn); enq-a-desktop keeps the responsive hide. */}
@@ -1210,16 +1230,19 @@ export function RowActions({
         </div>
       </AnchoredPanel>
 
-      <EnquiryActivityToggle futureGlass={futureGlass} expanded={expanded} onToggleExpand={onToggleExpand} />
+      {futureGlass ? (
+        <div className="fge-activity-action"><EnquiryActivityToggle futureGlass expanded={expanded} onToggleExpand={onToggleExpand} /></div>
+      ) : <EnquiryActivityToggle futureGlass={false} expanded={expanded} onToggleExpand={onToggleExpand} />}
     </div>
   );
 }
 
-export function EnquiryActivity({ row, history, futureGlass, onOpenMessage }: {
+export function EnquiryActivity({ row, history, futureGlass, onOpenMessage, onRetry }: {
   row: OpenEnquiryRow;
   history: EnquiryHistoryEntry[] | "loading" | "error" | undefined;
   futureGlass: boolean;
   onOpenMessage: (id: string | null) => void;
+  onRetry?: () => void;
 }) {
   const activityEntries = futureGlass && Array.isArray(history) ? history.slice(0, 8).map(event => event.id === "raised" || (event.tone === "raised" && +new Date(event.at) === +new Date(row.openedAt)) ? { ...event, by: event.by ?? "Buyer’s solicitor" } : event) : [];
   if (futureGlass && Array.isArray(history)) {
@@ -1235,7 +1258,7 @@ export function EnquiryActivity({ row, history, futureGlass, onOpenMessage }: {
   return (
     <div className="enq-detail-col">
         <p className={futureGlass ? "fge-detail-label" : "agent-eyebrow"} style={{ margin: "0 0 6px" }}>{futureGlass ? "Enquiry activity" : "Chase history"}</p>
-        {history === "error" ? <ErrorState /> : history === "loading" || history === undefined ? (
+        {history === "error" ? <ErrorState onRetry={onRetry} /> : history === "loading" || history === undefined ? (
           <div className="enq-detail-meta">Loading…</div>
         ) : (futureGlass ? activityEntries.length === 0 : history.length === 0) ? (
           <div className="enq-detail-meta">Nothing logged yet.</div>
@@ -1265,7 +1288,7 @@ export function EnquiryActivity({ row, history, futureGlass, onOpenMessage }: {
 }
 
 export function ExpandedDetail({
-  row, history, futureGlass, expanded, onChase, onLog, emailConnected, onExpected, busy,
+  row, history, futureGlass, expanded, onChase, onLog, emailConnected, onExpected, busy, onRetryHistory,
 }: {
   row: OpenEnquiryRow;
   futureGlass: boolean;
@@ -1276,6 +1299,7 @@ export function ExpandedDetail({
   emailConnected: boolean;
   onExpected: (date: string | null) => void;
   busy: boolean;
+  onRetryHistory?: () => void;
 }) {
   const [previewMsgId, setPreviewMsgId] = useState<string | null>(null);
   const nextSteps = (
@@ -1309,7 +1333,7 @@ export function ExpandedDetail({
         </div>
       </div>
   );
-  const activityTimeline = <EnquiryActivity row={row} history={history} futureGlass={futureGlass} onOpenMessage={setPreviewMsgId} />;
+  const activityTimeline = <EnquiryActivity row={row} history={history} futureGlass={futureGlass} onOpenMessage={setPreviewMsgId} onRetry={onRetryHistory} />;
 
   if (futureGlass) return (
     <div className="fge-record-detail">

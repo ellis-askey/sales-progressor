@@ -25,8 +25,10 @@ import { Warning, Clock, Robot, PaperPlaneTilt, CheckCircle, MoonStars, CaretRig
 import { GlassTabs, GlassStyles } from "@/app/dev/futureglass/liquid-glass";
 import { Client } from "@/app/dev/components/align/surfaces/shared";
 import { PositiveEmpty, CompactEmpty, RowSkeleton, ErrorState } from "@/app/dev/components/align/hub/states";
+import { useHubRowFocus } from "@/app/dev/components/align/hub/useHubRowFocus";
 import { SectionReveal } from "@/components/hub/SectionReveal";
 import { type SnoozeChoice } from "@/components/reminders/SnoozeMenu";
+import type { StepConfirmationResult } from "@/components/milestones/InlineStepConfirmation";
 import { ConfirmMilestoneDateModal, milestoneNeedsDatePrompt } from "@/components/milestones/ConfirmMilestoneDateModal";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { fgReminderPresentation } from "@/lib/reminders/fg-presentation";
@@ -160,6 +162,7 @@ export function RemindersWorkspace({
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [exitingIds, setExitingIds] = useState<Set<string>>(new Set());
   const [datePrompt, setDatePrompt] = useState<{ taskId: string; code: string | null } | null>(null);
+  const completing = useRef(new Set<string>());
   const [doneQueue, setDoneQueue] = useState<{ taskId: string; code: string | null }[]>([]);
   // Future Glass routes action confirmation to the integrated top-nav feedback pill
   // (not a toast — see the feedback hierarchy). The context no-ops outside the shell.
@@ -287,33 +290,42 @@ export function RemindersWorkspace({
       finally { markBusy(id, false); }
     });
   };
+  const rowFocus = useHubRowFocus<HTMLDivElement>();
   const easeOut = (ids: string[], after: () => void) => {
+    ids.forEach(rowFocus.beforeRemove);
     setExitingIds((s) => { const n = new Set(s); ids.forEach((i) => n.add(i)); return n; });
-    setTimeout(after, 150);
+    const root = document.documentElement;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || root.dataset.rm === "1" || root.dataset.hwMotion === "reduced") after();
+    else setTimeout(after, 150);
   };
-  const runComplete = (taskId: string, eventDate?: string) => {
+  const runComplete = async (taskId: string, eventDate?: string): Promise<StepConfirmationResult> => {
+    if (completing.current.has(taskId)) return { ok: false, error: "This step is already being confirmed." };
+    completing.current.add(taskId);
     const lid = taskToLog.get(taskId);
     const detail = addrOfTask(taskId);
-    easeOut(lid ? [lid] : [], () => {
-      if (lid) setHiddenIds((s) => new Set(s).add(lid));
-      markBusy(taskId, true);
-      const h = feedback.publish({ title: "Confirming step", detail, channel: "rem-action" });
-      startTransition(async () => {
-        try {
-          const r = demo ? undefined : await completeTaskAction(taskId, PATH, eventDate);
-          if (!demo) refreshNavBadges();
-          if (r && "blocked" in r && r.blocked) {
-            if (lid) unhide([lid]);
-            h.fail("Can't mark done yet", `Finish ${r.missing.map((m) => m.name).join(", ")} first`);
-          } else h.succeed("Milestone confirmed", detail);
-        } catch {
-          if (lid) unhide([lid]);
-          h.fail("Couldn't confirm the step");
-        } finally { markBusy(taskId, false); }
-      });
-    });
+    if (lid) rowFocus.beforeRemove(lid);
+    markBusy(taskId, true);
+    const h = feedback.publish({ title: "Confirming step", detail, channel: "rem-action" });
+    try {
+      const result = demo ? undefined : await completeTaskAction(taskId, PATH, eventDate);
+      if (!demo) refreshNavBadges();
+      if (result && "blocked" in result && result.blocked) {
+        const error = `Finish ${result.missing.map((milestone) => milestone.name).join(", ")} first.`;
+        h.fail("Can't mark done yet", error);
+        return { ok: false, error };
+      }
+      if (lid) easeOut([lid], () => setHiddenIds((ids) => new Set(ids).add(lid)));
+      h.succeed("Milestone confirmed", detail);
+      return { ok: true };
+    } catch {
+      const error = "Couldn’t confirm the step. Try again.";
+      h.fail(error);
+      return { ok: false, error };
+    } finally {
+      completing.current.delete(taskId);
+      markBusy(taskId, false);
+    }
   };
-  const handleComplete = (taskId: string, code: string | null) => { if (code && milestoneNeedsDatePrompt(code)) setDatePrompt({ taskId, code }); else runComplete(taskId); };
   const unhide = (ids: string[]) => {
     const removeIds = (previous: Set<string>) => {
       const next = new Set(previous);
@@ -325,8 +337,9 @@ export function RemindersWorkspace({
   };
   const handleChased = (taskId: string) => { const lid = taskToLog.get(taskId); const d = addrOfTask(taskId); easeOut(lid ? [lid] : [], () => { if (lid) setHiddenIds((s) => new Set(s).add(lid)); act(taskId, () => advanceChaseTaskAction(taskId, PATH), { pending: "Marking as chased", success: "Marked as chased", detail: d, error: "Couldn't mark as chased" }, () => { if (lid) unhide([lid]); }); }); };
   const handleChaseSent = (taskId: string) => {
+    const logId = taskToLog.get(taskId);
+    if (logId) rowFocus.beforeRemove(logId);
     if (demo) {
-      const logId = taskToLog.get(taskId);
       if (logId) setHiddenIds((previous) => new Set(previous).add(logId));
       feedback.notify("Chase sent");
     } else {
@@ -396,8 +409,9 @@ export function RemindersWorkspace({
     }
   };
   const handleSnooze = async (taskId: string, choice: SnoozeChoice) => {
-    const saved = await saveSnooze(() => snoozeTaskAction(taskId, choice, PATH));
     const logId = taskToLog.get(taskId);
+    if (logId) rowFocus.beforeRemove(logId);
+    const saved = await saveSnooze(() => snoozeTaskAction(taskId, choice, PATH));
     if (demo && saved && logId) setHiddenIds((previous) => new Set(previous).add(logId));
     return saved;
   };
@@ -456,7 +470,7 @@ export function RemindersWorkspace({
 
   const fileProps = (gk: GroupKey) => ({
     groupKey: gk, demo, milestoneInfo, autopilot, hideChase, currentUserId, loading, exitingIds, now, cutoff,
-    onComplete: handleComplete, onChased: handleChased, onChaseSent: handleChaseSent, onSnooze: handleSnooze,
+    onComplete: runComplete, onChased: handleChased, onChaseSent: handleChaseSent, onSnooze: handleSnooze,
     onChasedAll: handleChasedAll, onSnoozeAll: handleSnoozeAll, onCompleteAll: handleCompleteAll,
   });
 
@@ -516,7 +530,7 @@ export function RemindersWorkspace({
     }
 
     const collapsible = previewOverlay === null && !unavailable;
-    const stateKey = count ? key : key + "-empty";
+    const stateKey = count || primary ? key : key + "-empty";
     const closed = collapsed[standalone ? "preview:" + stateKey : stateKey]
       ?? (standalone ? standalone.collapsed === true : true);
     const disclosureKey = standalone ? "preview:" + stateKey : stateKey;
@@ -530,7 +544,7 @@ export function RemindersWorkspace({
   };
 
   return (
-    <div className="rem">
+    <div className="rem" ref={rowFocus.region} onFocusCapture={(event) => rowFocus.rememberFocus(event.target)}>
       {!standalone && <h1 className="rem-sr-only">Reminders</h1>}
 
       {/* Command bar — bounded search + travelling-glass side filter. The top nav owns the
@@ -550,8 +564,15 @@ export function RemindersWorkspace({
       </div>}
 
       {datePrompt && (
-        <ConfirmMilestoneDateModal open milestoneCode={datePrompt.code} onClose={() => { setDatePrompt(null); setDoneQueue([]); }}
-          onConfirm={(eventDate) => { const t = datePrompt; setDatePrompt(null); runComplete(t.taskId, eventDate); if (doneQueue.length) { setDatePrompt(doneQueue[0]); setDoneQueue((qq) => qq.slice(1)); } }} />
+        <ConfirmMilestoneDateModal key={datePrompt.taskId} open milestoneCode={datePrompt.code}
+          loading={loading.has(datePrompt.taskId)}
+          onClose={() => { if (!completing.current.has(datePrompt.taskId)) { setDatePrompt(null); setDoneQueue([]); } }}
+          onConfirm={async (eventDate) => {
+            const result = await runComplete(datePrompt.taskId, eventDate);
+            if (!result.ok) return;
+            setDatePrompt(doneQueue[0] ?? null);
+            setDoneQueue((queue) => queue.slice(1));
+          }} />
       )}
     </div>
   );

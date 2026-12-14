@@ -51,7 +51,7 @@ export function ReminderGroupSpecimen({ kind }: { kind: "file" | "snoozed" | "en
         ? <SnoozedGroup propertyOpen={open} toggleProperty={toggle} group={group} exitingIds={new Set()} onWake={remove} />
         : <FileGroup propertyOpen={open} toggleProperty={toggle} group={group} demo loading={new Set()} exitingIds={new Set()}
             now={now} cutoff={toUKDateStr(now)} currentUserId="me"
-            onComplete={id => remove(id)} onChased={id => chase([id])} onChaseSent={id => chase([id])}
+            onComplete={async (id) => { remove(id); return { ok: true }; }} onChased={id => chase([id])} onChaseSent={id => chase([id])}
             onSnooze={id => remove(id)} onChasedAll={chase} onSnoozeAll={ids => remove(...ids)}
             onCompleteAll={items => remove(...items.map(item => item.taskId))} />}
   </ShellFeedbackProvider>;

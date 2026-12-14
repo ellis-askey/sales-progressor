@@ -19,7 +19,7 @@ export function ContactInfoPopover({ label, name, firm, image, phone, email, act
   const trigger = useRef<HTMLButtonElement>(null);
   if (!phone && !email) return null;
   return (
-    <Popover preset="popover" placement="top-end" width={284} focusFirstOnKeyboardOpen trigger={open => (
+    <Popover preset="popover" bare placement="top-end" width={284} focusFirstOnKeyboardOpen trigger={open => (
       <button ref={trigger} type="button" className="agent-icon-btn agent-icon-btn-md fg-icon-secondary contact-info-trigger" aria-label={`Contact details for ${label}`} aria-expanded={open}>
         <AddressBook size={16} aria-hidden />
       </button>

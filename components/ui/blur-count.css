@@ -1,0 +1,10 @@
+.blur-count, .blur-count-motion { display: inline-grid; }
+.blur-count-value, .blur-count-motion, .blur-count-digit { grid-area: 1 / 1; }
+.blur-count-value { color: transparent; }
+.blur-count-motion { overflow: clip; }
+@media (prefers-reduced-motion: reduce) {
+  .blur-count-value { color: inherit; }
+  .blur-count-motion { display: none; }
+}
+:root:is([data-rm="1"], [data-hw-motion="reduced"]) .blur-count-value { color: inherit; }
+:root:is([data-rm="1"], [data-hw-motion="reduced"]) .blur-count-motion { display: none; }

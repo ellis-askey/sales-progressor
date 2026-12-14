@@ -73,7 +73,7 @@ export function HubOperationalLive({ queues }: { queues: QueueData[] }) {
   };
 
   return <HubTriageTheme>
-    <HubOperationalSection queues={queues.map((entry) => refreshing && retrying === entry.queue
+    <HubOperationalSection compact queues={queues.map((entry) => refreshing && retrying === entry.queue
       ? { ...entry, availability: "loading" } : entry)} onAction={action}
       onRetry={(queue) => { setRetrying(queue); startRefresh(() => router.refresh()); }}
       reviewsHref="/agent/to-do#section-reviews" />

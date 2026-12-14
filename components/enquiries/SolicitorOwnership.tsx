@@ -5,6 +5,7 @@ import { ArrowsLeftRight, Buildings, Clock } from "@phosphor-icons/react";
 import { motion, MotionConfig } from "motion/react";
 import { motionTokens } from "@/lib/motion-tokens";
 import { ContactAvatar } from "@/components/ui/Avatar";
+import { buttonClasses } from "@/components/arc/button/button";
 import { ContactInfoPopover } from "@/components/ui/ContactInfoPopover";
 import type { EnquirySolicitorDetails, OpenEnquiryRow } from "@/lib/services/enquiries";
 
@@ -36,7 +37,7 @@ export function SolicitorOwnership({ row, onTransfer, onEdit, busy }: {
             const hasContact = !!(details?.phone || details?.email);
             const title = !details?.firm ? "Add solicitor" : !details.handler ? "Assign handler" : "Edit contact details";
             const missing = details && (!details.firm || !details.handler || !details.phone || !details.email);
-            const edit = details ? <button type="button" className="hw-quiet fge-contact-action" data-t="coral" disabled={busy} onClick={() => onEdit(side, details, title)}>{title}</button> : null;
+            const edit = details ? <button type="button" className={`${buttonClasses({ variant: "secondary", size: "sm" })} fge-contact-action`} disabled={busy} onClick={() => onEdit(side, details, title)}>{title}</button> : null;
             return (
             <div key={label} className="fge-party" data-active={active || undefined}
               onPointerDown={active && !busy ? event => {
@@ -55,11 +56,11 @@ export function SolicitorOwnership({ row, onTransfer, onEdit, busy }: {
                 ? <ContactAvatar contact={{ name: details.handler || details.firm || label, roleType: "solicitor" }} size={28} identityRole={side === "vendor" ? "seller" : "buyer"} className="fge-solicitor-avatar" />
                 : <Buildings size={18} aria-hidden />}
               <span className="fge-party-copy">
-                <span>{label}{active && <span className="sr-only">, currently responsible</span>}</span>
+                <span>{active ? `With ${label.toLowerCase()}` : label}</span>
                 {(details?.firm || (!details && fallback)) && <strong>{details?.firm || fallback}</strong>}
                 {details?.handler && <span>{details.handler}</span>}
-                {missing && edit}
               </span>
+              {missing && edit}
               {hasContact && <div className="fge-party-contact" onPointerDown={event => event.stopPropagation()}>
                 <ContactInfoPopover
                   label={label}
@@ -75,8 +76,8 @@ export function SolicitorOwnership({ row, onTransfer, onEdit, busy }: {
           })}
         </div>
       </MotionConfig>
-      <button type="button" className="hw-quiet fge-transfer" disabled={busy} onClick={() => onTransfer(direction)}>
-        <ArrowsLeftRight size={15} aria-hidden /> Move to {target}
+      <button type="button" className="hw-quiet fge-transfer" data-direction={direction} disabled={busy} onClick={() => onTransfer(direction)}>
+        <ArrowsLeftRight className="fge-transfer-icon" size={15} aria-hidden /> Move to {target}
       </button>
     </section>
   );

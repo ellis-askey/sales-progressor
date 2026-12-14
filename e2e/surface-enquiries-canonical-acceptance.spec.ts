@@ -14,8 +14,8 @@ test.skip(process.env.ENQUIRIES_CANONICAL_AUDIT !== "1", "Requires the isolated 
 
 const DIRECTOR = process.env.TEST_DIRECTOR_EMAIL ?? "alex@hartwellpartners.co.uk";
 
-// The 14-width matrix EXACTLY as owed for this surface.
-const WIDTHS = [320, 375, 390, 640, 768, 1022, 1023, 1024, 1280, 1440, 1600, 1800, 1920, 2560];
+// The standard 14 widths plus the four widths from the review screenshots.
+const WIDTHS = [320, 375, 390, 409, 455, 615, 640, 655, 768, 1022, 1023, 1024, 1280, 1440, 1600, 1800, 1920, 2560];
 
 async function gotoEnquiries(page: import("@playwright/test").Page) {
   await login(page, DIRECTOR, process.env.TEST_PASSWORD!);
@@ -29,7 +29,7 @@ async function gotoEnquiries(page: import("@playwright/test").Page) {
 }
 
 // ── Test 1: 14-width responsive matrix, BOTH themes, reduced motion, no overflow ──
-test("Future Glass Enquiries: 14-width matrix in both themes with no horizontal overflow (signed-in)", async ({ page }) => {
+test("Future Glass Enquiries: 18 widths in both themes with no horizontal overflow (signed-in)", async ({ page }) => {
   test.setTimeout(360_000);
   expect(process.env.TEST_PASSWORD).toBeTruthy();
   await gotoEnquiries(page);
@@ -196,4 +196,146 @@ test("Future Glass Enquiries: canonical parity, keyboard, nav, zoom, slow-load a
     expect.soft(ov, `no horizontal overflow at ${zoom} zoom`).toBeLessThanOrEqual(1);
   }
   await page.evaluate(() => { (document.documentElement.style as CSSStyleDeclaration & { zoom: string }).zoom = ""; });
+});
+
+test("Enquiries keeps controls aligned and recovers focus after the last filtered property moves", async ({ page }) => {
+  test.setTimeout(120_000);
+  const database = new URL(process.env.DATABASE_URL ?? "");
+  expect(database.hostname).toBe("127.0.0.1");
+  expect(database.pathname).toBe("/sp_e2e");
+  await gotoEnquiries(page);
+
+  const workspace = page.locator(".fge").first();
+  const toolbar = workspace.locator(".fge-toolbar");
+  const search = toolbar.locator(".fge-search");
+  const side = toolbar.locator(".fge-side");
+  const sort = toolbar.getByRole("button", { name: /sort/i });
+
+  await page.setViewportSize({ width: 655, height: 924 });
+  await expect.poll(async () => Math.abs((await search.boundingBox())!.width - (await toolbar.boundingBox())!.width)).toBeLessThanOrEqual(1);
+  expect((await sort.boundingBox())!.y).toBeGreaterThan((await search.boundingBox())!.y);
+  await expect.poll(async () => Math.abs((await workspace.locator(".fge-summary").boundingBox())!.width - (await toolbar.boundingBox())!.width)).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 409, height: 924 });
+  await expect.poll(async () => Math.abs((await side.boundingBox())!.width - (await toolbar.boundingBox())!.width)).toBeLessThanOrEqual(1);
+  const contact = workspace.getByRole("button", { name: "Contact details for Seller’s solicitor" });
+  await contact.focus();
+  await page.keyboard.press("Enter");
+  const panel = page.getByRole("region", { name: "Contact information for Seller’s solicitor" });
+  await expect(panel).toBeVisible();
+  await expect(panel).toHaveCSS("padding", "12px");
+  await page.keyboard.press("Escape");
+  await expect(contact).toBeFocused();
+
+  await side.getByRole("radio", { name: "Buyer’s side" }).click();
+  await expect(workspace.getByRole("navigation", { name: "Navigate enquiry queue" })).toContainText("1 of 1");
+  await workspace.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: /Correct solicitor responsibility/ }).click();
+  await expect(workspace.getByText("No matching enquiries")).toBeVisible();
+  await expect(workspace.locator(".fg-surface[tabindex='-1']")).toBeFocused();
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await side.getByRole("radio", { name: "Seller’s side" }).click();
+  const queue = workspace.locator(".fge-queue .fge-queue-item");
+  await expect(queue).toHaveCount(4);
+  const followingId = await queue.nth(2).getAttribute("data-selectable-row");
+  await queue.nth(1).click();
+  await workspace.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: /Correct solicitor responsibility/ }).click();
+  await expect(queue).toHaveCount(3);
+  await expect(workspace.locator(`[data-tx="${followingId}"] .enq-idlink`)).toBeFocused();
+});
+
+test("An unconfirmed chase keeps the draft and blocks another send", async ({ page }) => {
+  test.setTimeout(120_000);
+  await gotoEnquiries(page);
+  await page.setViewportSize({ width: 409, height: 924 });
+  const developerControls = page.getByRole("region", { name: "Enquiries developer controls" });
+  if (await developerControls.count()) await expect(developerControls).toHaveCSS("position", "static");
+  await page.getByRole("button", { name: "Send a chase", exact: true }).click({ timeout: 8_000 });
+  const editor = page.locator('[contenteditable="true"]:visible').first();
+  await expect(editor).toBeVisible();
+  const draft = "Local test draft asking for an update.";
+  await editor.fill(draft);
+  let attempts = 0;
+  await page.route("**/agent/enquiries", route => {
+    if (route.request().method() === "POST" && route.request().headers()["next-action"]) {
+      attempts++;
+      return route.abort("connectionreset");
+    }
+    return route.continue();
+  });
+  const send = page.getByRole("button", { name: "Send chase", exact: true });
+  await send.click();
+  await expect(page.getByText("We couldn’t confirm delivery. Check sent history before starting another chase.").first()).toBeVisible();
+  await expect(editor).toContainText(draft);
+  await expect(send).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Open in my email" })).toBeDisabled();
+  expect(attempts).toBe(1);
+});
+
+test("Canonical renders the responsive Enquiries workspace and the unconfirmed draft", async ({ page }) => {
+  test.setTimeout(120_000);
+  await gotoEnquiries(page);
+  await page.goto("/dev/canonical#enquiry-refresh-recovery", { waitUntil: "domcontentloaded" });
+  const recovery = page.locator("#enquiry-refresh-recovery");
+  await expect(recovery.getByRole("button", { name: "Reset queue" })).toBeVisible();
+  await recovery.getByText("Tablet", { exact: true }).click();
+  const toolbar = recovery.locator(".fge-toolbar");
+  await expect.poll(async () => Math.abs((await toolbar.locator(".fge-search").boundingBox())!.width - (await toolbar.boundingBox())!.width)).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 655, height: 924 });
+  const loadingToolbar = page.locator("#enquiry-loading .fge-toolbar");
+  await expect(loadingToolbar).toBeVisible();
+  await expect.poll(async () => Math.abs((await loadingToolbar.locator(".fge-sk-search").boundingBox())!.width - (await loadingToolbar.boundingBox())!.width)).toBeLessThanOrEqual(1);
+
+  const cluster = page.locator("#enquiry-action-cluster");
+  const actions = cluster.locator(".fge-action-group button");
+  await expect(actions).toHaveText(["Send a chase", "Replies sent", "Mark as chased", ""]);
+  await expect(actions.nth(0)).toHaveClass(/primary/);
+  await expect(actions.nth(1)).toHaveClass(/secondary/);
+  await expect(actions.nth(2)).toHaveClass(/hw-quiet/);
+  await expect(actions.nth(3)).toHaveAccessibleName("More actions");
+  await cluster.getByText("Future Glass · phone", { exact: true }).click();
+  const activity = cluster.locator(".fge-activity-action");
+  await expect(activity).toBeVisible();
+  const geometry = await cluster.locator(".enq-actions2").evaluate(row => {
+    const rect = row.getBoundingClientRect();
+    const activity = row.querySelector(".fge-activity-action button")!.getBoundingClientRect();
+    const pair = row.querySelector(".fge-action-pair")!.getBoundingClientRect();
+    return {
+      activityOnRight: Math.abs(activity.right - rect.right) < 2,
+      activityBesideOverflow: Math.abs(activity.top - pair.top) < 2,
+      overflowFits: pair.right <= rect.right,
+    };
+  });
+  expect(geometry).toEqual({ activityOnRight: true, activityBesideOverflow: true, overflowFits: true });
+
+  const detail = page.locator("#enquiry-card-detail");
+  await detail.getByText("Missing solicitor on phone", { exact: true }).click();
+  const addSolicitor = detail.getByRole("button", { name: "Add solicitor", exact: true }).first();
+  await expect(addSolicitor).toBeVisible();
+  const inset = await addSolicitor.evaluate(button => {
+    const card = button.closest(".fge-party")!;
+    const cardBounds = card.getBoundingClientRect();
+    const bounds = button.getBoundingClientRect();
+    return {
+      left: bounds.left - cardBounds.left,
+      right: cardBounds.right - bounds.right,
+      buttonPadding: parseFloat(getComputedStyle(button).paddingInlineStart),
+    };
+  });
+  expect(inset.left).toBeGreaterThanOrEqual(8);
+  expect(inset.right).toBeGreaterThanOrEqual(8);
+  expect(inset.buttonPadding).toBeGreaterThanOrEqual(8);
+  const roles = await detail.locator(".fge-party-copy").evaluateAll(panels =>
+    panels.map(panel => panel.getBoundingClientRect().top),
+  );
+  expect(Math.abs(roles[0] - roles[1])).toBeLessThanOrEqual(1);
+  await expect(detail.locator(".fge-dossier-head")).toHaveCSS("padding-inline-start", "12px");
+  await expect(detail.locator(".fge-next-steps")).toHaveCSS("padding-inline-start", "12px");
+
+  await page.locator("#enquiry-partial-success").getByRole("button", { name: "Unconfirmed draft" }).click();
+  await expect(page.getByRole("button", { name: "Send chase", exact: true })).toBeDisabled();
+  await expect(page.locator('[contenteditable="true"]:visible').first()).toContainText("remaining replies");
 });

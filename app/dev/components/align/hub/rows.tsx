@@ -18,7 +18,10 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEventHandler, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { DotsThree, Clock, Check, ArrowsClockwise, CircleNotch, CalendarPlus, DesktopTower, EnvelopeSimpleOpen, Prohibit, UserPlus, Warning } from "@phosphor-icons/react";
+import { InlineStepConfirmation } from "@/components/milestones/InlineStepConfirmation";
+import { Checkbox } from "@/components/ui/Checkbox";
 import { DateField } from "@/components/ui/DateField";
+import { PersonPicker } from "@/components/ui/PersonPicker";
 import { Popover } from "@/components/ui/Popover";
 import { Button } from "@/components/arc/button/button";
 import { SnoozeMenu, type SnoozeChoice } from "@/components/reminders/SnoozeMenu";
@@ -26,6 +29,34 @@ import type { AttentionRow, SurveyRow, EnquiryRow, DiaryEvent, WorkspaceCallback
 
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
+export function ExchangeDateEditor({ date, informed, busy, error, onDateChange, onInformedChange, onCancel, onSave }: {
+  date: string;
+  informed: boolean;
+  busy: boolean;
+  error?: string | null;
+  onDateChange: (date: string) => void;
+  onInformedChange: (informed: boolean) => void;
+  onCancel: () => void;
+  onSave: () => Promise<void>;
+}) {
+  return (
+    <div className="hw-panel hw-exchange-date-panel">
+      <div className="hw-exchange-date-fields">
+        <DateField className="agent-input" aria-label="New expected exchange date" min={todayISO()}
+          value={date} disabled={busy} onChange={(event) => onDateChange(event.target.value)} />
+        <Checkbox checked={informed} disabled={busy} label="I've spoken to both parties" onChange={onInformedChange} />
+      </div>
+      <div className="hw-panel-foot">
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>Cancel</Button>
+        <Button type="button" size="sm" disabled={busy || !date || !informed} onClick={onSave}>
+          {busy ? "Saving…" : "Save date"}
+        </Button>
+      </div>
+      {error && <p role="alert" className="hw-error-s">{error}</p>}
+    </div>
+  );
+}
+
 const splitAddr = (a: string) => { const [l1, ...rest] = a.split(","); return { l1: l1.trim(), town: rest.join(",").trim() }; };
 
 // Urgency key → the semantic treatment (dot hue + AA-safe ink text). Driven in CSS by
@@ -155,10 +186,10 @@ export function Overflow({ items, label = "More actions", circular = false }: { 
 }
 
 // ── quiet inline text action with busy/result ──
-export function AccountChaseButton({ label, ariaLabel, disabled, onClick }: {
-  label: ReactNode; ariaLabel?: string; disabled?: boolean; onClick: () => void;
+export function AccountChaseButton({ label, ariaLabel, disabled, onClick, compactSecondary }: {
+  label: ReactNode; ariaLabel?: string; disabled?: boolean; onClick: () => void; compactSecondary?: boolean;
 }) {
-  return <Button variant="ghost" size="sm" className="hw-chase-ghost" aria-label={ariaLabel} disabled={disabled} onClick={onClick}>{label}</Button>;
+  return <Button variant="ghost" size="sm" className="hw-chase-ghost" data-compact-secondary={compactSecondary || undefined} aria-label={ariaLabel} disabled={disabled} onClick={onClick}>{label}</Button>;
 }
 
 function QuietAction({ label, busyLabel = "…", onRun, tone, ariaLabel, ghost = false }: { label: string; busyLabel?: string; onRun: () => Promise<ActionResult>; tone?: "coral" | "danger"; ariaLabel?: string; ghost?: boolean }) {
@@ -188,11 +219,10 @@ function QuietAction({ label, busyLabel = "…", onRun, tone, ariaLabel, ghost =
 export function AttentionRowView({ row, cb, onResolve, first }: { row: AttentionRow; cb: WorkspaceCallbacks; onResolve: (id: string) => void; first?: boolean }) {
   const [panel, setPanel] = useState<null | "confirm-date" | "extend" | "assign" | "resume" | "revise-exchange">(null);
   const [stepError, setStepError] = useState<string | null>(null);
-  const [confirmingStep, setConfirmingStep] = useState(false);
   const [exchangeDate, setExchangeDate] = useState("");
   const [partiesInformed, setPartiesInformed] = useState(false);
   const [exchangeBusy, setExchangeBusy] = useState(false);
-  const [cdate, setCdate] = useState(todayISO());
+  const [assigning, setAssigning] = useState(false);
   const [edate, setEdate] = useState(""); const [assignee, setAssignee] = useState("");
   const run = async (p: Promise<ActionResult>) => { const r = await p; if (r.ok) onResolve(row.id); return r; };
 
@@ -254,24 +284,15 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
             <button className="hw-quiet" onClick={() => setPanel(panel === "extend" ? null : "extend")}>Extend</button>
             <Overflow items={[{ key: "paused", icon: <Check size={15} />, title: "Resume, keep emails paused", onClick: () => run(cb.onTakeOffHold(row, true)) }]} />
           </>}
-          {row.kind === "unassigned" && cb.can?.assign !== false && <button className="hw-quiet" data-t="coral" onClick={() => setPanel(panel === "assign" ? null : "assign")}><UserPlus size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} />Assign</button>}
+          {row.kind === "unassigned" && cb.can?.assign !== false && <button className="hw-quiet" data-t="coral" disabled={assigning} onClick={() => { setStepError(null); setPanel(panel === "assign" ? null : "assign"); }}><UserPlus size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} />Assign</button>}
           {row.kind === "relist" && <QuietAction label="Acknowledge" busyLabel="…" tone="coral" onRun={() => run(cb.onAcknowledgeRelist(row))} />}
           {row.kind === "chain" && <QuietAction label="Mark as done" busyLabel="…" tone="coral" onRun={() => run(cb.onDismissChain(row))} />}
         </div>
       </div>
       {panel === "revise-exchange" && row.kind === "reminder" && row.exchangeOverdue && (
-        <div className="hw-panel">
-          <div className="hw-panel-row">
-            <DateField aria-label="New expected exchange date" min={todayISO()} value={exchangeDate} disabled={exchangeBusy} onChange={(event) => setExchangeDate(event.target.value)} />
-          </div>
-          <label className="hw-check">
-            <input type="checkbox" checked={partiesInformed} disabled={exchangeBusy} onChange={(event) => setPartiesInformed(event.target.checked)} />
-            I've spoken to both parties
-          </label>
-          {stepError && <p role="alert" className="hw-error-s">{stepError}</p>}
-          <div className="hw-panel-foot">
-            <button className="hw-btn hw-btn-ghost" disabled={exchangeBusy} onClick={() => setPanel(null)}>Cancel</button>
-            <button className="hw-btn hw-btn-primary" disabled={exchangeBusy || !exchangeDate || !partiesInformed} onClick={async () => {
+        <ExchangeDateEditor date={exchangeDate} informed={partiesInformed} busy={exchangeBusy} error={stepError}
+          onDateChange={setExchangeDate} onInformedChange={setPartiesInformed} onCancel={() => setPanel(null)}
+          onSave={async () => {
               setStepError(null);
               setExchangeBusy(true);
               try {
@@ -279,35 +300,47 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
                 if (result.ok) setPanel(null);
                 else setStepError(result.error ?? "Could not save the exchange date.");
               } finally { setExchangeBusy(false); }
-            }}>{exchangeBusy ? "Saving…" : "Save date"}</button>
-          </div>
-        </div>
+          }} />
       )}
       {panel === "confirm-date" && row.kind === "reminder" && (
-        <div className="hw-panel"><div className="hw-panel-row"><label className="hw-lbl">Date</label><input type="date" className="hw-input" max={todayISO()} aria-label="Step completion date" value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>
-          {stepError && <p role="alert" className="hw-error-s">{stepError}</p>}
-          <div className="hw-panel-foot">
-            <button className="hw-btn hw-btn-ghost" disabled={confirmingStep} onClick={() => setPanel(null)}>Cancel</button>
-            <button className="hw-btn hw-btn-primary" disabled={confirmingStep || !cdate} onClick={async () => {
-              setConfirmingStep(true);
-              setStepError(null);
-              const result = await run(cb.onConfirmStep(row, cdate));
-              setConfirmingStep(false);
-              if (result.ok) setPanel(null);
-              else setStepError(result.missing?.length ? `Confirm ${result.missing.join(", ")} first.` : result.error ?? "Could not confirm the step.");
-            }}>{confirmingStep ? "Confirming…" : "Confirm step"}</button>
-          </div></div>
+        <InlineStepConfirmation onCancel={() => setPanel(null)} onConfirm={async (date) => {
+          const result = await run(cb.onConfirmStep(row, date));
+          if (result.ok) {
+            setPanel(null);
+            return { ok: true };
+          }
+          return { ok: false, error: result.missing?.length ? `Confirm ${result.missing.join(", ")} first.` : result.error ?? "Could not confirm the step." };
+        }} />
       )}
       {panel === "extend" && row.kind === "hold" && (
-        <div className="hw-panel"><div className="hw-panel-row"><input type="date" className="hw-input" value={edate} onChange={(e) => setEdate(e.target.value)} aria-label="Extend until" />
-          <button className="hw-btn hw-btn-primary" disabled={!edate} onClick={async () => { if ((await run(cb.onExtendHold(row, edate))).ok) setPanel(null); }}>Set date</button>
-          <button className="hw-btn hw-btn-ghost" onClick={async () => { if ((await run(cb.onExtendHold(row, null))).ok) setPanel(null); }}>Indefinitely</button>
-          <button className="hw-btn hw-btn-ghost" onClick={() => setPanel(null)}>Cancel</button></div></div>
+        <div className="hw-panel"><div className="hw-panel-row"><DateField className="agent-input" value={edate} onChange={(e) => setEdate(e.target.value)} aria-label="Extend until" />
+          <Button type="button" size="sm" disabled={!edate} onClick={async () => { if ((await run(cb.onExtendHold(row, edate))).ok) setPanel(null); }}>Set date</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={async () => { if ((await run(cb.onExtendHold(row, null))).ok) setPanel(null); }}>Indefinitely</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setPanel(null)}>Cancel</Button></div></div>
       )}
       {panel === "assign" && row.kind === "unassigned" && (
-        <div className="hw-panel"><div className="hw-panel-row"><select className="hw-input hw-grow" value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Assign to"><option value="">Select…</option>{(cb.assignableUsers ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
-          <button className="hw-btn hw-btn-primary" disabled={!assignee} onClick={async () => { if ((await run(cb.onAssign(row, assignee))).ok) setPanel(null); }}>Save</button>
-          <button className="hw-btn hw-btn-ghost" onClick={() => setPanel(null)}>Cancel</button></div></div>
+        <div className="hw-panel hw-assignment-panel">
+          <div className="hw-assignment-controls">
+            {cb.assigneesStatus === "loading" ? <span role="status">Loading assignees…</span>
+              : cb.assigneesStatus === "error" ? (
+                <><span role="alert">Couldn’t load assignees.</span><Button type="button" size="sm" variant="secondary" onClick={cb.onRetryAssignees}>Retry</Button></>
+              ) : cb.assignableUsers?.length ? (
+                <PersonPicker people={cb.assignableUsers} value={assignee} onChange={setAssignee} disabled={assigning} />
+              ) : <span role="status">No assignees available.</span>}
+            <Button type="button" size="sm" variant="ghost" disabled={assigning} onClick={() => setPanel(null)}>Cancel</Button>
+            <Button type="button" size="sm" disabled={assigning || cb.assigneesStatus === "loading" || cb.assigneesStatus === "error" || !cb.assignableUsers?.some((person) => person.id === assignee)}
+              onClick={async () => {
+                setStepError(null);
+                setAssigning(true);
+                try {
+                  const result = await run(cb.onAssign(row, assignee));
+                  if (result.ok) setPanel(null);
+                  else setStepError(result.error ?? "Couldn’t assign. Try again.");
+                } finally { setAssigning(false); }
+              }}>{assigning ? "Saving…" : "Save"}</Button>
+          </div>
+          {stepError && <p className="hw-error-s" role="alert">{stepError}</p>}
+        </div>
       )}
     </div>
   );
@@ -316,6 +349,8 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
 // ── Survey row ──
 export function SurveyRowView({ row, cb, onResolve, first }: { row: SurveyRow; cb: WorkspaceCallbacks; onResolve: (id: string) => void; first?: boolean }) {
   const [panel, setPanel] = useState(false); const [date, setDate] = useState(row.eventDateISO ?? ""); const [keys, setKeys] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const noun = row.kind === "valuation" ? "Valuer" : "Surveyor";
   const run = async (p: Promise<ActionResult>) => { const r = await p; if (r.ok) onResolve(row.id); return r; };
   const items: MenuItem[] = [
@@ -330,13 +365,30 @@ export function SurveyRowView({ row, cb, onResolve, first }: { row: SurveyRow; c
         <AttentionRequirement line={`${row.bookedBy} booked this for ${row.dateLabel}`} urgency="pending" label={row.kind === "valuation" ? "Valuation to confirm" : "Survey to confirm"} />
         <div className="hw-actions">
           {row.isPast ? <QuietAction label="Log it" busyLabel="Logging" tone="coral" onRun={() => run(cb.onBookingOutcome(row, "silent"))} />
-            : <><button className="hw-quiet" data-t="coral" onClick={() => setPanel((p) => !p)}>{panel ? "Close" : "Confirm"}</button><Overflow items={items} /></>}
+            : <><button className="hw-quiet" data-t="coral" disabled={saving} onClick={() => { setSaveError(null); setPanel((open) => !open); }}>{panel ? "Close" : "Confirm"}</button><Overflow items={items.map((item) => ({ ...item, disabled: saving || item.disabled }))} /></>}
         </div>
       </div>
       {panel && (
-        <div className="hw-panel"><div className="hw-panel-row"><label className="hw-lbl">Date</label><input type="date" className="hw-input" value={date} onChange={(e) => setDate(e.target.value)} />
-          <label className="hw-check"><input type="checkbox" checked={keys} onChange={(e) => setKeys(e.target.checked)} />{noun} collecting keys from us</label></div>
-          <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" onClick={() => setPanel(false)}>Cancel</button><button className="hw-btn hw-btn-primary" disabled={!date} onClick={async () => { if ((await run(cb.onConfirmBooking(row, keys, date || null))).ok) setPanel(false); }}>Confirm booking</button></div></div>
+        <div className="hw-panel hw-exchange-date-panel">
+          <div className="hw-exchange-date-fields">
+            <DateField aria-label="Booking date" className="agent-input" value={date} disabled={saving} onChange={(e) => setDate(e.target.value)} />
+            <Checkbox checked={keys} onChange={setKeys} disabled={saving} label={noun + " collecting keys from us"} />
+          </div>
+          <div className="hw-panel-foot">
+            <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => setPanel(false)}>Cancel</Button>
+            <Button type="button" size="sm" disabled={saving || !date} onClick={async () => {
+              setSaveError(null);
+              setSaving(true);
+              try {
+                const result = await run(cb.onConfirmBooking(row, keys, date));
+                if (result.ok) setPanel(false);
+                else setSaveError(result.error ?? "Couldn’t confirm the booking. Try again.");
+              } catch { setSaveError("Couldn’t confirm the booking. Try again."); }
+              finally { setSaving(false); }
+            }}>{saving ? "Confirming…" : "Confirm booking"}</Button>
+          </div>
+          {saveError && <p className="hw-error-s" role="alert">{saveError}</p>}
+        </div>
       )}
     </div>
   );
@@ -369,6 +421,18 @@ export function DiaryRowView({ ev, cb, onResolve, onSnooze, first }: { ev: Diary
     try { if ((await pending).ok) setPanel(null); }
     finally { setBusy(false); }
   }
+  async function confirmDiary() {
+    setBusy(true);
+    setGate(null);
+    const result = await cb.onConfirmDiary(ev, isEx ? cdate : null);
+    setBusy(false);
+    if (result.ok) {
+      setPanel(null);
+      onResolve(ev.transactionId);
+    } else {
+      setGate(result.missing?.length ? `Not ready yet. Confirm ${result.missing.join(", ")} first.` : (result.error ?? "This file isn't ready yet."));
+    }
+  }
   const statusLabel = ev.status === "done" ? (isEx ? "Exchanged" : "Completed") : ev.status === "ready" ? "Ready" : "Not ready yet";
 
   const menu: MenuItem[] = [
@@ -396,19 +460,26 @@ export function DiaryRowView({ ev, cb, onResolve, onSnooze, first }: { ev: Diary
       </div>
       {panel === "confirm" && (
         <div className="hw-panel"><p className="hw-panel-copy">This marks {l1} as {isEx ? "exchanged" : "completed"} and lets the buyer and seller know.</p>
-          {isEx && <div className="hw-panel-row"><label className="hw-lbl">Completion date *</label><input type="date" aria-label="Completion date" className="hw-input" min={todayISO()} value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>}
+          {isEx && <div className="hw-panel-row"><DateField aria-label="Completion date" className="agent-input" min={todayISO()} value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>}
           {gate && <div className="hw-gate" role="alert"><Warning size={13} weight="fill" /> {gate}</div>}
-          <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" disabled={busy} onClick={() => setPanel(null)}>Cancel</button>
-            <button className="hw-btn hw-btn-primary" disabled={busy || (isEx && !cdate)} onClick={async () => { setBusy(true); setGate(null); const r = await cb.onConfirmDiary(ev, isEx ? cdate : null); setBusy(false); if (r.ok) { setPanel(null); onResolve(ev.transactionId); } else setGate(r.missing?.length ? `Not ready yet. Confirm ${r.missing.join(", ")} first.` : (r.error ?? "This file isn't ready yet.")); }}>{busy ? "Confirming…" : confirmLabel}</button></div></div>
+          {isEx ? (
+            <div className="hw-panel-foot">
+              <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setPanel(null)}>Cancel</Button>
+              <Button type="button" size="sm" disabled={busy || !cdate} onClick={confirmDiary}>
+                {busy ? "Confirming…" : confirmLabel}
+              </Button>
+            </div>
+          ) : <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" disabled={busy} onClick={() => setPanel(null)}>Cancel</button>
+            <button className="hw-btn hw-btn-primary" disabled={busy || (isEx && !cdate)} onClick={confirmDiary}>{busy ? "Confirming…" : confirmLabel}</button></div>}</div>
       )}
       {panel === "revise" && (
-        <div className="hw-panel"><div className="hw-panel-row"><input type="date" className="hw-input" min={todayISO()} value={cdate} onChange={(e) => setCdate(e.target.value)} aria-label="New exchange date" /></div>
-          <label className="hw-check"><input type="checkbox" checked={informed} onChange={(e) => setInformed(e.target.checked)} />I've spoken to both parties</label>
-          <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" onClick={() => setPanel(null)}>Cancel</button><button className="hw-btn hw-btn-primary" disabled={busy || !cdate || !informed} onClick={async () => { await saveDiaryDate(cb.onReviseDate(ev, cdate, informed)); }}>Save date</button></div></div>
+        <ExchangeDateEditor date={cdate} informed={informed} busy={busy}
+          onDateChange={setCdate} onInformedChange={setInformed} onCancel={() => setPanel(null)}
+          onSave={() => saveDiaryDate(cb.onReviseDate(ev, cdate, informed))} />
       )}
       {panel === "setdate" && (
-        <div className="hw-panel"><div className="hw-panel-row"><label className="hw-lbl">Completion date</label><input type="date" aria-label="Completion date" className="hw-input" min={todayISO()} value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>
-          <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" onClick={() => setPanel(null)}>Cancel</button><button className="hw-btn hw-btn-primary" disabled={busy || !cdate} onClick={async () => { await saveDiaryDate(cb.onSetCompletionDate(ev, cdate)); }}>Set date</button></div></div>
+        <div className="hw-panel hw-panel-compact"><div className="hw-panel-row"><span className="hw-lbl" aria-hidden>Completion date</span><DateField aria-label="Completion date" className="agent-input" min={todayISO()} value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>
+          <div className="hw-panel-foot"><Button type="button" size="sm" variant="ghost" onClick={() => setPanel(null)}>Cancel</Button><Button type="button" size="sm" disabled={busy || !cdate} onClick={async () => { await saveDiaryDate(cb.onSetCompletionDate(ev, cdate)); }}>Set date</Button></div></div>
       )}
     </div>
   );

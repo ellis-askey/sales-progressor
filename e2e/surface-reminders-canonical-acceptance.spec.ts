@@ -171,6 +171,23 @@ test("signed-in reminder operations persist and stay permission-scoped across bu
   const bizMemberScope = { kind: "assigned", userId: member.id, businessId: biz.id };
   const agencyScope    = { kind: "agency", agencyIds: [agencyA.agencyId!] };
   const outboxIds: string[] = [];
+  const { computeNavBadgeCounts } = require("../lib/agent/nav-badges") as typeof import("../lib/agent/nav-badges");
+  const countBadge = async (user: typeof owner, progressionBusinessRole: "owner" | "progressor") =>
+    (await computeNavBadgeCounts({
+      expires: new Date(Date.now() + 60_000).toISOString(),
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        agencyId: user.agencyId ?? "",
+        firmName: null,
+        needsSignupCompletion: false,
+        role: "sales_progressor",
+        progressionBusinessId: biz.id,
+        progressionBusinessRole,
+        canViewAllFiles: false,
+      },
+    }, true)).reminders;
 
   try {
     // ── Permission REJECTIONS (the guard throws BEFORE any mutation) ──
@@ -183,6 +200,8 @@ test("signed-in reminder operations persist and stay permission-scoped across bu
     // reminderWakeTime wants a date-only YYYY-MM-DD (the date-picker's wire format).
     const ymd = (ms: number) => new Date(ms).toISOString().slice(0, 10);
     const snoozeUntil = ymd(Date.now() + 5 * 864e5);
+    expect(await countBadge(owner, "owner")).toBe(2);
+    expect(await countBadge(member, "progressor")).toBe(1);
     const snoozed = await r.snoozeReminderLog(fBizOwner.taskId, { untilISO: snoozeUntil }, "Waiting on the solicitor", bizOwnerScope as never);
     expect(snoozed.transactionId).toBe(fBizOwner.txId);
     const afterSnooze = await prisma.reminderLog.findUniqueOrThrow({ where: { id: fBizOwner.logId }, select: { snoozedUntil: true, nextDueDate: true, statusReason: true } });
@@ -190,6 +209,8 @@ test("signed-in reminder operations persist and stay permission-scoped across bu
     expect(afterSnooze.snoozedUntil!.getTime()).toBeGreaterThan(Date.now());
     expect(afterSnooze.nextDueDate.getTime()).toBe(afterSnooze.snoozedUntil!.getTime()); // expiry is automatic: the row is due again when the snooze lapses
     expect(afterSnooze.statusReason).toBe("Waiting on the solicitor");
+    expect(await countBadge(owner, "owner")).toBe(1);
+    expect(await countBadge(member, "progressor")).toBe(1);
     expect((await prisma.chaseTask.findUniqueOrThrow({ where: { id: fBizOwner.taskId }, select: { status: true } })).status).toBe("cancelled");
 
     // ── EXTENSION: a fresh pending task snoozed further out ──
@@ -228,6 +249,7 @@ test("signed-in reminder operations persist and stay permission-scoped across bu
     await r.autoCompleteRemindersForMilestone(fBizMember.txId, rule.targetMilestoneCode!);
     expect((await prisma.reminderLog.findUniqueOrThrow({ where: { id: fBizMember.logId }, select: { status: true } })).status).toBe("completed");
     expect((await prisma.chaseTask.findUniqueOrThrow({ where: { id: fBizMember.taskId }, select: { status: true } })).status).toBe("cancelled");
+    expect(await countBadge(member, "progressor")).toBe(0);
     // Re-confirm is a no-op, not a double-close or an error.
     await r.autoCompleteRemindersForMilestone(fBizMember.txId, rule.targetMilestoneCode!);
     expect((await prisma.reminderLog.findUniqueOrThrow({ where: { id: fBizMember.logId }, select: { status: true } })).status).toBe("completed");
@@ -251,6 +273,10 @@ test("Future Glass Reminders: canonical parity, keyboard, contrast, nav, slow-lo
   test.setTimeout(240_000);
   const password = process.env.TEST_PASSWORD;
   expect(password).toBeTruthy();
+
+  const database = new URL(process.env.DATABASE_URL ?? "");
+  expect(database.hostname).toBe("127.0.0.1");
+  expect(database.pathname).toBe("/sp_e2e");
 
   // The authorised account (admin_all → TSP outsourced) has an empty seed queue, so
   // seed one DUE outsourced-TSP reminder so its Future Glass page renders real canonical
@@ -329,13 +355,10 @@ test("Future Glass Reminders: canonical parity, keyboard, contrast, nav, slow-lo
     }
     return { below44, egregious };
   });
-  // Report-only. Over translucent glass the automated reading is approximate, and the one
-  // sub-3:1 hit is the coral "fix" affordance (.rem-fix) — the documented coral-on-light AA
-  // tension (memory reference_tsp_colour_audit; CLAUDE.md UI-preservation §7 treats the coral
-  // accent as an intentional exception), NOT a Reminders regression. The true-composite +
-  // screen-reader pass is owed to the wider-release AT review (recorded in the ledger).
+  // The automated calculation approximates the background of translucent surfaces.
+  // Record candidates for a manual check against the rendered glass.
   console.log(`[reminders a11y] text below WCAG AA (candidates for the manual AT/contrast review): ${JSON.stringify(contrast.below44)}`);
-  console.log(`[reminders a11y] text below 3:1 (coral affordance / known brand tension): ${JSON.stringify(contrast.egregious)}`);
+  console.log(`[reminders a11y] text below 3:1: ${JSON.stringify(contrast.egregious)}`);
 
   // ── Navigation: the shell rail renders agent-section links at desktop (expanded), and the
   //    layout adapts at mobile with no overflow. The collapsed rail is covered by the narrow
@@ -347,7 +370,49 @@ test("Future Glass Reminders: canonical parity, keyboard, contrast, nav, slow-lo
   const mobileOverflow = await page.locator("html").evaluate((r) => r.scrollWidth - r.clientWidth);
   expect(mobileOverflow, "no horizontal overflow at mobile width").toBeLessThanOrEqual(1);
 
-  // ── Actual browser zoom + long-content reflow: no horizontal scrollbar at 150–200% ──
+  // At the bottom of the phone layout, the dock has its own space below the last card.
+  await expect(page.locator(".qdock-root .ug-dock")).toHaveCount(1);
+  const lastCard = page.locator(".rem-sec").last();
+  await lastCard.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(() => lastCard.evaluate((card) => {
+    const dock = document.querySelector<HTMLElement>(".qdock-root .ug-dock")!;
+    return window.innerHeight - dock.offsetHeight - parseFloat(getComputedStyle(dock).bottom) - card.getBoundingClientRect().bottom;
+  })).toBeGreaterThanOrEqual(0);
+
+  // Snooze each matching reminder. Focus follows the next row, then the empty section heading.
+  await page.getByRole("textbox", { name: "Search reminders" }).fill("14 Canonical Row");
+  const section = page.locator(".rem-sec").filter({ hasText: "Needs your attention" });
+  const header = section.locator("[data-hub-focus-fallback]");
+  const rows = section.locator("[data-hub-row]");
+  const firstSnooze = rows.first().getByRole("button", { name: "Snooze", exact: true });
+  await expect(firstSnooze).toBeVisible();
+  const visibleIds = await rows.evaluateAll((items) => items.map((item) => item.getAttribute("data-hub-row")!));
+  const initialCount = visibleIds.length;
+  await expect(header.locator(".blur-count-value")).toHaveText(String(initialCount));
+  for (let remaining = initialCount; remaining > 0; remaining--) {
+    await firstSnooze.click({ timeout: 8_000 });
+    await expect(firstSnooze).toHaveAttribute("aria-expanded", "true");
+    await page.getByRole("button", { name: "Tomorrow", exact: true }).click({ timeout: 8_000 });
+    await page.locator(".ui-pop-popover").getByRole("button", { name: "Snooze", exact: true }).click({ timeout: 8_000 });
+    await expect(rows).toHaveCount(remaining - 1);
+    await expect(header.locator(".blur-count-value")).toHaveText(String(remaining - 1));
+    if (remaining > 1) {
+      await expect(rows.locator(":focus")).toHaveCount(1);
+      await expect(section.getByRole("button", { name: new RegExp(`14 Canonical Row, ${remaining - 1} reminders?\\b`) })).toBeVisible();
+    }
+  }
+  await expect(header).toBeFocused();
+  await expect(section.getByText("No matching reminders")).toBeVisible();
+  const saved = await prisma.reminderLog.count({
+    where: { id: { in: visibleIds }, snoozedUntil: { gt: new Date() } },
+  });
+  expect(saved).toBe(initialCount);
+  await page.reload();
+  await expect(header).toBeVisible();
+  for (const id of visibleIds) await expect(section.locator(`[data-hub-row="${id}"]`)).toHaveCount(0);
+
+  // CSS zoom exercises reflow at 150–200%.
+
   await page.setViewportSize({ width: 1024, height: 900 });
   for (const zoom of ["150%", "175%", "200%"]) {
     await page.evaluate((z) => { (document.documentElement.style as CSSStyleDeclaration & { zoom: string }).zoom = z; }, zoom);

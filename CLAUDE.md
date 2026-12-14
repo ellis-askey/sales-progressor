@@ -185,7 +185,7 @@ live data OR a typed mock service in [`lib/services/`](lib/services/) returning
 production-shaped data, marked `// lands: <phase/date>`. The seam is always real.
 `[enforced: code review; forbidden-pattern grep NOT built — list in LAWS_REFERENCE]`
 
-**Law 14 — Reuse and register shared UI contracts.** Follow the [design-system index](docs/design-system/INDEX.md). Reuse the approved source and variant. Register reusable components, interaction contracts and meaningful application cards. Ordinary semantic markup and unique composition structure may stay local. Document unsuitable candidates before proposing additions. Preserve Current and authorised exceptions.
+**Law 14 — Reuse and register shared UI contracts.** Follow the [design-system index](docs/design-system/INDEX.md). Follow its definition of done for every UI change. Align edited hand-rolled UI in the same change. Reuse the approved source and variant. Register reusable components, interaction contracts and meaningful application cards. Ordinary semantic markup and unique composition structure may stay local. Document unsuitable candidates before proposing additions. Preserve Current and authorised exceptions.
 
 **Law 15 — Scripts must justify.** Every new `scripts/` file needs a
 [`docs/SCRIPTS_REGISTRY.md`](docs/SCRIPTS_REGISTRY.md) entry (purpose, lifetime,
@@ -221,7 +221,7 @@ platform/automatically" → "we'll"); no hedging; "sale" not "round"; no titles
 (Mr./Mrs.) in rendered names; no technical codes/enums surfaced; "remove" not
 "delete". `[enforced: pre-commit em-dash grep (warn-only); rest code review]`
 
-**Law 22 — One canonical component library.** Start with the [authoritative design-system index](docs/design-system/INDEX.md). Use `/dev/canonical` for rendered review and register the same implementations that the app renders. Generic design skills, including Impeccable, are advisory and must follow this project's authority and approval workflow. Do not create parallel governing DESIGN.md or PRODUCT.md files. The established shared code remains authoritative. Keep Align for historical specimens and approval evidence. New development prototypes outside these established references must have a logged purpose and deletion trigger, like Law 15. Remove them once the idea ships or is dropped. `[enforced: code review; registry pre-commit check NOT built]`
+**Law 22 — One canonical component library.** Start with the [authoritative design-system index](docs/design-system/INDEX.md). Use `/dev/canonical` for rendered review and register the same implementations that the app renders. Generic design skills, including Impeccable, are advisory and must follow this project's authority and approval workflow. Do not create parallel governing DESIGN.md or PRODUCT.md files. The established shared code remains authoritative. Keep Align for historical specimens and approval evidence. New development prototypes outside these established references must have a logged purpose and deletion trigger, like Law 15. Remove them once the idea ships or is dropped. `[enforced: code review, registry tests and scoped pull-request reconciliation check]`
 
 ---
 

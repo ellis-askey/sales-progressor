@@ -14,7 +14,7 @@
 //
 // Presentation only; the real shell + /dev specimen consume the same bar (§14).
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { Button } from "@/components/arc/button/button";
 import { ArrowsClockwise, List, CaretRight, type Icon } from "@phosphor-icons/react";
@@ -22,25 +22,10 @@ import type { Crumb } from "@/lib/agent/nav-model.client";
 
 const BAR_H = 48; // compact flat-centre depth
 
-function tabPoints(W: number, H = BAR_H) {
-  const cx = W / 2;
-  const flatHalf = W * 0.36;
-  const shoulder = Math.min(130, Math.max(72, W * 0.08));
-  const xLf = cx - flatHalf;
-  const xRf = cx + flatHalf;
-  const xLt = Math.max(0, xLf - shoulder);
-  const xRt = Math.min(W, xRf + shoulder);
-  const k = shoulder * 0.5;
-  return { xLf, xRf, xLt, xRt, k, H };
-}
-function barClip(W: number) {
-  const { xLf, xRf, xLt, xRt, k, H } = tabPoints(W);
-  return [`M 0 0`, `L ${W} 0`, `L ${xRt} 0`, `C ${xRt - k} 0, ${xRf + k} ${H}, ${xRf} ${H}`, `L ${xLf} ${H}`, `C ${xLf - k} ${H}, ${xLt + k} 0, ${xLt} 0`, `L 0 0`, `Z`].join(" ");
-}
-function barEdge(W: number) {
-  const { xLf, xRf, xLt, xRt, k, H } = tabPoints(W);
-  return [`M ${xLt} 0`, `C ${xLt + k} 0, ${xLf - k} ${H}, ${xLf} ${H}`, `L ${xRf} ${H}`, `C ${xRf + k} ${H}, ${xRt - k} 0, ${xRt} 0`].join(" ");
-}
+// Normalised geometry scales with the bar before hydration and during rail resizing.
+const BAR_FLAT_INSET_PERCENT = 14;
+const BAR_EDGE = `M .06 0 C .10 0 .10 1 ${BAR_FLAT_INSET_PERCENT / 100} 1 H ${(100 - BAR_FLAT_INSET_PERCENT) / 100} C .90 1 .90 0 .94 0`;
+const BAR_CLIP = `${BAR_EDGE} Z`;
 
 function Breadcrumb({ crumbs }: { crumbs: Crumb[] }) {
   return (
@@ -76,9 +61,10 @@ export function NavigationMenuButton({ navOpen, hasPendingWork, onOpenNav }: {
 }
 
 export function FutureGlassTopBar({
-  crumbs, rightControls, centerSlot, onOpenNav, navOpen = false, hasPendingWork = false,
+  crumbs, refreshControl, rightControls, centerSlot, onOpenNav, navOpen = false, hasPendingWork = false,
 }: {
   crumbs: Crumb[];
+  refreshControl?: ReactNode;
   rightControls?: ReactNode;
   /** integrated action-feedback surface (ShellFeedbackIsland) — absolutely centred in
    *  the flat interior so it never shifts the breadcrumb or right controls. */
@@ -91,7 +77,7 @@ export function FutureGlassTopBar({
   const leftContent = useRef<HTMLDivElement>(null);
   const rightContent = useRef<HTMLDivElement>(null);
   const [slot, setSlot] = useState({ left: 0, width: 0, compact: false });
-  const [w, setW] = useState(1120);
+  const clipId = useId();
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -100,9 +86,11 @@ export function FutureGlassTopBar({
       const centre = bounds.left + bounds.width / 2;
       const leftEdge = leftContent.current?.lastElementChild?.getBoundingClientRect().right ?? centre;
       const rightEdge = rightContent.current?.getBoundingClientRect().left ?? centre;
-      setW(el.clientWidth);
       const compact = rightEdge - leftEdge < 180;
-      const start = (compact ? leftContent.current?.querySelector(".fgsh-tbx-nav-trigger")?.getBoundingClientRect().right ?? bounds.left : leftEdge) + 8;
+      const navigationEdge = Array.from(leftContent.current?.children ?? [])
+        .filter((child) => child.matches(".fgsh-tbx-nav-trigger, .fgsh-tbx-refresh-wide") && child.getClientRects().length)
+        .at(-1)?.getBoundingClientRect().right ?? bounds.left;
+      const start = (compact ? navigationEdge : leftEdge) + 8;
       const end = rightEdge - 8;
       const centred = 2 * Math.min(centre - start, end - centre);
       const width = Math.max(0, Math.min(520, centred >= 200 ? centred : end - start));
@@ -117,23 +105,29 @@ export function FutureGlassTopBar({
     measure();
     return () => ro.disconnect();
   }, []);
-  const clip = barClip(w);
-  const edge = barEdge(w);
 
   return (
     <>
-    <div ref={ref} className="fgsh-tbx" style={{ height: BAR_H, clipPath: `path('${clip}')`, WebkitClipPath: `path('${clip}')` }}>
-      <svg className="fgsh-tbx-edge" viewBox={`0 0 ${w} ${BAR_H}`} preserveAspectRatio="none" aria-hidden>
-        <path d={edge} />
+    <div ref={ref} className="fgsh-tbx" style={{ height: BAR_H, "--fgsh-tbx-flat-inset": `${BAR_FLAT_INSET_PERCENT}%` } as CSSProperties}>
+      <svg className="fgsh-tbx-edge" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden>
+        <defs>
+          <clipPath id={clipId} clipPathUnits="objectBoundingBox"><path d={BAR_CLIP} /></clipPath>
+        </defs>
+        <path d={BAR_EDGE} vectorEffect="non-scaling-stroke" />
       </svg>
+      <div className="fgsh-tbx-material" style={{ clipPath: `url("#${clipId}")` }} aria-hidden />
       <div className="fgsh-tbx-row">
         <div className="fgsh-tbx-left" ref={leftContent}>
           {onOpenNav && (
             <NavigationMenuButton navOpen={navOpen} hasPendingWork={hasPendingWork} onOpenNav={onOpenNav} />
           )}
+          {refreshControl && <div className="fgsh-tbx-refresh-wide">{refreshControl}</div>}
           <Breadcrumb crumbs={crumbs} />
         </div>
-        <div className="fgsh-tbx-right" ref={rightContent}>{rightControls}</div>
+        <div className="fgsh-tbx-right" ref={rightContent}>
+          {refreshControl && <div className="fgsh-tbx-refresh-compact">{refreshControl}</div>}
+          {rightControls}
+        </div>
       </div>
     </div>
     {centerSlot && (

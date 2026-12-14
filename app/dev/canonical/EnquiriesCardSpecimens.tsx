@@ -7,6 +7,7 @@ import {
   EnquiryQueue, EnquiryQueueNavigation, EnquirySort, EnquirySummary, EnquirySummaryFilters,
   PropertyQueueRows, RowActions, surfaceOutcome, type ChaseOutcome,
 } from "@/components/enquiries/EnquiriesTriageList";
+import { ChaseDrawer } from "@/components/chase/ChaseDrawer";
 import { ContactInfoPopover } from "@/components/ui/ContactInfoPopover";
 import { SolicitorOwnership } from "@/components/enquiries/SolicitorOwnership";
 import { EnquiriesLoading } from "@/components/enquiries/EnquiriesLoading";
@@ -106,8 +107,9 @@ export function EnquiryActivitySpecimen() {
 
 function Activity({ state }: { state: string }) {
   const [emailOpen, setEmailOpen] = useState(false);
-  return <><EnquiryActivity row={enquiryFixtureRow(0)} history={state === "Loading" ? "loading" : state === "Unavailable" ? "error" : state === "Opening event only" ? [] : emailHistory}
-    futureGlass onOpenMessage={() => setEmailOpen(true)} />
+  const [retried, setRetried] = useState(false);
+  return <><EnquiryActivity row={enquiryFixtureRow(0)} history={state === "Loading" ? "loading" : state === "Unavailable" && !retried ? "error" : state === "Opening event only" ? [] : emailHistory}
+    futureGlass onRetry={() => setRetried(true)} onOpenMessage={() => setEmailOpen(true)} />
     {emailOpen && <div role="status">Fixture email to Example Conveyancing. <button type="button" className="hw-quiet" onClick={() => setEmailOpen(false)}>Close preview</button></div>}
   </>;
 }
@@ -142,18 +144,19 @@ export function EnquiryQueueCardSpecimen() {
 }
 
 export function EnquiryDetailCardSpecimen() {
-  return <ReviewStates label="Enquiry detail states" options={["Seller responsible", "Buyer responsible", "Activity expanded", "Activity loading", "Activity unavailable", "Expected replies", "Partial replies", "On hold", "Missing solicitor", "Action pending", "Action fails", "Empty", "Loading", "Unavailable"]}>
+  return <ReviewStates label="Enquiry detail states" options={["Seller responsible", "Buyer responsible", "Activity expanded", "Activity loading", "Activity unavailable", "Expected replies", "Partial replies", "On hold", "Missing solicitor", "Missing solicitor on phone", "Action pending", "Action fails", "Empty", "Loading", "Unavailable"]}>
     {(state, reset) => state === "Loading" ? <EnquiriesLoading part="detail" /> : state === "Unavailable"
       ? <div className="fg-surface"><ErrorState onRetry={reset} /></div> : <Dossier state={state} />}
   </ReviewStates>;
 }
 
 function Dossier({ state }: { state: string }) {
-  const index = state === "Buyer responsible" ? 1 : state === "Partial replies" ? 2 : state === "Expected replies" || state === "Missing solicitor" ? 3 : state === "On hold" ? 5 : 0;
+  const index = state === "Buyer responsible" ? 1 : state === "Partial replies" ? 2 : state === "Expected replies" || state.startsWith("Missing solicitor") ? 3 : state === "On hold" ? 5 : 0;
   const [rows, setRows] = useState<OpenEnquiryRow[]>(() => state === "Empty" ? [] : [enquiryFixtureRow(index)]);
   const history = state === "Activity loading" ? "loading" : state === "Activity unavailable" ? "error" : enquiryFixtureHistory;
   return <ShellFeedbackProvider>
     <ShellFeedbackIsland />
+    <div style={state === "Missing solicitor on phone" ? { maxWidth: 360 } : undefined}>
     <EnquiriesTriageList futureGlass rows={rows} signedPhotos={{}} preview={{
       dossierOnly: true, history,
       initialExpandedId: state.startsWith("Activity") ? rows[0]?.transactionId : undefined,
@@ -169,6 +172,7 @@ function Dossier({ state }: { state: string }) {
         }];
       })),
     }} />
+    </div>
   </ShellFeedbackProvider>;
 }
 
@@ -202,7 +206,7 @@ export function EnquirySplitButtonSpecimen() {
 // chased + overflow (Future Glass), or the canonical SplitButton + icon actions
 // (Current). Pending, success, failure and disabled are all reachable here.
 export function EnquiryActionClusterSpecimen() {
-  return <ReviewStates label="Action cluster" options={["Future Glass · seller", "Future Glass · buyer", "Current · seller", "Busy"]}>
+  return <ReviewStates label="Action cluster" options={["Future Glass · seller", "Future Glass · buyer", "Future Glass · phone", "Current · seller", "Busy"]}>
     {state => <ActionCluster state={state} />}
   </ReviewStates>;
 }
@@ -214,7 +218,7 @@ function ActionCluster({ state }: { state: string }) {
   const [log, setLog] = useState("");
   return <ShellFeedbackProvider>
     <ShellFeedbackIsland />
-    <div className="fge !pb-0">
+    <div className="fge !pb-0" style={state.endsWith("phone") ? { maxWidth: 300 } : undefined}>
       <RowActions
         futureGlass={futureGlass} saving={false} row={row} busy={state === "Busy"}
         isSeller={row.currentlyWith === "seller_solicitor"} expanded={expanded}
@@ -319,11 +323,18 @@ export function AddFirmModalSpecimen() {
 // feedback announces "Enquiries resolved for …". The button fires the quiet
 // focus-refresh cue ("Enquiries updated"), which can't run under a preview.
 export function EnquiryRefreshRecoverySpecimen() {
-  const [rows, setRows] = useState<OpenEnquiryRow[]>(() => [0, 1, 2].map(enquiryFixtureRow));
+  return <ReviewStates label="Enquiries workspace width" options={["Available width", "Tablet", "Phone", "One property"]}>
+    {(state) => <RefreshRecovery width={state === "Tablet" ? 620 : state === "Phone" ? 375 : undefined} single={state === "One property"} />}
+  </ReviewStates>;
+}
+
+function RefreshRecovery({ width, single }: { width?: number; single: boolean }) {
+  const initialRows = () => (single ? [1] : [0, 1, 2]).map(enquiryFixtureRow);
+  const [rows, setRows] = useState<OpenEnquiryRow[]>(initialRows);
   return <ShellFeedbackProvider>
     <ShellFeedbackIsland />
-    <div className="fge !pb-0">
-      <RefreshControls onReset={() => setRows([0, 1, 2].map(enquiryFixtureRow))} />
+    <div className="fge !pb-0" style={{ width, maxWidth: "100%" }}>
+      <RefreshControls onReset={() => setRows(initialRows())} />
       <EnquiriesTriageList futureGlass rows={rows} signedPhotos={{}} preview={{
         history: enquiryFixtureHistory, outcome: "success",
         onUpdate: (id, update) => { if (update.type === "satisfied") setRows(previous => previous.filter(row => row.transactionId !== id)); },
@@ -350,6 +361,7 @@ export function EnquiryPartialSuccessSpecimen() {
 }
 
 function PartialSuccessControls() {
+  const [draft, setDraft] = useState<"failed" | "uncertain" | null>(null);
   const feedback = useShellFeedback();
   const fire = (outcome: ChaseOutcome) => {
     const handle = feedback.publish({ title: "Logging chase", channel: "enquiries" });
@@ -358,5 +370,12 @@ function PartialSuccessControls() {
   return <div role="group" aria-label="Chase outcomes" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
     {(["sent", "logged", "failed", "uncertain"] as ChaseOutcome[]).map(outcome =>
       <button key={outcome} type="button" className="hw-quiet" onClick={() => fire(outcome)} style={{ textTransform: "capitalize" }}>{outcome}</button>)}
+    <button type="button" className="hw-quiet" onClick={() => setDraft("failed")}>Failed draft</button>
+    <button type="button" className="hw-quiet" onClick={() => setDraft("uncertain")}>Unconfirmed draft</button>
+    {draft && <ChaseDrawer chaseTaskId="" transactionId="fixture-enquiry" propertyAddress="12 Cedar Close"
+      milestoneName="Enquiries" chaseCount={0} contacts={[{ id: "fixture-solicitor", name: "Morgan Avery", roleType: "solicitor", email: "morgan@example.test" }]}
+      preferRole="solicitor" enquiry shellSendFeedback specimen
+      specimenDraft={{ html: "<p>Could you let us know when the remaining replies are expected?</p>", outcome: draft }}
+      onClose={() => setDraft(null)} onSent={() => setDraft(null)} />}
   </div>;
 }
