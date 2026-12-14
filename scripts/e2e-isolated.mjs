@@ -116,6 +116,23 @@ async function main() {
     console.log(`[e2e] ENQUIRIES audit: pinning FUTUREGLASS_AUTHORIZED_USER_ID to the seeded director ${enquiriesDirectorId}`);
   }
 
+  // SHELL signed-in audit: isolates the PURE application-shell cutover. Seeds the Hartwell
+  // director with open enquiry loops (so pages have real content/badges) but — unlike the
+  // ENQUIRIES block — does NOT opt them into the experimental appearance pref. A SEPARATE
+  // helper (scripts/e2e-shell-fixtures.ts) is used rather than editing the Enquiries
+  // workstream's uncommitted scripts/e2e-enquiries-fixtures.ts. Capture the director id to
+  // pin FUTUREGLASS_AUTHORIZED_USER_ID + activate SHELL_FG_CUTOVER in the start env below.
+  // Additive + conditional — ordinary isolated runs are untouched.
+  let shellDirectorId = null;
+  if (process.env.SHELL_CANONICAL_AUDIT === "1") {
+    const out = execSync("node --import tsx --import ./scripts/e2e-server-only-loader.mjs scripts/e2e-shell-fixtures.ts", { env: dbEnv, encoding: "utf8" });
+    process.stdout.write(out);
+    const m = out.match(/\[shell-fixtures\] DIRECTOR_ID=(\S+)/);
+    shellDirectorId = m ? m[1] : null;
+    if (!shellDirectorId) throw new Error("SHELL audit: could not resolve the seeded director id from the shell fixtures output.");
+    console.log(`[e2e] SHELL audit: pinning FUTUREGLASS_AUTHORIZED_USER_ID to the seeded director ${shellDirectorId}`);
+  }
+
   // BUILD with full env (so it compiles like staging) but the embedded DB + isolated dist dir.
   const buildEnv = { ...dbEnv, E2E_DIST_DIR: DIST, NEXTAUTH_URL: `http://localhost:${APP_PORT}` };
   // Dummy values for env vars that are present in Vercel but NOT in local .env and are REQUIRED at
@@ -169,6 +186,18 @@ async function main() {
     // ONLY — production stays on the Ellis-only allowlist, unaffected.
     startEnv.ENQUIRIES_CANONICAL_AUDIT = "1";
     if (enquiriesDirectorId) startEnv.FUTUREGLASS_AUTHORIZED_USER_ID = enquiriesDirectorId;
+  }
+  if (process.env.SHELL_CANONICAL_AUDIT === "1") {
+    // Shell signed-in audit: isolate the PURE application-shell cutover. PIN
+    // FUTUREGLASS_AUTHORIZED_USER_ID to the seeded director so they resolve authorized=true,
+    // and turn on SHELL_FG_CUTOVER so the Future Glass SHELL (top + left nav) is their sole
+    // shell in THIS isolated env ONLY — production stays on the Ellis-only allowlist with the
+    // shell cutover OFF. Crucially we do NOT set HUB/REMINDERS/ENQUIRIES_FG_CUTOVER and the
+    // fixtures do NOT opt the director in, so pages that gate CONTENT on their own cutover or
+    // the opt-in keep rendering Current content inside the Future Glass shell.
+    startEnv.SHELL_CANONICAL_AUDIT = "1";
+    startEnv.SHELL_FG_CUTOVER = "true";
+    if (shellDirectorId) startEnv.FUTUREGLASS_AUTHORIZED_USER_ID = shellDirectorId;
   }
   startEnv.TEST_DIRECTOR_EMAIL = "alex@hartwellpartners.co.uk";
   startEnv.TEST_NEGOTIATOR_EMAIL = "emily@hartwellpartners.co.uk"; // seeded negotiator (prisma/seed.ts)

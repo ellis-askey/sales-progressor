@@ -170,6 +170,9 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-pempty-ic, .hw-cempty-ic { animation: hw-pempty-pop 520ms cubic-bezier(0.22,1,0.36,1) both; }
 @keyframes hw-pempty-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes hw-pempty-pop { 0% { opacity: 0; transform: scale(0.8); } 60% { transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
+/* Reduced-motion: the positive/compact-empty reveal + icon pop are decorative — honour the
+   user preference (matches the other Hub animations' reduced-motion handling). */
+@media (prefers-reduced-motion: reduce) { .hw-pempty, .hw-cempty, .hw-pempty-ic, .hw-cempty-ic { animation: none; } }
 
 /* Compact Empty — the small canonical empty for secondary cards that stay present when
    empty (keeps the subtle-material icon tile, reduced footprint). */

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, useTransition } from "react";
-import { ArrowLeft, CalendarBlank, Clock, Prohibit, X, Check } from "@phosphor-icons/react";
+import { ArrowLeft, CalendarBlank, Clock, Prohibit, X, CheckCircle } from "@phosphor-icons/react";
 import type { WithdrawalReason } from "@prisma/client";
 import { Button } from "@/components/arc/button/button";
 import { CountBadge } from "@/components/ui/CountBadge";
@@ -337,7 +337,7 @@ export function HubOperationalSection({ queues, onAction, onRetry, reviewsHref, 
   return <section ref={sectionRef} className="hop-section" aria-label="Operational checks">
     <h2 className="hw-card-title hop-section-title">Operational checks</h2>
     {allClear ? <div className="hw-card fg-surface">
-      <CompactEmpty icon={<Check size={15} />} heading="No follow-up needed"
+      <CompactEmpty icon={<CheckCircle size={15} weight="fill" />} heading="No follow-up needed"
         text={visible.map(({ title, queue }) => title ?? TITLES[queue]).join(", ")} tone="positive" />
     </div> : <div className="hop-grid">
       {visible.map((entry) => <OperationalQueueCard key={entry.queue} {...entry} reviewsHref={reviewsHref} simulateNavigation={simulateNavigation}
