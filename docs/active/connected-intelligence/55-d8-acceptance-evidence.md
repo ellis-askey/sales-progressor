@@ -83,3 +83,18 @@ and "Declined. The charge stands." (S2). The full D-8 lifecycle — reverse → 
 → respond → decide — is verified through both the ordinary UI and native MCP, with identical financial
 semantics. Billing/payment remain production-only; staging simulated the lifecycle with no real invoices,
 payments or customer communications.
+
+## D-8.1 reconfirm after approval — PASS (S1, 2026-12-14)
+
+Exchange reconfirmed on S1 through the ordinary browser UI after the approved adjustment. Read-only DB:
+- Both exchange milestones **complete** (VM19 + PM26); `exchangedAt` populated (2026-12-14 10:09:13.346).
+- **Fresh `billedAtExchange`** (2026-12-14 10:09:13.346) — **distinct** from the original cleared episode
+  (2026-12-13 16:47:19.411); basis `self_managed / flat_fifty`, £300k → a **new £50 obligation**.
+- The previous **approved adjustment is intact** and still bound to the **original** charge episode
+  (`chargedAt` 16:47:19.411, `clearedBilling=true`, no credit) — the reconfirm did not alter it.
+- **Exactly one** adjustment request (no new/duplicate request raised by the reconfirm), **no CreditNote**,
+  **no duplicate charge** (the old episode was cleared at approval; this is a fresh distinct charge — D-8.1).
+- **S2 unchanged**: still declined, `billedAtExchange` 17:01:12.084 retained, unexchanged, 0 credits.
+
+D-8.1 confirmed end-to-end: approving released the obligation so a genuine reconfirm re-charges on a new
+episode, with the historical approved adjustment preserved against the original episode.
