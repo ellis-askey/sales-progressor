@@ -4,7 +4,40 @@
 
 **Maintenance rule:** When CC ships a PR that requires founder action, CC must add the action to this file. When Ellis completes a task, strike it through with `~~` markdown but leave it visible.
 
-Last updated: 2026-12-13
+Last updated: 2026-12-14
+
+---
+
+## Completions restricted cutover — ACTIVATED + LIVE in production (2026-12-14)
+
+Future Glass is now the sole Completions appearance for exactly `ellis@thesalesprogressor.co.uk`
++ `ellis+boardwalk@thesalesprogressor.co.uk` (the Current/Future Glass switch is removed for them;
+everyone else keeps Current). `COMPLETIONS_FG_CUTOVER="true"` is set in Vercel **Production** +
+**Preview (staging)**. **Rollback:** unset / set `COMPLETIONS_FG_CUTOVER="false"` in Vercel — reverts
+the PRESENTATION only (the FG and Current Completions share the same services + server actions
+`completeFileAction` / `saveCompletionDateAction` / `saveAgentFeeAction`, so persistence + permissions
+are unchanged by the flag). Independent of `HUB_` / `REMINDERS_` / `ENQUIRIES_` / `SHELL_FG_CUTOVER`.
+Code-only — **no migration, no schema change** (verified: schema identical to the prior prod baseline).
+
+- **This release consolidated ALL outstanding committed Future Glass work onto prod, not just
+  Completions** (you asked for everything committed to ship together). Production commit
+  `1a7c8250` (`portal.thesalesprogressor.co.uk` healthz confirms it) combines, by 3-way merge
+  **on top of** the prior prod `605e4b4e` with **zero regression** (0 prod files deleted):
+  - the Completions restricted FG cutover (gate + page/loading wiring);
+  - the Hub / Reminders / Enquiries polish + Canonical coverage, shared navigation + date-picker
+    changes and signed-in test coverage (the `1de59078` work);
+  - prod's existing BOS, shell cutover, concurrent models and **claim-first chasing reliability** —
+    the merge preserved BOTH that reliability code and the new enquiries presentation (verified they
+    coexist in `EnquiriesTriageList`).
+- Deployed the git-triggered way (push `origin/staging` → green build → alias → push `origin/master`),
+  **not** `vercel deploy`. Staging built green, prod built green (`zejgba2w5`), healthz = `1a7c8250`,
+  routes healthy. The master build needed the known empty-commit re-push to fire.
+
+**No manual step required from you.**
+
+Wider-release obligations (tracked, NOT blocking this restricted cutover): signed-in per-role render
++ live-mutation round-trips in FG Completions, physical assistive-technology / touch evidence,
+true-composite glass contrast, and rendered application-to-Canonical pixel parity.
 
 ---
 

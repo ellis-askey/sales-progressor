@@ -595,6 +595,13 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
 - **Deletion criteria:** delete with scripts/e2e-isolated.mjs when a shared CI e2e harness supersedes it.
 - **Justification:** reusable test tooling; reuses the canonical create builders (no parallel logic) so every fixture is a legitimate application state; physically cannot touch staging/production (loopback-only guard). Test data lives here, never in prisma/seed.ts.
 
+### scripts/e2e-completions-fixtures.ts (run by scripts/e2e-isolated.mjs, COMPLETIONS_CANONICAL_AUDIT mode)
+- **Purpose:** TEST-SPECIFIC fixtures for the isolated Completions FG cutover audit. Seeds the Hartwell director with ≥1 exchanged self-managed file carrying a completionDate (so the FG Completions workspace renders populated) WITHOUT opting them into the experimental-appearance pref, and emits `[completions-fixtures] DIRECTOR_ID=…` so the harness pins `FUTUREGLASS_AUTHORIZED_USER_ID` and proves the cutover flag alone triggers Future Glass. Built through the canonical builders; loopback-guarded; idempotent.
+- **Lifetime:** `ongoing` (reusable fixture for the Completions cutover spec `e2e/surface-completions-canonical-audit.spec.ts`)
+- **Author:** Claude, 2026-12-14
+- **Deletion criteria:** delete with scripts/e2e-isolated.mjs when a shared CI e2e harness supersedes it, or when the Completions cutover audit spec is retired.
+- **Justification:** mirrors the shell/enquiries fixtures pattern; keeps the completions workstream isolated from the normal seed; cannot touch staging/production (loopback-only guard).
+
 ### scripts/phase4a-ui-parity-verify.ts
 - **Purpose:** Phase 4 Batch 4A targeted ordinary-app runtime verification — proves the three UI-path
   flows (milestone reverse / undo / not-required) behave canonically with NO mcp/opts (extensions inert
