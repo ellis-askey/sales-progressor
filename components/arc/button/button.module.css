@@ -76,6 +76,10 @@
   .ghost[data-compact-secondary] { background: var(--surface); border-color: var(--border); }
   .ghost[data-compact-secondary]:disabled { background: var(--surface-muted); }
 }
+@container (520px < width <= 527px) {
+  :global([data-attention-row]) .ghost[data-compact-secondary] { background: var(--surface); border-color: var(--border); }
+  :global([data-attention-row]) .ghost[data-compact-secondary]:disabled { background: var(--surface-muted); }
+}
 @media (hover: hover) and (pointer: fine) {
   .primary:hover:not(:disabled) { opacity: .91; box-shadow: var(--shadow-resting); }
   .secondary:hover:not(:disabled) { background: var(--surface-muted); box-shadow: var(--shadow-resting); }

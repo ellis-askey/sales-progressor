@@ -30,6 +30,8 @@ import { ErrorState, NeutralCardEmpty } from "../states";
 import { applyAgreedTokens, type Theme } from "../../standards";
 import { usePreview } from "../preview-store";
 import { FORECAST_PREVIEW } from "../preview-fixtures";
+import { PipelinePerformance } from "./PipelinePerformance";
+import { PipelineDial } from "./PipelineDial";
 import { ClientPortfolioCard } from "./ClientPortfolioCard";
 import type { LowerWorkspaceData, ServiceSplitView, PipelineView, ForecastView, ForecastWeekView, WinsView, InsightView, ActivityView, ActivityGlyph } from "./types";
 
@@ -74,11 +76,14 @@ export function PipelineBand({ p, onRetry }: { p: PipelineView | null; onRetry?:
           <span className="lw-kpi"><span className="lw-kpi-v">{v.pipelineValue}</span><span className="lw-kpi-l">{v.pipelineValueSub ?? "pipeline value"}</span></span>
         </div>}
       </div>
+      <PipelineDial stages={p?.stages ?? []} />
       <ChartState state={!p ? "unavailable" : empty ? "empty" : "data"}>
         {!p || !v ? <ErrorState onRetry={onRetry} /> : empty ? (
           <NeutralCardEmpty icon={<ChartBar size={22} />} heading="No active sales" text="Sales will appear here as they progress." />
         ) : <>
           {hasStages && <PipelineStages stages={p.stages} />}
+          <PipelinePerformance vitals={v} />
+          <div className="lw-pipe-desktop-performance">
           {(hasVitals || hasHistory) && <div className="lw-vitals hw-reveal">
             {v.medianDaysToExchange != null && <Vital label="Median to exchange" value={`${v.medianDaysToExchange}d`} />}
             {v.within12WeekPct != null && <Vital label="Within 12 weeks" value={`${v.within12WeekPct}%`} />}
@@ -89,6 +94,7 @@ export function PipelineBand({ p, onRetry }: { p: PipelineView | null; onRetry?:
           {v.closingLinks ? <div className="lw-coming flex flex-wrap gap-x-4 gap-y-2">
             {v.closingLinks.map(({ label, href }) => <Link key={href} className="hw-attention-more" href={href}>{label}</Link>)}
           </div> : v.comingUp && <div className="lw-coming">{v.comingUp}</div>}
+          </div>
         </>}
       </ChartState>
     </section>
@@ -250,6 +256,7 @@ export function InsightCard({ i }: { i: NonNullable<InsightView> }) {
           <div className="hw-card-body lw-split-body hw-reveal">
             <ServiceSplitChart i={i} />
             <ServiceSplitLegend i={i} />
+            <CompactServiceSplit i={i} />
           </div>
         )}
       </section>
@@ -259,11 +266,12 @@ export function InsightCard({ i }: { i: NonNullable<InsightView> }) {
 }
 
 export function ServiceSplitChart({ i }: { i: ServiceSplitView }) {
+  const reducedMotion = useReducedMotion();
   return (
     <div className="lw-split-chart">
       <Donut
         segments={[{ value: i.selfManaged, color: "var(--agent-coral-deep)" }, { value: i.outsourced, color: "var(--agent-info)" }]}
-        size={120} thickness={14}
+        size={120} thickness={14} reduceMotion={!!reducedMotion}
         center={<span className="lw-split-center"><span className="lw-split-total"><AnimatedNumber value={i.selfManaged + i.outsourced} animateOnMount duration={CHART_DURATION} /></span><span className="lw-split-total-l">active</span></span>}
       />
     </div>
@@ -287,6 +295,44 @@ function ServiceSplitShare({ percent, feePence, unknownCount = 0 }: { percent: n
       {unknownCount > 0 && <>{" · "}<span className="lw-split-fee-unknown">{unknownCount} without a price</span></>}
     </span>
   );
+}
+
+function CompactServiceSplit({ i }: { i: ServiceSplitView }) {
+  const total = Math.max(1, i.selfManaged + i.outsourced);
+  const services = [
+    { label: "Self-managed", colour: "var(--agent-coral-deep)", count: i.selfManaged, fee: i.feeSelfPence, withoutPrice: 0 },
+    { label: "Our team", colour: "var(--agent-info)", count: i.outsourced, fee: i.feeOutPence, withoutPrice: i.feeOutUnknownCount ?? 0 },
+  ];
+  return <>
+    <div className="lw-split-compact" aria-label="Sales by service type" role="group">
+      {services.map(({ label, colour, count, fee, withoutPrice }) => (
+        <div className="lw-split-group" key={label}>
+          <LegendItem color={colour} label={label} />
+          <div className="lw-split-metrics">
+            <AnimatedNumber className="lw-split-number" value={count} animateOnMount duration={CHART_DURATION} />
+            <span>{Math.round((count / total) * 100)}%</span>
+            {fee != null && <>
+              <span className="sr-only">{moneyFull(fee)}</span>
+              <span aria-hidden="true" title={moneyFull(fee)}>{moneyCompact(fee)}</span>
+            </>}
+          </div>
+          {withoutPrice > 0 && <span className="lw-split-support-label">{withoutPrice} without a price</span>}
+        </div>
+      ))}
+    </div>
+    {(i.savedHours > 0 || !!i.topAgencies?.length) && <div className="lw-split-support">
+      {i.savedHours > 0 && <div className="lw-split-hours">
+        <AnimatedNumber className="lw-split-number" value={i.savedHours} animateOnMount duration={CHART_DURATION} />
+        <span className="lw-split-support-label">Estimated {i.savedHours === 1 ? "hour" : "hours"} of chasing saved</span>
+      </div>}
+      {!!i.topAgencies?.length && <div className="lw-split-agencies">
+        <span className="lw-split-agency-title">Top agencies</span>
+        <ul aria-label="Top agencies">
+          {i.topAgencies.map(({ name, count }) => <li key={name}><span>{name}</span><span>{count}</span></li>)}
+        </ul>
+      </div>}
+    </div>}
+  </>;
 }
 
 export function ServiceSplitLegend({ i }: { i: ServiceSplitView }) {

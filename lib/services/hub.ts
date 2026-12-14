@@ -482,6 +482,7 @@ export async function getHubPipelineHealth(vis: AgentVisibility): Promise<{
   exchangesPrev30: number;
   // Exchanges per week over the last 8 weeks (oldest → newest) for the sparkline.
   weeklyExchanges: number[];
+  weeklyExchangesAsOf: string;
 }> {
   const now = new Date();
   const d30 = new Date(now.getTime() - 30 * 86400000);
@@ -529,7 +530,7 @@ export async function getHubPipelineHealth(vis: AgentVisibility): Promise<{
 
   const within12WeekPct = slaEligible > 0 ? Math.round((slaHit / slaEligible) * 100) : null;
 
-  return { medianDaysToExchange, within12WeekPct, exchangesLast30, exchangesPrev30, weeklyExchanges };
+  return { medianDaysToExchange, within12WeekPct, exchangesLast30, exchangesPrev30, weeklyExchanges, weeklyExchangesAsOf: now.toISOString() };
 }
 
 // ── Hub filter helpers (used by /agent/transactions?filter=...) ──────────────

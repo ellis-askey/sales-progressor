@@ -16,7 +16,13 @@ export const LOWER_POPULATED: LowerWorkspaceData = {
       stage("exchanging", "Exchanging", 4, "1 completing"),
       stage("completed", "Completed", 18),
     ],
-    vitals: { activeFiles: 42, exchangingSoon: 6, needAttention: 3, pipelineValue: "£14.6m", pipelineValueSub: "£41,200 expected fees", medianDaysToExchange: 76, within12WeekPct: 68, weeklyExchanges: [2, 1, 3, 2, 4, 2, 5, 3], comingUp: "2 exchanging · 1 completing this week" },
+    vitals: { activeFiles: 42, exchangingSoon: 6, needAttention: 3, pipelineValue: "£14.6m", pipelineValueSub: "£41,200 expected fees", medianDaysToExchange: 76, within12WeekPct: 68, weeklyExchanges: [2, 1, 3, 0, 4, 2, 5, 3], weeklyExchangesAsOf: "2026-12-14T12:00:00Z",
+      upcoming: { exchanging: 2, completing: 1, closingValue: "£525k", closingUnpriced: 2, forecastAddresses: ["14 Maple Court, Pinner", "8 Harbour View, Maldon"] },
+      closingLinks: [
+        { label: "2 exchanging this week", href: "/agent/transactions?filter=exchanging-this-week" },
+        { label: "1 completing this week", href: "/agent/transactions?filter=completing-this-week" },
+        { label: "£525k closing this month", href: "/agent/transactions?filter=closing-this-month" },
+      ], comingUp: "2 exchanging · 1 completing this week" },
   },
   forecast: {
     weeks: [

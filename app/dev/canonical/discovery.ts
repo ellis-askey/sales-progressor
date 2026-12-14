@@ -209,7 +209,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   },
   "shared-action-buttons": {
     source: "components/arc/button/button.tsx", exportName: "Button",
-    variants: ["neutral primary", "secondary", "ghost", "destructive", "accent outline"],
+    variants: ["neutral primary", "secondary", "ghost", "ghost with compact secondary treatment", "destructive", "accent outline"],
     states: ["rest", "hover", "pressed", "focus-visible", "disabled", "pending"],
     ruleIds: ["contract.components", "contract.interaction", "contract.colour"], dependencies: [],
     applicability: "future-glass", replacementGuidance: "Use one neutral primary for the main action. Use secondary for supporting actions, ghost for low-emphasis actions and danger for destructive actions.", gallery: true,
@@ -635,7 +635,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   "hub-attention-tabs": {
     "source": "app/dev/components/align/hub/CombinedAttentionCard.tsx",
     "exportName": "AttentionTabs",
-    "variants": ["Hub", "Reminders", "Enquiries", "Completions", "To-Do", "Updates", "Automated emails", "All / My Files", "Chains"],
+    "variants": ["Hub inline", "Hub compact icon grid", "Reminders", "Enquiries", "Completions", "To-Do", "Updates", "Automated emails", "All / My Files", "Chains"],
     "states": [
       "selected",
       "unselected",
@@ -669,11 +669,17 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "replacementGuidance": "Reuse the listed export and variant in its documented context. Compare any proposed replacement against its state and interaction contract.",
     "gallery": true
   },
+  "shared-property-thumb": {
+    source: "components/ui/PropertyThumb.tsx", exportName: "PropertyThumb",
+    variants: ["property photo", "Future Glass floorplan fallback"], states: ["loading", "loaded", "missing photo", "failed photo"],
+    ruleIds: ["contract.components"], dependencies: [], applicability: "shared", gallery: true,
+    replacementGuidance: "Use for property photos and the appearance-specific fallback. Sign property photos on the server.",
+  },
   "hub-attention-property": {
     "source": "app/dev/components/align/hub/rows.tsx",
     "exportName": "AttentionPropertyLink",
     "variants": [
-      "two-line address"
+      "two-line address", "compact address with thumbnail"
     ],
     "states": [
       "default",
@@ -683,16 +689,16 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "ruleIds": [
       "contract.typography"
     ],
-    "dependencies": [],
+    "dependencies": ["shared-property-thumb"],
     "applicability": "future-glass",
-    "replacementGuidance": "Reuse the listed export and variant in its documented context. Compare any proposed replacement against its state and interaction contract.",
+    "replacementGuidance": "Show the shared property thumbnail across Hub attention and diary rows at a card content width of 527px or less.",
     "gallery": true
   },
   "hub-reminder-actions": {
     "source": "app/dev/components/align/hub/rows.tsx",
     "exportName": "ReminderRowActions",
     "variants": [
-      "row actions"
+      "row actions", "compact right-aligned snooze and chase"
     ],
     "states": [
       "ready",
@@ -733,7 +739,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   "hub-reminder-popover": {
     "source": "app/dev/components/align/hub/rows.tsx",
     "exportName": "ReminderActionsPopover",
-    "variants": ["Hub", "Reminders", "Reminders bulk", "Enquiries"],
+    "variants": ["Hub horizontal", "Hub vertical", "Reminders", "Reminders bulk", "Enquiries"],
     "states": [
       "closed",
       "open",
@@ -1481,7 +1487,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "source": "app/dev/components/align/hub/CombinedAttentionCard.tsx",
     "exportName": "CombinedAttentionCard",
     "variants": [
-      "Hub card"
+      "Hub card", "Compact rows across all tabs"
     ],
     "states": [
       "populated",
@@ -1492,8 +1498,9 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
       "hold extension",
       "Unassigned tab with its own count, empty, loading, unavailable and long queue states",
       "Unassigned hidden for viewers without assignment access",
-      "assignee selection",
+      "assignee selection, loading, unavailable and no assignees",
       "survey and valuation confirmation",
+      "compact Chase, Assign and Confirm triggers with shared secondary treatment",
       "long survey and enquiry queues with a scroll-position fade on desktop and batches on phones",
       "preview count adapts to the adjacent diary and weather stack in the two-column layout",
       "short selected queue above an even diary and weather row at intermediate widths",
@@ -1597,14 +1604,34 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     },
     "gallery": true
   },
+  "pipeline-exchange-pace-ruler": {
+    source: "app/dev/components/align/hub/lower/PipelinePerformance.tsx", exportName: "ExchangePaceRuler",
+    variants: ["Graduated exchange duration"], states: ["within 12 weeks", "beyond 12 weeks", "unavailable", "updated value"],
+    ruleIds: ["contract.motion", "contract.dimensions"], dependencies: [], applicability: "future-glass",
+    replacementGuidance: "Use the actual median and the existing 12-week reference. Expand the scale if the median exceeds the reference.", gallery: true,
+  },
+  "pipeline-compact-performance": {
+    source: "app/dev/components/align/hub/lower/PipelinePerformance.tsx", exportName: "PipelinePerformance",
+    variants: ["Compact Pace and Trend"], states: ["point selected", "zero exchanges", "no history", "positive empty", "expanded forecast preview", "partial closing value"],
+    ruleIds: ["contract.motion", "contract.interaction", "contract.dimensions"], dependencies: ["pipeline-exchange-pace-ruler", "pipeline-exchange-trend", "shared-animated-number"],
+    applicability: "future-glass", replacementGuidance: "Use the responsive Pipeline composition with existing counts and scoped forecast data.", gallery: false,
+  },
+  "pipeline-stage-dial": {
+    source: "app/dev/components/align/hub/lower/PipelineDial.tsx", exportName: "PipelineDial",
+    variants: ["compact Pipeline stage navigation"], states: ["selected stage", "drag selection", "stage without a note", "zero count", "all zero", "changing counts", "reduced motion"],
+    ruleIds: ["contract.motion", "contract.dimensions", "contract.interaction", "contract.colour"], dependencies: ["shared-animated-number"],
+    applicability: "future-glass", replacementGuidance: "Use inside PipelineBand at card content widths of 600px or less. Equal sectors navigate stages and preserve the supplied file destinations.", gallery: false,
+  },
   "hub-card-pipeline": {
     "source": "app/dev/components/align/hub/lower/LowerWorkspace.tsx",
     "exportName": "PipelineBand",
     "variants": [
-      "Hub card"
+      "Wide stage columns", "Compact stage dial"
     ],
     "states": [
       "populated",
+      "zero-count stage",
+      "changing data",
       "progressor",
       "empty",
       "no exchange history",
@@ -1615,6 +1642,8 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     ],
     "dependencies": [
       "pipeline-stage-chart",
+      "pipeline-stage-dial",
+      "pipeline-compact-performance",
       "pipeline-exchange-trend",
       "neutral-card-empty"
     ],
@@ -1695,11 +1724,13 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "source": "app/dev/components/align/hub/lower/LowerWorkspace.tsx",
     "exportName": "InsightCard",
     "variants": [
-      "service-split"
+      "Service split desktop", "Compact breakdown", "Stacked breakdown"
     ],
     "states": [
       "populated",
-      "restricted fees",
+      "restricted fees and agencies",
+      "no agency breakdown",
+      "zero fees, missing prices and long agency names",
       "empty"
     ],
     "ruleIds": [

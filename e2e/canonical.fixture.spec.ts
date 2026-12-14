@@ -31,7 +31,7 @@ test.beforeAll(async ({}, testInfo) => {
   moduleCss = bundled.outputFiles.find((file) => file.path.endsWith(".css"))?.text ?? "";
 });
 
-async function render(page: Page, theme: "light" | "dark", width: number, composition: "diary" | "popover" | "attention" | "weather" | "forecast" | "clients" | "collection-menus" | "hub-tabs" | "checks" | "confirm-reminder" | "date-field", empty = false, flags = "", reducedMotion: "reduce" | "no-preference" = "reduce") {
+async function render(page: Page, theme: "light" | "dark", width: number, composition: "diary" | "hub-spacing" | "popover" | "attention" | "compact-reminders" | "weather" | "pipeline" | "service-split" | "forecast" | "clients" | "collection-menus" | "hub-tabs" | "checks" | "confirm-reminder" | "date-field", empty = false, flags = "", reducedMotion: "reduce" | "no-preference" = "reduce") {
   await page.setViewportSize({ width, height: 720 });
   await page.emulateMedia({ reducedMotion });
   await page.setContent(`<!doctype html><html data-theme="${theme}" data-night="${theme === "dark"}" data-appearance="futureglass"><head><base href="https://fixture.invalid/"></head><body><main id="fixture" class="agent-shell-root" data-theme="custom" data-appearance="futureglass" data-composition="${composition}" data-empty="${empty}" ${flags}></main></body></html>`);
@@ -414,4 +414,289 @@ test("Hub status dots stay visible while selecting tabs", async ({ page }) => {
       expect(frames.every(Boolean), theme + " during " + title).toBe(true);
     }
   }
+});
+
+test("Hub tabs fit three-digit counts in a two-row grid and retain selection across resize", async ({ page }) => {
+  await render(page, "light", 537, "hub-tabs", false, 'data-triple="true"', "no-preference");
+  const tabs = page.getByRole("radiogroup", { name: "Section" });
+  const reminders = tabs.getByRole("radio", { name: /Reminders/ });
+  const surveys = tabs.getByRole("radio", { name: /Surveys/ });
+  const enquiries = tabs.getByRole("radio", { name: /Enquiries/ });
+  for (const width of [560, 537, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(tabs).toHaveCSS("display", "grid");
+    expect((await reminders.boundingBox())!.y).toBe((await surveys.boundingBox())!.y);
+    expect((await enquiries.boundingBox())!.y).toBeGreaterThan((await reminders.boundingBox())!.y);
+    expect(await tabs.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThan(2);
+    await expect(tabs.locator(".hw-tab-icon:visible")).toHaveCount(4);
+    await expect(tabs.locator(".hw-tab-count:visible")).toHaveCount(4);
+  }
+  await enquiries.click();
+  await expect(enquiries).toBeChecked();
+  await expect(enquiries.locator("[data-glass-highlight]")).toHaveCount(1);
+  await page.setViewportSize({ width: 650, height: 720 });
+  await expect(tabs.locator(".hw-tab-icon:visible")).toHaveCount(0);
+  expect((await enquiries.boundingBox())!.y).toBe((await reminders.boundingBox())!.y);
+  await expect(enquiries).toBeChecked();
+});
+
+test("Hub reminder rows show the compact photo, overflow and chase controls at mobile widths", async ({ page }) => {
+  await page.route("https://fixture.invalid/dev/workspace-lab/house-a.jpg", (route) =>
+    route.fulfill({ path: "public/dev/workspace-lab/house-a.jpg", contentType: "image/jpeg" }));
+  for (const width of [577, 399, 320]) {
+    await render(page, "light", width, "compact-reminders");
+    const rows = page.locator(".hw-row-main[data-attention-row]");
+    const first = rows.first();
+    const photo = first.locator(".hw-prop-thumb img");
+    await expect(photo).toBeVisible();
+    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(rows.nth(1).locator(".property-photo-fallback")).toHaveCSS("background-image", /future-glass-property-plan/);
+    await expect(first.locator(".hw-dots-narrow")).toBeVisible();
+    await expect(first.locator(".hw-dots-wide")).toBeHidden();
+    const requirement = (await first.locator(".hw-req").boundingBox())!;
+    const overflow = (await first.getByRole("button", { name: "More actions" }).boundingBox())!;
+    const snooze = (await first.getByRole("button", { name: "Snooze" }).boundingBox())!;
+    const chase = first.getByRole("button", { name: "Chase", exact: true });
+    await expect(chase).toHaveAttribute("data-compact-secondary", "true");
+    const address = (await first.locator(".hw-prop").boundingBox())!;
+    expect(overflow.y).toBeLessThan(address.y + address.height);
+    expect(overflow.y).toBeLessThan(requirement.y);
+    expect(overflow.x).toBeGreaterThan(address.x);
+    expect(snooze.y).toBeLessThan(requirement.y + requirement.height);
+    expect(snooze.y + snooze.height).toBeGreaterThan(requirement.y);
+    const chaseBox = (await chase.boundingBox())!;
+    expect(chaseBox.x).toBeGreaterThan(snooze.x);
+    expect(Math.abs(chaseBox.x + chaseBox.width - overflow.x - overflow.width)).toBeLessThan(2);
+  }
+  await page.locator(".hw-row-main[data-attention-row]").first().getByRole("button", { name: "More actions" }).click();
+  await expect(page.getByRole("menuitem", { name: /confirm step complete/i })).toBeVisible();
+  await page.setViewportSize({ width: 900, height: 720 });
+  await expect(page.locator(".hw-prop-thumb").first()).toBeHidden();
+  await expect(page.locator(".hw-dots-wide").first()).toBeVisible();
+});
+
+test("All Hub attention tabs use the same compact property and action layout", async ({ page }) => {
+  await render(page, "dark", 399, "compact-reminders");
+  for (const [tab, action] of [["Surveys", "Confirm"], ["Enquiries", "Chase"], ["Unassigned", "Assign"]]) {
+    await page.getByRole("radio", { name: new RegExp(tab) }).click();
+    const row = page.locator(".hw-row-main[data-attention-row]").first();
+    await expect(row.locator(".property-photo-fallback")).toBeVisible();
+    const property = (await row.locator(".hw-prop").boundingBox())!;
+    const requirement = (await row.locator(".hw-req").boundingBox())!;
+    const trigger = row.getByRole("button", { name: action, exact: true });
+    await expect(trigger).toHaveAttribute("data-compact-secondary", "true");
+    const button = (await trigger.boundingBox())!;
+    expect(button.x).toBeGreaterThan(requirement.x);
+    expect(button.y).toBeLessThan(requirement.y + requirement.height);
+    if (tab === "Surveys") {
+      const dots = row.getByRole("button", { name: "More actions" });
+      await expect(dots.locator(".hw-dots-narrow")).toBeVisible();
+      expect((await dots.boundingBox())!.y).toBeLessThan(property.y + property.height);
+      await dots.click();
+      await expect(page.getByRole("menuitem", { name: /Log it/ })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await trigger.click();
+      await expect(row.getByRole("button", { name: "Close" })).toHaveAttribute("aria-expanded", "true");
+      await expect(page.getByRole("button", { name: "Confirm booking" })).toBeVisible();
+    }
+    if (tab === "Unassigned") {
+      await trigger.click();
+      await expect(trigger).toHaveAttribute("aria-expanded", "true");
+      await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+    }
+  }
+});
+
+test("Diary uses the shared photo and floorplan at the compact card boundary", async ({ page }) => {
+  await page.route("https://fixture.invalid/dev/workspace-lab/house-a.jpg", (route) =>
+    route.fulfill({ path: "public/dev/workspace-lab/house-a.jpg", contentType: "image/jpeg" }));
+  await render(page, "light", 768, "diary");
+  const card = page.getByRole("region", { name: "Today’s diary".replace("’", "'") });
+  await card.evaluate((element: HTMLElement) => { element.style.boxSizing = "content-box"; element.style.width = "527px"; });
+  const photo = card.locator(".hw-prop-thumb img");
+  await expect(photo).toBeVisible();
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(card.locator(".hw-prop-thumb .property-photo-fallback").first()).toBeVisible();
+  const row = card.locator(".hw-diary-row .hw-row-main").first();
+  await expect(row).toHaveCSS("padding", "12px");
+  await expect(row).toHaveCSS("row-gap", "7px");
+  await expect(row.locator(".hw-dots-narrow")).toBeVisible();
+  await card.evaluate((element: HTMLElement) => { element.style.width = "528px"; });
+  await expect(photo).toBeHidden();
+});
+
+test("Hub greeting and first card use compact vertical spacing on phones", async ({ page }) => {
+  await render(page, "light", 399, "hub-spacing");
+  const header = page.locator("[data-hub-page] > .agent-page-header");
+  const firstSection = page.locator("[data-hub-page] > .hub-content-pad");
+  await expect(header).toHaveCSS("padding-top", "4px");
+  await expect(header).toHaveCSS("padding-bottom", "14px");
+  await expect(firstSection).toHaveCSS("padding-top", "0px");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(header).toHaveCSS("padding-top", "32px");
+});
+
+test("Pipeline dial fits compact cards and preserves selection, data updates and drill-down", async ({ page }, info) => {
+  for (const [theme, width] of [["light", 320], ["dark", 399]] as const) {
+    await render(page, theme, width, "pipeline", false, "", "no-preference");
+    const card = page.getByRole("region", { name: "Pipeline" });
+    const dial = card.locator(".lw-pipe-dial");
+    await expect(dial).toBeVisible();
+    await card.evaluate((element: HTMLElement) => { element.parentElement!.style.marginInline = "16px"; });
+    const stages = dial.getByRole("group", { name: "Pipeline stages" }).getByRole("button");
+    await expect(stages).toHaveCount(7);
+    const targets = await Promise.all((await stages.all()).map(async (stage) => (await stage.boundingBox())!));
+    for (const [index, rect] of targets.entries()) {
+      for (const other of targets.slice(index + 1)) {
+        const overlapX = Math.min(rect.x + rect.width, other.x + other.width) - Math.max(rect.x, other.x);
+        const overlapY = Math.min(rect.y + rect.height, other.y + other.height) - Math.max(rect.y, other.y);
+        expect(Math.min(overlapX, overlapY)).toBeLessThanOrEqual(0);
+      }
+      expect(rect.height).toBeGreaterThanOrEqual(44);
+      expect(rect.x).toBeGreaterThanOrEqual(0);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+    }
+    const face = (await dial.locator(".lw-dial-face").boundingBox())!;
+    const dialPoint = (stage: number) => {
+      const angle = stage * 2 * Math.PI / 7;
+      return { x: face.x + face.width * (0.5 + 0.35 * Math.sin(angle)), y: face.y + face.height * (0.5 - 0.35 * Math.cos(angle)) };
+    };
+    const start = dialPoint(0), middle = dialPoint(1), end = dialPoint(2);
+    if (theme === "light") {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(middle.x, middle.y, { steps: 5 });
+      await expect(dial.getByRole("button", { name: /Onboarding/ })).toHaveAttribute("aria-pressed", "true");
+      await page.mouse.move(end.x, end.y, { steps: 5 });
+      await page.mouse.up();
+    } else {
+      const touch = await page.context().newCDPSession(page);
+      await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [middle] });
+      await expect(dial.getByRole("button", { name: /Onboarding/ })).toHaveAttribute("aria-pressed", "true");
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [end] });
+      await expect(dial.getByRole("button", { name: /Searches/ })).toHaveAttribute("aria-pressed", "true");
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await touch.detach();
+    }
+    await expect(dial.getByRole("button", { name: /Searches/ })).toHaveAttribute("aria-pressed", "true");
+    const ready = dial.getByRole("button", { name: "0 Ready" });
+    await ready.click();
+    await expect(ready).toHaveAttribute("aria-pressed", "true");
+    await expect(dial.locator(".lw-dial-value")).toHaveText("0");
+    const desktopDestination = await card.locator(".lw-stage").filter({ hasText: "Ready" }).getAttribute("href");
+    await expect(dial.getByRole("link", { name: "View Ready files" })).toHaveAttribute("href", desktopDestination!);
+    await page.getByRole("button", { name: "Update stage counts" }).click();
+    await expect(dial.locator(".lw-dial-value")).toHaveText("12");
+    await expect(dial.getByRole("status")).toHaveText("Ready: 12, 2 overdue");
+    await dial.getByRole("button", { name: "Next stage" }).click();
+    const beforeCompleted = await dial.getByRole("link", { name: "View Exchanging files" }).boundingBox();
+    await dial.getByRole("button", { name: "Next stage" }).click();
+    await expect.poll(async () => Math.abs((await dial.getByRole("link", { name: "View Completed files" }).boundingBox())!.y - beforeCompleted!.y)).toBeLessThan(1);
+    await expect(dial.locator(".lw-dial-selection")).toHaveAttribute("data-completed", "true");
+    await expect(dial.getByRole("button", { name: /Completed/ })).toHaveAttribute("aria-pressed", "true");
+    await dial.getByRole("button", { name: "Previous stage" }).click();
+    await expect(dial.getByRole("button", { name: /Exchanging/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(dial.locator(".lw-dial-value")).toHaveText("4");
+    await expect.poll(() => dial.locator(".lw-dial-highlight").evaluate((node) => {
+      const matrix = new DOMMatrix(getComputedStyle(node).transform);
+      return Math.round(Math.atan2(matrix.b, matrix.a) * 180 / Math.PI);
+    })).toBe(-103);
+    await card.screenshot({ path: info.outputPath("pipeline-" + theme + ".png") });
+    await page.setViewportSize({ width: 850, height: 720 });
+    await card.evaluate((el: HTMLElement) => { el.style.boxSizing = "content-box"; el.style.width = "600px"; });
+    await expect(dial).toBeVisible();
+    await card.evaluate((el: HTMLElement) => { el.style.width = "601px"; });
+    await expect(dial).toBeHidden();
+    await expect(card.getByRole("listitem")).toHaveCount(7);
+    await card.screenshot({ path: info.outputPath("pipeline-desktop-" + theme + ".png"), animations: "disabled" });
+    await card.evaluate((el: HTMLElement) => { el.style.width = "600px"; });
+    await expect(dial.getByRole("button", { name: /Exchanging/ })).toHaveAttribute("aria-pressed", "true");
+  }
+  await page.route("https://fixture.invalid/agent/transactions?fixtureStage=exchanging", (route) => route.fulfill({ body: "Exchanging files" }));
+  await page.getByRole("link", { name: "View Exchanging files" }).click();
+  await expect(page).toHaveURL(/fixtureStage=exchanging$/);
+  await render(page, "light", 375, "pipeline", true);
+  await expect(page.getByText("No active sales")).toBeVisible();
+  await page.getByRole("button", { name: "0 Completed" }).click();
+  await expect(page.locator(".lw-dial-value")).toHaveText("0");
+  await expect(page.getByRole("button", { name: "0 Completed" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Service split reflows by card width and preserves financial visibility", async ({ page }, info) => {
+  for (const [theme, width] of [["light", 399], ["dark", 320]] as const) {
+    await render(page, theme, width, "service-split");
+    const card = page.getByRole("region", { name: "Service split" });
+    await card.evaluate((element: HTMLElement) => { element.parentElement!.style.marginInline = "16px"; });
+    const breakdown = card.getByRole("group", { name: "Sales by service type" });
+    await expect(breakdown).toBeVisible();
+    await expect(breakdown.getByText("£0", { exact: true }).last()).toBeVisible();
+    await expect(breakdown.getByText("2 without a price")).toBeVisible();
+    await expect(card.getByRole("list", { name: "Top agencies" }).getByRole("listitem")).toHaveCount(2);
+    const [chart, groups, support] = await Promise.all([".lw-split-chart", ".lw-split-compact", ".lw-split-support"].map((selector) => card.locator(selector).boundingBox()));
+    expect(support!.y).toBeGreaterThan(Math.max(chart!.y + chart!.height, groups!.y + groups!.height));
+    if (width === 399) expect(groups!.x).toBeGreaterThan(chart!.x + chart!.width);
+    else expect(groups!.y).toBeGreaterThan(chart!.y + chart!.height);
+    expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+    await card.screenshot({ path: info.outputPath("service-" + theme + ".png"), animations: "disabled" });
+    await page.setViewportSize({ width: 850, height: 720 });
+    await card.evaluate((el: HTMLElement) => { el.style.boxSizing = "content-box"; el.style.width = "520px"; });
+    await expect(breakdown).toBeVisible();
+    await card.evaluate((el: HTMLElement) => { el.style.width = "521px"; });
+    await expect(breakdown).toBeHidden();
+    await expect(card.locator(".lw-split-legend")).toBeVisible();
+    await card.screenshot({ path: info.outputPath("service-desktop-" + theme + ".png"), animations: "disabled" });
+  }
+  await render(page, "light", 399, "service-split", false, "data-hidden=true");
+  const card = page.getByRole("region", { name: "Service split" });
+  const breakdown = card.getByRole("group", { name: "Sales by service type" });
+  await expect(breakdown.getByText("Our team")).toBeVisible();
+  await expect(breakdown.getByText(/£|without a price/)).toHaveCount(0);
+  await expect(card.getByRole("list", { name: "Top agencies" })).toHaveCount(0);
+});
+
+test("Compact Pipeline performance exposes the real pace, weekly points and forecast context", async ({ page }, info) => {
+  for (const [theme, width] of [["light", 399], ["dark", 320]] as const) {
+    await render(page, theme, width, "pipeline", false, theme === "dark" ? "data-slower=true" : "", "no-preference");
+    const card = page.getByRole("region", { name: "Pipeline" });
+    await card.evaluate((el: HTMLElement) => { el.parentElement!.style.marginInline = "16px"; });
+    const performance = card.getByRole("region", { name: "Exchange performance" });
+    await expect(performance).toBeVisible();
+    await expect(performance.getByRole("img", { name: theme === "dark" ? /115 days.*20 weeks/ : /76 days.*12 weeks/ })).toBeVisible();
+    expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+    await performance.screenshot({ path: info.outputPath("pace-" + theme + ".png"), animations: "disabled" });
+    await performance.getByRole("radio", { name: "Trend" }).click();
+    const weeks = performance.getByRole("group", { name: "Exchange trend weeks" }).getByRole("button");
+    await expect(weeks).toHaveCount(8);
+    await weeks.nth(3).hover();
+    await expect(performance.getByRole("status")).toHaveText(/0 exchanges.*9 Nov to 16 Nov/);
+    await weeks.nth(4).focus();
+    await page.keyboard.press("Enter");
+    await expect(weeks.nth(4)).toHaveAttribute("aria-pressed", "true");
+    await expect(performance.getByRole("status")).toHaveText(/4 exchanges/);
+    await performance.screenshot({ path: info.outputPath("trend-" + theme + ".png"), animations: "disabled" });
+    const coming = card.getByRole("region", { name: "Coming up" });
+    await coming.getByRole("button", { name: /Exchanging this week/ }).click();
+    await expect(coming.getByText("Forecast for the rest of this calendar week")).toBeVisible();
+    await expect(coming.getByRole("link", { name: /View sales exchanging/ })).toHaveAttribute("href", "/agent/transactions?filter=exchanging-this-week");
+    await expect(coming.getByRole("link", { name: /Completing this week/ })).toHaveAttribute("href", "/agent/transactions?filter=completing-this-week");
+    await expect(coming.getByText("2 without a price")).toBeVisible();
+    await coming.screenshot({ path: info.outputPath("upcoming-" + theme + ".png"), animations: "disabled" });
+    await coming.getByRole("button", { name: /Exchanging this week/ }).click();
+    await expect(coming.getByRole("button", { name: /Exchanging this week/ })).toHaveAttribute("aria-expanded", "false");
+    await page.setViewportSize({ width: 850, height: 720 });
+    await card.evaluate((el: HTMLElement) => { el.style.boxSizing = "content-box"; el.style.width = "600px"; });
+    await expect(performance).toBeVisible();
+    await card.evaluate((el: HTMLElement) => { el.style.width = "601px"; });
+    await expect(performance).toBeHidden();
+    await expect(card.locator(".lw-vitals")).toBeVisible();
+    await card.screenshot({ path: info.outputPath("desktop-" + theme + ".png"), animations: "disabled" });
+  }
+  await render(page, "light", 375, "pipeline", false, "data-zero=true");
+  await expect(page.getByText("No sales need attention")).toBeVisible();
+  await expect(page.getByText("Pace unavailable")).toBeVisible();
+  await page.getByRole("radio", { name: "Trend" }).click();
+  await expect(page.getByText("Trend unavailable")).toBeVisible();
 });

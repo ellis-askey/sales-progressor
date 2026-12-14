@@ -150,6 +150,7 @@ function EnquirySideExample() {
 export function TravellingTabsPatternSpecimen() {
   return <Examples label="Travelling tabs by page" examples={[
     { name: "Hub", content: <HubAttentionTabsSpecimen /> },
+    { name: "Hub compact", content: <HubAttentionTabsSpecimen compact triple /> },
     { name: "Reminders", content: <ReminderSideExample /> },
     { name: "Enquiries", content: <EnquirySideExample /> },
     { name: "Completions", content: <CompletionTabsExample /> },
@@ -198,6 +199,7 @@ function EnquiryActionsExample() {
 export function ActionMenuPatternSpecimen() {
   return <Examples label="Action menus by page" examples={[
     { name: "Hub", content: <HubReminderPopoverSpecimen /> },
+    { name: "Hub vertical", content: <HubReminderPopoverSpecimen direction="vertical" /> },
     { name: "Reminders", content: <ReminderActionsExample /> },
     { name: "Reminders bulk", content: <ReminderActionsExample bulk /> },
     { name: "Enquiries", content: <EnquiryActionsExample /> },

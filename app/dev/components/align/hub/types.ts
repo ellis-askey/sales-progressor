@@ -19,6 +19,7 @@ export type ReminderRow = {
   id: string;
   transactionId: string;
   address: string;
+  photoUrl?: string | null;
   milestone: string;           // reminderName — the outstanding step
   urgency: Urgency;
   escalationTip?: string;      // tooltip for escalated
@@ -30,20 +31,24 @@ export type ReminderRow = {
 };
 export type HoldRow = {
   kind: "hold"; id: string; transactionId: string; address: string;
+  photoUrl?: string | null;
   dueBack: string;             // "Was due back 3 days ago"
   reason?: string; tip?: string; href: string;
 };
 export type UnassignedRow = {
   kind: "unassigned"; id: string; transactionId: string; address: string;
+  photoUrl?: string | null;
   waitText: string; level: "ok" | "amber" | "red"; agencyName?: string; href: string;
 };
 export type RelistRow = {
   kind: "relist"; id: string; roundId: string; transactionId: string; address: string;
+  photoUrl?: string | null;
   detail: string;              // locked copy: "{name} is the new buyer (sale N). Relisted {date}."
   href: string;
 };
 export type ChainRow = {
   kind: "chain"; id: string; transactionId: string; address: string;
+  photoUrl?: string | null;
   detail: string; href: string;
 };
 export type AttentionRow = ReminderRow | HoldRow | UnassignedRow | RelistRow | ChainRow;
@@ -52,7 +57,7 @@ export type AttentionRow = ReminderRow | HoldRow | UnassignedRow | RelistRow | C
 export type SurveyRow = {
   kind: "survey" | "valuation";
   id: string; transactionId: string; milestoneDefinitionId: string;
-  address: string; bookedBy: string; dateLabel: string;
+  address: string; photoUrl?: string | null; bookedBy: string; dateLabel: string;
   eventDateISO: string | null; isPast: boolean; href: string;
 };
 
@@ -60,6 +65,7 @@ export type SurveyRow = {
 export type EnquiryRow = {
   kind: "stalled" | "chase_again";
   id: string; transactionId: string; address: string;
+  photoUrl?: string | null;
   withText: string;            // "With {firm} for N days"
   href: string;
 };
@@ -68,6 +74,7 @@ export type EnquiryRow = {
 export type DiaryEvent = {
   type: "exchange" | "completion";
   transactionId: string; address: string;
+  photoUrl?: string | null;
   status: "done" | "ready" | "not_ready";
   readyToExchange?: boolean;   // exchange only — fades Recalculate
   href: string;

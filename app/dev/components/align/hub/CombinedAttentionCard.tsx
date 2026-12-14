@@ -11,7 +11,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CaretRight } from "@phosphor-icons/react";
+import { Bell, CaretRight, Chats, ClipboardText, UserPlus } from "@phosphor-icons/react";
 import { GlassTabs, GlassStyles } from "../../../futureglass/liquid-glass";
 import { Client } from "../surfaces/shared";
 import { AttentionRowView, SurveyRowView, EnquiryRowView } from "./rows";
@@ -91,12 +91,12 @@ export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loadi
   const dotE = E.some((r) => r.kind === "stalled") ? "danger" : E.length ? "coral" : null;
 
   const opts = useMemo(() => [
-    { value: "attention" as const, label: <AttentionTabLabel label="Reminders" count={loading?.attention || error?.attention ? null : A.length} />, indicator: dotA && <span className="hw-tab-dot" data-t={dotA} aria-hidden="true" /> },
-    { value: "surveys" as const, label: <AttentionTabLabel label="Surveys" count={loading?.surveys || error?.surveys ? null : S.length} />, indicator: S.length ? <span className="hw-tab-dot" data-t="coral" aria-hidden="true" /> : null },
-    { value: "enquiries" as const, label: <AttentionTabLabel label="Enquiries" count={loading?.enquiries || error?.enquiries ? null : E.length} />, indicator: dotE && <span className="hw-tab-dot" data-t={dotE} aria-hidden="true" /> },
+    { value: "attention" as const, label: <AttentionTabLabel section="attention" label="Reminders" count={loading?.attention || error?.attention ? null : A.length} />, indicator: dotA && <span className="hw-tab-dot" data-t={dotA} aria-hidden="true" /> },
+    { value: "surveys" as const, label: <AttentionTabLabel section="surveys" label="Surveys" count={loading?.surveys || error?.surveys ? null : S.length} />, indicator: S.length ? <span className="hw-tab-dot" data-t="coral" aria-hidden="true" /> : null },
+    { value: "enquiries" as const, label: <AttentionTabLabel section="enquiries" label="Enquiries" count={loading?.enquiries || error?.enquiries ? null : E.length} />, indicator: dotE && <span className="hw-tab-dot" data-t={dotE} aria-hidden="true" /> },
     ...(canAssign ? [{
       value: "unassigned" as const,
-      label: <AttentionTabLabel label="Unassigned" count={loading?.unassigned || error?.unassigned ? null : U.length} />,
+      label: <AttentionTabLabel section="unassigned" label="Unassigned" count={loading?.unassigned || error?.unassigned ? null : U.length} />,
       indicator: !loading?.unassigned && !error?.unassigned && dotU && <span className="hw-tab-dot" data-t={dotU} aria-hidden="true" />,
     }] : []),
   ], [A.length, S.length, E.length, U.length, dotA, dotE, dotU, canAssign, loading, error]);
@@ -216,8 +216,17 @@ export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loadi
   );
 }
 
-export function AttentionTabLabel({ label, count }: { label: string; count: number | null }) {
-  return <span className="hw-tab-inner">{label}{count != null && count > 0 && <span className="hw-tab-count">{count}</span>}</span>;
+const ATTENTION_ICONS = { attention: Bell, surveys: ClipboardText, enquiries: Chats, unassigned: UserPlus };
+
+export function AttentionTabLabel({ label, count, section }: { label: string; count: number | null; section: Section }) {
+  const Icon = ATTENTION_ICONS[section];
+  return <span className="hw-tab-inner">
+    <span className="hw-tab-name">{label}</span>
+    <span className="hw-tab-metrics">
+      <Icon className="hw-tab-icon" size={18} aria-hidden />
+      {count != null && count > 0 && <span className="hw-tab-count">{count}</span>}
+    </span>
+  </span>;
 }
 
 export function AttentionTabs({ section, onSelect, options }: {

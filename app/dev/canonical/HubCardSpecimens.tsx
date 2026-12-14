@@ -39,7 +39,7 @@ function QueuePreview({ children, states = cardStates }: {
   const callbacks = useHubActionFeedback(makeSimCallbacks({ mode: actionModes[action as keyof typeof actionModes] }), true);
   return <div className="space-y-3">
     <StatePicker label="Card state" options={states} value={state} onChange={setState} />
-    {(state === "Populated" || state.startsWith("Exchange alert") || (state === "Hold and assignment" || state === "Long queues" || state === "Many unassigned")) && <div className="flex flex-wrap items-center gap-2">
+    {(state === "Populated" || state === "Compact tabs" || state.startsWith("Exchange alert") || (state === "Hold and assignment" || state === "Long queues" || state === "Many unassigned")) && <div className="flex flex-wrap items-center gap-2">
       <StatePicker label="Action result" options={Object.keys(actionModes)} value={action} onChange={setAction} />
     </div>}
     <ReplayPreview><div key={state}>{children(state, callbacks)}</div></ReplayPreview>
@@ -53,26 +53,34 @@ function longQueue<T extends { id: string; address: string; href: string }>(rows
 }
 
 export function FullAttentionSpecimen() {
-  return <QueuePreview states={[...cardStates, "Exchange alert", "Exchange alert ready", "Hold and assignment", "Many unassigned", "Unassigned loading", "Unassigned unavailable", "Assignment restricted", "Long queues", "Two-column Hub", "Short queue Hub"]}>{(state, cb) => state === "Two-column Hub" || state === "Short queue Hub" ? (
-    <div style={{ maxWidth: 1100 }}>
+  const [width, setWidth] = useState("Available width");
+  const compact = width === "Compact width";
+  return <div className="space-y-3">
+    <StatePicker label="Attention card preview width" options={["Available width", "Compact width"]} value={width} onChange={setWidth} />
+    <QueuePreview states={[...cardStates, "Compact tabs", "Exchange alert", "Exchange alert ready", "Hold and assignment", "Many unassigned", "Unassigned loading", "Unassigned unavailable", "Assignees loading", "Assignees unavailable", "No assignees", "Assignment restricted", "Long queues", "Two-column Hub", "Short queue Hub"]}>{(state, cb) => state === "Two-column Hub" || state === "Short queue Hub" ? (
+    <div style={{ maxWidth: compact ? 400 : 1100 }}>
       <OperationalWorkspace preview attention={longQueue(REMINDERS)} surveys={longQueue(SURVEYS)}
         enquiries={state === "Short queue Hub" ? [] : longQueue(ENQUIRIES)} diary={[]} cb={cb}
         weather={WEATHER_STATES.find(({ id }) => id === "clear")?.state} dateISO="2026-12-14T12:00:00Z" />
     </div>
-  ) : <CombinedAttentionCard
+  ) : <div style={compact || state === "Compact tabs" ? { maxWidth: 400 } : undefined}><CombinedAttentionCard
     preview
     attention={state.startsWith("Exchange alert") ? [{
       kind: "reminder", id: "xovr-preview", transactionId: "preview-exchange",
       address: "20 Williamson Way, Pitstone, LU7 9FU", milestone: "Exchange date passed",
       urgency: "overdue", exchangeOverdue: true, readyToExchange: state === "Exchange alert ready",
       href: "#hub-card-attention",
-    }] : state === "Many unassigned" ? longQueue(ATTENTION_EXTRA.filter((row) => row.kind === "unassigned")) : state === "Hold and assignment" ? ATTENTION_EXTRA.filter((row) => row.kind === "hold" || row.kind === "unassigned").map((row) => ({ ...row, href: "#hub-card-attention" })) : (state === "Populated" || state === "Assignment restricted") ? [...REMINDERS, ...ATTENTION_EXTRA].map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
-    surveys={state === "Long queues" ? longQueue(SURVEYS) : state === "Populated" ? SURVEYS.map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
-    enquiries={state === "Long queues" ? longQueue(ENQUIRIES) : state === "Populated" ? ENQUIRIES.map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
+    }] : (state === "Assignees loading" || state === "Assignees unavailable" || state === "No assignees") ? ATTENTION_EXTRA.filter((row) => row.kind === "unassigned").map((row) => ({ ...row, href: "#hub-card-attention" })) : state === "Many unassigned" ? longQueue(ATTENTION_EXTRA.filter((row) => row.kind === "unassigned")) : state === "Hold and assignment" ? ATTENTION_EXTRA.filter((row) => row.kind === "hold" || row.kind === "unassigned").map((row) => ({ ...row, href: "#hub-card-attention" })) : state === "Compact tabs" ? [...REMINDERS, ...ATTENTION_EXTRA].map((row, index) => ({ ...row, photoUrl: index === 0 ? "/dev/workspace-lab/house-a.jpg" : null, href: "#hub-card-attention" })) : (state === "Populated" || state === "Assignment restricted") ? [...REMINDERS, ...ATTENTION_EXTRA].map((row) => ({ ...row, href: "#hub-card-attention" })) : []}
+    surveys={state === "Long queues" ? longQueue(SURVEYS) : (state === "Populated" || state === "Compact tabs") ? SURVEYS.map((row, index) => ({ ...row, photoUrl: index === 0 ? "/dev/workspace-lab/house-b.jpg" : null, href: "#hub-card-attention" })) : []}
+    enquiries={state === "Long queues" ? longQueue(ENQUIRIES) : (state === "Populated" || state === "Compact tabs") ? ENQUIRIES.map((row, index) => ({ ...row, photoUrl: index === 0 ? "/dev/workspace-lab/house-c.jpg" : null, href: "#hub-card-attention" })) : []}
     loading={state === "Loading" ? { attention: true, surveys: true, enquiries: true, unassigned: true } : state === "Unassigned loading" ? { unassigned: true } : undefined}
     error={state === "Error" ? { attention: true, surveys: true, enquiries: true, unassigned: true } : state === "Unassigned unavailable" ? { unassigned: true } : undefined}
-    cb={state === "Assignment restricted" ? { ...cb, can: { ...cb.can, assign: false } } : cb}
-  />}</QueuePreview>;
+    cb={state === "Assignment restricted" ? { ...cb, can: { ...cb.can, assign: false } }
+      : state === "Assignees loading" ? { ...cb, assigneesStatus: "loading" }
+      : state === "Assignees unavailable" ? { ...cb, assigneesStatus: "error" }
+      : state === "No assignees" ? { ...cb, assignableUsers: [] } : cb}
+  /></div>}</QueuePreview>
+  </div>;
 }
 
 export function FullDiarySpecimen() {

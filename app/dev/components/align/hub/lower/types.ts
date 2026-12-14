@@ -28,7 +28,15 @@ export type PipelineVitals = {
   medianDaysToExchange: number | null;
   within12WeekPct: number | null;
   weeklyExchanges: number[];    // 8-week trend for the sparkline
+  weeklyExchangesAsOf?: string;
   closingLinks?: { label: string; href: string }[];
+  upcoming?: {
+    exchanging: number;
+    completing: number;
+    closingValue: string | null;
+    closingUnpriced: number;
+    forecastAddresses?: string[];
+  };
   comingUp: string | null;      // "2 exchanging · 1 completing this week"
 };
 export type PipelineView = { stages: PipelineStageView[]; vitals: PipelineVitals };

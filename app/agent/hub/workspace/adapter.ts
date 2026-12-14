@@ -68,13 +68,14 @@ export type EnquiryChasePayload = {
 };
 
 // ── reminders ──
-export function toReminderRows(items: HubAttentionItem[]): ReminderRow[] {
+export function toReminderRows(items: HubAttentionItem[], signedPhotos: ReadonlyMap<string, string>): ReminderRow[] {
   const today = toUKDateStr(new Date());
   return items.map((it) => ({
     kind: "reminder",
     id: it.id,
     transactionId: it.transaction.id,
     address: it.transaction.propertyAddress,
+    photoUrl: signedPhotos.get(it.transaction.photoStoragePath ?? "") ?? null,
     milestone: it.reminderName,
     urgency: it.urgency,
     escalationTip: it.escalationReason ?? undefined,
@@ -108,7 +109,7 @@ export function toReminderChasePayloads(items: HubAttentionItem[]): Record<strin
 }
 
 // ── unassigned ──
-export function toUnassignedRows(items: HubUnassignedFile[]): UnassignedRow[] {
+export function toUnassignedRows(items: HubUnassignedFile[], signedPhotos: ReadonlyMap<string, string>): UnassignedRow[] {
   return items.map((it) => {
     const d = daysSince(it.waitingSince);
     const level: UnassignedRow["level"] = d >= 5 ? "red" : d >= 2 ? "amber" : "ok";
@@ -117,6 +118,7 @@ export function toUnassignedRows(items: HubUnassignedFile[]): UnassignedRow[] {
       id: it.id,
       transactionId: it.id,
       address: it.propertyAddress,
+      photoUrl: signedPhotos.get(it.photoStoragePath ?? "") ?? null,
       waitText: d === 0 ? "since today" : `for ${plural(d, "day")}`,
       level,
       agencyName: it.agencyName ?? undefined,
@@ -126,25 +128,27 @@ export function toUnassignedRows(items: HubUnassignedFile[]): UnassignedRow[] {
 }
 
 // ── relists ──
-export function toRelistRows(items: HubRelistAck[]): RelistRow[] {
+export function toRelistRows(items: HubRelistAck[], signedPhotos: ReadonlyMap<string, string>): RelistRow[] {
   return items.map((it) => ({
     kind: "relist",
     id: it.roundId,
     roundId: it.roundId,
     transactionId: it.transactionId,
     address: it.propertyAddress,
+    photoUrl: signedPhotos.get(it.photoStoragePath ?? "") ?? null,
     detail: `${it.newBuyerName} is the new buyer (sale ${it.roundNumber}). Relisted ${ukDate(it.relistedAt)}.`,
     href: txHref(it.transactionId),
   }));
 }
 
 // ── chain setup ──
-export function toChainRows(items: HubChainSetupPending[]): ChainRow[] {
+export function toChainRows(items: HubChainSetupPending[], signedPhotos: ReadonlyMap<string, string>): ChainRow[] {
   return items.map((it) => ({
     kind: "chain",
     id: it.transactionId,
     transactionId: it.transactionId,
     address: it.propertyAddress,
+    photoUrl: signedPhotos.get(it.photoStoragePath ?? "") ?? null,
     detail: it.newBuyerName
       ? `${it.newBuyerName} may have an onward purchase. Set up the chain or confirm there isn't one.`
       : "This sale may have an onward purchase. Set up the chain or confirm there isn't one.",
@@ -153,7 +157,7 @@ export function toChainRows(items: HubChainSetupPending[]): ChainRow[] {
 }
 
 // ── surveys / valuations to confirm ──
-export function toSurveyRows(items: BookingToConfirmItem[]): SurveyRow[] {
+export function toSurveyRows(items: BookingToConfirmItem[], signedPhotos: ReadonlyMap<string, string>): SurveyRow[] {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   return items.map((it) => ({
     kind: it.kind,
@@ -161,6 +165,7 @@ export function toSurveyRows(items: BookingToConfirmItem[]): SurveyRow[] {
     transactionId: it.transactionId,
     milestoneDefinitionId: it.milestoneDefinitionId,
     address: it.propertyAddress,
+    photoUrl: signedPhotos.get(it.photoStoragePath ?? "") ?? null,
     bookedBy: it.bookedByName ?? "A client",
     dateLabel: ukDate(it.eventDate),
     eventDateISO: isoDay(it.eventDate),
@@ -170,12 +175,13 @@ export function toSurveyRows(items: BookingToConfirmItem[]): SurveyRow[] {
 }
 
 // ── stalled enquiries ──
-export function toEnquiryRows(items: StalledEnquiryItem[]): EnquiryRow[] {
+export function toEnquiryRows(items: StalledEnquiryItem[], signedPhotos: ReadonlyMap<string, string>): EnquiryRow[] {
   return items.map((it) => ({
     kind: it.kind,
     id: it.transactionId,
     transactionId: it.transactionId,
     address: it.address,
+    photoUrl: signedPhotos.get(it.photoStoragePath ?? "") ?? null,
     withText: `With ${it.solicitorName ?? (it.currentlyWith === "buyer_solicitor" ? "the buyer’s solicitor" : "the seller’s solicitor")} for ${plural(it.quietDays, "day")}`,
     href: txHref(it.transactionId),
   }));
@@ -197,11 +203,12 @@ export function toEnquiryChasePayloads(items: StalledEnquiryItem[]): Record<stri
 }
 
 // ── diary ──
-export function toDiaryEvents(items: DiaryItem[]): DiaryEvent[] {
+export function toDiaryEvents(items: DiaryItem[], signedPhotos: ReadonlyMap<string, string>): DiaryEvent[] {
   return items.map((it) => ({
     type: it.type,
     transactionId: it.transactionId,
     address: it.address,
+    photoUrl: signedPhotos.get(it.photoStoragePath ?? "") ?? null,
     status: it.status,
     readyToExchange: it.readyToExchange,
     href: txHref(it.transactionId),

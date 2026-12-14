@@ -40,13 +40,13 @@ import { RoleAvatarSpecimen } from "@/app/dev/components/align/library/RoleAvata
 
 import { NotificationsSpecimen, RefreshSpecimen, TopBarFeedbackSpecimen, TopBarPrimaryActionSpecimen } from "./TopBarSpecimens";
 
-import { HubAttentionMoreSpecimen, HubAttentionPropertySpecimen, HubAttentionRequirementSpecimen, HubReminderActionsSpecimen, HubEmptyPopoverSpecimen, PersonPickerSpecimen } from "./HubAttentionSpecimens";
+import { HubAttentionMoreSpecimen, HubAttentionPropertySpecimen, PropertyThumbSpecimen, HubAttentionRequirementSpecimen, HubReminderActionsSpecimen, HubEmptyPopoverSpecimen, PersonPickerSpecimen } from "./HubAttentionSpecimens";
 
 import { NeutralCardEmpty, PositiveEmpty, PositiveEmptyIcon } from "@/app/dev/components/align/hub/states";
 
 import { FullAttentionSpecimen, FullDiarySpecimen, FullWeatherSpecimen } from "./HubCardSpecimens";
 
-import { FullPipelineSpecimen, PipelineExchangeTrendSpecimen, PipelineStagesSpecimen } from "./PipelineSpecimens";
+import { ExchangePaceRulerSpecimen, FullPipelineSpecimen, PipelineExchangeTrendSpecimen, PipelineStagesSpecimen } from "./PipelineSpecimens";
 
 import {
   ForecastBarsSpecimen, FullActivitySpecimen, FullForecastSpecimen, FullServiceSplitSpecimen, FullWinsSpecimen, FullYourClientsSpecimen,
@@ -186,8 +186,15 @@ const specimens: Specimen[] = [
           <Button variant={variant} size="sm" disabled>{action}</Button>
         </div>
       ))}
+      <div className="hw-card max-w-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-28 text-sm">Compact secondary</span>
+          <Button variant="ghost" size="sm" data-compact-secondary>Assign</Button>
+          <Button variant="ghost" size="sm" data-compact-secondary disabled>Confirm</Button>
+        </div>
+      </div>
     </div>,
-    usage: "Neutral primary leads a form. Secondary supports it, ghost is quieter, and destructive uses semantic red. Use the accent outline where an existing composition calls for it.",
+    usage: "Neutral primary leads a form. Secondary supports it, ghost is quieter, and destructive uses semantic red. Use the accent outline where an existing composition calls for it. In compact Hub rows, Assign and Confirm use the bordered secondary treatment before the editor opens.",
     implementation: "Button · primary, secondary, ghost, danger, outline",
   },
   {
@@ -328,7 +335,7 @@ const specimens: Specimen[] = [
     title: "Travelling tabs",
     wide: true,
     example: <TravellingTabsPatternSpecimen />,
-    usage: "Compare travelling tabs for status, side filters, collections and grouping.",
+    usage: "Compare travelling tabs for status, side filters, collections and grouping. Hub compact shows the icon grid with three-digit counts.",
     implementation: "GlassTabs · AttentionTabs, ReminderSideFilter, EnquirySideFilter, CompletionTabs",
   },
   {
@@ -339,11 +346,18 @@ const specimens: Specimen[] = [
     implementation: "AttentionRequirement · line, urgency, label",
   },
   {
+    id: "shared-property-thumb",
+    title: "Property thumbnail",
+    example: <PropertyThumbSpecimen />,
+    usage: "Shows a property photo when available and the Future Glass floorplan when a photo is missing or fails to load.",
+    implementation: "PropertyThumb · photoUrl, size",
+  },
+  {
     id: "hub-attention-property",
     title: "Property address link",
     example: <HubAttentionPropertySpecimen />,
     usage: "Shows the street address above the town and postcode. In Hub, it opens the property file in a new tab.",
-    implementation: "AttentionPropertyLink · address, href",
+    implementation: "AttentionPropertyLink · address, href, photoUrl",
   },
   {
     id: "hub-reminder-actions",
@@ -370,7 +384,7 @@ const specimens: Specimen[] = [
     id: "hub-reminder-popover",
     title: "Action menu",
     example: <ActionMenuPatternSpecimen />,
-    usage: "Compare Hub, single and bulk reminder actions, and the Enquiries menu with its earlier-update date picker.",
+    usage: "Compare horizontal and vertical Hub triggers, single and bulk reminder actions, and the Enquiries menu with its earlier-update date picker.",
     implementation: "ReminderActionsPopover · ReminderActiveActions · ReminderBulkActions · RowActions",
   },
   {
@@ -411,6 +425,13 @@ const specimens: Specimen[] = [
     example: <PipelineStagesSpecimen />,
     usage: "Shows counts and supporting notes across the sales lifecycle. Each stage links to Files.",
     implementation: "PipelineStages · stages",
+  },
+  {
+    id: "pipeline-exchange-pace-ruler",
+    title: "Exchange pace ruler",
+    example: <ExchangePaceRulerSpecimen />,
+    usage: "Places the actual median on a graduated scale with the 12-week reference and extends the scale for slower exchanges.",
+    implementation: "ExchangePaceRuler · days",
   },
   {
     id: "pipeline-exchange-trend",
@@ -607,8 +628,8 @@ const componentGroups = [
   { title: "Search, sorting and filters", ids: ["reminders-search-field", "enquiry-sort", "files-filter-menu", "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu", "automation-export-action"] },
   { title: "Inputs and buttons", ids: ["shared-date-field", "shared-single-line-input", "shared-floating-label-input", "shared-auth-input", "shared-future-glass-switch", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-account-primary-button", "shared-split-button", "snooze-quick-choices"] },
   { title: "Navigation and status", ids: ["navigation-visibility-expanded", "navigation-visibility-collapsed", "navigation-menu-pending-work", "top-bar-refresh", "top-bar-notifications", "top-bar-new-sale", "shared-count-badge", "enquiry-navigation", "reminders-action-feedback"] },
-  { title: "Identity, rows and activity", ids: ["role-avatar-fallbacks", "person-picker", "enquiry-contact", "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity", "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress", "chain-exchange-checklist", "automation-email-row", "hub-attention-property", "hub-attention-requirement", "reminders-property-header", "reminders-expanded-row", "reminders-long-context"] },
-  { title: "Charts and empty states", ids: ["shared-ratio-meter", "pipeline-stage-chart", "pipeline-exchange-trend", "exchange-forecast-bars", "service-split-donut", "service-split-legend", "diary-positive-empty", "positive-empty-icon", "neutral-card-empty", "calendar-date-tile", "todo-progress-meter"] },
+  { title: "Identity, rows and activity", ids: ["role-avatar-fallbacks", "person-picker", "enquiry-contact", "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity", "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress", "chain-exchange-checklist", "automation-email-row", "shared-property-thumb", "hub-attention-property", "hub-attention-requirement", "reminders-property-header", "reminders-expanded-row", "reminders-long-context"] },
+  { title: "Charts and empty states", ids: ["shared-ratio-meter", "pipeline-stage-chart", "pipeline-exchange-pace-ruler", "pipeline-exchange-trend", "exchange-forecast-bars", "service-split-donut", "service-split-legend", "diary-positive-empty", "positive-empty-icon", "neutral-card-empty", "calendar-date-tile", "todo-progress-meter"] },
 ];
 const groupedIds = new Set(componentGroups.flatMap(group => group.ids));
 

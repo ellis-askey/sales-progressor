@@ -68,6 +68,7 @@ import { HubWorkspaceLive } from "./workspace/HubWorkspaceLive";
 import { toReminderRows, toUnassignedRows, toRelistRows, toChainRows, toSurveyRows, toEnquiryRows, toDiaryEvents, toReminderChasePayloads, toEnquiryChasePayloads } from "./workspace/adapter";
 import { getHubWeatherState } from "@/lib/weather/resolve";
 import { resolveWeatherPostcode } from "@/lib/weather/location";
+import { PipelineLoading } from "@/app/dev/components/align/hub/lower/PipelinePerformance";
 import { ClientPortfolioUnavailable, LowerWorkspace } from "@/app/dev/components/align/hub/lower/LowerWorkspace";
 import { buildLowerData } from "@/app/dev/components/align/hub/lower/adapter";
 // Server-safe import: hub-view is a server component, so it must build the arc
@@ -318,7 +319,7 @@ export default async function Hub() {
   const noteTeamLabel = noteCopy.count >= 2 ? "your progressors" : (noteCopy.name ?? "our team");
 
   return (
-    <div className="agent-shell-aligned" data-testid="hub-full-state" style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
+    <div className="agent-shell-aligned" data-hub-page={fgMode || undefined} data-testid="hub-full-state" style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
 
       {/* Typed in on mount: the header only renders once the greeting + subtitle
           are known (the loader stays blank), so there's no name-pops-in-late or
@@ -368,7 +369,7 @@ export default async function Hub() {
               checks={<Suspense fallback={<div data-checks-loading><SectionSkeleton minHeight={100} rows={2} label="Loading Hub queues" /></div>}>
                 <FutureGlassTriageSlot ctx={ctx} />
               </Suspense>}
-              pipeline={<Suspense fallback={<SectionSkeleton minHeight={220} rows={3} label="Loading your pipeline" />}>
+              pipeline={<Suspense fallback={<PipelineLoading />}>
                 <LowerWorkspaceSlot result={lowerWorkspace} part="pipeline" />
               </Suspense>}
             />
@@ -604,19 +605,25 @@ async function OperationalWorkspaceSlot({ ctx }: { ctx: Ctx }) {
     readHubCard(getHubWeatherState(ctx.session.user.id)), // personal (user-level) location; never throws
     readHubCard(resolveWeatherPostcode(ctx.session.user.id)), // the saved postcode, to prefill inline edit
   ]);
+  const signedPhotos = await getSignedUrlMap([
+    ...(reminders ?? []).map((item) => item.transaction.photoStoragePath),
+    ...(diary ?? []).map((item) => item.photoStoragePath),
+    ...[unassigned, relists, chainPending, bookings, enquiries].flatMap((items) =>
+      (items ?? []).map((item) => item.photoStoragePath)),
+  ]);
   const attention = [
-    ...toReminderRows(reminders ?? []),
-    ...toUnassignedRows(unassigned ?? []),
-    ...toRelistRows(relists ?? []),
-    ...toChainRows(chainPending ?? []),
+    ...toReminderRows(reminders ?? [], signedPhotos),
+    ...toUnassignedRows(unassigned ?? [], signedPhotos),
+    ...toRelistRows(relists ?? [], signedPhotos),
+    ...toChainRows(chainPending ?? [], signedPhotos),
   ];
   return (
     <SectionReveal order={0}>
       <HubWorkspaceLive
         attention={attention}
-        surveys={toSurveyRows(bookings ?? [])}
-        enquiries={toEnquiryRows(enquiries ?? [])}
-        diary={toDiaryEvents(diary ?? [])}
+        surveys={toSurveyRows(bookings ?? [], signedPhotos)}
+        enquiries={toEnquiryRows(enquiries ?? [], signedPhotos)}
+        diary={toDiaryEvents(diary ?? [], signedPhotos)}
         reminderPayloads={toReminderChasePayloads(reminders ?? [])}
         enquiryPayloads={toEnquiryChasePayloads(enquiries ?? [])}
         canAssign={canSeeUnassigned}

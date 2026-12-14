@@ -130,6 +130,36 @@ button.lw-fc-column:focus-visible { outline: 2px solid var(--agent-border-focus)
 .lw-split-saved { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); margin-top: 2px; }
 .lw-split-top { font-size: var(--agent-text-micro); color: var(--agent-text-tertiary); }
 
+/* Compact service split keeps one chart and moves the supporting information below it. */
+.lw-split { container-name: service-split; }
+.lw-split-compact, .lw-split-support { display: none; }
+@container service-split (max-width: 520px) {
+  .lw-split-body {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 16px;
+  }
+  .lw-split-body > .lw-split-legend { display: none; }
+  .lw-split-compact { display: grid; min-width: 0; }
+  .lw-split-group { display: grid; gap: 4px; }
+  .lw-split-group + .lw-split-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--agent-border-subtle); }
+  .lw-split-metrics { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); font-variant-numeric: tabular-nums; }
+  .lw-split-metrics > span { white-space: nowrap; }
+  .lw-split-number { font-size: var(--agent-text-h4); font-weight: 600; color: var(--agent-text-primary); line-height: 1.1; }
+  .lw-split-support { grid-column: 1 / -1; display: grid; gap: 12px; border-top: 1px solid var(--agent-border-subtle); padding-top: 12px; }
+  .lw-split-hours, .lw-split-agencies { display: grid; gap: 4px; }
+  .lw-split-hours .lw-split-number { font-size: var(--agent-text-h3); }
+  .lw-split-support-label { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); }
+  .lw-split-agency-title { font-size: var(--agent-text-body-sm); color: var(--agent-text-primary); font-weight: 600; }
+  .lw-split-agencies ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .lw-split-agencies li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); }
+  .lw-split-agencies li > :last-child { color: var(--agent-text-primary); font-variant-numeric: tabular-nums; }
+}
+@container service-split (max-width: 310px) {
+  .lw-split-body { grid-template-columns: minmax(0, 1fr); }
+  .lw-split-chart { justify-self: center; }
+}
+
 /* ── Clients ── */
 .lw-client-row { display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 2px 0; }
 .lw-client-name { font-size: var(--agent-text-body-sm); font-weight: 540; color: var(--agent-text-primary); }
@@ -158,3 +188,131 @@ button.lw-fc-column:focus-visible { outline: 2px solid var(--agent-border-focus)
 .lw-wins .hw-pempty-t { color: #fff; }
 .lw-wins .hw-pempty-s { color: rgba(255,255,255,0.84); }
 .lw-wins .hw-pempty-ic[data-neutral] { color: #fff; background: rgba(255,255,255,0.12); }
+
+/* Seven columns need room for each stage name and its supporting copy. */
+.lw-pipe { container-name: pipeline; }
+.lw-pipe-dial { display: none; }
+@container pipeline (max-width: 600px) {
+  .lw-pipe-flow { display: none; }
+  .lw-pipe-dial { display: grid; justify-items: center; gap: 4px; padding: 0 8px 12px; }
+}
+.lw-dial-face { position: relative; width: min(100%, 352px); aspect-ratio: 1; touch-action: none; }
+.lw-dial-highlight { position: absolute; inset: 0; pointer-events: none; }
+.lw-dial-ring { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.lw-dial-ring path { fill: color-mix(in srgb, var(--agent-text-primary) 5%, transparent); stroke: var(--agent-border-subtle); stroke-width: .25; }
+.lw-dial-sector { pointer-events: fill; }
+.lw-dial-sector, .lw-dial-stage { touch-action: none; user-select: none; cursor: grab; }
+.lw-dial-face[data-dragging] :is(.lw-dial-sector, .lw-dial-stage) { cursor: grabbing; }
+.lw-dial-face { --dial-fill: var(--agent-coral-deep); }
+.lw-dial-face [data-completed] { --dial-fill: var(--agent-success); }
+.lw-dial-ring .lw-dial-selection {
+  fill: var(--dial-fill);
+  stroke: none;
+  filter: drop-shadow(0 .6px .65px rgba(var(--agent-shadow-rgb), .24));
+}
+.lw-dial-stage {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 3px;
+  width: min(26%, 88px);
+  min-width: 44px;
+  min-height: 44px;
+  padding: 2px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--agent-text-secondary);
+  font: inherit;
+  font-size: var(--agent-text-micro);
+  font-weight: 540;
+  line-height: 1.15;
+  text-align: center;
+}
+.lw-dial-stage:hover { color: var(--agent-text-primary); }
+.lw-dial-stage[data-completed] .lw-dial-stage-count { color: color-mix(in srgb, var(--agent-success) 72%, var(--agent-text-primary)); }
+.lw-dial-stage[aria-pressed="true"] { color: #171412; color: contrast-color(var(--dial-fill)); }
+.lw-dial-stage[aria-pressed="true"] .lw-dial-stage-count { color: inherit; }
+.lw-dial-stage:focus-visible { outline: 2px solid var(--agent-border-focus); outline-offset: -2px; }
+.lw-dial-stage-count { color: var(--agent-text-primary); font-size: var(--agent-text-h4); font-variant-numeric: tabular-nums; font-weight: 600; }
+.lw-dial-centre { position: absolute; inset: 28%; display: grid; align-content: center; justify-items: center; gap: 4px; pointer-events: none; text-align: center; color: var(--agent-text-primary); font-size: var(--agent-text-body-sm); font-weight: 600; }
+.lw-dial-value { font-size: var(--agent-text-h1, 30px); line-height: 1; font-variant-numeric: tabular-nums; }
+.lw-dial-crossfade { display: grid; min-width: 0; }
+.lw-dial-crossfade > span { grid-area: 1 / 1; }
+.lw-dial-controls { width: min(100%, 352px); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.lw-dial-controls > button { min-width: 44px; min-height: 44px; }
+.lw-dial-details { display: grid; justify-items: center; gap: 3px; text-align: center; font-size: var(--agent-text-body-sm); }
+.lw-dial-details .lw-dial-crossfade { min-block-size: 20px; }
+.lw-dial-details .lw-stage-note { display: block; line-height: 20px; }
+.lw-dial-details .lw-stage-note:not([data-u="warn"]):not([data-u="attention"]) { color: var(--agent-text-secondary); }
+.lw-dial-details .hw-attention-more { display: inline-grid; align-items: center; min-height: 32px; }
+
+/* Pipeline performance follows the dial’s card-width transition. */
+.lw-pipe-performance { display: none; }
+@container pipeline (max-width: 600px) {
+  .lw-pipe-desktop-performance { display: none; }
+  .lw-pipe-performance { display: grid; padding: 0 16px 12px; }
+}
+.lw-performance-section { min-width: 0; padding: 14px 0; border-top: 1px solid var(--agent-border-subtle); }
+.lw-performance-section:last-child { padding-bottom: 0; }
+.lw-performance-section h4 { margin: 0; font-size: var(--agent-text-body); font-weight: 600; color: var(--agent-text-primary); }
+.lw-performance-heading { display: flex; align-items: center; gap: 8px 12px; justify-content: space-between; flex-wrap: wrap; }
+.lw-performance-heading [role="radio"] { min-height: 36px; }
+.lw-performance-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0 4px; }
+.lw-performance-metrics > div { display: grid; gap: 3px; }
+.lw-performance-metrics strong { font-size: var(--agent-text-h2); line-height: 1.15; font-weight: 600; color: var(--agent-text-primary); }
+.lw-performance-metrics small { font-size: var(--agent-text-body-sm); font-weight: 500; }
+.lw-performance-metrics div > span, .lw-performance-note, .lw-performance-copy > span { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); }
+.lw-performance-chart { min-height: 148px; display: grid; align-items: center; }
+.lw-pace { padding: 14px 4px; }
+.lw-pace-track { position: relative; height: 27px; border-bottom: 1px solid var(--agent-border-default); margin-inline: 3px; }
+.lw-pace-tick { position: absolute; bottom: 0; width: 1px; height: 8px; background: var(--agent-border-default); }
+.lw-pace-tick[data-major] { height: 14px; background: var(--agent-text-tertiary); }
+.lw-pace-tick[data-reference] { height: 22px; background: var(--agent-text-secondary); }
+.lw-pace-marker { position: absolute; bottom: -1px; width: 3px; height: 26px; translate: -50% 0; border-radius: 2px; background: var(--agent-coral-deep); }
+.lw-pace-scale { position: relative; height: 26px; margin-top: 6px; font-size: var(--agent-text-micro); color: var(--agent-text-secondary); }
+.lw-pace-scale > span { position: absolute; translate: -50% 0; white-space: nowrap; }
+.lw-pace-scale > :first-child { translate: 0; }
+.lw-pace-scale > :last-child { translate: -100% 0; }
+.lw-performance-note { margin: 0; }
+.lw-trend-axis, .lw-trend-detail > span { display: flex; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+.lw-trend-axis { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); }
+.lw-trend-detail { margin: 8px 0 0; min-height: 26px; font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); }
+.lw-trend-detail strong { color: var(--agent-text-primary); font-weight: 600; }
+.ui-spark-points { position: absolute; inset: 0; display: flex; }
+.ui-spark-points button { flex: 1; min-width: 0; border: 0; background: transparent; border-radius: 6px; cursor: pointer; }
+.ui-spark-points button:focus-visible, .lw-performance-row:focus-visible { outline: 2px solid var(--agent-border-focus); outline-offset: -2px; }
+.lw-performance-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--agent-text-primary);
+  text-align: left;
+  text-decoration: none;
+  font: inherit;
+  transition: background-color 150ms ease;
+}
+:is(a, button).lw-performance-row { cursor: pointer; }
+@media (hover: hover) {
+  :is(a, button).lw-performance-row:hover { background: color-mix(in srgb, var(--agent-text-primary) 5%, transparent); }
+}
+.lw-performance-row:active, .lw-performance-row[aria-expanded="true"] { background: color-mix(in srgb, var(--agent-text-primary) 7%, transparent); }
+.lw-performance-row-value { font-size: var(--agent-text-h3); font-weight: 600; font-variant-numeric: tabular-nums; }
+.lw-performance-row[data-attention] .lw-performance-row-value { color: var(--agent-attention, var(--agent-coral-ink)); }
+.lw-performance-copy { display: grid; gap: 2px; min-width: 0; }
+.lw-performance-copy strong { font-size: var(--agent-text-body-sm); font-weight: 600; }
+.lw-performance-closing { border-top: 1px solid var(--agent-border-subtle); margin-top: 4px; padding-top: 4px; }
+.lw-performance-closing .lw-performance-row-value { font-size: var(--agent-text-h2); }
+.lw-upcoming-preview { padding: 8px 12px 12px; display: grid; gap: 6px; font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); }
+.lw-upcoming-preview strong { font-weight: 600; color: var(--agent-text-primary); }
+.lw-upcoming-preview ul { margin: 0; padding-left: 18px; }
+@media (prefers-reduced-motion: reduce) { .lw-performance-row { transition: none; } }
