@@ -199,7 +199,6 @@ function EnquiryActionsExample() {
 export function ActionMenuPatternSpecimen() {
   return <Examples label="Action menus by page" examples={[
     { name: "Hub", content: <HubReminderPopoverSpecimen /> },
-    { name: "Hub vertical", content: <HubReminderPopoverSpecimen direction="vertical" /> },
     { name: "Reminders", content: <ReminderActionsExample /> },
     { name: "Reminders bulk", content: <ReminderActionsExample bulk /> },
     { name: "Enquiries", content: <EnquiryActionsExample /> },

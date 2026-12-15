@@ -7,7 +7,7 @@
 // neutral Lift hover) so it matches every other agent-app menu. Danger items
 // render red.
 
-import { DotsThree } from "@phosphor-icons/react";
+import { DotsThreeVertical } from "@phosphor-icons/react";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
 
 export type RowAction = { label: string; onClick: () => void; danger?: boolean };
@@ -28,7 +28,7 @@ export function RowActionsMenu({ items, label = "More actions" }: { items: RowAc
             aria-label={label}
             className="agent-icon-btn agent-icon-btn-md"
           >
-            <DotsThree size={18} weight="bold" />
+            <DotsThreeVertical size={18} weight="bold" />
           </button>
         }
       >

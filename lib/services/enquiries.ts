@@ -97,6 +97,11 @@ export type OpenEnquiryRow = {
 
 // Timeline entry for the expanded row's chase history.
 export type EnquiryHistoryEntry = {
+  actorImage?: string | null;
+  actorRole?: "progressor" | "agent" | "other";
+  delivery?: "automated" | "system";
+  responsibility?: EnquiryCourt | null;
+  kind?: EnquiryMovementKind | "phone" | "email";
   id: string;
   at: Date;
   label: string;
@@ -349,7 +354,7 @@ export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionI
 // The chase-history timeline for one file's open loop — assembled from movements
 // (with their kind), the chase emails already logged to the file, and the raise
 // event. Scoped: verifies the file is in the caller's scope. Newest first.
-export async function getEnquiryHistory(scope: AccessScope, transactionId: string): Promise<EnquiryHistoryEntry[]> {
+export async function getEnquiryHistory(scope: AccessScope, transactionId: string, timeline = false): Promise<EnquiryHistoryEntry[]> {
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, transactionId),
     select: { id: true, activeBuyerRound: { select: { createdAt: true } } },
@@ -371,7 +376,7 @@ export async function getEnquiryHistory(scope: AccessScope, transactionId: strin
       movements: {
         where: { status: "accepted", ...(roundStart ? { occurredAt: { gte: roundStart } } : {}) },
         orderBy: { occurredAt: "desc" },
-        select: { id: true, note: true, kind: true, occurredAt: true, createdByUserId: true },
+        select: { id: true, note: true, kind: true, occurredAt: true, createdByUserId: true, flipsCourtTo: true },
       },
     },
   });
@@ -390,15 +395,22 @@ export async function getEnquiryHistory(scope: AccessScope, transactionId: strin
     // sends (including later delivered/bounced, which keep their sentAt).
     where: { transactionId, isEnquiryChase: true, sentAt: { not: null }, ...(roundStart ? { createdAt: { gte: roundStart } } : {}) },
     orderBy: { sentAt: "desc" },
-    select: { id: true, sentAt: true, createdAt: true, recipientName: true, method: true },
-    take: 30,
+    select: { id: true, sentAt: true, createdAt: true, recipientName: true, method: true, createdById: true, isAutomated: true, scheduledFor: true },
+    take: timeline ? undefined : 30,
   });
 
-  const userIds = [...new Set(tracker.movements.map((m) => m.createdByUserId).filter((id): id is string => !!id))];
+  const userIds = [...new Set([...tracker.movements.map((m) => m.createdByUserId), ...(timeline ? chaseComms.map(c => c.isAutomated ? null : c.createdById) : [])].filter((id): id is string => !!id))];
   const users = userIds.length
-    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
+    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, image: true, role: true } })
     : [];
-  const nameById = new Map(users.map((u) => [u.id, u.name]));
+  const actors = new Map(users.map(u => [u.id, u]));
+  function actor(id: string | null) {
+    const user = id ? actors.get(id) : undefined;
+    if (!timeline || !user) return { by: user?.name ?? null };
+    const actorRole: EnquiryHistoryEntry["actorRole"] = user.role === "sales_progressor" ? "progressor"
+      : user.role === "negotiator" || user.role === "director" ? "agent" : "other";
+    return { by: user.name, actorRole, actorImage: user.image };
+  }
 
   const kindLabel: Record<EnquiryMovementKind, string> = {
     raised: "Enquiries raised",
@@ -421,7 +433,8 @@ export async function getEnquiryHistory(scope: AccessScope, transactionId: strin
       at: m.occurredAt,
       label: kindLabel[k],
       detail: m.note,
-      by: m.createdByUserId ? nameById.get(m.createdByUserId) ?? null : null,
+      ...actor(m.createdByUserId),
+      ...(timeline && { kind: k, responsibility: m.flipsCourtTo }),
       tone: kindTone(k),
       messageId: null,
     });
@@ -433,7 +446,13 @@ export async function getEnquiryHistory(scope: AccessScope, transactionId: strin
       at: c.sentAt ?? c.createdAt,
       label: isEmail ? "Chase email sent" : "Chased by phone",
       detail: c.recipientName ? `To ${c.recipientName}` : null,
-      by: null,
+      ...actor(timeline && !c.isAutomated ? c.createdById : null),
+      // The same system sender handles button-triggered and scheduled email.
+      // Its createdById can be the owner, not the person who initiated it.
+      ...(timeline && {
+        delivery: c.isAutomated ? (c.scheduledFor ? "automated" as const : "system" as const) : undefined,
+        kind: isEmail ? "email" as const : "phone" as const,
+      }),
       tone: "chase",
       // Only email chases have a rendered message to open.
       messageId: isEmail ? c.id : null,

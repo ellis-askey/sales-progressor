@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { notFound } from "next/navigation";
 import {
   Sun, MoonStars, PaperPlaneTilt, ArrowRight, X, CaretRight, Clock, CheckCircle,
-  CalendarCheck, ChatCircle, House, DotsThree, Note,
+  CalendarCheck, ChatCircle, House, DotsThreeVertical, Note,
 } from "@phosphor-icons/react";
 import {
   GLASS_CSS, cn, ThemeCtx, type Theme, Surface, TravellingSelection,
@@ -176,7 +176,7 @@ function FileRow({ f, selected, onSelect, needs, onOpen }: { f: FileItem; select
       </div>
       <div className="hub-row-right" onClick={(e) => e.stopPropagation()}>
         {f.due && <span className={cn("hub-due", toneClass(f.dueTone))}>{f.due}</span>}
-        <DropdownMenu align="end" label={<span className="hub-rowmenu"><DotsThree weight="bold" /></span>} items={[{ label: "Chase", icon: <PaperPlaneTilt weight="regular" /> }, { label: "Add a note", icon: <Note weight="regular" /> }, { label: "Open file", icon: <House weight="regular" /> }]} />
+        <DropdownMenu align="end" label={<span className="hub-rowmenu"><DotsThreeVertical weight="bold" /></span>} items={[{ label: "Chase", icon: <PaperPlaneTilt weight="regular" /> }, { label: "Add a note", icon: <Note weight="regular" /> }, { label: "Open file", icon: <House weight="regular" /> }]} />
         <button className="hub-open" aria-label="Open" onClick={onOpen}><CaretRight weight="bold" /></button>
       </div>
     </div>

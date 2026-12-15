@@ -25,7 +25,7 @@ import {
   Clock,
   House,
   ArrowSquareOut,
-  DotsThree,
+  DotsThreeVertical,
   PencilSimple,
 } from "@/components/icons/ph";
 import { Drawer } from "@/components/ui/Drawer";
@@ -685,7 +685,7 @@ function UpwardMenu({ items, futureGlass }: { futureGlass?: boolean; items: { la
               transition: "background 120ms, border-color 120ms",
             }}
           >
-            <DotsThree size={20} weight="bold" />
+            <DotsThreeVertical size={20} weight="bold" />
           </button>
         }
       >

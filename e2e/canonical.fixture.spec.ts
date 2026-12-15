@@ -463,8 +463,7 @@ test("Hub reminder rows show the compact photo, overflow and chase controls at m
     await expect(photo).toBeVisible();
     await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     await expect(rows.nth(1).locator(".property-photo-fallback")).toHaveCSS("background-image", /future-glass-property-plan/);
-    await expect(first.locator(".hw-dots-narrow")).toBeVisible();
-    await expect(first.locator(".hw-dots-wide")).toBeHidden();
+    await expect(first.locator(".hw-dots-vertical")).toBeVisible();
     const requirement = (await first.locator(".hw-req").boundingBox())!;
     const overflow = (await first.getByRole("button", { name: "More actions" }).boundingBox())!;
     const snooze = (await first.getByRole("button", { name: "Snooze" }).boundingBox())!;
@@ -484,7 +483,7 @@ test("Hub reminder rows show the compact photo, overflow and chase controls at m
   await expect(page.getByRole("menuitem", { name: /confirm step complete/i })).toBeVisible();
   await page.setViewportSize({ width: 900, height: 720 });
   await expect(page.locator(".hw-prop-thumb").first()).toBeHidden();
-  await expect(page.locator(".hw-dots-wide").first()).toBeVisible();
+  await expect(page.locator(".hw-dots-vertical").first()).toBeVisible();
 });
 
 test("All Hub attention tabs use the same compact property and action layout", async ({ page }) => {
@@ -502,7 +501,7 @@ test("All Hub attention tabs use the same compact property and action layout", a
     expect(button.y).toBeLessThan(requirement.y + requirement.height);
     if (tab === "Surveys") {
       const dots = row.getByRole("button", { name: "More actions" });
-      await expect(dots.locator(".hw-dots-narrow")).toBeVisible();
+      await expect(dots.locator(".hw-dots-vertical")).toBeVisible();
       expect((await dots.boundingBox())!.y).toBeLessThan(property.y + property.height);
       await dots.click();
       await expect(page.getByRole("menuitem", { name: /Log it/ })).toBeVisible();
@@ -532,7 +531,7 @@ test("Diary uses the shared photo and floorplan at the compact card boundary", a
   const row = card.locator(".hw-diary-row .hw-row-main").first();
   await expect(row).toHaveCSS("padding", "12px");
   await expect(row).toHaveCSS("row-gap", "7px");
-  await expect(row.locator(".hw-dots-narrow")).toBeVisible();
+  await expect(row.locator(".hw-dots-vertical")).toBeVisible();
   await card.evaluate((element: HTMLElement) => { element.style.width = "528px"; });
   await expect(photo).toBeHidden();
 });

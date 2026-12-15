@@ -7,6 +7,8 @@ import { ContactAvatar } from "./Avatar";
 import { Popover } from "./Popover";
 import "./contact-info-popover.css";
 
+export const contactTriggerClass = "agent-icon-btn agent-icon-btn-md fg-icon-secondary contact-info-trigger";
+
 export function ContactInfoPopover({ label, name, firm, image, phone, email, action }: {
   label: string;
   name?: string | null;
@@ -17,10 +19,10 @@ export function ContactInfoPopover({ label, name, firm, image, phone, email, act
   action?: { label: string; onClick: () => void; disabled?: boolean };
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!phone && !email) return null;
+  if (!phone && !email && !action) return null;
   return (
     <Popover preset="popover" bare placement="top-end" width={284} focusFirstOnKeyboardOpen trigger={open => (
-      <button ref={trigger} type="button" className="agent-icon-btn agent-icon-btn-md fg-icon-secondary contact-info-trigger" aria-label={`Contact details for ${label}`} aria-expanded={open}>
+      <button ref={trigger} type="button" className={contactTriggerClass} aria-label={`Contact details for ${label}`} aria-expanded={open}>
         <AddressBook size={16} aria-hidden />
       </button>
     )}>
@@ -52,7 +54,7 @@ function ContactInfo({ label, name, firm, image, phone, email, action, onEscape 
           {(name || firm) && <span>{label}</span>}
         </div>
       </div>
-      <dl className="contact-info-values">
+      {(phone || email) && <dl className="contact-info-values">
         {[
           { name: "Telephone", value: phone, icon: Phone },
           { name: "Email", value: email, icon: EnvelopeSimple },
@@ -70,7 +72,7 @@ function ContactInfo({ label, name, firm, image, phone, email, action, onEscape 
             </button>
           </div>
         ))}
-      </dl>
+      </dl>}
       <span className="sr-only" role="status">{feedback ? feedback.copied ? `${feedback.field} copied` : `Couldn’t copy ${feedback.field.toLowerCase()}` : ""}</span>
       {action && <div className="contact-info-footer">
         <button type="button" className="hw-quiet" data-t="coral" disabled={action.disabled} onClick={action.onClick}>{action.label}</button>

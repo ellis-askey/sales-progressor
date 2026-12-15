@@ -71,7 +71,7 @@
 /* property group — address primary, town/postcode beneath */
 .hw-prop { display: flex; align-items: center; min-width: 0; text-decoration: none; gap: 8px; }
 .hw-prop-copy { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
-.hw-prop-thumb, .hw-dots-narrow { display: none; }
+.hw-prop-thumb { display: none; }
 .hw-attention-controls { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .hw-prop-l1 { font-size: var(--agent-text-body-sm); font-weight: 540; color: var(--agent-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hw-prop-town { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -227,8 +227,6 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   .hw-row-main { grid-template-columns: 1fr; grid-template-areas: "prop" "req" "act"; row-gap: 7px; align-items: start; padding: 12px; }
   .hw-prop { grid-area: prop; }
   .hw-prop-thumb:not(.hw-diary *) { display: flex; flex: none; }
-  .hw-dots-wide:not(.hw-diary *) { display: none; }
-  .hw-dots-narrow:not(.hw-diary *) { display: block; }
   .hw-row-main[data-attention-row] {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "prop overflow" "req act";
@@ -542,8 +540,6 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 /* Match the attention card after the diary body’s 12px inline padding. */
 @container diary-body (max-width: 515px) {
   .hw-diary .hw-prop-thumb { display: flex; flex: none; }
-  .hw-diary .hw-dots-wide { display: none; }
-  .hw-diary .hw-dots-narrow { display: block; }
   .hw-diary .hw-row-main {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "prop overflow" "req act";

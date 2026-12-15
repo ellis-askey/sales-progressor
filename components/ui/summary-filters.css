@@ -1,6 +1,8 @@
 .summary-filters[data-glass-host] {
   display: grid;
   grid-auto-flow: column;
+  /* Share the tallest label’s row height and start every count at the same inset. */
+  align-items: stretch;
   grid-auto-columns: minmax(0, 1fr);
   min-width: 0;
   max-width: 100%;
@@ -10,6 +12,7 @@
 }
 .summary-filters [role="radio"] {
   min-width: 0;
+  align-items: flex-start;
   min-height: 48px;
   height: auto;
   padding: 5px clamp(4px, 1.15vw, 14px);

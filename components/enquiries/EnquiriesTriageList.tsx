@@ -15,7 +15,7 @@ import { AnchoredPanel, PopoverMenuItem, PopoverDivider } from "@/components/ui/
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import type { AutoAnimationPlugin } from "@formkit/auto-animate";
 import {
-  DotsThree, Check, Checks, CaretLeft, CaretRight, ListBullets, ArrowsLeftRight, ArrowsClockwise, ArrowRight, ChatCircleDots, CaretDown, MagnifyingGlass,
+  DotsThreeVertical, Check, Checks, CaretLeft, CaretRight, ListBullets, ArrowsLeftRight, ArrowsClockwise, ArrowRight, ChatCircleDots, CaretDown, MagnifyingGlass,
   Phone, EnvelopeSimple, CalendarBlank, ClockCountdown, WarningCircle, CheckCircle, PaperPlaneTilt, ArrowClockwise,
 } from "@phosphor-icons/react";
 import {
@@ -40,7 +40,7 @@ import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { useGlassTag } from "@/lib/glass/use-glass-tag";
 import { GlassDrawer } from "@/components/ui/GlassDrawer";
 
-import { TimelineIcon } from "@/components/ui/TimelineIcon";
+import { EnquiryTimeline } from "./EnquiryTimeline";
 import { SelectableList } from "@/components/ui/SelectableList";
 import { SummaryFilters } from "@/components/ui/SummaryFilters";
 import { SearchField } from "@/components/ui/SearchField";
@@ -257,6 +257,7 @@ export function EnquiriesTriageList({
   preview?: {
     history: EnquiryHistoryEntry[] | "loading" | "error";
     dossierOnly?: boolean;
+    activityPreview?: ActivityPreview;
     initialExpandedId?: string;
     outcome: "success" | "failure" | "pending";
     onUpdate?: (id: string, update: PreviewUpdate) => void;
@@ -511,7 +512,7 @@ export function EnquiriesTriageList({
   async function loadHistory(id: string) {
       setHistory((h) => ({ ...h, [id]: "loading" }));
       try {
-        const entries = preview ? preview.history : await getEnquiryHistoryAction(id);
+        const entries = preview ? preview.history : await getEnquiryHistoryAction(id, futureGlass);
         setHistory((h) => ({ ...h, [id]: entries }));
       } catch {
         setHistory((h) => ({ ...h, [id]: futureGlass ? "error" : [] }));
@@ -607,7 +608,12 @@ export function EnquiriesTriageList({
           const detail = (
             <ExpandedDetail
               futureGlass={futureGlass} expanded={expanded} row={r} history={history[r.transactionId]}
-              onRetryHistory={() => void loadHistory(r.transactionId)}
+              activityPreview={preview?.activityPreview}
+              onRetryHistory={() => {
+                const retry = preview?.activityPreview?.retry;
+                if (retry) setHistory(previous => ({ ...previous, [r.transactionId]: retry }));
+                else void loadHistory(r.transactionId);
+              }}
               emailConnected={emailConnected} busy={busy}
               onLog={mode => setLogSheet({ row: r, mode })}
               onChase={(method, details) => run(r.transactionId, () => logEnquiryChaseAction({ transactionId: r.transactionId, method, ...details }), `Logged: chased by ${method}`)}
@@ -1145,7 +1151,7 @@ export function RowActions({
         {chasePrimary ? <>{sendChase}{progress}</> : <>{progress}{sendChase}</>}
         <span className="fge-action-pair">
           <button type="button" className="hw-quiet" disabled={busy} onClick={onMarkChased}><ArrowClockwise size={15} /> Mark as chased</button>
-          <button type="button" ref={overflowRef} className="agent-icon-btn agent-icon-btn-md" disabled={busy} aria-label="More actions" aria-expanded={menuOpen} onClick={() => changeMenu(!menuOpen)}><DotsThree size={20} weight="bold" /></button>
+          <button type="button" ref={overflowRef} className="agent-icon-btn agent-icon-btn-md" disabled={busy} aria-label="More actions" aria-expanded={menuOpen} onClick={() => changeMenu(!menuOpen)}><DotsThreeVertical size={20} weight="bold" /></button>
         </span>
         {saving && <span className="fge-local-save" role="status">Saving…</span>}
       </div>}
@@ -1237,48 +1243,38 @@ export function RowActions({
   );
 }
 
-export function EnquiryActivity({ row, history, futureGlass, onOpenMessage, onRetry }: {
+export function EnquiryActivity({ row, history, futureGlass, onOpenMessage, onRetry, initialFilter }: {
+  initialFilter?: "all" | "progress" | "chases";
   row: OpenEnquiryRow;
   history: EnquiryHistoryEntry[] | "loading" | "error" | undefined;
   futureGlass: boolean;
   onOpenMessage: (id: string | null) => void;
   onRetry?: () => void;
 }) {
-  const activityEntries = futureGlass && Array.isArray(history) ? history.slice(0, 8).map(event => event.id === "raised" || (event.tone === "raised" && +new Date(event.at) === +new Date(row.openedAt)) ? { ...event, by: event.by ?? "Buyer’s solicitor" } : event) : [];
-  if (futureGlass && Array.isArray(history)) {
-    const movement = row.lastMovement;
-    if (movement && !activityEntries.some(event => event.detail === movement.note && +new Date(event.at) === +new Date(movement.occurredAt))) {
-      activityEntries.push({ id: "latest-movement", at: movement.occurredAt, label: "Latest update", detail: movement.note, by: movement.byName, tone: "update", messageId: null });
-    }
-    if (!activityEntries.some(event => event.id === "raised" || (event.tone === "raised" && +new Date(event.at) === +new Date(row.openedAt)))) {
-      activityEntries.push({ id: "opened", at: row.openedAt, label: "Enquiries opened", detail: null, by: "Buyer’s solicitor", tone: "raised", messageId: null });
-    }
-    activityEntries.sort((a, b) => +new Date(b.at) - +new Date(a.at));
-  }
+  if (futureGlass) return <EnquiryTimeline initialFilter={initialFilter} key={row.transactionId} row={row} history={history} onOpenMessage={onOpenMessage} onRetry={onRetry} />;
   return (
     <div className="enq-detail-col">
-        <p className={futureGlass ? "fge-detail-label" : "agent-eyebrow"} style={{ margin: "0 0 6px" }}>{futureGlass ? "Enquiry activity" : "Chase history"}</p>
+        <p className="agent-eyebrow" style={{ margin: "0 0 6px" }}>Chase history</p>
         {history === "error" ? <ErrorState onRetry={onRetry} /> : history === "loading" || history === undefined ? (
           <div className="enq-detail-meta">Loading…</div>
-        ) : (futureGlass ? activityEntries.length === 0 : history.length === 0) ? (
+        ) : history.length === 0 ? (
           <div className="enq-detail-meta">Nothing logged yet.</div>
         ) : (
-          <ul className={futureGlass ? "enq-timeline fge-chase-timeline" : "enq-timeline"}>
-            {(futureGlass ? activityEntries : history.slice(0, 8)).map((h) => (
+          <ul className="enq-timeline">
+            {history.slice(0, 8).map((h) => (
               <li key={h.id}>
-                {futureGlass ? <TimelineIcon type={h.messageId ? "outbound_email" : "internal_note"} size={24} /> : <span className={`enq-dot enq-dot-${h.tone}`} />}
+                <span className={`enq-dot enq-dot-${h.tone}`} />
                 {h.messageId ? (
                   <button type="button" className="enq-tl-open" onClick={() => onOpenMessage(h.messageId)} title="View this email exactly as it was sent">
                     <span className="enq-tl-date">{fmtDay(h.at)}</span>
-                    <span className="enq-tl-label">{h.label}{h.by ? (futureGlass ? <span className="fge-timeline-actor">{h.by}</span> : ` · ${h.by}`) : ""}</span>
+                    <span className="enq-tl-label">{h.label}{h.by ? (` · ${h.by}`) : ""}</span>
                   </button>
                 ) : (
                   <>
                     <span className="enq-tl-date">{fmtDay(h.at)}</span>
-                    <span className="enq-tl-label">{h.label}{h.by ? (futureGlass ? <span className="fge-timeline-actor">{h.by}</span> : ` · ${h.by}`) : ""}</span>
+                    <span className="enq-tl-label">{h.label}{h.by ? (` · ${h.by}`) : ""}</span>
                   </>
                 )}
-                {futureGlass && h.detail && h.detail !== h.label && <span className="fge-activity-note">{h.detail}</span>}
               </li>
             ))}
           </ul>
@@ -1287,8 +1283,14 @@ export function EnquiryActivity({ row, history, futureGlass, onOpenMessage, onRe
   );
 }
 
+type ActivityPreview = {
+  email: import("react").ComponentProps<typeof EnquiryEmailPreview>["fixture"];
+  initialFilter: "all" | "chases";
+  retry: EnquiryHistoryEntry[];
+};
+
 export function ExpandedDetail({
-  row, history, futureGlass, expanded, onChase, onLog, emailConnected, onExpected, busy, onRetryHistory,
+  row, history, futureGlass, expanded, onChase, onLog, emailConnected, onExpected, busy, onRetryHistory, activityPreview,
 }: {
   row: OpenEnquiryRow;
   futureGlass: boolean;
@@ -1300,6 +1302,7 @@ export function ExpandedDetail({
   onExpected: (date: string | null) => void;
   busy: boolean;
   onRetryHistory?: () => void;
+  activityPreview?: ActivityPreview;
 }) {
   const [previewMsgId, setPreviewMsgId] = useState<string | null>(null);
   const nextSteps = (
@@ -1333,20 +1336,20 @@ export function ExpandedDetail({
         </div>
       </div>
   );
-  const activityTimeline = <EnquiryActivity row={row} history={history} futureGlass={futureGlass} onOpenMessage={setPreviewMsgId} onRetry={onRetryHistory} />;
+  const activityTimeline = <EnquiryActivity initialFilter={activityPreview?.initialFilter} row={row} history={history} futureGlass={futureGlass} onOpenMessage={setPreviewMsgId} onRetry={onRetryHistory} />;
 
   if (futureGlass) return (
     <div className="fge-record-detail">
       <div className="fge-next-steps">{nextSteps}</div>
       <div className={`agent-acc${expanded ? " open" : ""}`}>
         <div className="agent-acc-in" inert={!expanded}>
-          <div className="fge-activity">{activityTimeline}</div>
+          <div className="fge-activity">{expanded || history ? activityTimeline : null}</div>
         </div>
       </div>
       {/* Audit §5: Future Glass gets the canonical GlassDrawer (title/subtitle header,
           canonical entrance/exit, focus/scroll/theme/reduced-motion). The email body
           itself is unchanged — a faithful render of what was sent. */}
-      <EnquiryEmailPreview messageId={previewMsgId} onClose={() => setPreviewMsgId(null)} glass={futureGlass} />
+      <EnquiryEmailPreview fixture={activityPreview?.email} messageId={previewMsgId} onClose={() => setPreviewMsgId(null)} glass={futureGlass} />
     </div>
   );
 

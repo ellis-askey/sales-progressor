@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   MagnifyingGlass, Plus, PencilSimple, Phone, EnvelopeSimple, Note,
-  ArrowRight, Check, DotsThree, HouseLine, X,
+  ArrowRight, Check, DotsThreeVertical, HouseLine, X,
 } from "@phosphor-icons/react";
 import { TagInput } from "@/components/ui/TagInput";
 import { MorphConfirm } from "@/components/chain/LinkCard";
@@ -155,7 +155,7 @@ function PlaceholderCard({ position }: { position: "top" | "bottom" }) {
               {position === "top" ? "Looking for their onward purchase" : "A buyer entering the chain · looking for a property"}
             </div>
           </div>
-          <button type="button" aria-label="More" style={{ flexShrink: 0, width: 28, height: 28, borderRadius: 8, display: "grid", placeItems: "center", border: "none", background: "transparent", color: T.textMuted, cursor: "pointer" }}><DotsThree size={18} weight="bold" /></button>
+          <button type="button" aria-label="More" style={{ flexShrink: 0, width: 28, height: 28, borderRadius: 8, display: "grid", placeItems: "center", border: "none", background: "transparent", color: T.textMuted, cursor: "pointer" }}><DotsThreeVertical size={18} weight="bold" /></button>
         </div>
 
         {/* Status track */}

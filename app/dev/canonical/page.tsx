@@ -97,7 +97,7 @@ const specimens: Specimen[] = [
   { id: "enquiry-navigation", title: "Property queue navigation", example: <EnquiryNavigationSpecimen />, usage: "Move through the queue with first, middle, last and single-property states.", implementation: "EnquiryQueueNavigation" },
   { id: "enquiry-ownership", title: "Solicitor ownership", example: <EnquiryContactsSpecimen />, usage: "See both solicitors, current responsibility and missing contact details.", implementation: "SolicitorOwnership" },
   { id: "enquiry-contact", title: "Contact details popover", example: <EnquiryContactPopoverSpecimen />, usage: "Inspect a solicitor’s contact information.", implementation: "ContactInfoPopover" },
-  { id: "enquiry-activity", title: "Activity timeline", example: <ActivityPatternSpecimen />, usage: "Inspect recorded updates, the opening event and activity loading or failure.", implementation: "EnquiryActivity · TaskActivity · UpdateEvent" },
+  { id: "enquiry-activity", wide: true, title: "Activity timeline", example: <ActivityPatternSpecimen />, usage: "Filter monthly activity, inspect responsibility changes and open a sent email. Try long histories, empty filters and retry.", implementation: "EnquiryActivity · EnquiryTimeline · TaskActivity · UpdateEvent" },
   { id: "enquiry-activity-toggle", title: "Activity disclosure", example: <EnquiryActivityToggleSpecimen />, usage: "Switch between collapsed and expanded activity.", implementation: "EnquiryActivityToggle" },
   { id: "shared-split-button", title: "Split button", example: <EnquirySplitButtonSpecimen />, usage: "Primary action joined to a caret. Compare coral/success/neutral tones, the menu-owning and controlled-caret modes, solo and disabled.", implementation: "SplitButton · tone, menu | caretExpanded+onCaretClick, solo" },
   { id: "shared-ratio-meter", title: "Ratio meter", example: <RatioMeterSpecimen />, usage: "The one proportional meter, including the Enquiries distribution-bar config. Check balanced, single-sided, genuine zero, partial, empty, loading and unavailable; it fills the available width. Toggle the page theme for light and dark.", implementation: "RatioMeter · composes StackedBar (EnquirySummary renders it as the distribution bar)" },
@@ -384,7 +384,7 @@ const specimens: Specimen[] = [
     id: "hub-reminder-popover",
     title: "Action menu",
     example: <ActionMenuPatternSpecimen />,
-    usage: "Compare horizontal and vertical Hub triggers, single and bulk reminder actions, and the Enquiries menu with its earlier-update date picker.",
+    usage: "Compare vertical overflow triggers for Hub, single and bulk reminder actions, and the Enquiries menu with its earlier-update date picker.",
     implementation: "ReminderActionsPopover · ReminderActiveActions · ReminderBulkActions · RowActions",
   },
   {
