@@ -97,13 +97,13 @@ export function ClampText({ text, lines = 2 }: { text: string; lines?: number })
     </div>
   );
 }
-function RecipientChip({ r }: { r: Recipient }) {
+function RecipientChip({ r, history }: { r: Recipient; history: ReactNode }) {
   const name = r.href ? <Link href={r.href} className="rem-recipient-name rem-recipient-link">{r.name}</Link> : <span className="rem-recipient-name">{r.name}</span>;
   return (
     <span className="rem-recipient">
       <span className="rem-recipient-label">Chasing</span>
-      {r.people && r.people.length > 1 ? <AvatarStack people={r.people} /> : <ContactAvatar contact={{ name: r.name, roleType: r.roleType }} size={20} art={false} image={r.image} />}
-      {name}
+      {r.people && r.people.length > 1 ? <AvatarStack people={r.people} size={24} /> : <ContactAvatar contact={{ name: r.name, roleType: r.roleType }} size={24} art={false} image={r.image} />}
+      <span className="rem-person">{name}{history}</span>
     </span>
   );
 }
@@ -118,6 +118,10 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
     {m.property.location && <span className="hw-prop-town">{m.property.location}</span>}</span>
   </>;
   const history = [m.chaseHistory, m.reply].filter(Boolean).join(", ");
+  const chaseDetails = <>
+    {history && <span className="rem-meta">{history}</span>}
+    {m.lastChased && <span className="rem-meta rem-last-chased">{m.lastChased}</span>}
+  </>;
   const hasDetails = m.recipient || history || m.lastChased || m.chased || m.automation || m.wake || m.escalation || m.manualReason || m.affordance;
   return (
     <div className={`hw-row rem-row rem-row-${m.variant}${grouped ? " rem-row-grouped" : ""}${m.exiting ? " rem-exit" : ""}${m.flashing ? " rem-flash" : ""}`}>
@@ -140,11 +144,7 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
         {m.context && <ClampText text={m.context} />}
 
         {hasDetails && <div className="rem-details">
-          {m.recipient && <RecipientChip r={m.recipient} />}
-
-          {history && <span className="rem-meta">{history}</span>}
-
-          {m.lastChased && <span className="rem-meta rem-last-chased">{m.lastChased}</span>}
+          {m.recipient ? <RecipientChip r={m.recipient} history={chaseDetails} /> : chaseDetails}
 
           {m.chased && (
             <div className="rem-chased">

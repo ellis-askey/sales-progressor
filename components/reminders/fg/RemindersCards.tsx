@@ -62,8 +62,8 @@ function splitAddress(address: string): { line: string; location: string } {
   return { line: parts.slice(0, split).join(", "), location: parts.slice(split).join(", ") };
 }
 
-export function ReminderPropertyHeader({ address, photoUrl, href, count, status, notices, open, toggle, children }: {
-  address: string; photoUrl?: string | null; href?: string; count: number; status: string; notices?: readonly string[]; open: boolean; toggle: () => void; children?: ReactNode;
+export function ReminderPropertyHeader({ address, photoUrl, href, count, status, statusTone, notices, open, toggle, children }: {
+  address: string; photoUrl?: string | null; href?: string; count: number; status: string; statusTone?: "attention" | "warn"; notices?: readonly string[]; open: boolean; toggle: () => void; children?: ReactNode;
 }) {
   const noticeId = useId();
   const { line, location } = splitAddress(address);
@@ -80,7 +80,7 @@ export function ReminderPropertyHeader({ address, photoUrl, href, count, status,
         {location && <span className="rem-group-loc">{location}</span>}
       </div>
     </div>
-    <span className="rem-summary"><span>{count} {count === 1 ? "reminder" : "reminders"}</span>{status && <strong>{status}</strong>}</span>
+    <span className="rem-summary"><span>{count} {count === 1 ? "reminder" : "reminders"}</span>{status && <strong data-tone={statusTone}>{status}</strong>}</span>
     {children}
     {!!notices?.length && <div id={noticeId} className="rem-file-notices">
       {notices.map(reason => <span key={reason}>{reason}</span>)}
@@ -89,14 +89,15 @@ export function ReminderPropertyHeader({ address, photoUrl, href, count, status,
 }
 
 function groupStatus(logs: AgentReminderLog[], key: GroupKey, now: Date) {
-  if (key === "autopilot") return "";
+  if (key === "autopilot") return { status: "" };
   const states = logs.map(log => pickLiveChase(log.chaseTasks)?.priority === "escalated" ? "escalated" : classifyReminder(log, now));
   for (const state of ["escalated", "overdue", "due_today"] as const) {
     const count = states.filter(value => value === state).length;
-    if (count) return count + " " + (state === "due_today" ? "due today" : state);
+    if (count) return { status: count + " " + (state === "due_today" ? "due today" : state),
+      statusTone: state === "escalated" ? "attention" : state === "overdue" ? "warn" : undefined } as const;
   }
   const earliest = Math.min(...logs.map(log => +new Date(log.nextDueDate)));
-  return "Next due " + formatDate(new Date(earliest));
+  return { status: "Next due " + formatDate(new Date(earliest)) };
 }
 function relativeDays(when: Date | string): string {
   const d = Math.floor((Date.now() - new Date(when).getTime()) / 86400000);
@@ -389,7 +390,7 @@ export function FileGroup({
 
   return (
     <article className="rem-file is-grouped">
-        <ReminderPropertyHeader notices={offReasons} photoUrl={photoUrl} address={address} href={demo ? undefined : "/agent/transactions/" + txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} status={groupStatus(logs, groupKey, now)}>
+        <ReminderPropertyHeader notices={offReasons} photoUrl={photoUrl} address={address} href={demo ? undefined : "/agent/transactions/" + txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} {...groupStatus(logs, groupKey, now)}>
           {multiBulk && <ReminderBulkActions count={openTasks.length} groupSize={logs.length} disabled={bulkBusy}
             onSnooze={(c) => onSnoozeAll(allLogIds, allTaskIds, c)}
             onChase={() => demo ? onChasedAll(allTaskIds, allLogIds) : setDrawerAll(true)}

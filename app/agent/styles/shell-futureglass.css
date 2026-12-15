@@ -95,6 +95,13 @@
   transition: margin-left var(--fgsh-rail-transition);
 }
 
+/* Allow the last controls and keyboard focus to clear the fixed quick actions. */
+.fgsh-root:has(.qdock-root) { --fgsh-dock-clearance: calc(6rem + 18px + env(safe-area-inset-bottom, 0px)); }
+.fgsh-main .fgsh-clear-dock { padding-block-end: var(--fgsh-dock-clearance, 0px); }
+.fgsh-root:has(.qdock-root) .fgsh-main :where(button, a, input, textarea, select, [tabindex]) {
+  scroll-margin-block-end: var(--fgsh-dock-clearance, 0px);
+}
+
 /* ── compact curved top bar — meets the top edge (no gap) ────────────────────── */
 .fgsh-topbar-wrap {
   position: fixed; top: 0; right: var(--fgsh-gutter); left: var(--fgsh-offset);

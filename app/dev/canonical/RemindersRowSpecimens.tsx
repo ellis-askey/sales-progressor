@@ -27,7 +27,7 @@ export function ReminderPropertyHeaderSpecimen() {
     <StatePicker label="Property reminders" options={["One reminder", "Two reminders"]} value={size} onChange={setSize} />
     <article className="rem-file is-grouped">
       <ReminderPropertyHeader photoUrl="/dev/workspace-lab/house-a.jpg" address="5 Broker Way, Testfield, TF1 5AA" href="#reminders-property-header"
-        notices={noticeStates[notice]} count={single ? 1 : 2} status={single ? "1 overdue" : "2 overdue"} open={open} toggle={() => setOpen(!open)}>
+        notices={noticeStates[notice]} count={single ? 1 : 2} statusTone="warn" status={single ? "1 overdue" : "2 overdue"} open={open} toggle={() => setOpen(!open)}>
         {!single && <ReminderBulkActions count={2} groupSize={2}
           onSnooze={() => setFeedback("Preview: both reminders snoozed")}
           onChase={() => setFeedback("Preview: chase both reminders")}
