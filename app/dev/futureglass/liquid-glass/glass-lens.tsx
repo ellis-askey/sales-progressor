@@ -34,7 +34,7 @@ import { useEffect, useRef } from 'react'
 
 import { drawAround } from './dom-snapshot'
 import { GlassStyles } from './glass-layer'
-import { SPRINGS, clamp, getGlassEngine, lerp, stepSpring, surfaceColorOf, type GlassView, type Rgb, type Spring } from './engine'
+import { SPRINGS, clamp, getGlassEngine, lerp, stepSpring, mixRgb, surfaceColorOf, type GlassView, type Rgb, type Spring } from './engine'
 
 /** One option is designed 80 units tall; the optics are scaled to the slider's 120-unit lens. */
 const OPTION_UNITS = 80
@@ -422,12 +422,25 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       const a = root.getBoundingClientRect()
       const b = el.getBoundingClientRect()
       if (b.width < 2 || b.height < 2) return null
-      const c = engine.resolveColor(getComputedStyle(hl).backgroundColor)
-      color = [c[0], c[1], c[2]]
-      const s = engine.resolveColor(surfaceColorOf(root.parentElement))
-      surface = [s[0], s[1], s[2]]
+      // A translucent well is a tint over its ancestors, not an opaque RGB
+      // backdrop. Composite front to back, stopping at the first solid layer.
+      let remaining = 1
+      surface = [0, 0, 0]
+      for (let node = root.parentElement; remaining > 0; node = node?.parentElement ?? null) {
+        const css = node ? getComputedStyle(node).backgroundColor : surfaceColorOf(null)
+        if (css === 'rgba(0, 0, 0, 0)') continue
+        const [r, g, b, alpha] = engine.resolveColor(css)
+        const weight = remaining * alpha
+        surface[0] += weight * r
+        surface[1] += weight * g
+        surface[2] += weight * b
+        remaining -= weight
+        if (!node) break
+      }
       const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
-      track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])]
+      track = mixRgb(surface, [t[0], t[1], t[2]], t[3])
+      const c = engine.resolveColor(getComputedStyle(hl).backgroundColor)
+      color = mixRgb(track, [c[0], c[1], c[2]], c[3])
       const st = getComputedStyle(el)
       if (!active) selectedColor = st.color
       // The corners the highlight shows: its own, or its option's when the option clips it.
