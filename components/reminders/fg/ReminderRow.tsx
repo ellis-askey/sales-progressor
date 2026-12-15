@@ -16,12 +16,12 @@
 //   5. Chase history / reply             OR the chased status block
 //   6. Automation surface (autopilot)    OR wake line (snoozed)
 //   7. Conditional affordance
-// Actions are a right-anchored, TOP-aligned column so their position never depends on the
-// requirement/context length. No decorative middle-dot separators.
+// Actions sit alongside the recipient and history, wrapping together when space runs out.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CaretRight, Warning, PaperPlaneTilt } from "@phosphor-icons/react";
+import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { AvatarStack, ContactAvatar } from "@/components/ui/Avatar";
 import { AutoChaseCountdown } from "@/components/reminders/AutoChaseCountdown";
 
@@ -34,7 +34,7 @@ export type Recipient = { people?: { name: string; roleType: string; image?: str
 export type ReminderRowModel = {
   id: string;
   variant: ReminderVariant;
-  property?: { line: string; location: string; href?: string } | null; // only when ungrouped
+  property?: { photoUrl?: string | null; line: string; location: string; href?: string } | null; // only when ungrouped
   requirement: string;
   urgency?: { u: ReminderUrg; label: string } | null;
   context?: string | null;
@@ -113,10 +113,12 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
 }) {
   const m = model;
   const propertyIdentity = m.property && <>
-    <span className="hw-prop-l1">{m.property.line}</span>
-    {m.property.location && <span className="hw-prop-town">{m.property.location}</span>}
+    {m.property.photoUrl !== undefined && <span className="rem-property-thumb"><PropertyThumb photoUrl={m.property.photoUrl} size={36} /></span>}
+    <span className="hw-prop-copy"><span className="hw-prop-l1">{m.property.line}</span>
+    {m.property.location && <span className="hw-prop-town">{m.property.location}</span>}</span>
   </>;
   const history = [m.chaseHistory, m.reply].filter(Boolean).join(", ");
+  const hasDetails = m.recipient || history || m.lastChased || m.chased || m.automation || m.wake || m.escalation || m.manualReason || m.affordance;
   return (
     <div className={`hw-row rem-row rem-row-${m.variant}${grouped ? " rem-row-grouped" : ""}${m.exiting ? " rem-exit" : ""}${m.flashing ? " rem-flash" : ""}`}>
       <div className="hw-row-main">
@@ -133,9 +135,11 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
               <span className="hw-status">{m.urgency.label}</span>
             </span>
           )}
+        </div>
 
-          {m.context && <ClampText text={m.context} />}
+        {m.context && <ClampText text={m.context} />}
 
+        {hasDetails && <div className="rem-details">
           {m.recipient && <RecipientChip r={m.recipient} />}
 
           {history && <span className="rem-meta">{history}</span>}
@@ -162,7 +166,7 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
           {m.escalation && <span className="rem-esc"><Warning size={12} weight="fill" /> {m.escalation}</span>}
           {m.manualReason && <span className="rem-reason">{m.manualReason}</span>}
           {m.affordance}
-        </div>
+        </div>}
 
         {actions && <div className="hw-actions rem-actions">{actions}</div>}
       </div>

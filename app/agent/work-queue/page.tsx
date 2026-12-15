@@ -69,14 +69,19 @@ export default async function WorkQueuePage() {
   const enquiryEscalations = enquiriesResult.status === "fulfilled" ? enquiriesResult.value : [];
 
   // Sign the property photos once, keyed by transaction, for the per-file
-  // headers in the list. Missing/failed paths fall back to the house glyph.
-  const signedPhotos = fg ? new Map<string, string>() : await getSignedUrlMap(
-    reminderLogs.map((l) => l.transaction.photoStoragePath).filter((p): p is string => !!p),
-  );
+  // headers in the list. PropertyThumb handles missing and failed images.
+  const signedPhotos = await getSignedUrlMap([
+    ...reminderLogs.map(l => l.transaction.photoStoragePath),
+    ...(fg ? enquiryEscalations.map(e => e.photoStoragePath) : []),
+  ]);
   const photoByTx = new Map<string, string | null>();
   for (const l of reminderLogs) {
     const p = l.transaction.photoStoragePath;
     photoByTx.set(l.transaction.id, p ? signedPhotos.get(p) ?? null : null);
+  }
+
+  if (fg) for (const enquiry of enquiryEscalations) {
+    if (enquiry.photoStoragePath) photoByTx.set(enquiry.transactionId, signedPhotos.get(enquiry.photoStoragePath) ?? null);
   }
 
   // Per-milestone-code glossary (plain-English meaning + who owes the action).

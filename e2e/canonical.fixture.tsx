@@ -47,6 +47,7 @@ function ReminderConfirmationFixture() {
   const [open, setOpen] = useState(false);
   const [rejected, setRejected] = useState(false);
   return <section className="hw-card">
+    {params.counter && [316, 12, 1].map(n => <button key={n} onClick={() => setCount(n)}>Set {n}</button>)}
     <CountBadge value={count} variant="reminders" tone="danger" blurOnChange />
     {open ? <InlineStepConfirmation onCancel={() => setOpen(false)} onConfirm={async () => {
       if (!rejected) {

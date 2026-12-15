@@ -85,6 +85,10 @@ export function buildRemindersFixture(kind: Scenario): { logs: AgentReminderLog[
   // needs your attention (grouped file + a blocked file)
   manual(mk({ id: "need1", address: "14 Rosemary Gardens, Harrogate, HG1 2QR", code: "VM12", ruleName: "Chase: searches returned", due: -3, priority: "escalated", manualChases: 3, chaseCount: 3, tx: "txA" }), { reason: "You've chased and escalated it", category: "info" });
   manual(mk({ id: "need2", address: "14 Rosemary Gardens, Harrogate, HG1 2QR", code: "PM08", ruleName: "Chase: mortgage offer", due: -1, manualChases: 1, chaseCount: 1, tx: "txA" }), { reason: null, category: "info" });
+  if (kind === "mixed") {
+    autopilot.set(logs[0].id, { kind: "manual", category: "solicitor_autochase_off", reason: "Solicitor auto-chase is off for this file" });
+    autopilot.set(logs[1].id, { kind: "manual", category: "autochase_off", reason: "Client auto-chase is paused for this file" });
+  }
   // Genuinely blocked files — the record is ACTUALLY missing, and the authoritative
   // category drives the affordance (#1) + its modal. No fabricated fallbackKind.
   manual(mk({ id: "need3", address: "6 Broker Way, Leeds, LS1 4AB", code: "VM14", ruleName: "Chase: enquiries answered", due: 0, noSolicitor: "vendor" }), { reason: "No solicitor on file yet", category: "blocker_solicitor" });
@@ -170,7 +174,7 @@ function RemindersFixture({ embedded = false, theme }: { embedded?: boolean; the
         }}>Overlapping actions</button>
         {SCN.map((s) => <button key={s} type="button" onClick={() => setScenario(s)} style={btn(scenario === s)}>{s}</button>)}
       </header>
-      <RemindersWorkspace key={scenario} demo logs={logs} autopilot={autopilot} milestoneInfo={milestoneInfo} enquiryEscalations={scenario === "mixed" || scenario === "populated" || scenario === "large" ? enq : []} hideChase={admin} currentUserId="me" previewOverlay={overlay} remindersUnavailable={scenario === "unavailable"} />
+      <RemindersWorkspace key={scenario} demo photoByTx={new Map([["txA", "/dev/workspace-lab/house-a.jpg"]])} logs={logs} autopilot={autopilot} milestoneInfo={milestoneInfo} enquiryEscalations={scenario === "mixed" || scenario === "populated" || scenario === "large" ? enq : []} hideChase={admin} currentUserId="me" previewOverlay={overlay} remindersUnavailable={scenario === "unavailable"} />
     </div>
   );
 }

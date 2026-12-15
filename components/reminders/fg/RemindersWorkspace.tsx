@@ -18,7 +18,7 @@
 // are reconsidered.
 
 import { addWorkingDays } from "@/lib/emails/working-hours";
-import { useRef, useState, useTransition, useEffect, useMemo, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, useTransition, useEffect, useMemo, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { SearchField } from "@/components/ui/SearchField";
 import { Warning, Clock, Robot, PaperPlaneTilt, CheckCircle, MoonStars, CaretRight, MagnifyingGlass } from "@phosphor-icons/react";
@@ -101,7 +101,7 @@ export function ReminderSideFilter({ side, setSide }: { side: ReminderSide; setS
 }
 
 export function RemindersWorkspace({
-  logs, milestoneInfo, autopilot, hideChase, currentUserId, enquiryEscalations = [], demo = false, previewOverlay = null, previewCard,
+  logs, photoByTx, milestoneInfo, autopilot, hideChase, currentUserId, enquiryEscalations = [], demo = false, previewOverlay = null, previewCard,
   remindersUnavailable = false, enquiriesUnavailable = false, autopilotUnavailable = false,
 }: {
   logs: AgentReminderLog[];
@@ -291,6 +291,7 @@ export function RemindersWorkspace({
     });
   };
   const rowFocus = useHubRowFocus<HTMLDivElement>();
+  const region = rowFocus.region;
   const easeOut = (ids: string[], after: () => void) => {
     ids.forEach(rowFocus.beforeRemove);
     setExitingIds((s) => { const n = new Set(s); ids.forEach((i) => n.add(i)); return n; });
@@ -523,8 +524,8 @@ export function RemindersWorkspace({
         {unavailable && <ErrorState onRetry={retry} />}
         {isSnoozed
           ? shown.map((g) => <SnoozedGroup key={g.txId} group={g} {...disclosure(g.txId)} milestoneInfo={milestoneInfo} exitingIds={exitingIds} onWake={handleWakeup} onExtend={handleExtend} demo={demo} />)
-          : shown.map((g) => <FileGroup key={`${key}-${g.txId}`} group={g} {...disclosure(g.txId)} {...fileProps(key as GroupKey)} />)}
-        {enq.map((e) => <EnquiryCard key={e.transactionId} reminder={e} demo={demo} />)}
+          : shown.map((g) => <FileGroup photoUrl={primary ? photoByTx?.get(g.txId) ?? null : undefined} key={`${key}-${g.txId}`} group={g} {...disclosure(g.txId)} {...fileProps(key as GroupKey)} />)}
+        {enq.map((e) => <EnquiryCard photoUrl={photoByTx?.get(e.transactionId) ?? null} key={e.transactionId} reminder={e} demo={demo} />)}
         {hiddenReminders > 0 && <button type="button" className="hw-more" onClick={() => expand(key)}>{hiddenReminders} more <CaretRight size={12} /></button>}
       </>);
     }
@@ -542,6 +543,28 @@ export function RemindersWorkspace({
       </SectionReveal>
     );
   };
+
+  // Measure each title pair at its natural width, even when already stacked.
+  useLayoutEffect(() => {
+    const root = region.current;
+    if (!root) return;
+    const labels = Array.from(root.querySelectorAll<HTMLElement>(".rem-sec-label"));
+    const sync = () => {
+      const stack = labels.some(label => {
+        const [title, subtitle] = label.children;
+        return subtitle && title.getBoundingClientRect().width + subtitle.getBoundingClientRect().width
+          + parseFloat(getComputedStyle(label).columnGap) > label.getBoundingClientRect().width;
+      });
+      if (root.hasAttribute("data-stack-labels") !== stack) root.toggleAttribute("data-stack-labels", stack);
+    };
+    const observer = new ResizeObserver(sync);
+    for (const label of labels) {
+      observer.observe(label);
+      for (const child of Array.from(label.children)) observer.observe(child);
+    }
+    sync();
+    return () => observer.disconnect();
+  }, [region, standalone?.bucket, needsSub, previewOverlay, remindersUnavailable, autopilotUnavailable, enquiriesUnavailable]);
 
   return (
     <div className="rem" ref={rowFocus.region} onFocusCapture={(event) => rowFocus.rememberFocus(event.target)}>

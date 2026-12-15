@@ -172,7 +172,7 @@ function ReminderActionsExample({ bulk }: { bulk?: boolean }) {
   };
   return <div className="rem space-y-2">
     <div className="flex flex-wrap items-center gap-2">
-      {bulk ? <ReminderBulkActions {...actions} groupSize={3} count={3} /> : <ReminderActiveActions {...actions} chaseLabel="Chase" />}
+      {bulk ? <ReminderBulkActions {...actions} groupSize={3} count={3} /> : <ReminderActiveActions {...actions} />}
     </div>
     {status && <p role="status" className="text-xs">{status}</p>}
   </div>;

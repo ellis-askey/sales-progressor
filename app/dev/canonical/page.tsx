@@ -113,9 +113,9 @@ const specimens: Specimen[] = [
     title: "Count badge",
     example: <div className="flex flex-wrap items-center gap-3">
       <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={49} variant="navigation" />Navigation</span>
-      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={12} variant="reminders" tone="danger" />Urgent</span>
-      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={4} variant="reminders" tone="warning" />Coming up</span>
-      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={0} variant="reminders" />None</span>
+      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={12} variant="reminders" blurOnChange tone="danger" />Urgent</span>
+      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={4} variant="reminders" blurOnChange tone="warning" />Coming up</span>
+      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={0} variant="reminders" blurOnChange />None</span>
     </div>,
     usage: "Navigation uses the account accent. Reminder counts use semantic colours and can show zero.",
     implementation: "CountBadge · value, variant, tone",
@@ -262,7 +262,7 @@ const specimens: Specimen[] = [
     title: "Reminders property group header",
     wide: true,
     example: <ReminderPropertyHeaderSpecimen />,
-    usage: "Groups reminders by property and exposes bulk actions. Expand the header to see a reminder in context.",
+    usage: "Needs your attention shows a property photo or floorplan at every width. The vertical menu sits beside the stacked counts. Chase all uses the account primary button and Snooze all stays quiet.",
     implementation: "ReminderPropertyHeader · ReminderBulkActions",
   },
   {
@@ -270,7 +270,7 @@ const specimens: Specimen[] = [
     title: "Expanded reminder row",
     wide: true,
     example: <ReminderRowSpecimen />,
-    usage: "Shows the requirement, urgency, context, recipient and individual actions beneath a property header.",
+    usage: "Chase history appears beneath the recipient. Chase always uses the account-coloured secondary surface at every width, alongside quiet snooze and overflow controls.",
     implementation: "ReminderRow · ReminderActiveActions",
   },
   {

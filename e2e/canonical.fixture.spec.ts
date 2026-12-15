@@ -10,7 +10,7 @@ const css = [
   "app/dev/futureglass/futureglass.css", "app/dev/components/align/hub/hub.css",
   "app/dev/components/align/hub/lower/lower.css", "components/hub/hub-operational.css",
   "app/dev/components/align/hub/lower/clients.css",
-  "components/ui/role-avatar.css", "components/ui/blur-count.css", "components/ui/DateField.css",
+  "components/reminders/fg/reminders-fg.css", "components/ui/role-avatar.css", "components/ui/blur-count.css", "components/ui/DateField.css",
   "app/dev/components/align/hub/weather-switcher.css",
 ].map((path) => readFileSync(path, "utf8")).join("\n");
 
@@ -258,6 +258,18 @@ for (const theme of ["light", "dark"] as const) {
     await expect(placeholder).toHaveCount(0);
   });
 }
+
+test("Reminders count retargets without resizing the badge", async ({ page }) => {
+  await render(page, "light", 505, "confirm-reminder", false, "data-counter=true", "no-preference");
+  const badge = page.locator(".rem-count");
+  const digits = badge.locator(".blur-count-digit");
+  const width = (await badge.boundingBox())!.width;
+  for (const value of [316, 12, 1, 316]) {
+    await page.getByRole("button", { name: "Set " + value, exact: true }).click();
+    await expect(digits).toHaveText(String(value));
+    expect((await badge.boundingBox())!.width).toBe(width);
+  }
+});
 
 test("Reminders confirms inline, keeps the date on failure, then swaps the count", async ({ page }) => {
   await render(page, "light", 409, "confirm-reminder", false, "", "no-preference");

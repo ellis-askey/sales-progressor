@@ -567,18 +567,18 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 
 /* Allow for three digits per tab and the card header padding before switching to tiles. */
 @container (max-width: 560px) {
-  .hw-tabs-wrap, .hw-attn-head .hw-tabs-wrap { inline-size: 100%; }
-  .hw-tabs-wrap :is([data-glass-host], .hw-tabs-fallback) {
+  .hw-attention-tabs, .hw-attn-head .hw-attention-tabs { inline-size: 100%; }
+  .hw-attention-tabs :is([data-glass-host], .hw-tabs-fallback) {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     inline-size: 100%;
     gap: 4px;
     border-radius: 16px;
   }
-  .hw-tabs-wrap[data-four-tabs] :is([data-glass-host], .hw-tabs-fallback) {
+  .hw-attention-tabs[data-four-tabs] :is([data-glass-host], .hw-tabs-fallback) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .hw-tabs-wrap :is([data-glass-host] button, .hw-tab-fb) {
+  .hw-attention-tabs :is([data-glass-host] button, .hw-tab-fb) {
     display: grid;
     grid-template-columns: 1fr auto auto 1fr;
     grid-template-rows: auto auto;
@@ -590,12 +590,12 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
     padding: 6px 4px;
     border-radius: 12px;
   }
-  .hw-tabs-wrap [data-glass-highlight] { border-radius: inherit; }
-  .hw-tabs-wrap [data-glass-host] button > span:has(> .hw-tab-inner), .hw-tab-inner { display: contents; }
-  .hw-tabs-wrap .hw-tab-name { grid-area: 2 / 1 / 3 / -1; position: relative; z-index: 20; white-space: normal; }
-  .hw-tabs-wrap .hw-tab-metrics { display: inline-flex; grid-area: 1 / 2; position: relative; z-index: 20; }
-  .hw-tabs-wrap .hw-tab-icon { display: block; }
-  .hw-tabs-wrap :is([data-glass-indicator], .hw-tab-fb > .hw-tab-dot) { grid-area: 1 / 3; margin-inline-start: 6px; }
+  .hw-attention-tabs [data-glass-highlight] { border-radius: inherit; }
+  .hw-attention-tabs [data-glass-host] button > span:has(> .hw-tab-inner), .hw-tab-inner { display: contents; }
+  .hw-attention-tabs .hw-tab-name { grid-area: 2 / 1 / 3 / -1; position: relative; z-index: 20; white-space: normal; }
+  .hw-attention-tabs .hw-tab-metrics { display: inline-flex; grid-area: 1 / 2; position: relative; z-index: 20; }
+  .hw-attention-tabs .hw-tab-icon { display: block; }
+  .hw-attention-tabs :is([data-glass-indicator], .hw-tab-fb > .hw-tab-dot) { grid-area: 1 / 3; margin-inline-start: 6px; }
 }
 
 .hw-assignment-panel { inline-size: fit-content; max-inline-size: calc(100% - 24px); }

@@ -190,10 +190,10 @@ export function Overflow({ items, label = "More actions", circular = false, dire
 }
 
 // ── quiet inline text action with busy/result ──
-export function AccountChaseButton({ label, ariaLabel, disabled, onClick, compactSecondary }: {
-  label: ReactNode; ariaLabel?: string; disabled?: boolean; onClick: () => void; compactSecondary?: boolean;
+export function AccountChaseButton({ label, ariaLabel, disabled, onClick, compactSecondary, variant = "ghost" }: {
+  label: ReactNode; ariaLabel?: string; disabled?: boolean; onClick: () => void; compactSecondary?: boolean; variant?: "ghost" | "secondary";
 }) {
-  return <Button variant="ghost" size="sm" className="hw-chase-ghost" data-compact-secondary={compactSecondary || undefined} aria-label={ariaLabel} disabled={disabled} onClick={onClick}>{label}</Button>;
+  return <Button variant={variant} size="sm" className="hw-chase-ghost" data-compact-secondary={compactSecondary || undefined} aria-label={ariaLabel} disabled={disabled} onClick={onClick}>{label}</Button>;
 }
 
 function QuietAction({ label, busyLabel = "…", onRun, tone, ariaLabel, ghost = false, compactSecondary }: { label: string; busyLabel?: string; onRun: () => Promise<ActionResult>; tone?: "coral" | "danger"; ariaLabel?: string; ghost?: boolean; compactSecondary?: boolean }) {
