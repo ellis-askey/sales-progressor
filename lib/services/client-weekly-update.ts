@@ -28,6 +28,62 @@ function interpWeekly(t: string, vars: { firstName: string; address: string; rol
   });
 }
 
+// Shared with the welcome preview. A missing narrative uses the live fallback.
+export function renderWeeklyUpdate(tx: { propertyAddress: string; agency: { name: string } },
+  contact: { name: string; roleType: string; portalToken: string | null },
+  wu: WeeklyUpdateContent, sender: Awaited<ReturnType<typeof resolveAgencySenderForTransaction>>,
+  base: string, narrative: string | null) {
+  const { canReply, theme, studioTheme, brandName, logoUrl, tileColor } = sender;
+  const emailTheme = theme ?? resolveEmailTheme(null);
+  const roleLabel = contact.roleType === "purchaser" ? "purchase" : "sale";
+  const firstName = greetingFirstName(contact.name);
+  const interpVars = { firstName, address: tx.propertyAddress, roleLabel };
+  const subject = wu.subject ? interpWeekly(wu.subject, interpVars) : `An update on your ${roleLabel} at ${tx.propertyAddress}`;
+
+  const portalLink = contact.portalToken
+    ? `\n\nYou can view your progress at any time here:\n${base}/portal/${contact.portalToken}`
+    : "";
+
+  const bodyParas = narrative
+    ? narrative.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)
+    : [
+        `Quick check-in on your ${roleLabel} at ${tx.propertyAddress}. Everything is progressing as it should.`,
+        `No news at this stage is genuinely good news. It means nothing unexpected is holding things up. Behind the scenes we're chasing solicitors, watching the process, and keeping everything moving.`,
+      ];
+
+  const closing = wu.closing
+    ? interpWeekly(wu.closing, interpVars)
+    : `If anything needs your attention we'll be in touch right away.${canReply !== false ? " Otherwise, just reply to this email if you have questions." : ""}`;
+  const introText = wu.intro ? interpWeekly(wu.intro, interpVars) : "";
+
+  const text = [buildGreeting(contact.name), ``, ...(introText ? [introText, ``] : []), ...bodyParas.flatMap((p) => [p, ``]), closing + portalLink].join("\n");
+
+  const portalSection = contact.portalToken
+    ? `<p style="margin:0 0 20px"><a href="${base}/portal/${contact.portalToken}" style="display:inline-block;background:${emailTheme.buttonBg};color:${emailTheme.buttonText};padding:10px 22px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px">View your progress →</a></p>`
+    : "";
+
+  const html = (studioTheme && brandName) ? renderStudioEmail(studioTheme, {
+    eyebrow: tx.propertyAddress,
+    headline: "Your weekly update",
+    greeting: buildGreeting(contact.name),
+    blocks: [
+      ...(introText ? [{ html: escWeekly(introText) }] : []),
+      ...bodyParas.map((p) => ({ html: p })),
+      { html: escWeekly(closing) },
+    ],
+    cta: contact.portalToken ? { label: "View your progress", url: `${base}/portal/${contact.portalToken}` } : null,
+    preheaderText: "A quick update on where your move is up to.",
+  }, { identityName: brandName, logoUrl, tileColor }) : `<!DOCTYPE html><html><body style="font-family:-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:32px 24px;color:#1a1d29;background:#fff">${preheader("A quick update on where your move is up to.")}
+<p style="margin:0 0 4px;color:#6b7280;font-size:13px">${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
+<h1 style="margin:0 0 16px;font-size:20px;font-weight:700">${buildGreeting(contact.name)}</h1>
+${introText ? `<p style="margin:0 0 16px;color:#374151;font-size:15px;line-height:1.6">${escWeekly(introText)}</p>\n` : ""}${bodyParas.map((p) => `<p style="margin:0 0 16px;color:#374151;font-size:15px;line-height:1.6">${p}</p>`).join("\n")}
+<p style="margin:0 0 20px;color:#374151;font-size:15px;line-height:1.6">${escWeekly(closing)}</p>
+${portalSection}
+<p style="margin:0;font-size:12px;color:#8b91a3">${tx.agency.name}</p>
+</body></html>`;
+  return { subject, html, text };
+}
+
 export async function sendClientWeeklyUpdates(agencyId: string): Promise<number> {
   // The weekly update is the one send that deliberately runs on a Saturday, so
   // it can't use the working-day check. But it must still fall silent over the
@@ -120,17 +176,9 @@ export async function sendClientWeeklyUpdates(agencyId: string): Promise<number>
       // Respect a client's timed pause (an indefinite pause is filtered above).
       if (contact.chasesPausedUntil && contact.chasesPausedUntil > new Date()) continue;
 
-      const roleLabel = contact.roleType === "purchaser" ? "purchase" : "sale";
       const firstName = greetingFirstName(contact.name);
-      const interpVars = { firstName, address: tx.propertyAddress, roleLabel };
-      const subject = wu.subject ? interpWeekly(wu.subject, interpVars) : `An update on your ${roleLabel} at ${tx.propertyAddress}`;
-
-      const portalLink = contact.portalToken
-        ? `\n\nYou can view your progress at any time here:\n${base}/portal/${contact.portalToken}`
-        : "";
-
-      const { from: fromAddr, replyTo, canReply, theme, studioTheme, brandName, logoUrl, tileColor } = await resolveAgencySenderForTransaction(tx.id);
-      const emailTheme = theme ?? resolveEmailTheme(null);
+      const sender = await resolveAgencySenderForTransaction(tx.id);
+      const { from: fromAddr, replyTo } = sender;
 
       // Piece 1: a real per-file narrative drafted from the file's actual state.
       // Falls back to the safe generic reassurance if the draft can't be built.
@@ -146,43 +194,7 @@ export async function sendClientWeeklyUpdates(agencyId: string): Promise<number>
         toneGuidance: wu.toneGuidance || null,
       }).catch(() => null);
 
-      const bodyParas = narrative
-        ? narrative.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)
-        : [
-            `Quick check-in on your ${roleLabel} at ${tx.propertyAddress}. Everything is progressing as it should.`,
-            `No news at this stage is genuinely good news. It means nothing unexpected is holding things up. Behind the scenes we're chasing solicitors, watching the process, and keeping everything moving.`,
-          ];
-
-      const closing = wu.closing
-        ? interpWeekly(wu.closing, interpVars)
-        : `If anything needs your attention we'll be in touch right away.${canReply !== false ? " Otherwise, just reply to this email if you have questions." : ""}`;
-      const introText = wu.intro ? interpWeekly(wu.intro, interpVars) : "";
-
-      const text = [buildGreeting(contact.name), ``, ...(introText ? [introText, ``] : []), ...bodyParas.flatMap((p) => [p, ``]), closing + portalLink].join("\n");
-
-      const portalSection = contact.portalToken
-        ? `<p style="margin:0 0 20px"><a href="${base}/portal/${contact.portalToken}" style="display:inline-block;background:${emailTheme.buttonBg};color:${emailTheme.buttonText};padding:10px 22px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px">View your progress →</a></p>`
-        : "";
-
-      const html = (studioTheme && brandName) ? renderStudioEmail(studioTheme, {
-        eyebrow: tx.propertyAddress,
-        headline: "Your weekly update",
-        greeting: buildGreeting(contact.name),
-        blocks: [
-          ...(introText ? [{ html: escWeekly(introText) }] : []),
-          ...bodyParas.map((p) => ({ html: p })),
-          { html: escWeekly(closing) },
-        ],
-        cta: contact.portalToken ? { label: "View your progress", url: `${base}/portal/${contact.portalToken}` } : null,
-        preheaderText: "A quick update on where your move is up to.",
-      }, { identityName: brandName, logoUrl, tileColor }) : `<!DOCTYPE html><html><body style="font-family:-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:32px 24px;color:#1a1d29;background:#fff">${preheader("A quick update on where your move is up to.")}
-<p style="margin:0 0 4px;color:#6b7280;font-size:13px">${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
-<h1 style="margin:0 0 16px;font-size:20px;font-weight:700">${buildGreeting(contact.name)}</h1>
-${introText ? `<p style="margin:0 0 16px;color:#374151;font-size:15px;line-height:1.6">${escWeekly(introText)}</p>\n` : ""}${bodyParas.map((p) => `<p style="margin:0 0 16px;color:#374151;font-size:15px;line-height:1.6">${p}</p>`).join("\n")}
-<p style="margin:0 0 20px;color:#374151;font-size:15px;line-height:1.6">${escWeekly(closing)}</p>
-${portalSection}
-<p style="margin:0;font-size:12px;color:#8b91a3">${tx.agency.name}</p>
-</body></html>`;
+      const { subject, html, text } = renderWeeklyUpdate(tx, contact, wu, sender, base, narrative);
 
       // Log the send FIRST so we can tag the email with this row's id — the
       // SendGrid webhook then stamps delivery/bounce straight onto this activity

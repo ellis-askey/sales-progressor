@@ -50,6 +50,11 @@ export async function createDirectorWithAgency(
       data: {
         name: input.agencyName,
         signupAt: new Date(),
+        ...(!input.clientLink && input.role === "director" ? {
+          chaseEmailsEnabled: false, solicitorChaseEnabled: false,
+          enquiryRaiseChaseEnabled: false, enquiryReplyChaseEnabled: false,
+          weeklyClientUpdatesEnabled: false, chainNeighbourUpdatesEnabled: false,
+        } : {}),
         // First-touch attribution (raw values; classified at read time).
         signupSource: a?.source ?? null,
         signupMedium: a?.medium ?? null,
@@ -65,6 +70,14 @@ export async function createDirectorWithAgency(
 
     const firmName = input.firmName?.trim() || input.agencyName;
 
+    // Keep OAuth profile preferences intact. This hint never gates delivery.
+    const previous = input.userId ? (await tx.user.findUnique({
+      where: { id: input.userId }, select: { agentPreferences: true },
+    }))?.agentPreferences : null;
+    const welcome = !input.clientLink && input.role === "director" ? { agentPreferences: {
+      ...(previous && typeof previous === "object" && !Array.isArray(previous) ? previous : {}),
+      welcomeRecommendations: agency.id,
+    } } : {};
     let userId: string;
 
     if (input.userId) {
@@ -75,6 +88,7 @@ export async function createDirectorWithAgency(
           role: input.role as UserRole,
           agencyId: agency.id,
           firmName,
+          ...welcome,
         },
         select: { id: true },
       });
@@ -88,6 +102,7 @@ export async function createDirectorWithAgency(
           role: input.role as UserRole,
           agencyId: agency.id,
           firmName,
+          ...welcome,
         },
         select: { id: true },
       });

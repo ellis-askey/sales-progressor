@@ -76,7 +76,8 @@ function originFor(placement: Placement): string {
   return `${vertical} ${horizontal}`;
 }
 
-function FloatLayer({ isNight, theme, appearance, neutral, preset, bare, closing, floatRef, pos, width, role, zIndex, anim = "dropdown", transformOrigin, children, onMouseEnter, onMouseLeave, id }: {
+function FloatLayer({ portalRef, isNight, theme, appearance, neutral, preset, bare, closing, floatRef, pos, width, role, zIndex, anim = "dropdown", transformOrigin, children, onMouseEnter, onMouseLeave, id }: {
+  portalRef?: RefObject<HTMLElement | null>;
   isNight: boolean; theme: string; appearance?: "futureglass"; neutral?: boolean; preset: Preset; bare?: boolean; closing?: boolean; floatRef: Ref<HTMLDivElement>;
   pos: { top: number; left: number } | null; width?: number; role?: string; zIndex?: number; anim?: PopAnim; transformOrigin?: string; children: ReactNode; onMouseEnter?: () => void; onMouseLeave?: () => void; id?: string;
 }) {
@@ -117,11 +118,13 @@ function FloatLayer({ isNight, theme, appearance, neutral, preset, bare, closing
         ? <ScrollFade maxHeight={LISTBOX_MAX_HEIGHT}>{children}</ScrollFade>
         : children}
     </div>,
-    document.body,
+    portalRef?.current ?? document.body,
   );
 }
 
-export function Popover({ trigger, children, placement = "bottom-start", preset = "menu", bare, neutral, width, zIndex, anim = "dropdown", focusFirstOnKeyboardOpen = false, restoreTriggerFocus = false, menuArrowNavigation = false, observeSize = false }: {
+export function Popover({ portalRef, trigger, children, placement = "bottom-start", preset = "menu", bare, neutral, width, zIndex, anim = "dropdown", focusFirstOnKeyboardOpen = false, restoreTriggerFocus = false, menuArrowNavigation = false, observeSize = false }: {
+  // Native modal dialogs render above body portals. Keep their popovers in the same top layer.
+  portalRef?: RefObject<HTMLElement | null>;
   // Pass a function to style the trigger by open state (e.g. rotate a caret /
   // tint when open). The anchor also carries data-open so CSS carets can target
   // `.ui-pop-anchor[data-open]`.
@@ -189,7 +192,7 @@ export function Popover({ trigger, children, placement = "bottom-start", preset 
     <>
       <span ref={anchorRef} className="ui-pop-anchor" data-open={open ? "" : undefined} onClick={(e) => { e.preventDefault(); e.stopPropagation(); keyboardOpen.current = e.detail === 0; setOpen((o) => !o); }}>{typeof trigger === "function" ? trigger(open) : trigger}</span>
       {render && typeof document !== "undefined" && (
-        <FloatLayer isNight={isNight} theme={theme} appearance={appearance} neutral={neutral} preset={preset} bare={bare} closing={closing} floatRef={floatRef} pos={pos} width={width} zIndex={zIndex} anim={anim} transformOrigin={originFor(placement)} role={preset === "menu" ? "menu" : undefined}>
+        <FloatLayer portalRef={portalRef} isNight={isNight} theme={theme} appearance={appearance} neutral={neutral} preset={preset} bare={bare} closing={closing} floatRef={floatRef} pos={pos} width={width} zIndex={zIndex} anim={anim} transformOrigin={originFor(placement)} role={preset === "menu" ? "menu" : undefined}>
           {typeof children === "function" ? children(close, appearance) : children}
         </FloatLayer>
       )}

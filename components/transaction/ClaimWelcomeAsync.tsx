@@ -41,7 +41,7 @@ async function Inner({ address, transactionId, chainLinkId }: Props) {
     session?.user?.role === "director" && session.user.agencyId
       ? await (async () => {
           const [prefs, userRecord] = await Promise.all([
-            getAgentChasePrefs(session.user.agencyId),
+            getAgentChasePrefs(session.user.agencyId, session.user.id),
             prisma.user.findUnique({
               where: { id: session.user.id },
               select: { name: true, agentPreferences: true },

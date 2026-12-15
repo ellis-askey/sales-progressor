@@ -53,6 +53,9 @@ export async function createProgressionBusinessWithOwner(
       data: {
         name: input.businessName,
         isTsp: false,
+        // Recommendations live only in the welcome UI until confirmed.
+        chaseClientsEnabled: false, chaseSolicitorsEnabled: false,
+        chaseEnquiriesEnabled: false, weeklyClientUpdatesEnabled: false, chainUpdatesEnabled: false,
         ...(input.termsVersion ? { termsAcceptedVersion: input.termsVersion, termsAcceptedAt: new Date() } : {}),
       },
       select: { id: true },
@@ -66,11 +69,19 @@ export async function createProgressionBusinessWithOwner(
       progressionBusinessRole: "owner" as ProgressionBusinessRole,
     };
 
+    // Keep OAuth profile preferences intact. This hint never gates delivery.
+    const previous = input.userId ? (await tx.user.findUnique({
+      where: { id: input.userId }, select: { agentPreferences: true },
+    }))?.agentPreferences : null;
+    const welcome = { agentPreferences: {
+      ...(previous && typeof previous === "object" && !Array.isArray(previous) ? previous : {}),
+      welcomeRecommendations: business.id,
+    } };
     let userId: string;
     if (input.userId) {
       const updated = await tx.user.update({
         where: { id: input.userId },
-        data: ownerData,
+        data: { ...ownerData, ...welcome },
         select: { id: true },
       });
       userId = updated.id;
@@ -78,6 +89,7 @@ export async function createProgressionBusinessWithOwner(
       const created = await tx.user.create({
         data: {
           ...ownerData,
+          ...welcome,
           email: input.email.toLowerCase().trim(),
           password: input.password,
         },

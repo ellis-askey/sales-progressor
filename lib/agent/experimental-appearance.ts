@@ -3,12 +3,12 @@
 // Reusable, server-enforced access control for the experimental "Future Glass".
 // Two distinct, default-deny gates keyed to IMMUTABLE user ids:
 //
-//   • APPEARANCE eligibility — the exact two-account allowlist that may see/use
+//   • APPEARANCE eligibility — the exact three-account allowlist that may see/use
 //     the Current/Future Glass switch and have the proposed presentation applied.
 //     Enforced by resolveAuthorizedUserIds() → getExperimentalAppearanceState().
 //   • PRIVILEGED TOOLING — the single PRIMARY account (design-system approvals,
 //     Design Alignment, the /dev workspaces). Enforced by resolveAuthorizedUserId()
-//     → isExperimentalAppearanceAuthorized(). The second (boardwalk) account gets
+//     → isExperimentalAppearanceAuthorized(). The additional accounts get
 //     appearance eligibility ONLY, never this — no developer fixture access.
 //
 // SECURITY NOTES (read before touching):
@@ -27,8 +27,8 @@
 //     do NOT override this — it is a pure identity-membership check.
 //  4. Immutable ids. We compare against each authorised account's User.id (a cuid
 //     that is never mutated), resolved once per process from the unique email.
-//     EXACT match only — no domain-wide/prefix matching, and the "+boardwalk"
-//     plus-address is matched verbatim (never stripped). `FUTUREGLASS_AUTHORIZED_USER_ID`
+//     EXACT match only — no domain-wide/prefix matching, and all
+//     plus-addresses are matched verbatim (never stripped). `FUTUREGLASS_AUTHORIZED_USER_ID`
 //     (comma-separated ids accepted) pins them so an email change can't move
 //     authorisation.
 
@@ -40,11 +40,12 @@ import { prisma } from "@/lib/prisma";
  *  tooling access. Kept in sync with the founder email (hybrid-emails.ts). */
 export const EXPERIMENTAL_APPEARANCE_EMAIL = "ellis@thesalesprogressor.co.uk";
 
-/** The exact APPEARANCE allowlist (appearance eligibility only for the second).
- *  Exact strings — the plus-address is deliberate and never stripped. */
+/** The exact APPEARANCE allowlist (appearance eligibility only for the additional accounts).
+ *  Exact strings — the plus-addresses are deliberate and never stripped. */
 export const EXPERIMENTAL_APPEARANCE_EMAILS = [
   "ellis@thesalesprogressor.co.uk",
   "ellis+boardwalk@thesalesprogressor.co.uk",
+  "ellis+prog@thesalesprogressor.co.uk",
 ] as const;
 
 /** The agentPreferences JSON key holding the per-account opt-in. */
@@ -149,7 +150,7 @@ export function resolveAuthorizedUserId(): Promise<string | null> {
   return cachedPrimaryId;
 }
 
-/** The APPEARANCE allowlist ids (both accounts) — appearance-eligibility gate. */
+/** The APPEARANCE allowlist ids (all three accounts) — appearance-eligibility gate. */
 export function resolveAuthorizedUserIds(): Promise<Set<string>> {
   const pin = pinnedIds();
   if (pin) return Promise.resolve(new Set(pin));
@@ -180,7 +181,7 @@ async function getRealIdentity(): Promise<{ id: string } | null> {
 
 /** Hard gate for PRIVILEGED tooling: is the REAL authenticated user the single
  *  PRIMARY account? Use this for design-system approvals, Design Alignment, and
- *  the /dev workspaces — the second (appearance-only) account is NOT authorised. */
+ *  the /dev workspaces — the appearance-only accounts are NOT authorised. */
 export async function isExperimentalAppearanceAuthorized(): Promise<boolean> {
   const [real, primaryId] = await Promise.all([getRealIdentity(), resolveAuthorizedUserId()]);
   return !!real && !!primaryId && real.id === primaryId;
