@@ -14,12 +14,14 @@ const service: ServiceSplitView = {
   savedHours: 88, topAgencies: [{ name: "Boardwalk Property Co", count: 70 }, { name: "Akeman Residential", count: 18 }, { name: "VIA Properties", count: 6 }],
 };
 
-function CardPreview({ states, preserveCard = false }: { states: Record<string, ReactNode>; preserveCard?: boolean }) {
+function CardPreview({ states, preserveCard = false, sizeOptions }: { states: Record<string, ReactNode>; preserveCard?: boolean; sizeOptions?: Record<string, number | undefined> }) {
   const options = Object.keys(states);
   const [selected, setSelected] = useState(options[0]);
+  const [width, setWidth] = useState("Available width");
   return <div className="space-y-3">
     <StatePicker label="Card state" options={options} value={selected} onChange={setSelected} />
-    <ReplayPreview><div key={preserveCard ? undefined : selected} className="lw">{states[selected]}</div></ReplayPreview>
+    {sizeOptions && <StatePicker label="Card preview width" options={Object.keys(sizeOptions)} value={width} onChange={setWidth} />}
+    <ReplayPreview><div key={preserveCard ? undefined : selected} className="lw" style={sizeOptions ? { maxWidth: sizeOptions[width] } : undefined}>{states[selected]}</div></ReplayPreview>
   </div>;
 }
 
@@ -35,10 +37,17 @@ export function ForecastBarsSpecimen() { return <ForecastBars f={forecast} />; }
 export function ServiceSplitChartSpecimen() { return <ServiceSplitChart i={service} />; }
 export function ServiceSplitLegendSpecimen() { return <ServiceSplitLegend i={service} />; }
 
+function forecastWithCounts(counts: number[]) {
+  return { ...forecast, forecastTotal: counts.reduce((total, count) => total + count, 0),
+    weeks: forecast.weeks.map((week, index) => ({ ...week, count: counts[index] ?? 0, feeLabel: null, files: [] })) };
+}
+
 export function FullForecastSpecimen() {
   return <CardPreview preserveCard states={{
     Populated: <ForecastCard f={forecast} />,
     Updated: <ForecastCard f={revisedForecast} />,
+    "One active week": <ForecastCard f={forecastWithCounts([1])} />,
+    "Tied busiest weeks": <ForecastCard f={forecastWithCounts([2, 2, 1])} />,
     "Fees hidden": <ForecastCard f={LOWER_PROGRESSOR.forecast!} />,
     "No exchanges forecast": <ForecastCard f={LOWER_EMPTY.forecast!} />,
     Unavailable: <ForecastCard f={null} />,
@@ -55,9 +64,14 @@ export function FullWinsSpecimen() {
 }
 
 export function FullServiceSplitSpecimen() {
-  return <CardPreview states={{
+  return <CardPreview preserveCard sizeOptions={{ "Available width": undefined, "Compact width": 455, "Stacked width": 285 }} states={{
     Populated: <InsightCard i={service} />,
+    "Missing prices and long agency names": <InsightCard i={{ ...service, feeOutUnknownCount: 2, topAgencies: [
+      { name: "Hartwell and Partners Residential Sales and Lettings", count: 70 },
+      ...service.topAgencies!.slice(1),
+    ] }} />,
     "Fees and agencies hidden": <InsightCard i={{ ...service, feeSelfPence: null, feeOutPence: null, topAgencies: null }} />,
+    "No agency breakdown": <InsightCard i={{ ...service, topAgencies: null }} />,
     Empty: <InsightCard i={{ ...service, selfManaged: 0, outsourced: 0, savedHours: 0, feeSelfPence: null, feeOutPence: null, topAgencies: null }} />,
   }} />;
 }

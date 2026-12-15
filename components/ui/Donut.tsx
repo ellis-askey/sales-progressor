@@ -12,12 +12,14 @@ export function Donut({
   segments,
   size = 92,
   thickness = 10,
+  reduceMotion = false,
   center,
 }: {
   segments: { value: number; color: string }[];
   size?: number;
   /** Ring thickness in px (outer − inner). */
   thickness?: number;
+  reduceMotion?: boolean;
   /** Optional content rendered perfectly centred in the ring's hole (a figure +
    *  label). Centred on the ACTUAL chart box so it stays optically correct across
    *  sizes / values / themes — no per-value offsets. */
@@ -43,6 +45,7 @@ export function Donut({
         innerRadius={inner}
         outerRadius={outer}
         dataKey="value"
+        {...(reduceMotion ? { isAnimationActive: false } : {})}
         strokeWidth={0}
         startAngle={90}
         endAngle={-270}

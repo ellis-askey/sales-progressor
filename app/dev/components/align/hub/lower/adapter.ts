@@ -53,8 +53,8 @@ const STAGE_DEFS: StageDef[] = [
 
 export type LowerRaw = {
   stages: HubPipelineStages | null;
-  stats: { activeFiles: number; exchangingSoon: number; pipelineValuePence: number; pipelineFeesPence: number; pipelineUnpricedCount: number; comingUp: { exchangingThisWeek: number; completingThisWeek: number; closingThisMonth: { total: number } } } | null;
-  health: { medianDaysToExchange: number | null; within12WeekPct: number | null; weeklyExchanges: number[] } | null;
+  stats: { activeFiles: number; exchangingSoon: number; pipelineValuePence: number; pipelineFeesPence: number; pipelineUnpricedCount: number; comingUp: { previews?: NonNullable<import("./types").PipelineVitals["upcoming"]>["previews"]; closingCount?: number; exchangingThisWeek: number; completingThisWeek: number; closingThisMonth: { total: number; unpricedCount?: number } } } | null;
+  health: { medianDaysToExchange: number | null; within12WeekPct: number | null; weeklyExchanges: number[]; weeklyExchangesAsOf?: string } | null;
   needAttention: number | null;
   wins: HubWins | null;
   forecast: WeekBucket[] | null;
@@ -140,6 +140,16 @@ function buildPipeline(rawStages: HubPipelineStages, stats: NonNullable<LowerRaw
       medianDaysToExchange: health.medianDaysToExchange,
       within12WeekPct: health.within12WeekPct,
       weeklyExchanges: health.weeklyExchanges ?? [],
+      weeklyExchangesAsOf: health.weeklyExchangesAsOf,
+      upcoming: {
+        exchanging: stats.comingUp.exchangingThisWeek,
+        completing: stats.comingUp.completingThisWeek,
+        closingValue: stats.comingUp.closingThisMonth.total > 0 || stats.comingUp.closingThisMonth.unpricedCount === 0
+          ? money(stats.comingUp.closingThisMonth.total) : null,
+        closingUnpriced: stats.comingUp.closingThisMonth.unpricedCount ?? 0,
+        previews: stats.comingUp.previews,
+        closingCount: stats.comingUp.closingCount,
+      },
       closingLinks: [
         { label: `${stats.comingUp.exchangingThisWeek} exchanging this week`, href: `${TX}?filter=exchanging-this-week` },
         { label: `${stats.comingUp.completingThisWeek} completing this week`, href: `${TX}?filter=completing-this-week` },

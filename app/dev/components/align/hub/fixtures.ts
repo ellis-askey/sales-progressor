@@ -31,7 +31,7 @@ export const ENQUIRIES: EnquiryRow[] = [
   { kind: "chase_again", id: "e2", transactionId: tx(13), address: "27 Kingfisher Road, Witham CM8 2AA", withText: "With the buyer's solicitor for 6 days", href: "/agent/transactions/tx-13" },
 ];
 export const DIARY: DiaryEvent[] = [
-  { type: "completion", transactionId: tx(14), address: "The Old Granary, Coggeshall CO6 1AA", status: "ready", href: "/agent/transactions/tx-14" },
+  { type: "completion", transactionId: tx(14), address: "The Old Granary, Coggeshall CO6 1AA", photoUrl: "/dev/workspace-lab/house-a.jpg", status: "ready", href: "/agent/transactions/tx-14" },
   { type: "exchange", transactionId: tx(15), address: "14 Maple Court, Pinner HA5 3QP", status: "ready", readyToExchange: true, href: "/agent/transactions/tx-15" },
   { type: "exchange", transactionId: tx(16), address: "Rose Cottage, Dedham CO7 6AD", status: "not_ready", href: "/agent/transactions/tx-16" },
 ];

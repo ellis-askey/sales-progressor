@@ -151,7 +151,7 @@ export const DISCIPLINE_CONTRACTS: readonly CanonicalRule[] = [
     "id": "contract.dimensions",
     "discipline": "dimensions",
     "title": "Define measured reflow boundaries",
-    "text": "Use the shared shell's 1023px Future Glass cutover independently of the general 1024px layout breakpoint. Verify both sides of boundaries and constrain at container level. Preserve essential copy and actions. Truncate secondary text only in an approved constrained variant with full information available. Balance heights where comparison benefits without adding empty space.",
+    "text": "Use the shared shell's 1023px Future Glass cutover independently of the general 1024px layout breakpoint. Verify both sides of boundaries and constrain at container level. Preserve essential copy and actions. Truncate secondary text only in an approved constrained variant with full information available. Balance heights where comparison benefits without adding empty space. For compact-only property thumbnails, use the shared 36px thumbnail at a card content width of 527px or less.",
     "status": "approved",
     "scope": "future-glass",
     "supersedes": []

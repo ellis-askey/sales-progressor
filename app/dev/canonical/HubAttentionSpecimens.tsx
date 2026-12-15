@@ -1,20 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { PersonPicker } from "@/components/ui/PersonPicker";
 import { ASSIGNABLE_USERS } from "@/app/dev/components/align/hub/fixtures";
 import { AttentionMoreLink, AttentionTabLabel, AttentionTabs, type AttentionSection } from "@/app/dev/components/align/hub/CombinedAttentionCard";
 import { ActionPopoverSurface, AttentionPropertyLink, AttentionRequirement, ReminderActionsPopover, ReminderRowActions } from "@/app/dev/components/align/hub/rows";
 import "@/app/dev/components/align/hub/hub.css";
 
-export function HubAttentionTabsSpecimen() {
+export function HubAttentionTabsSpecimen({ compact = false, triple = false }: { compact?: boolean; triple?: boolean }) {
   const [section, setSection] = useState<AttentionSection>("attention");
-  return <AttentionTabs section={section} onSelect={setSection} options={[
-    { value: "attention", label: <AttentionTabLabel label="Reminders" count={17} />, indicator: <span className="hw-tab-dot" data-t="coral" aria-hidden="true" /> },
-    { value: "surveys", label: <AttentionTabLabel label="Surveys" count={0} /> },
-    { value: "enquiries", label: <AttentionTabLabel label="Enquiries" count={10} />, indicator: <span className="hw-tab-dot" data-t="coral" aria-hidden="true" /> },
-    { value: "unassigned", label: <AttentionTabLabel label="Unassigned" count={7} />, indicator: <span className="hw-tab-dot" data-t="danger" aria-hidden="true" /> },
-  ]} />;
+  return <div className="hw-card" style={compact ? { maxWidth: 400 } : undefined}><AttentionTabs section={section} onSelect={setSection} options={[
+    { value: "attention", label: <AttentionTabLabel section="attention" label="Reminders" count={triple ? 124 : 17} />, indicator: <span className="hw-tab-dot" data-t="coral" aria-hidden="true" /> },
+    { value: "surveys", label: <AttentionTabLabel section="surveys" label="Surveys" count={triple ? 107 : 0} /> },
+    { value: "enquiries", label: <AttentionTabLabel section="enquiries" label="Enquiries" count={triple ? 316 : 10} />, indicator: <span className="hw-tab-dot" data-t="coral" aria-hidden="true" /> },
+    { value: "unassigned", label: <AttentionTabLabel section="unassigned" label="Unassigned" count={triple ? 103 : 7} />, indicator: <span className="hw-tab-dot" data-t="danger" aria-hidden="true" /> },
+  ]} /></div>;
 }
 
 export function PersonPickerSpecimen() {
@@ -35,8 +36,18 @@ export function HubReminderActionsSpecimen() {
   </>;
 }
 
+export function PropertyThumbSpecimen() {
+  return <div className="flex flex-wrap gap-4">
+    <div><PropertyThumb photoUrl="/dev/workspace-lab/house-a.jpg" size={36} /><div>Property photo</div></div>
+    <div><PropertyThumb size={36} /><div>Floorplan fallback</div></div>
+  </div>;
+}
+
 export function HubAttentionPropertySpecimen() {
-  return <AttentionPropertyLink address="20 Williamson Way, Pitstone, LU7 9FU" href="#hub-attention-property" />;
+  return <div className="hw-card max-w-sm space-y-3">
+    <AttentionPropertyLink address="20 Williamson Way, Pitstone, LU7 9FU" href="#hub-attention-property" photoUrl="/dev/workspace-lab/house-a.jpg" />
+    <AttentionPropertyLink address="Rose Cottage, Dedham CO7 6AD" href="#hub-attention-property" photoUrl={null} />
+  </div>;
 }
 
 export function HubAttentionRequirementSpecimen() {
@@ -51,11 +62,11 @@ export function HubAttentionMoreSpecimen() {
   return <AttentionMoreLink count={13} href="#hub-attention-more" />;
 }
 
-export function HubReminderPopoverSpecimen() {
+export function HubReminderPopoverSpecimen({ direction }: { direction?: "vertical" }) {
   const [action, setAction] = useState("");
   return <>
     <div className="flex justify-end">
-      <ReminderActionsPopover onMarkChased={() => setAction("Mark as chased selected.")}
+      <ReminderActionsPopover direction={direction} onMarkChased={() => setAction("Mark as chased selected.")}
         onConfirm={() => setAction("Confirm step complete selected.")} />
     </div>
     {action && <p className="text-xs" role="status">{action}</p>}

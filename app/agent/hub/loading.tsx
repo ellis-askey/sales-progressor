@@ -7,7 +7,7 @@ import { SectionSkeleton } from "@/components/loading/PageSkeletons";
 
 export default function HubLoading() {
   return (
-    <div className="agent-shell-aligned" style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
+    <div className="agent-shell-aligned" data-hub-loading style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
       <PageHeader title={" "} subtitle={" "} />
       <div
         className="hub-content-pad"

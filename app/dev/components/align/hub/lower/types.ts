@@ -19,6 +19,7 @@ export type PipelineStageView = {
   samplePhotoUrl: string | null;
   more: { address: string }[]; // next few, addresses only
 };
+export type UpcomingFile = { id: string; address: string; date: string };
 export type PipelineVitals = {
   activeFiles: number;
   exchangingSoon: number;
@@ -28,7 +29,16 @@ export type PipelineVitals = {
   medianDaysToExchange: number | null;
   within12WeekPct: number | null;
   weeklyExchanges: number[];    // 8-week trend for the sparkline
+  weeklyExchangesAsOf?: string;
   closingLinks?: { label: string; href: string }[];
+  upcoming?: {
+    exchanging: number;
+    completing: number;
+    closingValue: string | null;
+    closingUnpriced: number;
+    closingCount?: number;
+    previews?: Record<"soon" | "exchanging" | "completing" | "closing", UpcomingFile[]>;
+  };
   comingUp: string | null;      // "2 exchanging · 1 completing this week"
 };
 export type PipelineView = { stages: PipelineStageView[]; vitals: PipelineVitals };
