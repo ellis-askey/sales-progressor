@@ -10,6 +10,19 @@
 // PATCH already sanitises + stores the whole EmailThemeInput blob. The component is
 // identity-agnostic: the three mount sites pass their own endpoint + identityName.
 
+import { createContext,useContext } from "react";
+import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { Choices,MailFrame,Reveal,Resize } from "@/components/progression/BrandStudio";
+import { motion,useReducedMotion } from "motion/react";
+import { motionTokens } from "@/components/arc/lib/motion-tokens";
+import { Slider as ArcSlider } from "@/components/arc/slider/slider";
+import { Switch } from "@/app/dev/futureglass/liquid-glass/controls/Switch";
+import { usePortalTheme } from "@/lib/agent/use-portal-theme";
+import { LabelInput } from "@/components/ui/LabelInput";
+import { Select } from "@/components/ui/Select";
+import { CaretLeft,CaretRight,CheckCircle,Eyedropper } from "@phosphor-icons/react";
+import { renderStudioSampleEmail } from "@/lib/email/studio-render";
+const StudioContext=createContext(false);
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import type { EmailThemeInput, LogoMode } from "@/lib/email/brand-theme";
@@ -82,7 +95,8 @@ function thumbPhoto(hexColor: string): string {
   return `linear-gradient(135deg,${tint(hexColor, 0.85)},${tint(hexColor, 0.5)}),radial-gradient(circle at 70% 20%,rgba(255,255,255,.35),transparent 50%),linear-gradient(180deg,#8aa0b5,#566d82)`;
 }
 
-export function EmailStudio({ initial, endpoint = "/api/agent/agency-logo", identityName = "Your agency", themeOnly = false }: { initial: BrandingInitial; endpoint?: string; identityName?: string; themeOnly?: boolean }) {
+import { Button as StudioButton } from "@/components/arc/button/button";
+export function EmailStudio({ future = false, request = fetch, initial, endpoint = "/api/agent/agency-logo", identityName = "Your agency", themeOnly = false }: { request?: (url:string,init:RequestInit)=>Promise<Response>; future?: boolean; initial: BrandingInitial; endpoint?: string; identityName?: string; themeOnly?: boolean }) {
   // logo (uploaded) — stored on the agency/business logo fields via the endpoint
   const [logoUrl, setLogoUrl] = useState<string | null>(initial.logoUrl);
   const [localPreview, setLocalPreview] = useState<string | null>(null);
@@ -133,7 +147,7 @@ export function EmailStudio({ initial, endpoint = "/api/agent/agency-logo", iden
     setLocalPreview(URL.createObjectURL(file)); setBusy(true);
     try {
       const dataBase64 = await fileToBase64(file);
-      const res = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dataBase64, mimetype: file.type }) });
+      const res = await request(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dataBase64, mimetype: file.type }) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) { setError(json.error ?? "Upload failed. Try again."); setLocalPreview(null); return; }
       setLogoUrl(`${json.url}?t=${Date.now()}`); setLocalPreview(null); setTileColor(json.tileColor); setScale(json.scale); setAlign(json.align);
@@ -145,7 +159,7 @@ export function EmailStudio({ initial, endpoint = "/api/agent/agency-logo", iden
     if (sendState === "sending") return;
     setSendState("sending"); setError(null);
     try {
-      const res = await fetch("/api/agent/email-studio/test", {
+      const res = await request("/api/agent/email-studio/test", {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ theme, pv, identityName, logoMode: effLogoMode, tileColor, logoUrl: shownLogo && /^https?:\/\//.test(shownLogo) ? shownLogo : undefined }),
       });
@@ -157,7 +171,7 @@ export function EmailStudio({ initial, endpoint = "/api/agent/agency-logo", iden
   async function onSave() {
     setSavingState("saving"); setError(null);
     try {
-      const res = await fetch(endpoint, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(themeOnly ? { theme } : { tileColor, scale, align, theme }) });
+      const res = await request(endpoint, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(themeOnly ? { theme } : { tileColor, scale, align, theme }) });
       if (!res.ok) { const j = await res.json().catch(() => ({})); setError(j.error ?? "Couldn't save your changes."); setSavingState("idle"); return; }
       setSavedJson(themeJson); setSavedLogo({ tileColor, scale, align }); setSavingState("saved");
     } catch { setError("Couldn't save your changes."); setSavingState("idle"); }
@@ -199,55 +213,28 @@ export function EmailStudio({ initial, endpoint = "/api/agent/agency-logo", iden
     return () => window.removeEventListener("resize", updateLooksFade);
   }, [step, cat, updateLooksFade]);
 
-  return (
-    <div className="es">
-      <div className="es-frame">
-        {/* ── left: controls ── */}
-        <div className="es-left">
-          <div className="es-pips">
-            {[1, 2].map((n) => (
-              <button key={n} type="button" className={`es-pip${step === n ? " on" : n < step ? " done" : ""}`} onClick={() => setStep(n as 1 | 2)}>
-                <span className="es-pip-n">{n}</span>
-                <span className="es-pip-tx">{n === 1 ? "Choose a look" : "Customise"}<span>{n === 1 ? "Start from a style" : "Shape every detail"}</span></span>
-              </button>
-            ))}
-          </div>
 
-          <div className="es-body">
-            {step === 1 ? (
-              <div className="es-pane">
-                <div className="es-cats">
-                  {LOOK_CATEGORIES.map((c) => (
-                    <button key={c.key} type="button" className={`es-cat${c.key === cat ? " on" : ""}`} onClick={() => setCat(c.key as LookCategory | "all")}>{c.label}</button>
-                  ))}
-                </div>
-                <div className={`es-looks-wrap${looksFade.l ? " fl" : ""}${looksFade.r ? " fr" : ""}`}>
-                  <div className="es-looks" ref={looksRef} onScroll={updateLooksFade}>
-                    {looks.map((l) => (
-                      <button key={l.key} type="button" className={`es-look${l.key === lookKey ? " on" : ""}`} onClick={() => applyLook(l.key)}>
-                        <Thumb theme={l.theme} />
-                        <span className="es-lk-meta"><b>{l.label}</b><span>{l.tag}</span></span>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="es-looks-fade l" aria-hidden="true" />
-                  <div className="es-looks-fade r" aria-hidden="true" />
-                </div>
-              </div>
-            ) : (
-              <div className="es-pane es-back">
-                <div className="es-fttabs">
-                  {(["type", "colour", "header", "layout", "button", "finish"] as FtTab[]).map((t) => (
-                    <button key={t} type="button" className={`es-fttab${ftTab === t ? " on" : ""}`} onClick={() => setFtTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>
-                  ))}
-                </div>
-
+  const [page,turn]=useState(0);
+  const reduced=useReducedMotion();
+  const pane=useRef<HTMLDivElement>(null),preview=useRef<HTMLDivElement>(null);
+  const [previewing,setPreviewing]=useState(false);
+  function switchPane(toPreview:boolean){
+    setPreviewing(toPreview);
+    requestAnimationFrame(()=>{
+      const el=toPreview?preview.current:pane.current;
+      if(!el)return;
+      const narrow=el.querySelector<HTMLElement>(".bs-jump")?.offsetWidth;
+      if(narrow)el.focus({preventScroll:true});
+      if(narrow||el.getBoundingClientRect().top<0)el.scrollIntoView({block:"start",behavior:reduced?"instant":"smooth"});
+    });
+  }
+  const controls=<>
                 {ftTab === "type" && (
                   <>
                     <Grp label="Heading typeface">
-                      <select className="es-fontsel" value={theme.typeSystem ?? "humanist"} onChange={(e) => patch({ typeSystem: e.target.value as EmailThemeInput["typeSystem"] })}>
+                      {future?<Select height={40} radius={8} value={theme.typeSystem??"humanist"} options={Object.entries(FONT_STACKS).map(([value,f])=>({value,label:f.label}))} onChange={v=>patch({typeSystem:v as EmailThemeInput["typeSystem"]})}/>: <select className="es-fontsel" value={theme.typeSystem ?? "humanist"} onChange={(e) => patch({ typeSystem: e.target.value as EmailThemeInput["typeSystem"] })}>
                         {(Object.keys(FONT_STACKS) as Array<keyof typeof FONT_STACKS>).map((k) => <option key={k} value={k}>{FONT_STACKS[k].label}</option>)}
-                      </select>
+                      </select>}
                     </Grp>
                     <Grp label="Type scale">
                       <div className="es-ramp">
@@ -287,8 +274,8 @@ export function EmailStudio({ initial, endpoint = "/api/agent/agency-logo", iden
                           {st.c2 && <span className="es-gstop" style={{ left: `${st.gradStop2}%`, background: st.c2 }} onPointerDown={onGradPointerDown(2)} />}
                         </div>
                         <div className="es-grow">
-                          <input type="color" value={HEX.test(theme.headerColor ?? st.c1) ? (theme.headerColor ?? st.c1) : "#ffffff"} onChange={(e) => patch({ headerColor: e.target.value })} />
-                          <input type="color" value={HEX.test(theme.headerColor2 ?? st.c2 ?? "#ffffff") ? (theme.headerColor2 ?? st.c2 ?? "#ffffff") : "#ffffff"} onChange={(e) => patch({ headerColor2: e.target.value })} />
+                          <input aria-label="Start colour" type="color" value={HEX.test(theme.headerColor ?? st.c1) ? (theme.headerColor ?? st.c1) : "#ffffff"} onChange={(e) => patch({ headerColor: e.target.value })} />
+                          <input aria-label="End colour" type="color" value={HEX.test(theme.headerColor2 ?? st.c2 ?? "#ffffff") ? (theme.headerColor2 ?? st.c2 ?? "#ffffff") : "#ffffff"} onChange={(e) => patch({ headerColor2: e.target.value })} />
                           <Slider label="Angle" min={0} max={360} step={1} value={st.gradAngle} suffix="°" onChange={(v) => patch({ gradAngle: v })} compact />
                         </div>
                       </Grp>
@@ -315,10 +302,10 @@ export function EmailStudio({ initial, endpoint = "/api/agent/agency-logo", iden
                       <Seg value={themeOnly && effLogoMode === "logo" ? "wordmark" : effLogoMode} opts={themeOnly ? [["monogram", "Monogram"], ["wordmark", "Wordmark"]] : [["monogram", "Monogram"], ["wordmark", "Wordmark"], ["logo", "Logo"]]} onChange={(v) => patch({ logoMode: v as LogoMode })} />
                       {themeOnly ? (
                         <p className="es-nudge">Each client&rsquo;s own logo appears on their emails. This house style sets the colours, type and layout they start from.</p>
-                      ) : st.logoMode === "logo" ? (
+                      ) : (future ? effLogoMode : st.logoMode) === "logo" ? (
                         <div style={{ marginTop: 12 }}>
                           <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 10 }}>
-                            <button type="button" className="es-upload" onClick={() => inputRef.current?.click()} disabled={busy}>{busy ? "Working…" : logoUrl ? "Replace logo" : "Upload logo"}</button>
+                            {future?<StudioButton variant="secondary" loading={busy} onClick={()=>inputRef.current?.click()}>{logoUrl?"Replace logo":"Upload logo"}</StudioButton>:<button type="button" className="es-upload" onClick={() => inputRef.current?.click()} disabled={busy}>{busy ? "Working…" : logoUrl ? "Replace logo" : "Upload logo"}</button>}
                             <input ref={inputRef} type="file" accept={ACCEPT} onChange={onFile} style={{ display: "none" }} />
                           </div>
                           <div className="es-cgrid"><ColourCell label="Logo background" value={tileColor} onChange={(v) => { setTileColor(v); setSavingState("idle"); }} /></div>
@@ -394,6 +381,100 @@ export function EmailStudio({ initial, endpoint = "/api/agent/agency-logo", iden
                     <Grp label=""><Toggle label="Card border" on={st.cardBorder} toggle={() => patch({ cardBorder: !st.cardBorder })} /></Grp>
                   </>
                 )}
+  </>;
+  if(future){
+    const render=(design:EmailThemeInput,key:PreviewKey)=>renderStudioSampleEmail(design,key,{identityName,logoUrl:shownLogo,tileColor,logoMode:design.logoMode??(shownLogo?"logo":"monogram")});
+    return <StudioContext.Provider value={true}>
+      <div className="bs-grid bs-design" data-preview={previewing}>
+        <div className="bs-stack" ref={pane} tabIndex={-1}>
+          <div className="fa-line">
+            <Choices label="Design tools" value={step===1?"Templates":"Customise"} options={["Templates","Customise"]} change={v=>setStep(v==="Templates"?1:2)}/>
+            <StudioButton variant="ghost" size="sm" className="bs-jump" onClick={()=>switchPane(true)}>Preview</StudioButton>
+          </div>
+          {step===2&&<GlassTabs futureGlass size="sm" className="fa-filters bs-tabs" aria-label="Customise email" value={ftTab} options={(["type","colour","header","layout","button","finish"] as FtTab[]).map(value=>({value,label:value[0].toUpperCase()+value.slice(1)}))} onValueChange={setFtTab}/>}
+          <Resize><Reveal key={step===1?cat+page:ftTab}>
+            {step===1?<>
+              <div className="fa-line">
+                <strong>Choose a style</strong>
+                <div className="bs-category"><Select height={40} radius={8} value={cat} options={LOOK_CATEGORIES.map(c=>({value:c.key,label:c.key==="all"?"All styles":c.label}))} onChange={v=>{setCat(v as typeof cat);turn(0)}}/></div>
+              </div>
+              <div className="bs-gallery">{looks.slice(page*6,page*6+6).map((l,i)=>
+                <motion.button key={l.key} type="button" className="bs-look" aria-pressed={lookKey===l.key} onClick={()=>applyLook(l.key)}
+                  initial={reduced?false:{opacity:0,y:6}} animate={{opacity:1,y:0}} transition={{delay:reduced?0:i*motionTokens.stagger.item,duration:motionTokens.duration.standard,ease:motionTokens.ease.standard}}>
+                  <MailFrame thumbnail html={render(l.theme,"milestone")}/>
+                  <span className="bs-caption"><strong>{l.label}</strong><small>{l.key==="coral"?"Warm coral gradient":l.tag.charAt(0).toUpperCase()+l.tag.slice(1)}</small></span>
+                  {lookKey===l.key&&<CheckCircle weight="fill" size={20} aria-hidden/>}
+                </motion.button>)}</div>
+              {looks.length>6&&<div className="fa-line"><p>{page*6+1}–{Math.min(page*6+6,looks.length)} of {looks.length} styles</p>
+                <div className="fa-actions"><StudioButton icon variant="ghost" aria-label="Previous styles" disabled={!page} onClick={()=>turn(page-1)}><CaretLeft/></StudioButton>
+                <StudioButton icon variant="ghost" aria-label="Next styles" disabled={(page+1)*6>=looks.length} onClick={()=>turn(page+1)}><CaretRight/></StudioButton></div></div>}
+            </>:<>
+
+              {controls}
+            </>}
+          </Reveal></Resize>
+          {error&&<p role="alert">{error}</p>}
+          <div className="fa-line bs-foot">
+            <p role="status">{dirty?"Unsaved changes":savingState==="saved"?"Changes saved":"Select a template or edit the preview."}</p>
+            <StudioButton variant="accountPrimary" loading={savingState==="saving"} disabled={busy||!dirty||savingState==="saving"} onClick={onSave}>Save changes</StudioButton>
+          </div>
+        </div>
+        <div className="bs-stack bs-preview" ref={preview} tabIndex={-1}>
+          <div className="fa-line"><h3 className="bs-live-title">Live preview</h3><StudioButton size="sm" variant="ghost" className="bs-jump" onClick={()=>switchPane(false)}>Edit design</StudioButton><StudioButton size="sm" variant="secondary" loading={sendState==="sending"} disabled={busy||sendState==="sending"} onClick={onSendTest}>{sendState==="sent"?"Test sent":sendState==="error"?"Retry test":"Send test"}</StudioButton></div>
+          <div className="bs-inset fg-surface-inset">
+            <GlassTabs size="sm" className="fa-filters bs-tabs" futureGlass aria-label="Communication example" value={pv} options={(Object.keys(PREVIEW) as PreviewKey[]).map(value=>({value,label:value[0].toUpperCase()+value.slice(1)}))} onValueChange={setPv}/>
+            <MailFrame html={render(theme,pv)} edit={region=>{jumpTo(region);switchPane(false)}}/>
+            <p>Select the header, text, button or footer to edit it.</p>
+          </div>
+        </div>
+      </div>
+    </StudioContext.Provider>
+  }
+
+  return (
+    <div className="es">
+      <div className="es-frame">
+        {/* ── left: controls ── */}
+        <div className="es-left">
+          <div className="es-pips">
+            {[1, 2].map((n) => (
+              <button key={n} type="button" className={`es-pip${step === n ? " on" : n < step ? " done" : ""}`} onClick={() => setStep(n as 1 | 2)}>
+                <span className="es-pip-n">{n}</span>
+                <span className="es-pip-tx">{n === 1 ? "Choose a look" : "Customise"}<span>{n === 1 ? "Start from a style" : "Shape every detail"}</span></span>
+              </button>
+            ))}
+          </div>
+
+          <div className="es-body">
+            {step === 1 ? (
+              <div className="es-pane">
+                <div className="es-cats">
+                  {LOOK_CATEGORIES.map((c) => (
+                    <button key={c.key} type="button" className={`es-cat${c.key === cat ? " on" : ""}`} onClick={() => setCat(c.key as LookCategory | "all")}>{c.label}</button>
+                  ))}
+                </div>
+                <div className={`es-looks-wrap${looksFade.l ? " fl" : ""}${looksFade.r ? " fr" : ""}`}>
+                  <div className="es-looks" ref={looksRef} onScroll={updateLooksFade}>
+                    {looks.map((l) => (
+                      <button key={l.key} type="button" className={`es-look${l.key === lookKey ? " on" : ""}`} onClick={() => applyLook(l.key)}>
+                        <Thumb theme={l.theme} />
+                        <span className="es-lk-meta"><b>{l.label}</b><span>{l.tag}</span></span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="es-looks-fade l" aria-hidden="true" />
+                  <div className="es-looks-fade r" aria-hidden="true" />
+                </div>
+              </div>
+            ) : (
+              <div className="es-pane es-back">
+                <div className="es-fttabs">
+                  {(["type", "colour", "header", "layout", "button", "finish"] as FtTab[]).map((t) => (
+                    <button key={t} type="button" className={`es-fttab${ftTab === t ? " on" : ""}`} onClick={() => setFtTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>
+                  ))}
+                </div>
+
+                {controls}
               </div>
             )}
           </div>
@@ -403,7 +484,7 @@ export function EmailStudio({ initial, endpoint = "/api/agent/agency-logo", iden
             <div className="es-fr">
               {!dirty && savingState === "saved" && <span className="es-saved">Saved</span>}
               {step === 1 && <button type="button" className="es-btn" onClick={() => setStep(2)}>Next: Customise <span className="es-arr">→</span></button>}
-              <button type="button" className="es-btn" onClick={onSave} disabled={!dirty || savingState === "saving"}>{savingState === "saving" ? "Saving…" : "Save changes"}</button>
+              {future?<StudioButton variant="accountPrimary" loading={savingState==="saving"} disabled={!dirty} onClick={onSave}>Save changes</StudioButton>:<button type="button" className="es-btn" onClick={onSave} disabled={!dirty || savingState === "saving"}>{savingState === "saving" ? "Saving…" : "Save changes"}</button>}
             </div>
           </div>
           {error && <div style={{ marginTop: 10 }}><InlineAlert kind="danger">{error}</InlineAlert></div>}
@@ -561,6 +642,7 @@ function Thumb({ theme }: { theme: EmailThemeInput }) {
 // ── control primitives ──
 function Grp({ label, children }: { label: string; children: React.ReactNode }) { return <div className="es-grp">{label ? <p className="es-lbl">{label}</p> : null}{children}</div>; }
 function Slider({ label, min, max, step, value, suffix, onChange, compact }: { label: string; min: number; max: number; step: number; value: number; suffix: string; onChange: (v: number) => void; compact?: boolean }) {
+  if(useContext(StudioContext))return <ArcSlider label={label} min={min} max={max} step={step} value={value} onValueChange={onChange} format={v=>Number(v.toFixed(3))+suffix}/>;
   const fmt = suffix === "em" ? `${value.toFixed(2)}em` : suffix === "x" ? value.toFixed(2) : suffix === "" ? String(Math.round(value)) : `${Math.round(value)}${suffix}`;
   return (
     <div className={`es-srow${compact ? " es-sc" : ""}`}>
@@ -571,10 +653,16 @@ function Slider({ label, min, max, step, value, suffix, onChange, compact }: { l
   );
 }
 function Seg({ value, opts, onChange }: { value: string; opts: Array<[string, string]>; onChange: (v: string) => void }) {
+  if(useContext(StudioContext))return <GlassTabs size="sm" className="fa-filters bs-tabs" futureGlass aria-label={opts.map(o=>o[1]).join(", ")} value={value} options={opts.map(([value,label])=>({value,label}))} onValueChange={onChange}/>;
   return <div className="es-seg">{opts.map(([v, l]) => <button key={v} type="button" className={value === v ? "on" : ""} onClick={() => onChange(v)}>{l}</button>)}</div>;
 }
 function Toggle({ label, on, toggle }: { label: string; on: boolean; toggle: () => void }) {
+  if(useContext(StudioContext)) return <FeatureToggle label={label} on={on} toggle={toggle}/>;
   return <div className="es-toggle"><span>{label}</span><button type="button" className={`es-tg${on ? " on" : ""}`} onClick={toggle}><i /></button></div>;
+}
+function FeatureToggle({label,on,toggle}:{label:string;on:boolean;toggle:()=>void}){
+ const {isNight}=usePortalTheme();
+ return <div className="fa-line"><span>{label}</span><Switch size="sm" theme={isNight?"dark":"light"} ariaLabel={label} label="" checked={on} onChange={toggle}/></div>
 }
 type EyeDropperCtor = new () => { open: () => Promise<{ sRGBHex: string }> };
 function ColourCell({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
@@ -592,6 +680,11 @@ function ColourCell({ label, value, onChange }: { label: string; value: string; 
     if (!ED) return;
     try { const r = await new ED().open(); if (r?.sRGBHex) onChange(r.sRGBHex); } catch { /* cancelled */ }
   };
+  if(useContext(StudioContext))return <div className="bs-colour" onFocusCapture={()=>{focused.current=true}}>
+    <input type="color" aria-label={label} value={HEX.test(value)?value:"#ffffff"} onChange={e=>onChange(e.target.value)}/>
+    <LabelInput fullWidth size="app" type="text" label={label} value={hexText} onBlur={()=>{focused.current=false;setHexText(value.toUpperCase())}} onChange={e=>{const v=e.target.value.trim();setHexText(v);const h=v.startsWith("#")?v:"#"+v;if(HEX.test(h))onChange(h)}}/>
+    {canPick&&<StudioButton icon size="sm" variant="ghost" aria-label={"Pick "+label+" from screen"} onClick={pick}><Eyedropper size={16}/></StudioButton>}
+  </div>;
   return (
     <div className="es-ccell">
       <span className="es-cs" style={{ background: value }}><input type="color" value={HEX.test(value) ? value : "#ffffff"} onChange={(e) => onChange(e.target.value)} /></span>

@@ -508,7 +508,7 @@ export type AddClientAgencyInput = {
 };
 
 export type AddClientAgencyResult =
-  | { ok: true; agencyId: string; userId: string }
+  | { ok: true; agencyId: string; userId: string; inviteSent: boolean }
   | { ok: false; error: string };
 
 /**
@@ -590,6 +590,7 @@ export async function addClientAgency(input: AddClientAgencyInput): Promise<AddC
     console.error(`[progression] portal-default seed failed for agency ${agencyId}`, err);
   }
 
+  let inviteSent = false;
   // Best-effort onboarding email with a set-password link. A send failure is
   // logged, not fatal — the account exists and the agent can use Forgot password.
   try {
@@ -597,7 +598,7 @@ export async function addClientAgency(input: AddClientAgencyInput): Promise<AddC
       where: { id: input.owner.businessId },
       select: { name: true, senderEmail: true },
     });
-    await sendClientAgentSetupEmail({
+    inviteSent = await sendClientAgentSetupEmail({
       userId,
       email,
       businessName: business?.name ?? "Your progressor",
@@ -610,7 +611,7 @@ export async function addClientAgency(input: AddClientAgencyInput): Promise<AddC
   console.log(
     `[AUDIT] progression_client_added businessId=${input.owner.businessId} agencyId=${agencyId} agentUserId=${userId} by=${input.owner.userId}`,
   );
-  return { ok: true, agencyId, userId };
+  return { ok: true, agencyId, userId, inviteSent };
 }
 
 export type ProgressionClient = {
@@ -691,6 +692,17 @@ export async function getBusinessClientStage(businessId: string): Promise<Busine
 // ─── Clients workspace: the richer overview powering /agent/clients ───────────
 
 export type ClientOverviewRow = {
+  hasSales?: boolean;
+  portfolio?: {
+    brandColor: string | null;
+    directors: {name:string; photo:string|null}[];
+    photo: string | null;
+    missingPrices: number;
+    unexchanged: number;
+    missingFees: number;
+    expectedPence: number;
+    pricing: ClientFeeModel | null;
+  };
   linkId: string;
   agencyId: string;
   name: string;
@@ -723,7 +735,7 @@ export type ClientsOverview = {
  * the agency's other files). One transaction read, aggregated in memory — a
  * progressor's book is small, so this stays cheap.
  */
-export async function getClientsOverview(businessId: string): Promise<ClientsOverview> {
+export async function getClientsOverview(businessId: string, portfolio = false): Promise<ClientsOverview> {
   const business = await prisma.progressionBusiness.findUnique({
     where: { id: businessId },
     select: { name: true, shortName: true },
@@ -737,18 +749,20 @@ export async function getClientsOverview(businessId: string): Promise<ClientsOve
     select: {
       id: true,
       removedAt: true,
+      feeModel: portfolio,
       agency: {
         select: {
           id: true,
           name: true,
           logoPath: true,
           logoTileColor: true,
+          emailTheme: portfolio,
           _count: { select: { users: true } },
           users: {
-            where: { role: "director" },
+            where: { role: "director", ...(portfolio ? { deactivatedAt: null } : {}) },
             orderBy: { createdAt: "asc" },
-            take: 1,
-            select: { name: true, email: true, password: true },
+            take: portfolio ? 3 : 1,
+            select: { name: true, email: true, password: true, image: portfolio },
           },
         },
       },
@@ -762,25 +776,37 @@ export async function getClientsOverview(businessId: string): Promise<ClientsOve
     // on the client invoice, so they must count here too — the invoice excludes only
     // demo files (audit SP-6).
     where: { progressionBusinessId: businessId, isDemo: false },
-    select: { agencyId: true, status: true, purchasePrice: true, exchangedAt: true },
+    select: { agencyId: true, status: true, purchasePrice: true, exchangedAt: true, tenure: portfolio },
   });
 
+  // Reuse the owner-only link and file reads and the same per-sale pricing as client detail.
+  const rates = new Map(links.map(l => [l.agency.id, portfolio ? parseFeeModel(l.feeModel) : null]));
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
 
-  type Agg = { active: number; pipeline: number; exchanged: number };
+  type Agg = { unexchanged:number; missingPrices:number; missingFees:number; expectedPence:number; active: number; pipeline: number; exchanged: number };
   const byAgency = new Map<string, Agg>();
   let totalActive = 0;
   let totalPipeline = 0;
   let exchangedThisMonth = 0;
 
   for (const t of txns) {
-    const a = byAgency.get(t.agencyId) ?? { active: 0, pipeline: 0, exchanged: 0 };
+    const a = byAgency.get(t.agencyId) ?? { active: 0, pipeline: 0, exchanged: 0, unexchanged:0, missingPrices:0, missingFees:0, expectedPence:0 };
     // Per-row stats are kept for every agency (so an archived row can still show
     // its history), but book-wide totals only count agencies still on the list.
     const counts = activeAgencyIds.has(t.agencyId);
     if (t.status === "active") {
       a.active += 1;
+      if (portfolio && counts) {
+        if (t.purchasePrice == null) a.missingPrices++;
+        // As on the agency page, exchanged fees are earned, no longer expected.
+        if (!t.exchangedAt) {
+          a.unexchanged++;
+          const fee = calculateClientFee(rates.get(t.agencyId) ?? null, t.purchasePrice, t.tenure);
+          if (fee == null) a.missingFees++;
+          else a.expectedPence += fee;
+        }
+      }
       a.pipeline += t.purchasePrice ?? 0;
       if (counts) { totalActive += 1; totalPipeline += t.purchasePrice ?? 0; }
     }
@@ -793,10 +819,16 @@ export async function getClientsOverview(businessId: string): Promise<ClientsOve
 
   const clients: ClientOverviewRow[] = links.map((l) => {
     const d = l.agency.users[0] ?? null;
-    const agg = byAgency.get(l.agency.id) ?? { active: 0, pipeline: 0, exchanged: 0 };
+    const agg = byAgency.get(l.agency.id) ?? { active: 0, pipeline: 0, exchanged: 0, unexchanged:0, missingPrices:0, missingFees:0, expectedPence:0 };
     const pending = d ? !d.password : true;
     const removed = !!l.removedAt;
     return {
+      ...(portfolio && !removed ? { hasSales: byAgency.has(l.agency.id), portfolio: {
+        brandColor: sanitizeEmailThemeInput(l.agency.emailTheme)?.buttonColor || l.agency.logoTileColor,
+        directors: l.agency.users.map(u=>({name:u.name,photo:getAvatarPublicUrl(u.image)})),
+        pricing: rates.get(l.agency.id) ?? null, photo: getAvatarPublicUrl(d?.image ?? null),
+        unexchanged: agg.unexchanged, missingPrices: agg.missingPrices, missingFees: agg.missingFees, expectedPence: agg.expectedPence,
+      } } : {}),
       linkId: l.id,
       agencyId: l.agency.id,
       name: l.agency.name,
@@ -823,8 +855,9 @@ export async function getClientsOverview(businessId: string): Promise<ClientsOve
 
 // ─── Single client agency: the detail workspace at /agent/clients/[agencyId] ──
 
-export type AgencySale = { id: string; address: string; status: string; exchanged: boolean; photoUrl: string | null };
+export type AgencySale = { pricePence?:number|null; agentId?:string|null; tenure?:string|null; id: string; address: string; status: string; exchanged: boolean; photoUrl: string | null };
 export type AgencyPerson = {
+  jobTitle?: string | null;
   id: string; name: string; email: string; role: string; pending: boolean;
   image: string | null;          // avatar URL, if they've set a photo
   canViewAll: boolean;           // sees all the agency's sales vs only their own
@@ -884,6 +917,7 @@ export type ClientAgencyDetail = {
   flags: ClientAgencyFlags;
   branding: ClientBranding;
   feeModel: ClientFeeModel | null;
+  feeGaps?: {earned:number; pipeline:number; month:number; monthExchanges:number; pipelineSales:number};
   fees: { earnedPence: number; pipelinePence: number; thisMonthPence: number; avgPence: number | null };
 };
 
@@ -919,7 +953,7 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
       // All users — split into active roster vs removed tombstones below.
       users: {
         orderBy: { createdAt: "asc" },
-        select: { id: true, name: true, email: true, role: true, password: true, image: true, canViewAllFiles: true, deactivatedAt: true, lastLoginAt: true },
+        select: { id: true, name: true, email: true, role: true, jobTitle:true, password: true, image: true, canViewAllFiles: true, deactivatedAt: true, lastLoginAt: true },
       },
     },
   });
@@ -954,6 +988,7 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   let active = 0, onHold = 0, pipeline = 0, exchanged = 0, completed = 0, withdrawn = 0, started = 0;
+  const feeGaps = {earned:0, pipeline:0, month:0, monthExchanges:0, pipelineSales:0};
   let feeEarned = 0, feePipeline = 0, feeThisMonth = 0, feeExchangedCount = 0;
   const exchangeDays: number[] = [];
   for (const t of txns) {
@@ -963,6 +998,16 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
     if (t.status === "completed") completed += 1;
     if (t.status === "withdrawn") withdrawn += 1;
     const fee = calculateClientFee(feeModel, t.purchasePrice, t.tenure);
+    if (t.exchangedAt) {
+      if (fee == null) feeGaps.earned++;
+      if (new Date(t.exchangedAt) >= monthStart) {
+        feeGaps.monthExchanges++;
+        if (fee == null) feeGaps.month++;
+      }
+    } else if (t.status === "active") {
+      feeGaps.pipelineSales++;
+      if (fee == null) feeGaps.pipeline++;
+    }
     if (t.exchangedAt) {
       exchanged += 1;
       const d = Math.round((new Date(t.exchangedAt).getTime() - new Date(t.createdAt).getTime()) / 86400000);
@@ -1037,12 +1082,13 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
       .map((t) => ({
         id: t.id,
         address: t.propertyAddress,
+        pricePence: t.purchasePrice, agentId: t.agentUserId, tenure: t.tenure,
         status: t.status,
         exchanged: !!t.exchangedAt,
         photoUrl: t.photoStoragePath ? photoMap.get(t.photoStoragePath) ?? null : null,
       })),
     people: activeUsers.map((u) => ({
-      id: u.id, name: u.name, email: u.email, role: u.role, pending: !u.password,
+      id: u.id, name: u.name, email: u.email, role: u.role, jobTitle:u.jobTitle, pending: !u.password,
       image: getAvatarPublicUrl(u.image), canViewAll: u.canViewAllFiles,
       inviteExpiresAt: !u.password ? (expiryByEmail.get(u.email.toLowerCase()) ?? null) : null,
       lastLoginAt: u.lastLoginAt ? u.lastLoginAt.getTime() : null,
@@ -1064,6 +1110,7 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
       theme: sanitizeEmailThemeInput(agency.emailTheme),
     },
     feeModel,
+    feeGaps,
     fees: { earnedPence: feeEarned, pipelinePence: feePipeline, thisMonthPence: feeThisMonth, avgPence: feeAvg },
   };
 }

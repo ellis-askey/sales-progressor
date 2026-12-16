@@ -93,3 +93,23 @@ export function feeModelSummary(model: ClientFeeModel | null): string {
   if (model.type === "tenure") return `£${(model.freeholdPence / 100).toLocaleString()} freehold · £${(model.leaseholdPence / 100).toLocaleString()} leasehold`;
   return `Tiered · ${model.bands.length} price bands`;
 }
+
+/** Validate before writing. Keep the historical read/calculation path intact. */
+export function validPricingDraft(model: ClientFeeModel): boolean {
+  const amount = (n:number) => Number.isSafeInteger(n) && n >= 0;
+  switch(model.type){
+    case "flat": return amount(model.pence);
+    case "tenure": return amount(model.freeholdPence) && amount(model.leaseholdPence);
+    case "percent": return amount(model.bps) && model.bps <= 10000;
+    case "tiered": {
+      let previous = -1;
+      return model.bands.length > 0 && model.bands.every((band,index) => {
+        if(!amount(band.pence)) return false;
+        if(band.uptoPence === null) return index === model.bands.length-1;
+        if(!amount(band.uptoPence) || band.uptoPence <= previous) return false;
+        previous=band.uptoPence;
+        return true;
+      });
+    }
+  }
+}

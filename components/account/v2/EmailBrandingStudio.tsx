@@ -9,6 +9,8 @@
 // has order instead of one long list. Reused owner-scoped on the progressor
 // client Branding tab via the `endpoint` prop, and by the Command Centre.
 
+import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { Button as StudioButton } from "@/components/arc/button/button";
 import { useMemo, useRef, useState } from "react";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import {
@@ -25,7 +27,7 @@ import {
 } from "@/lib/email/brand-theme";
 import type { LogoScale, LogoAlign } from "@/lib/image/logo";
 
-const ACCEPT = "image/png,image/jpeg,image/webp,image/svg+xml,image/gif";
+export const ACCEPT = "image/png,image/jpeg,image/webp,image/svg+xml,image/gif";
 const ALLOWED = new Set(ACCEPT.split(","));
 const WHITE = "#ffffff";
 const DARK = "#12233b";
@@ -37,7 +39,7 @@ const D_HEADER = "#FF8A65";
 const D_HEADER_2 = "#FFB74D";
 const D_BUTTON = "#FF6B4A";
 
-function fileToBase64(file: File): Promise<string> {
+export function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
@@ -67,11 +69,11 @@ export interface BrandingInitial {
   appAccent?: string | null; // the "Your app colour" accent, for "Match my app colour"
 }
 
-export function EmailBrandingStudio({
+export function EmailBrandingStudio({ future = false, request = fetch,
   initial,
   endpoint = "/api/agent/agency-logo",
 }: {
-  initial: BrandingInitial;
+  request?: (url:string,init:RequestInit)=>Promise<Response>; future?: boolean; initial: BrandingInitial;
   endpoint?: string;
 }) {
   // ── Logo state ──
@@ -143,7 +145,7 @@ export function EmailBrandingStudio({
     setBusy(true);
     try {
       const dataBase64 = await fileToBase64(file);
-      const res = await fetch(endpoint, {
+      const res = await request(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ dataBase64, mimetype: file.type }),
@@ -170,7 +172,7 @@ export function EmailBrandingStudio({
     setSavingState("saving");
     setError(null);
     try {
-      const res = await fetch(endpoint, {
+      const res = await request(endpoint, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ tileColor, scale, align, theme: buildTheme() }),
@@ -194,7 +196,7 @@ export function EmailBrandingStudio({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(endpoint, { method: "DELETE" });
+      const res = await request(endpoint, { method: "DELETE" });
       if (!res.ok) { const j = await res.json().catch(() => ({})); setError(j.error ?? "Couldn't remove the logo."); return; }
       setLogoUrl(null); setLocalPreview(null);
       setTileColor(WHITE); setAutoColor(WHITE); setScale("md"); setAlign("left");
@@ -217,7 +219,7 @@ export function EmailBrandingStudio({
       {/* ── Live preview ── */}
       <div>
         <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
-          {PREVIEW_TYPES.map((p) => (
+          {future ? <GlassTabs size="sm" className="fa-filters" futureGlass aria-label="Example email" value={previewType} options={PREVIEW_TYPES.map(p=>({value:p.key,label:p.label}))} onValueChange={setPreviewType}/> : PREVIEW_TYPES.map((p) => (
             <button
               key={p.key}
               type="button"
@@ -264,23 +266,23 @@ export function EmailBrandingStudio({
       <div className="eb-col-controls">
         <div className="eb-wiz">
           {/* Step header */}
-          <div className="eb-steps">
+          {future ? <GlassTabs futureGlass size="sm" className="fa-filters" aria-label="Branding step" value={String(step)} options={STEPS.map((s,i)=>({value:String(i),label:s.title}))} onValueChange={v=>setStep(Number(v))}/> : <div className="eb-steps">
             {STEPS.map((s, i) => (
               <button key={s.title} type="button" className={`eb-pip${i === step ? " on" : ""}${i < step ? " done" : ""}`} onClick={() => setStep(i)}>
                 <span className="eb-pip-n">{i < step ? "✓" : i + 1}</span>
                 <span className="eb-pip-tx">{s.title}<span>{s.sub}</span></span>
               </button>
             ))}
-          </div>
+          </div>}
 
           {/* Step body */}
           <div className="eb-pane" key={step}>
             {step === 0 && (
               <>
                 <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                  <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="eb-btn">
+                  {future?<StudioButton type="button" variant="secondary" loading={busy} onClick={()=>inputRef.current?.click()}>{logoUrl?"Replace logo":"Upload logo"}</StudioButton>:<button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="eb-btn">
                     {busy ? "Working…" : logoUrl ? "Replace logo" : "Upload logo"}
-                  </button>
+                  </button>}
                   {logoUrl && !busy && (
                     <button type="button" onClick={onRemove} className="eb-remove">Remove</button>
                   )}
@@ -298,10 +300,10 @@ export function EmailBrandingStudio({
                     </Control>
                     <div className="eb-row2">
                       <Control label="Logo size">
-                        <Segmented value={scale} onChange={(v) => { setScale(v as LogoScale); touch(); }} options={[{ value: "sm", label: "Small" }, { value: "md", label: "Medium" }, { value: "lg", label: "Large" }]} />
+                        <Segmented future={future} value={scale} onChange={(v) => { setScale(v as LogoScale); touch(); }} options={[{ value: "sm", label: "Small" }, { value: "md", label: "Medium" }, { value: "lg", label: "Large" }]} />
                       </Control>
                       <Control label="Alignment">
-                        <Segmented value={align} onChange={(v) => { setAlign(v as LogoAlign); touch(); }} options={[{ value: "left", label: "Left" }, { value: "center", label: "Centre" }]} />
+                        <Segmented future={future} value={align} onChange={(v) => { setAlign(v as LogoAlign); touch(); }} options={[{ value: "left", label: "Left" }, { value: "center", label: "Centre" }]} />
                       </Control>
                     </div>
                   </>
@@ -314,7 +316,7 @@ export function EmailBrandingStudio({
             {step === 1 && (
               <>
                 <Control label="Header colour">
-                  <Segmented value={headerMode} onChange={(v) => { setHeaderMode(v as "solid" | "gradient"); touch(); }} options={[{ value: "solid", label: "Solid" }, { value: "gradient", label: "Gradient" }]} />
+                  <Segmented future={future} value={headerMode} onChange={(v) => { setHeaderMode(v as "solid" | "gradient"); touch(); }} options={[{ value: "solid", label: "Solid" }, { value: "gradient", label: "Gradient" }]} />
                   <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
                     <CustomColor value={headerColor} onChange={(v) => { setHeaderColor(v); touch(); }} label={headerMode === "gradient" ? "From" : "Colour"} />
                     {headerMode === "gradient" && <CustomColor value={headerColor2} onChange={(v) => { setHeaderColor2(v); touch(); }} label="To" />}
@@ -325,7 +327,7 @@ export function EmailBrandingStudio({
                   </div>
                   {headerMode === "gradient" && (
                     <div style={{ marginTop: 8 }}>
-                      <Segmented value={gradientDir} onChange={(v) => { setGradientDir(v as GradientDir); touch(); }} options={[{ value: "horizontal", label: "Horizontal" }, { value: "diagonal", label: "Diagonal" }, { value: "vertical", label: "Vertical" }]} />
+                      <Segmented future={future} value={gradientDir} onChange={(v) => { setGradientDir(v as GradientDir); touch(); }} options={[{ value: "horizontal", label: "Horizontal" }, { value: "diagonal", label: "Diagonal" }, { value: "vertical", label: "Vertical" }]} />
                     </div>
                   )}
                 </Control>
@@ -342,7 +344,7 @@ export function EmailBrandingStudio({
               <>
                 <div className="eb-row2">
                   <Control label="Header text">
-                    <Segmented value={headerTextMode} onChange={(v) => { setHeaderTextMode(v as "auto" | "custom"); touch(); }} options={[{ value: "auto", label: "Auto" }, { value: "custom", label: "Custom" }]} />
+                    <Segmented future={future} value={headerTextMode} onChange={(v) => { setHeaderTextMode(v as "auto" | "custom"); touch(); }} options={[{ value: "auto", label: "Auto" }, { value: "custom", label: "Custom" }]} />
                     {headerTextMode === "custom" && <div style={{ marginTop: 8 }}><CustomColor value={headerTextColor} onChange={(v) => { setHeaderTextColor(v); touch(); }} /></div>}
                   </Control>
                   <Control label="Link colour">
@@ -350,7 +352,7 @@ export function EmailBrandingStudio({
                   </Control>
                 </div>
                 <Control label="Footer">
-                  <Segmented value={footerMode} onChange={(v) => { setFooterMode(v as "default" | "custom"); touch(); }} options={[{ value: "default", label: "None" }, { value: "custom", label: "Coloured band" }]} />
+                  <Segmented future={future} value={footerMode} onChange={(v) => { setFooterMode(v as "default" | "custom"); touch(); }} options={[{ value: "default", label: "None" }, { value: "custom", label: "Coloured band" }]} />
                   {footerMode === "custom" && (
                     <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
                       <CustomColor value={footerBg} onChange={(v) => { setFooterBg(v); touch(); }} label="Background" />
@@ -359,7 +361,7 @@ export function EmailBrandingStudio({
                   )}
                 </Control>
                 <Control label="Header corners">
-                  <Segmented value={bandShape} onChange={(v) => { setBandShape(v as BandShape); touch(); }} options={[{ value: "rounded", label: "Rounded" }, { value: "square", label: "Square" }]} />
+                  <Segmented future={future} value={bandShape} onChange={(v) => { setBandShape(v as BandShape); touch(); }} options={[{ value: "rounded", label: "Rounded" }, { value: "square", label: "Square" }]} />
                 </Control>
                 <p className="eb-note">We&rsquo;ll choose text colours that are easy to read against your header and button. These colours are only used on client-facing emails.</p>
               </>
@@ -373,8 +375,8 @@ export function EmailBrandingStudio({
               : <span />}
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               {!dirty && savingState === "saved" && <span className="eb-saved">Saved</span>}
-              {step < STEPS.length - 1 && <button type="button" className="eb-next" onClick={() => setStep((s) => s + 1)}>Next: {STEPS[step + 1].title} <span className="arr">→</span></button>}
-              {(dirty || step === STEPS.length - 1) && <button type="button" className="eb-save2" onClick={onSave} disabled={!dirty || savingState === "saving"}>{savingState === "saving" ? "Saving…" : "Save changes"}</button>}
+              {step < STEPS.length - 1 && (future?<StudioButton variant="primary" onClick={()=>setStep(s=>s+1)}>Next to {STEPS[step+1].title}</StudioButton>:<button type="button" className="eb-next" onClick={() => setStep((s) => s + 1)}>Next: {STEPS[step + 1].title} <span className="arr">→</span></button>)}
+              {(dirty || step === STEPS.length - 1) && (future?<StudioButton variant="accountPrimary" loading={savingState==="saving"} disabled={!dirty} onClick={onSave}>Save changes</StudioButton>:<button type="button" className="eb-save2" onClick={onSave} disabled={!dirty || savingState === "saving"}>{savingState === "saving" ? "Saving…" : "Save changes"}</button>)}
             </div>
           </div>
         </div>
@@ -483,7 +485,7 @@ function SwatchButton({ label, color, active, onClick }: { label: string; color:
   );
 }
 
-function CustomColor({ value, onChange, label }: { value: string; onChange: (v: string) => void; label?: string }) {
+export function CustomColor({ value, onChange, label }: { value: string; onChange: (v: string) => void; label?: string }) {
   return (
     <label className="eb-cc">
       <input type="color" value={HEX.test(value) ? value : "#ffffff"} onChange={(e) => onChange(e.target.value)} />
@@ -492,7 +494,8 @@ function CustomColor({ value, onChange, label }: { value: string; onChange: (v: 
   );
 }
 
-function Segmented({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: Array<{ value: string; label: string }> }) {
+function Segmented({ value, onChange, options,future }: { future?:boolean; value: string; onChange: (v: string) => void; options: Array<{ value: string; label: string }> }) {
+  if(future)return <GlassTabs size="sm" className="fa-filters" futureGlass aria-label={options.map(o=>o.label).join(", ")} value={value} options={options} onValueChange={onChange}/>;
   return (
     <div className="eb-seg">
       {options.map((o) => {

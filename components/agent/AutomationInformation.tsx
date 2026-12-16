@@ -1,9 +1,8 @@
 "use client";
 
-import { useId, type RefObject } from "react";
-import { ArrowsClockwise, BellRinging, CalendarBlank, CheckCircle, Chats, EnvelopeSimple, Info, LinkSimple, Scales, ShieldCheck, Storefront, Users } from "@phosphor-icons/react";
-import { Button } from "@/components/arc/button/button";
-import { Popover } from "@/components/ui/Popover";
+import { type RefObject } from "react";
+import { ArrowsClockwise, BellRinging, CalendarBlank, CheckCircle, Chats, EnvelopeSimple, LinkSimple, Scales, ShieldCheck, Storefront, Users } from "@phosphor-icons/react";
+import { InformationSteps, type InformationContent as Schedule } from "@/components/ui/InformationSteps";
 import type { Example } from "@/lib/email/welcome-examples";
 import {
   ENQUIRY_FIRST_CHASE_WORKING_DAYS as first,
@@ -11,15 +10,6 @@ import {
   ENQUIRY_ESCALATE_WORKING_DAYS as handover,
   ENQUIRY_TOUCH_FOLLOWUP_WORKING_DAYS as touch,
 } from "@/lib/enquiries/cadence";
-import "./automation-information.css";
-
-type Step = {
-  tile: typeof Users | [number, string];
-  label: string;
-  detail: string;
-  tone?: "handover" | "confirmed";
-};
-type Schedule = { subtitle: string; steps: Step[]; note?: string };
 
 // Presentation only. Keep the two audience variants on the same schedule.
 function schedule(example: Example): Schedule {
@@ -121,33 +111,13 @@ type Props = {
 } & ({ example: Example; sender?: never } | { sender: SenderContext; example?: never });
 
 export function AutomationInformation({ example, sender, dark, portalRef }: Props) {
-  const id = useId();
-  const title = sender ? "Sender details" : "When this sends";
-  const { subtitle, steps, note } = sender ? senderDetails(sender) : schedule(example);
-  return <Popover portalRef={portalRef} preset="popover" bare neutral zIndex={1800}
-    placement="bottom-end" observeSize interactiveInfo restoreTriggerFocus
-    trigger={open => <Button type="button" icon size="xs" variant="ghost" className="automation-info-trigger"
-      aria-expanded={open} aria-label={title} aria-controls={open ? id : undefined}><Info size={16}/></Button>}>
-    <section className="automation-info" data-theme={dark ? "dark" : "light"} role="region"
-      aria-label={title} tabIndex={-1} id={id}>
-      <header><strong>{title}</strong><p>{subtitle}</p></header>
-      <ol key={example ?? sender?.from}>
-        {steps.map(({ tile: Tile, label, detail, tone }, index) =>
-          <li key={label}>
-            <div className="auto-tile" data-tone={tone} aria-hidden={!Array.isArray(Tile)}>
-              {Array.isArray(Tile)
-                ? <>{!["days","min"].includes(Tile[1]) && <span>{Tile[1]}</span>}<b>{Tile[0]}</b>{["days","min"].includes(Tile[1]) && <span>{Tile[1]}</span>}</>
-                : <Tile size={22}/>}
-            </div>
-            <div>{sender && <small>{index ? "Example & test emails" : "Live emails"}</small>}
-              <strong>{label}</strong><p>{detail}</p>
-            </div>
-          </li>)}
-      </ol>
-      {note && <div className="auto-reassurance" data-info={example === "reply"}>
-        {sender ? <ShieldCheck size={20}/> : example === "reply" ? <Chats size={18}/> : <CheckCircle size={18}/>}
-        <span>{note}</span>
-      </div>}
-    </section>
-  </Popover>;
+  const content = sender ? senderDetails(sender) : schedule(example);
+  return <InformationSteps {...content} dark={dark} portalRef={portalRef}
+    title={sender ? "Sender details" : "When this sends"} contentKey={example ?? sender?.from}
+    steps={sender ? content.steps.map((step, index) => ({
+      ...step, caption: index ? "Example & test emails" : "Live emails",
+    })) : content.steps}
+    informative={example === "reply"} noteSize={sender ? 20 : 18}
+    noteIcon={sender ? ShieldCheck : example === "reply" ? Chats : undefined}
+  />;
 }

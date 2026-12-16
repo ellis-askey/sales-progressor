@@ -9,13 +9,13 @@ import { syncBusinessSubscription } from "@/lib/progression/business-stripe";
 import { resolveBusinessOwner, addClientAgency, assertOwnerOfClient, requestConnectAgency, respondToConnectionRequest, withdrawConnectionRequest } from "@/lib/services/progression-clients";
 import { sendClientAgentSetupEmail, mintClientSetupLink } from "@/lib/emails/client-agent-invite";
 import { sendTeammateSetupEmail } from "@/lib/emails/teammate-invite";
-import { parseFeeModel, type ClientFeeModel } from "@/lib/progression/client-fees";
+import { validPricingDraft, parseFeeModel, type ClientFeeModel } from "@/lib/progression/client-fees";
 import { parseInvoiceDesign } from "@/lib/progression/invoice-design";
 import { sendClientInvoice } from "@/lib/progression/client-invoice-send";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export type AddClientResult = { ok: true } | { ok: false; error: string };
+export type AddClientResult = { ok: true; inviteSent?: boolean } | { ok: false; error: string };
 // `warning` lets an action succeed at its primary job but still tell the caller
 // something non-fatal needs a heads-up (e.g. the team changed but the Stripe seat
 // sync hiccuped and will self-heal on the next cron). ok stays true.
@@ -126,7 +126,7 @@ export async function addClientAgencyAction(formData: FormData): Promise<AddClie
   if (!result.ok) return result;
 
   revalidatePath("/agent/clients");
-  return { ok: true };
+  return { ok: true, inviteSent: result.inviteSent };
 }
 
 /**
@@ -983,12 +983,13 @@ export async function setClientFeeModelAction(agencyId: string, model: unknown):
   if (!owner) return { ok: false, error: "That isn't one of your clients." };
 
   const parsed = parseFeeModel(model);
-  if (!parsed) return { ok: false, error: "That fee model isn't valid." };
+  if (!parsed || !validPricingDraft(parsed) || (parsed.type === "tiered" && parsed.bands.length !== (model as {bands:unknown[]}).bands.length)) return { ok: false, error: "That fee model isn't valid." };
 
   await prisma.progressionBusinessClient.update({
     where: { progressionBusinessId_agencyId: { progressionBusinessId: owner.businessId, agencyId } },
     data: { feeModel: parsed as unknown as Prisma.InputJsonValue },
   });
+  revalidatePath("/agent/clients");
   revalidatePath(`/agent/clients/${agencyId}`);
   return { ok: true };
 }

@@ -11,17 +11,18 @@
 // production actions. CSS is self-contained (.cw-*); the .tl-*/.agent-tab bar
 // classes are the shared globals.
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Funnel, Check, ClockCountdown } from "@phosphor-icons/react";
-import { buttonClasses } from "@/components/arc/button/button";
+import { Funnel, Check, ClockCountdown, Plus, PencilSimple } from "@phosphor-icons/react";
 import { GlassCard } from "@/components/glass/GlassCard";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { UserAvatarStack, type SaleIdentityRole } from "@/components/ui/Avatar";
 import { Popover, Tooltip } from "@/components/ui/Popover";
+import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { AgentFeeInline, type FeeEdit } from "@/components/transaction/AgentFeeInline";
 import { CompletionDetailPanel, completionStatus, feeAmountPence, feeVatSuffix } from "@/components/completions/CompletionDetailPanel";
-import { CompletionCollection, CompletionOverview, completionMoney, type CompletionOverviewData } from "@/components/completions/FutureGlassCompletions";
+import { toUKDateStr } from "@/lib/utils";
+import { type CompletionQueue, CompletionCollection, CompletionOverview, completionMoney, type CompletionOverviewData } from "@/components/completions/FutureGlassCompletions";
 import { CompletingTodayCard, type TodayFile } from "@/components/completions/CompletingTodayCard";
 import type { FilePreviewExtras } from "@/app/actions/file-preview";
 import type { CompletionFileRow } from "@/components/completions/CompletionFileRowView";
@@ -166,19 +167,21 @@ function Row({
 // against the sale price) with its VAT treatment, e.g. "£3,050 + VAT".
 function CompletedFeeCell({ row, internal, futureGlass, hideEdit, previewFee }: { row: Pick<CompletedCompletionRow, "id" | "purchasePrice" | "agentFeeAmount" | "agentFeePercent" | "agentFeeIsVatInclusive">; internal: boolean; futureGlass?: boolean; hideEdit?: boolean; previewFee?: (input: FeeEdit) => void }) {
   const router = useRouter();
-  if (row.agentFeeAmount != null || row.agentFeePercent != null) {
+  const amount = feeAmountPence(row);
+  const display = amount != null ? <><AnimatedNumber value={amount} format={completionMoney} />{feeVatSuffix(row.agentFeeIsVatInclusive)}</> : row.agentFeePercent != null ? row.agentFeePercent + "%" : null;
+  if (!futureGlass && (row.agentFeeAmount != null || row.agentFeePercent != null)) {
     const pence = feeAmountPence(row);
-    const txt = futureGlass && pence != null ? completionMoney(pence) + feeVatSuffix(row.agentFeeIsVatInclusive) : pence != null ? `${money(pence)}${feeVatSuffix(row.agentFeeIsVatInclusive)}` : `${row.agentFeePercent}%`;
+    const txt = pence != null ? `${money(pence)}${feeVatSuffix(row.agentFeeIsVatInclusive)}` : `${row.agentFeePercent}%`;
     return <span className="cw-fee"><span className="cw-cell-lab">Fee</span>{txt}</span>;
   }
-  if (hideEdit) return <span>No fee set</span>;
+  if (hideEdit) return <span>{display ?? "Not set"}</span>;
   return (
     <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <Popover
         preset="popover"
         width={252}
         placement="bottom-end"
-        trigger={<button type="button" className={futureGlass ? buttonClasses({ variant: "ghost", size: "sm" }) : "cw-setfee"}>Set fee</button>}
+        trigger={futureGlass ? <button type="button" className="hw-quiet fgc-fee-action" data-add={!display} title={display ? "Edit fee" : "Add fee"}>{display ? <><span className="sr-only">Edit fee </span>{display}<PencilSimple size={14} /></> : <><Plus size={14} />Add fee</>}</button> : <button type="button" className="cw-setfee">Set fee</button>}
       >
         {(close) => (
           <AgentFeeInline
@@ -212,6 +215,7 @@ export function CompletionsWorkspace({
     initialTab?: Tab;
     collectionOnly?: boolean;
     initialFile?: string;
+    collapsed?: boolean;
     contacts?: Record<string, FilePreviewExtras>;
     saveDate: (id: string, date: string) => void;
     saveFee: (input: FeeEdit) => void;
@@ -219,7 +223,7 @@ export function CompletionsWorkspace({
   };
 }) {
   const [tab, setTab] = useState<Tab>(preview?.initialTab ?? "active");
-  const [queue, setQueue] = useState<"all" | "today" | "overdue">("all");
+  const [queue, setQueue] = useState<CompletionQueue>("all");
   const [agency, setAgency] = useState("");
   const [query, setQuery] = useState("");
   const [sortCol, setSortCol] = useState<SortCol>("completion");
@@ -227,7 +231,25 @@ export function CompletionsWorkspace({
   const [filters, setFilters] = useState<Set<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(preview?.initialFile ?? null);
 
-  const closeDetails = useCallback(() => setSelectedId(null), []);
+  const root = useRef<HTMLElement>(null);
+  const [wide, setWide] = useState(false);
+  const [collapsed, setCollapsed] = useState(!!preview?.collapsed);
+  const [busy, setBusy] = useState(false);
+  useLayoutEffect(() => {
+    const node = root.current;
+    if (!node) return;
+    const observe = new ResizeObserver(([entry]) => {
+      const fits = entry.contentRect.width >= 1260;
+      if (!fits && node.querySelector(".fgc-dock")) setSelectedId(null);
+      setWide(fits);
+    });
+    observe.observe(node);
+    return () => observe.disconnect();
+  }, [!!overview]);
+  const closeDetails = useCallback(() => {
+    if (wide) setCollapsed(true);
+    else setSelectedId(null);
+  }, [wide]);
 
   function switchTab(next: Tab) {
     setTab(next);
@@ -269,6 +291,8 @@ export function CompletionsWorkspace({
   const activeRows = useMemo(() => {
     let rows = active;
     if (overview && queue !== "all") rows = rows.filter(row => {
+      if (queue === "undated") return !row.completionDateIso;
+      if (queue.startsWith("date:")) return !!row.completionDateIso && toUKDateStr(row.completionDateIso) === queue.slice(5);
       const relative = completionStatus(row.completionDateIso, overview.today).rel;
       return queue === "today" ? relative === 0 : relative != null && relative < 0;
     });
@@ -291,11 +315,16 @@ export function CompletionsWorkspace({
   }, [completed, q, sortCol, sortDir, agencyFilter]);
 
   const orderedIds = tab === "active" ? activeRows.map((f) => f.id) : completedRows.map((f) => f.id);
-  const selIndex = selectedId ? orderedIds.indexOf(selectedId) : -1;
+  const docked = wide && !collapsed && orderedIds.length > 0;
+  const visibleId = selectedId && orderedIds.includes(selectedId) ? selectedId : docked ? orderedIds[0] : null;
+  const selIndex = visibleId && (!wide || docked) ? orderedIds.indexOf(visibleId) : -1;
+  useLayoutEffect(() => {
+    if (overview && visibleId !== selectedId) setSelectedId(visibleId);
+  }, [overview, visibleId, selectedId]);
   const panelOpen = selIndex >= 0;
 
-  const selectedActive = tab === "active" ? activeRows.find((f) => f.id === selectedId) ?? null : null;
-  const selectedCompleted = tab === "completed" ? completedRows.find((f) => f.id === selectedId) ?? null : null;
+  const selectedActive = panelOpen && tab === "active" ? activeRows.find((f) => f.id === visibleId) ?? null : null;
+  const selectedCompleted = panelOpen && tab === "completed" ? completedRows.find((f) => f.id === visibleId) ?? null : null;
   const panelFile: CompletionFileRow | null = selectedActive
     ? selectedActive
     : selectedCompleted
@@ -322,7 +351,7 @@ export function CompletionsWorkspace({
 
   if (overview) {
     return (
-      <section className="fgc-root" aria-label="Completions workspace">
+      <section ref={root} className="fgc-root" aria-label="Completions workspace">
         <h1 className="sr-only">Completions</h1>
         {!preview?.collectionOnly && <CompletionOverview data={overview} schedule={active} tab={tab} queue={queue} onQueue={value => { setQueue(value); if (tab !== "active") switchTab("active"); }} />}
         {!preview?.collectionOnly && tab === "active" && todayFiles.length > 0 && (
@@ -343,19 +372,21 @@ export function CompletionsWorkspace({
               ...row,
               people: toRowPeople(row.agentUserName, row.agentUserImage, row.agentUserJobTitle, row.assignedUserName, row.assignedUserImage, row.assignedUserJobTitle),
               status: { label: status.label, tone: status.rel === 0 ? "today" : status.rel != null && status.rel < 0 ? "overdue" : "neutral" },
-              fee: tab === "completed" ? <CompletedFeeCell row={row} internal={internal} futureGlass hideEdit={hideFeeEdit} previewFee={preview?.saveFee} /> : undefined,
+              fee: <CompletedFeeCell row={row} internal={internal} futureGlass hideEdit={hideFeeEdit || ("hideFeeEdit" in row && !!row.hideFeeEdit)} previewFee={preview?.saveFee} />,
             };
           })}
-          selected={panelOpen ? selectedId : null} onSelect={setSelectedId}
-        />
-        <CompletionDetailPanel
+          selected={panelOpen ? visibleId : null} business={overview.feeAudience !== "agency"} docked={docked}
+          onSelect={id => { if (!busy) { setSelectedId(id); setCollapsed(false); } }}
+          expand={wide && collapsed && rows.length ? () => setCollapsed(false) : undefined}
+          detail={<CompletionDetailPanel docked={wide} onSaving={setBusy}
+          onCompleted={wide ? () => setSelectedId(orderedIds[selIndex + 1] ?? orderedIds[selIndex - 1] ?? null) : undefined}
           file={panelFile} open={panelOpen} completed={tab === "completed"} basePath={basePath}
           onClose={closeDetails}
           onPrev={() => setSelectedId(orderedIds[selIndex - 1] ?? null)}
           onNext={() => setSelectedId(orderedIds[selIndex + 1] ?? null)}
           hasPrev={selIndex > 0} hasNext={selIndex >= 0 && selIndex < orderedIds.length - 1}
-          futureGlass feeLabel={overview.feeLabel} ukToday={overview.today} preview={preview?.complete} previewDate={preview?.saveDate} previewFee={preview?.saveFee} fixtureContacts={selectedId ? preview?.contacts?.[selectedId] : undefined}
-        />
+          futureGlass feeLabel={overview.feeLabel} ukToday={overview.today} preview={preview?.complete} previewDate={preview?.saveDate} previewFee={preview?.saveFee} fixtureContacts={visibleId ? preview?.contacts?.[visibleId] : undefined}
+        />} />
       </section>
     );
   }

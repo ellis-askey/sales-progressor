@@ -16,7 +16,7 @@ import { DateField } from "@/components/ui/DateField";
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { AnimatedTick } from "@/components/ui/AnimatedTick";
 import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
-import { PropertyThumb } from "@/components/ui/PropertyThumb";
+import { FilesIdentity } from "./FilesIdentity";
 import { UserAvatar, UserAvatarStack } from "@/components/ui/Avatar";
 import { EnvelopeSimple, WhatsappLogo, ChatText, Phone, NotePencil, Check, SealCheck, PaperPlaneTilt, ArrowBendUpLeft, ChatCircleDots, ClockCounterClockwise, TrendUp, TrendDown, Minus, PauseCircle, CheckCircle, Prohibit, WarningCircle, CalendarBlank } from "@phosphor-icons/react";
 import { JourneyBar } from "./JourneyBar";
@@ -859,17 +859,7 @@ function PropertyCell({ tx, activeTab, showAgency, preview, compact }: { tx: Tra
   // The people on the file now live in the "Handled by" column (far right), not
   // as an avatar stack here.
   return (
-    <div className="files-id flex items-center gap-3 min-w-0">
-      <PropertyThumb photoUrl={tx.photoUrl} size={46} />
-      <div className="min-w-0 flex-1">
-        <div className="files-line1" style={compact ? { whiteSpace: "normal" } : undefined}>
-          <span className="files-addr">{line}</span>
-          {marker && <span className="files-pill">{marker}</span>}
-        </div>
-        {location && <span className="files-town">{location}</span>}
-        {showAgency && tx.agency?.name && <span className="files-agency">{tx.agency.name}</span>}
-      </div>
-    </div>
+    <FilesIdentity line={line} location={location} photoUrl={tx.photoUrl} marker={marker} agency={showAgency?tx.agency?.name:null} compact={compact}/>
   );
 }
 

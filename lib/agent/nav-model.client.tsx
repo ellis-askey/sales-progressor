@@ -95,6 +95,7 @@ export function contextForDestination(
 ): NavContext | null {
   const onDestination = input.pathname === href || input.pathname.startsWith(href + "/") || (href !== "/agent/transactions" && input.pathname.startsWith(href));
   const search = onDestination ? input.search : "";
+  if (href === "/agent/clients" && onDestination && published.agency) return published.agency;
   if (href === "/agent/transactions") {
     if (published.file) return published.file; // inside a file → its real tabs
     return resolveStaticContext({ ...input, pathname: "/agent/transactions", search: input.pathname === "/agent/transactions" ? input.search : "" });

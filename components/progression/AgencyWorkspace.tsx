@@ -63,6 +63,7 @@ export function AgencyWorkspace({ detail, signature, salesActions, emailStudio =
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
     if (t && t.toLowerCase() === "branding") setTab("Branding");
+    if (t?.toLowerCase() === "sales") setTab("Sales");
   }, []);
   const [resending, setResending] = useState(false);
   const [copying, setCopying] = useState(false);

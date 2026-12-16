@@ -82,7 +82,7 @@ export async function resolveOutsourcedWhiteLabelSender(
 // 3: the business's OWN domain (e.g. keytocompletion.co.uk) is for AGENT-facing
 // email only and never enters this ladder.
 
-import { resolveReplyCaptureAddress } from "@/lib/email/reply-capture";
+import { resolveReplyCaptureAddress, replyCaptureDomain } from "@/lib/email/reply-capture";
 
 const SP_FALLBACK = "updates@thesalesprogressor.co.uk";
 
@@ -136,6 +136,18 @@ export async function resolveOutsourcedClientSender(input: {
   agencyQuoteSenderVerified: boolean;
   assignedUser: { name: string | null; email: string | null } | null;
 }): Promise<OutsourcedClientSender> {
+  return resolveClientAddresses(input, () => resolveReplyCaptureAddress(input.transactionId));
+}
+
+// A settings preview has no transaction. Never create or disclose a sale's routing token.
+export function previewClientAddresses(input: Omit<Parameters<typeof resolveOutsourcedClientSender>[0], "transactionId">) {
+  return resolveClientAddresses(input, async () => replyCaptureDomain() ? "Sale-specific reply address" : null);
+}
+
+async function resolveClientAddresses(
+  input: Omit<Parameters<typeof resolveOutsourcedClientSender>[0], "transactionId">,
+  captureAddress: () => Promise<string | null>
+): Promise<OutsourcedClientSender> {
   // Tiers 1 + 2 (business deliberately excluded — its own domain never faces clients).
   const provisioned = await resolveOutsourcedWhiteLabelSender({
     agencyId: input.agencyId,
@@ -166,7 +178,7 @@ export async function resolveOutsourcedClientSender(input: {
     where: { agencyId: input.agencyId, status: "verified" },
     select: { domain: true, inboundHost: true, inboundMxValid: true },
   });
-  const capture = await resolveReplyCaptureAddress(input.transactionId);
+  const capture = await captureAddress();
   // Login email is the LAST resort only — the environment-regression case.
   const forwardFallback = input.assignedUser?.email ?? SP_FALLBACK;
 

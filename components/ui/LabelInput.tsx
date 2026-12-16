@@ -53,6 +53,7 @@ export function LabelInput({
   value: valueProp,
   onChange,
   onBlur: onBlurProp,
+  invalid, describedBy,
   autoComplete,
   autoCapitalize = "off",
   inputMode,
@@ -111,6 +112,8 @@ export function LabelInput({
   value?: string;
   onChange?: (e: ChangeEvent<HTMLInputElement>) => void;
   onBlur?: (e: FocusEvent<HTMLInputElement>) => void;
+  invalid?: boolean;
+  describedBy?: string;
   autoComplete?: string;
   autoCapitalize?: string;
   inputMode?: "none" | "text" | "tel" | "url" | "email" | "numeric" | "decimal" | "search";
@@ -303,6 +306,8 @@ export function LabelInput({
             }
           }}
           readOnly={locked}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
           aria-readonly={locked || undefined}
           tabIndex={locked ? -1 : undefined}
           /* ── no keyboard, when it is only being shown ─────

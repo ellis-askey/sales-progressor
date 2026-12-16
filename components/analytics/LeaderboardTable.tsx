@@ -1,5 +1,6 @@
 "use client";
 
+import { SortableHeading } from "@/components/ui/SortableHeading";
 import { CollectionSortMenu } from "@/components/ui/CollectionMenus";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -130,7 +131,9 @@ export function LeaderboardTable({ rows, columns, nameHeader, currentUserId, per
                 {nameHeader}
               </th>
               {columns.map(({ key, label }) => (
-                <th key={key} style={thStyle(key)} onClick={() => handleSort(key)}>
+                futureGlass ? <th key={key} style={{ ...thStyle(key), paddingBlock: 0 }} aria-sort={activeKey === key ? (sortDir === "asc" ? "ascending" : "descending") : undefined}>
+                  <SortableHeading label={label} direction={activeKey === key ? sortDir : undefined} onSort={() => handleSort(key)} />
+                </th> : <th key={key} style={thStyle(key)} onClick={() => handleSort(key)}>
                   {label}{activeKey === key ? (sortDir === "desc" ? " ↓" : " ↑") : ""}
                 </th>
               ))}

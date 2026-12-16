@@ -29,7 +29,7 @@ const TYPES: { t: FeeType; label: string; sub: string; icon: React.ReactNode }[]
   { t: "tenure", label: "By tenure", sub: "Freehold vs leasehold fee", icon: <House size={22} weight="fill" /> },
 ];
 
-const DEF: Record<FeeType, ClientFeeModel> = {
+export const DEF: Record<FeeType, ClientFeeModel> = {
   flat: { type: "flat", pence: 30000 },
   percent: { type: "percent", bps: 30 },
   tiered: { type: "tiered", bands: DEFAULT_TIERS },

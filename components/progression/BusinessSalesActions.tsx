@@ -13,7 +13,10 @@ import type { MilestoneDefinitionLite } from "@/components/milestones/ReconcileM
 import { AddCardGateModal, type CardGatePreview, type GateNotice } from "./AddCardGateModal";
 import { BringInSaleDrawer } from "./BringInSaleDrawer";
 
+import { Button as ArcButton } from "@/components/arc/button/button";
 export function BusinessSalesActions({
+  future = false,
+  compact = false,
   agencyId,
   needsCard = false,
   salesNotice = null,
@@ -22,6 +25,8 @@ export function BusinessSalesActions({
   migrationWindow,
   cardGatePreview = null,
 }: {
+  future?: boolean;
+  compact?: boolean;
   agencyId: string;
   needsCard?: boolean;
   salesNotice?: GateNotice | null;
@@ -70,14 +75,14 @@ export function BusinessSalesActions({
         )
       )}
 
-      <div style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      {future ? <div className="fa-actions">{migrationWindow.open&&!gated&&<ArcButton size={compact?"sm":"md"} variant={compact?"ghost":"secondary"} onClick={bringIn}>Bring in a sale</ArcButton>}{!gated&&<ArcButton size={compact?"sm":"md"} variant="accountPrimary" onClick={addSale}><Plus size={16}/> Add sale</ArcButton>}</div> : <div style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <button type="button" className="agent-btn agent-btn-primary agent-btn-sm" onClick={addSale}>
           <Plus size={14} weight="bold" /> Add a sale
         </button>
         <button type="button" className="agent-btn agent-btn-neutral agent-btn-sm" onClick={bringIn}>
           Bring in a sale
         </button>
-      </div>
+      </div>}
 
       {cardOpen && <AddCardGateModal publishableKey={publishableKey} preview={cardGatePreview} notice={salesNotice} onClose={() => { setCardOpen(false); router.refresh(); }} />}
       {drawerOpen && (

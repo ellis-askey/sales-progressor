@@ -9,6 +9,11 @@
 // Everything auto-saves: picking an option saves it; editing the custom
 // signature saves as you go. See docs/active/email-signature/00-audit-and-plan.md.
 
+import { Button } from "@/components/arc/button/button";
+import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { LabelInput } from "@/components/ui/LabelInput";
+import { Select } from "@/components/ui/Select";
+import { MailFrame,Reveal,Resize,Help } from "@/components/progression/BrandStudio";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { EmailSignatureMode } from "@prisma/client";
@@ -49,12 +54,13 @@ const MODES: Array<{ value: EmailSignatureMode; label: string; blurb: string }> 
 type Status = "idle" | "saving" | "saved";
 
 export function EmailSignatureCard({
+  future=false,demo,
   initial,
   target,
   title = "Email signature",
   subtitle = "How your emails sign off. This applies to chases and any email you send from Sales Progressor.",
 }: {
-  initial: SignatureInitial;
+  initial: SignatureInitial;future?:boolean;demo?:string;
   // Present => this card edits a client agency's per-client sign-off (Clients
   // page) instead of the signed-in user's own signature. Absent => per-user.
   target?: SignatureTarget;
@@ -80,15 +86,26 @@ export function EmailSignatureCard({
   const [sending, setSending] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const [sent,success]=useState(false);
+  const [source,setSource]=useState(initial.source);
+  const [draft,mark]=useState(false);
+  const sequence=useRef(0);
+  async function simulate(){
+    await new Promise(r=>setTimeout(r,450));
+    if(demo==="Save fails")throw Error("Couldn’t save. Try again.");
+  }
   const refreshPreview = useCallback(async (m: EmailSignatureMode, html: string | null) => {
     try {
+      if(demo)return;
+      const version=++sequence.current;
       const res = await previewSignatureAction({ mode: m, customHtml: html, target });
+      if(future&&sequence.current!==version)return;
       setPreviewHtml(res.html);
       setMissing(res.missing);
     } catch {
-      /* keep last good preview */
+      if(future)setError("Couldn’t refresh the preview. Try again.");
     }
-  }, [target]);
+  }, [target,demo,future]);
 
   async function selectMode(m: EmailSignatureMode) {
     setMode(m);
@@ -189,6 +206,68 @@ export function EmailSignatureCard({
     } finally {
       setSending(false);
     }
+  }
+
+  if(future){
+    const pending=busy||status==="saving"||sending;
+    async function saveChoice(next:EmailSignatureMode,phrase?:string){
+      if(pending||draft)return;
+      setError("");success(false);setStatus("saving");
+      if(phrase)setSignOff(normalizeSignOff(phrase));else setMode(next);
+      try{
+        const res=demo?await simulate().then(()=>({ok:true as const})):phrase?await saveSignOffAction(normalizeSignOff(phrase),target):await saveSignatureAction({mode:next,customHtml,target});
+        if(!res.ok)throw Error(res.error);
+        if(!phrase)await refreshPreview(next,customHtml);
+        setStatus("saved");
+        if(!demo)router.refresh();
+      }catch(e){
+        setMode(mode);setSignOff(signOff);setStatus("idle");
+        setError(e instanceof Error?e.message:"Couldn’t save the signature.");
+      }
+    }
+    const basic=mode==="BASIC";
+    const preview=demo?(basic?initial.previewHtml:mode==="CUSTOM"?customHtml:imageUrl?'<img src="'+imageUrl+'" style="max-width:100%" alt="Signature">':""):previewHtml;
+    return <div className="bs-grid">
+      <div className="bs-stack">
+        <div><h3>Sign-off phrase</h3><p>Shown above your basic signature. You can change it when writing an email.</p></div>
+        <Select height={40} radius={8} disabled={pending||draft} value={signOff} onChange={v=>saveChoice(mode,v)} options={SIGN_OFF_CHOICES.map(value=>({value,label:value}))}/>
+        <div className="fa-line bs-foot"><h3>Signature</h3><p role="status">{draft?"Unsaved changes":status==="saving"?"Saving…":status==="saved"?"Saved":"Saves automatically"}</p></div>
+        <GlassTabs futureGlass size="sm" aria-label="Signature method" className="fa-filters bs-tabs" value={mode} options={MODES} onValueChange={v=>{if(mode!==v)void saveChoice(v)}}/>
+        <Resize><Reveal key={mode}>
+         <p>{MODES.find(m=>m.value===mode)?.blurb}</p>
+         {mode==="IMAGE"&&<>
+           <input ref={fileRef} hidden type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e=>{
+             const f=e.target.files?.[0];e.target.value="";if(!f)return;
+             if(demo){setImageUrl(URL.createObjectURL(f));return}void uploadFile(f);
+           }}/>
+           <div className="fa-actions">
+             <Button variant="secondary" disabled={pending} loading={busy} onClick={()=>fileRef.current?.click()}><UploadSimple size={16}/>{imageUrl?"Replace image":"Upload image"}</Button>
+             {imageUrl&&<Button variant="ghost" disabled={pending} onClick={()=>{if(demo){setImageUrl(null);setMode("BASIC")}else void removeImage()}}>Remove</Button>}
+           </div>
+           <LabelInput fullWidth type="url" size="app" label="Image URL" value={urlValue} onChange={e=>setUrlValue(e.target.value)}/>
+           <div><Button variant="secondary" disabled={pending||!urlValue.trim()} onClick={()=>demo?setError("Remote image import is disabled in this example."):importUrl()}>Import image</Button></div>
+         </>}
+         {mode==="CUSTOM"&&<CustomSignatureEditor future demo={demo} onDraft={mark} sourceChanged={setSource} target={target} initialHtml={customHtml??""} initialSource={source}
+           onSaved={html=>{setCustomHtml(html);mark(false);setStatus("saved");void refreshPreview("CUSTOM",html)}}
+           onSaving={()=>setStatus("saving")} onError={msg=>{setError(msg);if(msg)setStatus("idle")}}/>}
+        </Reveal></Resize>
+        {error&&<p role="alert">{error}</p>}
+        {missing.length>0&&basic&&<p>Missing details: {missing.join(", ")}</p>}
+      </div>
+      <div className="bs-inset fg-surface-inset">
+        <div className="fa-line"><div className="fa-actions"><h3>Email ending</h3><Help title="Where this appears"><p>{subtitle}</p></Help></div>
+          <Button size="sm" variant="secondary" disabled={pending||draft} loading={sending} onClick={async()=>{
+            setSending(true);setError("");success(false);
+            try{if(demo)await simulate();else{const r=await sendSignatureTestAction(target);if(!r.ok)throw Error(r.error)}success(true)}
+            catch{setError("Couldn’t send a test. Try again.")}finally{setSending(false)}
+          }}>{sent?demo?"Test simulated":"Test sent":"Send test"}</Button>
+        </div>
+        <div className="bs-paper">
+        {preview?<MailFrame html={'<body style="margin:0;font:14px/1.5 Arial;color:#111827">'+(basic?'<p style="margin:0 0 10px">'+signOff+'</p>':'')+preview+'</body>'}/>:<p>{basic?"No signature details available.":mode==="IMAGE"?"Upload a signature image to preview it here.":"Add your signature to preview it here."}</p>}
+        </div>
+        <p>{subtitle}</p>
+      </div>
+    </div>
   }
 
   const statusLabel = status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "";
@@ -390,6 +469,7 @@ export function EmailSignatureCard({
 // returns clean HTML, which we re-inject after a paste so the editor shows the
 // real result. Plain typing auto-saves without re-injecting (keeps the cursor).
 function CustomSignatureEditor({
+  future,demo,onDraft,sourceChanged,
   target,
   initialHtml,
   initialSource,
@@ -398,7 +478,7 @@ function CustomSignatureEditor({
   onError,
 }: {
   target?: SignatureTarget;
-  initialHtml: string;
+  initialHtml: string; future?:boolean;demo?:string;onDraft?:(dirty:boolean)=>void;sourceChanged?:(source:SignatureSource)=>void;
   initialSource: SignatureSource;
   onSaved: (html: string) => void;
   onSaving: () => void;
@@ -426,12 +506,17 @@ function CustomSignatureEditor({
     reinjectNext.current = false;
     onSaving();
     onError("");
-    const res = await saveSignatureAction({ mode: "CUSTOM", customHtml: html, target });
+    if(demo){
+      const el=document.createElement("div");el.textContent=ref.current?.innerText??"";
+      if(demo==="Save fails"){onError("Couldn’t save the signature. Try again.");return}
+      onSaved(el.innerHTML);return;
+    }
+    const res = await saveSignatureAction({ mode: "CUSTOM", customHtml: html, target }).catch(()=>({ok:false as const,error:"Couldn’t save your signature. Try again."}));
     if (!res.ok) {
       onError(res.error);
       return;
     }
-    if (res.source) setSource(res.source);
+    if(res.source){setSource(res.source);sourceChanged?.(res.source)}
     // After a paste, replace the raw clipboard HTML with the cleaned, image-
     // hosted result (Outlook markup can include contenteditable="false" regions
     // and a live selection; the clean re-inject makes it fully editable) and
@@ -447,7 +532,7 @@ function CustomSignatureEditor({
 
   function schedule(delay: number) {
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(save, delay);
+    onDraft?.(true);timer.current = setTimeout(save, delay);
   }
 
   function clearEditor() {
@@ -462,17 +547,31 @@ function CustomSignatureEditor({
     setSource(next);
     onSaving();
     onError("");
-    const res = await applySignatureSourceAction(next, target);
+    if(demo){sourceChanged?.(next);await save();return}
+    const res = await applySignatureSourceAction(next, target).catch(()=>({ok:false as const,error:"Couldn’t update the source."}));
     if (!res.ok) {
       setSource(prev);
       onError(res.error);
       return;
     }
+    sourceChanged?.(next);
     if (ref.current) ref.current.innerHTML = res.html ?? "";
     setGmailImg(hasGmailHostedSignatureImage(res.html ?? ""));
     onSaved(res.html ?? "");
   }
 
+  if(future)return <div className="bs-stack">
+    <p>Paste just the signature block, including any images. Edits save automatically.</p>
+    <div ref={ref} contentEditable={demo?"plaintext-only":true} suppressContentEditableWarning role="textbox" aria-label="Custom signature" aria-multiline="true" className="bs-editor"
+      onPaste={()=>{reinjectNext.current=true;schedule(500)}} onInput={()=>{setEmpty(!ref.current?.textContent?.trim()&&!ref.current?.querySelector("img"));schedule(1000)}}
+      onBlur={()=>{if(timer.current)schedule(0)}}/>
+    {gmailImg&&<p role="alert">Gmail-hosted images may be private. Upload the image so recipients can see it.</p>}
+    <div className="fa-line">
+      {!empty&&<div className="bs-category"><Select height={40} radius={8} label="Pasted from" options={SOURCE_OPTIONS} value={source} onChange={v=>changeSource(v as SignatureSource)}/></div>}
+      <Button variant="ghost" disabled={empty} onClick={clearEditor}>Clear</Button>
+      <Button variant="secondary" onClick={()=>schedule(0)}>Save now</Button>
+    </div>
+  </div>;
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>

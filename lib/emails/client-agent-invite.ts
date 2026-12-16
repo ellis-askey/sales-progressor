@@ -1,3 +1,4 @@
+import { isSuppressed } from "@/lib/email";
 // Onboarding email for a client agent a progression business just added. Sends
 // an honest "you've been set up, set your password" message (not the
 // password-reset wording) with a live set-password link that reuses the
@@ -101,7 +102,7 @@ export async function sendClientAgentSetupEmail(input: {
   email: string;
   businessName: string;
   senderEmail?: string | null;
-}): Promise<void> {
+}): Promise<boolean> {
   const email = input.email.toLowerCase().trim();
   const setupUrl = await mintClientSetupLink(email);
   const built = buildClientAgentInvite({ setupUrl, businessName: input.businessName });
@@ -111,7 +112,7 @@ export async function sendClientAgentSetupEmail(input: {
   // Strip header-breaking characters from the name.
   const fromName = input.businessName.replace(/["<>\r\n]/g, "").trim() || "Your progressor";
 
-  await sendAgentEmail({
+  const result = await sendAgentEmail({
     to: email,
     kind: "client_agent_setup",
     userId: input.userId,
@@ -124,4 +125,5 @@ export async function sendClientAgentSetupEmail(input: {
     // neutral address if they haven't set one — never a personal TSP support inbox.
     replyTo: input.senderEmail?.trim() || "updates@thesalesprogressor.co.uk",
   });
+  return result != null && !isSuppressed(result);
 }

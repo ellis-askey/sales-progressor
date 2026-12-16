@@ -47,8 +47,8 @@
 .labelPhase svg { flex: none; }
 .primary { color: var(--background); background: var(--foreground); border-color: var(--foreground); }
 .accountPrimary {
-  color: var(--fg-account-button-text, #000000);
-  background: var(--fg-account-button-fill, #ff6b4a);
+  color: #fff;
+  background: var(--fg-account-button-fill, var(--agent-coral-deep));
   border-color: transparent;
 }
 .accountPrimary:disabled { box-shadow: none; }

@@ -2,12 +2,14 @@ import { AuthInputSpecimen, FloatingLabelInputSpecimen, FutureGlassSwitchSpecime
 import { AnalyticsMetricsSpecimen, AnalyticsComparisonSpecimen, AnalyticsActivitySpecimen, AnalyticsMissingFeesSpecimen, AnalyticsRiskSpecimen, AnalyticsSolicitorsSpecimen } from "./AnalyticsCardSpecimens";
 import { ChainStepsSpecimen, ChainChecklistSpecimen, ChainSummaryCardSpecimen, ChainPortfolioCardSpecimen, ChainSetupCardSpecimen, ChainFreeCardSpecimen, ChainCheckInsCardSpecimen, ChainPushCardSpecimen } from "./ChainsCardSpecimens";
 import { FilesPortfolioCardSpecimen, FilesTableCardSpecimen } from "./FilesCardSpecimens";
+import { AgencySpecimen } from "./AgencySpecimen";
+import { ClientsSpecimen } from "./ClientsSpecimen";
 import { WelcomeSpecimen, AutomationInformationSpecimen } from "./WelcomeSpecimen";
 import { AutomationRowSpecimen, AutomationInspectionSpecimen, AutomationStatusCard, AutomationUpcomingCard, AutomationAttentionCard, AutomationBySaleCard, AutomationDispatchCard, AutomationEstimatesCard, AutomationPastCard, AutomationUndatedCard, AutomationSentTodayCard, AutomationHistoryCard, AutomationProblemsCard, AutomationDeliveryCard, AutomationActivityCard, AutomationCoverageSpecimen, AutomationFilesCard, AutomationPerformanceCard, AutomationHealthCard } from "./AutomationCardSpecimens";
 import { AutomationExportSpecimen } from "@/app/dev/components/align/library/AutomationSpecimen";
 import { UpdatesPropertyCardSpecimen } from "./UpdatesCardSpecimens";
 import { TodoProgressMeterSpecimen, TodoProgressCardSpecimen, TodoTaskCollectionCardSpecimen, TodoUpcomingCardSpecimen, TodoRequestsCardSpecimen, TodoReviewsCardSpecimen } from "./TodoCardSpecimens";
-import { CompletionScheduleCardSpecimen, CompletionPerformanceCardSpecimen, CompletionCollectionCardSpecimen } from "./CompletionCardSpecimens";
+import { SortableHeadingSpecimen, CompletionScheduleCardSpecimen, CompletionPerformanceCardSpecimen, CompletionJourneyCardSpecimen, CompletionCollectionCardSpecimen } from "./CompletionCardSpecimens";
 import { EnquiryQueueRowsSpecimen, EnquiryNavigationSpecimen, EnquiryContactsSpecimen, EnquiryContactPopoverSpecimen, EnquiryActivityToggleSpecimen, EnquirySummaryCardSpecimen, EnquiryQueueCardSpecimen, EnquiryDetailCardSpecimen, EnquirySplitButtonSpecimen, EnquiryActionClusterSpecimen, EnquiryEmailPreviewSpecimen, EnquiriesLoadingSpecimen, RatioMeterSpecimen, AddSolicitorModalSpecimen, AddFirmModalSpecimen, EnquiryRefreshRecoverySpecimen, EnquiryPartialSuccessSpecimen } from "./EnquiriesCardSpecimens";
 import { HubOperationalSectionSpecimen, RiskOperationalSpecimen, MortgageOperationalSpecimen, FilingOperationalSpecimen, ReviewsOperationalSpecimen, QuietOperationalSpecimen } from "./HubOperationalSpecimens";
 import { DateField } from "@/components/ui/DateField";
@@ -84,6 +86,17 @@ type Specimen = {
 // Add each approved example here using the same component the application renders.
 const specimens: Specimen[] = [
   { id: "automation-export-action", title: "Export", example: <AutomationExportSpecimen />, usage: "Download a sample CSV. Automated emails exports the current view and filters.", implementation: "AutomationExportAction" },
+  { id: "clients-first-use", title: "Clients · First use", example: <ClientsSpecimen first/>, wide:true, usage:"Add or connect an agency and inspect the example portfolio.", implementation:"FutureClients" },
+  { id: "clients-portfolio", title: "Clients · Portfolio", example: <ClientsSpecimen/>, wide:true, usage:"Review connected agencies, requests, pricing and management controls.", implementation:"FutureClients" },
+  { id: "agency-overview", title: "Client agency · Overview", example: <AgencySpecimen tab="Overview"/>, wide:true, usage:"Review overview with simulated agency data and actions.", implementation:"FutureAgency" },
+  { id: "agency-branding", title: "Branding / Email design studio", example: <AgencySpecimen tab="Branding" brandTab="Identity" examples={["Email studio","Missing logo","Independent","Save fails","Loading","Unavailable"]}/>, wide:true, usage:"Simulated examples only. No changes are sent.", implementation:"FutureAgency" },
+  { id: "agency-branding-sender", title: "Branding / Sender identity", example: <AgencySpecimen tab="Branding" brandTab="Sender" examples={["Platform default","Pending verification","Verified","Verification failed","Restricted","Loading","Unavailable"]}/>, wide:true, usage:"Simulated examples only. No changes are sent.", implementation:"FutureAgency" },
+  { id: "agency-branding-replies", title: "Branding / Reply mailbox", example: <AgencySpecimen tab="Branding" brandTab="Replies" examples={["Choose provider","App password","Connected","First sync","Reconnect","Invalid credentials","Admin approval","Check failed","Disconnect","Restricted","Loading","Unavailable"]}/>, wide:true, usage:"Simulated examples only. No changes are sent.", implementation:"FutureAgency" },
+  { id: "agency-branding-signature", title: "Branding / Signature editor", example: <AgencySpecimen tab="Branding" brandTab="Sign-off" examples={["Basic","Signature image","Custom","Missing signature","Save fails","Loading","Unavailable"]}/>, wide:true, usage:"Simulated examples only. No changes are sent.", implementation:"FutureAgency" },
+  { id: "agency-sales", title: "Client agency · Sales", example: <AgencySpecimen tab="Sales"/>, wide:true, usage:"Review sales with simulated agency data and actions.", implementation:"FutureAgency" },
+  { id: "agency-sales-compact", title: "Agency sales / Compact", example: <AgencySpecimen compact tab="Sales"/>, wide:true, usage:"Review sales with simulated agency data and actions.", implementation:"FutureAgency" },
+  { id: "agency-people", title: "Client agency · People", example: <AgencySpecimen tab="People"/>, wide:true, usage:"Review people with simulated agency data and actions.", implementation:"FutureAgency" },
+  { id: "agency-access", title: "Client agency · Access", example: <AgencySpecimen tab="Access"/>, wide:true, usage:"Review access with simulated agency data and actions.", implementation:"FutureAgency" },
   { id: "automation-information", title: "Automation information popovers", example: <AutomationInformationSpecimen />, wide: true, usage: "Hover to preview, click or tap to keep open. Press Escape to dismiss.", implementation: "AutomationInformation" },
   { id: "welcome-automations", title: "Welcome · Automation preferences", example: <WelcomeSpecimen />, wide: true, usage: "Review examples and simulated actions for both account types.", implementation: "WelcomeAutomations" },
   { id: "automation-email-row", title: "Email activity row", example: <AutomationRowSpecimen />, wide: true, usage: "Compare queued, past-due, conditional and recorded delivery states.", implementation: "ScheduledEmailRow" },
@@ -93,6 +106,7 @@ const specimens: Specimen[] = [
   { id: "chain-check-in-progress", title: "Milestone progress disclosure", example: <ChainStepsSpecimen />, wide: true, usage: "Expand the check-in and confirm individual steps. The markers and count update together.", implementation: "CheckInProgress" },
   { id: "chain-exchange-checklist", title: "Exchange readiness checklist", example: <ChainChecklistSpecimen />, wide: true, usage: "Compare a chain waiting on a link with one ready to book exchange.", implementation: "ExchangeChecklist" },
   { id: "updates-date-disclosure", title: "Section disclosure", example: <SectionDisclosurePatternSpecimen />, usage: "Compare Updates date groups, configured chase runs and Chain structure.", implementation: "SectionDisclosure · UpdatesDayDisclosure · ConfiguredChaseRuns" },
+  { id: "sortable-heading", title: "Sortable table headings", example: <SortableHeadingSpecimen />, usage: "Use text-only hover for sortable Future Glass table columns. Reserve chevron space, show it on hover, focus and touch, and rotate it when reversing the active sort. Keep property row hover separate.", implementation: "SortableHeading" },
   { id: "enquiry-summary-filters", title: "Summary filters", example: <SummaryFiltersPatternSpecimen />, usage: "Filter by enquiry status. Zero remains visible.", implementation: "EnquirySummaryFilters · CompletionSummaryFilters" },
   { id: "enquiry-sort", title: "Sort menu", example: <SortPatternSpecimen />, usage: "Compare each page’s trigger, options and selected sort.", implementation: "CollectionSortMenu" },
   { id: "files-filter-menu", title: "Filter menu", example: <FilterPatternSpecimen />, usage: "Choose filters to see the applied count. Clear resets the selection.", implementation: "CollectionFilterMenu" },
@@ -208,7 +222,7 @@ const specimens: Specimen[] = [
       <AccountPrimaryButton size="sm" disabled>Confirm</AccountPrimaryButton>
       <AccountPrimaryButton size="sm" loading>Saving</AccountPrimaryButton>
     </div>,
-    usage: "A flat fill using the configured primary colour, with a contrasting label. Use when an action is explicitly account-coloured.",
+    usage: "White text on the exact primary colour selected in Settings. Use when an action is explicitly account-coloured.",
     implementation: "AccountPrimaryButton",
   },
   {
@@ -496,6 +510,7 @@ const enquiriesCards = [
 const completionsCards = [
   { id: "completion-card-schedule", title: "Completion schedule", Component: CompletionScheduleCardSpecimen },
   { id: "completion-card-performance", title: "Completion performance", Component: CompletionPerformanceCardSpecimen },
+  { id: "completion-journey", title: "Sale journey", Component: CompletionJourneyCardSpecimen },
   { id: "completion-card-collection", title: "Completion properties", Component: CompletionCollectionCardSpecimen },
 ] as const;
 
@@ -628,9 +643,10 @@ export default async function CanonicalPage({ searchParams }: {
 }
 
 const componentGroups = [
-  { title: "Search, sorting and filters", ids: ["reminders-search-field", "enquiry-sort", "files-filter-menu", "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu", "automation-export-action"] },
+  { title: "Search, sorting and filters", ids: ["reminders-search-field", "enquiry-sort", "files-filter-menu", "sortable-heading", "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu", "automation-export-action"] },
   { title: "Inputs and buttons", ids: ["shared-date-field", "shared-single-line-input", "shared-floating-label-input", "shared-auth-input", "shared-future-glass-switch", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-account-primary-button", "shared-split-button", "snooze-quick-choices"] },
   { title: "Navigation and status", ids: ["navigation-visibility-expanded", "navigation-visibility-collapsed", "navigation-menu-pending-work", "top-bar-refresh", "top-bar-notifications", "top-bar-new-sale", "shared-count-badge", "enquiry-navigation", "reminders-action-feedback"] },
+  { title: "Clients", ids: ["clients-first-use","clients-portfolio","agency-overview","agency-branding","agency-branding-sender","agency-branding-replies","agency-branding-signature","agency-sales","agency-sales-compact","agency-people","agency-access"] },
   { title: "Identity, rows and activity", ids: ["role-avatar-fallbacks", "person-picker", "enquiry-contact", "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity", "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress", "chain-exchange-checklist", "automation-information", "welcome-automations", "automation-email-row", "shared-property-thumb", "hub-attention-property", "hub-attention-requirement", "reminders-property-header", "reminders-expanded-row", "reminders-long-context"] },
   { title: "Charts and empty states", ids: ["shared-ratio-meter", "pipeline-stage-chart", "pipeline-weekly-exchanges", "pipeline-exchange-trend", "exchange-forecast-bars", "service-split-donut", "service-split-legend", "diary-positive-empty", "positive-empty-icon", "neutral-card-empty", "calendar-date-tile", "todo-progress-meter"] },
 ];
@@ -638,7 +654,7 @@ const groupedIds = new Set(componentGroups.flatMap(group => group.ids));
 
 const reviewedComponentIds = new Set([
   "reminders-search-field", "enquiry-sort", "files-filter-menu",
-  "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu",
+  "sortable-heading", "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu",
   "automation-export-action", "shared-date-field", "shared-single-line-input",
   "shared-floating-label-input", "shared-future-glass-switch", "shared-resizable-textarea",
   "shared-fixed-textarea", "shared-action-buttons", "shared-account-primary-button",
@@ -660,7 +676,7 @@ function ComponentsView() {
           <h2 className="mb-3 text-lg font-semibold">{group.title}</h2>
           <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {group.ids.flatMap(id => specimens.filter(specimen => specimen.id === id)).map(({ id, title, example, usage, implementation, wide, replay }) => (
-            <section key={id} id={id} aria-labelledby={`${id}-title`} className={`fg-surface min-w-0 space-y-3 rounded-xl p-3${id === "welcome-automations" ? " col-span-full" : wide ? " sm:col-span-2" : ""}`}>
+            <section key={id} id={id} aria-labelledby={`${id}-title`} className={`fg-surface min-w-0 space-y-3 rounded-xl p-3${(id === "welcome-automations" || id.startsWith("clients-")) ? " col-span-full" : wide ? " sm:col-span-2" : ""}`}>
               <h3 id={`${id}-title`} className="text-sm font-semibold">
                 {title}
                 {reviewedComponentIds.has(id)

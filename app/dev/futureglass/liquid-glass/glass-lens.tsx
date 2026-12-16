@@ -131,24 +131,23 @@ function paintOptions(
     for (const n of el.childNodes) {
       if (n instanceof Element) walk(n)
       else if (n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) {
-        const range = document.createRange()
-        range.selectNodeContents(n)
-        const m = range.getBoundingClientRect()
-        if (m.width < 1) continue
-        // Labels are drawn as the page shows them (`uppercase` tabs).
-        const raw = n.textContent.trim()
-        const text = st.textTransform === 'uppercase' ? raw.toLocaleUpperCase(lang) : st.textTransform === 'lowercase' ? raw.toLocaleLowerCase(lang) : raw
-        for (const [ctx, color] of [
-          [back, through(st.color)],
-          [front, selectedColor],
-        ] as const) {
-          ctx.font = `${st.fontStyle} ${st.fontWeight} ${st.fontSize} ${st.fontFamily}`
-          ctx.letterSpacing = st.letterSpacing === 'normal' ? '0px' : st.letterSpacing
-          ctx.textAlign = 'left'
-          ctx.textBaseline = 'alphabetic'
-          const mt = ctx.measureText(text)
-          ctx.fillStyle = color
-          ctx.fillText(text, m.left - o.left, m.top - o.top + (m.height - mt.fontBoundingBoxAscent - mt.fontBoundingBoxDescent) / 2 + mt.fontBoundingBoxAscent)
+        for (const { label, m } of labelLines(n as Text)) {
+          if (m.width < 1) continue
+          // Labels are drawn as the page shows them (`uppercase` tabs).
+          const raw = label.trim()
+          const text = st.textTransform === 'uppercase' ? raw.toLocaleUpperCase(lang) : st.textTransform === 'lowercase' ? raw.toLocaleLowerCase(lang) : raw
+          for (const [ctx, color] of [
+            [back, through(st.color)],
+            [front, selectedColor],
+          ] as const) {
+            ctx.font = `${st.fontStyle} ${st.fontWeight} ${st.fontSize} ${st.fontFamily}`
+            ctx.letterSpacing = st.letterSpacing === 'normal' ? '0px' : st.letterSpacing
+            ctx.textAlign = 'left'
+            ctx.textBaseline = 'alphabetic'
+            const mt = ctx.measureText(text)
+            ctx.fillStyle = color
+            ctx.fillText(text, m.left - o.left, m.top - o.top + (m.height - mt.fontBoundingBoxAscent - mt.fontBoundingBoxDescent) / 2 + mt.fontBoundingBoxAscent)
+          }
         }
       }
     }
@@ -634,3 +633,30 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
 }
 
 export default GlassLens
+
+// The travelling lens paints a snapshot. Keep the browser's line breaks and
+// individual line positions, including centred labels on narrow controls.
+function labelLines(node: Text) {
+  const range = document.createRange()
+  range.selectNodeContents(node)
+  const bounds = range.getBoundingClientRect()
+  const lines: { label: string; m: DOMRect }[] = []
+  if (range.getClientRects().length <= 1) return [{ label: node.data, m: bounds }]
+
+  let offset = 0
+  for (const char of node.data) {
+    range.setStart(node, offset)
+    offset += char.length
+    range.setEnd(node, offset)
+    const rect = range.getBoundingClientRect()
+    if (!rect.width) continue
+    const last = lines[lines.length - 1]
+    if (last && Math.abs(last.m.top - rect.top) < 1) {
+      last.label += char
+      if (rect.left < last.m.left) last.m = rect
+    } else {
+      lines.push({ label: char, m: rect })
+    }
+  }
+  return lines
+}
