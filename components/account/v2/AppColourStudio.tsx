@@ -36,16 +36,16 @@ function normHex(input: string): string | null {
   if (/^[0-9a-fA-F]{3}$/.test(h)) h = h.split("").map((c) => c + c).join("");
   return /^[0-9a-fA-F]{6}$/.test(h) ? `#${h.toLowerCase()}` : null;
 }
-function toRgb(hex: string) { const h = hex.replace(/^#/, ""); return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) }; }
+export function toRgb(hex: string) { const h = hex.replace(/^#/, ""); return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) }; }
 function rgbStr(hex: string) { const { r, g, b } = toRgb(hex); return `${r}, ${g}, ${b}`; }
 function toHex(r: number, g: number, b: number) { const c = (n: number) => clamp(Math.round(n), 0, 255).toString(16).padStart(2, "0"); return `#${c(r)}${c(g)}${c(b)}`; }
-function rgbToHsl(r: number, g: number, b: number) {
+export function rgbToHsl(r: number, g: number, b: number) {
   const rr = r / 255, gg = g / 255, bb = b / 255, max = Math.max(rr, gg, bb), min = Math.min(rr, gg, bb), d = max - min;
   let h = 0; if (d) { if (max === rr) h = ((gg - bb) / d) % 6; else if (max === gg) h = (bb - rr) / d + 2; else h = (rr - gg) / d + 4; h = (h * 60 + 360) % 360; }
   const l = (max + min) / 2, s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
   return { h, s: s * 100, l: l * 100 };
 }
-function hslToHex(h: number, s: number, l: number) {
+export function hslToHex(h: number, s: number, l: number) {
   const ss = s / 100, ll = l / 100, c = (1 - Math.abs(2 * ll - 1)) * ss, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = ll - c / 2;
   let r = 0, g = 0, b = 0;
   if (h < 60) [r, g, b] = [c, x, 0]; else if (h < 120) [r, g, b] = [x, c, 0]; else if (h < 180) [r, g, b] = [0, c, x];
@@ -161,11 +161,11 @@ function Seg<T extends string>({ value, options, onChange }: { value: T; options
     </div>
   );
 }
-function Slider({ label, min, max, step = 1, value, suffix = "px", onChange, accent }: { label: string; min: number; max: number; step?: number; value: number; suffix?: string; onChange: (v: number) => void; accent: string }) {
+export function Slider({ label, min, max, step = 1, value, suffix = "px", onChange, accent }: { label: string; min: number; max: number; step?: number; value: number; suffix?: string; onChange: (v: number) => void; accent: string }) {
   return (
     <div className="acs-srow">
       <label>{label}</label>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} style={{ accentColor: accent }} />
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} style={{ accentColor: accent }} />
       <span className="acs-sval">{Math.round(value)}{suffix}</span>
     </div>
   );

@@ -13,6 +13,12 @@
 // File-tree: pages live at app/(business-settings)/agent/settings/<tab>/page.tsx.
 // URLs: /agent/settings/<tab>.
 
+import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
+import { FloatingDock } from "@/components/agent/FloatingDock";
+import { BusinessFeedback } from "@/components/progression/ClientFeedback";
+import {getExperimentalAppearanceState} from "@/lib/agent/experimental-appearance";
+import "@/components/futureglass/futureglass.css";
+import "@/components/progression/client-settings.css";
 import { notFound } from "next/navigation";
 import { resolveAgentSession } from "@/lib/agent-session";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
@@ -24,6 +30,7 @@ import { IconModeProvider } from "@/components/icons/shim-core";
 import { ICON_MIGRATION_ENABLED } from "@/components/icons/flag";
 import "@/app/agent/styles/themes.css";
 import "@/app/agent/styles/agent-system.css";
+import "@/app/agent/styles/shell-futureglass.css";
 
 export default async function BusinessSettingsLayout({ children }: { children: React.ReactNode }) {
   if (!progressionBusinessesEnabled()) notFound();
@@ -39,6 +46,8 @@ export default async function BusinessSettingsLayout({ children }: { children: R
     where: { id: session.user.id },
     select: { image: true, name: true },
   });
+  const appearance = await getExperimentalAppearanceState(session);
+  const glass = appearance.enabled;
   const displayName = userRecord?.name ?? session.user.name ?? "You";
 
   return (
@@ -54,10 +63,14 @@ export default async function BusinessSettingsLayout({ children }: { children: R
           image={userRecord?.image ?? null}
           theme="custom"
           variant="business"
+          businessGlass={glass}
           roleLabel={member.isOwner ? "Business owner" : "Team member"}
           isOwner={member.isOwner}
         >
-          {children}
+          {appearance.authorized && <FloatingDock storageKey="clientsDevCtl.pos.v1" title="Dev" label="Clients developer controls">
+            <div className="fdock-row"><span className="fdock-l">Appearance</span><ExperimentalAppearanceSwitch enabled={appearance.enabled}/></div>
+          </FloatingDock>}
+          {glass?<BusinessFeedback owner={member.isOwner}>{children}</BusinessFeedback>:children}
         </AccountShell>
       </IconModeProvider>
     </>

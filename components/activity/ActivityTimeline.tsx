@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useTransition, useMemo } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
-import { EnvelopeSimple, DotsThree, MagnifyingGlass, FunnelSimple, Eye, EyeSlash, CaretRight, ArrowBendDownRight, Check, NotePencil, Phone, ChatText, Minus, Megaphone, Globe, WhatsappLogo, Smiley } from "@phosphor-icons/react";
+import { EnvelopeSimple, DotsThreeVertical, MagnifyingGlass, FunnelSimple, Eye, EyeSlash, CaretRight, ArrowBendDownRight, Check, NotePencil, Phone, ChatText, Minus, Megaphone, Globe, WhatsappLogo, Smiley } from "@phosphor-icons/react";
 import { formatTimestamp, ordinal, relativeDate } from "@/lib/utils";
 import type { ActivityEntry, NoteReply, CommReaction } from "@/lib/services/comms";
 import { deleteCommAction, editCommAction, replyToNoteAction, reactToCommAction, reactToMilestoneAction } from "@/app/actions/comms";
@@ -374,7 +374,7 @@ function EmailBodyControls({
               className="agent-icon-btn agent-icon-btn-sm"
               style={{ opacity: 0.65 }}
             >
-              <DotsThree size={16} weight="bold" />
+              <DotsThreeVertical size={16} weight="bold" />
             </button>
           }
         >

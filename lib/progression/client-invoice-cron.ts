@@ -36,7 +36,7 @@ export async function runMonthlyClientInvoices(now: Date = new Date()): Promise<
     });
     for (const c of clients) {
       try {
-        const res = await sendClientInvoice(biz.id, c.agencyId, owner.id, prior);
+        const res = await sendClientInvoice(biz.id, c.agencyId, owner.id, prior, "unissued");
         if (res.ok) sent += 1; else skipped += 1;
       } catch { skipped += 1; }
     }

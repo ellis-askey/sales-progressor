@@ -7,7 +7,7 @@
 
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CaretDown, CaretUp, DotsThree, Info, Check } from "@phosphor-icons/react";
+import { CaretDown, CaretUp, DotsThreeVertical, Info, Check } from "@phosphor-icons/react";
 import { PROPERTY as P, FILES, MILESTONES } from "../composition/comp-data";
 import { SxButton, SxIconButton, SxMenu, SxTooltip, SxCheckbox } from "./primitives";
 import { SPRING, DUR } from "./motion";
@@ -32,7 +32,7 @@ export function MenusSection() {
           <div style={{ display: "flex", gap: 40, flexWrap: "wrap" }}>
             <SxMenu trigger={({ open }) => <span className="sx-btn sx-btn-sec">Actions <CaretDown size={13} weight="bold" style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 160ms" }} /></span>}
               items={[{ label: "Send update" }, { label: "Log a note" }, { label: "Reassign owner" }, { sep: true, label: "" }, { label: "Withdraw sale", danger: true }]} />
-            <SxMenu trigger={() => <span className="sx-btn sx-btn-sec" data-icon="only"><DotsThree size={18} weight="bold" /></span>}
+            <SxMenu trigger={() => <span className="sx-btn sx-btn-sec" data-icon="only"><DotsThreeVertical size={18} weight="bold" /></span>}
               items={[{ label: "Rename" }, { label: "Duplicate" }, { sep: true, label: "" }, { label: "Remove", danger: true }]} />
           </div>
         </div>
@@ -101,7 +101,7 @@ function HoverRow({ f, first }: { f: { address: string; locality: string; stage:
           hover only adds the row wash + a quiet surface behind the actions */}
       <motion.div animate={{ backgroundColor: hover ? "var(--sx-sunken)" : "rgba(0,0,0,0)" }} transition={{ duration: DUR.fast }} style={{ display: "flex", gap: 6, borderRadius: 8, padding: "2px" }}>
         <SxButton variant="text">Reply</SxButton>
-        <SxIconButton size="sm" variant="tertiary" label="More"><DotsThree size={15} weight="bold" /></SxIconButton>
+        <SxIconButton size="sm" variant="tertiary" label="More"><DotsThreeVertical size={15} weight="bold" /></SxIconButton>
       </motion.div>
     </div>
   );

@@ -23,7 +23,7 @@ const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : use
 
 // Decorative only (aria-hidden): fictional agencies with illustrative logos —
 // a taste of the populated roster, never real data.
-const ROSTER: { name: string; agency: string; sales: number; img: string }[] = [
+export const ROSTER: { name: string; agency: string; sales: number; img: string }[] = [
   { name: "Alex Turner", agency: "Riverside Estates", sales: 28, img: "/clients-preview/riverside.png" },
   { name: "Emma Collins", agency: "Birchwood Homes", sales: 17, img: "/clients-preview/birchwood.png" },
   { name: "Daniel Carter", agency: "Maple & Co", sales: 9, img: "/clients-preview/maple.png" },

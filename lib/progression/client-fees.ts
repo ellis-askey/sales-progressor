@@ -93,3 +93,48 @@ export function feeModelSummary(model: ClientFeeModel | null): string {
   if (model.type === "tenure") return `£${(model.freeholdPence / 100).toLocaleString()} freehold · £${(model.leaseholdPence / 100).toLocaleString()} leasehold`;
   return `Tiered · ${model.bands.length} price bands`;
 }
+
+/** Validate before writing. Keep the historical read/calculation path intact. */
+export function validPricingDraft(model: ClientFeeModel): boolean {
+  const amount = (n:number) => Number.isSafeInteger(n) && n >= 0;
+  switch(model.type){
+    case "flat": return amount(model.pence);
+    case "tenure": return amount(model.freeholdPence) && amount(model.leaseholdPence);
+    case "percent": return amount(model.bps) && model.bps <= 10000;
+    case "tiered": {
+      let previous = -1;
+      return model.bands.length > 0 && model.bands.every((band,index) => {
+        if(!amount(band.pence)) return false;
+        if(band.uptoPence === null) return index === model.bands.length-1;
+        if(!amount(band.uptoPence) || band.uptoPence <= previous) return false;
+        previous=band.uptoPence;
+        return true;
+      });
+    }
+  }
+}
+
+/** Reject lossy normalisation when saving or using captured terms. */
+export function validatedFeeTerms(raw: unknown): ClientFeeModel | null {
+  const model = parseFeeModel(raw);
+  if (!model || !validPricingDraft(model)) return null;
+  const input = raw as Record<string,unknown>;
+  if (model.type === "tiered") {
+    const bands = input.bands;
+    if (!Array.isArray(bands) || bands.length !== model.bands.length) return null;
+    return model.bands.every((v,i) =>
+      bands[i]?.uptoPence === v.uptoPence && bands[i]?.pence === v.pence
+    ) ? model : null;
+  }
+  return Object.entries(model).every(([key,val]) => input[key] === val) ? model : null;
+}
+
+/** The agreement is fixed at assignment. The value used for a variable fee is not. */
+export function assignedClientFee(sale: {
+  clientFeeTerms: unknown;
+  priceAtExchange: number | null;
+  purchasePrice: number | null;
+  tenure?: string | null;
+}) {
+  return calculateClientFee(validatedFeeTerms(sale.clientFeeTerms), sale.priceAtExchange ?? sale.purchasePrice, sale.tenure);
+}

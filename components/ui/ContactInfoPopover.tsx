@@ -7,8 +7,12 @@ import { ContactAvatar } from "./Avatar";
 import { Popover } from "./Popover";
 import "./contact-info-popover.css";
 
-export function ContactInfoPopover({ label, name, firm, image, phone, email, action }: {
+export const contactTriggerClass = "agent-icon-btn agent-icon-btn-md fg-icon-secondary contact-info-trigger";
+
+export function ContactInfoPopover({ children, label, name, firm, image, phone, email, action, identityRole = "solicitor" }: {
+  children?: React.ReactNode;
   label: string;
+  identityRole?: "agent" | "solicitor";
   name?: string | null;
   firm?: string | null;
   image?: string | null;
@@ -17,22 +21,23 @@ export function ContactInfoPopover({ label, name, firm, image, phone, email, act
   action?: { label: string; onClick: () => void; disabled?: boolean };
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!phone && !email) return null;
+  if (!phone && !email && !action) return children ? <span>{children}</span> : null;
   return (
     <Popover preset="popover" bare placement="top-end" width={284} focusFirstOnKeyboardOpen trigger={open => (
-      <button ref={trigger} type="button" className="agent-icon-btn agent-icon-btn-md fg-icon-secondary contact-info-trigger" aria-label={`Contact details for ${label}`} aria-expanded={open}>
-        <AddressBook size={16} aria-hidden />
+      <button ref={trigger} type="button" className={children ? undefined : contactTriggerClass} aria-label={`Contact details for ${label}`} aria-expanded={open}>
+        {children ?? <AddressBook size={16} aria-hidden />}
       </button>
     )}>
-      {close => <ContactInfo label={label} name={name} firm={firm} image={image} phone={phone} email={email}
+      {close => <ContactInfo identityRole={identityRole} label={label} name={name} firm={firm} image={image} phone={phone} email={email}
         onEscape={() => { close(); trigger.current?.focus(); }}
         action={action && { ...action, onClick: () => { close(); action.onClick(); } }} />}
     </Popover>
   );
 }
 
-function ContactInfo({ label, name, firm, image, phone, email, action, onEscape }: {
+function ContactInfo({ label, name, firm, image, phone, email, action, onEscape, identityRole = "solicitor" }: {
   label: string;
+  identityRole?: "agent" | "solicitor";
   name?: string | null;
   firm?: string | null;
   image?: string | null;
@@ -45,14 +50,14 @@ function ContactInfo({ label, name, firm, image, phone, email, action, onEscape 
   return (
     <section className="contact-info-popover" onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); onEscape(); } }} aria-label={`Contact information for ${label}`}>
       <div className="contact-info-heading">
-        <ContactAvatar contact={{ name: name || firm || label, roleType: "solicitor" }} image={image} size={36} art={false} identityRole="solicitor" className="contact-info-avatar" />
+        <ContactAvatar contact={{ name: name || firm || label, roleType: identityRole }} image={image} size={36} art={false} identityRole={identityRole} className="contact-info-avatar" />
         <div>
           <strong>{name || firm || label}</strong>
           {name && firm && <span>{firm}</span>}
           {(name || firm) && <span>{label}</span>}
         </div>
       </div>
-      <dl className="contact-info-values">
+      {(phone || email) && <dl className="contact-info-values">
         {[
           { name: "Telephone", value: phone, icon: Phone },
           { name: "Email", value: email, icon: EnvelopeSimple },
@@ -70,7 +75,7 @@ function ContactInfo({ label, name, firm, image, phone, email, action, onEscape 
             </button>
           </div>
         ))}
-      </dl>
+      </dl>}
       <span className="sr-only" role="status">{feedback ? feedback.copied ? `${feedback.field} copied` : `Couldn’t copy ${feedback.field.toLowerCase()}` : ""}</span>
       {action && <div className="contact-info-footer">
         <button type="button" className="hw-quiet" data-t="coral" disabled={action.disabled} onClick={action.onClick}>{action.label}</button>

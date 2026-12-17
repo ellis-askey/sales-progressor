@@ -1,5 +1,6 @@
 "use client";
 
+import { SortableHeading } from "@/components/ui/SortableHeading";
 import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
 import { CollectionSortMenu } from "@/components/ui/CollectionMenus";
@@ -296,7 +297,7 @@ export function TransactionTable({
             ...cols.map((c) => ({ label: colLabel(c, preview), key: COL_SORT[c] ?? null })),
           ] as { label: string; key: SortKey | null }[]
         ).map(({ label, key }) =>
-          key ? (
+          key && futureGlass ? <SortableHeading key={label} label={label} direction={key === sortKey ? sortDir : undefined} onSort={() => handleSort(key)} /> : key ? (
             <button
               key={label}
               onClick={() => handleSort(key)}

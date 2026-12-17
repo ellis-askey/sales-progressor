@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { ContactAvatar } from "@/components/ui/Avatar";
 import { AnchoredPanel } from "@/components/ui/Popover";
-import { NotePencil, Phone, EnvelopeSimple, WhatsappLogo, ChatText, Package, Voicemail, Microphone, Sparkle, CaretDown, X, Check, DotsThree, Stop } from "@phosphor-icons/react";
+import { NotePencil, Phone, EnvelopeSimple, WhatsappLogo, ChatText, Package, Voicemail, Microphone, Sparkle, CaretDown, X, Check, DotsThreeVertical, Stop } from "@phosphor-icons/react";
 
 // ── mock data ────────────────────────────────────────────────────────────────
 const PROPERTY = { line1: "21 Mandelyns", location: "Northchurch, Berkhamsted, HP4 3XH" };
@@ -139,7 +139,7 @@ function LogUpdate() {
               <MethodBtn key={m.key} active={method === m.key} onClick={() => { setMethod(m.key); setMoreOpen(false); }} icon={m.icon} label={m.label} />
             ))}
             <div ref={moreWrapRef} style={{ position: "relative" }}>
-              <MethodBtn active={!!activeMore} onClick={() => setMoreOpen((v) => !v)} icon={activeMore ? activeMore.icon : <DotsThree size={16} weight="bold" />} label={activeMore ? activeMore.label : "More"} caret />
+              <MethodBtn active={!!activeMore} onClick={() => setMoreOpen((v) => !v)} icon={activeMore ? activeMore.icon : <DotsThreeVertical size={16} weight="bold" />} label={activeMore ? activeMore.label : "More"} caret />
               <AnchoredPanel anchorRef={moreWrapRef} open={moreOpen} onClose={() => setMoreOpen(false)} placement="bottom-end" width={200} bare>
                 {MORE.map((m) => (
                   <button key={m.key} type="button" className="ui-pop-pick" onClick={() => { setMethod(m.key); setMoreOpen(false); }} style={{ display: "flex", alignItems: "center", gap: 10 }}>

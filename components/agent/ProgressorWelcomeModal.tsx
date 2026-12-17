@@ -5,7 +5,7 @@
 // between steps (centred modal ≥1200px, bottom drawer below), cross-fades the step
 // content, and is theme-aware. Shared styles + structure with SelfManagedWelcomeModal.
 
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Users, BellRinging, WarningCircle, Storefront, Plus, ArrowRight, ArrowLeft, X } from "@/components/icons/ph";
@@ -17,19 +17,11 @@ import type { ThemeMode } from "@/lib/agent/theme-mode";
 import type { ProgressorChasePrefs } from "@/lib/services/progressor-chase-prefs";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { WELCOME_STEPS_CSS } from "@/components/agent/welcome-steps-styles";
-import { LiquidToggle } from "@/components/ui/LiquidToggle";
+import { WelcomeAutomations } from "./WelcomeAutomations";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
-type Pref = keyof ProgressorChasePrefs;
 
-const CHASES: Array<{ key: Pref; title: string; desc: string }> = [
-  { key: "client",    title: "Buyer & seller chases", desc: "When something’s waiting on a buyer or seller, we’ll follow up through their portal and keep nudging where needed." },
-  { key: "solicitor", title: "Solicitor chases",      desc: "When something’s sitting with a solicitor, we’ll follow up for confirmation, including getting enquiries raised. If it stays outstanding, we’ll bring it back to you." },
-  { key: "enquiries", title: "Enquiry chases",        desc: "When a solicitor owes replies to the other side’s enquiries, we’ll keep following up until they come back." },
-  { key: "weekly",    title: "Weekly client updates", desc: "Buyers and sellers get a clear weekly update on where things stand and what happens next, sent from your business." },
-  { key: "chain",     title: "Chain updates",         desc: "Connected agents are kept updated as things move, helping you keep the whole chain informed without repeating the same update to everyone." },
-];
 
 export function ProgressorWelcomeModal({
   businessName,
@@ -63,7 +55,7 @@ export function ProgressorWelcomeModal({
   const [size, setSize] = useState<{ w: number | null; h: number } | null>(null);
   useIsoLayoutEffect(() => {
     function targetWidth(s: number): string {
-      if (s === 1) return "min(1280px, calc(100vw - 288px))"; // chases
+      if (s === 1) return "min(1200px, calc(100vw - 72px))"; // chases
       if (s === 2) return "min(600px, calc(100vw - 288px))"; // ready
       return "min(864px, calc(100vw - 72px))";
     }
@@ -103,7 +95,7 @@ export function ProgressorWelcomeModal({
   }, []);
 
   useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === "Escape") close(); }
+    function onKey(e: KeyboardEvent) { if (e.key === "Escape" && !document.querySelector("dialog.wa-sheet[open]")) close(); }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -120,10 +112,7 @@ export function ProgressorWelcomeModal({
     setClosing(true);
   }
 
-  function savePrefs() {
-    // Fire-and-forget: the welcome must never block on the network. Owner-gated server-side.
-    saveProgressorChasePrefsAction(prefs).catch(() => {});
-  }
+
 
   function transitionTo(next: number) {
     if (next === step || phase === "out") return;
@@ -134,8 +123,13 @@ export function ProgressorWelcomeModal({
     }, 220);
   }
   function goChases() { transitionTo(1); }
-  function goReady() { savePrefs(); transitionTo(2); }
+  function goReady() { transitionTo(2); }
   function handleAddClient() { setVisible(false); router.push("/agent/clients"); }
+
+  // The drawer restores focus on cleanup, so keep its close handler stable during edits.
+  const closeGlass = useCallback(() => {
+    setVisible(false);
+  }, []);
 
   if (!mounted || !visible) return null;
 
@@ -183,39 +177,9 @@ export function ProgressorWelcomeModal({
       )}
 
       {step === 1 && (
-        <>
-          <h2 className="pw-title">We&apos;ll handle the routine chasing.</h2>
-          <p className="pw-lede">These run automatically across the sales you’re progressing. They’re all switched on, but you can turn off anything you’d rather handle yourself.</p>
-
-          <div className="pw-toggles">
-            {CHASES.map((c) => (
-              <div className="pw-trow" key={c.key}>
-                <div className="pw-tx">
-                  <span className="pw-tr-t">{c.title}</span>
-                  <span className="pw-tr-d">{c.desc}</span>
-                </div>
-                <LiquidToggle
-                  checked={prefs[c.key]}
-                  onChange={(next) => setPrefs((p) => ({ ...p, [c.key]: next }))}
-                  width={38}
-                  height={22}
-                  color="var(--agent-coral, #FF8A65)"
-                  aria-label={c.title}
-                />
-              </div>
-            ))}
-          </div>
-
-          <p className="pw-footnote">You stay in control. Change any of these at any time in Settings. We’ll never chase more than twice for the same step.</p>
-
-          <div className="pw-foot">
-            <button className="pw-back" onClick={() => transitionTo(0)}><ArrowLeft size={15} weight="bold" /> Back</button>
-            <button className="pw-cta" onClick={goReady}>
-              Save and continue
-              <ArrowRight size={18} weight="bold" />
-            </button>
-          </div>
-        </>
+        <WelcomeAutomations dark={isDark} business={true}
+          prefs={prefs} change={setPrefs} back={() => transitionTo(0)}
+          save={saveProgressorChasePrefsAction} next={goReady} />
       )}
 
       {step === 2 && (
@@ -256,12 +220,12 @@ export function ProgressorWelcomeModal({
         <GlassDrawer
           open
           mode="modal"
-          width={600}
+          width={step === 1 ? 1180 : 600}
           theme={isDark ? "dark" : "light"}
           zLayer="escalated"
           flush
           title="Welcome"
-          onClose={close}
+          onClose={closeGlass}
         >
           <div className="pw-card" data-pw-theme={isDark ? "dark" : "light"} style={pwVars}>
             <div className="pw-col">{stepsInner}</div>
@@ -290,7 +254,7 @@ export function ProgressorWelcomeModal({
         style={{
           width: size?.w ?? undefined,
           height: size?.h ?? undefined,
-          maxHeight: "calc(100vh - 56px)",
+          maxHeight: "calc(100dvh - 56px)",
           transition: "width 300ms cubic-bezier(0.4,0,0.2,1), height 300ms cubic-bezier(0.4,0,0.2,1)",
         }}
         onClick={(e) => e.stopPropagation()}

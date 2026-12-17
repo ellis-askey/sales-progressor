@@ -246,6 +246,14 @@ function toFeeInput(tx: FeeInputRow): FileFeesInput {
   };
 }
 
+
+function upcomingFiles(rows: { id: string; propertyAddress: string; overridePredictedDate?: Date | null; expectedExchangeDate?: Date | null; completionDate?: Date | null }[]) {
+  return rows.flatMap(row => {
+    const date = row.completionDate ?? row.overridePredictedDate ?? row.expectedExchangeDate;
+    return date ? [{ id: row.id, address: row.propertyAddress, date: date.toISOString() }] : [];
+  }).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).slice(0, 3);
+}
+
 export async function getHubPipelineStats(vis: AgentVisibility) {
   const now = new Date();
   const in7Days = new Date(now.getTime() + 7 * 86400000);
@@ -258,7 +266,7 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
   const activeRoundIds = await loadActiveRoundIds(txWhere);
 
   const [
-    exchangingSoon,
+    soonRows,
     pipelineFiles,
     newThisMonth,
     // Coming up
@@ -272,7 +280,8 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
     // Phase 4 (2026-09-18, PERF-13): the separate activeCount count query was
     // byte-identical in scope to the pipelineFiles findMany below — the count
     // is now derived as pipelineFiles.length (same where, same semantics).
-    prisma.propertyTransaction.count({
+    prisma.propertyTransaction.findMany({
+      select: { id: true, propertyAddress: true, overridePredictedDate: true, expectedExchangeDate: true },
       where: {
         ...txWhere,
         status: "active",
@@ -313,7 +322,7 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
           },
         },
       },
-      select: { id: true, ...FEE_INPUT_SELECT },
+      select: { ...FEE_INPUT_SELECT, id: true, propertyAddress: true, overridePredictedDate: true, expectedExchangeDate: true },
     }),
 
     // ── Coming up: completing this week ───────────────────────────────────────
@@ -333,7 +342,7 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
           },
         },
       },
-      select: { id: true },
+      select: { id: true, propertyAddress: true, completionDate: true },
     }),
 
     // ── Coming up: closing this month (purchase price sum) ────────────────────
@@ -357,7 +366,7 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
           },
         },
       },
-      select: { purchasePrice: true },
+      select: { purchasePrice: true, id: true, propertyAddress: true, overridePredictedDate: true, expectedExchangeDate: true },
     }),
 
     // ── Stalled: active, not exchanged, no genuine milestone in 14 days ───────
@@ -441,7 +450,7 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
   return {
     // Existing
     activeFiles: pipelineFiles.length,
-    exchangingSoon,
+    exchangingSoon: soonRows.length,
     pipelineValuePence,
     pipelineFeesPence,
     // Files with no price yet — drives the "N without a price" honesty qualifier
@@ -450,6 +459,13 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
     newThisMonth,
     // Coming up
     comingUp: {
+      previews: {
+        soon: upcomingFiles(soonRows),
+        exchanging: upcomingFiles(exchangingThisWeekTxs),
+        completing: upcomingFiles(completingThisWeekTxs),
+        closing: upcomingFiles(closingThisMonthTxs),
+      },
+      closingCount: closingThisMonthTxs.length,
       exchangingThisWeek: exchangingThisWeekTxs.length,
       completingThisWeek: completingThisWeekTxs.length,
       feesThisWeekPence,
@@ -570,7 +586,7 @@ export async function getHubFilteredIds(
       ...txWhere,
       status: "active",
       OR: [
-        { expectedExchangeDate: { gte: now, lte: in30Days } },
+        { overridePredictedDate: null, expectedExchangeDate: { gte: now, lte: in30Days } },
         { overridePredictedDate: { gte: now, lte: in30Days } },
       ],
     };
@@ -578,7 +594,7 @@ export async function getHubFilteredIds(
     where = {
       ...txWhere,
       status: "active",
-      expectedExchangeDate: { gte: now, lte: in7Days },
+      OR: [{ overridePredictedDate: { gte: now, lte: in7Days } }, { overridePredictedDate: null, expectedExchangeDate: { gte: now, lte: in7Days } }],
       NOT: {
         // PHASE 1 4d (a)-CLASS resolved — Phase-3 OR scope below.
         milestoneCompletions: {
@@ -610,7 +626,7 @@ export async function getHubFilteredIds(
     where = {
       ...txWhere,
       status: "active",
-      expectedExchangeDate: { gte: startOfMonth, lte: endOfMonth },
+      OR: [{ overridePredictedDate: { gte: startOfMonth, lte: endOfMonth } }, { overridePredictedDate: null, expectedExchangeDate: { gte: startOfMonth, lte: endOfMonth } }],
       NOT: {
         // PHASE 1 4d (a)-CLASS resolved — Phase-3 OR scope below.
         milestoneCompletions: {

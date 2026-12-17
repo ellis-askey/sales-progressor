@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import { DotsThree, DownloadSimple, Trash, Plus, FileText, ShieldCheck } from "@phosphor-icons/react/dist/ssr";
+import { DotsThreeVertical, DownloadSimple, Trash, Plus, FileText, ShieldCheck } from "@phosphor-icons/react/dist/ssr";
 import { P } from "./portal-ui";
 import { PortalSheet } from "./PortalSheet";
 import { getMyPortalDocumentsAction, portalDeleteDocument, portalToggleDocumentShare } from "@/app/actions/portal";
@@ -225,7 +225,7 @@ function DocRow({ doc, token, otherSide, onChanged }: { doc: PortalDoc; token: s
               className="pbtn-press w-9 h-9 rounded-lg flex items-center justify-center"
               style={{ color: P.textMuted }}
             >
-              <DotsThree size={22} weight="bold" />
+              <DotsThreeVertical size={22} weight="bold" />
             </button>
           </div>
         )}

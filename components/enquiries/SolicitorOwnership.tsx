@@ -1,12 +1,11 @@
 "use client";
 
 import { useId, useRef } from "react";
-import { ArrowsLeftRight, Buildings, Clock } from "@phosphor-icons/react";
+import { ArrowsLeftRight, Buildings, Clock, Plus } from "@phosphor-icons/react";
 import { motion, MotionConfig } from "motion/react";
 import { motionTokens } from "@/lib/motion-tokens";
 import { ContactAvatar } from "@/components/ui/Avatar";
-import { buttonClasses } from "@/components/arc/button/button";
-import { ContactInfoPopover } from "@/components/ui/ContactInfoPopover";
+import { ContactInfoPopover, contactTriggerClass } from "@/components/ui/ContactInfoPopover";
 import type { EnquirySolicitorDetails, OpenEnquiryRow } from "@/lib/services/enquiries";
 
 type Transfer = "to_seller" | "to_buyer";
@@ -25,7 +24,10 @@ export function SolicitorOwnership({ row, onTransfer, onEdit, busy }: {
   return (
     <section className="fge-ownership" aria-label="Solicitors">
       <div className="fge-ownership-head">
-        <h3>Solicitors</h3>
+        <div className="fge-ownership-title">
+          <h3>Solicitors</h3>
+          <span className="fge-party-current">With {seller ? "seller’s solicitor" : "buyer’s solicitor"}</span>
+        </div>
         <span><Clock size={14} aria-hidden /> {row.quietDays} {row.quietDays === 1 ? "day" : "days"} since last movement</span>
       </div>
       <MotionConfig reducedMotion="user">
@@ -34,10 +36,10 @@ export function SolicitorOwnership({ row, onTransfer, onEdit, busy }: {
             { label: "Seller’s solicitor", side: "vendor" as const, details: row.solicitorDetails?.seller, fallback: row.vendorSolicitor, active: seller },
             { label: "Buyer’s solicitor", side: "purchaser" as const, details: row.solicitorDetails?.buyer, fallback: row.purchaserSolicitor, active: !seller },
           ].map(({ label, side, details, fallback, active }) => {
-            const hasContact = !!(details?.phone || details?.email);
-            const title = !details?.firm ? "Add solicitor" : !details.handler ? "Assign handler" : "Edit contact details";
-            const missing = details && (!details.firm || !details.handler || !details.phone || !details.email);
-            const edit = details ? <button type="button" className={`${buttonClasses({ variant: "secondary", size: "sm" })} fge-contact-action`} disabled={busy} onClick={() => onEdit(side, details, title)}>{title}</button> : null;
+            const party = side === "vendor" ? "seller" : "buyer";
+            const assigned = !!(details?.firmId || details?.firm || details?.handler || details?.handlerId);
+            const title = !assigned ? "Add solicitor" : !details?.handler ? "Assign handler" : "Edit contact details";
+            const addLabel = side === "vendor" ? "Add solicitor for seller" : "Add solicitor for buyer";
             return (
             <div key={label} className="fge-party" data-active={active || undefined}
               onPointerDown={active && !busy ? event => {
@@ -53,23 +55,26 @@ export function SolicitorOwnership({ row, onTransfer, onEdit, busy }: {
               } : undefined}>
               {active && <motion.span aria-hidden layoutId={marker} transition={motionTokens.spring.morph} className="fge-party-selection" />}
               {details?.handler || details?.firm
-                ? <ContactAvatar contact={{ name: details.handler || details.firm || label, roleType: "solicitor" }} size={28} identityRole={side === "vendor" ? "seller" : "buyer"} className="fge-solicitor-avatar" />
-                : <Buildings size={18} aria-hidden />}
+                ? <ContactAvatar contact={{ name: details.handler || details.firm || label, roleType: "solicitor" }} size={28} identityRole={party} className="fge-solicitor-avatar" />
+                : <span className="fge-party-placeholder" data-avatar-role={party} aria-hidden><Buildings size={16} /></span>}
               <span className="fge-party-copy">
-                <span>{active ? `With ${label.toLowerCase()}` : label}</span>
+                <span>{label}</span>
+                {!assigned && (details || !fallback) && <span className="fge-party-missing">Not added</span>}
                 {(details?.firm || (!details && fallback)) && <strong>{details?.firm || fallback}</strong>}
                 {details?.handler && <span>{details.handler}</span>}
               </span>
-              {missing && edit}
-              {hasContact && <div className="fge-party-contact" onPointerDown={event => event.stopPropagation()}>
-                <ContactInfoPopover
+              {details && <div className="fge-party-contact" onPointerDown={event => event.stopPropagation()}>
+                {!assigned ? <button type="button" className={contactTriggerClass} disabled={busy}
+                  aria-label={addLabel} title={addLabel} aria-haspopup="dialog" onClick={() => onEdit(side, details, title)}>
+                  <Plus size={16} aria-hidden />
+                </button> : <ContactInfoPopover
                   label={label}
                   name={details?.handler}
                   firm={details?.firm}
                   phone={details?.phone}
                   email={details?.email}
-                  action={details && { label: title, disabled: busy, onClick: () => onEdit(side, details, title) }}
-                />
+                  action={{ label: title, disabled: busy, onClick: () => onEdit(side, details, title) }}
+                />}
               </div>}
             </div>
             );

@@ -313,7 +313,7 @@ test("Canonical renders the responsive Enquiries workspace and the unconfirmed d
 
   const detail = page.locator("#enquiry-card-detail");
   await detail.getByText("Missing solicitor on phone", { exact: true }).click();
-  const addSolicitor = detail.getByRole("button", { name: "Add solicitor", exact: true }).first();
+  const addSolicitor = detail.getByRole("button", { name: "Add solicitor for seller", exact: true }).first();
   await expect(addSolicitor).toBeVisible();
   const inset = await addSolicitor.evaluate(button => {
     const card = button.closest(".fge-party")!;
@@ -322,12 +322,14 @@ test("Canonical renders the responsive Enquiries workspace and the unconfirmed d
     return {
       left: bounds.left - cardBounds.left,
       right: cardBounds.right - bounds.right,
-      buttonPadding: parseFloat(getComputedStyle(button).paddingInlineStart),
+      width: bounds.width, height: bounds.height,
     };
   });
   expect(inset.left).toBeGreaterThanOrEqual(8);
   expect(inset.right).toBeGreaterThanOrEqual(8);
-  expect(inset.buttonPadding).toBeGreaterThanOrEqual(8);
+  expect(inset.width).toEqual(inset.height);
+  await expect(addSolicitor).toHaveText("");
+  await expect(detail.getByRole("button", { name: "Edit contact details" })).toHaveCount(0);
   const roles = await detail.locator(".fge-party-copy").evaluateAll(panels =>
     panels.map(panel => panel.getBoundingClientRect().top),
   );

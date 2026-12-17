@@ -6,6 +6,7 @@
 // lib/agent/brand-theme.ts). Buttons, links, focus and the ambient glow take
 // the colour; glass cards and the red/amber/green stay fixed.
 
+import { BrandColourInput } from "./BrandColourInput";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateBrandColor } from "@/app/actions/agent-preferences";
@@ -21,7 +22,38 @@ function isLight(hex: string): boolean {
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.62;
 }
 
-export function BrandColorPicker({ initialColor }: { initialColor: string }) {
+import { ColourCell } from "./EmailStudio";
+import { Slider, toRgb, rgbToHsl, hslToHex } from "./AppColourStudio";
+
+type ControlledColour={value:string;onChange:(colour:string)=>void};
+export function BrandColorPicker(props:{initialColor:string}|ControlledColour){
+  return "value" in props?<StudioPicker {...props}/>:<AccountPicker {...props}/>;
+}
+
+function fromHex(hex:string){
+  const {r,g,b}=toRgb(hex);
+  return rgbToHsl(r,g,b);
+}
+function StudioPicker({value,onChange}:ControlledColour){
+  const [channels,setChannels]=useState(()=>fromHex(value));
+  useEffect(()=>{
+    setChannels(old=>hslToHex(old.h,old.s,old.l).toLowerCase()===value.toLowerCase()?old:fromHex(value));
+  },[value]);
+  function adjust(change:Partial<typeof channels>){
+    const next={...channels,...change};
+    setChannels(next);
+    onChange(hslToHex(next.h,next.s,next.l));
+  }
+  return <div className="asu-picker">
+    <ColourCell controlled label="Hex code" value={value} onChange={onChange}/>
+    <div className="asu-palette">{SUGGESTED.map(hex=><button key={hex} type="button" aria-label={"Use "+hex} aria-pressed={hex===value.toUpperCase()} style={{backgroundColor:hex}} onClick={()=>onChange(hex)}/>)}</div>
+    <Slider label="Hue" min={0} max={360} value={channels.h} suffix="°" accent={value} onChange={h=>adjust({h})}/>
+    <Slider label="Saturation" min={0} max={100} value={channels.s} suffix="%" accent={value} onChange={s=>adjust({s})}/>
+    <Slider label="Lightness" min={0} max={100} value={channels.l} suffix="%" accent={value} onChange={l=>adjust({l})}/>
+  </div>;
+}
+
+function AccountPicker({ initialColor }: { initialColor: string }) {
   const router = useRouter();
   const { toast } = useAgentToast();
   const start0 = normaliseHex(initialColor) ?? DEFAULT_BRAND_HEX;
@@ -66,12 +98,9 @@ export function BrandColorPicker({ initialColor }: { initialColor: string }) {
       {/* Pick + preview */}
       <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
         <label style={{ position: "relative", width: 52, height: 52, borderRadius: 12, cursor: "pointer", flexShrink: 0, background: color, border: "0.5px solid rgba(0,0,0,0.12)", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.3)" }}>
-          <input
-            type="color"
-            value={color}
-            onChange={(e) => { setColor(e.target.value); setHexText(e.target.value); }}
+          <BrandColourInput value={color} label="Pick brand colour"
+            onChange={next => { setColor(next); setHexText(next); }}
             style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}
-            aria-label="Pick brand colour"
           />
         </label>
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>

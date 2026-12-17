@@ -8,7 +8,7 @@
 import { sendAgentEmail } from "@/lib/email/agent-log";
 import { preheader } from "@/lib/email/preheader";
 import { extractFirstName } from "@/lib/contacts/displayName";
-import { mintClientSetupLink } from "@/lib/emails/client-agent-invite";
+import { handoffSetupLink } from "@/lib/emails/client-agent-invite";
 
 export function buildTeammateInvite(vars: {
   setupUrl: string;
@@ -74,13 +74,13 @@ export async function sendTeammateSetupEmail(input: {
   email: string;
   name: string;
   businessName: string;
-}): Promise<void> {
+}): Promise<boolean> {
   const email = input.email.toLowerCase().trim();
-  const setupUrl = await mintClientSetupLink(email);
+  return handoffSetupLink(email, async setupUrl => {
   const firstName = safeFirstName(input.name);
   const built = buildTeammateInvite({ setupUrl, businessName: input.businessName, firstName });
 
-  await sendAgentEmail({
+  return sendAgentEmail({
     to: email,
     kind: "teammate_setup",
     userId: input.userId,
@@ -89,6 +89,7 @@ export async function sendTeammateSetupEmail(input: {
     text: built.text,
     html: built.html,
     replyTo: "support@thesalesprogressor.co.uk",
+  });
   });
 }
 

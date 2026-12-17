@@ -5,6 +5,12 @@
 // returns null unless a ProgressionBusinessClient link exists). The link grants
 // NO access to the agency's other files — only files tagged to this business show.
 
+import { Suspense } from "react";
+import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
+import { FloatingDock } from "@/components/agent/FloatingDock";
+import { listClientInvoices } from "@/lib/progression/client-invoice-list";
+import { FutureAgency, AgencyLoading, AgencyUnavailable } from "@/components/progression/FutureAgency";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { emailStudioEnabled } from "@/lib/email/studio-flag";
@@ -21,7 +27,7 @@ import { getSignatureImageUrl } from "@/lib/supabase-storage";
 import { detectSignatureSource } from "@/lib/email/signature-source";
 import type { SignatureInitial } from "@/components/account/v2/EmailSignatureCard";
 
-export default async function ClientAgencyPage({ params }: { params: Promise<{ agencyId: string }> }) {
+export default async function ClientAgencyPage({ params,searchParams }: { searchParams:Promise<{tab?:string}>; params: Promise<{ agencyId: string }> }) {
   if (!progressionBusinessesEnabled()) notFound();
 
   const { agencyId } = await params;
@@ -29,17 +35,34 @@ export default async function ClientAgencyPage({ params }: { params: Promise<{ a
   const owner = await resolveBusinessOwner(session);
   if (!owner) notFound();
 
-  const detail = await getClientAgencyDetail(owner.businessId, agencyId);
+  const appearance = await getExperimentalAppearanceState(session);
+  const sales=appearance.enabled&&String((await searchParams).tab).toLowerCase()==="sales";
+  const workspace = <Workspace agencyId={agencyId} owner={owner} future={appearance.enabled} email={session.user.email}/>;
+  return <>
+    {appearance.authorized && <FloatingDock storageKey="agencyDevCtl.pos.v1" title="Dev" label="Agency developer controls">
+      <div className="fdock-row"><span className="fdock-l">Appearance</span><ExperimentalAppearanceSwitch enabled={appearance.enabled}/></div>
+    </FloatingDock>}
+    {appearance.enabled ? <Suspense key={agencyId} fallback={<AgencyLoading tab={sales?"Sales":"Overview"}/>}>{workspace}</Suspense> : workspace}
+  </>;
+}
+
+async function Workspace({agencyId,owner,future,email}:{agencyId:string;owner:NonNullable<Awaited<ReturnType<typeof resolveBusinessOwner>>>;future:boolean;email:Parameters<typeof emailStudioEnabled>[0]}) {
+  const detail = await getClientAgencyDetail(owner.businessId, agencyId).catch(error=>{
+    if (!future) throw error;
+    return undefined;
+  });
+  if (detail === undefined) return <AgencyUnavailable/>;
   if (!detail) notFound();
 
   // Data for the gate, the "bring in a sale" drawer, and the 48h window. This page
   // is owner-only, so the gate is resolved with isOwner=true.
-  const [saleGate, migrationWindow, milestoneDefs] = await Promise.all([
+  const [saleGate, migrationWindow, milestoneDefs, historyRows] = await Promise.all([
     resolveBusinessSaleGate(owner.businessId, true),
     getMigrationWindow(owner.businessId),
     prisma.milestoneDefinition.findMany({
       select: { id: true, code: true, name: true, side: true, orderIndex: true, blocksExchange: true },
     }),
+    future ? listClientInvoices(owner.businessId,new Date(),agencyId).then(({invoices})=>invoices.map(({id,number,totalPence,periodLabel})=>({id,number,totalPence,periodLabel}))).catch(()=>null) : null,
   ]);
   // Pro-rata preview for the add-a-card modal — only when a card is actually needed.
   const cardGatePreview = saleGate.needsCard ? await getBusinessFirstChargePreview(owner.businessId) : null;
@@ -75,13 +98,7 @@ export default async function ClientAgencyPage({ params }: { params: Promise<{ a
     signOff: sigLink?.signOff ?? "Kind regards,",
   };
 
-  return (
-    <div className="px-5 md:px-10 pt-6 md:pt-10 pb-12" style={{ width: "100%" }}>
-      <AgencyWorkspace
-        detail={detail}
-        signature={signature}
-        emailStudio={emailStudioEnabled(session.user.email)}
-        salesActions={{
+  const props = { detail, signature, emailStudio: emailStudioEnabled(email), salesActions: {
           needsCard: saleGate.needsCard,
           salesNotice: saleGate.salesNotice,
           publishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? "",
@@ -92,8 +109,10 @@ export default async function ClientAgencyPage({ params }: { params: Promise<{ a
             everStarted: migrationWindow.everStarted,
           },
           cardGatePreview,
-        }}
-      />
+  }};
+  return (
+    <div className={future ? "fa-page" : "px-5 md:px-10 pt-6 md:pt-10 pb-12"} style={{ width: "100%" }}>
+      {future ? <FutureAgency {...props} historyRows={historyRows}/> : <AgencyWorkspace {...props}/>}
     </div>
   );
 }

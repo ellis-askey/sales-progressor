@@ -72,7 +72,7 @@ function labelKey(node: ReactNode): string {
 
 /** Springs the slot to the natural width of the incoming label when it changes, so a new label never snaps the button's size.
  *  The outgoing label is popped out of flow at once, so it never holds the old width. Other resizes (a late web font, a parent reflow) jump straight to the new width, so nothing wobbles on first paint. */
-function useMorphWidth(content: RefObject<HTMLElement | null>, key: string, reduced: boolean) {
+function useMorphWidth(content: RefObject<HTMLElement | null>, key: string, reduced: boolean, wrap=false) {
   const width = useMotionValue<number | "auto">("auto");
   const lastKey = useRef(key), armedUntil = useRef(0);
   useLayoutEffect(() => {
@@ -82,7 +82,7 @@ function useMorphWidth(content: RefObject<HTMLElement | null>, key: string, redu
   }, [key]);
   useEffect(() => {
     const node = content.current, slot = node?.parentElement;
-    if (!node || !slot || typeof ResizeObserver === "undefined") return;
+    if (wrap || !node || !slot || typeof ResizeObserver === "undefined") return;
     let measured = false;
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
@@ -93,7 +93,7 @@ function useMorphWidth(content: RefObject<HTMLElement | null>, key: string, redu
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [content, reduced, width]);
+  }, [content, reduced, width, wrap]);
   return width;
 }
 
@@ -110,7 +110,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const contentRef = useRef<HTMLSpanElement>(null);
   const key = labelKey(children);
-  const width = useMorphWidth(contentRef, key, reduceMotion);
+  // Wrapped contextual labels measure against the available row, never the previous label width.
+  const width = useMorphWidth(contentRef, key, reduceMotion, variant==="contextual");
   const setRefs = useCallback((node: HTMLButtonElement | null) => {
     buttonRef.current = node;
     if (typeof ref === "function") ref(node); else if (ref) ref.current = node;
@@ -141,7 +142,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       <AnimatePresence initial={false}>
         {loading ? <MotionSpan key="loader" className={styles.loader} aria-hidden="true" initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: .7 }} animate={{ opacity: 1, scale: 1 }} exit={reduceMotion ? fadeOut : { ...iconOut, scale: .8 }} transition={reduceMotion ? { duration: motionTokens.duration.instant } : iconEnter}><span className={styles.spinner} /></MotionSpan> : null}
       </AnimatePresence>
-      <MotionSpan className={[styles.labelSlot, loading ? styles.loadingLabel : ""].filter(Boolean).join(" ")} style={{ width }}>
+      <MotionSpan className={[styles.labelSlot, loading ? styles.loadingLabel : ""].filter(Boolean).join(" ")} style={variant==="contextual"?undefined:{width}}>
         <span ref={contentRef} className={styles.labelContent}>
           <AnimatePresence mode="popLayout" initial={false}>
             <LabelPhase key={key} icon={!/\S/.test(key.replace(/<[^>]*>/g, ""))} reduced={reduceMotion}>{children}</LabelPhase>

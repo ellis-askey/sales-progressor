@@ -26,19 +26,15 @@
   --fgsh-sub-gutter: 14px;      /* reserved strip left of the sub-item background */
   --fgsh-sub-connector-x: 6px;  /* connector position within that gutter */
 
-  --fgsh-text: #1a1d21;
   --fgsh-text-2: #5b6168;
   --fgsh-text-3: #8c929a;
-  --fgsh-border: rgba(17, 20, 24, 0.08);
   --fgsh-border-soft: rgba(17, 20, 24, 0.07);
-  --fgsh-active-bg: rgba(17, 20, 24, 0.06);
   --fgsh-active-text: #111418;
   --fgsh-hover-bg: rgba(17, 20, 24, 0.04);
   --fgsh-divider: rgba(17, 20, 24, 0.09);
   --fgsh-accent: var(--agent-coral, #ff6b4a);
   --fgsh-tip-bg: #1a1d21;
   --fgsh-tip-fg: #f4f6f8;
-  --fgsh-solid: #ffffff;
 
   /* ONE canonical navigation material — shared by the top bar and the rail */
   --fgsh-nav-bg: rgba(255, 255, 255, 0.82);
@@ -53,18 +49,14 @@
 .fgsh-root[data-fg-rail="collapsed"] { --fgsh-offset: calc(var(--fgsh-rail-collapsed) + var(--fgsh-gutter) * 2); }
 
 :root[data-theme="dark"] .fgsh-root {
-  --fgsh-text: #ecedef;
   --fgsh-text-2: #a6a9ad;
   --fgsh-text-3: #74777c;
-  --fgsh-border: rgba(255, 255, 255, 0.09);
   --fgsh-border-soft: rgba(255, 255, 255, 0.07);
-  --fgsh-active-bg: rgba(255, 255, 255, 0.09);
   --fgsh-active-text: #ffffff;
   --fgsh-hover-bg: rgba(255, 255, 255, 0.05);
   --fgsh-divider: rgba(255, 255, 255, 0.1);
   --fgsh-tip-bg: #f4f6f8;
   --fgsh-tip-fg: #1a1d21;
-  --fgsh-solid: #202022;
   --fgsh-nav-bg: rgba(32, 32, 34, 0.9);
   --fgsh-nav-border: rgba(255, 255, 255, 0.09);
   --fgsh-nav-highlight: rgba(255, 255, 255, 0.06);
@@ -93,6 +85,13 @@
   padding-right: var(--fgsh-content-gutter);
   min-width: 0;
   transition: margin-left var(--fgsh-rail-transition);
+}
+
+/* Allow the last controls and keyboard focus to clear the fixed quick actions. */
+.fgsh-root:has(.qdock-root) { --fgsh-dock-clearance: calc(6rem + 18px + env(safe-area-inset-bottom, 0px)); }
+.fgsh-main .fgsh-clear-dock { padding-block-end: var(--fgsh-dock-clearance, 0px); }
+.fgsh-root:has(.qdock-root) .fgsh-main :where(button, a, input, textarea, select, [tabindex]) {
+  scroll-margin-block-end: var(--fgsh-dock-clearance, 0px);
 }
 
 /* ── compact curved top bar — meets the top edge (no gap) ────────────────────── */
@@ -175,7 +174,40 @@
 .fgsh-scope-options [role="radio"] { flex: 1; }
 .fgsh-scope-trigger.fgsh-item { flex-direction: column; justify-content: center; gap: 1px; height: 44px; font-size: var(--agent-text-micro, 10px); line-height: 1; }
 .fgsh-scope-trigger:focus-visible { outline: 2px solid var(--agent-border-focus); outline-offset: 2px; }
-.fgsh-scope-popup { padding: 4px; }
+.fgsh-scope-popup { padding: 6px; }
+.fgsh-scope-popup .fgsh-scope-options[data-glass-host] {
+  padding: 3px; gap: 3px; background: color-mix(in srgb, var(--agent-text-primary, currentColor) 6%, transparent);
+}
+.fgsh-scope-popup .fgsh-scope-options [role="radio"] {
+  min-width: 0; padding-inline: 6px; height: 32px; font-size: 12px; font-weight: 500;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+.fgsh-scope-popup .fgsh-scope-options [data-glass-highlight] {
+  background: var(--fgsh-control, var(--agent-surface-elevated, var(--fg-popover-light-bg, white)));
+  box-shadow: inset 0 0 0 1px var(--agent-border-subtle, rgb(0 0 0 / 6%));
+}
+.fgsh-scope-popup [role="radio"][aria-checked="true"] { font-weight: 600; }
+.fgsh-scope-popup [role="radio"]:focus-visible { outline: 2px solid var(--agent-border-focus); outline-offset: 0; }
+.fgsh-scope-trigger.fgsh-item[aria-expanded="true"] { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
+.fgsh-scope-identity { display: grid; justify-items: center; gap: 3px; }
+@media (hover: hover) {
+  .fgsh-scope-popup .fgsh-scope-options:not([data-glass-moving]) [role="radio"][aria-checked="false"]:hover {
+    background: color-mix(in srgb, var(--agent-text-primary, currentColor) 6%, transparent);
+  }
+}
+@media (any-pointer: coarse) {
+  .fgsh-scope-popup .fgsh-scope-options [role="radio"] { min-height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-rm="1"]) .fgsh-scope-identity { animation: fgsh-scope-in 200ms ease-out; }
+  .fgsh-scope-identity svg, .fgsh-scope-popup [role="radio"] > .relative { transition: transform 150ms ease; }
+  .fgsh-scope-trigger:hover svg { transform: translateY(-1px); }
+  .fgsh-scope-trigger:active svg, .fgsh-scope-popup [role="radio"]:active > .relative { transform: scale(.96); }
+}
+@keyframes fgsh-scope-in { from { opacity: .4; transform: translateY(2px); } }
+@media (prefers-reduced-motion: reduce) {
+  .fgsh-scope-popup .fgsh-scope-options [role="radio"] { transition: none; }
+}
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-head { justify-content: center; }
 .fgsh-collapse { width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: var(--fgsh-text-3); display: grid; place-items: center; cursor: pointer; flex: none; transition: background-color 140ms, color 140ms; }
 .fgsh-collapse:not(.fgsh-rail-item):hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
@@ -357,7 +389,7 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
   .fgsh-tbx-row { padding-inline: max(30px, calc(var(--fgsh-tbx-flat-inset) + 3px)); }
   .fgsh-tbx-action .fgsh-tbx-action-label { display: none; }
   .fgsh-tbx-action { padding: 0 10px !important; }
-  .fgsh-crumb-link { display: none; }                             /* current page (+ sep) only */
+  .fgsh-crumb-seg:has(.fgsh-crumb-link), .fgsh-crumb-seg:has(.fgsh-crumb-link) + .fgsh-crumb-seg > .sep { display: none; }
 }
 
 /* ── file tab bar: the contextual nav replaces it on desktop in FG mode ──────── */
@@ -370,8 +402,20 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
   .fgsh-disclose { transition: none; }
 }
 
-.fgsh-root { --fgsh-control: var(--fgsh-solid); }
-:root[data-theme="dark"] .fgsh-root {
+/* Form drawers portal to body. Share the shell control palette without inheriting its layout. */
+.fgsh-root, .gdw-root[data-gd-form] {
+  --fgsh-text: #1a1d21;
+  --fgsh-border: rgba(17, 20, 24, 0.08);
+  --fgsh-active-bg: rgba(17, 20, 24, 0.06);
+  --fgsh-solid: #ffffff;
+  --fgsh-control: var(--fgsh-solid);
+}
+:root[data-theme="dark"] .fgsh-root,
+.gdw-root[data-gd-form][data-gd-theme="dark"] {
+  --fgsh-text: #ecedef;
+  --fgsh-border: rgba(255, 255, 255, 0.09);
+  --fgsh-active-bg: rgba(255, 255, 255, 0.09);
+  --fgsh-solid: #202022;
   --fgsh-control: color-mix(in srgb, var(--fgsh-solid) 94%, var(--fgsh-text));
 }
 .fgsh-root :is(.fgsh-rail-search, .rem-search, .fg-search-field) {

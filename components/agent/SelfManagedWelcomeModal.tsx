@@ -13,7 +13,7 @@
 // signup marks the welcome seen, so the first-login path never fires for them).
 // Mounted by ClaimFirstRunFlow after the chain welcome / reconcile closes.
 
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { House, BellRinging, WarningCircle, Eye, Plus, ArrowRight, ArrowLeft, X, Play } from "@phosphor-icons/react";
@@ -26,20 +26,12 @@ import type { ThemeMode } from "@/lib/agent/theme-mode";
 import type { ProgressorChasePrefs } from "@/lib/services/progressor-chase-prefs";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { WELCOME_STEPS_CSS } from "@/components/agent/welcome-steps-styles";
-import { LiquidToggle } from "@/components/ui/LiquidToggle";
+import { WelcomeAutomations } from "./WelcomeAutomations";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 type AgencyModeProfile = "self_progressed" | "progressor_managed" | "mixed";
-type Pref = keyof ProgressorChasePrefs;
 
-const CHASES: Array<{ key: Pref; title: string; desc: string }> = [
-  { key: "client",    title: "Client chases",         desc: "When something’s waiting on a buyer or seller, we’ll ask them to confirm it through their portal and follow up if needed, so nothing gets forgotten." },
-  { key: "solicitor", title: "Solicitor chases",      desc: "When something’s sitting with a solicitor, we’ll follow up for confirmation and bring it to your attention if it stays outstanding." },
-  { key: "enquiries", title: "Enquiry chases",        desc: "When enquiries need raising or a solicitor owes replies, we’ll keep following up until they come back." },
-  { key: "weekly",    title: "Weekly client updates", desc: "Your buyers and sellers get a simple weekly update on where things stand and what happens next, without you having to write a thing." },
-  { key: "chain",     title: "Chain updates",         desc: "When something changes on a linked sale, connected agents are kept updated, helping everyone stay on the same page as the chain moves towards exchange." },
-];
 
 export function SelfManagedWelcomeModal({
   agencyModeProfile = "self_progressed",
@@ -81,7 +73,7 @@ export function SelfManagedWelcomeModal({
   const [size, setSize] = useState<{ w: number | null; h: number } | null>(null);
   useIsoLayoutEffect(() => {
     function targetWidth(s: number): string {
-      if (s === 1) return "min(1280px, calc(100vw - 288px))"; // chases
+      if (s === 1) return "min(1200px, calc(100vw - 72px))"; // chases
       if (s === 2) return "min(600px, calc(100vw - 288px))"; // ready
       return "min(864px, calc(100vw - 72px))";
     }
@@ -121,7 +113,7 @@ export function SelfManagedWelcomeModal({
   }, []);
 
   useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === "Escape") close(); }
+    function onKey(e: KeyboardEvent) { if (e.key === "Escape" && !document.querySelector("dialog.wa-sheet[open]")) close(); }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -143,10 +135,7 @@ export function SelfManagedWelcomeModal({
     setClosing(true);
   }
 
-  function savePrefs() {
-    // Fire-and-forget: never block the welcome on the network. Director-gated server-side.
-    saveAgentChasePrefsAction(prefs).catch(() => {});
-  }
+
 
   function transitionTo(next: number) {
     if (next === step || phase === "out") return;
@@ -157,8 +146,14 @@ export function SelfManagedWelcomeModal({
     }, 220);
   }
   function goChases() { transitionTo(1); }
-  function goReady() { savePrefs(); transitionTo(2); }
+  function goReady() { transitionTo(2); }
   function handleAddSale() { finish(); router.push("/agent/transactions/new"); }
+
+  // The drawer restores focus on cleanup, so keep its close handler stable during edits.
+  const closeGlass = useCallback(() => {
+    setVisible(false);
+    onClosed?.();
+  }, [onClosed]);
 
   if (!mounted || !visible) return null;
 
@@ -222,43 +217,9 @@ export function SelfManagedWelcomeModal({
       )}
 
       {step === 1 && (
-        <>
-          <h2 className="pw-title">We&apos;ll do the chasing.</h2>
-          <p className="pw-lede">
-            {isClaim
-              ? <>These run automatically on {shortAddress} and any sale you add. They’re all switched on. Once you’ve told us where the sale’s up to, we’ll follow up on whatever’s still outstanding.</>
-              : <>These run automatically on every sale. They’re all switched on, but you can turn off anything you’d rather handle yourself.</>}
-          </p>
-
-          <div className="pw-toggles">
-            {CHASES.map((c) => (
-              <div className="pw-trow" key={c.key}>
-                <div className="pw-tx">
-                  <span className="pw-tr-t">{c.title}</span>
-                  <span className="pw-tr-d">{c.desc}</span>
-                </div>
-                <LiquidToggle
-                  checked={prefs[c.key]}
-                  onChange={(next) => setPrefs((p) => ({ ...p, [c.key]: next }))}
-                  width={38}
-                  height={22}
-                  color="var(--agent-coral, #FF8A65)"
-                  aria-label={c.title}
-                />
-              </div>
-            ))}
-          </div>
-
-          <p className="pw-footnote">You’re always in control. Change any of these at any time in Settings. We’ll never chase more than twice for the same step.</p>
-
-          <div className="pw-foot">
-            <button className="pw-back" onClick={() => transitionTo(0)}><ArrowLeft size={15} weight="bold" /> Back</button>
-            <button className="pw-cta" onClick={goReady}>
-              Save and continue
-              <ArrowRight size={18} weight="bold" />
-            </button>
-          </div>
-        </>
+        <WelcomeAutomations dark={isDark} business={false} address={isClaim ? shortAddress : undefined}
+          prefs={prefs} change={setPrefs} back={() => transitionTo(0)}
+          save={saveAgentChasePrefsAction} next={goReady} />
       )}
 
       {step === 2 && (
@@ -268,7 +229,7 @@ export function SelfManagedWelcomeModal({
           <h2 className="pw-title" style={{ marginTop: 16 }}>You&apos;re ready to go.</h2>
           <p className="pw-lede">
             {isClaim
-              ? <>We’ll follow up on whatever’s still outstanding on {shortAddress} and bring anything that needs you to the surface. Change your chases any time in Settings.</>
+              ? <>You can review outstanding steps on {shortAddress}. Change your chases any time in Settings.</>
               : <>Add your first sale to get started, and we&apos;ll take it from there. Or take a quick look around first.</>}
           </p>
 
@@ -329,12 +290,12 @@ export function SelfManagedWelcomeModal({
         <GlassDrawer
           open
           mode="modal"
-          width={720}
+          width={step === 1 ? 1180 : 720}
           theme={isDark ? "dark" : "light"}
           zLayer="escalated"
           flush
           title="Welcome"
-          onClose={close}
+          onClose={closeGlass}
         >
           <div className="pw-card" data-pw-theme={isDark ? "dark" : "light"} style={pwVars}>
             <div className="pw-col">{stepsInner}</div>
@@ -372,7 +333,7 @@ export function SelfManagedWelcomeModal({
           style={{
             width: size?.w ?? undefined,
             height: size?.h ?? undefined,
-            maxHeight: "calc(100vh - 56px)",
+            maxHeight: "calc(100dvh - 56px)",
             transition: "width 300ms cubic-bezier(0.4,0,0.2,1), height 300ms cubic-bezier(0.4,0,0.2,1)",
           }}
           onClick={(e) => e.stopPropagation()}

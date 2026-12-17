@@ -11,25 +11,26 @@
 
 /* ── command bar (no page heading — the top nav owns the title) ───────────────────── */
 .rem-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-
-
-
-
-
-
+.rem-search { min-width: 0; flex: 0 1 288px; max-width: 100%; }
 .rem-tabs { flex: none; }
+@container (max-width: 560px) {
+  .rem-tabs, .rem-search { width: 100%; flex-basis: 100%; }
+  .rem-tabs :is([data-glass-host], .hw-tabs-fallback) { display: flex; width: 100%; box-sizing: border-box; }
+  .rem-tabs :is([data-glass-host] button, .hw-tab-fb) { flex: 1 1 0; min-width: 0; padding-inline: 4px; height: 32px; }
+}
 
 /* ── asymmetric ~60/40 canvas; five permanent buckets ────────────────────────────── */
 .rem-canvas { display: grid; grid-template-columns: 1fr; gap: 18px; align-items: start; }
-@container (min-width: 1100px) { .rem-canvas { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } }
+@container (min-width: 1100px) { .rem-canvas { grid-template-columns: minmax(0, 2fr) minmax(440px, 1fr); } }
 .rem-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 
 /* ── section card (always present, collapsible even when empty) ────────────────────── */
 .rem-sec { overflow: hidden; }
-.rem-sechdr { display: flex; align-items: flex-start; gap: 9px; width: 100%; padding: 14px 16px 10px; background: none; border: 0; cursor: pointer; text-align: left; color: var(--agent-text-primary); font: inherit; }
+.rem-sechdr { --rem-header-gap: 9px; display: flex; align-items: flex-start; gap: var(--rem-header-gap); width: 100%; padding: 14px 16px 10px; background: none; border: 0; cursor: pointer; text-align: left; color: var(--agent-text-primary); font: inherit; }
+@container (max-width: 310px) { .rem-sechdr { --rem-header-gap: 6px; padding-inline: 10px; } }
 .rem-sechdr:not(button) { cursor: default; }
 .rem-sechdr > :is(.rem-caret, .rem-sec-ic) { margin-block-start: 3px; }
-.rem-caret { display: inline-flex; color: var(--agent-text-muted); transition: transform 180ms cubic-bezier(0.22,1,0.36,1); flex: none; }
+.rem-caret { display: inline-flex; color: var(--agent-text-muted); transition: transform 200ms cubic-bezier(0.25,0,0,1), color 130ms ease; flex: none; }
 .rem-caret[data-open] { transform: rotate(90deg); }
 .rem-sec-ic { display: inline-flex; flex: none; color: var(--agent-text-muted); }
 .rem-sec[data-tone="danger"] .rem-sec-ic { color: var(--agent-danger, #d7372b); }
@@ -38,40 +39,63 @@
    green — matches the auto eyebrow + left-border inside the section (--agent-info). */
 .rem-sec[data-tone="muted"] .rem-sec-ic { color: var(--agent-info, #2d6fe0); }
 .rem-sec-label { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 9px; flex: 1; min-width: 0; }
+.rem-sec-label > span { width: max-content; max-width: 100%; }
+.rem[data-stack-labels] .rem-sec-label { flex-direction: column; align-items: flex-start; }
 .rem-sec-title { font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; flex: 0 1 auto; }
 .rem-sec-sub { font-size: 12px; color: var(--agent-text-muted); flex: 0 1 max-content; min-width: 0; overflow-wrap: anywhere; }
-.rem-count { flex: none; min-width: 20px; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; display: grid; place-items: center; font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); color: var(--agent-text-secondary); }
+.rem-count { box-sizing: border-box; flex: none; min-width: calc(3ch + 14px); height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; display: grid; place-items: center; font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); color: var(--agent-text-secondary); }
 .rem-count[data-tone="danger"] { background: color-mix(in srgb, var(--agent-danger, #d7372b) 13%, transparent); color: var(--agent-danger, #d7372b); }
 .rem-count[data-tone="warning"] { background: color-mix(in srgb, var(--agent-warning, #b06a00) 15%, transparent); color: var(--agent-warning, #b06a00); }
 
-.rem-secbody { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 240ms cubic-bezier(0.22,1,0.36,1); }
-.rem-secbody[data-open] { grid-template-rows: 1fr; }
+.rem-sechdr > .rem-section-toggle { flex: none; margin-block: -5px; margin-inline: -8px calc(6px - var(--rem-header-gap)); min-height: 30px; }
+.rem-sechdr:is(:hover, :focus-visible) .rem-section-toggle { background: color-mix(in srgb, var(--agent-text-primary) 5%, transparent); }
+.rem-sechdr:is(:hover, :focus-visible) .rem-caret { color: var(--agent-text-primary); }
 .rem-secbody-inner { overflow: hidden; min-height: 0; padding: 0 8px 6px; display: flex; flex-direction: column; gap: 10px; }
 
 /* ── property group — address-led, with a subtle inset header as the visual anchor ──
    (the vertical connector line was removed: the inset header + a quiet row indent read
    as a group without an extra decorative line). */
 .rem-file { display: flex; flex-direction: column; }
-.rem-file + .rem-file { margin-top: 4px; }
-.rem-group-head { display: flex; align-items: center; gap: 12px; padding: 7px 12px; flex-wrap: wrap; border-radius: 10px; background: color-mix(in srgb, var(--agent-text-primary) 3.5%, transparent); }
-.rem-group-id { display: flex; flex-direction: column; min-width: 0; text-decoration: none; color: inherit; line-height: 1.22; }
-.rem-group-addr { font-size: 13.5px; font-weight: 580; letter-spacing: -0.01em; color: var(--agent-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rem-group-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 10px; border-radius: 10px; background: color-mix(in srgb, var(--agent-text-primary) 2.5%, transparent); transition: background-color 130ms ease; }
+.rem-group-id { display: flex; gap: 3px; flex-direction: column; min-width: 0; text-decoration: none; color: inherit; line-height: 1.22; }
+.rem-group-addr { font-size: var(--agent-text-body, 14px); font-weight: 600; letter-spacing: -0.01em; color: var(--agent-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rem-group-id a.rem-group-addr:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
 .rem-group-loc { font-size: 11px; color: var(--agent-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rem-group-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
-.rem-file.is-grouped .hw-rows { padding: 2px 0 2px 10px; }
+.rem-group-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 
 /* ── reminder row (one canonical anatomy; dividers + hover span the full row) ─────── */
 .rem-row { border-radius: 10px; }
-.rem-row .hw-row-main { border-top: 0; align-items: start; }
+.rem-row .hw-row-main { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; border-top: 0; padding: 10px; }
+.rem-row .hw-prop, .rem-row .rem-req, .rem-context-wrap { flex: 0 0 100%; min-width: 0; }
+.rem-row .rem-req { flex-flow: row wrap; align-items: baseline; gap: 3px 10px; }
+.rem-row .hw-urgency { max-width: 100%; }
+.rem-row .hw-urgency:is([data-u="warn"], [data-u="attention"]) .hw-status { font-weight: 600; }
+.rem-summary strong[data-tone="attention"] { color: var(--agent-attention, var(--agent-danger)); }
+.rem-summary strong[data-tone="warn"], .rem-row .hw-urgency[data-u="warn"] .hw-status {
+  color: var(--agent-warning-ink, color-mix(in srgb, var(--agent-warning) 55%, var(--agent-text-primary)));
+}
+.rem-row .hw-req-line { display: block; }
+.rem-row .hw-urgency[data-u="attention"] .hw-status { color: var(--agent-attention, var(--agent-coral-ink, var(--agent-danger))); }
+.rem-row :is(.hw-req-line, .hw-status) { white-space: normal; overflow-wrap: anywhere; }
+.rem-details { overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 3px; flex: 1 1 12rem; min-width: 0; }
+.rem-row .rem-actions { align-self: center; margin-inline-start: auto; max-width: 100%; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
 .rem-row + .rem-row, .rem-row-slot + .rem-row-slot > .rem-row { border-top: 1px solid var(--agent-border-subtle, rgba(17,20,24,0.07)); }
-.rem-row-grouped .hw-row-main { grid-template-columns: minmax(0, 1fr) auto; padding-left: 12px; }
-.rem-req { gap: 2px; }
-/* actions: right-anchored + top-aligned so their position never depends on content length */
-.rem-actions { align-self: start; justify-content: flex-end; padding-top: 1px; }
+
+/* Align shared controls while retaining each button’s own surface and feedback. */
+.rem-file :is(.rem-actions, .rem-group-actions) { --rem-hit: 32px; }
+@container reminder-file (max-width: 527px) {
+  .rem-file :is(.rem-actions, .rem-group-actions) { --rem-hit: 36px; }
+}
+@container reminder-file (max-width: 260px) {
+  .rem-group-head { padding-inline: 6px; }
+  .rem-group-actions { gap: 3px; }
+}
+.rem-file :is(.rem-actions, .rem-group-actions) :is(button.hw-icbtn, button[aria-label="Snooze"]) { min-width: var(--rem-hit); }
+.rem-file :is(.rem-actions, .rem-group-actions) > button,
+.rem-file :is(.rem-actions, .rem-group-actions) :is(.hw-icbtn, .hw-snooze, button[aria-label="Snooze"]) { min-height: var(--rem-hit); }
 
 /* ── context string — visible by default, natural supporting text (never a box) ───── */
-.rem-context-wrap { position: relative; margin-top: 2px; }
+.rem-context-wrap { position: relative; overflow-wrap: anywhere; }
 .rem-context-viewport { overflow: hidden; transition: height 220ms cubic-bezier(.25,0,0,1); }
 .rem-context { display: block; margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--agent-text-secondary); }
 .rem-context[data-clamped] { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
@@ -80,26 +104,22 @@
 
 
 /* ── supporting meta: recipient · chase history ──────────────────────────────────── */
-.rem-meta { font-size: var(--agent-text-micro, 11px); color: var(--agent-text-secondary); margin-top: 2px; line-height: 1.4; }
+.rem-meta { font-size: var(--agent-text-micro, 11px); color: var(--agent-text-secondary); line-height: 1.4; }
 .rem-meta-link { color: inherit; text-decoration: none; transition: color 130ms; }
 .rem-meta-link:hover { color: var(--agent-coral-ink, var(--agent-coral-deep, #e04e2a)); }
 
 /* recipient — the actual person/firm being chased (avatar + name): a small human
    element, distinct from the responsible role stated in the context. */
-.rem-recipient { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 12px; color: var(--agent-text-secondary); min-width: 0; }
+.rem-person { display: grid; gap: 3px; min-width: 0; }
+.rem-recipient { display: inline-flex; align-items: flex-start; gap: 6px; font-size: var(--agent-text-caption, 12px); color: var(--agent-text-secondary); min-width: 0; }
+.rem-recipient-label, .rem-recipient-name { line-height: 24px; }
 .rem-recipient-label { color: var(--agent-text-muted); flex: none; }
-.rem-recipient-name { font-weight: 540; color: var(--agent-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rem-recipient-name { font-weight: 540; color: var(--agent-text-primary); overflow-wrap: anywhere; min-width: 0; }
 .rem-recipient-link { text-decoration: none; transition: color 130ms; }
 .rem-recipient-link:hover { color: var(--agent-coral-ink, var(--agent-coral-deep, #e04e2a)); }
 
-/* secondary buckets are narrow: compose each row VERTICALLY (property, requirement,
-   context, recipient, operational info, then actions) rather than squeezing columns. */
-.rem-col-secondary .hw-row-main { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
-.rem-col-secondary .rem-actions { align-self: stretch; justify-content: flex-start; flex-wrap: wrap; padding-top: 2px; }
-.rem-col-secondary .rem-row-grouped .hw-row-main { padding-left: 2px; }
-
 /* ── chased status block (what happened + what's next) ───────────────────────────── */
-.rem-chased { display: flex; flex-direction: column; gap: 1px; margin-top: 4px; font-size: 11.5px; line-height: 1.45; }
+.rem-chased { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; line-height: 1.45; }
 .rem-chased-sent { display: inline-flex; align-items: center; gap: 5px; color: var(--agent-success-ink, #0a7d3b); font-weight: 550; }
 .rem-chased-line { color: var(--agent-text-secondary); }
 .rem-chased-next { color: var(--agent-text-muted); }
@@ -121,43 +141,36 @@
 /* #2: the autopilot "why this is manual" reason. Informational, so muted ink — coral
    is reserved for actions/links per the colour discipline (the add affordances keep it). */
 .rem-reason { align-self: flex-start; margin-top: 3px; font-size: 11.5px; color: var(--agent-text-muted); line-height: 1.4; }
-/* #2: file-level client/solicitor auto-chase off/paused footer — stated once per file. */
-.rem-file-footer { display: flex; flex-direction: column; gap: 2px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--agent-border-subtle, rgba(17,20,24,0.07)); }
-.rem-file-footer-item { font-size: 11.5px; color: var(--agent-text-muted); line-height: 1.4; }
 
 /* ── optimistic transients ───────────────────────────────────────────────────────── */
-.rem-exit { opacity: 0; transform: translateX(8px); transition: opacity 150ms ease, transform 150ms ease; }
+@supports (interpolate-size: allow-keywords) {
+  .rem-file, .rem-row-slot { interpolate-size: allow-keywords; }
+  .rem-file:has(.rem-exit):not(:has(.rem-row:not(.rem-exit))) { height: 0; overflow: clip; transition: height 150ms cubic-bezier(0.25,0,0,1); }
+  .rem-row-slot:has(> .rem-exit) { height: 0; overflow: clip; transition: height 150ms cubic-bezier(0.25,0,0,1); }
+}
+.rem-exit { opacity: 0; transform: translateX(6px); transition: opacity 150ms ease, transform 150ms ease; }
 .rem-flash { animation: rem-flash 700ms ease; }
 @keyframes rem-flash { 0%, 100% { background: transparent; } 40% { background: color-mix(in srgb, var(--agent-coral, #ff6b4a) 10%, transparent); } }
 
-/* ── narrow: the row grid stacking is inherited from hub.css (.hw-row-main @520); the
-      group header stacks so the address is never crushed by its bulk actions ───────── */
-@container (max-width: 520px) {
-  .rem-group-head { flex-direction: column; align-items: stretch; gap: 8px; }
-  .rem-group-actions { justify-content: flex-start; flex-wrap: wrap; }
-  .rem-row-grouped .hw-row-main { padding-left: 0; }
-  .rem-actions { align-self: stretch; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .rem-caret, .rem-secbody, .rem-group-addr, .rem-search, .rem-context-viewport, .rem-readmore { transition: none; }
-  .rem-exit { transition: none; }
+  .rem-caret, .rem-section-toggle, .rem-group-addr, .rem-search, .rem-context-viewport, .rem-readmore { transition: none; }
+  .rem-file:has(.rem-exit):not(:has(.rem-row:not(.rem-exit))), .rem-group-head, .rem-row-slot:has(> .rem-exit), .rem-exit { transition: none; }
   .rem-flash { animation: none; }
 }
 
 /* Keep the same trailing edge through short descriptions and stacked layouts. */
 .rem-file .rem-row, .rem-file .hw-row-main { width: 100%; box-sizing: border-box; }
-.rem-file .rem-row .rem-actions { justify-content: flex-end; justify-self: end; margin-inline-start: auto; }
-.rem-file .rem-group-head { flex-direction: row; align-items: center; }
-.rem-group-info { flex: 1 1 15rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 12px; }
-.rem-group-head .rem-group-id { flex: 1 1 9rem; }
-.rem-file .rem-group-actions { margin-inline-start: auto; justify-content: flex-end; flex-wrap: wrap; max-width: 100%; }
-.rem-property-toggle { flex: none; }
-.rem-property-inner { min-height: 0; overflow: clip; }
-.rem-property-body[data-open] > .rem-property-inner { overflow: visible; }
-@container (max-width: 520px) {
-  .rem-file .rem-row-grouped .hw-row-main { grid-template-columns: minmax(0, 1fr); }
+.rem-property-thumb { display: flex; flex: none; }
+.rem-group-info { min-width: 0; display: flex; align-items: center; gap: 10px; }
+.rem-group-head:has(.rem-group-actions) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.rem-group-head:has(.rem-bulk-menu) { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
+.rem-bulk-menu { position: relative; z-index: 1; display: inline-flex; }
+.rem-bulk-menu .hw-icbtn { width: 32px; height: 32px; }
+@container reminder-file (max-width: 527px) {
+  .rem-bulk-menu .hw-icbtn { width: 36px; height: 36px; }
 }
+.rem-property-toggle { flex: none; }
+
 
 /* Extend the disclosure hit area while keeping links and commands independent. */
 .rem-group-head { position: relative; }
@@ -170,47 +183,47 @@
 .rem-snooze-bell .hw-snooze-z { top: 2px; }
 .rem-group-actions > * { position: relative; z-index: 1; }
 
-/* Pair the address with its actions and give the requirement the full reading width. */
-.rem-col-secondary .rem-file { container-type: inline-size; }
-@container (min-width: 420px) {
-  .rem-col-secondary .rem-row .hw-row-main {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "prop act" "req req";
-    gap: 8px 12px;
-  }
-  .rem-col-secondary .rem-row-grouped .hw-row-main { grid-template-areas: "req act"; }
-  .rem-col-secondary .rem-row .hw-prop { grid-area: prop; min-width: 0; }
-  .rem-col-secondary .rem-row .rem-req { grid-area: req; min-width: 0; }
-  .rem-col-secondary .rem-row .rem-actions { grid-area: act; align-self: start; padding-top: 0; }
-}
-
-.rem-summary { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--agent-text-secondary); font-variant-numeric: tabular-nums; }
+.rem-summary { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 3px; font-size: 12px; color: var(--agent-text-secondary); font-variant-numeric: tabular-nums; }
 .rem-summary strong { font-weight: 600; color: var(--agent-text-primary); }
-.rem-group-head:has(.rem-property-toggle:hover) { background: color-mix(in srgb,var(--agent-text-primary) 7%,transparent); }
+.rem-group-head:has(.rem-property-toggle:hover) { background: color-mix(in srgb,var(--agent-text-primary) 5%,transparent); }
 .rem-group-head .rem-group-loc { white-space: normal; overflow-wrap: anywhere; }
 .rem-file { container-name: reminder-file; container-type: inline-size; }
-/* Let the summary share the address row until the available width requires wrapping. */
 @container reminder-file (max-width: 640px) {
-  .rem-file .rem-group-head { gap: 2px 8px; }
-  .rem-group-head .rem-group-id { flex: 1 1 8rem; }
-  .rem-group-info { column-gap: 8px; }
-  .rem-group-head .rem-group-actions { flex: 0 1 auto; }
+  .rem-group-head:has(.rem-group-actions) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .rem-group-head:has(.rem-bulk-menu) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .rem-group-head .rem-group-actions { min-width: 0; grid-column: 1 / -1; justify-self: end; }
 }
-@container reminder-file (max-width: 360px) {
-  .rem-group-head .rem-summary { flex-basis: 100%; justify-content: flex-start; }
+@container reminder-file (max-width: 390px) {
+  .rem-group-head .rem-group-info { grid-column: 2 / -1; }
+  .rem-group-head .rem-summary { grid-column: 2 / -1; flex-direction: row; flex-wrap: wrap; column-gap: 10px; }
+  .rem-group-head:has(.rem-bulk-menu) .rem-summary { grid-column: 2 / -2; }
+  .rem-group-head .rem-bulk-menu { grid-column: -2 / -1; }
 }
-.rem-col-secondary .rem-chased { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
+/* Keep file notices visible when the reminder list is collapsed. */
+.rem-file-notices {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  font-size: var(--agent-text-caption, 12px);
+  line-height: 1.4;
+  color: var(--agent-text-secondary);
+}
+.rem-group-head:has(.rem-file-notices) .rem-group-actions { order: 1; grid-column: 1 / -1; justify-self: end; }
+@container reminder-file (min-width: 450px) {
+  .rem-group-head:has(.rem-file-notices):has(.rem-bulk-menu) { grid-template-columns: auto minmax(0, 1fr) auto 36px; }
+  .rem-group-head:has(.rem-bulk-menu) .rem-file-notices { grid-column: 1 / 3; }
+  .rem-group-head:has(.rem-file-notices) .rem-summary { justify-self: end; }
+  .rem-group-head:has(.rem-file-notices) .rem-group-actions { grid-column: 3 / -1; }
+}
+.rem-col-secondary .rem-chased { flex-direction: row; flex-wrap: wrap; gap: 3px 10px; }
 .rem-col-secondary .rem-wake, .rem-col-secondary .rem-chased-next { font-weight: 600; color: var(--agent-text-primary); }
 .rem-col-secondary .rem-auto { border-inline-start: 2px solid var(--agent-info); padding-inline-start: 10px; }
 .rem-col-secondary .rem-row-upcoming .hw-urgency { font-weight: 600; }
 
-.rem-file .rem-row .hw-row-main { padding-block: 8px; }
-.rem-secbody-inner:has(> .rem-file) { gap: 8px; }
+.rem-secbody-inner:has(> .rem-file) { gap: 18px; }
 .rem .hw-cempty-s:empty { display: none; }
 .rem .rem-secbody-inner:has(> .hw-cempty) .hw-cempty { padding-block: 10px; }
-@container reminder-file (max-width: 640px) {
-  .rem-file .rem-group-actions { gap: 2px; }
-}
+
 
 :root:is([data-rm="1"], [data-hw-motion="reduced"]) .rem-context-viewport { transition: none; }

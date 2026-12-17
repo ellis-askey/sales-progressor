@@ -442,6 +442,8 @@ export async function getAgentCompletions(vis: AgentVisibility) {
 export async function getCompletionsMomentum(vis: AgentVisibility): Promise<{
   completed30dCount: number;
   completed30dValuePence: number;
+  completed30dUnpriced: number;
+  completedTrend: { start: string; end: string; count: number }[] | null;
   avgExchangeToCompletionDays: number | null;
   onTimePct: number | null;
 }> {
@@ -455,13 +457,29 @@ export async function getCompletionsMomentum(vis: AgentVisibility): Promise<{
 
   let completed30dCount = 0;
   let completed30dValuePence = 0;
+  let completed30dUnpriced = 0;
+  // Partition the same rolling window as the headline, without the file list limit.
+  const interval = 5 * 86400000;
+  const trend = Array.from({ length: 6 }, (_, i) => ({
+    start: new Date(d30.getTime() + i * interval).toISOString(),
+    end: new Date(d30.getTime() + (i + 1) * interval).toISOString(),
+    count: 0,
+  }));
   const durations: number[] = [];
   let slaEligible = 0;
   let slaHit = 0;
 
   for (const r of rows) {
     if (!r.completionDate) continue;
-    if (r.completionDate >= d30) { completed30dCount++; completed30dValuePence += r.purchasePrice ?? 0; }
+    if (r.completionDate >= d30) {
+      completed30dCount++;
+      completed30dValuePence += r.purchasePrice ?? 0;
+      if (r.purchasePrice == null) completed30dUnpriced++;
+      if (r.completionDate <= now) {
+        const index = Math.floor((r.completionDate.getTime() - d30.getTime()) / interval);
+        trend[Math.min(index, trend.length - 1)].count++;
+      }
+    }
     if (r.exchangedAt) durations.push(Math.max(0, Math.round((r.completionDate.getTime() - r.exchangedAt.getTime()) / 86400000)));
     if (r.twelveWeekTarget) { slaEligible++; if (r.completionDate <= r.twelveWeekTarget) slaHit++; }
   }
@@ -471,7 +489,9 @@ export async function getCompletionsMomentum(vis: AgentVisibility): Promise<{
     : null;
   const onTimePct = slaEligible > 0 ? Math.round((slaHit / slaEligible) * 100) : null;
 
-  return { completed30dCount, completed30dValuePence, avgExchangeToCompletionDays, onTimePct };
+  // Do not attribute a future-dated record to an earlier period.
+  const completedTrend = trend.reduce((sum, bucket) => sum + bucket.count, 0) === completed30dCount ? trend : null;
+  return { completed30dCount, completed30dValuePence, completed30dUnpriced, completedTrend, avgExchangeToCompletionDays, onTimePct };
 }
 
 // Recently COMPLETED files (status flipped to "completed" when both VM20 + PM27

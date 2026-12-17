@@ -16,12 +16,12 @@
 //   5. Chase history / reply             OR the chased status block
 //   6. Automation surface (autopilot)    OR wake line (snoozed)
 //   7. Conditional affordance
-// Actions are a right-anchored, TOP-aligned column so their position never depends on the
-// requirement/context length. No decorative middle-dot separators.
+// Actions sit alongside the recipient and history, wrapping together when space runs out.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CaretRight, Warning, PaperPlaneTilt } from "@phosphor-icons/react";
+import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { AvatarStack, ContactAvatar } from "@/components/ui/Avatar";
 import { AutoChaseCountdown } from "@/components/reminders/AutoChaseCountdown";
 
@@ -34,7 +34,7 @@ export type Recipient = { people?: { name: string; roleType: string; image?: str
 export type ReminderRowModel = {
   id: string;
   variant: ReminderVariant;
-  property?: { line: string; location: string; href?: string } | null; // only when ungrouped
+  property?: { photoUrl?: string | null; line: string; location: string; href?: string } | null; // only when ungrouped
   requirement: string;
   urgency?: { u: ReminderUrg; label: string } | null;
   context?: string | null;
@@ -97,13 +97,13 @@ export function ClampText({ text, lines = 2 }: { text: string; lines?: number })
     </div>
   );
 }
-function RecipientChip({ r }: { r: Recipient }) {
+function RecipientChip({ r, history }: { r: Recipient; history: ReactNode }) {
   const name = r.href ? <Link href={r.href} className="rem-recipient-name rem-recipient-link">{r.name}</Link> : <span className="rem-recipient-name">{r.name}</span>;
   return (
     <span className="rem-recipient">
       <span className="rem-recipient-label">Chasing</span>
-      {r.people && r.people.length > 1 ? <AvatarStack people={r.people} /> : <ContactAvatar contact={{ name: r.name, roleType: r.roleType }} size={20} art={false} image={r.image} />}
-      {name}
+      {r.people && r.people.length > 1 ? <AvatarStack people={r.people} size={24} /> : <ContactAvatar contact={{ name: r.name, roleType: r.roleType }} size={24} art={false} image={r.image} />}
+      <span className="rem-person">{name}{history}</span>
     </span>
   );
 }
@@ -113,10 +113,16 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
 }) {
   const m = model;
   const propertyIdentity = m.property && <>
-    <span className="hw-prop-l1">{m.property.line}</span>
-    {m.property.location && <span className="hw-prop-town">{m.property.location}</span>}
+    {m.property.photoUrl !== undefined && <span className="rem-property-thumb"><PropertyThumb photoUrl={m.property.photoUrl} size={36} /></span>}
+    <span className="hw-prop-copy"><span className="hw-prop-l1">{m.property.line}</span>
+    {m.property.location && <span className="hw-prop-town">{m.property.location}</span>}</span>
   </>;
   const history = [m.chaseHistory, m.reply].filter(Boolean).join(", ");
+  const chaseDetails = <>
+    {history && <span className="rem-meta">{history}</span>}
+    {m.lastChased && <span className="rem-meta rem-last-chased">{m.lastChased}</span>}
+  </>;
+  const hasDetails = m.recipient || history || m.lastChased || m.chased || m.automation || m.wake || m.escalation || m.manualReason || m.affordance;
   return (
     <div className={`hw-row rem-row rem-row-${m.variant}${grouped ? " rem-row-grouped" : ""}${m.exiting ? " rem-exit" : ""}${m.flashing ? " rem-flash" : ""}`}>
       <div className="hw-row-main">
@@ -133,14 +139,12 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
               <span className="hw-status">{m.urgency.label}</span>
             </span>
           )}
+        </div>
 
-          {m.context && <ClampText text={m.context} />}
+        {m.context && <ClampText text={m.context} />}
 
-          {m.recipient && <RecipientChip r={m.recipient} />}
-
-          {history && <span className="rem-meta">{history}</span>}
-
-          {m.lastChased && <span className="rem-meta rem-last-chased">{m.lastChased}</span>}
+        {hasDetails && <div className="rem-details">
+          {m.recipient ? <RecipientChip r={m.recipient} history={chaseDetails} /> : chaseDetails}
 
           {m.chased && (
             <div className="rem-chased">
@@ -162,7 +166,7 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
           {m.escalation && <span className="rem-esc"><Warning size={12} weight="fill" /> {m.escalation}</span>}
           {m.manualReason && <span className="rem-reason">{m.manualReason}</span>}
           {m.affordance}
-        </div>
+        </div>}
 
         {actions && <div className="hw-actions rem-actions">{actions}</div>}
       </div>

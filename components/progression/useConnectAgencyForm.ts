@@ -15,7 +15,7 @@ import { requestConnectAgencyAction } from "@/app/actions/progression-clients";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function useConnectAgencyForm(onDone?: () => void) {
+export function useConnectAgencyForm(onDone?: () => void, portfolio?: { simulate?: typeof requestConnectAgencyAction; complete: (sent?: boolean) => void }) {
   const { toast } = useAgentToast();
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -38,14 +38,16 @@ export function useConnectAgencyForm(onDone?: () => void) {
   function submit() {
     if (!canSubmit) return;
     setError(null);
+    if (feePounds.trim() && (!/^[0-9]+$/.test(feePounds) || Number(feePounds)<=0 || !Number.isSafeInteger(Number(feePounds)*100))) return setError("Enter a positive whole-pound fee or leave it blank.");
     start(async () => {
       const feeDigits = feePounds.replace(/[^0-9]/g, "");
-      const res = await requestConnectAgencyAction({
+      const res = await (portfolio?.simulate ?? requestConnectAgencyAction)({
         email: email.trim().toLowerCase(),
         feePence: feeDigits ? parseInt(feeDigits, 10) * 100 : null,
-      });
+      }).catch(() => ({ok:false as const, error:"We couldn’t confirm the result. Check your clients before trying again."}));
       if (!res.ok) { setError(res.error); return; }
-      toast.success("Connection request sent", {
+      if (portfolio) { reset(); portfolio.complete(); return; }
+    toast.success("Connection request sent", {
         description: "We've sent their director a request to approve.",
       });
       reset();

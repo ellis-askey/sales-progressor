@@ -5,10 +5,10 @@ import { ArrowCounterClockwise } from "@phosphor-icons/react";
 import { CalendarDateTile } from "@/app/dev/components/align/hub/CalendarDateTile";
 import { Button } from "@/components/arc/button/button";
 
-export function ReplayPreview({ children }: { children: ReactNode }) {
+export function ReplayPreview({ children, onReplay }: { children: ReactNode; onReplay?: () => void }) {
   const [replay, setReplay] = useState(0);
   return <div className="space-y-2">
-    <Button type="button" size="xs" variant="ghost" onClick={() => setReplay((previous) => previous + 1)}>
+    <Button type="button" size="xs" variant="ghost" onClick={() => { onReplay?.(); setReplay((previous) => previous + 1); }}>
       <ArrowCounterClockwise size={14} aria-hidden /> Replay animation
     </Button>
     <div key={replay}>{children}</div>

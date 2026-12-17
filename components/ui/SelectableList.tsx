@@ -24,7 +24,7 @@ export function SelectableList({ children, selectedKey, className, listRef, role
 
   function place(glide: boolean) {
     const highlight = surface.current;
-    const row = root.current?.querySelector<HTMLElement>('[data-selectable-row][aria-pressed="true"]');
+    const row = root.current?.querySelector<HTMLElement>('[data-selectable-row][aria-pressed="true"], [data-selectable-row][aria-selected="true"]');
     if (!highlight) return;
     const next = row?.offsetHeight ? `${row.offsetTop} ${row.offsetHeight}` : "";
     if (position.current === next) return;

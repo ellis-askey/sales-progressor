@@ -137,12 +137,16 @@ function Vital({ label, value, tone, href }: { label: string; value: string; ton
 // ── Band 2a: Exchange forecast (proportional week bars) ──
 export function ForecastCard({ f, onRetry }: { f: ForecastView | null; onRetry?: () => void }) {
   const empty = f?.forecastTotal === 0;
+  const activeWeeks = f?.weeks.filter((week) => week.count > 0) ?? [];
+  const highestCount = Math.max(0, ...activeWeeks.map((week) => week.count));
+  const busiestWeeks = activeWeeks.filter((week) => week.count === highestCount);
+  const busiest = activeWeeks.length > 1 && busiestWeeks.length === 1 ? busiestWeeks[0] : null;
   return (
     <section className="hw-card fg-surface lw-fc" aria-label="Exchange forecast">
       <div className="hw-card-head hw-attn-head">
         <div className="hw-attn-head-text">
           <h3 className="hw-card-title">Exchange forecast</h3>
-          {f && <p className="hw-attn-sub">{empty ? `Next ${f.weeks.length} weeks` : `${f.forecastTotal} in the next ${f.weeks.length} weeks${f.busiest ? ` · busiest ${forecastWeekLabel(f.busiest).toLowerCase()}` : ""}`}</p>}
+          {f && <p className="hw-attn-sub">{empty ? `Next ${f.weeks.length} weeks` : `${f.forecastTotal} in the next ${f.weeks.length} weeks${busiest ? `, busiest ${forecastWeekLabel(busiest.label).toLowerCase()}` : ""}`}</p>}
         </div>
       </div>
       <div className="hw-card-body">
@@ -249,7 +253,7 @@ export function InsightCard({ i }: { i: NonNullable<InsightView> }) {
   if (i.kind === "service-split") {
     return (
       <section className="hw-card fg-surface lw-split" aria-label="Service split">
-        <div className="hw-card-head hw-attn-head"><div className="hw-attn-head-text"><h3 className="hw-card-title">Service split</h3></div></div>
+        <div className="hw-card-head hw-attn-head"><div className="hw-attn-head-text"><h3 className="hw-card-title">Service split</h3><p className="hw-attn-sub">Who’s progressing your active sales</p></div></div>
         {i.selfManaged + i.outsourced === 0 ? (
           <div className="hw-card-body"><NeutralCardEmpty icon={<ChartDonut size={22} />} heading="No active files" text="The service split will appear when there are active files." /></div>
         ) : (

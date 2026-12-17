@@ -41,9 +41,15 @@ function resolveDatabaseUrl(): string | undefined {
 
 const resolvedUrl = resolveDatabaseUrl();
 
+// Local visual review can use an existing account database before the additive migration.
+// Omit the field from implicit selections as well as the explicit Clients projections.
+export const omitUnmigratedClientTerms =
+  process.env.NODE_ENV === "development" && process.env.CLIENTS_LOCAL_PRE_CAPTURE === "1";
+
 export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
+    ...(omitUnmigratedClientTerms ? { omit: { propertyTransaction: { clientFeeTerms: true } } } : {}),
     ...(resolvedUrl ? { datasources: { db: { url: resolvedUrl } } } : {}),
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
   });

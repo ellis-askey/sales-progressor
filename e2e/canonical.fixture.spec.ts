@@ -10,7 +10,7 @@ const css = [
   "app/dev/futureglass/futureglass.css", "app/dev/components/align/hub/hub.css",
   "app/dev/components/align/hub/lower/lower.css", "components/hub/hub-operational.css",
   "app/dev/components/align/hub/lower/clients.css",
-  "components/ui/role-avatar.css", "components/ui/blur-count.css", "components/ui/DateField.css",
+  "components/reminders/fg/reminders-fg.css", "components/ui/role-avatar.css", "components/ui/blur-count.css", "components/ui/DateField.css",
   "app/dev/components/align/hub/weather-switcher.css",
 ].map((path) => readFileSync(path, "utf8")).join("\n");
 
@@ -259,6 +259,18 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+test("Reminders count retargets without resizing the badge", async ({ page }) => {
+  await render(page, "light", 505, "confirm-reminder", false, "data-counter=true", "no-preference");
+  const badge = page.locator(".rem-count");
+  const digits = badge.locator(".blur-count-digit");
+  const width = (await badge.boundingBox())!.width;
+  for (const value of [316, 12, 1, 316]) {
+    await page.getByRole("button", { name: "Set " + value, exact: true }).click();
+    await expect(digits).toHaveText(String(value));
+    expect((await badge.boundingBox())!.width).toBe(width);
+  }
+});
+
 test("Reminders confirms inline, keeps the date on failure, then swaps the count", async ({ page }) => {
   await render(page, "light", 409, "confirm-reminder", false, "", "no-preference");
   const badge = page.locator(".rem-count");
@@ -451,8 +463,7 @@ test("Hub reminder rows show the compact photo, overflow and chase controls at m
     await expect(photo).toBeVisible();
     await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     await expect(rows.nth(1).locator(".property-photo-fallback")).toHaveCSS("background-image", /future-glass-property-plan/);
-    await expect(first.locator(".hw-dots-narrow")).toBeVisible();
-    await expect(first.locator(".hw-dots-wide")).toBeHidden();
+    await expect(first.locator(".hw-dots-vertical")).toBeVisible();
     const requirement = (await first.locator(".hw-req").boundingBox())!;
     const overflow = (await first.getByRole("button", { name: "More actions" }).boundingBox())!;
     const snooze = (await first.getByRole("button", { name: "Snooze" }).boundingBox())!;
@@ -472,7 +483,7 @@ test("Hub reminder rows show the compact photo, overflow and chase controls at m
   await expect(page.getByRole("menuitem", { name: /confirm step complete/i })).toBeVisible();
   await page.setViewportSize({ width: 900, height: 720 });
   await expect(page.locator(".hw-prop-thumb").first()).toBeHidden();
-  await expect(page.locator(".hw-dots-wide").first()).toBeVisible();
+  await expect(page.locator(".hw-dots-vertical").first()).toBeVisible();
 });
 
 test("All Hub attention tabs use the same compact property and action layout", async ({ page }) => {
@@ -490,7 +501,7 @@ test("All Hub attention tabs use the same compact property and action layout", a
     expect(button.y).toBeLessThan(requirement.y + requirement.height);
     if (tab === "Surveys") {
       const dots = row.getByRole("button", { name: "More actions" });
-      await expect(dots.locator(".hw-dots-narrow")).toBeVisible();
+      await expect(dots.locator(".hw-dots-vertical")).toBeVisible();
       expect((await dots.boundingBox())!.y).toBeLessThan(property.y + property.height);
       await dots.click();
       await expect(page.getByRole("menuitem", { name: /Log it/ })).toBeVisible();
@@ -520,7 +531,7 @@ test("Diary uses the shared photo and floorplan at the compact card boundary", a
   const row = card.locator(".hw-diary-row .hw-row-main").first();
   await expect(row).toHaveCSS("padding", "12px");
   await expect(row).toHaveCSS("row-gap", "7px");
-  await expect(row.locator(".hw-dots-narrow")).toBeVisible();
+  await expect(row.locator(".hw-dots-vertical")).toBeVisible();
   await card.evaluate((element: HTMLElement) => { element.style.width = "528px"; });
   await expect(photo).toBeHidden();
 });
@@ -629,6 +640,7 @@ test("Service split reflows by card width and preserves financial visibility", a
   for (const [theme, width] of [["light", 399], ["dark", 320]] as const) {
     await render(page, theme, width, "service-split");
     const card = page.getByRole("region", { name: "Service split" });
+    await expect(card.getByText("Who’s progressing your active sales")).toBeVisible();
     await card.evaluate((element: HTMLElement) => { element.parentElement!.style.marginInline = "16px"; });
     const breakdown = card.getByRole("group", { name: "Sales by service type" });
     await expect(breakdown).toBeVisible();
@@ -657,17 +669,15 @@ test("Service split reflows by card width and preserves financial visibility", a
   await expect(card.getByRole("list", { name: "Top agencies" })).toHaveCount(0);
 });
 
-test("Compact Pipeline performance exposes the real pace, weekly points and forecast context", async ({ page }, info) => {
+test("Compact Pipeline performance shows weekly exchanges and scoped upcoming files", async ({ page }, info) => {
   for (const [theme, width] of [["light", 399], ["dark", 320]] as const) {
     await render(page, theme, width, "pipeline", false, theme === "dark" ? "data-slower=true" : "", "no-preference");
     const card = page.getByRole("region", { name: "Pipeline" });
     await card.evaluate((el: HTMLElement) => { el.parentElement!.style.marginInline = "16px"; });
     const performance = card.getByRole("region", { name: "Exchange performance" });
     await expect(performance).toBeVisible();
-    await expect(performance.getByRole("img", { name: theme === "dark" ? /115 days.*20 weeks/ : /76 days.*12 weeks/ })).toBeVisible();
     expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
     await performance.screenshot({ path: info.outputPath("pace-" + theme + ".png"), animations: "disabled" });
-    await performance.getByRole("radio", { name: "Trend" }).click();
     const weeks = performance.getByRole("group", { name: "Exchange trend weeks" }).getByRole("button");
     await expect(weeks).toHaveCount(8);
     await weeks.nth(3).hover();
@@ -679,10 +689,11 @@ test("Compact Pipeline performance exposes the real pace, weekly points and fore
     await performance.screenshot({ path: info.outputPath("trend-" + theme + ".png"), animations: "disabled" });
     const coming = card.getByRole("region", { name: "Coming up" });
     await coming.getByRole("button", { name: /Exchanging this week/ }).click();
-    await expect(coming.getByText("Forecast for the rest of this calendar week")).toBeVisible();
-    await expect(coming.getByRole("link", { name: /View sales exchanging/ })).toHaveAttribute("href", "/agent/transactions?filter=exchanging-this-week");
-    await expect(coming.getByRole("link", { name: /Completing this week/ })).toHaveAttribute("href", "/agent/transactions?filter=completing-this-week");
-    await expect(coming.getByText("2 without a price")).toBeVisible();
+    await expect(coming.getByRole("link", { name: /14 Maple Court/ })).toHaveAttribute("href", "/agent/transactions/tx-1");
+    await expect(coming.getByRole("link")).toHaveCount(2);
+    await coming.getByRole("button", { name: /Exchanging soon/ }).click();
+    await expect(coming.getByRole("link", { name: "See all 6" })).toHaveAttribute("href", "/agent/transactions?filter=exchanging-next-30-days");
+    await expect(coming.getByText(/Across 3 sales/)).toBeVisible();
     await coming.screenshot({ path: info.outputPath("upcoming-" + theme + ".png"), animations: "disabled" });
     await coming.getByRole("button", { name: /Exchanging this week/ }).click();
     await expect(coming.getByRole("button", { name: /Exchanging this week/ })).toHaveAttribute("aria-expanded", "false");
@@ -696,7 +707,14 @@ test("Compact Pipeline performance exposes the real pace, weekly points and fore
   }
   await render(page, "light", 375, "pipeline", false, "data-zero=true");
   await expect(page.getByText("No sales need attention")).toBeVisible();
-  await expect(page.getByText("Pace unavailable")).toBeVisible();
-  await page.getByRole("radio", { name: "Trend" }).click();
-  await expect(page.getByText("Trend unavailable")).toBeVisible();
+  await expect(page.getByText("No exchange history")).toBeVisible();
+  await expect(page.getByText(/No exchanges expected/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Coming up" }).getByRole("button")).toHaveCount(1);
+});
+
+test("Forecast subtitle only names a busiest week when there is a clear comparison", async ({ page }) => {
+  for (const [counts, summary] of [["1", "1 in the next 5 weeks"], ["2,2,1", "5 in the next 5 weeks"], ["3,1", "4 in the next 5 weeks, busiest this week"]]) {
+    await render(page, "light", 399, "forecast", false, "data-counts=" + counts);
+    await expect(page.getByRole("region", { name: "Exchange forecast" }).locator(".hw-attn-sub")).toHaveText(summary);
+  }
 });

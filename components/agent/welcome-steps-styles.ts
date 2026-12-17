@@ -5,6 +5,17 @@
 // / globals.css), loaded under /agent. Keep both welcomes importing this so they
 // stay visually identical.
 
+export const WELCOME_PRIMARY_CSS = `
+.pw-cta { width:auto; display:inline-flex; align-items:center; justify-content:center; gap:8px; border:1px solid transparent; border-radius:12px;
+  cursor:pointer; min-height:48px; padding:0 20px; font:inherit; font-size:14px; font-weight:500; color:#fff;
+  background:var(--coral,#FF6B4A); box-shadow:none;
+  transition:opacity 140ms ease, box-shadow 160ms ease, transform 110ms ease; }
+.pw-cta:enabled:hover { opacity:0.91; box-shadow:0 1px 2px rgba(45,24,16,0.10); }
+.pw-cta:enabled:active { opacity:0.84; transform:scale(0.97); }
+.pw-cta:disabled { cursor:wait; opacity:.75 }
+@media (prefers-reduced-motion: reduce) { .pw-cta:enabled:active { transform:none } }
+`;
+
 export const WELCOME_STEPS_CSS = `
 .pw-card {
   position: relative; overflow-y: auto; overflow-x: hidden;
@@ -60,7 +71,7 @@ export const WELCOME_STEPS_CSS = `
 .pw-close:hover { background:var(--row-bg); color:var(--body); }
 .pw-close:active { transform:scale(0.88); }
 
-.pw-col { position:relative; z-index:1; max-width:none; padding:40px 54px 34px; display:flex; flex-direction:column; }
+.pw-col { position:relative; z-index:1; max-width:none; --pw-bottom:34px; padding:40px 54px var(--pw-bottom); display:flex; flex-direction:column; }
 
 .pw-dots { display:flex; gap:6px; align-items:center; margin-bottom:16px; }
 .pw-dot { height:6px; width:6px; border-radius:999px; background:var(--row-border); transition:all 220ms ease; }
@@ -84,9 +95,7 @@ export const WELCOME_STEPS_CSS = `
 .pw-points.pw-badges { gap:0; }
 .pw-points.pw-badges li { padding:14px 0; gap:15px; border-top:0.5px solid var(--row-border); }
 .pw-points.pw-badges li:first-child { border-top:0; padding-top:4px; }
-.pw-points.pw-badges .pw-chip { width:42px; height:42px; border-radius:50%;
-  background:var(--coral); color:#fff;
-  align-items:center; justify-content:center; box-shadow:0 5px 14px rgba(255,107,74,0.30); }
+.pw-points.pw-badges .pw-chip { width:42px; height:42px; }
 .pw-points.pw-badges .pw-chip svg { width:20px; height:20px; }
 
 .pw-toggles { margin:20px 0 0; display:flex; flex-direction:column; border-radius:14px; overflow:hidden; border:1px solid var(--row-border); }
@@ -119,17 +128,12 @@ export const WELCOME_STEPS_CSS = `
    where .pw-card redefines --surface/--coral, so the token-scoped <Button> can't
    be dropped in without collisions). Flat coral, 14px/500, 48px tall — identical
    treatment to the arc Button, and the ghost is the SAME 48px height as primary. */
-.pw-cta { width:auto; display:inline-flex; align-items:center; justify-content:center; gap:8px; border:1px solid transparent; border-radius:12px;
-  cursor:pointer; min-height:48px; padding:0 20px; font:inherit; font-size:14px; font-weight:500; color:#fff;
-  background:var(--coral); box-shadow:none;
-  transition:opacity 140ms ease, box-shadow 160ms ease, transform 110ms ease; }
-.pw-cta:hover { opacity:0.91; box-shadow:0 1px 2px rgba(45,24,16,0.10); }
-.pw-cta:active { opacity:0.84; transform:scale(0.97); }
+${WELCOME_PRIMARY_CSS}
 .pw-ghost { width:auto; border:1px solid transparent; background:transparent; cursor:pointer; font:inherit; font-size:14px; font-weight:500;
   color:var(--muted); min-height:48px; padding:0 16px; border-radius:12px; transition:color 140ms ease, background 140ms ease, transform 110ms ease; display:inline-flex; align-items:center; justify-content:center; gap:8px; }
 .pw-ghost:hover { color:var(--heading); background:var(--row-bg); }
 .pw-ghost:active { transform:scale(0.97); }
-@media (prefers-reduced-motion: reduce) { .pw-cta:active, .pw-ghost:active { transform:none; } }
+@media (prefers-reduced-motion: reduce) { .pw-ghost:active { transform:none; } }
 /* Coral-outline secondary — white fill, coral outline + text, warms to a faint coral on hover. */
 .pw-secondary { width:auto; display:inline-flex; align-items:center; justify-content:center; gap:8px; cursor:pointer;
   font:inherit; font-size:15px; font-weight:700; color:var(--cta-to); background:var(--surface);
@@ -144,13 +148,13 @@ export const WELCOME_STEPS_CSS = `
 
 @media (max-width: 767px) {
   .pw-card { width:100%; max-width:440px; }
-  .pw-col { max-width:100%; padding:32px 28px 26px; }
+  .pw-col { max-width:100%; --pw-bottom:26px; padding:32px 28px var(--pw-bottom); }
   /* Stack the footer; the primary button sits on top with its text + arrow centred. */
   .pw-foot { flex-direction:column-reverse; align-items:stretch; }
   .pw-foot .pw-cta, .pw-foot .pw-ghost, .pw-foot .pw-back, .pw-foot .pw-secondary { width:100%; justify-content:center; }
 }
 @media (max-width: 460px) {
-  .pw-col { padding:30px 22px 24px; }
+  .pw-col { --pw-bottom:24px; padding:30px 22px var(--pw-bottom); }
   .pw-title { font-size:23px; }
 }
 

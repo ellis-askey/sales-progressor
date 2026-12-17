@@ -19,6 +19,7 @@ export type PipelineStageView = {
   samplePhotoUrl: string | null;
   more: { address: string }[]; // next few, addresses only
 };
+export type UpcomingFile = { id: string; address: string; date: string };
 export type PipelineVitals = {
   activeFiles: number;
   exchangingSoon: number;
@@ -35,7 +36,8 @@ export type PipelineVitals = {
     completing: number;
     closingValue: string | null;
     closingUnpriced: number;
-    forecastAddresses?: string[];
+    closingCount?: number;
+    previews?: Record<"soon" | "exchanging" | "completing" | "closing", UpcomingFile[]>;
   };
   comingUp: string | null;      // "2 exchanging · 1 completing this week"
 };

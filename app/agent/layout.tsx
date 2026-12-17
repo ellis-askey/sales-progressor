@@ -117,7 +117,7 @@ export default async function AgentLayout({ children }: { children: React.ReactN
   // whose files are progressor-managed — keeps the simpler one-step welcome.
   const selfManagedWelcomePrefs =
     showWelcome && !progressorWelcome && !progressorName && session.user.role === "director" && session.user.agencyId
-      ? await getAgentChasePrefs(session.user.agencyId)
+      ? await getAgentChasePrefs(session.user.agencyId, session.user.id)
       : null;
 
   // Experimental chrome (Floating drawers / Compact command bar) via a persisted

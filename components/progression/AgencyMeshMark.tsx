@@ -37,7 +37,7 @@ function detectDark(): boolean {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 }
 
-function draw(canvas: HTMLCanvasElement, name: string, size: number): void {
+function draw(canvas: HTMLCanvasElement, name: string, size: number, glass:boolean): void {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = size * dpr;
   canvas.height = size * dpr;
@@ -64,7 +64,7 @@ function draw(canvas: HTMLCanvasElement, name: string, size: number): void {
     x.fillRect(0, 0, S, S);
   }
   const fs = Math.round(S * 0.38);
-  x.font = `800 ${fs}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
+  x.font = `${glass ? 600 : 800} ${fs}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
   x.textAlign = "center";
   x.textBaseline = "middle";
   x.fillStyle = "rgba(0,0,0,0.20)";
@@ -73,12 +73,12 @@ function draw(canvas: HTMLCanvasElement, name: string, size: number): void {
   x.fillText(initials(name), S / 2, S / 2);
 }
 
-export function AgencyMeshMark({ name, size = 52, className }: { name: string; size?: number; className?: string }) {
+export function AgencyMeshMark({ name, size = 52, className, glass=false }: { glass?:boolean; name: string; size?: number; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current;
     if (!c) return;
-    const redraw = () => draw(c, name, size);
+    const redraw = () => draw(c, name, size, glass);
     redraw();
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     mq.addEventListener("change", redraw);
@@ -88,7 +88,7 @@ export function AgencyMeshMark({ name, size = 52, className }: { name: string; s
       mq.removeEventListener("change", redraw);
       obs.disconnect();
     };
-  }, [name, size]);
+  }, [name, size, glass]);
   return (
     <canvas
       ref={ref}

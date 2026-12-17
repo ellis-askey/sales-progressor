@@ -12,7 +12,7 @@ import { useRouter } from "next/navigation";
 import { Gauge } from "@/components/icons/ph";
 import { AccountCard } from "@/components/account/chrome/AccountCard";
 import { LiquidToggle } from "@/components/ui/LiquidToggle";
-import { useAgentToast } from "@/components/agent/AgentToaster";
+import { useClientToast } from "./ClientFeedback";
 import { saveBusinessAutomationAction } from "@/app/actions/progression-clients";
 import type { ProgressorAutomation } from "@/lib/services/progressor-chase-prefs";
 
@@ -32,13 +32,29 @@ const INVITES: { key: Key; title: string; desc: string } = {
   desc: "When you add a sale with an onward or related link, invite the connected agents to the chain. Switch this off if you'd rather send each invite yourself.",
 };
 
-export function BusinessAutomationForm({ initial }: { initial: ProgressorAutomation }) {
-  const { toast } = useAgentToast();
+import { ClientSetting, SettingSwitch, useSettingSave } from "./ClientSetting";
+import { useBusinessGlass } from "./ClientFeedback";
+export function BusinessAutomationForm({demo=false, initial }: {demo?:boolean; initial: ProgressorAutomation }) {
+  const glass=useBusinessGlass();
+  const settings=useSettingSave(demo);
+  const { toast } = useClientToast();
   const router = useRouter();
   const [state, setState] = useState<ProgressorAutomation>(initial);
   const [saving, setSaving] = useState(false);
 
   const dirty = (Object.keys(state) as Key[]).some((k) => state[k] !== initial[k]);
+
+  if(glass||demo)return <ClientSetting title="Automation settings" busy={saving} disabled={!dirty} submit={async()=>{
+    if(saving)return;
+    setSaving(true);
+    const ok=await settings.save(()=>saveBusinessAutomationAction(state),"Automation settings saved");
+    setSaving(false);
+    if(ok&&!demo)router.refresh();
+  }}>
+    <p>Changes apply to future communications.</p>
+    {[...CHASES,INVITES].map(({key,title,desc})=><SettingSwitch key={key} label={title} detail={desc} checked={state[key]} disabled={saving} onChange={next=>setState(prev=>({...prev,[key]:next}))}/>)}
+    {settings.notice}
+  </ClientSetting>;
 
   async function handleSave() {
     setSaving(true);

@@ -76,7 +76,8 @@ function originFor(placement: Placement): string {
   return `${vertical} ${horizontal}`;
 }
 
-function FloatLayer({ isNight, theme, appearance, neutral, preset, bare, closing, floatRef, pos, width, role, zIndex, anim = "dropdown", transformOrigin, children, onMouseEnter, onMouseLeave, id }: {
+function FloatLayer({ portalRef, isNight, theme, appearance, neutral, preset, bare, closing, floatRef, pos, width, role, zIndex, anim = "dropdown", transformOrigin, children, onMouseEnter, onMouseLeave, id }: {
+  portalRef?: RefObject<HTMLElement | null>;
   isNight: boolean; theme: string; appearance?: "futureglass"; neutral?: boolean; preset: Preset; bare?: boolean; closing?: boolean; floatRef: Ref<HTMLDivElement>;
   pos: { top: number; left: number } | null; width?: number; role?: string; zIndex?: number; anim?: PopAnim; transformOrigin?: string; children: ReactNode; onMouseEnter?: () => void; onMouseLeave?: () => void; id?: string;
 }) {
@@ -117,11 +118,15 @@ function FloatLayer({ isNight, theme, appearance, neutral, preset, bare, closing
         ? <ScrollFade maxHeight={LISTBOX_MAX_HEIGHT}>{children}</ScrollFade>
         : children}
     </div>,
-    document.body,
+    portalRef?.current ?? document.body,
   );
 }
 
-export function Popover({ trigger, children, placement = "bottom-start", preset = "menu", bare, neutral, width, zIndex, anim = "dropdown", focusFirstOnKeyboardOpen = false, restoreTriggerFocus = false, menuArrowNavigation = false, observeSize = false }: {
+export function Popover({ interactiveInfo = false, portalRef, trigger, children, placement = "bottom-start", preset = "menu", bare, neutral, width, zIndex, anim = "dropdown", focusFirstOnKeyboardOpen = false, restoreTriggerFocus = false, menuArrowNavigation = false, observeSize = false }: {
+  /** Rich information panels can be read on hover or pinned with a click. */
+  interactiveInfo?: boolean;
+  // Native modal dialogs render above body portals. Keep their popovers in the same top layer.
+  portalRef?: RefObject<HTMLElement | null>;
   // Pass a function to style the trigger by open state (e.g. rotate a caret /
   // tint when open). The anchor also carries data-open so CSS carets can target
   // `.ui-pop-anchor[data-open]`.
@@ -148,28 +153,56 @@ export function Popover({ trigger, children, placement = "bottom-start", preset 
   const { render, closing } = useExitAnimation(open);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
-  const pos = useAnchoredPosition(anchorRef, floatRef, render, { placement, observeSize });
+  const pos = useAnchoredPosition(anchorRef, floatRef, render, { placement, observeSize, fitSide:interactiveInfo });
+  const pinned = useRef(false);
+  const delay = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const clearDelay = () => clearTimeout(delay.current);
+  useEffect(() => clearDelay, []);
+  const leave = () => {
+    clearDelay();
+    if (!pinned.current) delay.current = setTimeout(() => setOpen(false), 200);
+  };
   const close = () => {
+    clearDelay();
+    pinned.current = false;
     setOpen(false);
     if (restoreTriggerFocus) anchorRef.current?.querySelector<HTMLElement>("button:not(:disabled), [tabindex]")?.focus({ preventScroll: true });
   };
   const keyboardOpen = useRef(false);
   useEffect(() => {
+    if (interactiveInfo && open && pos && keyboardOpen.current) {
+      keyboardOpen.current = false;
+      floatRef.current?.querySelector<HTMLElement>('[role="region"]')?.focus({preventScroll:true});
+      return;
+    }
     if (!focusFirstOnKeyboardOpen || !open || !pos || !keyboardOpen.current) return;
     keyboardOpen.current = false;
     floatRef.current?.querySelector<HTMLElement>("button:not(:disabled), a[href], input:not(:disabled)")?.focus({ preventScroll: true });
-  }, [focusFirstOnKeyboardOpen, open, pos]);
+  }, [interactiveInfo, focusFirstOnKeyboardOpen, open, pos]);
 
   useEffect(() => {
     if (!open) return;
     function onDown(e: MouseEvent) {
       const t = e.target as Node;
       if (anchorRef.current?.contains(t) || floatRef.current?.contains(t)) return;
+      pinned.current = false;
+      clearDelay();
       setOpen(false);
     }
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented) return;
-      if (e.key === "Escape") close();
+      if (interactiveInfo && e.key === "Tab") {
+        if (floatRef.current?.contains(document.activeElement)) close();
+        else { pinned.current = false; clearDelay(); setOpen(false); }
+        return;
+      }
+      if (e.key === "Escape") {
+        if (interactiveInfo) {
+          e.preventDefault();
+          if (!pinned.current) { clearDelay(); setOpen(false); return; }
+        }
+        close();
+      }
       if (!menuArrowNavigation || !floatRef.current?.contains(document.activeElement)) return;
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
       const items = Array.from(floatRef.current.querySelectorAll<HTMLButtonElement>("button[role^=menuitem]:not(:disabled)"));
@@ -181,15 +214,32 @@ export function Popover({ trigger, children, placement = "bottom-start", preset 
       items[index]?.focus();
     }
     document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
-  }, [open, restoreTriggerFocus, menuArrowNavigation]);
+    document.addEventListener("keydown", onKey, interactiveInfo);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey, interactiveInfo); };
+  }, [open, restoreTriggerFocus, menuArrowNavigation, interactiveInfo]);
 
   return (
     <>
-      <span ref={anchorRef} className="ui-pop-anchor" data-open={open ? "" : undefined} onClick={(e) => { e.preventDefault(); e.stopPropagation(); keyboardOpen.current = e.detail === 0; setOpen((o) => !o); }}>{typeof trigger === "function" ? trigger(open) : trigger}</span>
+      <span ref={anchorRef} className="ui-pop-anchor" data-open={open ? "" : undefined} data-interactive-info={interactiveInfo ? "" : undefined} onPointerEnter={interactiveInfo ? e => {
+          if (e.pointerType !== "mouse") return;
+          clearDelay();
+          if (!open) delay.current = setTimeout(() => {
+            if (!document.querySelector('[data-interactive-info] [aria-expanded="true"]')) setOpen(true);
+          }, 160);
+        } : undefined}
+        onPointerLeave={interactiveInfo ? leave : undefined}
+        onClick={(e) => {
+          e.preventDefault(); e.stopPropagation();
+          keyboardOpen.current = e.detail === 0;
+          if (!interactiveInfo) { setOpen(o => !o); return; }
+          clearDelay();
+          pinned.current = !pinned.current;
+          setOpen(pinned.current);
+          if (keyboardOpen.current && open && pinned.current)
+            floatRef.current?.querySelector<HTMLElement>('[role="region"]')?.focus({preventScroll:true});
+        }}>{typeof trigger === "function" ? trigger(open) : trigger}</span>
       {render && typeof document !== "undefined" && (
-        <FloatLayer isNight={isNight} theme={theme} appearance={appearance} neutral={neutral} preset={preset} bare={bare} closing={closing} floatRef={floatRef} pos={pos} width={width} zIndex={zIndex} anim={anim} transformOrigin={originFor(placement)} role={preset === "menu" ? "menu" : undefined}>
+        <FloatLayer onMouseEnter={interactiveInfo ? clearDelay : undefined} onMouseLeave={interactiveInfo ? leave : undefined} portalRef={portalRef} isNight={isNight} theme={theme} appearance={appearance} neutral={neutral} preset={preset} bare={bare} closing={closing} floatRef={floatRef} pos={pos} width={width} zIndex={zIndex} anim={anim} transformOrigin={originFor(placement)} role={preset === "menu" ? "menu" : undefined}>
           {typeof children === "function" ? children(close, appearance) : children}
         </FloatLayer>
       )}

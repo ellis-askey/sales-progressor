@@ -15,7 +15,7 @@ import { titleCaseKeepAcronyms } from "@/lib/utils";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function useAddClientForm(onDone?: () => void) {
+export function useAddClientForm(onDone?: () => void, portfolio?: { simulate?: typeof addClientAgencyAction; complete: (sent?: boolean) => void }) {
   const { toast } = useAgentToast();
   const router = useRouter();
   const [agentName, setAgentName] = useState("");
@@ -47,6 +47,7 @@ export function useAddClientForm(onDone?: () => void) {
 
   async function submit() {
     if (!canSubmit || adding) return;
+    if (feePounds.trim() && (!/^[0-9]+$/.test(feePounds) || Number(feePounds)<=0 || !Number.isSafeInteger(Number(feePounds)*100))) return setError("Enter a positive whole-pound fee or leave it blank.");
     setAdding(true);
     setError(null);
 
@@ -63,13 +64,14 @@ export function useAddClientForm(onDone?: () => void) {
     const feeDigits = feePounds.replace(/[^0-9]/g, "");
     if (feeDigits) fd.set("feePence", String(parseInt(feeDigits, 10) * 100));
 
-    const res = await addClientAgencyAction(fd);
+    const res = await (portfolio?.simulate ?? addClientAgencyAction)(fd).catch(() => ({ok:false as const, error:"We couldn’t confirm the result. Check your clients before trying again."}));
     setAdding(false);
 
     if (!res.ok) {
       setError(res.error);
       return;
     }
+    if (portfolio) { reset(); portfolio.complete(res.inviteSent); return; }
     toast.success("Client added", {
       description: `We've emailed ${cleanName} an invite to set up their login.`,
     });

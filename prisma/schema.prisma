@@ -2,6 +2,7 @@
 
 generator client {
   provider = "prisma-client-js"
+  previewFeatures = ["omitApi"]
 }
 
 datasource db {
@@ -1241,6 +1242,8 @@ model PropertyTransaction {
   // completed is still "active" and can be switched self_managed<->outsourced;
   // without this snapshot the month's draft invoice recomputed the fee from the
   // CURRENT type, so a switch silently wiped (or added) a £250-£350 fee. Frozen
+  // Captured at external business assignment. Null denotes unknown historical terms.
+  clientFeeTerms Json?
   // here like priceAtExchange so the fee is locked to what applied at exchange.
   serviceTypeAtExchange ServiceType? // null = exchanged before snapshot / never billed
 

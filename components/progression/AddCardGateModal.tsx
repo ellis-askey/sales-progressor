@@ -39,6 +39,7 @@ function gbp(pence: number): string {
 }
 
 export function AddCardGateModal({
+  demo,
   publishableKey,
   onClose,
   onSaved,
@@ -47,6 +48,7 @@ export function AddCardGateModal({
   returnPath = "/agent/settings/billing",
   glass = false,
 }: {
+  demo?: boolean;
   publishableKey: string;
   onClose: () => void;
   // Fired the instant a card is saved inside the gate (distinct from onClose, which
@@ -204,7 +206,7 @@ export function AddCardGateModal({
         {/* On a successful inline save, tell the parent (so it can resume the
             sale) then close the modal, rather than sitting on a banner. 3-D
             Secure redirects out and is finished on the billing page on return. */}
-        <BusinessCardCapture publishableKey={publishableKey} returnPath={returnPath} onComplete={() => { onSaved?.(); requestClose(); }} />
+        {demo?<p>Payment entry is disabled in this example.</p>:<BusinessCardCapture publishableKey={publishableKey} returnPath={returnPath} onComplete={() => { onSaved?.(); requestClose(); }} />}
       </div>
 
       {/* Trust */}

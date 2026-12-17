@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { AppBackground } from "@/components/decor/AppBackground";
-import { CalendarCheck, CirclesFour, Layout, ListChecks, Chats, CheckSquare, Bell, EnvelopeSimple, Folder, LinkSimple } from "@phosphor-icons/react";
+import { Handshake, CalendarCheck, CirclesFour, Layout, ListChecks, Chats, CheckSquare, Bell, EnvelopeSimple, Folder, LinkSimple } from "@phosphor-icons/react";
 import { FutureGlassRail, type FgNavItem } from "@/components/layout/futureglass/FutureGlassRail";
 import { FutureGlassTopBar, TopBarRefreshButton } from "@/components/layout/futureglass/FutureGlassTopBar";
 import { ShellFeedbackIsland, ShellFeedbackProvider } from "@/components/layout/futureglass/shell-feedback";
@@ -18,6 +18,7 @@ const galleryNav: FgNavItem[] = [
   { href: "/dev/canonical#reminders-card-previews", label: "Reminders cards", Icon: ListChecks },
   { href: "/dev/canonical#enquiries-card-previews", label: "Enquiries cards", Icon: Chats },
   { href: "/dev/canonical#completions-card-previews", label: "Completions cards", Icon: CalendarCheck },
+  { href: "/dev/canonical#clients-card-previews", label: "Clients cards", Icon: Handshake },
   { href: "/dev/canonical#todo-card-previews", label: "To-Do cards", Icon: CheckSquare },
   { href: "/dev/canonical#updates-card-previews", label: "Updates cards", Icon: Bell },
   { href: "/dev/canonical#automation-card-previews", label: "Automated emails cards", Icon: EnvelopeSimple },

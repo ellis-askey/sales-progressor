@@ -47,6 +47,7 @@ function ReminderConfirmationFixture() {
   const [open, setOpen] = useState(false);
   const [rejected, setRejected] = useState(false);
   return <section className="hw-card">
+    {params.counter && [316, 12, 1].map(n => <button key={n} onClick={() => setCount(n)}>Set {n}</button>)}
     <CountBadge value={count} variant="reminders" tone="danger" blurOnChange />
     {open ? <InlineStepConfirmation onCancel={() => setOpen(false)} onConfirm={async () => {
       if (!rejected) {
@@ -69,10 +70,17 @@ function PipelineFixture() {
   })) };
   const vitals = { ...pipeline.vitals,
     ...(params.slower ? { medianDaysToExchange: 115, within12WeekPct: 32 } : {}),
-    ...(params.zero ? { needAttention: 0, exchangingSoon: 0, medianDaysToExchange: null, within12WeekPct: null, weeklyExchanges: [] } : {}),
+    ...(params.zero ? { needAttention: 0, exchangingSoon: 0, upcoming: { ...pipeline.vitals.upcoming!, exchanging: 0, completing: 0 }, medianDaysToExchange: null, within12WeekPct: null, weeklyExchanges: [] } : {}),
   };
   return <div className="lw"><button onClick={() => setUpdated(true)}>Update stage counts</button><PipelineBand p={{ ...pipeline, vitals }} /></div>;
 }
+
+const forecastCounts = params.counts?.split(",").map(Number);
+const defaultForecast = LOWER_POPULATED.forecast!;
+const forecastFixture = forecastCounts ? { ...defaultForecast,
+  forecastTotal: forecastCounts.reduce((total, count) => total + count, 0),
+  weeks: defaultForecast.weeks.map((week, index) => ({ ...week, count: forecastCounts[index] ?? 0 })),
+} : defaultForecast;
 
 createRoot(root).render(params.composition === "date-field" ? (
   <><DateField aria-label="Expected date" className="agent-input" /><button type="button">Outside field</button></>
@@ -128,7 +136,7 @@ createRoot(root).render(params.composition === "date-field" ? (
       ],
     }} /></div>
   : params.composition === "forecast"
-    ? <ForecastCard f={params.fail === "true" ? null : params.empty === "true" ? LOWER_EMPTY.forecast : LOWER_POPULATED.forecast} />
+    ? <ForecastCard f={params.fail === "true" ? null : params.empty === "true" ? LOWER_EMPTY.forecast : forecastFixture} />
   : params.composition === "clients" ? <ClientFixture />
   : params.composition === "collection-menus" ? <CollectionMenusFixture />
   : <div style={{ position: "absolute", right: 8, bottom: 8 }}>

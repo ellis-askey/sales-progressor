@@ -268,10 +268,16 @@ export async function resolveAgencySenderForTransaction(
   //   personal  → their own login address           (e.g. danny@dannybaileyproperty.co.uk)
   //   automated → the generic mailbox on their domain (e.g. updates@dannybaileyproperty.co.uk)
   // Reply-to is always their own login address.
+  return selfManagedSender(tx.agencyId, actingEmail, display, persona, logo, transactionId);
+}
+
+// Previews have no transaction and must never provision a reply-capture token.
+export async function selfManagedSender(agencyId: string | null, actingEmail: string | null,
+  display: string, persona: SenderPersona, logo: Partial<ResolvedSender>, transactionId?: string): Promise<ResolvedSender> {
   const actingDomain = actingEmail?.split("@")[1]?.toLowerCase();
   if (actingEmail && actingDomain) {
     const authed = await prisma.verifiedDomain.findFirst({
-      where: { agencyId: tx.agencyId ?? undefined, domain: actingDomain, status: "verified" },
+      where: { agencyId: agencyId ?? undefined, domain: actingDomain, status: "verified" },
       select: { id: true },
     });
     if (authed) {
@@ -295,7 +301,7 @@ export async function resolveAgencySenderForTransaction(
       // their own address wouldn't get filed. When reply-capture is configured,
       // point Reply-To at our capture webhook (which files the reply onto this
       // file) instead; otherwise keep their own address. See lib/email/reply-capture.ts.
-      const capture = await resolveReplyCaptureAddress(transactionId);
+      const capture = transactionId ? await resolveReplyCaptureAddress(transactionId) : null;
       return { from: buildFrom(display, actingEmail), replyTo: capture ?? actingEmail, canReply: true, ...logo };
     }
   }

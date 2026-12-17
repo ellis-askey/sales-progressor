@@ -127,7 +127,7 @@ export function CountBadge(props: Parameters<typeof OutlineCountBadge>[0] | Cont
   if (!("variant" in props)) return <OutlineCountBadge {...props} />;
 
   if (props.variant === "reminders") {
-    return <span className="rem-count" data-tone={props.tone ?? "neutral"}>{props.blurOnChange ? <BlurCount value={props.value} /> : <AnimatedNumber value={props.value} />}</span>;
+    return <span className="rem-count" data-tone={props.tone ?? "neutral"}>{props.blurOnChange ? <BlurCount value={props.value} countThrough /> : <AnimatedNumber value={props.value} />}</span>;
   }
 
   return <span className={props.variant === "navigation-overlay" ? "fgsh-badge fgsh-badge-rail" : "fgsh-badge"}>{props.value}</span>;

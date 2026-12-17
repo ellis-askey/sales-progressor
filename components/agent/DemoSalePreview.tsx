@@ -8,7 +8,7 @@
 
 import {
   ArrowLeft, CaretDown, EnvelopeSimple, CurrencyGbp, UserCircle, HouseSimple,
-  CalendarBlank, Clock, Fire, Heartbeat, Phone, ChatCircleText, DotsThree, Plus,
+  CalendarBlank, Clock, Fire, Heartbeat, Phone, ChatCircleText, DotsThreeVertical, Plus,
   WhatsappLogo, House, ListChecks, Bell, PaperPlaneTilt, CheckSquare, FileText, Pulse,
 } from "@/components/icons/ph";
 import { ContactAvatar } from "@/components/ui/Avatar";
@@ -206,7 +206,7 @@ export function DemoSalePreview() {
                   {[Phone, ChatCircleText, EnvelopeSimple].map((Ic, k) => (
                     <span key={k} style={{ width: 30, height: 30, borderRadius: 8, border: "0.5px solid var(--agent-border-default)", display: "flex", alignItems: "center", justifyContent: "center" }}><Ic size={14} weight="regular" /></span>
                   ))}
-                  <DotsThree size={18} weight="bold" />
+                  <DotsThreeVertical size={18} weight="bold" />
                 </div>
               </div>
             </div>

@@ -327,8 +327,8 @@ export default async function Hub() {
       <PageHeader
         {...(fgMode
           // Future Glass shell rule: the top bar already names the page ("Hub"), so
-          // the body does NOT repeat it — the personal greeting is the heading + lede.
-          ? { title: <TypedText text={greeting} speed={32} />, lede: subtitle }
+          // the greeting only gets a lede when it adds account-specific context.
+          ? { title: <TypedText text={greeting} speed={32} />, lede: isAdmin ? undefined : subtitle }
           // Current mode unchanged: typed greeting as the title.
           : { title: <TypedText text={greeting} speed={32} />, subtitle: <TypedText text={subtitle} speed={20} startDelay={Array.from(greeting).length * 32 + 200} showCaret={false} /> })}
       >

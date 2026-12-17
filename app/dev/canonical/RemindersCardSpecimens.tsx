@@ -21,7 +21,7 @@ function FullReminderCard({ bucket }: { bucket: BucketKey }) {
   ];
   return <>
     <StatePicker label="Reminder card state" options={options} value={state} onChange={setState} />
-    <RemindersWorkspace key={state} demo logs={state === "One snoozed reminder"
+    <RemindersWorkspace key={state} demo photoByTx={new Map([["txA", "/dev/workspace-lab/house-a.jpg"]])} logs={state === "One snoozed reminder"
       ? fixture.logs.filter((log) => log.snoozedUntil).slice(0, 1) : fixture.logs}
       autopilot={fixture.autopilot} enquiryEscalations={fixture.enq} currentUserId="me"
       hideChase={state === "Admin actions"}

@@ -33,8 +33,8 @@ export function ClientOverview({
 }) {
   const checkGo = (label: string): { text: string; href?: string; go?: () => void } | null => {
     if (label === "Brand colour" || label === "Logo added") return { text: "Branding", go: () => onTab("Branding") };
-    if (label === "Agent joined") return { text: "Resend", go: onResend };
-    if (label === "First sale") return { text: "Add", href: `/agent/transactions/new?clientAgencyId=${detail.agencyId}` };
+    if (label === "Agent joined") return detail.independent?null:{ text: "Resend", go: onResend };
+    if (label === "First sale") return !detail.feeModel?{text:"Set pricing",href:"#client-progression-fees"}:{ text: "Add", href: `/agent/transactions/new?clientAgencyId=${detail.agencyId}` };
     return null;
   };
 

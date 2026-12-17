@@ -53,7 +53,7 @@ const STAGE_DEFS: StageDef[] = [
 
 export type LowerRaw = {
   stages: HubPipelineStages | null;
-  stats: { activeFiles: number; exchangingSoon: number; pipelineValuePence: number; pipelineFeesPence: number; pipelineUnpricedCount: number; comingUp: { exchangingThisWeek: number; completingThisWeek: number; closingThisMonth: { total: number; unpricedCount?: number } } } | null;
+  stats: { activeFiles: number; exchangingSoon: number; pipelineValuePence: number; pipelineFeesPence: number; pipelineUnpricedCount: number; comingUp: { previews?: NonNullable<import("./types").PipelineVitals["upcoming"]>["previews"]; closingCount?: number; exchangingThisWeek: number; completingThisWeek: number; closingThisMonth: { total: number; unpricedCount?: number } } } | null;
   health: { medianDaysToExchange: number | null; within12WeekPct: number | null; weeklyExchanges: number[]; weeklyExchangesAsOf?: string } | null;
   needAttention: number | null;
   wins: HubWins | null;
@@ -66,7 +66,7 @@ export type LowerFlags = { isAdmin: boolean; isExternalProgressor: boolean; isBu
 
 export function buildLowerData(raw: LowerRaw, flags: LowerFlags): LowerWorkspaceData {
   const pipeline = raw.stages && raw.stats && raw.health && raw.needAttention != null
-    ? buildPipeline(raw.stages, raw.stats, raw.health, raw.needAttention, raw.signedSamplePhotos, flags, raw.forecast?.find((week) => week.isCurrentWeek))
+    ? buildPipeline(raw.stages, raw.stats, raw.health, raw.needAttention, raw.signedSamplePhotos, flags)
     : null;
 
   const showFee = !flags.isExternalProgressor || flags.isBusinessOwner;
@@ -103,7 +103,7 @@ export function buildLowerData(raw: LowerRaw, flags: LowerFlags): LowerWorkspace
 
 
 function buildPipeline(rawStages: HubPipelineStages, stats: NonNullable<LowerRaw["stats"]>, health: NonNullable<LowerRaw["health"]>,
-  needAttention: number, photos: LowerRaw["signedSamplePhotos"], flags: LowerFlags, currentForecast?: WeekBucket): NonNullable<LowerWorkspaceData["pipeline"]> {
+  needAttention: number, photos: LowerRaw["signedSamplePhotos"], flags: LowerFlags): NonNullable<LowerWorkspaceData["pipeline"]> {
   const stages: PipelineStageView[] = STAGE_DEFS.map((def) => {
     const s = rawStages[def.id];
     const n = def.note(s);
@@ -147,7 +147,8 @@ function buildPipeline(rawStages: HubPipelineStages, stats: NonNullable<LowerRaw
         closingValue: stats.comingUp.closingThisMonth.total > 0 || stats.comingUp.closingThisMonth.unpricedCount === 0
           ? money(stats.comingUp.closingThisMonth.total) : null,
         closingUnpriced: stats.comingUp.closingThisMonth.unpricedCount ?? 0,
-        forecastAddresses: currentForecast?.files.slice(0, 4).map((file) => file.address),
+        previews: stats.comingUp.previews,
+        closingCount: stats.comingUp.closingCount,
       },
       closingLinks: [
         { label: `${stats.comingUp.exchangingThisWeek} exchanging this week`, href: `${TX}?filter=exchanging-this-week` },

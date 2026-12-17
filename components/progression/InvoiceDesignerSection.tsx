@@ -14,7 +14,7 @@ import { SegmentedSwitch } from "@/components/ui/SegmentedSwitch";
 import { LiquidToggle } from "@/components/ui/LiquidToggle";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { Button } from "@/components/arc/button/button";
-import { useAgentToast } from "@/components/agent/AgentToaster";
+import { useClientToast } from "./ClientFeedback";
 import { saveInvoiceDesignAction } from "@/app/actions/progression-clients";
 import { InvoiceDesignPreview } from "./InvoiceDesignPreview";
 import { type InvoiceDesign, type InvoiceTemplate, DEFAULT_INVOICE_DESIGN } from "@/lib/progression/invoice-design";
@@ -36,7 +36,7 @@ export function InvoiceDesignerSection({
   vatNumber: string | null;
 }) {
   const router = useRouter();
-  const { toast } = useAgentToast();
+  const { toast } = useClientToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [design, setDesign] = useState<InvoiceDesign>(initialDesign);
   const [logoUrl, setLogoUrl] = useState<string | null>(initialLogoUrl);

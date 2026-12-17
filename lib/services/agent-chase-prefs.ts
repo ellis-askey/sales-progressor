@@ -19,7 +19,7 @@ import type { ProgressorChasePrefs } from "@/lib/services/progressor-chase-prefs
 
 /** Read the current welcome-toggle state for a self-managed agency. Defaults all on
  *  for an unknown id. */
-export async function getAgentChasePrefs(agencyId: string): Promise<ProgressorChasePrefs> {
+export async function getAgentChasePrefs(agencyId: string, welcomeUserId?: string): Promise<ProgressorChasePrefs> {
   const a = await prisma.agency.findUnique({
     where: { id: agencyId },
     select: {
@@ -32,6 +32,15 @@ export async function getAgentChasePrefs(agencyId: string): Promise<ProgressorCh
     },
   });
   if (!a) return { client: true, solicitor: true, enquiries: true, weekly: true, chain: true };
+  if (welcomeUserId && !a.chaseEmailsEnabled && !a.solicitorChaseEnabled && !a.enquiryRaiseChaseEnabled &&
+      !a.enquiryReplyChaseEnabled && !a.weeklyClientUpdatesEnabled && !a.chainNeighbourUpdatesEnabled) {
+    const pending = await prisma.user.findFirst({
+      where: { id: welcomeUserId, agencyId, hasSeenAgentWelcome: false,
+        agentPreferences: { path: ["welcomeRecommendations"], equals: agencyId } },
+      select: { id: true },
+    });
+    if (pending) return { client: true, solicitor: true, enquiries: true, weekly: true, chain: true };
+  }
   return {
     client: a.chaseEmailsEnabled,
     solicitor: a.solicitorChaseEnabled,

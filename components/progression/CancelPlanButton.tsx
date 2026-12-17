@@ -10,12 +10,12 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { useAgentToast } from "@/components/agent/AgentToaster";
+import { useClientToast } from "./ClientFeedback";
 import { cancelBusinessPlanAction, reactivateBusinessPlanAction } from "@/app/actions/progression-clients";
 
 export function CancelPlanButton({ scheduledToCancel = false }: { scheduledToCancel?: boolean }) {
   const router = useRouter();
-  const { toast } = useAgentToast();
+  const { toast } = useClientToast();
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
 

@@ -11,17 +11,34 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarCheck, CheckCircle } from "@/components/icons/ph";
 import { AccountCard } from "@/components/account/chrome/AccountCard";
-import { useAgentToast } from "@/components/agent/AgentToaster";
+import { useClientToast } from "./ClientFeedback";
 import { updateBusinessBillingPointAction } from "@/app/actions/progression-clients";
 
-export function BusinessBillingPointForm({ initialBillAtCompletion }: { initialBillAtCompletion: boolean }) {
-  const { toast } = useAgentToast();
+import { ClientSetting, SettingSwitch, useSettingSave } from "./ClientSetting";
+import { useBusinessGlass } from "./ClientFeedback";
+import {GlassTabs} from "@/components/futureglass/liquid-glass/glass-tabs";
+export function BusinessBillingPointForm({demo=false, initialBillAtCompletion }: {demo?:boolean; initialBillAtCompletion: boolean }) {
+  const glass=useBusinessGlass();
+  const settings=useSettingSave(demo);
+  const { toast } = useClientToast();
   const router = useRouter();
   const [billAtCompletion, setBillAtCompletion] = useState(initialBillAtCompletion);
   const [saving, setSaving] = useState(false);
 
   const dirty = billAtCompletion !== initialBillAtCompletion;
   const disabledSave = saving || !dirty;
+
+  if(glass||demo)return <ClientSetting title="Billing point" busy={saving} disabled={disabledSave} submit={async()=>{
+    if(saving)return;
+    setSaving(true);
+    const ok=await settings.save(()=>updateBusinessBillingPointAction(billAtCompletion),"Billing point saved");
+    setSaving(false);
+    if(ok&&!demo)router.refresh();
+  }}>
+    <GlassTabs futureGlass aria-label="Invoice sales at" className="fa-filters" value={billAtCompletion?"completion":"exchange"} options={[{value:"exchange",label:"Exchange"},{value:"completion",label:"Completion"}]} onValueChange={value=>{if(!saving)setBillAtCompletion(value==="completion")}}/>
+    <p>Include sales on the invoice for the month they {billAtCompletion?"complete":"exchange"}. The agreed fee stays the same.</p>
+    {settings.notice}
+  </ClientSetting>;
 
   async function handleSave() {
     setSaving(true);

@@ -2,50 +2,23 @@
 
 import { useId, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { CalendarBlank, ChartLine, CheckCircle, Clock } from "@phosphor-icons/react";
+import { ChartLine, CheckCircle } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { ChevronIcon } from "@/components/arc/icon-morph/icon-morph";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Collapse } from "@/components/ui/Collapse";
 import { SectionSkeleton } from "@/components/loading/PageSkeletons";
-import { Sparkline } from "@/components/ui/Sparkline";
 import { useReducedMotion } from "@/lib/motion/use-reduced-motion";
-import { GlassStyles, GlassTabs } from "@/app/dev/futureglass/liquid-glass";
 import { CompactEmpty } from "../states";
-import type { PipelineVitals } from "./types";
+import type { PipelineVitals, UpcomingFile } from "./types";
 
-const TARGET_DAYS = 84;
 const WEEK_MS = 7 * 86400000;
 const weekDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" });
-const views = [{ value: "pace", label: "Pace" }, { value: "trend", label: "Trend" }] as const;
-
-export function ExchangePaceRuler({ days }: { days: number | null }) {
+export function WeeklyExchanges({ values, asOf }: { values: number[]; asOf?: string }) {
   const reduced = useReducedMotion();
-  if (days == null) return <CompactEmpty icon={<Clock size={16} />} heading="Pace unavailable" text="There isn’t enough exchange data to show a median." />;
-  const end = Math.max(TARGET_DAYS, Math.ceil(days / 28) * 28);
-  const major = end === TARGET_DAYS ? [0, 28, 56, TARGET_DAYS] : [0, TARGET_DAYS, end];
-  const tickStep = Math.ceil(end / 168) * 7;
-  const ticks = [...new Set([...Array.from({ length: Math.floor(end / tickStep) + 1 }, (_, index) => index * tickStep), ...major])];
-  return <div className="lw-pace" role="img" aria-label={`Median ${days} days. Reference 12 weeks. Scale ends at ${end / 7} weeks.`}>
-    <div className="lw-pace-track" aria-hidden="true">
-      {ticks.map((day) => <span key={day} className="lw-pace-tick"
-        data-major={major.includes(day) || undefined} data-reference={day === TARGET_DAYS || undefined}
-        style={{ left: (day / end) * 100 + "%" }} />)}
-      <motion.span className="lw-pace-marker" initial={false} animate={{ left: (days / end) * 100 + "%" }}
-        transition={reduced ? { duration: 0 } : motionTokens.spring.smooth} />
-    </div>
-    <div className="lw-pace-scale" aria-hidden="true">
-      {major.filter((day) => day === 0 || day === end || (day / end > 0.19 && day / end < 0.81)).map((day) => <span key={day}
-        style={{ left: (day / end) * 100 + "%" }}>{day === 0 ? "0" : `${day / 7} weeks`}</span>)}
-    </div>
-    <p className="lw-performance-note">12-week reference</p>
-  </div>;
-}
-
-function ExchangeTrend({ values, asOf, reduced }: { values: number[]; asOf?: string; reduced: boolean }) {
   const [point, setPoint] = useState<number | null>(null);
-  if (!values.length) return <CompactEmpty icon={<ChartLine size={16} />} heading="Trend unavailable" text="There’s no weekly exchange history to display yet." />;
+  if (!values.length) return <CompactEmpty icon={<ChartLine size={16} />} heading="No exchange history" text="There’s no weekly exchange history to display yet." />;
   const selected = Math.min(point ?? values.length - 1, values.length - 1);
   const anchor = asOf ? Date.parse(asOf) : NaN;
   const bounds = values.map((_, index) => {
@@ -57,16 +30,25 @@ function ExchangeTrend({ values, asOf, reduced }: { values: number[]; asOf?: str
       : { start: `${age + 1} weeks ago`, end: age === 0 ? "Now" : `${age} weeks ago`, label: age === 0 ? "Last 7 days" : `${age * 7} to ${(age + 1) * 7} days ago` };
   });
   const label = (index: number) => `${bounds[index].label}, ${values[index]} ${values[index] === 1 ? "exchange" : "exchanges"}`;
-  return <div className="lw-performance-trend">
-    <Sparkline values={values} height={100} color="var(--agent-coral-deep)"
-      points={{ labels: values.map((_, index) => label(index)), selected, onSelect: setPoint, reducedMotion: reduced }} />
-    <div className="lw-trend-axis" aria-hidden="true"><span>{bounds[0].start}</span><span>{bounds.at(-1)!.end}</span></div>
-    <p className="lw-trend-detail" role="status" aria-live="polite">
-      <motion.span key={selected} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }}
-        transition={{ duration: reduced ? 0 : motionTokens.duration.fast }}>
-        <strong>{values[selected]} {values[selected] === 1 ? "exchange" : "exchanges"}</strong> <span>{bounds[selected].label}</span>
-      </motion.span>
-    </p>
+  const peak = Math.max(...values);
+  if (!peak) return <CompactEmpty icon={<ChartLine size={16} />} heading="No exchanges in the last eight weeks" text="Weekly activity will appear here after an exchange." />;
+  return <div className="lw-weekly">
+    <div className="lw-weekly-head">
+      <strong>Weekly exchanges</strong>
+      <span role="status" className="lw-weekly-tip" style={{ left: "clamp(min(102px, 50%), " + ((selected + 0.5) / values.length * 100) + "%, max(50%, 100% - 102px))" }}>
+        {values[selected]} {values[selected] === 1 ? "exchange" : "exchanges"} · {bounds[selected].label}
+      </span>
+    </div>
+    <div className="lw-weekly-bars" role="group" aria-label="Exchange trend weeks">
+      {values.map((count, i) => <button key={i} type="button" aria-label={label(i)} aria-pressed={i === selected}
+        onPointerEnter={event => { if (event.pointerType === "mouse") setPoint(i); }}
+        onFocus={() => setPoint(i)} onClick={() => setPoint(i)}>
+        <motion.span className="lw-weekly-fill" initial={reduced ? false : { scaleY: 0 }}
+          animate={{ scaleY: 1, height: count ? Math.max(4, 100 * count / peak) + "%" : "2px" }}
+          transition={{ duration: reduced ? 0 : motionTokens.duration.considered }} />
+      </button>)}
+    </div>
+    <div className="lw-trend-axis" aria-hidden="true"><span>{bounds[0].start}</span><span>{bounds[Math.floor(values.length / 2)].start}</span><span>{bounds.at(-1)!.end}</span></div>
   </div>;
 }
 
@@ -81,40 +63,48 @@ function PerformanceRow({ value, label, detail, href, attention }: {
     : <div className="lw-performance-row">{contents}</div>;
 }
 
-function ComingUp({ vitals }: { vitals: PipelineVitals }) {
+function UpcomingRow({ count, files, label, detail, href, amount }: {
+  count?: number; files?: UpcomingFile[]; label: string; detail: string; href?: string; amount?: string;
+}) {
   const [open, setOpen] = useState(false);
-  const previewId = useId();
+  const id = useId();
+  const value = amount ?? <AnimatedNumber value={count ?? 0} />;
+  if (!count || !files?.length) return <PerformanceRow value={value} label={label} detail={detail} href={count === 0 ? undefined : href} />;
+  return <>
+    <button type="button" className="lw-performance-row" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+      <span className="lw-performance-row-value">{value}</span>
+      <span className="lw-performance-copy"><strong>{label}</strong><span>{detail}</span></span>
+      <ChevronIcon pointing="right" turn={90} state={open} size={16} />
+    </button>
+    <Collapse open={open}><div id={id} className="lw-upcoming-preview" aria-hidden={!open} inert={!open}>
+      {files.slice(0, 3).map(file => <Link key={file.id} className="hw-row lw-file-link" href={"/agent/transactions/" + file.id}>
+        <span><strong>{file.address}</strong><span>{label.startsWith("Completing") ? "Completion" : "Expected exchange"} · <time dateTime={file.date}>{weekDate.format(Date.parse(file.date))}</time></span></span>
+        <ChevronIcon pointing="right" size={16} />
+      </Link>)}
+      {count > 3 && href && <Link className="hw-attention-more" href={href}>See all {count}</Link>}
+    </div></Collapse>
+  </>;
+}
+
+function ComingUp({ vitals }: { vitals: PipelineVitals }) {
   const { upcoming, closingLinks, exchangingSoon } = vitals;
-  const exchangeLink = closingLinks?.[0]?.href;
-  const completionLink = closingLinks?.[1]?.href;
-  const closingLink = closingLinks?.[2]?.href;
-  const addresses = upcoming?.forecastAddresses;
+  const previews = upcoming?.previews;
+  const quiet = exchangingSoon === 0 && upcoming?.exchanging === 0 && upcoming.completing === 0;
+  const sales = upcoming?.closingCount;
   return <section className="lw-performance-section" aria-label="Coming up">
     <h4>Coming up</h4>
-    <PerformanceRow value={<AnimatedNumber value={exchangingSoon} />} label="Exchanging soon"
-      detail="Next 30 days" href={exchangingSoon > 0 ? "/agent/transactions?filter=exchanging-next-30-days" : undefined} />
-    {upcoming ? <>
-      {exchangeLink && !!addresses?.length ? <>
-        <button type="button" className="lw-performance-row" aria-expanded={open} aria-controls={previewId} onClick={() => setOpen(!open)}>
-          <span className="lw-performance-row-value"><AnimatedNumber value={upcoming.exchanging} /></span>
-          <span className="lw-performance-copy"><strong>Exchanging this week</strong><span>Next 7 days</span></span>
-          <ChevronIcon pointing="right" turn={90} state={open} size={16} />
-        </button>
-        <Collapse open={open}><div className="lw-upcoming-preview" id={previewId} inert={!open}>
-          <strong>Forecast for the rest of this calendar week</strong>
-          <ul>{addresses.map((address, index) => <li key={index}>{address}</li>)}</ul>
-          <Link href={exchangeLink} className="hw-attention-more">View sales exchanging in the next 7 days</Link>
-        </div></Collapse>
-      </> : <PerformanceRow value={<AnimatedNumber value={upcoming.exchanging} />} label="Exchanging this week" detail="Next 7 days" href={exchangeLink} />}
-      <PerformanceRow value={<AnimatedNumber value={upcoming.completing} />} label="Completing this week" detail="Next 7 days" href={completionLink} />
-      <div className="lw-performance-closing">
-        <PerformanceRow value={upcoming.closingValue ?? "—"} label="Closing this month" href={closingLink} detail={
-          upcoming.closingUnpriced > 0 ? `${upcoming.closingUnpriced} without a price` : upcoming.closingValue == null ? "Value unavailable" : undefined
-        } />
-      </div>
-    </> : closingLinks?.map((link) => <Link key={link.href} href={link.href} className="lw-performance-row">{link.label}<ChevronIcon pointing="right" size={16} /></Link>) ?? (
-      <p className="lw-performance-note">{vitals.comingUp?.replace(" · ", " and ") ?? "Upcoming figures unavailable"}</p>
-    )}
+    {quiet ? <p className="lw-quiet"><CheckCircle size={18} weight="fill" />No exchanges expected in the next 30 days or completions in the next 7 days.</p> : <>
+      <UpcomingRow count={exchangingSoon} files={previews?.soon} label="Exchanging soon" detail="Next 30 days" href="/agent/transactions?filter=exchanging-next-30-days" />
+      {upcoming ? <>
+        <UpcomingRow count={upcoming.exchanging} files={previews?.exchanging} label="Exchanging this week" detail="Next 7 days" href={closingLinks?.[0]?.href} />
+        <UpcomingRow count={upcoming.completing} files={previews?.completing} label="Completing this week" detail="Next 7 days" href={closingLinks?.[1]?.href} />
+      </> : <p className="lw-performance-note">{vitals.comingUp ?? "Weekly figures unavailable"}</p>}
+    </>}
+    {upcoming && <div className="lw-performance-closing">
+      <UpcomingRow count={sales} files={previews?.closing} amount={upcoming.closingValue ?? "—"} label="Closing this month" href={closingLinks?.[2]?.href}
+        detail={[sales == null ? null : sales === 0 ? "No sales" : "Across " + sales + (sales === 1 ? " sale" : " sales"),
+          upcoming.closingUnpriced ? upcoming.closingUnpriced + " without a price" : upcoming.closingValue == null ? "Value unavailable" : null].filter(Boolean).join(" · ")} />
+    </div>}
   </section>;
 }
 
@@ -123,24 +113,15 @@ export function PipelineLoading() {
 }
 
 export function PipelinePerformance({ vitals }: { vitals: PipelineVitals }) {
-  const [mode, setMode] = useState<"pace" | "trend">("pace");
-  const [visitedTrend, setVisitedTrend] = useState(false);
-  const reduced = useReducedMotion();
   return <div className="lw-pipe-performance">
     <section className="lw-performance-section" aria-label="Exchange performance">
-      <div className="lw-performance-heading">
-        <h4>Exchange performance</h4>
-        <GlassStyles />
-        <GlassTabs aria-label="Exchange performance view" options={views} value={mode} futureGlass size="sm"
-          onValueChange={(next) => { setMode(next); if (next === "trend") setVisitedTrend(true); }} />
-      </div>
+      <h4>Exchange performance</h4>
       <div className="lw-performance-metrics">
         <div><strong>{vitals.medianDaysToExchange == null ? "—" : <><AnimatedNumber value={vitals.medianDaysToExchange} /> <small>days</small></>}</strong><span>Median to exchange</span></div>
         <div><strong>{vitals.within12WeekPct == null ? "—" : <><AnimatedNumber value={vitals.within12WeekPct} />%</>}</strong><span>Within 12 weeks</span></div>
       </div>
       <div className="lw-performance-chart">
-        <div hidden={mode !== "pace"}><ExchangePaceRuler days={vitals.medianDaysToExchange} /></div>
-        {visitedTrend && <div hidden={mode !== "trend"}><ExchangeTrend values={vitals.weeklyExchanges} asOf={vitals.weeklyExchangesAsOf} reduced={reduced} /></div>}
+        <WeeklyExchanges values={vitals.weeklyExchanges} asOf={vitals.weeklyExchangesAsOf} />
       </div>
     </section>
     <section className="lw-performance-section" aria-label="Operational attention">

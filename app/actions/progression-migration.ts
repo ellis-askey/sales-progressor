@@ -17,7 +17,7 @@ import { revalidatePath } from "next/cache";
 import type { Tenure, PurchaseType } from "@prisma/client";
 import { progressionBusinessesEnabled, progressionBillingCollectEnabled } from "@/lib/progression/flags";
 import { resolveBusinessMember } from "@/lib/services/progression-clients";
-import { parseFeeModel } from "@/lib/progression/client-fees";
+import { validatedFeeTerms } from "@/lib/progression/client-fees";
 import { businessBillingActive } from "@/lib/progression/business-stripe";
 import { getMigrationWindow } from "@/lib/progression/business-migration";
 import { createTransaction } from "@/lib/services/transactions";
@@ -52,7 +52,7 @@ export async function migrateSaleAction(input: {
   });
   if (!link) return { ok: false, error: "That agency is not one of your clients." };
   if (link.removedAt) return { ok: false, error: "That client has been removed. Reinstate them before bringing in a sale." };
-  if (!parseFeeModel(link.feeModel)) return { ok: false, error: "Set your fee for this client before bringing in a sale." };
+  if (!validatedFeeTerms(link.feeModel)) return { ok: false, error: "Set your fee for this client before bringing in a sale." };
 
   // Card gate (go-live): once collection is live, a card must be on file to bring in
   // a sale, just like adding one. Dark until the collect flag is on.

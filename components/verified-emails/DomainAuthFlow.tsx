@@ -25,11 +25,12 @@ type Props = {
   // progression-business owner setting up a CLIENT's domain passes the owner-
   // scoped client route instead. Additive — the agency flow is unchanged.
   checkBase?: string;
+  simulation?: "pending" | "failure" | "verified";
 };
 
 const coralPrimary = { "--foreground": "#FF6B4A", "--background": "#ffffff" } as React.CSSProperties;
 
-export function DomainAuthFlow({ domain, onVerified, checkBase = "/api/agent/verified-emails/domain" }: Props) {
+export function DomainAuthFlow({ domain, onVerified, simulation, checkBase = "/api/agent/verified-emails/domain" }: Props) {
   const [copied, setCopied] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [checkResult, setCheckResult] = useState<null | { valid: boolean }>(null);
@@ -45,7 +46,7 @@ export function DomainAuthFlow({ domain, onVerified, checkBase = "/api/agent/ver
   // Best-effort auto-detect of the DNS provider so we can pre-select their exact
   // steps. Silent on any failure — the picker still works manually.
   useEffect(() => {
-    if (domain.status === "verified") return;
+    if (simulation || domain.status === "verified") return;
     let cancelled = false;
     fetch("/api/agent/verified-emails/detect-registrar", {
       method: "POST",
@@ -60,44 +61,61 @@ export function DomainAuthFlow({ domain, onVerified, checkBase = "/api/agent/ver
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [domain.domain, domain.status]);
+  }, [domain.domain, domain.status, simulation]);
 
-  function copyText(text: string, key: string) {
-    navigator.clipboard.writeText(text);
+  async function copyText(text: string, key: string) {
+    if (simulation) return;
+    try { await navigator.clipboard.writeText(text); } catch { setFailure("Could not copy. Select and copy the record manually."); return; }
     setCopied(key);
     setTimeout(() => setCopied(null), 2000);
   }
 
+  const [failure,setFailure] = useState("");
   async function checkDns() {
+    setFailure("");
     setChecking(true);
     setCheckResult(null);
+    try {
+    setCheckResult(null);
+    if (simulation) {
+      await new Promise(resolve=>setTimeout(resolve,350));
+      if(simulation==="failure") throw new Error();
+      setCheckResult({valid:simulation==="verified"});
+      return;
+    }
     const res = await fetch(`${checkBase}/${domain.id}/check`, { method: "POST" });
     const data = await res.json();
-    setChecking(false);
+    if(!res.ok || typeof data?.valid !== "boolean") throw new Error();
     setCheckResult({ valid: data.valid });
     if (data.valid) onVerified();
+    } catch { setFailure("Couldn’t check the records. Try again."); } finally { setChecking(false); }
   }
 
   async function sendInstructions() {
+    if (simulation) { setFailure("Sending instructions is disabled in this example."); return; }
     if (!instructionsEmail.trim()) return;
     setSendingInstructions(true);
     const records = (domain.cnameRecords as CnameRecord[])
       .map((r, i) => `Record ${i + 1}:\n  Type: CNAME\n  Host / Name (enter this): ${relativeHost(r.host, domain.domain)}\n  (full name, only if your DNS provider asks for it: ${r.host})\n  Value / Points to: ${r.data}`)
       .join("\n\n");
-    await fetch("/api/agent/send-instructions-email", {
+    setFailure("");
+    try {
+    const response = await fetch("/api/agent/send-instructions-email", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ to: instructionsEmail, domain: domain.domain, records }),
     });
-    setSendingInstructions(false);
+    if(!response.ok || !(await response.json()).ok) throw new Error();
     setInstructionsSent(true);
+    } catch {setFailure("Instructions weren’t confirmed. Check the address and retry.")} finally {setSendingInstructions(false)}
   }
 
   const records = domain.cnameRecords as CnameRecord[];
-  const isVerified = domain.status === "verified";
+  const isVerified = domain.status === "verified" || checkResult?.valid === true;
 
   return (
     <div className="space-y-5">
+      {failure && <p role="alert">{failure}</p>}
       {isVerified ? (
         <div className="flex items-center gap-3 px-4 py-3 rounded-xl border bg-white" style={{ borderColor: "rgba(47,158,107,0.4)" }}>
           <CheckCircle className="w-5 h-5 flex-shrink-0" weight="fill" style={{ color: "#2F9E6B" }} />

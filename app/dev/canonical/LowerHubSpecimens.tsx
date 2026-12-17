@@ -37,10 +37,17 @@ export function ForecastBarsSpecimen() { return <ForecastBars f={forecast} />; }
 export function ServiceSplitChartSpecimen() { return <ServiceSplitChart i={service} />; }
 export function ServiceSplitLegendSpecimen() { return <ServiceSplitLegend i={service} />; }
 
+function forecastWithCounts(counts: number[]) {
+  return { ...forecast, forecastTotal: counts.reduce((total, count) => total + count, 0),
+    weeks: forecast.weeks.map((week, index) => ({ ...week, count: counts[index] ?? 0, feeLabel: null, files: [] })) };
+}
+
 export function FullForecastSpecimen() {
   return <CardPreview preserveCard states={{
     Populated: <ForecastCard f={forecast} />,
     Updated: <ForecastCard f={revisedForecast} />,
+    "One active week": <ForecastCard f={forecastWithCounts([1])} />,
+    "Tied busiest weeks": <ForecastCard f={forecastWithCounts([2, 2, 1])} />,
     "Fees hidden": <ForecastCard f={LOWER_PROGRESSOR.forecast!} />,
     "No exchanges forecast": <ForecastCard f={LOWER_EMPTY.forecast!} />,
     Unavailable: <ForecastCard f={null} />,

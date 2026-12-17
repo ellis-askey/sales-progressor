@@ -29,9 +29,9 @@ function periodLabel(periodKey: string): string {
   return new Date(y, m - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 }
 
-export async function listClientInvoices(businessId: string, now: Date = new Date()): Promise<{ invoices: LedgerInvoice[]; stats: LedgerStats }> {
+export async function listClientInvoices(businessId: string, now: Date = new Date(), agencyId?: string): Promise<{ invoices: LedgerInvoice[]; stats: LedgerStats }> {
   const rows = await prisma.clientInvoice.findMany({
-    where: { progressionBusinessId: businessId },
+    where: { progressionBusinessId: businessId, ...(agencyId ? {agencyId} : {}) },
     orderBy: { issuedAt: "desc" },
     select: { id: true, number: true, agencyId: true, periodKey: true, totalPence: true, status: true, issuedAt: true, dueAt: true, paidAt: true, recipientEmail: true },
   });

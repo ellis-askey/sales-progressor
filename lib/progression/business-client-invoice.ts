@@ -5,16 +5,23 @@
 // styled per the business's saved invoice design. The line fee comes from the
 // per-client rate card (ProgressionBusinessClient.feeModel), not TSP's.
 
-import { prisma } from "@/lib/prisma";
+import { prisma, omitUnmigratedClientTerms } from "@/lib/prisma";
 import { billingMonthRange } from "@/lib/billing/period";
-import { parseFeeModel, calculateClientFee } from "./client-fees";
+import { validatedFeeTerms, parseFeeModel, assignedClientFee } from "./client-fees";
 import type { BusinessInvoicePdfInput, BusinessInvoiceLine } from "./business-invoice-pdf";
 import { parseInvoiceDesign } from "./invoice-design";
 
+export function periodKeyFor(now: Date): string {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit" }).formatToParts(now);
+  const y = parts.find((p) => p.type === "year")?.value ?? "0000";
+  const m = parts.find((p) => p.type === "month")?.value ?? "00";
+  return `${y}-${m}`;
+}
+
 export type BusinessInvoiceResult =
-  | { ok: true; input: BusinessInvoicePdfInput; logoPath: string | null }
+  | { ok: true; issuedStatus?: string; input: BusinessInvoicePdfInput; logoPath: string | null }
   | { ok: false; reason: "not_found" | "fee_not_set" }
-  | { ok: false; reason: "needs_price"; addresses: string[] }
+  | { ok: false; reason: "terms_unknown" | "needs_price"; addresses: string[] }
   | { ok: false; reason: "needs_completion_date"; addresses: string[] };
 
 function fmtMoney0(pence: number): string {
@@ -34,9 +41,25 @@ export async function buildBusinessClientInvoice(
   businessId: string,
   agencyId: string,
   now: Date = new Date(),
+  db: import("@prisma/client").Prisma.TransactionClient = prisma,
 ): Promise<BusinessInvoiceResult> {
   const { start, end } = billingMonthRange(now);
-  const business = await prisma.progressionBusiness.findUnique({
+  // Issued periods are read exclusively from the owner-scoped ledger.
+  const issued = await db.clientInvoice.findUnique({
+    where: { progressionBusinessId_agencyId_periodKey: { progressionBusinessId: businessId, agencyId, periodKey: periodKeyFor(now) } },
+  });
+  if (issued) {
+    const source = issued.snapshot as unknown as { input?: BusinessInvoicePdfInput; logoPath?: string | null };
+    const input = source?.input;
+    if (!input || !Array.isArray(input.lines) || input.lines.length !== issued.lineCount ||
+        input.lines.reduce((sum,line)=>sum+line.amountPence,0) !== issued.subtotalPence ||
+        input.subtotalPence !== issued.subtotalPence || input.vatPence !== issued.vatPence ||
+        input.totalPence !== issued.totalPence || input.invoiceLabel !== issued.number) {
+      return {ok:false, reason:"not_found"};
+    }
+    return {ok:true, input, logoPath:source.logoPath ?? null, issuedStatus:issued.status};
+  }
+  const business = await db.progressionBusiness.findUnique({
     where: { id: businessId },
     select: {
       name: true, senderEmail: true, vatRegisteredAt: true, vatRateBps: true, vatNumber: true,
@@ -45,12 +68,12 @@ export async function buildBusinessClientInvoice(
   });
   const billAtCompletion = business?.billAtCompletion ?? false;
   const [agency, link, sales] = await Promise.all([
-    prisma.agency.findUnique({ where: { id: agencyId }, select: { name: true } }),
-    prisma.progressionBusinessClient.findUnique({
+    db.agency.findUnique({ where: { id: agencyId }, select: { name: true } }),
+    db.progressionBusinessClient.findUnique({
       where: { progressionBusinessId_agencyId: { progressionBusinessId: businessId, agencyId } },
       select: { feeModel: true },
     }),
-    prisma.propertyTransaction.findMany({
+    db.propertyTransaction.findMany({
       where: {
         progressionBusinessId: businessId,
         agencyId,
@@ -59,17 +82,17 @@ export async function buildBusinessClientInvoice(
           ? { status: "completed", completionDate: { gte: start, lt: end } }
           : { exchangedAt: { gte: start, lt: end } }),
       },
-      select: { propertyAddress: true, priceAtExchange: true, purchasePrice: true, exchangedAt: true, completionDate: true, tenure: true },
+      select: { propertyAddress: true, clientFeeTerms: !omitUnmigratedClientTerms, priceAtExchange: true, purchasePrice: true, exchangedAt: true, completionDate: true, tenure: true },
       orderBy: billAtCompletion ? { completionDate: "asc" } : { exchangedAt: "asc" },
     }),
   ]);
   if (!business || !agency || !link) return { ok: false, reason: "not_found" };
 
   const feeModel = parseFeeModel(link.feeModel);
-  if (!feeModel) return { ok: false, reason: "fee_not_set" };
+  if (!feeModel && !sales.length) return { ok: false, reason: "fee_not_set" };
 
   if (billAtCompletion) {
-    const undated = await prisma.propertyTransaction.findMany({
+    const undated = await db.propertyTransaction.findMany({
       where: { progressionBusinessId: businessId, agencyId, isDemo: false, status: "completed", completionDate: null },
       select: { propertyAddress: true },
     });
@@ -78,6 +101,8 @@ export async function buildBusinessClientInvoice(
     }
   }
 
+  const missing = sales.filter(s=>!validatedFeeTerms(s.clientFeeTerms));
+  if (missing.length) return {ok:false,reason:"terms_unknown",addresses:missing.map(s=>s.propertyAddress)};
   const design = parseInvoiceDesign(business.invoiceDesign);
 
   const lines: BusinessInvoiceLine[] = [];
@@ -85,7 +110,7 @@ export async function buildBusinessClientInvoice(
   let subtotal = 0;
   for (const s of sales) {
     const price = s.priceAtExchange ?? s.purchasePrice;
-    const fee = calculateClientFee(feeModel, price, s.tenure);
+    const fee = assignedClientFee(s);
     if (fee == null) { unpriceable.push(s.propertyAddress); continue; }
     subtotal += fee;
     const lineDate = billAtCompletion ? s.completionDate : s.exchangedAt;
@@ -104,7 +129,7 @@ export async function buildBusinessClientInvoice(
   if (unpriceable.length) return { ok: false, reason: "needs_price", addresses: unpriceable };
 
   const vatActive = business.vatRegisteredAt != null && (business.vatRateBps ?? 0) > 0;
-  const vatPence = vatActive ? Math.round(subtotal * (business.vatRateBps! / 10000)) : 0;
+  const vatPence = vatActive ? Math.round(subtotal * business.vatRateBps! / 10000) : 0;
 
   const monthLabel = start.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "Europe/London" });
   const ref = start.toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "Europe/London" }).replace(" ", "-").toUpperCase();

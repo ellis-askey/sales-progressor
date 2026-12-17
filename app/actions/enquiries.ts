@@ -404,10 +404,10 @@ export async function snoozeEnquiryRaiseAction(input: {
 }
 
 // Load the chase-history timeline for one file's open loop (on row expand).
-export async function getEnquiryHistoryAction(transactionId: string): Promise<EnquiryHistoryEntry[]> {
+export async function getEnquiryHistoryAction(transactionId: string, timeline = false): Promise<EnquiryHistoryEntry[]> {
   const session = await getServerSession(authOptions);
   if (!session?.user) return [];
-  return getEnquiryHistory(getAccessScope(session), transactionId);
+  return getEnquiryHistory(getAccessScope(session), transactionId, timeline === true);
 }
 
 // Preview one chase email from the enquiry timeline, exactly as it was sent.

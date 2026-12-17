@@ -5,6 +5,8 @@
 // a standing prompt. Hosts the add-a-card / message modal and the bring-in drawer.
 // This page is owner-only, so the gate is resolved server-side with isOwner=true.
 
+import {SalePathways} from "./SalePathways";
+import {saleEligibility} from "@/lib/progression/sale-eligibility";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, ArrowRight } from "@/components/icons/ph";
@@ -13,7 +15,12 @@ import type { MilestoneDefinitionLite } from "@/components/milestones/ReconcileM
 import { AddCardGateModal, type CardGatePreview, type GateNotice } from "./AddCardGateModal";
 import { BringInSaleDrawer } from "./BringInSaleDrawer";
 
+import { Button as ArcButton } from "@/components/arc/button/button";
 export function BusinessSalesActions({
+  demo,
+  future = false,
+  compact = false,
+  launch = false,
   agencyId,
   needsCard = false,
   salesNotice = null,
@@ -22,6 +29,10 @@ export function BusinessSalesActions({
   migrationWindow,
   cardGatePreview = null,
 }: {
+  demo?: (message:string)=>void;
+  future?: boolean;
+  compact?: boolean;
+  launch?:boolean;
   agencyId: string;
   needsCard?: boolean;
   salesNotice?: GateNotice | null;
@@ -35,10 +46,12 @@ export function BusinessSalesActions({
   const [cardOpen, setCardOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const gated = needsCard || !!salesNotice;
+  const eligibility=saleEligibility({priced:true,needsCard,salesNotice,importOpen:migrationWindow.open});
+  const gated = !eligibility.canAdd;
 
   function addSale() {
     if (gated) { setCardOpen(true); return; }
+    if(demo){demo("Add sale");return}
     router.push(`/agent/transactions/new?clientAgencyId=${agencyId}`);
   }
   function bringIn() {
@@ -52,7 +65,7 @@ export function BusinessSalesActions({
 
   return (
     <>
-      {gated && (
+      {future && gated ? <div className="fa-stack"><p>{salesNotice?.body??"Add a card to activate your plan."}</p><div>{salesNotice ? salesNotice.actionHref && <a className="hw-quiet" href={salesNotice.actionHref}>{salesNotice.actionLabel}</a> : <ArcButton variant="secondary" onClick={()=>setCardOpen(true)}>Add card</ArcButton>}</div></div> : gated && (
         salesNotice ? (
           <div className="bsa-prompt bsa-warn">
             <span className="bsa-i bsa-iw" aria-hidden>!</span>
@@ -70,18 +83,18 @@ export function BusinessSalesActions({
         )
       )}
 
-      <div style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      {launch&&!gated?<SalePathways add={addSale} bring={eligibility.canImport?bringIn:undefined}/>:future ? <div className="fa-actions">{eligibility.canImport&&<ArcButton size={compact?"sm":"md"} variant={compact?"ghost":"secondary"} onClick={bringIn}>Bring in a sale</ArcButton>}{!gated&&<ArcButton size={compact?"sm":"md"} variant="accountPrimary" onClick={addSale}><Plus size={16}/> Add sale</ArcButton>}</div> : <div style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <button type="button" className="agent-btn agent-btn-primary agent-btn-sm" onClick={addSale}>
           <Plus size={14} weight="bold" /> Add a sale
         </button>
         <button type="button" className="agent-btn agent-btn-neutral agent-btn-sm" onClick={bringIn}>
           Bring in a sale
         </button>
-      </div>
+      </div>}
 
-      {cardOpen && <AddCardGateModal publishableKey={publishableKey} preview={cardGatePreview} notice={salesNotice} onClose={() => { setCardOpen(false); router.refresh(); }} />}
+      {cardOpen && <AddCardGateModal demo={!!demo} glass={future} publishableKey={publishableKey} preview={cardGatePreview} notice={salesNotice} onClose={() => { setCardOpen(false); if(!demo)router.refresh(); }} />}
       {drawerOpen && (
-        <BringInSaleDrawer
+        <BringInSaleDrawer demo={demo?"ready":undefined} glass={future}
           agencyId={agencyId}
           milestoneDefinitions={milestoneDefinitions}
           hoursLeft={migrationWindow.hoursLeft}

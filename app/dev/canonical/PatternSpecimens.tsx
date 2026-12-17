@@ -172,7 +172,7 @@ function ReminderActionsExample({ bulk }: { bulk?: boolean }) {
   };
   return <div className="rem space-y-2">
     <div className="flex flex-wrap items-center gap-2">
-      {bulk ? <ReminderBulkActions {...actions} groupSize={3} count={3} /> : <ReminderActiveActions {...actions} chaseLabel="Chase" />}
+      {bulk ? <ReminderBulkActions {...actions} groupSize={3} count={3} /> : <ReminderActiveActions {...actions} />}
     </div>
     {status && <p role="status" className="text-xs">{status}</p>}
   </div>;
@@ -199,7 +199,6 @@ function EnquiryActionsExample() {
 export function ActionMenuPatternSpecimen() {
   return <Examples label="Action menus by page" examples={[
     { name: "Hub", content: <HubReminderPopoverSpecimen /> },
-    { name: "Hub vertical", content: <HubReminderPopoverSpecimen direction="vertical" /> },
     { name: "Reminders", content: <ReminderActionsExample /> },
     { name: "Reminders bulk", content: <ReminderActionsExample bulk /> },
     { name: "Enquiries", content: <EnquiryActionsExample /> },

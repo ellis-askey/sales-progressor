@@ -130,9 +130,10 @@ export async function getProgressorWelcomeState(session: Session): Promise<Progr
     select: {
       progressionBusinessRole: true,
       hasSeenProgressorWelcome: true,
+      agentPreferences: true,
       progressionBusiness: {
         select: {
-          isTsp: true, name: true, shortName: true,
+          id: true, isTsp: true, name: true, shortName: true,
           chaseClientsEnabled: true,
           chaseSolicitorsEnabled: true,
           chaseEnquiriesEnabled: true,
@@ -148,7 +149,8 @@ export async function getProgressorWelcomeState(session: Session): Promise<Progr
   if (me?.hasSeenProgressorWelcome) return null;
   return {
     businessName: b.shortName || b.name,
-    prefs: {
+    prefs: (me.agentPreferences as {welcomeRecommendations?: string} | null)?.welcomeRecommendations === b.id &&
+      !b.chaseClientsEnabled && !b.chaseSolicitorsEnabled && !b.chaseEnquiriesEnabled && !b.weeklyClientUpdatesEnabled && !b.chainUpdatesEnabled ? DEFAULT_CHASE_PREFS : {
       client: b.chaseClientsEnabled,
       solicitor: b.chaseSolicitorsEnabled,
       enquiries: b.chaseEnquiriesEnabled,

@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { notFound } from "next/navigation";
 import {
   MagnifyingGlass, Bell, Gear, House, PaperPlaneTilt, NotePencil, Check, ArrowRight,
-  DotsThree, Copy, Trash, Sun, MoonStars, Sparkle, Command as CommandIcon, CaretRight,
+  DotsThreeVertical, Copy, Trash, Sun, MoonStars, Sparkle, Command as CommandIcon, CaretRight,
   Student, ChartLine, Users, CalendarBlank,
 } from "@phosphor-icons/react";
 import { AppBackground } from "@/components/decor/AppBackground";
@@ -246,7 +246,7 @@ export default function DesignSystem() {
                 <GlassButton variant="primary" onClick={() => setDialog(true)}>Open dialog</GlassButton>
                 <GlassButton variant="secondary" onClick={fireToast}>Fire toast</GlassButton>
                 <div style={{ position: "relative" }}>
-                  <GlassButton variant="secondary" icon aria-label="More" onClick={() => setMenuOpen((v) => !v)}><DotsThree weight="bold" /></GlassButton>
+                  <GlassButton variant="secondary" icon aria-label="More" onClick={() => setMenuOpen((v) => !v)}><DotsThreeVertical weight="bold" /></GlassButton>
                   {menuOpen && (
                     <div style={{ position: "absolute", top: "calc(100% + 8px)", left: 0, zIndex: 20 }}>
                       <GlassMenu>

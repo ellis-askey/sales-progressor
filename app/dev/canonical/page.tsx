@@ -2,11 +2,17 @@ import { AuthInputSpecimen, FloatingLabelInputSpecimen, FutureGlassSwitchSpecime
 import { AnalyticsMetricsSpecimen, AnalyticsComparisonSpecimen, AnalyticsActivitySpecimen, AnalyticsMissingFeesSpecimen, AnalyticsRiskSpecimen, AnalyticsSolicitorsSpecimen } from "./AnalyticsCardSpecimens";
 import { ChainStepsSpecimen, ChainChecklistSpecimen, ChainSummaryCardSpecimen, ChainPortfolioCardSpecimen, ChainSetupCardSpecimen, ChainFreeCardSpecimen, ChainCheckInsCardSpecimen, ChainPushCardSpecimen } from "./ChainsCardSpecimens";
 import { FilesPortfolioCardSpecimen, FilesTableCardSpecimen } from "./FilesCardSpecimens";
+import { clientExamples } from "./client-library";
+import { ContextualPillExample, ClientCardSpecimen, WorkspacePreview } from "./ClientCardSpecimen";
+import { AgencySpecimen } from "./AgencySpecimen";
+import { ClientTeamSpecimen } from "./ClientTeamSpecimen";
+import { ClientsSpecimen } from "./ClientsSpecimen";
+import { WelcomeSpecimen, AutomationInformationSpecimen } from "./WelcomeSpecimen";
 import { AutomationRowSpecimen, AutomationInspectionSpecimen, AutomationStatusCard, AutomationUpcomingCard, AutomationAttentionCard, AutomationBySaleCard, AutomationDispatchCard, AutomationEstimatesCard, AutomationPastCard, AutomationUndatedCard, AutomationSentTodayCard, AutomationHistoryCard, AutomationProblemsCard, AutomationDeliveryCard, AutomationActivityCard, AutomationCoverageSpecimen, AutomationFilesCard, AutomationPerformanceCard, AutomationHealthCard } from "./AutomationCardSpecimens";
 import { AutomationExportSpecimen } from "@/app/dev/components/align/library/AutomationSpecimen";
 import { UpdatesPropertyCardSpecimen } from "./UpdatesCardSpecimens";
 import { TodoProgressMeterSpecimen, TodoProgressCardSpecimen, TodoTaskCollectionCardSpecimen, TodoUpcomingCardSpecimen, TodoRequestsCardSpecimen, TodoReviewsCardSpecimen } from "./TodoCardSpecimens";
-import { CompletionScheduleCardSpecimen, CompletionPerformanceCardSpecimen, CompletionCollectionCardSpecimen } from "./CompletionCardSpecimens";
+import { SortableHeadingSpecimen, CompletionScheduleCardSpecimen, CompletionPerformanceCardSpecimen, CompletionJourneyCardSpecimen, CompletionCollectionCardSpecimen } from "./CompletionCardSpecimens";
 import { EnquiryQueueRowsSpecimen, EnquiryNavigationSpecimen, EnquiryContactsSpecimen, EnquiryContactPopoverSpecimen, EnquiryActivityToggleSpecimen, EnquirySummaryCardSpecimen, EnquiryQueueCardSpecimen, EnquiryDetailCardSpecimen, EnquirySplitButtonSpecimen, EnquiryActionClusterSpecimen, EnquiryEmailPreviewSpecimen, EnquiriesLoadingSpecimen, RatioMeterSpecimen, AddSolicitorModalSpecimen, AddFirmModalSpecimen, EnquiryRefreshRecoverySpecimen, EnquiryPartialSuccessSpecimen } from "./EnquiriesCardSpecimens";
 import { HubOperationalSectionSpecimen, RiskOperationalSpecimen, MortgageOperationalSpecimen, FilingOperationalSpecimen, ReviewsOperationalSpecimen, QuietOperationalSpecimen } from "./HubOperationalSpecimens";
 import { DateField } from "@/components/ui/DateField";
@@ -46,7 +52,7 @@ import { NeutralCardEmpty, PositiveEmpty, PositiveEmptyIcon } from "@/app/dev/co
 
 import { FullAttentionSpecimen, FullDiarySpecimen, FullWeatherSpecimen } from "./HubCardSpecimens";
 
-import { ExchangePaceRulerSpecimen, FullPipelineSpecimen, PipelineExchangeTrendSpecimen, PipelineStagesSpecimen } from "./PipelineSpecimens";
+import { WeeklyExchangesSpecimen, FullPipelineSpecimen, PipelineExchangeTrendSpecimen, PipelineStagesSpecimen } from "./PipelineSpecimens";
 
 import {
   ForecastBarsSpecimen, FullActivitySpecimen, FullForecastSpecimen, FullServiceSplitSpecimen, FullWinsSpecimen, FullYourClientsSpecimen,
@@ -81,8 +87,26 @@ type Specimen = {
 };
 
 // Add each approved example here using the same component the application renders.
+const workspacePreviews:Specimen[]=[
+  { id: "clients-team", title:"Clients · Team and settings", example:<ClientTeamSpecimen/>, wide:true, usage:"Simulate role changes and paid seat confirmation.", implementation:"BusinessWorkspace" },
+  { id: "clients-portfolio", title: "Clients · Portfolio", example: <ClientsSpecimen/>, wide:true, usage:"Hover to preview an agency. Choose a segment or use the agency menu to keep a selection. Use the arrow keys to move between segments.", implementation:"FutureClients" },
+  { id: "agency-overview", title: "Client agency · Overview", example: <AgencySpecimen tab="Overview"/>, wide:true, usage:"Review overview with simulated agency data and actions.", implementation:"FutureAgency" },
+  { id: "agency-fees", title: "Client agency · Fees & invoices", example: <AgencySpecimen tab="Fees & invoices" examples={["Flat","Tiered","Percentage","Tenure","Unconfigured pricing","Initial save fails","Save fails","Historical","Partial data","Zero fees","Unknown terms","Invoice ready","Invoice loading","Invoice unavailable","Invoice sent","Invoice failure","Missing recipient","Missing completion date","Nothing to invoice","Restricted financial access","Loading","Unavailable"]}/>, wide:true, usage:"Use simulated agency data. No external actions.", implementation:"FutureAgency" },
+  { id: "agency-settings", title: "Client agency · Agency settings", example: <AgencySpecimen tab="People" examples={["Established","Setup pending","Independent","Removed","Action fails"]}/>, wide:true, usage:"Use simulated agency data. No external actions.", implementation:"FutureAgency" },
+  { id: "agency-sales-compact", title: "Agency sales / Compact", example: <AgencySpecimen compact tab="Sales"/>, wide:true, usage:"Review sales with simulated agency data and actions.", implementation:"FutureAgency" },
+  { id: "agency-people", title: "Client agency · People", example: <AgencySpecimen tab="People"/>, wide:true, usage:"Review contact identity, invitation status and the settings directory.", implementation:"FutureAgency" },
+  { id: "agency-access", title: "Client agency · Access", example: <AgencySpecimen tab="Access"/>, wide:true, usage:"Review access with simulated agency data and actions.", implementation:"FutureAgency" },
+];
+const clientCards=clientExamples.filter(entry=>!entry.shared);
 const specimens: Specimen[] = [
   { id: "automation-export-action", title: "Export", example: <AutomationExportSpecimen />, usage: "Download a sample CSV. Automated emails exports the current view and filters.", implementation: "AutomationExportAction" },
+  ...clientExamples.filter(e=>e.shared).map(entry=>({
+    id:entry.id,title:entry.title,example:<ClientCardSpecimen entry={entry}/>,
+    implementation:CANONICAL_INDEX[entry.id].source+" · "+CANONICAL_INDEX[entry.id].exportName,
+    usage:"Clients · "+entry.states.join(", "),wide:true
+  })),
+  { id: "automation-information", title: "Automation information popovers", example: <AutomationInformationSpecimen />, wide: true, usage: "Hover to preview, click or tap to keep open. Press Escape to dismiss.", implementation: "AutomationInformation" },
+  { id: "welcome-automations", title: "Welcome · Automation preferences", example: <WelcomeSpecimen />, wide: true, usage: "Review examples and simulated actions for both account types.", implementation: "WelcomeAutomations" },
   { id: "automation-email-row", title: "Email activity row", example: <AutomationRowSpecimen />, wide: true, usage: "Compare queued, past-due, conditional and recorded delivery states.", implementation: "ScheduledEmailRow" },
   { id: "automation-email-inspection", title: "Email inspection drawer", example: <AutomationInspectionSpecimen />, usage: "Inspect a fixture email using the read-only drawer.", implementation: "EmailDetailDrawer" },
   { id: "todo-collections-menu", title: "Collections menu", example: <CollectionsPatternSpecimen />, usage: "Open Requests, Reviews or Completed from the compact To-Do navigation.", implementation: "TaskCollectionsMenu" },
@@ -90,6 +114,7 @@ const specimens: Specimen[] = [
   { id: "chain-check-in-progress", title: "Milestone progress disclosure", example: <ChainStepsSpecimen />, wide: true, usage: "Expand the check-in and confirm individual steps. The markers and count update together.", implementation: "CheckInProgress" },
   { id: "chain-exchange-checklist", title: "Exchange readiness checklist", example: <ChainChecklistSpecimen />, wide: true, usage: "Compare a chain waiting on a link with one ready to book exchange.", implementation: "ExchangeChecklist" },
   { id: "updates-date-disclosure", title: "Section disclosure", example: <SectionDisclosurePatternSpecimen />, usage: "Compare Updates date groups, configured chase runs and Chain structure.", implementation: "SectionDisclosure · UpdatesDayDisclosure · ConfiguredChaseRuns" },
+  { id: "sortable-heading", title: "Sortable table headings", example: <SortableHeadingSpecimen />, usage: "Use text-only hover for sortable Future Glass table columns. Reserve chevron space, show it on hover, focus and touch, and rotate it when reversing the active sort. Keep property row hover separate.", implementation: "SortableHeading" },
   { id: "enquiry-summary-filters", title: "Summary filters", example: <SummaryFiltersPatternSpecimen />, usage: "Filter by enquiry status. Zero remains visible.", implementation: "EnquirySummaryFilters · CompletionSummaryFilters" },
   { id: "enquiry-sort", title: "Sort menu", example: <SortPatternSpecimen />, usage: "Compare each page’s trigger, options and selected sort.", implementation: "CollectionSortMenu" },
   { id: "files-filter-menu", title: "Filter menu", example: <FilterPatternSpecimen />, usage: "Choose filters to see the applied count. Clear resets the selection.", implementation: "CollectionFilterMenu" },
@@ -97,7 +122,7 @@ const specimens: Specimen[] = [
   { id: "enquiry-navigation", title: "Property queue navigation", example: <EnquiryNavigationSpecimen />, usage: "Move through the queue with first, middle, last and single-property states.", implementation: "EnquiryQueueNavigation" },
   { id: "enquiry-ownership", title: "Solicitor ownership", example: <EnquiryContactsSpecimen />, usage: "See both solicitors, current responsibility and missing contact details.", implementation: "SolicitorOwnership" },
   { id: "enquiry-contact", title: "Contact details popover", example: <EnquiryContactPopoverSpecimen />, usage: "Inspect a solicitor’s contact information.", implementation: "ContactInfoPopover" },
-  { id: "enquiry-activity", title: "Activity timeline", example: <ActivityPatternSpecimen />, usage: "Inspect recorded updates, the opening event and activity loading or failure.", implementation: "EnquiryActivity · TaskActivity · UpdateEvent" },
+  { id: "enquiry-activity", wide: true, title: "Activity timeline", example: <ActivityPatternSpecimen />, usage: "Filter monthly activity, inspect responsibility changes and open a sent email. Try long histories, empty filters and retry.", implementation: "EnquiryActivity · EnquiryTimeline · TaskActivity · UpdateEvent" },
   { id: "enquiry-activity-toggle", title: "Activity disclosure", example: <EnquiryActivityToggleSpecimen />, usage: "Switch between collapsed and expanded activity.", implementation: "EnquiryActivityToggle" },
   { id: "shared-split-button", title: "Split button", example: <EnquirySplitButtonSpecimen />, usage: "Primary action joined to a caret. Compare coral/success/neutral tones, the menu-owning and controlled-caret modes, solo and disabled.", implementation: "SplitButton · tone, menu | caretExpanded+onCaretClick, solo" },
   { id: "shared-ratio-meter", title: "Ratio meter", example: <RatioMeterSpecimen />, usage: "The one proportional meter, including the Enquiries distribution-bar config. Check balanced, single-sided, genuine zero, partial, empty, loading and unavailable; it fills the available width. Toggle the page theme for light and dark.", implementation: "RatioMeter · composes StackedBar (EnquirySummary renders it as the distribution bar)" },
@@ -113,9 +138,9 @@ const specimens: Specimen[] = [
     title: "Count badge",
     example: <div className="flex flex-wrap items-center gap-3">
       <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={49} variant="navigation" />Navigation</span>
-      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={12} variant="reminders" tone="danger" />Urgent</span>
-      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={4} variant="reminders" tone="warning" />Coming up</span>
-      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={0} variant="reminders" />None</span>
+      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={12} variant="reminders" blurOnChange tone="danger" />Urgent</span>
+      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={4} variant="reminders" blurOnChange tone="warning" />Coming up</span>
+      <span className="inline-flex items-center gap-1 text-xs"><CountBadge value={0} variant="reminders" blurOnChange />None</span>
     </div>,
     usage: "Navigation uses the account accent. Reminder counts use semantic colours and can show zero.",
     implementation: "CountBadge · value, variant, tone",
@@ -170,6 +195,9 @@ const specimens: Specimen[] = [
     implementation: "AgentTextarea",
   },
   {
+    id: "shared-contextual-pill", title:"Contextual action pill", example:<ContextualPillExample/>, usage:"Use a contextual pill beside a short administrative requirement. Keep the main action primary and low-emphasis utilities ghost. Use a trailing chevron for navigation and reserve processing and confirmation for mutations. Try Resend link to simulate failure and retry.", implementation:"Button · variant=contextual"
+  },
+  {
     id: "shared-action-buttons",
     title: "Action buttons",
     example: <div className="grid gap-3">
@@ -205,7 +233,7 @@ const specimens: Specimen[] = [
       <AccountPrimaryButton size="sm" disabled>Confirm</AccountPrimaryButton>
       <AccountPrimaryButton size="sm" loading>Saving</AccountPrimaryButton>
     </div>,
-    usage: "A flat fill using the configured primary colour, with a contrasting label. Use when an action is explicitly account-coloured.",
+    usage: "White text on the exact primary colour selected in Settings. Use when an action is explicitly account-coloured.",
     implementation: "AccountPrimaryButton",
   },
   {
@@ -262,7 +290,7 @@ const specimens: Specimen[] = [
     title: "Reminders property group header",
     wide: true,
     example: <ReminderPropertyHeaderSpecimen />,
-    usage: "Groups reminders by property and exposes bulk actions. Expand the header to see a reminder in context.",
+    usage: "Needs your attention shows a property photo or floorplan at every width. The vertical menu sits beside the stacked counts. Chase all uses the account primary button and Snooze all stays quiet.",
     implementation: "ReminderPropertyHeader · ReminderBulkActions",
   },
   {
@@ -270,7 +298,7 @@ const specimens: Specimen[] = [
     title: "Expanded reminder row",
     wide: true,
     example: <ReminderRowSpecimen />,
-    usage: "Shows the requirement, urgency, context, recipient and individual actions beneath a property header.",
+    usage: "Chase history appears beneath the recipient. Chase always uses the account-coloured secondary surface at every width, alongside quiet snooze and overflow controls.",
     implementation: "ReminderRow · ReminderActiveActions",
   },
   {
@@ -384,7 +412,7 @@ const specimens: Specimen[] = [
     id: "hub-reminder-popover",
     title: "Action menu",
     example: <ActionMenuPatternSpecimen />,
-    usage: "Compare horizontal and vertical Hub triggers, single and bulk reminder actions, and the Enquiries menu with its earlier-update date picker.",
+    usage: "Compare vertical overflow triggers for Hub, single and bulk reminder actions, and the Enquiries menu with its earlier-update date picker.",
     implementation: "ReminderActionsPopover · ReminderActiveActions · ReminderBulkActions · RowActions",
   },
   {
@@ -427,11 +455,11 @@ const specimens: Specimen[] = [
     implementation: "PipelineStages · stages",
   },
   {
-    id: "pipeline-exchange-pace-ruler",
-    title: "Exchange pace ruler",
-    example: <ExchangePaceRulerSpecimen />,
-    usage: "Places the actual median on a graduated scale with the 12-week reference and extends the scale for slower exchanges.",
-    implementation: "ExchangePaceRuler · days",
+    id: "pipeline-weekly-exchanges",
+    title: "Weekly exchange columns",
+    example: <WeeklyExchangesSpecimen />,
+    usage: "Select a week for its count and date range.",
+    implementation: "WeeklyExchanges · values, asOf",
   },
   {
     id: "pipeline-exchange-trend",
@@ -493,6 +521,7 @@ const enquiriesCards = [
 const completionsCards = [
   { id: "completion-card-schedule", title: "Completion schedule", Component: CompletionScheduleCardSpecimen },
   { id: "completion-card-performance", title: "Completion performance", Component: CompletionPerformanceCardSpecimen },
+  { id: "completion-journey", title: "Sale journey", Component: CompletionJourneyCardSpecimen },
   { id: "completion-card-collection", title: "Completion properties", Component: CompletionCollectionCardSpecimen },
 ] as const;
 
@@ -599,6 +628,7 @@ export default async function CanonicalPage({ searchParams }: {
     } : undefined;
     const registrations: CanonicalRegistration[] = [
       ...specimens.map(({ id, title, example }) => ({ id, title, example, kind: "Component" as const })),
+      ...clientCards.map(entry=>({id:entry.id,title:entry.title,example:<ClientCardSpecimen entry={entry}/>,kind:"Complete card" as const})),
       ...remindersCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...enquiriesCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...completionsCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
@@ -625,17 +655,17 @@ export default async function CanonicalPage({ searchParams }: {
 }
 
 const componentGroups = [
-  { title: "Search, sorting and filters", ids: ["reminders-search-field", "enquiry-sort", "files-filter-menu", "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu", "automation-export-action"] },
-  { title: "Inputs and buttons", ids: ["shared-date-field", "shared-single-line-input", "shared-floating-label-input", "shared-auth-input", "shared-future-glass-switch", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-account-primary-button", "shared-split-button", "snooze-quick-choices"] },
-  { title: "Navigation and status", ids: ["navigation-visibility-expanded", "navigation-visibility-collapsed", "navigation-menu-pending-work", "top-bar-refresh", "top-bar-notifications", "top-bar-new-sale", "shared-count-badge", "enquiry-navigation", "reminders-action-feedback"] },
-  { title: "Identity, rows and activity", ids: ["role-avatar-fallbacks", "person-picker", "enquiry-contact", "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity", "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress", "chain-exchange-checklist", "automation-email-row", "shared-property-thumb", "hub-attention-property", "hub-attention-requirement", "reminders-property-header", "reminders-expanded-row", "reminders-long-context"] },
-  { title: "Charts and empty states", ids: ["shared-ratio-meter", "pipeline-stage-chart", "pipeline-exchange-pace-ruler", "pipeline-exchange-trend", "exchange-forecast-bars", "service-split-donut", "service-split-legend", "diary-positive-empty", "positive-empty-icon", "neutral-card-empty", "calendar-date-tile", "todo-progress-meter"] },
+  { title: "Search, sorting and filters", ids: ["reminders-search-field", "enquiry-sort", "files-filter-menu", "sortable-heading", "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu", "automation-export-action"] },
+  { title: "Inputs and buttons", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Inputs and buttons").map(entry=>entry.id), "shared-date-field", "shared-single-line-input", "shared-floating-label-input", "shared-auth-input", "shared-future-glass-switch", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-contextual-pill", "shared-account-primary-button", "shared-split-button", "snooze-quick-choices"] },
+  { title: "Navigation and status", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Navigation and status").map(entry=>entry.id), "navigation-visibility-expanded", "navigation-visibility-collapsed", "navigation-menu-pending-work", "top-bar-refresh", "top-bar-notifications", "top-bar-new-sale", "shared-count-badge", "enquiry-navigation", "reminders-action-feedback"] },
+  { title: "Identity, rows and activity", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Identity, rows and activity").map(entry=>entry.id), "role-avatar-fallbacks", "person-picker", "enquiry-contact", "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity", "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress", "chain-exchange-checklist", "automation-information", "welcome-automations", "automation-email-row", "shared-property-thumb", "hub-attention-property", "hub-attention-requirement", "reminders-property-header", "reminders-expanded-row", "reminders-long-context"] },
+  { title: "Charts and empty states", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Charts and empty states").map(entry=>entry.id), "shared-ratio-meter", "pipeline-stage-chart", "pipeline-weekly-exchanges", "pipeline-exchange-trend", "exchange-forecast-bars", "service-split-donut", "service-split-legend", "diary-positive-empty", "positive-empty-icon", "neutral-card-empty", "calendar-date-tile", "todo-progress-meter"] },
 ];
 const groupedIds = new Set(componentGroups.flatMap(group => group.ids));
 
 const reviewedComponentIds = new Set([
   "reminders-search-field", "enquiry-sort", "files-filter-menu",
-  "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu",
+  "sortable-heading", "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu",
   "automation-export-action", "shared-date-field", "shared-single-line-input",
   "shared-floating-label-input", "shared-future-glass-switch", "shared-resizable-textarea",
   "shared-fixed-textarea", "shared-action-buttons", "shared-account-primary-button",
@@ -657,7 +687,7 @@ function ComponentsView() {
           <h2 className="mb-3 text-lg font-semibold">{group.title}</h2>
           <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {group.ids.flatMap(id => specimens.filter(specimen => specimen.id === id)).map(({ id, title, example, usage, implementation, wide, replay }) => (
-            <section key={id} id={id} aria-labelledby={`${id}-title`} className={`fg-surface min-w-0 space-y-3 rounded-xl p-3${wide ? " sm:col-span-2" : ""}`}>
+            <section key={id} id={id} aria-labelledby={`${id}-title`} className={`fg-surface min-w-0 space-y-3 rounded-xl p-3${(id === "welcome-automations" || id.startsWith("clients-")) ? " col-span-full" : wide ? " sm:col-span-2" : ""}`}>
               <h3 id={`${id}-title`} className="text-sm font-semibold">
                 {title}
                 {reviewedComponentIds.has(id)
@@ -732,6 +762,42 @@ function ComponentsView() {
             </section>
           ))}
         </div>
+      </section>
+      <section aria-labelledby="clients-card-previews" className="space-y-6">
+        <h2 id="clients-card-previews" className="scroll-mt-24 text-lg font-semibold">Clients cards</h2>
+        <p className="text-sm">Simulated actions only. No messages, charges or customer changes.</p>
+        <nav aria-label="Clients card groups" className="flex flex-wrap gap-3 text-sm">
+          {Array.from(new Set(clientCards.map(e=>e.group))).map(group=>
+            <a key={group} href={"#"+clientCards.find(e=>e.group===group)!.id}>{group}</a>)}
+          <a href="#clients-workspaces">Workspace previews</a>
+        </nav>
+        <details>
+          <summary className="w-fit cursor-pointer text-sm font-semibold">Find a card or component</summary>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from(new Set(clientExamples.map(e=>e.shared?"Components":e.group))).map(group=>
+              <div key={group} className="grid content-start gap-1 text-sm">
+                <strong>{group}</strong>
+                {clientExamples.filter(e=>(e.shared?"Components":e.group)===group).map(e=>
+                  <a className="hw-quiet w-fit" key={e.id} href={"#"+e.id}>{e.title}</a>)}
+              </div>)}
+          </div>
+        </details>
+        {Array.from(new Set(clientCards.map(e=>e.group))).map(group=><section key={group}>
+          <h3 className="mb-3 text-base font-semibold">{group}</h3>
+          <div className="grid items-start gap-6 lg:grid-cols-2">
+            {clientCards.filter(entry=>entry.group===group).map(entry=>(
+              <section key={entry.id} id={entry.id} aria-labelledby={entry.id+"-title"}
+                className={"min-w-0 scroll-mt-24 space-y-2 "+(["hero","header","collection","identity","properties","report","branding","sender","replies","signature","team"].includes(entry.part)?"lg:col-span-2":"")}>
+                <h4 id={entry.id+"-title"} className="text-sm font-semibold"><a href={"#"+entry.id}>{entry.title}</a></h4>
+                <ClientCardSpecimen entry={entry}/>
+              </section>
+            ))}
+          </div>
+        </section>)}
+        <section aria-labelledby="clients-workspaces" className="space-y-3">
+          <h3 id="clients-workspaces" className="scroll-mt-24 text-base font-semibold">Clients workspace previews</h3>
+          {workspacePreviews.map(({id,title,example})=><WorkspacePreview key={id} id={id} title={title}>{example}</WorkspacePreview>)}
+        </section>
       </section>
       <section aria-labelledby="todo-card-previews">
         <h2 id="todo-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">To-Do cards</h2>

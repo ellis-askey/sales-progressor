@@ -156,6 +156,10 @@ function FutureGlassShellInner(props: AgentShellProps) {
 
   // ── Breadcrumb (enrich a file path with its address + active tab) ──
   let crumbs: Crumb[] = page.crumbs;
+  if (published.agency?.titleHref === pathname && published.agency) {
+    const destination=published.agency.groups.flatMap(group=>group.items).find(item=>item.active);
+    crumbs = [{label:"Clients",href:"/agent/clients"},{label:published.agency.title,href:pathname},{label:destination?.label??"Overview"}];
+  }
   const fileId = fileIdFromPath(pathname);
   if (fileId) {
     const base = `/agent/transactions/${fileId}`;

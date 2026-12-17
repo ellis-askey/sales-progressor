@@ -62,11 +62,11 @@ export function HubAttentionMoreSpecimen() {
   return <AttentionMoreLink count={13} href="#hub-attention-more" />;
 }
 
-export function HubReminderPopoverSpecimen({ direction }: { direction?: "vertical" }) {
+export function HubReminderPopoverSpecimen() {
   const [action, setAction] = useState("");
   return <>
     <div className="flex justify-end">
-      <ReminderActionsPopover direction={direction} onMarkChased={() => setAction("Mark as chased selected.")}
+      <ReminderActionsPopover onMarkChased={() => setAction("Mark as chased selected.")}
         onConfirm={() => setAction("Confirm step complete selected.")} />
     </div>
     {action && <p className="text-xs" role="status">{action}</p>}

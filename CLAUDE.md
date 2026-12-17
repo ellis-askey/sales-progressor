@@ -77,7 +77,7 @@ founder approval.
 |---|---|
 | **Current product facts** (pricing, roles, scopes, business types, surfaces, stack, flags, launch stage) | [`docs/PRODUCT_TRUTH.md`](docs/PRODUCT_TRUTH.md) — **read first** |
 | **Laws — rationale, history, real enforcement status** | [`docs/LAWS_REFERENCE.md`](docs/LAWS_REFERENCE.md) |
-| **UI work** | [Authoritative design-system index](docs/design-system/INDEX.md) · Future Glass rules, discovery and acceptance. Follow its workflow before UI work. |
+| **UI work** | [Authoritative design-system index](docs/design-system/INDEX.md) · Future Glass rules, discovery and acceptance. Follow its workflow before UI work. For Future Glass design and critique, read the [TSP product design skill](.agents/skills/tsp-product-design/SKILL.md). Establish the user’s decision before choosing controls and apply the [product design review](docs/design-system/INDEX.md#product-design-review) before handoff. |
 | **Canonical design-system programme** (consolidating the shipped app into one eventual law) | [`docs/design-system/`](docs/design-system/README.md) — HQ `/dev/canonical`. Recommend-don't-decide; no prod migration without sign-off |
 | **Component Acceptance Standard** (the permanent definition of done for ANY component/card/composition/page) | `/dev/canonical?view=acceptance` + [`acceptance.ts`](app/dev/components/align/acceptance.ts) (checklist, references the rules — don't duplicate) + [`acceptance-registry.ts`](app/dev/components/align/acceptance-registry.ts) (historical baseline). The [canonical rule index](app/dev/canonical/rules.ts) covers all eleven disciplines |
 | Discipline-migration roadmap | [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) |

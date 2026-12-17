@@ -17,7 +17,7 @@
 
 import { useLayoutEffect, useRef, useState, type KeyboardEventHandler, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { DotsThree, DotsThreeVertical, Clock, Check, ArrowsClockwise, CircleNotch, CalendarPlus, DesktopTower, EnvelopeSimpleOpen, Prohibit, UserPlus, Warning } from "@phosphor-icons/react";
+import { DotsThreeVertical, Clock, Check, ArrowsClockwise, CircleNotch, CalendarPlus, DesktopTower, EnvelopeSimpleOpen, Prohibit, UserPlus, Warning } from "@phosphor-icons/react";
 import { InlineStepConfirmation } from "@/components/milestones/InlineStepConfirmation";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { DateField } from "@/components/ui/DateField";
@@ -172,7 +172,7 @@ function OverflowContent({ items, close, restoreFocus, navigable }: {
   </motion.div>;
 }
 
-export function Overflow({ items, label = "More actions", circular = false, direction = "horizontal" }: { items: MenuItem[]; label?: string; circular?: boolean; direction?: "horizontal" | "vertical" | "responsive" }) {
+export function Overflow({ items, label = "More actions", circular = false }: { items: MenuItem[]; label?: string; circular?: boolean }) {
   const trigger = useRef<HTMLButtonElement>(null);
   if (!items.length) return null;
   const navigable = items.some((item) => !!item.renderPanel);
@@ -180,7 +180,7 @@ export function Overflow({ items, label = "More actions", circular = false, dire
   return (
     <Popover placement="bottom-end" width={260} bare observeSize={navigable} preset={navigable ? "popover" : "menu"} focusFirstOnKeyboardOpen trigger={(open) =>
       <button ref={trigger} type="button" className={circular ? "agent-icon-btn agent-icon-btn-md" : "hw-icbtn"}
-        aria-label={label} aria-haspopup={navigable ? "dialog" : "menu"} aria-expanded={open}>{direction !== "vertical" && <DotsThree size={18} weight="bold" className={direction === "responsive" ? "hw-dots-wide" : undefined} aria-hidden />}{direction !== "horizontal" && <DotsThreeVertical size={18} weight="bold" className={direction === "responsive" ? "hw-dots-narrow" : undefined} aria-hidden />}</button>
+        aria-label={label} aria-haspopup={navigable ? "dialog" : "menu"} aria-expanded={open}><DotsThreeVertical size={18} weight="bold" className="hw-dots-vertical" aria-hidden /></button>
     }>
       {(close) => navigable
         ? <div role="dialog" aria-label={label}><OverflowContent items={items} close={close} restoreFocus={restoreFocus} navigable /></div>
@@ -190,10 +190,10 @@ export function Overflow({ items, label = "More actions", circular = false, dire
 }
 
 // ── quiet inline text action with busy/result ──
-export function AccountChaseButton({ label, ariaLabel, disabled, onClick, compactSecondary }: {
-  label: ReactNode; ariaLabel?: string; disabled?: boolean; onClick: () => void; compactSecondary?: boolean;
+export function AccountChaseButton({ label, ariaLabel, disabled, onClick, compactSecondary, variant = "ghost" }: {
+  label: ReactNode; ariaLabel?: string; disabled?: boolean; onClick: () => void; compactSecondary?: boolean; variant?: "ghost" | "secondary";
 }) {
-  return <Button variant="ghost" size="sm" className="hw-chase-ghost" data-compact-secondary={compactSecondary || undefined} aria-label={ariaLabel} disabled={disabled} onClick={onClick}>{label}</Button>;
+  return <Button variant={variant} size="sm" className="hw-chase-ghost" data-compact-secondary={compactSecondary || undefined} aria-label={ariaLabel} disabled={disabled} onClick={onClick}>{label}</Button>;
 }
 
 function QuietAction({ label, busyLabel = "…", onRun, tone, ariaLabel, ghost = false, compactSecondary }: { label: string; busyLabel?: string; onRun: () => Promise<ActionResult>; tone?: "coral" | "danger"; ariaLabel?: string; ghost?: boolean; compactSecondary?: boolean }) {
@@ -265,7 +265,7 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
             <div className="hw-attention-controls"><SnoozeMenu variant="hub-icon" showReason={false}
               onConfirm={async (choice) => (await run(cb.onSnoozeReminder(row, { ...choice, reason: undefined }))).ok}
               disabled={exchangeBusy} /></div>
-            <div className="hw-attention-overflow"><Overflow circular direction="responsive" label="Exchange date actions" items={[
+            <div className="hw-attention-overflow"><Overflow circular label="Exchange date actions" items={[
               { key: "set-date", icon: <CalendarPlus size={15} />, title: "Set a new date", sub: "Once you've spoken to both parties.", disabled: exchangeBusy, onClick: () => { setStepError(null); setPanel("revise-exchange"); } },
               row.readyToExchange
                 ? { key: "ready", icon: <Check size={15} />, title: "Ready to exchange", sub: "Set a date with both parties instead.", disabled: true }
@@ -286,7 +286,7 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
           {row.kind === "hold" && <>
             <div className="hw-attention-controls"><QuietAction label="Take off hold" busyLabel="Resuming" tone="coral" onRun={() => run(cb.onTakeOffHold(row, false))} />
             <button className="hw-quiet" onClick={() => setPanel(panel === "extend" ? null : "extend")}>Extend</button></div>
-            <div className="hw-attention-overflow"><Overflow direction="responsive" items={[{ key: "paused", icon: <Check size={15} />, title: "Resume, keep emails paused", onClick: () => run(cb.onTakeOffHold(row, true)) }]} /></div>
+            <div className="hw-attention-overflow"><Overflow items={[{ key: "paused", icon: <Check size={15} />, title: "Resume, keep emails paused", onClick: () => run(cb.onTakeOffHold(row, true)) }]} /></div>
           </>}
           {row.kind === "unassigned" && cb.can?.assign !== false && <Button type="button" variant="ghost" size="sm" className="hw-attention-editor-trigger" data-compact-secondary aria-expanded={panel === "assign"} disabled={assigning} onClick={() => { setStepError(null); setPanel(panel === "assign" ? null : "assign"); }}><UserPlus size={14} aria-hidden />Assign</Button>}
           {row.kind === "relist" && <QuietAction label="Acknowledge" busyLabel="…" tone="coral" onRun={() => run(cb.onAcknowledgeRelist(row))} />}
@@ -369,7 +369,7 @@ export function SurveyRowView({ row, cb, onResolve, first }: { row: SurveyRow; c
         <AttentionRequirement line={`${row.bookedBy} booked this for ${row.dateLabel}`} urgency="pending" label={row.kind === "valuation" ? "Valuation to confirm" : "Survey to confirm"} />
         <div className="hw-actions">
           {row.isPast ? <QuietAction label="Log it" busyLabel="Logging" tone="coral" onRun={() => run(cb.onBookingOutcome(row, "silent"))} />
-            : <><Button type="button" variant="ghost" size="sm" className="hw-attention-editor-trigger" data-compact-secondary={panel ? undefined : true} aria-expanded={panel} disabled={saving} onClick={() => { setSaveError(null); setPanel((open) => !open); }}>{panel ? "Close" : "Confirm"}</Button><div className="hw-attention-overflow"><Overflow direction="responsive" items={items.map((item) => ({ ...item, disabled: saving || item.disabled }))} /></div></>}
+            : <><Button type="button" variant="ghost" size="sm" className="hw-attention-editor-trigger" data-compact-secondary={panel ? undefined : true} aria-expanded={panel} disabled={saving} onClick={() => { setSaveError(null); setPanel((open) => !open); }}>{panel ? "Close" : "Confirm"}</Button><div className="hw-attention-overflow"><Overflow items={items.map((item) => ({ ...item, disabled: saving || item.disabled }))} /></div></>}
         </div>
       </div>
       {panel && (
@@ -448,7 +448,7 @@ export function DiaryRowView({ ev, cb, onResolve, onSnooze, first }: { ev: Diary
     ...(ev.status === "not_ready" && isEx ? [{ key: "cx", icon: <Check size={15} />, title: "Confirm exchange", sub: "If it's actually done.", onClick: () => setPanel("confirm") }] : []),
   ];
 
-  const overflow = ev.status !== "done" && <div className="hw-attention-overflow"><Overflow direction="responsive" items={menu} /></div>;
+  const overflow = ev.status !== "done" && <div className="hw-attention-overflow"><Overflow items={menu} /></div>;
 
   return (
     <div className="hw-row hw-diary-row" data-first={first || undefined}>
@@ -503,18 +503,17 @@ export function ReminderRowActions({ onSnooze, onChase, onMarkChased, onConfirm 
         <QuietAction label="Chase" busyLabel="Opening" tone="coral" ghost compactSecondary onRun={onChase} />
       </div>
       <div className="hw-attention-overflow">
-        <ReminderActionsPopover direction="responsive" onMarkChased={onMarkChased} onConfirm={onConfirm} />
+        <ReminderActionsPopover onMarkChased={onMarkChased} onConfirm={onConfirm} />
       </div>
     </>
   );
 }
 
-export function ReminderActionsPopover({ onMarkChased, onConfirm, direction }: {
-  direction?: "horizontal" | "vertical" | "responsive";
+export function ReminderActionsPopover({ onMarkChased, onConfirm }: {
   onMarkChased: () => void;
   onConfirm: () => void;
 }) {
-  return <Overflow circular direction={direction} items={[
+  return <Overflow circular items={[
     { key: "chased", icon: <ArrowsClockwise size={15} />, title: "Mark as chased", sub: "Log a chase and move the next chase date. No email is sent.", onClick: onMarkChased },
     { key: "done", icon: <Check size={15} />, title: "Confirm step complete", sub: "Record the date this step was completed.", onClick: onConfirm },
   ]} />;
