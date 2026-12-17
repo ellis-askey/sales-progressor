@@ -38,6 +38,7 @@ export function useConnectAgencyForm(onDone?: () => void, portfolio?: { simulate
   function submit() {
     if (!canSubmit) return;
     setError(null);
+    if (feePounds.trim() && (!/^[0-9]+$/.test(feePounds) || Number(feePounds)<=0 || !Number.isSafeInteger(Number(feePounds)*100))) return setError("Enter a positive whole-pound fee or leave it blank.");
     start(async () => {
       const feeDigits = feePounds.replace(/[^0-9]/g, "");
       const res = await (portfolio?.simulate ?? requestConnectAgencyAction)({

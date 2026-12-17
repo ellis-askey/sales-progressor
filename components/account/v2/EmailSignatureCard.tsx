@@ -10,7 +10,7 @@
 // signature saves as you go. See docs/active/email-signature/00-audit-and-plan.md.
 
 import { Button } from "@/components/arc/button/button";
-import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { GlassTabs } from "@/components/futureglass/liquid-glass/glass-tabs";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { Select } from "@/components/ui/Select";
 import { MailFrame,Reveal,Resize,Help } from "@/components/progression/BrandStudio";
@@ -19,7 +19,7 @@ import { useRouter } from "next/navigation";
 import type { EmailSignatureMode } from "@prisma/client";
 import { AccountCard } from "@/components/account/chrome/AccountCard";
 import { InlineAlert } from "@/components/ui/InlineAlert";
-import { useAgentToast } from "@/components/agent/AgentToaster";
+import { useClientToast } from "@/components/progression/ClientFeedback";
 import { saveSignatureAction, previewSignatureAction, applySignatureSourceAction, sendSignatureTestAction, saveSignOffAction, type SignatureTarget } from "@/app/actions/signature";
 import type { SignatureSource } from "@/lib/email/signature-source";
 import { SIGN_OFF_CHOICES, normalizeSignOff } from "@/lib/email/sign-off";
@@ -68,7 +68,7 @@ export function EmailSignatureCard({
   subtitle?: string;
 }) {
   const router = useRouter();
-  const { toast } = useAgentToast();
+  const { toast } = useClientToast(future);
   // The image route targets the client link when an agencyId is present.
   const imgQuery = target?.kind === "client" ? `?agencyId=${encodeURIComponent(target.agencyId)}` : "";
 
@@ -218,7 +218,8 @@ export function EmailSignatureCard({
         const res=demo?await simulate().then(()=>({ok:true as const})):phrase?await saveSignOffAction(normalizeSignOff(phrase),target):await saveSignatureAction({mode:next,customHtml,target});
         if(!res.ok)throw Error(res.error);
         if(!phrase)await refreshPreview(next,customHtml);
-        setStatus("saved");
+        if(!demo)toast.success("Signature saved");
+        setStatus(demo?"saved":"idle");
         if(!demo)router.refresh();
       }catch(e){
         setMode(mode);setSignOff(signOff);setStatus("idle");
@@ -258,7 +259,7 @@ export function EmailSignatureCard({
         <div className="fa-line"><div className="fa-actions"><h3>Email ending</h3><Help title="Where this appears"><p>{subtitle}</p></Help></div>
           <Button size="sm" variant="secondary" disabled={pending||draft} loading={sending} onClick={async()=>{
             setSending(true);setError("");success(false);
-            try{if(demo)await simulate();else{const r=await sendSignatureTestAction(target);if(!r.ok)throw Error(r.error)}success(true)}
+            try{if(demo)await simulate();else{const r=await sendSignatureTestAction(target);if(!r.ok)throw Error(r.error);toast.success("Test email submitted")}success(!!demo)}
             catch{setError("Couldn’t send a test. Try again.")}finally{setSending(false)}
           }}>{sent?demo?"Test simulated":"Test sent":"Send test"}</Button>
         </div>

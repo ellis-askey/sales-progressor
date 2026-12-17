@@ -1,3 +1,4 @@
+.as-invoice {--client-statement:#1d1d1c;--client-statement-text:#fff;--client-statement-secondary:#d1d0cc;--client-statement-success:#a6edc3;--client-statement-error:#ffb7ac}
 .fa-root .as-first {width:100%;max-width:620px;justify-self:center;gap:10px}
 .as-first .fa-first {gap:18px}
 .as-first .fa-actions,.as-sales .fa-actions {max-width:100%}
@@ -14,15 +15,15 @@
 .as-tools .hw-quiet svg {transition:transform .2s ease}
 .as-tools [aria-expanded=true] svg {transform:rotate(180deg)}
 
-.as-invoice {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;background:#1d1d1c;color:#fff;border-radius:14px;padding:18px;box-shadow:inset 0 0 0 1px #ffffff1a}
-:root[data-theme="dark"] .as-invoice {background:#151515}
+.as-invoice {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--client-statement);color:var(--client-statement-text);border-radius:10px;padding:10px 18px}
+:root[data-theme="dark"] .as-invoice {--client-statement:#151515}
 .as-statement {display:flex;align-items:center;gap:18px;flex-wrap:wrap}
 .as-period {display:grid;gap:3px}
-.as-period span {font-size:13px;color:#d1d0cc}
+.as-period span {font-size:13px;color:var(--client-statement-secondary)}
 .fa-root .as-statement strong {color:inherit}
-.fa-root .as-total {font-size:32px;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.04em;border-inline-start:1px solid #ffffff38;padding-inline-start:18px}
-.as-invoice .as-issued {display:flex;align-items:center;gap:6px;color:#a6edc3;font-weight:600;padding:6px}
-.as-invoice [role=alert] {flex-basis:100%;color:#ffb7ac}
+.fa-root .as-total {font-size:22px;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.04em;border-inline-start:1px solid color-mix(in srgb,currentColor 22%,transparent);padding-inline-start:18px}
+.as-invoice .as-issued {display:flex;align-items:center;gap:6px;color:var(--client-statement-success);font-weight:600;padding:6px}
+.as-invoice [role=alert] {flex-basis:100%;color:var(--client-statement-error)}
 .as-confirm .fa-actions {display:flex;gap:6px}
 .as-placeholder {display:grid;align-items:center;grid-template-columns:2fr 1.3fr 1fr 1fr 1fr;gap:10px}
 .as-loading>* {max-width:100%}
@@ -54,7 +55,10 @@
 .as-table .fg-sort-heading:is(:nth-child(3),:nth-child(4):not(:last-child)) {flex-direction:row-reverse;justify-content:flex-start}
 .as-open {color:var(--agent-text-secondary);transition:transform .2s ease}
 .fg-files-row-inner:has(.fg-files-property-link:is(:hover,:focus-visible)) .as-open {transform:translateX(3px)}
-.as-tools .as-count {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.fa-root .as-count{font-variant-numeric:tabular-nums}
+.as-sales[data-filtered=true] .as-invoice{order:4}
+.as-sales .as-invoice{min-width:0;overflow-wrap:anywhere}
+.as-billing>*{min-width:0}
 @container agencyPanel (min-width:920px){
  .as-sort,.as-support {display:none}
  .as-sales .as-table>.files-row-grid,.as-table .fg-files-row-inner {display:grid;grid-template-columns:var(--fg-files-columns)}
@@ -85,8 +89,9 @@
  .as-tools>.fa-actions {justify-content:space-between}
  .as-invoice {gap:10px}
  .as-statement {justify-content:space-between;width:100%;gap:10px}
- .fa-root .as-total {border:0;padding:0;font-size:28px}
- .as-billing {width:100%}
+ .fa-root .as-total {border:0;padding:0;font-size:20px}
+ .as-billing {width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .as-billing>* button{width:100%}
  .as-billing button {flex:1;white-space:normal;min-height:40px;height:auto;padding:10px 6px}
  .as-table .fg-files-property-link {grid-area:1/1/2/3}
  .as-table .as-open {grid-area:1/3}

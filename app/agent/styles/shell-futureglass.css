@@ -389,7 +389,7 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
   .fgsh-tbx-row { padding-inline: max(30px, calc(var(--fgsh-tbx-flat-inset) + 3px)); }
   .fgsh-tbx-action .fgsh-tbx-action-label { display: none; }
   .fgsh-tbx-action { padding: 0 10px !important; }
-  .fgsh-crumb-link { display: none; }                             /* current page (+ sep) only */
+  .fgsh-crumb-seg:has(.fgsh-crumb-link), .fgsh-crumb-seg:has(.fgsh-crumb-link) + .fgsh-crumb-seg > .sep { display: none; }
 }
 
 /* ── file tab bar: the contextual nav replaces it on desktop in FG mode ──────── */

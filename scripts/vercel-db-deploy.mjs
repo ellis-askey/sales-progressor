@@ -30,6 +30,7 @@ const run = (cmd, opts = {}) => {
 if (env === "production") {
   // Production applies migrations in order (raw-SQL constraints come from the migration files).
   run("npx prisma migrate deploy");
+  run("npx prisma db execute --schema prisma/schema.prisma --file prisma/sql/verify-client-terms.sql");
 } else {
   // Preview/staging. NOTE: no `--accept-data-loss` — a schema that would drop a table fails loudly.
   run("npx prisma db push --skip-generate");
@@ -39,6 +40,8 @@ if (env === "production") {
   const directUrl = process.env.DIRECT_URL || process.env.DATABASE_URL;
   if (directUrl) {
     run(`npx prisma db execute --url "${directUrl}" --file prisma/sql/staging-raw-constraints.sql`);
+    run(`npx prisma db execute --url "${directUrl}" --file prisma/migrations/20261216120000_client_assignment_terms/migration.sql`);
+    run(`npx prisma db execute --url "${directUrl}" --file prisma/sql/verify-client-terms.sql`);
     // Explicit verification: required tables + raw-SQL constraints MUST exist post-sync, else fail.
     run(`npx prisma db execute --url "${directUrl}" --file prisma/sql/verify-staging-schema.sql`);
   } else {

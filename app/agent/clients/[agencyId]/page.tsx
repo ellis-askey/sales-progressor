@@ -9,6 +9,7 @@ import { Suspense } from "react";
 import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
 import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
 import { FloatingDock } from "@/components/agent/FloatingDock";
+import { listClientInvoices } from "@/lib/progression/client-invoice-list";
 import { FutureAgency, AgencyLoading, AgencyUnavailable } from "@/components/progression/FutureAgency";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/session";
@@ -55,12 +56,13 @@ async function Workspace({agencyId,owner,future,email}:{agencyId:string;owner:No
 
   // Data for the gate, the "bring in a sale" drawer, and the 48h window. This page
   // is owner-only, so the gate is resolved with isOwner=true.
-  const [saleGate, migrationWindow, milestoneDefs] = await Promise.all([
+  const [saleGate, migrationWindow, milestoneDefs, historyRows] = await Promise.all([
     resolveBusinessSaleGate(owner.businessId, true),
     getMigrationWindow(owner.businessId),
     prisma.milestoneDefinition.findMany({
       select: { id: true, code: true, name: true, side: true, orderIndex: true, blocksExchange: true },
     }),
+    future ? listClientInvoices(owner.businessId,new Date(),agencyId).then(({invoices})=>invoices.map(({id,number,totalPence,periodLabel})=>({id,number,totalPence,periodLabel}))).catch(()=>null) : null,
   ]);
   // Pro-rata preview for the add-a-card modal — only when a card is actually needed.
   const cardGatePreview = saleGate.needsCard ? await getBusinessFirstChargePreview(owner.businessId) : null;
@@ -96,14 +98,7 @@ async function Workspace({agencyId,owner,future,email}:{agencyId:string;owner:No
     signOff: sigLink?.signOff ?? "Kind regards,",
   };
 
-  const View = future ? FutureAgency : AgencyWorkspace;
-  return (
-    <div className={future ? "fa-page" : "px-5 md:px-10 pt-6 md:pt-10 pb-12"} style={{ width: "100%" }}>
-      <View
-        detail={detail}
-        signature={signature}
-        emailStudio={emailStudioEnabled(email)}
-        salesActions={{
+  const props = { detail, signature, emailStudio: emailStudioEnabled(email), salesActions: {
           needsCard: saleGate.needsCard,
           salesNotice: saleGate.salesNotice,
           publishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? "",
@@ -114,8 +109,10 @@ async function Workspace({agencyId,owner,future,email}:{agencyId:string;owner:No
             everStarted: migrationWindow.everStarted,
           },
           cardGatePreview,
-        }}
-      />
+  }};
+  return (
+    <div className={future ? "fa-page" : "px-5 md:px-10 pt-6 md:pt-10 pb-12"} style={{ width: "100%" }}>
+      {future ? <FutureAgency {...props} historyRows={historyRows}/> : <AgencyWorkspace {...props}/>}
     </div>
   );
 }

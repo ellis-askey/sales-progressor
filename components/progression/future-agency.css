@@ -14,14 +14,6 @@
 .fa-actions,.fa-ok { gap:6px }
 .fa-line,.fa-example { justify-content:space-between }
 .fa-identity { gap:18px }
-.fa-header .fa-filters.fa-navigation { justify-self:stretch }
-.fa-header .fa-filters.fa-navigation>button { flex:1 1 0 }
-@container agencyPanel (width < 450px) {
- .fa-header .fa-filters.fa-navigation>button { flex-basis:28%; padding-inline:6px }
-}
-@container agencyPanel (width < 270px) {
- .fa-header .fa-filters.fa-navigation>button { flex-basis:40% }
-}
 .fa-brand-toggle { width:100%; text-align:start; color:inherit; cursor:pointer }
 .fa-brand-toggle>span:last-child {gap:10px}
 .fa-brand-toggle>span>svg {color:var(--agent-text-secondary);transition:transform .2s cubic-bezier(.22,1,.36,1)}
@@ -34,8 +26,6 @@
 .fa-logo img { width:100%;height:100%;object-fit:contain }
 .fa-name { flex:1 1 180px;min-width:0 }
 .fa-name>span { font-size:13px;display:block;margin-top:3px }
-.fa-contact { gap:10px }
-.fa-contact button.fa-actions { padding:6px;border-radius:10px;cursor:pointer }
 .fa-columns,.fa-pair,.fa-metrics,.fa-counts,.fa-band { display:grid;gap:18px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start }
 .fa-columns { grid-template-columns:minmax(0,1.17fr) minmax(0,1fr) }
 .fa-stack,.fa-panel,.fa-meter { display:grid;min-width:0;grid-template-columns:minmax(0,1fr);align-content:start;gap:18px }
@@ -57,11 +47,11 @@
 .fa-meter { gap:6px }
 .fa-meter>div:last-child>div { transition:width .36s cubic-bezier(.22,1,.36,1) }
 .fa-check { padding-block:10px }
-.fa-check+.fa-check,.fa-file+.fa-file { border-top:1px solid var(--agent-border-subtle) }
+.fa-check+.fa-check { border-top:1px solid var(--agent-border-subtle) }
 .fa-file { display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:10px 6px;margin-inline:-6px;width:calc(100% + 12px);text-align:left;text-decoration:none;color:inherit;cursor:pointer;border-radius:10px }
-.fa-file,.fa-contact button { transition:background-color .2s cubic-bezier(.22,1,.36,1) }
+.fa-file { transition:background-color .2s cubic-bezier(.22,1,.36,1) }
 .fa-file>svg { color:var(--agent-text-secondary);transition:transform .2s cubic-bezier(.22,1,.36,1) }
-.fa-file:is(:hover,:focus-visible),.fa-contact button:is(:hover,:focus-visible) { background:var(--agent-surface-nested) }
+.fa-file:is(:hover,:focus-visible) { background:var(--agent-surface-nested) }
 .fa-file:hover>svg { transform:translateX(3px) }
 .fa-file:active { background:var(--agent-border-subtle) }
 .fa-state { font-size:13px;color:var(--agent-text-secondary) }
@@ -80,7 +70,6 @@
 @container agencyspace (max-width:660px) {
  .fa-columns>.fa-stack:has(.fa-metrics) {grid-template-columns:minmax(0,1fr)}
  .fa-identity { gap:10px }
- .fa-contact { flex-basis:100% }
 }
 @container agencyPanel (max-width:780px) {
  .fa-brand :is(.eb-grid,.es-frame) { display:grid;grid-template-columns:minmax(0,1fr);height:auto }
@@ -89,10 +78,6 @@
 @container agencyPanel (max-width:420px) {
  .fa-root .fa-models>button { flex-basis:45% }
  .fa-pair {grid-template-columns:minmax(0,1fr);gap:10px}
- .fa-file { grid-template-columns:auto minmax(0,1fr) auto;row-gap:3px }
- .fa-file>:first-child,.fa-file>svg {grid-row:1/3}
- .fa-file>svg {grid-column:3}
- .fa-file .fa-state {grid-column:2}
  .fa-brand .eb-steps,.fa-brand .es-pips {flex-wrap:wrap}
  .fa-brand .eb-row2 {grid-template-columns:1fr}
 }
@@ -102,11 +87,9 @@
  .fa-band>:first-child { grid-column:1/-1 }
 }
 @media(max-width:540px){.fa-page{padding-inline:10px}}
-@media(prefers-reduced-motion:reduce){.fa-root *{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){.fa-root :is(.fa-panel,.fa-line,.fa-member,.as-tools .hw-quiet svg,.bs-message iframe){transition:none}}
 
 
-.fa-contact { min-width:0;max-width:100% }
-.fa-contact button.fa-actions { min-width:0;flex-wrap:nowrap }
 .fa-brand .eb-wiz { background:var(--agent-surface-nested);padding:10px;border-color:var(--agent-border-subtle);box-shadow:none }
 .fa-brand .eb-wiz .eb-pane,.fa-brand .eb-wiz .eb-nav { padding:18px 6px;background:transparent;border-color:var(--agent-border-subtle) }
 .fa-brand .eb-grid { grid-template-columns:minmax(0,440px) minmax(0,1fr) }
@@ -137,7 +120,6 @@
 }
 .fa-root .fa-link.hw-quiet:is(:hover,:focus-visible,:active){background:transparent;color:var(--agent-text-primary)}
 .fa-root :is(.fa-identity,.fa-files,.fa-pricing input,.fa-models button){scroll-margin-block-start:calc(var(--fgsh-content-top,62px) + 18px)}
-.fa-contact-name{text-align:left}
 .fa-first { display:grid;justify-items:center;text-align:center;gap:10px;padding-block-end:10px }
 .fa-first .fa-actions {justify-content:center}
 .fa-first .bsa-prompt {text-align:left}
@@ -161,8 +143,6 @@
 .fa-logo .fa-loading-image {position:absolute;inset:0}
 .fa-logo img {transition:opacity .2s ease}
 .fa-logo img:not([data-loaded]) {opacity:0}
-.fa-identity form>.lbi {flex:1 1 180px;min-width:0;max-width:420px}
-.fa-root .fa-identity form {gap:6px}
 @container agencyspace (max-width:850px){
  .fa-onboarding>.fa-stack {display:contents}
  .fa-onboarding .fa-pricing {order:1}
@@ -178,7 +158,6 @@
 }
 
 .fa-first .hw-pempty { padding:6px 10px;gap:6px }
-.fa-identity .fa-contact {padding-inline-end:6px}
 .fa-root .fa-pricing .fa-stack>.fa-band {max-width:none}
 .fa-root .fa-pricing .fa-example:has(strong) {row-gap:10px}
 .fa-root .fa-pricing .fa-example strong {max-width:100%;overflow-wrap:anywhere}
@@ -205,4 +184,66 @@
 @container agencyPanel (width < 360px) {
  .fa-directors .fa-membership {padding:10px}
  .fa-invite .fa-line>button[type=submit] {flex:1 1 100%}
+}
+
+.fa-section,.fa-section>section{min-width:0}
+.fa-root [hidden]{display:none}
+.fa-section:not([hidden]){display:grid;gap:18px}
+.fa-section .fa-metrics strong{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){
+ .fa-section:not([hidden]){animation:agency-reveal 240ms cubic-bezier(.22,1,.36,1)}
+}
+@keyframes agency-reveal{from{opacity:0;transform:translateY(3px)}}
+
+/* Persistent workspace identity. Keep the lens on one host across both tracks. */
+.aw-header{display:grid;gap:18px;grid-template-columns:minmax(0,1fr);padding-top:6px}
+.aw-line{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.aw-profile{display:grid;grid-template-columns:54px minmax(0,1fr);gap:18px;align-items:center;min-width:0;flex:1}
+.aw-details{position:relative;min-width:0}
+.aw-title,.aw-editor,.aw-placeholder,.aw-person{display:flex;gap:6px;align-items:center}
+.aw-profile>.fa-logo{align-self:start}
+.aw-title h1{font-size:clamp(22px,3cqi,28px);letter-spacing:-.03em;min-width:0}
+.aw-title button,.aw-person svg{flex:none}
+.aw-status{display:block;margin-top:3px;font-size:13px;color:var(--agent-text-secondary)}
+.aw-editor{flex-wrap:wrap;max-width:600px}
+.aw-editor .lbi{min-width:0;flex:1 1 180px}
+.aw-editor p{flex-basis:100%}
+.aw-contact{max-width:36%;min-width:0}
+.aw-contact .ui-pop-anchor,.aw-contact button{max-width:100%;min-width:0}
+.aw-contact button{min-height:44px;cursor:pointer;text-align:left;border-radius:12px;padding:6px;transition:background-color .2s cubic-bezier(.22,1,.36,1)}
+.aw-person,.aw-placeholder{gap:10px}
+.aw-person>span:nth-child(2){min-width:0}
+.aw-person small{margin-top:0}
+.aw-extra{white-space:nowrap;color:var(--agent-text-secondary);font-weight:500}
+.aw-person svg,.aw-caret{color:var(--agent-text-secondary);transition:transform .2s cubic-bezier(.22,1,.36,1)}
+.aw-contact button:is(:hover,[aria-expanded=true]){background:var(--agent-surface-nested)}
+.aw-contact button:active{background:var(--agent-border-subtle)}
+.aw-contact button:focus-visible{outline:2px solid var(--agent-text-primary);outline-offset:3px}
+.aw-header [aria-expanded=true] :is(.aw-caret,.aw-person svg){transform:rotate(180deg)}
+.aw-header .aw-nav,.aw-track{width:min(100%,740px);min-width:0;justify-self:start}
+.aw-header .aw-nav{display:grid;grid-template-columns:1fr .8fr .9fr 1.36fr 1.4fr;gap:3px}
+.aw-header .aw-nav>button{white-space:nowrap;overflow-wrap:normal;min-width:0;height:40px;padding-inline:10px}
+.aw-track{height:48px}
+.aw-header .aw-compact{display:none}
+@container agencyspace (width < 680px){
+ .aw-line{flex-direction:column;align-items:stretch;gap:10px}
+ .aw-profile{gap:10px}
+ .aw-contact,.aw-placeholder{max-width:100%;align-self:flex-start}
+ .aw-header .aw-nav{grid-template-columns:repeat(6,minmax(0,1fr));border-radius:18px}
+ .aw-header .aw-nav>button{grid-column:span 2}
+ .aw-header .aw-nav>button:nth-last-of-type(-n+2){grid-column:span 3}
+ .aw-track{height:91px}
+}
+@container agencyspace (width < 390px){
+ .aw-header .aw-nav{display:none}
+ .aw-header .aw-compact{display:block}
+ .aw-compact .ui-pop-anchor,.aw-compact button{width:100%}
+ .aw-compact button{justify-content:flex-start;min-height:44px;padding-inline-end:36px}
+ .aw-compact button span:has(.aw-caret){position:static}
+ .aw-caret{position:absolute;right:18px}
+ .aw-track{height:44px}
+ .aw-header{gap:10px}
+}
+@media(prefers-reduced-motion:reduce){
+ .aw-contact button,.aw-person svg,.aw-caret{transition:none}
 }

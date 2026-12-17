@@ -47,6 +47,7 @@ export function useAddClientForm(onDone?: () => void, portfolio?: { simulate?: t
 
   async function submit() {
     if (!canSubmit || adding) return;
+    if (feePounds.trim() && (!/^[0-9]+$/.test(feePounds) || Number(feePounds)<=0 || !Number.isSafeInteger(Number(feePounds)*100))) return setError("Enter a positive whole-pound fee or leave it blank.");
     setAdding(true);
     setError(null);
 

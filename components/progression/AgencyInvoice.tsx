@@ -8,6 +8,8 @@ import {AnimatedNumber} from "@/components/ui/AnimatedNumber";
 import {checkAgencyInvoice, sendAgencySalesInvoice, type InvoiceState} from "@/app/actions/agency-sales-invoice";
 import type {ClientAgencyDetail} from "@/lib/services/progression-clients";
 
+import {beginClientAction} from "./ClientFeedback";
+import {useShellFeedback} from "@/components/layout/futureglass/shell-feedback";
 const gbp=new Intl.NumberFormat("en-GB",{style:"currency",currency:"GBP"});
 const amount=(pence:number)=>gbp.format(pence/100);
 type Task="download"|"send";
@@ -34,6 +36,7 @@ export function InvoiceSkeleton(){
 }
 
 export function AgencyInvoice({d,example,demo}:{d:ClientAgencyDetail;example?:InvoiceState;demo?:string}){
+  const feedback=useShellFeedback();
   const [state,set]=useState<InvoiceState>();
   const [attempt,reload]=useState(0);
   const [busy,work]=useState<Task>();
@@ -66,6 +69,7 @@ export function AgencyInvoice({d,example,demo}:{d:ClientAgencyDetail;example?:In
   const issued=invoice.issued||sent.current===invoice.key;
   async function act(task:Task){
     if(checking||locked.current||task==="send"&&(issued||!invoice.recipient))return;
+    const operation=beginClientAction(feedback,task==="send"?"Sending invoice…":"Preparing invoice…",!demo);
     locked.current=true;work(task);fail(undefined);finish(undefined);
     try{
       if(demo){
@@ -78,19 +82,20 @@ export function AgencyInvoice({d,example,demo}:{d:ClientAgencyDetail;example?:In
         if(!res.ok){fail({task,message:res.error,refresh:"refresh" in res&&!!res.refresh});return}
       }
       if(task==="send")sent.current=invoice.key;
-      finish(task);
+      operation.success(task==="send"?"Invoice submitted for delivery":"Invoice download started");
+      if(demo)finish(task);
     }catch{
       fail({task,message:task==="send"?"Delivery unconfirmed. Check the invoice ledger before retrying.":"Download interrupted.",refresh:task==="send"});
-    }finally{locked.current=false;work(undefined)}
+    }finally{operation.clear();locked.current=false;work(undefined)}
   }
   return <div className="as-invoice" aria-busy={checking||!!busy}>
     <div className="as-statement">
-      <div className="as-period"><strong>{invoice.period} invoice</strong><span>{invoice.count} {invoice.count===1?"sale":"sales"} included</span></div>
+      <div className="as-period"><strong>{invoice.period} {issued?"invoice":"invoice preview"}</strong><span>{invoice.count} {invoice.count===1?"sale":"sales"} in this billing period</span></div>
       <strong className="as-total"><AnimatedNumber value={invoice.amount} animateOnMount format={amount}/></strong>
     </div>
       <div className="fa-actions as-billing">
         <Button variant="secondary" disabled={checking||!!busy} loading={busy==="download"} onClick={()=>act("download")}>{done==="download"?<CheckCircle size={16}/>:<DownloadSimple size={16}/>}{done==="download"?"Downloaded":failure?.task==="download"?"Retry download":"Download invoice"}</Button>
-        {issued?<span role="status" className="as-issued"><CheckCircle size={18} weight="fill"/>Invoice sent</span>:!invoice.recipient?<span>No director email on file</span>:
+        {issued?<span className="as-issued"><CheckCircle size={18} weight="fill"/>Invoice sent</span>:!invoice.recipient?<span>No director email on file</span>:
           failure?.refresh?<Button variant="secondary" onClick={refresh}>Refresh invoice</Button>:
           <Popover preset="popover" placement="bottom-end" width={280} restoreTriggerFocus focusFirstOnKeyboardOpen
             trigger={open=><Button variant="accountPrimary" aria-haspopup="dialog" aria-expanded={open} loading={busy==="send"} disabled={checking||!!busy}><PaperPlaneTilt size={16}/>{failure?.task==="send"?"Retry send":"Send invoice"}</Button>}>

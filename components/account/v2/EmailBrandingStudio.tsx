@@ -9,9 +9,10 @@
 // has order instead of one long list. Reused owner-scoped on the progressor
 // client Branding tab via the `endpoint` prop, and by the Command Centre.
 
-import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { BrandColourInput } from "./BrandColourInput";
+import { GlassTabs } from "@/components/futureglass/liquid-glass/glass-tabs";
 import { Button as StudioButton } from "@/components/arc/button/button";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import {
   LOGO_HEIGHTS,
@@ -69,6 +70,7 @@ export interface BrandingInitial {
   appAccent?: string | null; // the "Your app colour" accent, for "Match my app colour"
 }
 
+import {useShellFeedback} from "@/components/layout/futureglass/shell-feedback";
 export function EmailBrandingStudio({ future = false, request = fetch,
   initial,
   endpoint = "/api/agent/agency-logo",
@@ -105,6 +107,7 @@ export function EmailBrandingStudio({ future = false, request = fetch,
 
   const [step, setStep] = useState(0); // 0-indexed step
   const [busy, setBusy] = useState(false);
+  const shellFeedback=useShellFeedback();
   const [savingState, setSavingState] = useState<"idle" | "saving" | "saved">("idle");
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -129,6 +132,28 @@ export function EmailBrandingStudio({ future = false, request = fetch,
   });
   const [savedThemeJson, setSavedThemeJson] = useState(themeJson);
 
+  // Agency setup can save while this studio stays mounted behind another tab.
+  // Advance the saved baseline without discarding uncommitted studio edits.
+  const priorIdentity=useRef(initial);
+  useEffect(()=>{
+    const before=priorIdentity.current;
+    priorIdentity.current=initial;
+    if(!future||!endpoint.startsWith("/api/agent/clients/"))return;
+    if(before.logoUrl!==initial.logoUrl){
+      const next={tileColor:initial.tileColor??"#ffffff",scale:initial.scale??("md" as LogoScale),align:initial.align??("left" as LogoAlign)};
+      setLogoUrl(initial.logoUrl);
+      if(tileColor===saved.tileColor)setTileColor(next.tileColor);
+      if(scale===saved.scale)setScale(next.scale);
+      if(align===saved.align)setAlign(next.align);
+      setAutoColor(next.tileColor);setSaved(next);
+    }
+    if(before.theme?.buttonColor!==initial.theme?.buttonColor||before.theme?.accentColor!==initial.theme?.accentColor){
+      const previous=JSON.parse(savedThemeJson) as EmailThemeInput;
+      const next=initial.theme?.buttonColor??D_BUTTON;
+      if(buttonColor===previous.buttonColor)setButtonColor(next);
+      setSavedThemeJson(JSON.stringify({...previous,buttonColor:next}));
+    }
+  },[initial,endpoint,future]);
   const dirty =
     tileColor !== saved.tileColor || scale !== saved.scale || align !== saved.align || themeJson !== savedThemeJson;
 
@@ -159,7 +184,7 @@ export function EmailBrandingStudio({ future = false, request = fetch,
       setScale(json.scale);
       setAlign(json.align);
       setSaved((s) => ({ ...s, tileColor: json.tileColor, scale: json.scale, align: json.align }));
-      setSavingState("saved");
+      setSavingState("saved"); if(future)shellFeedback.notify("Branding saved");
     } catch {
       setError("Upload failed. Try again.");
       setLocalPreview(null);
@@ -185,7 +210,7 @@ export function EmailBrandingStudio({ future = false, request = fetch,
       }
       setSaved({ tileColor, scale, align });
       setSavedThemeJson(themeJson);
-      setSavingState("saved");
+      setSavingState("saved"); if(future)shellFeedback.notify("Branding saved");
     } catch {
       setError("Couldn't save your changes.");
       setSavingState("idle");
@@ -231,34 +256,7 @@ export function EmailBrandingStudio({ future = false, request = fetch,
             </button>
           ))}
         </div>
-        <div style={{ border: "1px solid rgba(0,0,0,0.10)", borderRadius: 16, overflow: "hidden", maxWidth: 460, boxShadow: "0 1px 3px rgba(0,0,0,0.06)", background: "#fff" }}>
-          {shownLogo && (
-            <div style={{ background: tileColor, padding: `${LOGO_BAND_PADDING_Y[scale]}px ${LOGO_BAND_PADDING_X}px`, textAlign: align === "center" ? "center" : "left" }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={shownLogo} alt="Agency logo" style={{ height: LOGO_HEIGHTS[scale], maxWidth: LOGO_MAX_WIDTH, objectFit: "contain", display: align === "center" ? "inline-block" : "block", opacity: busy ? 0.5 : 1 }} />
-            </div>
-          )}
-          {/* Hero band */}
-          <div style={{ background: theme.headerBg, padding: "26px 28px", borderRadius: theme.bandRadius }}>
-            <p style={{ margin: "0 0 4px", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: theme.headerText === "#ffffff" ? "rgba(255,255,255,0.8)" : "rgba(0,0,0,0.55)" }}>
-              {pt.eyebrow}
-            </p>
-            <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: theme.headerText, lineHeight: 1.3 }}>{pt.headline}</h1>
-          </div>
-          {/* Body */}
-          <div style={{ padding: "20px 28px 26px" }}>
-            <p style={{ margin: "0 0 16px", fontSize: 13.5, color: "#4a5162", lineHeight: 1.5 }}>{pt.sub}</p>
-            <a style={{ display: "inline-block", background: theme.buttonBg, color: theme.buttonText, padding: "11px 22px", borderRadius: 8, textDecoration: "none", fontWeight: 700, fontSize: 13.5 }}>{pt.cta}</a>
-            <p style={{ margin: "16px 0 0", fontSize: 12, color: "#8b91a3" }}>
-              Questions? <span style={{ color: theme.linkColor, fontWeight: 600 }}>Get in touch</span>.
-            </p>
-          </div>
-          {theme.footerBg && (
-            <div style={{ background: theme.footerBg, padding: "12px 28px" }}>
-              <p style={{ margin: 0, fontSize: 11, color: theme.footerText }}>Your agency name</p>
-            </div>
-          )}
-        </div>
+        <ClassicEmailSample {...{shownLogo,tileColor,scale,align,theme,pt,busy}}/>
         <p style={{ margin: "8px 2px 0", fontSize: 12, color: "var(--agent-text-tertiary)" }}>Preview exactly what your buyers and sellers receive.</p>
       </div>
 
@@ -488,7 +486,7 @@ function SwatchButton({ label, color, active, onClick }: { label: string; color:
 export function CustomColor({ value, onChange, label }: { value: string; onChange: (v: string) => void; label?: string }) {
   return (
     <label className="eb-cc">
-      <input type="color" value={HEX.test(value) ? value : "#ffffff"} onChange={(e) => onChange(e.target.value)} />
+      <BrandColourInput value={value} label={label ?? "Custom colour"} onChange={onChange} />
       {label ?? "Custom"}
     </label>
   );
@@ -507,5 +505,41 @@ function Segmented({ value, onChange, options,future }: { future?:boolean; value
         );
       })}
     </div>
+  );
+}
+
+export function ClassicEmailSample({shownLogo,tileColor=WHITE,scale="md",align="left",theme,pt=PREVIEW_TYPES[0],busy=false,name="Your agency name"}:{
+  shownLogo:string|null;tileColor?:string;scale?:LogoScale;align?:LogoAlign;theme:ReturnType<typeof resolveEmailTheme>;
+  pt?:typeof PREVIEW_TYPES[number];busy?:boolean;name?:string;
+}){
+  return (
+        <div style={{ border: "1px solid rgba(0,0,0,0.10)", borderRadius: 16, overflow: "hidden", maxWidth: 460, boxShadow: "0 1px 3px rgba(0,0,0,0.06)", background: "#fff" }}>
+          {shownLogo && (
+            <div style={{ background: tileColor, padding: `${LOGO_BAND_PADDING_Y[scale]}px ${LOGO_BAND_PADDING_X}px`, textAlign: align === "center" ? "center" : "left" }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={shownLogo} alt="Agency logo" style={{ height: LOGO_HEIGHTS[scale], maxWidth: LOGO_MAX_WIDTH, objectFit: "contain", display: align === "center" ? "inline-block" : "block", opacity: busy ? 0.5 : 1 }} />
+            </div>
+          )}
+          {/* Hero band */}
+          <div style={{ background: theme.headerBg, padding: "26px 28px", borderRadius: theme.bandRadius }}>
+            <p style={{ margin: "0 0 4px", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: theme.headerText === "#ffffff" ? "rgba(255,255,255,0.8)" : "rgba(0,0,0,0.55)" }}>
+              {pt.eyebrow}
+            </p>
+            <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: theme.headerText, lineHeight: 1.3 }}>{pt.headline}</h1>
+          </div>
+          {/* Body */}
+          <div style={{ padding: "20px 28px 26px" }}>
+            <p style={{ margin: "0 0 16px", fontSize: 13.5, color: "#4a5162", lineHeight: 1.5 }}>{pt.sub}</p>
+            <a style={{ display: "inline-block", background: theme.buttonBg, color: theme.buttonText, padding: "11px 22px", borderRadius: 8, textDecoration: "none", fontWeight: 700, fontSize: 13.5 }}>{pt.cta}</a>
+            <p style={{ margin: "16px 0 0", fontSize: 12, color: "#8b91a3" }}>
+              Questions? <span style={{ color: theme.linkColor, fontWeight: 600 }}>Get in touch</span>.
+            </p>
+          </div>
+          {theme.footerBg && (
+            <div style={{ background: theme.footerBg, padding: "12px 28px" }}>
+              <p style={{ margin: 0, fontSize: 11, color: theme.footerText }}>{name}</p>
+            </div>
+          )}
+        </div>
   );
 }

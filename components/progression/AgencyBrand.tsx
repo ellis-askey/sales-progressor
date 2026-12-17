@@ -1,35 +1,40 @@
 "use client";
-import { useState,type ComponentProps,type ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect,useState,type ComponentProps,type ReactNode } from "react";
+import { useRouter,useSearchParams } from "next/navigation";
 import { EmailBrandingStudio } from "@/components/account/v2/EmailBrandingStudio";
 import { EmailStudio } from "@/components/account/v2/EmailStudio";
 import { EmailSignatureCard } from "@/components/account/v2/EmailSignatureCard";
 import type { AgencyWorkspace } from "./AgencyWorkspace";
-import { BrandSkeleton,Choices,Resize,Unavailable } from "./BrandStudio";
-import { SenderStudio,RepliesStudio } from "./BrandConnections";
+import { BrandSkeleton,Resize,Unavailable } from "./BrandStudio";
+import {SenderStudio} from "./SenderStudio";
+import { RepliesStudio } from "./BrandConnections";
 import "./brand-studio.css";
 
 type Props=ComponentProps<typeof AgencyWorkspace>;
 const destinations=["Identity","Sender","Replies","Sign-off"] as const;
 export type BrandTab=typeof destinations[number];
-export function AgencyBrand({d,signature,emailStudio,demo,initial,logo}:{d:Props["detail"];signature:Props["signature"];emailStudio?:boolean;demo?:string;initial?:BrandTab;logo:ReactNode}){
+export function AgencyBrand({d,signature,emailStudio,demo,channel,logo,communications}:{communications:boolean;d:Props["detail"];signature:Props["signature"];emailStudio?:boolean;demo?:string;channel:BrandTab;logo:ReactNode}){
  const params=useSearchParams();
- const returned=params.get("inbound")??params.get("outlook");
- const [view,set]=useState<BrandTab>(initial??(returned?"Replies":"Identity"));
+ const returned=demo?null:params.get("outlook")==="error"&&params.get("reason")==="admin_required"?"approval":params.get("inbound")??params.get("outlook");
+ const view=communications?channel:"Identity";
  const [visited,track]=useState<BrandTab[]>([view]);
+ useEffect(()=>{track(old=>old.includes(view)?old:[...old,view])},[view]);
  const [retry,reset]=useState(false);
  const base="/api/agent/clients/"+encodeURIComponent(d.agencyId);
- const studio={initial:d.branding,endpoint:base+"/logo",future:true,request:brandingRequest(demo)};
- return <section className="fa-brand fa-panel fg-surface">
+ const router=useRouter();
+ const studio={initial:d.branding,endpoint:base+"/logo",future:true,request:async(url:string,opts:RequestInit)=>{
+   const response=await brandingRequest(demo)(url,opts);
+   if(!demo&&response.ok&&["POST","PATCH","DELETE"].includes(opts.method||""))router.refresh();
+   return response;
+ }};
+ return <section className="fa-brand fa-panel fg-surface" data-channel={view}>
    <div className="fa-line bs-head">
-    <h2>Email branding</h2>
-    <Choices label="Brand settings" value={view} options={destinations} change={next=>{set(next);track(v=>v.includes(next)?v:[...v,next])}}/>
+    <h2>{view==="Identity"?"Agency branding":view==="Replies"?"Incoming replies":view==="Sign-off"?"Signature":"Sender identity"}</h2>
    </div>
-   <Resize>{destinations.map(dest=>visited.includes(dest)&&<div key={dest} hidden={dest!==view} className="bs-destination">
-    {demo==="Loading"?<BrandSkeleton view={dest}/>:demo==="Unavailable"&&!retry?<Unavailable retry={()=>reset(true)}/>:
+   <Resize>{destinations.map(dest=>(dest===view||visited.includes(dest))&&<div key={dest} hidden={dest!==view} className="bs-destination">
+    {dest==="Sender"?<SenderStudio key={base+demo} base={base} demo={demo} name={d.name} logo={logo}/>:demo==="Loading"?<BrandSkeleton view={dest}/>:demo==="Unavailable"&&!retry?<Unavailable retry={()=>reset(true)}/>:
      dest==="Identity"?(d.independent?<div className="fa-actions">{logo}<div><strong>{d.name}</strong><p>This agency manages its own logo and colours. You can still edit your sign-off.</p></div></div>:
        emailStudio?<EmailStudio {...studio} identityName={d.name}/>:<EmailBrandingStudio {...studio}/>):
-     dest==="Sender"?<SenderStudio base={base} demo={demo} name={d.name} logo={logo}/>:
      dest==="Replies"?<RepliesStudio base={base} demo={demo} name={d.name} returned={returned}/>:
      <EmailSignatureCard initial={signature} future demo={demo} target={{kind:"client",agencyId:d.agencyId}} title={"Your sign-off for "+d.name}
        subtitle="Used for solicitor and enquiry chases and emails sent from a file. Buyer and seller emails use the agency’s branding."/>}

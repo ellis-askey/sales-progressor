@@ -5,8 +5,8 @@ import { ROSTER } from "@/components/progression/ClientsEmptyState";
 import type { ClientsOverview, ClientOverviewRow } from "@/lib/services/progression-clients";
 import { Button } from "@/components/arc/button/button";
 
-const stages=["Setup pending","Ready for first sale","Ready · setup pending","Active","Historical only","No pricing","Large figures","Zero values","Missing details","Restricted"];
-function sample(state:string):ClientsOverview {
+const stages=["Setup pending","Ready for first sale","Ready · setup pending","Active","Historical only","No pricing","Large figures","Zero values","Missing fees","Partial","Tenure","Missing details","Restricted"];
+export function sample(state:string):ClientsOverview {
   const mixed=state==="Mixed portfolio";
   const n=mixed?6:state==="One client"||stages.includes(state)?1:state==="Large"?24:state==="Removed only"?0:3;
   const clients:ClientOverviewRow[]=Array.from({length:n},(_,i)=>{
@@ -15,8 +15,8 @@ function sample(state:string):ClientsOverview {
     const absent=stage==="Missing details";
     const history=stage==="Historical only";
     const pending=["Setup pending","Ready · setup pending","Partial"].includes(stage);
-    const active=history||stage.startsWith("Ready")||stage==="Setup pending"?0:mixed?[28,17,9,3][i]:r.sales;
-    const missing=stage==="Partial"?2:0;
+    const active=state==="Tenure"?9:history||stage.startsWith("Ready")||stage==="Setup pending"?0:mixed?[28,17,9,3][i]:r.sales;
+    const missing=stage==="Partial"?Math.min(2,active):0;
     const price=stage==="Large figures"?1250000000:stage==="Zero values"?0:32500000;
     const flat=stage==="Zero values"?0:35000;
     const extra=mixed?["Vale Residential","Bridge & Lane","Oakfield Homes"][i-3]:undefined;
@@ -30,14 +30,15 @@ function sample(state:string):ClientsOverview {
       portfolio:stage==="Restricted"?undefined:{
         directors:absent?[]:[{name:main,photo:null},...(!i&&!pending?[{name:"Jamie Hill",photo:null}]:mixed&&i===2?[{name:"Ava Kelly",photo:null},{name:"Leo King",photo:null}]:[])],
         brandColor:absent?null:["#35669d","#28765f","#bc623d"][i%3],
-        photo:null,unexchanged:active,missingPrices:missing,missingFees:missing,
+        managed:true,expired:mixed&&i===5,photo:null,unexchanged:active,missingPrices:missing,missingFees:stage==="Missing fees"?active:missing,
         pricing:stage==="Tenure"?{type:"tenure",freeholdPence:30000,leaseholdPence:45000}:["Setup pending","No pricing"].includes(stage)?null:stage==="Partial"?{type:"percent",bps:10}:{type:"flat",pence:flat},
-        expectedPence:stage==="Tenure"?6*30000+3*45000:(active-missing)*(stage==="Partial"?32500:flat)}
+        expectedPence:stage==="Missing fees"?0:stage==="Tenure"?6*30000+3*45000:(active-missing)*(stage==="Partial"?32500:flat)}
     };
   });
   const totals={agencies:n,activeSales:clients.reduce((v,c)=>v+c.active,0),pipelinePence:clients.reduce((v,c)=>v+c.pipelinePence,0),exchangedThisMonth:clients.some(c=>c.active)?2:0};
   if(n!==1)clients.push({agencyId:"removed",linkId:"archived",name:"Orchard Estates",logoUrl:null,tileColor:null,contact:null,email:null,pending:false,people:1,active:0,pipelinePence:0,exchanged:0,status:"removed",removed:true});
-  return {business:{name:"Hawthorn Progression",shortName:null},clients,totals};
+  const earned={all:clients.reduce((v,c)=>v+c.exchanged*(state==="Zero values"?0:35000),0),month:totals.exchangedThisMonth*(state==="Zero values"?0:35000),missing:0,monthMissing:0};
+  return {earned,business:{name:"Hawthorn Progression",shortName:null},clients,totals};
 }
 
 export function ClientsSpecimen({first=false}:{first?:boolean}){
@@ -45,7 +46,7 @@ export function ClientsSpecimen({first=false}:{first?:boolean}){
   const [narrow,size]=useState(false);
   const [version,reset]=useState(0);
   const data=sample(state);
-  const options=[...(first?["First use"]:["Mixed portfolio","Portfolio",...stages,"One client","Large","Removed only","Refreshing"]),"Requests","Failure then retry","Invitation failed","Read only","Loading","Unavailable"];
+  const options=[...(first?["First use"]:["Mixed portfolio","Portfolio",...stages,"One client","Large","Removed only","Refreshing"]),"Requests","Incoming request","Outgoing request","Failure then retry","Invitation failed","Read only","Loading","Unavailable"];
   const date=new Date("2026-12-08T12:00:00Z");
   return <>
     <div className="flex flex-wrap gap-2 items-center text-sm text-[var(--agent-text-primary)]">
@@ -61,8 +62,8 @@ export function ClientsSpecimen({first=false}:{first?:boolean}){
         <FutureClients data={first?{...data,clients:[],totals:{agencies:0,activeSales:0,pipelinePence:0,exchangedThisMonth:0}}:data}
           demo={state==="Failure then retry"?"failure":state==="Invitation failed"?"partial":state==="Read only"||state==="Restricted"?"readonly":"ready"}
           refreshing={state==="Refreshing"}
-          pending={state==="Requests"?[{id:"out",agencyId:"xx",agencyName:"Cedar Property",createdAt:date}]:[]}
-          incoming={state==="Requests"?[{id:"in",agencyId:"yy",agencyName:"Bridge & Lane",message:"Can you help with our new sales?",createdAt:date}]:[]}/>}
+          pending={state==="Requests"||state==="Outgoing request"?[{id:"out",agencyId:"xx",agencyName:"Cedar Property",createdAt:date}]:[]}
+          incoming={state==="Requests"||state==="Incoming request"?[{id:"in",agencyId:"yy",agencyName:"Riverside Estates",logoUrl:"/clients-preview/riverside.png",message:"Can you help with our new sales?",createdAt:date}]:[]}/>}
     </div>
   </>;
 }

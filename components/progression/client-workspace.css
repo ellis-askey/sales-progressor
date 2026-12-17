@@ -1,0 +1,42 @@
+.cx-book,.cx-pair,.cx-report{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px}
+.cx-book>*{min-width:0}
+.cx-paper .fa-line strong{font-size:clamp(16px,3.5cqi,22px);letter-spacing:-.025em}
+.cx-task,.cx-history{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;text-align:left;padding:10px 6px;color:var(--agent-text-primary);width:100%;border-radius:10px;transition:background-color .18s ease,transform .18s ease}
+.cx-task span,.cx-history span:last-child{font-size:13px;color:var(--agent-text-secondary)}
+.cx-task+.cx-task,.cx-history+.cx-history{border-top:1px solid var(--agent-border-subtle)}
+.cx-task svg{transition:transform .18s cubic-bezier(.22,1,.36,1)}
+:is(.cx-task,.cx-history):hover{background:var(--agent-surface-nested)}
+:is(.cx-task):hover svg{transform:translateX(3px)}
+:is(.cx-task,.cx-history):active{transform:scale(.99)}
+:is(.cx-task,.cx-history):focus-visible{outline:2px solid var(--agent-info);outline-offset:3px}
+.cx-sub{display:flex;flex-wrap:wrap;justify-self:start;max-width:100%;border-radius:18px}
+.cx-sub>button{min-height:36px;flex:auto}
+.cp-root .cp-cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr))}
+.cp-root .cp-cards>.cp-agency{max-width:560px;width:100%}
+.cp-root .cp-samples .cp-sample{padding:10px 18px}
+.fa-root .cx-pair{align-items:start}
+.cx-income strong{font-size:clamp(16px,4cqi,22px);letter-spacing:-.025em}
+.cx-income>div{min-width:0}
+.fa-root .cx-report{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);align-items:center;padding:clamp(18px,3cqi,36px)}
+.cx-paper{padding:clamp(18px,3cqi,36px);background:var(--agent-surface-elevated);display:grid;gap:10px;border-radius:10px;border-top:6px solid}
+.cx-paper .fa-line{border-top:1px solid var(--agent-border-subtle);padding:10px 0}
+.cx-paper h2{margin-top:18px}
+.fa-root .cx-soon{gap:10px;max-width:660px;justify-self:center;width:100%}
+.fa-root .fa-section .as-invoice{padding:18px;display:grid;gap:18px}
+.fa-root .fa-section .as-statement{justify-content:space-between}
+@container clientbook (width < 820px){.cx-book{grid-template-columns:minmax(0,1fr)}}
+@container agencyspace (width < 780px){
+ .cx-pair,.fa-root .cx-report{grid-template-columns:minmax(0,1fr)}
+}
+@container agencyspace (width < 780px){
+ .fa-root .fa-filters.cx-sub>button{flex:1 1 40%;white-space:normal;line-height:1.2;height:auto}
+}
+.cx-task .cp-contact {display:grid;grid-template-columns:auto minmax(0,1fr)}
+.cx-task .cp-contact strong:only-child {grid-column:1/-1}
+.cx-task .cp-contact .cp-mark{width:32px;height:32px}
+.cx-history small{display:block}
+@container agencyspace (width < 330px){
+ .fa-root .cx-income{grid-template-columns:minmax(0,1fr)}
+ .fa-root .cx-sub{justify-self:stretch}
+}
+@media(prefers-reduced-motion:reduce){.cx-task,.cx-history,.cx-task svg{transition:none;transform:none!important}}

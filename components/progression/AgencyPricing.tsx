@@ -1,9 +1,10 @@
 "use client";
+import { useClientReducedMotion } from "./useClientMotion";
 import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
-import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { GlassTabs } from "@/components/futureglass/liquid-glass/glass-tabs";
 import { Button } from "@/components/arc/button/button";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
@@ -13,6 +14,8 @@ import { setClientFeeModelAction } from "@/app/actions/progression-clients";
 import { fmtCurrencyPence } from "@/lib/utils";
 import { DEF } from "./FeeEngine";
 
+import {beginClientAction} from "./ClientFeedback";
+import {useShellFeedback} from "@/components/layout/futureglass/shell-feedback";
 const choices = [
   {value:"flat",label:"Flat fee"}, {value:"tiered",label:"Tiered"},
   {value:"percent",label:"Percentage"}, {value:"tenure",label:"Tenure"}
@@ -21,7 +24,7 @@ const descriptions = {
   flat:"One fee for each exchanged sale.", tiered:"Set the fee for each sale price band.",
   percent:"Charge a percentage of the agreed sale price.", tenure:"Set separate freehold and leasehold fees."
 };
-function Money({label,value,change,locked}:{label:string;value:number;change:(v:number)=>void;locked?:boolean}){
+export function Money({label,value,change,locked}:{label:string;value:number;change:(v:number)=>void;locked?:boolean}){
   const [rawInput,set]=useState<string|null>(null);
   return <div><LabelInput size="app" fullWidth type="text" inputMode="numeric" locked={locked} label={label+" (£)"}
     value={rawInput??(!Number.isFinite(value)?"":(value/100).toLocaleString("en-GB"))} onBlur={()=>set(null)}
@@ -40,8 +43,9 @@ export function AgencyPricing({agencyId,initial,demo,onSaved}:{onSaved:(m:Model)
   const seq=useRef(10000);
   const [price,example]=useState(45000000);
   const [pct,percent]=useState(initial?.type==="percent"?String(initial.bps/100):"");
+  const feedback=useShellFeedback();
   const router=useRouter();
-  const reduced=useReducedMotion();
+  const reduced=useClientReducedMotion();
   const dirty=JSON.stringify(model)!==JSON.stringify(saved);
   useEffect(()=>{
     if(!demo && !dirty && !busy && !success && JSON.stringify(initial)!==JSON.stringify(saved)){
@@ -59,19 +63,20 @@ export function AgencyPricing({agencyId,initial,demo,onSaved}:{onSaved:(m:Model)
   }
   async function persist(retry=false){
     if(!model||!valid||!dirty||locked.current)return;
+    const operation=beginClientAction(feedback,"Saving pricing…",!!explicit&&!demo);
     locked.current=true;wait(true);fail("");
     try {
       if(demo){
         await new Promise(resolve=>setTimeout(resolve,500));
         if(["Save fails","Initial save fails"].includes(demo)&&!retry){fail("Pricing wasn’t saved. Please retry.");return}
       }else{
-        const result=await setClientFeeModelAction(agencyId,model);
+        const result=await setClientFeeModelAction(agencyId,model,saved);
         if(!result.ok){fail(result.error);return}
       }
-      save(model);onSaved(model);confirm(true);requireSave(false);
+      save(model);onSaved(model);operation.success("Pricing saved","Applies to new sales.");confirm(!explicit||!!demo);requireSave(false);
       if(!demo)router.refresh();
     }catch{fail("Couldn’t confirm the save. Check your connection and retry.")}
-    finally{locked.current=false;wait(false)}
+    finally{operation.clear();locked.current=false;wait(false)}
   }
   useEffect(()=>{
     if(!valid||!dirty||busy||error||explicit||reset)return;
@@ -104,7 +109,10 @@ export function AgencyPricing({agencyId,initial,demo,onSaved}:{onSaved:(m:Model)
         <AnimatePresence initial={false}>{band.bands.map((b,i)=><motion.div className="fa-band" key={keys[i]} initial={{opacity:0,height:0}} animate={{opacity:1,height:"auto"}} exit={{opacity:0,height:0}} transition={{duration:reduced?0:motionTokens.duration.standard,ease:motionTokens.ease.standard}}>
           {b.uptoPence==null?<span>Over {fmtCurrencyPence(last?.uptoPence??0)}</span>:<Money locked={busy} label="Up to" value={b.uptoPence} change={uptoPence=>update({...band,bands:band.bands.map((x,j)=>j===i?{...x,uptoPence}:x)})}/>}
           <Money locked={busy} label="Fee" value={b.pence} change={pence=>update({...band,bands:band.bands.map((x,j)=>j===i?{...x,pence}:x)})}/>
-          {b.uptoPence!=null&&band.bands.length>1&&<Button icon variant="ghost" aria-label={"Remove band "+(i+1)} disabled={busy} onClick={()=>{keyBands(keys.filter((_,j)=>j!==i));update({...band,bands:band.bands.filter((_,j)=>j!==i)})}}><X size={16}/></Button>}
+          {b.uptoPence!=null&&band.bands.length>1&&<Button icon variant="ghost" aria-label={"Remove band "+(i+1)} disabled={busy} onClick={event=>{const root=event.currentTarget.closest(".fa-pricing");
+            const next=root?.querySelectorAll<HTMLElement>(".fa-band")[i+1]?.querySelector("input");
+            keyBands(keys.filter((_,j)=>j!==i));
+            requestAnimationFrame(()=>next?.focus());update({...band,bands:band.bands.filter((_,j)=>j!==i)})}}><X size={16}/></Button>}
         </motion.div>)}</AnimatePresence>
         <div><Button variant="secondary" disabled={busy||!valid} onClick={()=>{const ids=[...keys];ids.splice(band.bands.filter(b=>b.uptoPence!=null).length,0,seq.current++);keyBands(ids);update({...band,bands:[...band.bands.filter(b=>b.uptoPence!=null),{uptoPence:(last?.uptoPence??30000000)+25000000,pence:(last?.pence??25000)+10000},...band.bands.filter(b=>b.uptoPence==null)]})}}><Plus size={16}/> Add price band</Button></div>
       </>}
@@ -128,7 +136,7 @@ export function AgencyPricing({agencyId,initial,demo,onSaved}:{onSaved:(m:Model)
 function AutoHeight({children}:{children:React.ReactNode}){
   const node=useRef<HTMLDivElement>(null);
   const [height,resize]=useState<number>();
-  const reduced=useReducedMotion();
+  const reduced=useClientReducedMotion();
   useEffect(()=>{
     const observer=new ResizeObserver(([entry])=>{if(entry.contentRect.width)resize(entry.contentRect.height)});
     observer.observe(node.current!);

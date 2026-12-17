@@ -1,10 +1,11 @@
 "use client";
+import { useClientReducedMotion } from "./useClientMotion";
 import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { GlassTabs } from "@/components/futureglass/liquid-glass/glass-tabs";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Button } from "@/components/arc/button/button";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
-import { motion,useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { Popover } from "@/components/ui/Popover";
 import { Info } from "@phosphor-icons/react";
 
@@ -17,12 +18,12 @@ export function Help({title,children}:{title:string;children:ReactNode}){
  </Popover>
 }
 export function Reveal({children}:{children:ReactNode}){
- const reduced=useReducedMotion();
+ const reduced=useClientReducedMotion();
  return <motion.div className="bs-stack" initial={reduced?false:{opacity:0,y:3}} animate={{opacity:1,y:0}} transition={{duration:motionTokens.duration.standard,ease:motionTokens.ease.standard}}>{children}</motion.div>
 }
 export function Resize({children}:{children:ReactNode}){
  const outer=useRef<HTMLDivElement>(null),inner=useRef<HTMLDivElement>(null);
- const reduced=useReducedMotion();
+ const reduced=useClientReducedMotion();
  useLayoutEffect(()=>{
    const el=outer.current,content=inner.current;
    if(!el||!content||reduced)return;
@@ -64,7 +65,7 @@ export function MailFrame({html,edit,thumbnail=false}:{html:string;edit?:(region
  const ref=useRef<HTMLIFrameElement>(null);
  const [ready,show]=useState(false);
  const jump=useRef(edit);jump.current=edit;
- const reduced=useReducedMotion();
+ const reduced=useClientReducedMotion();
  useLayoutEffect(()=>{
    const frame=ref.current,doc=frame?.contentDocument;
    if(!frame||!doc)return;
@@ -97,7 +98,13 @@ export function MailFrame({html,edit,thumbnail=false}:{html:string;edit?:(region
    let current=true;
    const images=Array.from(doc.images);
    images.forEach(img=>{
-     const fallback=()=>{if(edit||thumbnail){img.replaceWith(doc.createTextNode(img.alt||""));}else img.alt="Signature image unavailable"};
+     const fallback=()=>{
+       if(!current)return;
+       const alternative=doc.createElement("span");
+       alternative.textContent=img.alt||(edit||thumbnail?"":"Signature image unavailable");
+       img.replaceWith(alternative);
+       size();
+     };
      if(img.complete&&!img.naturalWidth)fallback();else img.onerror=fallback;
    });
    Promise.allSettled(images.map(i=>i.decode())).then(()=>{if(current){size();show(true)}});

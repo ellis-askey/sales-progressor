@@ -1,13 +1,14 @@
 "use client";
 
+import { useClientReducedMotion } from "./useClientMotion";
 import { useState, useRef, useEffect } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, CheckCircle, CurrencyGbp, Storefront } from "@phosphor-icons/react";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { AccountPrimaryButton } from "@/components/ui/AccountPrimaryButton";
 import { InformationSteps } from "@/components/ui/InformationSteps";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
-import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { GlassTabs } from "@/components/futureglass/liquid-glass/glass-tabs";
 import { useAddClientForm } from "./useAddClientForm";
 import { useConnectAgencyForm } from "./useConnectAgencyForm";
 import type { AddClientResult } from "@/app/actions/progression-clients";
@@ -15,7 +16,7 @@ import type { AddClientResult } from "@/app/actions/progression-clients";
 export type ClientDemo = "ready" | "failure" | "partial" | "readonly";
 export type Outcome = "created" | "partial" | "requested";
 
-function FeeHelp() {
+export function FeeHelp() {
   const { isNight } = usePortalTheme();
   return <InformationSteps dark={isNight} title="How client fees work" triggerLabel="About client fees"
     subtitle="A fee is optional now and required before you add a sale."
@@ -30,7 +31,7 @@ export function ClientForm({ demo, complete, busyChanged }: { demo?: ClientDemo;
   const [mode, setMode] = useState<"new" | "connect">("new");
   const [touched, touch] = useState(false);
   const [success, setSuccess] = useState<Outcome | null>(null);
-  const reduced = useReducedMotion();
+  const reduced = useClientReducedMotion();
   const attempts = useRef(0);
   const simulate = demo ? async (): Promise<AddClientResult> => {
     await new Promise(resolve => setTimeout(resolve, 650));

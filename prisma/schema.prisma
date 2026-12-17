@@ -2,6 +2,7 @@
 
 generator client {
   provider = "prisma-client-js"
+  previewFeatures = ["omitApi"]
 }
 
 datasource db {
@@ -383,6 +384,13 @@ model ProgressionBusiness {
   // this business progresses.
   autoInviteOnAgentAdd      Boolean @default(true) // an agency handed us the sale
   autoInviteOnOwnAdd        Boolean @default(true) // we added the sale ourselves
+
+  // When FALSE, the agencies this business progresses for stop seeing the
+  // "Time on file" effort figure in the file sidebar (AgentFileSidebar). The
+  // business's own team + TSP still see it; the data is unchanged (FileTimeSession
+  // tracking continues). Default TRUE = unchanged behaviour. Owner sets it in
+  // /agent/settings/business; read-time gate lives in SidebarPanel.
+  showTimeOnFileToAgents    Boolean @default(true)
 
   // Terms acceptance — the version of the Sales Progression Business Terms the
   // owner agreed to at sign-up, and when. Recorded so we always know which version
@@ -1235,6 +1243,8 @@ model PropertyTransaction {
   // Snapshot of purchasePrice at the moment of exchange. Billing reads from this
   // snapshot, not the live purchasePrice field — immune to later price edits.
   priceAtExchange Int? // pence
+  // Captured at external business assignment. Null denotes unknown historical terms.
+  clientFeeTerms Json?
 
   // Snapshot of serviceType at the moment of exchange (audit BILL-001). Billing
   // reads from this, falling back to the live serviceType only for files

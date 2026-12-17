@@ -13,7 +13,7 @@ import { hasAdminPowers } from "@/lib/agent-session";
 import { prisma } from "@/lib/prisma";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 
-export async function GET() {
+export async function GET(request: Request) {
   const session = await getServerSession(authOptions);
   if (!session?.user) return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
 
@@ -37,6 +37,9 @@ export async function GET() {
       ? me.progressionBusinessId
       : null;
 
+  const includeProfile = new URL(request.url).searchParams.get("profile") === "1";
+  const select = { id: true, name: true, role: true, image: includeProfile, jobTitle: includeProfile };
+
   const users = isAdmin
     ? await prisma.user.findMany({
         // TSP's own progressors only. An external business's members (a non-TSP
@@ -46,13 +49,13 @@ export async function GET() {
           role: "sales_progressor",
           OR: [{ progressionBusinessId: null }, { progressionBusiness: { isTsp: true } }],
         },
-        select: { id: true, name: true, role: true },
+        select,
         orderBy: { name: "asc" },
       })
     : externalBusinessId
       ? await prisma.user.findMany({
           where: { progressionBusinessId: externalBusinessId },
-          select: { id: true, name: true, role: true },
+          select,
           orderBy: { name: "asc" },
         })
       : await prisma.user.findMany({
@@ -60,9 +63,9 @@ export async function GET() {
             agencyId: session.user.agencyId,
             role: { in: ["sales_progressor", "admin"] },
           },
-          select: { id: true, name: true, role: true },
+          select,
           orderBy: { name: "asc" },
         });
 
-  return NextResponse.json(users);
+  return NextResponse.json(users, { headers: { "Cache-Control": "private, no-store" } });
 }

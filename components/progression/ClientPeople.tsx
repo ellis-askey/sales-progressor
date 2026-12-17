@@ -342,7 +342,8 @@ function InviteModal({ agencyId, agencyName, onClose, glass = false }: { agencyI
     const res = await inviteClientColleagueAction(agencyId, fd);
     setAdding(false);
     if (!res.ok) { setError(res.error); return; }
-    toast.success("Colleague invited", { description: `We've emailed ${cleanName} an invite to set up their login.` });
+    if(res.warning) toast.warning(res.warning);
+    else toast.success("Colleague invited", { description: `We've emailed ${cleanName} an invite to set up their login.` });
     router.refresh();
     onClose();
   }

@@ -113,3 +113,28 @@ export function validPricingDraft(model: ClientFeeModel): boolean {
     }
   }
 }
+
+/** Reject lossy normalisation when saving or using captured terms. */
+export function validatedFeeTerms(raw: unknown): ClientFeeModel | null {
+  const model = parseFeeModel(raw);
+  if (!model || !validPricingDraft(model)) return null;
+  const input = raw as Record<string,unknown>;
+  if (model.type === "tiered") {
+    const bands = input.bands;
+    if (!Array.isArray(bands) || bands.length !== model.bands.length) return null;
+    return model.bands.every((v,i) =>
+      bands[i]?.uptoPence === v.uptoPence && bands[i]?.pence === v.pence
+    ) ? model : null;
+  }
+  return Object.entries(model).every(([key,val]) => input[key] === val) ? model : null;
+}
+
+/** The agreement is fixed at assignment. The value used for a variable fee is not. */
+export function assignedClientFee(sale: {
+  clientFeeTerms: unknown;
+  priceAtExchange: number | null;
+  purchasePrice: number | null;
+  tenure?: string | null;
+}) {
+  return calculateClientFee(validatedFeeTerms(sale.clientFeeTerms), sale.priceAtExchange ?? sale.purchasePrice, sale.tenure);
+}

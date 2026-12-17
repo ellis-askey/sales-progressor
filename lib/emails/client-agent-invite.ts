@@ -81,9 +81,9 @@ function escapeHtml(s: string): string {
  * a resend. Shared by the email send below and the "copy set-up link" action so
  * there's one source of truth for the link shape (Law 4).
  */
-export async function mintClientSetupLink(rawEmail: string): Promise<string> {
+export async function mintClientSetupLink(rawEmail: string, preserveExisting = false): Promise<string> {
   const email = rawEmail.toLowerCase().trim();
-  await prisma.verificationToken.deleteMany({ where: { identifier: email } });
+  if (!preserveExisting) await prisma.verificationToken.deleteMany({ where: { identifier: email } });
   const token = crypto.randomBytes(32).toString("hex");
   const expires = new Date(Date.now() + SETUP_LINK_TTL_MS);
   await prisma.verificationToken.create({ data: { identifier: email, token, expires } });
@@ -104,7 +104,7 @@ export async function sendClientAgentSetupEmail(input: {
   senderEmail?: string | null;
 }): Promise<boolean> {
   const email = input.email.toLowerCase().trim();
-  const setupUrl = await mintClientSetupLink(email);
+  return handoffSetupLink(email, async setupUrl => {
   const built = buildClientAgentInvite({ setupUrl, businessName: input.businessName });
 
   // The inbox "From" shows the BUSINESS, not "Sales Progressor" — our verified
@@ -112,7 +112,7 @@ export async function sendClientAgentSetupEmail(input: {
   // Strip header-breaking characters from the name.
   const fromName = input.businessName.replace(/["<>\r\n]/g, "").trim() || "Your progressor";
 
-  const result = await sendAgentEmail({
+  return sendAgentEmail({
     to: email,
     kind: "client_agent_setup",
     userId: input.userId,
@@ -125,5 +125,16 @@ export async function sendClientAgentSetupEmail(input: {
     // neutral address if they haven't set one — never a personal TSP support inbox.
     replyTo: input.senderEmail?.trim() || "updates@thesalesprogressor.co.uk",
   });
-  return result != null && !isSuppressed(result);
+  });
+}
+
+export async function handoffSetupLink(email:string, send:(url:string)=>ReturnType<typeof sendAgentEmail>) {
+  const previous = await prisma.verificationToken.findMany({where:{identifier:email},select:{token:true}});
+  const setupUrl = await mintClientSetupLink(email,true);
+  const result = await send(setupUrl).catch(()=>null);
+  const accepted = result != null && !isSuppressed(result);
+  // Never invalidate a previous link on failed handoff, or a concurrent newer link.
+  const tokens = accepted ? previous.map(v=>v.token) : [new URL(setupUrl).searchParams.get("token")!];
+  if(tokens.length) await prisma.verificationToken.deleteMany({where:{identifier:email,token:{in:tokens}}});
+  return accepted;
 }

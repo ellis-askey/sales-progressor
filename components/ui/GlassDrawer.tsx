@@ -172,11 +172,14 @@ export function GlassDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rendered, exiting, mode, children]);
 
+  // Closing callbacks change as form state changes. Keep focus ownership for the whole opening.
+  const closeLatest = useRef(onClose);
+  useEffect(() => { closeLatest.current = onClose; }, [onClose]);
   // Escape, body scroll-lock, initial focus, focus restoration.
   useEffect(() => {
     if (!open) return;
     prevFocus.current = document.activeElement as HTMLElement;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeLatest.current(); };
     document.addEventListener("keydown", onKey);
     const prevOverflow = document.body.style.overflow;
     if (!inline) document.body.style.overflow = "hidden";
@@ -192,7 +195,7 @@ export function GlassDrawer({
       clearTimeout(t);
       prevFocus.current?.focus?.();
     };
-  }, [open, onClose, inline]);
+  }, [open, inline]);
 
   if (!rendered) return null;
   if (!inline && typeof window === "undefined") return null;

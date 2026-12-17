@@ -10,7 +10,8 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { X, Clock } from "@/components/icons/ph";
 import type { Tenure, PurchaseType } from "@prisma/client";
-import { useAgentToast } from "@/components/agent/AgentToaster";
+import { useClientToast } from "./ClientFeedback";
+import {Button} from "@/components/arc/button/button";
 import {
   ReconcileMilestonePicker,
   type ReconciliationState,
@@ -21,12 +22,14 @@ import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import "@/app/claim/styles/claim-flow.css";
 
 export function BringInSaleDrawer({
+  demo,
   agencyId,
   milestoneDefinitions,
   hoursLeft,
   onClose,
   glass = false,
 }: {
+  demo?:"ready"|"failure";
   agencyId: string;
   milestoneDefinitions: MilestoneDefinitionLite[];
   hoursLeft: number;
@@ -35,7 +38,9 @@ export function BringInSaleDrawer({
    *  shipped self-owned coral-header drawer below unchanged. */
   glass?: boolean;
 }) {
-  const { toast } = useAgentToast();
+  const { toast } = useClientToast(glass);
+  const [retried,retry]=useState(false);
+  const [failure,fail]=useState("");
   const router = useRouter();
   const [address, setAddress] = useState("");
   const [priceStr, setPriceStr] = useState("");
@@ -50,11 +55,24 @@ export function BringInSaleDrawer({
   }
 
   async function submit() {
-    if (!address.trim()) { toast.error("Enter the property address."); return; }
+    fail("");
+    if (!address.trim()) { fail("Enter the property address."); return; }
     setSubmitting(true);
     const completions = Object.entries(recon)
       .filter(([, v]) => v.ticked)
       .map(([milestoneDefinitionId, v]) => ({ milestoneDefinitionId, eventDate: v.eventDate || null }));
+    if(demo){
+      await new Promise(resolve=>setTimeout(resolve,450));
+      setSubmitting(false);
+      if(demo==="failure"&&!retried){
+        retry(true);
+        fail("We couldn't bring in that sale. Please try again.");
+      }else{
+        toast.success("Example only. No sale was imported.");
+        onClose();
+      }
+      return;
+    }
     const res = await migrateSaleAction({
       clientAgencyId: agencyId,
       propertyAddress: address.trim(),
@@ -70,7 +88,7 @@ export function BringInSaleDrawer({
       onClose();
       return;
     }
-    toast.error(res?.error ?? "We couldn't bring in that sale. Please try again.");
+    fail(res?.error ?? "We couldn't bring in that sale. Please try again.");
     if (res && !res.ok && res.windowClosed) onClose();
   }
 
@@ -95,8 +113,9 @@ export function BringInSaleDrawer({
             <span className="bis-wintext">Open for 48 hours after your first. Need to bring in more later? Contact support.</span>
           </div>
 
-          <label className="bis-fl">Property address</label>
-          <input className="bis-in" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="e.g. 23 Rowan Gardens, Harlow, CM17 9PH" autoFocus />
+          {failure&&<p role="alert">{failure}</p>}
+          <label className="bis-fl" htmlFor="bis-address">Property address</label>
+          <input id="bis-address" className="bis-in" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="e.g. 23 Rowan Gardens, Harlow, CM17 9PH" autoFocus />
 
           <label className="bis-fl">Price (optional)</label>
           <div className="bis-price"><span>£</span><input value={priceStr} onChange={(e) => onPrice(e.target.value)} inputMode="numeric" placeholder="425,000" /></div>
@@ -129,7 +148,7 @@ export function BringInSaleDrawer({
     </>
   );
 
-  const bisFooterButtons = (
+  const bisFooterButtons = glass ? <><Button variant="ghost" onClick={onClose} disabled={submitting}>Cancel</Button><Button variant="accountPrimary" onClick={submit} loading={submitting}>Bring in sale</Button></> : (
     <>
       <button type="button" className="agent-btn agent-btn-neutral agent-btn-md" style={{ width: 96 }} onClick={onClose} disabled={submitting}>Cancel</button>
       <button type="button" className="agent-btn agent-btn-primary agent-btn-md" style={{ flex: 1 }} onClick={submit} disabled={submitting}>{submitting ? "Bringing in…" : "Bring in sale"}</button>

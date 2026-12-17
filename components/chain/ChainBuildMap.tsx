@@ -36,10 +36,15 @@ function Placeholder({ label }: { label: string }) {
   );
 }
 
-// Chain order bottom → top: below-stubs, your file, above-stubs. EVERY member is
-// a node (so the property/move counts match what they've added); nodes without a
-// real postcode just aren't geocodable yet, so ChainGeoMap simply doesn't pin
-// them. Moves connect each consecutive pair (lower buys the one above).
+// Chain order bottom → top. The stub arrays are nearest-first (below[0]/above[0]
+// are the sales directly either side of your file), so bottom → top is:
+// below reversed (furthest buyer first), your file, then above (up to the top
+// seller). This matches the saved positions (applyCreateChainV2) and the builder
+// rail exactly — so your file connects to its immediate neighbours, not to the
+// far ends. EVERY member is a node (so the property/move counts match what
+// they've added); nodes without a real postcode just aren't geocodable yet, so
+// ChainGeoMap simply doesn't pin them. Moves connect each consecutive pair
+// (lower buys the one above).
 function buildMapData(stubs: InMemoryStub[], originatorAddress: string): {
   nodes: ChainMapNode[]; moves: ChainMapMove[]; details: Record<string, ChainMapDetail>; plotted: number;
 } {
@@ -47,7 +52,7 @@ function buildMapData(stubs: InMemoryStub[], originatorAddress: string): {
   const above = stubs.filter((s) => s.direction === "above");
 
   const ordered = [
-    ...below.map((s) => ({ id: s.id, address: s.stubPropertyAddress, agency: s.stubAgencyName || null, status: "unclaimed" as ChainMapStatus, mine: false })),
+    ...[...below].reverse().map((s) => ({ id: s.id, address: s.stubPropertyAddress, agency: s.stubAgencyName || null, status: "unclaimed" as ChainMapStatus, mine: false })),
     { id: YOU_ID, address: originatorAddress, agency: null as string | null, status: "yours" as ChainMapStatus, mine: true },
     ...above.map((s) => ({ id: s.id, address: s.stubPropertyAddress, agency: s.stubAgencyName || null, status: "unclaimed" as ChainMapStatus, mine: false })),
   ].filter((n) => n.address && n.address.trim()); // must have *something* typed

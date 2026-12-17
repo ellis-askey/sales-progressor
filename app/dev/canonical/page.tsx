@@ -2,7 +2,10 @@ import { AuthInputSpecimen, FloatingLabelInputSpecimen, FutureGlassSwitchSpecime
 import { AnalyticsMetricsSpecimen, AnalyticsComparisonSpecimen, AnalyticsActivitySpecimen, AnalyticsMissingFeesSpecimen, AnalyticsRiskSpecimen, AnalyticsSolicitorsSpecimen } from "./AnalyticsCardSpecimens";
 import { ChainStepsSpecimen, ChainChecklistSpecimen, ChainSummaryCardSpecimen, ChainPortfolioCardSpecimen, ChainSetupCardSpecimen, ChainFreeCardSpecimen, ChainCheckInsCardSpecimen, ChainPushCardSpecimen } from "./ChainsCardSpecimens";
 import { FilesPortfolioCardSpecimen, FilesTableCardSpecimen } from "./FilesCardSpecimens";
+import { clientExamples } from "./client-library";
+import { ContextualPillExample, ClientCardSpecimen, WorkspacePreview } from "./ClientCardSpecimen";
 import { AgencySpecimen } from "./AgencySpecimen";
+import { ClientTeamSpecimen } from "./ClientTeamSpecimen";
 import { ClientsSpecimen } from "./ClientsSpecimen";
 import { WelcomeSpecimen, AutomationInformationSpecimen } from "./WelcomeSpecimen";
 import { AutomationRowSpecimen, AutomationInspectionSpecimen, AutomationStatusCard, AutomationUpcomingCard, AutomationAttentionCard, AutomationBySaleCard, AutomationDispatchCard, AutomationEstimatesCard, AutomationPastCard, AutomationUndatedCard, AutomationSentTodayCard, AutomationHistoryCard, AutomationProblemsCard, AutomationDeliveryCard, AutomationActivityCard, AutomationCoverageSpecimen, AutomationFilesCard, AutomationPerformanceCard, AutomationHealthCard } from "./AutomationCardSpecimens";
@@ -84,19 +87,24 @@ type Specimen = {
 };
 
 // Add each approved example here using the same component the application renders.
+const workspacePreviews:Specimen[]=[
+  { id: "clients-team", title:"Clients · Team and settings", example:<ClientTeamSpecimen/>, wide:true, usage:"Simulate role changes and paid seat confirmation.", implementation:"BusinessWorkspace" },
+  { id: "clients-portfolio", title: "Clients · Portfolio", example: <ClientsSpecimen/>, wide:true, usage:"Hover to preview an agency. Choose a segment or use the agency menu to keep a selection. Use the arrow keys to move between segments.", implementation:"FutureClients" },
+  { id: "agency-overview", title: "Client agency · Overview", example: <AgencySpecimen tab="Overview"/>, wide:true, usage:"Review overview with simulated agency data and actions.", implementation:"FutureAgency" },
+  { id: "agency-fees", title: "Client agency · Fees & invoices", example: <AgencySpecimen tab="Fees & invoices" examples={["Flat","Tiered","Percentage","Tenure","Unconfigured pricing","Initial save fails","Save fails","Historical","Partial data","Zero fees","Unknown terms","Invoice ready","Invoice loading","Invoice unavailable","Invoice sent","Invoice failure","Missing recipient","Missing completion date","Nothing to invoice","Restricted financial access","Loading","Unavailable"]}/>, wide:true, usage:"Use simulated agency data. No external actions.", implementation:"FutureAgency" },
+  { id: "agency-settings", title: "Client agency · Agency settings", example: <AgencySpecimen tab="People" examples={["Established","Setup pending","Independent","Removed","Action fails"]}/>, wide:true, usage:"Use simulated agency data. No external actions.", implementation:"FutureAgency" },
+  { id: "agency-sales-compact", title: "Agency sales / Compact", example: <AgencySpecimen compact tab="Sales"/>, wide:true, usage:"Review sales with simulated agency data and actions.", implementation:"FutureAgency" },
+  { id: "agency-people", title: "Client agency · People", example: <AgencySpecimen tab="People"/>, wide:true, usage:"Review contact identity, invitation status and the settings directory.", implementation:"FutureAgency" },
+  { id: "agency-access", title: "Client agency · Access", example: <AgencySpecimen tab="Access"/>, wide:true, usage:"Review access with simulated agency data and actions.", implementation:"FutureAgency" },
+];
+const clientCards=clientExamples.filter(entry=>!entry.shared);
 const specimens: Specimen[] = [
   { id: "automation-export-action", title: "Export", example: <AutomationExportSpecimen />, usage: "Download a sample CSV. Automated emails exports the current view and filters.", implementation: "AutomationExportAction" },
-  { id: "clients-first-use", title: "Clients · First use", example: <ClientsSpecimen first/>, wide:true, usage:"Add or connect an agency and inspect the example portfolio.", implementation:"FutureClients" },
-  { id: "clients-portfolio", title: "Clients · Portfolio", example: <ClientsSpecimen/>, wide:true, usage:"Review connected agencies, requests, pricing and management controls.", implementation:"FutureClients" },
-  { id: "agency-overview", title: "Client agency · Overview", example: <AgencySpecimen tab="Overview"/>, wide:true, usage:"Review overview with simulated agency data and actions.", implementation:"FutureAgency" },
-  { id: "agency-branding", title: "Branding / Email design studio", example: <AgencySpecimen tab="Branding" brandTab="Identity" examples={["Email studio","Missing logo","Independent","Save fails","Loading","Unavailable"]}/>, wide:true, usage:"Simulated examples only. No changes are sent.", implementation:"FutureAgency" },
-  { id: "agency-branding-sender", title: "Branding / Sender identity", example: <AgencySpecimen tab="Branding" brandTab="Sender" examples={["Platform default","Pending verification","Verified","Verification failed","Restricted","Loading","Unavailable"]}/>, wide:true, usage:"Simulated examples only. No changes are sent.", implementation:"FutureAgency" },
-  { id: "agency-branding-replies", title: "Branding / Reply mailbox", example: <AgencySpecimen tab="Branding" brandTab="Replies" examples={["Choose provider","App password","Connected","First sync","Reconnect","Invalid credentials","Admin approval","Check failed","Disconnect","Restricted","Loading","Unavailable"]}/>, wide:true, usage:"Simulated examples only. No changes are sent.", implementation:"FutureAgency" },
-  { id: "agency-branding-signature", title: "Branding / Signature editor", example: <AgencySpecimen tab="Branding" brandTab="Sign-off" examples={["Basic","Signature image","Custom","Missing signature","Save fails","Loading","Unavailable"]}/>, wide:true, usage:"Simulated examples only. No changes are sent.", implementation:"FutureAgency" },
-  { id: "agency-sales", title: "Client agency · Sales", example: <AgencySpecimen tab="Sales"/>, wide:true, usage:"Review sales with simulated agency data and actions.", implementation:"FutureAgency" },
-  { id: "agency-sales-compact", title: "Agency sales / Compact", example: <AgencySpecimen compact tab="Sales"/>, wide:true, usage:"Review sales with simulated agency data and actions.", implementation:"FutureAgency" },
-  { id: "agency-people", title: "Client agency · People", example: <AgencySpecimen tab="People"/>, wide:true, usage:"Review people with simulated agency data and actions.", implementation:"FutureAgency" },
-  { id: "agency-access", title: "Client agency · Access", example: <AgencySpecimen tab="Access"/>, wide:true, usage:"Review access with simulated agency data and actions.", implementation:"FutureAgency" },
+  ...clientExamples.filter(e=>e.shared).map(entry=>({
+    id:entry.id,title:entry.title,example:<ClientCardSpecimen entry={entry}/>,
+    implementation:CANONICAL_INDEX[entry.id].source+" · "+CANONICAL_INDEX[entry.id].exportName,
+    usage:"Clients · "+entry.states.join(", "),wide:true
+  })),
   { id: "automation-information", title: "Automation information popovers", example: <AutomationInformationSpecimen />, wide: true, usage: "Hover to preview, click or tap to keep open. Press Escape to dismiss.", implementation: "AutomationInformation" },
   { id: "welcome-automations", title: "Welcome · Automation preferences", example: <WelcomeSpecimen />, wide: true, usage: "Review examples and simulated actions for both account types.", implementation: "WelcomeAutomations" },
   { id: "automation-email-row", title: "Email activity row", example: <AutomationRowSpecimen />, wide: true, usage: "Compare queued, past-due, conditional and recorded delivery states.", implementation: "ScheduledEmailRow" },
@@ -185,6 +193,9 @@ const specimens: Specimen[] = [
     example: <AgentTextarea aria-label="Notes" rows={2} placeholder="Enter notes" />,
     usage: "Use for a short note in a compact form.",
     implementation: "AgentTextarea",
+  },
+  {
+    id: "shared-contextual-pill", title:"Contextual action pill", example:<ContextualPillExample/>, usage:"Use a contextual pill beside a short administrative requirement. Keep the main action primary and low-emphasis utilities ghost. Use a trailing chevron for navigation and reserve processing and confirmation for mutations. Try Resend link to simulate failure and retry.", implementation:"Button · variant=contextual"
   },
   {
     id: "shared-action-buttons",
@@ -617,6 +628,7 @@ export default async function CanonicalPage({ searchParams }: {
     } : undefined;
     const registrations: CanonicalRegistration[] = [
       ...specimens.map(({ id, title, example }) => ({ id, title, example, kind: "Component" as const })),
+      ...clientCards.map(entry=>({id:entry.id,title:entry.title,example:<ClientCardSpecimen entry={entry}/>,kind:"Complete card" as const})),
       ...remindersCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...enquiriesCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...completionsCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
@@ -644,11 +656,10 @@ export default async function CanonicalPage({ searchParams }: {
 
 const componentGroups = [
   { title: "Search, sorting and filters", ids: ["reminders-search-field", "enquiry-sort", "files-filter-menu", "sortable-heading", "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu", "automation-export-action"] },
-  { title: "Inputs and buttons", ids: ["shared-date-field", "shared-single-line-input", "shared-floating-label-input", "shared-auth-input", "shared-future-glass-switch", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-account-primary-button", "shared-split-button", "snooze-quick-choices"] },
-  { title: "Navigation and status", ids: ["navigation-visibility-expanded", "navigation-visibility-collapsed", "navigation-menu-pending-work", "top-bar-refresh", "top-bar-notifications", "top-bar-new-sale", "shared-count-badge", "enquiry-navigation", "reminders-action-feedback"] },
-  { title: "Clients", ids: ["clients-first-use","clients-portfolio","agency-overview","agency-branding","agency-branding-sender","agency-branding-replies","agency-branding-signature","agency-sales","agency-sales-compact","agency-people","agency-access"] },
-  { title: "Identity, rows and activity", ids: ["role-avatar-fallbacks", "person-picker", "enquiry-contact", "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity", "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress", "chain-exchange-checklist", "automation-information", "welcome-automations", "automation-email-row", "shared-property-thumb", "hub-attention-property", "hub-attention-requirement", "reminders-property-header", "reminders-expanded-row", "reminders-long-context"] },
-  { title: "Charts and empty states", ids: ["shared-ratio-meter", "pipeline-stage-chart", "pipeline-weekly-exchanges", "pipeline-exchange-trend", "exchange-forecast-bars", "service-split-donut", "service-split-legend", "diary-positive-empty", "positive-empty-icon", "neutral-card-empty", "calendar-date-tile", "todo-progress-meter"] },
+  { title: "Inputs and buttons", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Inputs and buttons").map(entry=>entry.id), "shared-date-field", "shared-single-line-input", "shared-floating-label-input", "shared-auth-input", "shared-future-glass-switch", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-contextual-pill", "shared-account-primary-button", "shared-split-button", "snooze-quick-choices"] },
+  { title: "Navigation and status", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Navigation and status").map(entry=>entry.id), "navigation-visibility-expanded", "navigation-visibility-collapsed", "navigation-menu-pending-work", "top-bar-refresh", "top-bar-notifications", "top-bar-new-sale", "shared-count-badge", "enquiry-navigation", "reminders-action-feedback"] },
+  { title: "Identity, rows and activity", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Identity, rows and activity").map(entry=>entry.id), "role-avatar-fallbacks", "person-picker", "enquiry-contact", "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity", "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress", "chain-exchange-checklist", "automation-information", "welcome-automations", "automation-email-row", "shared-property-thumb", "hub-attention-property", "hub-attention-requirement", "reminders-property-header", "reminders-expanded-row", "reminders-long-context"] },
+  { title: "Charts and empty states", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Charts and empty states").map(entry=>entry.id), "shared-ratio-meter", "pipeline-stage-chart", "pipeline-weekly-exchanges", "pipeline-exchange-trend", "exchange-forecast-bars", "service-split-donut", "service-split-legend", "diary-positive-empty", "positive-empty-icon", "neutral-card-empty", "calendar-date-tile", "todo-progress-meter"] },
 ];
 const groupedIds = new Set(componentGroups.flatMap(group => group.ids));
 
@@ -751,6 +762,42 @@ function ComponentsView() {
             </section>
           ))}
         </div>
+      </section>
+      <section aria-labelledby="clients-card-previews" className="space-y-6">
+        <h2 id="clients-card-previews" className="scroll-mt-24 text-lg font-semibold">Clients cards</h2>
+        <p className="text-sm">Simulated actions only. No messages, charges or customer changes.</p>
+        <nav aria-label="Clients card groups" className="flex flex-wrap gap-3 text-sm">
+          {Array.from(new Set(clientCards.map(e=>e.group))).map(group=>
+            <a key={group} href={"#"+clientCards.find(e=>e.group===group)!.id}>{group}</a>)}
+          <a href="#clients-workspaces">Workspace previews</a>
+        </nav>
+        <details>
+          <summary className="w-fit cursor-pointer text-sm font-semibold">Find a card or component</summary>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from(new Set(clientExamples.map(e=>e.shared?"Components":e.group))).map(group=>
+              <div key={group} className="grid content-start gap-1 text-sm">
+                <strong>{group}</strong>
+                {clientExamples.filter(e=>(e.shared?"Components":e.group)===group).map(e=>
+                  <a className="hw-quiet w-fit" key={e.id} href={"#"+e.id}>{e.title}</a>)}
+              </div>)}
+          </div>
+        </details>
+        {Array.from(new Set(clientCards.map(e=>e.group))).map(group=><section key={group}>
+          <h3 className="mb-3 text-base font-semibold">{group}</h3>
+          <div className="grid items-start gap-6 lg:grid-cols-2">
+            {clientCards.filter(entry=>entry.group===group).map(entry=>(
+              <section key={entry.id} id={entry.id} aria-labelledby={entry.id+"-title"}
+                className={"min-w-0 scroll-mt-24 space-y-2 "+(["hero","header","collection","identity","properties","report","branding","sender","replies","signature","team"].includes(entry.part)?"lg:col-span-2":"")}>
+                <h4 id={entry.id+"-title"} className="text-sm font-semibold"><a href={"#"+entry.id}>{entry.title}</a></h4>
+                <ClientCardSpecimen entry={entry}/>
+              </section>
+            ))}
+          </div>
+        </section>)}
+        <section aria-labelledby="clients-workspaces" className="space-y-3">
+          <h3 id="clients-workspaces" className="scroll-mt-24 text-base font-semibold">Clients workspace previews</h3>
+          {workspacePreviews.map(({id,title,example})=><WorkspacePreview key={id} id={id} title={title}>{example}</WorkspacePreview>)}
+        </section>
       </section>
       <section aria-labelledby="todo-card-previews">
         <h2 id="todo-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">To-Do cards</h2>

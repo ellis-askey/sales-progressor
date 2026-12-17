@@ -15,6 +15,7 @@
 // immediately. So a photo that missed on poor signal heals itself the moment the
 // signal returns, instead of giving up and showing the house for good.
 
+import { Skeleton } from "./Skeleton";
 import { useEffect, useRef, useState } from "react";
 
 // Keep trying on flaky signal: quick heals first, then a slower capped backoff.
@@ -26,13 +27,16 @@ const MAX_BACKOFF = 30_000;
 export function PropertyThumb({
   photoUrl,
   size = 44,
+  showPlanWhileRetrying = false,
 }: {
   photoUrl?: string | null;
   size?: number;
+  showPlanWhileRetrying?: boolean;
 }) {
   const radius = Math.max(6, Math.round(size * 0.22));
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string>();
   const [givenUp, setGivenUp] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -85,6 +89,7 @@ export function PropertyThumb({
   }
 
   function handleError() {
+    if (showPlanWhileRetrying && photoUrl) setFailedUrl(photoUrl);
     setLoaded(false);
     if (attempt >= MAX_RETRIES) { setGivenUp(true); return; } // stop hammering a dead URL; reconnect/refocus re-arms
     const delay = Math.min(MAX_BACKOFF, 400 * 2 ** attempt); // 400ms, 800ms, 1.6s … capped at 30s
@@ -96,9 +101,10 @@ export function PropertyThumb({
   return (
     <span
       aria-hidden
-      className="property-thumb property-thumb-loading"
+      className={showPlanWhileRetrying && failedUrl === photoUrl && !loaded ? "property-thumb property-photo-fallback" : "property-thumb property-thumb-loading"}
       style={{ ...box, position: "relative", display: "inline-block", overflow: "hidden" }}
     >
+      {showPlanWhileRetrying && !loaded && failedUrl !== photoUrl && <Skeleton variant="block" width="100%" height="100%" />}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         ref={imgRef}

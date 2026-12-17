@@ -23,12 +23,14 @@ export async function checkAgencyInvoice(agencyId:string):Promise<InvoiceState>{
   const periodKey=periodKeyFor(now);
   const built=await buildBusinessClientInvoice(owner.businessId,agencyId,now);
   if(!built.ok){
+    if(built.reason==="terms_unknown")return {state:"blocked",message:"Original fee terms need review for "+built.addresses.join(", ")+"."};
     if(built.reason==="needs_price"||built.reason==="needs_completion_date"){
       const field=built.reason==="needs_price"?"sale price":"completion date";
       return {state:"blocked",message:"Add the "+field+" before invoicing "+built.addresses.join(", ")+"."};
     }
     return {state:built.reason==="fee_not_set"?"empty":"unavailable"};
   }
+  if(built.issuedStatus==="void")return {state:"blocked",message:"This invoice was voided."};
   if(!built.input.lines.length)return {state:"empty"};
   const [director,issued]=await Promise.all([
     prisma.user.findFirst({where:{agencyId,role:"director"},orderBy:{createdAt:"asc"},select:{email:true}}),
@@ -48,5 +50,5 @@ export async function sendAgencySalesInvoice(agencyId:string,expected:Extract<In
   }
   if(sending.has(agencyId))return {ok:false as const,error:"Invoice already sending. Refresh before retrying.",refresh:true};
   sending.add(agencyId);
-  try{return await sendClientInvoiceAction(agencyId)}finally{sending.delete(agencyId)}
+  try{return await sendClientInvoiceAction(agencyId,expected)}finally{sending.delete(agencyId)}
 }

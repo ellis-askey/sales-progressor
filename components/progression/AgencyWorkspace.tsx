@@ -334,7 +334,7 @@ export function AgencyWorkspace({ detail, signature, salesActions, emailStudio =
                 <p className="aw-empty" style={{ margin: "0 0 14px" }}>
                   {detail.name} is removed, so you can&rsquo;t add sales for them. Reinstate them from the Access tab to start again.
                 </p>
-              ) : (
+              ) : !detail.feeModel ? <button className="agent-btn agent-btn-neutral" onClick={()=>setTab("Overview")}>Set pricing first</button> : (
                 <div style={{ marginBottom: 14 }}>
                   <BusinessSalesActions
                     agencyId={detail.agencyId}

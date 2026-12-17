@@ -16,7 +16,7 @@ import { wouldMixOutsourcing, alertOutsourcingMix, type OutsourcingKind } from "
 import { progressionBusinessesEnabled, outsourcedIntakeEnabled } from "@/lib/progression/flags";
 import { agencyOutsourcesToTsp } from "@/lib/agency/default-progressed-by";
 import { resolveBusinessMember, getInvitingProgressor, getProgressorsForAgency } from "@/lib/services/progression-clients";
-import { parseFeeModel } from "@/lib/progression/client-fees";
+import { validatedFeeTerms } from "@/lib/progression/client-fees";
 import { resolveSolicitorReferralVat, resolveBrokerReferralVat } from "@/lib/services/referral-vat";
 import { syncReferralRow, isBrokerEarned, applyRelistReferralRules } from "@/lib/services/referrals";
 import { nameWithoutTitle } from "@/lib/contacts/displayName";
@@ -361,7 +361,7 @@ export async function createSaleFlow(session: Session, input: {
     // agent's own file, so a sale can't be created for a client with no rate set
     // (the UI already blocks this; this catches a crafted request or a fee cleared
     // between page-load and submit).
-    if (!parseFeeModel(link.feeModel)) {
+    if (!validatedFeeTerms(link.feeModel)) {
       throw new SaleCreateError("Set a progression fee for this client before adding a sale.");
     }
     // Server-side card gate (go-live). A progression business can't add a sale for
@@ -2034,7 +2034,7 @@ export async function switchServiceTypeAction(
       where: { progressionBusinessId_agencyId: { progressionBusinessId: handoverBusinessId, agencyId: handoverAgencyId } },
       select: { feeModel: true },
     });
-    if (!parseFeeModel(feeLink?.feeModel ?? null)) {
+    if (!validatedFeeTerms(feeLink?.feeModel ?? null)) {
       return { ok: false, error: "Your progressor hasn't set a fee for your agency yet. Ask them to set it up before handing files over." };
     }
   }

@@ -12,7 +12,7 @@
 
 import styles from "./button.module.css";
 
-export type ButtonVariant = "primary" | "accountPrimary" | "secondary" | "ghost" | "danger" | "outline";
+export type ButtonVariant = "primary" | "accountPrimary" | "secondary" | "contextual" | "ghost" | "danger" | "outline";
 export type ButtonSize = "xs" | "sm" | "md" | "lg";
 
 /** The arc Button's class string, for things that must be an anchor/Link rather than a

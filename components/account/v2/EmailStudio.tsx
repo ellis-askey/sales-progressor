@@ -10,13 +10,14 @@
 // PATCH already sanitises + stores the whole EmailThemeInput blob. The component is
 // identity-agnostic: the three mount sites pass their own endpoint + identityName.
 
+import { BrandColourInput } from "./BrandColourInput";
 import { createContext,useContext } from "react";
-import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
+import { GlassTabs } from "@/components/futureglass/liquid-glass/glass-tabs";
 import { Choices,MailFrame,Reveal,Resize } from "@/components/progression/BrandStudio";
 import { motion,useReducedMotion } from "motion/react";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { Slider as ArcSlider } from "@/components/arc/slider/slider";
-import { Switch } from "@/app/dev/futureglass/liquid-glass/controls/Switch";
+import { Switch } from "@/components/futureglass/liquid-glass/controls/Switch";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { Select } from "@/components/ui/Select";
@@ -96,6 +97,7 @@ function thumbPhoto(hexColor: string): string {
 }
 
 import { Button as StudioButton } from "@/components/arc/button/button";
+import {useShellFeedback} from "@/components/layout/futureglass/shell-feedback";
 export function EmailStudio({ future = false, request = fetch, initial, endpoint = "/api/agent/agency-logo", identityName = "Your agency", themeOnly = false }: { request?: (url:string,init:RequestInit)=>Promise<Response>; future?: boolean; initial: BrandingInitial; endpoint?: string; identityName?: string; themeOnly?: boolean }) {
   // logo (uploaded) — stored on the agency/business logo fields via the endpoint
   const [logoUrl, setLogoUrl] = useState<string | null>(initial.logoUrl);
@@ -123,8 +125,35 @@ export function EmailStudio({ future = false, request = fetch, initial, endpoint
   const [looksFade, setLooksFade] = useState({ l: false, r: false });
 
   const themeJson = JSON.stringify(theme);
+  const shellFeedback=useShellFeedback();
   const [savedJson, setSavedJson] = useState(themeJson);
   const [savedLogo, setSavedLogo] = useState({ tileColor: initial.tileColor ?? "#ffffff", scale: initial.scale ?? ("md" as LogoScale), align: initial.align ?? ("left" as LogoAlign) });
+  // Agency setup can save while this studio stays mounted behind another tab.
+  // Advance the saved baseline without discarding uncommitted studio edits.
+  const priorIdentity=useRef(initial);
+  useEffect(()=>{
+    const before=priorIdentity.current;
+    priorIdentity.current=initial;
+    if(!future||!endpoint.startsWith("/api/agent/clients/"))return;
+    if(before.logoUrl!==initial.logoUrl){
+      const next={tileColor:initial.tileColor??"#ffffff",scale:initial.scale??("md" as LogoScale),align:initial.align??("left" as LogoAlign)};
+      setLogoUrl(initial.logoUrl);
+      if(tileColor===savedLogo.tileColor)setTileColor(next.tileColor);
+      if(scale===savedLogo.scale)setScale(next.scale);
+      if(align===savedLogo.align)setAlign(next.align);
+      setSavedLogo(next);
+    }
+    if(before.theme?.buttonColor!==initial.theme?.buttonColor||before.theme?.accentColor!==initial.theme?.accentColor){
+      const previous=JSON.parse(savedJson) as EmailThemeInput;
+      const next={...previous,buttonColor:initial.theme?.buttonColor,accentColor:initial.theme?.accentColor};
+      const edited=theme.buttonColor!==previous.buttonColor||theme.accentColor!==previous.accentColor;
+      if(!edited){
+        const updated={...theme,buttonColor:next.buttonColor,accentColor:next.accentColor};
+        setTheme(updated);setLookKey(detectLook(updated));
+      }
+      setSavedJson(JSON.stringify(next));
+    }
+  },[initial,endpoint,future]);
   const dirty = themeJson !== savedJson || tileColor !== savedLogo.tileColor || scale !== savedLogo.scale || align !== savedLogo.align;
 
   const st = useMemo(() => resolveStudioTheme(theme), [theme]);
@@ -151,6 +180,7 @@ export function EmailStudio({ future = false, request = fetch, initial, endpoint
       const json = await res.json().catch(() => ({}));
       if (!res.ok) { setError(json.error ?? "Upload failed. Try again."); setLocalPreview(null); return; }
       setLogoUrl(`${json.url}?t=${Date.now()}`); setLocalPreview(null); setTileColor(json.tileColor); setScale(json.scale); setAlign(json.align);
+      if(future)shellFeedback.notify(json.url?"Logo saved":"Logo removed");
       setSavedLogo({ tileColor: json.tileColor, scale: json.scale, align: json.align });
       patch({ logoMode: "logo" }); // uploading a logo switches the brand mark to it
     } catch { setError("Upload failed. Try again."); setLocalPreview(null); } finally { setBusy(false); }
@@ -164,6 +194,7 @@ export function EmailStudio({ future = false, request = fetch, initial, endpoint
         body: JSON.stringify({ theme, pv, identityName, logoMode: effLogoMode, tileColor, logoUrl: shownLogo && /^https?:\/\//.test(shownLogo) ? shownLogo : undefined }),
       });
       if (!res.ok) { setSendState("error"); return; }
+      if(future){shellFeedback.notify("Test email submitted");setSendState("idle");return}
       setSendState("sent");
       setTimeout(() => setSendState("idle"), 4000);
     } catch { setSendState("error"); }
@@ -173,7 +204,7 @@ export function EmailStudio({ future = false, request = fetch, initial, endpoint
     try {
       const res = await request(endpoint, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(themeOnly ? { theme } : { tileColor, scale, align, theme }) });
       if (!res.ok) { const j = await res.json().catch(() => ({})); setError(j.error ?? "Couldn't save your changes."); setSavingState("idle"); return; }
-      setSavedJson(themeJson); setSavedLogo({ tileColor, scale, align }); setSavingState("saved");
+      setSavedJson(themeJson); setSavedLogo({ tileColor, scale, align }); setSavingState("saved"); if(future)shellFeedback.notify("Branding saved");
     } catch { setError("Couldn't save your changes."); setSavingState("idle"); }
   }
 
@@ -218,13 +249,18 @@ export function EmailStudio({ future = false, request = fetch, initial, endpoint
   const reduced=useReducedMotion();
   const pane=useRef<HTMLDivElement>(null),preview=useRef<HTMLDivElement>(null);
   const [previewing,setPreviewing]=useState(false);
+  const previousControl=useRef<HTMLElement|null>(null);
+  const paneFrame=useRef(0);
+  useEffect(()=>()=>cancelAnimationFrame(paneFrame.current),[]);
   function switchPane(toPreview:boolean){
+    if(toPreview&&document.activeElement instanceof HTMLElement)previousControl.current=document.activeElement;
     setPreviewing(toPreview);
-    requestAnimationFrame(()=>{
+    cancelAnimationFrame(paneFrame.current);
+    paneFrame.current=requestAnimationFrame(()=>{
       const el=toPreview?preview.current:pane.current;
-      if(!el)return;
+      if(!el?.isConnected||el.closest("[hidden]"))return;
       const narrow=el.querySelector<HTMLElement>(".bs-jump")?.offsetWidth;
-      if(narrow)el.focus({preventScroll:true});
+      if(narrow)(!toPreview&&previousControl.current?.isConnected?previousControl.current:el).focus({preventScroll:true});
       if(narrow||el.getBoundingClientRect().top<0)el.scrollIntoView({block:"start",behavior:reduced?"instant":"smooth"});
     });
   }
@@ -305,8 +341,7 @@ export function EmailStudio({ future = false, request = fetch, initial, endpoint
                       ) : (future ? effLogoMode : st.logoMode) === "logo" ? (
                         <div style={{ marginTop: 12 }}>
                           <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 10 }}>
-                            {future?<StudioButton variant="secondary" loading={busy} onClick={()=>inputRef.current?.click()}>{logoUrl?"Replace logo":"Upload logo"}</StudioButton>:<button type="button" className="es-upload" onClick={() => inputRef.current?.click()} disabled={busy}>{busy ? "Working…" : logoUrl ? "Replace logo" : "Upload logo"}</button>}
-                            <input ref={inputRef} type="file" accept={ACCEPT} onChange={onFile} style={{ display: "none" }} />
+                            {future?<StudioLogoUpload inputRef={inputRef} busy={busy} change={onFile} replace={!!logoUrl}/>:<><button type="button" className="es-upload" onClick={() => inputRef.current?.click()} disabled={busy}>{busy ? "Working…" : logoUrl ? "Replace logo" : "Upload logo"}</button><input ref={inputRef} type="file" accept={ACCEPT} onChange={onFile} style={{ display: "none" }} /></>}
                           </div>
                           <div className="es-cgrid"><ColourCell label="Logo background" value={tileColor} onChange={(v) => { setTileColor(v); setSavingState("idle"); }} /></div>
                         </div>
@@ -415,7 +450,7 @@ export function EmailStudio({ future = false, request = fetch, initial, endpoint
           </Reveal></Resize>
           {error&&<p role="alert">{error}</p>}
           <div className="fa-line bs-foot">
-            <p role="status">{dirty?"Unsaved changes":savingState==="saved"?"Changes saved":"Select a template or edit the preview."}</p>
+            <p>{LOOKS_BY_KEY[lookKey]?.label ?? "Custom design"}{dirty?" · Unsaved changes":""}</p>
             <StudioButton variant="accountPrimary" loading={savingState==="saving"} disabled={busy||!dirty||savingState==="saving"} onClick={onSave}>Save changes</StudioButton>
           </div>
         </div>
@@ -665,7 +700,15 @@ function FeatureToggle({label,on,toggle}:{label:string;on:boolean;toggle:()=>voi
  return <div className="fa-line"><span>{label}</span><Switch size="sm" theme={isNight?"dark":"light"} ariaLabel={label} label="" checked={on} onChange={toggle}/></div>
 }
 type EyeDropperCtor = new () => { open: () => Promise<{ sRGBHex: string }> };
-function ColourCell({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+export function StudioLogoUpload({inputRef,busy,change,replace,compact,disabled}:{
+  inputRef:React.RefObject<HTMLInputElement|null>;busy:boolean;change:React.ChangeEventHandler<HTMLInputElement>;replace:boolean;compact?:boolean;disabled?:boolean;
+}){
+  return <><StudioButton variant={compact?"contextual":"secondary"} disabled={disabled} loading={busy} onClick={()=>inputRef.current?.click()}>
+    {replace?compact?"Change logo":"Replace logo":"Upload logo"}
+  </StudioButton><input hidden aria-label="Agency logo" ref={inputRef} type="file" accept={ACCEPT} onChange={change}/></>
+}
+
+export function ColourCell({ label, value, onChange, controlled }: { controlled?:boolean; label: string; value: string; onChange: (v: string) => void }) {
   // Local text so a half-typed hex isn't snapped back by the controlled value;
   // re-sync when the value changes elsewhere (a look/palette tap).
   const [hexText, setHexText] = useState(value.toUpperCase());
@@ -680,8 +723,8 @@ function ColourCell({ label, value, onChange }: { label: string; value: string; 
     if (!ED) return;
     try { const r = await new ED().open(); if (r?.sRGBHex) onChange(r.sRGBHex); } catch { /* cancelled */ }
   };
-  if(useContext(StudioContext))return <div className="bs-colour" onFocusCapture={()=>{focused.current=true}}>
-    <input type="color" aria-label={label} value={HEX.test(value)?value:"#ffffff"} onChange={e=>onChange(e.target.value)}/>
+  if(useContext(StudioContext)||controlled)return <div className="bs-colour" onFocusCapture={e=>{focused.current=e.target.tagName==="INPUT"}}>
+    {controlled?<span className="asu-swatch" style={{backgroundColor:value}}/>:<BrandColourInput value={value} label={label} onChange={onChange}/>}
     <LabelInput fullWidth size="app" type="text" label={label} value={hexText} onBlur={()=>{focused.current=false;setHexText(value.toUpperCase())}} onChange={e=>{const v=e.target.value.trim();setHexText(v);const h=v.startsWith("#")?v:"#"+v;if(HEX.test(h))onChange(h)}}/>
     {canPick&&<StudioButton icon size="sm" variant="ghost" aria-label={"Pick "+label+" from screen"} onClick={pick}><Eyedropper size={16}/></StudioButton>}
   </div>;

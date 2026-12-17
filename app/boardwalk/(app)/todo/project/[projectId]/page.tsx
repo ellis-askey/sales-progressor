@@ -126,7 +126,7 @@ export default function ProjectPage() {
               ))}
             </div>
             <BwMenu
-              trigger={<button className="bw-btn bw-btn-secondary bw-btn-sm" aria-label="Project actions" style={{ width: 30, padding: 0 }}>⋯</button>}
+              trigger={<button className="bw-btn bw-btn-secondary bw-btn-sm" aria-label="Project actions" style={{ width: 30, padding: 0 }}>⋮</button>}
             >
               <button className="bw-menu-item" onClick={() => setEditOpen(true)}>Edit project</button>
               <button className="bw-menu-item" onClick={() => setAddingSection(true)}>Add section</button>
@@ -208,7 +208,7 @@ function ListView({ projectId, viewKey, tasks }: { projectId: string; viewKey: s
                 {s.name} <span style={{ color: "var(--bw-ink-faint)", marginLeft: 6 }}>{sectionTasks.length}</span>
               </p>
               <BwMenu
-                trigger={<button className="bw-btn bw-btn-ghost bw-btn-sm" aria-label="Section actions" style={{ width: 22, height: 20, padding: 0, fontSize: 11 }}>⋯</button>}
+                trigger={<button className="bw-btn bw-btn-ghost bw-btn-sm" aria-label="Section actions" style={{ width: 22, height: 20, padding: 0, fontSize: 11 }}>⋮</button>}
               >
                 <button className="bw-menu-item" onClick={() => void renameSection(s.id, s.name)}>Rename</button>
                 <button className="bw-menu-item bw-menu-danger" onClick={() => void removeSection(s.id)}>Remove section</button>

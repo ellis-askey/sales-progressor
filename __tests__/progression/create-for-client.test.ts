@@ -96,7 +96,7 @@ describe("createTransactionAction: create-for-client gates", () => {
 
   it("rejects when the chosen agency is NOT one of the actor's clients", async () => {
     p.progressionBusinessClient.findUnique.mockResolvedValue(null);
-    await expect(createTransactionAction(baseInput)).resolves.toMatchObject({ error: expect.stringMatching(/not one of your clients/i) });
+    await expect(createTransactionAction(baseInput)).resolves.toMatchObject({ error: expect.stringMatching(/not connected to your progression business/i) });
     expect(createTransaction).not.toHaveBeenCalled();
   });
 

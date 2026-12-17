@@ -5,10 +5,10 @@ import { FutureAgency, AgencyLoading, AgencyUnavailable, type Tab } from "@/comp
 import type { ClientAgencyDetail } from "@/lib/services/progression-clients";
 import { Button } from "@/components/arc/button/button";
 import { DEFAULT_TIERS } from "@/lib/progression/client-fees";
-const states=["Established","New agency","Unconfigured pricing","Existing sales without pricing","Initial save fails","Setup pending","No sales","Flat","Tiered","Percentage","Tenure","Historical","Partial data","Zero fees","Independent","Removed","Missing logo","One person","Email studio","Refreshing","Save fails","Action fails","Loading","Unavailable"];
-function example(state:string):ClientAgencyDetail {
+const states=["Established","Long exchange","No duration","At target","New agency","Unconfigured pricing","Existing sales without pricing","Initial save fails","Setup pending","No sales","Flat","Tiered","Percentage","Tenure","Historical","Partial data","Zero fees","Independent","Removed","Missing logo","One person","Email studio","Refreshing","Save fails","Action fails","Loading","Unavailable"];
+export function example(state:string):ClientAgencyDetail {
   const fresh=["New agency","Unconfigured pricing","Initial save fails","Action fails"].includes(state), pending=fresh||state==="Setup pending";
-  const empty=fresh||state==="No sales", historical=state==="Historical"||state==="Removed";
+  const empty=fresh||state==="No sales"||state==="Card required"||state==="Plan paused", historical=state==="Historical"||state==="Removed";
   const logoUrl=fresh||state==="Missing logo"?null:"/clients-preview/riverside.png";
   const independent=state==="Independent", zero=state==="Zero fees",partial=state==="Partial data";
   const sales=empty?[]:["16 Oak Meadow, Bristol, BS6 7DA","Willow Cottage, The Green, Bath, BA1 2AE","8 Park Lane, Bristol, BS8 1AA","4 West Hill, Bath, BA2 3JS","17 Brook Street, Bristol, BS1 5LE","5 Avon Crescent, Bristol, BS7 8TG"].map((address,i)=>({
@@ -22,7 +22,7 @@ function example(state:string):ClientAgencyDetail {
   return {agencyId:"example",name:"Riverside Estates",logoUrl,brandColor:"#346796",contact:people[0].name,email:people[0].email,status:pending?"invite":"active",pending,independent,removed:state==="Removed",
     sales,people,checks,completePct:checks.filter(c=>c.done).length*25,active:historical||empty?0:3,inProgress:historical||empty?0:4,
     pipelinePence:historical||empty?0:132000000,exchanged:empty?0:historical?6:2,completed:empty?0:historical?6:1,withdrawn:historical||empty?0:1,
-    avgDaysToExchange:empty?null:65,conversionPct:empty?null:historical?100:33,fallThroughPct:empty?null:historical?0:17,
+    avgDaysToExchange:empty||state==="No duration"?null:state==="At target"?84:state==="Long exchange"?165:65,conversionPct:empty?null:historical?100:33,fallThroughPct:empty?null:historical?0:17,
     removedPeople:fresh||independent?[]:[{id:"former",name:"Jo Rivers",email:"jo@example.test",image:null}],
     flags:{solicitorChase:false,enquiryChase:false,weeklyUpdate:false,portalKeyDates:true,portalCosts:false,portalProgress:true},
     branding:{logoUrl,tileColor:null,scale:null,align:null,theme:fresh?null:{buttonColor:"#346796"}},
@@ -30,8 +30,9 @@ function example(state:string):ClientAgencyDetail {
     feeGaps:partial?{earned:1,month:1,pipeline:1,pipelineSales:2,monthExchanges:1}:undefined,
     fees:{earnedPence:earned,thisMonthPence:partial||empty||zero?0:35000,pipelinePence:zero||historical||empty?0:partial?35000:70000,avgPence:empty?null:zero?0:35000}};
 }
-const salesStates=["Large portfolio","Unconfigured pricing","No sales","Existing sales without pricing","Active only","Historical","Partial data","Zero fees","Missing information","Restricted financial access","Invoice ready","Invoice loading","Invoice unavailable","Invoice sent","Invoice failure","Missing recipient","Missing completion date","Nothing to invoice","Removed","Refreshing","Loading","Unavailable"];
-function salesPreview(state:string):ClientAgencyDetail{
+const salesStates=["Large portfolio","Card required","Plan paused","Unknown terms","Unconfigured pricing","No sales","Existing sales without pricing","Active only","Historical","Partial data","Zero fees","Missing information","Missing recipient","Removed","Refreshing","Loading","Unavailable"];
+const feeStates=["Flat","Tiered","Percentage","Tenure","Unconfigured pricing","Initial save fails","Save fails","Historical","Partial data","Zero fees","Unknown terms","Invoice ready","Invoice loading","Invoice unavailable","Invoice sent","Invoice failure","Missing recipient","Missing completion date","Nothing to invoice","Restricted financial access","Loading","Unavailable"];
+export function salesPreview(state:string):ClientAgencyDetail{
  const detail=example(state);
  if(!detail.sales.length)return detail;
  const streets=["Oak Meadow","Willow Cottage","Park Lane","West Hill","Brook Street","Avon Crescent","The Old Coach House, Church Road","Queens Square","Rose Terrace","Royal York Crescent","Northumberland Place","Clifton Park"];
@@ -41,15 +42,16 @@ function salesPreview(state:string):ClientAgencyDetail{
  const rows=Array.from({length:big?48:detail.sales.length},(_,i)=>{
    const base=detail.sales[i%detail.sales.length];
    const status=state==="Active only"?"active":base.status;
-   return {...base,id:"file-"+i,status,exchanged:status==="completed"||status==="active"&&i%6===1,
+   return {...base,...(state==="Unknown terms"?{termsMissing:true,feePence:null}:{}),id:"file-"+i,status,exchanged:status==="completed"||status==="active"&&i%6===1,
     address:missing&&!i?"":big?(i*7%89+1)+" "+streets[i%streets.length]+", "+areas[(i+Math.floor(i/12))%areas.length]:base.address,
     photoUrl:i%4===2||missing?null:"/dev/workspace-lab/house-"+"abcde"[i%5]+".jpg",
     agentId:missing&&i<2?null:detail.people[i%detail.people.length].id,
     pricePence:(missing||state==="Partial data")&&i%3===1?null:state==="Zero fees"&&!i?0:([425000,635000,315000,560000,285000,475000][i%6]+Math.floor(i/6)*2500)*100};
  });
- return {...detail,sales:rows,active:rows.filter(r=>r.status==="active").length,completed:rows.filter(r=>r.status==="completed").length,exchanged:rows.filter(r=>r.exchanged).length};
+ return {...detail,...(big?{withdrawn:detail.withdrawn*8,inProgress:detail.inProgress*8,fees:{...detail.fees,earnedPence:detail.fees.earnedPence*8,thisMonthPence:35000*6,pipelinePence:detail.fees.pipelinePence*8}}:{}),sales:rows,active:rows.filter(r=>r.status==="active").length,completed:rows.filter(r=>r.status==="completed").length,exchanged:rows.filter(r=>r.exchanged).length};
 }
-function invoicePreview(state:string):InvoiceState{
+export function invoicePreview(state:string):InvoiceState{
+ if(state==="Unknown terms")return {state:"blocked",message:"Original fee terms need review."};
  if(state==="Partial data")return {state:"blocked",message:"Add the sale price before invoicing Willow Cottage, The Green, Bath, BA1 2AE."};
  if(state==="Missing completion date")return {state:"blocked",message:"Add the completion date before invoicing 4 West Hill, Bath, BA2 3JS."};
  if(["Active only","Nothing to invoice","Missing information","Historical","Independent","New agency","Unconfigured pricing","No sales"].includes(state))return {state:"empty"};
@@ -57,7 +59,7 @@ function invoicePreview(state:string):InvoiceState{
  return {state:"ready",period:"December 2026",key:"2026-12",amount:state==="Zero fees"?0:35000*count,count,recipient:state==="Missing recipient"?null:"alex.turner@example.test",issued:state==="Invoice sent"};
 }
 export function AgencySpecimen({tab,brandTab,examples,compact=false}:{compact?:boolean;tab:Tab;brandTab?:import("@/components/progression/AgencyBrand").BrandTab;examples?:string[]}){
- const options=examples??(tab==="Sales"?salesStates:states);
+ const options=examples??(tab==="Sales"?salesStates:tab==="Fees & invoices"?feeStates:states);
  const [state,set]=useState(options[0]),[version,reset]=useState(0),[mobile,size]=useState(compact);
  return <>
   <div className="flex flex-wrap gap-2 items-center">
@@ -75,7 +77,7 @@ export function AgencySpecimen({tab,brandTab,examples,compact=false}:{compact?:b
           imageUrl:state==="Signature image"?"/clients-preview/riverside.png":null,
           customHtml:state==="Custom"?"<strong>Alex Taylor</strong><br/>Sales progressor<br/>Riverside Estates<br/>alex@example.test":null,
           previewHtml:state==="Missing signature"?"":"<strong>Alex Taylor</strong><br/>Riverside Estates<br/>alex@example.test",missing:[]}}
-        salesActions={{needsCard:false,salesNotice:null,publishableKey:"",milestoneDefinitions:[],migrationWindow:{open:false,everStarted:false,hoursLeft:0},cardGatePreview:null}}/>}
+        salesActions={{needsCard:state==="Card required",salesNotice:state==="Plan paused"?{title:"Adding sales is paused",body:"Update your payment method."}:null,publishableKey:"",milestoneDefinitions:[],migrationWindow:{open:false,everStarted:false,hoursLeft:0},cardGatePreview:null}}/>}
   </div>
  </>
 }

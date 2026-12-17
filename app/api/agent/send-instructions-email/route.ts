@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/session";
-import { sendEmail } from "@/lib/email";
+import { sendEmail, isSuppressed } from "@/lib/email";
 import { checkInviteLimit, rateLimitJson } from "@/lib/ratelimit";
 
 export async function POST(req: NextRequest) {
@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Missing fields" }, { status: 400 });
   }
 
-  await sendEmail({
+  const sent = await sendEmail({
     to,
     subject: `DNS setup required for ${domain} — Sales Progressor`,
     text: [
@@ -35,5 +35,6 @@ export async function POST(req: NextRequest) {
     ].join("\n"),
   });
 
+  if (!sent || isSuppressed(sent)) return NextResponse.json({ok:false},{status:502});
   return NextResponse.json({ ok: true });
 }

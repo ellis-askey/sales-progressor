@@ -8,7 +8,7 @@ import { LabelInput } from "@/components/ui/LabelInput";
 import { ContactAvatar } from "@/components/ui/Avatar";
 import { copyToClipboard } from "@/lib/utils/clipboard";
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
-import { Switch } from "@/app/dev/futureglass/liquid-glass/controls/Switch";
+import { Switch } from "@/components/futureglass/liquid-glass/controls/Switch";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { cleanEmail, isValidEmail, titleCaseKeepAcronyms } from "@/lib/utils";
 import * as api from "@/app/actions/progression-clients";
@@ -26,7 +26,8 @@ function PersonEmail({email}:{email:string}){
      onClick={async()=>{
        const ok=await copyToClipboard(email);
        setCopied(ok);
-       feedback.notify(ok?"Email copied":"Couldn’t copy email");
+       if(ok)feedback.notify("Email copied");
+       else feedback.error("Couldn’t copy email");
      }} onBlur={()=>setCopied(false)} onMouseLeave={()=>setCopied(false)}>
      {copied?<Check size={16}/>:<CopySimple size={16}/>}
    </Button>
@@ -62,7 +63,7 @@ function InviteForm({id,busy,run,close,error}:{id:string;busy:string;run:Run;clo
    const fd=new FormData();
    fd.set("name",titleCaseKeepAcronyms(name.trim()));
    fd.set("email",cleanEmail(email)!);
-   run("Invite colleague",()=>api.inviteClientColleagueAction(id,fd),"Colleague invited",()=>{rename("");change("");close?.()});
+   run("Invite colleague",()=>api.inviteClientColleagueAction(id,fd),"Invitation submitted",()=>{rename("");change("");close?.()});
  }}>
    <ColleagueFields name={name} rename={rename} email={email} change={change} busy={!!busy}/>
    {error&&<p role="alert">{error}</p>}
@@ -73,7 +74,7 @@ function InviteForm({id,busy,run,close,error}:{id:string;busy:string;run:Run;clo
  </form>
 }
 
-export function AgencyRoster({d,run,busy,error}:{d:ClientAgencyDetail;run:Run;busy:string;error:string}){
+export function AgencyRoster({d,run,busy,error,part}:{part?:"directors"|"colleagues"|"removed";d:ClientAgencyDetail;run:Run;busy:string;error:string}){
  const {isNight}=usePortalTheme();
  const [op,open]=useState<Operation>();
  const [person,pick]=useState<AgencyPerson>();
@@ -119,32 +120,37 @@ export function AgencyRoster({d,run,busy,error}:{d:ClientAgencyDetail;run:Run;bu
         <div className={director?"fa-line fa-membership fg-surface-inset":"fa-line fa-membership"}>
           <div>
             <strong className={p.pending?"fa-warn":"fa-ok"}>{p.pending?"Setup pending":"Account active"}</strong>
-            {p.pending?(expiry&&<p>{expiry==="link expired"?"Setup link expired":"Setup link "+expiry}</p>):
+            {p.pending?<p>{!expiry?"No active setup link":expiry==="link expired"?"Setup link expired":"Setup link "+expiry}</p>:
               <p>{p.lastLoginAt?"Last active "+relTime(p.lastLoginAt):"No recorded sign-in"}</p>}
           </div>
-          {mutable&&p.pending&&<Button size="sm" variant="secondary" loading={busy==="resend"+p.id} disabled={!!busy} onClick={()=>run("resend"+p.id,()=>api.resendClientPersonInviteAction(id,p.id),"Invitation resent")}>Resend setup link</Button>}
+          {mutable&&p.pending&&<Button size="sm" variant="secondary" loading={busy==="resend"+p.id} disabled={!!busy} onClick={()=>run("resend"+p.id,()=>api.resendClientPersonInviteAction(id,p.id),"Invitation submitted")}>Resend setup link</Button>}
           {!director&&<div className="fa-actions"><span>{p.canViewAll?"All sales":"Own files"}</span>{mutable&&<Switch size="sm" theme={isNight?"dark":"light"} label="" ariaLabel={"All sales for "+p.name}
           checked={p.canViewAll} disabled={!!busy} onChange={()=>run(p.id,()=>api.setClientPersonFileAccessAction(id,p.id,!p.canViewAll),"File access updated")}/>}</div>}
         </div>
       </article>
  }
- return <div className="fa-stack">
-  {d.independent&&<p>This agency manages its own team. Only directors and colleagues on your files appear here.</p>}
-  <div className="fa-directory">
-    <section className="fa-panel fg-surface fa-directors">
+ const sections={
+   directors:(    <section className="fa-panel fg-surface fa-directors">
       <h2>{directors.length>1?"Main contacts":"Main contact"}</h2>
       {directors.length?directors.map(renderPerson):<p>No main contact on file.</p>}
-    </section>
-    {mutable&&!colleagues.length?<section className="fa-panel fg-surface">
+    </section>),
+   colleagues:mutable&&!colleagues.length?<section className="fa-panel fg-surface">
       <div><h2>Invite a colleague</h2><p>Add someone from {d.name} to the team.</p></div>
       <InviteForm id={id} busy={busy} run={run}/>
     </section>:<section className="fa-panel fg-surface">
       <div className="fa-line"><h2>Colleagues</h2>{mutable&&<Button variant="accountPrimary" size="sm" onClick={()=>begin("Invite colleague")}><Plus size={16}/> Invite colleague</Button>}</div>
       {colleagues.length?<div>{colleagues.map(renderPerson)}</div>:<p>No other colleagues on your files.</p>}
-    </section>}
-  </div>
-  {mutable&&d.removedPeople.length>0&&<section className="fa-panel fg-surface"><h2>Removed colleagues</h2>
-    {d.removedPeople.map(p=><div key={p.id} className="fa-line"><div className="fa-actions"><ContactAvatar contact={p} image={p.image} identityRole="agent"/><div><strong>{p.name}</strong><p>{p.email}</p></div></div><Button variant="secondary" loading={busy===p.id} disabled={!!busy} onClick={()=>run(p.id,()=>api.reinstateClientPersonAction(id,p.id),"Colleague reinstated")}>Reinstate</Button></div>)}</section>}
+    </section>,
+   removed:mutable&&d.removedPeople.length>0&&<section className="fa-panel fg-surface"><h2>Removed colleagues</h2>
+    {d.removedPeople.map(p=><div key={p.id} className="fa-line"><div className="fa-actions"><ContactAvatar contact={p} image={p.image} identityRole="agent"/><div><strong>{p.name}</strong><p>{p.email}</p></div></div><Button variant="secondary" loading={busy===p.id} disabled={!!busy} onClick={()=>run(p.id,()=>api.reinstateClientPersonAction(id,p.id),"Colleague reinstated")}>Reinstate</Button></div>)}</section>
+ };
+ return <div className="fa-stack">
+  {d.independent&&<p>This agency manages its own team. Only directors and colleagues on your files appear here.</p>}
+  {error&&!op&&<p role="alert">{error}</p>}
+  {part?sections[part]:<>
+    <div className="fa-directory">{sections.directors}{sections.colleagues}</div>
+    {sections.removed}
+  </>}
   {mutable&&<GlassDrawer mode="modal" width={460} futureGlassForm theme={isNight?"dark":"light"} title={op??""} open={!!op} onClose={()=>{if(!busy)open(undefined)}}>
     {op==="Invite colleague"?<div className="fa-dialog"><p>They’ll receive a setup link by email.</p><InviteForm id={id} busy={busy} run={run} error={error} close={()=>open(undefined)}/></div>:<form className="fa-stack fa-dialog" onSubmit={e=>{e.preventDefault();submit()}}>
     {fields?<><ColleagueFields name={name} rename={rename} email={email} change={change} busy={!!busy} locked={locked}/>
