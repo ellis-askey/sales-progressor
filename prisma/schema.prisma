@@ -384,6 +384,13 @@ model ProgressionBusiness {
   autoInviteOnAgentAdd      Boolean @default(true) // an agency handed us the sale
   autoInviteOnOwnAdd        Boolean @default(true) // we added the sale ourselves
 
+  // When FALSE, the agencies this business progresses for stop seeing the
+  // "Time on file" effort figure in the file sidebar (AgentFileSidebar). The
+  // business's own team + TSP still see it; the data is unchanged (FileTimeSession
+  // tracking continues). Default TRUE = unchanged behaviour. Owner sets it in
+  // /agent/settings/business; read-time gate lives in SidebarPanel.
+  showTimeOnFileToAgents    Boolean @default(true)
+
   // Terms acceptance — the version of the Sales Progression Business Terms the
   // owner agreed to at sign-up, and when. Recorded so we always know which version
   // each business is on when the Terms are amended. Null on the TSP row and on any

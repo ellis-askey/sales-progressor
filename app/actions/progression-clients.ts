@@ -391,6 +391,27 @@ export async function updateBusinessBillingPointAction(billAtCompletion: boolean
 }
 
 /**
+ * Owner-only: whether the agencies this business progresses for see the
+ * "Time on file" effort figure in the file sidebar. Default on. When off, the
+ * read-time gate in SidebarPanel withholds the figure from those agencies'
+ * agents (it is never sent to their browser); the business's own team + TSP
+ * keep seeing it, and the underlying time tracking is unchanged.
+ */
+export async function setBusinessShowTimeOnFileToAgentsAction(showTimeOnFileToAgents: boolean): Promise<ActionResult> {
+  if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
+  const session = await requireSession();
+  const owner = await resolveBusinessOwner(session);
+  if (!owner) return { ok: false, error: "Only a progression-business owner can change this." };
+
+  await prisma.progressionBusiness.update({
+    where: { id: owner.businessId },
+    data: { showTimeOnFileToAgents },
+  });
+  revalidatePath("/agent/settings/business");
+  return { ok: true };
+}
+
+/**
  * Save the invoice design (how the business's client invoices look). Owner-only
  * + flag-gated. The raw input is validated/coerced through parseInvoiceDesign
  * before it's written, so a malformed payload can never land a broken design in
