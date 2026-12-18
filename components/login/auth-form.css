@@ -1,0 +1,184 @@
+/* Shared visual language for the sign-in and create-account pages.
+   Motion stays short and is switched off under prefers-reduced-motion.
+   Radii match the auth LabelInput (20px) so fields and buttons are one family. */
+
+@keyframes auth-enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+.auth-enter-item {
+  animation: auth-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.auth-bg-img { background-image: url(/auth-bg-desktop.png); }
+@media (max-width: 1024px) { .auth-bg-img { background-image: url(/auth-bg-tablet.png); } }
+@media (max-width: 640px) { .auth-bg-img { background-image: url(/auth-bg-mobile.png); } }
+
+@keyframes auth-bg-fade { from { opacity: 0; } to { opacity: 1; } }
+.auth-bg-enter { animation: auth-bg-fade 640ms ease both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-enter-item,
+  .auth-bg-enter { animation: none; }
+}
+
+/* Coral text actions. One hover colour, one keyboard ring. */
+.auth-link {
+  color: #FF6B4A;
+  font-weight: 500;
+  text-decoration: none;
+  border-radius: 4px;
+  transition: color 150ms ease;
+}
+.auth-switch .auth-link { font-weight: 600; }
+.auth-link:hover { color: #E55B3D; }
+.auth-link:focus { outline: none; }
+.auth-link:focus-visible {
+  outline: 2px solid #FF6B4A;
+  outline-offset: 3px;
+}
+
+.auth-text-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #FF6B4A;
+  border-radius: 4px;
+  transition: color 150ms ease;
+}
+.auth-text-btn:hover { color: #E55B3D; }
+.auth-text-btn:focus { outline: none; }
+.auth-text-btn:focus-visible {
+  outline: 2px solid #FF6B4A;
+  outline-offset: 3px;
+}
+.auth-text-btn[data-quiet="true"] { color: #7A4A2E; font-weight: 500; }
+.auth-text-btn[data-quiet="true"]:hover { color: #2D1810; }
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.auth-divider i {
+  flex: 1;
+  height: 1px;
+  background: rgba(45, 24, 16, 0.10);
+}
+.auth-divider span {
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: rgba(45, 24, 16, 0.5);
+  white-space: nowrap;
+}
+
+.auth-forgot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.auth-forgot .auth-link { font-size: 13px; font-weight: 600; }
+
+.auth-switch {
+  text-align: center;
+  font-size: 13px;
+  color: rgba(45, 24, 16, 0.55);
+  margin: 0;
+}
+
+/* Validation copy opens in place so the card does not jump. */
+.auth-note {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.auth-note[data-show="true"] { grid-template-rows: 1fr; }
+.auth-note > p {
+  overflow: hidden;
+  min-height: 0;
+  margin: 0;
+  padding-top: 6px;
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 500;
+}
+.auth-note-danger { color: #C73E3E; }
+.auth-note-warn { color: #C97D1A; }
+
+@keyframes auth-banner-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+.auth-banner { animation: auth-banner-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-note { transition: none; }
+  .auth-banner,
+  .auth-link { animation: none; transition: none; }
+}
+
+/* Auth buttons share the field corner. An incomplete submit stays a solid
+   control with muted ink, rather than a washed-out ghost of the coral fill.
+   A submit that is busy keeps the coral fill (the label is the progress). */
+button.auth-submit,
+button.auth-sso { border-radius: 20px; }
+
+button.auth-submit:disabled:not([data-busy]) {
+  opacity: 1;
+  background: #F3E7E2;
+  border-color: transparent;
+  color: rgba(45, 24, 16, 0.42);
+  box-shadow: none;
+}
+
+button.auth-submit[data-busy] { opacity: 1; }
+
+@media (hover: hover) and (pointer: fine) {
+  button.auth-submit:hover:not(:disabled) {
+    opacity: 1;
+    filter: brightness(0.96);
+  }
+}
+button.auth-submit:active:not(:disabled) {
+  opacity: 1;
+  filter: brightness(0.92);
+}
+
+/* Step track on create-account. */
+.auth-steps { margin-bottom: 1.1rem; }
+.auth-steps p {
+  margin: 0 0 10px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  color: rgba(45, 24, 16, 0.62);
+}
+.auth-steps-track { display: flex; align-items: center; gap: 8px; }
+.auth-steps-track i {
+  display: block;
+  flex: 1;
+  height: 3px;
+  border-radius: 3px;
+  font-style: normal;
+  line-height: 0;
+  background: rgba(45, 24, 16, 0.12);
+  transition: background 200ms ease;
+}
+.auth-steps-track i[data-on="true"] { background: #FF6B4A; }
+@media (prefers-reduced-motion: reduce) {
+  .auth-steps-track i { transition: none; }
+}
+
+.auth-step {
+  transition: opacity 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-step { transition: none; }
+}
