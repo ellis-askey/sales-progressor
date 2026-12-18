@@ -186,6 +186,12 @@ export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loadi
         {isLoading ? <RowSkeleton rows={3} />
             : items.length === 0 && isError ? null : items.length === 0 ? <PositiveEmpty heading={EMPTY_COPY[EMPTY_KEY[section]].t} text={EMPTY_COPY[EMPTY_KEY[section]].s} />
               : <>
+                <div className="hw-col-legend" aria-hidden="true">
+                  <span>Property</span>
+                  <span>Milestone</span>
+                  <span>Urgency</span>
+                  <span></span>
+                </div>
                 <div className="hw-attention-list">
                 <div id={collectionId} ref={scrollArea} className="hw-rows hw-reveal" key={section} data-section={section}
                   data-scrollable={scrollable ? "" : undefined} tabIndex={scrollable ? 0 : undefined}

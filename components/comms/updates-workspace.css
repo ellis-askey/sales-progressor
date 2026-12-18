@@ -1,5 +1,5 @@
 
-.upd-shell { container: updates / inline-size; min-width: 0; padding-bottom: 32px; }
+.upd-shell { container: updates / inline-size; min-width: 0; padding-bottom: calc(9.25rem + env(safe-area-inset-bottom)); }
 .upd-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .upd-toolbar > .fg-search-field { flex: 1 1 240px; max-width: 380px; }
 .upd-toolbar-actions, .upd-results, .upd-property-head, .upd-property-identity, .upd-property-progress { display: flex; align-items: center; gap: 8px; }
