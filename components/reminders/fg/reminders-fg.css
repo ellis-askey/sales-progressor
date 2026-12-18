@@ -228,33 +228,42 @@
 
 :root:is([data-rm="1"], [data-hw-motion="reduced"]) .rem-context-viewport { transition: none; }
 
-/* The needs-attention column is the page. The other buckets sit back. */
+/* Needs your attention is the full-width page. The other four buckets sit in a
+   row beneath it on a wide screen, and stack under it on a phone. */
 [data-appearance="futureglass"] .rem-canvas {
-  gap: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
 }
-@container (min-width: 1100px) {
-  [data-appearance="futureglass"] .rem-canvas { grid-template-columns: minmax(0, 1.7fr) minmax(320px, 0.86fr); }
+[data-appearance="futureglass"] .rem-col-secondary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+@container (min-width: 980px) {
+  [data-appearance="futureglass"] .rem-col-secondary { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
 }
 [data-appearance="futureglass"] .rem-col-primary .rem-sec.fg-surface {
-  border-radius: 26px;
+  border-radius: 22px;
   background: #fff;
   box-shadow:
     0 1px 1px rgba(17, 20, 24, 0.04),
-    0 22px 48px rgba(17, 20, 24, 0.1),
+    0 18px 40px rgba(17, 20, 24, 0.08),
     inset 0 1px 0 #fff;
 }
 [data-appearance="futureglass"] .rem-col-secondary .rem-sec.fg-surface {
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.72);
-  box-shadow: 0 1px 2px rgba(17, 20, 24, 0.04), 0 8px 18px rgba(17, 20, 24, 0.05);
+  border-radius: 16px;
+  background: transparent;
+  box-shadow: none;
 }
-[data-appearance="futureglass"] .rem-col-primary .rem-sec-title { font-size: 20px; letter-spacing: -0.03em; }
+[data-appearance="futureglass"] .rem-col-primary .rem-sec-title { font-size: 22px; letter-spacing: -0.03em; }
 [data-appearance="futureglass"] .rem-group-addr { font-size: 16px; font-weight: 650; letter-spacing: -0.02em; }
 [data-appearance="futureglass"] .rem-group-head {
-  padding: 12px 12px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--agent-text-primary) 3.5%, transparent);
+  padding: 8px 4px;
+  border-radius: 0;
+  background: transparent;
 }
+[data-appearance="futureglass"] .rem-row:active { background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); }
 [data-appearance="futureglass"] .rem-row .hw-req-line { font-weight: 600; }
 @media (prefers-reduced-motion: no-preference) {
   [data-appearance="futureglass"] .rem-sec.fg-surface {
