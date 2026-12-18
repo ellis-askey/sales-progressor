@@ -538,13 +538,18 @@
       inset 0 1px 0 var(--agent-glass-border-bright),
       0 1px 2px rgba(var(--agent-shadow-rgb), 0.05),
       0 6px 20px rgba(var(--bar-rgb, 100, 116, 139), 0.14);
-    transition: box-shadow 160ms ease;
+    transition: box-shadow 160ms ease, transform 160ms ease;
   }
   .agent-wq-secbar:hover {
     box-shadow:
       inset 0 1px 0 var(--agent-glass-border-bright),
       0 2px 4px rgba(var(--agent-shadow-rgb), 0.06),
       0 10px 26px rgba(var(--bar-rgb, 100, 116, 139), 0.22);
+  }
+  .agent-wq-secbar:focus-visible { outline: none; box-shadow: var(--agent-focus-ring); }
+  .agent-wq-secbar:active { transform: scale(0.995); }
+  @media (prefers-reduced-motion: reduce) {
+    .agent-wq-secbar, .agent-wq-secbar:active { transition: none; transform: none; }
   }
   .agent-wq-secbar--you  { --bar-rgb: var(--agent-coral-rgb); }
   .agent-wq-secbar--auto { --bar-rgb: 100, 116, 139; }
@@ -794,12 +799,26 @@
     box-shadow: var(--agent-focus-ring);
     border-radius: 8px;
   }
-  /* Current shell only. Future Glass already clears the fixed dock. */
-  .agent-shell-root:not(.fgsh-root):has(.qdock-root) .hub-content-pad {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+  /* Current shell only. Future Glass already clears the fixed dock.
+     One clearance for every page, so the last actions can scroll above
+     New note / New email. */
+  .agent-shell-root:not(.fgsh-root):has(.qdock-root) .agent-main-content {
+    padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   }
-  .agent-shell-root:not(.fgsh-root):has(.qdock-root) .hub-content-pad :where(a, button, input, textarea, select) {
+  .agent-shell-root:not(.fgsh-root):has(.qdock-root) .agent-main-content :where(a, button, input, textarea, select, [tabindex]) {
     scroll-margin-bottom: 96px;
+  }
+  /* Reminders file header is a collapse control. One ring, a quiet hover. */
+  .wq-file-hdr { transition: box-shadow 150ms ease; }
+  .wq-file-hdr:hover { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--agent-text-primary) 4%, transparent); }
+  .wq-file-hdr:focus-visible { outline: none; box-shadow: var(--agent-focus-ring); }
+  .wq-file-hdr:active { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--agent-text-primary) 7%, transparent); }
+  .rem-row-needs { border-radius: 12px; transition: background-color 150ms ease; }
+  @media (hover: hover) {
+    .rem-row-needs:hover { background: color-mix(in srgb, var(--agent-text-primary) 3.5%, transparent); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wq-file-hdr, .rem-row-needs { transition: none; }
   }
   .agent-btn:disabled,
   .agent-btn[aria-disabled="true"] {
