@@ -89,7 +89,7 @@
 
 /* End-of-page padding so the last row can scroll clear of the fixed dock.
    The window still scrolls. The dock's own drawing is unchanged. */
-.fgsh-root:has(.qdock-root) { --fgsh-dock-clearance: calc(6rem + 18px + env(safe-area-inset-bottom, 0px)); }
+.fgsh-root:has(.qdock-root) { --fgsh-dock-clearance: calc(88px + env(safe-area-inset-bottom, 0px)); }
 .fgsh-main .fgsh-clear-dock { padding-block-end: var(--fgsh-dock-clearance, 0px); }
 .fgsh-root:has(.qdock-root) .fgsh-main :where(button, a, input, textarea, select, [tabindex]) {
   scroll-margin-block-end: var(--fgsh-dock-clearance, 0px);
