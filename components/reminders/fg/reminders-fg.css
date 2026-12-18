@@ -227,3 +227,86 @@
 
 
 :root:is([data-rm="1"], [data-hw-motion="reduced"]) .rem-context-viewport { transition: none; }
+
+/* Needs your attention is the full-width page. The other four buckets sit in a
+   row beneath it on a wide screen, and stack under it on a phone. */
+[data-appearance="futureglass"] .rem-canvas {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 22px;
+}
+[data-appearance="futureglass"] .rem-col { width: 100%; }
+[data-appearance="futureglass"] .rem-col-secondary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+@container (min-width: 980px) {
+  /* An open bucket uses the full width. Collapsed ones share the next row,
+     so Coming up is not a narrow column beside an empty gap. */
+  [data-appearance="futureglass"] .rem-col-secondary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 12px;
+  }
+  [data-appearance="futureglass"] .rem-col-secondary > .section-bloom { flex: 1 1 200px; min-width: 0; }
+  [data-appearance="futureglass"] .rem-col-secondary > .section-bloom:has([data-open]) { flex: 1 0 100%; }
+}
+/* Keep the needs sheet to the first screen so its Chase buttons stay above
+   the dock, and the other sections can sit underneath it. */
+[data-appearance="futureglass"] .rem-col-primary .rem-secbody-inner {
+  max-height: min(420px, calc(100svh - 380px));
+  overflow: auto;
+}
+@media (max-width: 800px) {
+  [data-appearance="futureglass"] .rem-col-primary .rem-secbody-inner {
+    max-height: calc(100svh - 440px);
+  }
+}
+[data-appearance="futureglass"] .rem-col-primary .rem-sec.fg-surface {
+  border-radius: 22px;
+  background: #fff;
+  box-shadow:
+    0 1px 1px rgba(17, 20, 24, 0.04),
+    0 18px 40px rgba(17, 20, 24, 0.08),
+    inset 0 1px 0 #fff;
+}
+[data-appearance="futureglass"] .rem-col-secondary .rem-sec.fg-surface {
+  border-radius: 16px;
+  background: transparent;
+  box-shadow: none;
+}
+[data-appearance="futureglass"] .rem-col-primary .rem-sec-title {
+  font-size: 22px;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+@container (max-width: 560px) {
+  [data-appearance="futureglass"] .rem-col-primary .rem-sec-title { font-size: 18px; }
+  [data-appearance="futureglass"] .rem-col-primary .rem-sec-label { flex-wrap: nowrap; }
+}
+[data-appearance="futureglass"] .rem-group-addr { font-size: 16px; font-weight: 650; letter-spacing: -0.02em; }
+[data-appearance="futureglass"] .rem-group-head {
+  padding: 8px 4px;
+  border-radius: 0;
+  background: transparent;
+}
+[data-appearance="futureglass"] .rem-row:active { background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); }
+[data-appearance="futureglass"] .rem-row .hw-req-line { font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-appearance="futureglass"] .rem-sec.fg-surface {
+    animation: rem-rise 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  [data-appearance="futureglass"] .rem-col-secondary .section-bloom:nth-child(2) .rem-sec { animation-delay: 40ms; }
+  [data-appearance="futureglass"] .rem-col-secondary .section-bloom:nth-child(3) .rem-sec { animation-delay: 70ms; }
+  [data-appearance="futureglass"] .rem-col-secondary .section-bloom:nth-child(4) .rem-sec { animation-delay: 100ms; }
+}
+@keyframes rem-rise {
+  from { transform: translateY(8px); }
+  to { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-appearance="futureglass"] .rem-sec.fg-surface { animation: none; }
+}

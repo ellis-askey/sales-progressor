@@ -166,7 +166,7 @@ export function SectionCard({
         {count !== null && <CountBadge value={count} variant="reminders" tone={tone} blurOnChange />}
       </Head>
       <Collapse className="rem-secbody" open={open}>
-        <div className="rem-secbody-inner" inert={!open}>{children}</div>
+        <div className="rem-secbody-inner" data-no-pull={title === "Needs your attention" ? "" : undefined} inert={!open}>{children}</div>
       </Collapse>
     </section>
   );
