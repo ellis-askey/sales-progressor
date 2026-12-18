@@ -1048,7 +1048,9 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 }
 
 /* Empty weather is a short sky strip, not a tall rounded poster. */
+[data-appearance="futureglass"] [data-hub-page] .hw-col-weather .hw-wx-note.hw-card,
 [data-appearance="futureglass"] [data-hub-page] .hw-wx-note.hw-card.fg-surface {
+  flex: none;
   min-height: 0;
   padding: 16px 18px;
   border-radius: 16px;
