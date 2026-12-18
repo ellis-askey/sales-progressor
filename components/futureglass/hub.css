@@ -600,12 +600,12 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 /* Hub surfaces sit up off the page: a lit top edge, a soft floor shadow.
    Scoped to the Hub so other Future Glass pages keep their own material. */
 [data-appearance="futureglass"] [data-hub-page] .hw-card.fg-surface {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.74) 100%);
-  border-color: rgba(255, 255, 255, 0.78);
+  background: linear-gradient(180deg, #ffffff 0%, #f7f8fa 100%);
+  border-color: rgba(17, 20, 24, 0.06);
   box-shadow:
-    0 1px 1px rgba(17, 20, 24, 0.05),
-    0 18px 44px rgba(17, 20, 24, 0.10),
-    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+    0 1px 2px rgba(17, 20, 24, 0.05),
+    0 22px 50px rgba(17, 20, 24, 0.12),
+    inset 0 1px 0 #ffffff;
 }
 :root[data-theme="dark"] [data-appearance="futureglass"] [data-hub-page] .hw-card.fg-surface {
   background: linear-gradient(180deg, #2c2c2e 0%, #1b1b1d 100%);
@@ -629,18 +629,42 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 [data-appearance="futureglass"] .hw-row:active {
   background: color-mix(in srgb, var(--agent-text-primary) 8%, transparent);
 }
-[data-appearance="futureglass"] .hw-quiet[data-t="coral"] {
+[data-appearance="futureglass"] [data-hub-page] .hw-prop-l1 {
+  font-size: 15px;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-req-line { font-weight: 500; }
+[data-appearance="futureglass"] [data-hub-page] .hw-card-title {
+  font-size: 18px;
+  letter-spacing: -0.022em;
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-row-main { padding: 14px 14px; column-gap: 18px; }
+[data-appearance="futureglass"] [data-hub-page] .hw-tabs-wrap [data-glass-host] {
+  padding: 4px;
   border-radius: 999px;
-  padding: 5px 11px;
-  background: color-mix(in srgb, var(--agent-coral-deep) 12%, transparent);
-  transition: background-color 140ms ease, color 140ms ease;
+  background: color-mix(in srgb, var(--agent-text-primary) 7%, transparent);
 }
-[data-appearance="futureglass"] .hw-quiet[data-t="coral"]:hover {
-  background: color-mix(in srgb, var(--agent-coral-deep) 14%, transparent);
-  color: var(--agent-coral-deep);
+[data-appearance="futureglass"] [data-hub-page] .hw-tabs-wrap [data-glass-highlight] {
+  box-shadow: 0 1px 2px rgba(17, 20, 24, 0.08), 0 6px 14px rgba(17, 20, 24, 0.08);
 }
-[data-appearance="futureglass"] .hw-quiet[data-t="coral"]:active {
-  background: color-mix(in srgb, var(--agent-coral-deep) 22%, transparent);
+[data-appearance="futureglass"] [data-hub-page] .hw-quiet[data-t="coral"] {
+  border-radius: 999px;
+  min-height: 32px;
+  padding: 0 14px;
+  background: var(--agent-coral-deep, #ff6b4a);
+  color: #fff;
+  font-weight: 600;
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-quiet[data-t="coral"]:hover {
+  background: var(--agent-coral-darker, #e55b3d);
+  color: #fff;
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-quiet[data-t="coral"]:active {
+  background: var(--agent-coral-darker, #e55b3d);
+  color: #fff;
+  transform: scale(0.97);
 }
 [data-appearance="futureglass"] .hw-quiet[data-t="coral"]:focus-visible {
   outline: none;
@@ -649,10 +673,19 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 /* Empty weather still belongs to the same family as the living-sky card. */
 [data-appearance="futureglass"] [data-hub-page] .hw-wx-note.hw-card.fg-surface {
   background:
-    radial-gradient(90% 80% at 100% 0%, rgba(46, 120, 196, 0.28), transparent 62%),
-    linear-gradient(165deg, #e7f1fb 0%, #f7fbff 55%, #ffffff 100%);
-  min-height: 220px;
+    radial-gradient(90% 80% at 100% 0%, rgba(255, 255, 255, 0.22), transparent 55%),
+    linear-gradient(165deg, #163e72 0%, #1f5f9e 52%, #2f7ec4 100%);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  min-height: 240px;
   justify-content: center;
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-t { color: #fff; }
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-s { color: rgba(255, 255, 255, 0.78); }
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-ic {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.2);
 }
 :root[data-theme="dark"] [data-appearance="futureglass"] [data-hub-page] .hw-wx-note.hw-card.fg-surface {
   background:
@@ -674,4 +707,6 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-appearance="futureglass"] [data-hub-page] .hw-card.fg-surface { animation: none; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-quiet[data-t="coral"] { transition: none; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-quiet[data-t="coral"]:active { transform: none; }
 }
