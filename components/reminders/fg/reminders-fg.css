@@ -243,7 +243,16 @@
   gap: 10px;
 }
 @container (min-width: 980px) {
-  [data-appearance="futureglass"] .rem-col-secondary { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+  /* An open bucket uses the full width. Collapsed ones share the next row,
+     so Coming up is not a narrow column beside an empty gap. */
+  [data-appearance="futureglass"] .rem-col-secondary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 12px;
+  }
+  [data-appearance="futureglass"] .rem-col-secondary > .section-bloom { flex: 1 1 200px; min-width: 0; }
+  [data-appearance="futureglass"] .rem-col-secondary > .section-bloom:has([data-open]) { flex: 1 0 100%; }
 }
 [data-appearance="futureglass"] .rem-col-primary .rem-sec.fg-surface {
   border-radius: 22px;
@@ -258,7 +267,15 @@
   background: transparent;
   box-shadow: none;
 }
-[data-appearance="futureglass"] .rem-col-primary .rem-sec-title { font-size: 22px; letter-spacing: -0.03em; }
+[data-appearance="futureglass"] .rem-col-primary .rem-sec-title {
+  font-size: 22px;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+@container (max-width: 560px) {
+  [data-appearance="futureglass"] .rem-col-primary .rem-sec-title { font-size: 18px; }
+  [data-appearance="futureglass"] .rem-col-primary .rem-sec-label { flex-wrap: nowrap; }
+}
 [data-appearance="futureglass"] .rem-group-addr { font-size: 16px; font-weight: 650; letter-spacing: -0.02em; }
 [data-appearance="futureglass"] .rem-group-head {
   padding: 8px 4px;
