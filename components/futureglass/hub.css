@@ -195,8 +195,8 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-sk-addr { display: flex; flex-direction: column; gap: 5px; }
 .hw-sk-l1 { height: 11px; width: 130px; } .hw-sk-town { height: 9px; width: 80px; }
 .hw-sk-why { height: 11px; width: 70%; } .hw-sk-status { height: 10px; width: 56px; } .hw-sk-act { height: 20px; width: 60px; border-radius: 999px; }
-.hw-reveal { animation: hw-reveal 360ms cubic-bezier(0.22,1,0.36,1) both; }
-@keyframes hw-reveal { from { opacity: 0; filter: blur(5px); transform: translateY(4px); } to { opacity: 1; filter: none; transform: none; } }
+.hw-reveal { animation: hw-reveal 220ms cubic-bezier(0.22,1,0.36,1) both; }
+@keyframes hw-reveal { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes hw-shim { 0%,100% { opacity: 0.5; } 50% { opacity: 1; } }
 
 /* weather placeholder — content floor respected */
@@ -251,7 +251,7 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 
 .hw-spin { animation: hw-rot 0.8s linear infinite; }
 @keyframes hw-rot { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .hw-menu, .hw-panel { animation: none; } .hw-spin { animation-duration: 1.4s; } .hw-sk { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .hw-menu, .hw-panel, .hw-reveal, .fg-hub-card { animation: none; } .hw-spin { animation-duration: 1.4s; } .hw-sk { animation: none; } }
 :root[data-hw-motion="reduced"] .hw-menu, :root[data-hw-motion="reduced"] .hw-panel { animation: none; }
 :root[data-hw-motion="reduced"] .hw-spin { animation-duration: 1.4s; }
 
@@ -596,3 +596,82 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 
 .hw-assignment-panel { inline-size: fit-content; max-inline-size: calc(100% - 24px); }
 .hw-assignment-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+/* Hub surfaces sit up off the page: a lit top edge, a soft floor shadow.
+   Scoped to the Hub so other Future Glass pages keep their own material. */
+[data-appearance="futureglass"] [data-hub-page] .hw-card.fg-surface {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.74) 100%);
+  border-color: rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 1px 1px rgba(17, 20, 24, 0.05),
+    0 18px 44px rgba(17, 20, 24, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] [data-hub-page] .hw-card.fg-surface {
+  background: linear-gradient(180deg, #2c2c2e 0%, #1b1b1d 100%);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.5),
+    0 18px 40px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-card-sub,
+[data-appearance="futureglass"] [data-hub-page] .hw-attn-sub,
+[data-appearance="futureglass"] [data-hub-page] .hw-prop-town,
+[data-appearance="futureglass"] [data-hub-page] .hw-diary-summary {
+  color: color-mix(in srgb, var(--agent-text-primary) 64%, transparent);
+}
+@media (hover: hover) {
+  [data-appearance="futureglass"] .hw-row:hover {
+    background: color-mix(in srgb, var(--agent-text-primary) 5.5%, transparent);
+  }
+}
+[data-appearance="futureglass"] .hw-row:active {
+  background: color-mix(in srgb, var(--agent-text-primary) 8%, transparent);
+}
+[data-appearance="futureglass"] .hw-quiet[data-t="coral"] {
+  border-radius: 999px;
+  padding: 5px 11px;
+  background: color-mix(in srgb, var(--agent-coral-deep) 12%, transparent);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+[data-appearance="futureglass"] .hw-quiet[data-t="coral"]:hover {
+  background: color-mix(in srgb, var(--agent-coral-deep) 14%, transparent);
+  color: var(--agent-coral-deep);
+}
+[data-appearance="futureglass"] .hw-quiet[data-t="coral"]:active {
+  background: color-mix(in srgb, var(--agent-coral-deep) 22%, transparent);
+}
+[data-appearance="futureglass"] .hw-quiet[data-t="coral"]:focus-visible {
+  outline: none;
+  box-shadow: var(--agent-focus-ring, 0 0 0 1.5px rgba(255, 107, 74, 0.55));
+}
+/* Empty weather still belongs to the same family as the living-sky card. */
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note.hw-card.fg-surface {
+  background:
+    radial-gradient(90% 80% at 100% 0%, rgba(46, 120, 196, 0.28), transparent 62%),
+    linear-gradient(165deg, #e7f1fb 0%, #f7fbff 55%, #ffffff 100%);
+  min-height: 220px;
+  justify-content: center;
+}
+:root[data-theme="dark"] [data-appearance="futureglass"] [data-hub-page] .hw-wx-note.hw-card.fg-surface {
+  background:
+    radial-gradient(80% 70% at 100% 0%, rgba(120, 180, 232, 0.16), transparent 60%),
+    linear-gradient(180deg, #2a3340 0%, #1b2129 100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-appearance="futureglass"] [data-hub-page] .hw-card.fg-surface {
+    animation: fg-hub-rise 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  [data-appearance="futureglass"] [data-hub-page] .hw-col-diary .hw-card.fg-surface { animation-delay: 70ms; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-col-weather .hw-card.fg-surface { animation-delay: 120ms; }
+  [data-appearance="futureglass"] [data-hub-page] .lw .hw-card.fg-surface,
+  [data-appearance="futureglass"] [data-hub-page] .hop-card { animation-delay: 160ms; }
+}
+@keyframes fg-hub-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-appearance="futureglass"] [data-hub-page] .hw-card.fg-surface { animation: none; }
+}
