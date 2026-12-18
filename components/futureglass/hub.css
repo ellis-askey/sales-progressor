@@ -631,10 +631,10 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   background: color-mix(in srgb, var(--agent-text-primary) 8%, transparent);
 }
 [data-appearance="futureglass"] [data-hub-page] .hw-prop-l1 {
-  font-size: 15px;
-  font-weight: 640;
-  letter-spacing: -0.02em;
-  line-height: 1.25;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.022em;
+  line-height: 1.2;
 }
 [data-appearance="futureglass"] [data-hub-page] .hw-prop-town {
   margin-top: 1px;
@@ -645,12 +645,15 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   color: color-mix(in srgb, var(--agent-text-primary) 78%, transparent);
 }
 [data-appearance="futureglass"] [data-hub-page] .hw-card-title {
-  font-size: 18px;
-  letter-spacing: -0.028em;
+  font-size: 20px;
+  letter-spacing: -0.03em;
 }
 [data-appearance="futureglass"] [data-hub-page] .hw-row-main {
-  padding: 13px 14px;
-  column-gap: 16px;
+  padding: 12px 16px;
+  column-gap: 20px;
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-actions {
+  min-width: 7.5rem;
 }
 /* Status reads as a chip, so urgency is scannable without competing with the address. */
 [data-appearance="futureglass"] [data-hub-page] .hw-urgency {
@@ -697,26 +700,27 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-/* Chase and Confirm are the same coral pill. The control stays the existing button. */
+/* Chase and Confirm are the same compact coral pill. No press-scale: a scaled
+   coral block behind the glass dock refracts into a smear. */
 [data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost:not(:disabled)) {
   border-radius: 999px;
-  min-height: 32px;
-  padding: 0 14px;
+  min-height: 30px;
+  padding: 0 12px;
   background: var(--agent-coral-deep, #ff6b4a);
   border-color: transparent;
   color: #fff;
+  font-size: 13px;
   font-weight: 600;
   box-shadow: none;
-  transition: background-color 140ms ease, transform 140ms ease;
+  transition: background-color 140ms ease;
 }
 [data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost:not(:disabled)):hover {
   background: var(--agent-coral-darker, #e55b3d);
   color: #fff;
 }
 [data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost:not(:disabled)):active {
-  background: var(--agent-coral-darker, #e55b3d);
+  background: #d4533a;
   color: #fff;
-  transform: scale(0.97);
 }
 [data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost):focus-visible {
   outline: 2px solid var(--agent-coral-ink, #ff6b4a);
@@ -787,50 +791,63 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
     radial-gradient(80% 70% at 100% 0%, rgba(120, 180, 232, 0.18), transparent 60%),
     linear-gradient(165deg, #1a2838 0%, #121820 100%);
 }
-/* A 2×2 tab group is a rounded rectangle with concentric corners.
-   Outer 18 and padding 6 leave an inner corner of 12. A pill radius
-   would turn this group into an oval. */
+/* Phone tabs are a short two-by-two. Corners are concentric (track 16, pad 4,
+   cell 12) and every label stays whole. Cells are shorter than the old 64px tiles
+   so the list starts higher. */
 @container (max-width: 560px) {
   [data-appearance="futureglass"] [data-hub-page] .hw-attention-tabs :is([data-glass-host], .hw-tabs-fallback) {
-    border-radius: 18px;
-    padding: 6px;
-    gap: 6px;
+    border-radius: 16px;
+    padding: 4px;
+    gap: 4px;
   }
   [data-appearance="futureglass"] [data-hub-page] .hw-attention-tabs :is([data-glass-host] button, .hw-tab-fb) {
     border-radius: 12px;
-    min-height: 56px;
-    padding: 8px 6px;
+    min-height: 48px;
+    height: auto;
+    padding: 6px 4px;
+  }
+  [data-appearance="futureglass"] [data-hub-page] .hw-attention-tabs .hw-tab-name {
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: unset;
+    font-size: 12.5px;
   }
   [data-appearance="futureglass"] [data-hub-page] .hw-attention-tabs [data-glass-highlight] {
     border-radius: 12px;
   }
 }
-/* On a narrow card the Chase pill must not steal width from the street.
-   Address and menu share the first line. The requirement uses the full
-   width. The bell and Chase sit on their own line, aligned to the end. */
+/* Phone rows stay two lines: street, then milestone with Chase beside it.
+   The pill is compact so it does not steal the street or sit on a third line. */
 @container (max-width: 527px) {
   [data-appearance="futureglass"] [data-hub-page] .hw-row-main[data-attention-row] {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "prop overflow" "req req" "act act";
-    padding: 12px;
-    column-gap: 10px;
-    row-gap: 8px;
+    grid-template-areas: "prop overflow" "req act";
+    padding: 10px 12px;
+    column-gap: 8px;
+    row-gap: 4px;
   }
   [data-appearance="futureglass"] [data-hub-page] .hw-row-main[data-attention-row] .hw-attention-controls {
     grid-area: act;
     justify-self: end;
+    max-inline-size: none;
+    flex-wrap: nowrap;
   }
+  [data-appearance="futureglass"] [data-hub-page] .hw-actions { min-width: 0; }
   [data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-row-main {
-    padding: 12px;
-    column-gap: 10px;
+    padding: 10px 12px;
+    column-gap: 8px;
   }
   [data-appearance="futureglass"] [data-hub-page] .hw-prop-l1 {
-    white-space: normal;
-    overflow: visible;
-    text-overflow: unset;
+    font-size: 15px;
+    font-weight: 650;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   [data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost) {
-    min-height: 36px;
+    min-height: 30px;
+    padding: 0 11px;
+    font-size: 13px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -862,5 +879,5 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   [data-appearance="futureglass"] [data-hub-page] :is(.hw-card.fg-surface, .hw-rows .hw-row) { animation: none; }
   [data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost) { transition: none; }
-  [data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost):active { transform: none; }
+  [data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost):active { background-color: var(--agent-coral-deep, #ff6b4a); }
 }
