@@ -3,4 +3,7 @@
    only the container alignment. `display:inline-flex` stays inline on the span so a
    caller's responsive layout hook (e.g. .enq-a-desktop / .rem-chase-split) can add
    width or flip visibility without fighting a competing display declaration. */
-.split-btn { align-items: stretch; }
+.split-btn { align-items: stretch; border-radius: 8px; }
+/* One ring around the joined pair, not a ring on each half. */
+.split-btn:focus-within { box-shadow: var(--agent-focus-ring, 0 0 0 1.5px rgba(255, 107, 74, 0.55)); }
+.split-btn button:focus-visible { outline: none; box-shadow: none; }
