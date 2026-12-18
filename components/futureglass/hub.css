@@ -376,36 +376,34 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-diary-summary { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); margin-top: 2px; }
 
 /* ═══ Hub composition ═══
-   Needs your attention is the page: a full-width sheet, first.
-   Diary and weather sit in a content-sized strip under that sheet.
-   An empty diary is a status line, not a column and not a hero band. */
+   The attention list is the wide sheet and starts at the top.
+   Diary and weather share a narrower rail beside it, so the first screen
+   is the list plus today, and checks sit underneath rather than in a void. */
 .hw-ws { container-type: inline-size; }
-@media (min-width: 1024px) {
-  /* The floating dock keeps the bottom of the first screen. Checks begin
-     after that band, so the dock sits on the page background. */
-  [data-appearance="futureglass"] [data-hub-page] .hw-ws { min-height: calc(100svh - 148px); }
-}
 .hw-ws .hw-workspace {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.72fr);
+  grid-template-areas: "main side";
+  align-items: start;
+  gap: 16px;
   --hw-fit-attention: 0;
 }
-.hw-ws .hw-col-main { order: 1; width: 100%; min-width: 0; }
+.hw-ws .hw-col-main { grid-area: main; width: auto; min-width: 0; }
 .hw-ws .hw-col-side {
-  order: 2;
-  width: 100%;
+  grid-area: side;
+  width: auto;
   min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(220px, 0.72fr);
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  align-items: center;
 }
 .hw-ws .hw-col-diary,
 .hw-ws .hw-col-weather { min-width: 0; }
-@container (max-width: 720px) {
-  .hw-ws .hw-col-side { grid-template-columns: 1fr; }
+@container (max-width: 860px) {
+  .hw-ws .hw-workspace {
+    grid-template-columns: 1fr;
+    grid-template-areas: "main" "side";
+  }
 }
 
 /* ── weather inline location config ── */
@@ -748,9 +746,10 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   background: var(--agent-coral-darker, #e55b3d);
   color: #fff;
 }
-[data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost:not(:disabled)):active {
+  [data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost:not(:disabled)):active {
   background: #d4533a;
   color: #fff;
+  transform: scale(0.97);
 }
 [data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost):focus-visible {
   outline: 2px solid var(--agent-coral-ink, #ff6b4a);
@@ -775,7 +774,7 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   text-align: left;
   column-gap: 16px;
   row-gap: 6px;
-  padding: 10px 14px;
+  padding: 16px 16px 18px;
   color: var(--agent-text-primary);
   background: var(--agent-surface-elevated, #fff);
   border-color: rgba(17, 20, 24, 0.06);
@@ -941,38 +940,44 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-col-legend { display: none; }
 
 @container (min-width: 640px) {
-  [data-appearance="futureglass"] [data-hub-page] .hw-col-legend {
-    display: grid;
-    grid-template-columns: minmax(160px, max-content) max-content max-content minmax(16px, 1fr);
-    column-gap: 32px;
-    align-items: end;
-    padding: 2px 16px 8px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-    color: color-mix(in srgb, var(--agent-text-primary) 46%, transparent);
-  }
   [data-appearance="futureglass"] [data-hub-page] .hw-rows[data-section] .hw-row-main {
-    grid-template-columns: minmax(160px, max-content) max-content max-content minmax(16px, 1fr);
-    column-gap: 32px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "prop act" "meta act";
+    column-gap: 16px;
+    row-gap: 2px;
     align-items: center;
-    padding: 10px 16px;
+    padding: 8px 14px;
   }
-  [data-appearance="futureglass"] [data-hub-page] .hw-rows[data-section] .hw-actions { justify-self: end; }
-  [data-appearance="futureglass"] [data-hub-page] .hw-rows[data-section] .hw-req { display: contents; }
-  [data-appearance="futureglass"] [data-hub-page] .hw-rows[data-section] .hw-req-line {
+  [data-appearance="futureglass"] [data-hub-page] .hw-rows[data-section] .hw-prop { grid-area: prop; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-rows[data-section] .hw-actions {
+    grid-area: act;
+    justify-self: end;
     align-self: center;
+  }
+  [data-appearance="futureglass"] [data-hub-page] .hw-rows[data-section] .hw-req {
+    display: flex;
+    grid-area: meta;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+  }
+  [data-appearance="futureglass"] [data-hub-page] .hw-rows[data-section] .hw-req-line {
     font-size: 14px;
-    font-weight: 550;
+    font-weight: 560;
     color: var(--agent-text-primary);
+    white-space: normal;
   }
   [data-appearance="futureglass"] [data-hub-page] .hw-rows[data-section] .hw-urgency {
-    align-self: center;
-    justify-self: start;
     margin-top: 0;
     padding: 0;
     background: transparent;
-    border-radius: 0;
+    flex: none;
+  }
+  [data-appearance="futureglass"] [data-hub-page] .hw-prop-l1 {
+    font-size: 15.5px;
+    font-weight: 650;
+    letter-spacing: -0.022em;
   }
 }
 
@@ -1157,12 +1162,11 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 
 @media (max-width: 767px) {
   .fgsh-root [data-hub-page] .agent-page-header h1 { font-size: 28px; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-col-weather { margin-top: 76px; }
   [data-appearance="futureglass"] [data-hub-page] .hw-diary:not(:has([data-has-events])) {
     padding: 8px 12px 10px;
     gap: 4px;
   }
-  /* The dock occupies the band under the diary. Weather starts after that band. */
-  [data-appearance="futureglass"] [data-hub-page] .hw-col-weather { margin-top: 64px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
