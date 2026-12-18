@@ -135,6 +135,16 @@
 .wxs-pill { position: absolute; inset: 0; z-index: 0; background: rgba(255, 255, 255, 0.2); border-radius: 12px; }
 
 /* ── reduced motion: still readable, no ambient weather or spin ──────────────── */
+/* In the Hub rail the sky is a compact panel, not a tall rounded slab. */
+[data-appearance="futureglass"] [data-hub-page] .hw-col-weather .wxs {
+  min-height: 0;
+  border-radius: 16px;
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-col-weather .wxs-temp { font-size: 42px; }
+[data-appearance="futureglass"] [data-hub-page] .hw-col-weather .wxs-deg { font-size: 22px; }
+[data-appearance="futureglass"] [data-hub-page] .hw-col-weather .wxs-glyph { width: 48px; height: 48px; }
+[data-appearance="futureglass"] [data-hub-page] .hw-col-weather .wxs-tab { height: 40px; }
+
 @media (prefers-reduced-motion: reduce) {
   .wxs-sky { transition: none; }
   .wxs-blob, .wxs-idle, .wxs-drops > span { animation: none !important; }

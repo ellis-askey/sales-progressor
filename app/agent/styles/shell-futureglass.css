@@ -89,6 +89,9 @@
 
 /* Allow the last controls and keyboard focus to clear the fixed quick actions. */
 .fgsh-root:has(.qdock-root) { --fgsh-dock-clearance: calc(6rem + 18px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 767px) {
+  .fgsh-root:has(.qdock-root) { --fgsh-dock-clearance: calc(9.25rem + env(safe-area-inset-bottom, 0px)); }
+}
 .fgsh-main .fgsh-clear-dock { padding-block-end: var(--fgsh-dock-clearance, 0px); }
 .fgsh-root:has(.qdock-root) .fgsh-main :where(button, a, input, textarea, select, [tabindex]) {
   scroll-margin-block-end: var(--fgsh-dock-clearance, 0px);
@@ -637,11 +640,17 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
 /* Files List portfolio and collection controls. */
 .fg-files-summary {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) repeat(3, minmax(0, 1fr));
-  border: 1px solid var(--agent-border-subtle);
-  border-radius: var(--agent-radius-xl);
-  background: var(--agent-surface-glass);
-  overflow: hidden;
+  grid-template-columns: minmax(140px, 0.9fr) repeat(3, minmax(0, 1fr));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+.fg-files { padding-bottom: calc(9.25rem + env(safe-area-inset-bottom)); }
+.fg-files-table {
+  border-radius: 18px;
+  background: var(--agent-surface-elevated, #fff);
+  box-shadow: 0 1px 1px rgba(17, 20, 24, 0.04), 0 16px 36px rgba(17, 20, 24, 0.08);
 }
 .fg-files-metric {
   display: grid;

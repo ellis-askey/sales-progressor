@@ -935,4 +935,9 @@ const CSS = `
 .fc-ut-short { display:none; }
 @media (max-width:560px){ .fc-ut-full { display:none; } .fc-ut-short { display:inline; } }
 @media (prefers-reduced-motion:reduce){ .fc-body, .fc-chev { transition:none; } }
+.focus-page { padding-bottom: calc(9.25rem + env(safe-area-inset-bottom)); }
+@media (min-width: 1000px) {
+  .focus-page { grid-template-columns: minmax(0, 1.7fr) minmax(260px, 320px); column-gap: 32px; }
+  .fr { background: transparent; }
+}
 `;
