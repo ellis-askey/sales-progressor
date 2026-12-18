@@ -375,29 +375,33 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-diary-head-text { min-width: 0; }
 .hw-diary-summary { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); margin-top: 2px; }
 
-/* ═══ Hub reading order ═══ */
-/* Today is a short band across the top: diary, then a compact weather chip.
-   Needs your attention is the full-width page underneath. Below 760px the band
-   stacks. Scoped under .hw-ws so other .hw-workspace consumers stay put. */
+/* ═══ Hub composition ═══ */
+/* Attention is the wide card. Diary and weather stay Future Glass cards in the
+   right column, at their own height. Below 860px the column stacks under the list. */
 .hw-ws { container-type: inline-size; }
 .hw-ws .hw-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
-  grid-template-areas: "diary weather" "main main";
-  gap: 14px 18px;
-  align-items: stretch;
-  --hw-fit-attention: 0;
+  grid-template-columns: minmax(0, 1.65fr) minmax(300px, 0.9fr);
+  grid-template-areas: "main side";
+  gap: 20px;
+  align-items: start;
+  --hw-fit-attention: 1;
 }
-.hw-ws .hw-col-side { display: contents; }
-.hw-ws .hw-col-diary { grid-area: diary; min-width: 0; }
-.hw-ws .hw-col-weather { grid-area: weather; min-width: 0; display: flex; }
+.hw-ws .hw-col-side {
+  grid-area: side;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
 .hw-ws .hw-col-main { grid-area: main; min-width: 0; }
-.hw-ws .hw-col-weather > * { flex: 1; min-width: 0; }
-@container (max-width: 760px) {
+.hw-ws .hw-col-diary,
+.hw-ws .hw-col-weather { min-width: 0; }
+@container (max-width: 860px) {
   .hw-ws .hw-workspace {
     grid-template-columns: 1fr;
-    grid-template-areas: "main" "diary" "weather";
-    gap: 12px;
+    grid-template-areas: "main" "side";
+    --hw-fit-attention: 0;
   }
 }
 
@@ -773,15 +777,27 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
     radial-gradient(80% 90% at 100% 20%, rgba(255, 255, 255, 0.28), transparent 55%),
     linear-gradient(160deg, #143864 0%, #1d5c98 48%, #2a78bc 100%);
   border-color: rgba(255, 255, 255, 0.14);
-  color: #fff;
-  min-height: 212px;
+  color: var(--agent-text-primary);
+  background: var(--agent-surface-elevated, #fff);
+  border-color: rgba(17, 20, 24, 0.06);
+  min-height: 0;
   justify-content: initial;
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-t,
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-s,
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-more {
+  color: var(--agent-text-primary);
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-s { color: var(--agent-text-secondary); }
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-ic {
+  color: var(--agent-text-secondary);
+  background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent);
 }
 [data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-t {
   grid-area: title;
   align-self: end;
-  color: #fff;
-  font-size: 22px;
+  color: var(--agent-text-primary);
+  font-size: 18px;
   font-weight: 640;
   letter-spacing: -0.03em;
   line-height: 1.15;
@@ -790,29 +806,28 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   grid-area: body;
   align-self: start;
   max-width: 24ch;
-  color: rgba(255, 255, 255, 0.78);
+  color: var(--agent-text-secondary);
 }
 [data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-ic {
   grid-area: icon;
-  width: 72px;
-  height: 72px;
-  border-radius: 24px;
-  color: #fff;
-  background: rgba(255, 255, 255, 0.16);
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  color: var(--agent-text-secondary);
+  background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent);
   border-color: transparent;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  box-shadow: none;
 }
-[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-ic svg { width: 36px; height: 36px; }
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-ic svg { width: 22px; height: 22px; }
 [data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-more {
   grid-column: 1 / -1;
   justify-self: start;
   margin: 4px 0 0;
-  color: #fff;
+  color: var(--agent-coral-ink, var(--agent-coral-deep));
 }
 :root[data-theme="dark"] [data-appearance="futureglass"] [data-hub-page] .hw-wx-note.hw-card.fg-surface {
-  background:
-    radial-gradient(80% 70% at 100% 0%, rgba(120, 180, 232, 0.18), transparent 60%),
-    linear-gradient(165deg, #1a2838 0%, #121820 100%);
+  background: #1c1c1e;
+  border-color: rgba(255, 255, 255, 0.1);
 }
 /* Phone tabs are a short two-by-two. Corners are concentric (track 16, pad 4,
    cell 12) and every label stays whole. Cells are shorter than the old 64px tiles
@@ -970,47 +985,12 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 }
 [data-appearance="futureglass"] [data-hub-page] .hw-status { font-weight: 600; }
 
-/* Diary: a timeline in the rail, not another white sheet. */
-[data-appearance="futureglass"] [data-hub-page] .hw-diary.hw-card.fg-surface {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  border-radius: 0;
-  padding: 0;
-}
-[data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-card-head {
-  padding: 0 2px 8px;
-}
-@media (max-width: 767px) {
-  [data-appearance="futureglass"] [data-hub-page] .hw-diary-head { align-items: center; }
-  [data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-cal { order: -1; }
-}
-[data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-card-title { font-size: 17px; }
-[data-appearance="futureglass"] [data-hub-page] .hw-col-weather :is(.wxs, .hw-wx-note) {
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
+[data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-pempty { padding: 16px 14px 18px; }
+/* Diary stays a Future Glass card. Do not stretch the weather card to fill the rail. */
+[data-appearance="futureglass"] [data-hub-page] .hw-col-weather .hw-wx-note.hw-card,
+[data-appearance="futureglass"] [data-hub-page] .hw-col-weather .wxs {
+  flex: none;
   height: auto;
-  max-height: none;
-  overflow: hidden;
-}
-[data-appearance="futureglass"] [data-hub-page] .hw-wx-note.hw-card.fg-surface {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  text-align: left;
-  grid-template-columns: none;
-  min-height: 0;
-  padding: 16px 16px 18px;
-}
-[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-ic { display: none; }
-[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-t,
-[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-s,
-[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-more {
-  grid-area: auto;
-  align-self: start;
-  max-width: 100%;
 }
 [data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-rows[data-has-events] {
   position: relative;
@@ -1037,27 +1017,10 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   border-top: 1px solid color-mix(in srgb, var(--agent-text-primary) 8%, transparent);
 }
 
-/* Empty weather is a short sky strip, not a tall rounded poster. */
-[data-appearance="futureglass"] [data-hub-page] .hw-col-weather .hw-wx-note.hw-card,
-[data-appearance="futureglass"] [data-hub-page] .hw-wx-note.hw-card.fg-surface {
+/* Weather keeps its own height. It does not stretch to match the attention list. */
+[data-appearance="futureglass"] [data-hub-page] .hw-col-weather :is(.hw-wx-note.hw-card, .wxs) {
   flex: none;
-  min-height: 0;
-  padding: 16px 18px;
-  border-radius: 16px;
-  align-content: center;
-}
-[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-t { font-size: 17px; }
-[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-ic {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
-}
-[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-ic svg { width: 22px; height: 22px; }
-
-/* Live weather sits in the rail as a compact sky, not a 320px slab. */
-[data-appearance="futureglass"] [data-hub-page] .hw-col-weather .wxs {
-  min-height: 0;
-  border-radius: 16px;
+  height: auto;
 }
 [data-appearance="futureglass"] [data-hub-page] .hw-col-weather .wxs-temp { font-size: 42px; }
 [data-appearance="futureglass"] [data-hub-page] .hw-col-weather .wxs-glyph { width: 48px; height: 48px; }
@@ -1117,7 +1080,7 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
     grid-template-rows: none;
     min-height: 34px;
     height: 34px;
-    padding: 0 12px;
+    padding: 0 8px;
     border-radius: 9px;
     gap: 6px;
     overflow: visible;
@@ -1142,36 +1105,29 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 }
 
 @container (max-width: 527px) {
-  [data-appearance="futureglass"] [data-hub-page] .hw-rows[data-section] .hw-req { display: flex; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-rows[data-section] .hw-req {
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
   [data-appearance="futureglass"] [data-hub-page] .hw-row-main[data-attention-row] {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "prop prop overflow" "act req req";
-    padding: 12px 12px 12px 14px;
-    align-items: center;
+    grid-template-areas: "prop overflow" "req act";
+    padding: 8px 10px;
+    row-gap: 2px;
   }
   [data-appearance="futureglass"] [data-hub-page] .hw-row-main[data-attention-row] .hw-attention-controls,
   [data-appearance="futureglass"] [data-hub-page] .hw-row-main[data-attention-row] > .hw-actions > :is(.hw-quiet, .hw-quiet-wrap, .hw-attention-editor-trigger) {
     grid-area: act;
-    justify-self: start;
+    justify-self: end;
     align-self: center;
   }
-  [data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-row-main {
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas: "prop prop" "act req";
-  }
-  [data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-row-main > .hw-actions {
-    display: flex;
-    grid-area: act;
-    justify-content: flex-start;
-  }
+  [data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-pempty,
+  [data-appearance="futureglass"] [data-hub-page] .hw-wx-note { padding-block: 14px; }
 }
 
 @media (max-width: 767px) {
-  .fgsh-root:has(.qdock-root) [data-hub-page].fgsh-clear-dock {
-    padding-block-end: calc(9.25rem + env(safe-area-inset-bottom, 0px));
-  }
   .fgsh-root [data-hub-page] .agent-page-header h1 { font-size: 28px; }
-  [data-appearance="futureglass"] [data-hub-page] .hw-card.fg-surface { border-radius: 16px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
