@@ -1110,16 +1110,17 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   }
   [data-appearance="futureglass"] [data-hub-page] .hw-attention-tabs :is([data-glass-host] button, .hw-tab-fb) {
     display: inline-flex;
-    flex: 1 0 auto;
+    flex: 0 0 auto;
     align-items: center;
     justify-content: center;
     grid-template-columns: none;
     grid-template-rows: none;
     min-height: 34px;
     height: 34px;
-    padding: 0 10px;
+    padding: 0 12px;
     border-radius: 9px;
     gap: 6px;
+    overflow: visible;
   }
   [data-appearance="futureglass"] [data-hub-page] .hw-attention-tabs :is([data-glass-host] button > span:has(> .hw-tab-inner), .hw-tab-inner) {
     display: inline-flex;
