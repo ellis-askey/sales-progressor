@@ -379,7 +379,7 @@ export default function RegisterForm({ progressorEnabled = false }: { progressor
                     most browsers, so the nudge handler lives on the parent. The
                     loading messages ride the arc Button's label morph. */}
                 <div onMouseEnter={nudgeAgencyIfEmpty}>
-                  <Button type="submit" variant="primary" size="lg" className="auth-submit" data-busy={loading ? "" : undefined} disabled={loading || !firmName.trim()} style={{ ...coralVars, width: "100%" }}>
+                  <Button type="submit" variant="primary" size="lg" className="auth-submit" aria-busy={loading || undefined} disabled={loading || !firmName.trim()} style={{ ...coralVars, width: "100%" }}>
                     {loading ? LOADING_MESSAGES[msgIndex] : "Create account"}
                   </Button>
                 </div>

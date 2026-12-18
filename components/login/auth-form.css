@@ -123,21 +123,13 @@
   .auth-link { animation: none; transition: none; }
 }
 
-/* Auth buttons share the field corner. An incomplete submit stays a solid
-   control with muted ink, rather than a washed-out ghost of the coral fill.
-   A submit that is busy keeps the coral fill (the label is the progress). */
+/* Auth buttons share the field corner. Incomplete and busy submits keep the
+   coral fill. The shared disabled rule fades a button to 52% opacity, which
+   turned these into a pale control. */
 button.auth-submit,
 button.auth-sso { border-radius: 20px; }
 
-button.auth-submit:disabled:not([data-busy]) {
-  opacity: 1;
-  background: #F3E7E2;
-  border-color: transparent;
-  color: rgba(45, 24, 16, 0.42);
-  box-shadow: none;
-}
-
-button.auth-submit[data-busy] { opacity: 1; }
+button.auth-submit:disabled { opacity: 1; }
 
 @media (hover: hover) and (pointer: fine) {
   button.auth-submit:hover:not(:disabled) {

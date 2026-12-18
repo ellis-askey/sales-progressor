@@ -41,16 +41,21 @@ export function WarmLoginForm() {
   const emailLooksValid = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())
 
   async function completeSignIn(code?: string) {
-    const result = await signIn("credentials", { email: email.trim(), password, totp: code ?? "", redirect: false })
-    if (result?.error || !result?.ok) {
+    try {
+      const result = await signIn("credentials", { email: email.trim(), password, totp: code ?? "", redirect: false })
+      if (result?.error || !result?.ok) {
+        setLoading(false)
+        setError(code !== undefined ? "That code isn't right. Try again, or use a backup code." : "Incorrect email or password.")
+      } else {
+        // Full navigation (not router.push) so the pre-paint ThemeModeBoot script
+        // runs on the agent app's first load — a client nav skips it and the shell
+        // paints a frame with the wrong theme (the "weird nav" on first sign-in).
+        window.location.assign("/")
+        // loading stays true — component unmounts on navigation, no flash
+      }
+    } catch {
       setLoading(false)
-      setError(code !== undefined ? "That code isn't right. Try again, or use a backup code." : "Incorrect email or password.")
-    } else {
-      // Full navigation (not router.push) so the pre-paint ThemeModeBoot script
-      // runs on the agent app's first load — a client nav skips it and the shell
-      // paints a frame with the wrong theme (the "weird nav" on first sign-in).
-      window.location.assign("/")
-      // loading stays true — component unmounts on navigation, no flash
+      setError("Something went wrong. Please try again.")
     }
   }
 
@@ -65,35 +70,46 @@ export function WarmLoginForm() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
+
+    if (stage === "password" && !emailLooksValid(email)) {
+      setEmailError("Enter a valid email address")
+      return
+    }
+
     setLoading(true)
 
-    if (stage === "totp") {
-      await completeSignIn(totp.trim())
-      return
-    }
+    try {
+      if (stage === "totp") {
+        await completeSignIn(totp.trim())
+        return
+      }
 
-    // Check the password first so we only ask for a 2FA code when the account
-    // actually has it on. authorize() still enforces the code independently.
-    const pre = await loginPrecheck({ email: email.trim(), password })
-    if (!pre.ok) {
+      // Check the password first so we only ask for a 2FA code when the account
+      // actually has it on. authorize() still enforces the code independently.
+      const pre = await loginPrecheck({ email: email.trim(), password })
+      if (!pre.ok) {
+        setLoading(false)
+        setError(pre.rateLimited
+          ? `Too many sign-in attempts. Please wait ${pre.retryMinutes ?? 15} minutes and try again.`
+          : "Incorrect email or password.")
+        return
+      }
+      if (pre.needs2fa) {
+        setLoading(false)
+        setStage("totp")
+        return
+      }
+      await completeSignIn()
+    } catch {
       setLoading(false)
-      setError(pre.rateLimited
-        ? `Too many sign-in attempts. Please wait ${pre.retryMinutes ?? 15} minutes and try again.`
-        : "Incorrect email or password.")
-      return
+      setError("Something went wrong. Please try again.")
     }
-    if (pre.needs2fa) {
-      setLoading(false)
-      setStage("totp")
-      return
-    }
-    await completeSignIn()
   }
 
-  // Fields-empty is kept separate from loading: the arc Button shows its own
-  // busy state (spinner, stays focusable) via `loading` and only disables for
-  // genuinely empty fields.
-  const fieldsEmpty = stage === "password" ? (!email.trim() || !password) : !totp.trim()
+  // The arc Button shows its own busy state (spinner, stays focusable) via
+  // `loading`. It disables only when the password step is missing a valid
+  // email or a password, or the code step is empty.
+  const fieldsEmpty = stage === "password" ? (!emailLooksValid(email) || !password) : !totp.trim()
 
   // Coral submit — the arc Button's style, the login's colour. Overriding the
   // primary's ink/slab tokens turns it coral without touching the component.
