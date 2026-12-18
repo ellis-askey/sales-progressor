@@ -272,8 +272,7 @@ export function AgentGlobalSearch({ onOpenChange, showSelfPages = true }: { onOp
         ["--text-muted"]: "var(--agent-text-muted)",
       } as CSSProperties}
     >
-      {/* Hide the SearchField's visible label — the trigger is a single pill. */}
-      <style>{`.agent-search-trigger label{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}`}</style>
+      {/* The SearchField label is hidden in agent-system.css so this pill stays one control. */}
       <span aria-hidden="true" style={{ display: "block" }}>
         <SearchField label="Search" value="" onValueChange={() => {}} readOnly tabIndex={-1} placeholder="Search…" />
       </span>

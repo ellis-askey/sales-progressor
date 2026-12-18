@@ -152,10 +152,15 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-check { display: inline-flex; align-items: center; gap: 7px; font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); cursor: pointer; }
 .hw-gate { display: flex; align-items: center; gap: 6px; font-size: var(--agent-text-body-sm); color: var(--agent-warning); margin-bottom: 8px; }
 
-.hw-btn { height: 30px; padding: 0 13px; border-radius: 9px; border: 1px solid var(--agent-border-default); background: var(--agent-surface-elevated); color: var(--agent-text-secondary); font-size: 12.5px; font-weight: 540; cursor: pointer; }
+.hw-btn { height: 30px; padding: 0 13px; border-radius: 9px; border: 1px solid var(--agent-border-default); background: var(--agent-surface-elevated); color: var(--agent-text-secondary); font-size: 12.5px; font-weight: 540; cursor: pointer; transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease; }
+.hw-btn:hover:not(:disabled) { color: var(--agent-text-primary); background: color-mix(in srgb, var(--agent-text-primary) 4%, var(--agent-surface-elevated)); }
+.hw-btn:active:not(:disabled) { background: color-mix(in srgb, var(--agent-text-primary) 8%, var(--agent-surface-elevated)); }
+.hw-btn:focus-visible, .hw-chip:focus-visible, .hw-menu-item:focus-visible { outline: none; box-shadow: var(--agent-focus-ring, 0 0 0 1.5px rgba(255, 107, 74, 0.55)); }
 .hw-btn-ghost:hover { color: var(--agent-text-primary); }
-.hw-btn-primary { background: var(--agent-text-primary); color: var(--agent-bg-paper, #fff); border-color: transparent; }
-.hw-btn-primary:disabled { opacity: 0.5; cursor: default; }
+.hw-btn-primary { background: var(--agent-coral-deep, #FF6B4A); color: #fff; border-color: transparent; }
+.hw-btn-primary:hover:not(:disabled) { background: var(--agent-coral-darker, #E55B3D); color: #fff; }
+.hw-btn-primary:active:not(:disabled) { background: var(--agent-coral-darker, #E55B3D); filter: brightness(0.96); }
+.hw-btn-primary:disabled { opacity: 1; background: var(--agent-coral-deep, #FF6B4A); color: #fff; cursor: default; }
 
 /* neutral empty (diary) — AA text */
 .hw-empty { display: flex; align-items: center; gap: 8px; font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); padding: 22px 14px; }
@@ -251,7 +256,7 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 
 .hw-spin { animation: hw-rot 0.8s linear infinite; }
 @keyframes hw-rot { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .hw-menu, .hw-panel { animation: none; } .hw-spin { animation-duration: 1.4s; } .hw-sk { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .hw-menu, .hw-panel, .hw-btn { animation: none; transition: none; } .hw-spin { animation-duration: 1.4s; } .hw-sk { animation: none; } }
 :root[data-hw-motion="reduced"] .hw-menu, :root[data-hw-motion="reduced"] .hw-panel { animation: none; }
 :root[data-hw-motion="reduced"] .hw-spin { animation-duration: 1.4s; }
 
@@ -290,7 +295,7 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-wx-note { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 26px 18px; }
 .hw-wx-note-ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; color: var(--agent-text-tertiary); background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); margin-bottom: 4px; }
 .hw-wx-note-t { font-size: var(--agent-text-body); font-weight: 560; color: var(--agent-text-primary); }
-.hw-wx-note-s { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); max-width: 24ch; }
+.hw-wx-note-s { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); max-width: 28ch; text-wrap: balance; }
 .hw-wx-note .hw-more { margin: 8px 0 0; }
 
 /* ── weather DATA colours — descriptive, NOT semantic status (proposed weather
