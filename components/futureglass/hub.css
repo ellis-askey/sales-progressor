@@ -375,45 +375,30 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-diary-head-text { min-width: 0; }
 .hw-diary-summary { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); margin-top: 2px; }
 
-/* ═══ Hub stage ═══ */
-/* Attention is the page. Diary and weather share a narrower today rail and are
-   not a third peer column. Below 980px the rail drops under the list; below
-   680px it stacks. Scoped under .hw-ws so other .hw-workspace consumers stay put. */
+/* ═══ Hub reading order ═══ */
+/* Today is a short band across the top: diary, then a compact weather chip.
+   Needs your attention is the full-width page underneath. Below 760px the band
+   stacks. Scoped under .hw-ws so other .hw-workspace consumers stay put. */
 .hw-ws { container-type: inline-size; }
 .hw-ws .hw-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1.72fr) minmax(292px, 0.78fr);
-  grid-template-areas: "main side";
-  gap: 28px 36px;
-  align-items: start;
-  --hw-fit-attention: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+  grid-template-areas: "diary weather" "main main";
+  gap: 14px 18px;
+  align-items: stretch;
+  --hw-fit-attention: 0;
 }
-.hw-ws .hw-col-side {
-  grid-area: side;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-}
-.hw-ws .hw-col-main { grid-area: main; }
-.hw-ws .hw-col-diary,
-.hw-ws .hw-col-weather { min-width: 0; display: flex; flex-direction: column; }
-@container (max-width: 980px) {
+.hw-ws .hw-col-side { display: contents; }
+.hw-ws .hw-col-diary { grid-area: diary; min-width: 0; }
+.hw-ws .hw-col-weather { grid-area: weather; min-width: 0; display: flex; }
+.hw-ws .hw-col-main { grid-area: main; min-width: 0; }
+.hw-ws .hw-col-weather > * { flex: 1; min-width: 0; }
+@container (max-width: 760px) {
   .hw-ws .hw-workspace {
     grid-template-columns: 1fr;
-    grid-template-areas: "main" "side";
-    gap: 22px;
-    --hw-fit-attention: 0;
+    grid-template-areas: "main" "diary" "weather";
+    gap: 12px;
   }
-  .hw-ws .hw-col-side {
-    display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(220px, 0.85fr);
-    gap: 16px;
-    align-items: start;
-  }
-}
-@container (max-width: 680px) {
-  .hw-ws .hw-col-side { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ── weather inline location config ── */
@@ -622,30 +607,9 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   background: rgba(255, 255, 255, 0.78);
   box-shadow: 0 1px 2px rgba(17, 20, 24, 0.04), 0 10px 22px rgba(17, 20, 24, 0.05);
 }
-[data-appearance="futureglass"] [data-hub-page] .hw-ws .hw-workspace {
-  align-items: stretch;
-  gap: 16px;
-}
-@container (821px <= width <= 1340px) {
-  [data-appearance="futureglass"] [data-hub-page] .hw-ws .hw-workspace {
-    grid-template-columns: minmax(0, 1.72fr) minmax(280px, 0.9fr);
-  }
-  [data-appearance="futureglass"] [data-hub-page] .hw-col-side {
-    height: 100%;
-    grid-template-rows: auto minmax(160px, 1fr);
-    gap: 16px;
-  }
-  [data-appearance="futureglass"] [data-hub-page] .hw-col-weather,
-  [data-appearance="futureglass"] [data-hub-page] .hw-col-weather > .hw-wx-col {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    flex: 1;
-  }
-  [data-appearance="futureglass"] [data-hub-page] .hw-col-weather .hw-wx-note.hw-card {
-    flex: 1;
-    min-height: 188px;
-  }
+[data-appearance="futureglass"] [data-hub-page] .hw-col-weather .hw-wx-note.hw-card {
+  flex: none;
+  min-height: 0;
 }
 :root[data-theme="dark"] [data-appearance="futureglass"] [data-hub-page] .hw-card.fg-surface {
   background: linear-gradient(180deg, #2c2c2e 0%, #1b1b1d 100%);
@@ -1022,6 +986,32 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   [data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-cal { order: -1; }
 }
 [data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-card-title { font-size: 17px; }
+[data-appearance="futureglass"] [data-hub-page] .hw-col-weather :is(.wxs, .hw-wx-note) {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  max-height: none;
+  overflow: hidden;
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note.hw-card.fg-surface {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  grid-template-columns: none;
+  min-height: 0;
+  padding: 16px 16px 18px;
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-ic { display: none; }
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-t,
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-s,
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-more {
+  grid-area: auto;
+  align-self: start;
+  max-width: 100%;
+}
 [data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-rows[data-has-events] {
   position: relative;
   margin-left: 6px;

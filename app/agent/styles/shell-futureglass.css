@@ -87,10 +87,23 @@
   transition: margin-left var(--fgsh-rail-transition);
 }
 
-/* Allow the last controls and keyboard focus to clear the fixed quick actions. */
-.fgsh-root:has(.qdock-root) { --fgsh-dock-clearance: calc(6rem + 18px + env(safe-area-inset-bottom, 0px)); }
+/* The page scrolls inside a region that ends above the dock and the Help pill,
+   so those controls sit on the page background and never cover a row, a total
+   or a link. The dock's own drawing is unchanged. */
+.fgsh-root:has(.qdock-root) {
+  --fgsh-dock-clearance: 24px;
+  --fgsh-float-band: calc(8.75rem + env(safe-area-inset-bottom, 0px));
+}
 @media (max-width: 767px) {
-  .fgsh-root:has(.qdock-root) { --fgsh-dock-clearance: calc(9.25rem + env(safe-area-inset-bottom, 0px)); }
+  .fgsh-root:has(.qdock-root) { --fgsh-float-band: calc(10.5rem + env(safe-area-inset-bottom, 0px)); }
+}
+.fgsh-root:has(.qdock-root) .agent-main-content.fgsh-main {
+  height: calc(100dvh - var(--fgsh-float-band));
+  max-height: calc(100dvh - var(--fgsh-float-band));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
 }
 .fgsh-main .fgsh-clear-dock { padding-block-end: var(--fgsh-dock-clearance, 0px); }
 .fgsh-root:has(.qdock-root) .fgsh-main :where(button, a, input, textarea, select, [tabindex]) {

@@ -227,25 +227,3 @@
 
 
 :root:is([data-rm="1"], [data-hw-motion="reduced"]) .rem-context-viewport { transition: none; }
-
-/* Needs your attention is the sheet. The other buckets are an open rail. */
-@container (min-width: 1100px) {
-  .rem-canvas { grid-template-columns: minmax(0, 1.7fr) minmax(280px, 0.72fr); gap: 32px; }
-}
-.rem-col-primary .rem-sec {
-  box-shadow: 0 1px 1px rgba(17, 20, 24, 0.04), 0 16px 36px rgba(17, 20, 24, 0.08);
-}
-.rem-col-secondary .rem-sec {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-.rem-col-secondary .rem-sechdr { padding-inline: 2px; }
-.rem { padding-bottom: calc(9rem + env(safe-area-inset-bottom, 0px)); }
-@media (prefers-reduced-motion: no-preference) {
-  .rem-col-primary .rem-sec { animation: rem-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-}
-@keyframes rem-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) {
-  .rem-col-primary .rem-sec { animation: none; }
-}

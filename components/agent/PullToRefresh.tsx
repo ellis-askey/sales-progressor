@@ -44,7 +44,9 @@ export function PullToRefresh() {
     if (!window.matchMedia("(pointer: coarse) and (max-width: 1024px)").matches) return;
 
     function onStart(e: TouchEvent) {
-      if (busy.current || window.scrollY > 0) { startY.current = null; return; }
+      const scroller = document.querySelector(".fgsh-main");
+      const scrolled = window.scrollY > 0 || (scroller instanceof HTMLElement && scroller.scrollTop > 0);
+      if (busy.current || scrolled) { startY.current = null; return; }
       const t = e.target as Element | null;
       if (t && t.closest('[role="dialog"], [data-no-pull]')) { startY.current = null; return; }
       startY.current = e.touches[0].clientY;

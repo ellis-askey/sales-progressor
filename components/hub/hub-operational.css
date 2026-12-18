@@ -91,6 +91,8 @@
 @container (min-width: 1060px) {
   .hop-pipeline-layout:has(.hop-pipeline-checks, [data-checks-loading]):not(:has([data-details-open])) { grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr); }
 }
+/* On the Hub the checks sit as a full-width status, then the pipeline. They are not twin cards beside each other. */
+[data-appearance="futureglass"] [data-hub-page] .hop-pipeline-layout { grid-template-columns: minmax(0, 1fr); }
 .hop-pipeline-summary { display: grid; gap: 8px; padding: 0 18px 12px; justify-items: start; }
 .hop-pipeline-counts { display: grid; gap: 0; width: 100%; margin: 0; }
 .hop-pipeline-counts > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 7px 0; border-top: 1px solid var(--agent-border-subtle); }

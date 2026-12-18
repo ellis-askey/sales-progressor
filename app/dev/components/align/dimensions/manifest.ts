@@ -42,7 +42,6 @@ export const DIMENSIONS_RULES: { title: string; body: string }[] = [
 
 // The Hub composition transition points, determined by the WORKSPACE container width.
 export const HUB_COMPOSITION = [
-  { at: "≥ 981px (container)", layout: "Stage and rail. Needs your attention leads at about two thirds. Today's diary and weather stack in the remaining rail, each with its own material." },
-  { at: "681–980px", layout: "Attention full width, then diary and weather side by side beneath it." },
-  { at: "≤ 680px", layout: "Single column — attention, diary, then weather. Phone rows and the section control are composed for the hand." },
+  { at: "≥ 761px (container)", layout: "A short Today band across the top (diary, then a compact weather chip). Needs your attention is the full-width list underneath." },
+  { at: "≤ 760px", layout: "The attention list comes first. Diary and weather follow, full width. The phone section control is one row." },
 ];
