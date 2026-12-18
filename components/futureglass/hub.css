@@ -600,11 +600,12 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 /* Hub surfaces sit up off the page: a lit top edge, a soft floor shadow.
    Scoped to the Hub so other Future Glass pages keep their own material. */
 [data-appearance="futureglass"] [data-hub-page] .hw-card.fg-surface {
-  background: linear-gradient(180deg, #ffffff 0%, #f7f8fa 100%);
+  border-radius: 20px;
+  background: linear-gradient(180deg, #ffffff 0%, #f6f7f9 100%);
   border-color: rgba(17, 20, 24, 0.06);
   box-shadow:
-    0 1px 2px rgba(17, 20, 24, 0.05),
-    0 22px 50px rgba(17, 20, 24, 0.12),
+    0 1px 1px rgba(17, 20, 24, 0.04),
+    0 18px 40px rgba(17, 20, 24, 0.1),
     inset 0 1px 0 #ffffff;
 }
 :root[data-theme="dark"] [data-appearance="futureglass"] [data-hub-page] .hw-card.fg-surface {
@@ -633,80 +634,233 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   font-size: 15px;
   font-weight: 640;
   letter-spacing: -0.02em;
+  line-height: 1.25;
 }
-[data-appearance="futureglass"] [data-hub-page] .hw-req-line { font-weight: 500; }
+[data-appearance="futureglass"] [data-hub-page] .hw-prop-town {
+  margin-top: 1px;
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-req-line {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--agent-text-primary) 78%, transparent);
+}
 [data-appearance="futureglass"] [data-hub-page] .hw-card-title {
   font-size: 18px;
-  letter-spacing: -0.022em;
+  letter-spacing: -0.028em;
 }
-[data-appearance="futureglass"] [data-hub-page] .hw-row-main { padding: 14px 14px; column-gap: 18px; }
+[data-appearance="futureglass"] [data-hub-page] .hw-row-main {
+  padding: 13px 14px;
+  column-gap: 16px;
+}
+/* Status reads as a chip, so urgency is scannable without competing with the address. */
+[data-appearance="futureglass"] [data-hub-page] .hw-urgency {
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 2px 8px 2px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--agent-text-primary) 5%, transparent);
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-urgency[data-u="info"] {
+  background: color-mix(in srgb, var(--agent-info, #3b82f6) 12%, transparent);
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-urgency[data-u="warn"],
+[data-appearance="futureglass"] [data-hub-page] .hw-urgency[data-u="attention"] {
+  background: color-mix(in srgb, var(--agent-coral-deep, #ff6b4a) 14%, transparent);
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-urgency[data-u="ok"] {
+  background: color-mix(in srgb, var(--agent-success, #1f8a4c) 14%, transparent);
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-status { font-weight: 560; }
 [data-appearance="futureglass"] [data-hub-page] .hw-tabs-wrap [data-glass-host] {
   padding: 4px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--agent-text-primary) 7%, transparent);
+  background: color-mix(in srgb, var(--agent-text-primary) 6.5%, transparent);
 }
 [data-appearance="futureglass"] [data-hub-page] .hw-tabs-wrap [data-glass-highlight] {
-  box-shadow: 0 1px 2px rgba(17, 20, 24, 0.08), 0 6px 14px rgba(17, 20, 24, 0.08);
+  box-shadow: 0 1px 1px rgba(17, 20, 24, 0.06), 0 4px 10px rgba(17, 20, 24, 0.06);
 }
-[data-appearance="futureglass"] [data-hub-page] .hw-quiet[data-t="coral"] {
+/* The diary date tile belongs to the same white family as the cards. */
+[data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-cal {
+  --cal-face-hi: #ffffff;
+  --cal-face-lo: #f4f6f8;
+  --cal-fold-top: #ffffff;
+  --cal-fold-bot: #e6eaee;
+  --cal-line: rgba(17, 20, 24, 0.08);
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-cal[data-size="sm"] {
+  width: 52px;
+  --cal-day: 24px;
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-cal-month {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+/* Chase and Confirm are the same coral pill. The control stays the existing button. */
+[data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost:not(:disabled)) {
   border-radius: 999px;
   min-height: 32px;
   padding: 0 14px;
   background: var(--agent-coral-deep, #ff6b4a);
+  border-color: transparent;
   color: #fff;
   font-weight: 600;
+  box-shadow: none;
   transition: background-color 140ms ease, transform 140ms ease;
 }
-[data-appearance="futureglass"] [data-hub-page] .hw-quiet[data-t="coral"]:hover {
+[data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost:not(:disabled)):hover {
   background: var(--agent-coral-darker, #e55b3d);
   color: #fff;
 }
-[data-appearance="futureglass"] [data-hub-page] .hw-quiet[data-t="coral"]:active {
+[data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost:not(:disabled)):active {
   background: var(--agent-coral-darker, #e55b3d);
   color: #fff;
   transform: scale(0.97);
 }
-[data-appearance="futureglass"] .hw-quiet[data-t="coral"]:focus-visible {
-  outline: none;
-  box-shadow: var(--agent-focus-ring, 0 0 0 1.5px rgba(255, 107, 74, 0.55));
+[data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost):focus-visible {
+  outline: 2px solid var(--agent-coral-ink, #ff6b4a);
+  outline-offset: 2px;
+  box-shadow: none;
 }
-/* Empty weather still belongs to the same family as the living-sky card. */
+[data-appearance="futureglass"] [data-hub-page] .hw-chase-ghost:disabled {
+  border-radius: 999px;
+  min-height: 32px;
+  padding: 0 14px;
+  background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent);
+  color: color-mix(in srgb, var(--agent-text-primary) 42%, transparent);
+}
+/* Empty weather uses the living-sky card's layout: copy on the left, cloud on the right.
+   It does not invent a temperature, place name, or forecast. */
 [data-appearance="futureglass"] [data-hub-page] .hw-wx-note.hw-card.fg-surface {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "title icon" "body icon";
+  align-items: center;
+  align-content: center;
+  text-align: left;
+  column-gap: 16px;
+  row-gap: 6px;
+  padding: 22px 22px 24px;
   background:
-    radial-gradient(90% 80% at 100% 0%, rgba(255, 255, 255, 0.22), transparent 55%),
-    linear-gradient(165deg, #163e72 0%, #1f5f9e 52%, #2f7ec4 100%);
-  border-color: rgba(255, 255, 255, 0.16);
+    radial-gradient(80% 90% at 100% 20%, rgba(255, 255, 255, 0.28), transparent 55%),
+    linear-gradient(160deg, #143864 0%, #1d5c98 48%, #2a78bc 100%);
+  border-color: rgba(255, 255, 255, 0.14);
   color: #fff;
-  min-height: 240px;
-  justify-content: center;
+  min-height: 212px;
+  justify-content: initial;
 }
-[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-t { color: #fff; }
-[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-s { color: rgba(255, 255, 255, 0.78); }
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-t {
+  grid-area: title;
+  align-self: end;
+  color: #fff;
+  font-size: 22px;
+  font-weight: 640;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-s {
+  grid-area: body;
+  align-self: start;
+  max-width: 24ch;
+  color: rgba(255, 255, 255, 0.78);
+}
 [data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-ic {
+  grid-area: icon;
+  width: 72px;
+  height: 72px;
+  border-radius: 24px;
   color: #fff;
   background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-wx-note-ic svg { width: 36px; height: 36px; }
+[data-appearance="futureglass"] [data-hub-page] .hw-wx-note .hw-more {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin: 4px 0 0;
+  color: #fff;
 }
 :root[data-theme="dark"] [data-appearance="futureglass"] [data-hub-page] .hw-wx-note.hw-card.fg-surface {
   background:
-    radial-gradient(80% 70% at 100% 0%, rgba(120, 180, 232, 0.16), transparent 60%),
-    linear-gradient(180deg, #2a3340 0%, #1b2129 100%);
+    radial-gradient(80% 70% at 100% 0%, rgba(120, 180, 232, 0.18), transparent 60%),
+    linear-gradient(165deg, #1a2838 0%, #121820 100%);
+}
+/* A 2×2 tab group is a rounded rectangle with concentric corners.
+   Outer 18 and padding 6 leave an inner corner of 12. A pill radius
+   would turn this group into an oval. */
+@container (max-width: 560px) {
+  [data-appearance="futureglass"] [data-hub-page] .hw-attention-tabs :is([data-glass-host], .hw-tabs-fallback) {
+    border-radius: 18px;
+    padding: 6px;
+    gap: 6px;
+  }
+  [data-appearance="futureglass"] [data-hub-page] .hw-attention-tabs :is([data-glass-host] button, .hw-tab-fb) {
+    border-radius: 12px;
+    min-height: 56px;
+    padding: 8px 6px;
+  }
+  [data-appearance="futureglass"] [data-hub-page] .hw-attention-tabs [data-glass-highlight] {
+    border-radius: 12px;
+  }
+}
+/* On a narrow card the Chase pill must not steal width from the street.
+   Address and menu share the first line. The requirement uses the full
+   width. The bell and Chase sit on their own line, aligned to the end. */
+@container (max-width: 527px) {
+  [data-appearance="futureglass"] [data-hub-page] .hw-row-main[data-attention-row] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "prop overflow" "req req" "act act";
+    padding: 12px;
+    column-gap: 10px;
+    row-gap: 8px;
+  }
+  [data-appearance="futureglass"] [data-hub-page] .hw-row-main[data-attention-row] .hw-attention-controls {
+    grid-area: act;
+    justify-self: end;
+  }
+  [data-appearance="futureglass"] [data-hub-page] .hw-diary .hw-row-main {
+    padding: 12px;
+    column-gap: 10px;
+  }
+  [data-appearance="futureglass"] [data-hub-page] .hw-prop-l1 {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: unset;
+  }
+  [data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost) {
+    min-height: 36px;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   [data-appearance="futureglass"] [data-hub-page] .hw-card.fg-surface {
     animation: fg-hub-rise 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
-  [data-appearance="futureglass"] [data-hub-page] .hw-col-diary .hw-card.fg-surface { animation-delay: 70ms; }
-  [data-appearance="futureglass"] [data-hub-page] .hw-col-weather .hw-card.fg-surface { animation-delay: 120ms; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-col-diary .hw-card.fg-surface { animation-delay: 60ms; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-col-weather .hw-card.fg-surface { animation-delay: 110ms; }
   [data-appearance="futureglass"] [data-hub-page] .lw .hw-card.fg-surface,
-  [data-appearance="futureglass"] [data-hub-page] .hop-card { animation-delay: 160ms; }
+  [data-appearance="futureglass"] [data-hub-page] .hop-card { animation-delay: 150ms; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-rows .hw-row {
+    animation: fg-hub-row 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  [data-appearance="futureglass"] [data-hub-page] .hw-rows .hw-row:nth-child(1) { animation-delay: 80ms; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-rows .hw-row:nth-child(2) { animation-delay: 110ms; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-rows .hw-row:nth-child(3) { animation-delay: 140ms; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-rows .hw-row:nth-child(4) { animation-delay: 170ms; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-rows .hw-row:nth-child(5) { animation-delay: 200ms; }
+  [data-appearance="futureglass"] [data-hub-page] .hw-rows .hw-row:nth-child(n + 6) { animation-delay: 230ms; }
 }
 @keyframes fg-hub-rise {
-  from { opacity: 0; transform: translateY(12px); }
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fg-hub-row {
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-appearance="futureglass"] [data-hub-page] .hw-card.fg-surface { animation: none; }
-  [data-appearance="futureglass"] [data-hub-page] .hw-quiet[data-t="coral"] { transition: none; }
-  [data-appearance="futureglass"] [data-hub-page] .hw-quiet[data-t="coral"]:active { transform: none; }
+  [data-appearance="futureglass"] [data-hub-page] :is(.hw-card.fg-surface, .hw-rows .hw-row) { animation: none; }
+  [data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost) { transition: none; }
+  [data-appearance="futureglass"] [data-hub-page] :is(.hw-quiet[data-t="coral"], .hw-chase-ghost):active { transform: none; }
 }
