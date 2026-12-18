@@ -254,6 +254,17 @@
   [data-appearance="futureglass"] .rem-col-secondary > .section-bloom { flex: 1 1 200px; min-width: 0; }
   [data-appearance="futureglass"] .rem-col-secondary > .section-bloom:has([data-open]) { flex: 1 0 100%; }
 }
+/* Keep the needs sheet to the first screen so its Chase buttons stay above
+   the dock, and the other sections can sit underneath it. */
+[data-appearance="futureglass"] .rem-col-primary .rem-secbody-inner {
+  max-height: min(420px, calc(100svh - 380px));
+  overflow: auto;
+}
+@media (max-width: 800px) {
+  [data-appearance="futureglass"] .rem-col-primary .rem-secbody-inner {
+    max-height: calc(100svh - 440px);
+  }
+}
 [data-appearance="futureglass"] .rem-col-primary .rem-sec.fg-surface {
   border-radius: 22px;
   background: #fff;
