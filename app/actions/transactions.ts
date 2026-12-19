@@ -850,21 +850,70 @@ export async function createSaleFlow(session: Session, input: {
         }
       }
 
-      // Self-link the caller's own files into the chain now it exists. Each call
-      // links the real file (and folds its own chain in, scope-checked) at the
-      // matching end — the drawer already blocked files that couldn't join. Order
-      // kept: above entries stack upward, below entries stack down. Best-effort:
-      // a failure flags chainFailed but never unsaves the sale.
+      // Self-link the caller's own files into the chain now it exists. Each own
+      // file must land where the builder showed it RELATIVE TO the new sale — not
+      // at the chain's far top/bottom. We walk each side's builder entries in
+      // order: placeholders are already placed by createChainV2, so we only step
+      // the running anchor past them; own files are inserted with {kind:"between"}
+      // anchored to that neighbour (link ids stay stable as inserts shift
+      // positions). Previously these used {kind:"spine"}, which inserts at the
+      // chain extremity (position 0 / max+1) — so a chain with two of your own
+      // files reordered on save (Jo Saunders, Dec 2026). Best-effort: a failure
+      // flags chainFailed but never unsaves the sale.
       const linkScope = getAccessScope(session);
-      for (const own of ownFileEntries) {
-        const linked = await selfLinkOwnSale({
-          chainId: createdChain.id,
-          userId: session.user.id,
-          transactionId: own.linkTransactionId,
-          context: { kind: "spine", direction: own.direction },
-          scope: linkScope,
-        });
-        if (!linked.ok) chainFailed = true;
+      const allEntries = input.chain?.stubs ?? [];
+      const originatorLink = createdChain.links.find((l) => l.transactionId === tx.id) ?? null;
+      if (originatorLink && ownFileEntries.length > 0) {
+        const originatorPos = originatorLink.position;
+        const placeholderLinks = createdChain.links.filter((l) => l.transactionId === null);
+        // Placeholder link ids in builder order per side (nearest the sale first).
+        const belowPlaceholderIds = placeholderLinks
+          .filter((l) => l.position > originatorPos)
+          .sort((a, b) => a.position - b.position)
+          .map((l) => l.id);
+        const abovePlaceholderIds = placeholderLinks
+          .filter((l) => l.position < originatorPos)
+          .sort((a, b) => b.position - a.position)
+          .map((l) => l.id);
+
+        const walkSide = async (direction: "above" | "below", placeholderIds: string[]) => {
+          let anchorId = originatorLink.id;
+          let phIdx = 0;
+          for (const entry of allEntries) {
+            if (entry.direction !== direction) continue;
+            if (!entry.linkTransactionId) {
+              anchorId = placeholderIds[phIdx++] ?? anchorId; // already placed; step past it
+              continue;
+            }
+            const linked = await selfLinkOwnSale({
+              chainId: createdChain.id,
+              userId: session.user.id,
+              transactionId: entry.linkTransactionId,
+              context: { kind: "between", anchorLinkId: anchorId, placement: direction },
+              scope: linkScope,
+            });
+            if (!linked.ok) {
+              chainFailed = true;
+              continue;
+            }
+            const newLink = linked.chain.links.find((l) => l.transactionId === entry.linkTransactionId);
+            if (newLink) anchorId = newLink.id;
+          }
+        };
+        await walkSide("above", abovePlaceholderIds);
+        await walkSide("below", belowPlaceholderIds);
+      } else {
+        // Fallback (no originator link resolved — shouldn't happen): prior behaviour.
+        for (const own of ownFileEntries) {
+          const linked = await selfLinkOwnSale({
+            chainId: createdChain.id,
+            userId: session.user.id,
+            transactionId: own.linkTransactionId,
+            context: { kind: "spine", direction: own.direction },
+            scope: linkScope,
+          });
+          if (!linked.ok) chainFailed = true;
+        }
       }
     } catch (err) {
       console.error("Chain creation failed:", err);
