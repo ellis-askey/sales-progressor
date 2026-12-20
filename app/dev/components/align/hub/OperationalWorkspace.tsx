@@ -1,13 +1,10 @@
 "use client";
 
-// OperationalWorkspace — the composed upper Hub. Three columns on a sufficiently wide
-// container — Needs your attention (~46%, the dominant operational card), Today's
-// diary (~34%, date-led identity), and the weather pair (~20%). It is one deliberately
-// composed workspace, not three unrelated widgets: shared gutters, surface family,
-// hairlines and typography, aligned tops. The composition reflows by the workspace's
-// own width (container query): three columns → attention+diary with the weather pair
-// horizontal beneath → single column. This exact component is used on the real Hub
-// and in the dev inspector; only data + callbacks + the weather source differ.
+// OperationalWorkspace — the composed upper Hub. Needs your attention is the
+// full-width sheet and the thing to read first. Today's diary and the weather
+// share a content-sized strip underneath it. This exact component is used on
+// the real Hub and in the dev inspector; only data + callbacks + the weather
+// source differ.
 
 import { useEffect, useRef, useState } from "react";
 import { CombinedAttentionCard, type AttentionSection } from "./CombinedAttentionCard";

@@ -9,8 +9,14 @@
 .fgtd-views [role=radiogroup] { flex-wrap: wrap; max-width: 100%; }
 .fgtd-toolbar { display: grid; grid-template-columns: minmax(0, 330px) minmax(112px, 150px); gap: 8px; margin: 0 0 16px; }
 .fgtd-toolbar .fgtd-filter { width: 100%; justify-content: space-between; }
-.fgtd-collection { position: relative; display: grid; gap: 12px; }
-.fgtd-group { border: 1px solid var(--agent-border-subtle); background: var(--fgsh-solid, var(--agent-surface-elevated)); border-radius: 16px; }
+.fgtd-collection { position: relative; display: grid; gap: 8px; }
+.fgtd { padding-bottom: calc(9.25rem + env(safe-area-inset-bottom)); }
+.fgtd-group { border: 0; background: transparent; border-radius: 16px; }
+.fgtd-collection > .fgtd-group:first-child {
+  border: 1px solid var(--agent-border-subtle);
+  background: var(--fgsh-solid, var(--agent-surface-elevated));
+  box-shadow: 0 1px 1px rgba(17, 20, 24, 0.04), 0 16px 36px rgba(17, 20, 24, 0.08);
+}
 .fgtd-group h3 { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 14px 16px 9px; font-size: 15px; font-weight: 600; }
 .fgtd-group h3 span, .fgtd-meta, .fgtd-row-main p { color: var(--agent-text-secondary); font-size: 12px; }
 .fgtd-group ul, .fgtd-picker { list-style: none; margin: 0; padding: 0 12px 6px; }
