@@ -1,34 +1,32 @@
 "use client";
 
-// TodaysDiaryCard — today's exchanges + completions, with its own date-led identity:
-// a reusable folded-corner calendar tile beside the title and a dynamically-worded
-// event summary ("2 exchanges, 1 completion"). Completions lead, then exchanges.
-// Property is the primary information; the event type is quiet semantic text + the
-// restrained urgency dot, not a competing pill. Confirmation sits on the right, with
-// the overflow menu. Every control + state preserved (confirm / not-ready / menu /
-// done chip / neutral empty / skeleton / error). This is the exact reusable card the
-// real Hub and the dev inspector share.
-
-import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useIsPresent } from "framer-motion";
+import { useReducedMotion } from "@/lib/motion/use-reduced-motion";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DiaryRowView } from "./rows";
 import { DiaryRowSkeleton, PositiveEmpty, ErrorState } from "./states";
 import { readDiaryDismissals, writeDiaryDismissals } from "./diary-dismissals";
 import { useHubRowFocus } from "./useHubRowFocus";
-import { CalendarDateTile } from "./CalendarDateTile";
 import type { DiaryEvent, WorkspaceCallbacks } from "./types";
 
-function summarise(events: DiaryEvent[]): string {
-  if (events.length === 0) return "Nothing scheduled";
-  const ex = events.filter((e) => e.type === "exchange").length;
-  const comp = events.filter((e) => e.type === "completion").length;
-  const parts: string[] = [];
-  if (ex) parts.push(`${ex} exchange${ex === 1 ? "" : "s"}`);
-  if (comp) parts.push(`${comp} completion${comp === 1 ? "" : "s"}`);
-  return parts.join(", ");
+function summary(events: DiaryEvent[]) {
+  const ready = events.filter(e => e.status === "ready").length;
+  const waiting = events.filter(e => e.status === "not_ready").length;
+  return [ready && `${ready} to confirm`, waiting && `${waiting} not ready`].filter(Boolean).join(" · ") || "All confirmed";
 }
 
-export function TodaysDiaryCard({ events, cb, loading, error, dateISO, persistDismissals = false, onRetry }: { events: DiaryEvent[]; cb: WorkspaceCallbacks; loading?: boolean; error?: boolean; dateISO?: string; persistDismissals?: boolean; onRetry?: () => void }) {
-  const [removed, setRemoved] = useState<Set<string>>(new Set());
+function EventSlot({ id, reduced, children }: { id: string; reduced: boolean; children: ReactNode }) {
+  const present = useIsPresent();
+  return <motion.div data-hub-row={id} inert={!present} initial={{ height: 0, opacity: 0 }}
+    animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+    style={{ overflow: present ? "visible" : "hidden" }}
+    transition={{ duration: reduced ? 0 : .22, ease: "easeOut" }}>{children}</motion.div>;
+}
+
+export function TodaysDiaryCard({ events, cb, loading, error, reducedMotion, persistDismissals = false, onRetry }: { events: DiaryEvent[]; cb: WorkspaceCallbacks; loading?: boolean; error?: boolean; dateISO?: string; reducedMotion?: boolean; persistDismissals?: boolean; onRetry?: () => void }) {
+  const systemReduced = useReducedMotion();
+  const reduced = !!(systemReduced || reducedMotion);
+  const [confirmed, setConfirmed] = useState<Set<string>>(new Set());
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const dismissedRef = useRef(dismissed);
   const [showDismissed, setShowDismissed] = useState(false);
@@ -43,50 +41,67 @@ export function TodaysDiaryCard({ events, cb, loading, error, dateISO, persistDi
     setDismissed(next);
     if (persistDismissals) writeDiaryDismissals(day, next);
   }
-  const scheduled = events.filter((event) => !removed.has(event.transactionId));
-  const hidden = scheduled.filter((event) => dismissed.has(event.transactionId));
-  const live = scheduled.filter((event) => showDismissed || !dismissed.has(event.transactionId));
-  const ordered = [...live].sort((a, b) => (a.type === b.type ? 0 : a.type === "completion" ? -1 : 1));
-  const hasExchange = live.some((e) => e.type === "exchange");
-  const accent = hasExchange ? "coral" : "ok";
+  const [undoId, setUndoId] = useState<string>();
   const { region, beforeRemove, rememberFocus } = useHubRowFocus();
-  const resolve = (id: string) => {
-    beforeRemove(id);
-    setRemoved((rows) => new Set(rows).add(id));
-  };
-  const countSummary = !loading && !error && live.length ? summarise(live) : null;
-  const summary = countSummary?.replace(", ", " and ") ?? "Exchanges and completions";
+  // Hold a successful confirmation only while waiting for the refreshed event.
+  useEffect(() => {
+    setConfirmed(previous => {
+      const pending = new Set(events.filter(e => e.status !== "done").map(e => e.type + e.transactionId));
+      const next = new Set([...previous].filter(key => pending.has(key)));
+      return next.size === previous.size ? previous : next;
+    });
+  }, [events]);
+  const scheduled = events.map(e => confirmed.has(e.type + e.transactionId) ? { ...e, status: "done" as const } : e);
+  const hidden = scheduled.filter(e => dismissed.has(e.transactionId));
+  const ordered = scheduled.filter(e => showDismissed || !dismissed.has(e.transactionId))
+    .sort((a, b) => a.type === b.type ? 0 : a.type === "completion" ? -1 : 1);
+  function restore(id?: string) {
+    const next = new Set(dismissedRef.current);
+    if (id) next.delete(id); else next.clear();
+    updateDismissals(next);
+    setShowDismissed(false);
+    setUndoId(undefined);
+    requestAnimationFrame(() => {
+      const row = Array.from(region.current?.querySelectorAll<HTMLElement>("[data-hub-row]") ?? [])
+        .find(node => node.dataset.hubRow === (id ?? hidden[0]?.transactionId));
+      (row?.querySelector<HTMLElement>("a,button") ?? region.current?.querySelector<HTMLElement>("h3"))?.focus({ preventScroll: true });
+    });
+  }
 
   return (
-    <section ref={region} onFocusCapture={(event) => rememberFocus(event.target)} className="hw-card fg-surface hw-diary" data-accent={accent} aria-label="Today's diary">
-      <div className="hw-card-head hw-card-head-tight">
-        <div className="hw-diary-head">
-          <div className="hw-diary-head-text">
-            <h3 className="hw-card-title" data-hub-focus-fallback tabIndex={-1}>Today&rsquo;s diary</h3>
-            <p className="hw-diary-summary">{summary}</p>
-          </div>
-          <CalendarDateTile dateISO={dateISO} size="sm" showWeekday={false} />
-        </div>
+    <section ref={region} onFocusCapture={event => rememberFocus(event.target)} className="hw-card fg-surface hw-diary"
+      data-reduced={reduced || undefined} aria-label="Today's diary" aria-busy={loading || undefined}>
+      <div className="hw-diary-head">
+        <h3 className="hw-card-title" data-hub-focus-fallback tabIndex={-1}>Today&rsquo;s diary</h3>
+        {!error && !loading && ordered.length > 0 && <span className="hw-diary-summary" aria-live="polite">{summary(ordered)}</span>}
       </div>
       <div className="hw-card-body">
-        {error ? <ErrorState onRetry={onRetry} />
-          : loading ? <DiaryRowSkeleton rows={2} />
-            : ordered.length === 0 && hidden.length === 0 ? <PositiveEmpty heading="Nothing in the diary today" text="No exchanges or completions scheduled." />
-              : <>
-                <div className="hw-rows hw-reveal" data-has-events={ordered.length > 0 || undefined}>{ordered.map((e, i) => <div key={e.transactionId} data-hub-row={e.transactionId}><DiaryRowView
-                  ev={e} cb={cb} onResolve={resolve}
-                  onSnooze={dismissed.has(e.transactionId) ? undefined : async () => {
-                    await cb.onSnoozeDiary(e);
-                    if (!showDismissed) beforeRemove(e.transactionId);
-                    updateDismissals(new Set([...dismissedRef.current, e.transactionId]));
-                  }} first={i === 0} /></div>)}</div>
-                {hidden.length > 0 && <div className="hw-panel-foot">
-                  <button type="button" className="hw-more" aria-expanded={showDismissed} onClick={() => setShowDismissed(!showDismissed)}>
-                    {showDismissed ? "Hide snoozed events" : `Show snoozed events (${hidden.length})`}
-                  </button>
-                  {showDismissed && <button type="button" className="hw-more" onClick={() => { updateDismissals(new Set()); setShowDismissed(false); }}>Restore snoozed events</button>}
-                </div>}
-              </>}
+        {error ? <ErrorState onRetry={onRetry} /> : loading ? <DiaryRowSkeleton rows={2} /> :
+          !ordered.length && !hidden.length ? <PositiveEmpty heading="Nothing in the diary today" text="No exchanges or completions scheduled." /> :
+          <>
+            <div className="hw-rows" data-has-events={ordered.length > 0 || undefined}>
+              <AnimatePresence initial={false}>
+                {ordered.map((e, i) => <EventSlot key={e.type + e.transactionId} id={e.transactionId} reduced={reduced}>
+                  <DiaryRowView ev={e} cb={cb} first={i === 0} reduced={reduced}
+                    onConfirmed={() => setConfirmed(prev => new Set(prev).add(e.type + e.transactionId))}
+                    onSnooze={dismissed.has(e.transactionId) ? undefined : async () => {
+                      await cb.onSnoozeDiary(e);
+                      if (!showDismissed) beforeRemove(e.transactionId);
+                      updateDismissals(new Set(dismissedRef.current).add(e.transactionId));
+                      setUndoId(e.transactionId);
+                    }} />
+                </EventSlot>)}
+              </AnimatePresence>
+            </div>
+            {hidden.length > 0 && <div className="hw-diary-hidden">
+              <span role="status">{hidden.length} snoozed for today</span>
+              <button type="button" className="hw-more" aria-expanded={showDismissed} aria-label={showDismissed ? "Hide snoozed events" : `Show snoozed events (${hidden.length})`} onClick={() => setShowDismissed(!showDismissed)}>
+                {showDismissed ? "Hide" : "Show"}
+              </button>
+              {showDismissed ? <button type="button" className="hw-more" aria-label="Restore snoozed events" onClick={() => restore()}>Restore all</button>
+                : undoId && hidden.some(e => e.transactionId === undoId) && <button type="button" className="hw-more" onClick={() => restore(undoId)}>Undo</button>}
+            </div>}
+          </>}
       </div>
     </section>
   );

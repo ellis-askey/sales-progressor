@@ -18,7 +18,8 @@
   --fgsh-item-radius: 10px;
   --fgsh-item-h: 36px;
   --fgsh-icon: 18px;
-  --fgsh-offset: calc(var(--fgsh-rail-expanded) + var(--fgsh-gutter) * 2);
+  /* Only the icon rail reserves space. The labelled drawer overlays the workspace. */
+  --fgsh-offset: calc(var(--fgsh-rail-collapsed) + var(--fgsh-gutter) * 2);
 
   /* contextual-disclosure geometry (central, not per-call): a dedicated
      indentation gutter holds the parent→child connector to the LEFT of the
@@ -33,8 +34,6 @@
   --fgsh-hover-bg: rgba(17, 20, 24, 0.04);
   --fgsh-divider: rgba(17, 20, 24, 0.09);
   --fgsh-accent: var(--agent-coral, #ff6b4a);
-  --fgsh-tip-bg: #1a1d21;
-  --fgsh-tip-fg: #f4f6f8;
 
   /* ONE canonical navigation material — shared by the top bar and the rail */
   --fgsh-nav-bg: rgba(255, 255, 255, 0.82);
@@ -46,7 +45,6 @@
   min-height: 100vh;
   min-height: 100dvh;
 }
-.fgsh-root[data-fg-rail="collapsed"] { --fgsh-offset: calc(var(--fgsh-rail-collapsed) + var(--fgsh-gutter) * 2); }
 
 :root[data-theme="dark"] .fgsh-root {
   --fgsh-text-2: #a6a9ad;
@@ -55,8 +53,6 @@
   --fgsh-active-text: #ffffff;
   --fgsh-hover-bg: rgba(255, 255, 255, 0.05);
   --fgsh-divider: rgba(255, 255, 255, 0.1);
-  --fgsh-tip-bg: #f4f6f8;
-  --fgsh-tip-fg: #1a1d21;
   --fgsh-nav-bg: rgba(32, 32, 34, 0.9);
   --fgsh-nav-border: rgba(255, 255, 255, 0.09);
   --fgsh-nav-highlight: rgba(255, 255, 255, 0.06);
@@ -157,8 +153,9 @@
 .fgsh-rail {
   position: fixed; top: var(--fgsh-gutter); left: var(--fgsh-gutter); bottom: var(--fgsh-gutter);
   width: var(--fgsh-rail-expanded); z-index: 100;
-  transition: width var(--fgsh-rail-transition), transform 0.42s cubic-bezier(0.2, 0.86, 0.26, 1);
+  transition: width var(--fgsh-rail-transition), transform 0.42s cubic-bezier(0.2, 0.86, 0.26, 1), z-index 0s 340ms;
 }
+.fgsh-rail[data-open="true"] { z-index: 2010; transition-delay: 0s; }
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail { width: var(--fgsh-rail-collapsed); }
 .fgsh-rail-shell { position: relative; height: 100%; width: 100%; }
 /* The shared nav material as a background layer; content fills the rail
@@ -247,6 +244,34 @@
    fit alongside a 44px control and keep the icon column centred. */
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-inner { padding-inline: 7px; }
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-body { margin-inline: -7px; padding-inline: 2px; scrollbar-gutter: stable both-edges; }
+@property --rail-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --rail-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@media (prefers-reduced-motion: no-preference) {
+  .fgsh-rail-body { transition: --rail-top 170ms ease-out, --rail-bottom 170ms ease-out; }
+}
+.fgsh-rail-body {
+  overscroll-behavior-y: contain;
+  scroll-padding-block: 24px;
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--rail-top, 0px),
+    #000 calc(100% - var(--rail-bottom, 0px)), transparent);
+}
+.fgsh-rail-list { flex: none; display: flex; flex-direction: column; gap: 3px; padding-block: 4px; }
+@media (width >= 1023px) {
+  /* Match the fixed controls to the list's 44px targets and 2px rhythm.
+     Keep their positions through hover expansion, including when scrolled. */
+  .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail,
+  .fgsh-rail[data-hover-rail="preview"] {
+    --fgsh-item-h: 44px;
+    .fgsh-rail-inner { gap: 2px; }
+    .fgsh-rail-head, .fgsh-rail-search, .fgsh-rail-visibility {
+      height: 44px; flex: none; padding-block: 0; display: flex; align-items: center;
+    }
+    .fgsh-rail-search { flex-direction: column; justify-content: center; align-items: stretch; }
+    .fgsh-rail-body { margin-block: -2px; }
+    .fgsh-rail-list { gap: 2px; padding-block: 2px; }
+    .agent-newsale-cta { height: 44px; box-sizing: border-box; margin-block: 0; flex: none; }
+  }
+}
 .fgsh-rail-body::-webkit-scrollbar { width: 6px; }
 .fgsh-rail-body::-webkit-scrollbar-thumb { background: var(--fgsh-divider); border-radius: 999px; }
 .fgsh-rail-body::-webkit-scrollbar-track { background: transparent; }
@@ -287,9 +312,6 @@
 .fgsh-dot-rail { position: absolute; top: 8px; right: 10px; z-index: 2; }
 .fgsh-ctx-dot-rail { position: absolute; bottom: 7px; right: 7px; width: 4px; height: 4px; border-radius: 999px; background: var(--fgsh-text-3); z-index: 2; }
 
-.fgsh-tip { position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%) translateX(-4px); background: var(--fgsh-tip-bg); color: var(--fgsh-tip-fg); font-size: 12px; font-weight: 550; padding: 5px 9px; border-radius: 8px; white-space: nowrap; pointer-events: none; z-index: 60; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); opacity: 0; transition: opacity 120ms, transform 120ms; }
-.fgsh-rail-item:hover .fgsh-tip, .fgsh-rail-item:focus-visible .fgsh-tip { opacity: 1; transform: translateY(-50%) translateX(0); transition-delay: 220ms; }
-.fgsh-has-ctx.fgsh-rail-item:hover .fgsh-tip { opacity: 0; }
 
 /* .fgsh-root raises specificity over the base .agent-newsale-cta (which sets
    padding: 8px 12px 8px 8px + a margin at equal specificity) so the collapsed CTA
@@ -348,8 +370,14 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
 @keyframes fgshFlyIn { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: translateX(0); } }
 
 /* ── mobile drawer + scrim ──────────────────────────────────────────────────── */
-.fgsh-scrim { position: fixed; inset: 0; z-index: 2000; background: rgba(10, 14, 24, 0.3); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); animation: fgshFade 0.2s ease; }
-@keyframes fgshFade { from { opacity: 0; } to { opacity: 1; } }
+.fgsh-root .fgsh-scrim {
+  position: fixed; inset: 0; z-index: 2000; border: 0; padding: 0;
+  animation: none; opacity: 0; visibility: hidden;
+  transition: opacity 200ms ease, visibility 0s 200ms;
+}
+.fgsh-root .fgsh-scrim[data-open="true"] {
+  opacity: 1; visibility: visible; transition-delay: 0s;
+}
 
 @media (width < 768px) {
   .fgsh-root { --fgsh-content-gutter: 24px; }
@@ -397,7 +425,7 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
 
 @media (prefers-reduced-motion: reduce) {
   .fgsh-root .agent-main-content.fgsh-main, .fgsh-topbar-wrap, .fgsh-rail { transition: none; }
-  .fgsh-rail { transition: transform 0.2s linear; }
+  .fgsh-root .fgsh-scrim { transition: none; }
   .fgsh-scrim, .fgsh-flyout { animation: none; }
   .fgsh-disclose { transition: none; }
 }

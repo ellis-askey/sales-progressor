@@ -19,7 +19,7 @@ import { CountBadge } from "@/components/ui/CountBadge";
 // (§14). It owns its optical glass so the collapsed flyout can escape the clip.
 
 import Link from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RailPointerEvent, type ReactNode } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { SidebarSimple, CaretRight, MagnifyingGlass, ClockCounterClockwise, type Icon } from "@phosphor-icons/react";
 import { sectionActive } from "@/lib/agent/nav-model.client";
@@ -87,19 +87,19 @@ function NavItemRow({
   const Ico = item.Icon;
   const hasCtx = !!context;
   return (
-    <div className="fgsh-navrow" onMouseEnter={event => onHoverOpen(event.currentTarget)} onMouseLeave={onHoverClose}>
+    <div className="fgsh-navrow" onMouseEnter={event => { if (!showLabel && !event.currentTarget.closest("[data-hover-rail]")) onHoverOpen(event.currentTarget); }} onMouseLeave={onHoverClose}>
       <div className="fgsh-navrow-main">
         <Link
           href={item.href}
           {...(item.hoverPrefetch ? { unstable_dynamicOnHover: true } : {})}
           onClick={onNavigate}
-          onFocus={event => onHoverOpen(event.currentTarget)}
+          onFocus={event => { if (!showLabel && event.currentTarget.matches(":focus-visible")) onHoverOpen(event.currentTarget); }}
           className={`fgsh-item${showLabel ? "" : " fgsh-rail-item"}${hasCtx ? " fgsh-has-ctx" : ""}`}
           data-active={active}
           aria-current={active ? "page" : undefined}
           aria-haspopup={hasCtx || undefined}
           aria-expanded={hasCtx && showLabel ? open : undefined}
-          title={showLabel ? undefined : item.label}
+          aria-label={showLabel ? undefined : item.label}
         >
           {active && <motion.span layoutId="fgsh-active-pill" className="fgsh-active-pill" transition={SPRING} />}
           <span className="fgsh-ico"><Ico size={18} weight={active ? "fill" : "regular"} /></span>
@@ -114,7 +114,6 @@ function NavItemRow({
               {item.badge ? <CountBadge value={item.badge} variant="navigation-overlay" /> : null}
               {item.dot ? <span className="fgsh-dot fgsh-dot-rail" /> : null}
               {hasCtx && <span className="fgsh-ctx-dot-rail" aria-hidden />}
-              <span className="fgsh-tip">{item.label}</span>
             </>
           )}
         </Link>
@@ -142,7 +141,7 @@ function NavItemRow({
 function RailCta({ cta, showLabel, onNavigate }: { cta: FgRailCta; showLabel: boolean; onNavigate?: () => void }) {
   const Ico = cta.Icon;
   return (
-    <Link href={cta.href} prefetch onClick={onNavigate} className={`agent-newsale-cta${cta.active ? " is-active" : ""}${showLabel ? "" : " fgsh-cta-rail"}`} title={cta.label}>
+    <Link href={cta.href} prefetch onClick={onNavigate} className={`agent-newsale-cta${cta.active ? " is-active" : ""}${showLabel ? "" : " fgsh-cta-rail"}`} aria-label={cta.label}>
       <span className="agent-newsale-badge" aria-hidden><Ico size={14} weight="bold" color="#fff" /></span>
       {showLabel && <span className="agent-newsale-label">{cta.label}</span>}
     </Link>
@@ -161,13 +160,99 @@ function CollapsedFlyout({ context, label, pathname, search, onEnter, onLeave, o
   );
 }
 
+export function RailBackdrop({ open, onClose }: { open: boolean; onClose: () => void }) {
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) onClose();
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [open, onClose]);
+
+  return <button type="button" className="agent-backdrop-overlay fgsh-scrim" data-open={open}
+    aria-label="Close navigation" disabled={!open} onClick={onClose} />;
+}
+
+// Manual opening stays active until dismissed. A brief hover only previews the drawer.
+export function useRailDrawer() {
+  const [mode, setMode] = useState<"closed" | "preview" | "open">("closed");
+  const timer = useRef<number | undefined>(undefined);
+  const cancel = useCallback(() => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+  }, []);
+  const setNavOpen = useCallback((open: boolean) => {
+    cancel();
+    setMode(open ? "open" : "closed");
+  }, [cancel]);
+  useEffect(() => {
+    const desktop = matchMedia("(width >= 1023px) and (any-hover: hover)");
+    const reset = () => {
+      cancel();
+      setMode(previous => previous === "preview" ? "closed" : previous);
+    };
+    desktop.addEventListener("change", reset);
+    return () => { cancel(); desktop.removeEventListener("change", reset); };
+  }, [cancel]);
+
+  const railProps = {
+    "data-hover-rail": mode,
+    onPointerEnter: cancel,
+    onPointerDown: cancel,
+    onPointerOver(event: RailPointerEvent<HTMLElement>) {
+      if (mode !== "closed" || event.pointerType !== "mouse" || event.buttons ||
+          !matchMedia("(width >= 1023px) and (any-hover: hover)").matches) return;
+      const control = (event.target as Element).closest("a, button, [role=button]");
+      if (!control || control.matches(".fgsh-collapse")) return cancel();
+      if (timer.current === undefined) timer.current = window.setTimeout(() => {
+        timer.current = undefined;
+        setMode("preview");
+      }, 110);
+    },
+    onPointerLeave(event: RailPointerEvent<HTMLElement>) {
+      cancel();
+      const rail = event.currentTarget;
+      if (mode === "preview") timer.current = window.setTimeout(() => {
+        timer.current = undefined;
+        if (!rail.querySelector(":focus-visible")) setMode("closed");
+      }, 200);
+    },
+    onBlurCapture(event: React.FocusEvent<HTMLElement>) {
+      if (mode === "preview" && !event.currentTarget.matches(":hover") &&
+          !event.currentTarget.contains(event.relatedTarget)) setNavOpen(false);
+    },
+  };
+  return { navOpen: mode !== "closed", preview: mode === "preview", setNavOpen, railProps };
+}
+
+function RailScroller({ children }: { children: ReactNode }) {
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = body.current!;
+    const update = () => {
+      // Reveal each feather progressively over the first 40px of hidden content.
+      const depth = (hidden: number) => Math.min(24, Math.max(0, hidden * .6)) + "px";
+      node.style.setProperty("--rail-top", depth(node.scrollTop));
+      node.style.setProperty("--rail-bottom", depth(node.scrollHeight - node.clientHeight - node.scrollTop));
+    };
+    update();
+    const size = new ResizeObserver(update);
+    size.observe(node);
+    size.observe(node.firstElementChild!);
+    node.addEventListener("scroll", update, { passive: true });
+    return () => { size.disconnect(); node.removeEventListener("scroll", update); };
+  }, []);
+  return <div className="fgsh-rail-body" ref={body}><div className="fgsh-rail-list">{children}</div></div>;
+}
+
 export function FutureGlassRail({
-  main, secondary, pathname, search = "", expanded, onToggleExpanded,
+  main, secondary, pathname, search = "", expanded, preview = false, onToggleExpanded,
   ctas = [], recents = [], resolveContext,
   searchSlot, visibilitySlot, accountSlot, themeSlot, workspaceSlot, onNavigate,
 }: {
   main: FgNavItem[]; secondary: FgNavItem[]; pathname: string; search?: string;
-  expanded: boolean; onToggleExpanded?: () => void;
+  expanded: boolean; preview?: boolean; onToggleExpanded?: () => void;
   ctas?: FgRailCta[]; recents?: FgRecentItem[];
   resolveContext: (href: string) => NavContext | null;
   searchSlot?: ReactNode; visibilitySlot?: (labelled: boolean) => ReactNode; accountSlot?: ReactNode; themeSlot?: ReactNode; workspaceSlot?: ReactNode;
@@ -190,7 +275,7 @@ export function FutureGlassRail({
   // The destination whose sections are the CURRENT page (auto-open its disclosure).
   const activeCtxKey = [...main, ...secondary].find((i) => isItemActive(pathname, i.href) && resolveContext(i.href))?.href ?? null;
 
-  const [openKey, setOpenKey] = useState<string | null>(showLabels ? activeCtxKey : null);
+  const [openKey, setOpenKey] = useState<string | null>(showLabels && !preview ? activeCtxKey : null);
   const openT = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeT = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flyoutRef = useRef<HTMLDivElement>(null);
@@ -204,9 +289,9 @@ export function FutureGlassRail({
 
   useEffect(() => {
     cancelTimers();
-    setOpenKey(showLabels ? activeCtxKey : null);
+    setOpenKey(showLabels && !preview ? activeCtxKey : null);
     return cancelTimers;
-  }, [activeCtxKey, pathname, search, showLabels, cancelTimers]);
+  }, [activeCtxKey, pathname, search, showLabels, preview, cancelTimers]);
 
   const dismiss = useCallback(() => {
     cancelTimers();
@@ -331,7 +416,7 @@ export function FutureGlassRail({
 
           {visibilitySlot && <div className="fgsh-rail-visibility" data-collapsed={!showLabels}>{visibilitySlot(showLabels)}</div>}
 
-          <div className="fgsh-rail-body">
+          <RailScroller>
             {ctas.map((cta) => <RailCta key={cta.href} cta={cta} showLabel={showLabels} onNavigate={onNavigate} />)}
             <LayoutGroup id="fgsh-nav">
               <nav className="fgsh-nav" aria-label="Primary">
@@ -360,7 +445,7 @@ export function FutureGlassRail({
                 })}
               </div>
             )}
-          </div>
+          </RailScroller>
 
           <div className="fgsh-rail-foot">
             {themeSlot && <div className="fgsh-rail-theme" data-collapsed={!showLabels}>{themeSlot}</div>}

@@ -222,7 +222,7 @@ export function OperationalQueueCard({ queue, title: titleOverride, rows, availa
                 </button>;
             const action = <Button type="button" size="sm" variant="ghost" disabled={pending}
               aria-label={`${label}: ${item.title}`} onClick={() => primaryAction(item)}>{label}</Button>;
-            const overflow = <Overflow circular items={menu(item).map((entry) => ({ ...entry, disabled: pending || entry.disabled }))}
+            const overflow = <Overflow items={menu(item).map((entry) => ({ ...entry, disabled: pending || entry.disabled }))}
               label={`More actions: ${item.title}`} />;
             return <li key={item.id} className="hop-item" data-hub-row={queue + ":" + item.id}>
               {queue === "risk" && <>

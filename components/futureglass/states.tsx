@@ -105,13 +105,16 @@ export function RowSkeleton({ rows = 3 }: { rows?: number }) {
 
 export function DiaryRowSkeleton({ rows = 2 }: { rows?: number }) {
   return (
-    <div className="hw-rows">
-      {Array.from({ length: rows }).map((_, i) => (
-        <div className="hw-row hw-skel" data-first={i === 0 || undefined} key={i}>
+    <div className="hw-rows" role="status" aria-label="Loading today’s diary">
+      {Array.from({ length: rows }, (_, i) => (
+        <div className="hw-row hw-skel" data-first={i === 0 || undefined} key={i} aria-hidden>
           <div className="hw-row-main">
-            <span className="hw-prop"><span className="hw-sk hw-sk-l1" /><span className="hw-sk hw-sk-town" /></span>
-            <span className="hw-req"><span className="hw-sk hw-sk-why" /><span className="hw-sk hw-sk-status" style={{ marginTop: 4 }} /></span>
-            <span className="hw-sk hw-sk-act" />
+            <span className="hw-prop">
+              <span className="hw-sk hw-sk-photo" />
+              <span className="hw-sk-addr"><span className="hw-sk hw-sk-l1" /><span className="hw-sk hw-sk-town" /></span>
+            </span>
+            <span className="hw-diary-status hw-sk hw-sk-status" />
+            <span className="hw-actions"><span className="hw-sk hw-sk-act" /><span className="hw-sk hw-sk-menu" /></span>
           </div>
         </div>
       ))}

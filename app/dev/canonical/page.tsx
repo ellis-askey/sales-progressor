@@ -442,8 +442,8 @@ const specimens: Specimen[] = [
     id: "calendar-date-tile",
     title: "Calendar date tile",
     example: <CalendarDateReplay />,
-    usage: "Shows the month, day and weekday in the diary header, using the Europe/London timezone.",
-    implementation: "CalendarDateTile · dateISO, size, showWeekday (hidden visually in Today’s diary)",
+    usage: "Standalone date display using the Europe/London timezone. Today’s diary uses an action summary instead.",
+    implementation: "CalendarDateTile · dateISO, size, showWeekday",
   },
   {
     id: "pipeline-stage-chart",
