@@ -6,7 +6,7 @@
 
 import { useState } from "react";
 import { PaperPlaneTilt } from "@/components/icons/ph";
-import { useIsFounder } from "@/components/layout/FounderGate";
+import { useAppDock } from "@/components/layout/FounderGate";
 import { ComposeEmailModal, type ComposeSaleHint } from "@/components/compose/ComposeEmailModal";
 
 export function ComposeEmailButton({
@@ -22,14 +22,15 @@ export function ComposeEmailButton({
   // When opened from a file, the address + photo we already have, so the modal
   // shows WHICH property instantly instead of flashing the sale search box.
   initialSaleHint?: ComposeSaleHint | null;
-  // Set on file-context buttons (e.g. the contact card) that must stay even for
-  // the founder — they carry a file the app-wide dock can't. General top-right
-  // header buttons omit it, so they hide for the founder (who uses the dock).
+  // Set on file-context buttons (e.g. the contact card) that must stay even when
+  // the app-wide dock is active — they carry a file the dock can't. General
+  // top-right header buttons omit it, so they hide when the dock is the single
+  // entry point (released to all users, 2026-11-13).
   keep?: boolean;
 }) {
-  const founder = useIsFounder();
+  const dock = useAppDock();
   const [open, setOpen] = useState(false);
-  if (founder && !keep) return null;
+  if (dock && !keep) return null;
   return (
     <>
       <button

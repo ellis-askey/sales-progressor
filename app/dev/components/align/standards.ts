@@ -77,7 +77,17 @@ export const cval = (v: string, theme: Theme): string | undefined => {
  *  action treatment (the approved brand decision). */
 export function agreedAgentColourVars(theme: Theme): Record<string, string> {
   const s: Record<string, string> = {};
-  for (const t of COLOUR_TOKENS) { const v = theme === "dark" ? t.propDark : t.propLight; if (v && v !== "—") s[t.var] = v; }
+  for (const t of COLOUR_TOKENS) {
+    // F2 (2026-12-21): do NOT pin the user-configurable brand/accent family or the
+    // brand-derived attention colour. These must resolve through the account brand
+    // engine (lib/agent/brand-theme.ts) so the Hub — and any surface that applies
+    // these agreed tokens — respects the configured accent instead of a fixed coral.
+    // Fixed neutrals, semantics (success/warning/danger/info) and the ink primary
+    // button below stay pinned; approved decisions are preserved.
+    if (t.kind === "brand" || t.var === "--agent-attention") continue;
+    const v = theme === "dark" ? t.propDark : t.propLight;
+    if (v && v !== "—") s[t.var] = v;
+  }
   s["--agent-btn-bg"] = "var(--agent-text-primary)";
   s["--agent-btn-text"] = theme === "dark" ? "#15140F" : "#FFFBF5";
   s["--agent-btn-shadow"] = "0 1px 2px rgba(var(--agent-shadow-rgb),0.18)";

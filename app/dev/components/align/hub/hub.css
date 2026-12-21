@@ -152,7 +152,7 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-check { display: inline-flex; align-items: center; gap: 7px; font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); cursor: pointer; }
 .hw-gate { display: flex; align-items: center; gap: 6px; font-size: var(--agent-text-body-sm); color: var(--agent-warning); margin-bottom: 8px; }
 
-.hw-btn { height: 30px; padding: 0 13px; border-radius: 9px; border: 1px solid var(--agent-border-default); background: var(--agent-surface-elevated); color: var(--agent-text-secondary); font-size: 12.5px; font-weight: 540; cursor: pointer; }
+.hw-btn { height: 30px; padding: 0 13px; border-radius: var(--agent-radius-md); border: 1px solid var(--agent-border-default); background: var(--agent-surface-elevated); color: var(--agent-text-secondary); font-size: 12.5px; font-weight: 540; cursor: pointer; }
 .hw-btn-ghost:hover { color: var(--agent-text-primary); }
 .hw-btn-primary { background: var(--agent-text-primary); color: var(--agent-bg-paper, #fff); border-color: transparent; }
 .hw-btn-primary:disabled { opacity: 0.5; cursor: default; }
@@ -163,7 +163,7 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 
 /* Positive Empty — a reusable variant of the canonical empty state */
 .hw-pempty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 30px 18px; }
-.hw-pempty-ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; color: var(--agent-success); background: color-mix(in srgb, var(--agent-success) 12%, transparent); margin-bottom: 6px; }
+.hw-pempty-ic { width: 44px; height: 44px; border-radius: var(--agent-radius-lg); display: grid; place-items: center; color: var(--agent-success); background: color-mix(in srgb, var(--agent-success) 12%, transparent); margin-bottom: 6px; }
 .hw-pempty-t { font-size: var(--agent-text-h4); font-weight: var(--agent-weight-medium); color: var(--agent-text-primary); letter-spacing: -0.01em; }
 .hw-pempty-s { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); }
 .hw-pempty, .hw-cempty { animation: hw-pempty-in 420ms cubic-bezier(0.22,1,0.36,1) both; }
@@ -199,11 +199,8 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 @keyframes hw-reveal { from { opacity: 0; filter: blur(5px); transform: translateY(4px); } to { opacity: 1; filter: none; transform: none; } }
 @keyframes hw-shim { 0%,100% { opacity: 0.5; } 50% { opacity: 1; } }
 
-/* weather placeholder — content floor respected */
-.hw-weather { display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 16px; border: 1px dashed var(--agent-border-strong); background: color-mix(in srgb, var(--agent-text-primary) 2%, transparent); color: var(--agent-text-secondary); }
-.hw-weather-t { font-size: var(--agent-text-body-sm); font-weight: 560; color: var(--agent-text-primary); }
-.hw-weather-s { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); }
-.hw-weather-tag { margin-left: auto; font-size: var(--agent-text-micro); font-weight: 600; color: var(--agent-text-secondary); border: 1px solid var(--agent-border-default); border-radius: 999px; padding: 1px 7px; }
+/* (F9 2026-12-21) Removed orphaned .hw-weather* placeholder block (incl. a dashed-border
+   placeholder) — zero consumers; superseded by WeatherDaySwitcher (wxs-*). */
 
 /* standalone text action (preview "+N more →", "View all"): colour transition on
    hover, never an underline (canonical standalone-text-action treatment; contextual
@@ -261,28 +258,10 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 
 /* ═══ Weather column ═══ */
 .hw-wx-col { display: flex; flex-direction: column; gap: 14px; height: 100%; }
-.hw-wx-current { padding: 16px 16px 14px; display: flex; flex-direction: column; }
-.hw-wx-top { display: flex; align-items: center; justify-content: space-between; }
-.hw-wx-loc { display: inline-flex; align-items: center; gap: 4px; font-size: var(--agent-text-body-sm); font-weight: 560; color: var(--agent-text-secondary); }
-.hw-wx-loc svg { color: var(--agent-coral-ink, var(--agent-coral-deep)); }
-.hw-wx-stale { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); border: 1px solid var(--agent-border-default); border-radius: 999px; padding: 1px 7px; }
-.hw-wx-hero { display: flex; align-items: center; gap: 12px; margin: 6px 0 2px; }
-.hw-wx-temp { font-size: clamp(42px, 14cqi, 54px); line-height: 1; font-weight: 500; letter-spacing: -0.03em; color: var(--agent-text-primary); font-variant-numeric: tabular-nums; }
-.hw-wx-cond { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); margin-top: 2px; }
-.hw-wx-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; }
-.hw-wx-m { display: inline-flex; align-items: center; gap: 4px; font-size: var(--agent-text-micro); font-weight: 500; color: var(--agent-text-secondary); font-variant-numeric: tabular-nums; }
-.hw-wx-m svg { color: var(--agent-text-tertiary); }
-.hw-wx-m-sep { color: var(--agent-text-secondary); margin: 0 2px; }
-
-.hw-wx-fc { padding: 10px 14px 8px; display: flex; flex-direction: column; }
-.hw-wx-fc-rows { display: flex; flex-direction: column; }
-.hw-wx-fc-row { display: grid; grid-template-columns: 46px 20px 1fr auto; align-items: center; gap: 8px; padding: 7px 0; font-variant-numeric: tabular-nums; }
-.hw-wx-fc-row + .hw-wx-fc-row { border-top: 1px solid var(--agent-border-subtle, rgba(45,24,16,0.08)); }
-.hw-wx-fc-day { font-size: var(--agent-text-body-sm); font-weight: 560; color: var(--agent-text-primary); }
-.hw-wx-fc-cond { font-size: var(--agent-text-micro); color: var(--agent-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hw-wx-fc-temps { display: inline-flex; align-items: baseline; gap: 6px; font-size: var(--agent-text-body-sm); }
-.hw-wx-fc-temps b { font-weight: 560; color: var(--wx-hot, var(--agent-text-primary)); }
-.hw-wx-fc-min { color: var(--wx-cold, var(--agent-text-secondary)); }
+/* (F9 2026-12-21) Removed orphaned current+forecast weather rules
+   (.hw-wx-current/-top/-loc/-stale/-hero/-temp/-cond/-meta/-m/-m-sep/-fc*) — zero
+   consumers; the live card is WeatherDaySwitcher (wxs-*). Kept: .hw-wx-col (layout,
+   above), .hw-wx-attr (provider credit), .hw-wx-note* (live note states, below). */
 /* discreet provider credit — required by WeatherAPI terms; de-emphasised, right-aligned,
    not a prominent footer line, never hidden. */
 .hw-wx-attr { font-size: var(--agent-text-micro); color: var(--agent-text-tertiary); text-decoration: none; margin-top: 6px; align-self: flex-end; opacity: 0.85; transition: opacity 140ms ease, color 140ms ease; }
@@ -290,43 +269,15 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 
 /* weather note (loading/error/no-location/not-configured) */
 .hw-wx-note { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 26px 18px; }
-.hw-wx-note-ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; color: var(--agent-text-tertiary); background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); margin-bottom: 4px; }
+.hw-wx-note-ic { width: 44px; height: 44px; border-radius: var(--agent-radius-lg); display: grid; place-items: center; color: var(--agent-text-tertiary); background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); margin-bottom: 4px; }
 .hw-wx-note-t { font-size: var(--agent-text-body); font-weight: 560; color: var(--agent-text-primary); }
 .hw-wx-note-s { font-size: var(--agent-text-body-sm); color: var(--agent-text-secondary); max-width: 24ch; }
 .hw-wx-note .hw-more { margin: 8px 0 0; }
 
-/* ── weather DATA colours — descriptive, NOT semantic status (proposed weather
-   tokens, registered in the colour manifest). Icons use the vivid hue (non-text,
-   ≥3:1); temperature/rain VALUES use AA-safe inks. ── */
-.hw-wx-col {
-  --wx-sun: #E8A53D; --wx-cloud: #8A94A0; --wx-rain: #4E8CC4; --wx-snow: #6FA8D8; --wx-fog: #9AA2AC; --wx-storm: var(--agent-coral-ink, #C0371B);
-  --wx-hot: #C0451F; --wx-cold: #2D6399; --wx-rain-ink: #2D6399;
-}
-[data-theme="dark"] .hw-wx-col {
-  --wx-sun: #F0B860; --wx-cloud: #A6AEB8; --wx-rain: #78B4E8; --wx-snow: #9CCAF0; --wx-fog: #AEB5BE; --wx-storm: #FF9276;
-  --wx-hot: #FF9276; --wx-cold: #78B4E8; --wx-rain-ink: #78B4E8;
-}
-.hw-wx-ic { display: inline-grid; place-items: center; color: var(--wx-cloud); }
-.hw-wx-ic[data-kind="clear"], .hw-wx-ic[data-kind="partly"] { color: var(--wx-sun); }
-.hw-wx-ic[data-kind="rain"] { color: var(--wx-rain); }
-.hw-wx-ic[data-kind="snow"] { color: var(--wx-snow); }
-.hw-wx-ic[data-kind="thunder"] { color: var(--wx-storm); }
-.hw-wx-ic[data-kind="cloudy"] { color: var(--wx-cloud); }
-.hw-wx-ic[data-kind="fog"] { color: var(--wx-fog); }
-/* high = warm, low = cool, rain = blue, wind = neutral ink */
-.hw-wx-hi, .hw-wx-hi svg { color: var(--wx-hot); }
-.hw-wx-lo, .hw-wx-lo svg { color: var(--wx-cold); }
-.hw-wx-rain, .hw-wx-rain svg { color: var(--wx-rain-ink); }
-/* restrained, reduced-motion-aware condition motion (hero icon only) */
-.hw-wx-current .hw-wx-ic svg { animation: hw-wx-float 6s ease-in-out infinite; }
-.hw-wx-current .hw-wx-ic[data-kind="clear"] svg { animation: hw-wx-spin 26s linear infinite; }
-.hw-wx-current .hw-wx-ic[data-kind="cloudy"] svg, .hw-wx-current .hw-wx-ic[data-kind="partly"] svg, .hw-wx-current .hw-wx-ic[data-kind="fog"] svg { animation: hw-wx-drift 7s ease-in-out infinite; }
-.hw-wx-current .hw-wx-ic[data-kind="rain"] svg, .hw-wx-current .hw-wx-ic[data-kind="snow"] svg, .hw-wx-current .hw-wx-ic[data-kind="thunder"] svg { animation: hw-wx-float 4.5s ease-in-out infinite; }
-@keyframes hw-wx-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
-@keyframes hw-wx-drift { 0%,100% { transform: translateX(0); } 50% { transform: translateX(2px); } }
-@keyframes hw-wx-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .hw-wx-current .hw-wx-ic svg { animation: none !important; } }
-:root[data-hw-motion="reduced"] .hw-wx-current .hw-wx-ic svg { animation: none !important; }
+/* (F9 2026-12-21) Removed orphaned weather DATA-colour tokens (--wx-*), the
+   .hw-wx-ic[data-kind] glyph rules, .hw-wx-hi/-lo/-rain, and the hero-icon
+   float/drift/spin keyframes — zero consumers; the live WeatherDaySwitcher uses
+   its own wxs-* classes + weather-switcher.css. */
 .hw-sk-temps { height: 14px; width: 58px; border-radius: 6px; }
 
 /* ═══ Calendar date tile (reusable, canonical) ═══ */

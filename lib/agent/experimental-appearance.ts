@@ -119,6 +119,32 @@ export const SHELL_FG_CUTOVER = process.env.SHELL_FG_CUTOVER === "true";
  */
 export const COMPLETIONS_FG_CUTOVER = process.env.COMPLETIONS_FG_CUTOVER === "true";
 
+/**
+ * FUTURE GLASS CORE universal cutover (prepared 2026-12-21; DISABLED BY DEFAULT —
+ * NOT YET ACTIVATED). The ONE switch that makes the Future Glass CORE EXPERIENCE —
+ * the application shell (top + left navigation, integrated feedback island) AND the
+ * Hub content — the default for EVERY eligible user, not just the authorised
+ * allowlist. Defaults OFF; activated only by setting FG_CORE_UNIVERSAL="true".
+ *
+ * Deliberately a SEPARATE field from the allowlist-restricted per-surface cutovers
+ * (hub/shell/reminders/enquiries/completions): those stay allowlist + opt-in gated and
+ * are UNAFFECTED by this flag. This field is set in EVERY branch of
+ * getExperimentalAppearanceState (before the authorisation / impersonation
+ * early-returns), so it is identity-independent: it does NOT grant `authorized` (so
+ * developer tooling stays restricted to the allowlist) and does NOT set `enabled` (so
+ * no other page's content is cut over). Only app/agent/layout.tsx (shell) and
+ * app/agent/hub/hub-view.tsx (Hub) read it. Impersonation-safe by construction — being
+ * identity-independent, a superadmin viewing-as a user sees the same Future Glass core
+ * the user sees (no Current/Future Glass mismatch).
+ *
+ * ROLLBACK: like the other flags this is read at module load and baked into the
+ * deployment, so clearing the env var does NOT hot-revert a running deployment. The
+ * reliable no-rebuild rollback is Vercel instant-rollback to the previous deployment;
+ * setting the flag to "false" takes effect only on the next deploy. Precise procedure:
+ * docs/design-system/HUB_FG_CUTOVER_AUDIT_2026-12-21.md.
+ */
+export const FG_CORE_UNIVERSAL = process.env.FG_CORE_UNIVERSAL === "true";
+
 /** Parse the (optionally comma-separated) env pin into trimmed ids. */
 function pinnedIds(): string[] | null {
   const raw = process.env.FUTUREGLASS_AUTHORIZED_USER_ID;
@@ -212,6 +238,12 @@ export type ExperimentalAppearanceState = {
    *  the authorised allowlist, not impersonating, with COMPLETIONS_FG_CUTOVER on (defaults
    *  OFF). Only app/agent/completions/page.tsx + loading.tsx read this. */
   completionsFgCutover: boolean;
+  /** Future Glass CORE universal cutover: when true (env FG_CORE_UNIVERSAL), the
+   *  Future Glass shell AND Hub are the default for EVERY user — identity-independent,
+   *  so it does NOT grant `authorized` (dev tooling stays allowlist-only) and does NOT
+   *  set `enabled` (no other page's content changes). Read only by app/agent/layout.tsx
+   *  (shell) and app/agent/hub/hub-view.tsx (Hub). Defaults OFF. */
+  coreUniversal: boolean;
 };
 
 /**
@@ -232,12 +264,12 @@ export async function getExperimentalAppearanceState(
 ): Promise<ExperimentalAppearanceState> {
   const [real, allowlist] = await Promise.all([getRealIdentity(), resolveAuthorizedUserIds()]);
   const authorized = !!real && allowlist.has(real.id);
-  if (!authorized || !real) return { authorized: false, enabled: false, hubFgCutover: false, remindersFgCutover: false, enquiriesFgCutover: false, shellFgCutover: false, completionsFgCutover: false };
+  if (!authorized || !real) return { authorized: false, enabled: false, hubFgCutover: false, remindersFgCutover: false, enquiriesFgCutover: false, shellFgCutover: false, completionsFgCutover: false, coreUniversal: FG_CORE_UNIVERSAL };
 
   // No active view-as: the effective identity must be the real one. If the
   // founder is viewing-as someone, the page renders the current appearance.
   const notImpersonating = !!effectiveSession && effectiveSession.user.id === real.id;
-  if (!notImpersonating) return { authorized: true, enabled: false, hubFgCutover: false, remindersFgCutover: false, enquiriesFgCutover: false, shellFgCutover: false, completionsFgCutover: false };
+  if (!notImpersonating) return { authorized: true, enabled: false, hubFgCutover: false, remindersFgCutover: false, enquiriesFgCutover: false, shellFgCutover: false, completionsFgCutover: false, coreUniversal: FG_CORE_UNIVERSAL };
 
   // The authorised account's own opt-in, read from their immutable id.
   const user = await prisma.user.findUnique({
@@ -251,7 +283,7 @@ export async function getExperimentalAppearanceState(
   const enabled = prefs[EXPERIMENTAL_APPEARANCE_PREF_KEY] === true;
   // Reached only when authorised AND not impersonating, so the Hub cutover is
   // simply the reversible flag here. Other pages ignore this and use `enabled`.
-  return { authorized: true, enabled, hubFgCutover: HUB_FG_CUTOVER, remindersFgCutover: REMINDERS_FG_CUTOVER, enquiriesFgCutover: ENQUIRIES_FG_CUTOVER, shellFgCutover: SHELL_FG_CUTOVER, completionsFgCutover: COMPLETIONS_FG_CUTOVER };
+  return { authorized: true, enabled, hubFgCutover: HUB_FG_CUTOVER, remindersFgCutover: REMINDERS_FG_CUTOVER, enquiriesFgCutover: ENQUIRIES_FG_CUTOVER, shellFgCutover: SHELL_FG_CUTOVER, completionsFgCutover: COMPLETIONS_FG_CUTOVER, coreUniversal: FG_CORE_UNIVERSAL };
 }
 
 export type FgApprovalRecordLite = { status: string; version: string; note?: string; at: string };

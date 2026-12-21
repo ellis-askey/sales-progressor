@@ -1,0 +1,297 @@
+<title>Future Glass Hub — Cutover Acceptance Audit</title>
+<style>
+  :root{
+    --ground:#f6f7f9; --surface:#ffffff; --surface-2:#f0f2f5; --ink:#1a1f2b; --ink-2:#434b59; --muted:#565f6e;
+    --hair:rgba(20,28,45,.10); --hair-2:rgba(20,28,45,.06);
+    --coral:#ff6b4a; --coral-ink:#c0371b;
+    --p0:#b5302a; --p1:#cf5a26; --p2:#8a6400; --p3:#436fb8; --ok:#1a7a41;
+    --p0-bg:rgba(181,48,42,.10); --p1-bg:rgba(207,90,38,.12); --p2-bg:rgba(185,135,15,.14); --p3-bg:rgba(79,123,196,.12); --ok-bg:rgba(31,138,74,.12);
+    --decision:#b9870f; --decision-bg:rgba(185,135,15,.12);
+    --radius:12px; --maxw:860px;
+    --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --ground:#0e1116; --surface:#161b22; --surface-2:#1b222c; --ink:#e7eaf0; --ink-2:#b7bfcc; --muted:#8e98a7;
+      --hair:rgba(255,255,255,.12); --hair-2:rgba(255,255,255,.07);
+      --coral:#ff7a5e; --coral-ink:#ff9276;
+      --p0:#e2645c; --p1:#e68a52; --p2:#e0b23f; --p3:#79a2e0; --ok:#45c37e;
+      --p0-bg:rgba(226,100,92,.14); --p1-bg:rgba(230,138,82,.15); --p2-bg:rgba(224,178,63,.15); --p3-bg:rgba(121,162,224,.15); --ok-bg:rgba(69,195,126,.15);
+      --decision:#e0b23f; --decision-bg:rgba(224,178,63,.14);
+    }
+  }
+  :root[data-theme="dark"]{
+    --ground:#0e1116; --surface:#161b22; --surface-2:#1b222c; --ink:#e7eaf0; --ink-2:#b7bfcc; --muted:#8e98a7;
+    --hair:rgba(255,255,255,.12); --hair-2:rgba(255,255,255,.07);
+    --coral:#ff7a5e; --coral-ink:#ff9276;
+    --p0:#e2645c; --p1:#e68a52; --p2:#e0b23f; --p3:#79a2e0; --ok:#45c37e;
+    --p0-bg:rgba(226,100,92,.14); --p1-bg:rgba(230,138,82,.15); --p2-bg:rgba(224,178,63,.15); --p3-bg:rgba(121,162,224,.15); --ok-bg:rgba(69,195,126,.15);
+    --decision:#e0b23f; --decision-bg:rgba(224,178,63,.14);
+  }
+  :root[data-theme="light"]{
+    --ground:#f6f7f9; --surface:#ffffff; --surface-2:#f0f2f5; --ink:#1a1f2b; --ink-2:#434b59; --muted:#565f6e;
+    --hair:rgba(20,28,45,.10); --hair-2:rgba(20,28,45,.06);
+    --coral:#ff6b4a; --coral-ink:#c0371b;
+    --p0:#b5302a; --p1:#cf5a26; --p2:#8a6400; --p3:#436fb8; --ok:#1a7a41;
+    --p0-bg:rgba(181,48,42,.10); --p1-bg:rgba(207,90,38,.12); --p2-bg:rgba(185,135,15,.14); --p3-bg:rgba(79,123,196,.12); --ok-bg:rgba(31,138,74,.12);
+    --decision:#b9870f; --decision-bg:rgba(185,135,15,.12);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--ground);color:var(--ink);font-family:var(--sans);line-height:1.6;
+    -webkit-font-smoothing:antialiased;font-size:16px}
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:40px 24px 96px}
+  a{color:var(--coral-ink);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--coral-ink) 30%,transparent)}
+  a:hover{border-bottom-color:var(--coral-ink)}
+  code,.mono{font-family:var(--mono);font-size:.86em}
+  h1,h2,h3{text-wrap:balance;line-height:1.25;margin:0}
+  h2{font-size:1.32rem;font-weight:680;letter-spacing:-.01em;margin:52px 0 6px;padding-top:20px;border-top:1px solid var(--hair)}
+  h3{font-size:1.02rem;font-weight:660;margin:0}
+  p{margin:.5em 0}
+  .eyebrow{display:flex;align-items:center;gap:9px;font-size:.74rem;font-weight:620;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+  .eyebrow .dot{width:9px;height:9px;border-radius:50%;background:var(--coral);box-shadow:0 0 0 4px color-mix(in srgb,var(--coral) 22%,transparent)}
+  .title{font-size:2.15rem;font-weight:720;letter-spacing:-.02em;margin:14px 0 8px}
+  .lede{font-size:1.06rem;color:var(--ink-2);max-width:62ch}
+  .meta{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:16px;font-size:.84rem;color:var(--muted)}
+  .meta b{color:var(--ink-2);font-weight:600}
+  /* decision banner */
+  .decision{margin:30px 0 8px;border:1px solid color-mix(in srgb,var(--decision) 45%,var(--hair));
+    background:linear-gradient(180deg,var(--decision-bg),transparent);border-radius:var(--radius);padding:22px 24px}
+  .decision .verdict{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .decision .badge{font-size:1.05rem;font-weight:720;letter-spacing:.02em;color:var(--decision);
+    border:1.5px solid var(--decision);border-radius:999px;padding:4px 16px}
+  .decision .q{font-size:.92rem;color:var(--ink-2);margin-top:12px;max-width:70ch}
+  /* stat strip */
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:1px;background:var(--hair);
+    border:1px solid var(--hair);border-radius:var(--radius);overflow:hidden;margin:22px 0}
+  .stat{background:var(--surface);padding:16px 18px}
+  .stat .n{font-size:1.5rem;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+  .stat .l{font-size:.78rem;color:var(--muted);margin-top:2px}
+  .stat .n.sev1{color:var(--p1)} .stat .n.sev2{color:var(--p2)} .stat .n.ok{color:var(--ok)}
+  /* gate list */
+  .gate{border:1px solid var(--hair);border-radius:var(--radius);background:var(--surface);overflow:hidden;margin:16px 0}
+  .gate .row{display:flex;gap:14px;align-items:flex-start;padding:14px 18px;border-top:1px solid var(--hair-2)}
+  .gate .row:first-child{border-top:0}
+  .gate .row .id{font-family:var(--mono);font-weight:600;font-size:.82rem;color:var(--ink-2);flex:0 0 auto;min-width:26px}
+  /* chips */
+  .chip{display:inline-flex;align-items:center;gap:6px;font-size:.72rem;font-weight:640;letter-spacing:.02em;
+    padding:2px 9px;border-radius:999px;white-space:nowrap;vertical-align:middle}
+  .chip.p0{color:var(--p0);background:var(--p0-bg)} .chip.p1{color:var(--p1);background:var(--p1-bg)}
+  .chip.p2{color:var(--p2);background:var(--p2-bg)} .chip.p3{color:var(--p3);background:var(--p3-bg)}
+  .chip.ok{color:var(--ok);background:var(--ok-bg)}
+  .chip.gate{color:var(--ink);background:var(--surface-2);border:1px solid var(--hair)}
+  /* finding cards */
+  .find{position:relative;border:1px solid var(--hair);border-left:4px solid var(--edge,var(--p3));
+    border-radius:10px;background:var(--surface);padding:18px 20px;margin:14px 0}
+  .find.p1{--edge:var(--p1)} .find.p2{--edge:var(--p2)} .find.p3{--edge:var(--p3)}
+  .find .head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+  .find .head h3{flex:1 1 auto;min-width:50%}
+  .find dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:10px 0 0;font-size:.92rem}
+  .find dt{color:var(--muted);font-weight:600;font-size:.82rem;padding-top:1px}
+  .find dd{margin:0;color:var(--ink-2)}
+  /* tables */
+  .tbl-wrap{overflow-x:auto;border:1px solid var(--hair);border-radius:var(--radius);margin:16px 0}
+  table{border-collapse:collapse;width:100%;font-size:.9rem;min-width:520px}
+  th,td{text-align:left;padding:10px 14px;border-top:1px solid var(--hair-2);vertical-align:top}
+  thead th{background:var(--surface-2);border-top:0;font-size:.76rem;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:650}
+  tbody tr:hover{background:color-mix(in srgb,var(--surface-2) 55%,transparent)}
+  td.mono{font-family:var(--mono);font-size:.82rem;white-space:nowrap}
+  /* accent demo */
+  .demo{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0}
+  @media(max-width:560px){.demo{grid-template-columns:1fr}}
+  .demo .panel{border:1px solid var(--hair);border-radius:10px;background:var(--surface);padding:16px}
+  .demo .cap{font-size:.78rem;color:var(--muted);margin-bottom:10px}
+  .demo .bars{display:flex;align-items:flex-end;gap:7px;height:66px}
+  .demo .bar{flex:1;border-radius:4px 4px 0 0}
+  .demo .pick{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px}
+  .callout{border:1px solid var(--hair);background:var(--surface-2);border-radius:10px;padding:14px 16px;margin:14px 0;font-size:.92rem;color:var(--ink-2)}
+  ul.tight{margin:.4em 0;padding-left:1.2em} ul.tight li{margin:.28em 0;color:var(--ink-2)}
+  .foot{margin-top:60px;padding-top:18px;border-top:1px solid var(--hair);font-size:.82rem;color:var(--muted)}
+  .kbd{font-family:var(--mono);font-size:.82em;background:var(--surface-2);border:1px solid var(--hair);border-radius:5px;padding:1px 6px}
+</style>
+
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow"><span class="dot"></span> Future Glass · Acceptance Audit · Hub only</div>
+    <h1 class="title">Can the Future Glass Hub replace the current Hub — for everybody?</h1>
+    <p class="lede">A report-only acceptance audit of the Hub (<code>/agent/hub</code>) against the current Hub, to decide a universal Future Glass Hub cutover. No corrections, flags or deploys were made.</p>
+    <div class="meta">
+      <span><b>Date</b> 21 Dec 2026</span>
+      <span><b>Scope</b> Hub only (destinations checked for navigation, not audited)</span>
+      <span><b>Method</b> source · DB-free browser pilot · accent scan · existing regression specs</span>
+    </div>
+  </header>
+
+  <section class="decision">
+    <div class="verdict">
+      <span class="badge">CONDITIONAL GO</span>
+      <span style="color:var(--ink-2);font-size:.95rem">Parity is high and the cutover is safely reversible — but four items become material once the audience is <em>everybody</em>, not one founder account.</span>
+    </div>
+    <p class="q"><strong>The question answered:</strong> Future Glass Hub meets or exceeds functional parity for established accounts, calls the same services with the same tenant scoping, preserves every consequential action and confirmation, and can be made universal through a safe, reversible, Hub-only flag that does not expose developer tooling. It is not an unconditional GO: the first-run experience and user accent colours need resolving or explicit acceptance first. None of the gates are security or data-integrity failures.</p>
+  </section>
+
+  <div class="callout" style="border-color:color-mix(in srgb,var(--ok) 45%,var(--hair));background:var(--ok-bg)">
+    <strong>Update — post-audit corrections round (2026-12-21), isolated worktree <code>fix/fg-hub-cutover-corrections</code>.</strong> Founder authorised corrections (not the cutover) and widened scope to the Future Glass <strong>shell + Hub</strong> together. Done + verified: <strong>F2</strong> accent (residual-coral 22→0 both themes, ink button preserved), <strong>F4</strong> weather type (+ loaded-weather pilot coverage), <strong>F5</strong> radii (tokens; calendar kept), <strong>F9</strong> dead-CSS + stale pointer. No change needed: <strong>F7</strong> (reason never persisted in either experience), <strong>F8</strong> (the even rhythm <em>is</em> the shipped <code>--agent-space</code> scale), <strong>F10</strong> (reduced-motion-safe). Cutover: one disabled-by-default <code>FG_CORE_UNIVERSAL</code> flag makes shell + Hub universal without granting dev tooling (new jest guards, 23/23). <strong>F1</strong> accepted deferral. tsc: 0 errors in changed files (30 pre-existing errors remain in unrelated email/portal/mcp files on this wip branch); pilot 41 pass / 2 pre-existing DateField failures (not regressions). New founder-decision item <strong>G2</strong> (pre-existing founder-dock UX exposure). Detail in the companion <code>.md</code> register. Verdict: <strong>CONDITIONAL GO</strong> — pending a signed-in verification pass on a quiesced checkout + sign-off to flip the flag.
+  </div>
+
+  <div class="callout" style="border-color:color-mix(in srgb,var(--ok) 45%,var(--hair));background:var(--ok-bg)">
+    <strong>Final acceptance round (part 2).</strong> <strong>G2 corrected</strong>: both experimental shells re-gate <code>isFounderDock</code> to the real founder (primary email, matching the legacy shell) — ordinary users get no Design Lab/preview; founder retains all; independent of the universal flag. <strong>Baseline</strong>: the 30 tsc errors are a stale shared Prisma client (absent on master/staging; eliminated by CI's <code>prisma generate</code>) and the 2 DateField failures are environment-specific and off master CI — both non-blocking. <strong>Ancestry</strong>: the review FG lineage has diverged from staging; corrections can't be cherry-picked alone — integration is a founder-controlled merge, not a blind one. Flag logic jest-verified both states; rendered signed-in verification = the manual staging checklist in the <code>.md</code> (the signed-in harness hangs here and was not re-attempted). See the <strong>Final acceptance round</strong> section of the <code>.md</code> register for the precise rollback steps + checklist.
+  </div>
+
+  <div class="callout" style="border-color:color-mix(in srgb,var(--p1) 45%,var(--hair));background:var(--p1-bg)">
+    <strong>Original audit-integrity caveat — the repository was switched between branches by a concurrent session during the first audit (now mitigated by doing corrections in an isolated worktree).</strong> The git reflog shows the working tree moved <code>review/future-glass-enquiries-reminders → …stage2 → review → …stage3</code> (with resets) while the audit ran; it is currently on <code>chore/whatsapp-retire-stage3</code>, not the review branch this Hub work lives on. Consequence: the browser <em>component pilot</em> ran against inconsistent, mid-switch versions (one FG fixture even failed to compile — a missing <code>useRailDrawer</code>/<code>RailBackdrop</code> export), so its pass/fail is <strong>not a reliable regression signal</strong> and is not certified here. The core gates below (F1, F2, cutover) rest on files that are <strong>byte-identical across these branches</strong> and on browser evidence captured before the switch, so they stand. Re-run the pre-cutover verification pass on a <strong>quiesced checkout of the review branch</strong> with no concurrent sessions.
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="n ok">High</div><div class="l">Functional parity (same services &amp; scope)</div></div>
+    <div class="stat"><div class="n sev1">2</div><div class="l">P1 — gate before cutover</div></div>
+    <div class="stat"><div class="n sev2">3</div><div class="l">P2 — important</div></div>
+    <div class="stat"><div class="n">5</div><div class="l">P3 — refinement</div></div>
+    <div class="stat"><div class="n ok">0</div><div class="l">P0 — security / data / access</div></div>
+  </div>
+
+  <h2>Must resolve or explicitly accept before cutover</h2>
+  <div class="gate">
+    <div class="row"><span class="id">F1</span><span class="chip p1">P1</span><div><strong>First-run / empty-state / email-setup is absent in Future Glass.</strong> A brand-new or empty account sees only empty operational cards with no onboarding CTA or sender-setup nudge.</div></div>
+    <div class="row"><span class="id">F2</span><span class="chip p1">P1</span><div><strong>The Hub ignores the user's configured accent colour</strong> — pinned to the agreed palette, and inconsistently (3 elements still follow the accent). Browser-confirmed.</div></div>
+    <div class="row"><span class="id">F3</span><span class="chip p2">P2</span><div><strong>Decide the shell-feedback "island" trade-off</strong> for a Hub-only cutover (inline + toast feedback remain; the integrated top-bar island does not appear).</div></div>
+    <div class="row"><span class="id">F4</span><span class="chip p2">P2</span><div><strong>Live weather badge breaches three enforced type rules</strong> and the CI pilot is blind to it.</div></div>
+  </div>
+
+  <h2>What's better in Future Glass</h2>
+  <p>Many differences are genuine improvements and should be recognised as such, not treated as drift:</p>
+  <ul class="tight">
+    <li><strong>Attention:</strong> five stacked cards → one four-tab card (Reminders / Surveys / Enquiries / Unassigned) — same rows, actions and services, far less scrolling.</li>
+    <li><strong>Triage:</strong> five list cards → one collapsible "Operational checks" strip beside the pipeline, with the same five services and dedup.</li>
+    <li><strong>Pipeline:</strong> "at a glance" + "health" merged into one coherent band with an interactive dial on narrow cards.</li>
+    <li><strong>New Weather column</strong>, and more explicit per-region loading / error / empty / retry states.</li>
+    <li><strong>Client-portfolio fees</strong> are now owner-gated and shown as an honest estimate (unpriced sales never read as £0) — a correctness and permissions improvement.</li>
+    <li><strong>Confirm / date prompts</strong> moved from modals to inline panels (same fields, gates and server actions) — fewer interruptions.</li>
+  </ul>
+
+  <h2>Findings</h2>
+
+  <div class="find p1" id="F1">
+    <div class="head"><span class="chip p1">P1</span><span class="chip gate">Gate</span><h3>F1 · First-run / empty-state / email-setup absent in Future Glass</h3></div>
+    <p><code>hub-view.tsx:402–422</code> wraps <code>BodyGate</code> (new-account empty state + "add your first sale / client" CTA) and <code>EmailSetupPrompt</code> in <code>{!fgMode &amp;&amp; (…)}</code>, with the comment <em>"Reassembled progressively as each is migrated."</em> In FG mode none of it renders.</p>
+    <dl>
+      <dt>Impact</dt><dd>A new or empty account on FG Hub sees empty operational cards with no onboarding and no sender-setup nudge. Fine for the founder-only restricted cutover; material once every new customer lands here.</dd>
+      <dt>Class</dt><dd>Regression (functional).</dd>
+      <dt>Fix</dt><dd>Port the onboarding/empty-state + <code>EmailSetupPrompt</code> into the FG body (gate on files / sender status), or explicitly accept and schedule. One change in <code>hub-view.tsx</code>, reusing existing components.</dd>
+    </dl>
+  </div>
+
+  <div class="find p1" id="F2">
+    <div class="head"><span class="chip p1">P1</span><span class="chip gate">Gate / your call</span><h3>F2 · The Hub overrides the user's accent colour</h3></div>
+    <p><code>applyAgreedTokens()</code> emits the whole coral family + <code>--agent-attention</code> + an ink primary button as <strong>static hex via an inline style</strong> on <code>.lw</code> and <code>.hub-op-workspace</code>. An inline custom property on the wrapper beats the brand engine's <code>:root</code> rules, so a user's configured accent never reaches the Hub.</p>
+    <div class="demo">
+      <div class="panel">
+        <div class="cap"><span class="pick" style="background:#2563eb"></span>User picks <strong>blue</strong> — components in isolation</div>
+        <div class="bars"><span class="bar" style="height:40%;background:#2563eb"></span><span class="bar" style="height:62%;background:#2563eb"></span><span class="bar" style="height:48%;background:#2563eb"></span><span class="bar" style="height:78%;background:#2563eb"></span><span class="bar" style="height:30%;background:#2563eb"></span><span class="bar" style="height:66%;background:#2563eb"></span></div>
+        <p style="font-size:.8rem;color:var(--muted);margin:.6em 0 0">Scan: <strong>0</strong> residual-coral elements — the accent is honoured.</p>
+      </div>
+      <div class="panel">
+        <div class="cap"><span class="pick" style="background:#2563eb"></span>User picks <strong>blue</strong> — live Hub wrapper</div>
+        <div class="bars"><span class="bar" style="height:40%;background:#ff6b4a"></span><span class="bar" style="height:62%;background:#ff6b4a"></span><span class="bar" style="height:48%;background:#ff6b4a"></span><span class="bar" style="height:78%;background:#ff6b4a"></span><span class="bar" style="height:30%;background:#ff6b4a"></span><span class="bar" style="height:66%;background:#ff6b4a"></span></div>
+        <p style="font-size:.8rem;color:var(--muted);margin:.6em 0 0">Scan: <strong>22</strong> residual-coral elements (both themes). <code>--agent-coral-deep</code> on the wrapper = <code>#FF6B4A</code> while <code>:root</code> = <code>#2563EB</code>.</p>
+      </div>
+    </div>
+    <dl>
+      <dt>Where</dt><dd>Pipeline dial &amp; bars, forecast fill, sparkline stroke, service-split donut, weekly bars, the client share bar. Pixel-identical screenshots under coral and blue accents confirm it.</dd>
+      <dt>Inconsistency</dt><dd>Three selectors wired via <code>--hw-account-accent</code> <em>do</em> follow the accent, so the Hub is a mix — a defect regardless of intent.</dd>
+      <dt>Class</dt><dd>Needs-founder-judgement. The ink primary button is a deliberate "agreed" decision; is the Hub <em>exempt</em> from the accent feature?</dd>
+      <dt>Fix</dt><dd><strong>If respect accent:</strong> exclude <code>--agent-coral*</code> + <code>--agent-attention</code> from <code>agreedAgentColourVars</code> (or re-emit the live brand family after the pin). <strong>If exempt:</strong> record the exception and fix the three inconsistent selectors so the Hub is uniformly the agreed palette. One shared root cause → fixes the whole Hub at once.</dd>
+    </dl>
+  </div>
+
+  <div class="find p2" id="F3">
+    <div class="head"><span class="chip p2">P2</span><span class="chip gate">Decide</span><h3>F3 · Shell-feedback "island" absent under a Hub-only cutover</h3></div>
+    <p>The FG top-bar operational-feedback island mounts only inside <code>FutureGlassShell</code>. <code>HubWorkspaceLive</code>'s <code>useShellFeedback()</code> has a no-op default context, so in the current shell it <strong>degrades gracefully</strong> (no crash) — but the integrated island does not appear. Inline feedback + toasts still fire on every action.</p>
+    <dl>
+      <dt>Class</dt><dd>Intentional trade-off.</dd>
+      <dt>Decide</dt><dd>Accept the island absence for the Hub-only scope, or treat "FG shell for everyone" as a separate, explicitly-approved change (it alters every page's chrome).</dd>
+    </dl>
+  </div>
+
+  <div class="find p2" id="F4">
+    <div class="head"><span class="chip p2">P2</span><span class="chip gate">Gate</span><h3>F4 · Live weather "NOW" badge breaches enforced type rules; CI blind to it</h3></div>
+    <p><code>.wxs-now</code> (weather-switcher.css:96) sets <code>font-weight:700</code> + <code>text-transform:uppercase</code> + <code>font-size:10px</code> — three enforced-rule breaches at once (weight ≤ 600, no-uppercase, min 11px). The Canonical pilot renders weather only in no-location / error states, so Law-18 automation never mounts the ok-state and never catches it.</p>
+    <dl><dt>Fix</dt><dd>Sentence-case, ≤ 600, ≥ 11px (or record an explicit accepted exception), and add an ok-weather composition to the pilot fixture to close the blind spot.</dd></dl>
+  </div>
+
+  <div class="find p2" id="F5">
+    <div class="head"><span class="chip p2">P2</span><h3>F5 · Off-scale corner radii (enforced surface-radius)</h3></div>
+    <p>Empty/note tiles and <code>.hw-btn</code> use 13px / 9px; the bespoke calendar-leaf face uses 13px. Allowed set is {6,8,10,12,14,16,18,20}. Snap the tiles + button to scale; grandfather the calendar face (Law 19) with a recorded exception.</p>
+  </div>
+
+  <div class="find p3" id="F6">
+    <div class="head"><span class="chip ok">Resolved</span><span class="chip p3">note</span><h3>F6 · Client-portfolio uses a different service — reconciles</h3></div>
+    <p>FG <code>getFutureGlassClientPortfolio</code> uses the <strong>identical</strong> active/non-demo filter as the current <code>getHubClientBreakdown</code>, so active-sale counts and pipeline reconcile. Fees differ deliberately (owner-gated, honest estimate). Not a regression.</p>
+  </div>
+
+  <div class="find p3" id="F7">
+    <div class="head"><span class="chip p3">P3</span><h3>F7 · Minor menu / field losses</h3></div>
+    <p>Manual reviews drop the "Open the file" menu item (file still reachable via the row link); the snooze reason field is dropped on exchange-overdue rows; needs-filing routes through a "Review email" drawer instead of a one-tap file (more friction, arguably safer — confirm intent).</p>
+  </div>
+
+  <div class="find p3" id="F8">
+    <div class="head"><span class="chip p3">P3</span><h3>F8 · Spacing rhythm diverges from the agreed scale</h3></div>
+    <p>The Hub uses an even 4/8/10/12/16/20 rhythm rather than the agreed semantic steps (3/6/11/13/22/28/36). Currently manual-deferred (not auto-enforced); reconcile in a later polish pass. Not a blocker.</p>
+  </div>
+
+  <div class="find p3" id="F9">
+    <div class="head"><span class="chip p3">P3</span><h3>F9 · Off-token weights + dead weather code</h3></div>
+    <p>Hand-tuned weights 540/560/580 bypass the weight tokens (all ≤ 600). A stale discovery consumer pointer and ~70 lines of orphaned weather CSS (incl. a dashed-border placeholder with no consumer) should be deleted. Housekeeping.</p>
+  </div>
+
+  <div class="find p3" id="F10">
+    <div class="head"><span class="chip p3">P3</span><h3>F10 · Motion consistency</h3></div>
+    <p>Reduced-motion is handled for every live animation. Easings/durations are inconsistent across micro-interactions; two animations touch non-transform properties (blur, height) but are reduced-motion-safe. Motion is a "later" reconciliation discipline. Polish, not a blocker.</p>
+  </div>
+
+  <h2>Acceptance register — by dimension</h2>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Dimension</th><th>Status</th><th>Basis</th></tr></thead>
+    <tbody>
+      <tr><td>Functional parity</td><td><span class="chip ok">Pass</span> <span class="chip p1">1 regression</span></td><td>Same services/actions/gates; diary fully equivalent. F1.</td></tr>
+      <tr><td>Data accuracy</td><td><span class="chip ok">Pass</span></td><td>Identical services + scope; client-portfolio filter matches (F6). Reconciliation encoded in the project's isolated specs.</td></tr>
+      <tr><td>Permissions / tenant isolation</td><td><span class="chip ok">Pass</span></td><td>Same access scope; restricted-cutover spec proves Current for non-allowlisted + dev switch removed. Universal flag keeps <code>authorized</code> false.</td></tr>
+      <tr><td>Visual consistency</td><td><span class="chip p2">Issues</span></td><td>Live/specimen share source (no fork). F4, F5, F8, F9.</td></tr>
+      <tr><td>Colour / appearance</td><td><span class="chip p1">Issue</span></td><td>F2 — accent not respected (browser-confirmed, both themes).</td></tr>
+      <tr><td>Responsive</td><td><span class="chip p2">Partial</span></td><td>Pilot asserts no-overflow + recomposition 320–2560px both themes, and many checks passed — but the run was not clean green and ran against mid-branch-switch versions (see caveat), so <strong>not certified</strong>. Re-verify on a quiesced tree.</td></tr>
+      <tr><td>Operational states</td><td><span class="chip ok">Pass</span> <span class="chip p1">1 gap</span></td><td>Per-card empty/loading/error/retry asserted in pilot. Page-level first-use = F1.</td></tr>
+      <tr><td>Interaction / motion</td><td><span class="chip p2">Partial</span></td><td>Pilot drives keyboard/touch/focus-return/failure-retain; reduced-motion handled in source — but several diary/attention tests failed or hung against the switched tree, so <strong>not certified</strong>. Re-verify on a quiesced tree. F10 = polish.</td></tr>
+      <tr><td>Accessibility</td><td><span class="chip p2">Partial</span></td><td>Structural roles/names/keyboard/reduced-motion pass. No automated WCAG/axe or physical AT in-environment; gradient contrast unverified.</td></tr>
+      <tr><td>Performance</td><td><span class="chip p3">Not verified</span></td><td>No profiling harness in-environment. No console/hydration errors in render; no new polling.</td></tr>
+      <tr><td>Security</td><td><span class="chip ok">Pass</span></td><td>Reuses services + scope; no dev-tooling exposure under the proposed mechanism; production build, no fixture leak.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Proposed cutover &amp; rollback</h2>
+  <p><strong>Today's chokepoint:</strong> <code>fgMode = hubFgCutover || enabled</code>. For an ordinary user both are false — <code>getExperimentalAppearanceState</code> returns early at the <code>authorized</code> gate before <code>HUB_FG_CUTOVER</code> is read. So the existing flag is a <em>restricted</em> (allowlist-only) cutover.</p>
+  <div class="callout">
+    <strong>Hub-only universal mechanism (design only — not implemented):</strong> add an un-gated <code>HUB_FG_UNIVERSAL</code> env flag (defaults off), set a new <code>hubFgUniversal</code> field in <em>all three</em> return paths of <code>getExperimentalAppearanceState</code> (before the <code>authorized</code> / impersonation early-returns), and read it in <code>fgMode</code>. Because <code>authorized</code> and <code>enabled</code> stay false for ordinary users, every developer-dock gate stays hidden, no other page changes, and impersonation dissolves. One line in <code>hub-view.tsx</code>; one constant + one field + three return additions in <code>experimental-appearance.ts</code>.
+  </div>
+  <ul class="tight">
+    <li><strong>Rollback (instant, no deploy):</strong> set <span class="kbd">HUB_FG_UNIVERSAL=false</span> in Vercel — read per-render, reverts on the next request.</li>
+    <li><strong>Secondary:</strong> <span class="kbd">HUB_FG_CUTOVER=false</span> returns even the allowlist Hub to the opt-in switch.</li>
+    <li><strong>Full revert:</strong> two files, no migration, no data change, no security change. Keep the legacy Hub in place as the rollback target.</li>
+    <li><strong>Caveat:</strong> Hub-only means the FG shell island does not appear (F3). Decide deliberately.</li>
+  </ul>
+
+  <h2>What could not be verified</h2>
+  <p>Do not read any of these as passed:</p>
+  <ul class="tight">
+    <li><strong>Automated WCAG / axe / contrast and physical screen-reader</strong> — no a11y tooling installed (installing was out of scope). Accessibility is structural-only; AT evidence remains open.</li>
+    <li><strong>Full-page signed-in browser matrix</strong> — the isolated harness built and booted, but the signed-in run hung in this environment and was stopped. Substituted by the DB-free component pilot (responsive/interaction) + source + the project's own committed isolated specs (which encode the FG-sole / Current-for-everyone-else / data-reconciliation assertions). The flip itself is unverified by construction (report-only, no code change).</li>
+    <li><strong>Performance profiling</strong> and <strong>rendered-app ↔ specimen pixel parity</strong> — not performed; no regression observed.</li>
+    <li><strong>DB-free component pilot (clean green)</strong> — not achieved: the working tree was switched between branches by a concurrent session during the run (see caveat), leaving the FG Hub fixtures inconsistent (a compile error on <code>useRailDrawer</code>/<code>RailBackdrop</code>) and several diary/attention tests failing or hanging. These failures are <strong>not attributable</strong> to the Hub without a re-run on a quiesced checkout of the review branch. The accent scan (F2) ran and passed before the switch; the first partial run's core cards (clients, forecast, surveys, queue, booking, filing, assignment) passed.</li>
+    <li><strong>Diary / attention / Hub-CSS P2–P3 findings (F4, F5, F7–F10)</strong> — read on the review branch at analysis time; because those specific files differ across the branches the tree was switched through, re-confirm them against a quiesced review-branch checkout.</li>
+  </ul>
+
+  <div class="foot">
+    Companion record: <code>docs/design-system/HUB_FG_CUTOVER_AUDIT_2026-12-21.md</code> (full findings register, differences register, evidence index). Evidence artifacts (accent scans, screenshots, logs) under the session scratchpad <code>evidence/</code>. Report-only — no corrections, flag changes or deploys were made; the cutover is not authorised here.
+  </div>
+
+</div>
