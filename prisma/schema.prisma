@@ -117,6 +117,12 @@ model Agency {
   // regardless of this flag.
   weeklyClientUpdatesEnabled Boolean @default(true)
 
+  // Schema-DB alignment: the staging database already carries this column
+  // (populated), added ahead of the staging branch by the step-confirm-emails
+  // feature work. Declared here so `prisma db push` is a no-op and no data is
+  // dropped. Behaviour lands with that feature; nothing on staging reads it yet.
+  stepConfirmEmailsEnabled Boolean @default(true)
+
   // Cross-chain nicety: when this agency's seller confirms a step on their
   // onward-purchase tracker, email the agent handling that onward purchase (a
   // neighbour we've already INVITED, never a cold contact) a polite "we've been
@@ -383,6 +389,12 @@ model ProgressionBusiness {
   // this business progresses.
   autoInviteOnAgentAdd      Boolean @default(true) // an agency handed us the sale
   autoInviteOnOwnAdd        Boolean @default(true) // we added the sale ourselves
+
+  // Schema-DB alignment: the staging database already carries this column
+  // (populated), added ahead of the staging branch by the time-on-file feature
+  // work. Declared here so `prisma db push` is a no-op and no data is dropped.
+  // Behaviour lands with that feature; nothing on staging reads it yet.
+  showTimeOnFileToAgents    Boolean @default(true)
 
   // Terms acceptance — the version of the Sales Progression Business Terms the
   // owner agreed to at sign-up, and when. Recorded so we always know which version
