@@ -76,3 +76,30 @@ Run on staging, signed in, against the fixtures above. Capture a screenshot or D
 > operational reversal is immediate — `exchangedAt` cleared — while `billedAtExchange` is KEPT, exactly
 > one pending `BillingAdjustmentRequest` exists, and no `CreditNote` was written. Capture the modal
 > screenshot (light + dark) and the DB read. Report results and STOP — do not proceed to prompt 2.
+
+## Issued-invoice credit scenario — fixture prepared (S3, 2026-12-21)
+
+The earlier F1 fixtures (`d8-fifty-s1`/`s2`) bill £50 but are UNINVOICED (approval clears the stamp, no
+CreditNote). To exercise the issued-invoice branch of `approveBillingAdjustment` — where the charge sits
+on an **issued** invoice and approval must **credit the ACTUAL issued line** (never recompute, safeguard
+2) — a dedicated isolated fixture was built via canonical services (`createTransaction` →
+`initializeMilestoneCompletions` → `completeMilestone` through exchange → `maybeStampExchange`; invoice
+line valued by canonical `computeFee`). Staging only; no Stripe, no payment, no email (issuance is
+SIMULATED: `status → issued` + a synthetic `stripeInvoiceId`). S1/S2 untouched.
+
+- Agency `D8 Invoiced (synthetic)` (`cmxx876f50000twgvtjy48l5o`) — **VAT-registered at 20%** (so the VAT
+  treatment is actually exercised), `feeTier=standard`.
+- Director login: **`d8-inv-director@d8invoiced.staging` / `password`**.
+- Sale **S3** `cmxx87e4s0005twgvlat9txxf` — `1 Invoice Way, Testington TE5 1NG`, self_managed, flat-£50
+  (`2027-01_flat_fifty`), £300k basis. Exchanged (VM18 + VM19 + PM26 complete → browser-reversible);
+  `billedAtExchange` stamped 2026-12-21 12:08:22; `firstOutsourcedFree=false`.
+- Invoice `cmxx8fwkp002kgo8cqkjzhavl` — **status `issued`**, month 2026-12-01, synthetic stripe id
+  `in_SIMULATED_…`. One fee line (`in_house_fee`): **amount 4167p (ex-VAT) + VAT 833p = total 5000p**.
+- No `BillingAdjustmentRequest`, no `CreditNote` yet.
+
+**Actual issued line amount + VAT treatment (established):** the £50 flat fee is VAT-INCLUSIVE; because
+the agency is VAT-registered it is stored split as £41.67 ex-VAT + £8.33 VAT = **£50.00 total**
+(`totalPence = 5000`). `approveBillingAdjustment` reads `InvoiceLine.totalPence` for the (invoice, tx,
+fee-kind) and credits **exactly that** — so an approval will write a `CreditNote` of **£50.00
+(`amountPence = 5000`, the gross incl VAT)**, not the ex-VAT 4167 and not a recomputed figure, and will
+clear `billedAtExchange` (D-8.1). A decline leaves the £50 issued charge standing with no credit.
