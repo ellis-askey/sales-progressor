@@ -17,7 +17,7 @@ export function useAnchoredPosition(
   anchorRef: RefObject<HTMLElement | null>,
   floatRef: RefObject<HTMLElement | null>,
   open: boolean,
-  opts: { placement?: Placement; gap?: number; gutter?: number; observeSize?: boolean; fitSide?: boolean } = {},
+  opts: { placement?: Placement; gap?: number; gutter?: number; observeSize?: boolean; fitSide?: boolean; center?: boolean } = {},
 ): AnchoredPos {
   const { placement = "bottom-start", gap = 6, gutter = 10, observeSize = false } = opts;
   const [pos, setPos] = useState<AnchoredPos>(null);
@@ -52,7 +52,7 @@ export function useAnchoredPosition(
       top = Math.max(gutter, Math.min(top, vh - fh - gutter));
 
       // Horizontal: align the start edge (or end edge for *-end), then clamp.
-      let left = placement.endsWith("end") ? a.right - fw : a.left;
+      let left = opts.center ? a.left + (a.width - fw) / 2 : placement.endsWith("end") ? a.right - fw : a.left;
       left = Math.max(gutter, Math.min(left, vw - fw - gutter));
 
       const resolved: Placement = below
@@ -75,7 +75,7 @@ export function useAnchoredPosition(
       window.removeEventListener("resize", compute);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, placement, gap, gutter, observeSize, opts.fitSide]);
+  }, [open, placement, gap, gutter, observeSize, opts.fitSide, opts.center]);
 
   return pos;
 }

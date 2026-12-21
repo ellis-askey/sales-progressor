@@ -309,8 +309,8 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   },
   "shared-account-chase-button": {
     source: "app/dev/components/align/hub/rows.tsx", exportName: "AccountChaseButton",
-    variants: ["account-coloured ghost", "account-coloured secondary for individual Reminders actions"], states: ["rest", "hover", "pressed", "focused", "disabled"],
-    ruleIds: ["contract.interaction", "contract.colour"], dependencies: [],
+    variants: ["account-coloured ghost", "Hub circular envelope with animated send arrow and Chase tooltip", "account-coloured secondary for individual Reminders actions"], states: ["rest", "hover", "pressed", "focused", "disabled"],
+    ruleIds: ["contract.interaction", "contract.colour"], dependencies: ["shared-popover"],
     applicability: "future-glass", replacementGuidance: "Use the secondary variant for Chase in Reminders, including repeat chases. Use AccountPrimaryButton for Chase all. The adjacent status communicates urgency.", gallery: false,
   },
   "shared-contextual-pill": {
@@ -342,7 +342,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   "reminders-snooze-menu": {
     source: "components/reminders/SnoozeMenu.tsx",
     exportName: "SnoozeMenu",
-    variants: ["individual","bulk", "To-Do"],
+    variants: ["individual","bulk", "To-Do", "Hub circular bell with Snooze tooltip"],
     states: ["quick duration","custom date","optional reason","wake preview"],
     ruleIds: ["contract.components", "contract.interaction"],
     dependencies: ["shared-snooze-bell", "shared-popover", "shared-date-field", "shared-fixed-textarea", "shared-account-primary-button", "snooze-quick-choices", "todo-task-schedule"],
@@ -804,14 +804,14 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     ],
     "dependencies": ["shared-property-thumb"],
     "applicability": "future-glass",
-    "replacementGuidance": "Show the shared property thumbnail across Hub attention and diary rows at a card content width of 527px or less.",
+    "replacementGuidance": "Show the shared thumbnail at all diary widths and in Hub attention rows at a card content width of 527px or less.",
     "gallery": true
   },
   "hub-reminder-actions": {
     "source": "app/dev/components/align/hub/rows.tsx",
     "exportName": "ReminderRowActions",
     "variants": [
-      "row actions", "compact right-aligned snooze and chase"
+      "row actions", "compact right-aligned snooze and chase", "tinted circles with Snooze and Chase tooltips"
     ],
     "states": [
       "ready",
@@ -1431,7 +1431,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "source": "app/dev/components/align/hub/rows.tsx",
     "exportName": "Overflow",
     "variants": [
-      "action list", "anchored inline form (Files to review specimen)"
+      "three-dot trigger with a circular hover surface", "action list", "anchored inline form (Files to review specimen)"
     ],
     "states": [
       "open",
@@ -1613,7 +1613,9 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
       "Unassigned hidden for viewers without assignment access",
       "assignee selection, loading, unavailable and no assignees",
       "survey and valuation confirmation",
-      "compact Chase, Assign and Confirm triggers with shared secondary treatment",
+      "circular Snooze, Chase, Log it, Confirm and Assign actions with hover and focus tooltips",
+      "circular Add client, Take off hold, Extend, Acknowledge and Mark as done actions",
+      "individual icon animations, reduced motion and compact centred action tooltips",
       "long survey and enquiry queues with a scroll-position fade on desktop and batches on phones",
       "preview count adapts to the adjacent diary and weather stack in the two-column layout",
       "short selected queue above an even diary and weather row at intermediate widths",
@@ -1661,14 +1663,17 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
       "empty",
       "loading",
       "error",
-      "exchange confirmation",
-      "completion date selection"
+      "single completion and single exchange", "all confirmed", "all not ready", "mixed readiness",
+      "long addresses and missing photos", "slow, failed and blocked confirmation",
+      "exchange and completion confirmation", "date editing and exchange recalculation",
+      "daily snooze, undo and restore", "reduced motion"
     ],
     "ruleIds": [
       "contract.components"
     ],
     "dependencies": [
-      "calendar-date-tile",
+      "hub-attention-property",
+      "hub-operational-overflow",
       "diary-positive-empty",
       "hub-exchange-date-editor",
       "shared-date-field",

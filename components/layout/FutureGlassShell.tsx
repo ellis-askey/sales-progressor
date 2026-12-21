@@ -34,7 +34,7 @@ import { useDarkMode } from "@/lib/agent/use-theme";
 import { getNavBadgeCountsAction } from "@/app/actions/nav-badges";
 import { NAV_BADGES_REFRESH_EVENT } from "@/lib/agent/nav-badges-client";
 import { buildNavGroups, type AgentShellProps } from "@/components/layout/AgentShell";
-import { FutureGlassRail, type FgRailCta } from "@/components/layout/futureglass/FutureGlassRail";
+import { FutureGlassRail, RailBackdrop, useRailDrawer, type FgRailCta } from "@/components/layout/futureglass/FutureGlassRail";
 import { FutureGlassTopBar, TopBarRefreshButton, TopBarActionButton } from "@/components/layout/futureglass/FutureGlassTopBar";
 import { ShellFeedbackProvider, ShellFeedbackIsland } from "@/components/layout/futureglass/shell-feedback";
 import { FgAccount } from "@/components/layout/futureglass/FgAccount";
@@ -46,7 +46,6 @@ import { contextForDestination, fgPageContext, fileIdFromPath, type Crumb } from
 import "@/app/agent/styles/shell-experimental.css";
 import "@/app/agent/styles/shell-futureglass.css";
 
-const RAIL_PREF_KEY = "fgsh.rail.expanded.v1";
 
 function formatAgentTime(d: Date): string {
   try { return d.toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hour12: false }); }
@@ -88,15 +87,13 @@ function FutureGlassShellInner(props: AgentShellProps) {
   const navGroups = buildNavGroups(role, session.user.email, hasSelfManagedFiles, badges.todo, badges.enquiries, badges.reminders, badges.chains, badges.completions, showClientsNav);
   const hasPendingWork = (badges.todo + badges.enquiries + badges.reminders + badges.chains + badges.completions) > 0;
 
-  const [expanded, setExpanded] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
-  const [navOpen, setNavOpen] = useState(false);
+  const { navOpen, setNavOpen, preview, railProps } = useRailDrawer();
   const [refreshedAt, setRefreshedAt] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const recentlyViewed = useRecentlyViewed(5, session.user.id);
   const { isDark, setDark } = useDarkMode(themeMode);
 
-  useEffect(() => { try { const v = window.localStorage.getItem(RAIL_PREF_KEY); if (v != null) setExpanded(v === "1"); } catch { /* ignore */ } }, []);
   // Below the desktop breakpoint the rail is an off-canvas drawer that is ALWAYS
   // the full labelled nav; keep the foot slots (theme + account) in step with that.
   useEffect(() => {
@@ -106,17 +103,15 @@ function FutureGlassShellInner(props: AgentShellProps) {
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
   }, []);
-  const labelled = expanded || isMobile;
-  function toggleExpanded() {
-    setExpanded((prev) => { const next = !prev; try { window.localStorage.setItem(RAIL_PREF_KEY, next ? "1" : "0"); } catch { /* ignore */ } return next; });
-  }
+  const labelled = navOpen || isMobile;
 
   useEffect(() => {
-    if (!navOpen) return;
+    if (!navOpen || !isMobile) return;
+    const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = ""; };
-  }, [navOpen]);
-  useEffect(() => { setNavOpen(false); }, [pathname]);
+    return () => { document.body.style.overflow = previous; };
+  }, [navOpen, isMobile]);
+  useEffect(() => { setNavOpen(false); }, [pathname, setNavOpen]);
 
   useEffect(() => {
     setBadges({ todo: todoDueCount, enquiries: enquiriesOpenCount, reminders: remindersCount, chains: chainsCount, completions: completionsCount });
@@ -208,19 +203,19 @@ function FutureGlassShellInner(props: AgentShellProps) {
 
   return (
     <ShellFeedbackProvider>
-    <div className="agent-shell-root agx-root fgsh-root" data-theme="custom" data-appearance="futureglass" data-fg-rail={expanded ? "expanded" : "collapsed"}>
+    <div className="agent-shell-root agx-root fgsh-root" data-theme="custom" data-appearance="futureglass" data-fg-rail={navOpen ? "expanded" : "collapsed"}>
       <div className="fgsh-topbar-wrap">
         <FutureGlassTopBar crumbs={crumbs} refreshControl={<TopBarRefreshButton onRefresh={handleRefresh} refreshing={refreshing} title={refreshedAt ? `Refresh · updated ${formatAgentTime(refreshedAt)}` : undefined} />} rightControls={rightControls} centerSlot={<ShellFeedbackIsland />} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} hasPendingWork={hasPendingWork} />
       </div>
 
-      <aside className="fgsh-rail" data-open={navOpen}>
+      <aside {...railProps} className="fgsh-rail" data-open={navOpen}>
         <FutureGlassRail
           main={navGroups.main}
           secondary={secondary}
           pathname={pathname}
           search={search}
-          expanded={expanded}
-          onToggleExpanded={toggleExpanded}
+          expanded={navOpen} preview={preview}
+          onToggleExpanded={() => setNavOpen(!navOpen)}
           ctas={ctas}
           recents={recentlyViewed.map((e) => ({ id: e.id, address: e.address }))}
           resolveContext={resolveContext}
@@ -234,7 +229,7 @@ function FutureGlassShellInner(props: AgentShellProps) {
           onNavigate={() => setNavOpen(false)}
         />
       </aside>
-      {navOpen && <div className="fgsh-scrim" aria-hidden onClick={() => setNavOpen(false)} />}
+      <RailBackdrop open={navOpen} onClose={() => setNavOpen(false)} />
 
       <AppPathRecorder />
       <PullToRefresh />

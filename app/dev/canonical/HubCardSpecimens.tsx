@@ -3,6 +3,8 @@
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/arc/button/button";
 import { CombinedAttentionCard } from "@/app/dev/components/align/hub/CombinedAttentionCard";
+import { MotionConfig } from "framer-motion";
+import type { DiaryEvent } from "@/app/dev/components/align/hub/types";
 import { TodaysDiaryCard } from "@/app/dev/components/align/hub/TodaysDiaryCard";
 import { OperationalWorkspace } from "@/app/dev/components/align/hub/OperationalWorkspace";
 import { WeatherColumn } from "@/app/dev/components/align/hub/WeatherCard";
@@ -83,25 +85,63 @@ export function FullAttentionSpecimen() {
   </div>;
 }
 
+const diaryWidths = { "Wide column": 600, "Typical column": 440, "Narrow column": 340 };
+const diaryStates = [...cardStates, "Single completion", "Single exchange", "All confirmed", "All not ready", "Long addresses", "Missing photos"];
+const diaryModes = [...Object.keys(actionModes), "Missing prerequisites"];
+
+function diaryExamples(state: string): DiaryEvent[] {
+  const mixed: DiaryEvent[] = [
+    { ...DIARY[0], transactionId: "preview-completed", address: "54 Example Road, Exampleton, EX1 2AB", photoUrl: "/dev/workspace-lab/house-b.jpg", status: "done" },
+    ...DIARY,
+  ];
+  const examples = state === "Single completion" ? [DIARY[0]] : state === "Single exchange" ? [DIARY[1]]
+    : ["Empty", "Loading", "Error"].includes(state) ? [] : mixed;
+  const addresses = [
+    "The Coach House at Wisteria Gardens, Little Waltham, Chelmsford CM3 3NY",
+    "Apartment 14, The Old Maltings, Bishop’s Stortford CM23 2AA",
+    "Flat 6, 112–114 Upper Richmond Road West, London SW14 8DT",
+    "Rose Cottage and The Annexe, Long Melford, Sudbury CO10 9JL",
+  ];
+  return examples.map((event, i) => ({
+    ...event, href: "#hub-card-diary",
+    address: state === "Long addresses" ? addresses[i] : event.address,
+    photoUrl: state === "Missing photos" ? null : event.photoUrl,
+    status: state === "All confirmed" ? "done" : state === "All not ready" ? "not_ready" : event.status,
+    readyToExchange: state === "All not ready" ? false : event.readyToExchange,
+  }));
+}
+
 export function FullDiarySpecimen() {
-  const widths = { "Wide column": 600, "Typical column": 440, "Narrow column": 340 } as const;
-  const [width, setWidth] = useState<keyof typeof widths>("Typical column");
-  const completed = { ...DIARY[0], transactionId: "preview-completed", address: "54 Example Road, Exampleton, EX1 2AB", status: "done" as const };
+  const [width, setWidth] = useState<keyof typeof diaryWidths>("Typical column");
+  const [state, setState] = useState("Populated");
+  const [action, setAction] = useState("Succeed");
+  const [motion, setMotion] = useState("System motion");
+  const reduced = motion === "Reduced motion";
+  const simulated = makeSimCallbacks({ mode: action === "Missing prerequisites" ? "fail" : actionModes[action as keyof typeof actionModes] });
+  const callbacks = useHubActionFeedback({
+    ...simulated,
+    onConfirmDiary: async (event, date) => {
+      const result = await simulated.onConfirmDiary(event, date);
+      if (action === "Fail") return { ok: false, error: "Couldn’t confirm this event. Try again." };
+      if (action === "Missing prerequisites" && event.type === "completion")
+        return { ok: false, missing: ["Exchange of contracts"] };
+      return result;
+    },
+  }, true);
   return <div className="space-y-3">
-    <StatePicker label="Diary preview width" options={Object.keys(widths)} value={width}
-      onChange={(next) => setWidth(next as keyof typeof widths)} />
-    <QueuePreview states={[...cardStates, "Single completion"]}>{(state, cb) => (
-      <div style={{ maxWidth: widths[width] }}>
-        <TodaysDiaryCard
-          events={(state === "Populated" ? [completed, ...DIARY] : state === "Single completion" ? [completed] : [])
-            .map((event) => ({ ...event, href: "#hub-card-diary" }))}
-          loading={state === "Loading"}
-          error={state === "Error"}
-          cb={cb}
-          dateISO="2026-12-14T12:00:00Z"
-        />
-      </div>
-    )}</QueuePreview>
+    <StatePicker label="Diary preview width" options={Object.keys(diaryWidths)} value={width}
+      onChange={next => setWidth(next as keyof typeof diaryWidths)} />
+    <StatePicker label="Diary content" options={diaryStates} value={state} onChange={setState} />
+    <StatePicker label="Diary action result" options={diaryModes} value={action} onChange={setAction} />
+    <StatePicker label="Diary motion" options={["System motion", "Reduced motion"]} value={motion} onChange={setMotion} />
+    <ReplayPreview>
+      <MotionConfig reducedMotion={reduced ? "always" : "user"}>
+        <div style={{ maxWidth: diaryWidths[width] }}>
+          <TodaysDiaryCard key={state} events={diaryExamples(state)} cb={callbacks} reducedMotion={reduced}
+            loading={state === "Loading"} error={state === "Error"} onRetry={() => setState("Populated")} />
+        </div>
+      </MotionConfig>
+    </ReplayPreview>
   </div>;
 }
 
