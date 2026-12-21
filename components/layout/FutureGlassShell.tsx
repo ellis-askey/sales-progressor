@@ -26,7 +26,7 @@ import { WelcomeModal } from "@/components/agent/WelcomeModal";
 import { OnboardingChecklist } from "@/components/agent/OnboardingChecklist";
 import { AppPathRecorder } from "@/components/agent/AppPathRecorder";
 import { PullToRefresh } from "@/components/agent/PullToRefresh";
-import { FounderProvider } from "@/components/layout/FounderGate";
+import { FounderProvider, AppDockProvider } from "@/components/layout/FounderGate";
 import { QuickActionDock } from "@/components/quick-dock/QuickActionDock";
 import { ShellGlassProvider } from "@/lib/agent/shell-glass";
 import { useRecentlyViewed } from "@/lib/agent/use-recently-viewed";
@@ -81,14 +81,15 @@ function FutureGlassShellInner(props: AgentShellProps) {
   const role = session.user.role as UserRole;
   const displayName = userName ?? session.user.name ?? "";
   const isInternalStaff = role === "admin" || role === "sales_progressor";
-  // G2 (2026-12-21): re-gate founder-only dock affordances to the real founder
-  // identity (primary email) — same mechanism as the legacy AgentShell. Drives the
-  // FounderProvider (Design Lab in LogUpdateModal, the files-table preview in
-  // TransactionRowView/Table, ComposeEmailButton) + the floating-window dock mode.
-  // Must NOT be `true` under the universal Future Glass shell, or ordinary users
-  // would see founder-only Design Lab / previews. Ordinary users keep the dock and
-  // note/email (standard modals); only ellis@ gets founder mode.
-  const isFounderDock = (session.user.email ?? "").toLowerCase().trim() === "ellis@thesalesprogressor.co.uk";
+  // G2 (2026-12-21): founder-only TOOLING (Design Lab in LogUpdateModal, the
+  // files-table preview in TransactionRowView/Table) is gated to the real founder
+  // via FounderProvider — never exposed to ordinary users under the universal shell.
+  const isFounder = (session.user.email ?? "").toLowerCase().trim() === "ellis@thesalesprogressor.co.uk";
+  // The floating quick-action dock (single entry point: top-right New note/New email
+  // buttons self-hide, note/email open as floating windows) was released to ALL users
+  // (founder sign-off 2026-11-13) and stays universal. SEPARATE from the founder gate
+  // (AppDockProvider), so it never exposes any founder-only tooling.
+  const appDock = true;
 
   const [badges, setBadges] = useState({ todo: todoDueCount, enquiries: enquiriesOpenCount, reminders: remindersCount, chains: chainsCount, completions: completionsCount });
   const navGroups = buildNavGroups(role, session.user.email, hasSelfManagedFiles, badges.todo, badges.enquiries, badges.reminders, badges.chains, badges.completions, showClientsNav);
@@ -242,10 +243,10 @@ function FutureGlassShellInner(props: AgentShellProps) {
       <PullToRefresh />
 
       <main className="agent-main-content fgsh-main">
-        <FounderProvider value={isFounderDock}>{children}</FounderProvider>
+        <FounderProvider value={isFounder}><AppDockProvider value={appDock}>{children}</AppDockProvider></FounderProvider>
       </main>
 
-      <QuickActionDock isFounder={isFounderDock} hasSales={props.hasSales ?? true} />
+      <QuickActionDock isFounder={appDock} hasSales={props.hasSales ?? true} />
 
       {showWelcome && !suppressSimpleWelcome && <WelcomeModal agencyModeProfile={agencyModeProfile ?? "self_progressed"} userName={displayName} progressorName={progressorName} />}
       {!isInternalStaff && !showWelcome && <OnboardingChecklist userId={session.user.id} role={role} />}

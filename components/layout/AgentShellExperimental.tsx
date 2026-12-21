@@ -38,7 +38,7 @@ import { OnboardingChecklist } from "@/components/agent/OnboardingChecklist";
 import { AppPathRecorder } from "@/components/agent/AppPathRecorder";
 import { PullToRefresh } from "@/components/agent/PullToRefresh";
 import { BrandMark } from "@/components/brand/BrandMark";
-import { FounderProvider } from "@/components/layout/FounderGate";
+import { FounderProvider, AppDockProvider } from "@/components/layout/FounderGate";
 import { QuickActionDock } from "@/components/quick-dock/QuickActionDock";
 import { ShellGlassProvider, useShellGlass, engineOf, cssKeyOf } from "@/lib/agent/shell-glass";
 import { useRecentlyViewed } from "@/lib/agent/use-recently-viewed";
@@ -84,13 +84,15 @@ export function AgentShellExperimental(props: AgentShellProps) {
   const role = session.user.role as UserRole;
   const displayName = userName ?? session.user.name ?? "";
   const isInternalStaff = role === "admin" || role === "sales_progressor";
-  // G2 (2026-12-21): re-gated to the real founder identity (primary email), same
-  // mechanism as the legacy AgentShell. isFounderDock=true previously released the
-  // floating dock to ALL users (2026-11-13) but also exposed founder-only Design Lab
-  // (LogUpdateModal) + the files-table preview (TransactionRowView/Table) via
-  // FounderProvider — unacceptable once this shell is universal. Ordinary users keep
-  // the dock + note/email (standard modals); only ellis@ gets founder mode.
-  const isFounderDock = (session.user.email ?? "").toLowerCase().trim() === "ellis@thesalesprogressor.co.uk";
+  // G2 (2026-12-21): founder-only TOOLING (Design Lab in LogUpdateModal, the
+  // files-table preview in TransactionRowView/Table) is gated to the real founder
+  // via FounderProvider — never exposed to ordinary users on this live-for-all shell.
+  const isFounder = (session.user.email ?? "").toLowerCase().trim() === "ellis@thesalesprogressor.co.uk";
+  // The floating quick-action dock (single entry point: top-right New note/New email
+  // buttons self-hide, note/email open as floating windows) stays released to ALL
+  // users (founder sign-off 2026-11-13). SEPARATE from the founder gate
+  // (AppDockProvider), so it never exposes any founder-only tooling.
+  const appDock = true;
 
   const [badges, setBadges] = useState({ todo: todoDueCount, enquiries: enquiriesOpenCount, reminders: remindersCount, chains: chainsCount, completions: completionsCount });
   const navGroups = buildNavGroups(role, session.user.email, hasSelfManagedFiles, badges.todo, badges.enquiries, badges.reminders, badges.chains, badges.completions, showClientsNav);
@@ -255,10 +257,10 @@ export function AgentShellExperimental(props: AgentShellProps) {
       <PullToRefresh />
 
       <main className="agent-main-content agx-main">
-        <FounderProvider value={isFounderDock}>{children}</FounderProvider>
+        <FounderProvider value={isFounder}><AppDockProvider value={appDock}>{children}</AppDockProvider></FounderProvider>
       </main>
 
-      <QuickActionDock isFounder={isFounderDock} hasSales={props.hasSales ?? true} />
+      <QuickActionDock isFounder={appDock} hasSales={props.hasSales ?? true} />
 
       {showWelcome && !suppressSimpleWelcome && <WelcomeModal agencyModeProfile={agencyModeProfile ?? "self_progressed"} userName={displayName} progressorName={progressorName} />}
       {!isInternalStaff && !showWelcome && <OnboardingChecklist userId={session.user.id} role={role} />}

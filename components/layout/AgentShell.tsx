@@ -28,7 +28,7 @@ import { OnboardingChecklist } from "@/components/agent/OnboardingChecklist";
 import { AppPathRecorder } from "@/components/agent/AppPathRecorder";
 import { PullToRefresh } from "@/components/agent/PullToRefresh";
 import { BrandMark } from "@/components/brand/BrandMark";
-import { FounderProvider } from "@/components/layout/FounderGate";
+import { FounderProvider, AppDockProvider } from "@/components/layout/FounderGate";
 import { QuickActionDock } from "@/components/quick-dock/QuickActionDock";
 import { canSeeChains } from "@/lib/chain/chains-access";
 import { isFounderEmail } from "@/lib/security/founder";
@@ -784,7 +784,7 @@ export function AgentShell({ children, session, showWelcome, suppressSimpleWelco
           + the shared skeletons, not here — a layout-level fade would play on
           the loading skeleton and leave the real content to snap in. */}
       <main className="agent-main-content" style={{ flex: 1, minWidth: 0 }}>
-        <FounderProvider value={isFounderDock}>{children}</FounderProvider>
+        <FounderProvider value={isFounderDock}><AppDockProvider value={isFounderDock}>{children}</AppDockProvider></FounderProvider>
       </main>
 
       {/* App-wide quick-action dock (New note / New email) — plucked byte-for-byte
