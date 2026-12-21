@@ -98,3 +98,40 @@ Exchange reconfirmed on S1 through the ordinary browser UI after the approved ad
 
 D-8.1 confirmed end-to-end: approving released the obligation so a genuine reconfirm re-charges on a new
 episode, with the historical approved adjustment preserved against the original episode.
+
+## D-8.2 reconfirm auto-withdraws the OPEN request — PASS (S1, browser 2026-12-14; verified read-only 2026-12-21)
+
+Founder ran the ordinary browser test on S1: reverse exchange, then reconfirm **while the new pending
+request still stood**. The timeline shows the cycle was run **twice** (benign — it strengthens the
+result; the invariants held both times and the DB partial-unique guaranteed never two OPEN at once):
+
+| Request | episode | created | status → | by |
+|---|---|---|---|---|
+| `cmxn2gc2f` | **E1** 16:47:19.411 | 14 Dec 09:24 | **approved** 09:47 | superadmin (D-8.1, preserved) |
+| `cmxn6lxzb` | **E2** 10:09:13.346 | 14 Dec 11:20:50 | **withdrawn** 11:21:01 | `null` (system, on reconfirm) |
+| `cmxn9ztc6` | **E2** 10:09:13.346 | 14 Dec 12:55:36 | **withdrawn** 12:56:05 | `null` (system, on reconfirm) |
+
+Both withdrawals carry `statusChangedById = null` and `decisionReason = "Exchange re-confirmed —
+adjustment no longer applicable"` (the `withdrawOpenExchangeAdjustments` path, not a human decision).
+
+Read-only DB after (2026-12-21):
+- Both exchange milestones **complete** (VM19 + PM26; VM18 gate complete); `exchangedAt` **populated**
+  (2026-12-14 12:56:05.362 — the last reconfirm).
+- **`billedAtExchange` = E2 (2026-12-14 10:09:13.346) RETAINED UNCHANGED.** The obligation was never
+  released (the requests were *withdrawn*, not *approved*), so reconfirm did **not** mint a new episode
+  and did **not** re-charge — the exact contrast with D-8.1, where approval had cleared E1 so the
+  reconfirm created a fresh E2. `exchangedAt` (12:56:05) ≠ `billedAtExchange` (10:09:13): operational
+  re-stamp without a new charge.
+- **OPEN (pending/info_requested) requests = 0** — the new request auto-withdrew on reconfirm.
+- **Exactly one current £50 billing obligation** (E2; £300k basis `self_managed / flat_fifty`).
+- **Historical E1 approved adjustment preserved** (status approved, `clearedBilling=true`, bound to the
+  original episode, no credit) — untouched by either cycle.
+- **No duplicate charge** (a single E2 `billedAtExchange` value across two reconfirms) and **no CreditNote** (0).
+- **Partial-unique `BillingAdjustmentRequest_open_per_charge_uq` present on staging** with the correct
+  definition — survived every intervening deploy (14 → 21 Dec). Cycle-1's request was withdrawn (11:21)
+  before cycle-2's was created (12:55), so the one-OPEN-per-episode invariant was never breached.
+- **S2 unchanged**: still declined, `billedAtExchange` 17:01:12.084 retained, operationally unexchanged, 0 credits.
+
+D-8.2 confirmed: reconfirming while a reversal request is still open auto-withdraws it and leaves the
+existing charge episode standing — no re-charge, no duplicate, no credit — with the historical approved
+adjustment intact.
