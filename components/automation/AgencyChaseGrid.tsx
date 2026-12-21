@@ -43,8 +43,8 @@ const CHASES: Array<{ key: Key; title: string; desc: string; info: string }> = [
     info: "Keep buyers and sellers informed during quieter weeks with a short progress update, without sending unnecessary emails when there's already been activity." },
   { key: "chain",     title: "Chain updates",         desc: "Keep connected agents informed when something changes on a linked sale.",
     info: "We'll notify connected agents when important dates or statuses change on linked sales, keeping everyone informed as the chain progresses." },
-  { key: "stepConfirm", title: "Step confirmation emails", desc: "Email buyers and sellers an update each time a step on their sale is confirmed.",
-    info: "Every confirmed step sends buyers and sellers a short progress update through their portal. Switch this off to stop those emails across all of your sales. You and your team still see each step, and individual files or contacts can still be paused separately when this is on." },
+  { key: "stepConfirm", title: "Step confirmation emails", desc: "Send buyers and sellers an email when a step on their sale is confirmed.",
+    info: "Switch this off to stop step confirmation emails across all your sales. You and your team can still see confirmed steps. When this setting is on, you can pause these emails for individual sales or contacts." },
 ];
 
 export function AgencyChaseGrid({ initial }: { initial: AgencyChasePrefs }) {
