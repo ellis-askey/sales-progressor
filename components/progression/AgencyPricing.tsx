@@ -26,7 +26,7 @@ const descriptions = {
 };
 export function Money({label,value,change,locked}:{label:string;value:number;change:(v:number)=>void;locked?:boolean}){
   const [rawInput,set]=useState<string|null>(null);
-  return <div><LabelInput size="app" fullWidth type="text" inputMode="numeric" locked={locked} label={label+" (£)"}
+  return <div><LabelInput size="app" density="compact" fullWidth type="text" inputMode="numeric" locked={locked} label={label+" (£)"}
     value={rawInput??(!Number.isFinite(value)?"":(value/100).toLocaleString("en-GB"))} onBlur={()=>set(null)}
     onChange={e=>{const raw=e.target.value.replaceAll(",","");if(!raw){set("");change(NaN)}else if(/^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw)*100)){set(raw);change(Number(raw)*100)}}}/></div>;
 }
@@ -98,7 +98,7 @@ export function AgencyPricing({agencyId,initial,demo,onSaved}:{onSaved:(m:Model)
     <AnimatePresence initial={false} mode="wait"><motion.div key={model?.type??"none"} className="fa-stack"
       initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={{duration:reduced?0:motionTokens.duration.fast}}>
       {model?.type==="flat"&&<Money locked={busy} label="Fee per sale" value={model.pence} change={pence=>update({...model,pence})}/>}
-      {model?.type==="percent"&&<LabelInput fullWidth size="app" locked={busy} label="Percentage of sale price (%)" type="text" inputMode="decimal" value={pct}
+      {model?.type==="percent"&&<LabelInput fullWidth size="app" density="compact" locked={busy} label="Percentage of sale price (%)" type="text" inputMode="decimal" value={pct}
         onChange={e=>{const v=e.target.value;percent(v);update({type:"percent",bps:/^(?:\d+|\d*\.\d{1,2})$/.test(v)?Math.round(Number(v)*100):NaN})}}
         onBlur={()=>{if(valid)percent((model.bps/100).toFixed(2))}}/>}
       {model?.type==="tenure"&&<div className="fa-pair">

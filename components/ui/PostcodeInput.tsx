@@ -41,7 +41,7 @@ export function PostcodeInput({
   return (
     <LabelInput
       field="Postcode"
-      size="app"
+      size="app" density="compact"
       label={label}
       type="text"
       autoComplete="postal-code"

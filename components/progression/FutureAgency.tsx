@@ -169,7 +169,7 @@ function AgencyHeader({d,section,navigate,run,busy,demo,refreshing,error,clearEr
           <AnimatePresence initial={false} mode="popLayout">
             {writing?<motion.form key="editor" className="aw-editor" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={transition}
               onSubmit={e=>{e.preventDefault();save()}} onKeyDown={e=>{if(e.key==="Escape"&&!busy&&!e.nativeEvent.isComposing){e.preventDefault();e.stopPropagation();finish()}}}>
-              <LabelInput size="app" type="text" fullWidth label="Agency name" inputRef={input} autoFocus={!demo||restore.current} locked={!!busy} value={draft}
+              <LabelInput size="app" density="compact" type="text" fullWidth label="Agency name" inputRef={input} autoFocus={!demo||restore.current} locked={!!busy} value={draft}
                 invalid={!!validation||!!error} describedBy={validation||error?labelId:undefined} maxLength={120}
                 onChange={e=>{change(e.target.value);clearError()}}/>
               <div className="fa-actions">

@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { readFileSync, existsSync } from "node:fs";
 import ts from "typescript";
+import { clientExamples } from "@/app/dev/canonical/client-library";
 import { CANONICAL_INDEX } from "@/app/dev/canonical/discovery";
 import { CANONICAL_RULES, CLAUSE_CLARIFICATIONS } from "@/app/dev/canonical/rules";
 import { CANONICAL_AUTOMATED_CHECKS } from "@/app/dev/canonical/automated-checks";
@@ -17,8 +18,12 @@ function hasExport(source: string, name: string) {
 
 test("Canonical records have real exports, rule links and safe composition adapters", () => {
   const page = readFileSync("app/dev/canonical/page.tsx", "utf8");
-  const renderedIds = [...page.matchAll(/\bid: "(hub-card-[^"]+|[^"]+)"/g)]
+  // Workspace previews are separate from the gallery. Client entries come from the library.
+  const gallerySource = page.replace(/const workspacePreviews:Specimen\[\]=\[[\s\S]*?\];/, "");
+  expect(gallerySource).toContain("clientExamples.filter");
+  const renderedIds = [...gallerySource.matchAll(/\bid: "(hub-card-[^"]+|[^"]+)"/g)]
     .map((match) => match[1]).filter((id) => !["specimens", "components"].includes(id));
+  renderedIds.push(...clientExamples.map(entry => entry.id));
   const gallery = Object.entries(CANONICAL_INDEX).filter(([, entry]) => entry.gallery).map(([id]) => id);
   expect(renderedIds.sort()).toEqual(gallery.sort());
   const ruleIds = CANONICAL_RULES.map(({ id }) => id);
@@ -39,9 +44,33 @@ test("Canonical records have real exports, rule links and safe composition adapt
     if (entry.composition) {
       const { consumer, renderedIn, fixture } = entry.composition;
       expect(existsSync(consumer)).toBe(true);
-      expect(readFileSync(renderedIn, "utf8")).toContain("<" + entry.exportName);
+      // Clients pages compose the renderer through the production workspace.
+      let renderer = readFileSync(renderedIn, "utf8");
+      if (renderedIn.startsWith("app/agent/clients/") && !renderer.includes("<" + entry.exportName)) {
+        const workspace = renderedIn.includes("[agencyId]") ? "FutureAgency" : "FutureClients";
+        expect(renderer).toContain("<" + workspace);
+        renderer = readFileSync("components/progression/" + workspace + ".tsx", "utf8");
+        const nested: Record<string,string> = {
+          SalesStatus: "ExchangeInstrument", ExchangePerformance: "ExchangeInstrument",
+          BringInSaleDrawer: "BusinessSalesActions", AddCardGateModal: "BusinessSalesActions",
+        };
+        const parent = nested[entry.exportName];
+        if (parent) {
+          expect(renderer).toContain("<" + parent);
+          renderer = readFileSync("components/progression/" + parent + ".tsx", "utf8");
+        }
+      }
+      expect(renderer).toContain("<" + entry.exportName);
       expect(hasExport(fixture.source, fixture.exportName)).toBe(true);
-      expect(readFileSync(fixture.source, "utf8")).toContain(entry.exportName);
+      const fixtureRenderer = entry.exportName === "AgencyRoster" ? "FutureAgency"
+        : entry.exportName === "RemovedClientsTrigger" ? "RemovedClients" : entry.exportName;
+      let fixtureCode = readFileSync(fixture.source, 'utf8');
+      if (fixture.exportName === 'ClientCardSpecimen' && !fixtureCode.includes(fixtureRenderer)) {
+        expect(fixtureCode).toContain('<ClientTeamSpecimen');
+        fixtureCode = readFileSync('app/dev/canonical/ClientTeamSpecimen.tsx', 'utf8');
+      }
+      expect(fixtureCode).toContain(fixtureRenderer);
+      if (fixtureRenderer !== entry.exportName) expect(renderer).toContain("function " + fixtureRenderer + "(");
     }
   }
   for (const check of CANONICAL_AUTOMATED_CHECKS) {

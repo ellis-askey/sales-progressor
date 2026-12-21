@@ -1,8 +1,8 @@
 "use client";
 
 import { useClientReducedMotion } from "./useClientMotion";
-import { useState, useRef, useEffect } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { useId, useState, useRef, useEffect } from "react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { ArrowRight, CheckCircle, CurrencyGbp, Storefront } from "@phosphor-icons/react";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { AccountPrimaryButton } from "@/components/ui/AccountPrimaryButton";
@@ -27,7 +27,9 @@ export function FeeHelp() {
   />;
 }
 
-export function ClientForm({ demo, complete, busyChanged }: { demo?: ClientDemo; complete:(result:Outcome)=>void; busyChanged?:(busy:boolean)=>void }) {
+function IdentityFields({children}:{children:React.ReactNode}){const present=useIsPresent();return <div inert={!present}><fieldset disabled={!present} style={{display:"contents"}}>{children}</fieldset></div>}
+
+export function ClientForm({ demo, complete, busyChanged, firstLayout }: { firstLayout?:(form: React.ReactNode, recipient:{existing:boolean;agency:string;agent:string;email:string})=>React.ReactNode;  demo?: ClientDemo; complete:(result:Outcome)=>void; busyChanged?:(busy:boolean)=>void }) {
   const [mode, setMode] = useState<"new" | "connect">("new");
   const [touched, touch] = useState(false);
   const [success, setSuccess] = useState<Outcome | null>(null);
@@ -55,8 +57,9 @@ export function ClientForm({ demo, complete, busyChanged }: { demo?: ClientDemo;
   const badEmail = touched && (fresh ? f.emailInvalid : !!email.trim() && !c.emailValid);
   const fee = form.feePounds;
   const invalidFee = !!fee && !(Number(fee)>0);
-  const field = { fullWidth:true, size:"app" as const, locked, required:true };
-  return <form className="cp-form" onSubmit={async event=>{
+  const hintId=useId();
+  const field = {density:"standard" as const, fullWidth:true, size:"app" as const, locked, required:true };
+  const controls=<form aria-busy={busy} className="cp-form" onSubmit={async event=>{
     event.preventDefault();
     if (locked || !form.canSubmit || invalidFee) return;
     await form.submit();
@@ -65,30 +68,30 @@ export function ClientForm({ demo, complete, busyChanged }: { demo?: ClientDemo;
       <GlassTabs futureGlass aria-label="Agency type" value={mode} size="md"
         options={[{value:"new",label:"A new agency"},{value:"connect",label:"Already on Sales Progressor"}]}
         onValueChange={v=>{if(!locked){touch(false);setMode(v)}}}/>
-      <div className="cp-fields">
+      <div className="cp-fields" data-route={mode}>
         <AnimatePresence initial={false}>
           {fresh && <motion.div className="cp-extra" key="identity" initial={{height:0,opacity:0}} animate={{height:"auto",opacity:1}}
-            exit={{height:0,opacity:0}} transition={{duration:reduced?0:.24,ease:[.22,1,.36,1]}}>
-            <div>
+            exit={{height:0,opacity:0,transition:{duration:reduced?0:.16,ease:[.65,0,.35,1]}}} transition={{duration:reduced?0:.24,ease:[.22,1,.36,1]}}>
+            <IdentityFields>
               <LabelInput {...field} label="Agency name" type="text" name="agencyName" autoComplete="organization" maxLength={120}
                 value={f.agencyName} onChange={e=>f.setAgencyName(e.target.value)} onBlur={f.blurAgency}/>
               <LabelInput {...field} label="Agent’s name" type="text" name="agentName" autoComplete="name" maxLength={100}
                 value={f.agentName} onChange={e=>f.setAgentName(e.target.value)} onBlur={f.blurName}/>
-            </div>
+            </IdentityFields>
           </motion.div>}
         </AnimatePresence>
-        <LabelInput {...field} label={fresh?"Agent’s email":"Agency email"} type="email" name="email" autoComplete="email" maxLength={255}
+        <LabelInput {...field} label={fresh?"Agent’s email":"Agency email"} type="email" invalid={badEmail} describedBy={badEmail?hintId+"-email":undefined} name="email" autoComplete="email" maxLength={255}
           value={email} onChange={e=>(fresh?f.setAgentEmail:c.setEmail)(e.target.value)} onBlur={()=>{form.blurEmail();touch(true)}}/>
-        {badEmail && <p role="alert">Enter a valid email address.</p>}
+        {badEmail && <p id={hintId+"-email"} role="alert">Enter a valid email address.</p>}
         <div className="cp-fee">
-          <LabelInput {...field} required={false} label="Fee per sale (£) · Optional" type="text" inputMode="numeric" autoComplete="off"
+          <LabelInput {...field} invalid={invalidFee} describedBy={invalidFee?hintId+"-fee":undefined} required={false} label="Fee per sale (£), optional" type="text" inputMode="numeric" autoComplete="off"
             value={fee ? Number(fee).toLocaleString("en-GB") : ""} onChange={e=>{
               const next=e.target.value.replace(/[£,\s]/g,"");
               if (/^\d{0,9}$/.test(next)) form.setFeePounds(next);
             }}/>
           <FeeHelp/>
         </div>
-        {invalidFee && <p role="alert">Enter a positive whole number or leave the fee blank.</p>}
+        {invalidFee && <p id={hintId+"-fee"} role="alert">Enter a positive whole number or leave the fee blank.</p>}
       </div>
     </fieldset>
     <p className="cp-hint" key={mode}>{fresh?"We’ll invite the agent to set up their login.":"We’ll ask the agency director to approve the connection. Only assigned sales are shared."} Set a fee before adding a sale.</p>
@@ -97,4 +100,5 @@ export function ClientForm({ demo, complete, busyChanged }: { demo?: ClientDemo;
       {success?<><CheckCircle size={18}/>{fresh?"Client added":"Request submitted"}</>:<>{form.error?"Try again":fresh?"Add client and invite":"Request connection"} <ArrowRight size={17}/></>}
     </AccountPrimaryButton>
   </form>;
+  return firstLayout ? firstLayout(controls,{existing:!fresh,agency:fresh?f.agencyName.trim():"",agent:fresh?f.agentName.trim():"",email:email.trim()}) : controls;
 }

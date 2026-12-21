@@ -725,7 +725,7 @@ export function ColourCell({ label, value, onChange, controlled }: { controlled?
   };
   if(useContext(StudioContext)||controlled)return <div className="bs-colour" onFocusCapture={e=>{focused.current=e.target.tagName==="INPUT"}}>
     {controlled?<span className="asu-swatch" style={{backgroundColor:value}}/>:<BrandColourInput value={value} label={label} onChange={onChange}/>}
-    <LabelInput fullWidth size="app" type="text" label={label} value={hexText} onBlur={()=>{focused.current=false;setHexText(value.toUpperCase())}} onChange={e=>{const v=e.target.value.trim();setHexText(v);const h=v.startsWith("#")?v:"#"+v;if(HEX.test(h))onChange(h)}}/>
+    <LabelInput fullWidth size="app" density="compact" type="text" label={label} value={hexText} onBlur={()=>{focused.current=false;setHexText(value.toUpperCase())}} onChange={e=>{const v=e.target.value.trim();setHexText(v);const h=v.startsWith("#")?v:"#"+v;if(HEX.test(h))onChange(h)}}/>
     {canPick&&<StudioButton icon size="sm" variant="ghost" aria-label={"Pick "+label+" from screen"} onClick={pick}><Eyedropper size={16}/></StudioButton>}
   </div>;
   return (

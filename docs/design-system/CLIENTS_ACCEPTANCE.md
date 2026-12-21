@@ -161,3 +161,9 @@ Review agency-branding-sender, agency-sender-journey and shared-dns-record. Chec
 ### Sender identity guided setup — 17 December 2026
 
 Review management and compact disclosure, both verification routes, replacement and resume, provider choice, exact DNS copies, routing separation, IT handoff, error recovery and reduced motion. Require signed-in owner and permission checks before acceptance. Synthetic evidence is not provider delivery or activation evidence. See [Sender review](CLIENT_SENDER_REVIEW.md).
+
+### Sender identity visual refinement — pending approval
+
+Review both methods in light and dark themes with pointer and keyboard, including reduced motion. Require aligned link controls, accurate host copying, distinct MX guidance, recoverable errors and a return to management showing the effective sender. A successful handoff only indicates submission. An authenticated domain need not be the active address.
+
+Local synthetic owner review used the application components in Canonical with 320, 390, 680 and 980px containers and full width. Exercised keyboard entry, rejected link and retry, resend, replacement, resume, guided and complete records, separate routing, IT failure and recovery, partial checks and activation. Browser clipboard capture compared short host, full host and target. Provider outcomes were simulated. Delivery, external DNS, real mailbox access and persistent live account changes remain unverified. No acceptance or cutover is implied.

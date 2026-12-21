@@ -4,7 +4,7 @@
 
 ## Guided configuration
 
-Use Setup family and Scenario to reach the 35 original scenarios. The journey has a separate simulated response selector. The message header uses the assigned-sale example and deliberately omits a fabricated subject or body. Close setup returns to management without undoing a saved request. Resume returns to pending work. The record navigator and collection use the same records. Navigation never marks a record complete.
+Use Setup family and Scenario to reach 38 scenarios, including the full record collection, ready-to-check domain and submitted IT request. The journey has a separate simulated response selector. The message header uses an illustrative subject and the assigned-sale example for sender details. It does not fetch a real message. Close setup returns to management without undoing a saved request. Resume returns to pending work. The record navigator and collection use the same records. Navigation never marks a record complete.
 
 ### Routing and sender authentication
 

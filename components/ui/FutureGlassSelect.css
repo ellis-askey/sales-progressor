@@ -1,0 +1,14 @@
+.fg-choice>label{display:block;font:inherit;font-weight:550;font-size:13px;color:var(--agent-text-secondary);margin-bottom:7px}
+.fg-choice>button{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-inline:20px;color:var(--agent-text-primary);font:inherit;font-size:16px;background:var(--fg-field-surface,var(--fgsh-control,var(--agent-surface-elevated)));border:1px solid var(--fg-field-border,var(--agent-border-default));cursor:pointer}
+.fg-choice>button:hover:not(:disabled){box-shadow:var(--fg-search-hover-shadow)}
+.fg-choice>button:is(:focus,[aria-expanded=true]){box-shadow:var(--fg-search-focus-shadow);border-color:var(--agent-text-secondary)}
+.fg-choice>button:focus-visible{outline:1.5px solid var(--agent-text-secondary);outline-offset:-1.5px}
+.fg-choice>button:disabled{color:var(--agent-text-muted);cursor:default}
+.fg-choice-options .ui-pop-pick:disabled{cursor:default;color:var(--agent-text-muted)}
+.fg-choice-options .ui-pop-pick[data-current=true]{outline:2px solid var(--agent-text-primary);outline-offset:-3px}
+@media(prefers-reduced-motion:no-preference){.fg-choice>button{transition:box-shadow .18s cubic-bezier(.2,.8,.2,1),border-color .18s ease}}
+@media(prefers-reduced-motion:reduce){.fg-choice>button svg,.fg-choice-options button{transition:none!important}}
+@media(forced-colors:active){.fg-choice>button:focus-visible{outline:2px solid Highlight}}
+
+
+@media(forced-colors:active){.fg-choice-options .ui-pop-pick[data-current=true]{outline:2px solid Highlight}}

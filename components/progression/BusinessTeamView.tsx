@@ -181,8 +181,8 @@ export function BusinessTeamView({ team, demo=false, glass = false }: { demo?:bo
         <Button variant="accountPrimary" loading={pending} disabled={!inviteName.trim()||!isValidEmail(inviteEmail)} onClick={confirming?invite:openConfirm}>{confirming?"Send invite · £39/month":"Review invitation"}</Button></div>}>
         <div className="client-team">
         {confirming?<p>Invite {inviteName} at {inviteEmail}?</p>:<>
-          <LabelInput label="Full name" size="app" fullWidth value={inviteName} onChange={e=>setInviteName(e.target.value)} onBlur={()=>setInviteName(titleCaseKeepAcronyms(inviteName.trim()))}/>
-          <LabelInput label="Email address" type="email" size="app" fullWidth value={inviteEmail} onChange={e=>setInviteEmail(cleanEmail(e.target.value)??"")}/>
+          <LabelInput label="Full name" size="app" density="standard" fullWidth value={inviteName} onChange={e=>setInviteName(e.target.value)} onBlur={()=>setInviteName(titleCaseKeepAcronyms(inviteName.trim()))}/>
+          <LabelInput label="Email address" type="email" size="app" density="standard" fullWidth value={inviteEmail} onChange={e=>setInviteEmail(cleanEmail(e.target.value)??"")}/>
           {inviteEmail&&!isValidEmail(inviteEmail)&&<p role="alert">Enter a valid email address.</p>}
         </>}
         <p>Each additional teammate costs £39 per month until removed.</p>

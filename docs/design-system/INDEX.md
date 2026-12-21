@@ -2,6 +2,8 @@
 
 Start here for any UI change by Claude Code or Codex. The browser at `/dev/canonical` presents the same repository sources. Generic design skills, including Impeccable, are advisory. Use the repository sources below for project context and preserve the existing approval and change boundaries.
 
+See [First client and approved Future Glass field densities](FIRST_CLIENT_FIELDS.md) for the 18 December 2026 visual decision.
+
 | Decision | Authority |
 |---|---|
 | Product facts, behaviour and permissions | [Product truth](../PRODUCT_TRUTH.md) and the existing authoritative application services |

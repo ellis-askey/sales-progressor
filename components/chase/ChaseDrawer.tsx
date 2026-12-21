@@ -248,6 +248,11 @@ export function ChaseDrawer({
   const [addPhone, setAddPhone] = useState("");
   // Solicitor light-create fields
   const [solSide, setSolSide] = useState<"vendor" | "purchaser">(defaultAddRole ?? "vendor");
+  // The Future Glass Hub, Enquiries and Reminders supply shell feedback.
+  // Legacy drawers keep the small preset and their original accent.
+  const contactField = shellSendFeedback
+    ? { size: "app" as const, density: "compact" as const }
+    : { size: "sm" as const, accent: "#FF6B4A" };
   const [solFirm, setSolFirm] = useState("");
   const [solHandler, setSolHandler] = useState("");
   const [solEmail, setSolEmail] = useState("");
@@ -1304,12 +1309,12 @@ export function ChaseDrawer({
                             </button>
                           ))}
                         </div>
-                        <LabelInput fullWidth size="sm" accent="#FF6B4A" label="Firm" type="text" value={solFirm} onChange={(e) => setSolFirm(e.target.value)} onBlur={e => { if (e.target.value.trim()) setSolFirm(titleCaseKeepAcronyms(e.target.value)); }} />
-                        <LabelInput fullWidth size="sm" accent="#FF6B4A" label="Handler name" type="text" value={solHandler} onChange={(e) => setSolHandler(e.target.value)} onBlur={e => { if (e.target.value.trim()) setSolHandler(titleCaseKeepAcronyms(e.target.value)); }} />
-                        <LabelInput fullWidth size="sm" accent="#FF6B4A" label="Email" type="email" inputMode="email" value={solEmail} onChange={(e) => setSolEmail(e.target.value)} onBlur={e => { if (e.target.value.trim()) setSolEmail(e.target.value.trim().toLowerCase()); }} />
-                        <LabelInput fullWidth size="sm" accent="#FF6B4A" label="Direct line" type="tel" inputMode="tel" value={solPhone} onChange={(e) => setSolPhone(cleanPhone(e.target.value))} onBlur={e => { if (e.target.value.trim()) setSolPhone(formatUKPhone(e.target.value)); }} />
+                        <LabelInput fullWidth {...contactField} label="Firm" type="text" value={solFirm} onChange={(e) => setSolFirm(e.target.value)} onBlur={e => { if (e.target.value.trim()) setSolFirm(titleCaseKeepAcronyms(e.target.value)); }} />
+                        <LabelInput fullWidth {...contactField} label="Handler name" type="text" value={solHandler} onChange={(e) => setSolHandler(e.target.value)} onBlur={e => { if (e.target.value.trim()) setSolHandler(titleCaseKeepAcronyms(e.target.value)); }} />
+                        <LabelInput fullWidth {...contactField} label="Email" type="email" inputMode="email" value={solEmail} onChange={(e) => setSolEmail(e.target.value)} onBlur={e => { if (e.target.value.trim()) setSolEmail(e.target.value.trim().toLowerCase()); }} />
+                        <LabelInput fullWidth {...contactField} label="Direct line" type="tel" inputMode="tel" value={solPhone} onChange={(e) => setSolPhone(cleanPhone(e.target.value))} onBlur={e => { if (e.target.value.trim()) setSolPhone(formatUKPhone(e.target.value)); }} />
                         {solMore ? (
-                          <LabelInput fullWidth size="sm" accent="#FF6B4A" label="Assistant email (optional)" type="email" inputMode="email" value={solSecondary} onChange={(e) => setSolSecondary(e.target.value)} onBlur={e => { if (e.target.value.trim()) setSolSecondary(e.target.value.trim().toLowerCase()); }} />
+                          <LabelInput fullWidth {...contactField} label="Assistant email (optional)" type="email" inputMode="email" value={solSecondary} onChange={(e) => setSolSecondary(e.target.value)} onBlur={e => { if (e.target.value.trim()) setSolSecondary(e.target.value.trim().toLowerCase()); }} />
                         ) : (
                           <button onClick={() => setSolMore(true)} style={{ alignSelf: "flex-start", background: "none", border: "none", padding: 0, fontSize: 11, color: "var(--agent-coral-deep)", cursor: "pointer", fontWeight: 600 }}>
                             + Assistant email
@@ -1319,9 +1324,9 @@ export function ChaseDrawer({
                       </>
                     ) : (
                       <>
-                        <LabelInput fullWidth size="sm" accent="#FF6B4A" label="Name" type="text" value={addName} onChange={(e) => setAddName(e.target.value)} onBlur={e => { if (e.target.value.trim()) setAddName(titleCaseKeepAcronyms(e.target.value)); }} />
-                        <LabelInput fullWidth size="sm" accent="#FF6B4A" label="Email" type="email" inputMode="email" value={addEmail} onChange={(e) => setAddEmail(e.target.value)} onBlur={e => { if (e.target.value.trim()) setAddEmail(e.target.value.trim().toLowerCase()); }} />
-                        <LabelInput fullWidth size="sm" accent="#FF6B4A" label="Phone (optional)" type="tel" inputMode="tel" value={addPhone} onChange={(e) => setAddPhone(cleanPhone(e.target.value))} onBlur={e => { if (e.target.value.trim()) setAddPhone(formatUKPhone(e.target.value)); }} />
+                        <LabelInput fullWidth {...contactField} label="Name" type="text" value={addName} onChange={(e) => setAddName(e.target.value)} onBlur={e => { if (e.target.value.trim()) setAddName(titleCaseKeepAcronyms(e.target.value)); }} />
+                        <LabelInput fullWidth {...contactField} label="Email" type="email" inputMode="email" value={addEmail} onChange={(e) => setAddEmail(e.target.value)} onBlur={e => { if (e.target.value.trim()) setAddEmail(e.target.value.trim().toLowerCase()); }} />
+                        <LabelInput fullWidth {...contactField} label="Phone (optional)" type="tel" inputMode="tel" value={addPhone} onChange={(e) => setAddPhone(cleanPhone(e.target.value))} onBlur={e => { if (e.target.value.trim()) setAddPhone(formatUKPhone(e.target.value)); }} />
                       </>
                     )}
                   </div>

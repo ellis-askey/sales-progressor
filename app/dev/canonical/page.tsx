@@ -156,7 +156,7 @@ const specimens: Specimen[] = [
     id: "shared-floating-label-input",
     title: "Floating-label input",
     example: <FloatingLabelInputSpecimen />,
-    usage: "Focus or fill the field to lift the label. Hover and focus use the shared input shadows.",
+    usage: "Future Glass uses standard for forms and compact for dense tools. Focus or fill to lift the label. Current and authentication retain their existing sizing.",
     implementation: "LabelInput",
   },
   {

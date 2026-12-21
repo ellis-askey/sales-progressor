@@ -2,6 +2,13 @@
 // Owner-gated (layout + here). Email branding + sender identity land on their own
 // tab in PR3; this tab is the business's core identity.
 
+import {BusinessWorkspace} from "@/components/progression/BusinessWorkspace";
+import {listBusinessTeam} from "@/lib/services/progression-clients";
+import {getExperimentalAppearanceState} from "@/lib/agent/experimental-appearance";
+import {getProgressorAutomation} from "@/lib/services/progressor-chase-prefs";
+import {BusinessTeamView} from "@/components/progression/BusinessTeamView";
+import {BusinessAutomationForm} from "@/components/progression/BusinessAutomationForm";
+import {InvoiceScheduleForm} from "@/components/progression/InvoiceScheduleForm";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
@@ -27,6 +34,38 @@ export default async function BusinessIdentityPage() {
     select: { name: true, shortName: true, vatRegisteredAt: true, vatRateBps: true, vatNumber: true, billAtCompletion: true, invoiceDesign: true, invoiceLogoPath: true, showTimeOnFileToAgents: true },
   });
   if (!business) notFound();
+
+  if ((await getExperimentalAppearanceState(session)).enabled) {
+    const [team, automation, schedule]=await Promise.all([
+      listBusinessTeam(owner.businessId,session.user.id),
+      getProgressorAutomation(owner.businessId),
+      prisma.progressionBusiness.findUniqueOrThrow({where:{id:owner.businessId},select:{invoiceAutoMonthly:true,invoiceRemindDayBefore:true}})
+    ]);
+    return <BusinessWorkspace name={business.name}
+      identity={<BusinessIdentityForm
+          initialName={business.name}
+          initialShortName={business.shortName ?? ""}
+        />}
+      team={<BusinessTeamView glass team={team}/>}
+      vat={<BusinessVatForm
+          initialRegistered={business.vatRegisteredAt != null}
+          initialVatNumber={business.vatNumber ?? ""}
+          initialRatePercent={business.vatRateBps != null ? String(business.vatRateBps / 100) : "20"}
+        />}
+      invoices={<>
+        <BusinessBillingPointForm initialBillAtCompletion={business.billAtCompletion} />
+        <InvoiceScheduleForm initialAutoMonthly={schedule.invoiceAutoMonthly} initialRemindDayBefore={schedule.invoiceRemindDayBefore}/>
+        <InvoiceDesignerSection future
+          initialDesign={parseInvoiceDesign(business.invoiceDesign)}
+          initialLogoUrl={getAgencyLogoUrl(business.invoiceLogoPath)}
+          businessName={business.name}
+          vatRegistered={business.vatRegisteredAt != null}
+          vatNumber={business.vatNumber}
+        />
+      </>}
+      automation={<><BusinessAutomationForm initial={automation}/><BusinessAgentVisibilityForm initialShowTimeOnFileToAgents={business.showTimeOnFileToAgents}/></>}
+    />;
+  }
 
   return (
     <>

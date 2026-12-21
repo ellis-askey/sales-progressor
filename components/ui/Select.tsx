@@ -11,6 +11,7 @@
 
 import { useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
+import "./FutureGlassSelect.css";
 import { AnchoredPanel } from "@/components/ui/Popover";
 import { CaretDown, Check } from "@phosphor-icons/react";
 
@@ -143,6 +144,124 @@ export function Select({
           </button>
         )}
       </AnchoredPanel>
+    </div>
+  );
+}
+
+// Proposed opt-in. Original Select stays unchanged.
+export function FutureGlassSelect({
+  label,
+  options,
+  value,
+  onChange,
+  placeholder = "Select…",
+disabled = false,
+  fullWidth = true,
+  /** Trigger height. Default 48 (form-field default, matches LabelInput md). Pass 40
+   *  to sit level with a native `agent-input` select without enlarging it. */
+  density = "standard",
+  height = density==="compact"?42:50,
+  /** Trigger corner radius. Default 20; pass 8 (radius-md) to match agent-input. */
+  radius = density==="compact"?13:17,
+  id,
+  className,
+}: {
+  label?: string;
+  options: SelectOption[];
+  value: string | null;
+  onChange: (value: string) => void;
+  placeholder?: string;
+
+
+
+  disabled?: boolean;
+  fullWidth?: boolean;
+  density?: "standard" | "compact";
+  height?: number;
+  radius?: number;
+  id?: string;
+  className?: string;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const controlId = useId();
+  const [cursor,move]=useState(-1);
+  const [navigating,setNavigating]=useState(false);
+  function choose(index:number){
+    const option=options[index];
+    if(!option || option.disabled)return;
+    onChange(option.value);
+    setOpen(false);
+    ref.current?.focus({preventScroll:true});
+  }
+  function start(){
+    setNavigating(false);
+    const pos=options.findIndex(o=>o.value===value&&!o.disabled);move(pos<0?options.findIndex(o=>!o.disabled):pos);
+    setOpen(true);
+  }
+  const current = options.find((o) => o.value === value) ?? null;
+
+  return (
+    <div style={{ width: fullWidth ? "100%" : undefined }} className={["fg-choice",className].filter(Boolean).join(" ")}>
+      {label && (
+        <label
+          htmlFor={id ?? controlId}
+
+        >
+          {label}
+        </label>
+      )}
+      <button
+        ref={ref}
+        id={id ?? controlId}
+        type="button"
+        disabled={disabled}
+        role="combobox" aria-haspopup="listbox" aria-activedescendant={open&&cursor>=0?controlId+"-"+cursor:undefined}
+        aria-expanded={open}
+        aria-controls={open?controlId+"-list":undefined}
+        aria-label={label?label+", "+(current?.label??placeholder):undefined}
+        onBlur={e=>{if(!e.relatedTarget?.closest(".fg-choice-options"))setOpen(false)}} onClick={()=>open?setOpen(false):start()}
+        onKeyDown={event=>{
+          if(event.key==="Escape"&&open){event.preventDefault();event.stopPropagation();setOpen(false);return}
+          if(open&&(event.key==="Enter"||event.key===" ")){event.preventDefault();choose(cursor);return}
+          if(event.key==="Tab"){setOpen(false);return}
+          if(!options.length||!["Home","End","ArrowDown","ArrowUp"].includes(event.key))return;
+          event.preventDefault();
+          if(!open){start();return}
+          setNavigating(true);move(i=>{const step=event.key==="ArrowUp"||event.key==="End"?-1:1;let next=event.key==="Home"?-1:event.key==="End"?options.length:i;for(let j=0;j<options.length;j++){next=(next+step+options.length)%options.length;if(!options[next].disabled)return next}return i});
+        }}
+        style={{height,paddingInline:radius+4,borderRadius:radius,width:fullWidth?"100%":undefined}}
+      >
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {current?.label ?? placeholder}
+        </span>
+        <CaretDown
+          size={15}
+          color="var(--agent-text-muted)"
+          style={{ flexShrink: 0, transform: open ? "rotate(180deg)" : "none", transition: "transform 150ms" }}
+        />
+      </button>
+      <AnchoredPanel anchorRef={ref} open={open} onClose={() => setOpen(false)} matchWidth bare placement="bottom-start" ><div role="listbox" id={controlId+"-list"} aria-label={label} className="fg-choice-options">
+        {options.map((o,index) => {
+          const selected = o.value === value;
+          return (
+            <button
+              key={o.value}
+              type="button"
+              role="option" tabIndex={-1} id={controlId+"-"+index} data-current={navigating&&cursor===index}
+              aria-selected={selected}
+              disabled={o.disabled}
+              className="ui-pop-pick"
+              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}
+              onMouseDown={e=>e.preventDefault()} onClick={()=>choose(index)}
+            >
+              <span>{o.label}</span>
+              {selected && <Check size={15} weight="bold" color="currentColor" style={{ flexShrink: 0 }} />}
+            </button>
+          );
+        })}
+
+      </div></AnchoredPanel>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState,type ReactNode} from "react";
-import {CaretRight,EnvelopeSimple,Clock,Buildings,ArrowBendUpLeft,Tray,CheckCircle} from "@phosphor-icons/react";
+import {CaretRight,EnvelopeSimple,Buildings,ArrowBendUpLeft,Tray} from "@phosphor-icons/react";
 import {Button} from "@/components/arc/button/button";
 import {Select} from "@/components/ui/Select";
 import {LabelInput} from "@/components/ui/LabelInput";
@@ -11,7 +11,7 @@ import {beginClientAction} from "./ClientFeedback";
 import {Help,Reveal} from "./BrandStudio";
 import {DomainGuide,instructionText,type Domain} from "./SenderDNS";
 import {senderFixture,simulateSender,responses,type Identity,type Task} from "./sender-simulation";
-import {SenderEnvelope,SenderPaths,VerificationWalkthrough,CurrentSender,Recovery} from "./SenderPanels";
+import {SenderConfirmation,SenderEnvelope,SenderPaths,VerificationWalkthrough,CurrentSender,Recovery} from "./SenderPanels";
 import "./sender-studio.css";
 
 type Props={base:string;demo?:string;name:string;logo:ReactNode};
@@ -34,10 +34,9 @@ export function SenderHelp(){
 export function SenderLoading({records=false}:{records?:boolean}){
  const line=(width:string,height:number)=><Skeleton variant="block" width={width} height={height} style={{backgroundColor:"var(--agent-border-default)"}}/>;
  return <div className="bs-stack" role="status" aria-label="Loading sender settings">
-   <div className="sd-summary"><div className="bs-stack">{line("60%",22)}{line("90%",14)}{line("50%",40)}</div>
+   {records?<><div className="sd-group">{line("35%",18)}{line("55%",28)}{line("75%",38)}</div><div className="sd-record fg-surface-inset">{line("40%",18)}{line("90%",44)}{line("80%",44)}</div></>:<div className="sd-summary"><div className="bs-stack">{line("60%",22)}{line("90%",14)}{line("50%",40)}</div>
     <div className="sd-envelope fg-surface-inset">{line("50%",18)}{line("80%",14)}{line("70%",14)}{line("90%",13)}</div>
-   </div>
-   {records&&<div className="sd-record">{line("40%",18)}{line("90%",44)}{line("80%",44)}</div>}
+   </div>}
  </div>;
 }
 
@@ -216,10 +215,10 @@ export function SenderStudio({base,demo,name,logo}:Props){
  function start(){move("choose")}
  const home=step==="home";
  const editing=mailbox||step==="domain";
- const explanation=current?.tier===4?"You can already send emails with "+name+"’s branding through Sales Progressor. Using your own address is optional.":current?.tier===3?"This example uses an address on the agency’s authenticated domain.":current?.tier===2?"This agency’s verified address is in use. You can set a separate address for your work with them.":activeAddress?"This address is verified for "+name+".":"Check the current sender before making changes.";
- const cancel=<button type="button" className="hw-quiet fa-link" disabled={blocked} onClick={()=>move("home")}>{pending?"Close setup":"Cancel"}</button>;
+ const explanation=current?.tier===4?"Clients can already receive emails branded for "+name+" through Sales Progressor. Your own sending address is optional.":current?.tier===3?"This example uses an address on the agency’s authenticated domain.":current?.tier===2?"This agency’s verified address is in use. You can set a separate address for your work with them.":activeAddress?"This address is verified for "+name+".":"Check the current sender before making changes.";
+ const cancel=<button type="button" className="hw-quiet sd-quiet" disabled={blocked} onClick={()=>move("home")}>{pending?"Close setup":"Cancel"}</button>;
  const recovery=error&&<Recovery title={uncertain?"Check the current sender":step==="records"?"DNS check unsuccessful":step==="verify"?"Email request unsuccessful":"Couldn’t save the address"}>{error}</Recovery>;
- return <div className="sd-root">
+ return <div className="sd-root" data-step={step}>
    {demo==="Start setup"&&<div className="sd-test">
      <Select label="Simulated response" height={40} radius={10} value={outcome} options={responses.map(value=>({value,label:value}))} onChange={choose} disabled={!!busy}/>
      <p>Simulation only. Use example data. No messages or DNS changes.</p>
@@ -230,10 +229,11 @@ export function SenderStudio({base,demo,name,logo}:Props){
    {home?<div ref={summary} tabIndex={-1} className="sd-home">
     <Reveal><div className="sd-summary">
      <div className="sd-intro">
-      <div className="sd-inline"><h3>{uncertain?"Last known sender":activeAddress?"Verified sending address":current?.tier===4?"Send with Sales Progressor":"Current sending identity"}</h3><SenderHelp/></div>
-      {activeAddress&&!uncertain&&<strong className="fa-ok"><CheckCircle size={18} weight="fill"/>{d.senderEmail}</strong>}
-      {current&&<p>{uncertain?"This example may be out of date.":activeAddress&&matched(d)&&d.domain?.status==="verified"?"Authenticated domain · "+d.domain.domain:explanation}</p>}
-      {pending&&<div className="sd-group"><strong className={activation?"fa-ok":"fa-warn"}>{activation?"Domain authenticated · address not active":"Awaiting verification"}</strong><strong>{d.senderEmail}</strong></div>}
+      {activeAddress&&!uncertain?<SenderConfirmation data={d} help={<SenderHelp/>}/>:<>
+       <div className="sd-inline"><h3>{uncertain?"Last known sender":current?.tier===4?"Send with Sales Progressor":"Current sending identity"}</h3><SenderHelp/></div>
+       {current&&<p>{uncertain?"This example may be out of date.":explanation}</p>}
+      </>}
+      {pending&&<div className="sd-group"><strong className={activation?"fa-ok":"fa-warn"}>{activation?"Domain authenticated, address awaiting activation":"Awaiting verification"}</strong><strong>{d.senderEmail}</strong></div>}
       {read?<p>Only the business owner can change this configuration.</p>:<div className="fa-actions">
        {pending&&<Button variant="accountPrimary" disabled={blocked} loading={busy==="domain"} onClick={()=>{if(activation)void run("domain",undefined,d,d.senderEmail!);else move(resume(d))}}>{activation?"Use this address":"Resume setup"}</Button>}
        <Button variant={pending||activeAddress?"secondary":"accountPrimary"} disabled={blocked} onClick={start}>{activeAddress?"Change sending address":pending?"Change address":"Set up a sending address"}<CaretRight size={15}/></Button>
@@ -253,7 +253,7 @@ export function SenderStudio({base,demo,name,logo}:Props){
        <h3>{mailbox?"Which inbox can you open?":"Which address should appear on emails?"}</h3>
        <p>{mailbox?"Enter a work address on the agency’s domain. You’ll need the verification link from this inbox.":"Enter the full work email. We’ll find or prepare its DNS records. An authenticated domain can activate this address straight away."}</p></div>
        <div className="sd-group">
-       <LabelInput label="Sending email address" type="email" fullWidth size="app" value={address} invalid={touched&&!valid} locked={blocked} onBlur={()=>touch(true)} onChange={e=>{edit(e.target.value.toLowerCase());warn("")}}/>
+       <LabelInput label="Sending email address" type="email" fullWidth size="app" density="standard" value={address} invalid={touched&&!valid} locked={blocked} onBlur={()=>touch(true)} onChange={e=>{edit(e.target.value.toLowerCase());warn("")}}/>
        {touched&&!valid&&<p role="alert">Enter a complete work email address.</p>}
        {duplicate&&activeAddress?<p>This is already your verified address.</p>:same&&pending?<p>Resume the existing request without starting again.</p>:d.senderEmail&&<div className="sd-note fg-surface-inset"><strong>Replacing {d.senderEmail}</strong><p>Submitting replaces this address immediately. While verification is pending, another eligible agency or platform address is used. There’s no automatic undo.</p></div>}
        {recovery}
@@ -262,15 +262,19 @@ export function SenderStudio({base,demo,name,logo}:Props){
          {same&&pending&&<Button type="button" variant="secondary" disabled={blocked} onClick={()=>move(resume(d))}>Resume setup</Button>}
          <Button type="button" variant="secondary" disabled={blocked} onClick={()=>move("choose")}>Back</Button>{cancel}</div></div>
       </form>:<>
-       <div className="sd-group">
-        <div className="fa-line sd-stage-title"><h3>{step==="verify"?"Verify your email":"Domain setup"}</h3>{cancel}</div>
-        <div className="sd-inline sd-pending"><Clock className="fa-warn" size={16}/><strong className="fa-warn">Pending</strong><strong>{d.senderEmail}</strong>
-        <button className="hw-quiet fa-link" disabled={blocked} onClick={start}>Change address</button></div>
+       <div className="sd-stage-head">
+        <div><h3>{step==="verify"?"Verify your email":"Domain setup"}</h3>
+         <div className="sd-inline"><span className="fa-warn">Pending</span><strong>{d.senderEmail}</strong></div>
+        </div>
+        <div className="fa-actions">
+         <button type="button" className="hw-quiet sd-quiet" disabled={blocked} onClick={start}>Change address</button>
+         {cancel}
+        </div>
        </div>
        {step==="records"&&d.domain?<DomainGuide key={d.domain.id} domain={d.domain} demo={demo} busy={busy} error={error} disabled={blocked} handoffError={handoffError} result={result} check={()=>void run("dns")} send={to=>run("it",to)}/>:
         <VerificationWalkthrough link={link} paste={v=>{paste(v);reject("")}} error={linkError} blocked={blocked} busy={checkingDemo?"confirm-link":busy} demo={demo} verify={()=>void run("confirm-link")} resend={()=>void run("resend")}/>}
        {step==="verify"&&recovery}
-       {matched(d)&&d.domain?.status!=="verified"&&<button className="hw-quiet fa-link" disabled={blocked} onClick={()=>move(step==="records"?"verify":"records")}>{step==="records"?"Have a verification email? Use its link":"Continue with saved DNS records"}</button>}
+       {matched(d)&&d.domain?.status!=="verified"&&<button className="hw-quiet sd-quiet sd-alternative" disabled={blocked} onClick={()=>move(step==="records"?"verify":"records")}>{step==="records"?"Already have a verification email? Use the link":"Use saved DNS records"}</button>}
       </>}
      </Reveal>
     </div>

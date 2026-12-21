@@ -51,8 +51,8 @@ export function BusinessVatForm({demo=false,
   }}>
     <SettingSwitch label="VAT registered" detail="Add VAT to client invoices and show your VAT number." checked={registered} disabled={saving} onChange={setRegistered}/>
     {registered&&<>
-      <LabelInput fullWidth size="app" label="VAT number" value={vatNumber} maxLength={30} locked={saving} onChange={e=>setVatNumber(e.target.value)}/>
-      <LabelInput fullWidth size="app" label="VAT rate (%)" inputMode="decimal" value={ratePercent} locked={saving} onChange={e=>setRatePercent(e.target.value)}/>
+      <LabelInput fullWidth size="app" density="compact" label="VAT number" value={vatNumber} maxLength={30} locked={saving} onChange={e=>setVatNumber(e.target.value)}/>
+      <LabelInput fullWidth size="app" density="compact" label="VAT rate (%)" inputMode="decimal" value={ratePercent} locked={saving} onChange={e=>setRatePercent(e.target.value)}/>
       {(!/^\d+(?:\.\d{1,2})?$/.test(ratePercent)||Number(ratePercent)>100)&&<p role="alert">Enter 0 to 100 with up to two decimal places.</p>}
     </>}
     {settings.notice}

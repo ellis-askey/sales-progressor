@@ -7,13 +7,16 @@ import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { StatePicker } from "./HubCardSpecimens";
 
 export function FloatingLabelInputSpecimen() {
+  const [density, setDensity] = useState("Standard");
   const [kind, setKind] = useState("Email");
   const [value, setValue] = useState("");
   return <div className="space-y-3">
-    <StatePicker label="Floating-label input variant" options={["Email", "Password", "Filled", "Read only"]} value={kind}
-      onChange={next => { setKind(next); setValue(next === "Filled" || next === "Read only" ? "alex@example.invalid" : ""); }} />
+    <StatePicker label="Input density" options={["Standard", "Compact"]} value={density} onChange={setDensity} />
+    <StatePicker label="Floating-label input variant" options={["Email", "Password", "Filled", "Read only", "Invalid", "Loading"]} value={kind}
+      onChange={next => { setKind(next); setValue(next === "Filled" || next === "Read only" || next === "Loading" ? "alex@example.invalid" : ""); }} />
     <LabelInput key={kind} field={kind === "Password" ? "Password" : "Email"} label={kind === "Password" ? "Password" : "Email address"}
-      fullWidth size="app"
+      fullWidth size="app" density={density === "Compact" ? "compact" : "standard"}
+      invalid={kind === "Invalid"} loading={kind === "Loading"}
       autoComplete="off" locked={kind === "Read only"}
       value={value} onChange={event => setValue(event.target.value)} />
   </div>;

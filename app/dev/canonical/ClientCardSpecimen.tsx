@@ -3,7 +3,8 @@
 import {useRef} from "react";
 import { useEffect,useState } from "react";
 import {Select} from "@/components/ui/Select";
-import {SenderEnvelope,CurrentSender,SenderPaths,VerificationWalkthrough} from "@/components/progression/SenderPanels";
+import {SenderArt} from "@/components/progression/SenderArt";
+import {SenderConfirmation,SenderEnvelope,CurrentSender,SenderPaths,VerificationWalkthrough} from "@/components/progression/SenderPanels";
 import {DnsRecord,ProviderGuide,RecordNavigator,RecordCollection,VerificationResult,ITInstructions} from "@/components/progression/SenderDNS";
 import {senderFixture,sampleDomain} from "@/components/progression/sender-simulation";
 import { Money } from "@/components/progression/AgencyPricing";
@@ -44,9 +45,9 @@ const families:Record<string,string[]>={
  "Sender management":["Platform default","Agency default","Missing branding","Long address","Partial information"],
  "Method and address":["Choose method","Address entry","Invalid address","Domain entry"],
  "Email verification":["Pending verification","Invalid link","Verification processing","Verification failed","Resend failure"],
- "Domain setup":["DNS generated","Provider selected","Provider unknown","Long DNS values","Resumed domain"],
- "DNS checks":["DNS pending","Partial DNS","DNS failure"],
- "IT handoff":["IT handoff","IT failure"],
+ "Domain setup":["DNS generated","DNS collection","Provider selected","Provider unknown","Long DNS values","Resumed domain"],
+ "DNS checks":["DNS ready","DNS pending","Partial DNS","DNS failure"],
+ "IT handoff":["IT handoff","IT failure","IT submitted"],
  "Active and replacement":["Verified","Replacing sender","Activation required","Domain active"],
  "Permissions":["Read only","Restricted","Expired session"],
  "Loading and recovery":["Loading","DNS loading","Refreshing","Unavailable"]
@@ -72,13 +73,13 @@ function SenderPart({part,state}:{part:string;state:string}){
  const logo=<Mark name={name} url="/clients-preview/riverside.png"/>;
  async function simulate(task:string){work(task);await new Promise(r=>setTimeout(r,650));work("");if(task==="confirm-link")confirm(true);fail(false);return true}
  return <div className="fa-root"><div className="fa-brand fa-panel fg-surface"><div className="sd-root">
- {part==="SenderEnvelope"?<SenderEnvelope data={data} logo={logo}/>:
+ {part==="SenderArt"?<SenderArt kind={state==="Inbox"?"inbox":state==="Domain"?"domain":state==="Handoff"?"handoff":"verify"} checking={state==="Checking"} confirmed={state==="Confirmed"}/>:part==="SenderConfirmation"?<SenderConfirmation data={data}/>:part==="SenderEnvelope"?<SenderEnvelope data={data} logo={logo}/>:
  part==="CurrentSender"?<CurrentSender data={data} logo={logo} expanded={state==="Expanded"}/>:
  part==="SenderPaths"?<><SenderPaths disabled={state==="Disabled"} select={select}/>{path&&<p role="status">{path==="single"?"Inbox":"Domain"} selected in this example</p>}</>:
  part==="VerificationWalkthrough"?verified?<strong className="fa-ok">Address verified in this example</strong>:<VerificationWalkthrough demo={state} link={link} paste={paste} error={state==="Invalid link"&&!link?"Copy the entire link behind the Verify button.":""} blocked={!!busy||state==="Verification processing"} busy={state==="Verification processing"?"confirm-link":busy} verify={()=>void simulate("confirm-link")} resend={()=>void simulate("resend")}/>:
  part==="RecordNavigator"?<RecordNavigator domain={sending} all={state==="View all"}/>:
  part==="RecordCollection"?<RecordCollection domain={sending}/>:
- part==="VerificationResult"?<VerificationResult domain={domain} result={state} error={state==="DNS failure"?"We couldn’t reach the verification service.":""} checking={state==="Checking"}/>:
+ part==="VerificationResult"?<VerificationResult domain={domain} result={state==="DNS ready"?"":state} error={state==="DNS failure"?"We couldn’t reach the verification service.":""} checking={state==="Checking"}/>:
  part==="ProviderGuide"?<ProviderGuide provider={provider} choose={choose} zone={domain.domain} disabled={false}/>:
  <ITInstructions domain={domain} busy={busy} send={()=>simulate("it")} handoffError={failed?"We couldn’t confirm the instruction email.":""} demo={state}/>}
  </div></div></div>;
@@ -106,14 +107,14 @@ export function ClientCardSpecimen({entry}:{entry:ClientExample}){
     const start=requestAnimationFrame(()=>{finish=requestAnimationFrame(()=>seed(undefined))});
     return ()=>{cancelAnimationFrame(start);cancelAnimationFrame(finish)};
   },[from,version]);
-  const content=<div key={animate?entry.id:state+version} className="min-w-0" data-appearance="futureglass" style={{maxWidth:["identity","setup","launch","firstPair","salePaths","duration","exchange","outcomes","band","status","recent","recentRow","salesOverview","pending","contribution","sender","senderJourney","dnsValue","SenderEnvelope","CurrentSender","SenderPaths","VerificationWalkthrough","RecordNavigator","RecordCollection","VerificationResult","ProviderGuide","ITInstructions"].includes(entry.part)?width||undefined:mobile?350:undefined,marginInline:"auto"}}>
+  const content=<div key={animate?entry.id:state+version} className="min-w-0" data-appearance="futureglass" style={{maxWidth:["identity","setup","launch","firstPair","salePaths","duration","exchange","outcomes","band","status","recent","recentRow","salesOverview","pending","contribution","sender","senderJourney","dnsValue","SenderArt","SenderConfirmation","SenderEnvelope","CurrentSender","SenderPaths","VerificationWalkthrough","RecordNavigator","RecordCollection","VerificationResult","ProviderGuide","ITInstructions"].includes(entry.part)?width||undefined:mobile?350:undefined,marginInline:"auto"}}>
     <ClientFixture part={entry.part} state={from??state} retry={()=>set(entry.states[0])}/>
   </div>;
-  const replay=animate||["senderJourney","dnsValue","SenderEnvelope","CurrentSender","SenderPaths","VerificationWalkthrough","RecordNavigator","RecordCollection","VerificationResult","ProviderGuide","ITInstructions"].includes(entry.part)||["launch","firstPair","salePaths","setup","brandSample","studioColour","identity","follow","requests","illustration","hero","archiveTrigger","archiveDrawer","agency","livePortfolio","collection","properties","branding","sender","replies","signature","frame","invoice"].includes(entry.part);
+  const replay=animate||["senderJourney","dnsValue","SenderArt","SenderConfirmation","SenderEnvelope","CurrentSender","SenderPaths","VerificationWalkthrough","RecordNavigator","RecordCollection","VerificationResult","ProviderGuide","ITInstructions"].includes(entry.part)||["launch","firstPair","salePaths","setup","brandSample","studioColour","identity","follow","requests","illustration","hero","archiveTrigger","archiveDrawer","agency","livePortfolio","collection","properties","branding","sender","replies","signature","frame","invoice"].includes(entry.part);
   return <>
     <div className="flex flex-wrap items-center gap-2">
       {entry.part==="sender"?<SenderScenario state={state} set={set}/>:entry.states.length>1&&<StatePicker label={entry.title+" example"} options={entry.states} value={state} onChange={value=>{seed(undefined);set(value)}}/>}
-      {["identity","setup","launch","firstPair","salePaths","duration","exchange","outcomes","band","status","recent","recentRow","salesOverview","pending","contribution","sender","senderJourney","dnsValue","SenderEnvelope","CurrentSender","SenderPaths","VerificationWalkthrough","RecordNavigator","RecordCollection","VerificationResult","ProviderGuide","ITInstructions"].includes(entry.part)?<div className="flex flex-wrap items-center gap-2">
+      {["identity","setup","launch","firstPair","salePaths","duration","exchange","outcomes","band","status","recent","recentRow","salesOverview","pending","contribution","sender","senderJourney","dnsValue","SenderArt","SenderConfirmation","SenderEnvelope","CurrentSender","SenderPaths","VerificationWalkthrough","RecordNavigator","RecordCollection","VerificationResult","ProviderGuide","ITInstructions"].includes(entry.part)?<div className="flex flex-wrap items-center gap-2">
         {[0,320,389,390,391,520,679,680,681,980].map(px=><Button key={px} size="xs" variant={width===px?"secondary":"ghost"} aria-pressed={width===px} onClick={()=>resize(px)}>{px?px+"px":"Full width"}</Button>)}
       </div>:<Button size="xs" variant="secondary" aria-pressed={mobile} onClick={()=>size(!mobile)}>{mobile?"Full width":"Mobile"}</Button>}
       {!replay&&<Button size="xs" variant="ghost" onClick={()=>reset(v=>v+1)}>Reset</Button>}
@@ -315,7 +316,7 @@ function ClientFixture({part,state,retry}:{part:string;state:string;retry:()=>vo
         if(state==="Loading")return <CommercialLoading/>;
         if(state==="Unavailable")return <ClientsUnavailable retry={()=>preview("Retry requested.")}/>;
         return <CommercialPerformance data={data}/>;
-      case "illustration":return <ExamplePortfolio/>;
+      case "illustration":return <div className="cp-root"><section className="cp-hero fg-surface" style={{gridTemplateColumns:"1fr"}}><ExamplePortfolio/></section></div>;
       case "livePortfolio":{
         const active=state==="Historical only"?0:state==="Small share"?1:state==="Large counts"?1250:28;
         const total=state==="Single active agency"?active:state==="Large counts"?2050:57;
@@ -352,11 +353,11 @@ function ClientFixture({part,state,retry}:{part:string;state:string;retry:()=>vo
   if(["businessIdentity","team","vat","billingPoint","schedule","automation"].includes(part)||state==="Business settings")
     return <ClientTeamSpecimen part={part} state={state}/>;
   const channels:Record<string,BrandTab>={branding:"Identity",sender:"Sender",replies:"Replies",signature:"Sign-off"};
-  if(["SenderEnvelope","CurrentSender","SenderPaths","VerificationWalkthrough","RecordNavigator","RecordCollection","VerificationResult","ProviderGuide","ITInstructions"].includes(part))return <SenderPart part={part} state={state}/>;
+  if(["SenderArt","SenderConfirmation","SenderEnvelope","CurrentSender","SenderPaths","VerificationWalkthrough","RecordNavigator","RecordCollection","VerificationResult","ProviderGuide","ITInstructions"].includes(part))return <SenderPart part={part} state={state}/>;
   if(part==="dnsValue"){
     const zone=state==="Long host"?"residential-property-management.north-west.example.test":"example.test";
     const record=sampleDomain(zone).cnameRecords[state==="MX"?3:1];
-    return <div className="fa-root"><div className="fa-brand fa-panel fg-surface"><div className="sd-records"><DnsRecord record={record} zone={zone} index={1}/></div></div></div>;
+    return <div className="fa-root"><div className="fa-brand fa-panel fg-surface"><div className="sd-root sd-records"><DnsRecord record={record} zone={zone} index={1}/></div></div></div>;
   }
   const brandTab=part==="senderJourney"?"Sender":channels[part];
   if(part==="setup"&&state==="Unavailable")return <div className="fa-root"><AgencySetupUnavailable retry={retry}/></div>;

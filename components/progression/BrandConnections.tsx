@@ -101,8 +101,8 @@ export function RepliesStudio({base,demo,name,returned}:{base:string;demo?:strin
        <h3>Connect with IMAP</h3>
        <p>Use an app password from the provider’s security settings. Keep your usual login password private.</p>
        <form className="bs-stack" autoComplete="off" onSubmit={e=>{e.preventDefault();if(!demo&&email.trim()&&password.trim()&&consent)void connect("imap")}}>
-         <LabelInput type="email" size="app" fullWidth autoComplete="off" label="Mailbox address" locked={!!busy} value={email} onChange={e=>change(e.target.value)}/>
-         {demo?<p>App password entry is disabled in this example.</p>:<LabelInput field="Password" type="password" size="app" fullWidth autoComplete="off" label="App password" locked={!!busy} value={password} onChange={e=>secret(e.target.value)}/>}
+         <LabelInput type="email" size="app" density="standard" fullWidth autoComplete="off" label="Mailbox address" locked={!!busy} value={email} onChange={e=>change(e.target.value)}/>
+         {demo?<p>App password entry is disabled in this example.</p>:<LabelInput field="Password" type="password" size="app" density="standard" fullWidth autoComplete="off" label="App password" locked={!!busy} value={password} onChange={e=>secret(e.target.value)}/>}
          <Checkbox label="I have permission to connect this mailbox and read its incoming mail." checked={consent} disabled={!!busy} onChange={agree}/>
          <div className="fa-line"><Button type="button" variant="ghost" onClick={back} disabled={!!busy}>Back</Button><Button type="submit" variant="accountPrimary" loading={!!busy} disabled={!!demo||!!busy||!consent||!email.trim()||!password.trim()}>Connect mailbox</Button></div>
        </form>

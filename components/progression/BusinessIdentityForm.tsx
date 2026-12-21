@@ -49,8 +49,8 @@ export function BusinessIdentityForm({
 
   if(glass||demo)return <div className="client-team" data-appearance="futureglass"><section className="fg-surface">
     <h2>Business details</h2>
-    <LabelInput fullWidth size="app" label="Business name" value={name} locked={saving} onChange={e=>setName(e.target.value)} onBlur={()=>setName(titleCaseKeepAcronyms(name.trim()))}/>
-    <LabelInput fullWidth size="app" label="Short name (optional)" value={shortName} locked={saving} onChange={e=>setShortName(e.target.value)}/>
+    <LabelInput fullWidth size="app" density="standard" label="Business name" value={name} locked={saving} onChange={e=>setName(e.target.value)} onBlur={()=>setName(titleCaseKeepAcronyms(name.trim()))}/>
+    <LabelInput fullWidth size="app" density="standard" label="Short name (optional)" value={shortName} locked={saving} onChange={e=>setShortName(e.target.value)}/>
     {message&&<p role="status">{message}</p>}
     <div><Button variant="accountPrimary" disabled={disabledSave} loading={saving} onClick={handleSave}>Save changes</Button></div>
   </section></div>;

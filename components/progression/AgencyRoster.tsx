@@ -40,11 +40,11 @@ function ColleagueFields({name,rename,email,change,busy,locked=false}:{
  const errorId=useId();
  const invalid=!locked&&!!email.trim()&&!isValidEmail(email);
  return <>
-   <LabelInput fullWidth size="app" type="text" label="Full name" maxLength={100}
+   <LabelInput fullWidth size="app" density="standard" type="text" label="Full name" maxLength={100}
      autoCapitalize="words" required value={name} locked={busy}
      onChange={e=>rename(e.target.value)} onBlur={e=>rename(titleCaseKeepAcronyms(e.currentTarget.value.trim()))}/>
    <div>
-     <LabelInput fullWidth size="app" type="email" label="Email address" maxLength={255}
+     <LabelInput fullWidth size="app" density="standard" type="email" label="Email address" maxLength={255}
        autoCapitalize="none" inputMode="email" required={!locked} value={email} locked={locked||busy}
        invalid={invalid} describedBy={invalid?errorId:undefined} accent={invalid?"var(--agent-danger)":undefined}
        onChange={e=>change(e.target.value)} onBlur={e=>{if(!locked)change(e.currentTarget.value.trim().toLowerCase())}}/>

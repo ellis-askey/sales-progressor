@@ -651,6 +651,7 @@ export async function inviteTeamMemberAction(formData: FormData): Promise<Action
     select: { id: true },
   });
 
+  let accepted = false;
   try {
     accepted = await sendTeammateSetupEmail({ userId: user.id, email, name, businessName: await businessName(owner.businessId) });
   } catch (err) {
@@ -672,7 +673,6 @@ export async function inviteTeamMemberAction(formData: FormData): Promise<Action
     }
   }
   revalidatePath("/agent/team");
-  let accepted = false;
   return { ok: true, warning };
 }
 
@@ -1020,6 +1020,8 @@ export async function setClientFeeModelAction(agencyId: string, model: unknown, 
       ...(previous === undefined ? {} : {feeModel: {equals: previous == null ? Prisma.AnyNull : previous as Prisma.InputJsonValue}}) },
     data: { feeModel: parsed as unknown as Prisma.InputJsonValue },
   });
+  if (!changed.count) return {ok:false,error:"Pricing changed elsewhere. Refresh to review the saved rate."};
+  revalidatePath("/agent/clients");
   revalidatePath(`/agent/clients/${agencyId}`);
   return { ok: true };
 }
@@ -1041,8 +1043,6 @@ async function businessName(businessId: string): Promise<string> {
 }
 
 // Name + sending address for a client-agent invite. The senderEmail is what
-  if (!changed.count) return {ok:false,error:"Pricing changed elsewhere. Refresh to review the saved rate."};
-  revalidatePath("/agent/clients");
 // makes a reply go back to the progression business (their own address) rather
 // than our neutral platform inbox — so every invite path (first send AND every
 // resend / colleague add) must pass it, matching addClientAgency.
@@ -1101,6 +1101,7 @@ export async function inviteClientColleagueAction(agencyId: string, formData: Fo
   // Best-effort onboarding email (reuses the client-agent setup flow). A send
   // failure is logged, not fatal — the account exists and they can use Forgot
   // password.
+  let accepted = false;
   try {
     const sender = await businessSender(owner.businessId);
     accepted = await sendClientAgentSetupEmail({ userId: user.id, email, businessName: sender.name, senderEmail: sender.senderEmail });
@@ -1109,7 +1110,7 @@ export async function inviteClientColleagueAction(agencyId: string, formData: Fo
   }
   console.log(`[AUDIT] progression_colleague_added businessId=${owner.businessId} agencyId=${agencyId} userId=${user.id} by=${owner.userId}`);
   revalidatePath(`/agent/clients/${agencyId}`);
-  return { ok: true };
+  return accepted ? {ok:true} : {ok:true, warning:"Colleague added, but the invitation wasn’t sent. Resend the setup link from People."};
 }
 
 /** Re-send the setup link to any pending person on a client agency. Owner-scoped. */
@@ -1122,7 +1123,6 @@ export async function resendClientPersonInviteAction(agencyId: string, userId: s
   const user = await prisma.user.findFirst({
     where: { id: userId, agencyId },
     select: { id: true, email: true, password: true },
-  let accepted = false;
   });
   if (!user) return { ok: false, error: "That person isn't on this agency." };
   if (user.password) return { ok: false, error: "They've already set up their login." };
@@ -1131,7 +1131,7 @@ export async function resendClientPersonInviteAction(agencyId: string, userId: s
   const sent = await sendClientAgentSetupEmail({ userId: user.id, email: user.email, businessName: sender.name, senderEmail: sender.senderEmail });
   if(!sent) return {ok:false,error:"Invitation not sent. Please retry."};
   revalidatePath(`/agent/clients/${agencyId}`);
-  return accepted ? {ok:true} : {ok:true, warning:"Colleague added, but the invitation wasn’t sent. Resend the setup link from People."};
+  return { ok: true };
 }
 
 /** Remove a colleague from a client agency (soft delete). Owner-scoped. */

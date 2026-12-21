@@ -49,7 +49,7 @@ export function useCountUp(target: number, options: UseCountUpOptions = {}): num
 
     function frame(now: number) {
       const elapsed = now - startTimeRef.current;
-      const t = Math.min(1, elapsed / duration);
+      const t = Math.max(0, Math.min(1, elapsed / duration));
       // ease-out cubic
       const eased = 1 - Math.pow(1 - t, 3);
       const value = startValueRef.current + (target - startValueRef.current) * eased;

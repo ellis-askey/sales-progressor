@@ -154,3 +154,7 @@ Use a contextual pill beside a short administrative requirement. Keep the main a
 ### Agency card review
 
 Verify distinct agency, contact, sales and pricing targets with keyboard and touch. Check both themes, responsive reflow, the sole active agency, historical access, partial totals and captured fees without new-sale pricing. Filtering must leave portfolio shares unchanged. Check setup, plan, billing and read-only actions, interrupted transitions and reduced motion before acceptance.
+
+### Sender identity review
+
+[Sender identity](/dev/canonical#agency-branding-sender) and [interactive configuration](/dev/canonical#agency-sender-journey) use SenderStudio. SenderArt owns the [illustrations](/dev/canonical#shared-sender-art) for the method choices, domain check and IT handoff. SenderPanels owns the [confirmed address](/dev/canonical#shared-sender-confirmation), preview, current sender and verification walkthrough. SenderDNS owns [record fields and copying](/dev/canonical#shared-dns-record), the navigator, full collection, provider guide, check results and instructions. Review the exact technical values in the record example. The input-like fields are read-only. Follow CLIENT_SENDER_REVIEW.md for safe interaction checks.

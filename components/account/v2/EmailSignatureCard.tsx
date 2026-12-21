@@ -245,7 +245,7 @@ export function EmailSignatureCard({
              <Button variant="secondary" disabled={pending} loading={busy} onClick={()=>fileRef.current?.click()}><UploadSimple size={16}/>{imageUrl?"Replace image":"Upload image"}</Button>
              {imageUrl&&<Button variant="ghost" disabled={pending} onClick={()=>{if(demo){setImageUrl(null);setMode("BASIC")}else void removeImage()}}>Remove</Button>}
            </div>
-           <LabelInput fullWidth type="url" size="app" label="Image URL" value={urlValue} onChange={e=>setUrlValue(e.target.value)}/>
+           <LabelInput fullWidth type="url" size="app" density="standard" label="Image URL" value={urlValue} onChange={e=>setUrlValue(e.target.value)}/>
            <div><Button variant="secondary" disabled={pending||!urlValue.trim()} onClick={()=>demo?setError("Remote image import is disabled in this example."):importUrl()}>Import image</Button></div>
          </>}
          {mode==="CUSTOM"&&<CustomSignatureEditor future demo={demo} onDraft={mark} sourceChanged={setSource} target={target} initialHtml={customHtml??""} initialSource={source}
