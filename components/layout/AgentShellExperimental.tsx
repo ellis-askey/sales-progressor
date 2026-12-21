@@ -84,12 +84,13 @@ export function AgentShellExperimental(props: AgentShellProps) {
   const role = session.user.role as UserRole;
   const displayName = userName ?? session.user.name ?? "";
   const isInternalStaff = role === "admin" || role === "sales_progressor";
-  // Floating dock + draggable New note / New email, released to ALL users (founder
-  // sign-off, 2026-11-13): both open as draggable floating windows and the dock
-  // becomes the single entry point (the top-right New note / New email buttons
-  // self-hide via FounderProvider). To re-gate, restore:
-  //   (session.user.email ?? "").toLowerCase().trim() === "ellis@thesalesprogressor.co.uk"
-  const isFounderDock = true;
+  // G2 (2026-12-21): re-gated to the real founder identity (primary email), same
+  // mechanism as the legacy AgentShell. isFounderDock=true previously released the
+  // floating dock to ALL users (2026-11-13) but also exposed founder-only Design Lab
+  // (LogUpdateModal) + the files-table preview (TransactionRowView/Table) via
+  // FounderProvider — unacceptable once this shell is universal. Ordinary users keep
+  // the dock + note/email (standard modals); only ellis@ gets founder mode.
+  const isFounderDock = (session.user.email ?? "").toLowerCase().trim() === "ellis@thesalesprogressor.co.uk";
 
   const [badges, setBadges] = useState({ todo: todoDueCount, enquiries: enquiriesOpenCount, reminders: remindersCount, chains: chainsCount, completions: completionsCount });
   const navGroups = buildNavGroups(role, session.user.email, hasSelfManagedFiles, badges.todo, badges.enquiries, badges.reminders, badges.chains, badges.completions, showClientsNav);

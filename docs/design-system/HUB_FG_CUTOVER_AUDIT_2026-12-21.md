@@ -72,6 +72,52 @@ FG Hub is at or above functional parity with the current Hub for established acc
 
 ---
 
+## Final acceptance round (2026-12-21 · part 2)
+
+### G2 — founder-dock exposure CORRECTED
+`FutureGlassShell.tsx:84` and `AgentShellExperimental.tsx:92` hardcoded `isFounderDock = true`, exposing founder-only affordances (Design Lab in `LogUpdateModal`, files-table preview in `TransactionRowView`/`TransactionTable`, ComposeEmailButton, the floating note/email dock mode) to **every** user once the experimental/FG shell is live-for-all. **Fix (reuses the existing mechanism, no new system, dock not redesigned):** both shells now compute `isFounderDock = (session.user.email ?? "").toLowerCase().trim() === "ellis@thesalesprogressor.co.uk"` — identical to the legacy `AgentShell.tsx:330` and the documented re-gate line. This drives the `FounderProvider` context, so Design Lab + preview + compose gate on the real founder.
+- **Ordinary users:** `useIsFounder()` is now `false` → **no Design Lab, no preview, no founder-only UX**. They keep the dock + note/email (as standard modals).
+- **Founder (ellis@):** retains all founder functionality.
+- **Universal activation does not grant it:** `isFounderDock` is independent of `FG_CORE_UNIVERSAL`/`coreUniversal` (computed from the email only), so flipping the flag never grants founder tooling. ✓
+- **Impersonation:** matches the legacy shell exactly (reads the effective `session.user.email`); the sensitive appearance/dev gates (`authorized`, `/dev`) remain on the RAW identity and are unchanged. ✓
+- **Verified:** tsc — 0 errors in both shells. **Consequence to note:** this reverts the 2026-11-13 "floating dock released to ALL users" for ordinary users (they get standard note/email modals again, as on the legacy shell); founder behaviour is unchanged. If you intended to KEEP the floating-dock release for everyone while gating *only* Design Lab/preview, that requires splitting the overloaded `useIsFounder()` context — say the word and I'll do that targeted split instead.
+
+### Baseline — the 30 tsc errors + 2 DateField failures (report only; both pre-existing + non-blocking)
+- **30 tsc errors = a stale shared Prisma client, not real.** The review branch added `Agency.stepConfirmEmailsEnabled` (`schema.prisma:127` + migration `20261221103000`, commit `d1adcf95`); the junctioned `node_modules/.prisma/client` predates it (0 occurrences), so one unknown sub-select poisons the enclosing Prisma `select` type and **cascades** to 30 errors (e.g. `portal.ts` uses the field **once** at `:2629` yet yields 16). Schema + code + migration are **mutually consistent on the branch**. The feature/field/code **do not exist on master or staging**. **CI runs `prisma generate` before `tsc`** (`ci.yml`), so these errors **do not occur in CI or the Vercel build** — zero deploy/cutover risk. (I deliberately did not run `prisma generate` to avoid mutating the shared client.)
+- **2 DateField pilot failures = environment-specific, off production.** The DB-free fixture renders `DateField` without the `.agent-input` sizing CSS, so the placeholder-overlay visibility assertion depends on headless-chromium/font metrics. The component is **unchanged across branches and ships/works on prod**. The canonical pilot is **absent from master CI entirely**; it exists in staging CI (couldn't confirm staging's pass/fail from here). Not cutover-introduced. **Practical functionality affected: none** in either case.
+
+### Integrated-candidate status (ancestry established — do NOT blind-merge)
+- Branch `fix/fg-hub-cutover-corrections` = review tip `0051419b` + the audit commits. **review = master + 12 FG commits**; **staging has diverged** (shared base `7f392745`; staging is +48 commits). `0051419b` is **not contained in any** release/consolidate branch (`consolidate/staging-all`, `release-staging-all`, `release/fg-clients-completions-dec16`, …) — the FG work is **not integrated anywhere yet**.
+- **Dependency:** the corrections modify FG-only files (`FutureGlassShell`, Hub FG components, `experimental-appearance`) that exist **only on the review lineage**. They **cannot be cherry-picked onto staging alone**. Integration = landing the review FG lineage (those 12 commits, incl. the step-confirm-emails feature) onto staging **as a unit**, resolving conflicts against staging's 48 — a **founder-controlled merge**, not an automatic one. **No merge performed.** Recommended: confirm the intended integration target (the review branch itself, or a dedicated release branch) before merging; my corrections ride along with that lineage.
+
+### Flag verification (both states)
+- **Logic (automated, jest):** flag **off** → `coreUniversal:false` present in the deny branch; flag **on** → a non-allowlisted user gets `coreUniversal:true` with `authorized:false, enabled:false` (FG core universal, **no** dev tooling). 23/23 pass.
+- **Rendered signed-in (both states):** NOT automatable here — see harness note. The DB-free pilot can't exercise the flag (no server); the signed-in isolated harness **hangs** in this environment. → **manual checklist below.**
+
+### Signed-in harness — why it hangs (not re-attempted)
+The **DB-free** canonical pilot runs fine (41/43). The **signed-in** isolated harness (`scripts/e2e-isolated.mjs` + `surface-hub-canonical-acceptance.spec.ts`) builds + boots the app on :3100 but produces **no per-test output** — the hang is in the signed-in run, most consistent with the first spec's **in-process `require("@/lib/prisma")` + service call against embedded Postgres on Windows**, and/or the NextAuth credentials `login()` under blanked external services. Per instruction, I did **not** re-attempt blindly. Properly fixing it is harness maintenance (add per-test timeouts + step logging to isolate the stall, or run the signed-in specs against real staging), separate from finishing this cutover. The manual checklist substitutes.
+
+### Rollback — precise procedure, impact, Vercel sequence
+These flags are read at **module load** and baked into each Vercel deployment; changing the env var does **not** hot-revert a running deployment.
+- **Forward enable:** set `FG_CORE_UNIVERSAL=true` in Vercel (Production) → **redeploy** (promote a new build) for it to take effect.
+- **Rollback option 1 — flag off (surgical; preserves other work):** set `FG_CORE_UNIVERSAL=false` (or remove it) → **redeploy**. This reverts ONLY the universal shell+Hub; all other changes in the current deployment are preserved. Takes a build (~minutes).
+- **Rollback option 2 — Vercel Instant Rollback (fast; blunt):** promote the **previous** deployment (the one built before the flag was enabled). No rebuild, near-instant — **but it reverts EVERYTHING deployed since**, not just the flag. Use only if option 1 is too slow and nothing else shipped in between. **Impact on unrelated changes:** option 1 none; option 2 reverts any unrelated work deployed after the flag-enable.
+- Keep the legacy shell + Hub in place as the rollback target. No DB migration, no data change, no security change on flip either way.
+
+### Manual signed-in verification checklist (run on staging, flag toggled)
+Flag **ON** (`FG_CORE_UNIVERSAL=true`), signed in as an **ordinary agency user** (non-allowlisted, e.g. a Hartwell director): (1) `/agent/hub` shows the Future Glass Hub + FG shell (rail, top bar, feedback island); (2) pick a **non-default accent** in appearance settings → Hub charts/dots/links/Chase actions follow the accent in **light and dark** (no residual coral); (3) **no** Design Lab, **no** files-table preview, **no** experimental-appearance switch / FloatingDock anywhere; (4) navigation + active-route states correct; (5) a **legacy page** (e.g. a transaction file, settings) renders its Current content inside the FG shell without error; (6) an **existing FG page** (Reminders/Enquiries/Completions) is unchanged (still its own cutover state); (7) every Hub action (chase, assign, confirm booking, diary confirm/set-date, filing) completes and refreshes. Signed in as **ellis@**: Design Lab + preview + floating dock still present; appearance switch behaves as today. **View-as:** superadmin viewing-as an ordinary user sees the ordinary FG experience (no dev tooling). Flag **OFF**: ordinary users see today's experience (allowlist-only FG); allowlisted accounts unchanged.
+
+### Remaining genuine blockers
+- **F1 first-run** — accepted deferral (non-blocking).
+- **Signed-in rendered verification** — must be done on staging (manual checklist) before enabling; the environment here can't automate it.
+- **Integration merge** — founder-controlled (review FG lineage → staging); not a blind merge.
+- Pre-existing items (30 stale-client tsc errors; 2 env-specific DateField failures) — **non-blocking**, off production CI; triage separately.
+- **G2 dock consequence** — confirm you accept reverting the 2026-11-13 dock-for-all for ordinary users (or request the context split).
+
+**Recommendation unchanged: CONDITIONAL GO** — code corrections (F2/F4/F5/F9/G2) done + type/jest/DB-free-pilot verified; flag disabled by default; the outstanding conditions are the staging manual pass, the founder integration merge, and sign-off to flip the flag.
+
+---
+
 ## Findings register
 
 Severity: **P0** security/data/access/catastrophic · **P1** material regression / blocker · **P2** important · **P3** refinement. "Gate" = resolve or explicitly accept before cutover.

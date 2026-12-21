@@ -81,7 +81,14 @@ function FutureGlassShellInner(props: AgentShellProps) {
   const role = session.user.role as UserRole;
   const displayName = userName ?? session.user.name ?? "";
   const isInternalStaff = role === "admin" || role === "sales_progressor";
-  const isFounderDock = true;
+  // G2 (2026-12-21): re-gate founder-only dock affordances to the real founder
+  // identity (primary email) — same mechanism as the legacy AgentShell. Drives the
+  // FounderProvider (Design Lab in LogUpdateModal, the files-table preview in
+  // TransactionRowView/Table, ComposeEmailButton) + the floating-window dock mode.
+  // Must NOT be `true` under the universal Future Glass shell, or ordinary users
+  // would see founder-only Design Lab / previews. Ordinary users keep the dock and
+  // note/email (standard modals); only ellis@ gets founder mode.
+  const isFounderDock = (session.user.email ?? "").toLowerCase().trim() === "ellis@thesalesprogressor.co.uk";
 
   const [badges, setBadges] = useState({ todo: todoDueCount, enquiries: enquiriesOpenCount, reminders: remindersCount, chains: chainsCount, completions: completionsCount });
   const navGroups = buildNavGroups(role, session.user.email, hasSelfManagedFiles, badges.todo, badges.enquiries, badges.reminders, badges.chains, badges.completions, showClientsNav);
