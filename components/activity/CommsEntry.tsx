@@ -8,21 +8,19 @@
 // chevron menus elsewhere — an icon each, lift on hover, icon turns coral.
 // The manual "Log an email" option hides when the agent's mailbox is connected,
 // because their sent mail is already ingested automatically — logging it by hand
-// would just double it up. WhatsApp paste stays, for messages from outside the
-// tracked chat.
+// would just double it up.
 
 import { useState, useTransition, useRef, type CSSProperties } from "react";
 import type { CommType, CommMethod } from "@prisma/client";
-import { EnvelopeSimple, Phone, ChatText, Voicemail, Package, WhatsappLogo } from "@phosphor-icons/react";
+import { EnvelopeSimple, Phone, ChatText, Voicemail, Package } from "@phosphor-icons/react";
 import { logCommAction } from "@/app/actions/comms";
 import { extractFirstName } from "@/lib/contacts/displayName";
 import { ContactAvatar } from "@/components/ui/Avatar";
 import { useAgentToast } from "@/components/agent/AgentToaster";
-import { PasteWhatsAppPanel, type ImportableContact } from "@/components/activity/PasteWhatsAppPanel";
 import { DraftForEveryonePanel } from "@/components/activity/DraftForEveryonePanel";
 import { useAiEnabled } from "@/components/ai/AiEnabledProvider";
 import { GlassCard } from "@/components/glass/GlassCard";
-import { Popover, PopoverMenuItem, PopoverDivider } from "@/components/ui/Popover";
+import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
 
 type Contact = { id: string; name: string; roleType: string; phone?: string | null };
 type Solicitor = { id: string; name: string; role: string; phone?: string | null };
@@ -31,8 +29,6 @@ type Props = {
   transactionId: string;
   contacts: Contact[];
   solicitors?: Solicitor[];
-  /** Gates the "Paste chat" entry in the overflow menu. Internal staff only (admin / sales_progressor). */
-  canPasteChat?: boolean;
   /** When the agent's mailbox is connected, their sent email is ingested
    * automatically — so the manual "Log an email" option is hidden (logging it
    * by hand would duplicate it). */
@@ -68,7 +64,7 @@ const LOG_ITEMS: { value: CommChannel; label: string; desc: string; Icon: typeof
 // Second line of the two-line "More" menu items (was .ce-mi small).
 const CE_ITEM_DESC: CSSProperties = { display: "block", fontWeight: 400, fontSize: 11, color: "var(--agent-text-muted)", marginTop: 1 };
 
-export function CommsEntry({ transactionId, contacts, solicitors, canPasteChat = false, emailConnected = false, canMarkPrivate = false, onOptimisticAdd }: Props) {
+export function CommsEntry({ transactionId, contacts, solicitors, emailConnected = false, canMarkPrivate = false, onOptimisticAdd }: Props) {
   const [isPending, startTransition] = useTransition();
   const { toast } = useAgentToast();
   const [channel, setChannel]         = useState<CommChannel | null>(null);
@@ -78,7 +74,6 @@ export function CommsEntry({ transactionId, contacts, solicitors, canPasteChat =
   const [visibleToClient, setVisibleToClient] = useState(false);
   const [businessOnly, setBusinessOnly] = useState(false);
   const [loading, setLoading]         = useState(false);
-  const [isPasteMode, setIsPasteMode] = useState(false);
   const [isDraftMode, setIsDraftMode] = useState(false);
   const aiOn = useAiEnabled(); // AI master switch (#291): hide the AI draft entry when off
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -100,41 +95,14 @@ export function CommsEntry({ transactionId, contacts, solicitors, canPasteChat =
     transition: "border-color 160ms, box-shadow 160ms, transform 160ms, color 160ms, background 160ms",
   });
 
-  // Build the flat contact list passed to PasteWhatsAppPanel (clients + solicitors)
-  const importableContacts: ImportableContact[] = [
-    ...contacts.map((c) => ({
-      id: c.id,
-      name: c.name,
-      phone: c.phone ?? null,
-      roleLabel: c.roleType === "vendor" ? "Vendor" : c.roleType === "purchaser" ? "Purchaser" : c.roleType,
-    })),
-    ...(solicitors ?? []).map((s) => ({
-      id: s.id,
-      name: s.name,
-      phone: s.phone ?? null,
-      roleLabel: s.role,
-    })),
-  ];
-
   function selectChannel(c: CommChannel) {
     setChannel(c);
     setDirection("outbound");
     setSelected([]);
     setContent("");
     setVisibleToClient(false);
-    setIsPasteMode(false);
     setIsDraftMode(false);
     setTimeout(() => textareaRef.current?.focus(), 50);
-  }
-
-  function openPasteMode() {
-    setChannel(null);
-    setDirection("outbound");
-    setSelected([]);
-    setContent("");
-    setVisibleToClient(false);
-    setIsPasteMode(true);
-    setIsDraftMode(false);
   }
 
   function openDraftMode() {
@@ -143,7 +111,6 @@ export function CommsEntry({ transactionId, contacts, solicitors, canPasteChat =
     setSelected([]);
     setContent("");
     setVisibleToClient(false);
-    setIsPasteMode(false);
     setIsDraftMode(true);
   }
 
@@ -157,7 +124,6 @@ export function CommsEntry({ transactionId, contacts, solicitors, canPasteChat =
     setSelected([]);
     setContent("");
     setVisibleToClient(false);
-    setIsPasteMode(false);
     setIsDraftMode(false);
   }
 
@@ -227,7 +193,7 @@ export function CommsEntry({ transactionId, contacts, solicitors, canPasteChat =
         style={{
           padding: "10px 14px",
           display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
-          borderBottom: (hasChannel || isPasteMode || isDraftMode) ? "0.5px solid var(--agent-border-default)" : "none",
+          borderBottom: (hasChannel || isDraftMode) ? "0.5px solid var(--agent-border-default)" : "none",
         }}
       >
         {/* Draft for everyone — the primary action (type one fact → client message + file note).
@@ -255,14 +221,6 @@ export function CommsEntry({ transactionId, contacts, solicitors, canPasteChat =
                   {label}<small style={CE_ITEM_DESC}>{desc}</small>
                 </PopoverMenuItem>
               ))}
-              {canPasteChat && (
-                <>
-                  <PopoverDivider />
-                  <PopoverMenuItem icon={<WhatsappLogo size={17} />} onClick={() => { openPasteMode(); close(); }}>
-                    Paste a WhatsApp chat<small style={CE_ITEM_DESC}>From outside the tracked chat</small>
-                  </PopoverMenuItem>
-                </>
-              )}
               {emailConnected && (
                 <div style={{ fontSize: 10.5, color: "var(--agent-text-muted)", padding: "7px 9px 3px", lineHeight: 1.45 }}>
                   Emails you send are logged automatically from your connected mailbox.
@@ -273,7 +231,7 @@ export function CommsEntry({ transactionId, contacts, solicitors, canPasteChat =
         </Popover>
 
         {/* Cancel */}
-        {(hasChannel || isPasteMode || isDraftMode) && (
+        {(hasChannel || isDraftMode) && (
           <button
             onClick={cancel}
             className="agent-link agent-link-muted"
@@ -284,14 +242,6 @@ export function CommsEntry({ transactionId, contacts, solicitors, canPasteChat =
         )}
       </div>
 
-      {/* ── Paste WhatsApp panel — replaces standard body when active ────── */}
-      {isPasteMode && (
-        <PasteWhatsAppPanel
-          transactionId={transactionId}
-          contacts={importableContacts}
-          onClose={cancel}
-        />
-      )}
 
       {/* ── Draft-for-everyone panel — replaces standard body when active ── */}
       {isDraftMode && (

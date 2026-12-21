@@ -13,7 +13,6 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateAgencyChaseStreamAction, type ChaseStream } from "@/app/actions/agency-chase";
 import { updateAgencyWeeklyUpdateAction } from "@/app/actions/agency-weekly-update";
-import { updateAgencyWhatsAppStreamAction, type WhatsAppStream } from "@/app/actions/agency-whatsapp";
 import { updateAgencyRetentionPausedAction } from "@/app/actions/agency-retention";
 
 export type AutomationValues = {
@@ -21,8 +20,6 @@ export type AutomationValues = {
   enquiryReplyChaseEnabled: boolean;
   enquiryRaiseChaseEnabled: boolean;
   weeklyClientUpdatesEnabled: boolean;
-  whatsAppCaptureEnabled: boolean;
-  whatsAppTasksEnabled: boolean;
 };
 
 export type AgencySetValues = {
@@ -35,15 +32,12 @@ export type AgencySetValues = {
 type SwitchKey = keyof AutomationValues;
 
 const CHASE_KEYS: ChaseStream[] = ["solicitorChaseEnabled", "enquiryReplyChaseEnabled", "enquiryRaiseChaseEnabled"];
-const WHATSAPP_KEYS: WhatsAppStream[] = ["whatsAppCaptureEnabled", "whatsAppTasksEnabled"];
 
 const SWITCH_ROWS: { key: SwitchKey; label: string }[] = [
   { key: "solicitorChaseEnabled", label: "Solicitor confirmations" },
   { key: "enquiryReplyChaseEnabled", label: "Enquiries chase" },
   { key: "enquiryRaiseChaseEnabled", label: "Enquiries raise" },
   { key: "weeklyClientUpdatesEnabled", label: "Weekly client updates" },
-  { key: "whatsAppCaptureEnabled", label: "WhatsApp capture" },
-  { key: "whatsAppTasksEnabled", label: "WhatsApp auto to-dos" },
 ];
 
 function Switch({ on, disabled, onClick }: { on: boolean; disabled: boolean; onClick: () => void }) {
@@ -114,9 +108,7 @@ export function AgencyAutomationControls({
     startTransition(async () => {
       const res = (CHASE_KEYS as string[]).includes(key)
         ? await updateAgencyChaseStreamAction({ agencyId, stream: key as ChaseStream, value: next })
-        : (WHATSAPP_KEYS as string[]).includes(key)
-          ? await updateAgencyWhatsAppStreamAction({ agencyId, stream: key as WhatsAppStream, value: next })
-          : await updateAgencyWeeklyUpdateAction({ agencyId, value: next });
+        : await updateAgencyWeeklyUpdateAction({ agencyId, value: next });
       if (!res.ok) {
         setError(res.error);
         setV((prev) => ({ ...prev, [key]: !next }));

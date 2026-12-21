@@ -295,8 +295,6 @@ export default async function AgencyFilePage({
                   enquiryReplyChaseEnabled: s.enquiryReplyChaseEnabled,
                   enquiryRaiseChaseEnabled: s.enquiryRaiseChaseEnabled,
                   weeklyClientUpdatesEnabled: s.weeklyClientUpdatesEnabled,
-                  whatsAppCaptureEnabled: s.whatsAppCaptureEnabled,
-                  whatsAppTasksEnabled: s.whatsAppTasksEnabled,
                 }}
                 agencySet={{
                   chaseEmailsEnabled: s.chaseEmailsEnabled,

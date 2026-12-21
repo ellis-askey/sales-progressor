@@ -12,7 +12,6 @@ import { useState, useEffect, useRef, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { DraftForEveryonePanel } from "./DraftForEveryonePanel";
 import { useAiEnabled } from "@/components/ai/AiEnabledProvider";
-import { PasteWhatsAppPanel, type ImportableContact } from "./PasteWhatsAppPanel";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { logCommAction } from "@/app/actions/comms";
 import { ContactAvatar } from "@/components/ui/Avatar";
@@ -52,7 +51,7 @@ type Props = {
   glass?: boolean;
 };
 
-type Screen = "form" | "draft" | "whatsapp";
+type Screen = "form" | "draft";
 type Method = "note" | "call" | "email" | "whatsapp" | "sms" | "post" | "voicemail";
 
 // Phosphor-ish stroke icon paths (no emoji, no icon imports).
@@ -98,7 +97,7 @@ const methodWord = (m: Method) => (m === "call" ? "call" : m === "email" ? "emai
 const toCommMethod = (m: Method): CommMethod | null => (m === "note" ? null : (m === "call" ? "phone" : m) as CommMethod);
 
 export function LogUpdateModal(props: Props) {
-  const { transactionId, contacts, solicitors = [], canPasteChat, canMarkPrivate, compactTrigger, onOptimisticAdd, embedded, propertyHeader, onBackToSearch, glass = false } = props;
+  const { transactionId, contacts, solicitors = [], canMarkPrivate, compactTrigger, onOptimisticAdd, embedded, propertyHeader, onBackToSearch, glass = false } = props;
 
   const { toast } = useAgentToast();
   const bodyFade = useVerticalEdgeFade(); // soft edge on the modal body (#292)
@@ -271,11 +270,6 @@ export function LogUpdateModal(props: Props) {
     }
   }
 
-  const whatsappContacts: ImportableContact[] = [
-    ...contacts.map((c) => ({ id: c.id, name: c.name, phone: c.phone ?? null, roleLabel: c.roleType === "vendor" ? "Vendor" : c.roleType === "purchaser" ? "Purchaser" : "Contact" })),
-    ...solicitors.map((s) => ({ id: s.id, name: s.name, phone: s.phone ?? null, roleLabel: s.role })),
-  ];
-
   // ── audience derived state (cross-side heads-up) ──
   const audienceSides = audMode === "side" ? audSides : {
     seller: audPeople.some((id) => sellerClients.some((c) => c.id === id)),
@@ -375,7 +369,7 @@ export function LogUpdateModal(props: Props) {
 
   // Screen title + footer buttons, hoisted so the legacy sheet and the forward
   // GlassDrawer render the identical nodes (glass=false output unchanged).
-  const screenTitle = screen === "draft" ? "Draft an update" : screen === "whatsapp" ? "Paste a WhatsApp chat" : "Log an update";
+  const screenTitle = screen === "draft" ? "Draft an update" : "Log an update";
   const logFootButtons = (
     <>
       {aiOn && (
@@ -415,7 +409,6 @@ export function LogUpdateModal(props: Props) {
           </div>
         )}
         {screen === "draft" && <DraftForEveryonePanel transactionId={transactionId} contacts={contacts} onClose={close} />}
-        {screen === "whatsapp" && <PasteWhatsAppPanel transactionId={transactionId} contacts={whatsappContacts} onClose={() => setScreen("form")} />}
 
         {screen === "form" && (
           <div className="lu-fade" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -482,18 +475,6 @@ export function LogUpdateModal(props: Props) {
                         {m.label}
                       </button>
                     ))}
-                    {/* Paste-a-WhatsApp-chat lives in here now rather than standing
-                        out at the bottom of the modal — a quieter home for a
-                        power-user shortcut. */}
-                    {canPasteChat && (
-                      <>
-                        <div style={{ height: 1, background: "var(--agent-border-subtle, rgba(45,24,16,0.09))", margin: "4px 0" }} aria-hidden />
-                        <button type="button" className="ui-pop-pick" style={{ display: "flex", alignItems: "center", gap: 10 }} onClick={() => { setScreen("whatsapp"); setMoreOpen(false); }}>
-                          <span style={{ display: "inline-flex" }} dangerouslySetInnerHTML={{ __html: svg(IC.whatsapp, 16) }} />
-                          Paste a WhatsApp chat
-                        </button>
-                      </>
-                    )}
                   </AnchoredPanel>
                 </div>
               </div>
