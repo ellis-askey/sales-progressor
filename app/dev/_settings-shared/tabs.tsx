@@ -89,7 +89,7 @@ export function ChasingTab({ business = false }: { business?: boolean }) {
       <div style={changedNote}><Info size={14} weight="fill" /> New single home: absorbs the orphaned automation page, enquiry toggle, weekly + chain toggles.</div>
       {business
         ? <BusinessAutomationForm initial={BIZ_AUTO} />
-        : <AgencyChaseGrid initial={{ client: true, solicitor: true, enquiries: true, weekly: false, chain: true }} />}
+        : <AgencyChaseGrid initial={{ client: true, solicitor: true, enquiries: true, weekly: false, chain: true, stepConfirm: true }} />}
       <AutomationSettingsForm initialChaseEmailsEnabled initialRules={RULES} initialEscalateAfter={2} scope={business ? "business" : "agency"} showMasterToggle={false} />
     </>
   );

@@ -5939,10 +5939,10 @@ const SET6_ENTRIES: ComponentEntry[] = [
     category: "toggles",
     status: "not-reviewed",
     conformance: "canonical",
-    summary: "The agency \"what to chase\" control: a 5-chase on/off grid (client / solicitor / enquiries / weekly / chain). Renders from props. Mounts the REAL component seeded with the default chase prefs. Compare with the business counterpart (BusinessAutomationForm).",
+    summary: "The agency \"what to chase\" control: an on/off grid (client / solicitor / enquiries / weekly / chain, plus the agency-only step-confirmation email master). Renders from props. Mounts the REAL component seeded with the default chase prefs. Compare with the business counterpart (BusinessAutomationForm).",
     keywords: ["chase", "automation", "agency", "grid", "toggles"],
     sources: [{ path: "components/automation/AgencyChaseGrid.tsx", note: "real component, DEFAULT_CHASE_PREFS" }],
-    render: () => <div style={{ width: "100%", maxWidth: 480 }}><AgencyChaseGrid initial={DEFAULT_CHASE_PREFS} /></div>,
+    render: () => <div style={{ width: "100%", maxWidth: 480 }}><AgencyChaseGrid initial={{ ...DEFAULT_CHASE_PREFS, stepConfirm: true }} /></div>,
   },
   {
     id: "s2-business-automation",

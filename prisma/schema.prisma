@@ -118,6 +118,14 @@ model Agency {
   // regardless of this flag.
   weeklyClientUpdatesEnabled Boolean @default(true)
 
+  // Buyer/seller "step confirmed" update emails, agency-wide. On by default. When
+  // a director switches this OFF (Automated chasing settings), NO step-confirmation
+  // email sends on ANY of this agency's files — a hard off that wins over the
+  // per-file/per-contact toggles. When ON, the per-file suppressPortalConfirmEmails
+  // and per-contact stepConfirmPausedAt controls behave exactly as before. Gating
+  // lives in lib/email/step-confirm-emails.ts, consulted by every send path.
+  stepConfirmEmailsEnabled Boolean @default(true)
+
   // Cross-chain nicety: when this agency's seller confirms a step on their
   // onward-purchase tracker, email the agent handling that onward purchase (a
   // neighbour we've already INVITED, never a cold contact) a polite "we've been

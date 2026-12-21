@@ -28,7 +28,7 @@ export default async function AgencyChasingPage() {
 
   const [prefs, agency, overrides] = await Promise.all([
     getAgentChasePrefs(agencyId),
-    prisma.agency.findUnique({ where: { id: agencyId }, select: { chaseEmailsEnabled: true, clientChaseEscalateAfter: true } }),
+    prisma.agency.findUnique({ where: { id: agencyId }, select: { chaseEmailsEnabled: true, clientChaseEscalateAfter: true, stepConfirmEmailsEnabled: true } }),
     prisma.agencyChaseRuleOverride.findMany({
       where: { agencyId },
       select: { milestoneCode: true, graceDays: true, repeatEveryDays: true, escalateAfterChases: true, enabled: true },
@@ -44,7 +44,7 @@ export default async function AgencyChasingPage() {
         title="Automated chasing"
         subtitle="Choose which chases run on sales you progress yourself and how often. You can also adjust these for individual sales. Sales managed by a progression company follow their settings instead."
       />
-      <AgencyChaseGrid initial={prefs} />
+      <AgencyChaseGrid initial={{ ...prefs, stepConfirm: agency.stepConfirmEmailsEnabled }} />
 
       {/* Cross-link: this page is the chasing cadence; the wording + look of
           these emails live on the Emails page. */}
