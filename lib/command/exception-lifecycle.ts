@@ -40,7 +40,6 @@ import {
   collectCronExceptions,
   collectSentryExceptions,
   collectEmailExceptions,
-  collectWhatsAppExceptions,
   collectOutreachMailboxExceptions,
   collectUptimeExceptions,
   type CronFailureAgg,
@@ -288,7 +287,7 @@ export async function gatherOperationalExceptions(
   const since7 = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const since60 = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000);
 
-  const [latestRuns, failureAggs, lastErrors, sendFailures, whatsAppErrorNumbers, sentry, outreachConn, outreachUnmatched, uptime] =
+  const [latestRuns, failureAggs, lastErrors, sendFailures, sentry, outreachConn, outreachUnmatched, uptime] =
     await Promise.all([
       commandDb.$queryRaw<Array<{ jobName: string; startedAt: Date; finishedAt: Date | null; success: boolean | null }>>`
         SELECT DISTINCT ON ("jobName") "jobName", "startedAt", "finishedAt", "success"
@@ -309,10 +308,6 @@ export async function gatherOperationalExceptions(
         ORDER BY "jobName", "startedAt" DESC
       `,
       getRecentSendFailures(now, 24, commandDb),
-      commandDb.whatsAppBusinessNumber.findMany({
-        where: { status: "error" },
-        select: { phoneNumberId: true, displayPhone: true, lastError: true, updatedAt: true },
-      }),
       getSentryIssues({ statsPeriod: "7d", limit: 25 }),
       // Migration-resilient (same guard as StatusView): until the Batch 2B
       // migration reaches an environment these columns may not exist.
@@ -361,22 +356,16 @@ export async function gatherOperationalExceptions(
     };
   });
 
-  const watchdogJob = jobs.find((j) => j.entry.name === "whatsapp-cloud-health");
   const cron = collectCronExceptions(jobs, now);
   const sentryCol = collectSentryExceptions(sentry);
   const email = collectEmailExceptions(sendFailures, now);
-  const whatsapp = collectWhatsAppExceptions(
-    whatsAppErrorNumbers,
-    { lastRunAt: watchdogJob?.lastRunAt ?? null, stateKnown: Boolean(watchdogJob?.lastRunAt) },
-    now,
-  );
   const outreachMailbox = collectOutreachMailboxExceptions(outreachConn, outreachUnmatched, now);
   const uptimeCol = collectUptimeExceptions(uptime, now);
 
   // Readability: DB-backed sources are always readable here (the queries above
   // would have thrown otherwise); Sentry/Better Stack only when their read
   // actually succeeded — "not_configured"/"error" must never recover records.
-  const readableSources = ["cron", "email", "whatsapp"];
+  const readableSources = ["cron", "email"];
   if (sentry.state === "ok") readableSources.push("sentry");
   if (uptime.state === "ok") readableSources.push("uptime");
 
@@ -385,7 +374,6 @@ export async function gatherOperationalExceptions(
       ...cron.exceptions,
       ...sentryCol.exceptions,
       ...email.exceptions,
-      ...whatsapp.exceptions,
       ...outreachMailbox.exceptions,
       ...uptimeCol.exceptions,
     ],

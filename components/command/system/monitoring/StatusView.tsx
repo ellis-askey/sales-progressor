@@ -9,7 +9,6 @@ import {
   collectCronExceptions,
   collectSentryExceptions,
   collectEmailExceptions,
-  collectWhatsAppExceptions,
   collectOutreachMailboxExceptions,
   collectUptimeExceptions,
   sortExceptions,
@@ -112,7 +111,7 @@ export async function StatusView() {
 
   const registry = getCronRegistry();
 
-  const [latestRuns, failureAggs, lastErrors, recentRuns, deployments, sendFailures, whatsAppErrorNumbers, sentry, outreachConn, outreachUnmatched, uptime] =
+  const [latestRuns, failureAggs, lastErrors, recentRuns, deployments, sendFailures, sentry, outreachConn, outreachUnmatched, uptime] =
     await Promise.all([
       commandDb.$queryRaw<Array<{ jobName: string; startedAt: Date; finishedAt: Date | null; success: boolean | null }>>`
         SELECT DISTINCT ON ("jobName") "jobName", "startedAt", "finishedAt", "success"
@@ -139,10 +138,6 @@ export async function StatusView() {
       }),
       commandDb.deployment.findMany({ orderBy: { deployedAt: "desc" }, take: 10 }),
       getRecentSendFailures(new Date(), 24, commandDb),
-      commandDb.whatsAppBusinessNumber.findMany({
-        where: { status: "error" },
-        select: { phoneNumberId: true, displayPhone: true, lastError: true, updatedAt: true },
-      }),
       getSentryIssues({ statsPeriod: "7d", limit: 25 }),
       // Migration-resilient (the /command/mcp `safe()` precedent): until the
       // Batch 2B migration reaches this environment, these columns/tables —
@@ -203,24 +198,18 @@ export async function StatusView() {
   const cron = collectCronExceptions(jobs, now);
   const sentryCol = collectSentryExceptions(sentry);
   const email = collectEmailExceptions(sendFailures, now);
-  const watchdogJob = jobs.find((j) => j.entry.name === "whatsapp-cloud-health");
-  const whatsapp = collectWhatsAppExceptions(
-    whatsAppErrorNumbers,
-    { lastRunAt: watchdogJob?.lastRunAt ?? null, stateKnown: Boolean(watchdogJob?.lastRunAt) },
-    now,
-  );
   const outreachMailbox = collectOutreachMailboxExceptions(outreachConn, outreachUnmatched, now);
   const uptimeCol = collectUptimeExceptions(uptime, now);
 
   const openExceptions = sortExceptions(
-    [...uptimeCol.exceptions, ...cron.exceptions, ...sentryCol.exceptions, ...email.exceptions, ...whatsapp.exceptions, ...outreachMailbox.exceptions].filter(
+    [...uptimeCol.exceptions, ...cron.exceptions, ...sentryCol.exceptions, ...email.exceptions, ...outreachMailbox.exceptions].filter(
       (e) => e.status === "open",
     ),
   );
   const recoveredExceptions = sortExceptions(
     [...cron.exceptions].filter((e) => e.status === "recovered"),
   );
-  const sourceHealths: SourceHealth[] = [uptimeCol.health, cron.health, sentryCol.health, email.health, whatsapp.health, outreachMailbox.health];
+  const sourceHealths: SourceHealth[] = [uptimeCol.health, cron.health, sentryCol.health, email.health, outreachMailbox.health];
 
   // ── Persistent exception records (Batch 8D) ────────────────────────────────
   // The feed renders FROM the reconciled OperationalExceptionRecord rows (the

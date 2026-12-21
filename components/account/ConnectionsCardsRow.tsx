@@ -19,36 +19,29 @@
 // Light Account chrome (Law 9), matching the surrounding cards.
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { EnvelopeSimple, WhatsappLogo, X } from "@phosphor-icons/react";
+import { EnvelopeSimple, X } from "@phosphor-icons/react";
 import { OutlookLogo } from "./provider-logos";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/arc/button/button";
 
 const coralPrimary = { "--foreground": "#FF6B4A", "--background": "#ffffff" } as React.CSSProperties;
 
-type ChannelKey = "outlook" | "email" | "whatsapp";
+type ChannelKey = "outlook" | "email";
 
 type OutlookStatus = { configured?: boolean; connections: { email: string }[] };
 type ImapConn = { email: string; lastError: string | null; sendState: "sends" | "offer" | "domain_covered" | "unavailable" };
 type ImapStatus = { configured?: boolean; connections: ImapConn[] };
-type WaStatus = { configured?: boolean; connection: { status: string; phoneNumber: string | null } | null };
 
 const CORAL = "var(--agent-coral, #FF6B4A)";
 
 const BULLETS: Record<ChannelKey, string[]> = {
   outlook: ["Send and receive emails through Outlook", "Automatically chase outstanding updates", "Save replies to the correct sale", "Keep your sale timeline up to date"],
   email: ["Send emails from your own address", "Automatically chase outstanding updates", "Save replies to the correct sale", "Keep your sale timeline up to date"],
-  whatsapp: ["Connect using WhatsApp's linked devices", "Capture conversations from your property groups", "Save messages to the correct sale", "Keep group conversations on your sale timeline"],
 };
-const CARD_NAME: Record<ChannelKey, string> = { outlook: "Microsoft Outlook", email: "Other email providers", whatsapp: "WhatsApp" };
+const CARD_NAME: Record<ChannelKey, string> = { outlook: "Microsoft Outlook", email: "Other email providers" };
 
 function ChannelLogo({ k }: { k: ChannelKey }) {
   if (k === "outlook") return <OutlookLogo size={38} />;
-  if (k === "whatsapp") return (
-    <span className="flex h-[38px] w-[38px] items-center justify-center rounded-lg" style={{ background: "#25D366" }}>
-      <WhatsappLogo size={22} weight="fill" color="#fff" />
-    </span>
-  );
   return (
     <span className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-gray-200 bg-gray-50">
       <EnvelopeSimple size={20} weight="bold" style={{ color: CORAL }} />
@@ -58,10 +51,9 @@ function ChannelLogo({ k }: { k: ChannelKey }) {
 
 const DOT: Record<"on" | "warn" | "off", string> = { on: "bg-emerald-500", warn: "bg-amber-500", off: "bg-gray-300" };
 
-export function ConnectionsCardsRow({ outlook, email, whatsapp }: { outlook: ReactNode; email: ReactNode; whatsapp?: ReactNode }) {
+export function ConnectionsCardsRow({ outlook, email }: { outlook: ReactNode; email: ReactNode }) {
   const [o, setO] = useState<OutlookStatus | null>(null);
   const [i, setI] = useState<ImapStatus | null>(null);
-  const [w, setW] = useState<WaStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<ChannelKey | null>(null);
 
@@ -69,25 +61,19 @@ export function ConnectionsCardsRow({ outlook, email, whatsapp }: { outlook: Rea
     Promise.allSettled([
       fetch("/api/integrations/outlook/status").then((r) => (r.ok ? r.json() : null)),
       fetch("/api/integrations/imap/status").then((r) => (r.ok ? r.json() : null)),
-      fetch("/api/agent/whatsapp/status").then((r) => (r.ok ? r.json() : null)),
-    ]).then(([a, b, c]) => {
+    ]).then(([a, b]) => {
       if (a.status === "fulfilled") setO(a.value);
       if (b.status === "fulfilled") setI(b.value);
-      if (c.status === "fulfilled") setW(c.value);
       setLoading(false);
     });
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  // Deep-link + callback support, so these land exactly as before now the cards
-  // live behind a modal:
-  //   • #whatsapp (from Focus) opens the WhatsApp connect flow;
-  //   • ?outlook=connected|error (the Outlook OAuth callback) opens the Outlook
-  //     card so its success/error banner still shows.
+  // Deep-link support: ?outlook=connected|error (the Outlook OAuth callback)
+  // opens the Outlook card so its success/error banner still shows.
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (window.location.hash === "#whatsapp") setOpen("whatsapp");
-    else if (new URLSearchParams(window.location.search).has("outlook")) setOpen("outlook");
+    if (new URLSearchParams(window.location.search).has("outlook")) setOpen("outlook");
   }, []);
 
   // Close the modal and refresh the summary pills (the full card may have changed
@@ -112,7 +98,6 @@ export function ConnectionsCardsRow({ outlook, email, whatsapp }: { outlook: Rea
   const imapConns = i?.connections ?? [];
   const imapSends = imapConns.some((c) => c.sendState === "sends" || c.sendState === "domain_covered");
   const imapReadIssue = imapConns.some((c) => !!c.lastError);
-  const waConn = w?.connection ?? null;
 
   // Whether the channel is switched on for this user at all. In production all
   // three stay on, so this only ever shows if one is deliberately turned off.
@@ -121,7 +106,6 @@ export function ConnectionsCardsRow({ outlook, email, whatsapp }: { outlook: Rea
   const avail: Record<ChannelKey, boolean> = {
     outlook: o === null ? true : o.configured !== false,
     email: i === null ? true : i.configured !== false,
-    whatsapp: w === null ? true : w.configured !== false,
   };
 
   type Meta = { connected: boolean; tone: "on" | "warn" | "off"; label: string; summary: ReactNode };
@@ -142,16 +126,9 @@ export function ConnectionsCardsRow({ outlook, email, whatsapp }: { outlook: Rea
             </span>
           ),
         },
-    whatsapp: waConn?.status === "connected"
-      ? { connected: true, tone: "on", label: "Connected", summary: <span className="truncate">{waConn.phoneNumber ?? "Linked"}</span> }
-      : waConn?.status === "unreachable"
-        ? { connected: true, tone: "warn", label: "Can't check right now", summary: <span className="truncate text-amber-700">We can&rsquo;t reach the link service just now.</span> }
-        : waConn?.status === "pending_qr"
-          ? { connected: false, tone: "warn", label: "Waiting to scan", summary: null }
-          : { connected: false, tone: "off", label: "Not connected", summary: null },
   };
 
-  const hosted: Record<ChannelKey, ReactNode> = { outlook, email, whatsapp };
+  const hosted: Record<ChannelKey, ReactNode> = { outlook, email };
 
   function Card({ k }: { k: ChannelKey }) {
     const m = meta[k];
@@ -197,7 +174,7 @@ export function ConnectionsCardsRow({ outlook, email, whatsapp }: { outlook: Rea
             </Button>
           ) : (
             <Button variant="primary" size="md" style={coralPrimary} onClick={() => setOpen(k)}>
-              {k === "outlook" ? "Connect Outlook" : k === "email" ? "Connect email provider" : "Connect WhatsApp"}
+              {k === "outlook" ? "Connect Outlook" : "Connect email provider"}
             </Button>
           )}
         </div>
