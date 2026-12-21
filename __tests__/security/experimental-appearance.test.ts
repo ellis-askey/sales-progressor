@@ -126,6 +126,30 @@ describe("getExperimentalAppearanceState — APPEARANCE gate (all three accounts
     const s = await getExperimentalAppearanceState(null);
     expect(s).toMatchObject({ authorized: false, enabled: false });
   });
+
+  // FG_CORE_UNIVERSAL (shell + Hub universal cutover). The invariant: it is
+  // identity-independent and NEVER grants `authorized` (dev tooling) or `enabled`
+  // (other-page content) — so an ordinary, non-allowlisted user gets the Future
+  // Glass core but NO developer tooling.
+  it("coreUniversal is present + identity-independent in the deny branch (flag off by default)", async () => {
+    gss.mockResolvedValue(raw("ordinary-user", "director"));
+    const s = await getExperimentalAppearanceState({ user: { id: "ordinary-user" } });
+    expect(s).toMatchObject({ authorized: false, enabled: false, coreUniversal: false });
+  });
+
+  it("FG_CORE_UNIVERSAL on: a non-allowlisted user gets coreUniversal WITHOUT authorized/enabled", async () => {
+    const prev = process.env.FG_CORE_UNIVERSAL;
+    process.env.FG_CORE_UNIVERSAL = "true";
+    jest.resetModules();
+    const nextAuth = require("next-auth") as { getServerSession: jest.Mock };
+    nextAuth.getServerSession.mockResolvedValue(raw("ordinary-user", "director"));
+    const mod = require("@/lib/agent/experimental-appearance") as typeof import("@/lib/agent/experimental-appearance");
+    mod.__resetAuthorizedUserIdCache();
+    const s = await mod.getExperimentalAppearanceState({ user: { id: "ordinary-user" } });
+    expect(s).toMatchObject({ authorized: false, enabled: false, coreUniversal: true });
+    if (prev === undefined) delete process.env.FG_CORE_UNIVERSAL; else process.env.FG_CORE_UNIVERSAL = prev;
+    jest.resetModules();
+  });
 });
 
 describe("setExperimentalAppearanceAction — write path (any allowlisted account, own id)", () => {

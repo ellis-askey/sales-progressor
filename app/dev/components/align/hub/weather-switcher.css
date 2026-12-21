@@ -93,7 +93,9 @@
 
 .wxs-day { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--wxs-muted); min-height: 18px; }
 .wxs-day > span:first-child { font-weight: 500; }
-.wxs-now { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.18); color: #fff; }
+/* F4 (2026-12-21): reconciled to Canonical type rules — sentence case (no
+   text-transform), weight <= 600, size >= 11px. Text is literally "Now". */
+.wxs-now { font-size: 11px; font-weight: 600; letter-spacing: 0.01em; padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.18); color: #fff; }
 
 .wxs-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
 .wxs-temp { display: flex; align-items: flex-start; font-size: 58px; line-height: 1.05; font-weight: 500; font-variant-numeric: tabular-nums; }

@@ -12,6 +12,64 @@ FG Hub is at or above functional parity with the current Hub for established acc
 
 **Gate before cutover (resolve or explicitly accept):** F1 (first-run absent), F2 (accent ignored), F3 (shell-island trade-off), F4 (weather enforced-type breach + CI blind spot).
 
+> **UPDATE 2026-12-21 (post-audit corrections round).** The founder authorised corrections (not the production cutover) and clarified the scope: the Future Glass **shell AND Hub** are to become universal together (nav, sidebar, top bar, feedback island, Hub). Work was done in an isolated git worktree on branch `fix/fg-hub-cutover-corrections` (off review tip `0051419b`), insulated from the concurrent-session branch churn that corrupted the original pilot. See **"Post-audit corrections & verification"** below. Net position now: **CONDITIONAL GO** for the universal shell+Hub cutover — F2/F4/F5/F9 corrected + verified; F7/F8/F10 need no change; F1 is an accepted deferral; the one remaining condition is a signed-in verification pass on a quiesced checkout plus founder sign-off to flip the (disabled-by-default) flag.
+
+---
+
+## Post-audit corrections & verification (2026-12-21)
+
+**Isolation (§1):** dedicated worktree + shared `node_modules`, branch `fix/fg-hub-cutover-corrections`. No merge/push/deploy. Diff: 10 code files (95 insertions / 71 deletions, most deletions = F9 dead CSS) + this register.
+
+### 1 — Approved corrections completed
+| Finding | Change | Files | Verified |
+|---|---|---|---|
+| **F2** accent | Shared root cause, no per-component overrides: (a) `agreedAgentColourVars` no longer pins the brand family or `--agent-attention` (skips `kind==="brand"` + attention) so the Hub inherits the account accent; (b) brand engine now **derives** `--agent-coral-ink` + `--agent-attention` from the accent (AA-dark light / lightened dark) + re-emits on portals. Neutral ink primary button + semantics preserved. | `app/dev/components/align/standards.ts`, `lib/agent/brand-theme.ts` | **Browser:** accent scan under a blue accent → residual-coral **22 → 0 both themes**; `--agent-coral-deep/-ink/attention` all blue, `--agent-btn-bg` ink unchanged |
+| **F4** weather type | `.wxs-now` → sentence case (no `text-transform`), weight 600, 11px. Closed the CI blind spot: added a loaded-weather ("ok") fixture state + a pilot test asserting the badge type, both themes. | `app/dev/components/align/hub/weather-switcher.css`, `e2e/canonical.fixture.tsx`, `e2e/canonical.fixture.spec.ts` | **Browser:** new pilot test passes (light+dark) |
+| **F5** radii | `.hw-btn` 9px → `--agent-radius-md`; `.hw-pempty-ic` + `.hw-wx-note-ic` 13px → `--agent-radius-lg`. Calendar-leaf `.hw-cal-face` retained unchanged. | `components/futureglass/hub.css` | Pilot green; 0 tsc errors in changed files |
+| **F9** dead code / stale ref | Removed 3 confirmed-orphaned CSS blocks (`.hw-weather*` dashed placeholder, `.hw-wx-current…fc*`, `--wx-*` tokens + `.hw-wx-ic` + hero keyframes) — **grep-confirmed zero `.tsx` consumers**; kept live `.hw-wx-col`/`.hw-wx-attr`/`.hw-wx-note*`. Fixed discovery `consumer` → `HubWorkspaceLive.tsx`. | `components/futureglass/hub.css`, `app/dev/canonical/discovery.ts` | Focused weather pilot green after removal |
+
+### 2 — Accepted / deferred (no change)
+- **F1** first-run — accepted deferral (handled separately); not a blocker.
+- **F3** shell island — **resolved by the clarified scope**: the FG shell now goes universal, so the integrated feedback island IS present (no longer a Hub-only trade-off).
+- **F6** client portfolio — accepted improvement; counts reconcile.
+- **F7** snooze reason — investigated; **no change** (see §3).
+
+### 3 — Evidence for judgement items (no change made)
+- **F7** — the exchange-overdue snooze reason was **never** accepted by the action, persisted, or surfaced in **either** Current or FG: `snoozeExchangeReminderAction` (`app/actions/transactions.ts`) has no reason parameter; FG's `reason: undefined` faithfully mirrors `ExchangeOverdueActions.tsx`. Nothing lost; a reason box would be a dead field. (Ordinary reminders, which DO persist a reason to `ReminderLog.statusReason` + an Activity note, still pass it through in FG — correctly asymmetric.)
+- **F8 spacing** — the flagged "even 4/8/16/20 rhythm" **is the shipped `--agent-space-*` token scale** (`app/agent/styles/themes.css:192-207`); `SPACING_STEPS` (3/6/11/13/22/28/36) is an **unshipped** proposal with **zero `var(--agent-space-*)` consumers** anywhere. Spacing is a by-eye discipline (no enforced rule). The Hub already lands on semantic steps where it matters (row 11, split/empty 22, vitals 28). Only genuinely off-scale non-load-bearing value: `.hw-card-head` 18px horizontal (cosmetic). **Recommendation: no sweep** — record the token-scale-vs-SPACING_STEPS contradiction in the ledger. (Not changed.)
+- **F9 weights** — report only: `540` ×4 live (`.hw-prop-l1`, `.hw-req-line`, `.hw-menu-t`, `.hw-btn` → 500); `550` (`.hw-diary-confirm`); `560` live (`.hw-quiet[data-strong]` → 600, `.hw-wx-note-t` → 600, `.hub-devctl-title`); `580` (`.hw-cal-day` → 600). The dead-rule `560`s were removed with F9. Clear 540→500 swaps recommended; `[data-strong]`/`.hw-cal-day`/`.hw-diary-confirm` left for your decision. **Not changed pending review.**
+- **F10 motion** — report only, reduced-motion preserved. (1) `filter: blur(5px)` in the `hw-reveal` keyframe (`components/futureglass/hub.css`), on reveal elements + weather note + WeatherDaySwitcher. (2) `animate={{ height }}` overflow panel (`app/dev/components/align/hub/rows.tsx:166-167`). Both **reduced-motion-safe** (disabled / duration→0); no demonstrated perf regression (theoretical: blur = GPU raster, height = reflow). Easing inconsistency is a "later" discipline. **No blanket change.**
+
+### 4 — Shell + Hub cutover mechanism (§3, disabled by default)
+`lib/agent/experimental-appearance.ts`: new `FG_CORE_UNIVERSAL = process.env.FG_CORE_UNIVERSAL === "true"` (defaults **OFF**) + new `coreUniversal` field set in **all three** return objects of `getExperimentalAppearanceState` (before the authorised/impersonation early-returns → identity-independent). `app/agent/layout.tsx`: shell = `FutureGlassShell` when `shellFgCutover || enabled || coreUniversal`. `app/agent/hub/hub-view.tsx`: `fgMode = hubFgCutover || enabled || coreUniversal`.
+- **Universal shell + Hub** for everyone when the flag is on (nav, sidebar, top bar, feedback island, Hub content).
+- **Dev tooling stays restricted** — the FloatingDock / appearance switch gate on `appearance.authorized`, which `coreUniversal` never grants; and `enabled` stays false, so **no other page's content changes** and the per-surface allowlist cutovers (reminders/enquiries/completions/shell/hub) are untouched.
+- **Impersonation-safe** — identity-independent, so a superadmin viewing-as a user sees the same FG core (no Current/FG mismatch).
+- **Legacy pages** render their Current content inside the FG shell (the shell renders `children`; content-agnostic).
+- **Acceptance coverage (DB-free, review branch):** `canonical.navigation-visibility.spec.ts` — expanded/collapsed/mobile nav scope, dark mobile drawer touch, desktop rail preview — **all pass**. Signed-in shell audit (`surface-shell-canonical-audit.spec.ts`, `SHELL_CANONICAL_AUDIT`) requires the signed-in harness, which is unsuited to this environment (hangs) — **needs a browser pass on a quiesced checkout**.
+
+**Rollback (verified behaviour, correcting the earlier audit's claim):** these flags are read at **module load** and baked into the Vercel deployment, so clearing the env var does **NOT** hot-revert a running deployment. Precise procedure: **(1) reliable, no-rebuild — Vercel "Instant Rollback": promote the previous deployment** (built before the flag was enabled); **(2) forward — set `FG_CORE_UNIVERSAL=false` (or remove it) and redeploy** (takes effect only on the next build). Keep the legacy shell + Hub in place as the rollback target. No DB migration, no data change, no security change.
+
+**Shell acceptance coverage (DB-free + source) — open items:**
+- **G1 (closed):** the `coreUniversal` invariant now has jest guards in `__tests__/security/experimental-appearance.test.ts` — present + identity-independent in the deny branch, and (flag on) a non-allowlisted user gets `coreUniversal` with `authorized:false, enabled:false` (FG core universal, no dev tooling). **23/23 pass.**
+- **G2 (new finding — founder decision; PRE-EXISTING, not introduced here):** `components/layout/FutureGlassShell.tsx:84` hardcodes `isFounderDock=true`, so `useIsFounder()` is true for EVERY user, exposing founder-only **UX** affordances (a glass "Design Lab" drawer, `LogUpdateModal.tsx:157`; a files-table preview/select, `TransactionRowView.tsx:905` / `TransactionTable.tsx:207`) whose comments claim "ellis@ only". These are cosmetic/dev UX, **not** data/permission leaks, and already ship via `AgentShellExperimental` (LIVE-all) — so not a regression from `coreUniversal`. Decide before the universal cutover: regate on real founder identity, or update the stale invariants. (Outside the authorised correction scope — surfaced, not changed.)
+- **G3:** universality depends on `usesExperimentalShell()` staying LIVE-all (`lib/agent/experimental-shell.ts:21-23`); `coreUniversal` is only consulted in that branch. A future re-gate would silently de-universalise with no test catching it — maintainer note.
+- **G4:** the signed-in shell regression (`surface-shell-canonical-audit.spec.ts`, `SHELL_CANONICAL_AUDIT`) is not in CI and needs the signed-in harness (hangs here) — the signed-in shell assertions are **not independently verified** in this environment. DB-free nav mechanics (`canonical.navigation-visibility.spec.ts`) pass.
+- **G5:** un-migrated pages render their legacy `.agent-page-header` h1 beside the shell breadcrumb (cosmetic double-heading at scale) — acceptable; polish item.
+
+### 5 — Verification results (honest evidence tiers)
+- **Typecheck (automated):** `npx tsc --noEmit` (raised heap; default heap OOM-crashes on this project — my first "exit 0" readings were crashes, now corrected). Result: **0 errors in every changed file.** The branch carries **30 PRE-EXISTING** errors in unrelated files (`lib/services/portal.ts` ×16, `lib/email/milestone-digest-drain.ts` ×6, `lib/services/mcp-confirm/client-notification.ts` ×4, `lib/services/milestone-confirm-notify.ts` ×2, +2) — this is a `wip` checkpoint branch; none of those modules import the changed code, so they predate and are unrelated to these corrections.
+- **DB-free browser (automated):** F2 accent scan 22→0 both themes (computed styles). Full Canonical pilot — **41 passed, 2 failed**; both failures are the **pre-existing** `Date field` placeholder test (light+dark) that **also fails on the unchanged branch** → not a regression, unrelated to these changes. Focused weather pilot after F9 — green. Nav-visibility — 3/3 pass.
+- **Not independently verified (disclosed, not passed):** signed-in full-page/shell matrix (isolated signed-in harness hangs in this environment); automated WCAG/axe + physical AT (no tooling, installing out of scope); performance profiling; the universal flip end-to-end (disabled by default, not enabled).
+
+### 6 — Remaining genuine blockers
+- **F1 first-run** — accepted deferral (you confirmed must not block). No other blocker among corrected items.
+- **Pre-existing `DateField` placeholder pilot failure** — not introduced here; triage separately (low risk — focus/timing in headless).
+- The universal cutover itself remains **gated on explicit founder approval** (flag disabled by default; needs the signed-in verification pass).
+
+### 7 — Final recommendation
+**CONDITIONAL GO** for the universal Future Glass **shell + Hub** cutover, conditioned on: (a) the F1 first-run deferral (accepted); (b) a signed-in verification pass on a quiesced checkout (the one evidence tier this environment can't provide); (c) founder sign-off to set `FG_CORE_UNIVERSAL=true`. F2/F4/F5/F9 are corrected and verified; F7/F8/F10 need no change; the mechanism is reversible and dev-tooling-safe.
+
 ---
 
 ## Findings register

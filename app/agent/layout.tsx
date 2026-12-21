@@ -140,7 +140,7 @@ export default async function AgentLayout({ children }: { children: React.ReactN
   // Everyone else (and the authorised account with the shell off + opt-in off) keeps the unchanged
   // experimental shell (or the legacy AgentShell behind the shell gate).
   const Shell = usesExperimentalShell(session.user.email)
-    ? ((fgAppearance.shellFgCutover || fgAppearance.enabled) ? FutureGlassShell : AgentShellExperimental)
+    ? ((fgAppearance.shellFgCutover || fgAppearance.enabled || fgAppearance.coreUniversal) ? FutureGlassShell : AgentShellExperimental)
     : AgentShell;
 
   // AI master switch (#291): mirror the global flag to client AI-trigger

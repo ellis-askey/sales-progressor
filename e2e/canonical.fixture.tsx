@@ -12,6 +12,7 @@ import { TodaysDiaryCard } from "@/app/dev/components/align/hub/TodaysDiaryCard"
 import { FullDiarySpecimen } from "@/app/dev/canonical/HubCardSpecimens";
 import { CombinedAttentionCard } from "@/app/dev/components/align/hub/CombinedAttentionCard";
 import { WeatherColumn } from "@/app/dev/components/align/hub/WeatherCard";
+import { WEATHER_BY_ID } from "@/app/dev/components/align/hub/weather-fixtures";
 import { HubChecksPipelineLayout, HubOperationalSection } from "@/components/hub/HubOperationalSection";
 import { ForecastCard, InsightCard, PipelineBand } from "@/app/dev/components/align/hub/lower/LowerWorkspace";
 import { LOWER_POPULATED, LOWER_EMPTY } from "@/app/dev/components/align/hub/lower/fixtures";
@@ -132,7 +133,7 @@ createRoot(root).render(params.composition === "date-field" ? (
         ...SURVEYS[index % SURVEYS.length], id: `fixture-survey-${index}`, isPast: params.short === "true", address: `${index + 1} Survey Lane, Bath`,
       }))} cb={callbacks} />
   : params.composition === "weather"
-    ? <WeatherColumn state={{ status: params.fail === "true" ? "error" : "no-location" }}
+    ? <WeatherColumn state={params.ok === "true" ? WEATHER_BY_ID.clear : { status: params.fail === "true" ? "error" : "no-location" }}
         onSaveLocation={async () => ({ ok: false, error: "Postcode not found" })} onRetry={() => {}} />
   : params.composition === "pipeline" ? <PipelineFixture />
   : params.composition === "service-split" && LOWER_POPULATED.insight?.kind === "service-split"

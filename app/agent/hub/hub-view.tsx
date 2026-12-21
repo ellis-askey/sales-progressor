@@ -310,7 +310,7 @@ export default async function Hub() {
   // pref-independent — and the Current/Future Glass switch is removed on Hub (the
   // HubDevControls overlay below is hidden). Everyone else is unaffected; every
   // other page still uses the opt-in `enabled`. Reversible via HUB_FG_CUTOVER.
-  const fgMode = appearance.hubFgCutover || appearance.enabled;
+  const fgMode = appearance.hubFgCutover || appearance.enabled || appearance.coreUniversal;
   const lowerWorkspace = fgMode ? readLowerWorkspace(ctx) : null;
 
   // The business progressing this agency's files (null = TSP-outsourced /

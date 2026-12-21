@@ -456,6 +456,22 @@ test("Weather postcode editing retains failed input and restores focus on cancel
   await expect(page.getByRole("button", { name: "Retry weather" })).toBeEnabled();
 });
 
+// F4 (2026-12-21): close the pilot blind spot — the SUCCESSFULLY-LOADED weather card
+// (WeatherDaySwitcher) was never mounted in the pilot, so its "Now" badge escaped
+// enforced-type coverage. Assert Canonical type on the corrected badge, both themes.
+test("Hub weather loaded state shows the current-day badge in Canonical type [F4]", async ({ page }) => {
+  for (const theme of ["light", "dark"] as const) {
+    await render(page, theme, 375, "weather", false, 'data-ok="true"');
+    const now = page.locator(".wxs-now");
+    await expect(now).toHaveText("Now");
+    await expect(now).toHaveCSS("text-transform", "none");
+    const size = await now.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    expect(size, `${theme} wxs-now font-size`).toBeGreaterThanOrEqual(11);
+    const weight = await now.evaluate((el) => Number(getComputedStyle(el).fontWeight));
+    expect(weight, `${theme} wxs-now font-weight`).toBeLessThanOrEqual(600);
+  }
+});
+
 for (const theme of ["light", "dark"] as const) {
   for (const width of [375, 1280]) {
     test(`Hub diary renderer · ${theme} · ${width}px`, async ({ page }) => {

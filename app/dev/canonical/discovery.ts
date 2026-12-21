@@ -1715,7 +1715,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "replacementGuidance": "Reuse the complete renderer for this page and pass scoped data through its existing adapter.",
     "composition": {
       "page": "hub",
-      "consumer": "app/agent/hub/hub-view.tsx",
+      "consumer": "app/agent/hub/workspace/HubWorkspaceLive.tsx",
       "renderedIn": "app/dev/components/align/hub/OperationalWorkspace.tsx",
       "fixture": {
         "source": "app/dev/canonical/HubCardSpecimens.tsx",

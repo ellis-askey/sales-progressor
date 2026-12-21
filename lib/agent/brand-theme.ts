@@ -101,6 +101,15 @@ function deriveBrandVars(hex: string, dark: boolean): Record<string, string> {
   const bgHue = base.h;
   const bgSat = clamp(base.s, 0, 30);
 
+  // F2 (2026-12-21): accessible "ink" accent for text/links and the brand
+  // "attention" colour (= coral-ink by decision, manifest.ts). Derived from the
+  // accent so Hub/FG accent-text follows the configured colour instead of a fixed
+  // coral. Darkened on light surfaces (AA), lightened on dark.
+  const inkHsl: HSL = dark
+    ? { ...base, s: clamp(base.s, 40, 100), l: clamp(base.l, 60, 72) }
+    : { ...base, s: clamp(base.s, 55, 100), l: clamp(base.l, 30, 42) };
+  const coralInk = hslToHex(inkHsl);
+
   const vars: Record<string, string> = {
     // Brand / accent family (auto gradient = coral-base -> coral-deep, same hue)
     "--agent-coral": shiftL(accentHsl, 8),
@@ -113,6 +122,8 @@ function deriveBrandVars(hex: string, dark: boolean): Record<string, string> {
     "--agent-coral-rgb": rgb,
     "--agent-coral-base-rgb": rgbTriple(shiftL(accentHsl, 8)),
     "--agent-text-on-coral": textOnAccent,
+    "--agent-coral-ink": coralInk,
+    "--agent-attention": coralInk,
 
     // Focus, from the accent. Hover is deliberately NOT emitted here any
     // more: --agent-hover-tint/-strong stay the neutral lift-bubble values
@@ -170,6 +181,7 @@ const CORAL_KEYS = [
   "--agent-coral", "--agent-coral-deep", "--agent-coral-darker", "--agent-coral-light",
   "--agent-coral-pale", "--agent-coral-bg-tint", "--agent-coral-bg-tint-hover",
   "--agent-coral-rgb", "--agent-coral-base-rgb", "--agent-text-on-coral",
+  "--agent-coral-ink", "--agent-attention",
 ];
 function coralBody(vars: Record<string, string>): string {
   return CORAL_KEYS.filter((k) => k in vars).map((k) => `  ${k}: ${vars[k]};`).join("\n");
