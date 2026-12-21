@@ -32,7 +32,6 @@ import { TwoFactorCard } from "@/components/account/v2/TwoFactorCard";
 import { SessionsCard } from "@/components/account/v2/SessionsCard";
 import { AccountConnectionsCard } from "@/components/account/AccountConnectionsCard";
 import { ImapConnectionCard } from "@/components/account/ImapConnectionCard";
-import { WhatsAppConnectionCard } from "@/components/account/WhatsAppConnectionCard";
 
 // ── Mock data ─────────────────────────────────────────────────────────────────
 const PREFS: NotificationPrefs = {
@@ -157,7 +156,6 @@ export function ConnectionsTab() {
       <DevHeader title="Connections" sub="Connect your inbox and messaging so updates flow into your files." />
       <AccountConnectionsCard />
       <ImapConnectionCard />
-      <WhatsAppConnectionCard />
     </>
   );
 }

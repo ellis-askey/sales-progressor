@@ -58,7 +58,7 @@ function ChannelLogo({ k }: { k: ChannelKey }) {
 
 const DOT: Record<"on" | "warn" | "off", string> = { on: "bg-emerald-500", warn: "bg-amber-500", off: "bg-gray-300" };
 
-export function ConnectionsCardsRow({ outlook, email, whatsapp }: { outlook: ReactNode; email: ReactNode; whatsapp: ReactNode }) {
+export function ConnectionsCardsRow({ outlook, email, whatsapp }: { outlook: ReactNode; email: ReactNode; whatsapp?: ReactNode }) {
   const [o, setO] = useState<OutlookStatus | null>(null);
   const [i, setI] = useState<ImapStatus | null>(null);
   const [w, setW] = useState<WaStatus | null>(null);
@@ -207,10 +207,9 @@ export function ConnectionsCardsRow({ outlook, email, whatsapp }: { outlook: Rea
 
   return (
     <>
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-2">
         <Card k="outlook" />
         <Card k="email" />
-        <div id="whatsapp" style={{ scrollMarginTop: 80 }}><Card k="whatsapp" /></div>
       </div>
 
       {open && (

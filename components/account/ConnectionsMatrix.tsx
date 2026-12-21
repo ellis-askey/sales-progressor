@@ -18,7 +18,7 @@
 // (white card, gray-200 hairlines, emerald ticks). No new tokens.
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { EnvelopeSimple, WhatsappLogo, Check, PaperPlaneTilt, IdentificationBadge, ArrowsClockwise, ChatCircleText, ListChecks } from "@phosphor-icons/react";
+import { EnvelopeSimple, WhatsappLogo, Check, PaperPlaneTilt, IdentificationBadge, ArrowsClockwise, ListChecks } from "@phosphor-icons/react";
 import { OutlookLogo } from "./provider-logos";
 import { Badge } from "@/components/ui/Badge";
 
@@ -34,13 +34,11 @@ const CAPS: { key: string; title: string; sub: string; Icon: typeof EnvelopeSimp
   { key: "send", title: "Send and receive emails", sub: "Manage all your sale emails in one place.", Icon: PaperPlaneTilt },
   { key: "sendown", title: "Send from your own address", sub: "Clients receive emails from your address, not ours.", Icon: IdentificationBadge },
   { key: "chase", title: "Automatic email chasing", sub: "Save time with automated follow-ups.", Icon: ArrowsClockwise },
-  { key: "capture", title: "Capture client conversations", sub: "Keep client emails organised against the right sale.", Icon: ChatCircleText },
   { key: "timeline", title: "Complete sale timeline", sub: "Every email, message and note in one place.", Icon: ListChecks },
 ];
 const CHANNELS: { key: ChannelKey; name: string; sub: string }[] = [
   { key: "outlook", name: "Outlook", sub: "Email" },
   { key: "email", name: "Email provider", sub: "Send from your address" },
-  { key: "whatsapp", name: "WhatsApp", sub: "Client conversations" },
 ];
 // Progression variant: the member's inbox is about THEIR own emails (to agents /
 // solicitors), not the client-facing branded stream, so some rows are reworded.
@@ -157,7 +155,7 @@ export function ConnectionsMatrix({ domainVerified = false, demo, variant = "age
   return (
     <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
       {/* Header row */}
-      <div className="grid grid-cols-[minmax(0,1fr)_repeat(3,86px)] items-stretch border-b border-gray-200 bg-gray-50/60 sm:grid-cols-[minmax(0,1fr)_repeat(3,132px)]">
+      <div className="grid grid-cols-[minmax(0,1fr)_repeat(2,86px)] items-stretch border-b border-gray-200 bg-gray-50/60 sm:grid-cols-[minmax(0,1fr)_repeat(2,132px)]">
         <div className="flex flex-col justify-center px-4 py-4 sm:px-5">
           <span className="text-[14px] font-bold tracking-tight text-gray-900">What you&rsquo;ll unlock</span>
           <span className="mt-1 text-[12px] leading-snug text-gray-500">{variant === "progression" ? "Connect a provider below to enable these features." : "Connect an email provider below to enable these features."}</span>
@@ -183,7 +181,7 @@ export function ConnectionsMatrix({ domainVerified = false, demo, variant = "age
       {CAPS.filter((cap) => !(variant === "progression" && cap.key === "chase")).map((cap) => (
         <div
           key={cap.key}
-          className="grid grid-cols-[minmax(0,1fr)_repeat(3,86px)] items-stretch border-t border-gray-100 sm:grid-cols-[minmax(0,1fr)_repeat(3,132px)]"
+          className="grid grid-cols-[minmax(0,1fr)_repeat(2,86px)] items-stretch border-t border-gray-100 sm:grid-cols-[minmax(0,1fr)_repeat(2,132px)]"
           style={!loading && rowAchieved(cap.key) ? { background: "linear-gradient(90deg,rgba(16,185,129,0.06),transparent 60%)" } : undefined}
         >
           <div className="flex items-start gap-3 px-4 py-3.5 sm:px-5">

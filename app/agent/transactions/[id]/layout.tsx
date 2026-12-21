@@ -318,13 +318,7 @@ async function FileShell({ id, children }: { id: string; children: React.ReactNo
     { key: "todos",      label: "To-Do", badge: 0, icon: "todo" },
     { key: "documents",  label: "Documents", icon: "documents" },
     ...(setupMatured ? [setupTab] : []),
-    // WhatsApp tab for every file-access role (pivot 2026-10-18): capture is
-    // per-connection now (agents + business members can link their own
-    // numbers), so the conversations view is meaningful everywhere. The page
-    // shows a guide-to-connect empty state when nothing's captured; the legacy
-    // internal panel stays internal-only inside the page.
     ...(showMessages ? [{ key: "messages", label: "Messages", icon: "messages" }] : []),
-    { key: "whatsapp", label: "WhatsApp", icon: "whatsapp" },
     // Client portal sits at the very end and STAYS there — even once File setup
     // demotes toward the end at 14 days, this remains the final tab (founder,
     // 2026-09-30). A read-only window onto exactly what each client sees.

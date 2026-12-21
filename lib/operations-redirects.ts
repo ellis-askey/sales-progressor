@@ -20,7 +20,6 @@ export interface SimpleRedirect {
 export const OPERATIONS_REDIRECTS: SimpleRedirect[] = [
   { source: "/command/files", destination: "/command/operations?tab=files", permanent: false },
   { source: "/command/outbound", destination: "/command/operations?tab=messaging&view=messages", permanent: false },
-  { source: "/command/whatsapp", destination: "/command/operations?tab=messaging&view=whatsapp", permanent: false },
   { source: "/command/email-senders", destination: "/command/operations?tab=email&view=senders", permanent: false },
   { source: "/command/agent-emails", destination: "/command/operations?tab=email&view=agents", permanent: false },
   { source: "/command/email-threading", destination: "/command/operations?tab=email&view=threading", permanent: false },

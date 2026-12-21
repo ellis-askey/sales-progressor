@@ -11,7 +11,6 @@ import { requireSession } from "@/lib/session";
 import { notFound } from "next/navigation";
 import { AccountConnectionsCard } from "@/components/account/AccountConnectionsCard";
 import { ImapConnectionCard } from "@/components/account/ImapConnectionCard";
-import { WhatsAppConnectionCard } from "@/components/account/WhatsAppConnectionCard";
 import { ConnectionsMatrix } from "@/components/account/ConnectionsMatrix";
 import { ConnectionsCardsRow } from "@/components/account/ConnectionsCardsRow";
 import { AccountPageHeader } from "@/components/account/chrome/AccountPageHeader";
@@ -82,7 +81,6 @@ export default async function AccountConnectionsPage({
             </Suspense>
           }
           email={<ImapConnectionCard />}
-          whatsapp={<WhatsAppConnectionCard />}
         />
       </div>
     </>

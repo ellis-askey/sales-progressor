@@ -1,16 +1,11 @@
 import { ParamTabs } from "@/components/command/ui/primitives";
 import { MessagesView } from "@/components/command/operations/messaging/MessagesView";
-import { WhatsAppView } from "@/components/command/operations/messaging/WhatsAppView";
 
-// Operations workspace → Messaging tab. Two secondary views (?view=):
-//   • Messages — /command/outbound (the outbound-message log).
-//   • WhatsApp — /command/whatsapp (bridge status + conversation queues).
-// Only the active view's loaders run (lazy). Messages' filter params are threaded
-// through; WhatsApp takes none. No message delivery / integration logic touched.
+// Operations workspace → Messaging tab. Shows the outbound-message log across all
+// channels. (The WhatsApp view was removed 2026-12-21 with the WhatsApp retirement.)
 
 const MSG_VIEWS = [
   { key: "messages", label: "Messages" },
-  { key: "whatsapp", label: "WhatsApp" },
 ] as const;
 type MsgView = (typeof MSG_VIEWS)[number]["key"];
 
@@ -31,7 +26,6 @@ export async function MessagingTab({
       {active === "messages" && (
         <MessagesView mode={mode} agency={agency} ch={ch} st={st} ai={ai} from={from} to={to} rec={rec} q={q} cursor={cursor} pending={pending} />
       )}
-      {active === "whatsapp" && <WhatsAppView />}
     </div>
   );
 }
