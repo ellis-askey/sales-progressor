@@ -54,6 +54,10 @@ function reminderDisplayName(log: AgentReminderLog, mi?: MilestoneInfo): string 
   return (code ? mi?.[code]?.name : undefined) ?? log.reminderRule.name.replace(/^Chase:\s*/i, "");
 }
 
+function reminderSide(code?: string | null) {
+  return code?.startsWith("PM") ? "purchaser" : code?.startsWith("VM") ? "vendor" : undefined;
+}
+
 export function ReminderPropertyHeader({ address, photoUrl, href, count, status, statusTone, notices, open, toggle, children }: {
   address: string; photoUrl?: string | null; href?: string; count: number; status: string; statusTone?: "attention" | "warn"; notices?: readonly string[]; open: boolean; toggle: () => void; children?: ReactNode;
 }) {
@@ -285,7 +289,7 @@ export function FileGroup({
     const manualReason = auto?.kind === "manual" && (auto.category === "info" || auto.category === "solicitor_handover") && auto.reason ? auto.reason : null;
 
     // Recipient = the actual person/firm being chased (avatar + name), distinct from the
-    // responsible role stated in the context. No redundant Buyer/Seller label.
+    // buyer or seller side of the milestone.
     const recipientRole = who?.role === "solicitor" ? "solicitor" : who?.role === "mortgage broker" ? "broker" : side;
     const recipientContact = tx.contacts.find((contact) =>
       contact.roleType === recipientRole && contact.name === who?.name && isActiveRoundContact(contact, tx.activeBuyerRoundId ?? null),
@@ -305,15 +309,15 @@ export function FileGroup({
     const sideContacts = contacts.filter((c) => c.roleType === side);
 
     const affordance: ReactNode = manualCat === "blocker_solicitor"
-      ? <button type="button" className="rem-fix" onClick={() => setAddSolFor(side)}>No solicitor on file yet, add one to chase</button>
+      ? <button type="button" className="rem-fix" onClick={() => setAddSolFor(side)}>Add solicitor to chase</button>
       : manualCat === "blocker_client_email"
-        ? <button type="button" className="rem-fix" onClick={() => setAddEmailFor({ isBuyer, contacts: sideContacts.map((c) => ({ id: c.id, name: c.name, roleType: c.roleType, email: c.email ?? null })) })}>{sideContacts.some((c) => c.email) ? "Update their email to chase them" : "Add their email to chase them"}</button>
+        ? <button type="button" className="rem-fix" onClick={() => setAddEmailFor({ isBuyer, contacts: sideContacts.map((c) => ({ id: c.id, name: c.name, roleType: c.roleType, email: c.email ?? null })) })}>{sideContacts.some((c) => c.email) ? "Update email to chase" : "Add email to chase"}</button>
         : fallback === "no_contact_on_side"
           ? <span className="rem-fallback"><FallbackPill kind="no_contact_on_side" /></span>
           : null;
 
     return {
-      id: log.id, variant: VARIANT[groupKey],
+      id: log.id, variant: VARIANT[groupKey], side: reminderSide(code),
       property: null,
       requirement: pres.title || name,
       urgency: urgencyOf(log, task, groupKey, now, cutoff),
@@ -468,7 +472,7 @@ export function EnquiryCard({ reminder, photoUrl = null, demo = false }: { photo
     transactionId, hours: choice.hours, untilISO: choice.untilISO, reason: choice.reason ?? undefined,
   }));
   const model: ReminderRowModel = {
-    id: reminder.transactionId, variant: "attention",
+    id: reminder.transactionId, variant: "attention", side: "purchaser",
     property: { line, location, photoUrl, href: demo ? undefined : `/agent/transactions/${reminder.transactionId}` },
     requirement: "Initial enquiries",
     urgency: { u: "attention", label: "Escalated" },
@@ -522,7 +526,7 @@ export function SnoozedGroup({
           const code = l.reminderRule.targetMilestoneCode;
           const info = code ? milestoneInfo?.[code] : undefined;
           const model: ReminderRowModel = {
-            id: l.id, variant: "snoozed",
+            id: l.id, variant: "snoozed", side: reminderSide(code),
             property: null,
             requirement: fgReminderPresentation(code, { milestoneName: reminderDisplayName(l, milestoneInfo) }).title,
             context: info?.outstanding || null,

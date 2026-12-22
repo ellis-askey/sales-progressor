@@ -298,7 +298,7 @@ const specimens: Specimen[] = [
     title: "Expanded reminder row",
     wide: true,
     example: <ReminderRowSpecimen />,
-    usage: "Chase history appears beneath the recipient. Rows share the Hub’s animated Snooze and Chase buttons, compact tooltips and three-dot menu.",
+    usage: "The avatar and role identify the task. Due dates and chase history sit beneath the title. Select the title to reveal the explanation. The action buttons are shared with the Hub.",
     implementation: "ReminderRow · ReminderActiveActions",
   },
   {

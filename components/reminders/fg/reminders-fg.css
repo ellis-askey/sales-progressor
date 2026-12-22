@@ -65,20 +65,33 @@
 
 /* ── reminder row (one canonical anatomy; dividers + hover span the full row) ─────── */
 .rem-row { border-radius: 10px; }
-.rem-row .hw-row-main { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; border-top: 0; padding: 10px; }
-.rem-row .hw-prop, .rem-row .rem-req, .rem-context-wrap { flex: 0 0 100%; min-width: 0; }
-.rem-row .rem-req { flex-flow: row wrap; align-items: baseline; gap: 3px 10px; }
+.rem-row .hw-row-main { display: grid; grid-template-columns: auto minmax(0,1fr) auto; grid-template-areas: none; align-items: start; gap: 0 10px; border-top: 0; padding: 13px 10px; }
+.rem-row .hw-prop { grid-area: auto; grid-column: 1 / -1; margin-bottom: 10px; }
+.rem-task-disclosure, .rem-row .rem-details { grid-column: 2 / -1; }
+.rem-task-avatar { display: inline-flex; padding-top: 2px; }
+.rem-task-copy { min-width: 0; }
+.rem-task-title { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; text-align: left; border: 0; border-radius: 4px; background: none; padding: 0; cursor: pointer; }
+.rem-task-title:focus-visible { outline: 2px solid var(--agent-border-focus); outline-offset: 3px; }
+.rem-task-title svg { flex: none; color: var(--agent-text-muted); transition: transform 180ms ease; }
+.rem-task-title[aria-expanded="true"] svg { transform: rotate(90deg); }
+.rem-task-title:hover svg { color: var(--agent-text-primary); }
+.rem-task-meta, .rem-contact-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 14px; font-size: var(--agent-text-micro, 11px); line-height: 1.45; color: var(--agent-text-secondary); }
+.rem-task-meta { margin-top: 3px; overflow: clip; }
+.rem-contact-line { overflow: clip; overflow-clip-margin: 3px; }
+.rem-task-meta > span, .rem-contact-line > span { position: relative; min-width: 0; }
+.rem-task-meta > span + span::before, .rem-contact-line > span + span::before { content: "·"; position: absolute; left: -9px; color: var(--agent-text-muted); }
 .rem-row .hw-urgency { max-width: 100%; }
-.rem-row .hw-urgency:is([data-u="warn"], [data-u="attention"]) .hw-status { font-weight: 600; }
+.rem-row .hw-urgency:is([data-u="warn"], [data-u="attention"]) .hw-status { font-weight: 540; }
 .rem-summary strong[data-tone="attention"] { color: var(--agent-attention, var(--agent-danger)); }
 .rem-summary strong[data-tone="warn"], .rem-row .hw-urgency[data-u="warn"] .hw-status {
   color: var(--agent-warning-ink, color-mix(in srgb, var(--agent-warning) 55%, var(--agent-text-primary)));
 }
-.rem-row .hw-req-line { display: block; }
+.rem-row .hw-req-line { display: block; font-weight: 600; }
 .rem-row .hw-urgency[data-u="attention"] .hw-status { color: var(--agent-attention, var(--agent-coral-ink, var(--agent-danger))); }
 .rem-row :is(.hw-req-line, .hw-status) { white-space: normal; overflow-wrap: anywhere; }
-.rem-details { overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 3px; flex: 1 1 12rem; min-width: 0; }
-.rem-row .rem-actions { align-self: center; margin-inline-start: auto; max-width: 100%; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.rem-details { overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 3px; margin-top: 4px; min-width: 0; }
+.rem-row .rem-actions { grid-column: 3; grid-row: 1; align-self: start; margin-inline-start: auto; max-width: 100%; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.rem-row .hw-prop ~ .rem-actions { grid-row: 2; }
 .rem-row + .rem-row, .rem-row-slot + .rem-row-slot > .rem-row { border-top: 1px solid var(--agent-border-subtle, rgba(17,20,24,0.07)); }
 
 /* Align shared controls while retaining each button’s own surface and feedback. */
@@ -94,7 +107,6 @@
 .rem-file :is(.rem-actions, .rem-group-actions) > button,
 .rem-file :is(.rem-actions, .rem-group-actions) :is(.hw-icbtn, .hw-snooze, button[aria-label="Snooze"]) { min-height: var(--rem-hit); }
 
-/* ── context string — visible by default, natural supporting text (never a box) ───── */
 .rem-context-wrap { position: relative; overflow-wrap: anywhere; }
 .rem-context-viewport { overflow: hidden; transition: height 220ms cubic-bezier(.25,0,0,1); }
 .rem-context { display: block; margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--agent-text-secondary); }
@@ -103,17 +115,11 @@
 .rem-readmore { display: block; min-height: 24px; font-size: 11.5px; color: var(--agent-text-secondary); text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; padding: 0; cursor: pointer; transition: color 130ms; }.rem-readmore:hover { color: var(--agent-text-primary); }
 
 
-/* ── supporting meta: recipient · chase history ──────────────────────────────────── */
-.rem-meta { font-size: var(--agent-text-micro, 11px); color: var(--agent-text-secondary); line-height: 1.4; }
-.rem-meta-link { color: inherit; text-decoration: none; transition: color 130ms; }
-.rem-meta-link:hover { color: var(--agent-coral-ink, var(--agent-coral-deep, #e04e2a)); }
-
-/* recipient — the actual person/firm being chased (avatar + name): a small human
-   element, distinct from the responsible role stated in the context. */
-.rem-person { display: grid; gap: 3px; min-width: 0; }
-.rem-recipient { display: inline-flex; align-items: flex-start; gap: 6px; font-size: var(--agent-text-caption, 12px); color: var(--agent-text-secondary); min-width: 0; }
-.rem-recipient-label, .rem-recipient-name { line-height: 24px; }
-.rem-recipient-label { color: var(--agent-text-muted); flex: none; }
+.rem-task-context { margin: 0; padding: 6px 0 2px; max-width: 68ch; font-size: var(--agent-text-caption, 12px); line-height: 1.5; color: var(--agent-text-secondary); overflow-wrap: anywhere; }
+@container reminder-file (max-width: 405px) {
+  .rem-row .hw-row-main { grid-template-columns: auto minmax(0, 1fr); }
+  .rem-row .hw-row-main .rem-actions { grid-column: 2; grid-row: auto; margin-top: 6px; }
+}
 .rem-recipient-name { font-weight: 540; color: var(--agent-text-primary); overflow-wrap: anywhere; min-width: 0; }
 .rem-recipient-link { text-decoration: none; transition: color 130ms; }
 .rem-recipient-link:hover { color: var(--agent-coral-ink, var(--agent-coral-deep, #e04e2a)); }
@@ -153,7 +159,7 @@
 @keyframes rem-flash { 0%, 100% { background: transparent; } 40% { background: color-mix(in srgb, var(--agent-coral, #ff6b4a) 10%, transparent); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .rem-caret, .rem-section-toggle, .rem-group-addr, .rem-search, .rem-context-viewport, .rem-readmore { transition: none; }
+  .rem-caret, .rem-section-toggle, .rem-group-addr, .rem-search, .rem-task-title svg, .rem-context-viewport, .rem-readmore { transition: none; }
   .rem-file:has(.rem-exit):not(:has(.rem-row:not(.rem-exit))), .rem-group-head, .rem-row-slot:has(> .rem-exit), .rem-exit { transition: none; }
   .rem-flash { animation: none; }
 }
@@ -226,4 +232,4 @@
 .rem .rem-secbody-inner:has(> .hw-cempty) .hw-cempty { padding-block: 10px; }
 
 
-:root:is([data-rm="1"], [data-hw-motion="reduced"]) .rem-context-viewport { transition: none; }
+:root:is([data-rm="1"], [data-hw-motion="reduced"]) .rem-task-title svg { transition: none; }
