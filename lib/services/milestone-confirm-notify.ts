@@ -19,6 +19,7 @@
 // status — callers own that. It is purely the "tell people" step.
 
 import { prisma } from "@/lib/prisma";
+import { stepConfirmFileEmailsAllowed } from "@/lib/email/step-confirm-emails";
 import { getMilestoneCopy } from "@/lib/portal-copy";
 import { pushToTransaction } from "@/lib/services/push";
 import {
@@ -74,6 +75,7 @@ export async function sendMilestoneConfirmationNotifications(input: {
       serviceType: true,
       assignedUserId: true,
       suppressPortalConfirmEmails: true,
+      agency: { select: { stepConfirmEmailsEnabled: true } },
       isDemo: true,
     },
   });
@@ -125,9 +127,10 @@ export async function sendMilestoneConfirmationNotifications(input: {
   const counterpartComplete = await isBilateralCounterpartComplete(transactionId, code).catch(() => false);
   const handoffDirection = computeHandoffDirection(code, counterpartComplete);
 
-  // Per-transaction debug toggle: internal staff can suppress the client-facing
+  // File-wide gate: the agency-wide master (director switch) OR the per-file
+  // toggle (internal staff / self-managed director) can suppress the client-facing
   // confirm email while keeping the internal side-effects.
-  if (!tx.suppressPortalConfirmEmails) {
+  if (stepConfirmFileEmailsAllowed(tx)) {
     sendAdminMilestoneNotificationToPortal(
       transactionId,
       code,

@@ -13,7 +13,7 @@ import {
   Camera, Moon, Sun, SunDim, SpeakerHigh, SpeakerSimpleX, Play, Pause, SkipBack,
   SkipForward, Phone, MapTrifold, MusicNotes, GearSix, Alarm, Plus, Minus,
   MagnifyingGlass, Bell, CaretLeft, CaretRight, CaretDown, Check, X, CloudSun,
-  CalendarBlank, Heart, Star, Copy, Trash, ShareNetwork, Bookmark, DotsThree,
+  CalendarBlank, Heart, Star, Copy, Trash, ShareNetwork, Bookmark, DotsThreeVertical,
   BatteryHigh, ChatCircleDots, EnvelopeSimple, Compass, DropHalf, ArrowClockwise,
 } from "@phosphor-icons/react";
 import { LiquidGlass } from "./LiquidGlass";
@@ -315,7 +315,7 @@ export default function LiquidGlassShowcase() {
             <button className="lg-btn filled" onClick={() => setAlert(true)}>Show alert</button>
             <button className="lg-btn gray" onClick={() => setSheet(true)}>Action sheet</button>
             <div className="lg-pop-anchor">
-              <button className="lg-iconbtn-sq" onClick={() => setMenu((v) => !v)} aria-label="Menu"><DotsThree weight="bold" /></button>
+              <button className="lg-iconbtn-sq" onClick={() => setMenu((v) => !v)} aria-label="Menu"><DotsThreeVertical weight="bold" /></button>
               {menu && (
                 <LiquidGlass radius={16} thickness={12} displace={42} className="lg-ctx">
                   {[[Copy, "Copy"], [ShareNetwork, "Share"], [Bookmark, "Save"], [Star, "Favourite"]].map(([Ic, t], i) => { const Icon = Ic as typeof Copy; return (<button key={i} className="lg-ctx-item" onClick={() => setMenu(false)}><span>{t as string}</span><Icon weight="bold" /></button>); })}

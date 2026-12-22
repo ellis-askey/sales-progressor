@@ -120,14 +120,14 @@ export async function ensureStripeCustomerForBusiness(businessId: string): Promi
 /** Create or update the business's subscription so its seat quantity matches the
  *  current active member count (£59 base + £39 per extra member). No-op until the
  *  prices are configured. Call after a card is captured and when the team changes. */
-export async function syncBusinessSubscription(businessId: string): Promise<void> {
-  if (!isStripeConfigured()) return;
+export async function syncBusinessSubscription(businessId: string): Promise<boolean> {
+  if (!isStripeConfigured()) return false;
   const base = basePriceId();
   const seat = seatPriceId();
-  if (!base || !seat) return; // prices not set up yet — stays dark
+  if (!base || !seat) return false; // prices not set up yet — stays dark
 
   const customerId = await ensureStripeCustomerForBusiness(businessId);
-  if (!customerId) return;
+  if (!customerId) return false;
 
   const { extraMembers } = await getBusinessBillingSummary(businessId);
   const stripe = getStripeClient();
@@ -163,6 +163,7 @@ export async function syncBusinessSubscription(businessId: string): Promise<void
     const existing = await stripe.subscriptions.list({ customer: customerId, status: "all", limit: 10 });
     const live = existing.data.find((s) => s.status !== "canceled" && s.status !== "incomplete_expired");
     if (live) {
+      if (live.status === "incomplete") return false;
       subscriptionId = live.id;
       await prisma.progressionBusiness.update({ where: { id: businessId }, data: { stripeSubscriptionId: live.id } });
     }
@@ -175,7 +176,7 @@ export async function syncBusinessSubscription(businessId: string): Promise<void
     // to charge (the fake-live-plan bug). Only the card-save flow, where a card was
     // just attached, gets past here to create. Seat reconciles on an EXISTING sub
     // still run below.
-    if (!hasCard) return;
+    if (!hasCard) return false;
     const items: { price: string; quantity: number }[] = [{ price: base, quantity: 1 }];
     if (extraMembers > 0) items.push({ price: seat, quantity: extraMembers });
     // Bill on the 1st of each month, pro-rata for the partial first month: anchor
@@ -196,13 +197,15 @@ export async function syncBusinessSubscription(businessId: string): Promise<void
       },
       { idempotencyKey: `business-sub-create-${businessId}` },
     );
+    if (sub.status !== "active" && sub.status !== "trialing") return false;
     await prisma.progressionBusiness.update({ where: { id: businessId }, data: { stripeSubscriptionId: sub.id } });
-    return;
+    return true;
   }
 
   // Existing (or just-adopted) subscription — reconcile the seat line to the
   // current headcount.
   const sub = await stripe.subscriptions.retrieve(subscriptionId);
+  if (["incomplete","incomplete_expired","canceled"].includes(sub.status)) return false;
   const seatItem = sub.items.data.find((i) => i.price.id === seat);
   if (extraMembers > 0) {
     if (seatItem) await stripe.subscriptionItems.update(seatItem.id, { quantity: extraMembers });
@@ -210,6 +213,7 @@ export async function syncBusinessSubscription(businessId: string): Promise<void
   } else if (seatItem) {
     await stripe.subscriptionItems.del(seatItem.id);
   }
+  return true;
 }
 
 /** Settle any OPEN (unpaid, finalised) invoices for the business on the spot, using
@@ -438,7 +442,7 @@ export async function runBusinessBillingCron(): Promise<{ businesses: number; su
   let perSalePushed = 0;
   let failures = 0;
   for (const b of businesses) {
-    try { await syncBusinessSubscription(b.id); subscriptionsSynced++; }
+    try { if(await syncBusinessSubscription(b.id)) subscriptionsSynced++; }
     catch (err) { failures++; console.error(`[business-billing] subscription sync failed for ${b.id}:`, err); }
     try { perSalePushed += await pushPendingPerSaleItems(b.id); }
     catch (err) { failures++; console.error(`[business-billing] per-sale push failed for ${b.id}:`, err); }

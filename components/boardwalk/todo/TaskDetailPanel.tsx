@@ -223,7 +223,7 @@ export function TaskDetailPanel({ taskId, onClose, narrow }: { taskId: string; o
                   "Inbox"
                 )}
               </span>
-              <BwMenu trigger={<button className="bw-btn bw-btn-ghost bw-btn-sm" aria-label="Task actions" style={{ width: 26, padding: 0 }}>⋯</button>}>
+              <BwMenu trigger={<button className="bw-btn bw-btn-ghost bw-btn-sm" aria-label="Task actions" style={{ width: 26, padding: 0 }}>⋮</button>}>
                 <button className="bw-menu-item" onClick={() => void todo.duplicateTask(task.id)}><Copy size={13} /> Duplicate</button>
                 <button className="bw-menu-item bw-menu-danger" onClick={() => { void todo.removeTask(task.id); onClose(); }}>
                   <Trash2 size={13} /> Remove task

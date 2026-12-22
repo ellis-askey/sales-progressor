@@ -7,7 +7,9 @@
 //
 // Shared by every "true email preview" surface (the automated-emails detail
 // drawer, the chase-timeline next-email drawer, …) so they render identically.
-export function previewSrcDoc(html: string): string {
-  const css = '<style>html,body{background:#ffffff!important;margin:0!important;}table[width="560"]{width:100%!important;}</style>';
+export function previewSrcDoc(html: string, fluid = false): string {
+  // Narrow inbox previews only. Leave the original sent markup and other previews intact.
+  const fit = fluid ? 'table[width="600"]{width:100%!important;max-width:600px!important}body{overflow-wrap:anywhere}body,table:not([width="600"]),div,img{max-width:100%!important;box-sizing:border-box}img{object-fit:contain} @media(max-width:440px){td,th{white-space:normal!important;overflow-wrap:anywhere}}' : '';
+  const css = '<style>' + fit + 'html,body{background:#ffffff!important;margin:0!important;}table[width="560"]{width:100%!important;}</style>';
   return html.includes("</head>") ? html.replace("</head>", css + "</head>") : css + html;
 }

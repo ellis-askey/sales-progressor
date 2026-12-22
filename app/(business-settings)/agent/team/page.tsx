@@ -10,6 +10,7 @@
 // AccountPageHeader (with the "Back to progression" link) so the Back affordance
 // matches every other settings tab (critique #183).
 
+import {getExperimentalAppearanceState} from "@/lib/agent/experimental-appearance";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
@@ -25,5 +26,5 @@ export default async function AgentTeamPage() {
 
   const team = await listBusinessTeam(owner.businessId, session.user.id);
 
-  return <BusinessTeamView team={team} />;
+  return <BusinessTeamView glass={(await getExperimentalAppearanceState(session)).enabled} team={team} />;
 }

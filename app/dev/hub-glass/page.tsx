@@ -9,7 +9,7 @@ import { notFound } from "next/navigation";
 import {
   Sun, MoonStars, Sparkle, House, Bell, Warning, CalendarBlank, CurrencyGbp, EnvelopeSimple,
   ClipboardText, ChatCircle, MoonStars as Moon, ArrowRight, ArrowUpRight, Plus, NotePencil,
-  PaperPlaneTilt, Check, CaretDown, DotsThree, TrendUp, Users, CheckCircle, ArrowClockwise,
+  PaperPlaneTilt, Check, CaretDown, DotsThreeVertical, TrendUp, Users, CheckCircle, ArrowClockwise,
 } from "@phosphor-icons/react";
 import { GlassCard, GlassButton, GlassBadge, StatusDot } from "@/components/liquid";
 import {
@@ -273,7 +273,7 @@ function WorkRow({ w, menuOpen, setMenuOpen, fire }: { w: WorkItem; menuOpen: st
         <GlassButton size="sm" variant={primary.danger ? "danger" : "primary"} onClick={() => fire(`${primary.label} (simulated)`)}>{primary.label}</GlassButton>
         {hasMenu && (
           <div className="hg-row-menu-wrap">
-            <button className="hg-row-more" aria-label="More" onClick={() => setMenuOpen(menuOpen === w.id ? null : w.id)}><DotsThree weight="bold" /></button>
+            <button className="hg-row-more" aria-label="More" onClick={() => setMenuOpen(menuOpen === w.id ? null : w.id)}><DotsThreeVertical weight="bold" /></button>
             {menuOpen === w.id && (
               <GlassCard material="lens" radius={12} strength="strong" thickness={1.4} className="hg-menu">
                 {(primary.menu ?? w.actions.filter((a) => a !== primary).map((a) => a.label)).map((m) => (

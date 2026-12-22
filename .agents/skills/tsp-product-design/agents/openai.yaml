@@ -1,0 +1,4 @@
+interface:
+  display_name: "TSP Product Design"
+  short_description: "Design and critique distinctive TSP workflows"
+  default_prompt: "Use $tsp-product-design to refine this TSP screen around the next user decision and review it against Future Glass."

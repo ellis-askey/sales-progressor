@@ -1564,7 +1564,8 @@ export type CreateChainInput = {
 export async function applyCreateChainV2(tx: Prisma.TransactionClient, input: CreateChainInput): Promise<string> {
   const { transactionId, agencyId, userId, stubs = [] } = input;
 
-  // Stubs above are at positions 0..n-1; originator at n; stubs below at n+1..
+  // Stubs above occupy positions 0..n-1 (position 0 = top of the chain),
+  // originator at n, stubs below at n+1.. (bottom = highest position).
   const aboveStubs = stubs.filter((s) => s.direction === "above");
   const belowStubs = stubs.filter((s) => s.direction === "below");
   const originatorPosition = aboveStubs.length;
@@ -1574,12 +1575,18 @@ export async function applyCreateChainV2(tx: Prisma.TransactionClient, input: Cr
       data: { agencyId, createdByUserId: userId, status: "ACTIVE" },
     });
 
-    // Create above stubs (positions 0 to aboveStubs.length - 1)
+    // Create above stubs. The stubs array is nearest-first (aboveStubs[0] is the
+    // sale directly above the originator — matching how the builder's add-above
+    // slot and the below-stub handling below both work). So aboveStubs[0] takes
+    // the position just above the originator (n-1) and the last one the top (0).
+    // Reversing here keeps the saved order identical to what the agent built in
+    // the ChainSection rail; mapping aboveStubs[0]->0 instead silently flipped
+    // multi-stub runs on the seller side ("the portal reorders the chain").
     for (let i = 0; i < aboveStubs.length; i++) {
       await tx.chainLink.create({
         data: {
           chainId: newChain.id,
-          position: i,
+          position: aboveStubs.length - 1 - i,
           createdByUserId: userId,
           ...stubFields(aboveStubs[i]),
         },

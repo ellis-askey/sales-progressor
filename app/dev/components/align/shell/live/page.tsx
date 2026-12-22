@@ -12,7 +12,7 @@ import { ArrowsClockwise, BellSimple, Plus, House, ListChecks, LinkSimple, Bell,
 import { ThemeSwitch } from "@/components/ui/ThemeSwitch";
 import { ShellGlassProvider } from "@/lib/agent/shell-glass";
 import { buildNavGroups, type AgentShellProps } from "@/components/layout/AgentShell";
-import { FutureGlassRail } from "@/components/layout/futureglass/FutureGlassRail";
+import { FutureGlassRail, RailBackdrop } from "@/components/layout/futureglass/FutureGlassRail";
 import { FgWorkspace } from "@/components/layout/futureglass/FgWorkspace";
 import { FutureGlassTopBar } from "@/components/layout/futureglass/FutureGlassTopBar";
 import type { NavContext } from "@/lib/agent/nav-sections";
@@ -35,7 +35,6 @@ const FILE_CTX: NavContext = {
 };
 
 export default function FgShellLive() {
-  const [expanded, setExpanded] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [dark, setDark] = useState(false);
@@ -45,7 +44,7 @@ export default function FgShellLive() {
     sync(); mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
   }, []);
-  const labelled = expanded || isMobile;
+  const labelled = navOpen || isMobile;
 
   const groups = buildNavGroups(ROLE, "director@example.co.uk", true, 3, 2, 5, 1, 0, false);
   const secondary = [...groups.secondary, { href: "/agent/account", label: "Settings", Icon: GearSix as Icon }];
@@ -73,14 +72,14 @@ export default function FgShellLive() {
 
   return (
     <ShellGlassProvider>
-      <div className="agent-shell-root agx-root fgsh-root" data-theme="custom" data-appearance="futureglass" data-fg-rail={expanded ? "expanded" : "collapsed"} style={{ background: dark ? "#111113" : "#eef0f3" }}>
+      <div className="agent-shell-root agx-root fgsh-root" data-theme="custom" data-appearance="futureglass" data-fg-rail={navOpen ? "expanded" : "collapsed"} style={{ background: dark ? "#111113" : "#eef0f3" }}>
         <div className="fgsh-topbar-wrap">
           <FutureGlassTopBar crumbs={crumbs} rightControls={rightControls} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} hasPendingWork />
         </div>
         <aside className="fgsh-rail" data-open={navOpen}>
           <FutureGlassRail
             main={groups.main} secondary={secondary} pathname={pathname} search=""
-            expanded={expanded} onToggleExpanded={() => setExpanded((e) => !e)}
+            expanded={navOpen} onToggleExpanded={() => setNavOpen((e) => !e)}
             ctas={[{ href: "/agent/transactions/new", label: "New sale", Icon: Plus as Icon, active: false }]}
             recents={[{ id: "a", address: "14 Rosemary Gardens, Harrogate" }]}
             resolveContext={resolveContext}
@@ -90,7 +89,7 @@ export default function FgShellLive() {
             onNavigate={() => setNavOpen(false)}
           />
         </aside>
-        {navOpen && <div className="fgsh-scrim" aria-hidden onClick={() => setNavOpen(false)} />}
+        <RailBackdrop open={navOpen} onClose={() => setNavOpen(false)} />
         <main className="agent-main-content fgsh-main">
           <div style={{ padding: 24 }}>
             <h2 style={{ fontSize: 20, fontWeight: 600, margin: 0, color: "var(--fgsh-text)" }}>Property file</h2>

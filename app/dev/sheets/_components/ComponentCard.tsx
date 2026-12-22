@@ -6,7 +6,7 @@
 // small disclosure so code paths never dominate.
 
 import { useState } from "react";
-import { MagnifyingGlass, DotsThree, CheckCircle, Circle } from "@phosphor-icons/react";
+import { MagnifyingGlass, DotsThreeVertical, CheckCircle, Circle } from "@phosphor-icons/react";
 import type { SheetEntry } from "../_registry/types";
 
 const TYPE_CHIP: Record<SheetEntry["type"], string> = {
@@ -118,7 +118,7 @@ export function ComponentCard({
           title="Component file"
           style={{ marginLeft: "auto" }}
         >
-          <DotsThree size={16} weight="bold" />
+          <DotsThreeVertical size={16} weight="bold" />
         </button>
       </div>
     </div>

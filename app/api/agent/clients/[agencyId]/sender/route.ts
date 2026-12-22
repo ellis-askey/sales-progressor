@@ -6,6 +6,9 @@
 // is the owner-scoped authorization (assertOwnerOfClient) instead of the agency's
 // own session. Nothing here touches the agency's own settings routes.
 
+import { previewClientAddresses } from "@/lib/progression/sender";
+import { stripAgencyLegalSuffix } from "@/lib/email/from-name";
+import { extractFirstName } from "@/lib/contacts/displayName";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -23,7 +26,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ age
 
   const agency = await prisma.agency.findUnique({
     where: { id: agencyId },
-    select: { name: true, logoPath: true },
+    select: { name: true, logoPath: true, quoteSenderEmail:true, quoteSenderVerified:true },
   });
   if (!agency) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
@@ -45,7 +48,18 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ age
   // (a real mailbox, replies land in it). Null when nothing is set up yet.
   const method = senderMethod(linkRow?.senderEmail ?? null, domain);
 
+  // Only the owner-scoped studio asks for a sender example. It represents
+  // a client-facing file assigned to this user, never another team's sale.
+  const example = _req.nextUrl.searchParams.get("example")==="owner";
+  const first = extractFirstName(session.user.name ?? "");
+  const agencyName = stripAgencyLegalSuffix(agency.name);
+  const addresses = example ? await previewClientAddresses({
+    agencyId, progressionBusinessId:owner.businessId,
+    agencyQuoteSenderEmail: agency.quoteSenderEmail, agencyQuoteSenderVerified:agency.quoteSenderVerified,
+    assignedUser:{name:session.user.name??null,email:session.user.email??null}
+  }) : null;
   return NextResponse.json({
+    ...(addresses ? {example:{name:first?first+" at "+agencyName:agencyName,from:addresses.from,replyTo:addresses.replyTo,tier:addresses.tier}}:{}),
     agencyName: agency.name,
     // The agency's uploaded logo — the brand mark buyers/sellers actually see on the
     // emails (logo band). Shown in the preview avatar when set, else the initials.

@@ -13,7 +13,7 @@ import { LOWER_POPULATED } from "../hub/lower/fixtures";
 import { CompactEmpty, PositiveEmpty, RowSkeleton } from "../hub/states";
 import { SectionCard } from "@/components/reminders/fg/RemindersCards";
 import "@/components/reminders/fg/reminders-fg.css";
-import { CompletionCollection, CompletionOverview, type CompletionSort } from "@/components/completions/FutureGlassCompletions";
+import { CompletionCollection, CompletionOverview, type CompletionQueue, type CompletionSort } from "@/components/completions/FutureGlassCompletions";
 import { TodoReviewsSpecimen } from "@/app/dev/todo-next/TodoSpecimen";
 import { SolicitorOwnership } from "@/components/enquiries/SolicitorOwnership";
 import { AddSolicitorModal } from "@/components/enquiries/AddSolicitorModal";
@@ -48,7 +48,7 @@ function Weather() {
 }
 
 function Overview() {
-  const [queue, setQueue] = useState<"all" | "today" | "overdue">("all");
+  const [queue, setQueue] = useState<CompletionQueue>("all");
   return <CompletionOverview tab="active" queue={queue} onQueue={setQueue}
     data={{ today: "2026-12-09", activeCount: 4, activeValue: 184500000, fees: 540000,
       feeLabel: "Expected client fees", completedCount: 14, completedValue: 667500000, averageDays: 81, onTime: 93 }}
@@ -79,7 +79,7 @@ function Collection() {
         : sort === "property" ? a.propertyAddress.localeCompare(b.propertyAddress) : 0;
       return direction === "asc" ? difference : -difference;
     });
-  return <CompletionCollection tab={tab} onTab={next => { setTab(next); select(null); }} counts={{ active: 2, completed: 2 }}
+  return <CompletionCollection business={false} docked={false} detail={null} tab={tab} onTab={next => { setTab(next); select(null); }} counts={{ active: 2, completed: 2 }}
     query={query} onQuery={setQuery} agencies={[]} agency="" onAgency={() => {}} queueFiltered={false} clearQueue={() => {}}
     filters={[{ key: "photo", label: "With photos", checked: hasPhoto }]} filterCount={hasPhoto ? 1 : 0}
     onFilter={() => setHasPhoto(value => !value)} onClear={() => setHasPhoto(false)}

@@ -9,26 +9,36 @@
 // email's markup as script. The HTML is our own trusted template output.
 // previewSrcDoc makes the fixed 560px inbox card fluid so it fills the width.
 
-import { useCallback, useRef, useState } from "react";
+import { useEffect, useCallback, useRef, useState } from "react";
 import { previewSrcDoc } from "@/lib/email/preview-srcdoc";
 
 export function EmailPreviewFrame({
   html,
   title = "Email preview",
   minHeight = 200,
+  fluid = false,
 }: {
   html: string;
   title?: string;
   minHeight?: number;
+  fluid?: boolean;
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(minHeight);
 
   const measure = useCallback(() => {
     const doc = ref.current?.contentDocument;
-    const h = doc?.body?.scrollHeight ?? doc?.documentElement?.scrollHeight ?? 0;
+    const h = fluid ? doc?.body?.offsetHeight ?? 0 : doc?.body?.scrollHeight ?? doc?.documentElement?.scrollHeight ?? 0;
     if (h > 0) setHeight(Math.max(minHeight, h + 4));
-  }, [minHeight]);
+  }, [minHeight, fluid]);
+
+  useEffect(() => {
+    const frame = ref.current;
+    if (!fluid || !frame) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [fluid, measure]);
 
   const onLoad = useCallback(() => {
     measure();
@@ -43,7 +53,7 @@ export function EmailPreviewFrame({
     <iframe
       ref={ref}
       title={title}
-      srcDoc={previewSrcDoc(html)}
+      srcDoc={previewSrcDoc(html, fluid)}
       sandbox="allow-same-origin"
       onLoad={onLoad}
       scrolling="no"

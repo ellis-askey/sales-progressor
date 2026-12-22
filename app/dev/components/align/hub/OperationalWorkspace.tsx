@@ -2,7 +2,7 @@
 
 // OperationalWorkspace — the composed upper Hub. Three columns on a sufficiently wide
 // container — Needs your attention (~46%, the dominant operational card), Today's
-// diary (~34%, date-led identity), and the weather pair (~20%). It is one deliberately
+// diary (~32%, content height), and the weather pair (~22%). It is one deliberately
 // composed workspace, not three unrelated widgets: shared gutters, surface family,
 // hairlines and typography, aligned tops. The composition reflows by the workspace's
 // own width (container query): three columns → attention+diary with the weather pair

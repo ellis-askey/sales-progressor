@@ -17,7 +17,7 @@ import { RowActionsMenu } from "@/components/account/chrome/RowActionsMenu";
 import { fmtCurrencyPence } from "@/lib/utils";
 import { setClientFeeModelAction } from "@/app/actions/progression-clients";
 import {
-  calculateClientFee, DEFAULT_TIERS, DEFAULT_FEE_MODEL, type ClientFeeModel, type TieredBand,
+  validPricingDraft, calculateClientFee, DEFAULT_TIERS, DEFAULT_FEE_MODEL, type ClientFeeModel, type TieredBand,
 } from "@/lib/progression/client-fees";
 
 type FeeType = "flat" | "tiered" | "percent" | "tenure";
@@ -29,7 +29,7 @@ const TYPES: { t: FeeType; label: string; sub: string; icon: React.ReactNode }[]
   { t: "tenure", label: "By tenure", sub: "Freehold vs leasehold fee", icon: <House size={22} weight="fill" /> },
 ];
 
-const DEF: Record<FeeType, ClientFeeModel> = {
+export const DEF: Record<FeeType, ClientFeeModel> = {
   flat: { type: "flat", pence: 30000 },
   percent: { type: "percent", bps: 30 },
   tiered: { type: "tiered", bands: DEFAULT_TIERS },
@@ -40,7 +40,7 @@ const fmtPct = (bps: number) => `${+(bps / 100).toFixed(2)}%`;
 
 // Pounds with thousands separators in the field (matches how prices read
 // everywhere else in the app), parsed back to a plain integer.
-const fmtNum = (n: number) => (n ? n.toLocaleString("en-GB") : "");
+const fmtNum = (n: number) => (Number.isFinite(n) ? n.toLocaleString("en-GB") : "");
 const parseNum = (s: string) => { const d = s.replace(/[^0-9]/g, ""); return d ? parseInt(d, 10) : 0; };
 
 // Small money input: shows pounds (comma-grouped), stores pence.
@@ -50,7 +50,7 @@ function Money({ pence, onChange, width = 120 }: { pence: number; onChange: (p: 
       <span className="sym">£</span>
       <input
         type="text" inputMode="numeric" value={fmtNum(pence / 100)}
-        onChange={(e) => onChange(parseNum(e.target.value) * 100)}
+        onChange={(e) => onChange(e.target.value.trim() ? parseNum(e.target.value) * 100 : NaN)}
       />
     </span>
   );
@@ -77,26 +77,16 @@ export function FeeEngine({
   // Persist a rate. On failure we show a real "Not saved" state (with Retry) rather
   // than flipping the pill back to a green "Saved" that was never true.
   async function saveNow(m: ClientFeeModel) {
+    if (!validPricingDraft(m) || status==="saving") return;
     setStatus("saving");
-    const res = await setClientFeeModelAction(agencyId, m);
+    const res = await setClientFeeModelAction(agencyId, m, saved).catch(()=>({ok:false as const,error:"Could not save pricing. Please retry."}));
     if (res.ok) { setSaved(m); setStatus("saved"); router.refresh(); }
     else { setStatus("error"); toast.error(res.error); }
   }
 
-  // Debounced auto-save: any change to the model persists after a short pause,
-  // then refreshes so the fees figures recompute. Skips the initial mount.
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    if (!model || JSON.stringify(model) === JSON.stringify(saved)) return;
-    setStatus("saving");
-    const id = setTimeout(() => { void saveNow(model); }, 600);
-    return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, saved]);
-
+  const dirty = JSON.stringify(model) !== JSON.stringify(saved);
   function pickType(t: FeeType) {
-    if (!model || t !== model.type) { setModel(DEF[t]); setEditing(true); }
+    if (!model || t !== model.type) { setModel(saved?.type === t ? saved : DEF[t]); setEditing(true); }
     else setEditing((e) => !e);
   }
   function setBands(bands: TieredBand[]) { setModel({ type: "tiered", bands }); }
@@ -144,11 +134,11 @@ export function FeeEngine({
           <h3 className="fe-h">How you charge {name}</h3>
         </div>
         <div className="fe-topright">
-          <span className={`fe-status ${status}`}>
+          {model && !validPricingDraft(model) ? <span role="alert">Check your rates and price bands</span> : dirty && model && status==="saved" ? <button type="button" className="fe-retry" onClick={()=>void saveNow(model)}>Save pricing</button> : <span className={`fe-status ${status}`}>
             {status === "saving" ? <CircleNotch size={15} weight="bold" className="fe-spin" /> : status === "error" ? <WarningCircle size={15} weight="fill" /> : <CheckCircle size={15} weight="fill" />}
             {status === "saving" ? "Saving…" : status === "error" ? "Not saved" : "Saved"}
-          </span>
-          {status === "error" && model && (
+          </span>}
+          {status === "error" && model && validPricingDraft(model) && (
             <button type="button" className="fe-retry" onClick={() => void saveNow(model)}>Retry</button>
           )}
           <RowActionsMenu items={[{ label: "Reset to default rate", onClick: resetDefault }]} label="Rate options" />
@@ -231,8 +221,8 @@ export function FeeEngine({
                   {editing ? (
                     <div className="fe-flat">
                       <span className="fe-money" style={{ width: 104 }}>
-                        <input type="number" min={0} max={100} step={0.05} value={model.bps / 100}
-                          onChange={(e) => setModel({ type: "percent", bps: Math.max(0, Math.min(10000, Math.round((parseFloat(e.target.value) || 0) * 100))) })} />
+                        <input type="number" min={0} max={100} step={0.05} value={Number.isFinite(model.bps)?model.bps/100:""}
+                          onChange={(e) => setModel({ type: "percent", bps: Math.round(e.target.valueAsNumber * 100) })} />
                         <span className="sym pct">%</span>
                       </span>
                       <span className="fe-unit">of the sale price</span>

@@ -3783,7 +3783,7 @@ function CheckpointRowDemo({ state }: { state: "complete" | "partial" | "none" }
           <Pill tone="danger" size="sm" outline>Blocks exchange</Pill>
         </div>
       </div>
-      <span style={{ width: 28, height: 28, borderRadius: 8, display: "grid", placeItems: "center", color: "var(--agent-text-muted,#9a8a7f)" }} aria-label="More">⋯</span>
+      <span style={{ width: 28, height: 28, borderRadius: 8, display: "grid", placeItems: "center", color: "var(--agent-text-muted,#9a8a7f)" }} aria-label="More">⋮</span>
     </div>
   );
 }
@@ -4667,7 +4667,7 @@ function ExchangeCelebrationLaunch() {
 
 /* Phase 1 — Batch 8: remaining overview sub-panels + constituents + loading. */
 function PersonSectionRow({ name, role, sub }: { name: string; role: string; sub: string }) {
-  return <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 0" }}><ContactAvatar contact={{ name, roleType: role }} size={28} /><div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary,#2d1810)" }}>{name}</div><div style={{ fontSize: 11.5, color: "var(--agent-text-muted,#9a8a7f)" }}>{sub}</div></div><span style={{ color: "var(--agent-text-muted,#9a8a7f)" }}>⋯</span></div>;
+  return <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 0" }}><ContactAvatar contact={{ name, roleType: role }} size={28} /><div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary,#2d1810)" }}>{name}</div><div style={{ fontSize: 11.5, color: "var(--agent-text-muted,#9a8a7f)" }}>{sub}</div></div><span style={{ color: "var(--agent-text-muted,#9a8a7f)" }}>⋮</span></div>;
 }
 function OverviewCardDemo({ kind }: { kind: "chain" | "risk" | "intel" | "mortgage" }) {
   const shell = (title: string, body: ReactNode) => <div style={{ width: 300, padding: 14, border: "1px solid rgba(20,16,10,0.08)", borderRadius: 12 }}><p style={{ margin: "0 0 10px", fontSize: 13.5, fontWeight: 650, color: "var(--agent-text-primary,#2d1810)" }}>{title}</p>{body}</div>;
@@ -5939,10 +5939,10 @@ const SET6_ENTRIES: ComponentEntry[] = [
     category: "toggles",
     status: "not-reviewed",
     conformance: "canonical",
-    summary: "The agency \"what to chase\" control: a 5-chase on/off grid (client / solicitor / enquiries / weekly / chain). Renders from props. Mounts the REAL component seeded with the default chase prefs. Compare with the business counterpart (BusinessAutomationForm).",
+    summary: "The agency \"what to chase\" control: an on/off grid (client / solicitor / enquiries / weekly / chain, plus the agency-only step-confirmation email master). Renders from props. Mounts the REAL component seeded with the default chase prefs. Compare with the business counterpart (BusinessAutomationForm).",
     keywords: ["chase", "automation", "agency", "grid", "toggles"],
     sources: [{ path: "components/automation/AgencyChaseGrid.tsx", note: "real component, DEFAULT_CHASE_PREFS" }],
-    render: () => <div style={{ width: "100%", maxWidth: 480 }}><AgencyChaseGrid initial={DEFAULT_CHASE_PREFS} /></div>,
+    render: () => <div style={{ width: "100%", maxWidth: 480 }}><AgencyChaseGrid initial={{ ...DEFAULT_CHASE_PREFS, stepConfirm: true }} /></div>,
   },
   {
     id: "s2-business-automation",

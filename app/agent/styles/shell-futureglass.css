@@ -18,7 +18,8 @@
   --fgsh-item-radius: 10px;
   --fgsh-item-h: 36px;
   --fgsh-icon: 18px;
-  --fgsh-offset: calc(var(--fgsh-rail-expanded) + var(--fgsh-gutter) * 2);
+  /* Only the icon rail reserves space. The labelled drawer overlays the workspace. */
+  --fgsh-offset: calc(var(--fgsh-rail-collapsed) + var(--fgsh-gutter) * 2);
 
   /* contextual-disclosure geometry (central, not per-call): a dedicated
      indentation gutter holds the parent→child connector to the LEFT of the
@@ -26,19 +27,13 @@
   --fgsh-sub-gutter: 14px;      /* reserved strip left of the sub-item background */
   --fgsh-sub-connector-x: 6px;  /* connector position within that gutter */
 
-  --fgsh-text: #1a1d21;
   --fgsh-text-2: #5b6168;
   --fgsh-text-3: #8c929a;
-  --fgsh-border: rgba(17, 20, 24, 0.08);
   --fgsh-border-soft: rgba(17, 20, 24, 0.07);
-  --fgsh-active-bg: rgba(17, 20, 24, 0.06);
   --fgsh-active-text: #111418;
   --fgsh-hover-bg: rgba(17, 20, 24, 0.04);
   --fgsh-divider: rgba(17, 20, 24, 0.09);
   --fgsh-accent: var(--agent-coral, #ff6b4a);
-  --fgsh-tip-bg: #1a1d21;
-  --fgsh-tip-fg: #f4f6f8;
-  --fgsh-solid: #ffffff;
 
   /* ONE canonical navigation material — shared by the top bar and the rail */
   --fgsh-nav-bg: rgba(255, 255, 255, 0.82);
@@ -50,21 +45,14 @@
   min-height: 100vh;
   min-height: 100dvh;
 }
-.fgsh-root[data-fg-rail="collapsed"] { --fgsh-offset: calc(var(--fgsh-rail-collapsed) + var(--fgsh-gutter) * 2); }
 
 :root[data-theme="dark"] .fgsh-root {
-  --fgsh-text: #ecedef;
   --fgsh-text-2: #a6a9ad;
   --fgsh-text-3: #74777c;
-  --fgsh-border: rgba(255, 255, 255, 0.09);
   --fgsh-border-soft: rgba(255, 255, 255, 0.07);
-  --fgsh-active-bg: rgba(255, 255, 255, 0.09);
   --fgsh-active-text: #ffffff;
   --fgsh-hover-bg: rgba(255, 255, 255, 0.05);
   --fgsh-divider: rgba(255, 255, 255, 0.1);
-  --fgsh-tip-bg: #f4f6f8;
-  --fgsh-tip-fg: #1a1d21;
-  --fgsh-solid: #202022;
   --fgsh-nav-bg: rgba(32, 32, 34, 0.9);
   --fgsh-nav-border: rgba(255, 255, 255, 0.09);
   --fgsh-nav-highlight: rgba(255, 255, 255, 0.06);
@@ -93,6 +81,13 @@
   padding-right: var(--fgsh-content-gutter);
   min-width: 0;
   transition: margin-left var(--fgsh-rail-transition);
+}
+
+/* Allow the last controls and keyboard focus to clear the fixed quick actions. */
+.fgsh-root:has(.qdock-root) { --fgsh-dock-clearance: calc(6rem + 18px + env(safe-area-inset-bottom, 0px)); }
+.fgsh-main .fgsh-clear-dock { padding-block-end: var(--fgsh-dock-clearance, 0px); }
+.fgsh-root:has(.qdock-root) .fgsh-main :where(button, a, input, textarea, select, [tabindex]) {
+  scroll-margin-block-end: var(--fgsh-dock-clearance, 0px);
 }
 
 /* ── compact curved top bar — meets the top edge (no gap) ────────────────────── */
@@ -158,8 +153,9 @@
 .fgsh-rail {
   position: fixed; top: var(--fgsh-gutter); left: var(--fgsh-gutter); bottom: var(--fgsh-gutter);
   width: var(--fgsh-rail-expanded); z-index: 100;
-  transition: width var(--fgsh-rail-transition), transform 0.42s cubic-bezier(0.2, 0.86, 0.26, 1);
+  transition: width var(--fgsh-rail-transition), transform 0.42s cubic-bezier(0.2, 0.86, 0.26, 1), z-index 0s 340ms;
 }
+.fgsh-rail[data-open="true"] { z-index: 2010; transition-delay: 0s; }
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail { width: var(--fgsh-rail-collapsed); }
 .fgsh-rail-shell { position: relative; height: 100%; width: 100%; }
 /* The shared nav material as a background layer; content fills the rail
@@ -175,7 +171,40 @@
 .fgsh-scope-options [role="radio"] { flex: 1; }
 .fgsh-scope-trigger.fgsh-item { flex-direction: column; justify-content: center; gap: 1px; height: 44px; font-size: var(--agent-text-micro, 10px); line-height: 1; }
 .fgsh-scope-trigger:focus-visible { outline: 2px solid var(--agent-border-focus); outline-offset: 2px; }
-.fgsh-scope-popup { padding: 4px; }
+.fgsh-scope-popup { padding: 6px; }
+.fgsh-scope-popup .fgsh-scope-options[data-glass-host] {
+  padding: 3px; gap: 3px; background: color-mix(in srgb, var(--agent-text-primary, currentColor) 6%, transparent);
+}
+.fgsh-scope-popup .fgsh-scope-options [role="radio"] {
+  min-width: 0; padding-inline: 6px; height: 32px; font-size: 12px; font-weight: 500;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+.fgsh-scope-popup .fgsh-scope-options [data-glass-highlight] {
+  background: var(--fgsh-control, var(--agent-surface-elevated, var(--fg-popover-light-bg, white)));
+  box-shadow: inset 0 0 0 1px var(--agent-border-subtle, rgb(0 0 0 / 6%));
+}
+.fgsh-scope-popup [role="radio"][aria-checked="true"] { font-weight: 600; }
+.fgsh-scope-popup [role="radio"]:focus-visible { outline: 2px solid var(--agent-border-focus); outline-offset: 0; }
+.fgsh-scope-trigger.fgsh-item[aria-expanded="true"] { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
+.fgsh-scope-identity { display: grid; justify-items: center; gap: 3px; }
+@media (hover: hover) {
+  .fgsh-scope-popup .fgsh-scope-options:not([data-glass-moving]) [role="radio"][aria-checked="false"]:hover {
+    background: color-mix(in srgb, var(--agent-text-primary, currentColor) 6%, transparent);
+  }
+}
+@media (any-pointer: coarse) {
+  .fgsh-scope-popup .fgsh-scope-options [role="radio"] { min-height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-rm="1"]) .fgsh-scope-identity { animation: fgsh-scope-in 200ms ease-out; }
+  .fgsh-scope-identity svg, .fgsh-scope-popup [role="radio"] > .relative { transition: transform 150ms ease; }
+  .fgsh-scope-trigger:hover svg { transform: translateY(-1px); }
+  .fgsh-scope-trigger:active svg, .fgsh-scope-popup [role="radio"]:active > .relative { transform: scale(.96); }
+}
+@keyframes fgsh-scope-in { from { opacity: .4; transform: translateY(2px); } }
+@media (prefers-reduced-motion: reduce) {
+  .fgsh-scope-popup .fgsh-scope-options [role="radio"] { transition: none; }
+}
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-head { justify-content: center; }
 .fgsh-collapse { width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: var(--fgsh-text-3); display: grid; place-items: center; cursor: pointer; flex: none; transition: background-color 140ms, color 140ms; }
 .fgsh-collapse:not(.fgsh-rail-item):hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
@@ -215,6 +244,34 @@
    fit alongside a 44px control and keep the icon column centred. */
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-inner { padding-inline: 7px; }
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-body { margin-inline: -7px; padding-inline: 2px; scrollbar-gutter: stable both-edges; }
+@property --rail-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --rail-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@media (prefers-reduced-motion: no-preference) {
+  .fgsh-rail-body { transition: --rail-top 170ms ease-out, --rail-bottom 170ms ease-out; }
+}
+.fgsh-rail-body {
+  overscroll-behavior-y: contain;
+  scroll-padding-block: 24px;
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--rail-top, 0px),
+    #000 calc(100% - var(--rail-bottom, 0px)), transparent);
+}
+.fgsh-rail-list { flex: none; display: flex; flex-direction: column; gap: 3px; padding-block: 4px; }
+@media (width >= 1023px) {
+  /* Match the fixed controls to the list's 44px targets and 2px rhythm.
+     Keep their positions through hover expansion, including when scrolled. */
+  .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail,
+  .fgsh-rail[data-hover-rail="preview"] {
+    --fgsh-item-h: 44px;
+    .fgsh-rail-inner { gap: 2px; }
+    .fgsh-rail-head, .fgsh-rail-search, .fgsh-rail-visibility {
+      height: 44px; flex: none; padding-block: 0; display: flex; align-items: center;
+    }
+    .fgsh-rail-search { flex-direction: column; justify-content: center; align-items: stretch; }
+    .fgsh-rail-body { margin-block: -2px; }
+    .fgsh-rail-list { gap: 2px; padding-block: 2px; }
+    .agent-newsale-cta { height: 44px; box-sizing: border-box; margin-block: 0; flex: none; }
+  }
+}
 .fgsh-rail-body::-webkit-scrollbar { width: 6px; }
 .fgsh-rail-body::-webkit-scrollbar-thumb { background: var(--fgsh-divider); border-radius: 999px; }
 .fgsh-rail-body::-webkit-scrollbar-track { background: transparent; }
@@ -255,9 +312,6 @@
 .fgsh-dot-rail { position: absolute; top: 8px; right: 10px; z-index: 2; }
 .fgsh-ctx-dot-rail { position: absolute; bottom: 7px; right: 7px; width: 4px; height: 4px; border-radius: 999px; background: var(--fgsh-text-3); z-index: 2; }
 
-.fgsh-tip { position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%) translateX(-4px); background: var(--fgsh-tip-bg); color: var(--fgsh-tip-fg); font-size: 12px; font-weight: 550; padding: 5px 9px; border-radius: 8px; white-space: nowrap; pointer-events: none; z-index: 60; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); opacity: 0; transition: opacity 120ms, transform 120ms; }
-.fgsh-rail-item:hover .fgsh-tip, .fgsh-rail-item:focus-visible .fgsh-tip { opacity: 1; transform: translateY(-50%) translateX(0); transition-delay: 220ms; }
-.fgsh-has-ctx.fgsh-rail-item:hover .fgsh-tip { opacity: 0; }
 
 /* .fgsh-root raises specificity over the base .agent-newsale-cta (which sets
    padding: 8px 12px 8px 8px + a margin at equal specificity) so the collapsed CTA
@@ -316,8 +370,14 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
 @keyframes fgshFlyIn { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: translateX(0); } }
 
 /* ── mobile drawer + scrim ──────────────────────────────────────────────────── */
-.fgsh-scrim { position: fixed; inset: 0; z-index: 2000; background: rgba(10, 14, 24, 0.3); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); animation: fgshFade 0.2s ease; }
-@keyframes fgshFade { from { opacity: 0; } to { opacity: 1; } }
+.fgsh-root .fgsh-scrim {
+  position: fixed; inset: 0; z-index: 2000; border: 0; padding: 0;
+  animation: none; opacity: 0; visibility: hidden;
+  transition: opacity 200ms ease, visibility 0s 200ms;
+}
+.fgsh-root .fgsh-scrim[data-open="true"] {
+  opacity: 1; visibility: visible; transition-delay: 0s;
+}
 
 @media (width < 768px) {
   .fgsh-root { --fgsh-content-gutter: 24px; }
@@ -357,7 +417,7 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
   .fgsh-tbx-row { padding-inline: max(30px, calc(var(--fgsh-tbx-flat-inset) + 3px)); }
   .fgsh-tbx-action .fgsh-tbx-action-label { display: none; }
   .fgsh-tbx-action { padding: 0 10px !important; }
-  .fgsh-crumb-link { display: none; }                             /* current page (+ sep) only */
+  .fgsh-crumb-seg:has(.fgsh-crumb-link), .fgsh-crumb-seg:has(.fgsh-crumb-link) + .fgsh-crumb-seg > .sep { display: none; }
 }
 
 /* ── file tab bar: the contextual nav replaces it on desktop in FG mode ──────── */
@@ -365,13 +425,25 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
 
 @media (prefers-reduced-motion: reduce) {
   .fgsh-root .agent-main-content.fgsh-main, .fgsh-topbar-wrap, .fgsh-rail { transition: none; }
-  .fgsh-rail { transition: transform 0.2s linear; }
+  .fgsh-root .fgsh-scrim { transition: none; }
   .fgsh-scrim, .fgsh-flyout { animation: none; }
   .fgsh-disclose { transition: none; }
 }
 
-.fgsh-root { --fgsh-control: var(--fgsh-solid); }
-:root[data-theme="dark"] .fgsh-root {
+/* Form drawers portal to body. Share the shell control palette without inheriting its layout. */
+.fgsh-root, .gdw-root[data-gd-form] {
+  --fgsh-text: #1a1d21;
+  --fgsh-border: rgba(17, 20, 24, 0.08);
+  --fgsh-active-bg: rgba(17, 20, 24, 0.06);
+  --fgsh-solid: #ffffff;
+  --fgsh-control: var(--fgsh-solid);
+}
+:root[data-theme="dark"] .fgsh-root,
+.gdw-root[data-gd-form][data-gd-theme="dark"] {
+  --fgsh-text: #ecedef;
+  --fgsh-border: rgba(255, 255, 255, 0.09);
+  --fgsh-active-bg: rgba(255, 255, 255, 0.09);
+  --fgsh-solid: #202022;
   --fgsh-control: color-mix(in srgb, var(--fgsh-solid) 94%, var(--fgsh-text));
 }
 .fgsh-root :is(.fgsh-rail-search, .rem-search, .fg-search-field) {

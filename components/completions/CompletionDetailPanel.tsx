@@ -10,12 +10,14 @@
 // handlers (completeFileAction / DateMenu / FeeMenu), so this is drop-in.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   CaretLeft, CaretRight, X, CheckCircle, Circle, Check, UsersThree,
-  Headset, ArrowSquareOut, Flag, Scales, Phone, EnvelopeSimple, NotePencil,
+  Headset, ArrowSquareOut, Flag, Scales, Buildings, Plus, Phone, EnvelopeSimple, NotePencil,
 } from "@phosphor-icons/react";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { toUKDateStr } from "@/lib/utils";
@@ -32,7 +34,7 @@ import { getFilePreviewExtras, type FilePreviewExtras } from "@/app/actions/file
 import { ComposeEmailModal, type ComposePrefill } from "@/components/compose/ComposeEmailModal";
 import { AddNoteModal } from "@/components/activity/AddNoteModal";
 import { extractFirstName } from "@/lib/contacts/displayName";
-import { ContactInfoPopover } from "@/components/ui/ContactInfoPopover";
+import { ContactInfoPopover, contactTriggerClass } from "@/components/ui/ContactInfoPopover";
 import { DateField } from "@/components/ui/DateField";
 import { AddSolicitorModal } from "@/components/enquiries/AddSolicitorModal";
 import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
@@ -107,9 +109,12 @@ function nextStep(file: CompletionFileRow): string {
 }
 
 export function CompletionDetailPanel({
-  file, open, completed = false, basePath = "/agent/transactions",
+  file, open, docked, onSaving, onCompleted, completed = false, basePath = "/agent/transactions",
   onClose, onPrev, onNext, hasPrev, hasNext, futureGlass = false, feeLabel, ukToday, preview, previewDate, previewFee, fixtureContacts,
 }: {
+  docked?: boolean;
+  onSaving?: (saving: boolean) => void;
+  onCompleted?: () => void;
   file: CompletionFileRow | null;
   open: boolean;
   completed?: boolean;
@@ -158,6 +163,8 @@ export function CompletionDetailPanel({
   const [completing, setCompleting] = useState(false);
   const [completeDate, setCompleteDate] = useState<string>("");
   const [saving, setSaving] = useState(false);
+  const reduced = useReducedMotion();
+  useEffect(() => { onSaving?.(saving); }, [saving, onSaving]);
   const failedFeedback = useRef<FeedbackHandle | null>(null);
   const [completionError, setCompletionError] = useState<string | null>(null);
   const id = file?.id ?? null;
@@ -261,7 +268,7 @@ export function CompletionDetailPanel({
         }
         operation.succeed("Sale completed", addr.line);
         if (!preview) { showReviewTray(fileId); router.refresh(); }
-        onClose();
+        (onCompleted ?? onClose)();
       } catch {
         const message = "Could not complete this sale. Try again.";
         setCompletionError(message);
@@ -313,14 +320,14 @@ export function CompletionDetailPanel({
           {/* Journey — a gradient ribbon (green → coral). Each milestone's date
               sits above its node; each leg's elapsed time sits centred below.
               Added → Exchanged → Completion. */}
-          {futureGlass ? <CompletionJourney milestones={[
+          {futureGlass ? <CompletionJourney key={fileId} milestones={[
             { label: "Added", iso: f.instructedAtIso, state: f.instructedAtIso ? "achieved" : "missing" },
             { label: "Exchanged", iso: f.exchangedAtIso, state: f.exchangedAtIso ? "achieved" : "missing" },
             { label: completed ? "Completed" : "Completion", iso: f.completionDateIso, state: !f.completionDateIso ? "missing" : completed ? "achieved" : st.rel != null && st.rel < 0 ? "overdue" : "scheduled" },
           ]} durations={[
             null,
             addedToExchange == null ? null : fmtDuration(addedToExchange) + " from instruction",
-            exToCompDisplay == null ? null : fmtDuration(exToCompDisplay) + (completed ? " since exchange" : st.rel != null && st.rel < 0 ? " elapsed since exchange" : " scheduled from exchange"),
+            exToCompDisplay == null ? null : exToCompDisplay === 0 && exToComp === 0 ? "Simultaneous" : fmtDuration(exToCompDisplay) + (completed ? " since exchange" : st.rel != null && st.rel < 0 ? " elapsed since exchange" : " scheduled from exchange"),
           ]} /> : <div className="cdp-tl">
             <div className="cdp-tl-dates">
               <span className="cdp-tl-date cdp-tl-date--l"><span className="cdp-tl-lbl">Added</span><span className="cdp-tl-d">{fmtTiny(f.instructedAtIso)}</span></span>
@@ -430,12 +437,23 @@ export function CompletionDetailPanel({
                   const saved = preview && savedFixture[fileId]?.[side];
                   const firm = contact?.firmName ?? (saved ? "Example Solicitors" : side === "vendor" ? f.vendorSolicitorName : f.purchaserSolicitorName);
                   const name = contact?.name ?? (saved ? "Alex Morgan" : null);
+                  const empty = !firm && !name;
+                  const party = side === "vendor" ? "seller" : "buyer";
+                  const addLabel = "Add solicitor for " + party;
                   const action = !firm ? "Add solicitor" : !name && extras ? "Add handler" : name && (!contact?.email || !contact?.phone) && !saved ? "Edit contact details" : null;
                   return (
                     <div className="cdp-person" key={side}>
+                      {empty && <span className="cdp-solicitor-placeholder" data-avatar-role={party} aria-hidden><Buildings size={16} /></span>}
                       {firm && <AvatarIdentity size={28} people={[{ name: name ?? firm, role: label, organisation: name ? firm : undefined, identityRole: "solicitor" }]} />}
-                      <span className="cdp-person-txt"><span className="cdp-person-name">{label}</span><span className="cdp-person-role">{[firm, name].filter(Boolean).join(", ") || "Not on file"}</span></span>
-                      {action && (preview || extras) && <button type="button" className="hw-quiet" data-t="coral" onClick={() => setSolicitorSide(side)} aria-label={action + " for " + label.toLowerCase()}>{action}</button>}
+                      <span className="cdp-person-txt"><span className="cdp-person-name">{label}</span><span className="cdp-person-role">{[firm, name].filter(Boolean).join(", ") || "Not added"}</span></span>
+                      {action && (preview || extras) && (empty ? (
+                        <button type="button" className={contactTriggerClass} aria-label={addLabel} title={addLabel}
+                          aria-haspopup="dialog" onClick={() => setSolicitorSide(side)}>
+                          <Plus size={16} aria-hidden />
+                        </button>
+                      ) : (
+                        <button type="button" className="hw-quiet" data-t="coral" onClick={() => setSolicitorSide(side)} aria-label={action + " for " + label.toLowerCase()}>{action}</button>
+                      ))}
                       {contact && <ContactInfoPopover label={label} name={contact.name} firm={contact.firmName} phone={contact.phone} email={contact.email} />}
                       {contact && !preview && actions(contact.name ?? firm ?? label, contact.email, contact.phone)}
                     </div>
@@ -639,18 +657,31 @@ export function CompletionDetailPanel({
     </div>
   );
 
+  const navigation = (<div className="fgc-drawer-nav">
+              <button type="button" className="agent-icon-btn agent-icon-btn-sm" aria-label="Previous file" disabled={!hasPrev || saving} onClick={onPrev}><CaretLeft size={16} /></button>
+              <button type="button" className="agent-icon-btn agent-icon-btn-sm" aria-label="Next file" disabled={!hasNext || saving} onClick={onNext}><CaretRight size={16} /></button>
+            </div>);
   return (
     <>
-      {futureGlass ? (
+      {futureGlass && docked ? (
+        <aside className="fg-surface fgc-dock" aria-label="Property details" inert={!open}>
+          <header><strong>Property details</strong>{navigation}
+            <button type="button" className="agent-icon-btn agent-icon-btn-sm" disabled={saving} onClick={closeProperty} aria-label="Collapse property details"><X size={16} /></button>
+          </header>
+          <div className="fgc-dock-scroll" ref={node => { if (node && node.dataset.file !== fileId) { node.scrollTop = 0; node.dataset.file = fileId; } }}>
+            <AnimatePresence initial={false}>
+              <motion.div className="fgc-drawer-body" key={fileId} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: "none" }}
+                transition={{duration: reduced ? 0 : motionTokens.duration.fast, ease: motionTokens.ease.standard}}>{body}</motion.div>
+            </AnimatePresence>
+          </div>
+          <div key={fileId} className="fgc-drawer-footer">{footer}</div>
+          <style>{CDP_CSS}</style>
+        </aside>
+      ) : futureGlass ? (
         <GlassDrawer
           open={open} showUnderline={false} showOverlayFeedback mode={isMobileSheet ? "sheet" : "side"} width={isMobileSheet ? undefined : 490} title="Property details" onClose={closeProperty} flush
           dismissOnBackdrop={!saving}
-          headerActions={
-            <div className="fgc-drawer-nav">
-              <button type="button" className="agent-icon-btn agent-icon-btn-sm" aria-label="Previous file" disabled={!hasPrev || saving} onClick={onPrev}><CaretLeft size={16} /></button>
-              <button type="button" className="agent-icon-btn agent-icon-btn-sm" aria-label="Next file" disabled={!hasNext || saving} onClick={onNext}><CaretRight size={16} /></button>
-            </div>
-          }
+          headerActions={navigation}
           footer={<div className="fgc-drawer-footer">{footer}</div>}
         >
           <div className="fgc-drawer-body">

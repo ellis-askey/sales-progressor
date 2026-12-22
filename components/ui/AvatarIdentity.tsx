@@ -6,7 +6,7 @@ import { Tooltip } from "./Popover";
 
 type Person = { name: string; role: string; image?: string | null; identityRole?: SaleIdentityRole; organisation?: string | null };
 
-export function AvatarIdentity({ people, size = 24, neutral, responsive = false }: { people: Person[]; size?: number; neutral?: boolean; responsive?: boolean }) {
+export function AvatarIdentity({ people, size = 24, caption, neutral, responsive = false }: { people: Person[]; caption?: React.ReactNode; size?: number; neutral?: boolean; responsive?: boolean }) {
   if (!people.length) return null;
   return (
     <span className={responsive ? "role-avatar-disclosure role-avatar-responsive" : "role-avatar-disclosure"}>
@@ -26,7 +26,7 @@ export function AvatarIdentity({ people, size = 24, neutral, responsive = false 
         ))}</ul>}>
         <span className="role-avatar-stack">{people.slice(0, 3).map((person, index) => (
           <ContactAvatar key={index} contact={{ name: person.name || "?" }} image={person.image} identityRole={person.identityRole ?? "other"} size={size} />
-        ))}{people.length > 3 && <small>+{people.length - 3}</small>}</span>
+        ))}{people.length > 3 && <small>+{people.length - 3}</small>}</span>{caption}
       </Tooltip>
       </span>
     </span>

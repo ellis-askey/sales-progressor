@@ -16,7 +16,7 @@ import { createPortal } from "react-dom";
 import { notFound } from "next/navigation";
 import {
   Sun, MoonStars, Sparkle, X, PaperPlaneTilt, CaretDown, ArrowClockwise, Check,
-  CalendarBlank, DotsThree, ArrowUpRight,
+  CalendarBlank, DotsThreeVertical, ArrowUpRight,
 } from "@phosphor-icons/react";
 import { LiquidLens } from "@/components/liquid/LiquidLens";
 import { GlassButton } from "@/components/liquid";
@@ -171,7 +171,7 @@ export default function HubSlice() {
           <LiquidLens tint="var(--lg-glass-raised)" radius={20} strength="strong" thickness={1.4} className="hs-bar">
             <GlassButton variant="primary" onClick={() => setDialog(true)}><CalendarBlank weight="bold" /> Set a new date</GlassButton>
             <GlassButton variant="secondary" onClick={() => setDrawer(true)}><PaperPlaneTilt weight="regular" /> Chase the solicitor</GlassButton>
-            <button ref={menuRef} className="hs-more" aria-haspopup="menu" aria-expanded={menuOpen} aria-label="More actions" onClick={() => setMenuOpen((v) => !v)}><DotsThree weight="bold" /></button>
+            <button ref={menuRef} className="hs-more" aria-haspopup="menu" aria-expanded={menuOpen} aria-label="More actions" onClick={() => setMenuOpen((v) => !v)}><DotsThreeVertical weight="bold" /></button>
           </LiquidLens>
         </div>
 

@@ -19,8 +19,8 @@ import "@/app/agent/styles/shell-experimental.css";
 import "@/app/agent/styles/shell-futureglass.css";
 import "@/app/agent/styles/glass-drawer.css";
 
-type Scenario = "Active" | "No sales today" | "Completed" | "Drawer" | "Large collection" | "Empty" | "Loading" | "Error";
-const scenarios: Scenario[] = ["Active", "Completed", "Drawer", "No sales today", "Large collection", "Empty", "Loading", "Error"];
+type Scenario = "Active" | "No sales today" | "Completed" | "Full table" | "Docked" | "Large collection" | "Empty" | "Loading" | "Error";
+const scenarios: Scenario[] = ["Active", "Completed", "Full table", "Docked", "No sales today", "Large collection", "Empty", "Loading", "Error"];
 const addresses = ["20 Rowan Place, Testford, TF1 2AA", "41 Manor Close, Testford, TF1 2BB", "8 Clover Road, Exampleton, EX1 1AA", "77 Juniper Lane, Exampleton, EX1 4BC", "Apartment 12, The Old Glassworks, 103–125 Westgate Road, Exampleton, EX2 2AA", "19 Elm Court, Testford, TF1 3AA"];
 const photos = ["house-a.jpg", "house-b.jpg", "house-c.jpg", "house-d.jpg", "house-e.jpg"];
 
@@ -37,7 +37,7 @@ function files(count: number, now: string, complete = false): CompletionFileRow[
     assignedUserName: i % 5 === 0 ? null : "Alex Morgan",
     assignedUserImage: null,
     agentUserName: i % 3 === 0 ? "Jamie Patel" : null,
-    exchangedAtIso: i % 8 === 4 ? null : day(-15 - i % 8),
+    exchangedAtIso: complete && i === 0 ? day(-1) : i % 8 === 4 ? null : day(-15 - i % 8),
     completionDateIso: complete ? day(-1 - i % 25) : i % 7 === 5 ? null : day([0, 0, -2, 1, 4, 8, 12][i % 7]),
     vendorSolicitorName: i % 3 === 2 ? null : "Example Conveyancing",
     purchaserSolicitorName: i % 3 === 2 ? null : "Example Legal",
@@ -103,7 +103,7 @@ export function CompletionsSpecimen({ embedded = false, theme, today, collection
         {collectionOnly ? <ShellFeedbackIsland /> : <div style={{ position: "relative", marginBottom: 18 }}><FutureGlassTopBar crumbs={[{ label: "Completions" }]} centerSlot={<ShellFeedbackIsland />} /></div>}
         <div role="group" aria-label="Completions review controls" style={{ display: "flex", flexWrap: "wrap", marginBottom: 16, gap: 6 }}>
           <button type="button" className={buttonClasses({ variant: "secondary", size: "sm" })} aria-pressed={embedded ? mobile : dark} onClick={() => embedded ? setMobile(!mobile) : setDark(!dark)}>{embedded ? "Mobile width" : dark ? "Light mode" : "Dark mode"}</button>
-          {scenarios.map(item => <button type="button" key={item} className={buttonClasses({ variant: item === scenario ? "secondary" : "ghost", size: "sm" })} aria-pressed={item === scenario} onClick={() => { setChanges({}); setDateChanges({}); setFeeChanges({}); setScenario(item); }}>{item}</button>)}
+          {scenarios.map(item => <button type="button" key={item} className={buttonClasses({ variant: item === scenario ? "secondary" : "ghost", size: "sm" })} aria-pressed={item === scenario} onClick={() => { setChanges({}); setDateChanges({}); setFeeChanges({}); setScenario(item); }}>{item === "Docked" ? "Docked / drawer" : item}</button>)}
           <select className="agent-input agent-input-sm" style={{ width: "auto" }} aria-label="Preview account type" value={audience} onChange={event => setAudience(event.target.value as typeof audience)}>
             <option value="agency">Estate agency</option><option value="business">Progression business</option>
           </select>
@@ -122,16 +122,27 @@ export function CompletionsSpecimen({ embedded = false, theme, today, collection
               feesUnpriced: active.filter(row => row.viewerFeePence === null).length,
               feeAudience: audience,
               feeLabel: audience === "business" ? "Expected client fees" : "Expected net agency fees", completedCount: completed.length,
+              completedUnpriced: completed.filter(row => row.purchasePrice == null).length,
+              trend: Array.from({ length: 6 }, (_, i) => {
+                const end = Date.parse(now + "T12:00:00Z") - (5 - i) * 5 * 86400000;
+                const start = end - 5 * 86400000;
+                return { start: new Date(start).toISOString(), end: new Date(end).toISOString(),
+                  count: completed.filter(row => {
+                    const at = Date.parse(row.completionDateIso ?? "");
+                    return at >= start && (at < end || (i === 5 && at === end));
+                  }).length };
+              }),
               completedValue: completed.reduce((sum, row) => sum + (row.purchasePrice ?? 0), 0),
               averageDays: completed.length ? 12 : null, onTime: completed.length ? 91 : null,
             }}
             preview={{
               collectionOnly,
               initialTab: scenario === "Completed" ? "completed" : "active",
-              initialFile: scenario === "Drawer" ? "active0" : undefined,
+              collapsed: scenario === "Full table",
+              initialFile: scenario === "Docked" ? "active0" : undefined,
               contacts: Object.fromEntries(source.filter(row => row.vendorSolicitorName).map(row => [row.id, contacts])),
               saveDate: (id, date) => setDateChanges(previous => ({ ...previous, [id]: date })),
-              saveFee: input => setFeeChanges(previous => ({ ...previous, [input.transactionId]: input })),
+              saveFee: input => { if (outcome === "failure") throw new Error("Example fee save failed. Try again."); setFeeChanges(previous => ({ ...previous, [input.transactionId]: input })); },
               complete: async (id, date) => {
                 if (outcome === "failure") return { ok: false, error: "The example confirmation was declined." };
                 if (outcome === "pending") await new Promise(resolve => setTimeout(resolve, 1400));

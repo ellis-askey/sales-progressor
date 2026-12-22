@@ -33,13 +33,13 @@ import type { AgencyPerson, RemovedPerson } from "@/lib/services/progression-cli
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function expiryText(ms: number | null): string {
+export function expiryText(ms: number | null): string {
   if (ms == null) return "";
   const days = Math.ceil((ms - Date.now()) / 86400000);
   if (days <= 0) return "link expired";
   return `expires in ${days} ${days === 1 ? "day" : "days"}`;
 }
-function relTime(ms: number): string {
+export function relTime(ms: number): string {
   const days = Math.floor((Date.now() - ms) / 86400000);
   if (days <= 0) return "today";
   if (days === 1) return "yesterday";
@@ -342,7 +342,8 @@ function InviteModal({ agencyId, agencyName, onClose, glass = false }: { agencyI
     const res = await inviteClientColleagueAction(agencyId, fd);
     setAdding(false);
     if (!res.ok) { setError(res.error); return; }
-    toast.success("Colleague invited", { description: `We've emailed ${cleanName} an invite to set up their login.` });
+    if(res.warning) toast.warning(res.warning);
+    else toast.success("Colleague invited", { description: `We've emailed ${cleanName} an invite to set up their login.` });
     router.refresh();
     onClose();
   }

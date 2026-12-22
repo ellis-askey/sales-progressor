@@ -714,6 +714,9 @@ export async function setChainNeighbourUpdatesEnabled(enabled: boolean): Promise
 // All six are already enforced by the live chase engines, so writing them is enough.
 export async function saveAgentChasePrefsAction(prefs: {
   client: boolean; solicitor: boolean; enquiries: boolean; weekly: boolean; chain: boolean;
+  // Agency-only step-confirmation email master. Optional so the 5-toggle welcome
+  // modal (which never shows it) can keep calling this without touching the flag.
+  stepConfirm?: boolean;
 }): Promise<ActionResult> {
   const session = await requireSession();
   if (session.user.role !== "director") {
@@ -730,6 +733,7 @@ export async function saveAgentChasePrefsAction(prefs: {
       enquiryReplyChaseEnabled: !!prefs.enquiries,
       weeklyClientUpdatesEnabled: !!prefs.weekly,
       chainNeighbourUpdatesEnabled: !!prefs.chain,
+      ...(prefs.stepConfirm === undefined ? {} : { stepConfirmEmailsEnabled: !!prefs.stepConfirm }),
     },
   });
   revalidatePath("/agent/account/chasing");

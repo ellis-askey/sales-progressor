@@ -11,19 +11,24 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Receipt } from "@/components/icons/ph";
 import { AccountCard } from "@/components/account/chrome/AccountCard";
-import { useAgentToast } from "@/components/agent/AgentToaster";
+import { useClientToast } from "./ClientFeedback";
 import { updateBusinessVatAction } from "@/app/actions/progression-clients";
 
-export function BusinessVatForm({
+import { ClientSetting, SettingSwitch, useSettingSave } from "./ClientSetting";
+import { useBusinessGlass } from "./ClientFeedback";
+import {LabelInput} from "@/components/ui/LabelInput";
+export function BusinessVatForm({demo=false,
   initialRegistered,
   initialVatNumber,
   initialRatePercent,
-}: {
+}: {demo?:boolean;
   initialRegistered: boolean;
   initialVatNumber: string;
   initialRatePercent: string; // e.g. "20"
 }) {
-  const { toast } = useAgentToast();
+  const glass=useBusinessGlass();
+  const settings=useSettingSave(demo);
+  const { toast } = useClientToast();
   const router = useRouter();
   const [registered, setRegistered] = useState(initialRegistered);
   const [vatNumber, setVatNumber] = useState(initialVatNumber);
@@ -36,6 +41,22 @@ export function BusinessVatForm({
     (registered && ratePercent.trim() !== initialRatePercent.trim());
   const invalid = registered && (vatNumber.trim().length === 0 || !Number.isFinite(parseFloat(ratePercent)));
   const disabledSave = saving || !dirty || invalid;
+
+  if(glass||demo)return <ClientSetting title="VAT settings" busy={saving} disabled={disabledSave || (registered && (!/^\d+(?:\.\d{1,2})?$/.test(ratePercent)||Number(ratePercent)>100||vatNumber.trim().length>30))} submit={async()=>{
+    if(saving)return;
+    setSaving(true);
+    const ok=await settings.save(()=>updateBusinessVatAction(registered, vatNumber, ratePercent),"VAT settings saved");
+    setSaving(false);
+    if(ok&&!demo)router.refresh();
+  }}>
+    <SettingSwitch label="VAT registered" detail="Add VAT to client invoices and show your VAT number." checked={registered} disabled={saving} onChange={setRegistered}/>
+    {registered&&<>
+      <LabelInput fullWidth size="app" density="compact" label="VAT number" value={vatNumber} maxLength={30} locked={saving} onChange={e=>setVatNumber(e.target.value)}/>
+      <LabelInput fullWidth size="app" density="compact" label="VAT rate (%)" inputMode="decimal" value={ratePercent} locked={saving} onChange={e=>setRatePercent(e.target.value)}/>
+      {(!/^\d+(?:\.\d{1,2})?$/.test(ratePercent)||Number(ratePercent)>100)&&<p role="alert">Enter 0 to 100 with up to two decimal places.</p>}
+    </>}
+    {settings.notice}
+  </ClientSetting>;
 
   async function handleSave() {
     if (invalid) return;

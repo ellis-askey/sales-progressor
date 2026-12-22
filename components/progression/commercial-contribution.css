@@ -1,0 +1,19 @@
+.fa-root .cc-card{gap:10px}
+.cc-card>.fa-line{row-gap:3px}
+.cc-card .fa-link{display:inline-flex;align-items:center;gap:3px}
+.cc-content{display:grid;gap:18px}
+.cc-statement{display:grid;align-items:center;gap:18px;max-width:800px;grid-template-columns:minmax(0,1fr)}
+.cc-measure{display:grid;gap:6px;min-width:0;container:measure / inline-size;font-size:14px;font-weight:500}
+.cc-measure>div:first-child{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 10px}
+.cc-measure>div:first-child span{color:var(--agent-text-secondary);font-size:13px;font-weight:400}
+.cc-measure.fg-surface-inset{padding:18px;border-radius:12px}
+.cc-measure .cx-value strong{--cc-size:clamp(32px,14cqi,48px);line-height:1.12;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.cc-measure.fg-surface-inset strong{--cc-size:clamp(24px,10cqi,30px);letter-spacing:-.03em}
+.cc-measure p{font-weight:400}
+.cc-measure .cc-gap{color:color-mix(in srgb,var(--agent-warning) 70%,var(--agent-text-primary))}
+.cc-pricing{border-top:1px solid var(--agent-border-subtle);padding-top:10px;max-width:800px}
+.cc-pricing p{margin-top:3px}
+.cc-recovery{display:grid;justify-items:center;gap:10px}
+@container agencyPanel (min-width:520px){
+ .cc-statement:has(.fg-surface-inset){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+}

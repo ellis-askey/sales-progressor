@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { TodaysDiaryCard } from "@/app/dev/components/align/hub/TodaysDiaryCard";
+import { FullDiarySpecimen } from "@/app/dev/canonical/HubCardSpecimens";
 import { CombinedAttentionCard } from "@/app/dev/components/align/hub/CombinedAttentionCard";
 import { WeatherColumn } from "@/app/dev/components/align/hub/WeatherCard";
 import { WEATHER_BY_ID } from "@/app/dev/components/align/hub/weather-fixtures";
@@ -23,6 +24,13 @@ const root = document.getElementById("fixture")!;
 const params = root.dataset;
 
 const callbacks = makeSimCallbacks({ mode: params.fail === "true" ? "fail" : "succeed" });
+if (params.countConfirm) {
+  const confirm = callbacks.onConfirmDiary;
+  callbacks.onConfirmDiary = (...args) => {
+    root.dataset.confirmations = String(Number(root.dataset.confirmations ?? 0) + 1);
+    return confirm(...args);
+  };
+}
 function ClientFixture() {
   const [portfolio, setPortfolio] = useState(params.member ? CLIENT_PORTFOLIO_MEMBER
     : params.many ? CLIENT_PORTFOLIO_MANY : params.zero ? CLIENT_PORTFOLIO_ZERO : CLIENT_PORTFOLIO_OWNER);
@@ -48,6 +56,7 @@ function ReminderConfirmationFixture() {
   const [open, setOpen] = useState(false);
   const [rejected, setRejected] = useState(false);
   return <section className="hw-card">
+    {params.counter && [316, 12, 1].map(n => <button key={n} onClick={() => setCount(n)}>Set {n}</button>)}
     <CountBadge value={count} variant="reminders" tone="danger" blurOnChange />
     {open ? <InlineStepConfirmation onCancel={() => setOpen(false)} onConfirm={async () => {
       if (!rejected) {
@@ -89,6 +98,7 @@ createRoot(root).render(params.composition === "date-field" ? (
       <PageHeader title="Good morning, Ellis" lede="Here’s what’s happening across the platform today." />
       <div className="hub-content-pad"><div>First card</div></div>
     </div></div>
+  : params.composition === "diary" && params.gallery ? <FullDiarySpecimen />
   : params.composition === "diary"
   ? <TodaysDiaryCard events={params.empty === "true" ? [] : DIARY} cb={callbacks} persistDismissals={params.persist === "true"} dateISO="2026-12-10" />
   : params.composition === "checks" ? (
@@ -113,7 +123,9 @@ createRoot(root).render(params.composition === "date-field" ? (
   )
   : params.composition === "hub-tabs" ? <HubAttentionTabsSpecimen triple={params.triple === "true"} />
   : params.composition === "compact-reminders"
-    ? <div style={{ marginInline: 24 }}><CombinedAttentionCard attention={[...REMINDERS, ...ATTENTION_EXTRA].map((row, index) => ({
+    ? <div style={{ marginInline: 24 }}><CombinedAttentionCard attention={[...REMINDERS, ...ATTENTION_EXTRA].filter(row =>
+        !params.extraActions || row.kind !== "reminder" || row.needsContact
+      ).map((row, index) => ({
         ...row, photoUrl: index === 0 ? "/dev/workspace-lab/house-a.jpg" : null,
       }))} enquiries={ENQUIRIES} surveys={SURVEYS} cb={callbacks} /></div>
   : params.composition === "attention"

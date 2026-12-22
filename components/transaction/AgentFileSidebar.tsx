@@ -413,7 +413,9 @@ export function AgentFileSidebar({
           {/* Always the real time spent on the file (session tracking), floored to
               "Under a minute" so it never reads 0. The sale's calendar age lives
               elsewhere (hero + health details) — this row is effort, not age. */}
-          <SidebarRow label="Time on file" value={fmtTime(fileTime?.totalSeconds ?? 0)} />
+          {/* Withheld (fileTime undefined) when a progression business hides the
+              effort figure from the agencies it progresses for — see SidebarPanel. */}
+          {fileTime && <SidebarRow label="Time on file" value={fmtTime(fileTime.totalSeconds)} />}
           {(isInternal || isProgressorManaged) && fileTime && fileTime.totalSeconds > 0 && (
             <>
               <SidebarRow label="Agent" labelStyle={{ paddingLeft: 12 }} value={fileTime.agentSeconds > 0 ? fmtTime(fileTime.agentSeconds) : "–"} />

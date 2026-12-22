@@ -15,7 +15,7 @@
 // container decides what "Mark complete" means (advance the reminder,
 // tick the milestone, whatever).
 
-import { Fire, DotsThree, Phone, EnvelopeSimple, CheckCircle, Bell, BellRinging, Clock, Siren, ArrowsClockwise, LinkBreak, SealCheck } from "@phosphor-icons/react/dist/ssr";
+import { Fire, DotsThreeVertical, Phone, EnvelopeSimple, CheckCircle, Bell, BellRinging, Clock, Siren, ArrowsClockwise, LinkBreak, SealCheck } from "@phosphor-icons/react/dist/ssr";
 import type { ReactNode } from "react";
 import { GlassCard } from "@/components/glass/GlassCard";
 
@@ -209,7 +209,7 @@ export function NextActionCard({
             )}
             {onMore && (
               <IconButton onClick={onMore} title="More actions">
-                <DotsThree size={18} weight="bold" />
+                <DotsThreeVertical size={18} weight="bold" />
               </IconButton>
             )}
           </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { GlassStyles } from "@/app/dev/futureglass/liquid-glass";
+import type { EnquiryHistoryEntry } from "@/lib/services/enquiries";
 import { ChatCircleDots, ArrowClockwise, CheckCircle } from "@phosphor-icons/react";
 import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import {
@@ -72,14 +74,21 @@ export function EnquiryNavigationSpecimen() {
   </ReviewStates>;
 }
 
+function solicitorFixture(state: string, index: number): OpenEnquiryRow {
+  if (state !== "Both missing") return enquiryFixtureRow(index);
+  const empty = { firm: null, handler: null, phone: null, email: null };
+  return { ...enquiryFixtureRow(index), vendorSolicitor: null, purchaserSolicitor: null,
+    solicitorDetails: { seller: { ...empty }, buyer: { ...empty } } };
+}
+
 export function EnquiryContactsSpecimen() {
-  return <ReviewStates label="Solicitor ownership states" options={["Seller responsible", "Buyer responsible", "Missing contact", "Busy"]}>
+  return <ReviewStates label="Solicitor ownership states" options={["Seller responsible", "Buyer responsible", "Both missing", "Missing contact", "Fully populated", "Busy"]}>
     {state => <Ownership state={state} />}
   </ReviewStates>;
 }
 
 function Ownership({ state }: { state: string }) {
-  const [row, setRow] = useState(() => enquiryFixtureRow(state === "Buyer responsible" ? 1 : state === "Missing contact" ? 3 : 0));
+  const [row, setRow] = useState(() => solicitorFixture(state, state === "Buyer responsible" ? 1 : state === "Missing contact" ? 3 : 0));
   const [edit, setEdit] = useState("");
   return <><SolicitorOwnership row={row} busy={state === "Busy"}
     onTransfer={direction => setRow(previous => ({ ...previous, currentlyWith: direction === "to_buyer" ? "buyer_solicitor" : "seller_solicitor", quietDays: 0 }))}
@@ -94,23 +103,47 @@ export function EnquiryContactPopoverSpecimen() {
   </div></div>;
 }
 
-const emailHistory = [{
-  id: "fixture-sent", at: new Date(), label: "Chase email sent", by: null,
-  detail: "To Example Conveyancing", tone: "chase" as const, messageId: "fixture-email",
-}, ...enquiryFixtureHistory];
+const reviewDate = (days: number) => new Date(Date.UTC(2026, 9, 29 - days, 11));
+const emailHistory: EnquiryHistoryEntry[] = [
+  { id: "sent", at: reviewDate(0), label: "Chase email sent", by: null, delivery: "automated", kind: "email",
+    detail: "To Morgan Avery", tone: "chase", messageId: "fixture-email" },
+  { id: "note", at: reviewDate(3), label: "Update", by: "Alex Ward", actorRole: "progressor", tone: "update",
+    detail: "The seller has requested a copy of the building regulations certificate.", messageId: null },
+  { id: "call", at: reviewDate(8), label: "Chased by phone", by: "Holly Reed", actorRole: "agent", kind: "phone",
+    detail: "To Morgan Avery", tone: "chase", messageId: null },
+  { id: "handover", at: reviewDate(29), label: "Replies sent", by: "Alex Ward", actorRole: "progressor",
+    kind: "replies_sent", responsibility: "buyer_solicitor", detail: null, tone: "reply", messageId: null },
+  { id: "reply", at: reviewDate(32), label: "Some replies sent", by: "Alex Ward", actorRole: "progressor",
+    detail: "Two enquiries remain outstanding.", tone: "reply", messageId: null },
+  { id: "move", at: reviewDate(35), label: "Responsibility changed", by: null, kind: "correction",
+    responsibility: "seller_solicitor", detail: null, tone: "update", messageId: null },
+];
 
 export function EnquiryActivitySpecimen() {
-  return <ReviewStates label="Enquiry activity states" options={["History", "Opening event only", "Loading", "Unavailable"]}>
+  return <ReviewStates label="Enquiry activity states" options={["History", "Long history", "Filtered empty", "Opening event only", "Loading", "Unavailable"]}>
     {state => <Activity state={state} />}
   </ReviewStates>;
 }
 
+function reviewHistory(state: string): EnquiryHistoryEntry[] | "loading" | "error" {
+  return state === "Loading" ? "loading" : state === "Unavailable" ? "error"
+    : state === "Opening event only" || state === "Filtered empty" ? []
+    : state === "Long history" ? [...emailHistory, ...Array.from({ length: 40 }, (_, i): EnquiryHistoryEntry => ({
+        id: "history-" + i, at: reviewDate(37 + i), by: i % 3 ? "Alex Ward" : null, actorRole: "progressor",
+        tone: i % 4 ? "chase" : "update", label: i % 4 ? "Chased" : "Update", messageId: null,
+        detail: i % 4 ? "Requested an update on the outstanding replies." :
+          "The solicitor has checked the paperwork and requested further details from the managing agent. The outstanding items include the service charge statement, insurance schedule and planned maintenance records.",
+      }))] : emailHistory;
+}
+
 function Activity({ state }: { state: string }) {
-  const [emailOpen, setEmailOpen] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   const [retried, setRetried] = useState(false);
-  return <><EnquiryActivity row={enquiryFixtureRow(0)} history={state === "Loading" ? "loading" : state === "Unavailable" && !retried ? "error" : state === "Opening event only" ? [] : emailHistory}
-    futureGlass onRetry={() => setRetried(true)} onOpenMessage={() => setEmailOpen(true)} />
-    {emailOpen && <div role="status">Fixture email to Example Conveyancing. <button type="button" className="hw-quiet" onClick={() => setEmailOpen(false)}>Close preview</button></div>}
+  const row = { ...enquiryFixtureRow(0), openedAt: reviewDate(90), lastMovement: null };
+  const history = reviewHistory(retried ? "History" : state);
+  return <><GlassStyles /><EnquiryActivity row={row} history={history} initialFilter={state === "Filtered empty" ? "chases" : "all"}
+    futureGlass onRetry={() => setRetried(true)} onOpenMessage={setMessage} />
+    <EnquiryEmailPreview glass messageId={message} fixture={timelineEmail} onClose={() => setMessage(null)} />
   </>;
 }
 
@@ -144,7 +177,7 @@ export function EnquiryQueueCardSpecimen() {
 }
 
 export function EnquiryDetailCardSpecimen() {
-  return <ReviewStates label="Enquiry detail states" options={["Seller responsible", "Buyer responsible", "Activity expanded", "Activity loading", "Activity unavailable", "Expected replies", "Partial replies", "On hold", "Missing solicitor", "Missing solicitor on phone", "Action pending", "Action fails", "Empty", "Loading", "Unavailable"]}>
+  return <ReviewStates label="Enquiry detail states" options={["Seller responsible", "Buyer responsible", "Activity expanded", "Long history", "Filtered empty", "Opening event only", "Activity loading", "Activity unavailable", "Expected replies", "Partial replies", "On hold", "Both missing", "Missing solicitor", "Missing solicitor on phone", "Fully populated", "Action pending", "Action fails", "Empty", "Loading", "Unavailable"]}>
     {(state, reset) => state === "Loading" ? <EnquiriesLoading part="detail" /> : state === "Unavailable"
       ? <div className="fg-surface"><ErrorState onRetry={reset} /></div> : <Dossier state={state} />}
   </ReviewStates>;
@@ -152,14 +185,18 @@ export function EnquiryDetailCardSpecimen() {
 
 function Dossier({ state }: { state: string }) {
   const index = state === "Buyer responsible" ? 1 : state === "Partial replies" ? 2 : state === "Expected replies" || state.startsWith("Missing solicitor") ? 3 : state === "On hold" ? 5 : 0;
-  const [rows, setRows] = useState<OpenEnquiryRow[]>(() => state === "Empty" ? [] : [enquiryFixtureRow(index)]);
-  const history = state === "Activity loading" ? "loading" : state === "Activity unavailable" ? "error" : enquiryFixtureHistory;
+  const expanded = state.startsWith("Activity") || ["Long history", "Filtered empty", "Opening event only"].includes(state);
+  const [rows, setRows] = useState<OpenEnquiryRow[]>(() => state === "Empty" ? [] : [
+    expanded ? { ...enquiryFixtureRow(index), openedAt: reviewDate(90), lastMovement: null } : solicitorFixture(state, index),
+  ]);
+  const history = expanded ? reviewHistory(state === "Activity loading" ? "Loading" : state === "Activity unavailable" ? "Unavailable" : state) : enquiryFixtureHistory;
   return <ShellFeedbackProvider>
     <ShellFeedbackIsland />
     <div style={state === "Missing solicitor on phone" ? { maxWidth: 360 } : undefined}>
     <EnquiriesTriageList futureGlass rows={rows} signedPhotos={{}} preview={{
       dossierOnly: true, history,
-      initialExpandedId: state.startsWith("Activity") ? rows[0]?.transactionId : undefined,
+      activityPreview: { email: timelineEmail, initialFilter: state === "Filtered empty" ? "chases" : "all", retry: emailHistory },
+      initialExpandedId: expanded ? rows[0]?.transactionId : undefined,
       outcome: state === "Action pending" ? "pending" : state === "Action fails" ? "failure" : "success",
       onUpdate: (id, update) => setRows(previous => previous.flatMap(row => {
         if (row.transactionId !== id) return [row];
@@ -240,6 +277,8 @@ const fixtureEmail: EnquiryChaseEmail = {
   html: "<p>Dear Morgan,</p><p>Following up on the outstanding enquiry replies for 14 Rosemary Gardens. Could you let us know when we can expect them?</p><p>Kind regards,<br/>The progression team</p>",
   sentAt: new Date(),
 };
+
+const timelineEmail = { email: { ...fixtureEmail, sentAt: reviewDate(0) } };
 
 export function EnquiryEmailPreviewSpecimen() {
   return <ReviewStates label="Chase email preview" options={["Rendered email", "Loading", "Unavailable"]}>

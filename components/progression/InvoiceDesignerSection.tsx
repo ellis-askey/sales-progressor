@@ -14,7 +14,7 @@ import { SegmentedSwitch } from "@/components/ui/SegmentedSwitch";
 import { LiquidToggle } from "@/components/ui/LiquidToggle";
 import { LabelInput } from "@/components/ui/LabelInput";
 import { Button } from "@/components/arc/button/button";
-import { useAgentToast } from "@/components/agent/AgentToaster";
+import { useClientToast } from "./ClientFeedback";
 import { saveInvoiceDesignAction } from "@/app/actions/progression-clients";
 import { InvoiceDesignPreview } from "./InvoiceDesignPreview";
 import { type InvoiceDesign, type InvoiceTemplate, DEFAULT_INVOICE_DESIGN } from "@/lib/progression/invoice-design";
@@ -27,8 +27,9 @@ const TEMPLATES: { id: InvoiceTemplate; label: string; note: string }[] = [
 ];
 
 export function InvoiceDesignerSection({
-  initialDesign, initialLogoUrl, businessName, vatRegistered, vatNumber,
+  future = false, initialDesign, initialLogoUrl, businessName, vatRegistered, vatNumber,
 }: {
+  future?: boolean;
   initialDesign: InvoiceDesign;
   initialLogoUrl: string | null;
   businessName: string;
@@ -36,7 +37,7 @@ export function InvoiceDesignerSection({
   vatNumber: string | null;
 }) {
   const router = useRouter();
-  const { toast } = useAgentToast();
+  const { toast } = useClientToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [design, setDesign] = useState<InvoiceDesign>(initialDesign);
   const [logoUrl, setLogoUrl] = useState<string | null>(initialLogoUrl);
@@ -147,7 +148,7 @@ export function InvoiceDesignerSection({
             <div className="ivd-group-title">Content</div>
             <div className="ivd-lab" style={{ marginBottom: 8 }}>Typeface</div>
             <SegmentedSwitch options={[{ id: "sans", label: "Sans" }, { id: "serif", label: "Serif" }]} value={design.font} onChange={(v) => set("font", v as InvoiceDesign["font"])} fullWidth size="sm" ariaLabel="Typeface" />
-            <div style={{ marginTop: 14 }}><LabelInput label="Invoice title" value={design.title} onChange={(e) => set("title", e.target.value)} fullWidth accent={accent} size="sm" maxLength={24} /></div>
+            <div style={{ marginTop: 14 }}><LabelInput label="Invoice title" value={design.title} onChange={(e) => set("title", e.target.value)} fullWidth accent={accent} size={future ? "app" : "sm"} density={future ? "compact" : undefined} maxLength={24} /></div>
             <div style={{ marginTop: 14 }}>
               <div className="ivd-lab" style={{ marginBottom: 6 }}>Message to the client</div>
               <textarea className="ivd-textarea" value={design.message} onChange={(e) => set("message", e.target.value)} rows={2} maxLength={240} placeholder="A thank-you or note, printed under the total." />
@@ -160,7 +161,7 @@ export function InvoiceDesignerSection({
               <div className="ivd-row-between" style={{ marginTop: 12 }}><span className="ivd-lab">Show tagline under your name</span><LiquidToggle checked={design.showTagline} onChange={() => set("showTagline", !design.showTagline)} width={44} height={24} color={accent} aria-label="Show tagline" /></div>
             )}
             {design.showTagline && design.template !== "modern" && (
-              <div style={{ marginTop: 10 }}><LabelInput label="Tagline" value={design.tagline} onChange={(e) => set("tagline", e.target.value)} fullWidth accent={accent} size="sm" maxLength={60} /></div>
+              <div style={{ marginTop: 10 }}><LabelInput label="Tagline" value={design.tagline} onChange={(e) => set("tagline", e.target.value)} fullWidth accent={accent} size={future ? "app" : "sm"} density={future ? "compact" : undefined} maxLength={60} /></div>
             )}
           </div>
 
@@ -179,10 +180,10 @@ export function InvoiceDesignerSection({
             <Row label="Show bank-transfer details" on={design.showBank} onToggle={() => set("showBank", !design.showBank)} color={accent} />
             {design.showBank && (
               <div style={{ display: "grid", gap: 16, marginTop: 10 }}>
-                <LabelInput label="Account name" value={design.bankName} onChange={(e) => set("bankName", e.target.value)} fullWidth accent={accent} size="sm" maxLength={120} />
+                <LabelInput label="Account name" value={design.bankName} onChange={(e) => set("bankName", e.target.value)} fullWidth accent={accent} size={future ? "app" : "sm"} density={future ? "compact" : undefined} maxLength={120} />
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                  <LabelInput label="Sort code" value={design.sortCode} onChange={(e) => set("sortCode", e.target.value)} fullWidth accent={accent} size="sm" maxLength={16} />
-                  <LabelInput label="Account number" value={design.accountNumber} onChange={(e) => set("accountNumber", e.target.value)} fullWidth accent={accent} size="sm" maxLength={24} />
+                  <LabelInput label="Sort code" value={design.sortCode} onChange={(e) => set("sortCode", e.target.value)} fullWidth accent={accent} size={future ? "app" : "sm"} density={future ? "compact" : undefined} maxLength={16} />
+                  <LabelInput label="Account number" value={design.accountNumber} onChange={(e) => set("accountNumber", e.target.value)} fullWidth accent={accent} size={future ? "app" : "sm"} density={future ? "compact" : undefined} maxLength={24} />
                 </div>
               </div>
             )}

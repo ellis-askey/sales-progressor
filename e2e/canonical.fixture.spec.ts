@@ -5,12 +5,14 @@ import { readFileSync } from "node:fs";
 let script: string;
 let moduleCss = "";
 const css = [
+  "components/reminders/snooze-quick-choices.css",
   "components/ui/collection-menus.css", "app/agent/styles/shell-futureglass.css",
   "app/globals.css", "app/agent/styles/themes.css", "app/agent/styles/agent-system.css",
-  "app/dev/futureglass/futureglass.css", "app/dev/components/align/hub/hub.css",
+  // The fixture injects raw CSS, so read the sources behind the dev @import wrappers.
+  "components/futureglass/futureglass.css", "components/futureglass/hub.css",
   "app/dev/components/align/hub/lower/lower.css", "components/hub/hub-operational.css",
   "app/dev/components/align/hub/lower/clients.css",
-  "components/ui/role-avatar.css", "components/ui/blur-count.css", "components/ui/DateField.css",
+  "components/reminders/fg/reminders-fg.css", "components/ui/role-avatar.css", "components/ui/blur-count.css", "components/ui/DateField.css",
   "app/dev/components/align/hub/weather-switcher.css",
 ].map((path) => readFileSync(path, "utf8")).join("\n");
 
@@ -141,7 +143,11 @@ test("Hub survey count expands to every represented result", async ({ page }) =>
 test("Hub retains the queue layout and focus when resolving the third remaining row", async ({ page }) => {
   await render(page, "light", 1060, "attention", false, 'data-short="true"');
   const card = page.getByRole("region", { name: "Needs your attention" });
-  await card.getByRole("button", { name: "Log it" }).first().press("Enter");
+  const log = card.getByRole("button", { name: "Log it" }).first();
+  await expect(log).toHaveCSS("border-radius", "50%");
+  await log.focus();
+  await expect(page.getByRole("tooltip")).toHaveText("Log it without sending an email");
+  await log.press("Enter");
   await expect(card.getByRole("link", { name: /Survey Lane/ })).toHaveCount(2);
   await expect(card.getByRole("button", { name: "Log it" }).first()).toBeFocused();
   await expect(card).not.toHaveAttribute("data-short-queue");
@@ -259,6 +265,18 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+test("Reminders count retargets without resizing the badge", async ({ page }) => {
+  await render(page, "light", 505, "confirm-reminder", false, "data-counter=true", "no-preference");
+  const badge = page.locator(".rem-count");
+  const digits = badge.locator(".blur-count-digit");
+  const width = (await badge.boundingBox())!.width;
+  for (const value of [316, 12, 1, 316]) {
+    await page.getByRole("button", { name: "Set " + value, exact: true }).click();
+    await expect(digits).toHaveText(String(value));
+    expect((await badge.boundingBox())!.width).toBe(width);
+  }
+});
+
 test("Reminders confirms inline, keeps the date on failure, then swaps the count", async ({ page }) => {
   await render(page, "light", 409, "confirm-reminder", false, "", "no-preference");
   const badge = page.locator(".rem-count");
@@ -281,6 +299,113 @@ test("Reminders confirms inline, keeps the date on failure, then swaps the count
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(badge.locator(".blur-count-motion")).toBeHidden();
   await expect(badge.locator(".blur-count-value")).toHaveCSS("color", await badge.evaluate((el) => getComputedStyle(el).color));
+});
+
+test("Diary confirmation is explicit, submits once and keeps the property in place", async ({ page }) => {
+  await render(page, "light", 440, "diary", false, 'data-count-confirm="true"');
+  const row = page.locator(".hw-diary-row").first();
+  const property = row.getByRole("link");
+  const before = await property.boundingBox();
+  await row.getByRole("button", { name: "Confirm completion" }).click();
+  await expect(row.getByText(/buyer and seller/)).toBeVisible();
+  await expect(page.locator("#fixture")).not.toHaveAttribute("data-confirmations");
+  const submit = row.getByRole("group").getByRole("button", { name: "Confirm completion" });
+  await submit.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+  await expect(page.locator("#fixture")).toHaveAttribute("data-confirmations", "1");
+  await expect(row.getByText("Completed")).toBeVisible();
+  await expect(row.getByRole("button")).toHaveCount(0);
+  expect(await property.boundingBox()).toEqual(before);
+  await expect(page.getByText("1 to confirm · 1 not ready")).toBeVisible();
+});
+
+test("Diary contextual actions preserve date requirements and local undo", async ({ page }) => {
+  await render(page, "dark", 340, "diary");
+  const rows = page.locator(".hw-diary-row");
+  const ready = rows.nth(1);
+  const blocked = rows.nth(2);
+  const menu = (name: RegExp) => page.getByRole("menuitem", { name });
+  const more = (i: number) => rows.nth(i).getByRole("button", { name: "More actions" });
+  const future = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+  await more(1).press("Enter");
+  await expect(menu(/Ready to exchange/)).toBeDisabled();
+  await menu(/Set a new date/).click();
+  await ready.locator('input[type="date"]').fill(future);
+  await expect(ready.getByRole("button", { name: "Save date" })).toBeDisabled();
+  await ready.getByText("I've spoken to both parties").click();
+  await ready.getByRole("button", { name: "Save date" }).click();
+  await expect(ready.getByRole("group")).toHaveCount(0);
+  await more(0).click();
+  await menu(/Change the completion day/).click();
+  await rows.first().locator('input[type="date"]').fill(future);
+  await rows.first().getByRole("button", { name: "Set date" }).click();
+  await expect(rows.first().getByRole("group")).toHaveCount(0);
+  await expect(blocked.getByRole("button", { name: "Confirm exchange" })).toHaveCount(0);
+  await more(2).click();
+  await menu(/Recalculate the date/).click();
+  await expect(more(2)).toBeEnabled();
+  await more(2).click();
+  await menu(/Confirm exchange/).click();
+  const confirm = blocked.getByRole("button", { name: "Confirm exchange" });
+  await expect(confirm).toBeDisabled();
+  await blocked.locator('input[type="date"]').fill(future);
+  await confirm.click();
+  await expect(blocked.getByText("Exchanged")).toBeVisible();
+  await more(0).click();
+  await menu(/Snooze for today/).click();
+  await expect(rows).toHaveCount(2);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(rows).toHaveCount(3);
+});
+
+test("Diary Canonical controls cover widths, motion, state and recovery", async ({ page }, info) => {
+  await page.route("https://fixture.invalid/dev/workspace-lab/house-*.jpg", route =>
+    route.fulfill({ path: "public" + new URL(route.request().url()).pathname, contentType: "image/jpeg" }));
+  await render(page, "light", 800, "diary", false, 'data-gallery="true"', "no-preference");
+  const card = page.getByRole("region", { name: "Today's diary" });
+  const pick = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  for (const size of ["Typical column", "Wide column", "Narrow column"]) {
+    await pick(size);
+    await expect(card.getByText("Completed")).toBeVisible();
+    await card.screenshot({ path: info.outputPath(size + ".png"), animations: "disabled" });
+  }
+  await pick("Long addresses");
+  expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await card.screenshot({ path: info.outputPath("long.png"), animations: "disabled" });
+  await pick("Missing photos");
+  await expect(card.locator(".property-photo-fallback")).toHaveCount(4);
+  await pick("All confirmed");
+  await expect(card.getByText("All confirmed")).toBeVisible();
+  await expect(card.getByRole("button")).toHaveCount(0);
+  await pick("All not ready");
+  await card.screenshot({ path: info.outputPath("waiting.png"), animations: "disabled" });
+  await expect(card.getByText("4 not ready")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Confirm completion" })).toHaveCount(2);
+  await expect(card.getByRole("button", { name: "Confirm exchange" })).toHaveCount(0);
+  await pick("Single exchange");
+  await pick("Reduced motion");
+  await expect(card).toHaveAttribute("data-reduced", "true");
+  await pick("Single completion");
+  await card.screenshot({ path: info.outputPath("single.png"), animations: "disabled" });
+  await pick("Fail");
+  await pick("Confirm completion");
+  const submit = card.getByRole("group").getByRole("button", { name: "Confirm completion" });
+  await submit.click();
+  await expect(card.getByRole("alert")).toContainText("Try again");
+  await pick("Missing prerequisites");
+  await submit.click();
+  await expect(card.getByRole("alert")).toContainText("Confirm Exchange of contracts first");
+  await card.screenshot({ path: info.outputPath("blocked.png"), animations: "disabled" });
+  await pick("Slow");
+  await submit.click();
+  await expect(card.getByText("Confirming…")).toBeDisabled();
+  await expect(card.getByText("Completed")).toBeVisible();
+  await pick("Replay animation");
+  await expect(card.getByText("Ready to complete")).toBeVisible();
+  await pick("Loading");
+  await expect(card.getByRole("status")).toBeVisible();
+  await pick("Error");
+  await card.getByRole("button").click();
+  await expect(card.locator(".hw-diary-row")).toHaveCount(4);
 });
 
 test("Hub Diary snooze survives remount and can be revealed and restored", async ({ page }) => {
@@ -353,7 +478,9 @@ for (const theme of ["light", "dark"] as const) {
       await render(page, theme, width, "diary");
       const diary = page.getByRole("region", { name: "Today's diary" });
       await expect(diary).toBeVisible();
-      await expect(diary.getByText(/exchanges?.*completion/i).first()).toBeVisible();
+      await expect(diary.getByText("2 to confirm · 1 not ready")).toBeVisible();
+      await expect(diary.locator(".hw-diary-status")).toHaveText(["Ready to complete", "Ready to exchange", "Exchange not ready"]);
+      await expect(diary.locator(".hw-dot")).toHaveCount(0);
       expect(await page.locator("html").evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(width);
       await render(page, theme, width, "diary", true);
       await expect(diary.getByText("Nothing in the diary today")).toBeVisible();
@@ -456,7 +583,30 @@ test("Hub tabs fit three-digit counts in a two-row grid and retain selection acr
   await expect(enquiries).toBeChecked();
 });
 
+test("Snooze presets use white selected text and date fits narrow popovers", async ({ page }) => {
+  await page.route("https://fixture.invalid/**", route => route.abort());
+  await render(page, "light", 320, "compact-reminders");
+  await page.getByRole("button", { name: "Snooze", exact: true }).first().click();
+  const choices = page.getByRole("group", { name: "Quick snooze options" });
+  const date = page.getByLabel("Snooze until date");
+  for (const [width, label] of [[320, "Tomorrow"], [375, "In 2 days"], [480, "Next week"]] as const) {
+    await page.setViewportSize({ width, height: 720 });
+    const preset = choices.getByRole("button", { name: label });
+    await preset.click();
+    await expect(preset).toHaveCSS("color", "rgb(255, 255, 255)");
+    await date.fill("2099-05-14");
+    await expect(preset).toHaveAttribute("aria-pressed", "false");
+    const bounds = (await choices.boundingBox())!;
+    const field = (await date.boundingBox())!;
+    expect(Math.abs(field.width - bounds.width)).toBeLessThan(1);
+    expect(field.x + field.width).toBeLessThanOrEqual(width);
+    expect(await date.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});
+
 test("Hub reminder rows show the compact photo, overflow and chase controls at mobile widths", async ({ page }) => {
+  await page.route("https://fixture.invalid/future-glass-property-plan.svg", (route) =>
+    route.fulfill({ path: "public/future-glass-property-plan.svg", contentType: "image/svg+xml" }));
   await page.route("https://fixture.invalid/dev/workspace-lab/house-a.jpg", (route) =>
     route.fulfill({ path: "public/dev/workspace-lab/house-a.jpg", contentType: "image/jpeg" }));
   for (const width of [577, 399, 320]) {
@@ -465,15 +615,22 @@ test("Hub reminder rows show the compact photo, overflow and chase controls at m
     const first = rows.first();
     const photo = first.locator(".hw-prop-thumb img");
     await expect(photo).toBeVisible();
-    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 30000 }).toBeGreaterThan(0);
     await expect(rows.nth(1).locator(".property-photo-fallback")).toHaveCSS("background-image", /future-glass-property-plan/);
-    await expect(first.locator(".hw-dots-narrow")).toBeVisible();
-    await expect(first.locator(".hw-dots-wide")).toBeHidden();
+    await expect(first.locator(".hw-dots-vertical")).toBeVisible();
     const requirement = (await first.locator(".hw-req").boundingBox())!;
     const overflow = (await first.getByRole("button", { name: "More actions" }).boundingBox())!;
+    await expect(first.getByRole("button", { name: "More actions" })).toHaveCSS("border-radius", "50%");
+    expect(overflow.width).toBe(overflow.height);
     const snooze = (await first.getByRole("button", { name: "Snooze" }).boundingBox())!;
     const chase = first.getByRole("button", { name: "Chase", exact: true });
-    await expect(chase).toHaveAttribute("data-compact-secondary", "true");
+    for (const action of [first.getByRole("button", { name: "Snooze" }), chase]) {
+      await expect(action).toHaveCSS("border-radius", "50%");
+      await expect(action).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await action.hover();
+      const label = (await action.getAttribute("aria-label"))!;
+      await expect(page.getByRole("tooltip").filter({ hasText: label })).toBeVisible();
+    }
     const address = (await first.locator(".hw-prop").boundingBox())!;
     expect(overflow.y).toBeLessThan(address.y + address.height);
     expect(overflow.y).toBeLessThan(requirement.y);
@@ -488,7 +645,31 @@ test("Hub reminder rows show the compact photo, overflow and chase controls at m
   await expect(page.getByRole("menuitem", { name: /confirm step complete/i })).toBeVisible();
   await page.setViewportSize({ width: 900, height: 720 });
   await expect(page.locator(".hw-prop-thumb").first()).toBeHidden();
-  await expect(page.locator(".hw-dots-wide").first()).toBeVisible();
+  await expect(page.locator(".hw-dots-vertical").first()).toBeVisible();
+});
+
+test("Hub attention secondary actions have compact tooltips and distinct motion", async ({ page }) => {
+  await render(page, "light", 399, "compact-reminders", false, 'data-extra-actions="true"', "no-preference");
+  const motions = new Set<string>();
+  for (const name of ["Add client", "Take off hold", "Extend", "Acknowledge", "Mark as done"]) {
+    const action = page.getByRole(name === "Add client" ? "link" : "button", { name, exact: true });
+    await expect(action).toHaveCSS("border-radius", "50%");
+    await action.hover();
+    const tip = page.getByRole("tooltip").filter({ hasText: name });
+    await expect(tip).toHaveCSS("font-size", "12px");
+    await expect(tip).toHaveCSS("font-weight", "500");
+    await expect(tip).toHaveCSS("padding", "4px 8px");
+    await expect(tip).toHaveCSS("pointer-events", "none");
+    motions.add(await action.locator("svg").evaluate(el => getComputedStyle(el).animationName));
+  }
+  expect(motions.has("none")).toBe(false);
+  expect(motions.size).toBe(5);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const extend = page.getByRole("button", { name: "Extend", exact: true });
+  await extend.hover();
+  await expect(extend.locator("svg")).toHaveCSS("animation-name", "none");
+  await extend.click();
+  await expect(extend).toHaveAttribute("aria-expanded", "true");
 });
 
 test("All Hub attention tabs use the same compact property and action layout", async ({ page }) => {
@@ -500,16 +681,25 @@ test("All Hub attention tabs use the same compact property and action layout", a
     const property = (await row.locator(".hw-prop").boundingBox())!;
     const requirement = (await row.locator(".hw-req").boundingBox())!;
     const trigger = row.getByRole("button", { name: action, exact: true });
-    await expect(trigger).toHaveAttribute("data-compact-secondary", "true");
+    await expect(trigger).toHaveCSS("border-radius", "50%");
+    await trigger.hover();
+    await expect(page.getByRole("tooltip")).toContainText(action);
     const button = (await trigger.boundingBox())!;
     expect(button.x).toBeGreaterThan(requirement.x);
     expect(button.y).toBeLessThan(requirement.y + requirement.height);
     if (tab === "Surveys") {
       const dots = row.getByRole("button", { name: "More actions" });
-      await expect(dots.locator(".hw-dots-narrow")).toBeVisible();
+      await expect(dots).toHaveCSS("border-radius", "50%");
+      await expect(dots).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await dots.hover();
+      await expect(dots).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(dots).toHaveCSS("border-radius", "50%");
+      await expect(dots.locator(".hw-dots-vertical")).toBeVisible();
       expect((await dots.boundingBox())!.y).toBeLessThan(property.y + property.height);
       await dots.click();
       await expect(page.getByRole("menuitem", { name: /Log it/ })).toBeVisible();
+      await page.mouse.move(1, 1);
+      await expect(dots).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await page.keyboard.press("Escape");
       await trigger.click();
       await expect(row.getByRole("button", { name: "Close" })).toHaveAttribute("aria-expanded", "true");
@@ -534,11 +724,18 @@ test("Diary uses the shared photo and floorplan at the compact card boundary", a
   await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   await expect(card.locator(".hw-prop-thumb .property-photo-fallback").first()).toBeVisible();
   const row = card.locator(".hw-diary-row .hw-row-main").first();
-  await expect(row).toHaveCSS("padding", "12px");
-  await expect(row).toHaveCSS("row-gap", "7px");
-  await expect(row.locator(".hw-dots-narrow")).toBeVisible();
-  await card.evaluate((element: HTMLElement) => { element.style.width = "528px"; });
-  await expect(photo).toBeHidden();
+  await expect(row).toHaveCSS("grid-template-areas", '"prop status act"');
+  await expect(row.locator(".hw-dots-vertical")).toBeVisible();
+  const overflow = row.locator(".hw-overflow-trigger");
+  await expect(overflow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await overflow.hover();
+  await expect(overflow).toHaveCSS("border-radius", "50%");
+  await expect(overflow).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await page.mouse.move(1, 1);
+  await expect(overflow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await card.evaluate((element: HTMLElement) => { element.style.width = "340px"; });
+  await expect(row).toHaveCSS("grid-template-areas", '"prop act" "status act"');
+  await expect(photo).toBeVisible();
 });
 
 test("Hub greeting and first card use compact vertical spacing on phones", async ({ page }) => {

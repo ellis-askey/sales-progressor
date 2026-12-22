@@ -2,6 +2,7 @@
 
 generator client {
   provider = "prisma-client-js"
+  previewFeatures = ["omitApi"]
 }
 
 datasource db {
@@ -117,10 +118,12 @@ model Agency {
   // regardless of this flag.
   weeklyClientUpdatesEnabled Boolean @default(true)
 
-  // Schema-DB alignment: the staging database already carries this column
-  // (populated), added ahead of the staging branch by the step-confirm-emails
-  // feature work. Declared here so `prisma db push` is a no-op and no data is
-  // dropped. Behaviour lands with that feature; nothing on staging reads it yet.
+  // Buyer/seller "step confirmed" update emails, agency-wide. On by default. When
+  // a director switches this OFF (Automated chasing settings), NO step-confirmation
+  // email sends on ANY of this agency's files — a hard off that wins over the
+  // per-file/per-contact toggles. When ON, the per-file suppressPortalConfirmEmails
+  // and per-contact stepConfirmPausedAt controls behave exactly as before. Gating
+  // lives in lib/email/step-confirm-emails.ts, consulted by every send path.
   stepConfirmEmailsEnabled Boolean @default(true)
 
   // Cross-chain nicety: when this agency's seller confirms a step on their
@@ -390,10 +393,11 @@ model ProgressionBusiness {
   autoInviteOnAgentAdd      Boolean @default(true) // an agency handed us the sale
   autoInviteOnOwnAdd        Boolean @default(true) // we added the sale ourselves
 
-  // Schema-DB alignment: the staging database already carries this column
-  // (populated), added ahead of the staging branch by the time-on-file feature
-  // work. Declared here so `prisma db push` is a no-op and no data is dropped.
-  // Behaviour lands with that feature; nothing on staging reads it yet.
+  // When FALSE, the agencies this business progresses for stop seeing the
+  // "Time on file" effort figure in the file sidebar (AgentFileSidebar). The
+  // business's own team + TSP still see it; the data is unchanged (FileTimeSession
+  // tracking continues). Default TRUE = unchanged behaviour. Owner sets it in
+  // /agent/settings/business; read-time gate lives in SidebarPanel.
   showTimeOnFileToAgents    Boolean @default(true)
 
   // Terms acceptance — the version of the Sales Progression Business Terms the
@@ -1254,15 +1258,10 @@ model PropertyTransaction {
   // completed is still "active" and can be switched self_managed<->outsourced;
   // without this snapshot the month's draft invoice recomputed the fee from the
   // CURRENT type, so a switch silently wiped (or added) a £250-£350 fee. Frozen
+  // Captured at external business assignment. Null denotes unknown historical terms.
+  clientFeeTerms Json?
   // here like priceAtExchange so the fee is locked to what applied at exchange.
   serviceTypeAtExchange ServiceType? // null = exchanged before snapshot / never billed
-
-  // Schema-DB alignment: the staging database already carries this column, added
-  // ahead of the staging branch by the external-business client-fee-terms work (a
-  // trigger, transaction_client_fee_assignment, depends on it). Declared here as
-  // the matching nullable Json so `prisma db push` is a no-op — the column and its
-  // trigger are preserved, nothing dropped. Behaviour lands with that feature.
-  clientFeeTerms Json?
 
   // Pricing migration (2026-08). Why a file did not bill, for reporting only —
   // separates the free product from the giveaway: permanent_free_self

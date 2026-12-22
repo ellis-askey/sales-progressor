@@ -8,22 +8,22 @@
 //                     DIRECTLY beneath it: a small semantic dot + quiet, AA-coloured,
 //                     regular-weight status text. The urgency belongs to the
 //                     requirement, never the property.
-//   • Actions       — snooze (icon) · Chase (quiet coral-ink text) · overflow (icon),
+//   • Actions       — snooze bell · chase envelope · overflow,
 //                     vertically centred against the whole row.
 // Relationships come from typography, spacing, alignment and proximity — no vertical
 // dividers. The whole row gets a single canonical hover tint (see hub.css). Every
 // audited action, panel, busy / success / error / retry / row-removal state is
 // preserved. Urgency is informational: no pills, no tint, no pointer, no hover.
 
-import { useLayoutEffect, useRef, useState, type KeyboardEventHandler, type ReactNode } from "react";
-import { motion, useReducedMotion } from "framer-motion";
-import { DotsThree, DotsThreeVertical, Clock, Check, ArrowsClockwise, CircleNotch, CalendarPlus, DesktopTower, EnvelopeSimpleOpen, Prohibit, UserPlus, Warning } from "@phosphor-icons/react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEventHandler, type ReactNode } from "react";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "framer-motion";
+import { DotsThreeVertical, Clock, Check, ArrowsClockwise, CircleNotch, CalendarPlus, DesktopTower, EnvelopeSimpleOpen, Prohibit, UserPlus, Warning, Pen, X, Play, ThumbsUp, CheckCircle } from "@phosphor-icons/react";
 import { InlineStepConfirmation } from "@/components/milestones/InlineStepConfirmation";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { DateField } from "@/components/ui/DateField";
 import { PersonPicker } from "@/components/ui/PersonPicker";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
-import { Popover } from "@/components/ui/Popover";
+import { Popover, Tooltip } from "@/components/ui/Popover";
 import { Button } from "@/components/arc/button/button";
 import { SnoozeMenu, type SnoozeChoice } from "@/components/reminders/SnoozeMenu";
 import type { AttentionRow, SurveyRow, EnquiryRow, DiaryEvent, WorkspaceCallbacks, ActionResult } from "./types";
@@ -172,15 +172,15 @@ function OverflowContent({ items, close, restoreFocus, navigable }: {
   </motion.div>;
 }
 
-export function Overflow({ items, label = "More actions", circular = false, direction = "horizontal" }: { items: MenuItem[]; label?: string; circular?: boolean; direction?: "horizontal" | "vertical" | "responsive" }) {
+export function Overflow({ items, label = "More actions", disabled }: { items: MenuItem[]; label?: string; disabled?: boolean }) {
   const trigger = useRef<HTMLButtonElement>(null);
   if (!items.length) return null;
   const navigable = items.some((item) => !!item.renderPanel);
   const restoreFocus = () => trigger.current?.focus({ preventScroll: true });
   return (
     <Popover placement="bottom-end" width={260} bare observeSize={navigable} preset={navigable ? "popover" : "menu"} focusFirstOnKeyboardOpen trigger={(open) =>
-      <button ref={trigger} type="button" className={circular ? "agent-icon-btn agent-icon-btn-md" : "hw-icbtn"}
-        aria-label={label} aria-haspopup={navigable ? "dialog" : "menu"} aria-expanded={open}>{direction !== "vertical" && <DotsThree size={18} weight="bold" className={direction === "responsive" ? "hw-dots-wide" : undefined} aria-hidden />}{direction !== "horizontal" && <DotsThreeVertical size={18} weight="bold" className={direction === "responsive" ? "hw-dots-narrow" : undefined} aria-hidden />}</button>
+      <button ref={trigger} disabled={disabled} type="button" className="hw-icbtn hw-action-circle hw-overflow-trigger"
+        aria-label={label} aria-haspopup={navigable ? "dialog" : "menu"} aria-expanded={open}><DotsThreeVertical size={18} weight="bold" className="hw-dots-vertical" aria-hidden /></button>
     }>
       {(close) => navigable
         ? <div role="dialog" aria-label={label}><OverflowContent items={items} close={close} restoreFocus={restoreFocus} navigable /></div>
@@ -189,14 +189,50 @@ export function Overflow({ items, label = "More actions", circular = false, dire
   );
 }
 
-// ── quiet inline text action with busy/result ──
-export function AccountChaseButton({ label, ariaLabel, disabled, onClick, compactSecondary }: {
-  label: ReactNode; ariaLabel?: string; disabled?: boolean; onClick: () => void; compactSecondary?: boolean;
+// ── Compact actions for the Needs your attention card ──
+function AttentionAction({ label, hint, expanded, disabled, onClick, children }: {
+  label: string; hint: string; expanded?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode;
 }) {
-  return <Button variant="ghost" size="sm" className="hw-chase-ghost" data-compact-secondary={compactSecondary || undefined} aria-label={ariaLabel} disabled={disabled} onClick={onClick}>{label}</Button>;
+  return (
+    <Tooltip passive content={hint}>
+      <button type="button" className="hw-icbtn hw-action-circle" aria-label={label}
+        aria-expanded={expanded} disabled={disabled} onClick={onClick}>
+        {disabled ? <CircleNotch size={16} className="hw-spin" aria-hidden /> : children}
+      </button>
+    </Tooltip>
+  );
 }
 
-function QuietAction({ label, busyLabel = "…", onRun, tone, ariaLabel, ghost = false, compactSecondary }: { label: string; busyLabel?: string; onRun: () => Promise<ActionResult>; tone?: "coral" | "danger"; ariaLabel?: string; ghost?: boolean; compactSecondary?: boolean }) {
+export function AccountChaseButton({ label, ariaLabel, disabled, onClick, compactSecondary, variant = "ghost" }: {
+  label: ReactNode; ariaLabel?: string; disabled?: boolean; onClick: () => void; compactSecondary?: boolean; variant?: "ghost" | "secondary";
+}) {
+  if (variant === "ghost" && compactSecondary) {
+    return (
+      <Tooltip passive content="Chase">
+        <button type="button" className="hw-icbtn hw-action-circle hw-chase-ghost"
+          aria-label={ariaLabel ?? "Chase"} disabled={disabled} onClick={onClick}>
+          {disabled ? <CircleNotch size={16} className="hw-spin" aria-hidden /> : (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v5M3 6l8.5 6.5L20 6" />
+              <path className="hw-send-arrow" d="M14 18h8m-3.5-3.5L22 18l-3.5 3.5" />
+            </svg>
+          )}
+        </button>
+      </Tooltip>
+    );
+  }
+  return <Button variant={variant} size="sm" className="hw-chase-ghost" data-compact-secondary={compactSecondary || undefined} aria-label={ariaLabel} disabled={disabled} onClick={onClick}>{label}</Button>;
+}
+
+const rowActions = {
+  "Log it": { Icon: Pen, motion: "hw-writing-pen", hint: "Log it without sending an email" },
+  "Take off hold": { Icon: Play, motion: "hw-resume", hint: "Take off hold" },
+  "Acknowledge": { Icon: ThumbsUp, motion: "hw-acknowledge", hint: "Acknowledge relisting" },
+  "Mark as done": { Icon: CheckCircle, motion: "hw-complete", hint: "Mark as done" },
+};
+
+function QuietAction({ label, onRun }: { label: keyof typeof rowActions | "Chase"; onRun: () => Promise<ActionResult> }) {
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   const run = async () => {
     setBusy(true); setErr(null);
@@ -204,15 +240,15 @@ function QuietAction({ label, busyLabel = "…", onRun, tone, ariaLabel, ghost =
     setBusy(false);
     if (!result.ok) setErr(result.error ?? "Try again");
   };
-  const content = busy ? <><CircleNotch size={13} className="hw-spin" /> {busyLabel}</> : label;
+  const action = label === "Chase" ? null : rowActions[label];
   return (
     <span className="hw-quiet-wrap">
-      {ghost ? (
-        <AccountChaseButton compactSecondary={compactSecondary} label={content} ariaLabel={ariaLabel} disabled={busy} onClick={run} />
+      {action ? (
+        <AttentionAction label={label} hint={action.hint} disabled={busy} onClick={run}>
+          <action.Icon size={17} className={action.motion} aria-hidden />
+        </AttentionAction>
       ) : (
-        <button className="hw-quiet" data-t={tone === "coral" ? "coral" : undefined} data-tone={tone === "danger" ? "danger" : undefined} aria-label={ariaLabel} disabled={busy} onClick={run}>
-          {content}
-        </button>
+        <AccountChaseButton compactSecondary label={label} disabled={busy} onClick={run} />
       )}
       {err && <button className="hw-retry" onClick={run}>{err} · Retry</button>}
     </span>
@@ -265,7 +301,7 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
             <div className="hw-attention-controls"><SnoozeMenu variant="hub-icon" showReason={false}
               onConfirm={async (choice) => (await run(cb.onSnoozeReminder(row, { ...choice, reason: undefined }))).ok}
               disabled={exchangeBusy} /></div>
-            <div className="hw-attention-overflow"><Overflow circular direction="responsive" label="Exchange date actions" items={[
+            <div className="hw-attention-overflow"><Overflow label="Exchange date actions" items={[
               { key: "set-date", icon: <CalendarPlus size={15} />, title: "Set a new date", sub: "Once you've spoken to both parties.", disabled: exchangeBusy, onClick: () => { setStepError(null); setPanel("revise-exchange"); } },
               row.readyToExchange
                 ? { key: "ready", icon: <Check size={15} />, title: "Ready to exchange", sub: "Set a date with both parties instead.", disabled: true }
@@ -282,15 +318,36 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
             onMarkChased={() => run(cb.onMarkChased(row))}
             onConfirm={() => { setStepError(null); setPanel("confirm-date"); }}
           />}
-          {row.kind === "reminder" && row.needsContact && <a className="hw-quiet" data-t="coral" href={row.href} target="_blank" rel="noreferrer">Add client</a>}
+          {row.kind === "reminder" && row.needsContact && (
+            <div className="hw-attention-controls">
+              <Tooltip passive content="Add client">
+                <a className="hw-icbtn hw-action-circle" aria-label="Add client" href={row.href} target="_blank" rel="noreferrer">
+                  <UserPlus className="hw-add-client" size={18} aria-hidden />
+                </a>
+              </Tooltip>
+            </div>
+          )}
           {row.kind === "hold" && <>
-            <div className="hw-attention-controls"><QuietAction label="Take off hold" busyLabel="Resuming" tone="coral" onRun={() => run(cb.onTakeOffHold(row, false))} />
-            <button className="hw-quiet" onClick={() => setPanel(panel === "extend" ? null : "extend")}>Extend</button></div>
-            <div className="hw-attention-overflow"><Overflow direction="responsive" items={[{ key: "paused", icon: <Check size={15} />, title: "Resume, keep emails paused", onClick: () => run(cb.onTakeOffHold(row, true)) }]} /></div>
+            <div className="hw-attention-controls">
+              <QuietAction label="Take off hold" onRun={() => run(cb.onTakeOffHold(row, false))} />
+              <AttentionAction label="Extend" hint={panel === "extend" ? "Close hold details" : "Extend hold"}
+                expanded={panel === "extend"} onClick={() => setPanel(panel === "extend" ? null : "extend")}>
+                <CalendarPlus className="hw-extend" size={17} aria-hidden />
+              </AttentionAction>
+            </div>
+            <div className="hw-attention-overflow"><Overflow items={[{ key: "paused", icon: <Check size={15} />, title: "Resume, keep emails paused", onClick: () => run(cb.onTakeOffHold(row, true)) }]} /></div>
           </>}
-          {row.kind === "unassigned" && cb.can?.assign !== false && <Button type="button" variant="ghost" size="sm" className="hw-attention-editor-trigger" data-compact-secondary aria-expanded={panel === "assign"} disabled={assigning} onClick={() => { setStepError(null); setPanel(panel === "assign" ? null : "assign"); }}><UserPlus size={14} aria-hidden />Assign</Button>}
-          {row.kind === "relist" && <QuietAction label="Acknowledge" busyLabel="…" tone="coral" onRun={() => run(cb.onAcknowledgeRelist(row))} />}
-          {row.kind === "chain" && <QuietAction label="Mark as done" busyLabel="…" tone="coral" onRun={() => run(cb.onDismissChain(row))} />}
+          {row.kind === "unassigned" && cb.can?.assign !== false && (
+            <div className="hw-attention-controls">
+              <AttentionAction label="Assign" hint={panel === "assign" ? "Close assignment" : "Assign this file"}
+                expanded={panel === "assign"} disabled={assigning}
+                onClick={() => { setStepError(null); setPanel(panel === "assign" ? null : "assign"); }}>
+                <UserPlus className="hw-assign" size={18} aria-hidden />
+              </AttentionAction>
+            </div>
+          )}
+          {row.kind === "relist" && <QuietAction label="Acknowledge" onRun={() => run(cb.onAcknowledgeRelist(row))} />}
+          {row.kind === "chain" && <QuietAction label="Mark as done" onRun={() => run(cb.onDismissChain(row))} />}
         </div>
       </div>
       {panel === "revise-exchange" && row.kind === "reminder" && row.exchangeOverdue && (
@@ -368,8 +425,16 @@ export function SurveyRowView({ row, cb, onResolve, first }: { row: SurveyRow; c
         <AttentionPropertyLink address={row.address} href={row.href} photoUrl={row.photoUrl ?? null} />
         <AttentionRequirement line={`${row.bookedBy} booked this for ${row.dateLabel}`} urgency="pending" label={row.kind === "valuation" ? "Valuation to confirm" : "Survey to confirm"} />
         <div className="hw-actions">
-          {row.isPast ? <QuietAction label="Log it" busyLabel="Logging" tone="coral" onRun={() => run(cb.onBookingOutcome(row, "silent"))} />
-            : <><Button type="button" variant="ghost" size="sm" className="hw-attention-editor-trigger" data-compact-secondary={panel ? undefined : true} aria-expanded={panel} disabled={saving} onClick={() => { setSaveError(null); setPanel((open) => !open); }}>{panel ? "Close" : "Confirm"}</Button><div className="hw-attention-overflow"><Overflow direction="responsive" items={items.map((item) => ({ ...item, disabled: saving || item.disabled }))} /></div></>}
+          {row.isPast ? <QuietAction label="Log it" onRun={() => run(cb.onBookingOutcome(row, "silent"))} />
+            : <>
+              <div className="hw-attention-controls">
+                <AttentionAction label={panel ? "Close" : "Confirm"} hint={panel ? "Close booking details" : "Confirm booking"}
+                  expanded={panel} disabled={saving} onClick={() => { setSaveError(null); setPanel((open) => !open); }}>
+                  {panel ? <X size={16} aria-hidden /> : <Check className="hw-confirm" size={17} weight="bold" aria-hidden />}
+                </AttentionAction>
+              </div>
+              <div className="hw-attention-overflow"><Overflow items={items.map((item) => ({ ...item, disabled: saving || item.disabled }))} /></div>
+            </>}
         </div>
       </div>
       {panel && (
@@ -405,87 +470,159 @@ export function EnquiryRowView({ row, cb, onResolve, first }: { row: EnquiryRow;
       <div className="hw-row-main" data-attention-row>
         <AttentionPropertyLink address={row.address} href={row.href} photoUrl={row.photoUrl ?? null} />
         <AttentionRequirement line={row.withText} urgency={row.kind === "stalled" ? "warn" : "attention"} label={row.kind === "stalled" ? "Gone quiet" : "Chase again"} />
-        <div className="hw-actions"><QuietAction label="Chase" busyLabel="Opening" tone="coral" ghost compactSecondary onRun={() => cb.onChaseEnquiry(row)} /></div>
+        <div className="hw-actions"><QuietAction label="Chase" onRun={() => cb.onChaseEnquiry(row)} /></div>
       </div>
     </div>
   );
 }
 
-// ── Diary row ── (same anatomy; the accent dot carries exchange/completion identity,
-// status text stays neutral — diary's meaning differs from reminder urgency.)
-export function DiaryRowView({ ev, cb, onResolve, onSnooze, first }: { ev: DiaryEvent; cb: WorkspaceCallbacks; onResolve: (id: string) => void; onSnooze?: () => Promise<void>; first?: boolean }) {
-  const [panel, setPanel] = useState<null | "confirm" | "revise" | "setdate">(null);
-  const [cdate, setCdate] = useState(""); const [informed, setInformed] = useState(false); const [gate, setGate] = useState<string | null>(null); const [busy, setBusy] = useState(false);
-  const { l1 } = splitAddr(ev.address); const isEx = ev.type === "exchange"; const accent: Urg = isEx ? "attention" : "ok";
-  const showConfirm = ev.status === "ready" || (ev.status === "not_ready" && ev.type === "completion");
+// ── Today's diary ──
+type DiaryPanel = "confirm" | "revise" | "setdate";
+function DiaryDisclosure({ id, label, busy, duration, children }: {
+  id: string; label: string; busy: boolean; duration: number; children: ReactNode;
+}) {
+  const present = useIsPresent();
+  return <motion.div id={id} role="group" tabIndex={-1} className="hw-diary-details"
+    inert={!present} aria-label={label} aria-busy={busy}
+    initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+    transition={{ duration, ease: [0.22, 1, 0.36, 1] }}>{children}</motion.div>;
+}
+const diaryStatus = {
+  completion: { ready: "Ready to complete", done: "Completed", not_ready: "Completion not ready" },
+  exchange: { ready: "Ready to exchange", done: "Exchanged", not_ready: "Exchange not ready" },
+};
+
+export function DiaryRowView({ ev, cb, onConfirmed, onSnooze, first, reduced }: {
+  ev: DiaryEvent; cb: WorkspaceCallbacks; onConfirmed: () => void;
+  onSnooze?: () => Promise<void>; first: boolean; reduced: boolean;
+}) {
+  const [panel, setPanel] = useState<DiaryPanel | null>(null);
+  const [date, setDate] = useState("");
+  const [informed, setInformed] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const row = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const panelId = useId();
+  const isEx = ev.type === "exchange";
+  const done = ev.status === "done";
+  const showConfirm = ev.status === "ready" || (!isEx && !done);
   const confirmLabel = isEx ? "Confirm exchange" : "Confirm completion";
-  const run = async (p: Promise<ActionResult>) => { const r = await p; if (r.ok) onResolve(ev.transactionId); return r; };
-  async function saveDiaryDate(pending: Promise<ActionResult>) {
-    setBusy(true);
-    try { if ((await pending).ok) setPanel(null); }
-    finally { setBusy(false); }
+  const { l1 } = splitAddr(ev.address);
+  const active = done ? null : panel;
+  const duration = reduced ? 0 : .2;
+
+  function open(next: DiaryPanel) {
+    if (lock.current) return;
+    opener.current = document.activeElement as HTMLElement | null;
+    setDate(""); setInformed(false); setError(""); setPanel(next);
   }
-  async function confirmDiary() {
-    setBusy(true);
-    setGate(null);
-    const result = await cb.onConfirmDiary(ev, isEx ? cdate : null);
-    setBusy(false);
-    if (result.ok) {
-      setPanel(null);
-      onResolve(ev.transactionId);
-    } else {
-      setGate(result.missing?.length ? `Not ready yet. Confirm ${result.missing.join(", ")} first.` : (result.error ?? "This file isn't ready yet."));
+  function close() {
+    setPanel(null); setError("");
+    opener.current?.focus({ preventScroll: true });
+  }
+  useLayoutEffect(() => {
+    if (active) document.getElementById(panelId)?.focus({ preventScroll: true });
+  }, [active, panelId]);
+
+  async function perform(task: () => Promise<ActionResult>, confirm = false) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true); setError("");
+    try {
+      const result = await task();
+      if (!result.ok) {
+        setError(result.missing?.length ? `Not ready yet. Confirm ${result.missing.join(", ")} first.` : result.error || "Couldn’t save this change. Try again.");
+        return;
+      }
+      if (confirm) {
+        if (document.activeElement === document.body || row.current?.contains(document.activeElement))
+          row.current?.querySelector<HTMLElement>(".hw-diary-status")?.focus({ preventScroll: true });
+        setPanel(null);
+        onConfirmed();
+      } else if (panel) {
+        setPanel(null);
+        requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
+      }
+    } catch {
+      setError("Couldn’t save this change. Try again.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
     }
   }
-  const statusLabel = ev.status === "done" ? (isEx ? "Exchanged" : "Completed") : ev.status === "ready" ? "Ready" : "Not ready yet";
+  const changeDate = (value: string) => { setDate(value); setError(""); };
+  const needsDate = active === "setdate" || (active === "confirm" && isEx);
+  const validDate = !!date && date >= todayISO();
+  function submit() {
+    if (needsDate && !validDate) return;
+    if (active === "confirm") return perform(() => cb.onConfirmDiary(ev, isEx ? date : null), true);
+    if (active === "setdate") return perform(() => cb.onSetCompletionDate(ev, date));
+  }
 
   const menu: MenuItem[] = [
-    { key: "setdate", icon: <CalendarPlus size={15} />, title: "Set a new date", sub: isEx ? "Once you've spoken to both parties." : "Change the completion day.", onClick: () => setPanel(isEx ? "revise" : "setdate") },
+    { key: "setdate", icon: <CalendarPlus size={15} />, title: "Set a new date", sub: isEx ? "Once you've spoken to both parties." : "Change the completion day.", onClick: () => open(isEx ? "revise" : "setdate") },
     ...(isEx ? [ev.readyToExchange
       ? { key: "ready", icon: <Check size={15} />, title: "Ready to exchange", sub: "Set a date with both parties instead.", disabled: true }
-      : { key: "recalc", icon: <ArrowsClockwise size={15} />, title: "Recalculate the date", sub: "Re-estimate from today.", onClick: () => run(cb.onRecalcDate(ev)) }] : []),
-    ...(onSnooze ? [{ key: "snooze", icon: <Clock size={15} />, title: "Snooze for today", sub: "Hide it from today’s diary.", onClick: onSnooze }] : []),
-    ...(ev.status === "not_ready" && isEx ? [{ key: "cx", icon: <Check size={15} />, title: "Confirm exchange", sub: "If it's actually done.", onClick: () => setPanel("confirm") }] : []),
+      : { key: "recalc", icon: <ArrowsClockwise size={15} />, title: "Recalculate the date", sub: "Re-estimate from today.", onClick: () => perform(() => cb.onRecalcDate(ev)) }] : []),
+    ...(onSnooze ? [{ key: "snooze", icon: <Clock size={15} />, title: "Snooze for today", sub: "Hide it from today's diary.", onClick: () => perform(async () => { await onSnooze(); return { ok: true }; }) }] : []),
+    ...(ev.status === "not_ready" && isEx ? [{ key: "cx", icon: <Check size={15} />, title: "Confirm exchange", sub: "If it's actually done.", onClick: () => open("confirm") }] : []),
   ];
 
-  const overflow = ev.status !== "done" && <div className="hw-attention-overflow"><Overflow direction="responsive" items={menu} /></div>;
-
   return (
-    <div className="hw-row hw-diary-row" data-first={first || undefined}>
+    <div ref={row} className="hw-row hw-diary-row" data-first={first || undefined} data-status={ev.status}
+      onKeyDown={event => {
+        if (event.key === "Escape" && active && !busy && !event.defaultPrevented && event.currentTarget.contains(event.target as Node)) {
+          event.stopPropagation(); close();
+        }
+      }}>
       <div className="hw-row-main">
         <AttentionPropertyLink address={ev.address} href={ev.href} photoUrl={ev.photoUrl ?? null} />
-        <div className="hw-req">
-          <span className="hw-req-line">{isEx ? "Exchange" : "Completion"}</span>
-          <span className="hw-urgency" data-u={ev.status === "done" ? accent : "neutral"}><span className="hw-dot" aria-hidden /><span className="hw-status">{statusLabel}</span></span>
-        </div>
+        <span className="hw-diary-status" tabIndex={-1} aria-live="polite">
+          <motion.span key={ev.status} initial={{ opacity: .65 }} animate={{ opacity: 1 }} transition={{ duration }}>
+            {diaryStatus[ev.type][ev.status]}
+          </motion.span>
+        </span>
         <div className="hw-actions">
-          {ev.status !== "done" && showConfirm && <button className="hw-quiet" data-strong data-t="coral" aria-label={confirmLabel} onClick={() => { setGate(null); setCdate(""); setPanel("confirm"); }}>Confirm</button>}
-          {overflow}
+          <AnimatePresence initial={false}>
+            {!done && <motion.div className="hw-diary-tools" exit={{ opacity: 0 }} transition={{ duration: duration * .7 }}>
+              {showConfirm && <Button type="button" variant="secondary" size="xs" className="hw-diary-confirm"
+                aria-label={confirmLabel} aria-expanded={active === "confirm"} aria-controls={active === "confirm" ? panelId : undefined}
+                disabled={busy} onClick={() => active === "confirm" ? close() : open("confirm")}>Confirm</Button>}
+              <Overflow items={menu} disabled={busy} />
+            </motion.div>}
+          </AnimatePresence>
         </div>
       </div>
-      {panel === "confirm" && (
-        <div className="hw-panel"><p className="hw-panel-copy">This marks {l1} as {isEx ? "exchanged" : "completed"} and lets the buyer and seller know.</p>
-          {isEx && <div className="hw-panel-row"><DateField aria-label="Completion date" className="agent-input" min={todayISO()} value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>}
-          {gate && <div className="hw-gate" role="alert"><Warning size={13} weight="fill" /> {gate}</div>}
-          {isEx ? (
-            <div className="hw-panel-foot">
-              <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setPanel(null)}>Cancel</Button>
-              <Button type="button" size="sm" disabled={busy || !cdate} onClick={confirmDiary}>
-                {busy ? "Confirming…" : confirmLabel}
-              </Button>
+      {!active && busy && <p className="hw-diary-note" role="status">Updating…</p>}
+      {!active && error && <p className="hw-diary-note hw-error-s" role="alert">{error}</p>}
+      <AnimatePresence initial={false}>
+        {active && <DiaryDisclosure id={panelId} key="details" busy={busy} duration={duration}
+          label={active === "confirm" ? confirmLabel : "Set a new date"}>
+          {active === "revise" ? (
+            <ExchangeDateEditor date={date} informed={informed} busy={busy} error={error}
+              onDateChange={changeDate} onInformedChange={setInformed} onCancel={close}
+              onSave={() => perform(() => cb.onReviseDate(ev, date, informed))} />
+          ) : (
+            <div className="hw-panel">
+              {active === "confirm" && <p className="hw-panel-copy">This marks {l1} as {isEx ? "exchanged" : "completed"} and lets the buyer and seller know.</p>}
+              {needsDate && <div className="hw-panel-row">
+                <span className="hw-lbl" aria-hidden>Completion date</span>
+                <DateField aria-label="Completion date" className="agent-input" min={todayISO()} value={date}
+                  disabled={busy} onChange={event => changeDate(event.target.value)} />
+              </div>}
+              {error && <p className="hw-gate" role="alert"><Warning size={14} aria-hidden />{error}</p>}
+              <div className="hw-panel-foot">
+                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={close}>Cancel</Button>
+                <Button type="button" variant="secondary" size="sm" disabled={busy || (needsDate && !validDate)} onClick={submit}>
+                  {active === "confirm" ? busy ? "Confirming…" : confirmLabel : busy ? "Saving…" : "Set date"}
+                </Button>
+              </div>
             </div>
-          ) : <div className="hw-panel-foot"><button className="hw-btn hw-btn-ghost" disabled={busy} onClick={() => setPanel(null)}>Cancel</button>
-            <button className="hw-btn hw-btn-primary" disabled={busy || (isEx && !cdate)} onClick={confirmDiary}>{busy ? "Confirming…" : confirmLabel}</button></div>}</div>
-      )}
-      {panel === "revise" && (
-        <ExchangeDateEditor date={cdate} informed={informed} busy={busy}
-          onDateChange={setCdate} onInformedChange={setInformed} onCancel={() => setPanel(null)}
-          onSave={() => saveDiaryDate(cb.onReviseDate(ev, cdate, informed))} />
-      )}
-      {panel === "setdate" && (
-        <div className="hw-panel hw-panel-compact"><div className="hw-panel-row"><span className="hw-lbl" aria-hidden>Completion date</span><DateField aria-label="Completion date" className="agent-input" min={todayISO()} value={cdate} onChange={(e) => setCdate(e.target.value)} /></div>
-          <div className="hw-panel-foot"><Button type="button" size="sm" variant="ghost" onClick={() => setPanel(null)}>Cancel</Button><Button type="button" size="sm" disabled={busy || !cdate} onClick={async () => { await saveDiaryDate(cb.onSetCompletionDate(ev, cdate)); }}>Set date</Button></div></div>
-      )}
+          )}
+        </DiaryDisclosure>}
+      </AnimatePresence>
     </div>
   );
 }
@@ -500,21 +637,20 @@ export function ReminderRowActions({ onSnooze, onChase, onMarkChased, onConfirm 
     <>
       <div className="hw-attention-controls">
         <SnoozeMenu variant="hub-icon" onConfirm={onSnooze} />
-        <QuietAction label="Chase" busyLabel="Opening" tone="coral" ghost compactSecondary onRun={onChase} />
+        <QuietAction label="Chase" onRun={onChase} />
       </div>
       <div className="hw-attention-overflow">
-        <ReminderActionsPopover direction="responsive" onMarkChased={onMarkChased} onConfirm={onConfirm} />
+        <ReminderActionsPopover onMarkChased={onMarkChased} onConfirm={onConfirm} />
       </div>
     </>
   );
 }
 
-export function ReminderActionsPopover({ onMarkChased, onConfirm, direction }: {
-  direction?: "horizontal" | "vertical" | "responsive";
+export function ReminderActionsPopover({ onMarkChased, onConfirm }: {
   onMarkChased: () => void;
   onConfirm: () => void;
 }) {
-  return <Overflow circular direction={direction} items={[
+  return <Overflow items={[
     { key: "chased", icon: <ArrowsClockwise size={15} />, title: "Mark as chased", sub: "Log a chase and move the next chase date. No email is sent.", onClick: onMarkChased },
     { key: "done", icon: <Check size={15} />, title: "Confirm step complete", sub: "Record the date this step was completed.", onClick: onConfirm },
   ]} />;

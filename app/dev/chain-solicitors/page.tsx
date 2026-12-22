@@ -148,7 +148,7 @@ function InvitedCard() {
         </div>
         <div className="cmp-rowtools">
           <button type="button" className="cmp-chevron"><span aria-hidden>▾</span></button>
-          <button type="button" className="cmp-menu-btn">⋯</button>
+          <button type="button" className="cmp-menu-btn">⋮</button>
         </div>
       </div>
 
@@ -185,7 +185,7 @@ function ClaimedCard() {
         </div>
         <div className="cmp-rowtools">
           <button type="button" className="cmp-chevron"><span aria-hidden>▾</span></button>
-          <button type="button" className="cmp-menu-btn">⋯</button>
+          <button type="button" className="cmp-menu-btn">⋮</button>
         </div>
       </div>
 

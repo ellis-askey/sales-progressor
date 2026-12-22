@@ -9,31 +9,45 @@ import { sendAgentEmail } from "@/lib/email/agent-log";
 import { buildFrom } from "@/lib/email/from-name";
 import { clientFacingIdentity } from "@/lib/progression/identity";
 import { getAgencyLogoUrl } from "@/lib/supabase-storage";
-import { buildBusinessClientInvoice } from "./business-client-invoice";
+import { isSuppressed } from "@/lib/email";
+import { buildBusinessClientInvoice, periodKeyFor } from "./business-client-invoice";
 import { renderBusinessInvoicePdf, type BusinessInvoicePdfInput } from "./business-invoice-pdf";
 
 export type SendClientInvoiceResult =
   | { ok: true; invoiceId: string; totalPence: number; recipient: string }
-  | { ok: false; reason: "not_found" | "fee_not_set" | "no_recipient" | "send_failed" | "nothing" }
-  | { ok: false; reason: "needs_price" | "needs_completion_date"; addresses: string[] };
+  | { ok: false; reason: "in_progress" | "changed" | "not_found" | "fee_not_set" | "no_recipient" | "send_failed" | "nothing" }
+  | { ok: false; reason: "terms_unknown" | "needs_price" | "needs_completion_date"; addresses: string[] };
 
 function money(pence: number): string {
   return `£${(pence / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function periodKeyFor(now: Date): string {
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit" }).formatToParts(now);
-  const y = parts.find((p) => p.type === "year")?.value ?? "0000";
-  const m = parts.find((p) => p.type === "month")?.value ?? "00";
-  return `${y}-${m}`;
+export { periodKeyFor };
+
+export async function sendClientInvoice(businessId: string, agencyId: string, actorUserId: string, now: Date = new Date(),
+  expected?: "unissued" | { key:string; recipient:string|null; amount:number; count:number },
+): Promise<SendClientInvoiceResult> {
+  // Serverless instances and scheduled runs must coordinate on the same period.
+  // A transaction-scoped lock is also safe on transaction poolers. Never queue
+  // a second email behind the first. Explicit ledger resends remain possible.
+  const scope = JSON.stringify([businessId, agencyId, periodKeyFor(now)]);
+  return prisma.$transaction(async tx => {
+    const [lock] = await tx.$queryRaw<{ acquired:boolean }[]>
+      `SELECT pg_try_advisory_xact_lock(hashtextextended(${scope}::text, 0)) AS acquired`;
+    if (!lock.acquired) return {ok:false as const, reason:"in_progress" as const};
+    return issue(tx,businessId, agencyId, actorUserId, now, expected);
+  },{timeout:60000});
 }
 
-export async function sendClientInvoice(businessId: string, agencyId: string, actorUserId: string, now: Date = new Date()): Promise<SendClientInvoiceResult> {
-  const built = await buildBusinessClientInvoice(businessId, agencyId, now);
-  if (!built.ok) return built.reason === "needs_price" || built.reason === "needs_completion_date"
+async function issue(db:import("@prisma/client").Prisma.TransactionClient,businessId:string, agencyId:string, actorUserId:string, now:Date,
+  expected?: "unissued" | { key:string; recipient:string|null; amount:number; count:number },
+):Promise<SendClientInvoiceResult> {
+  const built = await buildBusinessClientInvoice(businessId, agencyId, now, db);
+  if (!built.ok) return built.reason === "terms_unknown" || built.reason === "needs_price" || built.reason === "needs_completion_date"
     ? { ok: false, reason: built.reason, addresses: built.addresses }
     : { ok: false, reason: built.reason };
 
+  if (built.issuedStatus === "void") return {ok:false,reason:"not_found"};
   const input: BusinessInvoicePdfInput = built.input;
 
   // Never send a £0 invoice — nothing exchanged (or completed) for this client
@@ -42,7 +56,7 @@ export async function sendClientInvoice(businessId: string, agencyId: string, ac
 
   // Recipient: the client agency's earliest director (the established contact
   // convention — no dedicated billing-email field exists).
-  const director = await prisma.user.findFirst({
+  const director = await db.user.findFirst({
     where: { agencyId, role: "director" },
     orderBy: { createdAt: "asc" },
     select: { email: true },
@@ -50,7 +64,7 @@ export async function sendClientInvoice(businessId: string, agencyId: string, ac
   if (!director?.email) return { ok: false, reason: "no_recipient" };
 
   // Sender: the business's own verified identity, platform fallback when not.
-  const biz = await prisma.progressionBusiness.findUnique({
+  const biz = await db.progressionBusiness.findUnique({
     where: { id: businessId },
     select: { name: true, senderEmail: true, senderDomain: true, senderVerified: true, isTsp: true, contactWhatsapp: true },
   });
@@ -69,6 +83,10 @@ export async function sendClientInvoice(businessId: string, agencyId: string, ac
     } catch { /* no logo */ }
   }
 
+  if (expected && (built.issuedStatus || (expected !== "unissued" && (
+      expected.key !== periodKeyFor(now) || expected.amount !== input.totalPence ||
+      expected.count !== input.lines.length || expected.recipient !== director.email
+  )))) return {ok:false,reason:"changed"};
   const pdf = await renderBusinessInvoicePdf(input);
   const total = input.totalPence;
 
@@ -85,7 +103,7 @@ export async function sendClientInvoice(businessId: string, agencyId: string, ac
 
   let sent = false;
   try {
-    await sendAgentEmail({
+    const result = await sendAgentEmail({
       to: director.email,
       subject, text, html, from, replyTo,
       emailType: "client_invoice",
@@ -94,7 +112,7 @@ export async function sendClientInvoice(businessId: string, agencyId: string, ac
       agencyId,
       attachments: [{ content: Buffer.from(pdf).toString("base64"), filename: `invoice-${input.periodLabel.replace(/\s+/g, "-").toLowerCase()}.pdf`, type: "application/pdf", disposition: "attachment" }],
     });
-    sent = true;
+    sent = result != null && !isSuppressed(result);
   } catch {
     sent = false;
   }
@@ -105,18 +123,14 @@ export async function sendClientInvoice(businessId: string, agencyId: string, ac
   const periodKey = periodKeyFor(now);
   const dueAt = new Date(now.getTime() + input.design.paymentTermsDays * 86_400_000);
   const snapshot = { input: { ...input, logo: null }, logoPath: built.logoPath } as unknown as object;
-  const row = await prisma.clientInvoice.upsert({
+  const row = await db.clientInvoice.upsert({
     where: { progressionBusinessId_agencyId_periodKey: { progressionBusinessId: businessId, agencyId, periodKey } },
     create: {
       progressionBusinessId: businessId, agencyId, periodKey, number: input.invoiceLabel, status: "sent",
       subtotalPence: input.subtotalPence, vatPence: input.vatPence, totalPence: total, lineCount: input.lines.length,
       snapshot: snapshot as never, recipientEmail: director.email, issuedAt: now, dueAt, sentAt: now,
     },
-    update: {
-      number: input.invoiceLabel, status: "sent",
-      subtotalPence: input.subtotalPence, vatPence: input.vatPence, totalPence: total, lineCount: input.lines.length,
-      snapshot: snapshot as never, recipientEmail: director.email, dueAt, sentAt: now, paidAt: null,
-    },
+    update: { sentAt: now, recipientEmail: director.email },
     select: { id: true },
   });
 

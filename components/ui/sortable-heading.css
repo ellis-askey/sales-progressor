@@ -1,0 +1,21 @@
+.fg-sort-heading {
+  display: inline-flex; align-items: center; gap: 3px; min-height: 36px; min-width: 0;
+  padding: 0; text-align: inherit; cursor: pointer; font-size: 12px; line-height: 1.3;
+  color: var(--agent-text-secondary); font-weight: 500; transition: color 150ms ease;
+}
+button.fg-sort-heading, button.fg-sort-heading:is(:hover,:active,:focus) {
+  background: transparent; border: none; box-shadow: none;
+}
+.fg-sort-heading svg { flex: none; opacity: 0; transition: opacity 150ms ease; }
+.fg-sort-heading:is(:hover,:focus-visible,[data-sorted=true]) { color: var(--agent-text-primary); }
+.fg-sort-heading[data-sorted=true] { font-weight: 600; }
+.fg-sort-heading:is(:hover,:focus-visible,[data-sorted=true]) svg { opacity: 1; }
+.fg-sort-heading:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.fg-files-table .fg-sort-heading { padding: 10px 16px; justify-self: stretch; }
+@media (any-pointer: coarse), (hover: none) {
+  .fg-sort-heading[data-sorted=false] svg { opacity: .55; }
+  .fg-sort-heading { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fg-sort-heading, .fg-sort-heading svg { transition: none; }
+}

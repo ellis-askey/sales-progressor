@@ -1,0 +1,80 @@
+.fa-root .fa-panel.fa-brand {container:brand / inline-size}
+.bs-head {padding-bottom:18px;border-bottom:1px solid var(--agent-border-subtle)}
+.bs-stack,.bs-inset,.bs-grid {display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:18px;min-width:0}
+.bs-grid {grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);align-items:start}
+.bs-grid>* {min-width:0}
+.bs-inset {padding:18px;border-radius:14px}
+.bs-inset .bs-title,.bs-title {font-size:18px;letter-spacing:-.02em}
+.bs-paper,.bs-editor {color-scheme:light;background:#fff;color:#211e1c;border-radius:10px;padding:18px;box-shadow:0 1px 3px #0001}
+.fa-root .bs-paper p {color:#574e49}
+.bs-paper img,.bs-editor img {max-width:100%;height:auto}
+.bs-editor {min-height:144px;border:1px solid var(--agent-border-default);overflow:auto}
+.bs-help {display:grid;gap:10px;font-size:14px;line-height:1.45;color:var(--agent-text-primary)}
+.bs-help p {margin:0;font-size:13px;color:var(--agent-text-secondary)}
+.bs-info,.bs-provider {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:10px;text-align:start}
+.bs-info>svg {margin-top:3px;color:var(--agent-text-secondary)}
+.fa-root .bs-info p,.fa-root .bs-grid h3+p {margin-top:3px;max-width:58ch}
+.fa-root .bs-grid h3 {font-weight:600;font-size:16px;margin:0}
+.bs-foot,.bs-fact {border-top:1px solid var(--agent-border-subtle);padding-top:10px}
+.bs-paper .bs-fact {border-color:#211e1c1a}
+.fa-root .bs-paper strong {color:inherit}
+.bs-provider,.bs-look,.bs-design :is(.es-vopt,.es-pal) {cursor:pointer;border:1px solid var(--agent-border-default);border-radius:10px;color:inherit;background:var(--agent-surface-elevated);transition:background-color .16s ease,border-color .16s ease,transform .16s ease;min-width:0}
+.bs-provider {padding:18px;align-items:center}
+.bs-provider:is(:hover,:focus-visible),.bs-look:hover,.bs-design :is(.es-vopt,.es-pal):hover {border-color:var(--agent-text-secondary)}
+.bs-provider:active,.bs-look:active,.bs-design :is(.es-vopt,.es-pal):active {transform:scale(.985)}
+.bs-destination :is(button,.bs-editor):focus-visible {outline:2px solid var(--agent-info);outline-offset:3px}
+.fa-brand .bs-tabs {justify-self:stretch;justify-content:center}
+.fa-root .fa-brand .bs-tabs>button {flex:1 1 auto}
+.bs-gallery,.bs-design :is(.es-vopts,.es-pals) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.bs-look {display:grid;align-content:start;text-align:start;position:relative;padding:0;overflow:hidden}
+.bs-look[aria-pressed=true],.bs-design .es-vopt.on {border-color:var(--agent-coral);box-shadow:inset 0 0 0 1px var(--agent-coral)}
+.bs-look>svg {position:absolute;right:6px;top:6px;color:var(--agent-coral);background:var(--agent-surface-elevated);border-radius:50%}
+.bs-caption {padding:10px;line-height:1.25}
+.bs-thumb {container-type:inline-size;height:110px;position:relative;overflow:hidden;pointer-events:none;margin:3px;border-radius:8px;background:var(--agent-surface-nested)}
+.bs-thumb iframe {position:absolute;inset:0;width:640px;height:940px;transform-origin:0 0;transform:scale(calc(100cqi / 640px));pointer-events:none}
+.bs-message iframe {width:100%;display:block;height:1px}
+.bs-message {overflow:hidden;border-radius:10px;position:relative}
+.bs-message[data-ready=false] iframe {position:absolute;inset:0}
+.bs-destination iframe {border:0;opacity:1;transition:opacity .2s ease}
+.bs-destination [data-ready=false] iframe {opacity:0}
+.bs-category {min-width:min(100%,180px);max-width:100%}
+.bs-design .es-grp,.bs-design .es-cgrid {display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.fa-root .bs-design .es-lbl {font-weight:600;color:var(--agent-text-primary);font-size:14px}
+.bs-design .es-vopts.es-c3 {grid-template-columns:repeat(3,minmax(0,1fr))}
+.bs-design .es-vopts.es-c4 {grid-template-columns:repeat(4,minmax(0,1fr))}
+.bs-design :is(.es-vopt,.es-pal) {display:grid;align-content:center;justify-items:center;gap:6px;padding:10px 6px;font-size:13px}
+.bs-design .es-vv {display:flex;align-items:center;justify-content:center;width:100%;height:48px;overflow:hidden;border-radius:6px}
+.bs-design .es-pal-sw {display:flex;width:100%;height:18px;border-radius:6px;overflow:hidden}
+.bs-design .es-pal-sw i {flex:1}
+.bs-design .es-ramp {padding:10px;border-radius:10px;background:var(--agent-surface-nested)}
+.bs-design .es-r3 {margin-top:10px;font-weight:600}
+.bs-design .es-gbar {height:42px;border-radius:10px;position:relative;touch-action:none;margin-inline:10px}
+.bs-design .es-gstop {position:absolute;top:50%;transform:translate(-50%,-50%);width:24px;height:24px;border-radius:50%;border:3px solid white;box-shadow:0 1px 6px #0003;cursor:grab}
+.bs-design .es-grow,.bs-colour {display:flex;align-items:center;gap:10px}
+.bs-design .es-grow>:last-child,.bs-colour>:nth-child(2) {flex:1;min-width:0}
+.bs-design input[type=color] {cursor:pointer;width:38px;height:38px;border:none;background:none;padding:0;flex:none}
+.bs-design input[type=color]::-webkit-color-swatch {border-radius:8px;border:1px solid var(--agent-border-default)}
+.bs-design .es-link {font-weight:600;color:var(--agent-text-primary);cursor:pointer}
+.fa-root .bs-jump {display:none}
+.bs-destination {animation:bs-enter .2s cubic-bezier(.22,1,.36,1)}
+@keyframes bs-enter {from{opacity:0;transform:translateY(3px)}}
+@container brand (width >= 1160px) {
+ .bs-gallery {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container brand (width < 780px) {
+ .bs-grid {grid-template-columns:minmax(0,1fr)}
+ .fa-root .bs-jump {display:inline-flex}
+ .bs-head .bs-tabs {width:100%}
+ .bs-design .bs-gallery {grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr))}
+ .bs-design > .bs-stack {scroll-margin-top:90px}
+ .bs-design[data-preview=true]>:first-child,.bs-design[data-preview=false]>.bs-preview,.bs-design .bs-live-title {display:none}
+}
+@container brand (width < 410px) {
+ .bs-inset,.bs-provider {padding:10px}
+ .fa-root .fa-brand .bs-head .bs-tabs>button {flex-basis:40%}
+ .bs-design .es-vopts.es-c4 {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .bs-thumb {height:100px}
+}
+@media(prefers-reduced-motion:reduce) {
+ .bs-destination,.bs-destination iframe,.bs-destination :is(.es-vopt,.es-pal,.bs-look,.bs-provider){animation:none;transition:none;transform:none}
+}

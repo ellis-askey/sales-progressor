@@ -31,6 +31,7 @@ export function AccountShell({
   variant = "agency",
   roleLabel,
   isOwner = true,
+  businessGlass = false,
   children,
 }: {
   role: UserRole;
@@ -47,6 +48,7 @@ export function AccountShell({
   /** business variant only: owners see all tabs; team members see the four
    *  self-service tabs (Profile / Connections / Notifications / Security). */
   isOwner?: boolean;
+  businessGlass?: boolean;
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -62,6 +64,8 @@ export function AccountShell({
   return (
     <div
       data-theme={theme}
+      className={businessGlass ? "agent-shell-root" : undefined}
+      data-appearance={businessGlass ? "futureglass" : undefined}
       style={{
         minHeight: "100vh",
         display: "flex",

@@ -7,7 +7,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { useAgentToast } from "@/components/agent/AgentToaster";
+import { useClientToast } from "./ClientFeedback";
 import { setClientInvoicePaidAction } from "@/app/actions/progression-clients";
 import { RowActionsMenu, type RowAction } from "@/components/account/chrome/RowActionsMenu";
 import type { LedgerInvoice, LedgerStats, LedgerStatus } from "@/lib/progression/client-invoice-list";
@@ -24,7 +24,7 @@ const STATUS_TONE: Record<LedgerStatus, "info" | "success" | "danger" | "muted">
 
 export function BusinessInvoicesLedger({ invoices, stats }: { invoices: LedgerInvoice[]; stats: LedgerStats }) {
   const router = useRouter();
-  const { toast } = useAgentToast();
+  const { toast } = useClientToast();
   const [, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
 

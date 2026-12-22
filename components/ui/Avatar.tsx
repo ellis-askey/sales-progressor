@@ -358,7 +358,8 @@ export function ContactAvatar({ contact, size = 32, className, art = true, sideT
 // client-uploaded from the portal) fill the circle; the side-tinted person art
 // is the fallback. Same stack pattern as LogUpdateModal's lum-avai pills and
 // PreviousSalesCard — those predate this primitive and can migrate later.
-export function AvatarStack({ people, size = 20, max = 2, sideTint, ringColor }: {
+export function AvatarStack({ people, size = 20, max = 2, sideTint, ringColor, identityRole }: {
+  identityRole?: SaleIdentityRole;
   people: { name: string; roleType: string; image?: string | null }[];
   size?: number;
   max?: number;
@@ -379,7 +380,7 @@ export function AvatarStack({ people, size = 20, max = 2, sideTint, ringColor }:
           key={`${p.name}-${i}`}
           style={{ display: "inline-flex", position: "relative", marginLeft: i ? -ov : 0, zIndex: shown.length - i, borderRadius: "50%", boxShadow: `0 0 0 1.5px ${ring}` }}
         >
-          <ContactAvatar contact={{ name: p.name, roleType: p.roleType }} size={size} image={p.image ?? null} sideTint={sideTint} />
+          <ContactAvatar contact={{ name: p.name, roleType: p.roleType }} size={size} image={p.image ?? null} sideTint={sideTint} identityRole={identityRole} />
         </span>
       ))}
     </span>

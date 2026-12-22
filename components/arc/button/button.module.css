@@ -47,8 +47,8 @@
 .labelPhase svg { flex: none; }
 .primary { color: var(--background); background: var(--foreground); border-color: var(--foreground); }
 .accountPrimary {
-  color: var(--fg-account-button-text, #000000);
-  background: var(--fg-account-button-fill, #ff6b4a);
+  color: #fff;
+  background: var(--fg-account-button-fill, var(--agent-coral-deep));
   border-color: transparent;
 }
 .accountPrimary:disabled { box-shadow: none; }
@@ -139,4 +139,34 @@
 }
 :global(:root[data-theme="dark"] [data-appearance="futureglass"]) :is(.secondary, .danger):disabled {
   background: var(--fg-button-disabled);
+}
+
+/* Contextual actions sit beside the requirement they resolve. */
+.button.contextual {
+  border-radius:999px; max-width:100%; gap:6px; padding-block:3px;
+  white-space:normal; overflow-wrap:anywhere; text-align:center;
+  background:color-mix(in srgb,var(--foreground) 8%,transparent);
+  color:color-mix(in srgb,var(--foreground) 80%,var(--text-secondary));
+}
+.contextual.sm {font-size:13px;padding-inline:12px}
+.contextual .labelSlot,.contextual .labelContent,.contextual .labelPhase {min-width:0;max-width:100%;white-space:normal;gap:6px}
+.contextual .labelContent {flex:0 1 auto}
+.button.contextual {min-width:0;overflow-wrap:break-word}
+.contextual svg {flex:none}
+.contextual [data-chevron] {transition:transform var(--duration-fast) var(--ease-standard)}
+@media(hover:hover) and (pointer:fine){
+  .contextual:hover:not(:disabled,[aria-disabled=true]) {
+    color:var(--foreground);background:color-mix(in srgb,var(--foreground) 13%,transparent);
+  }
+  .contextual:hover:not(:disabled,[aria-disabled=true]) [data-chevron] {transform:translateX(2px)}
+}
+.button.contextual:active:not(:disabled,[aria-disabled=true]){
+  background:color-mix(in srgb,var(--foreground) 18%,transparent);color:var(--foreground)
+}
+@media(pointer:coarse){
+  .contextual:is(.xs,.sm,.md){min-height:44px}
+  .contextual.sm::after{content:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .contextual [data-chevron]{transition:none;transform:none!important}
 }

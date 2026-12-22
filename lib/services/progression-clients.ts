@@ -8,7 +8,7 @@
 // (lib/security/access-scope.ts). See docs/active/progression-businesses/.
 
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { prisma, omitUnmigratedClientTerms } from "@/lib/prisma";
 import { createDirectorWithAgency } from "@/lib/auth/create-director-with-agency";
 import { CompanyNameUnavailableError } from "@/lib/auth/company-name";
 import { sendClientAgentSetupEmail } from "@/lib/emails/client-agent-invite";
@@ -21,7 +21,8 @@ import {
 } from "@/lib/emails/network-connect";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 import { getAgencyLogoUrl, getAvatarPublicUrl } from "@/lib/supabase-storage";
-import { calculateClientFee, parseFeeModel, type ClientFeeModel } from "@/lib/progression/client-fees";
+import { billingMonthRange } from "@/lib/billing/period";
+import { validatedFeeTerms, assignedClientFee, parseFeeModel, type ClientFeeModel } from "@/lib/progression/client-fees";
 import { sanitizeEmailThemeInput, type EmailThemeInput } from "@/lib/email/brand-theme";
 import type { LogoScale, LogoAlign } from "@/lib/image/logo";
 import type { Session } from "next-auth";
@@ -60,7 +61,7 @@ export async function getClientAgenciesForBusiness(businessId: string): Promise<
   });
   // feeSet gates add-sale: a client with no rate set can't have a sale created
   // until the owner sets it (critique: never a wrong/empty fee on the agent's file).
-  return links.map((l) => ({ id: l.agency.id, name: l.agency.name, feeSet: parseFeeModel(l.feeModel) != null }));
+  return links.map((l) => ({ id: l.agency.id, name: l.agency.name, feeSet: validatedFeeTerms(l.feeModel) != null }));
 }
 
 export type BusinessTeamMember = {
@@ -199,16 +200,16 @@ export async function listIncomingConnectionRequests(agencyId: string): Promise<
   return reqs.map((r) => ({ id: r.id, businessId: r.progressionBusiness.id, businessName: r.progressionBusiness.name, feeModel: parseFeeModel(r.feeModel), createdAt: r.createdAt }));
 }
 
-export type OutgoingConnectionRequest = { id: string; agencyId: string; agencyName: string; createdAt: Date };
+export type OutgoingConnectionRequest = { message?: string | null; logoUrl?: string | null; tileColor?: string | null; id: string; agencyId: string; agencyName: string; createdAt: Date };
 
 /** Pending requests a business has sent (shown as "request sent" in Clients). */
-export async function listOutgoingConnectionRequests(businessId: string): Promise<OutgoingConnectionRequest[]> {
+export async function listOutgoingConnectionRequests(businessId: string, enhanced = false): Promise<OutgoingConnectionRequest[]> {
   const reqs = await prisma.progressionConnectionRequest.findMany({
     where: { progressionBusinessId: businessId, initiatedBy: "business", status: "pending", createdAt: { gte: connectRequestCutoff() } },
     orderBy: { createdAt: "asc" },
-    select: { id: true, createdAt: true, agency: { select: { id: true, name: true } } },
+    select: { id: true, message: enhanced, createdAt: true, agency: { select: { id: true, name: true, logoPath: enhanced, logoTileColor: enhanced } } },
   });
-  return reqs.map((r) => ({ id: r.id, agencyId: r.agency.id, agencyName: r.agency.name, createdAt: r.createdAt }));
+  return reqs.map((r) => ({ id: r.id, ...(enhanced ? { logoUrl: getAgencyLogoUrl(r.agency.logoPath), tileColor: r.agency.logoTileColor, message: r.message } : {}), agencyId: r.agency.id, agencyName: r.agency.name, createdAt: r.createdAt }));
 }
 
 export type WithdrawResult = { ok: true } | { ok: false; error: string };
@@ -381,16 +382,16 @@ export async function listOutgoingNetworkRequests(agencyId: string): Promise<Out
   return reqs.map((r) => ({ id: r.id, businessId: r.progressionBusiness.id, businessName: r.progressionBusiness.name, createdAt: r.createdAt }));
 }
 
-export type IncomingNetworkRequest = { id: string; agencyId: string; agencyName: string; message: string | null; createdAt: Date };
+export type IncomingNetworkRequest = { logoUrl?: string | null; tileColor?: string | null; id: string; agencyId: string; agencyName: string; message: string | null; createdAt: Date };
 
 /** Network requests awaiting THIS business owner's response — their inbox. */
-export async function listIncomingNetworkRequests(businessId: string): Promise<IncomingNetworkRequest[]> {
+export async function listIncomingNetworkRequests(businessId: string, enhanced = false): Promise<IncomingNetworkRequest[]> {
   const reqs = await prisma.progressionConnectionRequest.findMany({
     where: { progressionBusinessId: businessId, initiatedBy: "agency", status: "pending", createdAt: { gte: connectRequestCutoff() } },
     orderBy: { createdAt: "asc" },
-    select: { id: true, message: true, createdAt: true, agency: { select: { id: true, name: true } } },
+    select: { id: true, message: true, createdAt: true, agency: { select: { id: true, name: true, logoPath: enhanced, logoTileColor: enhanced } } },
   });
-  return reqs.map((r) => ({ id: r.id, agencyId: r.agency.id, agencyName: r.agency.name, message: r.message, createdAt: r.createdAt }));
+  return reqs.map((r) => ({ id: r.id, ...(enhanced ? { logoUrl: getAgencyLogoUrl(r.agency.logoPath), tileColor: r.agency.logoTileColor } : {}), agencyId: r.agency.id, agencyName: r.agency.name, message: r.message, createdAt: r.createdAt }));
 }
 
 /** An agency withdraws its own pending network request. */
@@ -508,7 +509,7 @@ export type AddClientAgencyInput = {
 };
 
 export type AddClientAgencyResult =
-  | { ok: true; agencyId: string; userId: string }
+  | { ok: true; agencyId: string; userId: string; inviteSent: boolean }
   | { ok: false; error: string };
 
 /**
@@ -590,6 +591,7 @@ export async function addClientAgency(input: AddClientAgencyInput): Promise<AddC
     console.error(`[progression] portal-default seed failed for agency ${agencyId}`, err);
   }
 
+  let inviteSent = false;
   // Best-effort onboarding email with a set-password link. A send failure is
   // logged, not fatal — the account exists and the agent can use Forgot password.
   try {
@@ -597,7 +599,7 @@ export async function addClientAgency(input: AddClientAgencyInput): Promise<AddC
       where: { id: input.owner.businessId },
       select: { name: true, senderEmail: true },
     });
-    await sendClientAgentSetupEmail({
+    inviteSent = await sendClientAgentSetupEmail({
       userId,
       email,
       businessName: business?.name ?? "Your progressor",
@@ -610,7 +612,7 @@ export async function addClientAgency(input: AddClientAgencyInput): Promise<AddC
   console.log(
     `[AUDIT] progression_client_added businessId=${input.owner.businessId} agencyId=${agencyId} agentUserId=${userId} by=${input.owner.userId}`,
   );
-  return { ok: true, agencyId, userId };
+  return { ok: true, agencyId, userId, inviteSent };
 }
 
 export type ProgressionClient = {
@@ -691,6 +693,19 @@ export async function getBusinessClientStage(businessId: string): Promise<Busine
 // ─── Clients workspace: the richer overview powering /agent/clients ───────────
 
 export type ClientOverviewRow = {
+  removedAt?: string;
+  hasSales?: boolean;
+  portfolio?: {
+    brandColor: string | null;
+    directors: {name:string; photo:string|null}[];
+    photo: string | null;
+    missingPrices: number;
+    managed?:boolean; expired?:boolean;
+    unexchanged: number;
+    missingFees: number;
+    expectedPence: number;
+    pricing: ClientFeeModel | null;
+  };
   linkId: string;
   agencyId: string;
   name: string;
@@ -712,6 +727,7 @@ export type ClientsOverview = {
   // shortName is the optional tight-UI label (e.g. the agent file's "Managed by"
   // badge); null falls back to name.
   business: { name: string; shortName: string | null };
+  earned?: {all:number; missing:number; month:number; monthMissing:number};
   totals: { agencies: number; activeSales: number; pipelinePence: number; exchangedThisMonth: number };
   clients: ClientOverviewRow[];
 };
@@ -723,7 +739,7 @@ export type ClientsOverview = {
  * the agency's other files). One transaction read, aggregated in memory — a
  * progressor's book is small, so this stays cheap.
  */
-export async function getClientsOverview(businessId: string): Promise<ClientsOverview> {
+export async function getClientsOverview(businessId: string, portfolio = false): Promise<ClientsOverview> {
   const business = await prisma.progressionBusiness.findUnique({
     where: { id: businessId },
     select: { name: true, shortName: true },
@@ -737,18 +753,21 @@ export async function getClientsOverview(businessId: string): Promise<ClientsOve
     select: {
       id: true,
       removedAt: true,
+      feeModel: portfolio,
+      provisionedByBusiness: portfolio,
       agency: {
         select: {
           id: true,
           name: true,
           logoPath: true,
           logoTileColor: true,
+          emailTheme: portfolio,
           _count: { select: { users: true } },
           users: {
-            where: { role: "director" },
+            where: { role: "director", ...(portfolio ? { deactivatedAt: null } : {}) },
             orderBy: { createdAt: "asc" },
-            take: 1,
-            select: { name: true, email: true, password: true },
+            take: portfolio ? 3 : 1,
+            select: { name: true, email: true, password: true, image: portfolio },
           },
         },
       },
@@ -762,41 +781,80 @@ export async function getClientsOverview(businessId: string): Promise<ClientsOve
     // on the client invoice, so they must count here too — the invoice excludes only
     // demo files (audit SP-6).
     where: { progressionBusinessId: businessId, isDemo: false },
-    select: { agencyId: true, status: true, purchasePrice: true, exchangedAt: true },
+    select: { agencyId: true, status: true, purchasePrice: true, priceAtExchange: true, clientFeeTerms: !omitUnmigratedClientTerms, exchangedAt: true, tenure: portfolio },
   });
 
+  // Reuse the owner-only link and file reads and the same per-sale pricing as client detail.
+  const rates = new Map(links.map(l => [l.agency.id, portfolio ? validatedFeeTerms(l.feeModel) : null]));
   const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const {start: monthStart, end: monthEnd} = billingMonthRange(now);
 
-  type Agg = { active: number; pipeline: number; exchanged: number };
+  type Agg = { unexchanged:number; missingPrices:number; missingFees:number; expectedPence:number; active: number; pipeline: number; exchanged: number };
   const byAgency = new Map<string, Agg>();
   let totalActive = 0;
   let totalPipeline = 0;
   let exchangedThisMonth = 0;
+  const earned={all:0,missing:0,month:0,monthMissing:0};
+  const emails=portfolio?links.flatMap(link=>{
+    const user=link.agency.users[0];
+    return !link.removedAt&&link.provisionedByBusiness&&user&&!user.password?[user.email.toLowerCase()]:[];
+  }):[];
+  const expiry=new Map<string,number>();
+  if(emails.length){
+    const tokens=await prisma.verificationToken.findMany({
+      where:{identifier:{in:emails}},select:{identifier:true,expires:true}
+    }).catch(()=>[]);
+    for(const token of tokens)expiry.set(token.identifier,Math.max(expiry.get(token.identifier)??0,token.expires.getTime()));
+  }
 
   for (const t of txns) {
-    const a = byAgency.get(t.agencyId) ?? { active: 0, pipeline: 0, exchanged: 0 };
+    const a = byAgency.get(t.agencyId) ?? { active: 0, pipeline: 0, exchanged: 0, unexchanged:0, missingPrices:0, missingFees:0, expectedPence:0 };
     // Per-row stats are kept for every agency (so an archived row can still show
     // its history), but book-wide totals only count agencies still on the list.
     const counts = activeAgencyIds.has(t.agencyId);
     if (t.status === "active") {
       a.active += 1;
+      if (portfolio && counts) {
+        if (t.purchasePrice == null) a.missingPrices++;
+        // As on the agency page, exchanged fees are earned, no longer expected.
+        if (!t.exchangedAt) {
+          a.unexchanged++;
+          const fee = assignedClientFee(t);
+          if (fee == null) a.missingFees++;
+          else a.expectedPence += fee;
+        }
+      }
       a.pipeline += t.purchasePrice ?? 0;
       if (counts) { totalActive += 1; totalPipeline += t.purchasePrice ?? 0; }
     }
     if (t.exchangedAt) {
       a.exchanged += 1;
-      if (counts && new Date(t.exchangedAt) >= monthStart) exchangedThisMonth += 1;
+      const inMonth=new Date(t.exchangedAt)>=monthStart && new Date(t.exchangedAt)<monthEnd;
+      if (counts && inMonth) exchangedThisMonth += 1;
+      if(portfolio&&counts){
+        const fee=assignedClientFee(t);
+        if(fee==null){earned.missing++;if(inMonth)earned.monthMissing++}
+        else {earned.all+=fee;if(inMonth)earned.month+=fee}
+      }
     }
     byAgency.set(t.agencyId, a);
   }
 
   const clients: ClientOverviewRow[] = links.map((l) => {
     const d = l.agency.users[0] ?? null;
-    const agg = byAgency.get(l.agency.id) ?? { active: 0, pipeline: 0, exchanged: 0 };
+    const agg = byAgency.get(l.agency.id) ?? { active: 0, pipeline: 0, exchanged: 0, unexchanged:0, missingPrices:0, missingFees:0, expectedPence:0 };
     const pending = d ? !d.password : true;
     const removed = !!l.removedAt;
     return {
+      ...(portfolio && l.removedAt ? {removedAt:l.removedAt.toISOString(),hasSales:byAgency.has(l.agency.id)} : {}),
+      ...(portfolio && !removed ? { hasSales: byAgency.has(l.agency.id), portfolio: {
+        brandColor: sanitizeEmailThemeInput(l.agency.emailTheme)?.buttonColor || l.agency.logoTileColor,
+        directors: l.agency.users.map(u=>({name:u.name,photo:getAvatarPublicUrl(u.image)})),
+        managed:l.provisionedByBusiness,
+        expired:!!d&&pending&&l.provisionedByBusiness&&(expiry.get(d.email.toLowerCase())??Infinity)<=now.getTime(),
+        pricing: rates.get(l.agency.id) ?? null, photo: getAvatarPublicUrl(d?.image ?? null),
+        unexchanged: agg.unexchanged, missingPrices: agg.missingPrices, missingFees: agg.missingFees, expectedPence: agg.expectedPence,
+      } } : {}),
       linkId: l.id,
       agencyId: l.agency.id,
       name: l.agency.name,
@@ -816,6 +874,7 @@ export async function getClientsOverview(businessId: string): Promise<ClientsOve
 
   return {
     business: { name: business?.name ?? "", shortName: business?.shortName ?? null },
+    ...(portfolio?{earned}:{}),
     totals: { agencies: activeAgencyIds.size, activeSales: totalActive, pipelinePence: totalPipeline, exchangedThisMonth },
     clients,
   };
@@ -823,8 +882,9 @@ export async function getClientsOverview(businessId: string): Promise<ClientsOve
 
 // ─── Single client agency: the detail workspace at /agent/clients/[agencyId] ──
 
-export type AgencySale = { id: string; address: string; status: string; exchanged: boolean; photoUrl: string | null };
+export type AgencySale = { addedAt?:number; feePence?: number|null; termsMissing?:boolean; pricePence?:number|null; agentId?:string|null; tenure?:string|null; id: string; address: string; status: string; exchanged: boolean; photoUrl: string | null };
 export type AgencyPerson = {
+  jobTitle?: string | null;
   id: string; name: string; email: string; role: string; pending: boolean;
   image: string | null;          // avatar URL, if they've set a photo
   canViewAll: boolean;           // sees all the agency's sales vs only their own
@@ -874,6 +934,7 @@ export type ClientAgencyDetail = {
   completed: number;
   withdrawn: number;
   avgDaysToExchange: number | null;
+  exchangeSampleSize?: number;
   conversionPct: number | null;
   fallThroughPct: number | null;
   completePct: number;
@@ -884,6 +945,8 @@ export type ClientAgencyDetail = {
   flags: ClientAgencyFlags;
   branding: ClientBranding;
   feeModel: ClientFeeModel | null;
+  invalidPricing?: boolean;
+  feeGaps?: {earned:number; pipeline:number; month:number; monthExchanges:number; pipelineSales:number};
   fees: { earnedPence: number; pipelinePence: number; thisMonthPence: number; avgPence: number | null };
 };
 
@@ -904,7 +967,7 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
     select: { id: true, feeModel: true, removedAt: true, provisionedByBusiness: true },
   });
   if (!link) return null;
-  const feeModel = parseFeeModel(link.feeModel);
+  const feeModel = validatedFeeTerms(link.feeModel);
   // Independent = an agency this business did NOT provision (linked via a connection
   // request; it runs its own account). Its brand is read-only here and its People
   // list is trimmed to directors + the staff actually on this business's files.
@@ -919,7 +982,7 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
       // All users — split into active roster vs removed tombstones below.
       users: {
         orderBy: { createdAt: "asc" },
-        select: { id: true, name: true, email: true, role: true, password: true, image: true, canViewAllFiles: true, deactivatedAt: true, lastLoginAt: true },
+        select: { id: true, name: true, email: true, role: true, jobTitle:true, password: true, image: true, canViewAllFiles: true, deactivatedAt: true, lastLoginAt: true },
       },
     },
   });
@@ -930,7 +993,7 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
     // owner's fee/earned/exchanged figures must match it (audit SP-6).
     where: { progressionBusinessId: businessId, agencyId, isDemo: false },
     orderBy: { createdAt: "desc" },
-    select: { id: true, propertyAddress: true, status: true, purchasePrice: true, exchangedAt: true, createdAt: true, photoStoragePath: true, tenure: true, agentUserId: true, originalAgentUserId: true },
+    select: { id: true, propertyAddress: true, status: true, purchasePrice: true, priceAtExchange: true, clientFeeTerms: !omitUnmigratedClientTerms, exchangedAt: true, createdAt: true, photoStoragePath: true, tenure: true, agentUserId: true, originalAgentUserId: true },
   });
 
   // Agency-side people actually on this business's files (the agent of record now
@@ -952,8 +1015,9 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
   }
 
   const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const {start: monthStart, end: monthEnd} = billingMonthRange(now);
   let active = 0, onHold = 0, pipeline = 0, exchanged = 0, completed = 0, withdrawn = 0, started = 0;
+  const feeGaps = {earned:0, pipeline:0, month:0, monthExchanges:0, pipelineSales:0};
   let feeEarned = 0, feePipeline = 0, feeThisMonth = 0, feeExchangedCount = 0;
   const exchangeDays: number[] = [];
   for (const t of txns) {
@@ -962,12 +1026,22 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
     if (t.status === "on_hold") onHold += 1;
     if (t.status === "completed") completed += 1;
     if (t.status === "withdrawn") withdrawn += 1;
-    const fee = calculateClientFee(feeModel, t.purchasePrice, t.tenure);
+    const fee = assignedClientFee(t);
+    if (t.exchangedAt) {
+      if (fee == null) feeGaps.earned++;
+      if (new Date(t.exchangedAt) >= monthStart && new Date(t.exchangedAt) < monthEnd) {
+        feeGaps.monthExchanges++;
+        if (fee == null) feeGaps.month++;
+      }
+    } else if (t.status === "active") {
+      feeGaps.pipelineSales++;
+      if (fee == null) feeGaps.pipeline++;
+    }
     if (t.exchangedAt) {
       exchanged += 1;
       const d = Math.round((new Date(t.exchangedAt).getTime() - new Date(t.createdAt).getTime()) / 86400000);
       if (d >= 0) exchangeDays.push(d);
-      if (fee != null) { feeEarned += fee; feeExchangedCount += 1; if (new Date(t.exchangedAt) >= monthStart) feeThisMonth += fee; }
+      if (fee != null) { feeEarned += fee; feeExchangedCount += 1; if (new Date(t.exchangedAt) >= monthStart && new Date(t.exchangedAt) < monthEnd) feeThisMonth += fee; }
     } else if (t.status === "active" && fee != null) {
       feePipeline += fee;
     }
@@ -1028,7 +1102,7 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
     removed: !!link.removedAt,
     independent,
     active, inProgress: active + onHold, pipelinePence: pipeline, exchanged,
-    completed, withdrawn, avgDaysToExchange, conversionPct, fallThroughPct,
+    completed, withdrawn, avgDaysToExchange, exchangeSampleSize: exchangeDays.length, conversionPct, fallThroughPct,
     completePct, checks,
     // Drafts (half-created sales) are excluded from the client's sales list —
     // consistent with the metrics above, which don't count them as "started".
@@ -1037,12 +1111,14 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
       .map((t) => ({
         id: t.id,
         address: t.propertyAddress,
+        feePence: assignedClientFee(t), termsMissing: !validatedFeeTerms(t.clientFeeTerms), pricePence: t.purchasePrice, agentId: t.agentUserId, tenure: t.tenure,
         status: t.status,
         exchanged: !!t.exchangedAt,
+        addedAt: t.createdAt.getTime(),
         photoUrl: t.photoStoragePath ? photoMap.get(t.photoStoragePath) ?? null : null,
       })),
     people: activeUsers.map((u) => ({
-      id: u.id, name: u.name, email: u.email, role: u.role, pending: !u.password,
+      id: u.id, name: u.name, email: u.email, role: u.role, jobTitle:u.jobTitle, pending: !u.password,
       image: getAvatarPublicUrl(u.image), canViewAll: u.canViewAllFiles,
       inviteExpiresAt: !u.password ? (expiryByEmail.get(u.email.toLowerCase()) ?? null) : null,
       lastLoginAt: u.lastLoginAt ? u.lastLoginAt.getTime() : null,
@@ -1064,6 +1140,8 @@ export async function getClientAgencyDetail(businessId: string, agencyId: string
       theme: sanitizeEmailThemeInput(agency.emailTheme),
     },
     feeModel,
+    invalidPricing: link.feeModel != null && !feeModel,
+    feeGaps,
     fees: { earnedPence: feeEarned, pipelinePence: feePipeline, thisMonthPence: feeThisMonth, avgPence: feeAvg },
   };
 }

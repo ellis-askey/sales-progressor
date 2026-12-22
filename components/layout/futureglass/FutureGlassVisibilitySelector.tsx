@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { User, Users } from "@phosphor-icons/react";
 import { GlassTabs, type GlassTabOption } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
 import { Popover } from "@/components/ui/Popover";
@@ -17,6 +17,9 @@ export function FutureGlassVisibilitySelector({ labelled, mode, onChange }: {
   onChange: (mode: FileViewMode) => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const dismiss = useRef<number | undefined>(undefined);
+  const cancelDismiss = () => window.clearTimeout(dismiss.current);
+  useEffect(() => cancelDismiss, [labelled]);
   const Icon = mode === "all" ? Users : User;
   const label = mode === "all" ? "All" : "Mine";
   const options = (choose: (next: FileViewMode) => void) =>
@@ -25,22 +28,27 @@ export function FutureGlassVisibilitySelector({ labelled, mode, onChange }: {
 
   if (labelled) return options(onChange);
   return (
-    <Popover preset="popover" placement="bottom-start" width={190} focusFirstOnKeyboardOpen
+    <Popover preset="popover" bare neutral anim="scale" placement="bottom-start" width={186} focusFirstOnKeyboardOpen restoreTriggerFocus
       trigger={(open) => (
-        <button ref={trigger} type="button" className="fgsh-item fgsh-rail-item fgsh-scope-trigger"
+        <button ref={trigger} onClick={cancelDismiss} type="button" className="fgsh-item fgsh-rail-item fgsh-scope-trigger"
           aria-label={`Sales visibility: ${mode === "all" ? "All sales" : "My sales"}`} aria-expanded={open}>
-          <Icon size={18} aria-hidden />
-          <span>{label}</span>
+          <span key={mode} className="fgsh-scope-identity"><Icon size={18} aria-hidden /><span>{label}</span></span>
         </button>
       )}>
       {(close) => (
-        <div className="fgsh-scope-popup" onKeyDown={(event) => {
-          if (event.key === "Escape") trigger.current?.focus({ preventScroll: true });
-        }}>
-          {options((next) => {
+        <div className="fgsh-scope-popup" onPointerDown={cancelDismiss}
+          onKeyDown={event => { if (event.key === "Escape" || event.key === "Tab") cancelDismiss(); }}>
+          {options(next => {
+            cancelDismiss();
             onChange(next);
-            close();
-            trigger.current?.focus({ preventScroll: true });
+            // Commit immediately, but leave the travelling lens visible before dismissal.
+            if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.rm === "1") {
+              close();
+              return;
+            }
+            dismiss.current = window.setTimeout(() => {
+              if (trigger.current?.getAttribute("aria-expanded") === "true") close();
+            }, 320);
           })}
         </div>
       )}

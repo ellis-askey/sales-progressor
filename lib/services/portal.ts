@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { stepConfirmFileEmailsAllowed } from "@/lib/email/step-confirm-emails";
 import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { getProviderLogoUrl } from "@/lib/supabase-storage";
 import { getBookedSurveyorName } from "@/lib/services/survey-booking";
@@ -2625,6 +2626,7 @@ async function sendRichMilestoneEmails(
       // step emailed clients whose toggles were off. (Founder-approved fix,
       // 2026-09-23.)
       suppressPortalConfirmEmails: true,
+      agency: { select: { stepConfirmEmailsEnabled: true } },
       assignedUser: { select: { id: true, name: true, email: true } },
       agentUser: { select: { id: true, name: true, email: true } },
       contacts: {
@@ -2753,10 +2755,10 @@ async function sendRichMilestoneEmails(
     // Slice 3: a recipient the caller has already covered a different way (MCP SHORT /
     // held / suppressed) is skipped here so they never also get the full template.
     if (skipRecipientContactIds?.includes(c.id)) continue;
-    // Step-confirmation email toggles (Email settings drawer): the file-wide
-    // master and the per-person switch both stop this contact's confirmation
-    // emails, same as the portal-confirm path has always done.
-    if (tx.suppressPortalConfirmEmails || c.stepConfirmPausedAt) continue;
+    // Step-confirmation email toggles: the agency-wide master (director switch),
+    // the file-wide master (Email settings drawer) and the per-person switch each
+    // stop this contact's confirmation emails, same as the portal-confirm path.
+    if (!stepConfirmFileEmailsAllowed(tx) || c.stepConfirmPausedAt) continue;
     const recipientKey = c.roleType as "vendor" | "purchaser";
     // Skip the first-actor side on inverse-direction bilateral completions.
     if (suppressedRecipient && recipientKey === suppressedRecipient) continue;

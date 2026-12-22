@@ -1,4 +1,5 @@
 "use client";
+import "./client-settings.css";
 
 // components/progression/BusinessIdentityForm.tsx
 //
@@ -12,18 +13,22 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Buildings } from "@/components/icons/ph";
 import { AccountCard } from "@/components/account/chrome/AccountCard";
-import { useAgentToast } from "@/components/agent/AgentToaster";
+import {Button} from "@/components/arc/button/button";
+import {LabelInput} from "@/components/ui/LabelInput";
+import {useBusinessGlass, useClientToast } from "./ClientFeedback";
 import { updateBusinessIdentityAction } from "@/app/actions/progression-clients";
 import { titleCaseKeepAcronyms } from "@/lib/utils";
 
 export function BusinessIdentityForm({
-  initialName,
+  demo=false,initialName,
   initialShortName,
 }: {
-  initialName: string;
+  demo?:boolean;initialName: string;
   initialShortName: string;
 }) {
-  const { toast } = useAgentToast();
+  const glass=useBusinessGlass();
+  const [message,inform]=useState("");
+  const { toast } = useClientToast();
   const router = useRouter();
   const [name, setName] = useState(initialName);
   const [shortName, setShortName] = useState(initialShortName);
@@ -34,13 +39,21 @@ export function BusinessIdentityForm({
 
   async function handleSave() {
     if (name.trim().length < 2) return;
+    if(demo){inform("Example saved locally.");return}
     setSaving(true);
-    const res = await updateBusinessIdentityAction(name, shortName);
+    const res = await updateBusinessIdentityAction(name, shortName).catch(()=>({ok:false as const,error:"Couldn’t confirm this save. Please retry."}));
     setSaving(false);
     if (res.ok) { toast.success("Business details saved"); router.refresh(); }
     else { toast.error(res.error); }
   }
 
+  if(glass||demo)return <div className="client-team" data-appearance="futureglass"><section className="fg-surface">
+    <h2>Business details</h2>
+    <LabelInput fullWidth size="app" density="standard" label="Business name" value={name} locked={saving} onChange={e=>setName(e.target.value)} onBlur={()=>setName(titleCaseKeepAcronyms(name.trim()))}/>
+    <LabelInput fullWidth size="app" density="standard" label="Short name (optional)" value={shortName} locked={saving} onChange={e=>setShortName(e.target.value)}/>
+    {message&&<p role="status">{message}</p>}
+    <div><Button variant="accountPrimary" disabled={disabledSave} loading={saving} onClick={handleSave}>Save changes</Button></div>
+  </section></div>;
   const fieldStyle: React.CSSProperties = {
     width: "100%", padding: "10px 12px", fontSize: 13.5, color: "#111827",
     background: "#fff", border: "0.5px solid rgba(0,0,0,0.16)", borderRadius: 8, outline: "none",

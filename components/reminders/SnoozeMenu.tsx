@@ -18,7 +18,7 @@ import { Button } from "@/components/arc/button/button";
 import { AccountPrimaryButton } from "@/components/ui/AccountPrimaryButton";
 import { AgentTextarea } from "@/components/ui/AgentTextarea";
 import { DateField } from "@/components/ui/DateField";
-import { Popover } from "@/components/ui/Popover";
+import { Popover, Tooltip } from "@/components/ui/Popover";
 import { AnimatedClock } from "@/components/ui/AnimatedClock";
 import { SnoozeBell } from "@/components/ui/SnoozeBell";
 import { BellSimpleZ } from "@phosphor-icons/react";
@@ -98,7 +98,7 @@ export function SnoozeMenu({
   function reset() { if (!failed && !pending) { setHours(null); setDateVal(""); setReason(""); } }
 
   const triggerBtn = variant === "hub-icon" ? (
-    <button type="button" className="hw-icbtn hw-snooze" aria-label="Snooze" onClick={reset} disabled={disabled}><SnoozeBell /></button>
+    <button type="button" className="hw-icbtn hw-action-circle hw-snooze" aria-label="Snooze" onClick={reset} disabled={disabled}><SnoozeBell /></button>
   ) : variant === "icon-circle" ? (
     // Canonical circular icon control (Future Glass rows): a quiet snooze bell on the
     // shared .agent-icon-btn primitive (40px hit area, neutral hover, focus ring).
@@ -162,7 +162,10 @@ export function SnoozeMenu({
   if (disabled && !pending) return triggerBtn;
 
   return (
-    <Popover preset="popover" placement="bottom-end" width={232} focusFirstOnKeyboardOpen restoreTriggerFocus trigger={(open) => cloneElement(triggerBtn, { "aria-expanded": open })}>
+    <Popover preset="popover" placement="bottom-end" width={232} focusFirstOnKeyboardOpen restoreTriggerFocus trigger={(open) => {
+      const trigger = cloneElement(triggerBtn, { "aria-expanded": open });
+      return variant === "hub-icon" ? <Tooltip passive content="Snooze">{trigger}</Tooltip> : trigger;
+    }}>
       {(close, appearance) => {
         const ConfirmButton = appearance === "futureglass" ? AccountPrimaryButton : Button;
         async function confirm() {
@@ -195,6 +198,7 @@ export function SnoozeMenu({
             {/* Or a specific date */}
             <DateField
               aria-label="Snooze until date"
+              wrapperClassName="snooze-date"
               disabled={pending}
               value={dateVal}
               min={tomorrow}

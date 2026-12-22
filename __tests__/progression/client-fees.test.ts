@@ -1,6 +1,6 @@
 // Pure rate-card logic: pricing a sale from a fee model, and validating stored
 // JSON back into a typed model.
-import { calculateClientFee, parseFeeModel } from "@/lib/progression/client-fees";
+import { calculateClientFee, parseFeeModel, validatedFeeTerms, validPricingDraft } from "@/lib/progression/client-fees";
 
 describe("calculateClientFee", () => {
   it("flat charges the same fee regardless of price", () => {
@@ -56,4 +56,30 @@ describe("parseFeeModel", () => {
     expect(parseFeeModel({ type: "tenure", freeholdPence: 30000 })).toBeNull(); // missing leaseholdPence
     expect(parseFeeModel({ type: "nope" })).toBeNull();
   });
+});
+
+describe("pricing changes", () => {
+  it("distinguishes a cleared amount from an explicitly entered zero", () => {
+    expect(validPricingDraft({type:"flat",pence:NaN})).toBe(false);
+    expect(validPricingDraft({type:"flat",pence:0})).toBe(true);
+    expect(validPricingDraft({type:"tenure",freeholdPence:30000,leaseholdPence:NaN})).toBe(false);
+    expect(validPricingDraft({type:"percent",bps:10001})).toBe(false);
+  });
+  it("rejects duplicate, reversed and unreachable bands", () => {
+    const valid = (...limits:(number|null)[]) => validPricingDraft({type:"tiered",bands:limits.map(uptoPence=>({uptoPence,pence:25000}))});
+    expect(valid(100,100,null)).toBe(false);
+    expect(valid(200,100,null)).toBe(false);
+    expect(valid(100,null,200)).toBe(false);
+    expect(valid(100,200,null)).toBe(true);
+  });
+});
+
+test("captured terms must be complete, ordered and exact",()=>{
+  for(const input of [
+    {type:"flat",pence:0.5}, {type:"percent",bps:7.5}, {type:"tenure",freeholdPence:10},
+    {type:"tiered",bands:[null,{pence:10,uptoPence:null}]},
+    {type:"tiered",bands:[{pence:10}]},
+    {type:"tiered",bands:[{pence:1,uptoPence:100},{pence:1,uptoPence:90}]},
+  ]) expect(validatedFeeTerms(input)).toBeNull();
+  expect(validatedFeeTerms({type:"flat",pence:0})).toEqual({type:"flat",pence:0});
 });

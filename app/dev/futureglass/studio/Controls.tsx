@@ -7,7 +7,7 @@
 // worse than they are.
 
 import { useRef, useState } from "react";
-import { Plus, PaperPlaneTilt, DotsThree, MagnifyingGlass, Export, PencilSimple } from "@phosphor-icons/react";
+import { Plus, PaperPlaneTilt, DotsThreeVertical, MagnifyingGlass, Export, PencilSimple } from "@phosphor-icons/react";
 import { SxButton, SxIconButton, SxInput, SxFloatField, SxCheckbox, SxRadio, SxChip, SxMenu } from "./primitives";
 // Reuse the REAL Future Glass controls (the travelling lens, physical switch,
 // material checkbox) rather than re-implementing them. These are the vendored
@@ -80,14 +80,14 @@ export function ButtonsSection() {
             <SxButton size="lg" icon={<Plus size={16} weight="bold" />}>Add sale</SxButton>
           </Row>
           <Row>
-            <SxIconButton size="sm" label="More"><DotsThree size={16} weight="bold" /></SxIconButton>
-            <SxIconButton size="md" label="More"><DotsThree size={18} weight="bold" /></SxIconButton>
+            <SxIconButton size="sm" label="More"><DotsThreeVertical size={16} weight="bold" /></SxIconButton>
+            <SxIconButton size="md" label="More"><DotsThreeVertical size={18} weight="bold" /></SxIconButton>
             <SxIconButton size="md" label="Edit" variant="tertiary"><PencilSimple size={16} /></SxIconButton>
             <SxIconButton size="md" label="Export" variant="tertiary"><Export size={16} /></SxIconButton>
             {/* split button: primary + menu */}
             <span style={{ display: "inline-flex" }}>
               <SxButton style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}>Reply</SxButton>
-              <SxMenu trigger={() => <span className="sx-btn sx-btn-pri" style={{ borderTopLeftRadius: 0, borderBottomLeftRadius: 0, paddingLeft: 8, paddingRight: 8, marginLeft: 1 }}><DotsThree size={16} weight="bold" /></span>}
+              <SxMenu trigger={() => <span className="sx-btn sx-btn-pri" style={{ borderTopLeftRadius: 0, borderBottomLeftRadius: 0, paddingLeft: 8, paddingRight: 8, marginLeft: 1 }}><DotsThreeVertical size={16} weight="bold" /></span>}
                 items={[{ label: "Reply all" }, { label: "Forward" }, { sep: true, label: "" }, { label: "Snooze" }]} />
             </span>
           </Row>
@@ -115,7 +115,7 @@ export function ButtonsSection() {
           {["8 Harbour View", "Flat 2, Elm House", "Rose Cottage"].map((a, i) => (
             <div key={a} className={i ? "sx-hair" : ""} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "11px var(--sp-card)" }}>
               <span className="sx-secondary" style={{ color: "var(--sx-text)" }}>{a}</span>
-              <Row gap={8}><SxButton variant="text">Reply</SxButton><SxIconButton size="sm" label="More" variant="tertiary"><DotsThree size={15} weight="bold" /></SxIconButton></Row>
+              <Row gap={8}><SxButton variant="text">Reply</SxButton><SxIconButton size="sm" label="More" variant="tertiary"><DotsThreeVertical size={15} weight="bold" /></SxIconButton></Row>
             </div>
           ))}
         </div>

@@ -19,6 +19,7 @@
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { extractFirstName } from "@/lib/contacts/displayName";
+import { stepConfirmFileEmailsAllowed } from "@/lib/email/step-confirm-emails";
 import { decideFromCoverage, suppressionReasonFor, NOTIFY_EMAIL_TYPE, NOTIFY_DEFER_MS, type NotifyDecision } from "@/lib/mcp/comms/canonical-notify";
 import { commSourceId, commEmailType } from "@/lib/mcp/comms/canonical-send";
 
@@ -62,7 +63,7 @@ async function privilegedCoverageState(db: PrismaClient | Prisma.TransactionClie
 export async function resolveClientNotificationPlan(db: PrismaClient, transactionId: string, code: string): Promise<ClientNotificationPlan> {
   const tx = await db.propertyTransaction.findUnique({
     where: { id: transactionId },
-    select: { isDemo: true, suppressPortalConfirmEmails: true },
+    select: { isDemo: true, suppressPortalConfirmEmails: true, agency: { select: { stepConfirmEmailsEnabled: true } } },
   });
   if (!tx || tx.isDemo) return { recipients: [], skipFullContactIds: [], anyFull: false };
 
@@ -77,7 +78,7 @@ export async function resolveClientNotificationPlan(db: PrismaClient, transactio
     const side: Side = c.roleType === "vendor" ? "vendor" : "purchaser";
     // Revalidated opt-out / pause state (file-wide OR per-contact) => suppressed. Reason via the SHARED
     // precedence helper so it matches the preview (buildConsequences) wording exactly.
-    const suppressionReason = suppressionReasonFor(c, !!tx.suppressPortalConfirmEmails);
+    const suppressionReason = suppressionReasonFor(c, !stepConfirmFileEmailsAllowed(tx));
     const suppressed = suppressionReason !== null;
     const cov = suppressed ? "none" : await privilegedCoverageState(db, transactionId, c.id, code);
     const decision = decideFromCoverage(cov, suppressed);
@@ -204,10 +205,10 @@ export async function resolveHeldMilestoneNotifications(db: PrismaClient, limit 
       // must suppress it (consume the placeholder, send nothing).
       const [contact, txNow] = await Promise.all([
         db.contact.findUnique({ where: { id: contactId }, select: { unsubscribedAt: true, emailBouncedAt: true, stepConfirmPausedAt: true, email: true } }),
-        db.propertyTransaction.findUnique({ where: { id: saleId }, select: { isDemo: true, suppressPortalConfirmEmails: true, status: true } }),
+        db.propertyTransaction.findUnique({ where: { id: saleId }, select: { isDemo: true, suppressPortalConfirmEmails: true, status: true, agency: { select: { stepConfirmEmailsEnabled: true } } } }),
       ]);
       const suppressedNow = !contact || !contact.email || !!contact.unsubscribedAt || !!contact.emailBouncedAt || !!contact.stepConfirmPausedAt
-        || !txNow || txNow.isDemo || !!txNow.suppressPortalConfirmEmails || txNow.status === "withdrawn" || txNow.status === "completed";
+        || !txNow || txNow.isDemo || !stepConfirmFileEmailsAllowed(txNow) || txNow.status === "withdrawn" || txNow.status === "completed";
       if (suppressedNow) {
         await db.outboundEmailQueue.update({ where: { id: rowH.id }, data: { errorAt: new Date(), errorMessage: "notify:suppressed-on-revalidation" } });
         out.fullDelegated++; // resolved (to nothing) — no longer held

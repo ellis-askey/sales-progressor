@@ -1,3 +1,4 @@
+import { clientExamples } from "./client-library";
 import { ACCEPTANCE_CHECKLIST, FINAL_PAGE_CHECKLIST, type EvidenceKind, type ResultState } from "@/app/dev/components/align/acceptance";
 
 export const REQUIREMENTS = [...ACCEPTANCE_CHECKLIST, ...FINAL_PAGE_CHECKLIST];
@@ -83,6 +84,21 @@ function remindersEvidence(
 }
 
 export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
+  // Existing revision entries below retain their recorded evidence and outstanding blockers.
+  ...Object.fromEntries(clientExamples.map(({id:component,title})=>[component,{
+    revision:"Independent Clients specimens",
+    requirements:[{state:"not_verified",requirement:"page.manual-evidence",component,
+      revision:"Independent Clients specimens",variant:title,theme:"not applicable",viewport:"not applicable",
+      accountRole:"Isolated owner",evidence:["static"],artifacts:["docs/design-system/CLIENTS_CANONICAL.md"],
+      note:"Fixture registration only. Visual review and signed-in acceptance remain open."} satisfies Evidence],
+    blockers:[{description:"Independent visual review outstanding",artifact:"docs/design-system/CLIENTS_CANONICAL.md",resolved:false}]
+  }])) ,
+  ...Object.fromEntries(["clients","clients-portfolio","agency-overview","agency-branding","agency-branding-sender","agency-branding-replies","agency-branding-signature","agency-reports","agency-fees","agency-settings","agency-sales","agency-sales-compact","agency-people","agency-access","clients-team"].map(component => [component, {revision:"Clients instrument and settings review", requirements:[{state:"not_verified",requirement:"page.manual-evidence",component,revision:"Clients instrument and settings review",variant:"Local fixture review",theme:"not applicable",viewport:"not applicable",accountRole:"Isolated owner",evidence:["static"],artifacts:["docs/design-system/CLIENTS_COMPLETION.md"],note:"Prior layout evidence superseded. See CLIENTS_ARCHITECTURE for retained functional evidence. Manual accessibility and visual approval outstanding."} satisfies Evidence], blockers:[{description:"Functional evidence and visual approval outstanding",artifact:"docs/design-system/CLIENTS_ACCEPTANCE.md",resolved:false}]}])),
+  "clients-first-use": {
+    revision:"Paired fields 2026-12-18",
+    visualApproval:{revision:"Paired fields 2026-12-18",evidence:"Owner visual approval on 18 December 2026. See docs/design-system/FIRST_CLIENT_FIELDS.md."},
+    requirements:[{state:"not_verified",requirement:"page.manual-evidence",component:"clients-first-use",revision:"Paired fields 2026-12-18",variant:"First client invitation",theme:"both",viewport:"not applicable",accountRole:"Isolated owner",evidence:["static"],artifacts:["docs/design-system/FIRST_CLIENT_FIELDS.md"],note:"Signed-in acceptance and release remain separate."}],
+  },
   reminders: {
     revision: REMINDERS_REVIEW_REVISION,
     visualApproval: {
@@ -253,6 +269,11 @@ export const PAGE_REVIEWS: Readonly<Record<string, Review>> = {
 };
 
 export const SPECIMEN_REVIEWS: Readonly<Record<string, Review>> = {
+  "shared-floating-label-input": {
+    revision:"Paired fields 2026-12-18",
+    visualApproval:{revision:"Paired fields 2026-12-18",evidence:"Owner visual approval on 18 December 2026. See docs/design-system/FIRST_CLIENT_FIELDS.md."},
+    requirements:[{state:"not_verified",requirement:"page.manual-evidence",component:"shared-floating-label-input",revision:"Paired fields 2026-12-18",variant:"Standard and compact",theme:"both",viewport:"not applicable",accountRole:"Isolated owner",evidence:["static"],artifacts:["docs/design-system/FIRST_CLIENT_FIELDS.md"],note:"Signed-in acceptance and release remain separate."}],
+  },
   "hub-card-forecast": {
     revision: HUB_FORECAST_REVISION,
     requirements: [

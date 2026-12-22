@@ -81,6 +81,7 @@ export function QuickActionDock({ isFounder = false, hasSales = true }: { isFoun
   // all times" is the default.
   useEffect(() => {
     lastY.current = window.scrollY;
+    const glassShell = document.querySelector(".fgsh-root .fgsh-main");
     let ticking = false;
     function handle(e: Event) {
       const t = e.target as HTMLElement | Document;
@@ -91,6 +92,8 @@ export function QuickActionDock({ isFounder = false, hasSales = true }: { isFoun
       ticking = true;
       requestAnimationFrame(() => {
         const dy = y - lastY.current;
+        // Accumulate small trackpad and keyboard movements in the glass shell.
+        if (glassShell && y >= 60 && Math.abs(dy) <= 6) return;
         if (y < 60) setDown(false);
         else if (dy > 6) setDown(true);
         else if (dy < -6) setDown(false);

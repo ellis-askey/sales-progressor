@@ -235,7 +235,7 @@ export function AttentionTabs({ section, onSelect, options }: {
   options: { value: Section; label: React.ReactNode; indicator?: React.ReactNode }[];
 }) {
   return (
-    <div className="hw-tabs-wrap" data-four-tabs={options.length > 3 || undefined}>
+    <div className="hw-tabs-wrap hw-attention-tabs" data-four-tabs={options.length > 3 || undefined}>
       <Client fallback={<div className="hw-tabs-fallback">{options.map((o) => <button key={o.value} className="hw-tab-fb" data-on={o.value === section || undefined} onClick={() => onSelect(o.value)}>{o.label}{o.indicator}</button>)}</div>}>
         <GlassStyles />
         <GlassTabs<Section> aria-label="Section" value={section} onValueChange={onSelect} options={options} size="md" futureGlass />

@@ -9,13 +9,13 @@ import { syncBusinessSubscription } from "@/lib/progression/business-stripe";
 import { resolveBusinessOwner, addClientAgency, assertOwnerOfClient, requestConnectAgency, respondToConnectionRequest, withdrawConnectionRequest } from "@/lib/services/progression-clients";
 import { sendClientAgentSetupEmail, mintClientSetupLink } from "@/lib/emails/client-agent-invite";
 import { sendTeammateSetupEmail } from "@/lib/emails/teammate-invite";
-import { parseFeeModel, type ClientFeeModel } from "@/lib/progression/client-fees";
+import { validatedFeeTerms, type ClientFeeModel } from "@/lib/progression/client-fees";
 import { parseInvoiceDesign } from "@/lib/progression/invoice-design";
 import { sendClientInvoice } from "@/lib/progression/client-invoice-send";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export type AddClientResult = { ok: true } | { ok: false; error: string };
+export type AddClientResult = { ok: true; inviteSent?: boolean } | { ok: false; error: string };
 // `warning` lets an action succeed at its primary job but still tell the caller
 // something non-fatal needs a heads-up (e.g. the team changed but the Stripe seat
 // sync hiccuped and will self-heal on the next cron). ok stays true.
@@ -126,7 +126,7 @@ export async function addClientAgencyAction(formData: FormData): Promise<AddClie
   if (!result.ok) return result;
 
   revalidatePath("/agent/clients");
-  return { ok: true };
+  return { ok: true, inviteSent: result.inviteSent };
 }
 
 /**
@@ -391,6 +391,27 @@ export async function updateBusinessBillingPointAction(billAtCompletion: boolean
 }
 
 /**
+ * Owner-only: whether the agencies this business progresses for see the
+ * "Time on file" effort figure in the file sidebar. Default on. When off, the
+ * read-time gate in SidebarPanel withholds the figure from those agencies'
+ * agents (it is never sent to their browser); the business's own team + TSP
+ * keep seeing it, and the underlying time tracking is unchanged.
+ */
+export async function setBusinessShowTimeOnFileToAgentsAction(showTimeOnFileToAgents: boolean): Promise<ActionResult> {
+  if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
+  const session = await requireSession();
+  const owner = await resolveBusinessOwner(session);
+  if (!owner) return { ok: false, error: "Only a progression-business owner can change this." };
+
+  await prisma.progressionBusiness.update({
+    where: { id: owner.businessId },
+    data: { showTimeOnFileToAgents },
+  });
+  revalidatePath("/agent/settings/business");
+  return { ok: true };
+}
+
+/**
  * Save the invoice design (how the business's client invoices look). Owner-only
  * + flag-gated. The raw input is validated/coerced through parseInvoiceDesign
  * before it's written, so a malformed payload can never land a broken design in
@@ -416,16 +437,19 @@ export async function saveInvoiceDesignAction(raw: unknown): Promise<ActionResul
  * ledger. Owner-of-that-client scoped + flag-gated. Off-Stripe — this sends the
  * bill; collection stays off-platform.
  */
-export async function sendClientInvoiceAction(agencyId: string): Promise<ActionResult> {
+export async function sendClientInvoiceAction(agencyId: string, expected?: {key:string;recipient:string|null;amount:number;count:number}): Promise<ActionResult> {
   if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
   const session = await requireSession();
   const owner = await assertOwnerOfClient(session, agencyId);
   if (!owner) return { ok: false, error: "That isn't one of your clients." };
 
-  const res = await sendClientInvoice(owner.businessId, agencyId, session.user.id);
+  const res = await sendClientInvoice(owner.businessId, agencyId, session.user.id, new Date(), expected);
   if (!res.ok) {
     const msg =
-      res.reason === "fee_not_set" ? "Set your fee for this client before sending an invoice."
+      res.reason === "in_progress" ? "An invoice is being sent. Check the ledger before retrying."
+      : res.reason === "changed" ? "Invoice details have changed. Refresh before sending."
+      : res.reason === "fee_not_set" ? "Set your fee for this client before sending an invoice."
+      : res.reason === "terms_unknown" ? "Review the original fee terms before sending this invoice."
       : res.reason === "needs_price" ? `Add a sale price to ${res.addresses.join(", ")} before sending this invoice.`
       : res.reason === "needs_completion_date" ? `Add a completion date to ${res.addresses.join(", ")} before sending this invoice.`
       : res.reason === "no_recipient" ? "This client has no director to email yet. Add one first."
@@ -492,7 +516,9 @@ export async function syncBusinessSubscriptionAction(): Promise<SyncBillingResul
   const owner = await resolveBusinessOwner(session);
   if (!owner) return { ok: false, error: "Only a progression-business owner can do this." };
   try {
-    await syncBusinessSubscription(owner.businessId);
+    if (!await syncBusinessSubscription(owner.businessId)) {
+      return { ok:false, error:"Your card was saved, but plan activation is unconfirmed. Retry billing setup." };
+    }
 
     // If the owner just UPDATED their card to recover a failed payment, settle any
     // overdue invoice on the spot with the new card, rather than leaving them in
@@ -625,8 +651,9 @@ export async function inviteTeamMemberAction(formData: FormData): Promise<Action
     select: { id: true },
   });
 
+  let accepted = false;
   try {
-    await sendTeammateSetupEmail({ userId: user.id, email, name, businessName: await businessName(owner.businessId) });
+    accepted = await sendTeammateSetupEmail({ userId: user.id, email, name, businessName: await businessName(owner.businessId) });
   } catch (err) {
     console.error(`[progression] teammate setup email failed for ${email}`, err);
   }
@@ -636,13 +663,13 @@ export async function inviteTeamMemberAction(formData: FormData): Promise<Action
   // touch Stripe before go-live, even if the prices are set for testing. A failure
   // here isn't fatal (the cron self-heals) but we tell the owner rather than swallow
   // it, so a seat that silently didn't bill isn't invisible.
-  let warning: string | undefined;
+  let warning = accepted ? undefined : "Team member added. Invitation unconfirmed. Resend it from Team.";
   if (progressionBillingCollectEnabled()) {
     try {
       await syncBusinessSubscription(owner.businessId);
     } catch (err) {
       console.error("[progression] seat sync after invite failed:", err);
-      warning = "Invite sent, but we couldn't update your billing seat just now. We'll sort it automatically within a day.";
+      warning = (warning ?? "Invitation submitted.") + " The billing update is pending.";
     }
   }
   revalidatePath("/agent/team");
@@ -836,7 +863,8 @@ export async function resendTeamInviteAction(memberId: string): Promise<ActionRe
   }
   if (member.password) return { ok: false, error: "They've already set up their account." };
 
-  await sendTeammateSetupEmail({ userId: member.id, email: member.email, name: member.name ?? "", businessName: await businessName(owner.businessId) });
+  const accepted = await sendTeammateSetupEmail({ userId: member.id, email: member.email, name: member.name ?? "", businessName: await businessName(owner.businessId) });
+  if (!accepted) return {ok:false,error:"Invitation unconfirmed. Please retry."};
   console.log(`[AUDIT] progression_teammate_invite_resent businessId=${owner.businessId} userId=${memberId} by=${owner.userId}`);
   return { ok: true };
 }
@@ -845,18 +873,20 @@ export async function resendTeamInviteAction(memberId: string): Promise<ActionRe
 export async function resendClientInviteAction(agencyId: string): Promise<ActionResult> {
   if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
   const session = await requireSession();
-  const owner = await assertOwnerOfClient(session, agencyId);
+  const owner = await assertOwnerOfClient(session, agencyId, { requireProvisioned:true });
   if (!owner) return { ok: false, error: "That isn't one of your clients." };
 
   const director = await prisma.user.findFirst({
     where: { agencyId, role: "director" },
     orderBy: { createdAt: "asc" },
-    select: { id: true, email: true },
+    select: { id: true, email: true, password:true },
   });
   if (!director) return { ok: false, error: "There's no agent on this agency to invite." };
 
   const sender = await businessSender(owner.businessId);
-  await sendClientAgentSetupEmail({ userId: director.id, email: director.email, businessName: sender.name, senderEmail: sender.senderEmail });
+  if(director.password) return {ok:false,error:"This account is already active."};
+  const sent = await sendClientAgentSetupEmail({ userId: director.id, email: director.email, businessName: sender.name, senderEmail: sender.senderEmail });
+  if(!sent) return {ok:false,error:"Invitation not sent. Please retry."};
   return { ok: true };
 }
 
@@ -902,7 +932,7 @@ export async function setClientAgencyFlagAction(agencyId: string, key: string, v
   const field = FLAG_FIELDS[key];
   if (!field) return { ok: false, error: "Unknown setting." };
   const session = await requireSession();
-  const owner = await assertOwnerOfClient(session, agencyId);
+  const owner = await assertOwnerOfClient(session, agencyId, { requireProvisioned:true });
   if (!owner) return { ok: false, error: "That isn't one of your clients." };
 
   await prisma.agency.update({ where: { id: agencyId }, data: { [field]: value } as Prisma.AgencyUpdateInput });
@@ -976,19 +1006,22 @@ export async function setBusinessInviteMode(mode: InviteMode): Promise<ActionRes
 }
 
 /** Save the progressor's rate card for a client (how they charge). Owner-scoped. */
-export async function setClientFeeModelAction(agencyId: string, model: unknown): Promise<ActionResult> {
+export async function setClientFeeModelAction(agencyId: string, model: unknown, previous?: unknown): Promise<ActionResult> {
   if (!progressionBusinessesEnabled()) return { ok: false, error: "This feature isn't enabled yet." };
   const session = await requireSession();
   const owner = await assertOwnerOfClient(session, agencyId);
   if (!owner) return { ok: false, error: "That isn't one of your clients." };
 
-  const parsed = parseFeeModel(model);
+  const parsed = validatedFeeTerms(model);
   if (!parsed) return { ok: false, error: "That fee model isn't valid." };
 
-  await prisma.progressionBusinessClient.update({
-    where: { progressionBusinessId_agencyId: { progressionBusinessId: owner.businessId, agencyId } },
+  const changed = await prisma.progressionBusinessClient.updateMany({
+    where: { progressionBusinessId:owner.businessId, agencyId,
+      ...(previous === undefined ? {} : {feeModel: {equals: previous == null ? Prisma.AnyNull : previous as Prisma.InputJsonValue}}) },
     data: { feeModel: parsed as unknown as Prisma.InputJsonValue },
   });
+  if (!changed.count) return {ok:false,error:"Pricing changed elsewhere. Refresh to review the saved rate."};
+  revalidatePath("/agent/clients");
   revalidatePath(`/agent/clients/${agencyId}`);
   return { ok: true };
 }
@@ -1068,15 +1101,16 @@ export async function inviteClientColleagueAction(agencyId: string, formData: Fo
   // Best-effort onboarding email (reuses the client-agent setup flow). A send
   // failure is logged, not fatal — the account exists and they can use Forgot
   // password.
+  let accepted = false;
   try {
     const sender = await businessSender(owner.businessId);
-    await sendClientAgentSetupEmail({ userId: user.id, email, businessName: sender.name, senderEmail: sender.senderEmail });
+    accepted = await sendClientAgentSetupEmail({ userId: user.id, email, businessName: sender.name, senderEmail: sender.senderEmail });
   } catch (err) {
     console.error(`[progression] colleague setup email failed for ${email}`, err);
   }
   console.log(`[AUDIT] progression_colleague_added businessId=${owner.businessId} agencyId=${agencyId} userId=${user.id} by=${owner.userId}`);
   revalidatePath(`/agent/clients/${agencyId}`);
-  return { ok: true };
+  return accepted ? {ok:true} : {ok:true, warning:"Colleague added, but the invitation wasn’t sent. Resend the setup link from People."};
 }
 
 /** Re-send the setup link to any pending person on a client agency. Owner-scoped. */
@@ -1094,7 +1128,8 @@ export async function resendClientPersonInviteAction(agencyId: string, userId: s
   if (user.password) return { ok: false, error: "They've already set up their login." };
 
   const sender = await businessSender(owner.businessId);
-  await sendClientAgentSetupEmail({ userId: user.id, email: user.email, businessName: sender.name, senderEmail: sender.senderEmail });
+  const sent = await sendClientAgentSetupEmail({ userId: user.id, email: user.email, businessName: sender.name, senderEmail: sender.senderEmail });
+  if(!sent) return {ok:false,error:"Invitation not sent. Please retry."};
   revalidatePath(`/agent/clients/${agencyId}`);
   return { ok: true };
 }

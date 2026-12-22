@@ -189,7 +189,7 @@ export function AddClientEmailModal({
                   <LabelInput
                     field="Email"
                     label="Email address"
-                    size="app"
+                    size="app" density="standard"
                     fullWidth
                     inputMode="email"
                     autoComplete="off"

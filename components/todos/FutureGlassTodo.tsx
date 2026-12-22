@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
-import { CalendarBlank, CaretDown, CheckCircle, ClipboardText, DotsThree, House, Tray, Plus } from "@phosphor-icons/react";
+import { CalendarBlank, CaretDown, CheckCircle, ClipboardText, DotsThreeVertical, House, Tray, Plus } from "@phosphor-icons/react";
 import { createFutureGlassManualTaskAction, updateFutureGlassManualTaskAction, type CreateManualTaskInput, type UpdateManualTaskData } from "@/app/actions/manual-tasks";
 import { Button } from "@/components/arc/button/button";
 import { GlassTabs } from "@/app/dev/futureglass/liquid-glass";
@@ -483,7 +483,7 @@ export function TaskCollectionGroup({ title, count, rows, requests, hideDate, pe
                         {task.assignedTo?.name && <AvatarIdentity people={[{ name: task.assignedTo.name, role: "Assignee", image: task.assignedTo.image, identityRole: taskIdentityRole(task.assignedTo.role ?? "") }]} />}
                         <Popover preset="menu" placement="bottom-end" width={176} focusFirstOnKeyboardOpen trigger={open => (
                           <button type="button" className="agent-icon-btn agent-icon-btn-md fgtd-row-menu" aria-label={`Actions for ${task.title}`} aria-haspopup="menu" aria-expanded={open}>
-                            <DotsThree size={20} weight="bold" aria-hidden />
+                            <DotsThreeVertical size={20} weight="bold" aria-hidden />
                           </button>
                         )}>
                           {close => <>

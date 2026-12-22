@@ -309,6 +309,30 @@ export async function SidebarPanel({
     hasLiveSession,
   };
 
+  // Progression-business visibility gate for "Time on file". The agencies a
+  // business progresses for only see the effort figure when that business
+  // allows it (ProgressionBusiness.showTimeOnFileToAgents, default true). The
+  // business's own team and internal staff always see it; TSP's own book (null
+  // progression business) reads the TSP row's flag. When withheld, fileTime is
+  // omitted entirely so the seconds are never sent to the agency agent's browser
+  // — not merely hidden in the DOM.
+  let canSeeTimeOnFile = true;
+  {
+    const viewerBusinessId = session?.user?.progressionBusinessId ?? null;
+    const viewerIsProgressorSide =
+      isInternalStaff || (!!viewerBusinessId && viewerBusinessId === transaction.progressionBusinessId);
+    if (transaction.serviceType === "outsourced" && !viewerIsProgressorSide) {
+      const govBiz = transaction.progressionBusinessId
+        ? await prisma.progressionBusiness
+            .findUnique({ where: { id: transaction.progressionBusinessId }, select: { showTimeOnFileToAgents: true } })
+            .catch(() => null)
+        : await prisma.progressionBusiness
+            .findFirst({ where: { isTsp: true }, select: { showTimeOnFileToAgents: true } })
+            .catch(() => null);
+      if (govBiz && govBiz.showTimeOnFileToAgents === false) canSeeTimeOnFile = false;
+    }
+  }
+
   // Risk input for the Sale-health row — mirrors the OverviewPanel
   // computation exactly. Reminder logs + activity are cached so this
   // pulls from the same request-scoped cache.
@@ -437,7 +461,7 @@ export async function SidebarPanel({
       // mirror the hero's type/tenure cells. Without this the card defaulted to
       // read-only for everyone (the toggles wouldn't click).
       canEditSaleDetails={!exchangeConfirmed}
-      fileTime={fileTime}
+      fileTime={canSeeTimeOnFile ? fileTime : undefined}
       isInternal={isInternal}
       hideCommercialFields={isProgressor && !isAdminRole}
       agentSlot={agentSlot}

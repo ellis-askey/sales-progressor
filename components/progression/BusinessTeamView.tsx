@@ -15,7 +15,13 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Clock, UserPlus } from "@/components/icons/ph";
 import { SectionReveal } from "@/components/hub/SectionReveal";
-import { useAgentToast } from "@/components/agent/AgentToaster";
+import {useClientToast} from "./ClientFeedback";
+import {LabelInput} from "@/components/ui/LabelInput";
+import {Button} from "@/components/arc/button/button";
+import {ContactAvatar} from "@/components/ui/Avatar";
+import {GlassTabs} from "@/components/futureglass/liquid-glass/glass-tabs";
+import {isValidEmail,cleanEmail} from "@/lib/utils";
+import "./client-settings.css";
 import { AccountPageHeader } from "@/components/account/chrome/AccountPageHeader";
 import { UserAvatar } from "@/components/ui/Avatar";
 import { titleCaseKeepAcronyms } from "@/lib/utils";
@@ -28,9 +34,10 @@ function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("");
 }
 
-export function BusinessTeamView({ team, glass = false }: { team: BusinessTeamMember[]; glass?: boolean }) {
+export function BusinessTeamView({ team, demo=false, glass = false }: { demo?:boolean;team: BusinessTeamMember[]; glass?: boolean }) {
   const router = useRouter();
-  const { toast } = useAgentToast();
+  const {toast}=useClientToast(glass);
+  const [issue,report]=useState("");
   const [pending, startTransition] = useTransition();
   // Optimistic see-all state per member, so the toggle responds instantly.
   const [viewAll, setViewAll] = useState<Record<string, boolean>>(
@@ -58,28 +65,31 @@ export function BusinessTeamView({ team, glass = false }: { team: BusinessTeamMe
     fd.append("name", name);
     fd.append("email", email);
     startTransition(async () => {
-      const res = await inviteTeamMemberAction(fd);
+      if(demo){setConfirming(false);setInviting(false);report("Example only. No invitation sent.");return}
+      const res = await inviteTeamMemberAction(fd).catch(()=>({ok:false as const,error:"Invitation unconfirmed. Check your team before retrying."}));
       if (res.ok) {
         setConfirming(false); setInviting(false); setInviteName(""); setInviteEmail("");
         if (res.warning) toast.warning(res.warning);
+        else if(glass)toast.success("Invitation submitted");
         else toast.success("Invite sent", { description: `We've emailed ${email} a set-up link.` });
         router.refresh();
       } else {
-        toast.error(res.error);
+        if(glass)report(res.error);else toast.error(res.error);
       }
     });
   }
 
   function remove(member: BusinessTeamMember) {
+    if(demo){setConfirmRemoveId(null);report("Removal simulated.");return}
     if (pending) return;
     startTransition(async () => {
       // A pending invite (never accepted) is cancelled outright — the row goes and
       // the £39 seat drops; an accepted member is deactivated (keeps the row).
-      const res = member.pending
-        ? await cancelTeamInviteAction(member.id)
-        : await removeTeamMemberAction(member.id);
-      setConfirmRemoveId(null);
+      const res = await (member.pending
+        ? cancelTeamInviteAction(member.id)
+        : removeTeamMemberAction(member.id)).catch(()=>({ok:false as const,error:"Could not confirm the change. Check your team before retrying."}));
       if (res.ok) {
+        setConfirmRemoveId(null);
         if (res.warning) toast.warning(res.warning);
         else toast.success(member.pending ? `Invite to ${member.name} cancelled` : `${member.name} removed`);
         router.refresh();
@@ -88,19 +98,21 @@ export function BusinessTeamView({ team, glass = false }: { team: BusinessTeamMe
   }
 
   function reinstate(member: BusinessTeamMember) {
+    if(demo){report("Reinstatement simulated.");return}
     if (pending) return;
     startTransition(async () => {
-      const res = await reinstateTeamMemberAction(member.id);
-      if (res.ok) { toast.success(`${member.name} reinstated`); router.refresh(); }
+      const res = await reinstateTeamMemberAction(member.id).catch(()=>({ok:false as const,error:"Reinstatement unconfirmed. Check your team before retrying."}));
+      if (res.ok) { if(res.warning)toast.warning(res.warning);else toast.success(`${member.name} reinstated`); router.refresh(); }
       else { toast.error(res.error); }
     });
   }
 
   function resend(member: BusinessTeamMember) {
+    if(demo){report("Resend simulated.");return}
     if (pending) return;
     startTransition(async () => {
-      const res = await resendTeamInviteAction(member.id);
-      if (res.ok) { toast.success(`Invite resent to ${member.name}`, { description: `We've emailed ${member.email} a fresh set-up link.` }); router.refresh(); }
+      const res = await resendTeamInviteAction(member.id).catch(()=>({ok:false as const,error:"Invitation unconfirmed. Please retry."}));
+      if (res.ok) { if(glass)toast.success("Invitation submitted");else toast.success(`Invite resent to ${member.name}`, { description: `We've emailed ${member.email} a fresh set-up link.` }); router.refresh(); }
       else { toast.error(res.error); }
     });
   }
@@ -108,12 +120,14 @@ export function BusinessTeamView({ team, glass = false }: { team: BusinessTeamMe
   function setMember(member: BusinessTeamMember, next: boolean) {
     if (member.role === "owner" || viewAll[member.id] === next || pending) return;
     const prev = viewAll[member.id];
-    setViewAll((v) => ({ ...v, [member.id]: next }));
+    if(demo){setViewAll(v=>({...v,[member.id]:next}));return}
+    if(!glass)setViewAll((v) => ({ ...v, [member.id]: next }));
     setSavingId(member.id);
     startTransition(async () => {
-      const res = await setBusinessMemberViewAllAction(member.id, next);
+      const res = await setBusinessMemberViewAllAction(member.id, next).catch(()=>({ok:false as const,error:"File access could not be confirmed."}));
       setSavingId(null);
       if (res.ok) {
+        if(glass){setViewAll(v=>({...v,[member.id]:next}));toast.success("File access updated")}
         router.refresh();
       } else {
         setViewAll((v) => ({ ...v, [member.id]: prev })); // revert
@@ -144,6 +158,37 @@ export function BusinessTeamView({ team, glass = false }: { team: BusinessTeamMe
     </>
   );
 
+  if(glass)return <div className="client-team" data-appearance="futureglass">
+    <section className="fg-surface">
+      <header><div><h2>Your team</h2><p>Choose who can see all sales or only their assigned files.</p></div>
+        <Button variant="accountPrimary" onClick={()=>{report("");setInviting(true)}}>Invite teammate</Button></header>
+      {issue&&!confirming&&<p role="status">{issue}</p>}
+      {team.map(m=><div className="client-member" key={m.id}>
+        <ContactAvatar identityRole="agent" image={m.image} contact={{name:m.name}} size={36}/>
+        <div><strong>{m.name}{m.isYou?" (you)":""}</strong><p>{m.email}</p><small>{m.removed?"Removed":m.pending?"Setup pending":m.role==="owner"?"Owner · All sales":"Progressor"}</small></div>
+        {m.role!=="owner"&&<div className="client-options">
+          {m.removed?<Button variant="secondary" disabled={pending} onClick={()=>reinstate(m)}>Reinstate · £39/month</Button>:<>
+            <GlassTabs size="sm" futureGlass aria-label={"File access for "+m.name} value={viewAll[m.id]?"all":"own"} options={[{label:"Own files",value:"own"},{label:"All sales",value:"all"}]} onValueChange={v=>setMember(m,v==="all")}/>
+            {savingId===m.id&&<span role="status">Saving…</span>}
+            {m.pending&&<Button variant="ghost" disabled={pending} onClick={()=>resend(m)}>Resend</Button>}
+            {confirmRemoveId===m.id?<><Button variant="ghost" onClick={()=>setConfirmRemoveId(null)}>Keep</Button><Button variant="danger" disabled={pending} onClick={()=>remove(m)}>{m.pending?"Confirm cancellation":"Confirm removal"}</Button></>:<Button variant="ghost" onClick={()=>setConfirmRemoveId(m.id)}>{m.pending?"Cancel invitation":"Remove"}</Button>}
+          </>}
+        </div>}
+      </div>)}
+    </section>
+    {inviting&&<GlassDrawer open mode="modal" zLayer="default" title={confirming?"Confirm teammate":"Invite a teammate"} onClose={()=>{if(!pending){setInviting(false);setConfirming(false)}}} dismissOnBackdrop={!pending}
+      footer={<div className="client-options"><Button variant="ghost" disabled={pending} onClick={()=>confirming?setConfirming(false):setInviting(false)}>{confirming?"Back":"Cancel"}</Button>
+        <Button variant="accountPrimary" loading={pending} disabled={!inviteName.trim()||!isValidEmail(inviteEmail)} onClick={confirming?invite:openConfirm}>{confirming?"Send invite · £39/month":"Review invitation"}</Button></div>}>
+        <div className="client-team">
+        {confirming?<p>Invite {inviteName} at {inviteEmail}?</p>:<>
+          <LabelInput label="Full name" size="app" density="standard" fullWidth value={inviteName} onChange={e=>setInviteName(e.target.value)} onBlur={()=>setInviteName(titleCaseKeepAcronyms(inviteName.trim()))}/>
+          <LabelInput label="Email address" type="email" size="app" density="standard" fullWidth value={inviteEmail} onChange={e=>setInviteEmail(cleanEmail(e.target.value)??"")}/>
+          {inviteEmail&&!isValidEmail(inviteEmail)&&<p role="alert">Enter a valid email address.</p>}
+        </>}
+        <p>Each additional teammate costs £39 per month until removed.</p>
+        {issue&&<p role="alert">{issue}</p>}</div>
+    </GlassDrawer>}
+  </div>;
   return (
     <div className="bt">
       <AccountPageHeader

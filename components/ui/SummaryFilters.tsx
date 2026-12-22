@@ -12,7 +12,7 @@ export function SummaryFilters<T extends string>({ label, options, value, onChan
   label: string;
   blurOnChange?: boolean;
   options: readonly SummaryOption<T>[];
-  value: T;
+  value: T | null;
   onChange: (value: T) => void;
 }) {
   return (

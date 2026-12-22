@@ -321,6 +321,8 @@ export default async function AgentCompletionsPage() {
             feesUnpriced: files.filter(file => file.viewerFeePence == null).length,
             completedCount: momentum.completed30dCount,
             completedValue: momentum.completed30dValuePence,
+            completedUnpriced: momentum.completed30dUnpriced,
+            trend: momentum.completedTrend,
             averageDays: momentum.avgExchangeToCompletionDays,
             onTime: momentum.onTimePct,
           }}

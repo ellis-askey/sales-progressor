@@ -22,6 +22,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ age
 
   const res = await buildBusinessClientInvoice(owner.businessId, agencyId);
   if (!res.ok) {
+    if (res.reason === "terms_unknown") return NextResponse.json({ error: "Original fee terms need review before invoicing." }, { status:409 });
     if (res.reason === "fee_not_set") {
       return NextResponse.json({ error: "Set your fee for this client before generating an invoice." }, { status: 409 });
     }
