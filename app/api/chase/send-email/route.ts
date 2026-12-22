@@ -6,6 +6,7 @@ import { recordEvent } from "@/lib/command/events/write";
 import { sendEmail, parseEmailMessage, resolveSenderForTransaction, buildOutboundMessageId, isTransientSendError } from "@/lib/email";
 import { checkEmailLimit, rateLimitJson } from "@/lib/ratelimit";
 import { getAccessScope, scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { scopedChaseTask, chaseSendId, commitChaseLog } from "@/lib/services/chase-log";
 import { resolveEmailSignature } from "@/lib/email/signature";
 import { resolveClientSignoff } from "@/lib/email/client-signoff";
@@ -62,6 +63,28 @@ export async function POST(req: NextRequest) {
     },
   });
   if (!tx) return NextResponse.json({ error: "Transaction not found" }, { status: 404 });
+
+  // Dead-round guard: this route sends to a free-chosen To/Cc address, so even a
+  // hand-picked or pre-filled recipient must be checked. A superseded
+  // (fallen-through) buyer from a previous round stays on the file as a purchaser
+  // Contact with a live email; they must never receive client comms about the new
+  // buyer's sale. Block the send if any To/Cc matches such a contact.
+  const purchaserEmails = await prisma.contact.findMany({
+    where: { propertyTransactionId: transactionId, roleType: "purchaser", email: { not: null } },
+    select: { email: true, buyerRoundId: true },
+  });
+  const deadRoundEmails = new Set(
+    purchaserEmails
+      .filter((c) => !isActiveRoundContact({ roleType: "purchaser", buyerRoundId: c.buyerRoundId }, tx.activeBuyerRoundId))
+      .map((c) => c.email!.toLowerCase()),
+  );
+  const targeted = [toEmail, ...validCcEmails].map((e) => String(e).toLowerCase());
+  if (targeted.some((e) => deadRoundEmails.has(e))) {
+    return NextResponse.json(
+      { error: "That recipient is a buyer from a previous, fallen-through sale on this file, so we didn't send. Choose the current buyer." },
+      { status: 409 },
+    );
+  }
 
   if ((chaseTaskId != null && typeof chaseTaskId !== "string") ||
       (chaseTaskIds != null && (!Array.isArray(chaseTaskIds) || chaseTaskIds.some((id) => typeof id !== "string" || !id)))) {

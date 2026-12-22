@@ -102,6 +102,35 @@ describe("pushToTransaction dead-round guard", () => {
   });
 });
 
+describe("manual-send dead-round email set (compose + manual-chase routes)", () => {
+  // Both the manual compose action (sendComposedEmail) and the manual chase route
+  // (/api/chase/send-email) send to a free-chosen To/Cc, so they build a set of
+  // "archived-round purchaser" emails and refuse to send to any of them. This
+  // locks the derivation those guards use: a fallen-through buyer's address lands
+  // in the blocked set; the active buyer's and the seller's never do.
+  const activeRound = ACTIVE;
+  const fileContacts = [
+    { email: "seller@x.com", roleType: "vendor", buyerRoundId: null },
+    { email: "current-buyer@x.com", roleType: "purchaser", buyerRoundId: ACTIVE },
+    { email: "OLD-buyer@x.com", roleType: "purchaser", buyerRoundId: ARCHIVED },
+  ];
+
+  const deadRoundEmails = new Set(
+    fileContacts
+      .filter((c) => !isActiveRoundContact({ roleType: "purchaser", buyerRoundId: c.buyerRoundId }, activeRound))
+      .filter((c) => c.roleType === "purchaser")
+      .map((c) => c.email.toLowerCase()),
+  );
+
+  it("blocks the fallen-through buyer's address (case-insensitive)", () => {
+    expect(deadRoundEmails.has("old-buyer@x.com")).toBe(true);
+  });
+  it("never blocks the current buyer or the seller", () => {
+    expect(deadRoundEmails.has("current-buyer@x.com")).toBe(false);
+    expect(deadRoundEmails.has("seller@x.com")).toBe(false);
+  });
+});
+
 describe("isActiveRoundContact (shared send-guard helper)", () => {
   it("drops a purchaser on an archived round", () => {
     expect(isActiveRoundContact({ roleType: "purchaser", buyerRoundId: ARCHIVED }, ACTIVE)).toBe(false);

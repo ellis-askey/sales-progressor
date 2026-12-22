@@ -10,6 +10,7 @@ import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { getAccessScope, scopeTransactionWhere, scopeOwnershipWhere } from "@/lib/security/access-scope";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { getComposeContext, splitComposeAddress, type ComposeContext } from "@/lib/services/compose-recipients";
 import { resolveSenderForTransaction, sendEmail, buildOutboundMessageId, type EmailAttachment } from "@/lib/email";
 import { isEmailThreadingEnabled } from "@/lib/email/threading";
@@ -123,7 +124,7 @@ export async function sendComposedEmail(input: {
   // Tenant guard: the sale must be in the caller's scope.
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, input.transactionId),
-    select: { id: true, agencyId: true },
+    select: { id: true, agencyId: true, activeBuyerRoundId: true },
   });
   if (!tx) return { ok: false, error: "Sale not found" };
 
@@ -134,6 +135,24 @@ export async function sendComposedEmail(input: {
   if (!to.length) return { ok: false, error: "Add at least one recipient." };
   if (!subject) return { ok: false, error: "Add a subject." };
   if (isHtmlEmpty(input.bodyHtml)) return { ok: false, error: "Write a message before sending." };
+
+  // Dead-round guard: the composer sends to free-chosen addresses, so even a
+  // hand-picked or pre-filled recipient is checked here. A superseded
+  // (fallen-through) buyer from a previous round stays on the file as a purchaser
+  // Contact with a live email; they must never receive a composed client email
+  // about the new buyer's sale. Block the send if any To/Cc/Bcc matches one.
+  const purchaserRows = await prisma.contact.findMany({
+    where: { propertyTransactionId: input.transactionId, roleType: "purchaser", email: { not: null } },
+    select: { email: true, buyerRoundId: true },
+  });
+  const deadRoundEmails = new Set(
+    purchaserRows
+      .filter((c) => !isActiveRoundContact({ roleType: "purchaser", buyerRoundId: c.buyerRoundId }, tx.activeBuyerRoundId))
+      .map((c) => c.email!.toLowerCase()),
+  );
+  if ([...to, ...cc, ...bcc].some((e) => deadRoundEmails.has(e.toLowerCase()))) {
+    return { ok: false, error: "That recipient is a buyer from a previous, fallen-through sale on this file, so we didn't send. Choose the current buyer." };
+  }
 
   const scheduledAt = input.scheduledFor ? new Date(input.scheduledFor) : null;
   if (scheduledAt && (isNaN(scheduledAt.getTime()) || scheduledAt.getTime() < Date.now() + 30_000)) {
