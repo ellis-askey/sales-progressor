@@ -309,9 +309,9 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   },
   "shared-account-chase-button": {
     source: "app/dev/components/align/hub/rows.tsx", exportName: "AccountChaseButton",
-    variants: ["account-coloured ghost", "Hub circular envelope with animated send arrow and Chase tooltip", "account-coloured secondary for individual Reminders actions"], states: ["rest", "hover", "pressed", "focused", "disabled"],
+    variants: ["account-coloured ghost", "Hub and Reminders circular envelope with animated send arrow", "Chase all with reminder count"], states: ["rest", "hover", "pressed", "focused", "disabled"],
     ruleIds: ["contract.interaction", "contract.colour"], dependencies: ["shared-popover"],
-    applicability: "future-glass", replacementGuidance: "Use the secondary variant for Chase in Reminders, including repeat chases. Use AccountPrimaryButton for Chase all. The adjacent status communicates urgency.", gallery: false,
+    applicability: "future-glass", replacementGuidance: "Use the Hub envelope for Chase and Chase all in Reminders. Include the affected count in the bulk action tooltip.", gallery: false,
   },
   "shared-contextual-pill": {
     source:"components/arc/button/button.tsx", exportName:"Button",
@@ -578,7 +578,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     source: "components/reminders/fg/ReminderRow.tsx",
     exportName: "ReminderRow",
     variants: ["attention", "upcoming", "autopilot", "chased", "snoozed"],
-    states: ["with recipient", "with context", "single action", "bulk group content", "secondary Chase action at all widths"],
+    states: ["with recipient", "with context", "single action", "bulk group content", "circular Chase and Snooze actions at all widths"],
     ruleIds: ["contract.components", "contract.content"],
     dependencies: ["shared-snooze-bell", "contact-avatar", "shared-popover", "shared-account-chase-button", "reminders-snooze-menu", "shared-inline-step-confirmation"],
     applicability: "future-glass",

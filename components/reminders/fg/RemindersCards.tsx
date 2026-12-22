@@ -10,20 +10,19 @@
 // exactly so the chase drawer, affordances and modals behave identically.
 
 import { Collapse } from "@/components/ui/Collapse";
+import { motion, useIsPresent, useReducedMotion } from "framer-motion";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
-import { AccountPrimaryButton } from "@/components/ui/AccountPrimaryButton";
-import { AccountChaseButton } from "@/app/dev/components/align/hub/rows";
+import { AccountChaseButton, AttentionAction, Overflow, splitAttentionAddress } from "@/app/dev/components/align/hub/rows";
 import { useId, useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CaretRight, ArrowsClockwise, Check, DotsThreeVertical } from "@phosphor-icons/react";
+import { CaretRight, ArrowsClockwise, Check, Pen, BellRinging } from "@phosphor-icons/react";
 import { ChaseDrawer } from "@/components/chase/ChaseDrawer";
 import { SnoozeMenu, type SnoozeChoice } from "@/components/reminders/SnoozeMenu";
 import { AutoChasePreviewModal } from "@/components/reminders/AutoChasePreviewModal";
 import { AddClientEmailModal } from "@/components/reminders/AddClientEmailModal";
 import { AddFirmModal } from "@/components/solicitors/AddFirmModal";
 import { FallbackPill } from "@/components/reminders/status-pills";
-import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
 import { InlineStepConfirmation, type StepConfirmationResult } from "@/components/milestones/InlineStepConfirmation";
 import { milestoneNeedsDatePrompt } from "@/components/milestones/ConfirmMilestoneDateModal";
 import { getEventDateLabel } from "@/lib/portal-copy";
@@ -54,19 +53,12 @@ function reminderDisplayName(log: AgentReminderLog, mi?: MilestoneInfo): string 
   const code = log.reminderRule.targetMilestoneCode;
   return (code ? mi?.[code]?.name : undefined) ?? log.reminderRule.name.replace(/^Chase:\s*/i, "");
 }
-function splitAddress(address: string): { line: string; location: string } {
-  const parts = address.split(",").map(part => part.trim()).filter(Boolean);
-  if (parts.length < 2) return { line: address, location: "" };
-  const postcodeOnly = /^[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}(?:\s*\(demo\))?$/i;
-  const split = parts.length > 2 && postcodeOnly.test(parts[parts.length - 1]) ? parts.length - 2 : parts.length - 1;
-  return { line: parts.slice(0, split).join(", "), location: parts.slice(split).join(", ") };
-}
 
 export function ReminderPropertyHeader({ address, photoUrl, href, count, status, statusTone, notices, open, toggle, children }: {
   address: string; photoUrl?: string | null; href?: string; count: number; status: string; statusTone?: "attention" | "warn"; notices?: readonly string[]; open: boolean; toggle: () => void; children?: ReactNode;
 }) {
   const noticeId = useId();
-  const { line, location } = splitAddress(address);
+  const { line, location } = splitAttentionAddress(address);
   return <div className="rem-group-head">
     <button type="button" className="hw-icbtn rem-property-toggle" aria-expanded={open} aria-describedby={notices?.length ? noticeId : undefined}
       aria-label={[address, count + (count === 1 ? " reminder" : " reminders"), status].filter(Boolean).join(", ")} onClick={toggle}>
@@ -125,29 +117,6 @@ function urgencyOf(log: AgentReminderLog, task: ChaseTask | null, gk: GroupKey, 
   return { u: "neutral", label: `Due ${formatDate(log.nextDueDate)}` };
 }
 
-type MenuItem = { key: string; icon?: ReactNode; title: string; sub?: string; danger?: boolean; onClick?: () => void };
-function Overflow({ items, label = "More actions", disabled }: { items: MenuItem[]; label?: string; disabled?: boolean }) {
-  if (!items.length) return null;
-  if (disabled) return <button type="button" className="hw-icbtn" aria-label={label} disabled><DotsThreeVertical size={18} weight="bold" /></button>;
-  return (
-    <Popover placement="bottom-end" width={260} focusFirstOnKeyboardOpen restoreTriggerFocus menuArrowNavigation trigger={open => (
-      <button type="button" className="hw-icbtn" aria-label={label} aria-haspopup="menu" aria-expanded={open}>
-        <DotsThreeVertical size={18} weight="bold" />
-      </button>
-    )}>
-      {close => items.map(item => (
-        <PopoverMenuItem key={item.key} icon={item.icon} description={item.sub}
-          tone={item.danger ? "danger" : "default"} onClick={() => {
-            close();
-            item.onClick?.();
-          }}>
-          {item.title}
-        </PopoverMenuItem>
-      ))}
-    </Popover>
-  );
-}
-
 // ═══ Section card — the .fg-surface container, always present, collapsible ═══
 export function SectionCard({
   tone, icon, title, sub, count, open, onToggle, collapsible = true, children,
@@ -185,7 +154,7 @@ export type FileCardHandlers = {
 type RowChase = { taskId: string; name: string; chaseCount: number; isBuyer: boolean; contacts: ChaseContact[]; responsible?: "client" | "solicitor" };
 
 // ═══ Property group — one file, built into ReminderRow models + wired actions ═══
-export function ReminderBulkActions({ count, groupSize, disabled, onSnooze, onChase, onMarkChased, onComplete }: {
+export function ReminderBulkActions({ count, disabled, onSnooze, onChase, onMarkChased, onComplete }: {
   count: number; groupSize: number; disabled?: boolean; onSnooze: (choice: SnoozeChoice) => void | boolean | Promise<void | boolean>;
   onChase: () => void; onMarkChased: () => void; onComplete: () => void;
 }) {
@@ -197,8 +166,8 @@ export function ReminderBulkActions({ count, groupSize, disabled, onSnooze, onCh
       ]} />
     </span>
     <div className="rem-group-actions">
-      <SnoozeMenu variant="all" groupSize={groupSize} count={count} disabled={disabled} onConfirm={onSnooze} />
-      <AccountPrimaryButton size="sm" onClick={onChase} disabled={disabled}>{count === groupSize ? "Chase all" : `Chase all (${count})`}</AccountPrimaryButton>
+      <SnoozeMenu variant="hub-icon" label={`Snooze all (${count})`} count={count} disabled={disabled} onConfirm={onSnooze} />
+      <AccountChaseButton compactSecondary ariaLabel={`Chase all (${count})`} label="Chase all" onClick={onChase} disabled={disabled} />
     </div>
   </>;
 }
@@ -208,8 +177,8 @@ export function ReminderActiveActions({ disabled, onSnooze, onChase, onMarkChase
   onChase: () => void; onMarkChased: () => void; onComplete: () => void;
 }) {
   return <>
-    <SnoozeMenu variant="icon-circle" onConfirm={onSnooze} disabled={disabled} />
-    <AccountChaseButton variant="secondary" disabled={disabled} onClick={onChase} label="Chase" />
+    <SnoozeMenu variant="hub-icon" onConfirm={onSnooze} disabled={disabled} />
+    <AccountChaseButton compactSecondary disabled={disabled} onClick={onChase} label="Chase" />
     <Overflow disabled={disabled} items={[
       { key: "chased", icon: <ArrowsClockwise size={15} />, title: "Mark as chased", sub: "Advances the next chase date. No email is sent.", onClick: onMarkChased },
       { key: "done", icon: <Check size={15} />, title: "Confirm step done", sub: "Marks the step complete on the file.", onClick: onComplete },
@@ -226,6 +195,8 @@ export function FileGroup({
   hideChase?: boolean; currentUserId?: string | null; loading: ReadonlySet<string>; exitingIds: Set<string>;
   now: Date; cutoff: string;
 } & FileCardHandlers) {
+  const present = useIsPresent();
+  const reduced = useReducedMotion();
   const { txId, address, logs } = group;
   const [drawerAll, setDrawerAll] = useState(false);
   const [confirmingTask, setConfirmingTask] = useState<string | null>(null);
@@ -372,9 +343,13 @@ export function FileGroup({
       // row there, before the admin Chased/Done pair). Chasing stays hidden; deferring
       // a reminder is a valid admin action and grants no additional chase permission.
       return (<>
-        <SnoozeMenu variant="icon-circle" onConfirm={(c) => onSnooze(task.id, c)} disabled={isExiting} />
-        <button type="button" className="hw-quiet" onClick={() => onChased(task.id)} disabled={isExiting}>Chased</button>
-        <button type="button" className="hw-quiet" data-t="coral" onClick={() => openConfirmation(task.id)} disabled={isExiting}>Done</button>
+        <SnoozeMenu variant="hub-icon" onConfirm={(c) => onSnooze(task.id, c)} disabled={isExiting} />
+        <AttentionAction label="Mark as chased" hint="Log a chase without sending an email" onClick={() => onChased(task.id)} disabled={isExiting}>
+          <Pen size={17} className="hw-writing-pen" aria-hidden />
+        </AttentionAction>
+        <AttentionAction label="Confirm step done" hint="Confirm step done" onClick={() => openConfirmation(task.id)} disabled={isExiting}>
+          <Check size={17} weight="bold" className="hw-confirm" aria-hidden />
+        </AttentionAction>
       </>);
     }
     return <ReminderActiveActions disabled={isExiting}
@@ -389,7 +364,10 @@ export function FileGroup({
   ];
 
   return (
-    <article className="rem-file is-grouped">
+    <motion.article className="rem-file is-grouped" inert={!present}
+      style={{ overflow: present ? undefined : "clip" }}
+      exit={{ height: 0, opacity: 0, marginBottom: -18 }}
+      transition={{ duration: reduced ? 0 : .24, ease: [.25, 0, 0, 1] }}>
         <ReminderPropertyHeader notices={offReasons} photoUrl={photoUrl} address={address} href={demo ? undefined : "/agent/transactions/" + txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} {...groupStatus(logs, groupKey, now)}>
           {multiBulk && <ReminderBulkActions count={openTasks.length} groupSize={logs.length} disabled={bulkBusy}
             onSnooze={(c) => onSnoozeAll(allLogIds, allTaskIds, c)}
@@ -456,7 +434,7 @@ export function FileGroup({
         <AutoChasePreviewModal open onClose={() => setPreview(null)} logId={preview.logId} pipeline={preview.pipeline} transactionId={txId} sendLabel={preview.sendLabel}
           specimenData={demo ? { ok: true, pipeline: preview.pipeline, recipientName: "Demo recipient", recipientRole: preview.pipeline === "client" ? "Client" : "Solicitor", subject: "Update on your sale", html: "<p>Hello,</p><p>Are you able to share an update on the outstanding step?</p><p>Thanks,<br>The Sales Progressor</p>" } : undefined} />
       )}
-    </article>
+    </motion.article>
   );
 }
 
@@ -465,7 +443,7 @@ export function EnquiryCard({ reminder, photoUrl = null, demo = false }: { photo
   const [pending, start] = useTransition();
   const [chaseOpen, setChaseOpen] = useState(false);
   const router = useRouter();
-  const { line, location } = splitAddress(reminder.propertyAddress);
+  const { line, location } = splitAttentionAddress(reminder.propertyAddress);
   const feedback = useShellFeedback();
   const update = (title: string, action: () => Promise<{ ok: boolean }>) => new Promise<boolean>((resolve) => start(async () => {
     const handle = feedback.publish({ title: "Updating enquiry", detail: line });
@@ -503,9 +481,9 @@ export function EnquiryCard({ reminder, photoUrl = null, demo = false }: { photo
     <article className="rem-file">
       <div className="hw-rows">
         <ReminderRow model={model} actions={<>
-          <SnoozeMenu variant="icon-circle" disabled={pending} onConfirm={snooze} />
-          <AccountChaseButton variant="secondary" disabled={pending || demo} onClick={() => setChaseOpen(true)} label="Chase" />
-          <Overflow items={[
+          <SnoozeMenu variant="hub-icon" disabled={pending} onConfirm={snooze} />
+          <AccountChaseButton compactSecondary disabled={pending || demo} onClick={() => setChaseOpen(true)} label="Chase" />
+          <Overflow disabled={pending} items={[
             { key: "chased", icon: <ArrowsClockwise size={15} />, title: "Mark as chased", sub: "Re-arms the nudge. No email is sent.", onClick: markChased },
             { key: "raised", icon: <Check size={15} />, title: "Mark enquiries raised", sub: "Confirms the solicitor has raised them.", onClick: markRaised },
           ]} />
@@ -521,6 +499,13 @@ export function EnquiryCard({ reminder, photoUrl = null, demo = false }: { photo
 }
 
 // ═══ Snoozed group — the quiet deferred bucket ═══
+function WakeAction({ count, onClick }: { count?: number; onClick: () => void }) {
+  const label = count ? `Wake all (${count})` : "Wake now";
+  return <AttentionAction label={label} hint={label} onClick={onClick}>
+    <BellRinging size={17} className="hw-assign" aria-hidden />
+  </AttentionAction>;
+}
+
 export function SnoozedGroup({
   propertyOpen, toggleProperty, group, milestoneInfo, exitingIds, onWake, onExtend, demo = false,
 }: { propertyOpen: boolean; toggleProperty: () => void; group: { txId: string; address: string; logs: AgentReminderLog[] }; milestoneInfo?: MilestoneInfo; exitingIds: Set<string>; onWake: (logId: string) => void; onExtend?: (logId: string, choice: SnoozeChoice) => Promise<boolean>; demo?: boolean }) {
@@ -529,7 +514,7 @@ export function SnoozedGroup({
   return (
     <article className="rem-file rem-file-snoozed is-grouped">
         <ReminderPropertyHeader address={address} href={demo ? undefined : "/agent/transactions/" + txId} count={logs.length} open={propertyOpen} toggle={toggleProperty} status={"Next wake " + formatDate(sorted[0].snoozedUntil ?? sorted[0].nextDueDate)}>
-          {sorted.length > 1 && <div className="rem-group-actions"><button type="button" className="hw-quiet" data-t="coral" onClick={() => sorted.forEach((l) => onWake(l.id))}>Wake all</button></div>}
+          {sorted.length > 1 && <div className="rem-group-actions"><WakeAction count={sorted.length} onClick={() => sorted.forEach((l) => onWake(l.id))} /></div>}
         </ReminderPropertyHeader>
       <Collapse className="rem-secbody rem-property-body" open={propertyOpen}><div className="rem-property-inner" inert={!propertyOpen}>
       <div className="hw-rows">
@@ -548,7 +533,7 @@ export function SnoozedGroup({
             ? (code?.startsWith("PM") ? l.transaction.purchaserSolicitorFirm : l.transaction.vendorSolicitorFirm)
             : null;
           if (firm) model.recipient = { name: firm.name, roleType: "solicitor", href: demo ? null : `/agent/partners/solicitor/${firm.id}` };
-          return <div key={l.id} className="rem-row-slot" data-hub-row={l.id}><ReminderRow grouped model={model} actions={<>{onExtend && <SnoozeMenu variant="all" groupSize={1} label="Extend snooze" onConfirm={(choice) => onExtend(l.id, choice)} />}<button type="button" className="hw-quiet" data-t="coral" onClick={() => onWake(l.id)}>Wake now</button></>} /></div>;
+          return <div key={l.id} className="rem-row-slot" data-hub-row={l.id}><ReminderRow grouped model={model} actions={<>{onExtend && <SnoozeMenu variant="hub-icon" label="Extend snooze" onConfirm={(choice) => onExtend(l.id, choice)} />}<WakeAction onClick={() => onWake(l.id)} /></>} /></div>;
         })}
       </div>
       </div></Collapse>

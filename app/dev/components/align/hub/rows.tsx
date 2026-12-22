@@ -58,7 +58,10 @@ export function ExchangeDateEditor({ date, informed, busy, error, onDateChange, 
   );
 }
 
-const splitAddr = (a: string) => { const [l1, ...rest] = a.split(","); return { l1: l1.trim(), town: rest.join(",").trim() }; };
+export function splitAttentionAddress(address: string) {
+  const [line, ...rest] = address.split(",");
+  return { line: line.trim(), location: rest.join(",").trim() };
+}
 
 // Urgency key → the semantic treatment (dot hue + AA-safe ink text). Driven in CSS by
 // data-u so the tokens stay the single source (see hub.css).
@@ -66,7 +69,7 @@ type Urg = "attention" | "warn" | "info" | "hold" | "pending" | "neutral" | "ok"
 
 // ── property group (address primary, town beneath) ──
 export function AttentionPropertyLink({ address, href, photoUrl }: { address: string; href?: string; photoUrl?: string | null }) {
-  const { l1, town } = splitAddr(address);
+  const { line: l1, location: town } = splitAttentionAddress(address);
   const content = <>
     {photoUrl !== undefined && <span className="hw-prop-thumb"><PropertyThumb photoUrl={photoUrl} size={36} /></span>}
     <span className="hw-prop-copy"><span className="hw-prop-l1">{l1}</span>{town && <span className="hw-prop-town">{town}</span>}</span>
@@ -190,7 +193,7 @@ export function Overflow({ items, label = "More actions", disabled }: { items: M
 }
 
 // ── Compact actions for the Needs your attention card ──
-function AttentionAction({ label, hint, expanded, disabled, onClick, children }: {
+export function AttentionAction({ label, hint, expanded, disabled, onClick, children }: {
   label: string; hint: string; expanded?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode;
 }) {
   return (
@@ -208,7 +211,7 @@ export function AccountChaseButton({ label, ariaLabel, disabled, onClick, compac
 }) {
   if (variant === "ghost" && compactSecondary) {
     return (
-      <Tooltip passive content="Chase">
+      <Tooltip passive content={ariaLabel ?? "Chase"}>
         <button type="button" className="hw-icbtn hw-action-circle hw-chase-ghost"
           aria-label={ariaLabel ?? "Chase"} disabled={disabled} onClick={onClick}>
           {disabled ? <CircleNotch size={16} className="hw-spin" aria-hidden /> : (
@@ -509,7 +512,7 @@ export function DiaryRowView({ ev, cb, onConfirmed, onSnooze, first, reduced }: 
   const done = ev.status === "done";
   const showConfirm = ev.status === "ready" || (!isEx && !done);
   const confirmLabel = isEx ? "Confirm exchange" : "Confirm completion";
-  const { l1 } = splitAddr(ev.address);
+  const { line: l1 } = splitAttentionAddress(ev.address);
   const active = done ? null : panel;
   const duration = reduced ? 0 : .2;
 
