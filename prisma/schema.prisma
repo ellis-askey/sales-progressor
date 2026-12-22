@@ -1257,6 +1257,13 @@ model PropertyTransaction {
   // here like priceAtExchange so the fee is locked to what applied at exchange.
   serviceTypeAtExchange ServiceType? // null = exchanged before snapshot / never billed
 
+  // Schema-DB alignment: the staging database already carries this column, added
+  // ahead of the staging branch by the external-business client-fee-terms work (a
+  // trigger, transaction_client_fee_assignment, depends on it). Declared here as
+  // the matching nullable Json so `prisma db push` is a no-op — the column and its
+  // trigger are preserved, nothing dropped. Behaviour lands with that feature.
+  clientFeeTerms Json?
+
   // Pricing migration (2026-08). Why a file did not bill, for reporting only —
   // separates the free product from the giveaway: permanent_free_self
   // (self-progress, free by type), first_outsourced_free (the free first
