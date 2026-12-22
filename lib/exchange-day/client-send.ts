@@ -16,6 +16,7 @@
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { greetingFirstName } from "@/lib/contacts/displayName";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { resolveAgencySenderForTransaction } from "@/lib/email/agency-sender";
 import { resolveEmailTheme } from "@/lib/email/brand-theme";
 import { isExchangeDayActive } from "@/lib/services/exchange-day";
@@ -82,6 +83,7 @@ export async function sendDueExchangeDayClientEmails(now: Date = new Date()): Pr
       exchangeDayClientMorningEmailAt: true, exchangeDayClientAuthorityEmailAt: true,
       clientEmailsPaused: true,
       agencyId: true,
+      activeBuyerRoundId: true,
       progressionBusinessId: true,
       agentUserId: true, assignedUserId: true,
       agency: { select: { name: true } },
@@ -90,7 +92,7 @@ export async function sendDueExchangeDayClientEmails(now: Date = new Date()): Pr
       contacts: {
         where: { roleType: { in: ["vendor", "purchaser"] } },
         select: {
-          id: true, name: true, email: true, roleType: true, portalToken: true,
+          id: true, name: true, email: true, roleType: true, portalToken: true, buyerRoundId: true,
           exchangeAuthorityGivenAt: true, unsubscribedAt: true, emailsPausedAt: true, chasesPausedUntil: true,
         },
       },
@@ -131,6 +133,11 @@ export async function sendDueExchangeDayClientEmails(now: Date = new Date()): Pr
     for (const s of due) {
       for (const c of tx.contacts) {
         if (!c.email) continue;
+        // Dead-round guard: on a relisted file that re-enters exchange day, the
+        // superseded (fallen-through) buyer from a previous round is still a
+        // purchaser contact — never send them exchange-day emails about the new
+        // buyer's sale.
+        if (!isActiveRoundContact(c, tx.activeBuyerRoundId)) continue;
         // Pause gates — "if they turned off" rules, most-specific respected.
         if (c.unsubscribedAt) continue;
         if (fileOff) continue;

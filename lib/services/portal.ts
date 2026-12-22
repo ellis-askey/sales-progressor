@@ -2135,11 +2135,12 @@ export async function sendAdminMilestoneNotificationToPortal(
       completionDate: true,
       agencyId: true,
       serviceType: true,
+      activeBuyerRoundId: true,
       assignedUser: { select: { name: true } },
       agentUser: { select: { name: true } },
       contacts: {
         where: { roleType: { in: ["vendor", "purchaser"] }, portalEligible: true },
-        select: { id: true, name: true, email: true, roleType: true, portalToken: true, portalEligible: true },
+        select: { id: true, name: true, email: true, roleType: true, buyerRoundId: true, portalToken: true, portalEligible: true },
       },
     },
   });
@@ -2181,6 +2182,11 @@ export async function sendAdminMilestoneNotificationToPortal(
 
   for (const c of tx.contacts) {
     if (!c.email || !c.portalToken) continue;
+    // Dead-round guard: don't send this synchronous milestone fallback to a
+    // superseded previous-round buyer. (This branch is currently unreachable —
+    // every live code has emailCopy and takes the rich path — but guard it so a
+    // future code shipped without emailCopy can't leak.)
+    if (!isActiveRoundContact(c, tx.activeBuyerRoundId)) continue;
 
     const saleWord = c.roleType === "vendor" ? "sale" : "purchase";
     const firstName = greetingFirstName(c.name);
@@ -2625,11 +2631,12 @@ async function sendRichMilestoneEmails(
       // step emailed clients whose toggles were off. (Founder-approved fix,
       // 2026-09-23.)
       suppressPortalConfirmEmails: true,
+      activeBuyerRoundId: true,
       assignedUser: { select: { id: true, name: true, email: true } },
       agentUser: { select: { id: true, name: true, email: true } },
       contacts: {
         where: { roleType: { in: ["vendor", "purchaser"] }, portalEligible: true },
-        select: { id: true, name: true, email: true, roleType: true, portalToken: true, portalEligible: true, stepConfirmPausedAt: true },
+        select: { id: true, name: true, email: true, roleType: true, buyerRoundId: true, portalToken: true, portalEligible: true, stepConfirmPausedAt: true },
       },
     },
   });
@@ -2750,6 +2757,11 @@ async function sendRichMilestoneEmails(
   // audience and would change the working contract if deferred.
   for (const c of tx.contacts) {
     if (!c.email || !c.portalToken) continue;
+    // Dead-round guard at source: never enqueue a milestone confirmation for a
+    // superseded (fallen-through) buyer from a previous round. The queue drain
+    // also rejects these (recipient_round_archived), but filtering here means we
+    // never create the dead row at all.
+    if (!isActiveRoundContact(c, tx.activeBuyerRoundId)) continue;
     // Slice 3: a recipient the caller has already covered a different way (MCP SHORT /
     // held / suppressed) is skipped here so they never also get the full template.
     if (skipRecipientContactIds?.includes(c.id)) continue;

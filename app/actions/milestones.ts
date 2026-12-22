@@ -55,6 +55,7 @@ import {
 } from "@/lib/services/portal";
 import { isExchangeCompletionStale } from "@/lib/services/exchange-completion-rules";
 import { getDisplayName } from "@/lib/contacts/displayName";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { maybeFireFirstExchangeEmail, maybeFireFirstOutsourcedFreeEmail } from "@/lib/services/retention";
 import { notifyOutsourcedMilestoneConfirmed } from "@/lib/services/notifications";
 import { maybeSendBookingDiaryEmail } from "@/lib/services/booking-reminders";
@@ -597,11 +598,12 @@ export async function confirmMilestoneAction(input: {
           serviceType:  true,
           completionDate: true,
           expectedExchangeDate: true,
+          activeBuyerRoundId: true,
           assignedUser: { select: { id: true, name: true, email: true } },
           agentUser:    { select: { id: true, name: true, email: true } },
           contacts: {
             where: { roleType: { in: ["vendor", "purchaser"] } },
-            select: { id: true, name: true, email: true, roleType: true },
+            select: { id: true, name: true, email: true, roleType: true, buyerRoundId: true },
           },
         },
       });
@@ -621,6 +623,10 @@ export async function confirmMilestoneAction(input: {
           }
         }
         for (const c of notifTx.contacts) {
+          // Don't list a superseded previous-round buyer as "notified" — they
+          // aren't emailed (the send paths are round-guarded), so the toast must
+          // not claim otherwise.
+          if (!isActiveRoundContact(c, notifTx.activeBuyerRoundId)) continue;
           const role = c.roleType as "vendor" | "purchaser";
           if (!emailCopy[role]) continue;
           notifications.push({

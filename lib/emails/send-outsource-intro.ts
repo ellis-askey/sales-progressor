@@ -38,6 +38,7 @@ import { clientFacingIdentity, whatsappLink } from "@/lib/progression/identity";
 import { resolveOutsourcedClientSender } from "@/lib/progression/sender";
 import { deliverAtInsideWorkingWindow } from "@/lib/emails/working-hours";
 import { greetingFirstName } from "@/lib/contacts/displayName";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 
 const DEFAULT_FROM_ADDRESS = "updates@thesalesprogressor.co.uk";
 
@@ -102,6 +103,7 @@ export async function sendOutsourceIntroForTransaction(
         id: true,
         propertyAddress: true,
         agencyId: true,
+        activeBuyerRoundId: true,
         agency: { select: { name: true, autoInviteClientsOnAdd: true, quoteSenderEmail: true, quoteSenderVerified: true } },
         progressionBusinessId: true,
         progressionBusiness: { select: { name: true, contactWhatsapp: true, senderEmail: true, senderDomain: true, senderVerified: true, isTsp: true, autoInviteOnAgentAdd: true, autoInviteOnOwnAdd: true } },
@@ -119,6 +121,7 @@ export async function sendOutsourceIntroForTransaction(
             name: true,
             email: true,
             roleType: true,
+            buyerRoundId: true,
             portalToken: true,
             outsourceIntroSentAt: true,
             unsubscribedAt: true,
@@ -236,6 +239,11 @@ export async function sendOutsourceIntroForTransaction(
 
     for (const contact of tx.contacts) {
       if (!contact.email) continue;
+      // Dead-round guard: never send the intro to a superseded (fallen-through)
+      // buyer from a previous round on a relisted file. (Historically protected
+      // only by the per-contact stamp + fresh-sale-only callers; this makes it
+      // explicit and future-proof.)
+      if (!isActiveRoundContact(contact, tx.activeBuyerRoundId)) continue;
       if (contact.outsourceIntroSentAt) continue; // pre-existing stamp from an earlier run
       if (contact.unsubscribedAt) continue;       // contact opted out — respect even on first send
 

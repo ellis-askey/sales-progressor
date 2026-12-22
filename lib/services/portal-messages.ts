@@ -7,6 +7,7 @@ import { buildGreeting } from "@/lib/portal-copy";
 import { sendAgentEmail } from "@/lib/email/agent-log";
 import { pushToContact, pushToUser } from "@/lib/services/push";
 import { extractFirstName } from "@/lib/contacts/displayName";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { buildPortalMessage } from "@/lib/emails/portal-message";
 import { trackServerEvent } from "@/lib/analytics/posthog-server";
 import { ANALYTICS_EVENTS } from "@/lib/analytics/events";
@@ -196,11 +197,25 @@ export async function sendProgressorPortalReply(
       name: true,
       email: true,
       roleType: true,
+      buyerRoundId: true,
       portalToken: true,
       transaction: { select: { propertyAddress: true, activeBuyerRoundId: true, agency: { select: { name: true } } } },
     },
   });
   if (!contact) throw new Error("Contact not found");
+  // Dead-round guard: a relisted file keeps the superseded (fallen-through)
+  // buyer's Contact + portalToken intact (their old portal link shows a
+  // DeadRoundNotice), but they must NEVER receive a live progressor update/reply
+  // about the CURRENT buyer's sale. Both callers (the "draft for everyone" loop
+  // and the two-way reply action) pass a contactId without re-checking the round,
+  // so this is the single server-side gate. Silent no-op (not a throw) — a stray
+  // caller simply sends nothing. Vendors + the active-round buyer pass through.
+  if (!isActiveRoundContact(contact, contact.transaction.activeBuyerRoundId)) {
+    console.warn(
+      `[portal-messages] skipped progressor reply to superseded-round contact ${contactId} on tx ${transactionId} (recipient_round_archived)`,
+    );
+    return;
+  }
 
   await prisma.portalMessage.create({
     data: {

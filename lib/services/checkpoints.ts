@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { pushToContact } from "@/lib/services/push";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { createNotification } from "@/lib/services/notifications";
 import { maybeUnlockExchangeGate, maybeLockExchangeGate } from "@/lib/services/milestones";
 import { requiredParties } from "@/lib/checkpoints/blocking";
@@ -251,10 +252,20 @@ export async function nudgeCheckpoint(input: {
     select: { id: true, label: true, transactionId: true },
   });
   if (!cp) return { delivered: 0 };
-  const contact = await db.contact.findFirst({
-    where: { propertyTransactionId: cp.transactionId, roleType: input.side, portalToken: { not: null } },
-    select: { id: true, portalToken: true },
+  // Dead-round guard: on a relisted file both the live buyer and the superseded
+  // (fallen-through) buyer are roleType 'purchaser' with a portalToken, so an
+  // unscoped findFirst could nudge the past buyer. Resolve the active round and
+  // pick the active-round contact via isActiveRoundContact (which also keeps
+  // legacy null-round contacts, so pre-rounds files are unaffected).
+  const tx = await db.propertyTransaction.findUnique({
+    where: { id: cp.transactionId },
+    select: { activeBuyerRoundId: true },
   });
+  const candidates = await db.contact.findMany({
+    where: { propertyTransactionId: cp.transactionId, roleType: input.side, portalToken: { not: null } },
+    select: { id: true, portalToken: true, roleType: true, buyerRoundId: true },
+  });
+  const contact = candidates.find((c) => isActiveRoundContact(c, tx?.activeBuyerRoundId ?? null)) ?? null;
   if (!contact?.portalToken) return { delivered: 0, hadSubscription: false };
   // The push is EXTERNAL — the MCP path passes deliver=false under the staging intercept, holding
   // it (nothing sent). The lastNudgedAt stamp still records the nudge either way.

@@ -17,6 +17,7 @@ import { touchLastActivity } from "@/lib/services/activity";
 import { buildGreeting } from "@/lib/portal-copy";
 import { scopeOwnershipWhere, TSP_ONLY_TX_WHERE, type AccessScope } from "@/lib/security/access-scope";
 import { extractFirstName } from "@/lib/contacts/displayName";
+import { isActiveRoundContact } from "@/lib/contacts/round-scope";
 import { chaseRecordId, commitChaseLog, scopedChaseTask } from "@/lib/services/chase-log";
 import { applyChaseToTask } from "@/lib/services/reminders";
 import { postChaseEcho } from "@/lib/services/chase-echo";
@@ -2194,18 +2195,25 @@ async function emailVisibleUpdateToClients(transactionId: string, content: strin
     where: { id: transactionId },
     select: {
       propertyAddress: true,
+      activeBuyerRoundId: true,
       agency: { select: { name: true } },
       contacts: {
         where: { roleType: { in: ["vendor", "purchaser"] }, portalEligible: true },
-        select: { id: true, name: true, email: true, roleType: true, portalToken: true },
+        select: { id: true, name: true, email: true, roleType: true, portalToken: true, buyerRoundId: true },
       },
     },
   });
   if (!tx) return;
 
+  // Dead-round guard: on a relisted file the superseded (fallen-through) buyer is
+  // still a portalEligible purchaser Contact, so an unfiltered client-update fan-out
+  // would email them about the CURRENT buyer's sale (the confirmed breach). Drop any
+  // purchaser off the active round first, then apply the explicit "who sees this"
+  // audience. isActiveRoundContact keeps vendors + the live buyer + legacy null-round.
+  const activeRoundContacts = tx.contacts.filter((c) => isActiveRoundContact(c, tx.activeBuyerRoundId));
   // When the comm carries an explicit audience, only email those contacts.
   const audience = audienceIds && audienceIds.length ? new Set(audienceIds) : null;
-  const recipients = audience ? tx.contacts.filter((c) => audience.has(c.id)) : tx.contacts;
+  const recipients = audience ? activeRoundContacts.filter((c) => audience.has(c.id)) : activeRoundContacts;
 
   const base      = process.env.NEXTAUTH_URL ?? "";
   const address   = tx.propertyAddress;
