@@ -25,7 +25,6 @@ import { AddFirmModal } from "@/components/solicitors/AddFirmModal";
 import { FallbackPill } from "@/components/reminders/status-pills";
 import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
 import { InlineStepConfirmation, type StepConfirmationResult } from "@/components/milestones/InlineStepConfirmation";
-import { milestoneNeedsDatePrompt } from "@/components/milestones/ConfirmMilestoneDateModal";
 import { getEventDateLabel } from "@/lib/portal-copy";
 import { CountBadge } from "@/components/ui/CountBadge";
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
@@ -44,7 +43,7 @@ import { ReminderRow, type ReminderRowModel, type ReminderUrg } from "./Reminder
 
 type AgentReminderLog = Awaited<ReturnType<typeof getAgentReminderLogs>>[number];
 type ChaseTask = AgentReminderLog["chaseTasks"][number];
-type MilestoneInfo = Record<string, { outstanding: string; responsible: "client" | "solicitor" | null; name?: string }>;
+type MilestoneInfo = Record<string, { outstanding: string; responsible: "client" | "solicitor" | null; name?: string; eventDateRequired?: boolean }>;
 type AutopilotMap = Map<string, AutopilotStatus>;
 export type GroupKey = "overdue" | "upcoming" | "chased" | "autopilot";
 const VARIANT: Record<GroupKey, ReminderRowModel["variant"]> = { overdue: "attention", upcoming: "upcoming", chased: "chased", autopilot: "autopilot" };
@@ -173,7 +172,7 @@ export function SectionCard({
 }
 
 export type FileCardHandlers = {
-  onComplete: (taskId: string, date: string) => Promise<StepConfirmationResult>;
+  onComplete: (taskId: string, dates: { confirmationDate: string; eventDate?: string }) => Promise<StepConfirmationResult>;
   onChased: (taskId: string) => void;
   onChaseSent: (taskId: string) => void;
   onSnooze: (taskId: string, choice: SnoozeChoice) => void | Promise<boolean>;
@@ -402,17 +401,24 @@ export function FileGroup({
         {rows.map(({ log, task }) => (
           <div key={log.id} className="rem-row-slot" data-hub-row={log.id}><ReminderRow grouped model={buildModel(log, task)} actions={buildActions(log, task)}
             onViewAutomation={task || autopilot?.get(log.id)?.kind === "auto" ? () => { const a = autopilot?.get(log.id); if (a?.kind === "auto") setPreview({ logId: log.id, pipeline: a.pipeline, sendLabel: reminderDisplayName(log, milestoneInfo) }); } : undefined} />
-            {task && confirmingTask === task.id && propertyOpen && (
-              <InlineStepConfirmation
-                dateLabel={milestoneNeedsDatePrompt(log.reminderRule.targetMilestoneCode)
-                  ? getEventDateLabel(log.reminderRule.targetMilestoneCode!) : undefined}
-                onCancel={closeConfirmation}
-                onConfirm={async (date) => {
-                  const result = await onComplete(task.id, date);
-                  if (result.ok) setConfirmingTask(null);
-                  return result;
-                }} />
-            )}
+            {task && confirmingTask === task.id && propertyOpen && (() => {
+              // Authoritative: the milestone definition's eventDateRequired drives
+              // whether a separate event date is captured (survey/valuation have a
+              // future booking date; exchange/completion their real date). Ordinary
+              // steps record only the confirmation date.
+              const code = log.reminderRule.targetMilestoneCode;
+              const needsEvent = !!(code && milestoneInfo?.[code]?.eventDateRequired);
+              return (
+                <InlineStepConfirmation
+                  eventDateLabel={needsEvent && code ? getEventDateLabel(code) : undefined}
+                  onCancel={closeConfirmation}
+                  onConfirm={async (confirmationDate, eventDate) => {
+                    const result = await onComplete(task.id, { confirmationDate, eventDate });
+                    if (result.ok) setConfirmingTask(null);
+                    return result;
+                  }} />
+              );
+            })()}
           </div>
         ))}
       </div>

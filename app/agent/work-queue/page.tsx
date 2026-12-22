@@ -49,10 +49,13 @@ export default async function WorkQueuePage() {
     ? resolveInternalVisibility(session.user.id, session.user.role, hasAdminPowers(session), session.user.progressionBusinessId, session.user.progressionBusinessRole, session.user.canViewAllFiles)
     : await resolveAgentVisibility(session.user.id, session.user.agencyId);
   const appearance = await getExperimentalAppearanceState(session);
-  // Future Glass applies when the restricted Reminders cutover is on for this authorised,
-  // non-impersonating identity (REMINDERS_FG_CUTOVER — defaults OFF, not yet activated) OR
-  // when they've opted in via the switch. Everyone else keeps Current. Mirrors the Hub.
-  const fg = appearance.remindersFgCutover || appearance.enabled;
+  // Future Glass applies when: the universal core cutover is on for EVERYONE
+  // (coreUniversal — FG_CORE_UNIVERSAL, which also selects the Future Glass shell so the
+  // operational-feedback island is always present); OR the restricted per-surface cutover is
+  // on for this authorised, non-impersonating identity (REMINDERS_FG_CUTOVER); OR they've
+  // opted in via the switch. Everyone else keeps Current. Mirrors the Hub (hub-view.tsx).
+  // Reminders rolls back independently of the Hub/shell by removing coreUniversal here.
+  const fg = appearance.remindersFgCutover || appearance.enabled || appearance.coreUniversal;
   const [remindersResult, filesResult, enquiriesResult] = await Promise.allSettled([
     getAgentReminderLogs(vis),
     prisma.propertyTransaction.count({ where: { ...txWhereWorkQueue(vis), status: { in: ["active", "on_hold"] } } }),
@@ -87,26 +90,32 @@ export default async function WorkQueuePage() {
   // Per-milestone-code glossary (plain-English meaning + who owes the action).
   // Resolved here because the glossary reads from disk (server only); passed to
   // the client list keyed by code.
-  const milestoneInfo: Record<string, { outstanding: string; responsible: "client" | "solicitor" | null; name?: string }> = {};
+  const milestoneInfo: Record<string, { outstanding: string; responsible: "client" | "solicitor" | null; name?: string; eventDateRequired?: boolean }> = {};
   const targetCodes = new Set(reminderLogs.map((l) => l.reminderRule.targetMilestoneCode).filter((c): c is string => !!c));
   // Full-sentence step names for the reminder headline. The headline is the
   // reminder's OWN target step ("…the sale has completed"), not the anchor step
   // it fires after ("…contracts have exchanged"), so a completion chase no
   // longer prints as an exchange one. Resolved from the DB by code.
-  const milestoneNames = targetCodes.size
+  // Carries the full-sentence name AND the authoritative eventDateRequired flag
+  // (survey/valuation/exchange/completion) so the Future Glass confirm prompt
+  // knows which steps need a separate event date — read from the definitions, not
+  // a hardcoded list.
+  const milestoneDefs = targetCodes.size
     ? await prisma.milestoneDefinition.findMany({
         where: { code: { in: [...targetCodes] } },
-        select: { code: true, name: true },
-      }).then((names) => new Map(names.map((item) => [item.code, item.name]))).catch((error: unknown) => {
+        select: { code: true, name: true, eventDateRequired: true },
+      }).then((defs) => new Map(defs.map((item) => [item.code, { name: item.name, eventDateRequired: item.eventDateRequired }]))).catch((error: unknown) => {
         if (!fg) throw error;
-        return new Map<string, string>();
+        return new Map<string, { name: string; eventDateRequired: boolean }>();
       })
-    : new Map<string, string>();  for (const code of targetCodes) {
+    : new Map<string, { name: string; eventDateRequired: boolean }>();
+  for (const code of targetCodes) {
     const ctx = getMilestoneContext(code);
     milestoneInfo[code] = {
       outstanding: ctx?.outstanding ?? "",
       responsible: ctx ? getMilestoneResponsible(code) : null,
-      name: milestoneNames.get(code),
+      name: milestoneDefs.get(code)?.name,
+      eventDateRequired: milestoneDefs.get(code)?.eventDateRequired ?? false,
     };
   }
 

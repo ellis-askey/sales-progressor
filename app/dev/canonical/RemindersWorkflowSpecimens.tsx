@@ -74,16 +74,21 @@ export function ReminderDateConfirmationSpecimen() {
   const [mode, setMode] = useState("Inline step");
   const [open, setOpen] = useState(false);
   const feedback = useShellFeedback();
+  // "Ordinary step" captures only the confirmation date (no event date). "Survey
+  // (event date)" shows the two-field case driven by the milestone definition's
+  // eventDateRequired — confirmation date + the labelled, future-allowed event date.
+  const isInline = mode === "Ordinary step" || mode === "Survey (event date)" || mode === "Inline rejection";
+  const eventLabel = mode === "Survey (event date)" ? getEventDateLabel("PM9") : undefined;
   return <>
-    <StatePicker label="Confirmation variant" options={["Inline step", "Inline rejection", "Bulk exchange", "Bulk completion"]} value={mode}
+    <StatePicker label="Confirmation variant" options={["Ordinary step", "Survey (event date)", "Inline rejection", "Bulk exchange", "Bulk completion"]} value={mode}
       onChange={(next) => { setMode(next); setOpen(false); }} />
     <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>Open confirmation</Button>
-    {open && (mode.startsWith("Inline") ? <InlineStepConfirmation key={mode}
-      onCancel={() => setOpen(false)} dateLabel={getEventDateLabel("VM19")}
-      onConfirm={async (date) => {
+    {open && (isInline ? <InlineStepConfirmation key={mode}
+      onCancel={() => setOpen(false)} eventDateLabel={eventLabel}
+      onConfirm={async (confirmationDate, eventDate) => {
         if (mode === "Inline rejection") return { ok: false, error: "Confirm Seller contract signed first." };
         setOpen(false);
-        feedback.notify("Preview: milestone confirmed", date);
+        feedback.notify("Preview: milestone confirmed", eventDate ? `Confirmed ${confirmationDate} · event ${eventDate}` : `Confirmed ${confirmationDate}`);
         return { ok: true };
       }} /> : <ConfirmMilestoneDateModal open milestoneCode={mode === "Bulk exchange" ? "VM19" : "VM20"}
       onClose={() => setOpen(false)} onConfirm={(date) => { setOpen(false); feedback.notify("Preview: milestone confirmed", date); }} />)}

@@ -79,12 +79,20 @@ export type CompleteTaskResult =
 export async function completeTaskAction(
   taskId: string,
   pathname: string,
-  // The real exchange/completion date, captured by the date prompt shown when
-  // the target milestone is VM19/PM26/VM20/PM27. Null/omitted for every other
-  // step (one-click "Done"). Passed through to the notification step so the
-  // completion email isn't wrongly suppressed by the 24h staleness rule, and
-  // so the file's recorded exchange/completion date is set.
+  // The real EVENT date (when something happened/is scheduled): the
+  // exchange/completion date, or the survey/valuation booking date. Captured
+  // only for milestones whose definition carries eventDateRequired. Null/omitted
+  // for every ordinary step. Passed through to the notification step so the
+  // completion email isn't wrongly suppressed by the 24h staleness rule, and so
+  // the file's recorded exchange/completion date is set. Never carries a plain
+  // "when I confirmed this" date — that is confirmationDate below.
   eventDate?: string | null,
+  // The CONFIRMATION date — when the agent confirmed the step (defaults today,
+  // editable so a step confirmed late can be backdated). Distinct from eventDate:
+  // persisted as MilestoneCompletion.completedAt (which the portal/timeline read
+  // as "confirmed on", falling back behind eventDate). Omitted => completeMilestone
+  // stamps the moment of confirmation, preserving every existing caller's behaviour.
+  confirmationDate?: string | null,
 ): Promise<CompleteTaskResult> {
   const session = await requireSession();
   const { transactionId, targetMilestoneCode } = await completeChaseTask(
@@ -106,6 +114,9 @@ export async function completeTaskAction(
           milestoneDefinitionId: def.id,
           confirmer: { kind: "user", id: session.user.id, name: session.user.name ?? "" },
           eventDate: eventDate ? new Date(eventDate) : null,
+          // Backdatable confirmation date → completedAt. Undefined keeps the
+          // engine's default (now), so Hub/other callers are unchanged.
+          completedAt: confirmationDate ? new Date(confirmationDate) : undefined,
         }, undefined, { def });
         // completeMilestone auto-closes the reminder log AND cancels its pending
         // chase (autoCompleteRemindersForMilestone). Now that the confirm has

@@ -677,6 +677,8 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-panel-compact .hw-panel-row { margin-bottom: 0; }
 .hw-panel-compact .hw-panel-foot { margin-inline-start: auto; flex-wrap: wrap; }
 .hw-panel-compact .hw-error-s { flex-basis: 100%; }
+/* Field label for the inline confirm panel's dual-date (confirmation + event). */
+.hw-fld-l { font-size: var(--agent-text-body-sm); font-weight: 500; color: var(--agent-text-muted); white-space: nowrap; }
 .hw-wx-edit-foot { flex-wrap: wrap; }
 
 /* Allow for three digits per tab and the card header padding before switching to tiles. */

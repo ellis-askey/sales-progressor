@@ -41,7 +41,7 @@ import { markEnquiriesRaisedAction, snoozeEnquiryRaiseAction, markRaiseChasedAct
 import type { EnquiryEscalationReminder } from "@/lib/services/enquiry-escalations";
 
 type AgentReminderLog = Awaited<ReturnType<typeof getAgentReminderLogs>>[number];
-type MilestoneInfo = Record<string, { outstanding: string; responsible: "client" | "solicitor" | null; name?: string }>;
+type MilestoneInfo = Record<string, { outstanding: string; responsible: "client" | "solicitor" | null; name?: string; eventDateRequired?: boolean }>;
 type AutopilotMap = Map<string, AutopilotStatus>;
 type UrgencyGroup = "escalated" | "overdue" | "due_today" | "upcoming";
 type LastComm = { createdAt: Date; method: string | null };

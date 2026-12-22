@@ -364,8 +364,8 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
           }} />
       )}
       {panel === "confirm-date" && row.kind === "reminder" && (
-        <InlineStepConfirmation onCancel={() => setPanel(null)} onConfirm={async (date) => {
-          const result = await run(cb.onConfirmStep(row, date));
+        <InlineStepConfirmation onCancel={() => setPanel(null)} onConfirm={async (confirmationDate) => {
+          const result = await run(cb.onConfirmStep(row, confirmationDate));
           if (result.ok) {
             setPanel(null);
             return { ok: true };

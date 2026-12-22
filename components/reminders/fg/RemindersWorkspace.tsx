@@ -45,7 +45,7 @@ import { SectionCard, FileGroup, EnquiryCard, SnoozedGroup, type GroupKey } from
 import "./reminders-fg.css";
 
 type AgentReminderLog = Awaited<ReturnType<typeof getAgentReminderLogs>>[number];
-type MilestoneInfo = Record<string, { outstanding: string; responsible: "client" | "solicitor" | null; name?: string }>;
+type MilestoneInfo = Record<string, { outstanding: string; responsible: "client" | "solicitor" | null; name?: string; eventDateRequired?: boolean }>;
 type AutopilotMap = Map<string, AutopilotStatus>;
 type UrgencyGroup = "escalated" | "overdue" | "due_today" | "upcoming";
 export type BucketKey = GroupKey | "snoozed";
@@ -299,7 +299,7 @@ export function RemindersWorkspace({
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || root.dataset.rm === "1" || root.dataset.hwMotion === "reduced") after();
     else setTimeout(after, 150);
   };
-  const runComplete = async (taskId: string, eventDate?: string): Promise<StepConfirmationResult> => {
+  const runComplete = async (taskId: string, dates?: { confirmationDate?: string; eventDate?: string }): Promise<StepConfirmationResult> => {
     if (completing.current.has(taskId)) return { ok: false, error: "This step is already being confirmed." };
     completing.current.add(taskId);
     const lid = taskToLog.get(taskId);
@@ -308,7 +308,7 @@ export function RemindersWorkspace({
     markBusy(taskId, true);
     const h = feedback.publish({ title: "Confirming step", detail, channel: "rem-action" });
     try {
-      const result = demo ? undefined : await completeTaskAction(taskId, PATH, eventDate);
+      const result = demo ? undefined : await completeTaskAction(taskId, PATH, dates?.eventDate, dates?.confirmationDate);
       if (!demo) refreshNavBadges();
       if (result && "blocked" in result && result.blocked) {
         const error = `Finish ${result.missing.map((milestone) => milestone.name).join(", ")} first.`;
@@ -591,7 +591,7 @@ export function RemindersWorkspace({
           loading={loading.has(datePrompt.taskId)}
           onClose={() => { if (!completing.current.has(datePrompt.taskId)) { setDatePrompt(null); setDoneQueue([]); } }}
           onConfirm={async (eventDate) => {
-            const result = await runComplete(datePrompt.taskId, eventDate);
+            const result = await runComplete(datePrompt.taskId, { eventDate });
             if (!result.ok) return;
             setDatePrompt(doneQueue[0] ?? null);
             setDoneQueue((queue) => queue.slice(1));

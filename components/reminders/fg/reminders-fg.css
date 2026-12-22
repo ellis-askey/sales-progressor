@@ -43,9 +43,6 @@
 .rem[data-stack-labels] .rem-sec-label { flex-direction: column; align-items: flex-start; }
 .rem-sec-title { font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; flex: 0 1 auto; }
 .rem-sec-sub { font-size: 12px; color: var(--agent-text-muted); flex: 0 1 max-content; min-width: 0; overflow-wrap: anywhere; }
-.rem-count { box-sizing: border-box; flex: none; min-width: calc(3ch + 14px); height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; display: grid; place-items: center; font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--agent-text-primary) 6%, transparent); color: var(--agent-text-secondary); }
-.rem-count[data-tone="danger"] { background: color-mix(in srgb, var(--agent-danger, #d7372b) 13%, transparent); color: var(--agent-danger, #d7372b); }
-.rem-count[data-tone="warning"] { background: color-mix(in srgb, var(--agent-warning, #b06a00) 15%, transparent); color: var(--agent-warning, #b06a00); }
 
 .rem-sechdr > .rem-section-toggle { flex: none; margin-block: -5px; margin-inline: -8px calc(6px - var(--rem-header-gap)); min-height: 30px; }
 .rem-sechdr:is(:hover, :focus-visible) .rem-section-toggle { background: color-mix(in srgb, var(--agent-text-primary) 5%, transparent); }
@@ -100,7 +97,7 @@
 .rem-context { display: block; margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--agent-text-secondary); }
 .rem-context[data-clamped] { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
 .rem-context.rem-context-measure { position: absolute; inset: 0 0 auto; visibility: hidden; }
-.rem-readmore { display: block; min-height: 24px; font-size: 11.5px; color: var(--agent-text-secondary); text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; padding: 0; cursor: pointer; transition: color 130ms; }.rem-readmore:hover { color: var(--agent-text-primary); }
+.rem-readmore { display: block; min-height: 24px; font-size: 11.5px; color: var(--agent-text-secondary); background: none; border: 0; padding: 0; cursor: pointer; transition: color 130ms; }.rem-readmore:hover { color: var(--agent-text-primary); }
 
 
 /* ── supporting meta: recipient · chase history ──────────────────────────────────── */
@@ -133,8 +130,8 @@
 
 /* ── escalation + conditional affordances ────────────────────────────────────────── */
 .rem-esc { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 550; color: var(--agent-danger, #d7372b); margin-top: 3px; }
-.rem-fix { align-self: flex-start; margin-top: 3px; font-size: 11.5px; font-weight: 500; color: var(--agent-text-primary); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.rem-fix:hover { text-decoration-thickness: 2px; }
+.rem-fix { align-self: flex-start; margin-top: 3px; font-size: 11.5px; font-weight: 500; color: var(--agent-coral-ink, var(--agent-coral-deep)); background: none; border: 0; padding: 0; cursor: pointer; transition: color 140ms cubic-bezier(0.22,1,0.36,1); }
+.rem-fix:hover { color: var(--agent-coral-deep); }
 .rem-fallback { margin-top: 3px; }
 /* #5: last-chase attribution, dimmer than the primary meta line. */
 .rem-last-chased { color: var(--agent-text-muted); }
@@ -153,7 +150,7 @@
 @keyframes rem-flash { 0%, 100% { background: transparent; } 40% { background: color-mix(in srgb, var(--agent-coral, #ff6b4a) 10%, transparent); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .rem-caret, .rem-section-toggle, .rem-group-addr, .rem-search, .rem-context-viewport, .rem-readmore { transition: none; }
+  .rem-caret, .rem-section-toggle, .rem-group-addr, .rem-search, .rem-context-viewport, .rem-readmore, .rem-fix { transition: none; }
   .rem-file:has(.rem-exit):not(:has(.rem-row:not(.rem-exit))), .rem-group-head, .rem-row-slot:has(> .rem-exit), .rem-exit { transition: none; }
   .rem-flash { animation: none; }
 }
