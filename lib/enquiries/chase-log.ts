@@ -66,6 +66,10 @@ export async function logEnquiryChaseComm(
     // "queued" when a staging-intercepted send was HELD (nothing left for SendGrid), so correspondence
     // + chase history represent it accurately without claiming an external delivery that never happened.
     status?: OutboundStatus;
+    // audit 8.4: true when this is a mailto handoff ("Open in my email"), so the
+    // timeline can label it "Opened in your email" / delivery unconfirmed instead
+    // of a confirmed send, while still keeping the record visible.
+    externalHandoff?: boolean;
   },
   db: Db = prisma,
 ): Promise<void> {
@@ -88,6 +92,7 @@ export async function logEnquiryChaseComm(
       channel: "email",
       purpose: "chase",
       status,
+      externalHandoff: args.externalHandoff ?? false,
       isAutomated: true,
       visibleToClient: false, // internal record only — never on the client portal
       recipientEmail: args.recipientEmail,

@@ -459,10 +459,12 @@ export async function setEnquiryOutstandingNote(transactionId: string, note: str
   await prisma.enquiryTracker.updateMany({ where: { transactionId }, data: { outstandingNote: clean } });
 }
 
-// Snooze the chase for N working days (or clear the snooze with null).
-export async function setEnquirySnooze(transactionId: string, workingDays: number | null, db: InjectableDb = prisma): Promise<void> {
+// Snooze the chase for N working days (or clear the snooze with null). audit 5.1:
+// `kind` records WHY — defaults to the progressor's own "personal" snooze; the
+// expected-date clear path passes null days, which clears the kind too.
+export async function setEnquirySnooze(transactionId: string, workingDays: number | null, db: InjectableDb = prisma, kind: "expected" | "personal" = "personal"): Promise<void> {
   const until = workingDays && workingDays > 0 ? addWorkingDays(new Date(), workingDays) : null;
-  await db.enquiryTracker.updateMany({ where: { transactionId }, data: { snoozedUntil: until } });
+  await db.enquiryTracker.updateMany({ where: { transactionId }, data: { snoozedUntil: until, snoozeKind: until ? kind : null } });
 }
 
 // Snooze the chase until a specific calendar date. Used when a solicitor gives
@@ -472,7 +474,9 @@ export async function setEnquirySnooze(transactionId: string, workingDays: numbe
 export async function setEnquirySnoozeUntil(transactionId: string, date: Date | null, db: InjectableDb = prisma): Promise<void> {
   const until = date && date.getTime() > Date.now() ? date : null;
   if (!until) return;
-  await db.enquiryTracker.updateMany({ where: { transactionId, closedAt: null }, data: { snoozedUntil: until } });
+  // audit 5.1: a date reached via /s/<token> or the expected-date field is a
+  // solicitor COMMITMENT, recorded as "expected" (can later read as overdue).
+  await db.enquiryTracker.updateMany({ where: { transactionId, closedAt: null }, data: { snoozedUntil: until, snoozeKind: "expected" } });
 }
 
 // Put an open loop on hold "waiting on the management pack" (held = true), or lift

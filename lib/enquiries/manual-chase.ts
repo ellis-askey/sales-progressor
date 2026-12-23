@@ -284,7 +284,9 @@ export async function sendEnquiryChase(
       // not the base shared record, so history and the opened draft never disagree.
       transactionId: ctx.tx.id, agencyId: ctx.agencyId, subject, body: loggedText, html: enquiryChaseTextToHtml(loggedText),
       fromEmail: ctx.from, recipientEmail: toEmail, recipientName: ctx.solFirm?.name ?? ctx.solContact?.name ?? null,
-      createdById: actor.userId, sentAt: now,
+      // audit 8.4: keep sentAt (so it stays in the timeline) but flag it as an external
+      // handoff, so history reads "Opened in your email" / unconfirmed, not a sent chase.
+      createdById: actor.userId, sentAt: now, externalHandoff: true,
     }).catch(() => {});
     return { ok: true, mailto: { to: toEmail, cc, subject, body: loggedText }, outcome: "logged" };
   }

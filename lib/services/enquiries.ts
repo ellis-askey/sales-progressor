@@ -58,6 +58,10 @@ export type OpenEnquiryRow = {
   // Null = it needs you now. (critique #1/#2/#3)
   restingUntil: Date | null;
   restingReason: "promise" | "chased" | "pack" | null;
+  // audit 5.1: when resting on a date, WHY — a solicitor's "expected" commitment
+  // (can read as overdue once past) vs the progressor's own "personal" snooze.
+  // Optional so lightweight specimens need not set it; the live service always does.
+  snoozeKind?: "expected" | "personal" | null;
   // True while held "waiting on the management pack" (open-ended, clock paused).
   awaitingPack: boolean;
   // Whether this file could be waiting on a pack at all (leasehold or a managed
@@ -151,7 +155,7 @@ export async function countOpenEnquiries(scope: AccessScope, ownerUserId?: strin
 export async function countEscalatedEnquiries(scope: AccessScope, ownerUserId?: string | null, now: Date = new Date()): Promise<number> {
   const rows = await prisma.enquiryTracker.findMany({
     where: { closedAt: null, transaction: enquiryTxWhere(scope, ownerUserId) },
-    select: { openedAt: true, lastMovementAt: true, lastChasedAt: true, lastTouchAt: true, escalatedAt: true, snoozedUntil: true, closedAt: true, awaitingPackAt: true },
+    select: { openedAt: true, lastMovementAt: true, lastChasedAt: true, lastTouchAt: true, escalatedAt: true, snoozedUntil: true, snoozeKind: true, closedAt: true, awaitingPackAt: true },
   });
   return rows.filter((t) => enquiryNeedsAttention(t, now)).length;
 }
@@ -171,6 +175,7 @@ export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionI
       lastChasedAt: true,
       lastTouchAt: true,
       snoozedUntil: true,
+      snoozeKind: true,
       escalatedAt: true,
       closedAt: true,
       chaseCount: true,
@@ -303,6 +308,7 @@ export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionI
       chaseCount: t.chaseCount,
       outstandingNote: t.outstandingNote,
       expectedDate: t.snoozedUntil ?? null,
+      snoozeKind: (t.snoozeKind === "personal" || t.snoozeKind === "expected") ? t.snoozeKind : (t.snoozedUntil ? "expected" : null),
       // Held reads as resting even without a promise/chase date, so keep this truthy.
       restingUntil: heldForPack ? (restingUntil ?? t.awaitingPackAt) : restingUntil,
       restingReason,
@@ -403,7 +409,7 @@ export async function getEnquiryHistory(scope: AccessScope, transactionId: strin
     // sends (including later delivered/bounced, which keep their sentAt).
     where: { transactionId, isEnquiryChase: true, sentAt: { not: null }, ...(roundStart ? { createdAt: { gte: roundStart } } : {}) },
     orderBy: { sentAt: "desc" },
-    select: { id: true, sentAt: true, createdAt: true, recipientName: true, method: true, createdById: true, isAutomated: true, scheduledFor: true },
+    select: { id: true, sentAt: true, createdAt: true, recipientName: true, method: true, createdById: true, isAutomated: true, scheduledFor: true, externalHandoff: true },
     take: timeline ? undefined : 30,
   });
 
@@ -449,11 +455,16 @@ export async function getEnquiryHistory(scope: AccessScope, transactionId: strin
   }
   for (const c of chaseComms) {
     const isEmail = c.method !== "phone";
+    // audit 8.4: a mailto handoff is NOT a confirmed send. Label it honestly and note
+    // delivery is unconfirmed, while keeping it in the timeline.
+    const external = isEmail && c.externalHandoff;
     entries.push({
       id: `cm-${c.id}`,
       at: c.sentAt ?? c.createdAt,
-      label: isEmail ? "Chase email sent" : "Chased by phone",
-      detail: c.recipientName ? `To ${c.recipientName}` : null,
+      label: external ? "Opened in your email" : isEmail ? "Chase email sent" : "Chased by phone",
+      detail: external
+        ? (c.recipientName ? `To ${c.recipientName} · delivery unconfirmed` : "Delivery unconfirmed")
+        : (c.recipientName ? `To ${c.recipientName}` : null),
       ...actor(timeline && !c.isAutomated ? c.createdById : null),
       // The same system sender handles button-triggered and scheduled email.
       // Its createdById can be the owner, not the person who initiated it.
