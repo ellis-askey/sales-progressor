@@ -168,3 +168,39 @@ the obligation.
   person's name (name resolution missing on the Command Centre / agency surface).
 - **F-4B-P3 — Credit reference without amount.** The credit note reference is displayed **without the
   actual credited amount** (£50.00), so a reviewer can't see the value inline.
+
+## Remaining billing-model reversals — PASS (F2/F4/F3, browser 2026-12-23; verified read-only)
+
+Agency directors reversed exchange on each model fixture. Read-only DB after:
+
+**F2 legacy (`cmxzz0csk…`, 2 Legacy Lane)** — PASS
+- `exchangedAt` cleared; VM19 + PM26 `EvidencePositionDecision` `decidedState=reversed`.
+- `billedAtExchange` **retained** (10:11:38.050) → the **£75** obligation stands.
+- **Exactly one pending** `BillingAdjustmentRequest`, `chargedAt == billedAtExchange` (episode-bound),
+  `snapshotFeeAmountPence=7500` (£75, the legacy fixed fee — not £50), reason + requester retained.
+- **No CreditNote.** (Requester on this one is the superadmin account — the reversal was done from the
+  admin login, which can reach any sale; the reason is captured regardless.)
+
+**F4 first-outsourced-free (`cmxzz5b7i…`, 4 Firstfree Field)** — PASS
+- `exchangedAt` cleared; VM19 + PM26 reversed.
+- **First-outsourced-free entitlement preserved**: `firstOutsourcedFree=true`, `freeReason=first_outsourced_free`.
+- **Zero** adjustment requests, **no** additional charge, **no** CreditNote (£0 net → D-8.3 raises nothing).
+
+**F3 external progression (`cmxzza7a9…`, 3 External Esplanade)** — ring-fence PASS; one fixture gap noted
+- `exchangedAt` cleared; VM19 + PM26 reversed. `progressionBusinessId` set (`D8 External Co`).
+- **No agency exchange charge** (`billedAtExchange` null), **no** adjustment request, **no** CreditNote —
+  the agency ring-fence holds exactly as designed.
+- **Fixture gap (NOT a reversal defect):** `businessPerSaleChargedAt` is null, so the "external £5-at-add
+  retained" check could not be positively demonstrated. The fixture attached `progressionBusinessId`
+  *after* `createTransaction` (to avoid the external card-gate), so the add-time £5 stamp was never
+  written. Exchange reversal provably **cannot** alter `businessPerSaleChargedAt`
+  (`reverseExchangeOperational` touches only `exchangedAt`; `maybeStampExchange` writes that field only
+  for migrated files) — so the external £5 is structurally untouched by reversal. A positive
+  demonstration would need F3 rebuilt with `progressionBusinessId` supplied at creation.
+
+**Reversal decision reason** on all three reads generic `undo` (basis `manual`) on the
+`EvidencePositionDecision` rows — the real reason lives on the `BillingAdjustmentRequest` (F2) — the same
+execution-disclosure finding already retained for the correction pass; no new issue.
+
+**S1 / S2 / S3 unchanged:** S1 (approved:1 + withdrawn:2, billed E2); S2 (declined:1, billed, unexchanged);
+S3 (approved:1, 1 credit, billed null, unexchanged — its post-approval state).
