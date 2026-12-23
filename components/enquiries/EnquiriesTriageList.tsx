@@ -1552,7 +1552,9 @@ export function ExpandedDetail({
           {/* Email: one-tap when the mailbox ingest is connected (their sent email
               is captured automatically); otherwise open the logger so they can
               record it themselves (#6). */}
-          <button type="button" className={buttonClasses({ variant: "secondary", size: "sm" })} style={{ gap: 5 }} disabled={busy} onClick={() => (emailConnected ? onChase("email") : onLog("email"))}><EnvelopeSimple size={12} /> Email</button>
+          {/* audit 4.2: make the behaviour predictable. With the mailbox connected the
+              sent email is captured automatically; otherwise it opens the logger. */}
+          <button type="button" className={buttonClasses({ variant: "secondary", size: "sm" })} style={{ gap: 5 }} disabled={busy} title={emailConnected ? "Records an email chase now; your sent email is captured automatically from your connected mailbox" : "Opens the logger so you can record the email you send"} onClick={() => (emailConnected ? onChase("email") : onLog("email"))}><EnvelopeSimple size={12} /> Email</button>
         </div>
       </div>
   );
