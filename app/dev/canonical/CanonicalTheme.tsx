@@ -72,14 +72,40 @@ const galleryNav: FgNavItem[] = [
   { href: "/dev/canonical#analytics-card-previews", label: "Analytics cards", Icon: LinkSimple },
 ];
 
-export function CanonicalTheme({ children }: { children: ReactNode }) {
+export function CanonicalTheme({ children, view, initialTheme, initialAccent, initialWidth }: {
+  children: ReactNode;
+  view?: string;
+  initialTheme?: "light" | "dark";
+  initialAccent?: string;
+  initialWidth?: string;
+}) {
   const [theme, setTheme] = useState<Theme>("sunset");
   const { navOpen, setNavOpen, preview, railProps } = useRailDrawer();
   const [refreshing, setRefreshing] = useState(false);
-  const [previewTheme, setPreviewTheme] = useState<"light" | "dark" | null>(null);
-  const [accent, setAccent] = useState<AccentKey>("coral");
-  const [width, setWidth] = useState<WidthKey>("full");
+  const [previewTheme, setPreviewTheme] = useState<"light" | "dark" | null>(initialTheme ?? null);
+  const [accent, setAccent] = useState<AccentKey>((initialAccent as AccentKey) ?? "coral");
+  const [width, setWidth] = useState<WidthKey>((initialWidth as WidthKey) ?? "full");
   const widthPx = WIDTH_PRESETS.find((w) => w.key === width)?.px ?? null;
+
+  // Reflect the presentation knobs in the URL (shareable, survives reload) without
+  // a server round-trip. `view` stays router-driven (it drives the server render).
+  function syncUrl(next: { theme?: "light" | "dark" | null; accent?: AccentKey; width?: WidthKey }) {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (view && view !== "components") params.set("view", view); else params.delete("view");
+    const t = next.theme !== undefined ? next.theme : previewTheme;
+    const a = next.accent ?? accent;
+    const w = next.width ?? width;
+    if (t) params.set("theme", t); else params.delete("theme");
+    if (a !== "coral") params.set("accent", a); else params.delete("accent");
+    if (w !== "full") params.set("width", w); else params.delete("width");
+    const qs = params.toString();
+    window.history.replaceState(null, "", qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+  }
+
+  function chooseAccent(next: AccentKey) { setAccent(next); syncUrl({ accent: next }); }
+  function chooseWidth(next: WidthKey) { setWidth(next); syncUrl({ width: next }); }
+  function chooseTheme(next: "light" | "dark") { setPreviewTheme(next); syncUrl({ theme: next }); }
 
   useEffect(() => {
     const root = document.documentElement;
@@ -145,7 +171,7 @@ export function CanonicalTheme({ children }: { children: ReactNode }) {
               <button
                 key={p.key}
                 type="button"
-                onClick={() => setAccent(p.key)}
+                onClick={() => chooseAccent(p.key)}
                 aria-label={`${p.label} accent`}
                 aria-pressed={accent === p.key}
                 className="h-5 w-5 rounded-full border transition-transform hover:scale-110"
@@ -159,7 +185,7 @@ export function CanonicalTheme({ children }: { children: ReactNode }) {
               <button
                 key={w.key}
                 type="button"
-                onClick={() => setWidth(w.key)}
+                onClick={() => chooseWidth(w.key)}
                 aria-pressed={width === w.key}
                 className="rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors"
                 style={width === w.key ? { background: "var(--agent-text-primary)", color: "var(--fgsh-solid)" } : { color: "var(--agent-text-secondary)" }}
@@ -168,7 +194,7 @@ export function CanonicalTheme({ children }: { children: ReactNode }) {
               </button>
             ))}
           </div>
-          <ThemeSwitch theme={theme === "dark" ? "dark" : "light"} onThemeChange={setPreviewTheme} />
+          <ThemeSwitch theme={theme === "dark" ? "dark" : "light"} onThemeChange={chooseTheme} />
         </div>
       </main>
     </div>

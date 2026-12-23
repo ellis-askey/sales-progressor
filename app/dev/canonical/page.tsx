@@ -607,13 +607,17 @@ const acceptanceReports: Record<string, { title: string; path: string; read: () 
 };
 
 export default async function CanonicalPage({ searchParams }: {
-  searchParams: Promise<{ view?: string; discipline?: string; source?: string; report?: string; inspect?: string }>;
+  searchParams: Promise<{ view?: string; discipline?: string; source?: string; report?: string; inspect?: string; theme?: string; accent?: string; width?: string }>;
 }) {
   if (!(await isExperimentalAppearanceAuthorized())) notFound();
 
   const params = await searchParams;
   const KNOWN_VIEWS: readonly string[] = ["foundations", "overlays", "design-rules", "acceptance", ...CANONICAL_PAGE_VIEWS];
   const view: CanonicalView = (params.view && KNOWN_VIEWS.includes(params.view) ? params.view : "components") as CanonicalView;
+  // Deep-link the presentation knobs so a URL restores the exact view.
+  const initialTheme = params.theme === "dark" || params.theme === "light" ? params.theme : undefined;
+  const initialAccent = params.accent && ["coral", "blue", "green", "violet"].includes(params.accent) ? params.accent : undefined;
+  const initialWidth = params.width && ["full", "tablet", "phone"].includes(params.width) ? params.width : undefined;
   const { appColour } = await resolveAgentSession();
   let content = <ComponentsView view={view} />;
 
@@ -652,7 +656,7 @@ export default async function CanonicalPage({ searchParams }: {
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: appColourCss(appColour) }} />
-      <CanonicalTheme>
+      <CanonicalTheme view={view} initialTheme={initialTheme} initialAccent={initialAccent} initialWidth={initialWidth}>
         <div className="flex flex-col gap-6 lg:flex-row">
           <CanonicalViews view={view} />
           <div className="min-w-0 flex-1 space-y-6">{content}</div>

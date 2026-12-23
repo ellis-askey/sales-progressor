@@ -43,7 +43,13 @@ export function CanonicalViews({ view }: { view: CanonicalView }) {
   const router = useRouter();
   const go = (next: string) => {
     if (next === view) return;
-    router.push(next === "components" ? "/dev/canonical" : `/dev/canonical?view=${next}`);
+    // Switch page but keep the presentation knobs (theme/accent/width) deep-linked.
+    const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
+    params.delete("view");
+    params.delete("discipline"); params.delete("source"); params.delete("report"); params.delete("inspect");
+    if (next !== "components") params.set("view", next);
+    const qs = params.toString();
+    router.push(qs ? `/dev/canonical?${qs}` : "/dev/canonical");
   };
   return (
     <nav aria-label="Canonical views" className="shrink-0 w-[172px] space-y-4 text-sm lg:sticky lg:top-4 lg:self-start">
