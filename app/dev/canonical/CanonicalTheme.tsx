@@ -12,6 +12,51 @@ import { applyAgreedTokens, type Theme } from "@/app/dev/components/align/standa
 const CanonicalThemeContext = createContext<Theme>("sunset");
 export const useCanonicalTheme = () => useContext(CanonicalThemeContext);
 
+// Page-level accent preview. Each preset re-maps the whole coral ramp (+ the rgb
+// triplets the rgba(var(--…-rgb)) usages read) so a card can be previewed in a
+// different brand accent without touching the app. "Coral" = no override (the
+// real brand default resolves through the account brand engine). Preview only —
+// it approximates a configured brand accent; it does not change any stored brand.
+const ACCENT_PRESETS = [
+  { key: "coral", label: "Coral", swatch: "#FF6B4A", vars: null },
+  {
+    key: "blue", label: "Blue", swatch: "#3C82D6",
+    vars: { base: "#3C82D6", deep: "#2F6CAE", ink: "#1E4E85", light: "#6FA8E6", pale: "#E8F1FB", darker: "#163A63", rgb: "47,108,174" },
+  },
+  {
+    key: "green", label: "Green", swatch: "#19A866",
+    vars: { base: "#19A866", deep: "#0F7A4F", ink: "#0A5637", light: "#5FC79A", pale: "#E6F6EE", darker: "#073D27", rgb: "15,122,79" },
+  },
+  {
+    key: "violet", label: "Violet", swatch: "#7C5CFF",
+    vars: { base: "#7C5CFF", deep: "#6D4AFF", ink: "#4A2ED0", light: "#A48EFF", pale: "#EFEBFF", darker: "#331F9E", rgb: "109,74,255" },
+  },
+] as const;
+type AccentKey = (typeof ACCENT_PRESETS)[number]["key"];
+
+function accentVars(key: AccentKey): Record<string, string> {
+  const preset = ACCENT_PRESETS.find((p) => p.key === key);
+  if (!preset || !preset.vars) return {};
+  const v = preset.vars;
+  return {
+    "--agent-coral": v.base, "--coral": v.base, "--agent-coral-base": v.base,
+    "--agent-coral-deep": v.deep, "--coral-deep": v.deep, "--coral-vivid": v.deep,
+    "--agent-coral-ink": v.ink, "--coral-ink": v.ink,
+    "--agent-coral-light": v.light, "--agent-coral-pale": v.pale, "--agent-coral-darker": v.darker,
+    "--agent-coral-rgb": v.rgb, "--coral-rgb": v.rgb, "--agent-coral-base-rgb": v.rgb,
+    "--agent-attention": v.deep,
+  };
+}
+
+// Responsive-width preview — constrain the content column to a device width so
+// cards can be checked at the breakpoints they actually ship at.
+const WIDTH_PRESETS = [
+  { key: "full", label: "Full", px: null },
+  { key: "tablet", label: "Tablet", px: 820 },
+  { key: "phone", label: "Phone", px: 400 },
+] as const;
+type WidthKey = (typeof WIDTH_PRESETS)[number]["key"];
+
 const galleryNav: FgNavItem[] = [
   { href: "/dev/canonical", label: "Canonical", Icon: CirclesFour },
   { href: "/dev/canonical#hub-card-previews", label: "Hub cards", Icon: Layout },
@@ -32,6 +77,9 @@ export function CanonicalTheme({ children }: { children: ReactNode }) {
   const { navOpen, setNavOpen, preview, railProps } = useRailDrawer();
   const [refreshing, setRefreshing] = useState(false);
   const [previewTheme, setPreviewTheme] = useState<"light" | "dark" | null>(null);
+  const [accent, setAccent] = useState<AccentKey>("coral");
+  const [width, setWidth] = useState<WidthKey>("full");
+  const widthPx = WIDTH_PRESETS.find((w) => w.key === width)?.px ?? null;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -83,10 +131,43 @@ export function CanonicalTheme({ children }: { children: ReactNode }) {
           workspaceSlot={<a href="/dev/canonical" className="text-sm font-semibold">Sales Progressor</a>} />
       </aside>
       <RailBackdrop open={navOpen} onClose={() => setNavOpen(false)} />
-      <main className="agent-main-content fgsh-main text-[var(--agent-text-primary)]" style={applyAgreedTokens(theme) as CSSProperties}>
-        <div className="mx-auto max-w-6xl space-y-5 pb-20">{children}</div>
-        <div className="fixed right-4 bottom-4 z-50 rounded-full border px-2 py-1 shadow-md"
+      <main className="agent-main-content fgsh-main text-[var(--agent-text-primary)]" style={{ ...applyAgreedTokens(theme), ...accentVars(accent) } as CSSProperties}>
+        <div
+          className="mx-auto space-y-5 pb-20 transition-[max-width] duration-300 ease-out"
+          style={{ maxWidth: widthPx ? `${widthPx}px` : "72rem" }}
+        >
+          {children}
+        </div>
+        <div className="fixed right-4 bottom-4 z-50 flex flex-col items-end gap-2 rounded-2xl border px-3 py-2.5 shadow-lg"
           style={{ background: "var(--fgsh-solid)", borderColor: "var(--fgsh-border)" }}>
+          <div className="flex items-center gap-1.5" role="group" aria-label="Preview accent">
+            {ACCENT_PRESETS.map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => setAccent(p.key)}
+                aria-label={`${p.label} accent`}
+                aria-pressed={accent === p.key}
+                className="h-5 w-5 rounded-full border transition-transform hover:scale-110"
+                style={{ background: p.swatch, borderColor: accent === p.key ? "var(--agent-text-primary)" : "var(--fgsh-border)", outline: accent === p.key ? "2px solid var(--agent-text-primary)" : "none", outlineOffset: "1px" }}
+              />
+            ))}
+          </div>
+          <div className="flex items-center gap-1 rounded-full p-0.5" role="group" aria-label="Preview width"
+            style={{ background: "var(--agent-surface-elevated)" }}>
+            {WIDTH_PRESETS.map((w) => (
+              <button
+                key={w.key}
+                type="button"
+                onClick={() => setWidth(w.key)}
+                aria-pressed={width === w.key}
+                className="rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors"
+                style={width === w.key ? { background: "var(--agent-text-primary)", color: "var(--fgsh-solid)" } : { color: "var(--agent-text-secondary)" }}
+              >
+                {w.label}
+              </button>
+            ))}
+          </div>
           <ThemeSwitch theme={theme === "dark" ? "dark" : "light"} onThemeChange={setPreviewTheme} />
         </div>
       </main>

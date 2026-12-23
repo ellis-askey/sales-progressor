@@ -16,17 +16,30 @@ import { useHubActionFeedback } from "@/app/dev/components/align/hub/useHubActio
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { ReplayPreview } from "./ReplayPreview";
 
+// A compact per-card "state dock": a dropdown of the card's states instead of a
+// row of buttons, so the card reads like the real thing. Shared by every specimen,
+// so the whole gallery gets it at once. Many-state cards (e.g. Enquiry detail) go
+// from ~20 buttons to one tidy control.
 export function StatePicker({ label, options, value, onChange }: {
   label: string;
   options: readonly string[];
   value: string;
   onChange: (value: string) => void;
 }) {
-  return <div className="flex flex-wrap gap-2" role="group" aria-label={label}>
-    {options.map((option) => <Button key={option} type="button" size="xs"
-      variant={option === value ? "secondary" : "ghost"}
-      aria-pressed={option === value} onClick={() => onChange(option)}>{option}</Button>)}
-  </div>;
+  return (
+    <label className="inline-flex items-center gap-2 text-[11px] font-medium text-[var(--agent-text-muted)]">
+      <span>State</span>
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="min-w-0 max-w-[220px] truncate rounded-lg border px-2 py-1 text-xs font-medium"
+        style={{ borderColor: "var(--agent-border-subtle)", background: "var(--agent-surface-elevated)", color: "var(--agent-text-primary)" }}
+      >
+        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    </label>
+  );
 }
 
 const cardStates = ["Populated", "Empty", "Loading", "Error"] as const;
