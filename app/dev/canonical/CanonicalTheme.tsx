@@ -12,6 +12,30 @@ import { applyAgreedTokens, type Theme } from "@/app/dev/components/align/standa
 const CanonicalThemeContext = createContext<Theme>("sunset");
 export const useCanonicalTheme = () => useContext(CanonicalThemeContext);
 
+// Compare mode: render the active view's content at desktop width alongside a
+// read-only mobile (400px) copy, so a card can be checked at both widths at once.
+// The mobile copy is aria-hidden + non-interactive; the desktop copy owns the
+// anchor ids, so deep-link scroll still targets it.
+const CanonicalCompareContext = createContext(false);
+
+export function CanonicalContent({ children }: { children: ReactNode }) {
+  const compare = useContext(CanonicalCompareContext);
+  if (!compare) return <>{children}</>;
+  const label = "text-[11px] font-semibold uppercase tracking-wide text-[var(--agent-text-muted)]";
+  return (
+    <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
+      <div className="min-w-0 flex-1 space-y-4">
+        <p className={label}>Desktop</p>
+        <div className="space-y-6">{children}</div>
+      </div>
+      <div aria-hidden className="shrink-0 space-y-4" style={{ width: 400, pointerEvents: "none" }}>
+        <p className={label}>Mobile · 400px</p>
+        <div className="space-y-6">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 // Page-level accent preview. Each preset re-maps the whole coral ramp (+ the rgb
 // triplets the rgba(var(--…-rgb)) usages read) so a card can be previewed in a
 // different brand accent without touching the app. "Coral" = no override (the
@@ -85,6 +109,7 @@ export function CanonicalTheme({ children, view, initialTheme, initialAccent, in
   const [previewTheme, setPreviewTheme] = useState<"light" | "dark" | null>(initialTheme ?? null);
   const [accent, setAccent] = useState<AccentKey>((initialAccent as AccentKey) ?? "coral");
   const [width, setWidth] = useState<WidthKey>((initialWidth as WidthKey) ?? "full");
+  const [compare, setCompare] = useState(false);
   const widthPx = WIDTH_PRESETS.find((w) => w.key === width)?.px ?? null;
 
   // Reflect the presentation knobs in the URL (shareable, survives reload) without
@@ -160,9 +185,9 @@ export function CanonicalTheme({ children, view, initialTheme, initialAccent, in
       <main className="agent-main-content fgsh-main text-[var(--agent-text-primary)]" style={{ ...applyAgreedTokens(theme), ...accentVars(accent) } as CSSProperties}>
         <div
           className="mx-auto space-y-5 pb-20 transition-[max-width] duration-300 ease-out"
-          style={{ maxWidth: widthPx ? `${widthPx}px` : "72rem" }}
+          style={{ maxWidth: compare ? "none" : widthPx ? `${widthPx}px` : "72rem" }}
         >
-          {children}
+          <CanonicalCompareContext.Provider value={compare}>{children}</CanonicalCompareContext.Provider>
         </div>
         <div className="fixed right-4 bottom-4 z-50 flex flex-col items-end gap-2 rounded-2xl border px-3 py-2.5 shadow-lg"
           style={{ background: "var(--fgsh-solid)", borderColor: "var(--fgsh-border)" }}>
@@ -194,6 +219,16 @@ export function CanonicalTheme({ children, view, initialTheme, initialAccent, in
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={() => setCompare((c) => !c)}
+            aria-pressed={compare}
+            className="w-full rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors"
+            style={compare ? { background: "var(--agent-text-primary)", color: "var(--fgsh-solid)" } : { background: "var(--agent-surface-elevated)", color: "var(--agent-text-secondary)" }}
+            title="Show the view at desktop and mobile width side by side"
+          >
+            Compare widths
+          </button>
           <ThemeSwitch theme={theme === "dark" ? "dark" : "light"} onThemeChange={chooseTheme} />
         </div>
       </main>

@@ -33,7 +33,7 @@ import "@/app/agent/styles/themes.css";
 import "@/app/agent/styles/agent-system.css";
 import { resolveAgentSession } from "@/lib/agent-session";
 import { appColourCss } from "@/lib/agent/brand-theme";
-import { CanonicalTheme } from "./CanonicalTheme";
+import { CanonicalTheme, CanonicalContent } from "./CanonicalTheme";
 import { FoundationsView } from "./FoundationsView";
 import { OverlaysView } from "./OverlaysView";
 import "@/app/agent/styles/shell-futureglass.css";
@@ -661,7 +661,7 @@ export default async function CanonicalPage({ searchParams }: {
       <CanonicalTheme view={view} initialTheme={initialTheme} initialAccent={initialAccent} initialWidth={initialWidth}>
         <div className="flex flex-col gap-6 lg:flex-row">
           <CanonicalViews view={view} />
-          <div className="min-w-0 flex-1 space-y-6">{content}</div>
+          <div className="min-w-0 flex-1 space-y-6"><CanonicalContent>{content}</CanonicalContent></div>
         </div>
       </CanonicalTheme>
     </>
@@ -692,6 +692,14 @@ const reviewedComponentIds = new Set([
   "chain-exchange-checklist",
 ]);
 
+// The reviewed/approved tick. Curated in reviewedComponentIds above; shown on both
+// the Library specimen and the matching in-page card so a signed-off component reads
+// the same wherever it appears.
+function CardReviewedTick({ id }: { id: string }) {
+  if (!reviewedComponentIds.has(id)) return null;
+  return <span className="ms-2 align-middle" style={{ color: "var(--agent-success)" }} role="img" aria-label="Reviewed">✓</span>;
+}
+
 function ComponentsView({ view }: { view: CanonicalView }) {
   return (
     <>
@@ -705,8 +713,7 @@ function ComponentsView({ view }: { view: CanonicalView }) {
             <section key={id} id={id} aria-labelledby={`${id}-title`} className={`fg-surface min-w-0 space-y-3 rounded-xl p-3${(id === "welcome-automations" || id.startsWith("clients-")) ? " col-span-full" : wide ? " sm:col-span-2" : ""}`}>
               <h3 id={`${id}-title`} className="text-sm font-semibold">
                 {title}
-                {reviewedComponentIds.has(id)
-                  && <span className="ms-2" style={{ color: "var(--agent-success)" }} aria-hidden="true">✓</span>}
+                <CardReviewedTick id={id} />
               </h3>
               {replay ? <ReplayPreview>{example}</ReplayPreview> : example}
               <details>
@@ -737,7 +744,7 @@ function ComponentsView({ view }: { view: CanonicalView }) {
         <div className="grid items-start gap-6 lg:grid-cols-2">
           {hubCards.map(({ id, title, Component, wide }) => (
             <section key={id} id={id} aria-labelledby={id + "-title"} className={wide ? "min-w-0 lg:col-span-2" : "min-w-0"}>
-              <h3 id={id + "-title"} className="mb-2 text-sm font-semibold">{title} preview</h3>
+              <h3 id={id + "-title"} className="mb-2 text-sm font-semibold">{title} preview<CardReviewedTick id={id} /></h3>
               <Component />
             </section>
           ))}
@@ -751,7 +758,7 @@ function ComponentsView({ view }: { view: CanonicalView }) {
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
           {remindersCards.map(({ id, title, Component }) => (
             <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
-              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}<CardReviewedTick id={id} /></h3>
               <Component />
             </section>
           ))}
@@ -765,7 +772,7 @@ function ComponentsView({ view }: { view: CanonicalView }) {
         <div className="grid items-start gap-6">
           {enquiriesCards.map(({ id, title, Component }) => (
             <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
-              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}<CardReviewedTick id={id} /></h3>
               <Component />
             </section>
           ))}
@@ -779,7 +786,7 @@ function ComponentsView({ view }: { view: CanonicalView }) {
         <div className="grid items-start gap-6 lg:grid-cols-2">
           {completionsCards.map(({ id, title, Component }) => (
             <section key={id} id={id} aria-labelledby={id + "-title"} className={id === "completion-card-collection" ? "min-w-0 space-y-2 lg:col-span-2" : "min-w-0 space-y-2"}>
-              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}<CardReviewedTick id={id} /></h3>
               <Component />
             </section>
           ))}
@@ -812,7 +819,7 @@ function ComponentsView({ view }: { view: CanonicalView }) {
             {clientCards.filter(entry=>entry.group===group).map(entry=>(
               <section key={entry.id} id={entry.id} aria-labelledby={entry.id+"-title"}
                 className={"min-w-0 scroll-mt-24 space-y-2 "+(["hero","header","collection","identity","properties","report","branding","sender","replies","signature","team"].includes(entry.part)?"lg:col-span-2":"")}>
-                <h4 id={entry.id+"-title"} className="text-sm font-semibold"><a href={"#"+entry.id}>{entry.title}</a></h4>
+                <h4 id={entry.id+"-title"} className="text-sm font-semibold"><a href={"#"+entry.id}>{entry.title}</a><CardReviewedTick id={entry.id} /></h4>
                 <ClientCardSpecimen entry={entry}/>
               </section>
             ))}
@@ -830,7 +837,7 @@ function ComponentsView({ view }: { view: CanonicalView }) {
         <div className="grid items-start gap-6 lg:grid-cols-2">
           {todoCards.map(({ id, title, Component }) => (
             <section key={id} id={id} aria-labelledby={id + "-title"} className={id === "todo-card-collection" || id === "todo-card-reviews" ? "min-w-0 space-y-2 lg:col-span-2" : "min-w-0 space-y-2"}>
-              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}<CardReviewedTick id={id} /></h3>
               <Component />
             </section>
           ))}
@@ -842,7 +849,7 @@ function ComponentsView({ view }: { view: CanonicalView }) {
         <h2 id="updates-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Updates cards</h2>
         {updatesCards.map(({ id, title, Component }) => (
           <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
-            <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+            <h3 id={id + "-title"} className="text-sm font-semibold">{title}<CardReviewedTick id={id} /></h3>
             <Component />
           </section>
         ))}
@@ -854,7 +861,7 @@ function ComponentsView({ view }: { view: CanonicalView }) {
         <div className="grid items-start gap-6 lg:grid-cols-2">
           {automationCards.map(({ id, title, Component, wide }) => (
             <section key={id} id={id} aria-labelledby={id + "-title"} className={wide ? "min-w-0 space-y-2 lg:col-span-2" : "min-w-0 space-y-2"}>
-              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}<CardReviewedTick id={id} /></h3>
               <Component />
             </section>
           ))}
@@ -867,7 +874,7 @@ function ComponentsView({ view }: { view: CanonicalView }) {
         <div className="grid items-start gap-6">
           {filesCards.map(({ id, title, Component }) => (
             <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
-              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}<CardReviewedTick id={id} /></h3>
               <Component />
             </section>
           ))}
@@ -880,7 +887,7 @@ function ComponentsView({ view }: { view: CanonicalView }) {
         <div className="grid items-start gap-6">
           {chainsCards.map(({ id, title, Component }) => (
             <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
-              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}<CardReviewedTick id={id} /></h3>
               <Component />
             </section>
 
@@ -894,7 +901,7 @@ function ComponentsView({ view }: { view: CanonicalView }) {
         <div className="grid items-start gap-6">
           {analyticsCards.map(({ id, title, Component }) => (
             <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
-              <h3 id={id + "-title"} className="text-sm font-semibold">{title}</h3>
+              <h3 id={id + "-title"} className="text-sm font-semibold">{title}<CardReviewedTick id={id} /></h3>
               <Component />
             </section>
           ))}
