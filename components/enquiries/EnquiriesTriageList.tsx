@@ -324,7 +324,9 @@ export function EnquiriesTriageList({
     dossierOnly?: boolean;
     activityPreview?: ActivityPreview;
     initialExpandedId?: string;
-    outcome: "success" | "failure" | "pending";
+    // "blocked" lets the canonical harness demonstrate the audit-9 inline
+    // prereqs_missing resolution (the live reason is nulled in preview otherwise).
+    outcome: "success" | "failure" | "pending" | "blocked";
     onUpdate?: (id: string, update: PreviewUpdate) => void;
   };
   // audit 6.3: persist search / filters / sort / selection to sessionStorage so
@@ -369,6 +371,21 @@ export function EnquiriesTriageList({
     if (!persist || typeof window === "undefined") return;
     try { window.sessionStorage.setItem(ENQ_PERSIST_KEY, JSON.stringify({ q, summary, side, sort, selectedId })); } catch { /* storage full / disabled */ }
   }, [persist, q, summary, side, sort, selectedId]);
+  // audit 6.4: fade only the edge that has more content, updated on scroll + resize.
+  useEffect(() => {
+    const el = queueRef.current;
+    if (!el) return;
+    const update = () => {
+      const top = el.scrollTop > 2;
+      const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+      el.dataset.fade = top && bottom ? "both" : top ? "top" : bottom ? "bottom" : "";
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    ro?.observe(el);
+    return () => { el.removeEventListener("scroll", update); ro?.disconnect(); };
+  }, [rows.length, futureGlass]);
 
   // Design Lab tags — make these surfaces pickable without changing their
   // current look (no variant class until a pick exists). The two filter selects
@@ -563,7 +580,7 @@ export function EnquiriesTriageList({
       startTransition(async () => {
         let result: { ok: boolean; error?: string; reason?: string } = { ok: false };
         try {
-          const res = preview ? { ok: preview.outcome === "success", reason: undefined } : await fn();
+          const res = preview ? { ok: preview.outcome === "success", reason: preview.outcome === "blocked" ? "prereqs_missing" : undefined } : await fn();
           if (res?.ok) {
             if (previewUpdate) preview?.onUpdate?.(id, previewUpdate);
             // §15: honour a partial-success outcome (the record saved, but the email

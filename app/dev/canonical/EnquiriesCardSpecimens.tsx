@@ -39,7 +39,7 @@ function ReviewStates({ label, options, children }: {
 
 export function EnquirySummaryFiltersSpecimen() {
   const [summary, setSummary] = useState<ComponentProps<typeof EnquirySummaryFilters>["summary"]>("all");
-  return <div className="fge !pb-0"><EnquirySummaryFilters tiles={{ total: 2, needChecking: 1, awaiting: 1, expected: 0 }}
+  return <div className="fge !pb-0"><EnquirySummaryFilters tiles={{ total: 3, needChecking: 1, awaiting: 1, expected: 0, onHold: 1 }}
     summary={summary} onChange={setSummary} /></div>;
 }
 
@@ -107,6 +107,10 @@ const reviewDate = (days: number) => new Date(Date.UTC(2026, 9, 29 - days, 11));
 const emailHistory: EnquiryHistoryEntry[] = [
   { id: "sent", at: reviewDate(0), label: "Chase email sent", by: null, delivery: "automated", kind: "email",
     detail: "To Morgan Avery", tone: "chase", messageId: "fixture-email" },
+  // audit 8.4: a mailto handoff is in the timeline but labelled honestly — we opened
+  // the draft, we did not confirm delivery.
+  { id: "handoff", at: reviewDate(1), label: "Opened in your email", by: "Alex Ward", actorRole: "progressor",
+    kind: "email", detail: "To Morgan Avery · delivery unconfirmed", tone: "chase", messageId: "fixture-email" },
   { id: "note", at: reviewDate(3), label: "Update", by: "Alex Ward", actorRole: "progressor", tone: "update",
     detail: "The seller has requested a copy of the building regulations certificate.", messageId: null },
   { id: "call", at: reviewDate(8), label: "Chased by phone", by: "Holly Reed", actorRole: "agent", kind: "phone",
@@ -177,17 +181,29 @@ export function EnquiryQueueCardSpecimen() {
 }
 
 export function EnquiryDetailCardSpecimen() {
-  return <ReviewStates label="Enquiry detail states" options={["Seller responsible", "Buyer responsible", "Activity expanded", "Long history", "Filtered empty", "Opening event only", "Activity loading", "Activity unavailable", "Expected replies", "Partial replies", "On hold", "Both missing", "Missing solicitor", "Missing solicitor on phone", "Fully populated", "Action pending", "Action fails", "Empty", "Loading", "Unavailable"]}>
+  return <ReviewStates label="Enquiry detail states" options={["Seller responsible", "Buyer responsible", "Activity expanded", "Long history", "Filtered empty", "Opening event only", "Activity loading", "Activity unavailable", "Expected replies", "Missed expected date", "Partial replies", "Latest update", "On hold", "Not yet raised", "Both missing", "Missing solicitor", "Missing solicitor on phone", "Fully populated", "Action pending", "Action fails", "Empty", "Loading", "Unavailable"]}>
     {(state, reset) => state === "Loading" ? <EnquiriesLoading part="detail" /> : state === "Unavailable"
       ? <div className="fg-surface"><ErrorState onRetry={reset} /></div> : <Dossier state={state} />}
   </ReviewStates>;
 }
 
+// audit 5.2/8.1/10/2.3: give the new always-on detail lines a fixture that actually
+// exercises them — a missed promise, a recorded last movement, a pack clock, an
+// outstanding note — without touching the shared live fixture.
+function decorateDetail(row: OpenEnquiryRow, state: string): OpenEnquiryRow {
+  if (state === "On hold") return { ...row, awaitingPackAt: new Date(Date.now() - 6 * 86400000), outstandingNote: "Management pack outstanding" };
+  if (state === "Partial replies") return { ...row, outstandingNote: "Two enquiries outstanding, further to follow" };
+  if (state === "Latest update") return { ...row, lastMovement: { note: "Replies sent in full", kind: "replies_sent", occurredAt: new Date(Date.now() - 86400000), byName: "Alex Ward" } };
+  if (state === "Missed expected date") return { ...row, status: "snoozed", snoozeKind: "expected", restingReason: "promise",
+    attentionBucket: "expected", expectedDate: new Date(Date.now() - 5 * 86400000), restingUntil: new Date(Date.now() - 5 * 86400000) };
+  return row;
+}
+
 function Dossier({ state }: { state: string }) {
-  const index = state === "Buyer responsible" ? 1 : state === "Partial replies" ? 2 : state === "Expected replies" || state.startsWith("Missing solicitor") ? 3 : state === "On hold" ? 5 : 0;
+  const index = state === "Buyer responsible" || state === "Latest update" ? 1 : state === "Partial replies" ? 2 : state === "Expected replies" || state === "Missed expected date" || state.startsWith("Missing solicitor") ? 3 : state === "On hold" ? 5 : 0;
   const expanded = state.startsWith("Activity") || ["Long history", "Filtered empty", "Opening event only"].includes(state);
   const [rows, setRows] = useState<OpenEnquiryRow[]>(() => state === "Empty" ? [] : [
-    expanded ? { ...enquiryFixtureRow(index), openedAt: reviewDate(90), lastMovement: null } : solicitorFixture(state, index),
+    expanded ? { ...enquiryFixtureRow(index), openedAt: reviewDate(90), lastMovement: null } : decorateDetail(solicitorFixture(state, index), state),
   ]);
   const history = expanded ? reviewHistory(state === "Activity loading" ? "Loading" : state === "Activity unavailable" ? "Unavailable" : state) : enquiryFixtureHistory;
   return <ShellFeedbackProvider>
@@ -197,7 +213,7 @@ function Dossier({ state }: { state: string }) {
       dossierOnly: true, history,
       activityPreview: { email: timelineEmail, initialFilter: state === "Filtered empty" ? "chases" : "all", retry: emailHistory },
       initialExpandedId: expanded ? rows[0]?.transactionId : undefined,
-      outcome: state === "Action pending" ? "pending" : state === "Action fails" ? "failure" : "success",
+      outcome: state === "Action pending" ? "pending" : state === "Action fails" ? "failure" : state === "Not yet raised" ? "blocked" : "success",
       onUpdate: (id, update) => setRows(previous => previous.flatMap(row => {
         if (row.transactionId !== id) return [row];
         if (update.type === "satisfied") return [];
