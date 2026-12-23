@@ -204,3 +204,28 @@ execution-disclosure finding already retained for the correction pass; no new is
 
 **S1 / S2 / S3 unchanged:** S1 (approved:1 + withdrawn:2, billed E2); S2 (declined:1, billed, unexchanged);
 S3 (approved:1, 1 credit, billed null, unexchanged — its post-approval state).
+
+## D-8.5 completion-before-exchange safeguard — PASS (5 Completion Close, browser 2026-12-23)
+
+Sale `cmy00saq20005d2g4cvftcpa1` (self_managed flat-£50), exchanged + completed. Founder confirmed the
+browser flow: exchange reversal was BLOCKED while completion stood; completion was reversed; then exchange
+was reversed. Read-only DB after:
+- **All four milestones reversed**: VM19/PM26 (exchange) + VM20/PM27 (completion) no longer complete
+  (VM19/PM26 available, VM20/PM27 locked); `EvidencePositionDecision` `decidedState=reversed`, seq=2 on all four — history preserved.
+- **Status back to `active`** (ready-to-exchange); `exchangedAt` cleared.
+- **£50 obligation retained on the original charge episode** (`billedAtExchange` 11:01:37.306 unchanged).
+- **Exactly one pending £50 adjustment request**, `chargedAt == billedAtExchange` (episode-bound),
+  `snapshotFeeAmountPence=5000`, reason retained ("Completion and exchange were recorded in error…"),
+  requester = the completed-sale director. **No CreditNote**, no duplicate charge.
+- **All other fixtures unchanged**: S1 (approved:1+withdrawn:2), S2 (declined:1), S3 (approved:1 + 1 credit),
+  F2 (pending:1 £75), F4 (0 reqs), F3 (0 reqs).
+
+The D-8.5 safeguard is confirmed: exchange cannot be reversed while completion is confirmed, and reversing
+completion first permits the exchange reversal (which then raises the £50 request as normal).
+
+**Deviation noted — `completionDate` NOT cleared** (retained 2026-12-20). This is most likely correct —
+the *agreed* completion date persists when the completion milestone is un-confirmed (the file returns to
+awaiting-completion with the date still agreed), and it is not a financial-safeguard field. Attribute with
+care: the fixture set `completionDate` directly as a precondition for completing VM20/PM27, so this run
+cannot fully isolate reversal-flow behaviour from the fixture value. Flagged for the correction-pass review
+as an UNVERIFIED presentation/semantic point, not a confirmed defect.
