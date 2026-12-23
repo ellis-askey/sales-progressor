@@ -135,3 +135,36 @@ Read-only DB after (2026-12-21):
 D-8.2 confirmed: reconfirming while a reversal request is still open auto-withdraws it and leaves the
 existing charge episode standing — no re-charge, no duplicate, no credit — with the historical approved
 adjustment intact.
+
+## D-8 issued-invoice credit — PASS (S3, browser 2026-12-23; verified read-only)
+
+S3 (`cmxx87e4s0005twgvlat9txxf`, D8 Invoiced synthetic agency, VAT-registered @20%) was exchanged with
+its £50 charge on an **issued** invoice (`cmxx8fwkp…`, Dec 2026, line `in_house_fee` 4167 + VAT 833 =
+5000). The agency director reversed exchange in the browser, then a Command Centre superadmin APPROVED.
+Read-only DB:
+
+| Check | Result |
+|---|---|
+| Exactly one CreditNote, 5000p (£50.00) | ✓ 1 credit, `amountPence=5000` |
+| Credit == issued `InvoiceLine.totalPence` incl the 833p VAT | ✓ line total 5000 (4167 + 833); credit = 5000, read from the line, **not recomputed** |
+| Credit linked to transaction + adjustment request | ✓ `CreditNote.transactionId=S3`; `request.resultCreditNoteId=CreditNote.id` |
+| Credit→invoice linkage | `appliedToInvoiceId=null` by design — approval creates the credit; accrual applies it to a **building** invoice later (the Dec invoice is issued/immutable). The issued invoice is recorded on `request.snapshotInvoiceId`. Not a defect. |
+| Original issued invoice + line unchanged | ✓ status `issued`, line 4167/833/5000, only an `in_house_fee` line (no `credit_applied` added to the immutable issued invoice) |
+| `billedAtExchange` cleared | ✓ null (also `priceAtExchange` released — D-8.1) |
+| `exchangedAt` remains null | ✓ |
+| Approved with exact admin reason | ✓ "Exchange was confirmed in error. A full credit of the original £50 invoiced exchange fee is authorised." |
+| AdminAuditLog | ✓ `billing_adjustment.approved`, `after={status:approved, outcome:credited, amountPence:5000, creditNoteId:…}`, reason recorded |
+| No cash refund / Stripe op / duplicate credit | ✓ `stripeInvoiceId` unchanged (synthetic); agency total CreditNotes = 1; no Stripe mutation |
+| S1 / S2 unchanged | ✓ S1 (approved:1 + withdrawn:2, billed E2, 0 credits); S2 (declined:1, billed, unexchanged, 0 credits) |
+
+The issued-invoice branch of `approveBillingAdjustment` is confirmed end-to-end: it credits the ACTUAL
+frozen issued line (gross, incl VAT), never recomputes, leaves the issued invoice immutable, and releases
+the obligation.
+
+### Presentation findings (retained for the consolidated Batch 4B correction pass — NOT fixed here)
+- **F-4B-P1 — VAT rounding in the UI.** The disclosed VAT shows as **£8** rather than **£8.33** (the
+  stored `vatPence=833` is correct; the display rounds to whole pounds).
+- **F-4B-P2 — Requester identity.** The adjustment requester is shown as a **database ID**, not the
+  person's name (name resolution missing on the Command Centre / agency surface).
+- **F-4B-P3 — Credit reference without amount.** The credit note reference is displayed **without the
+  actual credited amount** (£50.00), so a reviewer can't see the value inline.
