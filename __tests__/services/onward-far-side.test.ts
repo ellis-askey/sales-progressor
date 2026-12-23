@@ -4,6 +4,9 @@
 // prisma is mocked so importing the service doesn't construct a real client.
 
 jest.mock("@/lib/prisma", () => ({ prisma: {} }));
+// Cut the auth import chain (agent-session -> session -> next-auth -> jose ESM) so the
+// pure config/availability module loads under Jest. Same shim the other suites use.
+jest.mock("@/lib/agent-session", () => ({ hasAdminPowers: jest.fn(() => false), hasSuperAdminPowers: jest.fn(() => false) }));
 
 import { DIRECTION, NEAR_SIBLING, computeOnwardStepAvailability } from "@/lib/services/onward";
 

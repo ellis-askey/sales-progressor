@@ -321,6 +321,11 @@ export async function getLatestVisibleNote(
       // internal_notes but tell the agent nothing, so they'd otherwise dominate
       // the preview's "Latest note". Same signal the Activity timeline hides.
       content: { not: { contains: "viewed their client portal" } },
+      // Match the feed: replies (parentNoteId) and milestone comments
+      // (parentMilestoneId) are nested under their target, never a standalone
+      // "latest note". Keeps this focused read identical to getActivityTimeline.
+      parentNoteId: null,
+      parentMilestoneId: null,
     },
     orderBy: { createdAt: "desc" },
     select: { content: true, createdAt: true, subject: true, senderLabel: true, createdBy: { select: { name: true } } },

@@ -52,8 +52,8 @@ describe("titleCaseKeepAcronyms", () => {
     // Mac is ambiguous (Macey, Machin, Mackenzie) so we don't auto-capitalise it.
     expect(titleCaseKeepAcronyms("sarah macey")).toBe("Sarah Macey");
     expect(titleCaseKeepAcronyms("paul machin")).toBe("Paul Machin");
-    // A typed all-caps acronym is still preserved (never lowered or re-cased).
-    expect(titleCaseKeepAcronyms("MCCLURE LTD")).toBe("MCCLURE LTD");
+    // A typed all-caps name is tidied to proper case (Mc-prefix handled).
+    expect(titleCaseKeepAcronyms("MCCLURE LTD")).toBe("McClure Ltd");
   });
 });
 

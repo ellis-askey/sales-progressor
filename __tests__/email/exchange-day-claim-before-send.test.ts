@@ -23,7 +23,7 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 jest.mock("@/lib/email", () => ({ sendEmail: jest.fn() }));
-jest.mock("@/lib/services/solicitor-cc", () => ({ solicitorCcForAgency: jest.fn().mockResolvedValue(undefined) }));
+jest.mock("@/lib/services/solicitor-cc", () => ({ solicitorCcForAgency: jest.fn().mockResolvedValue(undefined), resolveSolicitorContactForAgency: jest.fn().mockResolvedValue(null) }));
 jest.mock("@/lib/contacts/displayName", () => ({ greetingFirstName: (n: string) => n }));
 jest.mock("@/lib/email/agency-sender", () => ({
   resolveAgencySenderForTransaction: jest.fn().mockResolvedValue({ from: "a@x.com", replyTo: "r@x.com" }),

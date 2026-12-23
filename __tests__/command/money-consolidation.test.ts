@@ -82,7 +82,7 @@ describe("Money — sidebar collapse + legacy retirement", () => {
     const after = src.indexOf('id: "', start + 10);
     const section = src.slice(start, after === -1 ? undefined : after);
     const hrefs = (section.match(/href: "([^"]+)"/g) ?? []).map((h) => h.replace(/href: "|"/g, ""));
-    expect(hrefs).toEqual(["/command/money"]);
+    expect(hrefs).toEqual(["/command/money", "/command/costs", "/command/forecasting"]);
   });
 
   it("retires the three landing pages but keeps the detail/config routes", () => {

@@ -116,7 +116,7 @@ describe("Business member see-all vs see-own (getAccessScope)", () => {
 
   it("team member on see-own → only their own assigned files", () => {
     const s = session({ id: "m1", progressionBusinessId: "biz1", progressionBusinessRole: "progressor", canViewAllFiles: false });
-    expect(getAccessScope(s)).toEqual({ kind: "assigned", userId: "m1" });
+    expect(getAccessScope(s)).toEqual({ kind: "assigned", userId: "m1", businessId: "biz1" });
   });
 
   it("team member granted see-all → the whole business book", () => {
@@ -131,6 +131,6 @@ describe("Business member see-all vs see-own (getAccessScope)", () => {
 
   it("fail-closed: a member with an unknown role + false flag is see-own", () => {
     const s = session({ id: "m3", progressionBusinessId: "biz1", progressionBusinessRole: null, canViewAllFiles: false });
-    expect(getAccessScope(s)).toEqual({ kind: "assigned", userId: "m3" });
+    expect(getAccessScope(s)).toEqual({ kind: "assigned", userId: "m3", businessId: "biz1" });
   });
 });

@@ -59,7 +59,7 @@ describe("checkOutsourcedHandoverReadiness", () => {
       ...solicitorsOk,
     });
     expect(r.ready).toBe(false);
-    expect(r.missing).toContain("a seller with a name and a phone number or email");
+    expect(r.missing).toContain("Seller's name and either a phone number or email address");
   });
 
   it("flags a contact with a channel but a blank name as unreachable", () => {
@@ -70,7 +70,7 @@ describe("checkOutsourcedHandoverReadiness", () => {
       ...solicitorsOk,
     });
     expect(r.ready).toBe(false);
-    expect(r.missing).toContain("a seller with a name and a phone number or email");
+    expect(r.missing).toContain("Seller's name and either a phone number or email address");
   });
 
   it("flags a missing buyer entirely", () => {
@@ -81,7 +81,7 @@ describe("checkOutsourcedHandoverReadiness", () => {
       ...solicitorsOk,
     });
     expect(r.ready).toBe(false);
-    expect(r.missing).toContain("a buyer with a name and a phone number or email");
+    expect(r.missing).toContain("Buyer's name and either a phone number or email address");
   });
 
   it("flags missing tenure and purchase type independently", () => {
@@ -91,7 +91,7 @@ describe("checkOutsourcedHandoverReadiness", () => {
       contacts: [reachableVendor, reachablePurchaser],
       ...solicitorsOk,
     });
-    expect(noTenure.missing).toContain("the tenure (freehold or leasehold)");
+    expect(noTenure.missing).toContain("Property tenure (freehold or leasehold)");
 
     const noType = checkOutsourcedHandoverReadiness({
       tenure: "freehold",
@@ -99,7 +99,7 @@ describe("checkOutsourcedHandoverReadiness", () => {
       contacts: [reachableVendor, reachablePurchaser],
       ...solicitorsOk,
     });
-    expect(noType.missing).toContain("the purchase type (cash or mortgage)");
+    expect(noType.missing).toContain("Purchase type (cash or mortgage)");
   });
 
   // ── Solicitor rules (founder decision 2026-09-18) ─────────────────────────
@@ -113,7 +113,7 @@ describe("checkOutsourcedHandoverReadiness", () => {
       vendorSolicitorContactId: null, // firm attached, nobody named
     });
     expect(r.ready).toBe(false);
-    expect(r.missing).toContain("the seller's solicitor firm and their named case handler");
+    expect(r.missing).toContain("Seller's solicitor firm and named case handler");
   });
 
   it("blocks a missing solicitor entirely on the buyer side", () => {
@@ -126,7 +126,7 @@ describe("checkOutsourcedHandoverReadiness", () => {
       purchaserSolicitorContactId: null,
     });
     expect(r.ready).toBe(false);
-    expect(r.missing).toContain("the buyer's solicitor firm and their named case handler");
+    expect(r.missing).toContain("Buyer's solicitor firm and named case handler");
   });
 
   it("a memo of sale does NOT substitute for solicitor setup (old shortcut removed)", () => {
@@ -171,10 +171,10 @@ describe("checkOutsourcedHandoverReadiness", () => {
   });
 
   it("builds a readable message listing the gaps", () => {
-    const msg = handoverReadinessMessage(["a buyer with a name and a phone number or email", "the tenure (freehold or leasehold)"]);
-    expect(msg).toContain("can't be handed to the progressor team yet");
-    expect(msg).toContain("a buyer");
-    expect(msg).toContain("the tenure");
+    const msg = handoverReadinessMessage(["Buyer's name and either a phone number or email address", "Property tenure (freehold or leasehold)"]);
+    expect(msg).toContain("Before handing this sale to the progression team");
+    expect(msg).toContain("Buyer");
+    expect(msg).toContain("tenure");
   });
 });
 

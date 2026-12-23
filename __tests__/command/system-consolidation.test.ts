@@ -82,7 +82,7 @@ describe("System — sidebar + retirement", () => {
     const start = src.indexOf('id: "system"');
     const section = src.slice(start);
     const hrefs = (section.match(/href: "([^"]+)"/g) ?? []).slice(0, 2).map((h) => h.replace(/href: "|"/g, ""));
-    expect(hrefs).toEqual(["/command/system", "/command/admin/demo"]);
+    expect(hrefs).toEqual(["/command/system", "/command/pages"]);
   });
 
   it("retires the six landing pages but keeps the Connections detail route", () => {

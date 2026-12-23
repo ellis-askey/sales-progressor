@@ -276,7 +276,19 @@ describe("§3.4 — sync-before-batch is a REAL, mandatory execution path", () =
     const updateMany = jest.fn(async (_args: unknown) => ({ count: 1 }));
     const db = makeDb({
       outreachMailboxMessage: { createMany },
-      outlookConnection: { updateMany },
+      outlookConnection: {
+        updateMany,
+        // The post-sync freshness gate measures against wall-clock time. In prod the
+        // sync stamps lastInboxSyncAt fresh; the static mock can't, so simulate a
+        // just-synced connection here so this "dispatch runs" case isn't blocked as
+        // stale under the fixed test `now`. (Business-hours logic still uses `now`.)
+        findFirst: jest.fn(async () => ({
+          id: "c1", needsReconnect: false, lastError: null,
+          lastInboxSyncAt: new Date(Date.now() - 1000),
+          inboxDeltaLink: "https://graph.microsoft.com/v1.0/old-inbox-delta",
+          sentDeltaLink: "https://graph.microsoft.com/v1.0/old-sent-delta",
+        })),
+      },
     });
     const client = {
       ...emptyDeltaClient,
