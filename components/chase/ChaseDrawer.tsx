@@ -116,6 +116,10 @@ interface ChaseDrawerProps {
   // the /s/ update link + resets the loop's quiet clock). Absent => byte-identical
   // to before (zero blast radius for every existing chase).
   enquiry?: boolean;
+  // audit 1.2: the court this drawer opened against. Passed to the send so it can
+  // refuse (preserving the draft) if a colleague moves the enquiry to the other
+  // solicitor mid-compose, rather than silently redirecting the email.
+  intendedCourt?: "seller_solicitor" | "buyer_solicitor";
   // Forward GlassDrawer surface (critique #271). Defaults off so production is
   // byte-for-byte unchanged; the drawers-compare workspace passes it true.
   glass?: boolean;
@@ -216,6 +220,7 @@ export function ChaseDrawer({
   specimen = false,
   specimenDraft,
   enquiry,
+  intendedCourt,
   glass = false,
 }: ChaseDrawerProps) {
   const aiOn = useAiEnabled(); // AI master switch (#291): hide the Generate/Regenerate controls when off
@@ -732,6 +737,7 @@ export function ChaseDrawer({
         started = true;
         const res = await sendEnquiryChaseAction({
           transactionId, subject, bodyHtml: message, bodyText: htmlToText(message), ccContactIds,
+          ...(intendedCourt ? { intendedCourt } : {}),
           ...(emailAttachments ? { attachments: emailAttachments } : {}),
         });
         if (res.ok) {
@@ -741,6 +747,12 @@ export function ChaseDrawer({
           state.finish();
         } else if (res.outcome === "uncertain") {
           showUnconfirmed();
+        } else if (res.outcome === "responsibility_changed") {
+          // audit 1.2: the enquiry moved to the other solicitor mid-compose. Keep the
+          // drawer open with the draft intact and explain; the user re-checks the recipient.
+          state.finish();
+          if (activity) activity.fail("Responsibility has changed"); else toast.error("Responsibility has changed");
+          setError(res.error ?? "Responsibility has changed. Review the recipient before sending.");
         } else {
           state.finish();
           activity?.fail("Chase couldn’t be sent");
@@ -766,7 +778,7 @@ export function ChaseDrawer({
     setIsSending(true);
     setError(null);
     try {
-      const res = await sendEnquiryChaseAction({ transactionId, subject, bodyHtml: message, bodyText: htmlToText(message), ccContactIds: ccdContacts.map((c) => c.id), logOnly: true });
+      const res = await sendEnquiryChaseAction({ transactionId, subject, bodyHtml: message, bodyText: htmlToText(message), ccContactIds: ccdContacts.map((c) => c.id), logOnly: true, ...(intendedCourt ? { intendedCourt } : {}) });
       if (res.ok && res.mailto) {
         const params = new URLSearchParams();
         if (res.mailto.cc.length) params.set("cc", res.mailto.cc.join(","));

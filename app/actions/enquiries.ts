@@ -586,6 +586,9 @@ export async function sendEnquiryChaseAction(input: {
   ccContactIds: string[];
   attachments?: EmailAttachment[];
   logOnly?: boolean;
+  // audit 1.2: the court the drawer opened against, so the send can refuse if the
+  // enquiry has since moved to the other solicitor. Passed straight to sendEnquiryChase.
+  intendedCourt?: "seller_solicitor" | "buyer_solicitor";
 }): Promise<{ ok: boolean; error?: string; outcome?: SendEnquiryChaseResult["outcome"]; mailto?: { to: string; cc: string[]; subject: string; body: string } }> {
   const session = await getServerSession(authOptions);
   if (!session?.user) return { ok: false, error: "Unauthorised" };

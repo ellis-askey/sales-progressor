@@ -56,7 +56,7 @@ type PreviewUpdate =
   | { type: "satisfied" }
   | { type: "expected"; date: string | null };
 
-type SummaryFilter = "all" | "needChecking" | "awaiting" | "expected";
+type SummaryFilter = "all" | "needChecking" | "awaiting" | "expected" | "onHold";
 // The authoritative attention classification for a single row. "onHold" is a
 // real bucket (waiting on the management pack) that sits outside every live
 // summary filter — it is never one of the selectable SummaryFilter values.
@@ -66,6 +66,7 @@ const summaryEmpty = {
   needChecking: "No enquiries need checking",
   awaiting: "No enquiries awaiting replies",
   expected: "No enquiries with an expected reply date",
+  onHold: "No enquiries on hold",
 };
 const courtLabel = (c: EnquiryCourt) => (c === "seller_solicitor" ? "seller's solicitor" : "buyer's solicitor");
 const courtShort = (c: EnquiryCourt) => (c === "seller_solicitor" ? "seller's side" : "buyer's side");
@@ -337,11 +338,17 @@ export function EnquiriesTriageList({
       if (activeSummary !== "all" && summaryBuckets.get(r.transactionId) !== activeSummary) return false;
       if (side !== "all" && r.currentlyWith !== side) return false;
       if (!needle) return true;
+      // audit 7.2: also match the individual case handler's name and the solicitor
+      // emails, so "Sarah" (a handler at a firm shown by its firm name) still finds the file.
       return (
         r.address.toLowerCase().includes(needle) ||
         r.clientNames.toLowerCase().includes(needle) ||
         (r.vendorSolicitor ?? "").toLowerCase().includes(needle) ||
-        (r.purchaserSolicitor ?? "").toLowerCase().includes(needle)
+        (r.purchaserSolicitor ?? "").toLowerCase().includes(needle) ||
+        (r.vendorSolicitorContactName ?? "").toLowerCase().includes(needle) ||
+        (r.purchaserSolicitorContactName ?? "").toLowerCase().includes(needle) ||
+        (r.vendorSolicitorEmail ?? "").toLowerCase().includes(needle) ||
+        (r.purchaserSolicitorEmail ?? "").toLowerCase().includes(needle)
       );
     });
     const rank = (r: OpenEnquiryRow) =>
@@ -465,41 +472,52 @@ export function EnquiriesTriageList({
     prevSelRef.current = selected ? { id: selected.transactionId, addr: selected.address.split(",")[0].trim() } : null;
   }, [selected, rows, futureGlass, feedback]);
 
-  function run(id: string, fn: () => Promise<{ ok: boolean; reason?: string }>, msg: string, previewUpdate?: PreviewUpdate) {
-    if (busyId || (futureGlass && saving.current)) return;
+  // Returns the save result (audit 8.3) so an awaiting caller — e.g. the log sheet —
+  // can keep itself open on failure. Existing fire-and-forget callers ignore it.
+  function run(id: string, fn: () => Promise<{ ok: boolean; reason?: string }>, msg: string, previewUpdate?: PreviewUpdate): Promise<{ ok: boolean; error?: string }> {
+    if (busyId || (futureGlass && saving.current)) return Promise.resolve({ ok: false });
     if (futureGlass) {
       saving.current = true;
       setSelectedId(id);
     } else scrollTargetRef.current = { id, at: Date.now() };
     setBusyId(id);
     const activity = futureGlass ? feedback.publish({ title: "Saving enquiry update", channel: "enquiries" }) : null;
-    if (preview?.outcome === "pending") return;
+    // A "pending" preview deliberately never resolves, so an awaiting sheet stays in
+    // its saving state (the canonical "action pending" demonstration).
+    if (preview?.outcome === "pending") return new Promise<{ ok: boolean; error?: string }>(() => {});
     const reportError = (message: string) => activity ? activity.fail(message) : toast.error(message);
-    startTransition(async () => {
-      try {
-        const res = preview ? { ok: preview.outcome === "success", reason: undefined } : await fn();
-        if (res?.ok) {
-          if (previewUpdate) preview?.onUpdate?.(id, previewUpdate);
-          // §15: honour a partial-success outcome (the record saved, but the email
-          // step logged / failed / is unconfirmed) via the shell feedback. Atomic
-          // actions report no outcome and fall through to a plain success.
-          // TODO(audit-15): drop the cast once app/actions/enquiries types `outcome`.
-          const outcome = (res as { outcome?: ChaseOutcome }).outcome;
-          if (activity) surfaceOutcome(activity, msg, outcome); else toast.success(msg);
-          if (!preview) {
-            refreshNavBadges();
-            if (futureGlass && history[id]) {
-              void loadHistory(id);
+    return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      startTransition(async () => {
+        let result: { ok: boolean; error?: string } = { ok: false };
+        try {
+          const res = preview ? { ok: preview.outcome === "success", reason: undefined } : await fn();
+          if (res?.ok) {
+            if (previewUpdate) preview?.onUpdate?.(id, previewUpdate);
+            // §15: honour a partial-success outcome (the record saved, but the email
+            // step logged / failed / is unconfirmed) via the shell feedback. Atomic
+            // actions report no outcome and fall through to a plain success.
+            // TODO(audit-15): drop the cast once app/actions/enquiries types `outcome`.
+            const outcome = (res as { outcome?: ChaseOutcome }).outcome;
+            if (activity) surfaceOutcome(activity, msg, outcome); else toast.success(msg);
+            if (!preview) {
+              refreshNavBadges();
+              if (futureGlass && history[id]) {
+                void loadHistory(id);
+              }
             }
+            result = { ok: true };
           }
-        }
-        // Give the real reason where we have one. "prereqs_missing" means an
-        // earlier step on the file isn't confirmed yet, so the loop can't close.
-        // Tell the agent that rather than the generic "try again".
-        else if (res?.reason === "prereqs_missing") reportError("An earlier step needs confirming first before you can mark enquiries satisfied.");
-        else reportError("That didn't save. Please try again.");
-      } catch { reportError("That didn't save. Please try again."); }
-      finally { saving.current = false; setBusyId(null); }
+          // Give the real reason where we have one. "prereqs_missing" means an
+          // earlier step on the file isn't confirmed yet, so the loop can't close.
+          // Tell the agent that rather than the generic "try again".
+          else if (res?.reason === "prereqs_missing") {
+            const m = "An earlier step needs confirming first before you can mark enquiries satisfied.";
+            reportError(m); result = { ok: false, error: m };
+          }
+          else { const m = "That didn't save. Please try again."; reportError(m); result = { ok: false, error: m }; }
+        } catch { const m = "That didn't save. Please try again."; reportError(m); result = { ok: false, error: m }; }
+        finally { saving.current = false; setBusyId(null); resolve(result); }
+      });
     });
   }
 
@@ -680,7 +698,10 @@ export function EnquiriesTriageList({
                 {/* Status */}
                 <div className="enq-statuscol">
                   <span className={`enq-pill2 enq-pill-${pill.tone}`}>{pill.tone === "green" ? <CheckCircle size={12} weight="fill" /> : pill.tone === "danger" ? <WarningCircle size={12} weight="fill" /> : pill.tone === "amber" ? <CalendarBlank size={12} /> : <ClockCountdown size={12} />}{futureGlass && r.restingReason === "chased" && r.restingUntil ? "Chased, back " + fmtDay(r.restingUntil) : pill.label}</span>
-                  <span className="enq-substatus">{r.partial ? (futureGlass ? "Partial replies received" : "Some replies in · more to come") : (r.outstandingNote || (!futureGlass && (withBuyer ? "With the buyer's solicitor to review" : "Replies outstanding")))}</span>
+                  {/* audit 2.3: when partial, the specific outstanding note is the most
+                      valuable signal, so show it alongside the generic line rather than
+                      hiding it behind "Partial replies received". */}
+                  <span className="enq-substatus">{r.partial ? (r.outstandingNote ? `Partial replies received · ${r.outstandingNote}` : (futureGlass ? "Partial replies received" : "Some replies in · more to come")) : (r.outstandingNote || (!futureGlass && (withBuyer ? "With the buyer's solicitor to review" : "Replies outstanding")))}</span>
                 </div>
 
                 {/* Actions — court-aware, responsive: a split button on desktop
@@ -860,6 +881,7 @@ export function EnquiriesTriageList({
             preferRole="solicitor"
             defaultAddRole={side}
             enquiry
+            intendedCourt={court}
             shellSendFeedback={futureGlass}
             onClose={() => setChaseOpen(false)}
             onSent={() => {}}
@@ -943,7 +965,7 @@ export function EnquiryActivityToggle({ futureGlass, expanded, onToggleExpand }:
   );
 }
 
-type EnquirySummaryCounts = { total: number; needChecking: number; awaiting: number; expected: number };
+type EnquirySummaryCounts = { total: number; needChecking: number; awaiting: number; expected: number; onHold?: number };
 
 export function EnquirySummaryFilters({ tiles, summary, onChange }: {
   tiles: EnquirySummaryCounts;
@@ -956,6 +978,9 @@ export function EnquirySummaryFilters({ tiles, summary, onChange }: {
       { value: "needChecking", label: "Need checking", count: tiles.needChecking, tone: "attention" },
       { value: "awaiting", label: "Awaiting replies", count: tiles.awaiting },
       { value: "expected", label: "Expected", count: tiles.expected },
+      // audit 7.1: held (management-pack) files are a real bucket. Show the chip only
+      // when something is held, so the visible categories always reconcile to the total.
+      ...((tiles.onHold ?? 0) > 0 ? [{ value: "onHold" as const, label: "On hold", count: tiles.onHold ?? 0 }] : []),
     ]} />
   );
 }

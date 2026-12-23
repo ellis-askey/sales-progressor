@@ -3029,6 +3029,8 @@
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
   }
   .enq-btn-primary2 { background: linear-gradient(180deg, var(--agent-coral) 0%, var(--agent-coral-deep) 100%); }
+  /* audit 8.3: retryable save error kept beside the sheet footer actions. */
+  .enq-sheet-err { flex-basis: 100%; order: -1; font-size: 12px; font-weight: 500; color: var(--agent-danger, #d7372b); }
   .enq-btn-satisfied {
     background: var(--agent-success); /* fallback if color-mix unsupported */
     background: linear-gradient(180deg, var(--agent-success) 0%, color-mix(in srgb, var(--agent-success), #000 16%) 100%);

@@ -158,7 +158,7 @@ export function EnquiryCompositionSpecimen({ kind }: { kind: "summary" | "queue"
   const [selectedId, setSelectedId] = useState(rows[0].transactionId);
   const [queueOpen, setQueueOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [summary, setSummary] = useState<"all" | "needChecking" | "awaiting" | "expected">("all");
+  const [summary, setSummary] = useState<"all" | "needChecking" | "awaiting" | "expected" | "onHold">("all");
   const [expectedDate, setExpectedDate] = useState<Date | null>(null);
   const [history, setHistory] = useState(enquiryFixtureHistory);
   const shown = rows.filter(row => row.address.toLowerCase().includes(q.trim().toLowerCase()));

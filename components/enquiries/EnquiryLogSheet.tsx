@@ -46,7 +46,9 @@ export function EnquiryLogSheet({
   parties: EnquiryParty[];
   defaultPartyId: string;
   busy: boolean;
-  onSubmit: (d: { outcome?: EnquiryCallOutcome; note?: string; partyLabel: string; contactId?: string }) => void;
+  // audit 8.3: returns the save result so the sheet can stay OPEN (keeping the typed
+  // note) until the server confirms, and surface a retryable error on failure.
+  onSubmit: (d: { outcome?: EnquiryCallOutcome; note?: string; partyLabel: string; contactId?: string }) => Promise<{ ok: boolean; error?: string }>;
   onClose: () => void;
   // Forward GlassDrawer surface (critique #271). Defaults off so production is
   // byte-for-byte unchanged; the drawers-compare workspace passes it true.
@@ -60,6 +62,10 @@ export function EnquiryLogSheet({
   const [outcome, setOutcome] = useState<EnquiryCallOutcome>("spoke");
   const [note, setNote] = useState("");
   const [closing, setClosing] = useState(false);
+  // audit 8.3: in-flight + error are LOCAL so the sheet survives a failed save with
+  // its note intact (the parent's transition closes the row, not the sheet).
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   // Which missing side's "add solicitor" pop-up is open.
   const [addSide, setAddSide] = useState<"vendor" | "purchaser" | null>(null);
   const [segRef] = useAutoAnimate<HTMLDivElement>();
@@ -88,10 +94,21 @@ export function EnquiryLogSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function submit() {
-    if (!selected) return;
-    onSubmit({ outcome: isPhone ? outcome : undefined, note: note.trim() || undefined, partyLabel: selected.label, contactId: selected.contactId });
-    requestClose();
+  async function submit() {
+    if (!selected || saving) return;
+    setSaving(true);
+    setErr(null);
+    try {
+      const res = await onSubmit({ outcome: isPhone ? outcome : undefined, note: note.trim() || undefined, partyLabel: selected.label, contactId: selected.contactId });
+      // audit 8.3: only close once the save is confirmed. On failure keep the sheet
+      // (and the typed note) and show a retryable error, no em dash.
+      if (res.ok) requestClose();
+      else setErr(res.error ?? "That didn't save. Your note is still here. Try again.");
+    } catch {
+      setErr("That didn't save. Your note is still here. Try again.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   // Shared body + footer, lifted so the legacy sheet shell and the forward
@@ -148,10 +165,11 @@ export function EnquiryLogSheet({
 
   const sheetActions = (
     <>
-      <button type="button" className="enq-btn enq-btn-flip" disabled={busy} onClick={requestClose}>Cancel</button>
-      <button type="button" className="enq-btn enq-btn-primary2" disabled={busy || !selected} onClick={submit}>
+      {err && <span className="enq-sheet-err" role="alert">{err}</span>}
+      <button type="button" className="enq-btn enq-btn-flip" disabled={busy || saving} onClick={requestClose}>Cancel</button>
+      <button type="button" className="enq-btn enq-btn-primary2" disabled={busy || saving || !selected} onClick={submit}>
         {isPhone ? <Phone size={13} weight="fill" /> : <EnvelopeSimple size={13} weight="fill" />}
-        {isPhone ? " Log call" : " Log email"}
+        {saving ? " Saving…" : isPhone ? " Log call" : " Log email"}
       </button>
     </>
   );

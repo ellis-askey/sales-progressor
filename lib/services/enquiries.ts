@@ -91,6 +91,12 @@ export type OpenEnquiryRow = {
   // line + hand off to the agent's own mail app without a round-trip.
   vendorSolicitorEmail: string | null;
   purchaserSolicitorEmail: string | null;
+  // audit 7.2: the individual case handler's name, kept separate from the display
+  // name (which is the FIRM when a firm is set), so a search for the handler still
+  // finds the file. Null when there is no named contact. Optional so lightweight
+  // specimen fixtures need not set it; the live service always does.
+  vendorSolicitorContactName?: string | null;
+  purchaserSolicitorContactName?: string | null;
   parties: EnquiryParty[];
   solicitorDetails?: { seller: EnquirySolicitorDetails; buyer: EnquirySolicitorDetails };
 };
@@ -321,6 +327,8 @@ export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionI
       purchaserSolicitor: purchaserSol,
       vendorSolicitorEmail: tx.vendorSolicitorContact?.email ?? null,
       purchaserSolicitorEmail: tx.purchaserSolicitorContact?.email ?? null,
+      vendorSolicitorContactName: tx.vendorSolicitorContact?.name ?? null,
+      purchaserSolicitorContactName: tx.purchaserSolicitorContact?.name ?? null,
       parties,
       ...(opts?.includeSolicitorDetails ? {
         solicitorDetails: {

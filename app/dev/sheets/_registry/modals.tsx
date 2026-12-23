@@ -1421,7 +1421,7 @@ export const MODAL_ENTRIES: SheetEntry[] = [
         ]}
         defaultPartyId="vsol"
         busy={false}
-        onSubmit={() => ctx.onClose()}
+        onSubmit={async () => { ctx.onClose(); return { ok: true }; }}
         onClose={ctx.onClose}
       />
     ),

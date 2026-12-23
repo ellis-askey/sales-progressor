@@ -235,7 +235,7 @@ export const GROUP_MISC: Record<string, ProposedEntry> = {
         ]}
         defaultPartyId="vsol"
         busy={false}
-        onSubmit={() => ctx.onClose()}
+        onSubmit={async () => { ctx.onClose(); return { ok: true }; }}
         onClose={ctx.onClose}
         glass
       />

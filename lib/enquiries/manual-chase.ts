@@ -202,6 +202,10 @@ export type SendEnquiryChaseInput = {
   ccContactIds: string[];
   attachments?: EmailAttachment[];
   logOnly?: boolean;
+  // The court the composer opened against (audit 1.2). When provided and the live
+  // tracker has since moved to the other solicitor, the send is refused rather than
+  // redirected. Omitted by non-UI callers (e.g. MCP) that resolve freshly by design.
+  intendedCourt?: EnquiryCourt;
 };
 
 export type SendEnquiryChaseResult = {
@@ -211,7 +215,9 @@ export type SendEnquiryChaseResult = {
   // "uncertain": the send threw a 5xx/transport error with no definitive provider
   // answer — SendGrid MAY have accepted it, so we do NOT auto-resend and LEAVE the
   // pre-created record "queued" for the delivery webhook to resolve (§2.3).
-  outcome?: "sent" | "held" | "logged" | "failed" | "uncertain";
+  // "responsibility_changed": the enquiry moved to the other solicitor mid-compose
+  // (audit 1.2) — nothing sent, the draft is preserved for the user to review.
+  outcome?: "sent" | "held" | "logged" | "failed" | "uncertain" | "responsibility_changed";
 };
 
 // The canonical core of the manual enquiry chase send, shared by the UI server action
@@ -232,8 +238,27 @@ export async function sendEnquiryChase(
   const ctx = await resolveEnquiryChaseContext(input.transactionId);
   if (!ctx) return { ok: false, error: "This enquiry loop is no longer open." };
 
-  const solEmail = ctx.solContact?.email;
-  if (!solEmail) return { ok: false, error: `No ${ctx.seller ? "seller's" : "buyer's"} solicitor email on file yet.` };
+  // Responsibility guard (audit 1.2): the composer records which court it opened
+  // against. The tracker is re-resolved fresh above, so if a colleague has recorded
+  // replies / moved the enquiry to the other solicitor while this chase was being
+  // composed, the recipient has silently changed. Refuse the send and hand the draft
+  // back with an explanation rather than deliver it to the newly responsible solicitor.
+  if (input.intendedCourt && input.intendedCourt !== ctx.court) {
+    return {
+      ok: false,
+      outcome: "responsibility_changed",
+      error: `Responsibility has changed. The enquiries are now with the ${ctx.seller ? "seller's" : "buyer's"} solicitor, so this chase was not sent. Review the recipient before sending.`,
+    };
+  }
+
+  // Resolve the agency's own copy of the solicitor contact (its private email / phone
+  // variation) BEFORE validating (audit 1.1/1.3). A firm whose email lives only on the
+  // agency override is reachable and the page already shows that address, so validating
+  // the base shared record first wrongly rejected the send. Validate the EFFECTIVE email.
+  const eff = await resolveSolicitorContactForAgency(ctx.solContact, ctx.agencyId);
+  const toEmail = eff?.email ?? ctx.solContact?.email ?? null;
+  if (!toEmail) return { ok: false, error: `No ${ctx.seller ? "seller's" : "buyer's"} solicitor email on file yet.` };
+  const solCc = eff?.secondaryEmail ? [eff.secondaryEmail] : [];
   const subject = (input.subject || ctx.mail.subject).trim();
   const bodyText = (input.bodyText ?? "").trim();
   if (!bodyText) return { ok: false, error: "Add a message before sending." };
@@ -242,9 +267,6 @@ export async function sendEnquiryChase(
   // assistant / agency CC (always, as the cron does).
   const chosen = new Set(input.ccContactIds ?? []);
   const clientCc = ctx.clients.filter((c) => chosen.has(c.contactId)).map((c) => c.email);
-  const eff = await resolveSolicitorContactForAgency(ctx.solContact, ctx.agencyId);
-  const toEmail = eff?.email ?? solEmail;
-  const solCc = eff?.secondaryEmail ? [eff.secondaryEmail] : [];
   const cc = [...new Set([...clientCc, ...solCc])];
 
   const escUrl = (u: string) => u.replace(/"/g, "&quot;");
@@ -258,8 +280,10 @@ export async function sendEnquiryChase(
     await markEnquiryChased({ transactionId: ctx.tx.id, recordMovement: false });
     await logChaseSend({ transactionId: ctx.tx.id, kind: "reply_loop", recipient: ctx.court, recipientName: ctx.solFirm?.name ?? null }).catch(() => {});
     await logEnquiryChaseComm({
+      // audit 8.4: log the SAME address the draft opens to (the agency-corrected email),
+      // not the base shared record, so history and the opened draft never disagree.
       transactionId: ctx.tx.id, agencyId: ctx.agencyId, subject, body: loggedText, html: enquiryChaseTextToHtml(loggedText),
-      fromEmail: ctx.from, recipientEmail: solEmail, recipientName: ctx.solFirm?.name ?? ctx.solContact?.name ?? null,
+      fromEmail: ctx.from, recipientEmail: toEmail, recipientName: ctx.solFirm?.name ?? ctx.solContact?.name ?? null,
       createdById: actor.userId, sentAt: now,
     }).catch(() => {});
     return { ok: true, mailto: { to: toEmail, cc, subject, body: loggedText }, outcome: "logged" };
