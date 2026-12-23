@@ -1182,6 +1182,9 @@ export function RowActions({
   // outstanding note (audit 2.2) before logging partial.
   const [repliesArmed, setRepliesArmed] = useState<null | "pick" | "some">(null);
   const [outNote, setOutNote] = useState("");
+  // audit 8.2: optional note capture before logging a progress update / solicitors-spoke.
+  const [noteArmed, setNoteArmed] = useState<null | "update" | "solicitors_spoken">(null);
+  const [noteText, setNoteText] = useState("");
   // Backdate popover: a little menu with the date picker on top and the
   // clock-resetting actions stacked below, each disabled until a date is chosen.
   // Elevates the card (via the menu class) so it can overflow; no row collapse.
@@ -1210,8 +1213,10 @@ export function RowActions({
   // Concrete movements. Backdatable ones take an optional ISO date.
   const doRepliesSent = (occurredAt?: string) => move({ mode: "handover", flipsCourtTo: other, kind: "replies_sent", note: "Replies sent", occurredAt }, `Replies sent, moved to the ${courtShort(other)}`);
   const doPartial = (occurredAt?: string) => move({ mode: "touch", kind: "partial_replies", note: "Some replies sent across", occurredAt }, "Logged: some replies in");
-  const doStill = (occurredAt?: string) => move({ mode: "touch", kind: "update", occurredAt }, "Confirmed, still with them");
-  const doSpoke = (occurredAt?: string) => move({ mode: "touch", kind: "solicitors_spoken", occurredAt }, "Logged: solicitors have spoken");
+  // audit 8.2: an optional free-text note travels with the movement so the specific
+  // detail ("agreed an indemnity instead of the certificate") isn't lost.
+  const doStill = (occurredAt?: string, note?: string) => move({ mode: "touch", kind: "update", note, occurredAt }, "Progress noted");
+  const doSpoke = (occurredAt?: string, note?: string) => move({ mode: "touch", kind: "solicitors_spoken", note, occurredAt }, "Logged: solicitors have spoken");
   const doRaise = (occurredAt?: string) => move({ mode: "handover", flipsCourtTo: "seller_solicitor", kind: "raised", note: "Further enquiries raised", occurredAt }, "Further enquiries raised, moved to the seller's side");
   const doWrong = () => move({ mode: "relabel", flipsCourtTo: other, kind: "correction" }, `Corrected: now with the ${courtShort(other)}`);
 
@@ -1252,6 +1257,19 @@ export function RowActions({
     );
   }
 
+  // audit 8.2: optional note before recording a progress update / solicitors-spoke.
+  if (noteArmed) {
+    const save = () => { const n = noteText.trim(); const kind = noteArmed; setNoteArmed(null); setNoteText(""); (kind === "solicitors_spoken" ? doSpoke : doStill)(undefined, n || undefined); };
+    return (
+      <div className="enq-actions2" ref={wrapRef}>
+        <span className="enq-confirm-q">{noteArmed === "solicitors_spoken" ? "What was agreed? (optional)" : "What's the update? (optional)"}</span>
+        <input className="agent-input agent-input-sm" style={{ minWidth: 220 }} placeholder="Add a note" value={noteText} disabled={busy} autoFocus onChange={(e) => setNoteText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); }} aria-label="Update note (optional)" />
+        <button type="button" disabled={busy} className={buttonClasses({ variant: "primary", size: "sm" })} style={{ gap: 5 }} onClick={save}><Check size={14} weight="bold" /> Save</button>
+        <button type="button" disabled={busy} className={buttonClasses({ variant: "ghost", size: "sm" })} onClick={() => { setNoteArmed(null); setNoteText(""); }}>Cancel</button>
+      </div>
+    );
+  }
+
   // Backdatable actions for the popover (the clock-resetting ones).
   const bdActs = isSeller
     ? [
@@ -1279,15 +1297,15 @@ export function RowActions({
     ? [
         { icon: <PaperPlaneTilt size={16} />, label: "Replies sent", desc: futureGlass ? "All replies sent to the buyer's solicitor" : "Full replies across → buyer's side", onClick: () => doRepliesSent() },
         { icon: <Checks size={16} />, label: futureGlass ? "Partial replies received" : "Some replies in", desc: futureGlass ? "Some enquiry replies remain outstanding" : "Partial, stays their court", onClick: () => doPartial() },
-        { icon: <ArrowsClockwise size={16} />, label: futureGlass ? "Progress update received" : "Still with them", desc: futureGlass ? "Enquiries remain with the same solicitor" : "In touch, no move", onClick: () => doStill() },
-        { icon: <ChatCircleDots size={16} />, label: "Solicitors have spoken", desc: futureGlass ? "Contact made, but replies remain outstanding" : "They've spoken, no replies yet", onClick: () => doSpoke() },
+        { icon: <ArrowsClockwise size={16} />, label: futureGlass ? "Progress update received" : "Still with them", desc: futureGlass ? "Enquiries remain with the same solicitor" : "In touch, no move", onClick: () => setNoteArmed("update") },
+        { icon: <ChatCircleDots size={16} />, label: "Solicitors have spoken", desc: futureGlass ? "Contact made, but replies remain outstanding" : "They've spoken, no replies yet", onClick: () => setNoteArmed("solicitors_spoken") },
         { icon: <ArrowsLeftRight size={16} />, label: futureGlass ? "Correct solicitor responsibility" : "Wrong side?", desc: futureGlass ? "Change the responsible side without resetting elapsed time" : "Fix the court, keep the timer", onClick: () => doWrong() },
       ]
     : [
         { icon: <CheckCircle size={16} />, label: "Mark satisfied", desc: "Completes the enquiries milestone", onClick: () => setSatisfyArmed(true) },
         { icon: <ArrowRight size={16} />, label: "Raise further", desc: "Fresh round → seller's side", onClick: () => doRaise() },
-        { icon: <ArrowsClockwise size={16} />, label: futureGlass ? "Progress update received" : "Still with them", desc: futureGlass ? "Enquiries remain with the same solicitor" : "In touch, no move", onClick: () => doStill() },
-        { icon: <ChatCircleDots size={16} />, label: "Solicitors have spoken", desc: futureGlass ? "Contact made, but replies remain outstanding" : "They've spoken, no replies yet", onClick: () => doSpoke() },
+        { icon: <ArrowsClockwise size={16} />, label: futureGlass ? "Progress update received" : "Still with them", desc: futureGlass ? "Enquiries remain with the same solicitor" : "In touch, no move", onClick: () => setNoteArmed("update") },
+        { icon: <ChatCircleDots size={16} />, label: "Solicitors have spoken", desc: futureGlass ? "Contact made, but replies remain outstanding" : "They've spoken, no replies yet", onClick: () => setNoteArmed("solicitors_spoken") },
         { icon: <ArrowsLeftRight size={16} />, label: futureGlass ? "Correct solicitor responsibility" : "Wrong side?", desc: futureGlass ? "Change the responsible side without resetting elapsed time" : "Fix the court, keep the timer", onClick: () => doWrong() },
       ];
 
