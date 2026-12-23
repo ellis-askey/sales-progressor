@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { PAGE_VIEWS, type CanonicalView } from "./views";
 
 // Left navigation for the canonical review surface.
 //  • Library  — the individual, reusable components (the source of truth). Landing view.
@@ -8,29 +9,8 @@ import { useRouter } from "next/navigation";
 //  • Overlays — modals, drawers, popovers and feedback (triggered, so a launcher list).
 //  • Governance — the design rules and the acceptance records.
 // Each item is a plain route change (?view=…), so views are deep-linkable.
-const PAGE_VIEWS = [
-  { value: "hub", label: "Hub" },
-  { value: "reminders", label: "Reminders" },
-  { value: "enquiries", label: "Enquiries" },
-  { value: "completions", label: "Completions" },
-  { value: "todo", label: "To-Do" },
-  { value: "updates", label: "Updates" },
-  { value: "automated-emails", label: "Automated emails" },
-  { value: "files", label: "Files" },
-  { value: "chains", label: "Chains" },
-  { value: "analytics", label: "Analytics" },
-  { value: "clients", label: "Clients" },
-] as const;
-
-export const CANONICAL_PAGE_VIEWS = PAGE_VIEWS.map((v) => v.value);
-
-export type CanonicalView =
-  | "components"
-  | "foundations"
-  | "overlays"
-  | "design-rules"
-  | "acceptance"
-  | (typeof PAGE_VIEWS)[number]["value"];
+// The view values + CanonicalView type live in ./views (a plain module) so the
+// server page can import them too — see the note there.
 
 const GROUPS: { heading: string | null; items: readonly { value: string; label: string }[] }[] = [
   { heading: null, items: [{ value: "components", label: "Library" }, { value: "foundations", label: "Foundations" }] },
