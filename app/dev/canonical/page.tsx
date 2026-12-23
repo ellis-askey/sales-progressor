@@ -35,6 +35,7 @@ import { resolveAgentSession } from "@/lib/agent-session";
 import { appColourCss } from "@/lib/agent/brand-theme";
 import { CanonicalTheme } from "./CanonicalTheme";
 import { FoundationsView } from "./FoundationsView";
+import { OverlaysView } from "./OverlaysView";
 import "@/app/agent/styles/shell-futureglass.css";
 import { NavigationMenuSpecimen } from "./NavigationMenuSpecimen";
 import { NavigationVisibilitySpecimen } from "./NavigationVisibilitySpecimen";
@@ -690,15 +691,6 @@ const reviewedComponentIds = new Set([
   "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress",
   "chain-exchange-checklist",
 ]);
-
-function OverlaysView() {
-  return (
-    <div className="space-y-2">
-      <h1 className="text-xl font-semibold">Overlays</h1>
-      <p className="text-sm text-[var(--agent-text-secondary)]">Modals, drawers, popovers and the top-bar feedback — every triggered surface in one place.</p>
-    </div>
-  );
-}
 
 function ComponentsView({ view }: { view: CanonicalView }) {
   return (
