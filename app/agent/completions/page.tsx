@@ -60,7 +60,12 @@ export default async function AgentCompletionsPage() {
   // Future Glass applies when the restricted Completions cutover is on for this authorised,
   // non-impersonating identity (COMPLETIONS_FG_CUTOVER — defaults OFF) OR when they've opted in
   // via the switch. Everyone else keeps Current. Mirrors the Hub/Reminders/Enquiries cutovers.
-  const fg = appearance.completionsFgCutover || appearance.enabled;
+  // Universal cutover: Future Glass Completions is the default for everyone via
+  // FG_CORE_UNIVERSAL (coreUniversal), exactly like the Hub and Reminders. coreUniversal
+  // is identity-independent and does NOT grant `authorized`, so developer tooling stays
+  // allowlist-only. Independent rollback: remove `|| appearance.coreUniversal` here (or
+  // unset FG_CORE_UNIVERSAL) and Completions falls back to the Current grouped layout.
+  const fg = appearance.completionsFgCutover || appearance.enabled || appearance.coreUniversal;
   // The moveable Current/Future Glass switch is removed once the cutover is on (FG is then the
   // sole appearance for the authorised allowlist), exactly like Enquiries.
   const dock = appearance.authorized && !appearance.completionsFgCutover ? (
