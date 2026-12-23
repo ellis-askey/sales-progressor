@@ -377,7 +377,7 @@ export function exchangeCompletionDisclosure(opts: {
 
   // Chain + comms + reversibility — honest about what is dynamic post-commit.
   if (opts.inChain) parts.push("This sale is part of a chain, so the neighbouring transactions are notified of the change after it commits.");
-  parts.push("After it commits, reminders and chases on the reconciled steps stand down, any client or solicitor notifications the file's settings trigger are raised, and the whole file is re-evaluated. Which parties are notified depends on the file's configuration; whether those notifications are actually delivered depends on the platform's delivery mode — outside production they are intercepted and not sent.");
+  parts.push("After it commits, reminders and chases on the reconciled steps stand down, any client or solicitor notifications the file's settings trigger are raised, and the whole file is re-evaluated. Which parties are notified depends on the file's configuration; whether those notifications are sent depends on the platform's delivery mode (outside production they are intercepted and not sent), and being sent is not a confirmation of delivery.");
   const irreversibleNote = opts.kind === "exchange"
     ? "Exchange is a legal event: reverse it only with undo_milestone, which corrects the sale position but does NOT auto-reverse billing — a billing adjustment request goes to TSP for review (the external £5-at-add is never affected). Completion must be reversed before exchange. Treat this as final."
     : "Completion is the end state: reverse it only with undo_milestone. Treat this as final.";

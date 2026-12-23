@@ -200,8 +200,10 @@ export function registerCanonicalExchangeTools(server: McpServer, scope: AccessS
           // and do NOT claim the response returns the actual messages (it does not — point to the record).
           const { getMcpDeliveryMode } = await import("@/lib/services/mcp-controls");
           const deliveryMode = await getMcpDeliveryMode().catch(() => "intercept" as const);
+          // Live mode means the platform ATTEMPTS delivery — it is NOT a confirmation that any email
+          // actually arrived (delivery status is reported separately by the provider webhooks).
           const deliveryNote = deliveryMode === "live"
-            ? "delivered per the platform's delivery setting"
+            ? "sent for delivery under the platform's live delivery setting (successful delivery is confirmed separately, not here)"
             : "intercepted (held, not sent) in this environment";
           return out(
             `Recorded ${kind} on this sale: confirmed "${entry.title}"${ctx.partnerEntry ? ` and "${ctx.partnerEntry.title}"` : ""}${recon.outstanding.length ? `, reconciled ${recon.outstanding.length} outstanding step(s)` : ""}. ${after?.alreadyBilled ? "Billing is recorded (no second charge)." : billing.note} Reminders/chases on the reconciled steps stood down; any client or solicitor notifications the file's settings trigger were raised and ${deliveryNote}. Which parties are notified depends on the file's configuration; check the file's correspondence for the exact messages. Reverse only via undo_milestone.`,

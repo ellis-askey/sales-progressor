@@ -60,9 +60,11 @@ async function billingDisclosureForScope(
         : { raised: true, awaitingReview: true },
     };
   }
-  // Exchange reversed but no request (£0 net / first-outsourced-free / external ring-fence) — the note
-  // carries no agency figure in either branch, so it is safe to disclose.
-  return { line: ` ${scoped?.note ?? ba.note}`, payload: { raised: false } };
+  // Exchange reversed but no request (£0 net / first-outsourced-free / external ring-fence). Disclose the
+  // SCOPED note ONLY; if the restricted lookup failed/was unavailable, use a generic line — NEVER the
+  // privileged ba.note (which was computed on the executor client and could carry detail the caller's
+  // scope is not authorised to see).
+  return { line: scoped ? ` ${scoped.note}` : " Reversing exchange did not change any agency billing on this sale.", payload: { raised: false } };
 }
 
 // Milestone-code DISCLOSURE labels (which consequence text to surface) — not business logic; the
