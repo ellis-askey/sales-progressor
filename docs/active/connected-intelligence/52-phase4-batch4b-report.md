@@ -1,8 +1,10 @@
 # Phase 4 — Batch 4B implementation report (exchange, completion, reconciliation)
 
-**Status 2026-12-13: Batch 4B IMPLEMENTED + locally verified on the isolated branch
-`mcp/phase4-batch-4b` (worktree off the current staging lineage, carrying the Batch-4A closure commit
-`313cf64a`). NOT pushed, NOT deployed, NOT accepted/closed. Batches 4C–4E not started.** Governance:
+**Status 2026-12-23: Batch 4B + D-8 CLOSED — accepted by the founder after full browser + native MCP
+acceptance and read-only DB verification; staged on `staging` via merge `d14d8ae6`. See the closure record
+(doc 59) for the accepted outcomes, retained verification limitations and outstanding production release
+gates. No production promotion. Batches 4C–4E not started.** (History: implemented + locally verified
+2026-12-13 on the isolated branch `mcp/phase4-batch-4b` carrying Batch-4A closure `313cf64a`.) Governance:
 plan doc 50 §Batch-4B; Batch 4A closed (doc 51 §16); all inherited gates preserved.
 
 ---
