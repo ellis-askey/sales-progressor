@@ -178,7 +178,7 @@ export function EnquiryCompositionSpecimen({ kind }: { kind: "summary" | "queue"
         onSearch={setQ} onOpen={() => setQueueOpen(true)} onClose={() => setQueueOpen(false)}
         onSelect={id => { setSelectedId(id); setQueueOpen(false); }} />
       : <div className="enq-card fg-surface"><ExpandedDetail futureGlass expanded row={{ ...rows[0], expectedDate }} history={history}
-        emailConnected={false} busy={false} onChase={log} onLog={log} onExpected={date => setExpectedDate(date ? new Date(date + "T12:00:00Z") : null)} /></div>}
+        emailConnected={false} busy={false} onChase={log} onLog={log} onExpected={date => setExpectedDate(date ? new Date(date + "T12:00:00Z") : null)} onSnooze={() => {}} /></div>}
   </div>;
 }
 

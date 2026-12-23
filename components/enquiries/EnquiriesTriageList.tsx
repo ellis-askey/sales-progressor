@@ -20,9 +20,10 @@ import {
 } from "@phosphor-icons/react";
 import {
   logEnquiryMovementAction, logEnquiryChaseAction, setEnquiryExpectedDateAction, getEnquiryHistoryAction,
-  markEnquiriesSatisfiedAction, markEnquiryChasedAction, setEnquiryPackHoldAction,
+  markEnquiriesSatisfiedAction, markEnquiryChasedAction, setEnquiryPackHoldAction, setEnquirySnoozeAction,
   type EnquiryCallOutcome, type EnquiryCallParty,
 } from "@/app/actions/enquiries";
+import { SnoozeMenu, type SnoozeChoice } from "@/components/reminders/SnoozeMenu";
 import { useAgentToast } from "@/components/agent/AgentToaster";
 import { refreshNavBadges } from "@/lib/agent/nav-badges-client";
 import type { EnquirySolicitorDetails, OpenEnquiryRow, EnquiryHistoryEntry } from "@/lib/services/enquiries";
@@ -686,6 +687,7 @@ export function EnquiriesTriageList({
               onLog={mode => setLogSheet({ row: r, mode })}
               onChase={(method, details) => run(r.transactionId, () => logEnquiryChaseAction({ transactionId: r.transactionId, method, ...details }), `Logged: chased by ${method}`)}
               onExpected={date => run(r.transactionId, () => setEnquiryExpectedDateAction({ transactionId: r.transactionId, date }), date ? "Expected date set" : "Expected date cleared", { type: "expected", date })}
+              onSnooze={(untilISO, reason) => run(r.transactionId, () => setEnquirySnoozeAction({ transactionId: r.transactionId, untilISO, reason }), "Snoozed")}
             />
           );
           return (
@@ -1374,7 +1376,7 @@ type ActivityPreview = {
 };
 
 export function ExpandedDetail({
-  row, history, futureGlass, expanded, onChase, onLog, emailConnected, onExpected, busy, onRetryHistory, activityPreview,
+  row, history, futureGlass, expanded, onChase, onLog, emailConnected, onExpected, onSnooze, busy, onRetryHistory, activityPreview,
 }: {
   row: OpenEnquiryRow;
   futureGlass: boolean;
@@ -1384,6 +1386,7 @@ export function ExpandedDetail({
   onLog: (mode: "phone" | "email") => void;
   emailConnected: boolean;
   onExpected: (date: string | null) => void;
+  onSnooze: (untilISO: string, reason: string | null) => void;
   busy: boolean;
   onRetryHistory?: () => void;
   activityPreview?: ActivityPreview;
@@ -1433,6 +1436,16 @@ export function ExpandedDetail({
             aria-label={expLabel + " date"}
           />
         )}
+        {/* audit 5.1: a PERSONAL snooze (the progressor's own decision to wait), kept
+            distinct from the solicitor's expected date above. Reuses the canonical
+            snooze popover; the reason + author land in activity. */}
+        <div className="enq-detail-snooze">
+          <span className="enq-detail-meta">Not chasing right now?</span>
+          <SnoozeMenu variant="row" label="Snooze" subtextVerb="Returns" disabled={busy} onConfirm={(choice: SnoozeChoice) => {
+            const until = choice.untilISO ?? toISODate(new Date(Date.now() + (choice.hours ?? 24) * 3600000));
+            onSnooze(until, choice.reason);
+          }} />
+        </div>
         <div className="enq-detail-chase">
           <span className="enq-detail-meta">{futureGlass ? "Log a chase" : "Log a chase:"}</span>
           <button type="button" className={buttonClasses({ variant: "secondary", size: "sm" })} style={{ gap: 5 }} disabled={busy} onClick={() => onLog("phone")}><Phone size={12} /> Phone</button>

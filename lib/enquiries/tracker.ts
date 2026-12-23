@@ -467,6 +467,15 @@ export async function setEnquirySnooze(transactionId: string, workingDays: numbe
   await db.enquiryTracker.updateMany({ where: { transactionId }, data: { snoozedUntil: until, snoozeKind: until ? kind : null } });
 }
 
+// audit 5.1: the progressor's OWN snooze until a specific date (distinct from a
+// solicitor's expected commitment) — kind "personal", so it just returns to the
+// queue and never reads as a missed promise. Past/blank dates no-op.
+export async function setEnquiryPersonalSnoozeUntil(transactionId: string, date: Date, db: InjectableDb = prisma): Promise<void> {
+  const until = date.getTime() > Date.now() ? date : null;
+  if (!until) return;
+  await db.enquiryTracker.updateMany({ where: { transactionId, closedAt: null }, data: { snoozedUntil: until, snoozeKind: "personal" } });
+}
+
 // Snooze the chase until a specific calendar date. Used when a solicitor gives
 // an expected date via /s/<token> — we hold the chase off until then rather
 // than nudging over a date they've already committed to. Past/blank dates are

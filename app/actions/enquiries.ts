@@ -32,6 +32,7 @@ import {
   setEnquiryOutstandingNote,
   setEnquirySnooze,
   setEnquirySnoozeUntil,
+  setEnquiryPersonalSnoozeUntil,
   setEnquiryPackHold,
   type EnquiryCourt,
   type EnquiryMovementMode,
@@ -525,10 +526,28 @@ export async function setEnquiryOutstandingAction(input: {
 
 export async function setEnquirySnoozeAction(input: {
   transactionId: string;
-  workingDays: number | null;
+  // Either a working-days pause (the file panel) OR a specific date from the
+  // Enquiries-page snooze popover (audit 5.1), with an optional reason recorded
+  // in activity. A personal snooze never reads as a missed promise.
+  workingDays?: number | null;
+  untilISO?: string;
+  reason?: string | null;
 }): Promise<{ ok: boolean }> {
-  await assertInScope(input.transactionId);
-  await setEnquirySnooze(input.transactionId, input.workingDays);
+  const userId = await assertInScope(input.transactionId);
+  if (input.untilISO) {
+    const d = new Date(input.untilISO);
+    await setEnquiryPersonalSnoozeUntil(input.transactionId, d);
+    // Record who snoozed it, until when and why — appears in the activity history.
+    await logEnquiryMovement({
+      transactionId: input.transactionId,
+      note: `Snoozed until ${d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}${input.reason ? `: ${input.reason}` : ""}`,
+      createdByUserId: userId,
+      mode: "relabel",
+      kind: "update",
+    });
+  } else {
+    await setEnquirySnooze(input.transactionId, input.workingDays ?? null);
+  }
   revalidatePath(`/transactions/${input.transactionId}`);
   revalidatePath(`/agent/transactions/${input.transactionId}`);
   revalidatePath("/agent/enquiries");
