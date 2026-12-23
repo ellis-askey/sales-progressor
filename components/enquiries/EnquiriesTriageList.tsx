@@ -50,6 +50,7 @@ import { useShellFeedback, type FeedbackHandle } from "@/components/layout/futur
 import { RatioMeter } from "@/components/ui/RatioMeter";
 import { SplitButton } from "@/components/ui/SplitButton";
 import { SolicitorOwnership } from "./SolicitorOwnership";
+import { extractFirstName } from "@/lib/contacts/displayName";
 
 type PreviewUpdate =
   | { type: "movement"; options: MoveOpts }
@@ -99,6 +100,34 @@ function workingDaysOverdue(from: Date): number {
 function expectedLabelFor(r: OpenEnquiryRow): string {
   if (r.partial) return "Remaining replies expected";
   return r.currentlyWith === "buyer_solicitor" ? "Expected review" : "Expected replies";
+}
+
+// audit 3 / 3.1 / 3.2: one plain-English line telling the progressor what is happening
+// and what to do, plus a secondary line separating genuine delay from communication
+// (last contact) and surfacing the next automatic chase. No em dashes (house voice).
+function enquiryNextAction(r: OpenEnquiryRow): { instruction: string; context: string | null; tone: "danger" | "amber" | "info" } {
+  const seller = r.currentlyWith === "seller_solicitor";
+  const who = seller ? "the seller's solicitor" : "the buyer's solicitor";
+  const context = (() => {
+    const parts: string[] = [];
+    if (r.lastMovement?.byName) parts.push(`Last contact ${fmtDay(r.lastMovement.occurredAt)} by ${extractFirstName(r.lastMovement.byName)}`);
+    if (r.nextChaseAt) parts.push(`Next chase ${fmtDay(r.nextChaseAt)}`);
+    else if (r.awaitingPack) parts.push("Automatic chasing paused");
+    return parts.length ? parts.join(" · ") : null;
+  })();
+  if (r.awaitingPack) return { instruction: "Management pack outstanding. Automatic chasing is paused.", context, tone: "info" };
+  if (r.restingReason === "promise" && r.restingUntil) {
+    if ((r.snoozeKind ?? "expected") === "personal") return { instruction: `Snoozed until ${fmtDay(r.restingUntil)}.`, context, tone: "info" };
+    return { instruction: `${seller ? "Replies" : "Review"} expected from ${who} by ${fmtDay(r.restingUntil)}.`, context, tone: "amber" };
+  }
+  const escalated = r.chaseBar.stage === "escalated";
+  if (!seller) {
+    return { instruction: `Replies received. Check ${who} is satisfied before marking the enquiries complete.`, context, tone: escalated ? "danger" : r.needsAttention ? "amber" : "info" };
+  }
+  const instruction = r.chaseCount > 0
+    ? `No further reply for ${r.quietDays} ${r.quietDays === 1 ? "day" : "days"}. Chase ${who}.`
+    : `Awaiting replies for ${r.quietDays} ${r.quietDays === 1 ? "day" : "days"}. Chase ${who}.`;
+  return { instruction, context, tone: escalated || r.stalled ? "danger" : r.needsAttention ? "amber" : "info" };
 }
 
 // §C — the SINGLE source of a row's attention classification. Both the summary
@@ -702,8 +731,17 @@ export function EnquiriesTriageList({
 
                 {/* Court slider */}
                 {futureGlass ? (
+                  <>
                   <SolicitorOwnership row={r} busy={busy} onTransfer={dir => setDragConfirm({ row: r, dir })}
                     onEdit={(side, details, title) => setSolicitorEditor({ id: r.transactionId, side, details, title })} />
+                  {/* audit 3/3.1/3.2: one plain-English next-action line + context. */}
+                  {(() => { const na = enquiryNextAction(r); return (
+                    <div className={`enq-nextaction enq-na-${na.tone}`}>
+                      <span className="enq-na-instruction">{na.instruction}</span>
+                      {na.context && <span className="enq-na-context">{na.context}</span>}
+                    </div>
+                  ); })()}
+                  </>
                 ) : (
                 <div className="enq-slider">
                   <ChaseBar stage={r.chaseBar.stage} progress={r.chaseBar.progress} isSeller={isSeller} onDragCommit={(dir) => setDragConfirm({ row: r, dir })} />

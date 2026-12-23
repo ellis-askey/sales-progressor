@@ -3035,6 +3035,14 @@
   .enq-missed { display: flex; flex-direction: column; gap: 6px; }
   .enq-missed-line { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--agent-danger, #d7372b); }
   .enq-missed-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  /* audit 3/3.1/3.2: plain-English next-action line. A hairline left accent (ring,
+     not a fill) carries the tone; text stays legible. */
+  .enq-nextaction { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; padding-left: 10px; border-left: 2px solid var(--agent-border-subtle); }
+  .enq-na-instruction { font-size: 13px; font-weight: 600; color: var(--agent-text-primary); line-height: 1.4; }
+  .enq-na-context { font-size: 11.5px; color: var(--agent-text-muted); }
+  .enq-na-danger { border-left-color: var(--agent-danger, #d7372b); }
+  .enq-na-amber { border-left-color: var(--agent-warning, #b06a00); }
+  .enq-na-info { border-left-color: var(--agent-info, #2563eb); }
   .enq-btn-satisfied {
     background: var(--agent-success); /* fallback if color-mix unsupported */
     background: linear-gradient(180deg, var(--agent-success) 0%, color-mix(in srgb, var(--agent-success), #000 16%) 100%);
