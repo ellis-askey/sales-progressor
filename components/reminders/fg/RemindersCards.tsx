@@ -39,6 +39,7 @@ import type { AutopilotStatus } from "@/lib/services/reminder-autopilot";
 import type { getAgentReminderLogs } from "@/lib/services/reminders";
 import type { EnquiryEscalationReminder } from "@/lib/services/enquiry-escalations";
 import { ReminderRow, type ReminderRowModel, type ReminderUrg } from "./ReminderRow";
+import { ReminderHistory } from "./ReminderHistory";
 
 type AgentReminderLog = Awaited<ReturnType<typeof getAgentReminderLogs>>[number];
 type ChaseTask = AgentReminderLog["chaseTasks"][number];
@@ -329,6 +330,8 @@ export function FileGroup({
       automation: isAuto && auto ? { iso: auto.nextSend, pausedUntil: auto.pausedUntil } : null,
       escalation: escalated ? `Escalated${task?.escalatedBy?.name ? ` by ${task.escalatedBy.name}` : ""}${task?.escalatedAt ? ` on ${formatDate(task.escalatedAt)}` : ""}${task?.escalationReason ? `, ${task.escalationReason}` : ""}` : null,
       affordance,
+      // The chase-count line becomes a clickable opener for this reminder's chase history.
+      historyButton: task && (totalChases || lastComm || chases) ? <ReminderHistory taskId={task.id} address={address} label={chaseHistory || "Chase history"} demo={demo} /> : null,
       exiting: exitingIds.has(log.id),
       flashing: loading.has(task?.id ?? log.id),
     };
@@ -485,7 +488,7 @@ export function EnquiryCard({ reminder, photoUrl = null, demo = false }: { photo
     context: "The buyer's solicitor needs to raise their enquiries so the sale can move forward.",
     recipient: { name: reminder.solicitorName || "the buyer's solicitor", roleType: "solicitor", href: null },
     chaseHistory: `${reminder.nudgeCount} ${reminder.nudgeCount === 1 ? "nudge" : "nudges"} sent`,
-
+    historyButton: <ReminderHistory enquiry={reminder} taskId={reminder.chaseTaskId} address={reminder.propertyAddress} demo={demo} label={`${reminder.nudgeCount} ${reminder.nudgeCount === 1 ? "nudge" : "nudges"}`} />,
   };
   return (
     <article className="rem-file">

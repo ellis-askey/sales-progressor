@@ -24,7 +24,7 @@ const stamp = (date: Date) => +new Date(date);
 const readable = (date: Date, formatter: Intl.DateTimeFormat) =>
   date != null && Number.isFinite(stamp(date)) ? formatter.format(stamp(date)) : "Date unavailable";
 
-function collect(row: OpenEnquiryRow, history: Event[]) {
+function collect(row: Pick<OpenEnquiryRow,"openedAt" | "lastMovement"> & { reminder?: boolean }, history: Event[]) {
   const entries = [...history];
   const m = row.lastMovement;
   if (m && !entries.some(e => e.detail === m.note && stamp(e.at) === stamp(m.occurredAt))) {
@@ -32,7 +32,7 @@ function collect(row: OpenEnquiryRow, history: Event[]) {
       by: m.byName, kind: m.kind, tone: m.kind === "chased" ? "chase" : "update", messageId: null });
   }
   if (row.openedAt && !entries.some(e => e.id === "raised" || (e.tone === "raised" && stamp(e.at) === stamp(row.openedAt)))) {
-    entries.push({ id: "opened", at: row.openedAt, label: "Enquiries opened", detail: null, by: null, tone: "raised", messageId: null });
+    entries.push({ id: "opened", at: row.openedAt, label: row.reminder ? "Reminder created" : "Enquiries opened", detail: null, by: null, tone: "raised", messageId: null });
   }
   return entries.sort((a,b) => stamp(b.at) - stamp(a.at));
 }
@@ -73,7 +73,7 @@ function TimelineEvent({ event: e, preview }: { event: Event; preview: (id: stri
 }
 
 export function EnquiryTimeline({ row, history, onOpenMessage, onRetry, initialFilter = "all" }: {
-  row: OpenEnquiryRow; history?: Event[] | "loading" | "error"; onOpenMessage: (id: string) => void;
+  row: Pick<OpenEnquiryRow,"openedAt" | "lastMovement"> & { reminder?: boolean }; history?: Event[] | "loading" | "error"; onOpenMessage: (id: string) => void;
   onRetry?: () => void; initialFilter?: Filter;
 }) {
   const [filter, setFilter] = useState<Filter>(initialFilter);
@@ -105,14 +105,14 @@ export function EnquiryTimeline({ row, history, onOpenMessage, onRetry, initialF
     return () => anim.cancel();
   }, [filter, reduce]);
 
-  return <section className="eqh" aria-label="Enquiry activity">
+  return <section className="eqh" aria-label={row.reminder ? "Reminder activity" : "Enquiry activity"}>
     <header className="eqh-top">
-      <div><h4>Enquiry activity</h4>
+      <div><h4>{row.reminder ? "Reminder activity" : "Enquiry activity"}</h4>
         <div className="eqh-summary"><span>Opened <b>{readable(row.openedAt, full)}</b></span>
           {entries.length > 0 && <span>Latest activity <b>{readable(entries[0].at, full)}</b></span>}
         </div>
       </div>
-      {Array.isArray(history) && <GlassTabs<Filter> aria-label="Filter enquiry activity" size="sm" className="eqh-tabs"
+      {Array.isArray(history) && <GlassTabs<Filter> aria-label="Filter activity" size="sm" className="eqh-tabs"
         highlightClassName="eqh-highlight" options={filters} value={filter} onValueChange={next => {
           if (next === filter) return;
           previous.current = viewport.current?.getBoundingClientRect().height ?? null;

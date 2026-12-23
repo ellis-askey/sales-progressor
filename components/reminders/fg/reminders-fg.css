@@ -230,3 +230,14 @@
 
 
 :root:is([data-rm="1"], [data-hw-motion="reduced"]) .rem-task-title svg { transition: none; }
+
+/* Reminder chase-history opener — the chase-count line becomes a button with a
+   growing pill underline (same family as the Hub/Enquiries history affordances). */
+.rem-history { cursor:pointer; border:0; padding:0; background:none; color:var(--agent-text-secondary); font:inherit; text-decoration:none; position:relative; isolation:isolate; display:inline-flex; align-items:center; transition:color 160ms ease; }
+.rem-history::after { content:""; position:absolute; z-index:-1; pointer-events:none; inset:calc(100% - 1px) 0 0; border:1px solid currentColor; opacity:.18; border-radius:999px; transition: inset 210ms cubic-bezier(.22,1,.36,1),background-color 170ms,opacity 170ms,border-color 170ms; }
+.rem-history:is(:hover,:focus-visible) { color:var(--agent-coral-ink,var(--agent-coral-deep)); text-decoration:none; }
+.rem-history:is(:hover,:focus-visible)::after { inset:-3px -7px; opacity:1; background:rgba(var(--agent-coral-rgb),.075); border-color:rgba(var(--agent-coral-rgb),.35); }
+@media (prefers-reduced-motion:reduce) { .rem-history::after { transition:none; } }
+@media (pointer:coarse) { .rem-history { min-height:30px; } }
+.rem-context-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px 14px; margin:6px 0 10px; }
+.rem-timeline { min-width:0; }

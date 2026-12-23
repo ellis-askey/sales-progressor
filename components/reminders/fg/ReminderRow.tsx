@@ -39,6 +39,8 @@ export type ReminderRowModel = {
   wake?: string | null;
   escalation?: string | null;
   affordance?: ReactNode;
+  historyButton?: ReactNode;      // "View chase history" opener (replaces the plain chase-count text)
+  contextual?: ReactNode;         // extra actions revealed inside the context disclosure
   exiting?: boolean;
   flashing?: boolean;
 };
@@ -125,10 +127,10 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
           <div className="rem-task-meta">
             {role && <span>{role}</span>}
             {m.urgency && <span className="hw-urgency" data-u={m.urgency.u}><span className="hw-status">{m.urgency.label}</span></span>}
-            {history && <span>{history}</span>}
+            {m.historyButton || (history && <span>{history}</span>)}
           </div>
         </div>
-        {m.context && <Collapse className="rem-task-disclosure" open={showContext}><p className="rem-task-context" id={contextId} aria-hidden={!showContext}>{m.context}</p></Collapse>}
+        {m.context && <Collapse className="rem-task-disclosure" open={showContext}><div id={contextId} aria-hidden={!showContext}><p className="rem-task-context">{m.context}</p>{m.contextual && <div className="rem-context-actions">{m.contextual}</div>}</div></Collapse>}
         {hasDetails && <div className="rem-details">
           {(r || m.lastChased) && <div className="rem-contact-line">
             {r && <span>Chasing {r.href ? <Link href={r.href} className="rem-recipient-name rem-recipient-link">{r.name}</Link> :
