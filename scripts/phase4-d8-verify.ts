@@ -214,6 +214,66 @@ async function main(): Promise<void> {
     check("fingerprint CHANGES when the charge is cleared (approval would go stale)", fpBilled !== fpCleared && !discCleared.willRaiseRequest, `${fpBilled} -> ${fpCleared}`);
     check("fingerprint is deterministic (same disclosure → same value)", bax.exchangeReversalBillingFingerprint(discBilled) === fpBilled);
 
+    // ── 10. ACTUAL undo HANDLER (executeUndoMilestone) — reason enforcement, billing-summary return,
+    //        and the supplied reason preserved in the append-only decision history (not generic "undo"). ──
+    say("\n=== 10. executeUndoMilestone handler: reason enforcement + billing summary + decision reason ===");
+    // executeUndoMilestone is already imported in §8.
+    await resetFile({ serviceType: "outsourced", purchasePrice: 40000000, progressionBusinessId: null });
+    await maybeStampExchange(sale, "VM19");
+    const vm19Id = (await admin.query(`SELECT id FROM "MilestoneDefinition" WHERE code='VM19' LIMIT 1`)).rows[0]?.id as string;
+    const pm26Id = (await admin.query(`SELECT id FROM "MilestoneDefinition" WHERE code='PM26' LIMIT 1`)).rows[0]?.id as string | undefined;
+    // Ensure fresh VM19 (+ PM26) completion rows exist + complete (via Prisma, so defaults/@updatedAt apply).
+    await prisma.milestoneCompletion.deleteMany({ where: { transactionId: sale, milestoneDefinitionId: { in: [vm19Id, pm26Id].filter(Boolean) as string[] } } });
+    await prisma.milestoneCompletion.create({ data: { transactionId: sale, milestoneDefinitionId: vm19Id, state: "complete" } });
+    if (pm26Id) await prisma.milestoneCompletion.create({ data: { transactionId: sale, milestoneDefinitionId: pm26Id, state: "complete" } });
+    const vm19done = (await admin.query(`SELECT count(*)::int n FROM "MilestoneCompletion" WHERE "transactionId"=$1 AND "milestoneDefinitionId"=$2 AND state='complete'`, [sale, vm19Id])).rows[0].n as number;
+    check("precondition: VM19 completion row is complete", vm19done === 1);
+
+    // 10a — HANDLER enforces the mandatory reason (not just the helper): no reason → throws, no mutation.
+    let undoNoReasonErr = "";
+    try { await executeUndoMilestone({ transactionId: sale, milestoneDefinitionId: vm19Id, mode: "target_only", completedById: actor, completedByName: "x", reason: "" }); }
+    catch (e) { undoNoReasonErr = (e as Error).message; }
+    check("executeUndoMilestone refuses exchange reversal with NO reason (handler)", undoNoReasonErr === "EXCHANGE_REVERSAL_REASON_REQUIRED", undoNoReasonErr);
+    check("the refusal left the exchange still stamped (pre-mutation guard)", ((await admin.query(`SELECT "exchangedAt" e FROM "PropertyTransaction" WHERE id=$1`, [sale])).rows[0].e) !== null);
+
+    // 10b — WITH a reason: billing summary is returned, the request carries the reason, and the
+    //        append-only EvidencePositionDecision carries the reason (the correction — not "undo").
+    const undoReason = "Contracts had not actually exchanged — recorded in error.";
+    const undoRes = await executeUndoMilestone({ transactionId: sale, milestoneDefinitionId: vm19Id, mode: "target_only", completedById: actor, completedByName: "x", reason: undoReason });
+    check("undo handler returns a billing summary (raised + £ amount + note)", !!undoRes.billingAdjustment && undoRes.billingAdjustment.raised === true && undoRes.billingAdjustment.amountPence > 0, JSON.stringify(undoRes.billingAdjustment));
+    const undoReq = (await admin.query(`SELECT reason FROM "BillingAdjustmentRequest" WHERE "transactionId"=$1 AND status='pending' ORDER BY "createdAt" DESC LIMIT 1`, [sale])).rows[0];
+    check("the raised request carries the user's reason", undoReq?.reason === undoReason, undoReq?.reason);
+    const undoDec = (await admin.query(`SELECT reason FROM "EvidencePositionDecision" WHERE "targetId"=$1 AND "positionFamily" ILIKE '%VM19%' ORDER BY seq DESC LIMIT 1`, [sale])).rows[0];
+    check("VM19 decision history carries the reason, NOT generic 'undo'", undoDec?.reason === undoReason, undoDec?.reason);
+
+    // ── 11. ACTUAL approval CONSUMPTION guard (consumeApprovalOnTx) — single-use, payload binding, staleness. ──
+    say("\n=== 11. approval consumption + payload binding + staleness (consumeApprovalOnTx) ===");
+    const { consumeApprovalOnTx } = await import("@/lib/mcp/actions/persistence");
+    const bind = { action: "undo_milestone", agencyId: agencyA, saleId: sale, payloadHash: "ph-fixed", stateVersion: "sv-fixed" };
+    const mint = async (id: string) => admin.query(
+      `INSERT INTO "McpApproval" (id,action,actor_user_id,agency_id,sale_id,payload_hash,state_version,status,confirmed_at,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'approved',now(),now() + interval '1 hour')`,
+      [id, bind.action, actor, bind.agencyId, bind.saleId, bind.payloadHash, bind.stateVersion]);
+
+    // 11a — consume once (ok, marked executed), then replay (graceful no-op).
+    await mint("appr-ok");
+    const c1 = await prisma.$transaction((tx) => consumeApprovalOnTx(tx, { ref: "appr-ok", expected: bind, idempotencyKey: "idem-1", actorUserId: actor }, async () => "applied"));
+    check("approval consumed once (ok)", "ok" in c1 && c1.ok === true);
+    check("approval marked executed (single-use)", ((await admin.query(`SELECT status FROM "McpApproval" WHERE id='appr-ok'`)).rows[0].status) === "executed");
+    const c2 = await prisma.$transaction((tx) => consumeApprovalOnTx(tx, { ref: "appr-ok", expected: bind, idempotencyKey: "idem-1b", actorUserId: actor }, async () => "applied-AGAIN"));
+    check("re-consume of an executed approval is a replay no-op", "replay" in c2);
+
+    // 11b — PAYLOAD binding: a changed payloadHash is refused (the resolution changed since preview).
+    await mint("appr-pb");
+    let pbErr = "";
+    try { await prisma.$transaction((tx) => consumeApprovalOnTx(tx, { ref: "appr-pb", expected: { ...bind, payloadHash: "ph-DIFFERENT" }, idempotencyKey: "idem-2", actorUserId: actor }, async () => "x")); } catch (e) { pbErr = (e as Error).message; }
+    check("payload-hash mismatch is refused (approval binding)", /payload mismatch/i.test(pbErr), pbErr);
+
+    // 11c — STALENESS: a changed stateVersion (e.g. the financial position moved) is refused.
+    await mint("appr-stale");
+    let stErr = "";
+    try { await prisma.$transaction((tx) => consumeApprovalOnTx(tx, { ref: "appr-stale", expected: { ...bind, stateVersion: "sv-CHANGED" }, idempotencyKey: "idem-3", actorUserId: actor }, async () => "x")); } catch (e) { stErr = (e as Error).message; }
+    check("stateVersion change is refused as stale (financial-position staleness)", /stale/i.test(stErr), stErr);
+
     await prisma.$disconnect();
   } finally {
     await admin.end().catch(() => {});

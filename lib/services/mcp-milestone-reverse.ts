@@ -118,9 +118,9 @@ export async function executeMarkNotRequiredWithApproval(
 export async function executeUndoMilestoneWithApproval(
   params: UndoMilestoneExecParams,
   db: typeof prisma = prisma,
-): Promise<{ ok: true } | { replay: true }> {
+): Promise<{ ok: true; billingAdjustment: Awaited<ReturnType<typeof executeUndoMilestone>>["billingAdjustment"] } | { replay: true }> {
   let replayed = false;
-  await executeUndoMilestone({
+  const result = await executeUndoMilestone({
     transactionId: params.transactionId,
     milestoneDefinitionId: params.milestoneDefinitionId,
     mode: params.mode,
@@ -137,5 +137,6 @@ export async function executeUndoMilestoneWithApproval(
       },
     },
   });
-  return replayed ? { replay: true } : { ok: true };
+  // Surface the billing consequence so the MCP execution response can CONFIRM it (not just the undo).
+  return replayed ? { replay: true } : { ok: true, billingAdjustment: result.billingAdjustment };
 }

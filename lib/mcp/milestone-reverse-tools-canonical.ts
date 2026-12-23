@@ -410,9 +410,21 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
         });
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "undo_milestone", action: "undo_milestone", saleId, outcome: "completed", resultSummary: "replay" in res ? "idempotent replay" : `undone ${code} (${mode})` }).catch(() => {});
         if ("replay" in res) return out(`That undo was already applied — nothing changed again.`, { executed: false, duplicate: true });
+        // CONFIRM the financial consequence that actually occurred (F-4B execution-disclosure gap): whether
+        // a billing adjustment request was created, its amount, and that it awaits TSP review — not just the
+        // operational undo. `ba` is null for a non-exchange undo (no billing involved).
+        const ba = res.billingAdjustment;
+        let billingLine = "";
+        if (ba?.raised) {
+          const amt = ba.amountKnown ? `£${(ba.amountPence / 100).toFixed(2)}` : "the exchange fee";
+          billingLine = ` Reversing exchange does NOT remove the charge: a billing adjustment request for ${amt} has been created and is awaiting TSP review — a superadmin approves or declines it in the Command Centre.`;
+        } else if (ba) {
+          // Exchange reversed but no request raised (£0 net / first-outsourced-free / external ring-fence).
+          billingLine = ` ${ba.note}`;
+        }
         return out(
-          `Undone "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side, ${mode === "cascade" ? "with its downstream cascade" : "target only"}). Every prior confirmation is preserved in the append-only history.`,
-          { executed: true, milestone: entry.title, mode },
+          `Undone "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side, ${mode === "cascade" ? "with its downstream cascade" : "target only"}). Every prior confirmation is preserved in the append-only history.${billingLine}`,
+          { executed: true, milestone: entry.title, mode, billingAdjustment: ba },
         );
       } catch (err) {
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "undo_milestone", action: "undo_milestone", saleId, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});

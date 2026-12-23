@@ -196,7 +196,7 @@ export function registerCanonicalExchangeTools(server: McpServer, scope: AccessS
           const { describeExchangeBilling } = await import("@/lib/services/billing-trigger");
           const after = await mcp.withScope(scope, (tx) => describeExchangeBilling(saleId, tx)).catch(() => null);
           return out(
-            `Recorded ${kind} on this sale: confirmed "${entry.title}"${ctx.partnerEntry ? ` and "${ctx.partnerEntry.title}"` : ""}${recon.outstanding.length ? `, reconciled ${recon.outstanding.length} outstanding step(s)` : ""}. ${after?.alreadyBilled ? "Billing is recorded (no second charge)." : billing.note} Reminders/chases stood down and the clients were notified (held, never sent in this environment). Reverse only via undo_milestone.`,
+            `Recorded ${kind} on this sale: confirmed "${entry.title}"${ctx.partnerEntry ? ` and "${ctx.partnerEntry.title}"` : ""}${recon.outstanding.length ? `, reconciled ${recon.outstanding.length} outstanding step(s)` : ""}. ${after?.alreadyBilled ? "Billing is recorded (no second charge)." : billing.note} Reminders/chases on the reconciled steps stood down; any client or solicitor notifications the file's settings trigger were raised (intercepted in this environment — never actually delivered; which parties are notified depends on the file's configuration, so check the file's correspondence for the exact messages). Reverse only via undo_milestone.`,
             { executed: true, kind, milestone: entry.title, reconciled: recon.outstanding.map((o) => o.code), billingAfter: after ? { kind: after.kind, alreadyBilled: after.alreadyBilled } : null, triggeredCelebration: "triggeredCelebration" in res ? res.triggeredCelebration : undefined },
           );
         } catch (err) {
