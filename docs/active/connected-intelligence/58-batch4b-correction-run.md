@@ -135,3 +135,25 @@ D-1 is **settled** (above): no role gate; ownership + mandatory approval stand. 
 Retained for the record (NOT reopened): the F3 £5-at-add positive-verification fixture gap (structural
 ring-fence proven; no rebuild); the Prisma two-worktree flip-flop + gitleaks shared-history false
 positives (infra hygiene, owned elsewhere).
+
+## Staging integration + focused native acceptance pass (2026-12-23)
+
+**Integrated + deployed to staging.** `mcp/phase4-batch-4b` (`6d8ba5dd`) merged into `staging` as merge
+commit **`41dd5e7d`** (git-triggered; no conflicts, 0 file overlap with the 91 concurrent commits, all TS
+deps stable, merged Prisma schema validated). Build went Ready; stable staging URL aliased to it. Verified:
+health serves `commitSha 41dd5e7d`; `BillingAdjustmentRequest` table + `BillingAdjustmentStatus` enum +
+the `BillingAdjustmentRequest_open_per_charge_uq` partial-unique all present; the 7 existing acceptance
+fixtures preserved; concurrent development preserved (merge commit, both parents).
+
+**Focused native acceptance pass — fixtures prepared (do NOT repeat the passed financial lifecycle):**
+- **N1 (F-4B-2):** business-scope owner **`d8-ext-owner@d8extco.staging` / `password`** (external
+  progression business D8 External Co, `agencyId` null; business + user MCP-enabled). Tool:
+  **`get_automation_state`** on `cmxzza7a9009swco0hyq3qcnu` (F3, 3 External Esplanade). Expected: the call
+  SUCCEEDS (previously crashed "required relation returned null") and reports the agency chase setting as
+  NOT VISIBLE in this scope — no crash, no leaked agency value.
+- **N2 (disclosures + approval safeguards):** fresh exchanged flat-£50 sale **`cmy05tb8q0004ovfe7snywlc7`**
+  (6 Native Way, D8 Fifty), reversible by **`d8-director@d8fifty.staging` / `password`** (MCP-enabled).
+  Verifies: the permission-aware execute billing line (agency scope sees the £50 figure + "awaiting TSP
+  review"); the supplied reason in the decision history (not "undo"); accurate delivery-mode wording; and
+  the LIVE preview→execute approval binding — stale refusal + single-use replay (the native gap §11's
+  constructed-binding tests did not cover).
