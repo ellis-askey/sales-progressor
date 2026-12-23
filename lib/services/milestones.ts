@@ -3074,7 +3074,7 @@ export async function executeUndoMilestone(input: {
     approvalHook: (tx: Prisma.TransactionClient) => Promise<{ replay: boolean }>;
     decisionApprovalRef: string | null;
   };
-}): Promise<void> {
+}): Promise<{ billingAdjustment: { raised: boolean; requestId: string | null; amountPence: number; amountKnown: boolean; note: string } | null }> {
   const { transactionId, milestoneDefinitionId, mode, completedById } = input;
   const dbClient = input.mcp?.db ?? prisma;
 
@@ -3200,6 +3200,10 @@ export async function executeUndoMilestone(input: {
     keyCollectionRequired: null,
   };
 
+  // Captured inside the transaction's billing branch; returned so callers (the MCP execute response)
+  // can confirm the financial consequence of the undo. null when the undo did not reverse exchange.
+  let billingSummary: { raised: boolean; requestId: string | null; amountPence: number; amountKnown: boolean; note: string } | null = null;
+
   await dbClient.$transaction(async (ptx) => {
     // MCP path: consume the bound approval (fail-closed on missing evidence infra) BEFORE any
     // mutation, inside this same transaction — approval-consume + undo co-commit atomically. A
@@ -3223,7 +3227,7 @@ export async function executeUndoMilestone(input: {
         ptx,
         { update: { id: row.id, data: { state: toState, ...undoReverseData } } },
         toState,
-        { agencyId: undoAgencyId, side: (idToSide.get(row.milestoneDefinitionId) ?? "vendor") as "vendor" | "purchaser", code: idToCode.get(row.milestoneDefinitionId) ?? "", transactionId, mechanism: "manual", actorUserId: completedById, reason: "undo", approvalRef: input.mcp?.decisionApprovalRef ?? null },
+        { agencyId: undoAgencyId, side: (idToSide.get(row.milestoneDefinitionId) ?? "vendor") as "vendor" | "purchaser", code: idToCode.get(row.milestoneDefinitionId) ?? "", transactionId, mechanism: "manual", actorUserId: completedById, reason: input.reason?.trim() || "undo", approvalRef: input.mcp?.decisionApprovalRef ?? null },
         { decisionsEnabled: undoDecisionsEnabled, priorState: (stateMap.get(row.milestoneDefinitionId) ?? null) as MilestoneAuthorityState | "locked" | null },
       );
     }
@@ -3240,7 +3244,7 @@ export async function executeUndoMilestone(input: {
         ptx,
         { update: { id: row.id, data: { state: toState, ...undoReverseData } } },
         toState,
-        { agencyId: undoAgencyId, side: (idToSide.get(row.milestoneDefinitionId) ?? "vendor") as "vendor" | "purchaser", code: idToCode.get(row.milestoneDefinitionId) ?? "", transactionId, mechanism: "automated", automatedTrigger: "cascade-undo", actorUserId: null, reason: `cascade undo (triggered by user ${completedById})`, approvalRef: input.mcp?.decisionApprovalRef ?? null },
+        { agencyId: undoAgencyId, side: (idToSide.get(row.milestoneDefinitionId) ?? "vendor") as "vendor" | "purchaser", code: idToCode.get(row.milestoneDefinitionId) ?? "", transactionId, mechanism: "automated", automatedTrigger: "cascade-undo", actorUserId: null, reason: `cascade undo (triggered by user ${completedById})${input.reason?.trim() ? `: ${input.reason.trim()}` : ""}`, approvalRef: input.mcp?.decisionApprovalRef ?? null },
         { decisionsEnabled: undoDecisionsEnabled, priorState: (stateMap.get(row.milestoneDefinitionId) ?? null) as MilestoneAuthorityState | "locked" | null },
       );
     }
@@ -3415,8 +3419,14 @@ export async function executeUndoMilestone(input: {
     // adjustment request IN THIS transaction (atomic). The external £5-at-add is never touched.
     const allReverseCodesArr = [...allReverseCodes];
     if (allReverseCodesArr.some((c) => EXCHANGE_CODES.has(c))) {
+      // Disclose the ACTUAL billing consequence, read BEFORE clearing the operational stamp (the charge
+      // + frozen basis are still intact) so the execution response can CONFIRM what happened — whether a
+      // request was created, its amount and that it awaits TSP review — not just the milestone undo
+      // (F-4B execution-disclosure gap). This runs on the privileged executor client, so the amount is known.
+      const disclosure = await describeExchangeReversalBilling(ptx, transactionId);
       await reverseExchangeOperational(ptx, transactionId);
-      await raiseExchangeReversalAdjustment(ptx, { transactionId, reversedCodes: allReverseCodesArr, requestedByUserId: completedById, reason: (input.reason ?? "").trim() });
+      const reqId = await raiseExchangeReversalAdjustment(ptx, { transactionId, reversedCodes: allReverseCodesArr, requestedByUserId: completedById, reason: (input.reason ?? "").trim() });
+      billingSummary = { raised: reqId !== null, requestId: reqId, amountPence: disclosure.amountPence, amountKnown: disclosure.amountKnown, note: disclosure.note };
     }
 
     // Referral ledger (audit MILE-004): un-earn any commission the reversed
@@ -3450,6 +3460,8 @@ export async function executeUndoMilestone(input: {
     entityId: transactionId,
     metadata: { code: targetDef.code, side: targetDef.side, mode },
   });
+
+  return { billingAdjustment: billingSummary };
 }
 
 // ── reverseMilestoneWithCascade ──────────────────────────────────────────────
@@ -3473,7 +3485,7 @@ export async function reverseMilestoneWithCascade(input: {
     approvalHook: (tx: Prisma.TransactionClient) => Promise<{ replay: boolean }>;
     decisionApprovalRef: string | null;
   };
-}) {
+}): Promise<{ billingAdjustment: { raised: boolean; requestId: string | null; amountPence: number; amountKnown: boolean; note: string } | null }> {
   const dbClient = input.mcp?.db ?? prisma;
   // ── Reads (before transaction to avoid holding the connection open) ─────────
   const def = await dbClient.milestoneDefinition.findUnique({
@@ -3506,6 +3518,10 @@ export async function reverseMilestoneWithCascade(input: {
     });
     nrCascadedIds = nrCascaded.map((c) => c.milestoneDefinitionId);
   }
+
+  // Captured inside the billing branch; returned so the MCP execute response can confirm the
+  // financial consequence (parity with executeUndoMilestone). null when no exchange code was reversed.
+  let billingSummary: { raised: boolean; requestId: string | null; amountPence: number; amountKnown: boolean; note: string } | null = null;
 
   // ── All writes in a single atomic transaction ─────────────────────────────
   await dbClient.$transaction(async (tx) => {
@@ -3560,8 +3576,10 @@ export async function reverseMilestoneWithCascade(input: {
     // D-8: operational un-stamp + raise a TSP billing adjustment request (no auto billing reversal).
     // No-op for the common NR-reinstate / cash-switch reverses (no exchange code reversed).
     if (reversedCodes.some((c) => EXCHANGE_CODES.has(c))) {
+      const disclosure = await describeExchangeReversalBilling(tx, input.transactionId);
       await reverseExchangeOperational(tx, input.transactionId);
-      await raiseExchangeReversalAdjustment(tx, { transactionId: input.transactionId, reversedCodes, requestedByUserId: input.completedById, reason: (input.reason ?? "").trim() });
+      const reqId = await raiseExchangeReversalAdjustment(tx, { transactionId: input.transactionId, reversedCodes, requestedByUserId: input.completedById, reason: (input.reason ?? "").trim() });
+      billingSummary = { raised: reqId !== null, requestId: reqId, amountPence: disclosure.amountPence, amountKnown: disclosure.amountKnown, note: disclosure.note };
     }
     // Referral ledger (audit MILE-004) — mirror executeUndoMilestone so this
     // path also un-earns a commission when its trigger step is reversed.
@@ -3624,4 +3642,6 @@ export async function reverseMilestoneWithCascade(input: {
     entityId: input.transactionId,
     metadata: { code: def?.code, side: def?.side, viaCascade: true },
   });
+
+  return { billingAdjustment: billingSummary };
 }

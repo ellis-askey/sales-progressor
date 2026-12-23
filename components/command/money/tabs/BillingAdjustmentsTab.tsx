@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { hasSuperAdminPowers } from "@/lib/agent-session";
 import { commandDb } from "@/lib/command/prisma";
-import { formatGBP } from "@/lib/command/revenue";
+import { formatGBPLong } from "@/lib/command/revenue";
 import { ParamTabs, Section, TableShell, Tr, Td, CardEmpty } from "@/components/command/ui/primitives";
 import { BillingAdjustmentDecision } from "@/components/command/money/BillingAdjustmentDecision";
 import type { BillingAdjustmentStatus } from "@prisma/client";
@@ -63,9 +63,23 @@ export async function BillingAdjustmentsTab({ status }: { status?: string }) {
     }),
     commandDb.billingAdjustmentRequest.groupBy({ by: ["status"], _count: { _all: true } }),
   ]);
+
+  // Resolve requester NAMES (requestedByUserId is a plain String, not a relation) and the ACTUAL
+  // credited AMOUNTS (resultCreditNoteId → CreditNote.amountPence) for display. Both are small id-keyed
+  // lookups; the maps fall back to a short id / "—" so a missing row never shows a raw DB id alone.
+  const requesterIds = [...new Set(rows.map((r) => r.requestedByUserId).filter(Boolean))];
+  const creditIds = [...new Set(rows.map((r) => r.resultCreditNoteId).filter((x): x is string => !!x))];
+  const [requesters, credits] = await Promise.all([
+    requesterIds.length ? commandDb.user.findMany({ where: { id: { in: requesterIds } }, select: { id: true, name: true, email: true } }) : Promise.resolve([]),
+    creditIds.length ? commandDb.creditNote.findMany({ where: { id: { in: creditIds } }, select: { id: true, amountPence: true } }) : Promise.resolve([]),
+  ]);
+  const requesterName = new Map(requesters.map((u) => [u.id, u.name || u.email || null] as const));
+  const creditAmount = new Map(credits.map((c) => [c.id, c.amountPence] as const));
+
   const countFor = (k: BillingAdjustmentStatus | "all") => k === "all" ? counts.reduce((n, c) => n + c._count._all, 0) : (counts.find((c) => c.status === k)?._count._all ?? 0);
   const hrefFor = (k: string) => `/command/money?tab=adjustments&status=${k}`;
-  const pence = (n: number | null | undefined) => (n == null ? "—" : formatGBP(n));
+  const pence = (n: number | null | undefined) => (n == null ? "—" : formatGBPLong(n)); // 2dp incl VAT
+  const fmtRequester = (id: string) => requesterName.get(id) ?? `user ${id.slice(0, 8)}`;
 
   return (
     <Section title="Billing adjustments" subtitle="Exchange-fee reversal requests awaiting TSP review. Approving clears an uninvoiced charge or credits an issued invoice using its actual line amount; declining leaves the charge.">
@@ -85,18 +99,18 @@ export async function BillingAdjustmentsTab({ status }: { status?: string }) {
                 </Td>
                 <Td>
                   <div className="tabular-nums text-neutral-200">{pence(r.snapshotFeeAmountPence)}</div>
-                  <div className="text-xs text-neutral-500">{line ? `invoiced: ${pence(line.totalPence)} (VAT ${pence(line.vatPence)})` : vatReg ? "VAT-registered agency" : "not VAT-registered"}</div>
+                  <div className="text-xs text-neutral-500">{line ? `invoiced ${pence(line.totalPence)} incl ${pence(line.vatPence)} VAT` : vatReg ? "gross, incl VAT (VAT-registered)" : "no VAT (not registered)"}</div>
                 </Td>
                 <Td muted>{r.snapshotInvoiceStatus ? `${r.snapshotInvoiceStatus}${line?.invoiceId ? "" : ""}` : "none at request"}</Td>
                 <Td>
-                  <div className="text-xs text-neutral-400">by {r.requestedByUserId}</div>
+                  <div className="text-xs text-neutral-400">by {fmtRequester(r.requestedByUserId)}</div>
                   <div className="text-neutral-200">{r.reason}</div>
                   {r.decisionReason && <div className="text-xs text-neutral-500 mt-1">decision: {r.decisionReason}</div>}
                 </Td>
                 <Td muted>
                   <div className="text-xs">charged {r.chargedAt.toISOString().slice(0, 10)}</div>
                   <div className="text-xs">{r.transaction?.exchangedAt ? `exchanged ${r.transaction.exchangedAt.toISOString().slice(0, 10)}` : "reversed (not exchanged)"}</div>
-                  {r.resultCreditNoteId && <div className="text-xs text-emerald-400">credit {r.resultCreditNoteId.slice(0, 8)}</div>}
+                  {r.resultCreditNoteId && <div className="text-xs text-emerald-400">credit {pence(creditAmount.get(r.resultCreditNoteId))} · ref {r.resultCreditNoteId.slice(0, 8)}</div>}
                 </Td>
                 <Td><StatusBadge status={r.status} /></Td>
                 <Td>

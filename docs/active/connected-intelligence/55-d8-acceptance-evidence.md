@@ -98,3 +98,134 @@ Exchange reconfirmed on S1 through the ordinary browser UI after the approved ad
 
 D-8.1 confirmed end-to-end: approving released the obligation so a genuine reconfirm re-charges on a new
 episode, with the historical approved adjustment preserved against the original episode.
+
+## D-8.2 reconfirm auto-withdraws the OPEN request — PASS (S1, browser 2026-12-14; verified read-only 2026-12-21)
+
+Founder ran the ordinary browser test on S1: reverse exchange, then reconfirm **while the new pending
+request still stood**. The timeline shows the cycle was run **twice** (benign — it strengthens the
+result; the invariants held both times and the DB partial-unique guaranteed never two OPEN at once):
+
+| Request | episode | created | status → | by |
+|---|---|---|---|---|
+| `cmxn2gc2f` | **E1** 16:47:19.411 | 14 Dec 09:24 | **approved** 09:47 | superadmin (D-8.1, preserved) |
+| `cmxn6lxzb` | **E2** 10:09:13.346 | 14 Dec 11:20:50 | **withdrawn** 11:21:01 | `null` (system, on reconfirm) |
+| `cmxn9ztc6` | **E2** 10:09:13.346 | 14 Dec 12:55:36 | **withdrawn** 12:56:05 | `null` (system, on reconfirm) |
+
+Both withdrawals carry `statusChangedById = null` and `decisionReason = "Exchange re-confirmed —
+adjustment no longer applicable"` (the `withdrawOpenExchangeAdjustments` path, not a human decision).
+
+Read-only DB after (2026-12-21):
+- Both exchange milestones **complete** (VM19 + PM26; VM18 gate complete); `exchangedAt` **populated**
+  (2026-12-14 12:56:05.362 — the last reconfirm).
+- **`billedAtExchange` = E2 (2026-12-14 10:09:13.346) RETAINED UNCHANGED.** The obligation was never
+  released (the requests were *withdrawn*, not *approved*), so reconfirm did **not** mint a new episode
+  and did **not** re-charge — the exact contrast with D-8.1, where approval had cleared E1 so the
+  reconfirm created a fresh E2. `exchangedAt` (12:56:05) ≠ `billedAtExchange` (10:09:13): operational
+  re-stamp without a new charge.
+- **OPEN (pending/info_requested) requests = 0** — the new request auto-withdrew on reconfirm.
+- **Exactly one current £50 billing obligation** (E2; £300k basis `self_managed / flat_fifty`).
+- **Historical E1 approved adjustment preserved** (status approved, `clearedBilling=true`, bound to the
+  original episode, no credit) — untouched by either cycle.
+- **No duplicate charge** (a single E2 `billedAtExchange` value across two reconfirms) and **no CreditNote** (0).
+- **Partial-unique `BillingAdjustmentRequest_open_per_charge_uq` present on staging** with the correct
+  definition — survived every intervening deploy (14 → 21 Dec). Cycle-1's request was withdrawn (11:21)
+  before cycle-2's was created (12:55), so the one-OPEN-per-episode invariant was never breached.
+- **S2 unchanged**: still declined, `billedAtExchange` 17:01:12.084 retained, operationally unexchanged, 0 credits.
+
+D-8.2 confirmed: reconfirming while a reversal request is still open auto-withdraws it and leaves the
+existing charge episode standing — no re-charge, no duplicate, no credit — with the historical approved
+adjustment intact.
+
+## D-8 issued-invoice credit — PASS (S3, browser 2026-12-23; verified read-only)
+
+S3 (`cmxx87e4s0005twgvlat9txxf`, D8 Invoiced synthetic agency, VAT-registered @20%) was exchanged with
+its £50 charge on an **issued** invoice (`cmxx8fwkp…`, Dec 2026, line `in_house_fee` 4167 + VAT 833 =
+5000). The agency director reversed exchange in the browser, then a Command Centre superadmin APPROVED.
+Read-only DB:
+
+| Check | Result |
+|---|---|
+| Exactly one CreditNote, 5000p (£50.00) | ✓ 1 credit, `amountPence=5000` |
+| Credit == issued `InvoiceLine.totalPence` incl the 833p VAT | ✓ line total 5000 (4167 + 833); credit = 5000, read from the line, **not recomputed** |
+| Credit linked to transaction + adjustment request | ✓ `CreditNote.transactionId=S3`; `request.resultCreditNoteId=CreditNote.id` |
+| Credit→invoice linkage | `appliedToInvoiceId=null` by design — approval creates the credit; accrual applies it to a **building** invoice later (the Dec invoice is issued/immutable). The issued invoice is recorded on `request.snapshotInvoiceId`. Not a defect. |
+| Original issued invoice + line unchanged | ✓ status `issued`, line 4167/833/5000, only an `in_house_fee` line (no `credit_applied` added to the immutable issued invoice) |
+| `billedAtExchange` cleared | ✓ null (also `priceAtExchange` released — D-8.1) |
+| `exchangedAt` remains null | ✓ |
+| Approved with exact admin reason | ✓ "Exchange was confirmed in error. A full credit of the original £50 invoiced exchange fee is authorised." |
+| AdminAuditLog | ✓ `billing_adjustment.approved`, `after={status:approved, outcome:credited, amountPence:5000, creditNoteId:…}`, reason recorded |
+| No cash refund / Stripe op / duplicate credit | ✓ `stripeInvoiceId` unchanged (synthetic); agency total CreditNotes = 1; no Stripe mutation |
+| S1 / S2 unchanged | ✓ S1 (approved:1 + withdrawn:2, billed E2, 0 credits); S2 (declined:1, billed, unexchanged, 0 credits) |
+
+The issued-invoice branch of `approveBillingAdjustment` is confirmed end-to-end: it credits the ACTUAL
+frozen issued line (gross, incl VAT), never recomputes, leaves the issued invoice immutable, and releases
+the obligation.
+
+### Presentation findings (retained for the consolidated Batch 4B correction pass — NOT fixed here)
+- **F-4B-P1 — VAT rounding in the UI.** The disclosed VAT shows as **£8** rather than **£8.33** (the
+  stored `vatPence=833` is correct; the display rounds to whole pounds).
+- **F-4B-P2 — Requester identity.** The adjustment requester is shown as a **database ID**, not the
+  person's name (name resolution missing on the Command Centre / agency surface).
+- **F-4B-P3 — Credit reference without amount.** The credit note reference is displayed **without the
+  actual credited amount** (£50.00), so a reviewer can't see the value inline.
+
+## Remaining billing-model reversals — PASS (F2/F4/F3, browser 2026-12-23; verified read-only)
+
+Agency directors reversed exchange on each model fixture. Read-only DB after:
+
+**F2 legacy (`cmxzz0csk…`, 2 Legacy Lane)** — PASS
+- `exchangedAt` cleared; VM19 + PM26 `EvidencePositionDecision` `decidedState=reversed`.
+- `billedAtExchange` **retained** (10:11:38.050) → the **£75** obligation stands.
+- **Exactly one pending** `BillingAdjustmentRequest`, `chargedAt == billedAtExchange` (episode-bound),
+  `snapshotFeeAmountPence=7500` (£75, the legacy fixed fee — not £50), reason + requester retained.
+- **No CreditNote.** (Requester on this one is the superadmin account — the reversal was done from the
+  admin login, which can reach any sale; the reason is captured regardless.)
+
+**F4 first-outsourced-free (`cmxzz5b7i…`, 4 Firstfree Field)** — PASS
+- `exchangedAt` cleared; VM19 + PM26 reversed.
+- **First-outsourced-free entitlement preserved**: `firstOutsourcedFree=true`, `freeReason=first_outsourced_free`.
+- **Zero** adjustment requests, **no** additional charge, **no** CreditNote (£0 net → D-8.3 raises nothing).
+
+**F3 external progression (`cmxzza7a9…`, 3 External Esplanade)** — ring-fence PASS; one fixture gap noted
+- `exchangedAt` cleared; VM19 + PM26 reversed. `progressionBusinessId` set (`D8 External Co`).
+- **No agency exchange charge** (`billedAtExchange` null), **no** adjustment request, **no** CreditNote —
+  the agency ring-fence holds exactly as designed.
+- **Fixture gap (NOT a reversal defect):** `businessPerSaleChargedAt` is null, so the "external £5-at-add
+  retained" check could not be positively demonstrated. The fixture attached `progressionBusinessId`
+  *after* `createTransaction` (to avoid the external card-gate), so the add-time £5 stamp was never
+  written. Exchange reversal provably **cannot** alter `businessPerSaleChargedAt`
+  (`reverseExchangeOperational` touches only `exchangedAt`; `maybeStampExchange` writes that field only
+  for migrated files) — so the external £5 is structurally untouched by reversal. A positive
+  demonstration would need F3 rebuilt with `progressionBusinessId` supplied at creation.
+
+**Reversal decision reason** on all three reads generic `undo` (basis `manual`) on the
+`EvidencePositionDecision` rows — the real reason lives on the `BillingAdjustmentRequest` (F2) — the same
+execution-disclosure finding already retained for the correction pass; no new issue.
+
+**S1 / S2 / S3 unchanged:** S1 (approved:1 + withdrawn:2, billed E2); S2 (declined:1, billed, unexchanged);
+S3 (approved:1, 1 credit, billed null, unexchanged — its post-approval state).
+
+## D-8.5 completion-before-exchange safeguard — PASS (5 Completion Close, browser 2026-12-23)
+
+Sale `cmy00saq20005d2g4cvftcpa1` (self_managed flat-£50), exchanged + completed. Founder confirmed the
+browser flow: exchange reversal was BLOCKED while completion stood; completion was reversed; then exchange
+was reversed. Read-only DB after:
+- **All four milestones reversed**: VM19/PM26 (exchange) + VM20/PM27 (completion) no longer complete
+  (VM19/PM26 available, VM20/PM27 locked); `EvidencePositionDecision` `decidedState=reversed`, seq=2 on all four — history preserved.
+- **Status back to `active`** (ready-to-exchange); `exchangedAt` cleared.
+- **£50 obligation retained on the original charge episode** (`billedAtExchange` 11:01:37.306 unchanged).
+- **Exactly one pending £50 adjustment request**, `chargedAt == billedAtExchange` (episode-bound),
+  `snapshotFeeAmountPence=5000`, reason retained ("Completion and exchange were recorded in error…"),
+  requester = the completed-sale director. **No CreditNote**, no duplicate charge.
+- **All other fixtures unchanged**: S1 (approved:1+withdrawn:2), S2 (declined:1), S3 (approved:1 + 1 credit),
+  F2 (pending:1 £75), F4 (0 reqs), F3 (0 reqs).
+
+The D-8.5 safeguard is confirmed: exchange cannot be reversed while completion is confirmed, and reversing
+completion first permits the exchange reversal (which then raises the £50 request as normal).
+
+**Deviation noted — `completionDate` NOT cleared** (retained 2026-12-20). This is most likely correct —
+the *agreed* completion date persists when the completion milestone is un-confirmed (the file returns to
+awaiting-completion with the date still agreed), and it is not a financial-safeguard field. Attribute with
+care: the fixture set `completionDate` directly as a precondition for completing VM20/PM27, so this run
+cannot fully isolate reversal-flow behaviour from the fixture value. Flagged for the correction-pass review
+as an UNVERIFIED presentation/semantic point, not a confirmed defect.

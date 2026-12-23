@@ -519,20 +519,17 @@ export async function canonicalAutomationState(mcp: McpPrisma, scope: AccessScop
         vendorEmailsPaused: true, purchaserEmailsPaused: true,
         vendorSolicitorEmailsPaused: true, vendorSolicitorEmailsPausedUntil: true,
         purchaserSolicitorEmailsPaused: true, purchaserSolicitorEmailsPausedUntil: true,
-        agency: { select: { name: true, chaseEmailsEnabled: true } },
+        agencyId: true,
       },
     });
     if (!t) return null; // out of scope / not found (RLS-enforced)
 
-    // File-master pause via the SHARED canonical evaluator (no duplicated precedence).
-    const masterReason = resolveChasePauseReason({
-      globalDisabled: globalChaseDisabled,
-      agencyChaseDisabled: t.agency?.chaseEmailsEnabled === false,
-      fileClientEmailsPaused: t.clientEmailsPaused,
-    });
-    const chasingActive = masterReason === null;
-
-    const [contacts, clientHolds, solHolds, enquiry, pausedBy] = await Promise.all([
+    // F-4B-2: the agency's chase config is AGENCY-CONFIDENTIAL. Read it on the SAME restricted client
+    // via a SEPARATE optional lookup (findFirst, NOT the required `agency` relation), so a scope that
+    // cannot see the Agency row gets null rather than Prisma's "required relation returned null" crash
+    // (same class as the fixed F-4B-1). Folded into the batch below so it adds no serial latency.
+    const [agencyRow, contacts, clientHolds, solHolds, enquiry, pausedBy] = await Promise.all([
+      tx.agency.findFirst({ where: { id: t.agencyId }, select: { name: true, chaseEmailsEnabled: true } }),
       tx.contact.findMany({ where: { propertyTransactionId: ref }, select: { id: true, name: true, roleType: true, emailsPausedAt: true, chasesPausedUntil: true } }),
       // Client lane holds — reminder logs snoozed into the future (a "set a date" hold).
       tx.reminderLog.findMany({ where: { transactionId: ref, snoozedUntil: { not: null } }, select: { snoozedUntil: true, reminderRule: { select: { targetMilestoneCode: true, name: true } } }, orderBy: { snoozedUntil: "asc" } }),
@@ -542,6 +539,19 @@ export async function canonicalAutomationState(mcp: McpPrisma, scope: AccessScop
       tx.enquiryTracker.findFirst({ where: { transactionId: ref }, select: { snoozedUntil: true, awaitingPackAt: true } }),
       t.pausedById ? tx.user.findUnique({ where: { id: t.pausedById }, select: { id: true, name: true } }) : Promise.resolve(null),
     ]);
+    // configVisible distinguishes "agency config not readable in this scope" (null) from a real
+    // enabled/disabled value — so the disclosure never conflates unavailable config with a disabled setting.
+    const agencyConfigVisible = agencyRow !== null;
+
+    // File-master pause via the SHARED canonical evaluator (no duplicated precedence). An agency chase
+    // flag we cannot read is treated as NOT disabling — never silence on an unreadable flag; the file +
+    // global pauses still apply here and the real chase cron honours the agency flag privileged.
+    const masterReason = resolveChasePauseReason({
+      globalDisabled: globalChaseDisabled,
+      agencyChaseDisabled: agencyRow?.chaseEmailsEnabled === false,
+      fileClientEmailsPaused: t.clientEmailsPaused,
+    });
+    const chasingActive = masterReason === null;
 
     // Party audiences the MCP can pause/resume AND that the file master actually gates, each
     // with configured + effective state. Scope verified against the crons: clientEmailsPaused
@@ -606,7 +616,9 @@ export async function canonicalAutomationState(mcp: McpPrisma, scope: AccessScop
         by: pausedBy ? { ref: pausedBy.id, name: pausedBy.name } : null,
         note: "Last pause op (file OR party); retained after resume as a historical trail — not necessarily the current state.",
       },
-      agency: { chaseEmailsEnabled: t.agency?.chaseEmailsEnabled ?? null, name: t.agency?.name ?? null },
+      agency: agencyConfigVisible
+        ? { configVisible: true, chaseEmailsEnabled: agencyRow!.chaseEmailsEnabled, name: agencyRow!.name }
+        : { configVisible: false, chaseEmailsEnabled: null, name: null, note: "Agency-level chase setting is not visible in this scope; the file-level and global pauses above still apply, and the chase cron honours the agency setting." },
       global: { chaseDisabled: globalChaseDisabled },
       effective: { chasingActive, pausedReason: masterReason },
       parties,

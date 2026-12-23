@@ -35,6 +35,38 @@ function out(note: string, payload?: unknown): ToolOutput {
     : { content: [{ type: "text", text: note }, { type: "text", text: JSON.stringify(payload, null, 2) }] };
 }
 
+// Permission-aware billing disclosure for an EXECUTE response. `ba` is the PRIVILEGED summary returned by
+// the canonical reversal (the request + amount were computed correctly on the executor client — the
+// financial transaction is never weakened). What we DISCLOSE back must respect the CALLER's scope, so we
+// re-derive describeExchangeReversalBilling on the caller's restricted client: an external-progression /
+// business scope that cannot read the agency's fee gets amountKnown=false, so it is told a request was
+// raised and awaits TSP review WITHOUT the confidential figure or the request id; an agency-authorised
+// scope sees both. Mirrors the preview's permission-aware disclosure exactly.
+async function billingDisclosureForScope(
+  mcp: McpPrisma,
+  scope: AccessScope,
+  saleId: string,
+  ba: { raised: boolean; requestId: string | null; amountPence: number; amountKnown: boolean; note: string } | null,
+): Promise<{ line: string; payload: Record<string, unknown> | null }> {
+  if (!ba) return { line: "", payload: null };
+  const { describeExchangeReversalBilling } = await import("@/lib/services/billing-adjustment");
+  const scoped = await mcp.withScope(scope, (tx) => describeExchangeReversalBilling(tx, saleId)).catch(() => null);
+  if (ba.raised) {
+    const amt = scoped?.amountKnown ? `£${(scoped.amountPence / 100).toFixed(2)}` : "the exchange fee";
+    return {
+      line: ` Reversing exchange does NOT remove the charge: a billing adjustment request for ${amt} has been created and is awaiting TSP review — a superadmin approves or declines it in the Command Centre.`,
+      payload: scoped?.amountKnown
+        ? { raised: true, awaitingReview: true, amountPence: ba.amountPence, requestId: ba.requestId }
+        : { raised: true, awaitingReview: true },
+    };
+  }
+  // Exchange reversed but no request (£0 net / first-outsourced-free / external ring-fence). Disclose the
+  // SCOPED note ONLY; if the restricted lookup failed/was unavailable, use a generic line — NEVER the
+  // privileged ba.note (which was computed on the executor client and could carry detail the caller's
+  // scope is not authorised to see).
+  return { line: scoped ? ` ${scoped.note}` : " Reversing exchange did not change any agency billing on this sale.", payload: { raised: false } };
+}
+
 // Milestone-code DISCLOSURE labels (which consequence text to surface) — not business logic; the
 // actual billing/reopen cascade lives in the canonical services (billing-trigger EXCHANGE_CODES /
 // maybeReopenCompletedTransaction). Kept in sync by the canonical-verify coverage.
@@ -215,11 +247,15 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
         });
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "reverse_milestone", action: "reverse_milestone", saleId, outcome: "completed", resultSummary: "replay" in res ? "idempotent replay" : `reversed ${code}` }).catch(() => {});
         if ("replay" in res) return out(`That reversal was already applied — nothing changed again.`, { executed: false, duplicate: true });
+        // Parity with undo_milestone: if this reversal reversed an exchange step, CONFIRM the billing
+        // consequence — permission-aware (figure/request id only for an agency-authorised scope). `ba` is
+        // null for the NR-reinstate / non-exchange reversal, so the line is empty.
+        const { line: revBillingLine, payload: revBillingPayload } = await billingDisclosureForScope(mcp, scope, saleId, res.billingAdjustment);
         return out(
-          reinstateFromNotRequired
+          (reinstateFromNotRequired
             ? `Made "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side) required again${reinstatedX.length ? `, together with ${reinstatedX.length} dependent step${reinstatedX.length === 1 ? "" : "s"} (${reinstatedX.map((m) => m.title).join("; ")})` : ""}. It returns to the checklist and client portal as outstanding; the prior not-required decision is preserved in the append-only history.`
-            : `Reversed "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side) back to incomplete. The prior confirmation is preserved in the append-only history; a new reversal decision was recorded.`,
-          { executed: true, milestone: entry.title, side: side === "vendor" ? "seller" : "buyer", reinstated: reinstateFromNotRequired },
+            : `Reversed "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side) back to incomplete. The prior confirmation is preserved in the append-only history; a new reversal decision was recorded.`) + revBillingLine,
+          { executed: true, milestone: entry.title, side: side === "vendor" ? "seller" : "buyer", reinstated: reinstateFromNotRequired, billingAdjustment: revBillingPayload },
         );
       } catch (err) {
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "reverse_milestone", action: "reverse_milestone", saleId, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
@@ -410,9 +446,13 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
         });
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "undo_milestone", action: "undo_milestone", saleId, outcome: "completed", resultSummary: "replay" in res ? "idempotent replay" : `undone ${code} (${mode})` }).catch(() => {});
         if ("replay" in res) return out(`That undo was already applied — nothing changed again.`, { executed: false, duplicate: true });
+        // CONFIRM the financial consequence that actually occurred (F-4B execution-disclosure gap) — but
+        // PERMISSION-AWARE: the figure + request id are disclosed only to a scope authorised to see the
+        // agency's fee (billingDisclosureForScope re-derives on the caller's restricted client).
+        const { line: undoBillingLine, payload: undoBillingPayload } = await billingDisclosureForScope(mcp, scope, saleId, res.billingAdjustment);
         return out(
-          `Undone "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side, ${mode === "cascade" ? "with its downstream cascade" : "target only"}). Every prior confirmation is preserved in the append-only history.`,
-          { executed: true, milestone: entry.title, mode },
+          `Undone "${entry.title}" (${side === "vendor" ? "seller" : "buyer"} side, ${mode === "cascade" ? "with its downstream cascade" : "target only"}). Every prior confirmation is preserved in the append-only history.${undoBillingLine}`,
+          { executed: true, milestone: entry.title, mode, billingAdjustment: undoBillingPayload },
         );
       } catch (err) {
         await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: "undo_milestone", action: "undo_milestone", saleId, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});
