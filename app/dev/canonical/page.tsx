@@ -34,6 +34,7 @@ import "@/app/agent/styles/agent-system.css";
 import { resolveAgentSession } from "@/lib/agent-session";
 import { appColourCss } from "@/lib/agent/brand-theme";
 import { CanonicalTheme } from "./CanonicalTheme";
+import { FoundationsView } from "./FoundationsView";
 import "@/app/agent/styles/shell-futureglass.css";
 import { NavigationMenuSpecimen } from "./NavigationMenuSpecimen";
 import { NavigationVisibilitySpecimen } from "./NavigationVisibilitySpecimen";
@@ -689,15 +690,6 @@ const reviewedComponentIds = new Set([
   "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress",
   "chain-exchange-checklist",
 ]);
-
-function FoundationsView() {
-  return (
-    <div className="space-y-2">
-      <h1 className="text-xl font-semibold">Foundations</h1>
-      <p className="text-sm text-[var(--agent-text-secondary)]">The shared design tokens every component inherits — colours, type, spacing, radius, shadow, motion and icons.</p>
-    </div>
-  );
-}
 
 function OverlaysView() {
   return (
