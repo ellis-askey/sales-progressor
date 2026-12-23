@@ -9,7 +9,7 @@ import { toUKDateStr } from "@/lib/utils";
 import { ShellFeedbackIsland, ShellFeedbackProvider } from "@/components/layout/futureglass/shell-feedback";
 import { FileGroup, SnoozedGroup, EnquiryCard } from "@/components/reminders/fg/RemindersCards";
 import { CompletionDetailPanel } from "@/components/completions/CompletionDetailPanel";
-import { CompletingTodayCard } from "@/components/completions/CompletingTodayCard";
+import { CompletingTodayCard, type TodayFile } from "@/components/completions/CompletingTodayCard";
 import { CompletionJourney } from "@/components/completions/FutureGlassCompletions";
 import { PropertyContext, UpdatesAppliedFilters, UpdatesFilterPanel, UpdatesProgressionDrawer, UpdatesPropertyCard, updatesCheckbox } from "@/components/comms/UpdatesWorkspace";
 import { buildReminderFixture } from "@/app/dev/reminders-fg/RemindersFgSpecimen";
@@ -81,10 +81,10 @@ export function CompletionDetailSpecimen() {
 
 export function CompletionTodaySpecimen() {
   const [done, setDone] = useState<string[]>([]);
-  const files = completionFixtureFiles(2, "2026-12-09").filter(file => !done.includes(file.id)).map(file => ({
+  const files: TodayFile[] = completionFixtureFiles(2, "2026-12-09").filter(file => !done.includes(file.id)).map(file => ({
     id: file.id, propertyAddress: file.propertyAddress, purchasers: file.purchasers, purchasePrice: file.purchasePrice,
     chainSize: file.chainSize ?? 1, solsOk: !!file.vendorSolicitorName && !!file.purchaserSolicitorName,
-    fundsOk: file.fundsInPlace === "yes", keysReleased: false,
+    fundsStatus: file.fundsInPlace === "yes" ? "available" : "awaiting", keysReleased: false,
   }));
   return <ShellFeedbackProvider>
     <ShellFeedbackIsland />

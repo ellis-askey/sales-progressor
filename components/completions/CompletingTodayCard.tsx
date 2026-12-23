@@ -27,13 +27,20 @@ export type TodayFile = {
   purchasePrice: number | null;
   chainSize: number;
   solsOk: boolean;
-  fundsOk: boolean | null; // null => not shown (agency viewer)
+  // 1.2: an honest funds signal. "available" (buyer has it) is NOT the same as
+  // "sent" (buyer reported transferring it), and neither confirms receipt. null => agency viewer.
+  fundsStatus: "awaiting" | "available" | "sent" | null;
   keysReleased: boolean;
+  outstandingSteps?: number; // earlier steps completing will tie off — surfaced in the confirm
 };
 
 function fmt(pence: number | null): string | null {
   if (pence == null) return null;
   return "£" + Math.round(pence / 100).toLocaleString("en-GB");
+}
+
+function fmtDay(iso: string): string {
+  return new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
 function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
@@ -43,6 +50,22 @@ function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
         ? <CheckCircle size={15} weight="fill" style={{ color: "var(--agent-success)", flexShrink: 0 }} />
         : <Circle size={15} weight="regular" style={{ color: "var(--agent-text-muted)", flexShrink: 0 }} />}
       {children}
+    </div>
+  );
+}
+
+// 1.2: three honest funds states. Only a reported transfer ("sent") earns a tick,
+// and its label keeps "reported" — we never claim receipt the system can't verify.
+function FundsCheck({ status }: { status: "awaiting" | "available" | "sent" }) {
+  const label = status === "sent" ? "Funds sent (buyer reported)" : status === "available" ? "Funds available (buyer confirmed)" : "Funds not confirmed";
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 11.5, color: status === "sent" ? "var(--agent-text-primary)" : "var(--agent-text-secondary)" }}>
+      {status === "sent"
+        ? <CheckCircle size={15} weight="fill" style={{ color: "var(--agent-success)", flexShrink: 0 }} />
+        : status === "available"
+          ? <Circle size={15} weight="bold" style={{ color: "var(--agent-warning, #b06a00)", flexShrink: 0 }} />
+          : <Circle size={15} weight="regular" style={{ color: "var(--agent-text-muted)", flexShrink: 0 }} />}
+      {label}
     </div>
   );
 }
@@ -58,6 +81,7 @@ export function CompletingTodayCard({ files, futureGlass, preview }: {
   const [previewKeys, setPreviewKeys] = useState<Record<string, boolean>>({});
   const showReviewTray = useCompletionsReviewTray();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null); // 1.1: a misplaced click can't complete a sale; it arms a confirm first
   const [keysBusyId, setKeysBusyId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   if (files.length === 0) return null;
@@ -83,8 +107,9 @@ export function CompletingTodayCard({ files, futureGlass, preview }: {
       if (futureGlass) {
         const operation = feedback.publish({ title: "Completing sale", detail: address });
         try {
-          const result = await (preview ?? completeFileAction)(id, today);
+          const result = preview ? await preview(id, today) : await completeFileAction(id, today, { expectedScheduledDateIso: today });
           if (result.ok) {
+            setConfirmId(null);
             operation.succeed("Sale completed", address);
             if (!preview) { showReviewTray(id); router.refresh(); }
           } else operation.fail("Could not complete sale", result.error);
@@ -95,8 +120,8 @@ export function CompletingTodayCard({ files, futureGlass, preview }: {
         }
         return;
       }
-      const res = await completeFileAction(id, today);
-      if (res.ok) { showReviewTray(id); toast.success(`${address} completed`); router.refresh(); }
+      const res = await completeFileAction(id, today, { expectedScheduledDateIso: today });
+      if (res.ok) { setConfirmId(null); showReviewTray(id); toast.success(`${address} completed`); router.refresh(); }
       else { toast.error(res.error); setBusyId(null); }
     });
   }
@@ -130,7 +155,7 @@ export function CompletingTodayCard({ files, futureGlass, preview }: {
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "5px 18px", marginTop: 9 }}>
                 <Check ok={f.solsOk}>{f.solsOk ? "Solicitors on file" : "Solicitors missing"}</Check>
-                {f.fundsOk !== null && <Check ok={f.fundsOk}>{f.fundsOk ? "Funds with solicitor" : "Funds not confirmed"}</Check>}
+                {f.fundsStatus && <FundsCheck status={f.fundsStatus} />}
                 <button
                   type="button"
                   disabled={keysBusyId === f.id}
@@ -146,11 +171,27 @@ export function CompletingTodayCard({ files, futureGlass, preview }: {
                 </button>
               </div>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
-              <Button size="sm" disabled={busyId === f.id} onClick={() => markCompleted(f.id, f.propertyAddress)}>
-                {busyId === f.id ? "Completing…" : "Mark completed"}
-              </Button>
-              {!preview && <Link href={`/agent/transactions/${f.id}`} className="agent-link" style={{ fontSize: 12, fontWeight: 600 }}>Open file</Link>}
+            <div style={{ display: "flex", alignItems: confirmId === f.id ? "flex-end" : "center", gap: 10, flexShrink: 0 }}>
+              {confirmId === f.id ? (
+                // 1.1: an explicit confirm before a sale is completed — names the date and
+                // the earlier steps it will close, so a stray click can never finish a file.
+                <div role="group" aria-label={`Confirm completion of ${f.propertyAddress}`} style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+                  <span style={{ fontSize: 11.5, color: "var(--agent-text-secondary)", textAlign: "right", maxWidth: 230, lineHeight: 1.4 }}>
+                    Complete as of {fmtDay(today)}?{f.outstandingSteps ? ` This also closes ${f.outstandingSteps} outstanding ${f.outstandingSteps === 1 ? "step" : "steps"}.` : ""}
+                  </span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <button type="button" disabled={busyId === f.id} onClick={() => setConfirmId(null)} style={{ fontSize: 12, fontWeight: 600, background: "none", border: "none", padding: "6px 4px", cursor: "pointer", color: "var(--agent-text-secondary)" }}>Cancel</button>
+                    <Button size="sm" disabled={busyId === f.id} onClick={() => markCompleted(f.id, f.propertyAddress)}>
+                      {busyId === f.id ? "Completing…" : "Confirm completion"}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <Button size="sm" disabled={busyId === f.id} onClick={() => setConfirmId(f.id)}>Mark completed</Button>
+                  {!preview && <Link href={`/agent/transactions/${f.id}`} className="agent-link" style={{ fontSize: 12, fontWeight: 600 }}>Open file</Link>}
+                </>
+              )}
             </div>
           </div>
         ); })}

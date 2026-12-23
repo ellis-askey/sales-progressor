@@ -24,7 +24,7 @@ import { toUKDateStr } from "@/lib/utils";
 import { withFrom } from "@/lib/agent/back-nav";
 import { useScrollLock, useMediaQuery, useSwipeDown } from "@/lib/hooks/use-drawer-dismiss";
 import { DateMenu } from "@/components/completions/CompletionCardMenus";
-import { completeFileAction } from "@/app/actions/completions";
+import { completeFileAction, setKeysReleasedAction } from "@/app/actions/completions";
 import { useCompletionsReviewTray } from "@/components/completions/CompletionsReviewTray";
 import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
 import { ContactAvatar, UserAvatar } from "@/components/ui/Avatar";
@@ -167,6 +167,8 @@ export function CompletionDetailPanel({
   useEffect(() => { onSaving?.(saving); }, [saving, onSaving]);
   const failedFeedback = useRef<FeedbackHandle | null>(null);
   const [completionError, setCompletionError] = useState<string | null>(null);
+  const [keysOverride, setKeysOverride] = useState<boolean | null>(null); // 1.5: keys stay editable after completion, not just on the same-day card
+  const [keysBusy, setKeysBusy] = useState(false);
   const id = file?.id ?? null;
 
   // Default the completion date to TODAY — the day the sale is actually being
@@ -174,7 +176,7 @@ export function CompletionDetailPanel({
   // date meant a file whose completion slipped recorded the stale planned date
   // as its completion (critique #294). The field stays editable for logging a
   // completion a day or two after the fact.
-  useEffect(() => { setPhotoFailed(false); setCompleting(false); setCompletionError(null); setCompleteDate(ukToday ?? new Date().toISOString().split("T")[0]); }, [id, ukToday]);
+  useEffect(() => { setPhotoFailed(false); setCompleting(false); setCompletionError(null); setKeysOverride(null); setCompleteDate(ukToday ?? new Date().toISOString().split("T")[0]); }, [id, ukToday]);
 
   // Lazy contact details (phone + email for clients, solicitors and staff) — the
   // SAME access-scoped action the All-Files drawer uses, so the call/email logic
@@ -259,7 +261,9 @@ export function CompletionDetailPanel({
       failedFeedback.current = null;
       const operation = feedback.publish({ title: "Completing sale", detail: addr.line });
       try {
-        const result = await (preview ?? completeFileAction)(fileId, completeDate);
+        const result = preview
+          ? await preview(fileId, completeDate)
+          : await completeFileAction(fileId, completeDate, { expectedScheduledDateIso: f?.completionDateIso ?? null });
         if (!result.ok) {
           setCompletionError(result.error);
           operation.fail("Could not complete sale", result.error);
@@ -277,9 +281,24 @@ export function CompletionDetailPanel({
       } finally { setSaving(false); }
       return;
     }
-    try { const res = await completeFileAction(f!.id, completeDate); if (res?.ok) showReviewTray(f!.id); onClose(); router.refresh(); }
+    try { const res = await completeFileAction(f!.id, completeDate, { expectedScheduledDateIso: f?.completionDateIso ?? null }); if (res?.ok) showReviewTray(f!.id); onClose(); router.refresh(); }
     catch { /* visual prototype / scope-guarded in prod — surfaced via toast there */ }
     finally { setSaving(false); }
+  }
+
+  // 1.5: keys released is editable here too, so a buyer collecting keys AFTER
+  // completion can still be recorded once the file has left the same-day list.
+  const keysOn = keysOverride ?? !!f?.keysReleased;
+  async function toggleKeys() {
+    if (!f) return;
+    const next = !keysOn;
+    if (preview) { setKeysOverride(next); return; }
+    if (keysBusy) return;
+    setKeysBusy(true);
+    setKeysOverride(next);
+    try { await setKeysReleasedAction(f.id, next); router.refresh(); }
+    catch { setKeysOverride(!next); }
+    finally { setKeysBusy(false); }
   }
 
   const body = (<>
@@ -502,9 +521,9 @@ export function CompletionDetailPanel({
             const completionMs = f.completionDateIso ? new Date(f.completionDateIso).setHours(0, 0, 0, 0) : null;
             const offerMs = f.mortgageOfferExpiryIso ? new Date(f.mortgageOfferExpiryIso).setHours(0, 0, 0, 0) : null;
             const offerValid = offerMs == null ? null : completionMs == null ? true : offerMs >= completionMs;
-            const fundsOk = f.internal ? f.completionFundsSent === true || f.fundsInPlace === "yes" : null;
+            const fundsState = !f.internal ? null : f.completionFundsSent === true ? "sent" : f.fundsInPlace === "yes" ? "available" : "awaiting";
             const pips: { tone: "ok" | "bad"; label: string }[] = [];
-            if (f.internal) pips.push(fundsOk ? { tone: "ok", label: "Funds confirmed" } : { tone: "bad", label: "Funds not confirmed" });
+            if (fundsState) pips.push(fundsState === "awaiting" ? { tone: "bad", label: "Funds not confirmed" } : { tone: "ok", label: fundsState === "sent" ? "Funds sent" : "Funds available" });
             if (offerValid !== null) pips.push(offerValid ? { tone: "ok", label: "Mortgage offer valid" } : { tone: "bad", label: "Offer expires before completion" });
             if ((f.chainSize ?? 1) > 1) pips.push({ tone: "ok", label: `Chain of ${f.chainSize}` });
             if (pips.length === 0) return null;
@@ -552,6 +571,15 @@ export function CompletionDetailPanel({
               swaps to the email/note actions — same footprint, so the swap is
               seamless. */}
           {futureGlass && completing && completionError && <p className="fgc-completion-error" role="alert">{completionError}</p>}
+          {!completing && completed && (
+            <button type="button" className="cdp-keys" disabled={keysBusy} aria-pressed={keysOn} onClick={toggleKeys}
+              style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, fontWeight: 600, background: "none", border: "none", padding: "2px 2px 8px", cursor: "pointer", color: keysOn ? "var(--agent-text-primary)" : "var(--agent-text-secondary)" }}>
+              {keysOn
+                ? <CheckCircle size={16} weight="fill" style={{ color: "var(--agent-success)", flexShrink: 0 }} />
+                : <Circle size={16} weight="regular" style={{ color: "var(--agent-text-muted)", flexShrink: 0 }} />}
+              {keysOn ? "Keys released to buyer" : "Mark keys released to buyer"}
+            </button>
+          )}
           {!completing && completed && (
             <div className="cdp-act-row cdp-act-footer">
               {!preview && <Link href={withFrom(`${basePath}/${f.id}`, "/agent/completions")} className="cdp-primary cdp-primary--flex" onClick={onClose}>

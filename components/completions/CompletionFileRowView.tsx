@@ -93,6 +93,7 @@ export type CompletionFileRow = {
   mortgagePence?: number | null;
   otherFundsPence?: number | null;
   completionFundsSent?: boolean | null;
+  keysReleased?: boolean; // 1.5: keys status so the drawer can edit it after completion too
 };
 
 // Action buttons live inside the row's <Link>, so every click must stop the
@@ -180,13 +181,13 @@ function RowExtras({ file }: { file: CompletionFileRow }) {
   const completionMs = file.completionDateIso ? new Date(file.completionDateIso).setHours(0, 0, 0, 0) : null;
   const offerMs = file.mortgageOfferExpiryIso ? new Date(file.mortgageOfferExpiryIso).setHours(0, 0, 0, 0) : null;
   const offerValid = offerMs == null ? null : completionMs == null ? true : offerMs >= completionMs;
-  const fundsOk = file.internal ? file.completionFundsSent === true || file.fundsInPlace === "yes" : null;
+  const fundsState = !file.internal ? null : file.completionFundsSent === true ? "sent" : file.fundsInPlace === "yes" ? "available" : "awaiting";
 
   // Only the real, per-item readiness pips (funds / mortgage offer). Solicitors
   // are covered by the "No solicitors on file" line, and there's no "Ready to
   // complete" / "Needs N" summary — the pips say what's outstanding.
   const pips: { tone: "ok" | "warn" | "bad"; label: string }[] = [];
-  if (file.internal) pips.push(fundsOk ? { tone: "ok", label: "Funds confirmed" } : { tone: "bad", label: "Funds not confirmed" });
+  if (fundsState) pips.push(fundsState === "sent" ? { tone: "ok", label: "Funds sent" } : fundsState === "available" ? { tone: "warn", label: "Funds available" } : { tone: "bad", label: "Funds not confirmed" });
   if (offerValid !== null) pips.push(offerValid ? { tone: "ok", label: "Mortgage offer valid" } : { tone: "bad", label: "Offer expires before completion" });
 
   // Non-financial context (shown to everyone).

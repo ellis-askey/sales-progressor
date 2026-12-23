@@ -114,7 +114,7 @@ export default function CompletionsRedesignHarness() {
     .map((f) => ({
       id: f.id, propertyAddress: f.propertyAddress, purchasers: f.purchasers, purchasePrice: f.purchasePrice ?? null,
       chainSize: f.chainSize ?? 1, solsOk: !!f.vendorSolicitorName && !!f.purchaserSolicitorName,
-      fundsOk: meta.internal ? f.completionFundsSent === true || f.fundsInPlace === "yes" : null, keysReleased: false,
+      fundsStatus: !meta.internal ? null : f.completionFundsSent === true ? "sent" : f.fundsInPlace === "yes" ? "available" : "awaiting", keysReleased: false,
     }));
 
   return (

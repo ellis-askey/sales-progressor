@@ -12,7 +12,7 @@ import { AutomationRowSpecimen, AutomationInspectionSpecimen, AutomationStatusCa
 import { AutomationExportSpecimen } from "@/app/dev/components/align/library/AutomationSpecimen";
 import { UpdatesPropertyCardSpecimen } from "./UpdatesCardSpecimens";
 import { TodoProgressMeterSpecimen, TodoProgressCardSpecimen, TodoTaskCollectionCardSpecimen, TodoUpcomingCardSpecimen, TodoRequestsCardSpecimen, TodoReviewsCardSpecimen } from "./TodoCardSpecimens";
-import { SortableHeadingSpecimen, CompletionScheduleCardSpecimen, CompletionPerformanceCardSpecimen, CompletionJourneyCardSpecimen, CompletionCollectionCardSpecimen } from "./CompletionCardSpecimens";
+import { SortableHeadingSpecimen, CompletionScheduleCardSpecimen, CompletionPerformanceCardSpecimen, CompletionJourneyCardSpecimen, CompletionCollectionCardSpecimen, CompletionTodayCardSpecimen } from "./CompletionCardSpecimens";
 import { EnquiryQueueRowsSpecimen, EnquiryNavigationSpecimen, EnquiryContactsSpecimen, EnquiryContactPopoverSpecimen, EnquiryActivityToggleSpecimen, EnquirySummaryCardSpecimen, EnquiryQueueCardSpecimen, EnquiryDetailCardSpecimen, EnquirySplitButtonSpecimen, EnquiryActionClusterSpecimen, EnquiryEmailPreviewSpecimen, EnquiriesLoadingSpecimen, RatioMeterSpecimen, AddSolicitorModalSpecimen, AddFirmModalSpecimen, EnquiryRefreshRecoverySpecimen, EnquiryPartialSuccessSpecimen } from "./EnquiriesCardSpecimens";
 import { HubOperationalSectionSpecimen, RiskOperationalSpecimen, MortgageOperationalSpecimen, FilingOperationalSpecimen, ReviewsOperationalSpecimen, QuietOperationalSpecimen } from "./HubOperationalSpecimens";
 import { DateField } from "@/components/ui/DateField";
@@ -519,6 +519,7 @@ const enquiriesCards = [
 ] as const;
 
 const completionsCards = [
+  { id: "completion-card-today", title: "Completing today", Component: CompletionTodayCardSpecimen },
   { id: "completion-card-schedule", title: "Completion schedule", Component: CompletionScheduleCardSpecimen },
   { id: "completion-card-performance", title: "Completion performance", Component: CompletionPerformanceCardSpecimen },
   { id: "completion-journey", title: "Sale journey", Component: CompletionJourneyCardSpecimen },

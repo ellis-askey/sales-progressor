@@ -114,7 +114,7 @@ export function CompletionsSpecimen({ embedded = false, theme, today, collection
         {scenario === "Loading" ? <CompletionLoading part={collectionOnly ? "collection" : undefined} /> : scenario === "Error" ? <CompletionError retry={() => setScenario("Active")} /> : (
           <CompletionsWorkspace active={active} completed={completed} internal={audience === "business"} hideFeeEdit={audience === "business"}
             todayFiles={active.filter(row => row.completionDateIso?.startsWith(now)).map(row => ({
-              id: row.id, propertyAddress: row.propertyAddress, purchasers: row.purchasers, purchasePrice: row.purchasePrice, chainSize: row.chainSize ?? 1, solsOk: !!row.vendorSolicitorName && !!row.purchaserSolicitorName, fundsOk: audience === "business" ? row.fundsInPlace === "yes" : null, keysReleased: false,
+              id: row.id, propertyAddress: row.propertyAddress, purchasers: row.purchasers, purchasePrice: row.purchasePrice, chainSize: row.chainSize ?? 1, solsOk: !!row.vendorSolicitorName && !!row.purchaserSolicitorName, fundsStatus: audience !== "business" ? null : row.fundsInPlace === "yes" ? "available" : "awaiting", keysReleased: false,
             }))}
             overview={{
               today: now, activeCount: active.length, activeValue: active.reduce((sum, row) => sum + (row.purchasePrice ?? 0), 0),

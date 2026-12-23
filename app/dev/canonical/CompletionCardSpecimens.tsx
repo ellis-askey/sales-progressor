@@ -7,8 +7,39 @@ import {
   type CompletionOverviewData,
 } from "@/components/completions/FutureGlassCompletions";
 import { CompletionsSpecimen } from "@/app/dev/completions-fg/CompletionsSpecimen";
+import { CompletingTodayCard, type TodayFile } from "@/components/completions/CompletingTodayCard";
+import { ShellFeedbackIsland, ShellFeedbackProvider } from "@/components/layout/futureglass/shell-feedback";
 import { SortableHeading } from "@/components/ui/SortableHeading";
 import { StatePicker } from "./HubCardSpecimens";
+
+// 1.1/1.2/1.5: the same-day "Completing today" card. Click "Mark completed" to see
+// the inline confirm (names the date + the steps it closes); funds reads honestly
+// (available vs sent, never "with solicitor"); keys toggle is here and in the drawer.
+function todayFile(over: Partial<TodayFile> & { id: string }): TodayFile {
+  return { propertyAddress: "14 Church Road, York, YO1 6JJ", purchasers: ["Sam Okafor"], purchasePrice: 32500000, chainSize: 2, solsOk: true, fundsStatus: "available", keysReleased: false, ...over };
+}
+const TODAY_SETS: Record<string, TodayFile[]> = {
+  "Funds available (buyer confirmed)": [todayFile({ id: "a", fundsStatus: "available" })],
+  "Funds sent (buyer reported)": [todayFile({ id: "b", fundsStatus: "sent" })],
+  "Funds not confirmed": [todayFile({ id: "c", fundsStatus: "awaiting" })],
+  "Confirm closes outstanding steps": [todayFile({ id: "d", fundsStatus: "sent", outstandingSteps: 3 })],
+  "Keys released": [todayFile({ id: "e", fundsStatus: "sent", keysReleased: true })],
+  "Solicitors missing": [todayFile({ id: "f", solsOk: false, fundsStatus: "awaiting" })],
+  "Multiple files": [todayFile({ id: "g", fundsStatus: "sent" }), todayFile({ id: "h", propertyAddress: "8 Maple Avenue, Leeds, LS1 4DB", purchasers: ["Jo Patel"], fundsStatus: "available", outstandingSteps: 2 })],
+};
+export function CompletionTodayCardSpecimen() {
+  const options = Object.keys(TODAY_SETS);
+  const [state, setState] = useState(options[0]);
+  return <div className="space-y-3">
+    <StatePicker label="Completing-today card states" options={options} value={state} onChange={setState} />
+    <ShellFeedbackProvider key={state}>
+      <ShellFeedbackIsland />
+      <div className="fge !pb-0">
+        <CompletingTodayCard files={TODAY_SETS[state]} futureGlass preview={async () => ({ ok: true as const })} />
+      </div>
+    </ShellFeedbackProvider>
+  </div>;
+}
 
 const today = "2026-12-12";
 const day = (offset: number) => new Date(Date.parse(today + "T12:00:00Z") + offset * 86_400_000).toISOString();

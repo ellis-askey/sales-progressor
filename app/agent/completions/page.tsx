@@ -175,7 +175,9 @@ export default async function AgentCompletionsPage() {
       purchasePrice: f.purchasePrice ?? null,
       chainSize: f.chainSize ?? 1,
       solsOk: !!f.vendorSolicitorName && !!f.purchaserSolicitorName,
-      fundsOk: isInternalStaff ? f.completionFundsSent === true || f.fundsInPlace === "yes" : null,
+      // 1.2: never collapse "buyer has the money" and "buyer sent it" into one
+      // "funds with solicitor" — those mean different things and neither is receipt.
+      fundsStatus: !isInternalStaff ? null : f.completionFundsSent === true ? "sent" : f.fundsInPlace === "yes" ? "available" : "awaiting",
       keysReleased: f.keysReleased,
     }));
 
