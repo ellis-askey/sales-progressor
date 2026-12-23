@@ -296,6 +296,23 @@ async function main(): Promise<void> {
     check("restricted scope: request still disclosed, but amountKnown=false and NO £ figure leaked", discHidden.willRaiseRequest && !discHidden.amountKnown && discHidden.amountPence === 0 && !/£\s?\d/.test(discHidden.note), JSON.stringify({ raise: discHidden.willRaiseRequest, known: discHidden.amountKnown, note: discHidden.note }));
     check("the approval-binding fingerprint carries no figure for a restricted scope (1:0:0)", bax.exchangeReversalBillingFingerprint(discHidden) === "1:0:0", bax.exchangeReversalBillingFingerprint(discHidden));
 
+    // ── 13. D-8.5 completion-before-exchange guard — the EXPORTED canonical guard both MCP reversal
+    //        PREVIEWS now call BEFORE minting (previously they minted an approval despite it). Same guard
+    //        the execution call sites use; verifying it here proves what the previews now enforce. ──
+    say("\n=== 13. D-8.5 guard enforced before mint (exported assertCompletionReversedBeforeExchange) ===");
+    const { assertCompletionReversedBeforeExchange } = await import("@/lib/services/milestones");
+    const vm20Id = (await admin.query(`SELECT id FROM "MilestoneDefinition" WHERE code='VM20' LIMIT 1`)).rows[0]?.id as string | undefined;
+    const pm27Id = (await admin.query(`SELECT id FROM "MilestoneDefinition" WHERE code='PM27' LIMIT 1`)).rows[0]?.id as string | undefined;
+    const compIds = [vm20Id, pm27Id].filter(Boolean) as string[];
+    await prisma.milestoneCompletion.deleteMany({ where: { transactionId: sale, milestoneDefinitionId: { in: compIds } } });
+    if (vm20Id) await prisma.milestoneCompletion.create({ data: { transactionId: sale, milestoneDefinitionId: vm20Id, state: "complete" } });
+    if (pm27Id) await prisma.milestoneCompletion.create({ data: { transactionId: sale, milestoneDefinitionId: pm27Id, state: "complete" } });
+    const guard = async (codes: string[]) => { try { await assertCompletionReversedBeforeExchange(prisma, sale, codes); return ""; } catch (e) { return (e as Error).message; } };
+    check("completion complete + reverse [VM19,PM26] → REVERSE_COMPLETION_FIRST (both previews now refuse to mint)", (await guard(["VM19", "PM26"])) === "REVERSE_COMPLETION_FIRST");
+    check("completion complete + non-exchange set [VM10] → allowed (ordinary reversal unaffected)", (await guard(["VM10"])) === "");
+    await prisma.milestoneCompletion.updateMany({ where: { transactionId: sale, milestoneDefinitionId: { in: compIds } }, data: { state: "available" } });
+    check("completion NOT complete + reverse [VM19,PM26] → allowed (guard is not over-broad)", (await guard(["VM19", "PM26"])) === "");
+
     await prisma.$disconnect();
   } finally {
     await admin.end().catch(() => {});
