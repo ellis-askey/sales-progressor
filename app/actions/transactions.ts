@@ -962,14 +962,20 @@ const STATUS_LABELS: Record<TransactionStatus, string> = {
   withdrawn: "Withdrawn",
 };
 
-export async function saveCompletionDateAction(transactionId: string, completionDate: string | null) {
+export async function saveCompletionDateAction(transactionId: string, completionDate: string | null, reason?: string) {
   const session = await requireSession();
   const scope = getAccessScope(session);
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, transactionId),
-    select: { id: true },
+    select: { id: true, exchangedAt: true },
   });
   if (!tx) throw new Error("Transaction not found");
+
+  // 1.3: a SCHEDULED completion date may be in the future, but never before exchange
+  // (same-day exchange and completion is allowed). Server-authoritative.
+  if (completionDate && tx.exchangedAt && completionDate.slice(0, 10) < tx.exchangedAt.toISOString().slice(0, 10)) {
+    throw new Error("A completion date can't be before exchange.");
+  }
 
   await prisma.propertyTransaction.update({
     where: { id: transactionId },
@@ -979,11 +985,13 @@ export async function saveCompletionDateAction(transactionId: string, completion
   const dateStr = completionDate
     ? new Date(completionDate).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
     : null;
+  // 5: capture the reason in the activity trail so a later viewer knows why it moved.
+  const because = reason ? ` (${reason})` : "";
   await logActivity(
     transactionId,
     dateStr
-      ? `Completion date set to ${dateStr}.`
-      : `Completion date removed.`,
+      ? `Completion date set to ${dateStr}${because}.`
+      : `Completion date removed${because}.`,
     session.user.id
   );
 

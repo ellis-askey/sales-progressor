@@ -45,7 +45,7 @@ const today = "2026-12-12";
 const day = (offset: number) => new Date(Date.parse(today + "T12:00:00Z") + offset * 86_400_000).toISOString();
 const base: CompletionOverviewData = {
   today, activeCount: 4, activeValue: 141500000, fees: 77000, feeLabel: "Expected progression fees",
-  completedCount: 7, completedValue: 327350000, averageDays: 7, onTime: 27,
+  completedCount: 7, completedValue: 327350000, averageDays: 7, avgSampleSize: 24, onTime: 27, onTimeSampleSize: 22,
 };
 
 function OverviewPreview({ label, options, render }: {

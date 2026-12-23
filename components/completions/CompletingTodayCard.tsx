@@ -32,6 +32,7 @@ export type TodayFile = {
   fundsStatus: "awaiting" | "available" | "sent" | null;
   keysReleased: boolean;
   outstandingSteps?: number; // earlier steps completing will tie off — surfaced in the confirm
+  agencyKey?: string; // 3.2: so the same-day list can honour the workspace agency filter
 };
 
 function fmt(pence: number | null): string | null {

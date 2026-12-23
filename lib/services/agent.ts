@@ -9,7 +9,7 @@ import { assignedTransactionWhere, TSP_ONLY_TX_WHERE } from "@/lib/security/acce
 import { RETIRED_ENQUIRY_CODES } from "@/lib/milestone-prerequisites";
 import { confirmationSentence, resolveConfirmer, bellNotificationSentence, pillLabelForType, BELL_NOTIFICATION_TYPES } from "@/lib/updates-copy";
 import { DISPLAY_STAGES, type DisplayStageKey } from "@/lib/milestones/display-stages";
-import { londonDayBounds } from "@/lib/utils";
+import { londonDayBounds, toUKDateStr } from "@/lib/utils";
 
 // "draft" is added to the TransactionStatus enum — type cast until Prisma client regenerates
 const DRAFT = "draft" as TransactionStatus;
@@ -445,7 +445,9 @@ export async function getCompletionsMomentum(vis: AgentVisibility): Promise<{
   completed30dUnpriced: number;
   completedTrend: { start: string; end: string; count: number }[] | null;
   avgExchangeToCompletionDays: number | null;
+  avgSampleSize: number;      // audit 7.1: how many files the average is drawn from
   onTimePct: number | null;
+  onTimeSampleSize: number;   // audit 7.1: how many files the 12-week % is drawn from
 }> {
   const now = new Date();
   const d30 = new Date(now.getTime() - 30 * 86400000);
@@ -458,13 +460,16 @@ export async function getCompletionsMomentum(vis: AgentVisibility): Promise<{
   let completed30dCount = 0;
   let completed30dValuePence = 0;
   let completed30dUnpriced = 0;
-  // Partition the same rolling window as the headline, without the file list limit.
-  const interval = 5 * 86400000;
-  const trend = Array.from({ length: 6 }, (_, i) => ({
-    start: new Date(d30.getTime() + i * interval).toISOString(),
-    end: new Date(d30.getTime() + (i + 1) * interval).toISOString(),
-    count: 0,
-  }));
+  // 7.2: six non-overlapping whole-calendar-day periods of 5 days each, ending
+  // today, so a completion lands in exactly one period (no shared time-of-day
+  // boundary that put a date in two adjacent buckets).
+  const msDay = 86400000;
+  const ukMid = (d: Date) => Date.parse(toUKDateStr(d) + "T00:00:00.000Z");
+  const windowStart = ukMid(now) - 29 * msDay; // 30 calendar days incl today
+  const trend = Array.from({ length: 6 }, (_, i) => {
+    const s = windowStart + i * 5 * msDay;
+    return { start: new Date(s).toISOString(), end: new Date(s + 4 * msDay).toISOString(), count: 0 };
+  });
   const durations: number[] = [];
   let slaEligible = 0;
   let slaHit = 0;
@@ -476,8 +481,8 @@ export async function getCompletionsMomentum(vis: AgentVisibility): Promise<{
       completed30dValuePence += r.purchasePrice ?? 0;
       if (r.purchasePrice == null) completed30dUnpriced++;
       if (r.completionDate <= now) {
-        const index = Math.floor((r.completionDate.getTime() - d30.getTime()) / interval);
-        trend[Math.min(index, trend.length - 1)].count++;
+        const index = Math.floor((ukMid(r.completionDate) - windowStart) / (5 * msDay));
+        trend[Math.max(0, Math.min(index, trend.length - 1))].count++;
       }
     }
     if (r.exchangedAt) durations.push(Math.max(0, Math.round((r.completionDate.getTime() - r.exchangedAt.getTime()) / 86400000)));
@@ -491,7 +496,7 @@ export async function getCompletionsMomentum(vis: AgentVisibility): Promise<{
 
   // Do not attribute a future-dated record to an earlier period.
   const completedTrend = trend.reduce((sum, bucket) => sum + bucket.count, 0) === completed30dCount ? trend : null;
-  return { completed30dCount, completed30dValuePence, completed30dUnpriced, completedTrend, avgExchangeToCompletionDays, onTimePct };
+  return { completed30dCount, completed30dValuePence, completed30dUnpriced, completedTrend, avgExchangeToCompletionDays, avgSampleSize: durations.length, onTimePct, onTimeSampleSize: slaEligible };
 }
 
 // Recently COMPLETED files (status flipped to "completed" when both VM20 + PM27
@@ -509,12 +514,32 @@ export async function countCompletionsToday(vis: AgentVisibility, now: Date = ne
   });
 }
 
-export async function getAgentCompletedFiles(vis: AgentVisibility, limit = 25) {
+// audit 6: the completed archive is searchable across ALL accessible completed
+// files (address / postcode / client + solicitor names), not just the latest 25.
+function completedSearchWhere(search?: string) {
+  const q = search?.trim();
+  if (!q || q.length < 2) return {};
+  const contains = { contains: q, mode: "insensitive" as const };
+  return { OR: [
+    { propertyAddress: contains },
+    { contacts: { some: { name: contains } } },
+    { vendorSolicitorFirm: { name: contains } },
+    { purchaserSolicitorFirm: { name: contains } },
+    { vendorSolicitorContact: { name: contains } },
+    { purchaserSolicitorContact: { name: contains } },
+  ] };
+}
+
+export async function countAgentCompletedFiles(vis: AgentVisibility, search?: string): Promise<number> {
+  return prisma.propertyTransaction.count({ where: { ...txWhere(vis), status: "completed", ...completedSearchWhere(search) } });
+}
+
+export async function getAgentCompletedFiles(vis: AgentVisibility, limit = 25, search?: string) {
   // Active-round scope for the purchaser-name array below — otherwise a
   // relisted-then-completed file lists both the old and new buyer (2026-09-28).
   const activeRoundIds = await loadActiveRoundIds({ ...txWhere(vis), status: "completed" });
   const rows = await prisma.propertyTransaction.findMany({
-    where: { ...txWhere(vis), status: "completed" },
+    where: { ...txWhere(vis), status: "completed", ...completedSearchWhere(search) },
     select: {
       id: true,
       agencyId: true,
@@ -542,7 +567,7 @@ export async function getAgentCompletedFiles(vis: AgentVisibility, limit = 25) {
       purchaserSolicitorContact: { select: { name: true } },
     },
     orderBy: { completionDate: "desc" },
-    take: limit,
+    take: search && search.trim().length >= 2 ? 100 : limit,
   });
   return rows.map((tx) => ({
     id: tx.id,

@@ -184,6 +184,7 @@ export function CompletionDetailPanel({
   // this resolves.
   const [solicitorSide, setSolicitorSide] = useState<"vendor" | "purchaser" | null>(null);
   const [refreshContacts, setRefreshContacts] = useState(0);
+  const [extrasError, setExtrasError] = useState(false); // 10: a failed contact load is shown, not silently swallowed
   const [savedFixture, setSavedFixture] = useState<Record<string, Partial<Record<"vendor" | "purchaser", boolean>>>>({});
   const editorOpen = useRef(false);
   editorOpen.current = !!solicitorSide;
@@ -197,7 +198,10 @@ export function CompletionDetailPanel({
   useEffect(() => {
     if (!open || !id || preview) return;
     let live = true;
-    getFilePreviewExtras(id, { contactsOnly: true, includeSolicitorAssignment: futureGlass }).then((res) => { if (live && res.ok) setExtras({ id, data: res }); }).catch(() => {});
+    setExtrasError(false);
+    getFilePreviewExtras(id, { contactsOnly: true, includeSolicitorAssignment: futureGlass })
+      .then((res) => { if (!live) return; if (res.ok) setExtras({ id, data: res }); else setExtrasError(true); })
+      .catch(() => { if (live) setExtrasError(true); });
     return () => { live = false; };
   }, [id, open, preview, futureGlass, refreshContacts]);
 
@@ -371,11 +375,27 @@ export function CompletionDetailPanel({
             </div>
           </div>}
 
+          {/* 2: when overdue, group the "what next" actions prominently instead of
+              leaving an agent to work out why a red file is red. */}
+          {futureGlass && !completed && st.rel != null && st.rel < 0 && (
+            <section aria-label="Completion overdue" style={{ borderRadius: 12, border: "1px solid color-mix(in srgb, var(--agent-danger) 28%, transparent)", background: "color-mix(in srgb, var(--agent-danger) 6%, transparent)", padding: "11px 13px", margin: "2px 0 14px", display: "flex", flexDirection: "column", gap: 9 }}>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+                <strong style={{ fontSize: 13, color: "var(--agent-danger)" }}>Completion overdue</strong>
+                <span style={{ fontSize: 11.5, color: "var(--agent-text-secondary)" }}>Scheduled {fmtShort(f.completionDateIso)} · {Math.abs(st.rel ?? 0)} days ago</span>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                <button type="button" className={buttonClasses({ variant: "primary", size: "sm" })} onClick={() => setCompleting(true)}>Record completion</button>
+                <DateMenu key={`od-${fileId}`} futureGlass previewSave={previewDate} txId={fileId} currentIso={f.completionDateIso} hasDate={!!f.completionDateIso} />
+                {!preview && <button type="button" className={buttonClasses({ variant: "ghost", size: "sm" })} onClick={() => setNoteOpen(true)}>Note an update</button>}
+                {!preview && (f.chainSize ?? 1) > 1 && <Link className="hw-quiet" href={withFrom(basePath + "/" + fileId, "/agent/completions")} onClick={onClose}>Review chain</Link>}
+              </div>
+            </section>
+          )}
           {futureGlass && !completed && (
             <section className="fgc-readiness" aria-label="Completion readiness">
               <h3>Completion readiness</h3>
               <ul>
-                    {f.internal && <li><span>Completion funds</span><strong>{f.completionFundsSent || f.fundsInPlace === "yes" ? "Confirmed" : "Awaiting confirmation"}</strong></li>}
+                    {f.internal && <li><span>Completion funds</span><strong>{f.completionFundsSent ? "Sent (buyer reported)" : f.fundsInPlace === "yes" ? "Available (buyer confirmed)" : "Awaiting confirmation"}</strong></li>}
                 {f.mortgageOfferExpiryIso && <li><span>Mortgage offer expires</span><strong>{fmtShort(f.mortgageOfferExpiryIso)}{f.completionDateIso && f.mortgageOfferExpiryIso.slice(0, 10) < f.completionDateIso.slice(0, 10) ? " (before completion)" : ""}</strong></li>}
                 {(f.chainSize ?? 0) > 1 && <li><span>Chain</span><strong>{f.chainSize} properties</strong></li>}
                 <li><span>Completion date</span><DateMenu key={fileId} futureGlass previewSave={previewDate} txId={fileId} currentIso={f.completionDateIso} hasDate={!!f.completionDateIso} /></li>
@@ -448,6 +468,13 @@ export function CompletionDetailPanel({
               handler (seller blue, buyer green) */}
           <div className="cdp-people-card">
             <span className="cdp-card-lab"><Scales size={13} weight="regular" /> Solicitors</span>
+            {/* 10: a failed contact-detail load reads as "couldn't load", not "none on file". */}
+            {!preview && extrasError && !extras && (
+              <p role="alert" style={{ fontSize: 12, color: "var(--agent-text-secondary)", margin: "2px 0 6px" }}>
+                Couldn&rsquo;t load contact details.{" "}
+                <button type="button" className="agent-link" style={{ fontWeight: 600 }} onClick={() => setRefreshContacts(c => c + 1)}>Retry</button>
+              </p>
+            )}
             {futureGlass ? (
               <div className="cdp-people">
                 {(["vendor", "purchaser"] as const).map(side => {

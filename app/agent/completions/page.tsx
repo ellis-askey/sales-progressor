@@ -7,7 +7,7 @@ import { ClockCountdown, Plus, ListChecks, UserCircle, Buildings, UsersThree, Ha
 import { EmptyStateLayout, EmptyStateHero, EmptyStateCard } from "@/components/agent/empty-state/EmptyState";
 import { requireSession } from "@/lib/session";
 import { hasAdminPowers } from "@/lib/agent-session";
-import { getAgentCompletions, getAgentCompletedFiles, getCompletionsMomentum, resolveAgentVisibility, resolveInternalVisibility } from "@/lib/services/agent";
+import { getAgentCompletions, getAgentCompletedFiles, countAgentCompletedFiles, getCompletionsMomentum, resolveAgentVisibility, resolveInternalVisibility } from "@/lib/services/agent";
 import { isBusinessOwnerViewer, businessHasClients } from "@/lib/services/progression-clients";
 import {
   CompletionsGroupList,
@@ -86,15 +86,18 @@ export default async function AgentCompletionsPage() {
     : await resolveAgentVisibility(session.user.id, session.user.agencyId);
   const data = await Promise.all([
     getAgentCompletions(vis),
-    getAgentCompletedFiles(vis),
+    // audit 6: load a deep archive (not just 25) so the Completed tab's search
+    // reaches historical files, and report the true total alongside it.
+    getAgentCompletedFiles(vis, 250),
     getCompletionsMomentum(vis),
+    countAgentCompletedFiles(vis),
   ]).catch(error => {
     if (!fg) throw error;
     console.error("[Completions] Could not load workspace", error);
     return null;
   });
   if (!data) return <>{dock}<CompletionError /></>;
-  const [completions, completedFiles, momentum] = data;
+  const [completions, completedFiles, momentum, completedTotal] = data;
   const files = completions.files;
   const feeAudience = completions.feeAudience;
 
@@ -179,6 +182,7 @@ export default async function AgentCompletionsPage() {
       // "funds with solicitor" — those mean different things and neither is receipt.
       fundsStatus: !isInternalStaff ? null : f.completionFundsSent === true ? "sent" : f.fundsInPlace === "yes" ? "available" : "awaiting",
       keysReleased: f.keysReleased,
+      agencyKey: f.agencyKey,
     }));
 
   // Brand-new agency user OR progression-business owner (no pending, no completed
@@ -310,6 +314,7 @@ export default async function AgentCompletionsPage() {
         <CompletionsWorkspace
           active={activeRows}
           completed={completedRows}
+          completedTotal={completedTotal}
           internal={isInternalStaff}
           hideFeeEdit={isProgressor}
           todayFiles={todayFiles}
@@ -326,7 +331,9 @@ export default async function AgentCompletionsPage() {
             completedUnpriced: momentum.completed30dUnpriced,
             trend: momentum.completedTrend,
             averageDays: momentum.avgExchangeToCompletionDays,
+            avgSampleSize: momentum.avgSampleSize,
             onTime: momentum.onTimePct,
+            onTimeSampleSize: momentum.onTimeSampleSize,
           }}
         />
       </CompletionsReviewTrayProvider>

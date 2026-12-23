@@ -3,7 +3,7 @@
 import { Fragment, useLayoutEffect, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCountUp } from "@/lib/hooks/useCountUp";
-import { ArrowRight, CheckCircle, CalendarCheck, CalendarBlank, SquaresFour, CaretLeft, CaretRight } from "@phosphor-icons/react";
+import { ArrowRight, CheckCircle, CalendarCheck, CalendarBlank, SquaresFour, CaretLeft, CaretRight, Warning } from "@phosphor-icons/react";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
@@ -39,7 +39,9 @@ export type CompletionOverviewData = {
   completedUnpriced?: number;
   trend?: { start: string; end: string; count: number }[] | null;
   averageDays: number | null;
+  avgSampleSize?: number;     // audit 7.1: files behind the average
   onTime: number | null;
+  onTimeSampleSize?: number;  // audit 7.1: files behind the 12-week %
 };
 export type CompletionCollectionRow = {
   id: string;
@@ -52,6 +54,9 @@ export type CompletionCollectionRow = {
   layoutOrder?: string;
   people: { name: string; image: string | null; role: string; identityRole?: SaleIdentityRole }[];
   status?: { label: string; tone: "overdue" | "today" | "neutral" };
+  // audit 4: exceptions-only readiness (offer expiry / missing solicitor / funds) —
+  // null when the row is healthy, so quiet rows stay quiet.
+  readiness?: { count: number; first: string; all: string[] } | null;
   fee?: React.ReactNode;
 };
 
@@ -269,7 +274,9 @@ export function CompletionSchedule({ data, schedule, tab, queue, onQueue }: {
 }
 
 const trendDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" });
-const trendTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+// 7.2: whole calendar days, not timestamps — users think in dates, and the buckets
+// are non-overlapping, so a date belongs to exactly one period.
+const trendTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" });
 
 export function GraduatedGauge({ value, label }: { value: number; label: string }) {
   const reduced = useReducedMotion();
@@ -303,7 +310,7 @@ function CompletionTrend({ trend, count }: { trend: CompletionOverviewData["tren
     <div className="fgc-bars" role="group" aria-label="Completions by five-day period" onMouseLeave={() => setHover(null)}>
       {trend.map((bucket, i) => {
         const from = new Date(bucket.start);
-        const range = trendTime.format(from) + " to " + trendTime.format(new Date(bucket.end));
+        const range = trendTime.format(from) + " – " + trendTime.format(new Date(bucket.end));
         return <button type="button" key={i} aria-label={range + ", " + sales(bucket.count)}
           aria-pressed={choice === i} data-highlight={index === i} title={range}
           onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}
@@ -355,6 +362,8 @@ export function CompletionPerformance({ data }: { data: CompletionOverviewData }
               <span><AnimatedNumber value={data.onTime} format={percent} /> within target</span>
               <span><AnimatedNumber value={100 - data.onTime} format={percent} /> beyond target</span>
             </div>
+            {/* 7.1: a percentage without its sample size can mislead (100% of 1 vs 96% of 125). */}
+            {data.onTimeSampleSize != null && <p className="fgc-sample" style={{ fontSize: 11, color: "var(--agent-text-muted)", textAlign: "center", marginTop: 4 }}>{Math.round(data.onTime / 100 * data.onTimeSampleSize)} of {data.onTimeSampleSize} within 12 weeks</p>}
           </>}
         </div>
         <div aria-hidden={view !== "trend"} inert={view !== "trend"}>
@@ -371,6 +380,7 @@ export function CompletionPerformance({ data }: { data: CompletionOverviewData }
         <ArrowRight size={16} aria-hidden />
         <span>Completion</span>
       </div>}
+      {data.averageDays != null && data.avgSampleSize != null && <span className="fgc-sample" style={{ fontSize: 11, color: "var(--agent-text-muted)" }}>across {data.avgSampleSize} {data.avgSampleSize === 1 ? "sale" : "sales"}</span>}
     </div>
   </section>;
 }
@@ -544,7 +554,9 @@ function CompletionPropertyRow({ row, completed, selected, onSelect, business, d
       <div className="fgc-property" role="cell">
         <button type="button" className="fgc-row-open" data-selectable-trigger aria-label={"Open completion for " + row.propertyAddress} aria-haspopup={docked ? undefined : "dialog"} aria-expanded={selected} onClick={onSelect} />
         <PropertyThumb photoUrl={row.photoUrl} size={42} />
-        <div><strong>{street}</strong>{locality.length > 0 && <span>{locality.join(",").trim()}</span>}</div>
+        <div><strong>{street}</strong>{locality.length > 0 && <span>{locality.join(",").trim()}</span>}
+          {row.readiness && <span className="fgc-row-flag" title={row.readiness.all.join("; ")} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 2, fontSize: 11, fontWeight: 600, color: "var(--agent-warning, #b06a00)" }}><Warning size={12} weight="fill" aria-hidden />{row.readiness.count === 1 ? row.readiness.first : `${row.readiness.count} checks`}</span>}
+        </div>
       </div>
       <div className="fgc-who" role="cell">
         {row.people.length ? <AvatarIdentity people={row.people} size={24} caption={<span className="fgc-person">{caption}{!business && row.people.length > 1 && <small> +{row.people.length - 1}</small>}</span>} /> : caption ?? "Unassigned"}

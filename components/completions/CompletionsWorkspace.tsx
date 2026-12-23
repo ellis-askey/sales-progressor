@@ -57,9 +57,15 @@ type SortDir = "asc" | "desc";
 
 export const COMPLETION_FILTERS = [
   { key: "overdue", label: "Overdue", internalOnly: false },
+  { key: "tomorrow", label: "Completing tomorrow", internalOnly: false },
+  { key: "next7", label: "Completing in 7 days", internalOnly: false },
   { key: "chain", label: "In a chain", internalOnly: false },
-  { key: "no_sol", label: "No solicitor", internalOnly: false },
+  // 3.1: "missing solicitor" matches EITHER side missing, consistent with the
+  // same-day readiness check (which needs both). The row explains which side.
+  { key: "no_sol", label: "Missing solicitor", internalOnly: false },
   { key: "funds", label: "Funds not confirmed", internalOnly: true },
+  { key: "offer_risk", label: "Offer expires before completion", internalOnly: true },
+  { key: "no_fee", label: "Missing commission", internalOnly: true },
 ] as const;
 
 function fmtDate(iso: string | null): string {
@@ -202,10 +208,11 @@ function CompletedFeeCell({ row, internal, futureGlass, hideEdit, previewFee }: 
 }
 
 export function CompletionsWorkspace({
-  active, completed, internal = false, basePath = "/agent/transactions", overview, todayFiles = [], hideFeeEdit, preview,
+  active, completed, completedTotal, internal = false, basePath = "/agent/transactions", overview, todayFiles = [], hideFeeEdit, preview,
 }: {
   active: CompletionFileRow[];
   completed: CompletedCompletionRow[];
+  completedTotal?: number; // audit 6: true count of completed files (archive load is capped)
   internal?: boolean;
   basePath?: string;
   overview?: CompletionOverviewData;
@@ -298,9 +305,13 @@ export function CompletionsWorkspace({
     });
     if (agencyFilter) rows = rows.filter(row => row.agencyKey === agencyFilter);
     if (filters.has("overdue")) rows = rows.filter((f) => { const r = completionStatus(f.completionDateIso, overview?.today).rel; return r != null && r < 0; });
+    if (filters.has("tomorrow")) rows = rows.filter((f) => completionStatus(f.completionDateIso, overview?.today).rel === 1);
+    if (filters.has("next7")) rows = rows.filter((f) => { const r = completionStatus(f.completionDateIso, overview?.today).rel; return r != null && r >= 0 && r <= 7; });
     if (filters.has("chain")) rows = rows.filter((f) => (f.chainSize ?? 1) > 1);
-    if (filters.has("no_sol")) rows = rows.filter((f) => !f.vendorSolicitorName && !f.purchaserSolicitorName);
+    if (filters.has("no_sol")) rows = rows.filter((f) => !f.vendorSolicitorName || !f.purchaserSolicitorName);
     if (filters.has("funds")) rows = rows.filter((f) => !(f.completionFundsSent === true || f.fundsInPlace === "yes"));
+    if (filters.has("offer_risk")) rows = rows.filter((f) => !!f.mortgageOfferExpiryIso && !!f.completionDateIso && new Date(f.mortgageOfferExpiryIso).setHours(0, 0, 0, 0) < new Date(f.completionDateIso).setHours(0, 0, 0, 0));
+    if (filters.has("no_fee")) rows = rows.filter((f) => !!f.internal && f.agentFeeAmount == null);
     if (q) rows = rows.filter((f) => f.propertyAddress.toLowerCase().includes(q));
     return [...rows].sort(compare);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -354,24 +365,42 @@ export function CompletionsWorkspace({
       <section ref={root} className="fgc-root" aria-label="Completions workspace">
         <h1 className="sr-only">Completions</h1>
         {!preview?.collectionOnly && <CompletionOverview data={overview} schedule={active} tab={tab} queue={queue} onQueue={value => { setQueue(value); if (tab !== "active") switchTab("active"); }} />}
-        {!preview?.collectionOnly && tab === "active" && todayFiles.length > 0 && (
-          <details className="fgc-today-detail">
-            <summary>Same-day checks and actions ({todayFiles.length})</summary>
-            <CompletingTodayCard files={todayFiles} futureGlass preview={preview?.complete} />
+        {!preview?.collectionOnly && tab === "active" && todayFiles.length > 0 && (() => {
+          // 3.2: the same-day actions honour the workspace's agency + search filters,
+          // so a multi-agency view never shows another agency's completions here.
+          const todayShown = todayFiles.filter(f =>
+            (!agencyFilter || f.agencyKey === agencyFilter) &&
+            (!q || f.propertyAddress.toLowerCase().includes(q) || f.purchasers.some(p => p.toLowerCase().includes(q))));
+          const narrowed = todayShown.length !== todayFiles.length;
+          return (
+          <details className="fgc-today-detail" open>
+            <summary>Same-day checks and actions ({todayShown.length}{narrowed ? ` of ${todayFiles.length}` : ""})</summary>
+            {todayShown.length === 0
+              ? <p className="fgc-today-none" style={{ fontSize: 12.5, color: "var(--agent-text-muted)", padding: "4px 2px 2px" }}>None of today&rsquo;s completions match the current filter.</p>
+              : <CompletingTodayCard files={todayShown} futureGlass preview={preview?.complete} />}
           </details>
-        )}
+          ); })()}
         <CompletionCollection
-          tab={tab} feeLabel={overview.feeAudience === "agency" ? "Commission" : "Agency commission"} onTab={switchTab} counts={{ active: active.length, completed: completed.length }}
+          tab={tab} feeLabel={overview.feeAudience === "agency" ? "Commission" : "Agency commission"} onTab={switchTab} counts={{ active: active.length, completed: completedTotal ?? completed.length }}
           query={query} onQuery={setQuery} agencies={agencies} agency={agencyFilter} onAgency={setAgency} queueFiltered={tab === "active" && queue !== "all"} clearQueue={() => setQueue("all")}
           filters={activeFilters.map(filter => ({ ...filter, checked: filters.has(filter.key) }))}
           filterCount={filterCount} onFilter={toggleFilter} onClear={() => setFilters(new Set())}
           sort={sortCol} direction={sortDir} onSort={handleSort}
           rows={rows.map(row => {
             const status = completionStatus(row.completionDateIso, overview.today);
+            // audit 4: surface only genuine exceptions on the row (not a "Ready" badge on every file).
+            const exceptions: string[] = [];
+            if (tab === "active") {
+              const r = row as CompletionFileRow; // active rows are always CompletionFileRow
+              if (r.mortgageOfferExpiryIso && r.completionDateIso && r.mortgageOfferExpiryIso.slice(0, 10) < r.completionDateIso.slice(0, 10)) exceptions.push("Offer expires before completion");
+              if (!r.vendorSolicitorName || !r.purchaserSolicitorName) exceptions.push(!r.vendorSolicitorName && !r.purchaserSolicitorName ? "Both solicitors missing" : !r.vendorSolicitorName ? "Seller's solicitor missing" : "Buyer's solicitor missing");
+              if (internal && !(r.completionFundsSent === true || r.fundsInPlace === "yes")) exceptions.push("Funds not confirmed");
+            }
             return {
               ...row,
               people: toRowPeople(row.agentUserName, row.agentUserImage, row.agentUserJobTitle, row.assignedUserName, row.assignedUserImage, row.assignedUserJobTitle),
               status: { label: status.label, tone: status.rel === 0 ? "today" : status.rel != null && status.rel < 0 ? "overdue" : "neutral" },
+              readiness: exceptions.length ? { count: exceptions.length, first: exceptions[0], all: exceptions } : null,
               fee: <CompletedFeeCell row={row} internal={internal} futureGlass hideEdit={hideFeeEdit || ("hideFeeEdit" in row && !!row.hideFeeEdit)} previewFee={preview?.saveFee} />,
             };
           })}

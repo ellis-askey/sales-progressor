@@ -22,7 +22,9 @@ export function DateMenu({ txId, currentIso, hasDate, previewSave, futureGlass }
   const feedback = useShellFeedback();
   const [dateError, setDateError] = useState(false);
   const router = useRouter();
-  const [iso, setIso] = useState(currentIso ? currentIso.split("T")[0] : "");
+  const currentDate = currentIso ? currentIso.split("T")[0] : "";
+  const [iso, setIso] = useState(currentDate);
+  const [reason, setReason] = useState(""); // 5: optional reason, recorded in the file's activity
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -47,7 +49,7 @@ export function DateMenu({ txId, currentIso, hasDate, previewSave, futureGlass }
           const operation = futureGlass ? feedback.publish({ title: "Saving completion date" }) : undefined;
           try {
             if (previewSave) previewSave(txId, iso);
-            else await saveCompletionDateAction(txId, iso);
+            else await saveCompletionDateAction(txId, iso, reason.trim() || undefined);
             operation?.succeed("Completion date updated");
             close();
             if (!previewSave) router.refresh();
@@ -60,13 +62,16 @@ export function DateMenu({ txId, currentIso, hasDate, previewSave, futureGlass }
         }
         return (
           <>
-            <p className="comp-pop-label">{futureGlass ? "Completion date" : "When’s it completing?"}</p>
+            <p className="comp-pop-label">{futureGlass ? "Change completion date" : "When’s it completing?"}</p>
+            {futureGlass && currentDate && <p style={{ fontSize: 11.5, color: "var(--agent-text-muted)", margin: "0 0 6px" }}>Currently {new Date(currentDate + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}</p>}
             {futureGlass ? <DateField className="agent-input agent-input-sm" aria-label="Scheduled completion date" value={iso} onChange={event => setIso(event.target.value)} /> : <div className="comp-date-field" role="button" tabIndex={0} onClick={openPicker} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPicker(); } }}>
               <CalendarBlank size={15} style={{ color: "var(--agent-text-muted)", flexShrink: 0 }} />
               <input ref={inputRef} type="date" value={iso} onChange={(e) => setIso(e.target.value)} className="comp-date-input" />
             </div>}
+            {futureGlass && <input className="agent-input agent-input-sm" style={{ marginTop: 8 }} placeholder="Reason for the change (optional)" aria-label="Reason for the change" value={reason} onChange={e => setReason(e.target.value)} />}
             {futureGlass && dateError && <p role="alert">Could not confirm the date update. Check the displayed date before trying again.</p>}
-            <button type="button" className="comp-pop-cta" style={{ marginTop: 10 }} disabled={!iso || saving} onClick={save}>{saving ? "Saving…" : "Save date"}</button>
+            {/* 5: Save is disabled when the date is unchanged, so re-saving the same date is impossible. */}
+            <button type="button" className="comp-pop-cta" style={{ marginTop: 10 }} disabled={!iso || saving || iso === currentDate} onClick={save}>{saving ? "Saving…" : "Save date"}</button>
           </>
         );
       }}
