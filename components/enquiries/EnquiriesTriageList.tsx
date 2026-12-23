@@ -20,7 +20,7 @@ import {
 } from "@phosphor-icons/react";
 import {
   logEnquiryMovementAction, logEnquiryChaseAction, setEnquiryExpectedDateAction, getEnquiryHistoryAction,
-  markEnquiriesSatisfiedAction, markEnquiryChasedAction, setEnquiryPackHoldAction, setEnquirySnoozeAction, setEnquiryOutstandingAction,
+  markEnquiriesSatisfiedAction, markEnquiriesRaisedAction, markEnquiryChasedAction, setEnquiryPackHoldAction, setEnquirySnoozeAction, setEnquiryOutstandingAction,
   type EnquiryCallOutcome, type EnquiryCallParty,
 } from "@/app/actions/enquiries";
 import { SnoozeMenu, type SnoozeChoice } from "@/components/reminders/SnoozeMenu";
@@ -547,7 +547,7 @@ export function EnquiriesTriageList({
 
   // Returns the save result (audit 8.3) so an awaiting caller — e.g. the log sheet —
   // can keep itself open on failure. Existing fire-and-forget callers ignore it.
-  function run(id: string, fn: () => Promise<{ ok: boolean; reason?: string }>, msg: string, previewUpdate?: PreviewUpdate): Promise<{ ok: boolean; error?: string }> {
+  function run(id: string, fn: () => Promise<{ ok: boolean; reason?: string }>, msg: string, previewUpdate?: PreviewUpdate): Promise<{ ok: boolean; error?: string; reason?: string }> {
     if (busyId || (futureGlass && saving.current)) return Promise.resolve({ ok: false });
     if (futureGlass) {
       saving.current = true;
@@ -557,11 +557,11 @@ export function EnquiriesTriageList({
     const activity = futureGlass ? feedback.publish({ title: "Saving enquiry update", channel: "enquiries" }) : null;
     // A "pending" preview deliberately never resolves, so an awaiting sheet stays in
     // its saving state (the canonical "action pending" demonstration).
-    if (preview?.outcome === "pending") return new Promise<{ ok: boolean; error?: string }>(() => {});
+    if (preview?.outcome === "pending") return new Promise<{ ok: boolean; error?: string; reason?: string }>(() => {});
     const reportError = (message: string) => activity ? activity.fail(message) : toast.error(message);
-    return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+    return new Promise<{ ok: boolean; error?: string; reason?: string }>((resolve) => {
       startTransition(async () => {
-        let result: { ok: boolean; error?: string } = { ok: false };
+        let result: { ok: boolean; error?: string; reason?: string } = { ok: false };
         try {
           const res = preview ? { ok: preview.outcome === "success", reason: undefined } : await fn();
           if (res?.ok) {
@@ -585,7 +585,7 @@ export function EnquiriesTriageList({
           // Tell the agent that rather than the generic "try again".
           else if (res?.reason === "prereqs_missing") {
             const m = "An earlier step needs confirming first before you can mark enquiries satisfied.";
-            reportError(m); result = { ok: false, error: m };
+            reportError(m); result = { ok: false, error: m, reason: "prereqs_missing" };
           }
           else { const m = "That didn't save. Please try again."; reportError(m); result = { ok: false, error: m }; }
         } catch { const m = "That didn't save. Please try again."; reportError(m); result = { ok: false, error: m }; }
@@ -810,6 +810,7 @@ export function EnquiriesTriageList({
                   onMenuOpenChange={(open) => setMenuRowId(open ? r.transactionId : (id) => (id === r.transactionId ? null : id))}
                   move={(opts, msg) => run(r.transactionId, () => logEnquiryMovementAction({ transactionId: r.transactionId, ...opts }), msg, { type: "movement", options: opts })}
                   onSatisfy={() => run(r.transactionId, () => markEnquiriesSatisfiedAction({ transactionId: r.transactionId }), "Enquiries satisfied", { type: "satisfied" })}
+                  onResolveRaised={() => run(r.transactionId, () => markEnquiriesRaisedAction({ transactionId: r.transactionId }), "Enquiries raised confirmed")}
                   onSendChase={() => { setChaseRow(r); setChaseOpen(true); }}
                   onMarkChased={() => run(r.transactionId, () => markEnquiryChasedAction({ transactionId: r.transactionId }), "Chased, quiet for 2 working days")}
                   onPackHold={(held) => run(r.transactionId, () => setEnquiryPackHoldAction({ transactionId: r.transactionId, held }), held ? "On hold, waiting on the pack" : "Pack received, loop resumed")}
@@ -1157,7 +1158,7 @@ function fmtBd(iso: string): string {
 export function RowActions({
   futureGlass,
   saving,
-  row, busy, isSeller, expanded, onToggleExpand, onMenuOpenChange, move, onSatisfy, onSendChase, onMarkChased, onPackHold, onOutstanding,
+  row, busy, isSeller, expanded, onToggleExpand, onMenuOpenChange, move, onSatisfy, onResolveRaised, onSendChase, onMarkChased, onPackHold, onOutstanding,
 }: {
   row: OpenEnquiryRow;
   futureGlass: boolean;
@@ -1168,7 +1169,9 @@ export function RowActions({
   onToggleExpand: () => void;
   onMenuOpenChange: (open: boolean) => void;
   move: (opts: MoveOpts, msg: string) => void;
-  onSatisfy: () => void;
+  // audit 9: returns the result so a prereqs_missing block can be resolved inline.
+  onSatisfy: () => Promise<{ ok: boolean; error?: string; reason?: string }>;
+  onResolveRaised: () => Promise<{ ok: boolean; error?: string; reason?: string }>;
   onSendChase: () => void;
   onMarkChased: () => void;
   onPackHold: (held: boolean) => void;
@@ -1177,6 +1180,9 @@ export function RowActions({
   const other = otherCourt(row.currentlyWith);
   const [menuOpen, setMenuOpen] = useState(false);
   const [satisfyArmed, setSatisfyArmed] = useState(false);
+  // audit 9: set when mark-satisfied is blocked by an unconfirmed "enquiries raised"
+  // prerequisite, so the agent can confirm it inline without leaving the page.
+  const [satisfyBlocked, setSatisfyBlocked] = useState(false);
   // audit 2.1: one confirmation for recording replies, reached from BOTH the primary
   // button and the menu, instead of an immediate move. "some" opens an optional
   // outstanding note (audit 2.2) before logging partial.
@@ -1227,8 +1233,20 @@ export function RowActions({
         {/* audit 9: precise wording. Confirming the enquiries milestone does not itself
             exchange; it completes the step and clears the property from the queue. */}
         <span className="enq-confirm-q">Confirm all enquiries are satisfied? This completes the enquiries milestone and removes this property from the queue.</span>
-        <button type="button" disabled={busy} className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground" as string]: "var(--agent-success)", ["--background" as string]: "#fff", gap: 5 } as React.CSSProperties} onClick={() => { setSatisfyArmed(false); onSatisfy(); }}><Check size={14} weight="bold" /> Confirm</button>
+        <button type="button" disabled={busy} className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground" as string]: "var(--agent-success)", ["--background" as string]: "#fff", gap: 5 } as React.CSSProperties} onClick={async () => { const res = await onSatisfy(); if (res.reason === "prereqs_missing") { setSatisfyArmed(false); setSatisfyBlocked(true); } else setSatisfyArmed(false); }}><Check size={14} weight="bold" /> Confirm</button>
         <button type="button" disabled={busy} className={buttonClasses({ variant: "ghost", size: "sm" })} onClick={() => setSatisfyArmed(false)}>Cancel</button>
+      </div>
+    );
+  }
+
+  // audit 9: the specific blocker, resolvable inline (no leaving the page). The only
+  // prerequisite for "all enquiries satisfied" (PM20) is "enquiries raised" (PM14).
+  if (satisfyBlocked) {
+    return (
+      <div className="enq-actions2" ref={wrapRef}>
+        <span className="enq-confirm-q">Enquiries raised hasn&apos;t been confirmed yet. Confirm when the buyer&apos;s solicitor raised enquiries before completing this step.</span>
+        <button type="button" disabled={busy} className={buttonClasses({ variant: "primary", size: "sm" })} style={{ gap: 5 }} onClick={async () => { const res = await onResolveRaised(); if (res.ok) { const sat = await onSatisfy(); setSatisfyBlocked(sat.reason === "prereqs_missing"); } }}><Check size={14} weight="bold" /> Confirm enquiries raised</button>
+        <button type="button" disabled={busy} className={buttonClasses({ variant: "ghost", size: "sm" })} onClick={() => setSatisfyBlocked(false)}>Cancel</button>
       </div>
     );
   }

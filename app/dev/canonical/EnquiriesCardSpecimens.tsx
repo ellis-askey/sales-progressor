@@ -260,7 +260,7 @@ function ActionCluster({ state }: { state: string }) {
         futureGlass={futureGlass} saving={false} row={row} busy={state === "Busy"}
         isSeller={row.currentlyWith === "seller_solicitor"} expanded={expanded}
         onToggleExpand={() => setExpanded(e => !e)} onMenuOpenChange={() => {}}
-        move={(_, msg) => setLog(msg)} onSatisfy={() => setLog("Enquiries satisfied")}
+        move={(_, msg) => setLog(msg)} onSatisfy={async () => { setLog("Enquiries satisfied"); return { ok: true }; }} onResolveRaised={async () => { setLog("Enquiries raised confirmed"); return { ok: true }; }}
         onSendChase={() => setLog("Send a chase")} onMarkChased={() => setLog("Marked as chased")}
         onPackHold={(held) => setLog(held ? "On hold, waiting on the pack" : "Loop resumed")}
         onOutstanding={(note) => setLog(`Outstanding: ${note}`)} />

@@ -189,7 +189,7 @@ function EnquiryActionsExample() {
       value={side} onChange={value => { setSide(value); setStatus(""); setExpanded(false); }} />
     <RowActions key={side} row={row} futureGlass saving={false} busy={false} isSeller={row.currentlyWith === "seller_solicitor"}
       expanded={expanded} onToggleExpand={() => setExpanded(value => !value)} onMenuOpenChange={() => {}}
-      move={(_, message) => setStatus(message)} onSatisfy={() => setStatus("Marked satisfied in the preview.")}
+      move={(_, message) => setStatus(message)} onSatisfy={async () => { setStatus("Marked satisfied in the preview."); return { ok: true }; }} onResolveRaised={async () => { setStatus("Enquiries raised confirmed."); return { ok: true }; }}
       onSendChase={() => setStatus("Send a chase selected in the preview.")} onMarkChased={() => setStatus("Marked as chased in the preview.")}
       onPackHold={held => setStatus(held ? "Waiting on management pack." : "Pack received.")}
       onOutstanding={note => setStatus(`Outstanding: ${note}`)} />
