@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, useRef, useEffect, useId, type ReactNode } from "react";
 import { Button } from "@/components/arc/button/button";
+import { useDockRegistry, useCanonicalEnv } from "./dock-context";
 import { CombinedAttentionCard } from "@/app/dev/components/align/hub/CombinedAttentionCard";
 import { MotionConfig } from "framer-motion";
 import type { DiaryEvent } from "@/app/dev/components/align/hub/types";
@@ -16,16 +17,40 @@ import { useHubActionFeedback } from "@/app/dev/components/align/hub/useHubActio
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
 import { ReplayPreview } from "./ReplayPreview";
 
-// A compact per-card "state dock": a dropdown of the card's states instead of a
-// row of buttons, so the card reads like the real thing. Shared by every specimen,
-// so the whole gallery gets it at once. Many-state cards (e.g. Enquiry detail) go
-// from ~20 buttons to one tidy control.
+// Every card's state control. Instead of drawing a dropdown inline, it registers
+// itself with the control dock (CanonicalTheme), which draws one labelled dropdown
+// per control for the current page. Because every specimen already calls
+// StatePicker with { label, options, value, onChange }, moving the control into the
+// dock needs no change to any card. onChange is held in a ref and wrapped so the
+// registration stays stable across the parent's re-renders.
+// Fallback: with no dock in the tree (e.g. a standalone preview), it draws the old
+// inline dropdown so nothing breaks.
 export function StatePicker({ label, options, value, onChange }: {
   label: string;
   options: readonly string[];
   value: string;
   onChange: (value: string) => void;
 }) {
+  const registry = useDockRegistry();
+  const id = useId();
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const optionsKey = options.join("");
+
+  useEffect(() => {
+    if (!registry) return;
+    registry.register({ id, label, options, value, onChange: (v) => onChangeRef.current(v) });
+    return () => registry.unregister(id);
+    // re-register only if identity/label/options change; value is synced below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registry, id, label, optionsKey]);
+
+  useEffect(() => {
+    registry?.setValue(id, value);
+  }, [registry, id, value]);
+
+  if (registry) return null;
+
   return (
     <label className="inline-flex items-center gap-2 text-[11px] font-medium text-[var(--agent-text-muted)]">
       <span>State</span>
@@ -70,6 +95,13 @@ function longQueue<T extends { id: string; address: string; href: string }>(rows
 export function FullAttentionSpecimen() {
   const [width, setWidth] = useState("Available width");
   const compact = width === "Compact width";
+  // Role-hiding (real gate): the attention card already hides its unassigned queue
+  // when the viewer can't assign files. An agency negotiator can't, so viewing as
+  // one hides that section — the same code path the live app uses. withRole folds
+  // the role into whatever the current state produced.
+  const roleCanAssign = useCanonicalEnv().role !== "negotiator";
+  const withRole = <T extends { can?: { assign?: boolean } }>(c: T): T =>
+    roleCanAssign ? c : { ...c, can: { ...c.can, assign: false } };
   return <div className="space-y-3">
     <StatePicker label="Attention card preview width" options={["Available width", "Compact width"]} value={width} onChange={setWidth} />
     <QueuePreview states={[...cardStates, "Compact tabs", "Exchange alert", "Exchange alert ready", "Hold and assignment", "Many unassigned", "Unassigned loading", "Unassigned unavailable", "Assignees loading", "Assignees unavailable", "No assignees", "Assignment restricted", "Long queues", "Two-column Hub", "Short queue Hub"]}>{(state, cb) => state === "Two-column Hub" || state === "Short queue Hub" ? (
@@ -90,10 +122,10 @@ export function FullAttentionSpecimen() {
     enquiries={state === "Long queues" ? longQueue(ENQUIRIES) : (state === "Populated" || state === "Compact tabs") ? ENQUIRIES.map((row, index) => ({ ...row, photoUrl: index === 0 ? "/dev/workspace-lab/house-c.jpg" : null, href: "#hub-card-attention" })) : []}
     loading={state === "Loading" ? { attention: true, surveys: true, enquiries: true, unassigned: true } : state === "Unassigned loading" ? { unassigned: true } : undefined}
     error={state === "Error" ? { attention: true, surveys: true, enquiries: true, unassigned: true } : state === "Unassigned unavailable" ? { unassigned: true } : undefined}
-    cb={state === "Assignment restricted" ? { ...cb, can: { ...cb.can, assign: false } }
+    cb={withRole(state === "Assignment restricted" ? { ...cb, can: { ...cb.can, assign: false } }
       : state === "Assignees loading" ? { ...cb, assigneesStatus: "loading" }
       : state === "Assignees unavailable" ? { ...cb, assigneesStatus: "error" }
-      : state === "No assignees" ? { ...cb, assignableUsers: [] } : cb}
+      : state === "No assignees" ? { ...cb, assignableUsers: [] } : cb)}
   /></div>}</QueuePreview>
   </div>;
 }

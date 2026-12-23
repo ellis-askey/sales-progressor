@@ -610,7 +610,7 @@ const acceptanceReports: Record<string, { title: string; path: string; read: () 
 };
 
 export default async function CanonicalPage({ searchParams }: {
-  searchParams: Promise<{ view?: string; discipline?: string; source?: string; report?: string; inspect?: string; theme?: string; accent?: string; width?: string }>;
+  searchParams: Promise<{ view?: string; discipline?: string; source?: string; report?: string; inspect?: string; theme?: string; accent?: string; width?: string; role?: string; immersive?: string }>;
 }) {
   if (!(await isExperimentalAppearanceAuthorized())) notFound();
 
@@ -621,6 +621,8 @@ export default async function CanonicalPage({ searchParams }: {
   const initialTheme = params.theme === "dark" || params.theme === "light" ? params.theme : undefined;
   const initialAccent = params.accent && ["coral", "blue", "green", "violet"].includes(params.accent) ? params.accent : undefined;
   const initialWidth = params.width && ["full", "tablet", "phone"].includes(params.width) ? params.width : undefined;
+  const initialRole = params.role && ["director", "negotiator", "owner", "progressor", "tsp"].includes(params.role) ? params.role : undefined;
+  const initialImmersive = params.immersive === "1";
   const { appColour } = await resolveAgentSession();
   let content = <ComponentsView view={view} />;
 
@@ -659,7 +661,7 @@ export default async function CanonicalPage({ searchParams }: {
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: appColourCss(appColour) }} />
-      <CanonicalTheme view={view} initialTheme={initialTheme} initialAccent={initialAccent} initialWidth={initialWidth}>
+      <CanonicalTheme view={view} initialTheme={initialTheme} initialAccent={initialAccent} initialWidth={initialWidth} initialRole={initialRole} initialImmersive={initialImmersive}>
         <div className="flex flex-col gap-6 lg:flex-row">
           <CanonicalViews view={view} />
           <div className="min-w-0 flex-1 space-y-6"><CanonicalContent>{content}</CanonicalContent></div>

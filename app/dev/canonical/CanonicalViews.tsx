@@ -32,7 +32,7 @@ export function CanonicalViews({ view }: { view: CanonicalView }) {
     router.push(qs ? `/dev/canonical?${qs}` : "/dev/canonical");
   };
   return (
-    <nav aria-label="Canonical views" className="shrink-0 w-[172px] space-y-4 text-sm lg:sticky lg:top-4 lg:self-start">
+    <nav data-canon-nav aria-label="Canonical views" className="shrink-0 w-[172px] space-y-4 text-sm lg:sticky lg:top-4 lg:self-start">
       {GROUPS.map((group, i) => (
         <div key={i} className="space-y-1">
           {group.heading && (
