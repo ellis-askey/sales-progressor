@@ -191,7 +191,8 @@ function EnquiryActionsExample() {
       expanded={expanded} onToggleExpand={() => setExpanded(value => !value)} onMenuOpenChange={() => {}}
       move={(_, message) => setStatus(message)} onSatisfy={() => setStatus("Marked satisfied in the preview.")}
       onSendChase={() => setStatus("Send a chase selected in the preview.")} onMarkChased={() => setStatus("Marked as chased in the preview.")}
-      onPackHold={held => setStatus(held ? "Waiting on management pack." : "Pack received.")} />
+      onPackHold={held => setStatus(held ? "Waiting on management pack." : "Pack received.")}
+      onOutstanding={note => setStatus(`Outstanding: ${note}`)} />
     {status && <p role="status" className="text-xs">{status}</p>}
   </div>;
 }

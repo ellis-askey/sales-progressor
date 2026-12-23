@@ -20,7 +20,7 @@ import {
 } from "@phosphor-icons/react";
 import {
   logEnquiryMovementAction, logEnquiryChaseAction, setEnquiryExpectedDateAction, getEnquiryHistoryAction,
-  markEnquiriesSatisfiedAction, markEnquiryChasedAction, setEnquiryPackHoldAction, setEnquirySnoozeAction,
+  markEnquiriesSatisfiedAction, markEnquiryChasedAction, setEnquiryPackHoldAction, setEnquirySnoozeAction, setEnquiryOutstandingAction,
   type EnquiryCallOutcome, type EnquiryCallParty,
 } from "@/app/actions/enquiries";
 import { SnoozeMenu, type SnoozeChoice } from "@/components/reminders/SnoozeMenu";
@@ -784,6 +784,7 @@ export function EnquiriesTriageList({
                   onSendChase={() => { setChaseRow(r); setChaseOpen(true); }}
                   onMarkChased={() => run(r.transactionId, () => markEnquiryChasedAction({ transactionId: r.transactionId }), "Chased, quiet for 2 working days")}
                   onPackHold={(held) => run(r.transactionId, () => setEnquiryPackHoldAction({ transactionId: r.transactionId, held }), held ? "On hold, waiting on the pack" : "Pack received, loop resumed")}
+                  onOutstanding={(note) => run(r.transactionId, () => setEnquiryOutstandingAction({ transactionId: r.transactionId, note }), "Outstanding noted")}
                 />
               </div>
 
@@ -1127,7 +1128,7 @@ function fmtBd(iso: string): string {
 export function RowActions({
   futureGlass,
   saving,
-  row, busy, isSeller, expanded, onToggleExpand, onMenuOpenChange, move, onSatisfy, onSendChase, onMarkChased, onPackHold,
+  row, busy, isSeller, expanded, onToggleExpand, onMenuOpenChange, move, onSatisfy, onSendChase, onMarkChased, onPackHold, onOutstanding,
 }: {
   row: OpenEnquiryRow;
   futureGlass: boolean;
@@ -1142,10 +1143,16 @@ export function RowActions({
   onSendChase: () => void;
   onMarkChased: () => void;
   onPackHold: (held: boolean) => void;
+  onOutstanding: (note: string) => void; // audit 2.2: optional outstanding note on partial
 }) {
   const other = otherCourt(row.currentlyWith);
   const [menuOpen, setMenuOpen] = useState(false);
   const [satisfyArmed, setSatisfyArmed] = useState(false);
+  // audit 2.1: one confirmation for recording replies, reached from BOTH the primary
+  // button and the menu, instead of an immediate move. "some" opens an optional
+  // outstanding note (audit 2.2) before logging partial.
+  const [repliesArmed, setRepliesArmed] = useState<null | "pick" | "some">(null);
+  const [outNote, setOutNote] = useState("");
   // Backdate popover: a little menu with the date picker on top and the
   // clock-resetting actions stacked below, each disabled until a date is chosen.
   // Elevates the card (via the menu class) so it can overflow; no row collapse.
@@ -1183,9 +1190,35 @@ export function RowActions({
   if (satisfyArmed) {
     return (
       <div className="enq-actions2" ref={wrapRef}>
-        <span className="enq-confirm-q">Mark satisfied? This opens exchange.</span>
+        {/* audit 9: precise wording. Confirming the enquiries milestone does not itself
+            exchange; it completes the step and clears the property from the queue. */}
+        <span className="enq-confirm-q">Confirm all enquiries are satisfied? This completes the enquiries milestone and removes this property from the queue.</span>
         <button type="button" disabled={busy} className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground" as string]: "var(--agent-success)", ["--background" as string]: "#fff", gap: 5 } as React.CSSProperties} onClick={() => { setSatisfyArmed(false); onSatisfy(); }}><Check size={14} weight="bold" /> Confirm</button>
         <button type="button" disabled={busy} className={buttonClasses({ variant: "ghost", size: "sm" })} onClick={() => setSatisfyArmed(false)}>Cancel</button>
+      </div>
+    );
+  }
+
+  // audit 2.1: one recording-replies interaction, from both entry points.
+  if (repliesArmed) {
+    return (
+      <div className="enq-actions2" ref={wrapRef}>
+        {repliesArmed === "pick" ? (
+          <>
+            <span className="enq-confirm-q">Have all replies been answered?</span>
+            <button type="button" disabled={busy} title="Moves to the buyer's solicitor to review" className={buttonClasses({ variant: "primary", size: "sm" })} style={{ gap: 5 }} onClick={() => { setRepliesArmed(null); doRepliesSent(); }}><Checks size={14} weight="bold" /> All replies received</button>
+            <button type="button" disabled={busy} title="Stays with the seller's solicitor; the rest are still outstanding" className={buttonClasses({ variant: "secondary", size: "sm" })} onClick={() => setRepliesArmed("some")}>Some replies received</button>
+            <button type="button" disabled={busy} className={buttonClasses({ variant: "ghost", size: "sm" })} onClick={() => setRepliesArmed(null)}>Cancel</button>
+          </>
+        ) : (
+          <>
+            {/* audit 2.2: optional. Most of the time the solicitor just says "more to
+                follow"; capture what remains only if it's known. */}
+            <input className="agent-input agent-input-sm" style={{ minWidth: 200 }} placeholder="What's outstanding? (optional)" value={outNote} disabled={busy} onChange={(e) => setOutNote(e.target.value)} aria-label="What is outstanding (optional)" />
+            <button type="button" disabled={busy} className={buttonClasses({ variant: "primary", size: "sm" })} style={{ gap: 5 }} onClick={() => { const n = outNote.trim(); setRepliesArmed(null); setOutNote(""); if (n) onOutstanding(n); doPartial(); }}><Checks size={14} weight="bold" /> Record partial</button>
+            <button type="button" disabled={busy} className={buttonClasses({ variant: "ghost", size: "sm" })} onClick={() => { setRepliesArmed(null); setOutNote(""); }}>Cancel</button>
+          </>
+        )}
       </div>
     );
   }
@@ -1206,7 +1239,9 @@ export function RowActions({
 
   // ── Normal: split (desktop) / menu (tablet+mobile) ──
   const primaryGreen = !isSeller; // buyer-side primary is "Mark satisfied" (green)
-  const onPrimary = isSeller ? () => doRepliesSent() : () => setSatisfyArmed(true);
+  // audit 2.1: the quick "Replies sent" no longer moves immediately; it opens the
+  // same "Have all replies been answered?" confirmation (shared with the menu entry).
+  const onPrimary = isSeller ? () => setRepliesArmed("pick") : () => setSatisfyArmed(true);
   const chasePrimary = isSeller || (!row.awaitingPack && (row.stalled || row.needsAttention));
   const primaryLabel = isSeller ? "Replies sent" : "Mark satisfied";
   const primaryIcon = isSeller ? <PaperPlaneTilt size={14} weight="fill" /> : <CheckCircle size={14} weight="fill" />;
@@ -1220,7 +1255,7 @@ export function RowActions({
         { icon: <ArrowsLeftRight size={16} />, label: futureGlass ? "Correct solicitor responsibility" : "Wrong side?", desc: futureGlass ? "Change the responsible side without resetting elapsed time" : "Fix the court, keep the timer", onClick: () => doWrong() },
       ]
     : [
-        { icon: <CheckCircle size={16} />, label: "Mark satisfied", desc: "Closes the loop, opens exchange", onClick: () => setSatisfyArmed(true) },
+        { icon: <CheckCircle size={16} />, label: "Mark satisfied", desc: "Completes the enquiries milestone", onClick: () => setSatisfyArmed(true) },
         { icon: <ArrowRight size={16} />, label: "Raise further", desc: "Fresh round → seller's side", onClick: () => doRaise() },
         { icon: <ArrowsClockwise size={16} />, label: futureGlass ? "Progress update received" : "Still with them", desc: futureGlass ? "Enquiries remain with the same solicitor" : "In touch, no move", onClick: () => doStill() },
         { icon: <ChatCircleDots size={16} />, label: "Solicitors have spoken", desc: futureGlass ? "Contact made, but replies remain outstanding" : "They've spoken, no replies yet", onClick: () => doSpoke() },

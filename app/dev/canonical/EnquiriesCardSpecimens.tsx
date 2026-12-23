@@ -262,7 +262,8 @@ function ActionCluster({ state }: { state: string }) {
         onToggleExpand={() => setExpanded(e => !e)} onMenuOpenChange={() => {}}
         move={(_, msg) => setLog(msg)} onSatisfy={() => setLog("Enquiries satisfied")}
         onSendChase={() => setLog("Send a chase")} onMarkChased={() => setLog("Marked as chased")}
-        onPackHold={(held) => setLog(held ? "On hold, waiting on the pack" : "Loop resumed")} />
+        onPackHold={(held) => setLog(held ? "On hold, waiting on the pack" : "Loop resumed")}
+        onOutstanding={(note) => setLog(`Outstanding: ${note}`)} />
       {log && <p role="status" style={{ marginTop: 8 }}>{log}. Fixture only.</p>}
     </div>
   </ShellFeedbackProvider>;
