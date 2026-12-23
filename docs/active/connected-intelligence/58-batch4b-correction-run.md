@@ -135,3 +135,55 @@ D-1 is **settled** (above): no role gate; ownership + mandatory approval stand. 
 Retained for the record (NOT reopened): the F3 £5-at-add positive-verification fixture gap (structural
 ring-fence proven; no rebuild); the Prisma two-worktree flip-flop + gitleaks shared-history false
 positives (infra hygiene, owned elsewhere).
+
+## Staging integration + focused native acceptance pass (2026-12-23)
+
+**Integrated + deployed to staging.** `mcp/phase4-batch-4b` (`6d8ba5dd`) merged into `staging` as merge
+commit **`41dd5e7d`** (git-triggered; no conflicts, 0 file overlap with the 91 concurrent commits, all TS
+deps stable, merged Prisma schema validated). Build went Ready; stable staging URL aliased to it. Verified:
+health serves `commitSha 41dd5e7d`; `BillingAdjustmentRequest` table + `BillingAdjustmentStatus` enum +
+the `BillingAdjustmentRequest_open_per_charge_uq` partial-unique all present; the 7 existing acceptance
+fixtures preserved; concurrent development preserved (merge commit, both parents).
+
+**Focused native acceptance pass — fixtures prepared (do NOT repeat the passed financial lifecycle):**
+- **N1 (F-4B-2):** business-scope owner **`d8-ext-owner@d8extco.staging` / `password`** (external
+  progression business D8 External Co, `agencyId` null; business + user MCP-enabled). Tool:
+  **`get_automation_state`** on `cmxzza7a9009swco0hyq3qcnu` (F3, 3 External Esplanade). Expected: the call
+  SUCCEEDS (previously crashed "required relation returned null") and reports the agency chase setting as
+  NOT VISIBLE in this scope — no crash, no leaked agency value.
+- **N2 (disclosures + approval safeguards):** fresh exchanged flat-£50 sale **`cmy05tb8q0004ovfe7snywlc7`**
+  (6 Native Way, D8 Fifty), reversible by **`d8-director@d8fifty.staging` / `password`** (MCP-enabled).
+  Verifies: the permission-aware execute billing line (agency scope sees the £50 figure + "awaiting TSP
+  review"); the supplied reason in the decision history (not "undo"); accurate delivery-mode wording; and
+  the LIVE preview→execute approval binding — stale refusal + single-use replay (the native gap §11's
+  constructed-binding tests did not cover).
+
+## D-8.5 preview-guard fix: staging deploy + final native sequence (2026-12-23, founder-authorised)
+
+Supersedes the deploy position above: the merge `41dd5e7d` predated the D-8.5 preview-mint fix. Commit
+**`51092ef8`** (completion safeguard enforced in BOTH MCP reversal previews *before* minting) + its doc
+`95f5d05c` were integrated onto `staging` as merge **`d14d8ae6`** (plumbing `commit-tree`; parents staging
+`59ecef58` + feature `51092ef8`; `merge-tree` 0 conflicts; the 2 new feature commits only; 4-file delta,
+byte-identical to the feature for those files; **0 overlap** with the 112 concurrent staging commits).
+Pushed fast-forward; git-triggered build `o6crm7f9e` → Ready → stable staging URL aliased.
+
+**Verified on staging:** `/api/healthz` → `commitSha=d14d8ae661f0adff4c2a37a352f4b9da090542a8`;
+`BillingAdjustmentRequest` table + both enums + all 7 D-8 columns present; partial-unique
+`BillingAdjustmentRequest_open_per_charge_uq` present; 6 Native Way (`cmy05tb8q0004ovfe7snywlc7`) in the
+correct starting state (completed; exchanged + billed flat-£50; VM19/PM26/VM20/PM27 complete; 0 adjustment
+requests; erroneous approval `2a80c911` proposed + expired, never executed). Concurrent work + all fixtures
+preserved. No production promotion (the partial-unique production migration remains the D-8 release gate).
+
+**Final four-check native sequence — one fixture, no repeats** (login `d8-director@d8fifty.staging` /
+`password`, the Test-A MCP connection; **supply the SAME reason at preview and execute** — reason ∈ payload
+hash). The authoritative step-by-step with exact tool calls + expected results is recorded against the
+merge in the correction run; summary:
+1. **Exchange-reversal preview REFUSED while completion confirmed** — `preview_undo_milestone`/
+   `preview_reverse_milestone` on VM19 in target_only AND cascade → refused, no approval minted (the fix).
+2. **Reverse COMPLETION via approved MCP action** — preview+approve+`undo_milestone` VM20 (partner PM27) →
+   un-completed; no billing request; `completionDate` preserved (null here — nothing agreed to preserve).
+3. **Single-use + superseded-approval** — replay the executed approval → "already used (replay)"; the old
+   `2a80c911` cannot execute (expired/superseded; execution guard would throw `REVERSE_COMPLETION_FIRST`).
+4. **Reverse EXCHANGE via approved MCP action** — preview+approve+`undo_milestone` VM19 with a reason →
+   un-completed; exactly one pending **£50.00** credit request raised (permission-aware disclosure, 2dp,
+   VAT-inclusive, requester by name); the **supplied reason** (not "undo") in the append-only history.

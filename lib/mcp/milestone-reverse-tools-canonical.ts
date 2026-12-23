@@ -128,6 +128,20 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       if (EXCHANGE_CODES.has(code) && !reasonStr) {
         return out("A meaningful reason is required to reverse exchange — it is recorded on the billing adjustment request sent to TSP. Ask the user why, then preview again with that reason. No approval issued.", { reasonRequired: true, requiresUserConfirmation: false });
       }
+      // D-8.5: refuse reversing EXCHANGE while completion is still recorded — enforced HERE, BEFORE any
+      // approval is minted (not only at execution). Same canonical guard + same [code] set as the
+      // reverseMilestoneWithCascade execution call site; no bypass via the preview. No-op for non-exchange.
+      {
+        const { assertCompletionReversedBeforeExchange } = await import("@/lib/services/milestones");
+        try {
+          await mcp.withScope(scope, (tx) => assertCompletionReversedBeforeExchange(tx, saleId, [code]));
+        } catch (e) {
+          if ((e as Error).message === "REVERSE_COMPLETION_FIRST") {
+            return out((e as { userMessage?: string }).userMessage ?? "Completion is recorded on this sale. Reverse completion first, then reverse exchange. No approval issued.", { reversible: false, requiresUserConfirmation: false });
+          }
+          throw e;
+        }
+      }
       // D-8: the ACTUAL permission-aware billing consequence for THIS sale, read on the restricted MCP
       // client so an authorised director sees the real £ figure (and a scope that cannot read it still
       // gets the consequence without the number). Mirrors the exchange-confirm describeExchangeBilling path.
@@ -306,6 +320,21 @@ export function registerCanonicalMilestoneReverseTools(server: McpServer, scope:
       // (non-exchange) undos are unaffected. Execution enforces the same again (defence in depth).
       if (isExchangeUndo && !reasonStr) {
         return out("A meaningful reason is required to reverse exchange — it is recorded on the billing adjustment request sent to TSP. Ask the user why, then preview again with that reason. No approval issued.", { reasonRequired: true, requiresUserConfirmation: false });
+      }
+      // D-8.5: refuse reversing EXCHANGE while completion is still recorded — enforced HERE, BEFORE any
+      // approval is minted (not only at execution). Same canonical guard + same [target, bilateral partner]
+      // set as the executeUndoMilestone call site; fires in cascade mode too (the target/partner check is
+      // mode-independent). No bypass via the preview. No-op for a non-exchange undo.
+      {
+        const { assertCompletionReversedBeforeExchange } = await import("@/lib/services/milestones");
+        try {
+          await mcp.withScope(scope, (tx) => assertCompletionReversedBeforeExchange(tx, saleId, [code, partnerCode].filter(Boolean) as string[]));
+        } catch (e) {
+          if ((e as Error).message === "REVERSE_COMPLETION_FIRST") {
+            return out((e as { userMessage?: string }).userMessage ?? "Completion is recorded on this sale. Reverse completion first, then reverse exchange. No approval issued.", { undoable: false, requiresUserConfirmation: false });
+          }
+          throw e;
+        }
       }
       // D-8: actual permission-aware billing consequence for THIS sale (restricted read client) + its
       // fingerprint, bound into stateVersion so a material change to the disclosed financial position

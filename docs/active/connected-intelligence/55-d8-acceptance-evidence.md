@@ -1,5 +1,8 @@
 # D-8 acceptance evidence — ordinary UI + native MCP (staging, 2026-12-13)
 
+> **CLOSED 2026-12-23 — see doc 59 for the formal Batch 4B + D-8 closure** (accepted outcomes, retained
+> verification limitations, production release gates). This doc is the dated acceptance evidence trail.
+
 Staging commit `b4135a13` (D-8 review-gap fixes). Fixtures: D8 Fifty agency, flat-£50 model.
 Read-only DB verification; no mutations performed to record this.
 

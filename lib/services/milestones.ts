@@ -27,7 +27,11 @@ export function assertExchangeReversalReason(reversingCodes: string[], reason: s
   }
 }
 
-async function assertCompletionReversedBeforeExchange(
+// Exported so the MCP reversal PREVIEWS enforce the SAME D-8.5 safeguard before minting an approval
+// (not only at execution) — pass the directly-reversed codes (target + bilateral partner), matching the
+// execution call sites exactly. Throws REVERSE_COMPLETION_FIRST (with userMessage) when an exchange code
+// is being reversed while a completion milestone (VM20/PM27) is still complete.
+export async function assertCompletionReversedBeforeExchange(
   db: typeof prisma | Prisma.TransactionClient,
   transactionId: string,
   reversingCodes: string[],
