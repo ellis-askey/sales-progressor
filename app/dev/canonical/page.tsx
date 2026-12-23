@@ -69,7 +69,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { CanonicalViews, type CanonicalView } from "./CanonicalViews";
+import { CanonicalViews, CANONICAL_PAGE_VIEWS, type CanonicalView } from "./CanonicalViews";
 import { DesignRules } from "./DesignRules";
 import { CANONICAL_INDEX } from "./discovery";
 import { CanonicalAcceptance, type CanonicalRegistration } from "./CanonicalAcceptance";
@@ -612,11 +612,16 @@ export default async function CanonicalPage({ searchParams }: {
   if (!(await isExperimentalAppearanceAuthorized())) notFound();
 
   const params = await searchParams;
-  const view: CanonicalView = params.view === "design-rules" || params.view === "acceptance" ? params.view : "components";
+  const KNOWN_VIEWS: readonly string[] = ["foundations", "overlays", "design-rules", "acceptance", ...CANONICAL_PAGE_VIEWS];
+  const view: CanonicalView = (params.view && KNOWN_VIEWS.includes(params.view) ? params.view : "components") as CanonicalView;
   const { appColour } = await resolveAgentSession();
-  let content = <ComponentsView />;
+  let content = <ComponentsView view={view} />;
 
-  if (view === "design-rules") {
+  if (view === "foundations") {
+    content = <FoundationsView />;
+  } else if (view === "overlays") {
+    content = <OverlaysView />;
+  } else if (view === "design-rules") {
     content = <DesignRules discipline={params.discipline} source={params.source} decisions={await getDesignAlignment()} />;
   } else if (view === "acceptance") {
     const [alignment, approvals] = await Promise.all([getDesignAlignment(), getFutureglassApprovals()]);
@@ -648,8 +653,10 @@ export default async function CanonicalPage({ searchParams }: {
     <>
       <style dangerouslySetInnerHTML={{ __html: appColourCss(appColour) }} />
       <CanonicalTheme>
-        <CanonicalViews view={view} />
-        {content}
+        <div className="flex flex-col gap-6 lg:flex-row">
+          <CanonicalViews view={view} />
+          <div className="min-w-0 flex-1 space-y-6">{content}</div>
+        </div>
       </CanonicalTheme>
     </>
   );
@@ -679,9 +686,28 @@ const reviewedComponentIds = new Set([
   "chain-exchange-checklist",
 ]);
 
-function ComponentsView() {
+function FoundationsView() {
+  return (
+    <div className="space-y-2">
+      <h1 className="text-xl font-semibold">Foundations</h1>
+      <p className="text-sm text-[var(--agent-text-secondary)]">The shared design tokens every component inherits — colours, type, spacing, radius, shadow, motion and icons.</p>
+    </div>
+  );
+}
+
+function OverlaysView() {
+  return (
+    <div className="space-y-2">
+      <h1 className="text-xl font-semibold">Overlays</h1>
+      <p className="text-sm text-[var(--agent-text-secondary)]">Modals, drawers, popovers and the top-bar feedback — every triggered surface in one place.</p>
+    </div>
+  );
+}
+
+function ComponentsView({ view }: { view: CanonicalView }) {
   return (
     <>
+      {view === "components" && (<>
       <h1 className="text-xl font-semibold">Canonical components</h1>
       {[...componentGroups, { title: "Actions and workflows", ids: specimens.filter(specimen => !groupedIds.has(specimen.id)).map(specimen => specimen.id) }].map(group => (
         <section key={group.title} aria-label={group.title}>
@@ -709,7 +735,8 @@ function ComponentsView() {
           </div>
         </section>
       ))}
-      <h2 className="text-xl font-semibold">Complete cards by page</h2>
+      </>)}
+      {view === "hub" && (
       <section aria-labelledby="hub-card-previews">
         <h2 id="hub-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Hub cards</h2>
         <details className="mb-4 text-sm">
@@ -729,6 +756,8 @@ function ComponentsView() {
         </div>
       </section>
 
+      )}
+      {view === "reminders" && (
       <section aria-labelledby="reminders-card-previews">
         <h2 id="reminders-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Reminders cards</h2>
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
@@ -741,6 +770,8 @@ function ComponentsView() {
         </div>
       </section>
 
+      )}
+      {view === "enquiries" && (
       <section aria-labelledby="enquiries-card-previews">
         <h2 id="enquiries-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Enquiries cards</h2>
         <div className="grid items-start gap-6">
@@ -753,6 +784,8 @@ function ComponentsView() {
         </div>
       </section>
 
+      )}
+      {view === "completions" && (
       <section aria-labelledby="completions-card-previews">
         <h2 id="completions-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Completions cards</h2>
         <div className="grid items-start gap-6 lg:grid-cols-2">
@@ -764,6 +797,8 @@ function ComponentsView() {
           ))}
         </div>
       </section>
+      )}
+      {view === "clients" && (
       <section aria-labelledby="clients-card-previews" className="space-y-6">
         <h2 id="clients-card-previews" className="scroll-mt-24 text-lg font-semibold">Clients cards</h2>
         <p className="text-sm">Simulated actions only. No messages, charges or customer changes.</p>
@@ -800,6 +835,8 @@ function ComponentsView() {
           {workspacePreviews.map(({id,title,example})=><WorkspacePreview key={id} id={id} title={title}>{example}</WorkspacePreview>)}
         </section>
       </section>
+      )}
+      {view === "todo" && (
       <section aria-labelledby="todo-card-previews">
         <h2 id="todo-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">To-Do cards</h2>
         <div className="grid items-start gap-6 lg:grid-cols-2">
@@ -811,6 +848,8 @@ function ComponentsView() {
           ))}
         </div>
       </section>
+      )}
+      {view === "updates" && (
       <section aria-labelledby="updates-card-previews">
         <h2 id="updates-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Updates cards</h2>
         {updatesCards.map(({ id, title, Component }) => (
@@ -820,6 +859,8 @@ function ComponentsView() {
           </section>
         ))}
       </section>
+      )}
+      {view === "automated-emails" && (
       <section aria-labelledby="automation-card-previews">
         <h2 id="automation-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Automated emails cards</h2>
         <div className="grid items-start gap-6 lg:grid-cols-2">
@@ -831,6 +872,8 @@ function ComponentsView() {
           ))}
         </div>
       </section>
+      )}
+      {view === "files" && (
       <section aria-labelledby="files-card-previews">
         <h2 id="files-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">All / My Files cards</h2>
         <div className="grid items-start gap-6">
@@ -842,6 +885,8 @@ function ComponentsView() {
           ))}
         </div>
       </section>
+      )}
+      {view === "chains" && (
       <section aria-labelledby="chains-card-previews">
         <h2 id="chains-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Chains cards</h2>
         <div className="grid items-start gap-6">
@@ -854,6 +899,8 @@ function ComponentsView() {
           ))}
         </div>
       </section>
+      )}
+      {view === "analytics" && (
       <section aria-labelledby="analytics-card-previews">
         <h2 id="analytics-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Analytics cards</h2>
         <div className="grid items-start gap-6">
@@ -865,6 +912,7 @@ function ComponentsView() {
           ))}
         </div>
       </section>
+      )}
     </>
   );
 }
