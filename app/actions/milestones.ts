@@ -34,6 +34,7 @@ import {
   unlockDirectDependents,
   maybeUnlockExchangeGate,
   maybeAutoCompleteTransaction,
+  changeBookingDateCore,
 } from "@/lib/services/milestones";
 export type { UndoImpact, UndoImpactItem } from "@/lib/services/milestones";
 import { pushToTransaction } from "@/lib/services/push";
@@ -702,66 +703,30 @@ export async function changeBookingDateAction(input: {
   });
   if (!tx) return { ok: false, error: "Transaction not found." };
 
-  const completion = await prisma.milestoneCompletion.findFirst({
-    where: { id: input.completionId, transactionId: input.transactionId },
-    select: {
-      id: true,
-      state: true,
-      eventDate: true,
-      keyCollectionRequired: true,
-      milestoneDefinition: { select: { code: true } },
-    },
+  // Canonical reschedule (shared with the Phase-4 Batch-4C MCP bridge — Law 7).
+  const result = await changeBookingDateCore({
+    transactionId: input.transactionId,
+    completionId: input.completionId,
+    newDate: input.newDate,
+    actorUserId: session.user.id,
   });
-  if (!completion) return { ok: false, error: "Booking not found." };
+  if (!result.ok) return result;
 
-  const code = completion.milestoneDefinition.code;
-  if (code !== "PM6" && code !== "PM9") {
-    return { ok: false, error: "Only a survey or valuation booking can be rescheduled." };
-  }
-  if (completion.state !== "complete") {
-    return { ok: false, error: "This booking isn't confirmed yet." };
-  }
-
-  const newEventDate = new Date(`${input.newDate}T00:00:00.000Z`);
-  if (Number.isNaN(newEventDate.getTime())) return { ok: false, error: "Pick a valid date." };
-
-  const oldDate = completion.eventDate;
-  if (oldDate && oldDate.toISOString().slice(0, 10) === input.newDate) {
-    return { ok: true }; // same day — nothing to change
-  }
-
-  await prisma.milestoneCompletion.update({
-    where: { id: completion.id },
-    data: { eventDate: newEventDate },
-  });
-
-  // Tell the agent it moved. The helper enforces every guard (outsourced only,
-  // keys from us, a real date, opt-out). Phase 1 (2026-09-17): was awaited on
-  // the response path; now post-response via after() — same args, same
+  // Tell the agent it moved — only when the date actually changed. The helper enforces every
+  // guard (outsourced only, keys from us, a real date, opt-out). Phase 1 (2026-09-17): was
+  // awaited on the response path; now post-response via after() — same args, same
   // swallow-on-error semantics, guaranteed execution.
-  after(async () => {
-    await maybeSendBookingDiaryEmail({
-      transactionId: input.transactionId,
-      code,
-      eventDate: newEventDate,
-      keyCollectionRequired: completion.keyCollectionRequired,
-      rescheduled: true,
-    }).catch(() => {});
-  });
-
-  const noun = code === "PM6" ? "lender valuation" : "survey";
-  const fmt = (d: Date | null) =>
-    d ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" }).format(d) : "an unset date";
-  await prisma.outboundMessage.create({
-    data: {
-      transactionId: input.transactionId,
-      type: "internal_note",
-      contactIds: [],
-      content: `${noun.charAt(0).toUpperCase()}${noun.slice(1)} date changed from ${fmt(oldDate)} to ${fmt(newEventDate)}.`,
-      createdById: session.user.id,
-      isAuditNote: true,
-    },
-  });
+  if (result.changed) {
+    after(async () => {
+      await maybeSendBookingDiaryEmail({
+        transactionId: input.transactionId,
+        code: result.code,
+        eventDate: result.newEventDate,
+        keyCollectionRequired: result.keyCollectionRequired,
+        rescheduled: true,
+      }).catch(() => {});
+    });
+  }
 
   revalidateTx(input.transactionId);
   return { ok: true };

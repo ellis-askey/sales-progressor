@@ -1536,7 +1536,18 @@ export async function releaseProvisionalBooking(input: {
   outcome?: "confirm" | "desktop" | "silent";
   actingUserId?: string | null;
   actingUserName?: string | null;
-}): Promise<{ ok: boolean }> {
+},
+// Phase 4 Batch 4C (MCP bridge): when `approvalHook` is supplied, the authoritative
+// flip (awaitingBookingConfirmation:false + keyCollectionRequired/eventDate) co-commits
+// with the bound-approval consume in ONE transaction, so an approval is never spent
+// without the release landing (and vice-versa). The ordinary app passes no opts and is
+// completely unchanged (same single update, same comms). On an already-executed approval
+// the hook returns {replay:true}; we then skip the mutation AND the comms (idempotent
+// no-op) and report replay. No new decision is appended either way — release flips a hold,
+// it does not change authority state (the decision was written when the buyer logged it).
+opts?: {
+  approvalHook?: (tx: import("@prisma/client").Prisma.TransactionClient) => Promise<{ replay: boolean }>;
+}): Promise<{ ok: boolean; replay?: boolean }> {
   const outcome = input.outcome ?? "confirm";
   const def = await prisma.milestoneDefinition.findUnique({
     where: { id: input.milestoneDefinitionId },
@@ -1560,14 +1571,24 @@ export async function releaseProvisionalBooking(input: {
   const desktop = outcome === "desktop";
   const effectiveEventDate = desktop ? null : input.eventDate ? new Date(input.eventDate) : row.eventDate;
 
-  await prisma.milestoneCompletion.update({
-    where: { id: row.id },
-    data: {
-      awaitingBookingConfirmation: false,
-      keyCollectionRequired: desktop ? false : input.keyCollectionRequired,
-      ...(desktop ? { eventDate: null } : input.eventDate ? { eventDate: new Date(input.eventDate) } : {}),
-    },
-  });
+  const releaseData = {
+    awaitingBookingConfirmation: false,
+    keyCollectionRequired: desktop ? false : input.keyCollectionRequired,
+    ...(desktop ? { eventDate: null } : input.eventDate ? { eventDate: new Date(input.eventDate) } : {}),
+  };
+  if (opts?.approvalHook) {
+    const hookResult = await prisma.$transaction(async (tx) => {
+      const r = await opts.approvalHook!(tx); // bound, single-use, connection-bound consume — co-commits with the flip
+      if (r.replay) return { replay: true as const };
+      await tx.milestoneCompletion.update({ where: { id: row.id }, data: releaseData });
+      return { replay: false as const };
+    });
+    // Replay of an already-executed approval: the flip already happened on the first run and
+    // its comms already fired. Do nothing again (no duplicate client emails).
+    if (hookResult.replay) return { ok: true, replay: true };
+  } else {
+    await prisma.milestoneCompletion.update({ where: { id: row.id }, data: releaseData });
+  }
 
   // "Log it, don't email": the step is now confirmed for the record, but no
   // client comms go out. Leave a single internal note so the file shows why.

@@ -635,3 +635,18 @@ One-shot Boardwalk→Moves By Wright onboarding scripts (connect the client link
   embedded DB and proves duplicate-OPEN rejection; concurrent approvals (one credit), invoice issued
   between request and approval, repeated charge lifecycles + multiple distinct-episode credits, atomic
   decision+audit. **Lifetime:** until Phase 4 closure. **Author:** Connected Intelligence. 2026-12-13.
+
+### scripts/phase4-4c-verify.ts
+- **Purpose:** Phase 4 Batch 4C (survey/valuation booking management) verification on the disposable
+  embedded Postgres — exercises the real MCP booking bridge (`lib/services/mcp-booking`), the canonical
+  booking functions and the real approval consume across the six operations (confirm/reschedule/release
+  × PM9/PM6) and the negatives (invalid state, stale/payload/replay/unknown approval, foreign-tx scope
+  re-check). **Lifetime:** until Phase 4 closure. **Author:** Connected Intelligence. **Date:** 2026-12-23.
+  **Deletion criteria:** Phase 4 closed.
+
+### scripts/phase4-4c-seed-staging.ts
+- **Purpose:** Seed the single synthetic staging fixture (`p4c-booking-sale`, 7 Booking Way) under
+  d8-fifty-agency with provisional PM9 + PM6 bookings for the Batch-4C native acceptance pass. Idempotent.
+  Synthetic only; no production, no real comms. **Lifetime:** until Batch 4C accepted. **Author:**
+  Connected Intelligence. **Date:** 2026-12-23. **Deletion criteria:** delete the fixture + this script
+  once 4C native acceptance is signed off.

@@ -2791,6 +2791,87 @@ export async function bulkMarkNotRequired(
   else await prisma.$transaction(run);
 }
 
+// ── changeBookingDateCore (survey PM9 / lender valuation PM6 reschedule) ──────
+// The canonical reschedule of an already-confirmed booking's date, extracted from
+// changeBookingDateAction (app/actions/milestones.ts) so the ordinary UI action AND the
+// Phase-4 Batch-4C MCP bridge drive the SAME logic (Law 7 — no parallel booking logic).
+// Preconditions mirror the action exactly: the completion must exist on this sale, be a
+// PM6/PM9 step, and be `complete` (you cannot reschedule an unconfirmed booking). A same-day
+// request is a no-op. Only `eventDate` moves; `keyCollectionRequired` is untouched; NO
+// EvidencePositionDecision is appended (a date move is not an authority transition). The
+// booking-diary email (rescheduled) is the CALLER's responsibility (it is an external
+// side-effect fired post-commit) — the core returns the data needed to send it.
+//
+// MCP path: when `opts.approvalHook` is supplied, the `eventDate` update co-commits with the
+// bound-approval consume in ONE transaction (single-use / connection-bound / ABA-checked);
+// an already-executed approval returns { ok:true, changed:false, replay:true } and mutates
+// nothing. The ordinary action passes no opts and is behaviour-identical to before.
+export async function changeBookingDateCore(
+  input: { transactionId: string; completionId: string; newDate: string; actorUserId: string | null },
+  opts?: { approvalHook?: (tx: Prisma.TransactionClient) => Promise<{ replay: boolean }> },
+): Promise<
+  | { ok: true; code: "PM6" | "PM9"; changed: boolean; oldDate: Date | null; newEventDate: Date; keyCollectionRequired: boolean | null; replay?: boolean }
+  | { ok: false; error: string }
+> {
+  const completion = await prisma.milestoneCompletion.findFirst({
+    where: { id: input.completionId, transactionId: input.transactionId },
+    select: { id: true, state: true, eventDate: true, keyCollectionRequired: true, milestoneDefinition: { select: { code: true } } },
+  });
+  if (!completion) return { ok: false, error: "Booking not found." };
+
+  const rawCode = completion.milestoneDefinition.code;
+  if (rawCode !== "PM6" && rawCode !== "PM9") {
+    return { ok: false, error: "Only a survey or valuation booking can be rescheduled." };
+  }
+  const code: "PM6" | "PM9" = rawCode;
+  if (completion.state !== "complete") {
+    return { ok: false, error: "This booking isn't confirmed yet." };
+  }
+
+  const newEventDate = new Date(`${input.newDate}T00:00:00.000Z`);
+  if (Number.isNaN(newEventDate.getTime())) return { ok: false, error: "Pick a valid date." };
+
+  const oldDate = completion.eventDate;
+  if (oldDate && oldDate.toISOString().slice(0, 10) === input.newDate) {
+    // Same day — nothing to change. Still consume the approval (if any) so the ref can't be
+    // replayed against a future real change, but report changed:false so no diary email fires.
+    if (opts?.approvalHook) {
+      const r = await prisma.$transaction((tx) => opts.approvalHook!(tx));
+      return { ok: true, code, changed: false, oldDate, newEventDate, keyCollectionRequired: completion.keyCollectionRequired, replay: r.replay };
+    }
+    return { ok: true, code, changed: false, oldDate, newEventDate, keyCollectionRequired: completion.keyCollectionRequired };
+  }
+
+  let replay = false;
+  if (opts?.approvalHook) {
+    const r = await prisma.$transaction(async (tx) => {
+      const hook = await opts.approvalHook!(tx); // co-commits the bound-approval consume with the date move
+      if (hook.replay) return { replay: true as const };
+      await tx.milestoneCompletion.update({ where: { id: completion.id }, data: { eventDate: newEventDate } });
+      return { replay: false as const };
+    });
+    if (r.replay) return { ok: true, code, changed: false, oldDate, newEventDate, keyCollectionRequired: completion.keyCollectionRequired, replay: true };
+  } else {
+    await prisma.milestoneCompletion.update({ where: { id: completion.id }, data: { eventDate: newEventDate } });
+  }
+
+  const noun = code === "PM6" ? "lender valuation" : "survey";
+  const fmt = (d: Date | null) =>
+    d ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" }).format(d) : "an unset date";
+  await prisma.outboundMessage.create({
+    data: {
+      transactionId: input.transactionId,
+      type: "internal_note",
+      contactIds: [],
+      content: `${noun.charAt(0).toUpperCase()}${noun.slice(1)} date changed from ${fmt(oldDate)} to ${fmt(newEventDate)}.`,
+      createdById: input.actorUserId,
+      isAuditNote: true,
+    },
+  }).catch(() => {});
+
+  return { ok: true, code, changed: true, oldDate, newEventDate, keyCollectionRequired: completion.keyCollectionRequired, replay };
+}
+
 // ── markNotRequiredWithCascade ───────────────────────────────────────────────
 
 export async function markNotRequiredWithCascade(input: {
