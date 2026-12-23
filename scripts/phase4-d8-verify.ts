@@ -247,6 +247,11 @@ async function main(): Promise<void> {
     check("VM19 decision history carries the reason, NOT generic 'undo'", undoDec?.reason === undoReason, undoDec?.reason);
 
     // ── 11. ACTUAL approval CONSUMPTION guard (consumeApprovalOnTx) — single-use, payload binding, staleness. ──
+    // SCOPE NOTE: these use CONSTRUCTED payload/stateVersion values to prove the guard's binding + staleness
+    // behaviour at the consumption layer. They do NOT reconstruct the live preview→execution binding (the
+    // real payloadHash/stateVersion are derived by the tool handlers from the canonical projection + the
+    // billing fingerprint). The full live preview-to-execution path is proven by NATIVE MCP acceptance,
+    // not by this unit-level guard test.
     say("\n=== 11. approval consumption + payload binding + staleness (consumeApprovalOnTx) ===");
     const { consumeApprovalOnTx } = await import("@/lib/mcp/actions/persistence");
     const bind = { action: "undo_milestone", agencyId: agencyA, saleId: sale, payloadHash: "ph-fixed", stateVersion: "sv-fixed" };
@@ -273,6 +278,23 @@ async function main(): Promise<void> {
     let stErr = "";
     try { await prisma.$transaction((tx) => consumeApprovalOnTx(tx, { ref: "appr-stale", expected: { ...bind, stateVersion: "sv-CHANGED" }, idempotencyKey: "idem-3", actorUserId: actor }, async () => "x")); } catch (e) { stErr = (e as Error).message; }
     check("stateVersion change is refused as stale (financial-position staleness)", /stale/i.test(stErr), stErr);
+
+    // ── 12. PERMISSION-AWARE disclosure — the exact policy the MCP execute response applies to scope the
+    //        figure: a scope that cannot read the Agency row gets the FACT a request was raised but NO
+    //        confidential figure/request id. (This is the agency-confidential-fee protection, finding 1.) ──
+    say("\n=== 12. permission-aware billing disclosure (figure hidden when agency config unreadable) ===");
+    await resetFile({ serviceType: "outsourced", purchasePrice: 40000000, progressionBusinessId: null });
+    await maybeStampExchange(sale, "VM19");
+    // Agency-visible (privileged executor): the figure IS disclosed.
+    const discKnown = await bax.describeExchangeReversalBilling(prisma, sale);
+    check("agency-visible scope: willRaiseRequest + amountKnown + a £ figure in the note", discKnown.willRaiseRequest && discKnown.amountKnown && discKnown.amountPence > 0 && /£/.test(discKnown.note), JSON.stringify({ known: discKnown.amountKnown, amt: discKnown.amountPence }));
+    // Restricted scope that cannot read the Agency row (RLS-hidden) — simulate agency.findFirst → null,
+    // exactly as the restricted MCP client behaves for an external/business scope. Same tx, no agency read.
+    const txRow = await prisma.propertyTransaction.findUnique({ where: { id: sale }, select: { agencyId: true, billedAtExchange: true, priceAtExchange: true, serviceType: true, serviceTypeAtExchange: true, pricingVersion: true, firstOutsourcedFree: true } });
+    const scopedFakeDb = { propertyTransaction: { findUnique: async () => txRow }, agency: { findFirst: async () => null } } as unknown as typeof prisma;
+    const discHidden = await bax.describeExchangeReversalBilling(scopedFakeDb, sale);
+    check("restricted scope: request still disclosed, but amountKnown=false and NO £ figure leaked", discHidden.willRaiseRequest && !discHidden.amountKnown && discHidden.amountPence === 0 && !/£\s?\d/.test(discHidden.note), JSON.stringify({ raise: discHidden.willRaiseRequest, known: discHidden.amountKnown, note: discHidden.note }));
+    check("the approval-binding fingerprint carries no figure for a restricted scope (1:0:0)", bax.exchangeReversalBillingFingerprint(discHidden) === "1:0:0", bax.exchangeReversalBillingFingerprint(discHidden));
 
     await prisma.$disconnect();
   } finally {

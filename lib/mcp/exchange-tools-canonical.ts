@@ -195,9 +195,17 @@ export function registerCanonicalExchangeTools(server: McpServer, scope: AccessS
           // Observed billing outcome (re-read, canonical) so the response reports what actually happened.
           const { describeExchangeBilling } = await import("@/lib/services/billing-trigger");
           const after = await mcp.withScope(scope, (tx) => describeExchangeBilling(saleId, tx)).catch(() => null);
+          // ACTUAL runtime delivery mode (ADR-021): "live" only reachable on production; staging/suspended
+          // force "intercept". State it accurately instead of a categorical "intercepted, never delivered",
+          // and do NOT claim the response returns the actual messages (it does not — point to the record).
+          const { getMcpDeliveryMode } = await import("@/lib/services/mcp-controls");
+          const deliveryMode = await getMcpDeliveryMode().catch(() => "intercept" as const);
+          const deliveryNote = deliveryMode === "live"
+            ? "delivered per the platform's delivery setting"
+            : "intercepted (held, not sent) in this environment";
           return out(
-            `Recorded ${kind} on this sale: confirmed "${entry.title}"${ctx.partnerEntry ? ` and "${ctx.partnerEntry.title}"` : ""}${recon.outstanding.length ? `, reconciled ${recon.outstanding.length} outstanding step(s)` : ""}. ${after?.alreadyBilled ? "Billing is recorded (no second charge)." : billing.note} Reminders/chases on the reconciled steps stood down; any client or solicitor notifications the file's settings trigger were raised (intercepted in this environment — never actually delivered; which parties are notified depends on the file's configuration, so check the file's correspondence for the exact messages). Reverse only via undo_milestone.`,
-            { executed: true, kind, milestone: entry.title, reconciled: recon.outstanding.map((o) => o.code), billingAfter: after ? { kind: after.kind, alreadyBilled: after.alreadyBilled } : null, triggeredCelebration: "triggeredCelebration" in res ? res.triggeredCelebration : undefined },
+            `Recorded ${kind} on this sale: confirmed "${entry.title}"${ctx.partnerEntry ? ` and "${ctx.partnerEntry.title}"` : ""}${recon.outstanding.length ? `, reconciled ${recon.outstanding.length} outstanding step(s)` : ""}. ${after?.alreadyBilled ? "Billing is recorded (no second charge)." : billing.note} Reminders/chases on the reconciled steps stood down; any client or solicitor notifications the file's settings trigger were raised and ${deliveryNote}. Which parties are notified depends on the file's configuration; check the file's correspondence for the exact messages. Reverse only via undo_milestone.`,
+            { executed: true, kind, milestone: entry.title, reconciled: recon.outstanding.map((o) => o.code), deliveryMode, billingAfter: after ? { kind: after.kind, alreadyBilled: after.alreadyBilled } : null, triggeredCelebration: "triggeredCelebration" in res ? res.triggeredCelebration : undefined },
           );
         } catch (err) {
           await recordPersistentAudit(mcp, { correlationId: corr, actorUserId: actor.userId, agencyId, tool: execName, action, saleId, outcome: "failed", resultSummary: (err as Error).message }).catch(() => {});

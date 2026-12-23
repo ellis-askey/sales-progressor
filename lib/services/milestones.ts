@@ -3485,7 +3485,7 @@ export async function reverseMilestoneWithCascade(input: {
     approvalHook: (tx: Prisma.TransactionClient) => Promise<{ replay: boolean }>;
     decisionApprovalRef: string | null;
   };
-}) {
+}): Promise<{ billingAdjustment: { raised: boolean; requestId: string | null; amountPence: number; amountKnown: boolean; note: string } | null }> {
   const dbClient = input.mcp?.db ?? prisma;
   // ── Reads (before transaction to avoid holding the connection open) ─────────
   const def = await dbClient.milestoneDefinition.findUnique({
@@ -3518,6 +3518,10 @@ export async function reverseMilestoneWithCascade(input: {
     });
     nrCascadedIds = nrCascaded.map((c) => c.milestoneDefinitionId);
   }
+
+  // Captured inside the billing branch; returned so the MCP execute response can confirm the
+  // financial consequence (parity with executeUndoMilestone). null when no exchange code was reversed.
+  let billingSummary: { raised: boolean; requestId: string | null; amountPence: number; amountKnown: boolean; note: string } | null = null;
 
   // ── All writes in a single atomic transaction ─────────────────────────────
   await dbClient.$transaction(async (tx) => {
@@ -3572,8 +3576,10 @@ export async function reverseMilestoneWithCascade(input: {
     // D-8: operational un-stamp + raise a TSP billing adjustment request (no auto billing reversal).
     // No-op for the common NR-reinstate / cash-switch reverses (no exchange code reversed).
     if (reversedCodes.some((c) => EXCHANGE_CODES.has(c))) {
+      const disclosure = await describeExchangeReversalBilling(tx, input.transactionId);
       await reverseExchangeOperational(tx, input.transactionId);
-      await raiseExchangeReversalAdjustment(tx, { transactionId: input.transactionId, reversedCodes, requestedByUserId: input.completedById, reason: (input.reason ?? "").trim() });
+      const reqId = await raiseExchangeReversalAdjustment(tx, { transactionId: input.transactionId, reversedCodes, requestedByUserId: input.completedById, reason: (input.reason ?? "").trim() });
+      billingSummary = { raised: reqId !== null, requestId: reqId, amountPence: disclosure.amountPence, amountKnown: disclosure.amountKnown, note: disclosure.note };
     }
     // Referral ledger (audit MILE-004) — mirror executeUndoMilestone so this
     // path also un-earns a commission when its trigger step is reversed.
@@ -3636,4 +3642,6 @@ export async function reverseMilestoneWithCascade(input: {
     entityId: input.transactionId,
     metadata: { code: def?.code, side: def?.side, viaCascade: true },
   });
+
+  return { billingAdjustment: billingSummary };
 }

@@ -92,19 +92,45 @@ recipient-wording correction (4c) now states chain-neighbour notification honest
 **Stale-state scenarios:** ABA stale-approval + evidence-decision fail-closed (D-6) are implemented and
 verified (§11 + the `decisionsActive` fail-closed guard).
 
-**Open product DECISION (not a defect), carried for founder input:** **D-1** — whether the most
-consequential MCP actions (exchange/completion confirm, reversal) should additionally require
-director/admin, not ownership alone. This is the one non-D-8 item that needs a founder decision before 4B
-can be declared closed; it is a policy choice, not an implementation gap.
+**D-1 — SETTLED (founder, 2026-12-23, independent review):** retain the existing canonical **file-level
+ownership and permissions with mandatory human approval**; **no** blanket director/admin-only restriction
+on the consequential MCP actions. The approval requirement (bound, single-use, connection-bound,
+human-confirmed) plus `scopeOwnershipWhere` is the control. Not reopened.
 
 ## Strictly remaining to CLOSE Batch 4B (no scope expansion)
 1. Independent GitHub review of this correction run, then deploy F-4B-2 + the presentation/disclosure
    corrections to staging (separate, explicitly-approved step).
-2. **D-1 role-gate decision** (founder) — the only open product decision.
-3. On D-8 promotion: ship the `BillingAdjustmentRequest` partial-unique index to PRODUCTION via the
+2. On D-8 promotion: ship the `BillingAdjustmentRequest` partial-unique index to PRODUCTION via the
    migration (production uses `migrate deploy`); retain the DB-level constraint + all security/data-protection gates.
-4. Optional (not correctness gaps): a native-MCP re-run of acceptance steps 6–8 if a native record is
-   wanted beyond the browser + embedded-handler verification already in hand.
+3. Optional (not correctness gaps): a native-MCP re-run of acceptance steps 6–8 if a native record is
+   wanted beyond the browser + embedded-handler verification already in hand. NOTE the §11 approval tests
+   use CONSTRUCTED payload/stateVersion values — they prove the consumption guard (binding + staleness),
+   NOT the full live preview→execution binding; that end-to-end path is proven only by native acceptance.
+
+D-1 is **settled** (above): no role gate; ownership + mandatory approval stand. Not a closure blocker.
+
+## Review follow-up corrections (independent review of 13b490d0 → this commit)
+1. **Permission-aware execution disclosure (finding 1).** The undo/reverse execute responses now derive the
+   billing disclosure on the CALLER's restricted client (`billingDisclosureForScope`): a scope that cannot
+   read the agency's fee (external-progression / business) is told a request was raised and awaits TSP
+   review but gets **no confidential figure and no request id**; an agency-authorised scope gets both. The
+   canonical financial transaction is unchanged (the request + amount are still computed correctly on the
+   privileged executor) — only the RESPONSE is scoped, mirroring the preview policy.
+2. **Parity on `reverse_milestone` (finding 2).** `reverseMilestoneWithCascade` now returns the same
+   billing summary; `executeReverseMilestoneWithApproval` threads it; the `reverse_milestone` execute
+   response discloses it permission-aware, identical to `undo_milestone`. The supplied reversal reason was
+   already preserved in this path's `EvidencePositionDecision` (`milestones.ts:2401`); confirmed.
+3. **Delivery-mode accuracy (finding 3).** The reconciliation/exchange disclosures no longer categorically
+   claim "intercepted, never delivered": the preview states delivery follows the platform's delivery mode
+   (intercepted outside production), and the exchange/completion execute response reads the ACTUAL
+   `getMcpDeliveryMode()` ("delivered per the platform setting" vs "intercepted (held, not sent)"). Neither
+   promises the response returns the actual messages/reminders — they point to the file's correspondence.
+4. **D-1 settled (finding 4)** — recorded above; docs updated; not reopened.
+5. **Test-scope honesty (finding 5)** — §11's constructed-binding caveat added here and in the script.
+6. **Focused permission verification (finding 6).** `phase4-d8-verify.ts` §12 proves the exact policy:
+   agency-visible scope discloses the £ figure; a scope that cannot read the Agency row gets
+   `willRaiseRequest=true` but `amountKnown=false`, a figure-free note, and a `1:0:0` binding fingerprint
+   (no figure leaked via the approval binding).
 
 Retained for the record (NOT reopened): the F3 £5-at-add positive-verification fixture gap (structural
 ring-fence proven; no rebuild); the Prisma two-worktree flip-flop + gitleaks shared-history false
