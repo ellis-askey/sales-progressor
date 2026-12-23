@@ -48,7 +48,6 @@ export async function GET(req: Request) {
   // Microsoft returned an error (e.g. user cancelled consent).
   const oauthError = url.searchParams.get("error");
 
-
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const cookie = req.headers.get("cookie");
@@ -59,6 +58,16 @@ export async function GET(req: Request) {
     ?.slice(OUTLOOK_STATE_COOKIE.length + 1);
 
   const verified = verifyOutlookState(cookieState, state ?? undefined, session.user.id);
+  if (oauthError) {
+    if (verified.ok && verified.purpose !== "outreach" && verified.agencyId &&
+        await assertOwnerOfClient(session,verified.agencyId)) {
+      back = new URL("/agent/clients/"+encodeURIComponent(verified.agencyId),url.origin);
+      back.searchParams.set("tab","branding");
+      const approval = /\bAADSTS90094\b/.test(url.searchParams.get("error_description") ?? "");
+      return finish({outlook:"error",reason:approval?"admin_required":"denied"});
+    }
+    return finish({outlook:"error",reason:oauthError});
+  }
   if (!code || !verified.ok) {
     return finish({ outlook: "error", reason: "state" });
   }
@@ -110,16 +119,6 @@ export async function GET(req: Request) {
     }
   }
 
-  if (oauthError) {
-    if (verified.ok && verified.agencyId &&
-        await assertOwnerOfClient(session,verified.agencyId)) {
-      back = new URL("/agent/clients/"+encodeURIComponent(verified.agencyId),url.origin);
-      back.searchParams.set("tab","branding");
-      const approval = /\bAADSTS90094\b/.test(url.searchParams.get("error_description") ?? "");
-      return finish({outlook:"error",reason:approval?"admin_required":"denied"});
-    }
-    return finish({outlook:"error",reason:oauthError});
-  }
   // Per-client inbound mailbox: the signed state carries the client agency. Send
   // the user back to that client's page, and re-check ownership now (defence in
   // depth — a business may have stopped serving the agency since it started the

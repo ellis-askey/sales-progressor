@@ -6,18 +6,8 @@
 // parts of the shared anatomy are shown and how they are weighted. Presentation only:
 // takes a resolved model + an actions slot + onViewAutomation.
 //
-// Anatomy (content cell, top → bottom):
-//   1. Outstanding requirement           (.hw-req-line) — GENERIC, no person names
-//   2. Semantic urgency + due            (.hw-urgency, data-u dot + AA ink)
-//   3. Context string                    (.rem-context) — role-based, visible by default,
-//                                         canonical Read-more; never a tinted box
-//   4. Recipient                         (avatar + name) — the actual person being chased,
-//                                         distinct from the responsible role in the context
-//   5. Chase history / reply             OR the chased status block
-//   6. Automation surface (autopilot)    OR wake line (snoozed)
-//   7. Conditional affordance
-// Actions sit alongside the recipient and history, wrapping together when space runs out.
-
+// The milestone side and the actual chase recipient can differ.
+import { Collapse } from "@/components/ui/Collapse";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CaretRight, Warning, PaperPlaneTilt } from "@phosphor-icons/react";
@@ -36,6 +26,7 @@ export type ReminderRowModel = {
   variant: ReminderVariant;
   property?: { photoUrl?: string | null; line: string; location: string; href?: string } | null; // only when ungrouped
   requirement: string;
+  side?: "vendor" | "purchaser";
   urgency?: { u: ReminderUrg; label: string } | null;
   context?: string | null;
   recipient?: Recipient | null;
@@ -97,17 +88,6 @@ export function ClampText({ text, lines = 2 }: { text: string; lines?: number })
     </div>
   );
 }
-function RecipientChip({ r, history }: { r: Recipient; history: ReactNode }) {
-  const name = r.href ? <Link href={r.href} className="rem-recipient-name rem-recipient-link">{r.name}</Link> : <span className="rem-recipient-name">{r.name}</span>;
-  return (
-    <span className="rem-recipient">
-      <span className="rem-recipient-label">Chasing</span>
-      {r.people && r.people.length > 1 ? <AvatarStack people={r.people} size={24} /> : <ContactAvatar contact={{ name: r.name, roleType: r.roleType }} size={24} art={false} image={r.image} />}
-      <span className="rem-person">{name}{history}</span>
-    </span>
-  );
-}
-
 export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
   model: ReminderRowModel; actions?: ReactNode; onViewAutomation?: () => void; grouped?: boolean;
 }) {
@@ -117,12 +97,14 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
     <span className="hw-prop-copy"><span className="hw-prop-l1">{m.property.line}</span>
     {m.property.location && <span className="hw-prop-town">{m.property.location}</span>}</span>
   </>;
+  const [showContext, setShowContext] = useState(false);
+  const contextId = useId();
+  const r = m.recipient;
+  const side = m.side ?? r?.roleType;
+  const role = side === "vendor" ? "Seller" : side === "purchaser" ? "Buyer" : null;
   const history = [m.chaseHistory, m.reply].filter(Boolean).join(", ");
-  const chaseDetails = <>
-    {history && <span className="rem-meta">{history}</span>}
-    {m.lastChased && <span className="rem-meta rem-last-chased">{m.lastChased}</span>}
-  </>;
-  const hasDetails = m.recipient || history || m.lastChased || m.chased || m.automation || m.wake || m.escalation || m.manualReason || m.affordance;
+  const hasDetails = r || m.lastChased || m.chased || m.automation || m.wake || m.escalation || m.manualReason || m.affordance;
+  const title = <span className="hw-req-line">{m.requirement}</span>;
   return (
     <div className={`hw-row rem-row rem-row-${m.variant}${grouped ? " rem-row-grouped" : ""}${m.exiting ? " rem-exit" : ""}${m.flashing ? " rem-flash" : ""}`}>
       <div className="hw-row-main">
@@ -130,21 +112,29 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
           ? <Link className="hw-prop" href={m.property.href} title={[m.property.line, m.property.location].filter(Boolean).join(", ")}>{propertyIdentity}</Link>
           : <span className="hw-prop">{propertyIdentity}</span>)}
 
-        <div className="hw-req rem-req">
-          <span className="hw-req-line">{m.requirement}</span>
-
-          {m.urgency && (
-            <span className="hw-urgency" data-u={m.urgency.u}>
-              <span className="hw-dot" aria-hidden />
-              <span className="hw-status">{m.urgency.label}</span>
-            </span>
-          )}
+        <span className="rem-task-avatar" aria-hidden>
+          {r?.people && r.people.length > 1 ? <AvatarStack people={r.people} size={28} /> :
+            <ContactAvatar contact={{ name: r?.name || role || "Reminder", roleType: r?.roleType ?? m.side }}
+              sideTint={m.side} size={30} art={false} image={r?.image} />}
+        </span>
+        <div className="rem-task-copy">
+          {m.context ? <button type="button" className="rem-task-title" aria-expanded={showContext}
+            aria-controls={contextId} onClick={() => setShowContext(open => !open)}>
+            {title}<CaretRight size={12} weight="bold" aria-hidden />
+          </button> : title}
+          <div className="rem-task-meta">
+            {role && <span>{role}</span>}
+            {m.urgency && <span className="hw-urgency" data-u={m.urgency.u}><span className="hw-status">{m.urgency.label}</span></span>}
+            {history && <span>{history}</span>}
+          </div>
         </div>
-
-        {m.context && <ClampText text={m.context} />}
-
+        {m.context && <Collapse className="rem-task-disclosure" open={showContext}><p className="rem-task-context" id={contextId} aria-hidden={!showContext}>{m.context}</p></Collapse>}
         {hasDetails && <div className="rem-details">
-          {m.recipient ? <RecipientChip r={m.recipient} history={chaseDetails} /> : chaseDetails}
+          {(r || m.lastChased) && <div className="rem-contact-line">
+            {r && <span>Chasing {r.href ? <Link href={r.href} className="rem-recipient-name rem-recipient-link">{r.name}</Link> :
+              <span className="rem-recipient-name">{r.name}</span>}</span>}
+            {m.lastChased && <span className="rem-last-chased">{m.lastChased}</span>}
+          </div>}
 
           {m.chased && (
             <div className="rem-chased">
@@ -167,7 +157,6 @@ export function ReminderRow({ model, actions, onViewAutomation, grouped }: {
           {m.manualReason && <span className="rem-reason">{m.manualReason}</span>}
           {m.affordance}
         </div>}
-
         {actions && <div className="hw-actions rem-actions">{actions}</div>}
       </div>
     </div>

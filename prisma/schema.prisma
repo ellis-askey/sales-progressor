@@ -1251,6 +1251,8 @@ model PropertyTransaction {
   // Snapshot of purchasePrice at the moment of exchange. Billing reads from this
   // snapshot, not the live purchasePrice field — immune to later price edits.
   priceAtExchange Int? // pence
+  // Captured at external business assignment. Null denotes unknown historical terms.
+  clientFeeTerms Json?
 
   // Snapshot of serviceType at the moment of exchange (audit BILL-001). Billing
   // reads from this, falling back to the live serviceType only for files
@@ -1258,8 +1260,6 @@ model PropertyTransaction {
   // completed is still "active" and can be switched self_managed<->outsourced;
   // without this snapshot the month's draft invoice recomputed the fee from the
   // CURRENT type, so a switch silently wiped (or added) a £250-£350 fee. Frozen
-  // Captured at external business assignment. Null denotes unknown historical terms.
-  clientFeeTerms Json?
   // here like priceAtExchange so the fee is locked to what applied at exchange.
   serviceTypeAtExchange ServiceType? // null = exchanged before snapshot / never billed
 

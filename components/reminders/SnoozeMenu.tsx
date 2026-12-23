@@ -66,7 +66,7 @@ export function SnoozeMenu({
   onConfirm,
   disabled,
   variant = "row",
-  label = "Snooze all",
+  label = variant === "hub-icon" ? "Snooze" : "Snooze all",
   count,
   groupSize,
   subtextVerb = "Comes back",
@@ -98,7 +98,7 @@ export function SnoozeMenu({
   function reset() { if (!failed && !pending) { setHours(null); setDateVal(""); setReason(""); } }
 
   const triggerBtn = variant === "hub-icon" ? (
-    <button type="button" className="hw-icbtn hw-action-circle hw-snooze" aria-label="Snooze" onClick={reset} disabled={disabled}><SnoozeBell /></button>
+    <button type="button" className="hw-icbtn hw-action-circle hw-snooze" aria-label={label} onClick={reset} disabled={disabled}><SnoozeBell /></button>
   ) : variant === "icon-circle" ? (
     // Canonical circular icon control (Future Glass rows): a quiet snooze bell on the
     // shared .agent-icon-btn primitive (40px hit area, neutral hover, focus ring).
@@ -164,7 +164,7 @@ export function SnoozeMenu({
   return (
     <Popover preset="popover" placement="bottom-end" width={232} focusFirstOnKeyboardOpen restoreTriggerFocus trigger={(open) => {
       const trigger = cloneElement(triggerBtn, { "aria-expanded": open });
-      return variant === "hub-icon" ? <Tooltip passive content="Snooze">{trigger}</Tooltip> : trigger;
+      return variant === "hub-icon" ? <Tooltip passive content={label}>{trigger}</Tooltip> : trigger;
     }}>
       {(close, appearance) => {
         const ConfirmButton = appearance === "futureglass" ? AccountPrimaryButton : Button;

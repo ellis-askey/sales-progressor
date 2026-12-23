@@ -290,7 +290,7 @@ const specimens: Specimen[] = [
     title: "Reminders property group header",
     wide: true,
     example: <ReminderPropertyHeaderSpecimen />,
-    usage: "Needs your attention shows a property photo or floorplan at every width. The vertical menu sits beside the stacked counts. Chase all uses the account primary button and Snooze all stays quiet.",
+    usage: "The property photo or floorplan stays visible at every width. Hover or focus the Hub bell and envelope to see how many reminders the bulk action affects.",
     implementation: "ReminderPropertyHeader · ReminderBulkActions",
   },
   {
@@ -298,7 +298,7 @@ const specimens: Specimen[] = [
     title: "Expanded reminder row",
     wide: true,
     example: <ReminderRowSpecimen />,
-    usage: "Chase history appears beneath the recipient. Chase always uses the account-coloured secondary surface at every width, alongside quiet snooze and overflow controls.",
+    usage: "The avatar and role identify the task. Due dates and chase history sit beneath the title. Select the title to reveal the explanation. The action buttons are shared with the Hub.",
     implementation: "ReminderRow · ReminderActiveActions",
   },
   {

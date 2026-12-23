@@ -17,6 +17,7 @@
 // autopilot logic as the Current list — only composition, surfaces, hierarchy and motion
 // are reconsidered.
 
+import { AnimatePresence } from "framer-motion";
 import { addWorkingDays } from "@/lib/emails/working-hours";
 import { useLayoutEffect, useRef, useState, useTransition, useEffect, useMemo, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -94,7 +95,7 @@ export function ReminderSideFilter({ side, setSide }: { side: ReminderSide; setS
     <div className="hw-tabs-wrap rem-tabs">
       <Client fallback={<div className="hw-tabs-fallback">{sideOpts.map((o) => <button key={o.value} type="button" className="hw-tab-fb" data-on={o.value === side || undefined} onClick={() => setSide(o.value)}>{o.label}</button>)}</div>}>
         <GlassStyles />
-        <GlassTabs<ReminderSide> aria-label="Filter by side" value={side} onValueChange={setSide} options={sideOpts} size="md" highlightClassName="rem-selection" />
+        <GlassTabs<ReminderSide> aria-label="Filter by side" value={side} onValueChange={setSide} options={sideOpts} size="md" futureGlass />
       </Client>
     </div>
   );
@@ -142,22 +143,10 @@ export function RemindersWorkspace({
   const standalone = demo ? previewCard : undefined;
   const [search, setSearch] = useState(standalone?.noMatches ? "No property matches this preview" : "");
   const [side, setSide] = useState<ReminderSide>("all");
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ overdue: false, upcoming: false, autopilot: false, chased: true, snoozed: true });
-  // #3: property groups expand INDEPENDENTLY (multi-open) — opening one never collapses
-  // another. Primary ("Needs your attention") files default open so the busiest column
-  // shows its reminders without a click (Current parity, bounded by PRIMARY_CAP); the
-  // quieter secondary buckets default closed. propToggles holds explicit per-file overrides.
-  const [propToggles, setPropToggles] = useState<Map<string, boolean>>(new Map());
-  const propertyOpen = (bucket: BucketKey, txId: string) => {
-    const k = `${bucket}:${txId}`;
-    return propToggles.has(k) ? propToggles.get(k)! : bucket === "overdue";
-  };
-  const togglePropertyOpen = (bucket: BucketKey, txId: string) => setPropToggles((previous) => {
-    const k = `${bucket}:${txId}`;
-    const next = new Map(previous);
-    next.set(k, !(previous.has(k) ? previous.get(k)! : bucket === "overdue"));
-    return next;
-  });
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ overdue: false, upcoming: true, autopilot: true, chased: true, snoozed: true });
+  // Keep explicit disclosures independent of the file currently leading the queue.
+  const [opened, setOpened] = useState<Set<string>>(new Set());
+  const [closedLead, setClosedLead] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [exitingIds, setExitingIds] = useState<Set<string>>(new Set());
@@ -455,6 +444,9 @@ export function RemindersWorkspace({
     autopilot: worstFirst(auto),
   };
 
+  const lead = groups.overdue[0]?.transaction.id;
+  useEffect(() => { setClosedLead(null); }, [lead]);
+
   const expand = (k: BucketKey) => setExpanded((s) => new Set(s).add(k));
 
   const filteredEnquiries = side !== "seller" ? enquiryEscalations.filter(e => !q || [e.propertyAddress, e.solicitorName, "Initial enquiries"].some(term => term?.toLowerCase().includes(q))) : [];
@@ -515,16 +507,29 @@ export function RemindersWorkspace({
       // reachable. The count badge always shows the true total, so nothing is silently hidden.
       const cap = primary ? PRIMARY_CAP : SECONDARY_CAP;
       const shown = open || filtered ? fileGroups : fileGroups.slice(0, cap);
-      const disclosure = (id: string) => ({
-        propertyOpen: propertyOpen(key, id),
-        toggleProperty: () => togglePropertyOpen(key, id),
-      });
+      const disclosure = (id: string) => {
+        const scope = `${key}:${id}`;
+        const first = primary && id === lead;
+        const propertyOpen = opened.has(scope) || (first && closedLead !== id);
+        return {
+          propertyOpen,
+          toggleProperty: () => {
+            if (first) setClosedLead(propertyOpen ? id : null);
+            setOpened(previous => {
+              const next = new Set(previous);
+              if (propertyOpen || first) next.delete(scope);
+              else next.add(scope);
+              return next;
+            });
+          },
+        };
+      };
       const hiddenReminders = fileGroups.slice(shown.length).reduce((n, g) => n + g.logs.length, 0);
       body = (<>
         {unavailable && <ErrorState onRetry={retry} />}
         {isSnoozed
           ? shown.map((g) => <SnoozedGroup key={g.txId} group={g} {...disclosure(g.txId)} milestoneInfo={milestoneInfo} exitingIds={exitingIds} onWake={handleWakeup} onExtend={handleExtend} demo={demo} />)
-          : shown.map((g) => <FileGroup photoUrl={primary ? photoByTx?.get(g.txId) ?? null : undefined} key={`${key}-${g.txId}`} group={g} {...disclosure(g.txId)} {...fileProps(key as GroupKey)} />)}
+          : <AnimatePresence initial={false}>{shown.map((g) => <FileGroup photoUrl={primary ? photoByTx?.get(g.txId) ?? null : undefined} key={`${key}-${g.txId}`} group={g} {...disclosure(g.txId)} {...fileProps(key as GroupKey)} />)}</AnimatePresence>}
         {enq.map((e) => <EnquiryCard photoUrl={photoByTx?.get(e.transactionId) ?? null} key={e.transactionId} reminder={e} demo={demo} />)}
         {hiddenReminders > 0 && <button type="button" className="hw-more" onClick={() => expand(key)}>{hiddenReminders} more <CaretRight size={12} /></button>}
       </>);
