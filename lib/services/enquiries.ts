@@ -64,6 +64,7 @@ export type OpenEnquiryRow = {
   snoozeKind?: "expected" | "personal" | null;
   // True while held "waiting on the management pack" (open-ended, clock paused).
   awaitingPack: boolean;
+  awaitingPackAt?: Date | null; // audit 10: when the pack hold started, for "on hold N days"
   // Whether this file could be waiting on a pack at all (leasehold or a managed
   // freehold) — gates the one-tap "waiting on management pack" offer.
   canHoldForPack: boolean;
@@ -313,6 +314,7 @@ export async function getOpenEnquiries(scope: AccessScope, opts?: { transactionI
       restingUntil: heldForPack ? (restingUntil ?? t.awaitingPackAt) : restingUntil,
       restingReason,
       awaitingPack: heldForPack,
+      awaitingPackAt: t.awaitingPackAt,
       canHoldForPack: tx.hasManagementPack === true || tx.tenure === "leasehold",
       needsAttention,
       stalled,

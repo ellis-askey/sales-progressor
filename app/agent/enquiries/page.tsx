@@ -99,7 +99,7 @@ export default async function EnquiriesPage() {
     : new Map<string, string>();
 
   if (fg) {
-    return <><EnquiriesTriageList futureGlass rows={rows} signedPhotos={Object.fromEntries(signed)} emailConnected={emailConnected} />{developerControls}</>;
+    return <><EnquiriesTriageList futureGlass persist rows={rows} signedPhotos={Object.fromEntries(signed)} emailConnected={emailConnected} />{developerControls}</>;
   }
 
   return (

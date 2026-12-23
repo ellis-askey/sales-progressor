@@ -116,7 +116,11 @@ function enquiryNextAction(r: OpenEnquiryRow): { instruction: string; context: s
     else if (r.awaitingPack) parts.push("Automatic chasing paused");
     return parts.length ? parts.join(" · ") : null;
   })();
-  if (r.awaitingPack) return { instruction: "Management pack outstanding. Automatic chasing is paused.", context, tone: "info" };
+  if (r.awaitingPack) {
+    // audit 10: surface how long it has been parked (the mechanics already pause chasing).
+    const packDays = r.awaitingPackAt ? Math.max(0, Math.floor((Date.now() - new Date(r.awaitingPackAt).getTime()) / 86_400_000)) : 0;
+    return { instruction: "Management pack outstanding. Automatic chasing is paused.", context: `On hold ${packDays} ${packDays === 1 ? "day" : "days"}`, tone: "info" };
+  }
   if (r.restingReason === "promise" && r.restingUntil) {
     if ((r.snoozeKind ?? "expected") === "personal") return { instruction: `Snoozed until ${fmtDay(r.restingUntil)}.`, context, tone: "info" };
     return { instruction: `${seller ? "Replies" : "Review"} expected from ${who} by ${fmtDay(r.restingUntil)}.`, context, tone: "amber" };
@@ -281,6 +285,14 @@ const enqMovePlugin: AutoAnimationPlugin = (el, action, oldCoords, newCoords) =>
   return new KeyframeEffect(el, keyframes, { duration: moveMs, easing });
 };
 
+// audit 6.3: remember the agent's position across a trip into a file and back.
+const ENQ_PERSIST_KEY = "enq.triage.v1";
+type EnqPersisted = { q: string; summary: SummaryFilter; side: EnquirySide; sort: SortKey; selectedId: string | null };
+function readEnqPersisted(): Partial<EnqPersisted> | null {
+  if (typeof window === "undefined") return null;
+  try { const raw = window.sessionStorage.getItem(ENQ_PERSIST_KEY); return raw ? (JSON.parse(raw) as Partial<EnqPersisted>) : null; } catch { return null; }
+}
+
 export function EnquiriesTriageList({
   rows,
   signedPhotos,
@@ -289,6 +301,7 @@ export function EnquiriesTriageList({
   glass = false,
   futureGlass = false,
   preview,
+  persist = false,
 }: {
   rows: OpenEnquiryRow[];
   signedPhotos: Record<string, string>;
@@ -314,6 +327,9 @@ export function EnquiriesTriageList({
     outcome: "success" | "failure" | "pending";
     onUpdate?: (id: string, update: PreviewUpdate) => void;
   };
+  // audit 6.3: persist search / filters / sort / selection to sessionStorage so
+  // returning from a file restores the exact position. Only the live page sets it.
+  persist?: boolean;
 }) {
   const { toast } = useAgentToast();
   const router = useRouter();
@@ -340,13 +356,19 @@ export function EnquiriesTriageList({
   const [chaseRow, setChaseRow] = useState<OpenEnquiryRow | null>(null);
   const [chaseOpen, setChaseOpen] = useState(false);
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // audit 6.3: restore the saved position on mount (only when persist is on).
+  const [selectedId, setSelectedId] = useState<string | null>(() => (persist && readEnqPersisted()?.selectedId) || null);
   const [queueOpen, setQueueOpen] = useState(false);
   const queueRef = useRef<HTMLDivElement>(null);
-  const [q, setQ] = useState("");
-  const [summary, setSummary] = useState<SummaryFilter>("all");
-  const [side, setSide] = useState<EnquirySide>("all");
-  const [sort, setSort] = useState<SortKey>("attention");
+  const [q, setQ] = useState(() => (persist && readEnqPersisted()?.q) || "");
+  const [summary, setSummary] = useState<SummaryFilter>(() => (persist && readEnqPersisted()?.summary) || "all");
+  const [side, setSide] = useState<EnquirySide>(() => (persist && readEnqPersisted()?.side) || "all");
+  const [sort, setSort] = useState<SortKey>(() => (persist && readEnqPersisted()?.sort) || "attention");
+  // Write the position back whenever it changes, so returning from a file restores it.
+  useEffect(() => {
+    if (!persist || typeof window === "undefined") return;
+    try { window.sessionStorage.setItem(ENQ_PERSIST_KEY, JSON.stringify({ q, summary, side, sort, selectedId })); } catch { /* storage full / disabled */ }
+  }, [persist, q, summary, side, sort, selectedId]);
 
   // Design Lab tags — make these surfaces pickable without changing their
   // current look (no variant class until a pick exists). The two filter selects
@@ -743,6 +765,13 @@ export function EnquiriesTriageList({
                       {na.context && <span className="enq-na-context">{na.context}</span>}
                     </div>
                   ); })()}
+                  {/* audit 8.1: the latest recorded update on the card, without opening Activity. */}
+                  {r.lastMovement?.note && (
+                    <div className="enq-latest">
+                      <span className="enq-latest-meta">{fmtDay(r.lastMovement.occurredAt)}{r.lastMovement.byName ? ` · ${extractFirstName(r.lastMovement.byName)}` : ""}</span>
+                      <span className="enq-latest-note">{r.lastMovement.note}</span>
+                    </div>
+                  )}
                   </>
                 ) : (
                 <div className="enq-slider">
