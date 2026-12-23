@@ -79,6 +79,27 @@ function fmtPrice(pence: number | null): string | null {
 function fmtDay(d: Date): string {
   return new Date(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 }
+// YYYY-MM-DD for pre-filling a DateField so an existing expected date can be edited
+// directly (audit 5.3) rather than cleared first.
+function toISODate(d: Date): string {
+  const x = new Date(d);
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+}
+// Working days (Mon-Fri) strictly after `from` up to and including today — used to
+// word a missed expected date "N working days overdue" (audit 5.2).
+function workingDaysOverdue(from: Date): number {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const d = new Date(from); d.setHours(0, 0, 0, 0);
+  let n = 0;
+  while (d < today) { d.setDate(d.getDate() + 1); const wd = d.getDay(); if (wd !== 0 && wd !== 6) n++; }
+  return n;
+}
+// audit 5.4: the expected-date label reflects whose court the ball is in and whether
+// only some replies remain, instead of always "Expected replies".
+function expectedLabelFor(r: OpenEnquiryRow): string {
+  if (r.partial) return "Remaining replies expected";
+  return r.currentlyWith === "buyer_solicitor" ? "Expected review" : "Expected replies";
+}
 
 // §C — the SINGLE source of a row's attention classification. Both the summary
 // figures and the interactive summary filters read this one helper, so a tile's
@@ -1330,17 +1351,40 @@ export function ExpandedDetail({
   activityPreview?: ActivityPreview;
 }) {
   const [previewMsgId, setPreviewMsgId] = useState<string | null>(null);
+  // audit 5.2/5.3/5.4: a FUTURE expected date is editable directly; a solicitor's
+  // commitment that has PASSED is surfaced as overdue (not silently emptied); the
+  // label reflects responsibility.
+  const expLabel = expectedLabelFor(row);
+  const expDate = row.expectedDate ? new Date(row.expectedDate) : null;
+  const today0 = new Date().setHours(0, 0, 0, 0);
+  const expFuture = !!expDate && expDate.getTime() >= today0;
+  const expMissed = !!expDate && !expFuture && (row.snoozeKind ?? "expected") === "expected";
   const nextSteps = (
     <div className="enq-detail-col">
-        <p className={futureGlass ? "fge-detail-label" : "agent-eyebrow"} style={{ margin: "0 0 6px" }}>{futureGlass ? "Expected replies" : "Expected"}</p>
-        {row.expectedDate && new Date(row.expectedDate).getTime() >= new Date().setHours(0, 0, 0, 0) ? (
-          <div className="enq-detail-b">{fmtDay(row.expectedDate)} <button type="button" className="agent-link" disabled={busy} style={{ fontSize: "var(--agent-text-caption, 12px)", fontWeight: 600 }} onClick={() => onExpected(null)}>Clear</button></div>
+        <p className={futureGlass ? "fge-detail-label" : "agent-eyebrow"} style={{ margin: "0 0 6px" }}>{futureGlass ? expLabel : "Expected"}</p>
+        {expFuture ? (
+          // 5.3: edit the set date directly (no clear-then-reselect); Clear remains.
+          <div className="enq-detail-b" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <DateField value={toISODate(expDate!)} min={tomorrowISO()} disabled={busy}
+              onChange={(e) => { if (e.target.value) onExpected(e.target.value); }}
+              className="agent-input agent-input-sm" aria-label={expLabel + " date"} />
+            <button type="button" className="agent-link" disabled={busy} style={{ fontSize: "var(--agent-text-caption, 12px)", fontWeight: 600 }} onClick={() => onExpected(null)}>Clear</button>
+          </div>
+        ) : expMissed ? (
+          // 5.2: a missed commitment stands out, with the original date, instead of
+          // dropping back to an empty field. Setting a new date or clearing stays here.
+          <div className="enq-missed">
+            <span className="enq-missed-line"><WarningCircle size={13} weight="fill" /> Expected {fmtDay(expDate!)} · {workingDaysOverdue(expDate!)} working {workingDaysOverdue(expDate!) === 1 ? "day" : "days"} overdue</span>
+            <div className="enq-missed-actions">
+              <DateField value="" min={tomorrowISO()} disabled={busy} placeholder="Set a new date"
+                onChange={(e) => { if (e.target.value) onExpected(e.target.value); }}
+                className="agent-input agent-input-sm" aria-label="New expected date" />
+              <button type="button" className="agent-link" disabled={busy} style={{ fontSize: "var(--agent-text-caption, 12px)", fontWeight: 600 }} onClick={() => onExpected(null)}>Clear</button>
+            </div>
+          </div>
         ) : (
           // Tap-to-open: a real (invisible) date input covers the field, so a tap
-          // opens the OS picker directly. No autoFocus + onBlur — that combo made
-          // iOS cancel the picker the instant it stole focus (#3). Earliest is
-          // tomorrow: a same-day "hold until" can't apply, so it would silently
-          // no-op (critique F1). An expired date falls back to this add field (W1).
+          // opens the OS picker directly. Earliest is tomorrow (a same-day hold no-ops).
           <DateField
             value=""
             min={tomorrowISO()}
@@ -1348,7 +1392,7 @@ export function ExpandedDetail({
             placeholder={futureGlass ? "Choose a date" : "Add expected date"}
             onChange={(e) => { if (e.target.value) onExpected(e.target.value); }}
             className="agent-input agent-input-sm"
-            aria-label="Expected replies date"
+            aria-label={expLabel + " date"}
           />
         )}
         <div className="enq-detail-chase">
