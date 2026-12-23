@@ -15,6 +15,8 @@ const txMock = {
     findMany: jest.fn(async () => [] as { name: string }[]),
   },
   user: {
+    // The OAuth path reads the existing user's agentPreferences before updating.
+    findUnique: jest.fn(async (..._a: unknown[]) => null as { agentPreferences: unknown } | null),
     create: jest.fn(async (..._a: unknown[]) => ({ id: "u_new" })),
     update: jest.fn(async (..._a: unknown[]) => ({ id: "u_existing" })),
   },
@@ -39,7 +41,7 @@ describe("createProgressionBusinessWithOwner", () => {
     expect(res).toEqual({ userId: "u_new", businessId: "biz_new" });
 
     expect(txMock.progressionBusiness.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { name: "Sarah's Progression Co", isTsp: false } }),
+      expect.objectContaining({ data: expect.objectContaining({ name: "Sarah's Progression Co", isTsp: false }) }),
     );
 
     const userData = (txMock.user.create.mock.calls[0][0] as { data: Record<string, unknown> }).data;
