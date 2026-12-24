@@ -636,7 +636,9 @@ function clipShape(value: string, box: Box): Path2D | null {
   const w = Math.max(0, box.w - left - right)
   const h = Math.max(0, box.h - top - bottom)
   const shape = new Path2D()
-  shape.roundRect(box.x + left, box.y + top, w, h, Math.min(round ? length(round.trim().split(/\s+/)[0], Math.min(w, h)) : 0, w / 2, h / 2))
+  const firstRadius = round?.match(/\S+/)?.[0] ?? ""
+  const radius = round ? length(firstRadius, Math.min(w, h)) : 0
+  shape.roundRect(box.x + left, box.y + top, w, h, Math.min(radius, w / 2, h / 2))
   return shape
 }
 
