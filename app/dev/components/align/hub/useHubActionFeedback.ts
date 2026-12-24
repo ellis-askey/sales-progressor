@@ -31,6 +31,7 @@ export function useHubActionFeedback(callbacks: WorkspaceCallbacks, preview = fa
       onChase: track(callbacks.onChase, "Opening chase", "Chase preview opened"),
       onChaseEnquiry: track(callbacks.onChaseEnquiry, "Opening chase", "Chase preview opened"),
     } : {}),
+    onAddClient: track(callbacks.onAddClient, "Saving contact", "Contact added", true),
     onSnoozeReminder: track(callbacks.onSnoozeReminder, "Snoozing reminder", "Reminder snoozed"),
     onMarkChased: track(callbacks.onMarkChased, "Logging chase", "Marked as chased", false, "Next chase date advanced. No email sent."),
     onConfirmStep: track(callbacks.onConfirmStep, "Confirming step", "Step confirmed", true),

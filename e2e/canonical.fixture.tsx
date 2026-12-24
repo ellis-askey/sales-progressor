@@ -69,7 +69,18 @@ function ReminderConfirmationFixture() {
     }} /> : <button type="button" onClick={() => setOpen(true)}>Confirm step done</button>}
   </section>;
 }
+import { samplePipeline, sampleActivity } from "../app/dev/canonical/hub-lower-fixtures";
+import { ActivityCard as SampleTimeline } from "../app/dev/components/align/hub/lower/LowerWorkspace";
+
 function PipelineFixture() {
+  if (params.lower) return <div className="lw">
+    <PipelineBand p={samplePipeline(params.lower, false)} />
+    <SampleTimeline a={sampleActivity("Populated", null)!} />
+  </div>;
+  return <StageFixture />;
+}
+
+function StageFixture() {
   const [updated, setUpdated] = useState(false);
   const base = params.empty === "true" ? LOWER_EMPTY.pipeline! : LOWER_POPULATED.pipeline!;
   const pipeline = { ...base, stages: base.stages.map((stage) => ({

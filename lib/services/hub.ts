@@ -247,14 +247,14 @@ function toFeeInput(tx: FeeInputRow): FileFeesInput {
 }
 
 
-function upcomingFiles(rows: { id: string; propertyAddress: string; overridePredictedDate?: Date | null; expectedExchangeDate?: Date | null; completionDate?: Date | null }[]) {
+function upcomingFiles(rows: { id: string; propertyAddress: string; photoStoragePath?: string | null; overridePredictedDate?: Date | null; expectedExchangeDate?: Date | null; completionDate?: Date | null }[], expanded: boolean) {
   return rows.flatMap(row => {
     const date = row.completionDate ?? row.overridePredictedDate ?? row.expectedExchangeDate;
-    return date ? [{ id: row.id, address: row.propertyAddress, date: date.toISOString() }] : [];
-  }).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).slice(0, 3);
+    return date ? [{ id: row.id, address: row.propertyAddress, ...(expanded ? { photoStoragePath: row.photoStoragePath } : {}), date: date.toISOString() }] : [];
+  }).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).slice(0, expanded ? 12 : 3);
 }
 
-export async function getHubPipelineStats(vis: AgentVisibility) {
+export async function getHubPipelineStats(vis: AgentVisibility, expanded = false) {
   const now = new Date();
   const in7Days = new Date(now.getTime() + 7 * 86400000);
   const in30Days = new Date(now.getTime() + 30 * 86400000);
@@ -281,7 +281,7 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
     // byte-identical in scope to the pipelineFiles findMany below — the count
     // is now derived as pipelineFiles.length (same where, same semantics).
     prisma.propertyTransaction.findMany({
-      select: { id: true, propertyAddress: true, overridePredictedDate: true, expectedExchangeDate: true },
+      select: { id: true, propertyAddress: true, photoStoragePath: expanded, overridePredictedDate: true, expectedExchangeDate: true },
       where: {
         ...txWhere,
         status: "active",
@@ -322,7 +322,7 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
           },
         },
       },
-      select: { ...FEE_INPUT_SELECT, id: true, propertyAddress: true, overridePredictedDate: true, expectedExchangeDate: true },
+      select: { ...FEE_INPUT_SELECT, id: true, propertyAddress: true, photoStoragePath: expanded, overridePredictedDate: true, expectedExchangeDate: true },
     }),
 
     // ── Coming up: completing this week ───────────────────────────────────────
@@ -342,7 +342,7 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
           },
         },
       },
-      select: { id: true, propertyAddress: true, completionDate: true },
+      select: { id: true, propertyAddress: true, photoStoragePath: expanded, completionDate: true },
     }),
 
     // ── Coming up: closing this month (purchase price sum) ────────────────────
@@ -366,7 +366,7 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
           },
         },
       },
-      select: { purchasePrice: true, id: true, propertyAddress: true, overridePredictedDate: true, expectedExchangeDate: true },
+      select: { purchasePrice: true, id: true, propertyAddress: true, photoStoragePath: expanded, overridePredictedDate: true, expectedExchangeDate: true },
     }),
 
     // ── Stalled: active, not exchanged, no genuine milestone in 14 days ───────
@@ -460,10 +460,10 @@ export async function getHubPipelineStats(vis: AgentVisibility) {
     // Coming up
     comingUp: {
       previews: {
-        soon: upcomingFiles(soonRows),
-        exchanging: upcomingFiles(exchangingThisWeekTxs),
-        completing: upcomingFiles(completingThisWeekTxs),
-        closing: upcomingFiles(closingThisMonthTxs),
+        soon: upcomingFiles(soonRows, expanded),
+        exchanging: upcomingFiles(exchangingThisWeekTxs, expanded),
+        completing: upcomingFiles(completingThisWeekTxs, expanded),
+        closing: upcomingFiles(closingThisMonthTxs, expanded),
       },
       closingCount: closingThisMonthTxs.length,
       exchangingThisWeek: exchangingThisWeekTxs.length,
@@ -1022,7 +1022,7 @@ export type NoCommsItem = {
 
 // First line + town/postcode split — mirrors splitAddress in AgentRemindersList
 // (a UK address's last two comma parts are town + postcode).
-function splitAddressParts(address: string): { line: string; location: string } {
+export function splitAddressParts(address: string): { line: string; location: string } {
   const parts = address.split(",").map((p) => p.trim()).filter(Boolean);
   if (parts.length <= 2) return { line: parts[0] ?? address, location: parts.slice(1).join(" · ") };
   return { line: parts.slice(0, -2).join(", "), location: parts.slice(-2).join(" · ") };
@@ -3226,9 +3226,11 @@ export async function getHubAttentionItems(
         chaseCount: task?.chaseCount ?? 0,
         // Project down to the client-safe ChaseContact shape (drops
         // portalToken/unsubscribedAt, which only resolveAutopilot needs).
-        contacts: log.transaction.contacts.map((c): ChaseContact => ({
-          id: c.id, name: c.name, roleType: c.roleType, email: c.email, phone: c.phone,
-        })),
+        contacts: log.transaction.contacts
+          .filter(c => isActiveRoundContact(c, log.transaction.activeBuyerRoundId))
+          .map((c): ChaseContact => ({
+            id: c.id, name: c.name, roleType: c.roleType, email: c.email, phone: c.phone,
+          })),
         vendorSolicitor: (log.transaction.vendorSolicitorContact
           ? { ...log.transaction.vendorSolicitorContact, firm: log.transaction.vendorSolicitorFirm ?? null }
           : null) as SolicitorRef | null,
@@ -3590,6 +3592,8 @@ export async function getHubDiary(vis: AgentVisibility): Promise<DiaryItem[]> {
 
 export type RecentActivityItem = {
   kind: "comm" | "milestone";
+  actor?: { name: string; role: string; image: string | null } | null;
+  automated?: boolean;
   // Stable id of the underlying entry (OutboundMessage / MilestoneCompletion) —
   // matches ActivityEntry.id on the file's activity timeline, so a hub row can
   // deep-link to and scroll the exact entry (critique #268).
@@ -3638,6 +3642,8 @@ export async function getHubRecentActivityFeed(
         id: true,
         type: true,
         method: true,
+        isAutomated: true,
+        createdBy: { select: { name: true, role: true, image: true } },
         content: true,
         createdAt: true,
         transaction: { select: { id: true, propertyAddress: true } },
@@ -3655,6 +3661,8 @@ export async function getHubRecentActivityFeed(
         id: true,
         completedAt: true,
         summaryText: true,
+        completedBy: { select: { name: true, role: true, image: true } },
+        confirmedByPortal: true, confirmedBySolicitorFirmId: true, confirmedByBrokerFirmId: true,
         transaction: { select: { id: true, propertyAddress: true } },
         milestoneDefinition: { select: { name: true } },
       },
@@ -3666,6 +3674,8 @@ export async function getHubRecentActivityFeed(
     if (!c.transaction) continue;
     items.push({
       kind: "comm",
+      automated: c.isAutomated,
+      actor: c.type === "outbound" && !c.isAutomated ? c.createdBy : null,
       id: c.id,
       description: commDescription(c.type, c.method, c.content),
       context: c.transaction.propertyAddress,
@@ -3677,6 +3687,7 @@ export async function getHubRecentActivityFeed(
     if (!m.completedAt || !m.transaction) continue;
     items.push({
       kind: "milestone",
+      actor: m.confirmedByPortal || m.confirmedBySolicitorFirmId || m.confirmedByBrokerFirmId ? null : m.completedBy,
       id: m.id,
       description: m.summaryText ?? m.milestoneDefinition.name,
       context: m.transaction.propertyAddress,

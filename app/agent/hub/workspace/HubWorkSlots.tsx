@@ -13,7 +13,7 @@ export async function HubChainSlot({session,vis}:Context){
   const result=await readChainActions(session,vis).catch(()=>undefined);
   if(result===undefined)return <HubWorkState chain error/>;
   if(result===null)return null;
-  return <HubChainActions rows={result.rows} first={result.first} viewerId={session.user.id} role={session.user.role}/>;
+  return <HubChainActions viewerImage={result.viewerImage} rows={result.rows} first={result.first} viewerId={session.user.id} role={session.user.role}/>;
 }
 
 export async function HubAgendaSlot({session,vis}:Context){

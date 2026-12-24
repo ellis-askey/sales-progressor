@@ -9,7 +9,7 @@ import type { ManualTaskWithRelations } from "@/lib/services/manual-tasks";
 import { toUKDateStr } from "@/lib/utils";
 import { StatePicker } from "./HubCardSpecimens";
 
-const PreviewPhoto=createContext<string|null>(null);
+export const PreviewPhoto=createContext<string|null>(null);
 export function PreviewPhotoProvider({image,children}:{image:string|null;children:React.ReactNode}){
   return <PreviewPhoto.Provider value={image}>{children}</PreviewPhoto.Provider>;
 }

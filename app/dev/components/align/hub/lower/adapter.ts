@@ -52,7 +52,7 @@ const STAGE_DEFS: StageDef[] = [
   { id: "enquiries", label: "Enquiries", href: TX, note: (s) => { const o = (s as HubPipelineStages["enquiries"]).openLoops; return { text: o ? `${o} open` : null, tone: "ok" }; } },
   { id: "ready", label: "Ready", href: TX, note: (s) => { const o = (s as HubPipelineStages["ready"]).overdueToExchange; return { text: o ? `${o} overdue` : null, tone: o ? "warn" : "ok" }; } },
   { id: "exchanging", label: "Exchanging", href: TX, note: (s) => { const c = (s as HubPipelineStages["exchanging"]).completingThisWeek; return { text: c ? `${c} completing` : null, tone: "ok" }; } },
-  { id: "completed", label: "Completed", href: `${TX}?filter=completed`, note: () => ({ text: null, tone: "ok" }) },
+  { id: "completed", label: "Completed YTD", href: `${TX}?filter=completed`, note: () => ({ text: null, tone: "ok" }) },
 ];
 
 export type LowerRaw = {
@@ -105,7 +105,7 @@ export function buildLowerData(raw: Pick<LowerRaw, "stages" | "stats" | "wins" |
   if (w && w.newFilesThisMonth > 0 && winStats.length < 4) winStats.push({ key: "nf", big: `${w.newFilesThisMonth}`, count: w.newFilesThisMonth, label: "new files this month", sub: null, deltaPct: null });
   const wins = w ? { stats: winStats.slice(0, 4), empty: winStats.length === 0 } : null;
 
-  const activity = raw.activity ? { items: raw.activity.map((a) => ({ id: a.id, glyph: glyphFor(a.kind, a.description), description: a.description, context: a.context, timeAgo: timeAgo(a.at), href: `/agent/transactions/${a.transactionId}/milestones?activity=${a.id}` })) } : null;
+  const activity = raw.activity ? { items: raw.activity.map((a) => ({ id: a.id, at: new Date(a.at).toISOString(), actor: a.actor, automated: a.automated, glyph: glyphFor(a.kind, a.description), description: a.description, context: a.context, timeAgo: timeAgo(a.at), href: `/agent/transactions/${a.transactionId}/milestones?activity=${a.id}` })) } : null;
 
   return { pipeline, forecast: null, wins, insight: null, activity };
 }
@@ -125,6 +125,12 @@ function buildPipeline(rawStages: HubPipelineStages, stats: NonNullable<LowerRaw
     };
   });
 
+  const files = stats.comingUp.previews;
+  function preview(rows: (import("./types").UpcomingFile & { photoStoragePath?: string | null })[]) {
+    return rows.map(({ id, address, date, photoStoragePath, photoUrl }) => ({
+      id, address, date, photoUrl: photoStoragePath ? photos[photoStoragePath] ?? null : photoUrl ?? null,
+    }));
+  }
   const comingBits: string[] = [];
   if (stats.comingUp.exchangingThisWeek) comingBits.push(`${stats.comingUp.exchangingThisWeek} exchanging`);
   if (stats.comingUp.completingThisWeek) comingBits.push(`${stats.comingUp.completingThisWeek} completing`);
@@ -134,13 +140,15 @@ function buildPipeline(rawStages: HubPipelineStages, stats: NonNullable<LowerRaw
     vitals: {
       activeFiles: stats.activeFiles,
       exchangingSoon: stats.exchangingSoon,
+      exactValue: forecastMoney(stats.pipelineValuePence),
+      asOf: new Date().toISOString(),
       pipelineValue: money(stats.pipelineValuePence),
       // Exact expected-fee figure (known calculation, shown accurately — no "≈"); the
       // "expected" label makes clear it's forecast fees, not money already earned.
       // Financial honesty: append "N without a price" (only when > 0) so the value /
       // expected-fee total never reads as complete when some files have no price yet.
       pipelineValueSub: (() => {
-        const base = flags.isAdmin ? `${moneyFull(stats.pipelineFeesPence)} expected fees` : (stats.comingUp.closingThisMonth.total ? `${money(stats.comingUp.closingThisMonth.total)} closing` : null);
+        const base = flags.isAdmin ? `${moneyFull(stats.pipelineFeesPence)} expected fees` : (stats.comingUp.closingThisMonth.total ? `${money(stats.comingUp.closingThisMonth.total)} expected to exchange this month` : null);
         const missing = stats.pipelineUnpricedCount > 0 ? `${stats.pipelineUnpricedCount} without a price` : null;
         return [base, missing].filter(Boolean).join(", ") || null;
       })(),
@@ -150,7 +158,10 @@ function buildPipeline(rawStages: HubPipelineStages, stats: NonNullable<LowerRaw
         closingValue: stats.comingUp.closingThisMonth.total > 0 || stats.comingUp.closingThisMonth.unpricedCount === 0
           ? money(stats.comingUp.closingThisMonth.total) : null,
         closingUnpriced: stats.comingUp.closingThisMonth.unpricedCount ?? 0,
-        previews: stats.comingUp.previews,
+        previews: files && {
+          soon: preview(files.soon), exchanging: preview(files.exchanging),
+          completing: preview(files.completing), closing: preview(files.closing),
+        },
         closingCount: stats.comingUp.closingCount,
       },
       closingLinks: [

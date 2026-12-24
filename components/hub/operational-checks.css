@@ -59,7 +59,7 @@
 .oc-actions{margin-top:13px;flex-wrap:wrap}
 .oc-actions button{font-size:12px;padding:7px 11px;font-weight:550;border-radius:10px;gap:6px}
 .oc-actions svg{font-size:15px}
-.oc-card .oc-action{background:var(--selected);box-shadow:0 1px 3px #0001;border:1px solid var(--line)}
+:is(.oc-card,.oc-actions) .oc-action{background:var(--selected);box-shadow:0 1px 3px #0001;border:1px solid var(--line)}
 .oc-card .oc-secondary{color:var(--agent-text-secondary)}
 .oc-secondary:hover{background:var(--wash)}
 .oc-file{margin-top:10px;align-items:start;background:var(--selected);padding:10px;border-radius:10px;font-size:12px}

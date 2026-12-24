@@ -1112,10 +1112,38 @@ body {
 .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
 .scrollbar-hide::-webkit-scrollbar { display: none; }
 
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(209,217,224,0.8); border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(176,188,200,0.9); }
+/* Shared by native scroll containers and the Arc overlay ScrollArea.
+   Chromium ignores the pseudo-elements if scrollbar-width is set to thin. */
+:root, [data-theme="light"] {
+  --scroll-thumb: rgb(59 44 37 / 24%);
+  --scroll-hover: rgb(59 44 37 / 43%);
+  --scroll-drag: rgb(59 44 37 / 57%);
+}
+[data-theme="dark"], [data-night="true"] {
+  --scroll-thumb: rgb(247 246 255 / 28%);
+  --scroll-hover: rgb(247 246 255 / 48%);
+  --scroll-drag: rgb(247 246 255 / 63%);
+}
+
+@media (forced-colors: none) {
+  @supports selector(::-webkit-scrollbar) {
+    ::-webkit-scrollbar { width: 11px; height: 11px; }
+    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+    ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+    ::-webkit-scrollbar-thumb {
+      min-width: 32px;
+      min-height: 32px;
+      border: 3px solid transparent;
+      border-radius: 999px;
+      background: var(--scroll-thumb) padding-box;
+    }
+    ::-webkit-scrollbar-thumb:hover { border-width: 2px; background-color: var(--scroll-hover); }
+    ::-webkit-scrollbar-thumb:active { border-width: 2px; background-color: var(--scroll-drag); }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    :where(*) { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+  }
+}
 
 /* ─── Form resets ────────────────────────────────────────────────────────── */
 

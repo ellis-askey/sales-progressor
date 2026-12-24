@@ -73,7 +73,7 @@ export function SolicitorOwnership({ row, onTransfer, onEdit, busy }: {
                   firm={details?.firm}
                   phone={details?.phone}
                   email={details?.email}
-                  action={{ label: title, disabled: busy, onClick: () => onEdit(side, details, title) }}
+                  action={{ label: title, edit: !!assigned && !!details?.handler, disabled: busy, onClick: () => onEdit(side, details, title) }}
                 />}
               </div>}
             </div>

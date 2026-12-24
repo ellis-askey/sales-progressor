@@ -16,7 +16,7 @@ export const PARITY: { group: string; rows: ParityRow[] }[] = [
       { source: "AttentionCard", capability: "Chase (opens ChaseDrawer)", location: "Reminder row · quiet inline 'Chase' text action", status: "integration" },
       { source: "AttentionCard", capability: "Overflow: Mark as chased", location: "Reminder row · three-dot overflow", status: "preserved" },
       { source: "AttentionCard", capability: "Overflow: Confirm step done (+ date modal for VM19/PM26/VM20/PM27)", location: "Reminder row · overflow → confirm-date panel", status: "preserved" },
-      { source: "AttentionCard", capability: "Reminder fallback 'Add client to start chasing' (no_contact_on_side)", location: "Reminder row · link to file contacts", status: "preserved" },
+      { source: "AttentionCard", capability: "Reminder fallback 'Add client to start chasing' (no_contact_on_side)", location: "Reminder row · inline buyer or seller contact", status: "preserved" },
       { source: "AttentionCard", capability: "Hold: Take off hold (resume / keep emails paused) + Extend hold (date / indefinitely)", location: "Attention tab · hold row + resume chooser + inline extender", status: "preserved" },
       { source: "AttentionCard", capability: "Unassigned: Assign (user Select → Save), permission-gated", location: "Attention tab · unassigned row · inline assign", status: "preserved" },
       { source: "AttentionCard", capability: "Relist: Acknowledge (locked new-buyer copy)", location: "Attention tab · relist row", status: "preserved" },

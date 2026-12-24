@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Button } from "@/components/arc/button/button";
-import { DateField } from "@/components/ui/DateField";
+import { InlinePanelDate } from "@/components/ui/InlinePanelDate";
 import { toUKDateStr } from "@/lib/utils";
 
 export type StepConfirmationResult = { ok: true } | { ok: false; error: string };
@@ -53,19 +53,11 @@ export function InlineStepConfirmation({ onConfirm, onCancel, eventDateLabel }: 
           setSaving(false);
         }
       }}>
-      <div className="hw-panel-row">
-        {needsEvent && <span className="hw-fld-l" aria-hidden="true">Confirmation date</span>}
-        {/* Max today: a step cannot be confirmed in the future. */}
-        <DateField className="agent-input" aria-label="Confirmation date" max={today} value={confirmationDate} autoFocus
-          required readOnly={saving} onChange={(event) => setConfirmationDate(event.target.value)} />
-      </div>
-      {needsEvent && (
-        <div className="hw-panel-row">
-          <span className="hw-fld-l" aria-hidden="true">{eventDateLabel}</span>
-          {/* No max: the event (e.g. a booked survey/valuation) may be in the future. */}
-          <DateField className="agent-input" aria-label={eventDateLabel} value={eventDate}
-            required readOnly={saving} onChange={(event) => setEventDate(event.target.value)} />
-        </div>
+      <InlinePanelDate label="Confirmation date" max={today} value={confirmationDate} autoFocus
+        required readOnly={saving} onChange={(event) => setConfirmationDate(event.target.value)} />
+      {eventDateLabel && (
+        <InlinePanelDate label={eventDateLabel} value={eventDate}
+          required readOnly={saving} onChange={(event) => setEventDate(event.target.value)} />
       )}
       <div className="hw-panel-foot">
         <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={onCancel}>Cancel</Button>

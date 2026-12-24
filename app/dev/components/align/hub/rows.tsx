@@ -1,5 +1,7 @@
 "use client";
 
+import { AttentionUserPlus } from "@/components/ui/AttentionUserPlus";
+
 // rows.tsx — the canonical operational row for the Future Glass Hub (Reminders,
 // Surveys, Enquiries and Today's diary share it). Three deliberately composed groups,
 // not table columns:
@@ -20,7 +22,9 @@ import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "framer-
 import { DotsThreeVertical, Clock, Check, ArrowsClockwise, CircleNotch, CalendarPlus, DesktopTower, EnvelopeSimpleOpen, Prohibit, Warning, Pen, X, Play, ThumbsUp, CheckCircle } from "@phosphor-icons/react";
 import { InlineStepConfirmation } from "@/components/milestones/InlineStepConfirmation";
 import { Checkbox } from "@/components/ui/Checkbox";
-import { DateField } from "@/components/ui/DateField";
+import { normalizePhone, titleCaseKeepAcronyms } from "@/lib/utils";
+import { LabelInput } from "@/components/ui/LabelInput";
+import { InlinePanelDate } from "@/components/ui/InlinePanelDate";
 import { PersonPicker } from "@/components/ui/PersonPicker";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
 import { Popover, Tooltip } from "@/components/ui/Popover";
@@ -41,9 +45,9 @@ export function ExchangeDateEditor({ date, informed, busy, error, onDateChange, 
   onSave: () => Promise<void>;
 }) {
   return (
-    <div className="hw-panel hw-exchange-date-panel">
+    <div className="hw-panel hw-panel-compact">
       <div className="hw-exchange-date-fields">
-        <DateField className="agent-input" aria-label="New expected exchange date" min={todayISO()}
+        <InlinePanelDate label="New expected exchange date" min={todayISO()}
           value={date} disabled={busy} onChange={(event) => onDateChange(event.target.value)} />
         <Checkbox checked={informed} disabled={busy} label="I've spoken to both parties" onChange={onInformedChange} />
       </div>
@@ -218,18 +222,6 @@ export function AttentionConfirmTick() {
   );
 }
 
-// Separate the plus from the avatar so only the plus responds to hover.
-function AttentionUserPlus() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 256 256" fill="none" stroke="currentColor"
-      strokeWidth="16" strokeLinecap="round" overflow="visible" aria-hidden="true">
-      <circle cx="108" cy="100" r="60" />
-      <path d="M24 200c22-26 51-40 84-40s62 14 84 40" />
-      <path className="hw-user-plus" d="M200 136h48M224 112v48" />
-    </svg>
-  );
-}
-
 const envelopePath = "M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v5M3 6l8.5 6.5L20 6M14 18h8m-3.5-3.5L22 18l-3.5 3.5";
 
 export function AccountChaseButton({ label, ariaLabel, disabled, onClick, compactSecondary, variant = "ghost" }: {
@@ -285,9 +277,59 @@ function QuietAction({ label, onRun }: { label: keyof typeof rowActions | "Chase
   );
 }
 
+function InlineClient({ side, onSave, close }: {
+  side: "vendor" | "purchaser";
+  onSave: (details: { name: string; email: string; phone: string | null }) => Promise<ActionResult>;
+  close: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const lock = useRef(false);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const field = { fullWidth: true, size: "app", density: "compact", locked: busy } as const;
+  const cleanEmail = (value: string) => value.trim().toLowerCase();
+  const role = side === "purchaser" ? "buyer" : "seller";
+  return (
+    <form aria-label={`Add ${role}`} className="hw-panel hw-panel-compact hw-client-panel" aria-busy={busy}
+      onKeyDown={e => { if (e.key === "Escape" && !lock.current) { e.preventDefault(); e.stopPropagation(); close(); } }}
+      onSubmit={async e => {
+        e.preventDefault();
+        if (lock.current) return;
+        if (!name.trim() || !email.trim()) { setError("Enter a name and email address."); return; }
+        lock.current = true;
+        setBusy(true);
+        setError("");
+        try {
+          // Enter can submit without triggering blur on the last field.
+          const result = await onSave({ name: titleCaseKeepAcronyms(name), email: cleanEmail(email), phone: normalizePhone(phone) || null });
+          if (!result.ok) setError(result.error ?? "Couldn’t save this contact. Try again.");
+        } catch { setError("Couldn’t save this contact. Try again."); }
+        finally { lock.current = false; setBusy(false); }
+      }}>
+      <div className="hw-client-fields">
+        <LabelInput {...field} label={side === "purchaser" ? "Buyer’s name" : "Seller’s name"}
+          name="name" type="text" autoFocus required autoCapitalize="words" value={name}
+          onChange={e => setName(e.target.value)} onBlur={e => setName(titleCaseKeepAcronyms(e.target.value))} />
+        <LabelInput {...field} label="Email" name="email" type="email" inputMode="email" required
+          autoCapitalize="none" value={email} onChange={e => setEmail(e.target.value)}
+          onBlur={e => setEmail(cleanEmail(e.target.value))} />
+        <LabelInput {...field} label="Phone (optional)" name="phone" type="tel" inputMode="tel"
+          value={phone} onChange={e => setPhone(e.target.value)} onBlur={e => setPhone(normalizePhone(e.target.value))} />
+      </div>
+      {error && <p className="hw-error-s" role="alert">{error}</p>}
+      <div className="hw-panel-foot">
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={close}>Cancel</Button>
+        <Button type="submit" size="sm" disabled={busy}>{busy ? "Saving…" : `Save ${role}`}</Button>
+      </div>
+    </form>
+  );
+}
+
 // ── Attention row (reminder / hold / unassigned / relist / chain) ──
 export function AttentionRowView({ row, cb, onResolve, first }: { row: AttentionRow; cb: WorkspaceCallbacks; onResolve: (id: string) => void; first?: boolean }) {
-  const [panel, setPanel] = useState<null | "confirm-date" | "extend" | "assign" | "resume" | "revise-exchange">(null);
+  const [panel, setPanel] = useState<null | "add-client" | "confirm-date" | "extend" | "assign" | "resume" | "revise-exchange">(null);
   const [stepError, setStepError] = useState<string | null>(null);
   const [exchangeDate, setExchangeDate] = useState("");
   const [partiesInformed, setPartiesInformed] = useState(false);
@@ -296,6 +338,7 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
   const [edate, setEdate] = useState(""); const [assignee, setAssignee] = useState("");
   const run = async (p: Promise<ActionResult>) => { const r = await p; if (r.ok) onResolve(row.id); return r; };
 
+  const missing = row.kind === "reminder" && row.needsContact;
   // requirement line + urgency (semantic, AA)
   let line: string, urgency: Urg, label: string, lineTitle: string | undefined;
   if (row.kind === "reminder") {
@@ -323,8 +366,8 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
     <div className="hw-row" data-first={first || undefined}>
       <div className="hw-row-main" data-attention-row>
         <AttentionPropertyLink address={row.address} href={row.href} photoUrl={row.photoUrl ?? null} />
-        {row.kind === "reminder" && row.needsContact
-          ? <div className="hw-req"><span className="hw-req-line">{row.milestone}</span><span className="hw-urgency" data-u="neutral"><span className="hw-dot" aria-hidden /><span className="hw-status">Add a client to start chasing</span></span></div>
+        {row.kind === "reminder" && missing
+          ? <div className="hw-req"><span className="hw-req-line">{row.milestone}</span><span className="hw-urgency" data-u="neutral"><span className="hw-dot" aria-hidden /><span className="hw-status">{row.clientSide === "purchaser" ? "Add a buyer to start chasing" : row.clientSide === "vendor" ? "Add a seller to start chasing" : "Check contacts on file"}</span></span></div>
           : <AttentionRequirement line={line} urgency={urgency} label={label} lineTitle={lineTitle} />}
         <div className="hw-actions">
           {row.kind === "reminder" && row.exchangeOverdue && <>
@@ -342,21 +385,20 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
                   } },
             ]} /></div>
           </>}
-          {row.kind === "reminder" && !row.exchangeOverdue && !row.needsContact && <ReminderRowActions
+          {row.kind === "reminder" && !row.exchangeOverdue && <ReminderRowActions
+            contactAction={missing ? row.clientSide ? (
+              <AttentionAction label="Add client" hint="Add client" expanded={panel === "add-client"}
+                onClick={() => setPanel(panel === "add-client" ? null : "add-client")}>
+                <AttentionUserPlus />
+              </AttentionAction>
+            ) : (
+              <a className="hw-icbtn hw-action-circle" aria-label="View file" href={row.href}><AttentionUserPlus /></a>
+            ) : undefined}
             onSnooze={async (choice) => (await run(cb.onSnoozeReminder(row, { ...choice, reason: choice.reason ?? undefined }))).ok}
             onChase={() => cb.onChase(row)}
             onMarkChased={() => run(cb.onMarkChased(row))}
             onConfirm={() => { setStepError(null); setPanel("confirm-date"); }}
           />}
-          {row.kind === "reminder" && row.needsContact && (
-            <div className="hw-attention-controls">
-              <Tooltip passive content="Add client">
-                <a className="hw-icbtn hw-action-circle" aria-label="Add client" href={row.href} target="_blank" rel="noreferrer">
-                  <AttentionUserPlus />
-                </a>
-              </Tooltip>
-            </div>
-          )}
           {row.kind === "hold" && <>
             <div className="hw-attention-controls">
               <QuietAction label="Take off hold" onRun={() => run(cb.onTakeOffHold(row, false))} />
@@ -380,6 +422,13 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
           {row.kind === "chain" && <QuietAction label="Mark as done" onRun={() => run(cb.onDismissChain(row))} />}
         </div>
       </div>
+      {panel === "add-client" && missing && row.kind === "reminder" && row.clientSide && (
+        <InlineClient side={row.clientSide} close={() => setPanel(null)} onSave={async details => {
+          const result = await cb.onAddClient(row, details);
+          if (result.ok) setPanel(null);
+          return result;
+        }} />
+      )}
       {panel === "revise-exchange" && row.kind === "reminder" && row.exchangeOverdue && (
         <ExchangeDateEditor date={exchangeDate} informed={partiesInformed} busy={exchangeBusy} error={stepError}
           onDateChange={setExchangeDate} onInformedChange={setPartiesInformed} onCancel={() => setPanel(null)}
@@ -404,20 +453,27 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
         }} />
       )}
       {panel === "extend" && row.kind === "hold" && (
-        <div className="hw-panel"><div className="hw-panel-row"><DateField className="agent-input" value={edate} onChange={(e) => setEdate(e.target.value)} aria-label="Extend until" />
-          <Button type="button" size="sm" disabled={!edate} onClick={async () => { if ((await run(cb.onExtendHold(row, edate))).ok) setPanel(null); }}>Set date</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={async () => { if ((await run(cb.onExtendHold(row, null))).ok) setPanel(null); }}>Indefinitely</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setPanel(null)}>Cancel</Button></div></div>
+        <div className="hw-panel hw-panel-compact">
+          <InlinePanelDate label="Extend until" value={edate} onChange={(e) => setEdate(e.target.value)} />
+          <div className="hw-panel-foot">
+            <Button type="button" size="sm" variant="ghost" onClick={() => setPanel(null)}>Cancel</Button>
+            <Button type="button" size="sm" variant="secondary" onClick={async () => { if ((await run(cb.onExtendHold(row, null))).ok) setPanel(null); }}>Indefinitely</Button>
+            <Button type="button" size="sm" disabled={!edate} onClick={async () => { if ((await run(cb.onExtendHold(row, edate))).ok) setPanel(null); }}>Set date</Button>
+          </div>
+        </div>
       )}
       {panel === "assign" && row.kind === "unassigned" && (
-        <div className="hw-panel hw-assignment-panel">
+        <div className="hw-panel hw-panel-compact hw-assignment-panel">
           <div className="hw-assignment-controls">
+            <span className="hw-panel-label">Assign to</span>
             {cb.assigneesStatus === "loading" ? <span role="status">Loading assignees…</span>
               : cb.assigneesStatus === "error" ? (
                 <><span role="alert">Couldn’t load assignees.</span><Button type="button" size="sm" variant="secondary" onClick={cb.onRetryAssignees}>Retry</Button></>
               ) : cb.assignableUsers?.length ? (
                 <PersonPicker people={cb.assignableUsers} value={assignee} onChange={setAssignee} disabled={assigning} />
               ) : <span role="status">No assignees available.</span>}
+          </div>
+          <div className="hw-panel-foot">
             <Button type="button" size="sm" variant="ghost" disabled={assigning} onClick={() => setPanel(null)}>Cancel</Button>
             <Button type="button" size="sm" disabled={assigning || cb.assigneesStatus === "loading" || cb.assigneesStatus === "error" || !cb.assignableUsers?.some((person) => person.id === assignee)}
               onClick={async () => {
@@ -468,9 +524,9 @@ export function SurveyRowView({ row, cb, onResolve, first }: { row: SurveyRow; c
         </div>
       </div>
       {panel && (
-        <div className="hw-panel hw-exchange-date-panel">
+        <div className="hw-panel hw-panel-compact">
           <div className="hw-exchange-date-fields">
-            <DateField aria-label="Booking date" className="agent-input" value={date} disabled={saving} onChange={(e) => setDate(e.target.value)} />
+            <InlinePanelDate label="Booking date" value={date} disabled={saving} onChange={(e) => setDate(e.target.value)} />
             <Checkbox checked={keys} onChange={setKeys} disabled={saving} label={noun + " collecting keys from us"} />
           </div>
           <div className="hw-panel-foot">
@@ -550,7 +606,7 @@ export function DiaryRowView({ ev, cb, onConfirmed, onSnooze, first, reduced }: 
   }
   function close() {
     setPanel(null); setError("");
-    opener.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
   }
   useLayoutEffect(() => {
     if (active) document.getElementById(panelId)?.focus({ preventScroll: true });
@@ -617,9 +673,14 @@ export function DiaryRowView({ ev, cb, onConfirmed, onSnooze, first, reduced }: 
         <div className="hw-actions">
           <AnimatePresence initial={false}>
             {!done && <motion.div className="hw-diary-tools" exit={{ opacity: 0 }} transition={{ duration: duration * .7 }}>
-              {showConfirm && <Button type="button" variant="secondary" size="xs" className="hw-diary-confirm"
-                aria-label={confirmLabel} aria-expanded={active === "confirm"} aria-controls={active === "confirm" ? panelId : undefined}
-                disabled={busy} onClick={() => active === "confirm" ? close() : open("confirm")}>Confirm</Button>}
+              {showConfirm && (
+                <motion.span initial={false} animate={{ opacity: active ? 0 : 1 }}
+                  transition={{ duration: duration * .7 }} inert={!!active} aria-hidden={!!active} style={{ display: "inline-flex" }}>
+                  <Button type="button" variant="secondary" size="xs" className="hw-diary-confirm"
+                    aria-label={confirmLabel} aria-expanded={active === "confirm"} aria-controls={active === "confirm" ? panelId : undefined} disabled={busy}
+                    onClick={() => open("confirm")}>Confirm</Button>
+                </motion.span>
+              )}
               <Overflow items={menu} disabled={busy} />
             </motion.div>}
           </AnimatePresence>
@@ -635,17 +696,14 @@ export function DiaryRowView({ ev, cb, onConfirmed, onSnooze, first, reduced }: 
               onDateChange={changeDate} onInformedChange={setInformed} onCancel={close}
               onSave={() => perform(() => cb.onReviseDate(ev, date, informed))} />
           ) : (
-            <div className="hw-panel">
+            <div className="hw-panel hw-panel-compact">
               {active === "confirm" && <p className="hw-panel-copy">This marks {l1} as {isEx ? "exchanged" : "completed"} and lets the buyer and seller know.</p>}
-              {needsDate && <div className="hw-panel-row">
-                <span className="hw-lbl" aria-hidden>Completion date</span>
-                <DateField aria-label="Completion date" className="agent-input" min={todayISO()} value={date}
-                  disabled={busy} onChange={event => changeDate(event.target.value)} />
-              </div>}
+              {needsDate && <InlinePanelDate label="Completion date" min={todayISO()} value={date}
+                disabled={busy} onChange={event => changeDate(event.target.value)} />}
               {error && <p className="hw-gate" role="alert"><Warning size={14} aria-hidden />{error}</p>}
               <div className="hw-panel-foot">
                 <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={close}>Cancel</Button>
-                <Button type="button" variant="secondary" size="sm" disabled={busy || (needsDate && !validDate)} onClick={submit}>
+                <Button type="button" variant="primary" size="sm" disabled={busy || (needsDate && !validDate)} onClick={submit}>
                   {active === "confirm" ? busy ? "Confirming…" : confirmLabel : busy ? "Saving…" : "Set date"}
                 </Button>
               </div>
@@ -657,7 +715,8 @@ export function DiaryRowView({ ev, cb, onConfirmed, onSnooze, first, reduced }: 
   );
 }
 
-export function ReminderRowActions({ onSnooze, onChase, onMarkChased, onConfirm }: {
+export function ReminderRowActions({ onSnooze, onChase, onMarkChased, onConfirm, contactAction }: {
+  contactAction?: ReactNode;
   onSnooze: (choice: SnoozeChoice) => void | boolean | Promise<void | boolean>;
   onChase: () => Promise<ActionResult>;
   onMarkChased: () => void;
@@ -667,7 +726,7 @@ export function ReminderRowActions({ onSnooze, onChase, onMarkChased, onConfirm 
     <>
       <div className="hw-attention-controls">
         <SnoozeMenu variant="hub-icon" onConfirm={onSnooze} />
-        <QuietAction label="Chase" onRun={onChase} />
+        {contactAction ?? <QuietAction label="Chase" onRun={onChase} />}
       </div>
       <div className="hw-attention-overflow">
         <ReminderActionsPopover onMarkChased={onMarkChased} onConfirm={onConfirm} />

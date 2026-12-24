@@ -308,6 +308,11 @@ test("Diary confirmation is explicit, submits once and keeps the property in pla
   const before = await property.boundingBox();
   await row.getByRole("button", { name: "Confirm completion" }).click();
   await expect(row.getByText(/buyer and seller/)).toBeVisible();
+  await expect(row.getByRole("button", { name: "Confirm completion" })).toHaveCount(1);
+  await row.getByRole("button", { name: "Cancel" }).click();
+  const opener = row.locator(".hw-diary-confirm");
+  await expect(opener).toBeFocused();
+  await opener.click();
   await expect(page.locator("#fixture")).not.toHaveAttribute("data-confirmations");
   const submit = row.getByRole("group").getByRole("button", { name: "Confirm completion" });
   await submit.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
@@ -648,11 +653,36 @@ test("Hub reminder rows show the compact photo, overflow and chase controls at m
   await expect(page.locator(".hw-dots-vertical").first()).toBeVisible();
 });
 
+for (const fail of [true, false]) {
+  test(`Hub missing client keeps manual actions and handles ${fail ? "failure" : "success"} inline`, async ({ page }) => {
+    await render(page, "light", 399, "compact-reminders", false, `data-extra-actions="true" data-fail="${fail}"`);
+    const row = page.locator('[data-hub-row="r4"]');
+    await expect(row.getByRole("button", { name: "Snooze" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "More actions" })).toBeVisible();
+    await row.getByRole("button", { name: "Add client" }).click();
+    await row.getByLabel("Buyer’s name").fill("JO EXAMPLE");
+    await row.getByLabel("Email").fill("Jo@EXAMPLE.invalid");
+    await row.getByLabel("Phone (optional)").fill("07700 900123");
+    await row.getByLabel("Phone (optional)").blur();
+    await expect(row.getByLabel("Buyer’s name")).toHaveValue("Jo Example");
+    await expect(row.getByLabel("Email")).toHaveValue("jo@example.invalid");
+    await expect(row.getByLabel("Phone (optional)")).toHaveValue("+44 7700 900123");
+    await row.getByRole("button", { name: "Save buyer" }).click();
+    if (fail) {
+      await expect(row.getByRole("alert")).toContainText("Couldn’t save");
+      await expect(row.getByLabel("Buyer’s name")).toHaveValue("Jo Example");
+    } else {
+      await expect(row.getByRole("button", { name: "Chase", exact: true })).toBeVisible();
+      await expect(row.getByRole("button", { name: "Add client" })).toHaveCount(0);
+    }
+  });
+}
+
 test("Hub attention secondary actions have compact tooltips and distinct motion", async ({ page }) => {
   await render(page, "light", 399, "compact-reminders", false, 'data-extra-actions="true"', "no-preference");
   const motions = new Set<string>();
   for (const name of ["Add client", "Take off hold", "Extend", "Acknowledge", "Mark as done"]) {
-    const action = page.getByRole(name === "Add client" ? "link" : "button", { name, exact: true });
+    const action = page.getByRole("button", { name, exact: true });
     await expect(action).toHaveCSS("border-radius", "50%");
     await action.hover();
     const tip = page.getByRole("tooltip").filter({ hasText: name });
@@ -890,15 +920,15 @@ test("Compact Pipeline performance shows weekly exchanges and scoped upcoming fi
     await expect(performance.getByRole("status")).toHaveText(/4 exchanges/);
     await performance.screenshot({ path: info.outputPath("trend-" + theme + ".png"), animations: "disabled" });
     const coming = card.getByRole("region", { name: "Coming up" });
-    await coming.getByRole("button", { name: /Exchanging this week/ }).click();
+    await coming.getByRole("button", { name: /Exchanges/ }).click();
     await expect(coming.getByRole("link", { name: /14 Maple Court/ })).toHaveAttribute("href", "/agent/transactions/tx-1");
     await expect(coming.getByRole("link")).toHaveCount(2);
     await coming.getByRole("button", { name: /Exchanging soon/ }).click();
     await expect(coming.getByRole("link", { name: "See all 6" })).toHaveAttribute("href", "/agent/transactions?filter=exchanging-next-30-days");
     await expect(coming.getByText(/Across 3 sales/)).toBeVisible();
     await coming.screenshot({ path: info.outputPath("upcoming-" + theme + ".png"), animations: "disabled" });
-    await coming.getByRole("button", { name: /Exchanging this week/ }).click();
-    await expect(coming.getByRole("button", { name: /Exchanging this week/ })).toHaveAttribute("aria-expanded", "false");
+    await coming.getByRole("button", { name: /Exchanges/ }).click();
+    await expect(coming.getByRole("button", { name: /Exchanging soon/ })).toHaveAttribute("aria-expanded", "false");
     await page.setViewportSize({ width: 850, height: 720 });
     await card.evaluate((el: HTMLElement) => { el.style.boxSizing = "content-box"; el.style.width = "600px"; });
     await expect(performance).toBeVisible();
@@ -920,3 +950,34 @@ test("Forecast subtitle only names a busiest week when there is a clear comparis
     await expect(page.getByRole("region", { name: "Exchange forecast" }).locator(".hw-attn-sub")).toHaveText(summary);
   }
 });
+
+for (const width of [320, 760]) {
+  test("Hub shared upcoming inset and activity timeline at " + width, async ({ page }, info) => {
+    await render(page, width === 320 ? "dark" : "light", width, "pipeline", false, 'data-lower="Populated"');
+    const coming = page.getByRole("region", { name: "Coming up" });
+    const soon = coming.getByRole("button", { name: /Exchanging soon/ });
+    await soon.click();
+    await expect(coming.getByText("Tomorrow")).toBeVisible();
+    await expect(coming.getByRole("link", { name: /14 Maple Court/ })).toHaveAttribute("href", "/agent/transactions/tx-1");
+    await expect(coming.getByRole("link", { name: "See all 6" })).toHaveAttribute("href", "/agent/transactions?filter=exchanging-next-30-days");
+    await coming.getByRole("button", { name: "Next page" }).click();
+    await expect(coming.getByText("The Old Granary")).toBeVisible();
+    await expect(coming.getByText("14 Maple Court")).toHaveCount(0);
+    await coming.getByRole("button", { name: /Completions/ }).click();
+    await expect(soon).toHaveAttribute("aria-expanded", "false");
+    await expect(coming.getByRole("link")).toHaveCount(1);
+    await soon.focus();
+    await page.keyboard.press("Enter");
+    await expect(coming.getByText("14 Maple Court")).toBeVisible();
+    const feed = page.getByRole("region", { name: "Recent activity" });
+    await expect(feed.getByRole("link")).toHaveCount(6);
+    await expect(feed.getByText("Automated")).toBeVisible();
+    await expect(feed.getByText("Jo Patel").first()).toBeVisible();
+    for (const area of [coming, feed]) expect(await area.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await page.getByRole("button", { name: "Pipeline value details" }).click();
+    await expect(page.getByText("£14,625,000 pipeline value")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await feed.screenshot({path: info.outputPath("feed.png"), animations: "disabled"});
+    await coming.screenshot({path: info.outputPath("coming.png"), animations: "disabled"});
+  });
+}

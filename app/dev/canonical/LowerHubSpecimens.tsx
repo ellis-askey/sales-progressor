@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { activityStates, sampleActivity } from "./hub-lower-fixtures";
+import { PreviewPhoto } from "./HubWorkSpecimens";
+import { useContext, useState, type ReactNode } from "react";
 import { PipelineReports } from "@/components/analytics/PipelineReports";
 import { ActivityCard, ForecastBars, ForecastCard, InsightCard, ServiceSplitChart, ServiceSplitLegend, WinsCard } from "@/app/dev/components/align/hub/lower/LowerWorkspace";
 import { SAMPLE_EXCHANGE_HEALTH, LOWER_EMPTY, LOWER_POPULATED, LOWER_PROGRESSOR } from "@/app/dev/components/align/hub/lower/fixtures";
@@ -90,11 +92,10 @@ export function FullYourClientsSpecimen() {
 }
 
 export function FullActivitySpecimen() {
-  const activity = { items: LOWER_POPULATED.activity!.items.map((item) => ({ ...item, href: "#hub-card-activity" })) };
-  return <CardPreview states={{
-    Populated: <ActivityCard a={activity} />,
-    "One update": <ActivityCard a={{ items: activity.items.slice(0, 1) }} />,
-    Empty: <ActivityCard a={LOWER_EMPTY.activity!} />,
+  const image = useContext(PreviewPhoto);
+  return <CardPreview preserveCard states={{
+    ...Object.fromEntries(activityStates.filter(state => state !== "Loading" && state !== "Error")
+      .map(state => [state, <ActivityCard key="activity" a={sampleActivity(state, image)!} />])),
   }} />;
 }
 

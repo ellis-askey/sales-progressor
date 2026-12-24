@@ -18,6 +18,14 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   "collection-menu-trigger": {"source": "components/ui/CollectionMenus.tsx", "exportName": "CollectionMenuTrigger", "variants": ["Sort", "Filter"], "states": ["closed", "open", "active", "selected count", "focus", "reduced motion"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["shared-action-buttons", "shared-count-badge"], "applicability": "future-glass", "replacementGuidance": "Use the shared ghost trigger through CollectionSortMenu or CollectionFilterMenu.", "gallery": false},
   "analytics-metrics": {"source": "components/analytics/FutureGlassAnalytics.tsx", "exportName": "AnalyticsMetrics", "variants": ["Future Glass Analytics"], "states": ["populated", "zero", "unavailable"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["shared-animated-number"], "applicability": "future-glass", "replacementGuidance": "Reuse AnalyticsMetrics in Future Glass Analytics.", "gallery": true},
   "analytics-comparison": {"source": "components/analytics/FutureGlassAnalytics.tsx", "exportName": "AnalyticsComparison", "variants": ["Future Glass Analytics"], "states": ["mixed counts", "all zero"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": [], "applicability": "future-glass", "replacementGuidance": "Reuse AnalyticsComparison in Future Glass Analytics.", "gallery": true},
+  "client-care-workspace": {
+    source:"components/focus/client-care/ClientCare.tsx", exportName:"Workspace",
+    variants:["Queue and selected client","Immersive","Compact"],
+    states:["populated","empty","loading","unavailable","no matches","missing details","joint clients","paused","postponed","attempted","failed delivery","save failure"],
+    ruleIds:["contract.components","contract.interaction"],dependencies:["enquiry-contact","shared-popover","diary-positive-empty","shared-action-buttons"],
+    applicability:"future-glass",replacementGuidance:"Use Workspace with a scoped book or isolated sample sides. WorkingDate restricts dates the native field cannot disable.",gallery:true,
+    composition:{page:"/agent/focus",consumer:"app/agent/focus/page.tsx",renderedIn:"app/agent/focus/page.tsx",fixture:{source:"app/dev/canonical/ClientCareSpecimen.tsx",exportName:"ClientCareSpecimen"}}
+  },
   "analytics-activity": {"source": "components/analytics/FutureGlassAnalytics.tsx", "exportName": "AnalyticsActivity", "variants": ["Future Glass Analytics"], "states": ["populated", "zero activity"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": [], "applicability": "future-glass", "replacementGuidance": "Reuse AnalyticsActivity in Future Glass Analytics.", "gallery": true, "composition": {"page": "/agent/analytics", "consumer": "app/agent/analytics/page.tsx", "renderedIn": "components/agent/AnalyticsClientShell.tsx", "fixture": {"source": "app/dev/canonical/AnalyticsCardSpecimens.tsx", "exportName": "AnalyticsActivitySpecimen"}}},
   "analytics-solicitors": {"source": "components/analytics/FutureGlassAnalytics.tsx", "exportName": "AnalyticsSolicitors", "variants": ["Future Glass Analytics"], "states": ["multiple firms", "small sample", "empty", "expanded"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": [], "applicability": "future-glass", "replacementGuidance": "Reuse AnalyticsSolicitors in Future Glass Analytics.", "gallery": true, "composition": {"page": "/agent/analytics", "consumer": "app/agent/analytics/page.tsx", "renderedIn": "components/agent/AnalyticsClientShell.tsx", "fixture": {"source": "app/dev/canonical/AnalyticsCardSpecimens.tsx", "exportName": "AnalyticsSolicitorsSpecimen"}}},
   "analytics-missing-fees": {"source": "components/analytics/MissingFeesList.tsx", "exportName": "MissingFeesList", "variants": ["Future Glass Analytics"], "states": ["editable", "read only", "many files", "empty", "save failure"], "ruleIds": ["contract.components", "contract.interaction"], "dependencies": ["shared-popover"], "applicability": "future-glass", "replacementGuidance": "Reuse MissingFeesList in Future Glass Analytics.", "gallery": true, "composition": {"page": "/agent/analytics", "consumer": "app/agent/analytics/page.tsx", "renderedIn": "components/agent/AnalyticsClientShell.tsx", "fixture": {"source": "app/dev/canonical/AnalyticsCardSpecimens.tsx", "exportName": "AnalyticsMissingFeesSpecimen"}}},
@@ -1104,9 +1112,9 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "gallery": false
   },
   "hub-card-agenda": {
-    "source": "components/hub/HubAgenda.tsx",
-    "exportName": "HubAgenda",
-    "variants": ["Future Glass", "Compact"],
+    "source": "components/todos/FutureGlassTodo.tsx",
+    "exportName": "FutureGlassTodo",
+    "variants": ["HubAgenda via hub prop", "Compact"],
     "states": ["Populated","Many items","Last check","First use","All clear","Loading","Unavailable"],
     "ruleIds": ["contract.components","contract.interaction"],
     "dependencies": ["shared-action-buttons","reminders-action-feedback","hub-operational-compact-empty"],
@@ -1208,7 +1216,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   },
   "hub-operational-risk": {
     "source": "components/hub/HubOperationalSection.tsx",
-    "exportName": "OperationalQueueCard",
+    "exportName": "HubOperationalSection",
     "variants": [
       "Future Glass"
     ],
@@ -1245,7 +1253,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "composition": {
       "page": "hub",
       "consumer": "app/agent/hub/hub-view.tsx",
-      "renderedIn": "components/hub/HubOperationalSection.tsx",
+      "renderedIn": "app/agent/hub/workspace/HubOperationalLive.tsx",
       "fixture": {
         "source": "app/dev/canonical/HubOperationalSpecimens.tsx",
         "exportName": "RiskOperationalSpecimen"
@@ -1254,7 +1262,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   },
   "hub-operational-mortgage": {
     "source": "components/hub/HubOperationalSection.tsx",
-    "exportName": "OperationalQueueCard",
+    "exportName": "HubOperationalSection",
     "variants": [
       "Future Glass"
     ],
@@ -1296,7 +1304,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "composition": {
       "page": "hub",
       "consumer": "app/agent/hub/hub-view.tsx",
-      "renderedIn": "components/hub/HubOperationalSection.tsx",
+      "renderedIn": "app/agent/hub/workspace/HubOperationalLive.tsx",
       "fixture": {
         "source": "app/dev/canonical/HubOperationalSpecimens.tsx",
         "exportName": "MortgageOperationalSpecimen"
@@ -1305,7 +1313,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   },
   "hub-operational-filing": {
     "source": "components/hub/HubOperationalSection.tsx",
-    "exportName": "OperationalQueueCard",
+    "exportName": "HubOperationalSection",
     "variants": [
       "Future Glass"
     ],
@@ -1342,7 +1350,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "composition": {
       "page": "hub",
       "consumer": "app/agent/hub/hub-view.tsx",
-      "renderedIn": "components/hub/HubOperationalSection.tsx",
+      "renderedIn": "app/agent/hub/workspace/HubOperationalLive.tsx",
       "fixture": {
         "source": "app/dev/canonical/HubOperationalSpecimens.tsx",
         "exportName": "FilingOperationalSpecimen"
@@ -1351,7 +1359,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   },
   "hub-operational-reviews": {
     "source": "components/hub/HubOperationalSection.tsx",
-    "exportName": "OperationalQueueCard",
+    "exportName": "HubOperationalSection",
     "variants": [
       "Future Glass"
     ],
@@ -1391,7 +1399,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "composition": {
       "page": "hub",
       "consumer": "app/agent/hub/hub-view.tsx",
-      "renderedIn": "components/hub/HubOperationalSection.tsx",
+      "renderedIn": "app/agent/hub/workspace/HubOperationalLive.tsx",
       "fixture": {
         "source": "app/dev/canonical/HubOperationalSpecimens.tsx",
         "exportName": "ReviewsOperationalSpecimen"
@@ -1400,7 +1408,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
   },
   "hub-operational-quiet": {
     "source": "components/hub/HubOperationalSection.tsx",
-    "exportName": "OperationalQueueCard",
+    "exportName": "HubOperationalSection",
     "variants": [
       "Future Glass"
     ],
@@ -1437,7 +1445,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "composition": {
       "page": "hub",
       "consumer": "app/agent/hub/hub-view.tsx",
-      "renderedIn": "components/hub/HubOperationalSection.tsx",
+      "renderedIn": "app/agent/hub/workspace/HubOperationalLive.tsx",
       "fixture": {
         "source": "app/dev/canonical/HubOperationalSpecimens.tsx",
         "exportName": "QuietOperationalSpecimen"

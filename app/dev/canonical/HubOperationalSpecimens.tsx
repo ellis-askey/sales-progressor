@@ -28,6 +28,7 @@ export function fixtureRows(queue: Queue, length: number, viewer: Viewer = "TSP 
     const photo = ["a", "b", "", "c"][index];
     const identity = { fileDetails:"Active sale\nProgressor · Ellis", photoUrl: photo ? "/dev/workspace-lab/house-"+photo+".jpg" : null, id: queue + "-" + index, title, secondary: location };
     switch (queue) {
+      case "searches": return {...identity,reason:"Search results outstanding",timing:"Ordered 15 Nov",duration:(29+index)+" days waiting",timingTone:"warning"};
       case "risk": return { ...identity, reason: "", duration: `${16 + index} days without progress`, timing: "Ready to exchange since 24 Nov" };
       case "mortgage": return {
         ...identity, reason: index % 2 ? "Seller’s onward mortgage offer" : "Buyer’s mortgage offer",
@@ -89,8 +90,8 @@ export function HubOperationalSectionSpecimen() {
   const [state, setState] = useState<string>("Mixed workload");
   const [viewer, setViewer] = useState<Viewer>("TSP team");
   const [recovered, setRecovered] = useState<Set<Queue>>(new Set());
-  const [categoryCount, setCategoryCount] = useState("5");
-  const allowed = viewer === "No categories fixture" ? []
+  const [categoryCount, setCategoryCount] = useState("6");
+  const allowed:Queue[] = viewer === "TSP team" ? ["risk","searches","mortgage","filing","reviews","quiet"] : viewer === "No categories fixture" ? []
     : viewer === "Limited access fixture" ? ORDER.filter((queue) => queue !== "filing" && queue !== "reviews") : ORDER;
   const queues = allowed.slice(0, Number(categoryCount));
   const total = (queue: Queue) => state === "All clear" ? 0 : state === "Many items" ? 24 : queue === "quiet" && state !== "All populated" ? 0 : 3;
@@ -106,7 +107,7 @@ export function HubOperationalSectionSpecimen() {
     <div className="hop-controls">
       <StatePicker label="Operational section state" options={SECTION_STATES} value={state} onChange={(value) => { setState(value); setRecovered(new Set()); }} />
       <StatePicker label="Example viewer" options={VIEWERS} value={viewer} onChange={(value) => { setViewer(value as Viewer); setRecovered(new Set()); }} />
-      <StatePicker label="Authorised category count" options={["1", "2", "3", "4", "5"]} value={categoryCount}
+      <StatePicker label="Authorised category count" options={["1", "2", "3", "4", "5", "6"]} value={categoryCount}
         onChange={(value) => { setCategoryCount(value); setRecovered(new Set()); }} />
       <StatePicker label="Composition width" options={["Available width", "Narrow preview"]} value={width} onChange={setWidth} />
       <Button variant="ghost" size="sm" aria-pressed={context} onClick={() => setContext((value) => !value)}>Show Hub context</Button>

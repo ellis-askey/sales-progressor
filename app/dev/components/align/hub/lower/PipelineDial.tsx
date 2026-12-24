@@ -32,7 +32,7 @@ function DialCrossfade({ entry, reduced, children }: { entry: string; reduced: b
   </span>;
 }
 
-export function PipelineDial({ stages }: { stages: PipelineStageView[] }) {
+export function PipelineDial({ stages, activeFiles }: { stages: PipelineStageView[]; activeFiles?: number }) {
   const prefersReduced = useReducedMotion();
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
@@ -142,6 +142,8 @@ export function PipelineDial({ stages }: { stages: PipelineStageView[] }) {
         <DialCrossfade entry={stage.id + ":" + (stage.note ?? "")} reduced={reduced}>
           {stage.note && <span className="lw-stage-note" data-u={stage.noteTone}>{stage.note}</span>}
         </DialCrossfade>
+        {stage.id !== "completed" && !!activeFiles && stage.count <= activeFiles &&
+          <span className="lw-stage-note">{Math.round(100 * stage.count / activeFiles)}% of active files</span>}
         <Link className="hw-attention-more" href={stage.href} aria-label={"View " + stage.label + " files"}>View files</Link>
       </div>
       <button type="button" className="agent-icon-btn agent-icon-btn-md" aria-label="Next stage"

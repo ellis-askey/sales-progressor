@@ -1475,6 +1475,12 @@ async function writeCommunicationRecord(input: CreateCommInput, db: Prisma.Trans
   return { record, tx, replay: false, echo, code };
 }
 
+// Client care records an already completed, private phone call alongside the promised task.
+export async function writeCareCallback(input: CreateCommInput, db: Prisma.TransactionClient) {
+  if (input.method !== "phone" || input.type !== "outbound" || input.visibleToClient || input.chaseTaskId) throw Error("Invalid callback");
+  return (await writeCommunicationRecord(input, db, true)).record;
+}
+
 export async function createCommunicationRecord(input: CreateCommInput) {
   if (input.chaseTaskId && input.type === "outbound" && !input.chaseOperationId && !input.id) {
     throw new Error("A chase operation identity is required");

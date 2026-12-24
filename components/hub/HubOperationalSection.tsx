@@ -2,7 +2,7 @@
 
 import { useState, useId, useRef, useEffect, type ReactNode } from "react";
 import {
-  WarningCircle, CalendarBlank, Tray, ClipboardText, ChatCircleDots, CaretDown, CaretLeft, CaretRight,
+  MagnifyingGlass, WarningCircle, CalendarBlank, Tray, ClipboardText, ChatCircleDots, CaretDown, CaretLeft, CaretRight,
   Check, Prohibit, ArrowLeft, EnvelopeSimple, Clock,
   ArrowRight, HouseLine,
 } from "@phosphor-icons/react";
@@ -21,7 +21,7 @@ import { FutureGlassSelect } from "@/components/ui/Select";
 import "./hub-operational.css";
 import "./operational-checks.css";
 
-export type Queue = "risk" | "mortgage" | "filing" | "reviews" | "quiet";
+export type Queue = "searches" | "risk" | "mortgage" | "filing" | "reviews" | "quiet";
 export type Availability = "ready" | "loading" | "unavailable";
 export type Item = {
   id: string; title: string; secondary: string; reason: string; timing: string;
@@ -80,7 +80,7 @@ function ReviewDatePanel({ item, back, save, pending, error }: {
 }
 export const ORDER: Queue[] = ["risk", "mortgage", "filing", "reviews", "quiet"];
 export const TITLES: Record<Queue, string> = {
-  risk: "Files at risk", mortgage: "Mortgage offers expiring", filing: "Needs filing",
+  searches:"Overdue searches", risk: "Files at risk", mortgage: "Mortgage offers expiring", filing: "Needs filing",
   reviews: "Files to review", quiet: "Files gone quiet",
 };
 export function HubChecksPipelineLayout({ checks, pipeline, activity, wins, agenda, chains }: {
@@ -145,7 +145,7 @@ export function OperationalChecksSkeleton({ categories = ORDER.length }: { categ
 
 const PAGE_SIZE = 6;
 const styles = {
-  risk: {icon:WarningCircle,tone:"red"}, mortgage:{icon:CalendarBlank,tone:"amber"},
+  searches:{icon:MagnifyingGlass,tone:"amber"}, risk: {icon:WarningCircle,tone:"red"}, mortgage:{icon:CalendarBlank,tone:"amber"},
   filing:{icon:Tray,tone:"blue"}, reviews:{icon:ClipboardText,tone:"violet"}, quiet:{icon:ChatCircleDots,tone:"teal"},
 };
 type FileOption = {id:string;label:string};
@@ -351,10 +351,10 @@ export function HubOperationalSection({queues,files=[],onAction,onRetry,reviewsH
                         queue==="reviews" ? <button className="oc-action" onClick={()=>item.hold ? setModal({item,action:"resume"}) : resolve(item,{kind:"done"},"Review complete")}>
                           <Check/>{item.hold?"Take off hold":"Mark done"}</button> :
                         <button className="oc-action" aria-expanded={review && open} onClick={()=>setReview(!review)}><HouseLine/>{review && open?"Hide file details":"View file details"}</button>}
-                      <button className="oc-secondary" onClick={()=>queue==="reviews" ? resolve(item,{kind:"defer",value:7},"Review moved on a week") :
+                      {queue==="searches"?item.href&&<a href={item.href}>Open file <ArrowRight/></a>:<button className="oc-secondary" onClick={()=>queue==="reviews" ? resolve(item,{kind:"defer",value:7},"Review moved on a week") :
                         resolve(item,{kind:"dismiss"},filing ? count>1?"Emails dismissed":"Email dismissed":"Alert hidden for two weeks")}>
                         {!filing && <Clock/>}{queue==="reviews"?"Wait a week":filing?count>1?"Dismiss "+count+" emails":"Dismiss":"Hide for 2 weeks"}
-                      </button>
+                      </button>}
                       {queue==="reviews" && <><Overflow items={reviewMenu(item)} label={"More actions: "+item.title}/>
                         {item.href && <a href={item.href}>Open file</a>}</>}
                     </div>

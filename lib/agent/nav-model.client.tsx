@@ -133,7 +133,7 @@ const PAGE_DEFS: PageDef[] = [
   { match: (p) => p.startsWith("/agent/analytics"), crumbs: [{ label: "Analytics" }] },
   { match: (p) => p.startsWith("/agent/clients"), crumbs: [{ label: "Clients" }] },
   { match: (p) => p.startsWith("/agent/partners"), crumbs: [{ label: "Partners" }] },
-  { match: (p) => p.startsWith("/agent/focus"), crumbs: [{ label: "Focus" }] },
+  { match: (p) => p.startsWith("/agent/focus"), crumbs: [{ label: "Client care" }] },
   { match: (p) => p.startsWith("/agent/account"), crumbs: [{ label: "Settings" }] },
   { match: (p) => p.startsWith("/agent/settings"), crumbs: [{ label: "Settings" }] },
 ];

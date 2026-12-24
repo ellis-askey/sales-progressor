@@ -68,6 +68,10 @@ export type EnquiryChasePayload = {
 };
 
 // ── reminders ──
+// A handoff marker can survive a contact added from another screen.
+export function reminderClientSide(code: string | null) {
+  return code?.startsWith("PM") ? "purchaser" : code?.startsWith("VM") ? "vendor" : undefined;
+}
 export function toReminderRows(items: HubAttentionItem[], signedPhotos: ReadonlyMap<string, string>): ReminderRow[] {
   const today = toUKDateStr(new Date());
   return items.map((it) => ({
@@ -85,7 +89,9 @@ export function toReminderRows(items: HubAttentionItem[], signedPhotos: Readonly
       date: ukDate(it.exchangeDate),
       daysPast: Math.max(0, (Date.parse(today) - Date.parse(toUKDateStr(it.exchangeDate))) / 86_400_000),
     } : undefined,
-    needsContact: it.fallbackKind === "no_contact_on_side",
+    clientSide: reminderClientSide(it.targetMilestoneCode),
+    needsContact: it.fallbackKind === "no_contact_on_side" &&
+      !it.contacts.some(c => c.roleType === reminderClientSide(it.targetMilestoneCode)),
     href: remindersHref(it.transaction.id),
   }));
 }

@@ -851,7 +851,17 @@ enum FeeVatTreatment {
   inc
 }
 
+model ClientCarePlan {
+  sideKey       String @id
+  transactionId String
+  transaction   PropertyTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  plan          Json
+  version       Int @default(1)
+  @@index([transactionId])
+}
+
 model PropertyTransaction {
+  clientCarePlans ClientCarePlan[]
   id                              String            @id @default(cuid())
   propertyAddress                 String
   status                          TransactionStatus @default(active)

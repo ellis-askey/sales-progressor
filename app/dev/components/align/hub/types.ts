@@ -26,7 +26,8 @@ export type ReminderRow = {
   exchangeOverdue?: boolean;
   exchangeContext?: { date: string; daysPast: number };
   readyToExchange?: boolean;
-  needsContact?: boolean;      // fallbackKind === "no_contact_on_side"
+  needsContact?: boolean;
+  clientSide?: "vendor" | "purchaser";
   href: string;                // → /agent/transactions/{id}/reminders
 };
 export type HoldRow = {
@@ -86,6 +87,7 @@ export type SnoozeChoice = { hours?: number; untilISO?: string; reason?: string 
 // ── The callback adapter: every audited mutation, as a typed async callback ──
 export type WorkspaceCallbacks = {
   // reminders
+  onAddClient: (r: ReminderRow, details: { name: string; email: string; phone: string | null }) => Promise<ActionResult>;
   onChase: (r: ReminderRow) => Promise<ActionResult>;          // opens chase (real ChaseDrawer at integration)
   onMarkChased: (r: ReminderRow) => Promise<ActionResult>;
   onConfirmStep: (r: ReminderRow, eventDateISO: string | null) => Promise<ActionResult>;

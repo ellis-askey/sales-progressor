@@ -13,7 +13,10 @@
 // the dock drives THIS layout card-by-card. It mounts only in immersive mode
 // (PageImmersiveSwitch), so its controls are the only ones in the dock then.
 
-import { useState } from "react";
+import { activityStates, pipelineStates, sampleActivity, samplePipeline } from "./hub-lower-fixtures";
+import { PipelineLoading } from "@/app/dev/components/align/hub/lower/PipelinePerformance";
+import { SectionSkeleton } from "@/components/loading/PageSkeletons";
+import { useContext, useState } from "react";
 import { OperationalWorkspace } from "@/app/dev/components/align/hub/OperationalWorkspace";
 import { HubChecksPipelineLayout, HubOperationalSection, ORDER, type Queue, type Availability } from "@/components/hub/HubOperationalSection";
 import { LowerWorkspace } from "@/app/dev/components/align/hub/lower/LowerWorkspace";
@@ -22,7 +25,7 @@ import type { LowerWorkspaceData } from "@/app/dev/components/align/hub/lower/ty
 import { DIARY, ENQUIRIES, REMINDERS, SURVEYS, makeSimCallbacks } from "@/app/dev/components/align/hub/fixtures";
 import { WEATHER_BY_ID } from "@/app/dev/components/align/hub/weather-fixtures";
 import { CHECK_FILES, fixtureRows } from "./HubOperationalSpecimens";
-import { SampleWork, chainStates, workStates } from "./HubWorkSpecimens";
+import { PreviewPhoto, SampleWork, chainStates, workStates } from "./HubWorkSpecimens";
 import { StatePicker } from "./HubCardSpecimens";
 import { useCanonicalEnv } from "./dock-context";
 
@@ -38,6 +41,7 @@ const WEATHER_OPTIONS: { label: string; id: string }[] = [
 ];
 
 export function HubImmersive() {
+  const image = useContext(PreviewPhoto);
   const { role } = useCanonicalEnv();
   // Workspace — one control per section.
   const [attention, setAttention] = useState<string>("Populated");
@@ -78,13 +82,13 @@ export function HubImmersive() {
   }));
 
   // Lower data, composed field-by-field from the populated base so each card is
-  // independently Populated or Empty (null = the card drops out, as it does live).
+  // independently reviewable, including the live loading and retry components.
   const lowerData: LowerWorkspaceData = {
-    pipeline: pipeline === "Empty" ? null : LOWER_POPULATED.pipeline,
+    pipeline: samplePipeline(pipeline, role === "tsp"),
     forecast: null,
     wins: wins === "Empty" ? null : LOWER_POPULATED.wins,
     insight: null,
-    activity: activity === "Empty" ? null : LOWER_POPULATED.activity,
+    activity: sampleActivity(activity, image),
   };
 
   return (
@@ -96,11 +100,11 @@ export function HubImmersive() {
       <StatePicker label="Diary" options={SECTION_STATES} value={diary} onChange={setDiary} />
       <StatePicker label="Weather" options={WEATHER_OPTIONS.map((w) => w.label)} value={weather} onChange={setWeather} />
       <StatePicker label="Operational checks" options={CHECKS_STATES} value={checks} onChange={setChecks} />
-      <StatePicker label="Pipeline" options={CARD_STATES} value={pipeline} onChange={setPipeline} />
+      <StatePicker label="Pipeline" options={pipelineStates} value={pipeline} onChange={setPipeline} />
       <StatePicker label="Today’s to-dos" value={agenda} options={workStates} onChange={setAgenda}/>
       <StatePicker label="Chain actions" value={chain} options={chainStates} onChange={setChain}/>
       <StatePicker label="Wins" options={CARD_STATES} value={wins} onChange={setWins} />
-      <StatePicker label="Recent activity" options={CARD_STATES} value={activity} onChange={setActivity} />
+      <StatePicker label="Recent activity" options={activityStates} value={activity} onChange={setActivity} />
 
       <OperationalWorkspace
         attention={rows(attention, REMINDERS)}
@@ -116,8 +120,8 @@ export function HubImmersive() {
       <HubChecksPipelineLayout
         agenda={<SampleWork key={agenda+role} state={agenda} agent={role==="director"||role==="negotiator"}/>}
         chains={<SampleWork key={chain+role} state={chain} agent={role==="director"||role==="negotiator"} chain/>}
-        pipeline={lowerData.pipeline && <LowerWorkspace data={lowerData} part="pipeline" />}
-        activity={lowerData.activity && <LowerWorkspace data={lowerData} part="activity" />}
+        pipeline={pipeline === "Loading" ? <PipelineLoading /> : <LowerWorkspace key={pipeline} data={lowerData} part="pipeline" showUnavailableCharts retry={() => setPipeline("Populated")} />}
+        activity={activity === "Loading" ? <SectionSkeleton minHeight={300} rows={5} label="Loading recent activity" /> : <LowerWorkspace data={lowerData} part="activity" showUnavailableCharts retry={() => setActivity("Populated")} />}
         wins={lowerData.wins && <LowerWorkspace data={lowerData} part="wins" />}
         checks={
           <HubOperationalSection files={CHECK_FILES}

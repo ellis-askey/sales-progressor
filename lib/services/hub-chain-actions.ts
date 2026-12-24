@@ -5,11 +5,11 @@ import {getAccessScope,scopeTransactionWhere} from "@/lib/security/access-scope"
 import {canSeeChains} from "@/lib/chain/chains-access";
 import {agencyUserHasSelfManagedFiles} from "@/lib/agent/self-managed-nav";
 import {getSignedUrlMap} from "@/lib/supabase-storage";
-import {CHECK_IN_STEPS} from "@/lib/chain/check-in-steps";
-import {setupDecision,checkAge,type ChainAction,type Position} from "@/lib/hub-chain-actions";
+import {getAvatarPublicUrl} from "@/lib/supabase-storage";
+import {setupDecision,chainWork,dueCheck,type DueCheck,type ChainAction,type Position} from "@/lib/hub-chain-actions";
 import {buildTxWhere} from "./hub";
 import type {AgentVisibility} from "./agent";
-import {listCheckInsForScope} from "./chains";
+import {listCheckInsForScope,listNoChainSalesForScope} from "./chains";
 import {listExchangePushForScope} from "./exchange-push";
 
 export async function readChainActions(session:Session,vis:AgentVisibility){
@@ -18,7 +18,7 @@ export async function readChainActions(session:Session,vis:AgentVisibility){
   if(!enabled)return null;
   const scope=getAccessScope(session);
   const owner=scope.kind==="agency"&&!vis.seeAll?user.id:undefined;
-  const files=await prisma.propertyTransaction.findMany({
+  const [files,setupQueue]=await Promise.all([prisma.propertyTransaction.findMany({
     where:{AND:[scopeTransactionWhere(scope),buildTxWhere(vis),{
       status:"active",exchangedAt:null,serviceType:vis.internalMode?"outsourced":"self_managed",
     }]},
@@ -26,14 +26,16 @@ export async function readChainActions(session:Session,vis:AgentVisibility){
       clientFirstTimeBuyer:true,purchaseType:true,noChainNeededAt:true,chainSetupPending:true,
       clientMoveInfos:{select:{side:true,sellingRelated:true,fundsSource:true,buyingOnward:true}},
       chainLink:{select:{id:true,chainId:true,branchKey:true,position:true,forkFromLinkId:true}}},
-  });
+  }),listNoChainSalesForScope(scope,owner)]);
+  const setupByFile=new Map(setupQueue.map(sale=>[sale.transactionId,sale]));
   const ids=[...new Set(files.flatMap(f=>f.chainLink?[f.chainLink.chainId]:[]))];
-  const [links,checks,pushes]=ids.length?await Promise.all([
+  const [links,checks,pushes,viewer]=ids.length?await Promise.all([
     prisma.chainLink.findMany({where:{chainId:{in:ids}},select:{id:true,chainId:true,position:true,branchKey:true,
       forkFromLinkId:true,createdAt:true,lastAgentChasedAt:true,exchangeReadyConfirmedAt:true}}),
     listCheckInsForScope(scope,owner),
     listExchangePushForScope(scope,{id:user.id,name:user.name??null},owner),
-  ]):[[],[],[]] as const;
+    prisma.user.findUnique({where:{id:user.id},select:{image:true}}).catch(()=>null),
+  ]):[[],[],[],null] as const;
   const now=Date.now();
   const actions:ChainAction[]=[];
   const byId=new Map(links.map(link=>[link.id,link] as const));
@@ -47,14 +49,15 @@ export async function readChainActions(session:Session,vis:AgentVisibility){
     const row=neighbours.get(id);
     return {name:(row?.address || known.get(id) || "Linked property").split(",")[0],state:"linked",photo:row?.photoUrl};
   }
-  const stale=new Map<string,{row:typeof checks[number];age:number}[]>();
+  const stale=new Map<string,DueCheck[]>();
   for(const row of checks){
     const l=byId.get(row.linkId);
-    if(!l || !row.ourTransactionId || l.exchangeReadyConfirmedAt || row.steps.length>=CHECK_IN_STEPS.length)continue;
-    const age=checkAge(l.createdAt,row.lastUpdateAt,l.lastAgentChasedAt,now);
-    if(age===null)continue;
+    if(!l || !row.ourTransactionId)continue;
+    const due=dueCheck(row,l,now);
+    if(!due)continue;
     const list=stale.get(row.ourTransactionId)??[];
-    list.push({row,age});stale.set(row.ourTransactionId,list);
+    list.push(due);
+    stale.set(row.ourTransactionId,list);
   }
   for(const f of files){
     const l=f.chainLink;
@@ -67,28 +70,15 @@ export async function readChainActions(session:Session,vis:AgentVisibility){
       above:describe(above??undefined),below:describe(below??undefined),linked:!!l,
       pending:f.chainSetupPending,confirmed:!!f.noChainNeededAt && !l});
     const [title,...rest]=f.propertyAddress.split(",");
-    const base={transactionId:f.id,title,place:rest.join(",").trim(),photo:null,
-      buyer:setup.buyer,seller:setup.seller,directions:[],linked:!!l};
-    const exchange=exchanges.get(f.id);
-    const due=stale.get(f.id)?.sort((a,b)=>b.age-a.age);
-    const imminent=exchange && (exchange.allReady || (f.expectedExchangeDate && f.expectedExchangeDate.getTime()<=now+3*86400000));
-    if(exchange && exchange.total>1 && (imminent || !setup.needed)){
-      const missing=exchange.push.rows.filter(r=>!r.ready);
-      actions.push({...base,id:"exchange-"+f.id,category:"Exchange",exchange,priority:imminent?0:3,
-        headline:exchange.readyCount+" of "+exchange.total+" properties ready",
-        detail:exchange.allReady?"The whole chain is ready. Agree an exchange date with the chain.":
-          missing.length===1?missing[0].address+" still needs to confirm readiness.":"Review the remaining links before agreeing exchange."});
-    }else if(setup.needed || (l && !above && !below)){
-      actions.push({...base,...setup,id:"setup-"+f.id,category:"Setup",pending:f.chainSetupPending});
-    }else if(due?.length){
-      const {row,age}=due[0];
-      actions.push({...base,id:"check-"+f.id,category:"Check-in",checks:due.map(d=>d.row),priority:age>=14?3:4,
-        headline:row.lastUpdateAt?age+" days since the last update":"No update in "+age+" days",
-        detail:row.address+" — "+(row.lastUpdateBody || "Check progress with the agent.")});
-    }
+    const action=chainWork({
+      file:{transactionId:f.id,title,place:rest.join(",").trim(),photo:setupByFile.get(f.id)?.photoUrl??null,linked:!!l},
+      setup,queueSale:setupByFile.get(f.id),exchange:exchanges.get(f.id),checks:stale.get(f.id),
+      expected:f.expectedExchangeDate,now,
+    });
+    if(action)actions.push(action);
   }
   const paths=new Map(files.map(f=>[f.id,f.photoStoragePath]));
-  const signed=await getSignedUrlMap(actions.flatMap(a=>paths.get(a.transactionId)?[paths.get(a.transactionId)!]:[])).catch(()=>new Map<string,string>());
-  for(const a of actions)a.photo=signed.get(paths.get(a.transactionId)??"")??null;
-  return {first:files.length===0,rows:actions.sort((a,b)=>a.priority-b.priority || a.title.localeCompare(b.title,"en",{numeric:true}))};
+  const signed=await getSignedUrlMap(actions.flatMap(a=>!a.photo && paths.get(a.transactionId)?[paths.get(a.transactionId)!]:[])).catch(()=>new Map<string,string>());
+  for(const a of actions)a.photo??=signed.get(paths.get(a.transactionId)??"")??null;
+  return {first:files.length===0,viewerImage:getAvatarPublicUrl(viewer?.image),rows:actions.sort((a,b)=>a.priority-b.priority || a.title.localeCompare(b.title,"en",{numeric:true}))};
 }

@@ -96,25 +96,11 @@ export function ClaimWelcomeModal({ address, originatorAgency, members = [], con
   const headerSubtitle = `${short} is now connected to ${originatorAgency ? `${originatorAgency}'s` : "the"} live chain.`;
 
   const stripStyle = (
-    // Member strip scrollbar (2026-10-13): breathing room under the cards and
-    // a slim glassy bar — translucent neutral, near-invisible track — rather
-    // than the stock grey or a tinted primary.
     <style>{`
         .cwm-strip {
           display: flex; gap: 8px; overflow-x: auto;
           padding: 2px 2px 10px;
-          scrollbar-width: thin;
-          scrollbar-color: rgba(15,23,42,0.18) transparent;
         }
-        .cwm-strip::-webkit-scrollbar { height: 6px; }
-        .cwm-strip::-webkit-scrollbar-track { background: rgba(15,23,42,0.04); border-radius: 999px; }
-        .cwm-strip::-webkit-scrollbar-thumb {
-          background: rgba(15,23,42,0.16);
-          border-radius: 999px;
-          border: 1px solid rgba(255,255,255,0.55);
-          background-clip: padding-box;
-        }
-        .cwm-strip::-webkit-scrollbar-thumb:hover { background: rgba(15,23,42,0.28); background-clip: padding-box; }
       `}</style>
   );
 

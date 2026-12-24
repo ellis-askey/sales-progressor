@@ -35,6 +35,8 @@ import { ConfirmReviewTray } from "@/components/confirm-review/ConfirmReviewTray
 import { withSolicitorRecipients, type ChaseContact } from "@/lib/services/chase-recipients";
 import { chaseParty } from "@/lib/chase/action-holders";
 import { snoozeTaskAction, completeTaskAction, advanceChaseTaskAction, chaseNowFromLogAction } from "@/app/actions/tasks";
+import { createContactAction } from "@/app/actions/contacts";
+import { reminderClientSide } from "./adapter";
 import { reactivateFile, pauseClientEmails, extendHoldAction } from "@/app/actions/automation";
 import { assignUserAction, acknowledgeRelistAction, clearChainSetupPendingAction, recalibrateExchangeDateAction, saveCompletionDateAction, reviseOverdueExchangeDateAction, snoozeExchangeReminderAction } from "@/app/actions/transactions";
 import { confirmProvisionalBookingAction } from "@/app/actions/booking-confirmation";
@@ -108,7 +110,32 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
 
   const ensureTaskId = async (p: ReminderChasePayload) => p.taskId ?? (await chaseNowFromLogAction(p.id, pathname)).taskId;
 
+  // Bridge the time between saving and receiving the refreshed server payload.
+  const [saved, setSaved] = useState<{ source: Props["reminderPayloads"]; tx: string; contact: ChaseContact }[]>([]);
   const cb: WorkspaceCallbacks = useMemo(() => ({
+    onAddClient: async (r, details) => {
+      const p = reminderPayloads[r.id];
+      const side = p && reminderClientSide(p.targetMilestoneCode);
+      if (!p || !side || side !== r.clientSide || p.transactionId !== r.transactionId || !r.needsContact)
+        return { ok: false, error: "Refresh the Hub to check this reminder." };
+      if (p.contacts.some(c => c.roleType === side) || saved.some(s => s.source === reminderPayloads && s.tx === p.transactionId && s.contact.roleType === side))
+        return { ok: false, error: "A contact already exists. Refresh the Hub." };
+      try {
+        const result = await createContactAction({ propertyTransactionId: p.transactionId,
+          roleType: side, name: details.name, email: details.email, phone: details.phone });
+        if (!result.ok) {
+          const field = result.duplicate.kind === "phone" ? "phone number" : "email";
+          return { ok: false, error: `That ${field} is already used by ${result.duplicate.withName} on this file.` };
+        }
+        const { id, name, email, phone, roleType } = result.contact;
+        setSaved(prev => [...prev.filter(s => s.source === reminderPayloads),
+          { source: reminderPayloads, tx: p.transactionId, contact: { id, name, email, phone, roleType } }]);
+        router.refresh();
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "Couldn’t save this contact. Check the file and try again." };
+      }
+    },
     // ── reminders ──
     onChase: async (r) => {
       const p = reminderPayloads[r.id];
@@ -116,7 +143,8 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
       try {
         const isBuyer = !!p.targetMilestoneCode?.startsWith("PM");
         const side = isBuyer ? ("purchaser" as const) : ("vendor" as const);
-        const sideContacts = p.contacts.filter((c) => (isBuyer ? ["purchaser", "broker", "solicitor"] : ["vendor", "solicitor"]).includes(c.roleType));
+        const added = saved.filter(s => s.source === reminderPayloads && s.tx === p.transactionId).map(s => s.contact);
+        const sideContacts = [...p.contacts, ...added].filter((c) => (isBuyer ? ["purchaser", "broker", "solicitor"] : ["vendor", "solicitor"]).includes(c.roleType));
         const recipients = withSolicitorRecipients(sideContacts, { vendorSolicitor: p.vendorSolicitor, purchaserSolicitor: p.purchaserSolicitor, side });
         const taskId = await ensureTaskId(p);
         setChase({ p, recipients, isBuyer, prefer: chaseParty(p.targetMilestoneCode) ?? "client", taskId });
@@ -237,7 +265,7 @@ export function HubWorkspaceLive({ attention, surveys, enquiries, diary, reminde
     assigneesStatus,
     onRetryAssignees: () => setAssigneesAttempt((attempt) => attempt + 1),
     can: { assign: canAssign },
-  }), [reminderPayloads, enquiryPayloads, pathname, router, users, canAssign, assigneesStatus]);
+  }), [saved, reminderPayloads, enquiryPayloads, pathname, router, users, canAssign, assigneesStatus]);
 
   const trackedCallbacks = useHubActionFeedback(cb);
   const diaryPresentation = resolveHubDiaryPresentation(preview.diary, diary, trackedCallbacks);

@@ -19,7 +19,7 @@ export type PipelineStageView = {
   samplePhotoUrl: string | null;
   more: { address: string }[]; // next few, addresses only
 };
-export type UpcomingFile = { id: string; address: string; date: string };
+export type UpcomingFile = { id: string; address: string; date: string; photoUrl?: string | null };
 export type ExchangeHealth = {
   medianDaysToExchange: number | null;
   within12WeekPct: number | null;
@@ -28,6 +28,9 @@ export type ExchangeHealth = {
 };
 export type PipelineVitals = {
   activeFiles: number;
+  exactValue?: string;
+  asOf?: string;
+  initialGroup?: "soon" | "exchanging" | "completing" | "closing";
   exchangingSoon: number;
   pipelineValue: string;        // "£4.2m" preformatted
   pipelineValueSub: string | null; // "≈ £38k our fees" (admin) | "£1.1m closing"
@@ -83,7 +86,11 @@ export type InsightView = ServiceSplitView | ClientsView | null; // null = neith
 
 // ── Recent activity ──
 export type ActivityGlyph = "milestone" | "whatsapp" | "call" | "sms" | "email";
-export type ActivityItemView = { id: string; glyph: ActivityGlyph; description: string; context: string; timeAgo: string; href: string };
+export type ActivityItemView = {
+  actor?: { name: string; role: string; image: string | null } | null;
+  automated?: boolean;
+  at?: string;
+  id: string; glyph: ActivityGlyph; description: string; context: string; timeAgo: string; href: string };
 export type ActivityView = { items: ActivityItemView[] };
 
 export type LowerWorkspaceData = {

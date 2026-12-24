@@ -17,7 +17,7 @@ import "./hub-work.css";
 const PreviewSaleDrawer=dynamic(()=>import("@/components/chain/AddNodeDrawer").then(m=>m.AddNodeDrawer),{ssr:false});
 const ActionDrawer=dynamic(()=>import("./HubChainDrawer"),{ssr:false});
 export type ChainPanel="above"|"below"|"view"|"check"|"exchange";
-type Props={rows:ChainAction[]; viewerId:string; role:string; first?:boolean; preview?:boolean; sampleFiles?:{id:string;propertyAddress:string}[]};
+type Props={viewerImage?:string|null;rows:ChainAction[]; viewerId:string; role:string; first?:boolean; preview?:boolean; sampleFiles?:{id:string;propertyAddress:string}[]};
 const tones={Setup:"amber","Check-in":"teal",Exchange:"violet"};
 
 function Links(){
@@ -59,7 +59,7 @@ function ChainBrowser({items,pos,go}:{items:ChainAction[];pos:number;go:(index:n
   useScrollFade(viewport);
   const term=query.trim().toLowerCase();
   const results=items.map((row,index)=>({row,index})).filter(({row})=>
-    [row.title,row.place,row.headline].some(value=>value?.toLowerCase().includes(term)));
+    [row.title,row.place,row.headline,row.buyer.name,row.seller.name,...(row.checks??[]).map(check=>check.address)].some(value=>value?.toLowerCase().includes(term)));
   useLayoutEffect(()=>{
     const list=viewport.current;
     if(!list)return;
@@ -91,7 +91,7 @@ function ChainBrowser({items,pos,go}:{items:ChainAction[];pos:number;go:(index:n
   </div>;
 }
 
-export function HubChainActions({rows,viewerId,role,preview=false,first=false,sampleFiles=[]}:Props){
+export function HubChainActions({rows,viewerId,viewerImage,role,preview=false,first=false,sampleFiles=[]}:Props){
   const [removed,remove]=useState<string[]>([]);
   const [selected,select]=useState<string>();
   const [browse,setBrowse]=useState(false);
@@ -134,11 +134,17 @@ export function HubChainActions({rows,viewerId,role,preview=false,first=false,sa
       setSimulated(prev=>({...prev,[item.id]:{...item,
         [above?"seller":"buyer"]:{name:value.split(",")[0].trim(),state:"linked",photo},
         directions:[above?"below":"above"],
-        headline:above?"Related sale needed":"Onward purchase needed",
+        linked:true,headline:above?"Related sale needed":"Onward purchase needed",
         detail:above?"Add the buyer’s sale below this property.":"Add the seller’s onward purchase above this property.",
       }}));
       setExample(undefined);
       feedback.notify("Sale added");
+      return;
+    }
+    if(item.category==="Setup" && (item.exchange || item.checks) && example){
+      const next={...item,directions:[],[example==="above"?"seller":"buyer"]:{name:value,state:"linked",photo}};
+      setSimulated(prev=>({...prev,[item.id]:next as ChainAction}));
+      setExample(undefined);
       return;
     }
     void finish(example==="above"||example==="below"?"Sale added":"Preview updated","sample");
@@ -152,7 +158,13 @@ export function HubChainActions({rows,viewerId,role,preview=false,first=false,sa
         else if(kind==="review")await clearChainSetupPendingAction(item.transactionId);
       }
       go(pos+1<items.length?pos+1:0);
-      if(preview)remove(prev=>[...prev,item.id]);
+      if(preview && kind==="review" && item.exchange){
+        const exchange=item.exchange;
+        setSimulated(prev=>({...prev,[item.id]:{...item,category:"Exchange",pending:false,
+          headline:exchange.readyCount+" of "+exchange.total+" properties ready",
+          detail:exchange.allReady?"The whole chain is ready. Open the file to arrange exchange.":exchange.push.rows.find(r=>!r.ready)?.address+" still needs to confirm readiness."}}));
+        select(item.id);
+      }else if(preview)remove(prev=>[...prev,item.id]);
       else router.refresh();
       if(kind!=="none"){feedback.notify(message);return}
       const pill=feedback.publish({kind:"success",title:message,onUndoTimeout:()=>pill.remove(),actions:[{label:"Undo",run:async()=>{
@@ -194,19 +206,19 @@ export function HubChainActions({rows,viewerId,role,preview=false,first=false,sa
       heading={first?"No chains yet":"Chains up to date"} text={first?"Chain decisions will appear here.":"No outstanding chain actions."}/>:
       browsing?<ChainBrowser items={items} pos={pos} go={go}/>:
       <div className="chain-focus" data-tone={tones[item.category]}>
-        {item.exchange?<div key={item.id} className="hc-readiness">{item.exchange.push.rows.map(link=>
+        {item.category==="Exchange" && item.exchange?<div key={item.id} className="hc-readiness">{item.exchange.push.rows.map(link=>
           <span key={link.linkId} data-ready={link.ready} title={link.address}><PropertyThumb size={38} photoUrl={link.photoUrl}/>{link.ready?<CheckCircle weight="fill"/>:<Question/>}
             <small>{link.address.split(",")[0]}</small></span>)}</div>:<ChainMap key={item.id} item={item} open={open}/>}
         <div key={"detail-"+item.id} className="focus-detail oc-detail">
-          <div className="focus-meta">{item.exchange && <small>{item.title}</small>}{item.headline}</div>
+          <div className="focus-meta">{item.category==="Exchange" && <small>{item.title}</small>}{item.headline}</div>
           {prompt?<><strong>{item.canConfirm?"Confirm the buyer has no related sale and the seller has no onward purchase?":"Have you checked the existing chain details?"}</strong>
             <div className="oc-actions"><button className="oc-action" disabled={busy} onClick={()=>void (item.canConfirm?finish("No chain confirmed","none"):finish("Chain reviewed","review"))}><Check/>Confirm</button>
               <button disabled={busy} onClick={()=>setConfirm(undefined)}>Cancel</button></div></>:
           <><p>{item.detail}</p>
-            {!item.directions.length && <div className="oc-actions">
-              {item.checks && <button className="oc-action" onClick={()=>open("check")}>Check progress <ArrowRight/></button>}
-              {item.exchange && <button className="oc-action" onClick={()=>open("exchange")}>Review readiness <ArrowRight/></button>}
-              <button className={item.category==="Setup"?"oc-action":"oc-secondary"} onClick={()=>open("view")}><LinkIcon/>{item.category==="Setup"?"Review chain":"View chain"}</button>
+            {(!item.directions.length || item.checks || item.exchange) && <div className="oc-actions">
+              {item.checks && <button className="oc-action" onClick={()=>open("check")}>{item.checks.length>1?"Check progress ("+item.checks.length+")":"Check progress"} <ArrowRight/></button>}
+              {item.exchange && <button className="oc-action" onClick={()=>open("exchange")}>{item.exchange.allReady?"Review ready chain":item.category==="Setup"?"Review readiness ("+item.exchange.readyCount+"/"+item.exchange.total+")":"Review readiness"} <ArrowRight/></button>}
+              {!item.directions.length && <button className={item.category==="Setup"?"oc-action":"oc-secondary"} onClick={()=>open("view")}><LinkIcon/>{item.category==="Setup"?"Review chain":"View chain"}</button>}
               {item.canConfirm?<button className="oc-secondary" onClick={()=>setConfirm(item.id)}><LinkBreak/>{item.buyer.state==="unknown" || item.seller.state==="unknown"?"Confirm chain-free":"No chain"}</button>:
                 item.pending && !item.directions.length && <button className="oc-secondary" onClick={()=>setConfirm(item.id)}><Check/>Confirm details</button>}
             </div>}</>}
@@ -227,6 +239,6 @@ export function HubChainActions({rows,viewerId,role,preview=false,first=false,sa
     onClose={()=>setExample(undefined)} onSaved={()=>setExample(undefined)}
     onSaveToMemory={data=>previewSave(data.stubPropertyAddress,rows.find(r=>r.title===data.stubPropertyAddress)?.photo)}
   />}
-  {panel && <ActionDrawer preview={preview} onSampleAdd={direction=>{setPanel(null);setExample(direction)}} {...panel} viewerId={viewerId} role={role} close={()=>{setPanel(null);if(!preview)router.refresh()}}/>}
+  {panel && <ActionDrawer preview={preview} onSampleAdd={direction=>{setPanel(null);setExample(direction)}} {...panel} viewerImage={viewerImage} viewerId={viewerId} role={role} close={()=>{setPanel(null);if(!preview)router.refresh()}}/>}
   </div>;
 }

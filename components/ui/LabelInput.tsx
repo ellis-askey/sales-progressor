@@ -37,7 +37,7 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 /* the resting / minimum width; fullWidth measures the container instead */
 const W = 280;
 /* the lifted label's size, against its resting one */
-const S = 0.78;
+const LABEL_SCALE = 0.78;
 /* the stroke sits half a stroke inside the box so none of it
    is clipped by the svg's own edge */
 const IN = 0.75;
@@ -148,7 +148,7 @@ export function LabelInput({
     md: { h: 48, fs: 16, corner: 20, top: undefined },
   };
   const spacious = !!density && size==="app";
-  const preset = spacious ? density==="compact" ? {h:42,fs:16,corner:13,top:0} : {h:50,fs:16,corner:17,top:0} : presets[size];
+  const preset = spacious ? density==="compact" ? {h:42,fs:14,corner:13,top:0} : {h:50,fs:16,corner:17,top:0} : presets[size];
   const H = heightProp ?? preset.h;
   const FS = fontSizeProp ?? preset.fs;
   const topGap = topGapProp ?? preset.top;
@@ -212,7 +212,8 @@ export function LabelInput({
      starts its label further in. */
   const lx = Math.max(14, r + 4);
   const x0 = Math.max(r * 0.6, lx - 5);
-  const x1 = lx + lw * S + (spacious?7:5);
+  const labelScale = spacious && density === "compact" ? 11 / 14 : LABEL_SCALE;
+  const x1 = lx + lw * labelScale + (spacious?7:5);
   const a = r - IN;
   const R = boxW - IN;
   const B = H - IN;
@@ -237,6 +238,7 @@ export function LabelInput({
 
   return (
     <div className="lbi" data-spacious={spacious||undefined} data-density={density} aria-busy={loading||undefined} data-invalid={invalid||undefined} data-size={size} data-up={up} data-focus={focus} data-filled={value.length > 0} data-full={fullWidth || undefined} data-solid={solid || undefined} data-locked={locked || undefined} ref={root} style={{
+      "--lbi-scale": labelScale,
       "--lbi-lift": `${H / 2}px`,
       "--lbi-fs": `${FS}px`,
       ...(accent ? { "--ink": accent } : {}),

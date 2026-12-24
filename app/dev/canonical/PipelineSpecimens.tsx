@@ -4,16 +4,19 @@ import { useState } from "react";
 import { PipelineBand, PipelineExchangeTrend, PipelineStages } from "@/app/dev/components/align/hub/lower/LowerWorkspace";
 import { WeeklyExchanges, PipelineLoading } from "@/app/dev/components/align/hub/lower/PipelinePerformance";
 import { SAMPLE_EXCHANGE_HEALTH, LOWER_EMPTY, LOWER_STATES } from "@/app/dev/components/align/hub/lower/fixtures";
+import { pipelineStates as hubStates, samplePipeline } from "./hub-lower-fixtures";
 import { StatePicker } from "./HubCardSpecimens";
 import { ReplayPreview } from "./ReplayPreview";
 
 const pipelineStates = LOWER_STATES.flatMap(({ id, label, data }) => (
-  data.pipeline ? [{ id, label: id === "progressor" ? "Progressor" : id === "populated" ? "Populated" : label, pipeline: data.pipeline }] : []
+  data.pipeline ? [{ id, label: id === "progressor" ? "Progressor" : id === "populated" ? "Populated" : label, pipeline: samplePipeline(label, id === "populated")! }] : []
 ));
 const populatedPipeline = pipelineStates.find(({ id }) => id === "populated")!.pipeline;
 const emptyPipeline = LOWER_EMPTY.pipeline!;
 const previewStates = [
   ...pipelineStates,
+  ...hubStates.filter(label => !["Populated", "Empty", "Loading", "Error", "No upcoming dates", "Missing prices", "Completed only", "Zero-count stage"].includes(label))
+    .map(label => ({ label, id: label, pipeline: samplePipeline(label, true) })),
   { id: "zero-count", label: "Zero-count stage", pipeline: {
     ...populatedPipeline, stages: populatedPipeline.stages.map((stage) => stage.id === "ready" ? { ...stage, count: 0, note: null } : stage),
   } },
@@ -30,7 +33,7 @@ const previewStates = [
 ];
 
 export function PipelineStagesSpecimen() {
-  return <div className="lw"><PipelineStages stages={populatedPipeline.stages.map((stage) => ({ ...stage, href: "#pipeline-stage-chart" }))} /></div>;
+  return <div className="lw"><PipelineStages activeFiles={populatedPipeline.vitals.activeFiles} stages={populatedPipeline.stages.map((stage) => ({ ...stage, href: "#pipeline-stage-chart" }))} /></div>;
 }
 
 export function PipelineExchangeTrendSpecimen() {
@@ -49,6 +52,7 @@ export function FullPipelineSpecimen() {
   const selected = previewStates.find((state) => state.label === label) ?? previewStates[0];
   const pipeline = selected.pipeline && {
     ...selected.pipeline,
+    vitals: updated && label === "Populated" ? { ...selected.pipeline.vitals, activeFiles: selected.pipeline.vitals.activeFiles + 18 } : selected.pipeline.vitals,
     stages: selected.pipeline.stages.map((stage) => ({
       ...stage,
       count: updated && label === "Populated" ? stage.count + 3 : stage.count,
@@ -60,7 +64,7 @@ export function FullPipelineSpecimen() {
       <StatePicker label="Pipeline state" options={previewStates.map((state) => state.label)} value={label} onChange={setLabel} />
       <StatePicker label="Pipeline width" options={["Available width", "Compact width"]} value={width} onChange={setWidth} />
       {label === "Populated" && <StatePicker label="Pipeline data" options={["Initial counts", "Updated counts"]} value={updated ? "Updated counts" : "Initial counts"} onChange={(value) => setUpdated(value === "Updated counts")} />}
-      <ReplayPreview><div className="lw" style={width === "Compact width" ? { maxWidth: 400 } : undefined}>{selected.id === "loading" ? <PipelineLoading /> : <PipelineBand p={pipeline} onRetry={selected.id === "unavailable" ? () => setLabel("Populated") : undefined} />}</div></ReplayPreview>
+      <ReplayPreview><div className="lw" style={width === "Compact width" ? { maxWidth: 400 } : undefined}>{selected.id === "loading" ? <PipelineLoading /> : <PipelineBand key={selected.id} p={pipeline} onRetry={selected.id === "unavailable" ? () => setLabel("Populated") : undefined} />}</div></ReplayPreview>
     </div>
   );
 }

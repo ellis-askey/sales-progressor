@@ -1,4 +1,5 @@
-import type { CheckInRow } from "@/lib/services/chains";
+import {CHECK_IN_STEPS} from "@/lib/chain/check-in-steps";
+import type { CheckInRow,NoChainSale } from "@/lib/services/chains";
 import type { ExchangePushSummary } from "@/lib/services/exchange-push";
 
 export type Position = {name:string; state:"known"|"unknown"|"needed"|"linked"; photo?:string|null};
@@ -45,6 +46,63 @@ export function setupDecision(s:Signals){
 
 export function checkAge(created:Date,last:string|null,chased:Date|null,now:number){
   const day=86400000;
-  const age=Math.floor((now-(last?Date.parse(last):created.getTime()))/day);
+  const timestamp=last?Date.parse(last):created.getTime();
+  if(!Number.isFinite(timestamp))return null;
+  const age=Math.floor((now-timestamp)/day);
   return age>=7 && (!chased || now-chased.getTime()>=3*day) ? age : null;
+}
+
+export type DueCheck={row:CheckInRow;age:number};
+export function dueCheck(row:CheckInRow,link:{createdAt:Date;lastAgentChasedAt:Date|null;exchangeReadyConfirmedAt:Date|null},now:number){
+  if(!row.ourTransactionId || link.exchangeReadyConfirmedAt ||
+    CHECK_IN_STEPS.every(step=>row.steps.includes(step.key)))return null;
+  const age=checkAge(link.createdAt,row.lastUpdateAt,link.lastAgentChasedAt,now);
+  return age===null?null:{row,age};
+}
+
+type QueueSale=Pick<NoChainSale,"noChainConfirmedAt"|"resurfaced"|"canConfirmNoChain"|"chainSetupPending">;
+type ActionInput={
+  file:Pick<ChainAction,"transactionId"|"title"|"place"|"photo"|"linked">;
+  setup:ReturnType<typeof setupDecision>;
+  queueSale?:QueueSale;
+  checks?:DueCheck[];
+  exchange?:ExchangePushSummary;
+  expected:Date|null;
+  now:number;
+};
+
+// Chains owns setup eligibility, links and readiness. Hub orders the available
+// work and keeps secondary actions reachable even when two queues overlap.
+export function chainWork({file,setup,queueSale,checks=[],exchange,expected,now}:ActionInput):ChainAction|null{
+  const pending=!!file.linked && !!queueSale?.chainSetupPending;
+  const setupOpen=!!queueSale && (!queueSale.noChainConfirmedAt || queueSale.resurfaced);
+  // The first add can take the sale off the setup list before both sides are linked.
+  const missingSide=file.linked && setup.directions.length>0;
+  const push=file.linked && exchange && exchange.total>1?exchange:undefined;
+  const ready=new Set(push?.push.rows.filter(r=>r.ready).map(r=>r.linkId));
+  const stale=checks.filter(c=>!ready.has(c.row.linkId)).sort((a,b)=>b.age-a.age);
+  const imminent=push && (push.allReady || (expected && expected.getTime()<=now+3*86400000));
+  const base={...file,buyer:setup.buyer,seller:setup.seller,exchange:push,
+    checks:stale.length?stale.map(d=>d.row):undefined};
+  if(setupOpen || missingSide){
+    const canConfirm=!!queueSale?.canConfirmNoChain && setup.canConfirm && !file.linked;
+    return {...base,id:"setup-"+file.transactionId,category:"Setup",directions:setup.directions,
+      canConfirm,pending,headline:setup.headline,detail:setup.detail,priority:imminent?0:setup.priority};
+  }
+  if(push){
+    const missing=push.push.rows.filter(r=>!r.ready);
+    return {...base,id:"exchange-"+file.transactionId,category:"Exchange",directions:[],
+      priority:imminent?0:3,headline:push.readyCount+" of "+push.total+" properties ready",
+      detail:push.allReady?"The whole chain is ready. Open the file to arrange exchange.":
+        missing.length===1?missing[0].address+" still needs to confirm readiness.":"Review the remaining links before agreeing exchange."};
+  }
+  if(!stale.length)return null;
+  const {row,age}=stale[0];
+  const contact=row.agentEmail || row.agentPhone;
+  return {...base,id:"check-"+file.transactionId,category:"Check-in",directions:[],priority:age>=14?3:4,
+    headline:stale.length>1?stale.length+" properties need a check-in":
+      row.lastUpdateAt?age+" days since the last update":"No update in "+age+" days",
+    detail:stale.length>1?"Longest waiting is "+row.address+" ("+age+" days).":
+      !contact?"No contact details for "+row.address+". Review the chain or log an update.":
+      row.address+(row.lastUpdateBody?" · "+row.lastUpdateBody:". Check progress with the agent.")};
 }

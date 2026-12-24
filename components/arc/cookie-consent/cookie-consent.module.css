@@ -29,7 +29,7 @@
 .iconButton:active { background: var(--surface-muted); color: var(--foreground); }
 @media (prefers-reduced-motion: no-preference) { .iconButton:active { transform: scale(.96); } }
 
-.list { display: grid; max-height: var(--cookie-consent-list-max, min(46vh, 300px)); margin: 0 -6px; padding: 0; overflow-y: auto; list-style: none; overscroll-behavior: contain; scrollbar-width: thin; }
+.list { display: grid; max-height: var(--cookie-consent-list-max, min(46vh, 300px)); margin: 0 -6px; padding: 0; overflow-y: auto; list-style: none; overscroll-behavior: contain; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: 10px 6px; border-top: 1px solid var(--border-subtle); }
 .row:first-child { border-top: 0; }
 .rowText { display: grid; min-width: 0; gap: 2px; }

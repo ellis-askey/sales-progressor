@@ -37,6 +37,7 @@ import { appColourCss } from "@/lib/agent/brand-theme";
 import { CanonicalTheme, CanonicalContent } from "./CanonicalTheme";
 import { FoundationsView } from "./FoundationsView";
 import { OverlaysView } from "./OverlaysView";
+import {ClientCareSpecimen} from "./ClientCareSpecimen";
 import { HubImmersive } from "./HubImmersive";
 import { PageImmersiveSwitch } from "./PageImmersiveSwitch";
 import "@/app/agent/styles/shell-futureglass.css";
@@ -656,6 +657,7 @@ export default async function CanonicalPage({ searchParams }: {
       ...updatesCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...automationCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...filesCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
+      {id: "client-care-workspace",title:"Client care",example:<ClientCareSpecimen/>,kind:"Complete card" as const},
       ...analyticsCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...chainsCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
       ...hubCards.map(({ id, title, Component }) => ({ id, title, example: <Component />, kind: "Complete card" as const })),
@@ -739,6 +741,10 @@ function ComponentsView({ view }: { view: CanonicalView }) {
         </section>
       ))}
       </>)}
+      {view === "client-care" && <PageImmersiveSwitch immersiveView={<ClientCareSpecimen/>}>
+        <section id="client-care-workspace"><h2 className="mb-4 text-lg font-semibold">Client queue and workspace <CardReviewedTick id="client-care-workspace"/></h2>
+          <ClientCareSpecimen/>
+        </section></PageImmersiveSwitch>}
       {view === "hub" && (
       <PageImmersiveSwitch immersiveView={<HubImmersive />}>
       <section aria-labelledby="hub-card-previews">

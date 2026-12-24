@@ -6,6 +6,7 @@
 
 export const PAGE_VIEWS = [
   { value: "hub", label: "Hub" },
+  { value: "client-care", label: "Client care" },
   { value: "reminders", label: "Reminders" },
   { value: "enquiries", label: "Enquiries" },
   { value: "completions", label: "Completions" },

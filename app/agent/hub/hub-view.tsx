@@ -48,6 +48,7 @@ import { AttentionCard } from "@/components/hub/AttentionCard";
 import { ExchangeSparkline } from "@/components/hub/ExchangeSparkline";
 import { ExchangeOverdueCard } from "@/components/hub/ExchangeOverdueCard";
 import { FirstSaleHero } from "@/components/hub/FirstSaleHero";
+import {getSearchesOutstanding,SEARCH_OVERDUE_DAYS} from "@/lib/services/focus";
 import { HubOperationalLive } from "@/app/agent/hub/workspace/HubOperationalLive";
 import { HubChecksPipelineLayout, OperationalChecksSkeleton, type Item, type Queue, type QueueData } from "@/components/hub/HubOperationalSection";
 import { groupThreads } from "@/lib/hub-filing-threads";
@@ -658,12 +659,14 @@ async function readLowerWorkspace(ctx: Ctx) {
   const clientPortfolio = showClients ? readHubCard(getFutureGlassClientPortfolio(ctx.session, vis)) : null;
   const [stages, stats, wins, activity] = await Promise.all([
     getHubPipelineStages(vis).catch(() => null),
-    getHubPipelineStats(vis).catch(() => null),
+    getHubPipelineStats(vis, true).catch(() => null),
     readHubCard(getHubWins(vis)),
     readHubCard(getHubRecentActivityFeed(vis, 6)),
   ]);
   const samplePaths = Object.values(stages ?? {}).map((s) => s.sample?.photoStoragePath).filter((p): p is string => !!p);
-  const signed = await getSignedUrlMap(samplePaths).catch(() => new Map<string, string>());
+  const upcomingPaths = Object.values(stats?.comingUp.previews ?? {}).flat()
+    .map(file => file.photoStoragePath).filter((path): path is string => !!path);
+  const signed = await getSignedUrlMap([...new Set([...samplePaths, ...upcomingPaths])]).catch(() => new Map<string, string>());
   const data = buildLowerData(
     { stages, stats, wins, activity, signedSamplePhotos: Object.fromEntries(signed) },
     { isAdmin: ctx.isAdmin },
@@ -937,13 +940,15 @@ async function FutureGlassTriageSlot({ ctx }: { ctx: Ctx }) {
   const { vis } = ctx;
   const hasFiles = await readHubCard(hubHasFiles(vis));
   if (hasFiles === false) return null;
-  const [attention, stats, bookings, filing, reviews] = await Promise.all([
+  const showSearches=["sales_progressor","admin","superadmin"].includes(ctx.session.user.role);
+  const [attention, stats, bookings, filing, reviews, searches] = await Promise.all([
     readHubCard(getHubAttentionItems(vis)),
     readHubCard(getHubPipelineStats(vis)),
     readHubCard(getBookingsToConfirm(vis)),
     readHubCard(getPendingInboundEmails()),
     readHubCard(listReviews(getAccessScope(ctx.session),
       (ctx.session.user.role === "director" || ctx.session.user.role === "negotiator") && !vis.seeAll ? ctx.session.user.id : undefined)),
+    showSearches?readHubCard(getSearchesOutstanding(vis).then(rows=>rows.filter(r=>r.daysAgo>=SEARCH_OVERDUE_DAYS))):[],
   ]);
   if (stats?.activeFiles === 0 && attention?.length === 0 && reviews && !reviews.items.some(row=>row.reviewDate && toUKDateStr(row.reviewDate)<=toUKDateStr(new Date())) && filing?.length===0) return null;
   const attentionIds = attention?.map((row) => row.transaction.id) ?? [];
@@ -960,10 +965,10 @@ async function FutureGlassTriageSlot({ ctx }: { ctx: Ctx }) {
   const now = new Date();
   const today = toUKDateStr(now);
   const [photos, files, details] = await Promise.all([
-    getSignedUrlMap([...(risk ?? []), ...(mortgage ?? []), ...(reviews?.items ?? []), ...(quiet ?? [])]
+    getSignedUrlMap([...(risk ?? []), ...(mortgage ?? []), ...(reviews?.items ?? []), ...(quiet ?? []), ...(searches ?? [])]
       .map(row => row.photoStoragePath)).catch(() => new Map<string, string>()),
     filing?.length ? readHubCard(listAttachableFiles(vis)) : [],
-    readHubCard(getCheckFileDetails(vis, [...(risk ?? []), ...(mortgage ?? []), ...(quiet ?? [])].map(row => row.transactionId))),
+    readHubCard(getCheckFileDetails(vis, [...(risk ?? []), ...(mortgage ?? []), ...(quiet ?? []), ...(searches ?? [])].map(row => row.transactionId))),
   ]);
   const detailMap = new Map(details?.map(row => [row.id, row]));
   function property(id: string, address: string, path: string | null | undefined) {
@@ -986,6 +991,11 @@ async function FutureGlassTriageSlot({ ctx }: { ctx: Ctx }) {
       ...property(row.transactionId, row.propertyAddress, row.photoStoragePath), id: row.transactionId, signature: "ready_frozen",
       reason: "", duration: `${row.daysStalled} ${row.daysStalled === 1 ? "day" : "days"} without progress`, timing: `Ready to exchange since ${fmtShortDate(row.readySince)}`,
     })) ?? null),
+    ...(showSearches?[data("searches", searches?.map(row=>({
+      ...property(row.transactionId,row.address,row.photoStoragePath),id:row.transactionId,
+      reason:"Search results outstanding",timing:"Ordered "+fmtShortDate(row.orderedAt),
+      duration:row.daysAgo+" days waiting",timingTone:"warning" as const,
+    }))??null)]:[]),
     data("mortgage", mortgage?.map((row) => {
       const { expired, conflict } = mortgageExpiryContext(row.expiryDate, row.exchangeDate, row.approx, now);
       const signature = `${row.side}:${row.expiryDate.toISOString().slice(0, 10)}`;

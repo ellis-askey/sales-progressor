@@ -300,13 +300,6 @@
   }
 }
 
-/* ── Scrollbars (builder panes) ──────────────────────────────────────────── */
-
-.bw-scroll { scrollbar-width: thin; scrollbar-color: var(--bw-line-strong) transparent; }
-.bw-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
-.bw-scroll::-webkit-scrollbar-thumb { background: var(--bw-line-strong); border-radius: 4px; }
-.bw-scroll::-webkit-scrollbar-track { background: transparent; }
-
 /* ── Toggle switch ───────────────────────────────────────────────────────── */
 
 .bw-switch {

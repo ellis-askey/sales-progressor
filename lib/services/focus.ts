@@ -279,6 +279,7 @@ export type FocusEnquiry = {
 };
 
 export type FocusSearch = {
+  photoStoragePath?: string | null;
   transactionId: string;
   address: string;
   orderedAt: Date;
@@ -298,7 +299,7 @@ export type FocusRight = {
   needsYou: FocusNeedsYou[];
 };
 
-const SEARCH_OVERDUE_DAYS = 21;
+export const SEARCH_OVERDUE_DAYS = 21;
 
 // Worst-first ranking for the top-3: gone-dark (stalled) → needs-you → the rest →
 // snoozed, then longest-quiet within each band.
@@ -362,7 +363,7 @@ export async function getFocusRight(scope: AccessScope, vis: AgentVisibility): P
 // (PM13 not complete), oldest-ordered first. Age uses the real eventDate when
 // set, else the system completedAt. Round-scoped so a relisted file's previous
 // buyer's PM8 can't match. TSP's own outsourced book only.
-async function getSearchesOutstanding(vis: AgentVisibility): Promise<FocusSearch[]> {
+export async function getSearchesOutstanding(vis: AgentVisibility): Promise<FocusSearch[]> {
   const txWhere = txWhereWorkQueue(vis); // admin_all → { serviceType: "outsourced", ...TSP_ONLY }
   const activeRoundIds = await loadActiveRoundIds(txWhere);
 
@@ -388,8 +389,7 @@ async function getSearchesOutstanding(vis: AgentVisibility): Promise<FocusSearch
     },
     orderBy: [{ eventDate: "asc" }, { completedAt: "asc" }],
     distinct: ["transactionId"],
-    take: 30,
-    select: { eventDate: true, completedAt: true, transaction: { select: { id: true, propertyAddress: true } } },
+    select: { eventDate: true, completedAt: true, transaction: { select: { id: true, propertyAddress: true, photoStoragePath:true } } },
   });
 
   const now = Date.now();
@@ -400,6 +400,7 @@ async function getSearchesOutstanding(vis: AgentVisibility): Promise<FocusSearch
       return {
         transactionId: r.transaction.id,
         address: r.transaction.propertyAddress,
+        photoStoragePath:r.transaction.photoStoragePath,
         orderedAt: ordered,
         daysAgo: Math.floor((now - ordered.getTime()) / 86_400_000),
       };

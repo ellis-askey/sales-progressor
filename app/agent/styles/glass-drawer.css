@@ -25,7 +25,6 @@
   --gd-glass: rgba(255, 255, 255, 0.46);
   --gd-glass-border: rgba(255, 255, 255, 0.70);
   --gd-hover: rgba(15, 23, 42, 0.06);
-  --gd-scroll: rgba(45, 24, 16, 0.18);
   --gd-shadow: 0 26px 70px rgba(45, 24, 16, 0.26), 0 2px 10px rgba(45, 24, 16, 0.10);
 }
 .gdw-root[data-gd-theme="dark"],
@@ -42,7 +41,6 @@
   --gd-glass: rgba(26, 27, 31, 0.40);
   --gd-glass-border: rgba(255, 255, 255, 0.11);
   --gd-hover: rgba(255, 255, 255, 0.10);
-  --gd-scroll: rgba(255, 255, 255, 0.18);
   --gd-shadow: 0 30px 80px rgba(0, 0, 0, 0.60);
 }
 
@@ -134,11 +132,7 @@
 
 /* Body + scroll-aware fades. */
 .gdw-bodywrap { position: relative; flex: 1; min-height: 0; }
-.gdw-body { height: 100%; overflow: auto; overscroll-behavior: contain; padding: 18px 22px 22px; background: var(--gd-surface); scrollbar-width: thin; scrollbar-color: var(--gd-scroll) transparent; }
-.gdw-body::-webkit-scrollbar { width: 8px; }
-.gdw-body::-webkit-scrollbar-track { background: transparent; }
-.gdw-body::-webkit-scrollbar-thumb { background: var(--gd-scroll); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
-.gdw-body::-webkit-scrollbar-thumb:hover { background: var(--gd-coral); background-clip: padding-box; }
+.gdw-body { height: 100%; overflow: auto; overscroll-behavior: contain; padding: 18px 22px 22px; background: var(--gd-surface); }
 .gdw-fade { position: absolute; left: 0; right: 0; pointer-events: none; opacity: 0; transition: opacity .18s ease; z-index: 1; }
 .gdw-fade--top { top: 0; height: 28px; background: linear-gradient(to bottom, var(--gd-surface), transparent); }
 .gdw-fade--bottom { bottom: 0; height: 34px; background: linear-gradient(to top, var(--gd-surface), transparent); }

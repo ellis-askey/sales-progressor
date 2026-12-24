@@ -33,6 +33,12 @@ type Contact = { id: string; name: string; roleType: string; phone?: string | nu
 type Solicitor = { id: string; name: string; role: string; phone?: string | null };
 
 type Props = {
+  /** Client care supplies the preview or live save handler and the call outcome fields. */
+  clientCare?: {
+    method: "call" | "email" | "note";
+    callOptions: React.ReactNode;
+    save: (method: Method, inbound: boolean, people: string[], text: string) => string | void | Promise<string | void>;
+  };
   transactionId: string;
   contacts: Contact[];
   solicitors?: Solicitor[];
@@ -103,15 +109,15 @@ export function LogUpdateModal(props: Props) {
   const { toast } = useAgentToast();
   const bodyFade = useVerticalEdgeFade(); // soft edge on the modal body (#292)
   const whoFade = useVerticalEdgeFade();  // soft edge on the who-to-update picker (#292)
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!props.clientCare);
   const [screen, setScreen] = useState<Screen>("form");
   const aiOn = useAiEnabled(); // AI master switch (#291): hide the AI "Draft client updates" entry when off
   const [closing, setClosing] = useState(false);
 
   // form state
-  const [method, setMethod] = useState<Method>("note");
+  const [method, setMethod] = useState<Method>(props.clientCare?.method ?? "note");
   const [direction, setDirection] = useState<"outbound" | "inbound">("outbound");
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>(() => props.clientCare ? contacts.slice(0,1).map(c => c.id) : []);
   const [content, setContent] = useState("");
   const [share, setShare] = useState(false);
   const [priv, setPriv] = useState(true);
@@ -186,7 +192,7 @@ export function LogUpdateModal(props: Props) {
   // The glass variant delegates its open/close animation to GlassDrawer, so it
   // closes directly (no bespoke .lu-sheet exit + onAnimationEnd handshake). The
   // legacy path below is unchanged.
-  function close() { if (embedded) { props.onClose?.(); return; } if (glass) { setMoreOpen(false); setWhoOpen(false); setOpen(false); return; } if (closing) return; setMoreOpen(false); setWhoOpen(false); setClosing(true); }
+  function close() { if (embedded || props.clientCare) { props.onClose?.(); return; } if (glass) { setMoreOpen(false); setWhoOpen(false); setOpen(false); return; } if (closing) return; setMoreOpen(false); setWhoOpen(false); setClosing(true); }
   function reallyClose() { setOpen(false); setClosing(false); }
   function resetForm() {
     setMethod("note"); setDirection("outbound"); setSelected([]); setContent(""); setShare(false); setPriv(true); setErr(null);
@@ -238,6 +244,16 @@ export function LogUpdateModal(props: Props) {
     const text = content.trim();
     if (!text) { setErr("Add a short note of what happened."); return; }
     if (isComm && selected.length === 0) { setErr(`Pick who this ${methodWord(method)} was with.`); return; }
+    if (props.clientCare) {
+      if(saving)return;
+      setSaving(true);setErr(null);
+      try {
+        const error = await props.clientCare.save(method, direction === "inbound", isNote ? [] : selected, text);
+        if (error) setErr(error);
+      } catch { setErr("Couldn’t save the update. Please try again."); }
+      finally { setSaving(false); }
+      return;
+    }
     // Explicit "who sees this" audience, only when sharing a (non-note) comm.
     const audience = isComm && share
       ? (audMode === "people"
@@ -330,7 +346,7 @@ export function LogUpdateModal(props: Props) {
     return (
       <button key={c.id} type="button" className="lu-pickrow" onClick={() => toggleSel(c.id)}>
         <span className={"lu-cbx" + (on ? " on" : "")}>{on && <span dangerouslySetInnerHTML={{ __html: svg(IC.check, 11, 3) }} />}</span>
-        <ContactAvatar contact={{ name: c.name, roleType: c.roleType }} size={26} />
+        <ContactAvatar art={!props.clientCare} contact={{ name: c.name, roleType: c.roleType }} size={26} />
         <span style={{ fontSize: 13 }}>{c.name}</span>
       </button>
     );
@@ -340,7 +356,7 @@ export function LogUpdateModal(props: Props) {
     <span className="lu-avastack">
       {people.slice(0, 3).map((c, i) => (
         <span key={c.id} className="lu-avai" style={{ marginLeft: i ? -8 : 0, zIndex: people.length - i, boxShadow: `0 0 0 2px ${on ? "rgba(255,255,255,.9)" : "var(--agent-surface-elevated)"}` }}>
-          <ContactAvatar contact={{ name: c.name, roleType: c.roleType }} size={24} />
+          <ContactAvatar art={!props.clientCare} contact={{ name: c.name, roleType: c.roleType }} size={24} />
         </span>
       ))}
     </span>
@@ -364,7 +380,7 @@ export function LogUpdateModal(props: Props) {
     return (
       <button key={c.id} type="button" className={"lu-sidecard lu-" + side + (on ? " on" : "")} style={{ padding: "8px 12px" }} onClick={() => setAudPeople((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id]))}>
         <span className="lu-cbx">{on && <span dangerouslySetInnerHTML={{ __html: svg(IC.check, 11, 3) }} />}</span>
-        <ContactAvatar contact={{ name: c.name, roleType: c.roleType }} size={24} />
+        <ContactAvatar art={!props.clientCare} contact={{ name: c.name, roleType: c.roleType }} size={24} />
         <span style={{ flex: 1, textAlign: "left", fontSize: 13, fontWeight: 600, color: on ? "#fff" : "var(--agent-text-primary)" }}>{extractFirstName(c.name)}</span>
         <span style={{ fontSize: 11, fontWeight: 600, color: on ? "rgba(255,255,255,.85)" : "var(--agent-text-muted)" }}>{side === "seller" ? "Seller" : "Buyer"}</span>
       </button>
@@ -378,7 +394,7 @@ export function LogUpdateModal(props: Props) {
   const screenTitle = screen === "draft" ? "Draft an update" : screen === "whatsapp" ? "Paste a WhatsApp chat" : "Log an update";
   const logFootButtons = (
     <>
-      {aiOn && (
+      {aiOn && !props.clientCare && (
         <button type="button" {...gDraft.props} className={tagCls("lu-btn lu-ghost", gDraft)} style={lensHost(gDraft.lens)} onClick={() => setScreen("draft")}>
           {gDraft.lens && <GlassLens radius={10} />}
           <span dangerouslySetInnerHTML={{ __html: svg(IC.sparkle, 15, 1.9) }} /> Draft client updates
@@ -472,7 +488,7 @@ export function LogUpdateModal(props: Props) {
             <div>
               <div className="lu-lab">How was it communicated?</div>
               <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-                {METHODS.map((m) => <span key={m.key}>{methodBtn(m)}</span>)}
+                {METHODS.filter(m => !props.clientCare || m.key !== "whatsapp").map((m) => <span key={m.key}>{methodBtn(m)}</span>)}
                 <div ref={moreWrapRef} style={{ position: "relative" }}>
                   {methodBtn({ key: "note", label: "More", icon: IC.more }, true)}
                   <AnchoredPanel anchorRef={moreWrapRef} open={moreOpen} onClose={() => setMoreOpen(false)} placement="bottom-end" width={200} bare zIndex={1600}>
@@ -518,7 +534,7 @@ export function LogUpdateModal(props: Props) {
                       <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                         {selectedParticipants.map((c) => (
                           <span key={c.id} className="lu-chip">
-                            <ContactAvatar contact={{ name: c.name, roleType: c.roleType }} size={18} />
+                            <ContactAvatar art={!props.clientCare} contact={{ name: c.name, roleType: c.roleType }} size={18} />
                             {extractFirstName(c.name)}
                             <span className="lu-chipx" onClick={(e) => { e.stopPropagation(); toggleSel(c.id); }} dangerouslySetInnerHTML={{ __html: svg(IC.x, 10, 2.4) }} />
                           </span>
@@ -545,8 +561,9 @@ export function LogUpdateModal(props: Props) {
               </div>
             )}
 
+            {props.clientCare && method === "call" && direction === "outbound" && props.clientCare.callOptions}
             {/* share (comm) or private (note) */}
-            {isComm ? (
+            {props.clientCare ? null : isComm ? (
               <div>
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 11 }}>
                   <LiquidToggle checked={share} onChange={() => toggleShare()} width={38} height={22} color="var(--agent-coral-deep, #FF6B4A)" aria-label="Share with clients" />
@@ -611,7 +628,7 @@ export function LogUpdateModal(props: Props) {
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
-      <div className="lu-launch">
+      <div className="lu-launch" style={props.clientCare ? {display:"none"} : undefined}>
         <button type="button" className={"lu-trigger" + (compactTrigger ? " lu-trigger-sm" : "")} onClick={openModal}>
           <span dangerouslySetInnerHTML={{ __html: svg(IC.sparkle, compactTrigger ? 13 : 16, 2) }} />
           Log an update

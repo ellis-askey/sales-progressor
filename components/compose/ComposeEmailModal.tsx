@@ -122,7 +122,7 @@ function isAutoGreeting(line: string): boolean {
   return s === "" || /^Hi .+,$/.test(s) || /^Good (morning|afternoon|evening),$/.test(s);
 }
 
-function RecAvatar({ rec, size }: { rec: ComposeRecipient | null; size: number }) {
+function RecAvatar({ rec, size, initials }: { rec: ComposeRecipient | null; size: number; initials?: boolean }) {
   if (!rec) return (
     <span style={{ width: size, height: size, borderRadius: "50%", flexShrink: 0, display: "grid", placeItems: "center",
       background: "linear-gradient(135deg,#FAEEDA,#FAC775)", color: "#633806", fontWeight: 700, fontSize: Math.round(size * 0.44) }}>@</span>
@@ -130,7 +130,7 @@ function RecAvatar({ rec, size }: { rec: ComposeRecipient | null; size: number }
   if (rec.kind === "team") return <UserAvatar user={{ name: rec.name, image: rec.avatarUrl }} size={size} />;
   if (rec.kind === "agent") return <ContactAvatar contact={{ name: rec.name, roleType: "agent" }} sideTint="agent" size={size} image={rec.avatarUrl} />;
   if (rec.kind === "solicitor") return <ContactAvatar contact={{ name: rec.name, roleType: "solicitor" }} sideTint={rec.side ?? undefined} size={size} image={rec.avatarUrl} />;
-  return <ContactAvatar contact={{ name: rec.name, roleType: rec.kind }} size={size} image={rec.avatarUrl} />;
+  return <ContactAvatar art={!initials} contact={{ name: rec.name, roleType: rec.kind }} size={size} image={rec.avatarUrl} />;
 }
 
 // A known-sale hint (line1 + location + photo) the caller already has — lets the
@@ -139,7 +139,7 @@ function RecAvatar({ rec, size }: { rec: ComposeRecipient | null; size: number }
 export type ComposeSaleHint = { line1: string; location: string; photoUrl?: string | null };
 
 export function ComposeEmailModal({
-  open, onClose, onCloseStart, elevated = false, shareSummaryHtml, onComposeFullChain, initialTransactionId, initialToContactIds, prefill, initialSaleHint,
+  open, onClose, onCloseStart, onSendConfirmation, elevated = false, shareSummaryHtml, onComposeFullChain, initialTransactionId, initialToContactIds, prefill, initialSaleHint,
   chainAgents, chainSolicitors, onNeedAgentEmail, autoPlace, onSent,
   frame = "modal", minimized = false, stackIndex = 0, onMinimize, onRestore,
   devSeed, glass = false,
@@ -147,6 +147,7 @@ export function ComposeEmailModal({
   open: boolean; onClose: () => void; initialTransactionId?: string | null;
   // Fired after a successful send/schedule with what went out — lets a launcher
   // log the message (e.g. onto a chain placeholder's chase log).
+  onSendConfirmation?: (message:string)=>void;
   onSent?: (sent: { subject: string; bodyHtml: string; to: string[] }) => void;
   // Chrome: "modal" (centred dialog, the default everywhere) or "floating" (a
   // draggable, non-backdrop window — the founder quick-action dock). In floating
@@ -184,7 +185,9 @@ export function ComposeEmailModal({
   // Skips the server fetch and renders the real modal with mock recipients +
   // (optionally) a seeded continue-candidate, so the whisper can be judged in the
   // real chrome without auth. See /dev/email-threading-prompt.
-  devSeed?: { ctx: ComposeContextWithPhoto; to: Token[]; subject: string; bodyHtml: string; candidate?: ContinuableThread | null } | null;
+  devSeed?: {
+    simulate?: (sent: { recipients: string[]; subject: string; text: string }) => string | void;
+    ctx: ComposeContextWithPhoto; to: Token[]; subject: string; bodyHtml: string; candidate?: ContinuableThread | null } | null;
   // Forward GlassDrawer variant for the MODAL surface only (dev compare workspace;
   // defaults off). The draggable "floating" frame is untouched by this flag.
   glass?: boolean;
@@ -350,7 +353,7 @@ export function ComposeEmailModal({
     // the real chrome without auth.
     if (devSeed) {
       seededForOpenRef.current = true;
-      autoGreetRef.current = false;
+      autoGreetRef.current = !!devSeed.simulate;
       setBodyHtml(devSeed.bodyHtml);
       setTokens({ to: devSeed.to, cc: [], bcc: [] });
       setSubject(devSeed.subject);
@@ -677,6 +680,17 @@ export function ComposeEmailModal({
   function send() {
     if (!ctx) return;
     setError(null);
+    if (devSeed?.simulate) {
+      if (!tokens.to.length || !subject.trim() || !hasDraftContent()) {
+        setError("Add a recipient, subject and message.");
+        return;
+      }
+      const recipients = [...tokens.to, ...tokens.cc, ...tokens.bcc].map(t => t.email.toLowerCase());
+      const error = devSeed.simulate({ recipients, subject, text: htmlToText(bodyHtml) });
+      if (error) setError(error);
+      else requestClose();
+      return;
+    }
     const body = bodyHtml;
     const when = scheduledFor;
     startSend(async () => {
@@ -711,7 +725,7 @@ export function ComposeEmailModal({
         // the agent armed the whisper. Null → a brand-new thread (the default).
         continueFromMessageId: continueArmed && continueCandidate ? continueCandidate.inReplyTo : null,
       });
-      if (res.ok) { toast.success(when ? `Scheduled for ${fmtWhen(when)}` : "Email sent"); onSent?.({ subject, bodyHtml: body, to: tokens.to.map((t) => t.email) }); requestClose(); }
+      if (res.ok) { (onSendConfirmation ?? toast.success)(when ? `Scheduled for ${fmtWhen(when)}` : "Email sent"); onSent?.({ subject, bodyHtml: body, to: tokens.to.map((t) => t.email) }); requestClose(); }
       else setError(res.error);
     });
   }
@@ -730,7 +744,7 @@ export function ComposeEmailModal({
         <div className={`cem-chipbox${openField === name ? " focus" : ""}`} onClick={() => { setOpenField(name); }}>
           {tokens[name].map((t) => (
             <span key={t.email} className="cem-pill" style={{ animation: justAdded === t.email ? "cemPop .22s cubic-bezier(.34,1.56,.64,1) both" : undefined }}>
-              <RecAvatar rec={t.rec} size={20} />
+              <RecAvatar rec={t.rec} size={20} initials={!!devSeed?.simulate} />
               <span>{t.rec ? extractFirstName(t.name) : t.email}</span>
               <span className="cem-x" onClick={(e) => { e.stopPropagation(); removeToken(name, t.email); }}><X size={11} weight="bold" /></span>
             </span>
@@ -827,7 +841,7 @@ export function ComposeEmailModal({
               <div className="cem-sale-selected">
                 <PropertyThumb photoUrl={ctx.photoUrl} size={44} />
                 <span className="cem-addr"><span className="cem-a">{ctx.sale.line1}</span><span className="cem-b">{ctx.sale.location}</span></span>
-                <button className="cem-clearx" title="Change sale" onClick={clearSale}><X size={13} weight="bold" /></button>
+                {!devSeed?.simulate && <button className="cem-clearx" title="Change sale" onClick={clearSale}><X size={13} weight="bold" /></button>}
               </div>
             ) : (initialSaleHint && !saleCleared) ? (
               // Opened from a file: show the property instantly (we already know
@@ -926,10 +940,10 @@ export function ComposeEmailModal({
                     charCount={htmlToText(bodyHtml).length}
                     sigStyle={sigStyle}
                     sigOptions={sigOptions}
-                    onSigStyleChange={changeSigStyle}
-                    onTemplates={() => setPickerOpen((v) => !v)}
+                    onSigStyleChange={devSeed?.simulate ? undefined : changeSigStyle}
+                    onTemplates={devSeed?.simulate ? undefined : () => setPickerOpen((v) => !v)}
                     templatesOpen={pickerOpen}
-                    onRefine={aiOn ? refine : undefined}
+                    onRefine={aiOn && !devSeed?.simulate ? refine : undefined}
                     refining={refining}
                     dictationAppendBeforeSelector="[data-cem-signoff], [data-cem-sig]"
                     eyebrowActions={(shareSummaryHtml || onComposeFullChain) ? (
@@ -982,9 +996,9 @@ export function ComposeEmailModal({
                       ? (scheduledFor ? "Scheduling…" : "Sending…")
                       : scheduledFor
                         ? (<><span className="cem-lbl-desktop">Schedule send</span><span className="cem-lbl-mobile">Send</span></>)
-                        : (<><PaperPlaneTilt size={14} weight="fill" /> Send</>)}
+                        : (<><PaperPlaneTilt size={14} weight="fill" /> {devSeed?.simulate ? "Simulate send" : "Send"}</>)}
                   </button>
-                  <button className="cem-send-split" aria-label="Schedule options" onClick={() => setSchedOpen((v) => !v)}>▾</button>
+                  {!devSeed?.simulate && <button className="cem-send-split" aria-label="Schedule options" onClick={() => setSchedOpen((v) => !v)}>▾</button>}
                 </div>
                 {schedOpen && (
                   <div className="cem-schedmenu">

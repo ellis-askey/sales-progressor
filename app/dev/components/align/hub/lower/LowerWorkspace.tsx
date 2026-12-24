@@ -10,7 +10,9 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Popover } from "@/components/ui/Popover";
+import { ContactAvatar } from "@/components/ui/Avatar";
+import { taskIdentityRole } from "@/components/todos/TaskAssigneePicker";
+import { Popover, Tooltip } from "@/components/ui/Popover";
 import "@/app/dev/futureglass/futureglass.css";
 import "../hub.css";
 import "./lower.css";
@@ -62,15 +64,20 @@ export function PipelineBand({ p, onRetry }: { p: PipelineView | null; onRetry?:
         <div className="hw-attn-head-text"><h3 className="hw-card-title">Pipeline</h3></div>
         {v && v.activeFiles > 0 && <div className="lw-pipe-vitals-top">
           <Link href="/agent/transactions?filter=active" className="lw-kpi hw-attention-more" aria-label="Active files"><span className="lw-kpi-v"><AnimatedNumber value={v.activeFiles} duration={CHART_DURATION} /></span><span className="lw-kpi-l">active</span></Link>
-          <span className="lw-kpi"><span className="lw-kpi-v">{v.pipelineValue}</span><span className="lw-kpi-l">{v.pipelineValueSub ?? "pipeline value"}</span></span>
+          <Tooltip triggerLabel="Pipeline value details" content={<span className="lw-fact">
+            <strong>{v.exactValue ?? v.pipelineValue} pipeline value</strong>
+            {v.pipelineValueSub && <span>{v.pipelineValueSub}</span>}
+          </span>}>
+            <span className="lw-kpi lw-kpi-detail"><span className="lw-kpi-v">{v.pipelineValue}</span><span className="lw-kpi-l">{v.pipelineValueSub ?? "pipeline value"}</span></span>
+          </Tooltip>
         </div>}
       </div>
-      <PipelineDial stages={p?.stages ?? []} />
+      <PipelineDial stages={p?.stages ?? []} activeFiles={v?.activeFiles} />
       <ChartState state={!p ? "unavailable" : empty ? "empty" : "data"}>
         {!p || !v ? <ErrorState onRetry={onRetry} /> : empty ? (
           <NeutralCardEmpty icon={<ChartBar size={22} />} heading="No active sales" text="Sales will appear here as they progress." />
         ) : <>
-          {hasStages && <PipelineStages stages={p.stages} />}
+          {hasStages && <PipelineStages stages={p.stages} activeFiles={v.activeFiles} />}
           <ComingUp vitals={v} />
         </>}
       </ChartState>
@@ -78,18 +85,25 @@ export function PipelineBand({ p, onRetry }: { p: PipelineView | null; onRetry?:
   );
 }
 
-export function PipelineStages({ stages }: { stages: PipelineView["stages"] }) {
+export function PipelineStages({ stages, activeFiles }: { stages: PipelineView["stages"]; activeFiles?: number }) {
   const max = Math.max(1, ...stages.map((stage) => stage.count));
   return (
     <div className="lw-pipe-flow hw-reveal" role="list" aria-label="Sales by pipeline stage">
       {stages.map((s) => (
-        <div key={s.id} role="listitem" className="lw-stage-item">
+        <div key={s.id} role="listitem" className="lw-stage-item" data-history={s.id === "completed" || undefined}>
+          <Tooltip passive block content={<span className="lw-fact">
+            <strong>{s.label}</strong>
+            <span>{s.count} {s.count === 1 ? "sale" : "sales"}{s.id === "completed" ? " completed this year" : ""}</span>
+            {s.note && <span>{s.note}</span>}
+            {s.id !== "completed" && !!activeFiles && s.count <= activeFiles && <span>{Math.round(100 * s.count / activeFiles)}% of active files</span>}
+          </span>}>
           <Link href={s.href} className="lw-stage" data-empty={s.count === 0 || undefined} data-completed={s.id === "completed" || undefined}>
             <span className="lw-stage-n"><AnimatedNumber value={s.count} duration={CHART_DURATION} /></span>
             <ChartFill value={s.count} max={max} />
             <span className="lw-stage-l">{s.label}</span>
             <span className="lw-stage-note" data-u={s.noteTone}>{s.note}</span>
           </Link>
+          </Tooltip>
         </div>
       ))}
     </div>
@@ -324,17 +338,38 @@ export function ServiceSplitLegend({ i }: { i: ServiceSplitView }) {
 }
 
 // ── Band 3b: Recent activity ──
+const activityStamp = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short", day: "numeric", month: "short", year: "numeric",
+  hour: "2-digit", minute: "2-digit", timeZone: "Europe/London",
+});
 export function ActivityCard({ a }: { a: ActivityView }) {
+  const previous = useRef(a.items[0]?.id);
+  const latest = a.items[0]?.id;
+  const isNew = previous.current !== latest;
+  useEffect(() => { previous.current = latest; }, [latest]);
   return (
     <section className="hw-card fg-surface lw-activity" aria-label="Recent activity">
       <div className="hw-card-head hw-attn-head"><div className="hw-attn-head-text"><h3 className="hw-card-title">Recent activity</h3></div></div>
       <div className="hw-card-body">
         {a.items.length === 0 ? <NeutralCardEmpty icon={<ClockCounterClockwise size={22} />} heading="No recent activity" text="Updates across your files will appear here as they happen." />
           : <div className="hw-rows lw-timeline hw-reveal">{a.items.map((it, n) => (
-              <Link href={it.href} className="hw-row lw-act-row" data-first={n === 0 || undefined} key={it.id}>
-                <span className="lw-act-glyph" data-g={it.glyph} aria-hidden>{GLYPH[it.glyph]}</span>
-                <span className="lw-act-main"><span className="lw-act-desc">{it.description}</span><span className="lw-act-ctx">{it.context}</span></span>
-                <span className="lw-act-time">{it.timeAgo}</span>
+              <Link href={it.href} className="hw-row lw-act-row" data-first={n === 0 || undefined}
+                data-new={n === 0 && isNew || undefined} style={{ "--arrival": n } as CSSProperties} key={it.id}>
+                <span className="lw-act-person" aria-hidden="true">
+                  {it.actor && <ContactAvatar shimmer art={false} contact={it.actor} image={it.actor.image}
+                    identityRole={taskIdentityRole(it.actor.role)} size={32} />}
+                  <span className="lw-act-glyph" data-g={it.glyph} data-badge={!!it.actor || undefined}>{GLYPH[it.glyph]}</span>
+                </span>
+                <span className="lw-act-main">
+                  <span className="lw-act-desc">{it.description}</span>
+                  <span className="lw-act-ctx">
+                    {it.actor ? <strong>{it.actor.name}</strong> : it.automated ? <strong>Automated</strong> : null}
+                    <span>{it.context}</span>
+                  </span>
+                </span>
+                {it.at ? <Tooltip passive content={activityStamp.format(new Date(it.at))}>
+                  <time className="lw-act-time" aria-label={activityStamp.format(new Date(it.at))} dateTime={it.at}>{it.timeAgo}</time>
+                </Tooltip> : <span className="lw-act-time">{it.timeAgo}</span>}
               </Link>
             ))}</div>}
       </div>
@@ -347,11 +382,11 @@ export function ClientPortfolioUnavailable() {
   return <ClientPortfolioCard portfolio={null} onRetry={() => router.refresh()} />;
 }
 
-export function LowerWorkspace({ data, showUnavailableCharts = false, clientPortfolioSlot, part }: {
-  data: LowerWorkspaceData; showUnavailableCharts?: boolean; clientPortfolioSlot?: React.ReactNode; part?: "pipeline" | "activity" | "wins" | "clients";
+export function LowerWorkspace({ data, retry, showUnavailableCharts = false, clientPortfolioSlot, part }: {
+  data: LowerWorkspaceData; retry?: () => void; showUnavailableCharts?: boolean; clientPortfolioSlot?: React.ReactNode; part?: "pipeline" | "activity" | "wins" | "clients";
 }) {
   const router = useRouter();
-  const onRetry = () => router.refresh();
+  const onRetry = retry ?? (() => router.refresh());
   const unavailable = (title: string) => <section className="hw-card fg-surface" aria-label={title}><div className="hw-card-head"><h3 className="hw-card-title">{title}</h3></div><ErrorState onRetry={onRetry} /></section>;
   const { pipeline, wins, insight, activity } = data;
   const forecast = data.forecast;

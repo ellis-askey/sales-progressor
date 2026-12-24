@@ -127,7 +127,7 @@
 
 .lbi[data-up="true"] .lbi-label {
   /* lift onto the top edge — half the field height, so it scales with size */
-  transform: translateY(-50%) translateY(calc(var(--lbi-lift, 24px) * -1)) scale(0.78);
+  transform: translateY(-50%) translateY(calc(var(--lbi-lift, 24px) * -1)) scale(var(--lbi-scale, 0.78));
   color: var(--ink-3);}
 
 .lbi[data-focus="true"] .lbi-label { color: var(--fill-on, var(--ink)); }
@@ -255,6 +255,12 @@
 
 .lbi[data-spacious][data-size=app]{--lbi-app-border:var(--fg-field-border,var(--agent-border-default))}
 .lbi[data-spacious] .lbi-label{color:var(--agent-text-secondary);font-weight:450}
+.lbi[data-spacious][data-density=compact] .lbi-label {
+  font-weight: 400;
+  color: color-mix(in srgb, var(--agent-text-secondary, var(--ink-3)) 75%, var(--ink-4));
+}
+.lbi[data-spacious][data-density=compact] .lbi-field { font-weight: 450; }
+.lbi[data-spacious][data-density=compact][data-up=true] .lbi-label { font-weight: 500; }
 .lbi[data-spacious][data-up=true] .lbi-label{color:var(--agent-text-secondary)}
 .lbi[data-spacious][data-focus=true] .lbi-label{color:var(--agent-text-primary)}
 .lbi[data-spacious][data-size=app][data-focus=true] .lbi-ring path{stroke:var(--agent-text-secondary);stroke-width:1.5}

@@ -198,7 +198,7 @@ export default async function CommandPagesGallery() {
       category: "Founder / internal",
       blurb: "Internal + founder-gated agent pages.",
       items: keep([
-        { label: "Focus (internal cockpit)", url: "/agent/focus" },
+        { label: "Client care (internal)", url: "/agent/focus" },
         { label: "Progressor Network", url: "/agent/progressor-network" },
       ]),
     },

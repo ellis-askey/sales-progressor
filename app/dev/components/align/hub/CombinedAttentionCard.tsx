@@ -65,7 +65,18 @@ export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loadi
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const live = <T extends { id: string }>(xs: T[]) => xs.filter((x) => !removed.has(x.id));
   const canAssign = cb.can?.assign !== false;
-  const activeAttention = live(attention);
+  // Share the result across reminders on this file and side, including after switching tabs.
+  // A fresh server snapshot takes precedence over the temporary saved state.
+  const [added, setAdded] = useState<Set<AttentionRow>>(new Set());
+  const rowCallbacks: WorkspaceCallbacks = { ...cb, onAddClient: async (row, details) => {
+    const result = await cb.onAddClient(row, details);
+    if (result.ok) setAdded(previous => new Set(attention.filter(candidate =>
+      previous.has(candidate) || (candidate.kind === "reminder" && candidate.transactionId === row.transactionId &&
+        candidate.clientSide === row.clientSide && candidate.needsContact))));
+    return result;
+  }};
+  const activeAttention = live(attention).map(row => row.kind === "reminder" && added.has(row)
+    ? { ...row, needsContact: false } : row);
   const A = activeAttention.filter((row) => row.kind !== "unassigned");
   const U = canAssign ? activeAttention.filter((row) => row.kind === "unassigned") : [];
   const S = live(surveys), E = live(enquiries);
@@ -190,7 +201,7 @@ export function CombinedAttentionCard({ attention, surveys, enquiries, cb, loadi
                 <div id={collectionId} ref={scrollArea} className="hw-rows hw-reveal" key={section} data-section={section}
                   data-scrollable={scrollable ? "" : undefined} tabIndex={scrollable ? 0 : undefined}
                   role={scrollable ? "region" : undefined} aria-label={scrollable ? (section === "surveys" ? "Surveys and valuations" : section === "unassigned" ? "Unassigned files" : "Enquiries") : undefined}>
-                  {(section === "attention" || section === "unassigned") && (shown as AttentionRow[]).map((r, i) => <div key={r.id} data-hub-row={r.id} className={expanded && isPhone && i >= cap ? "hw-additional-row" : undefined}><AttentionRowView row={r} cb={cb} onResolve={resolve} first={i === 0} /></div>)}
+                  {(section === "attention" || section === "unassigned") && (shown as AttentionRow[]).map((r, i) => <div key={r.id} data-hub-row={r.id} className={expanded && isPhone && i >= cap ? "hw-additional-row" : undefined}><AttentionRowView row={r} cb={rowCallbacks} onResolve={resolve} first={i === 0} /></div>)}
                   {section === "surveys" && (shown as SurveyRow[]).map((r, i) => <div key={r.id} data-hub-row={r.id} className={expanded && isPhone && i >= cap ? "hw-additional-row" : undefined}><SurveyRowView row={r} cb={cb} onResolve={resolve} first={i === 0} /></div>)}
                   {section === "enquiries" && (shown as EnquiryRow[]).map((r, i) => <div key={r.id} data-hub-row={r.id} className={expanded && isPhone && i >= cap ? "hw-additional-row" : undefined}><EnquiryRowView row={r} cb={cb} onResolve={resolve} first={i === 0} /></div>)}
                 </div>

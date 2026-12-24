@@ -4,6 +4,7 @@
   --fgsh-text: #1a1d21;
   --fgsh-border: rgba(17,20,24,.08);
 }
+:root[data-theme="dark"] .oc-page[data-night="true"][data-appearance="futureglass"] .fg-search-field,
 [data-theme="dark"].oc-page[data-appearance="futureglass"] .fg-search-field {
   --fgsh-control: color-mix(in srgb,#202022 94%,#ecedef);
   --fgsh-text: #ecedef;

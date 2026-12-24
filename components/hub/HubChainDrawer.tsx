@@ -2,7 +2,7 @@
 
 import {clearChainSetupPendingAction} from "@/app/actions/transactions";
 import {useShellFeedback} from "@/components/layout/futureglass/shell-feedback";
-import {useState} from "react";
+import {useMemo,useState} from "react";
 import {Plus} from "@phosphor-icons/react";
 import {DrawerEmptyState} from "@/components/ui/DrawerEmptyState";
 import {PropertyThumb} from "@/components/ui/PropertyThumb";
@@ -15,10 +15,13 @@ import {GlassDrawer} from "@/components/ui/GlassDrawer";
 import type {ChainAction} from "@/lib/hub-chain-actions";
 import type {ChainPanel} from "./HubChainActions";
 
-export default function HubChainDrawer({item,type,viewerId,role,close,preview=false,onSampleAdd}:{
-  onSampleAdd:(direction:"above"|"below")=>void;preview?:boolean;item:ChainAction;type:ChainPanel;viewerId:string;role:string;close:()=>void;
+export default function HubChainDrawer({item,type,viewerId,viewerImage,role,close,preview=false,onSampleAdd}:{
+  viewerImage?:string|null;onSampleAdd:(direction:"above"|"below")=>void;preview?:boolean;item:ChainAction;type:ChainPanel;viewerId:string;role:string;close:()=>void;
 }){
   const feedback=useShellFeedback();
+  // A specimen must never open a live contact or transaction from the row menu.
+  const checks=useMemo(()=>preview?item.checks?.map(row=>({...row,agentPhone:null,agentEmail:null,
+    ourTransactionId:null,transactionId:null})):item.checks,[preview,item.checks]);
   const {addNode,openAddNode,closeAddNode,onNodeSaved,refreshKey}=useChainAddNode();
   if(!preview && !item.linked && (type==="above" || type==="below")){
     return <AddNodeDrawer glass startFor={item.transactionId} direction={type} onClose={close}
@@ -28,7 +31,7 @@ export default function HubChainDrawer({item,type,viewerId,role,close,preview=fa
     subtitle={[item.title,item.place].filter(Boolean).join(", ")}
     showUnderline={false} onClose={close}>
     <div>
-      {type==="check" && item.checks && <CheckInsList futureGlass specimen={preview} rows={item.checks} currentUserId={viewerId} currentUserRole={role}/>}
+      {type==="check" && checks && <CheckInsList currentUserImage={viewerImage} futureGlass specimen={preview} rows={checks} currentUserId={viewerId} currentUserRole={role}/>}
       {type==="exchange" && item.exchange && <ExchangeChecklist futureGlass specimen={preview} push={item.exchange.push}/>}
     </div>
   </GlassDrawer>;

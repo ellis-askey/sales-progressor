@@ -19,7 +19,7 @@
 .fge-queue-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 13px 14px 10px; }
 .fge-queue-head h2, .fge-ownership-head h3 { font-size: 14px; font-weight: 600; line-height: 1.4; }
 .fge-queue-head > span { font-size: 12px; color: var(--agent-text-secondary); }
-.fge-queue-list { padding: 0 6px 6px; max-height: min(70dvh, 680px); overflow-y: auto; scrollbar-width: thin; }
+.fge-queue-list { padding: 0 6px 6px; max-height: min(70dvh, 680px); overflow-y: auto; }
 /* audit 6.4: progressive scroll fades, only on the edge that has more content, so the
    first/last rows are never dimmed at rest. data-fade is set by the scroll handler. */
 .fge-queue-list[data-fade="bottom"] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent); }

@@ -1,8 +1,11 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ChartLine, CheckCircle } from "@phosphor-icons/react";
+import { PropertyThumb } from "@/components/ui/PropertyThumb";
+import { splitAttentionAddress } from "../rows";
+import { toUKDateStr } from "@/lib/utils";
+import { CaretLeft, CaretRight, ChartLine, CheckCircle } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { ChevronIcon } from "@/components/arc/icon-morph/icon-morph";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
@@ -63,50 +66,106 @@ function PerformanceRow({ value, label, detail, href, attention }: {
     : <div className="lw-performance-row">{contents}</div>;
 }
 
-function UpcomingRow({ count, files, label, detail, href, amount }: {
-  count?: number; files?: UpcomingFile[]; label: string; detail: string; href?: string; amount?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  const value = amount ?? <AnimatedNumber value={count ?? 0} />;
-  if (!count || !files?.length) return <PerformanceRow value={value} label={label} detail={detail} href={count === 0 ? undefined : href} />;
-  return <div className="lw-upcoming-item">
-    <button type="button" className="lw-performance-row" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-      <span className="lw-performance-row-value">{value}</span>
-      <span className="lw-performance-copy"><strong>{label}</strong><span>{detail}</span></span>
-      <ChevronIcon pointing="right" turn={90} state={open} size={16} />
-    </button>
-    <Collapse open={open}><div id={id} className="lw-upcoming-preview" aria-hidden={!open} inert={!open}>
-      {files.slice(0, 3).map(file => <Link key={file.id} className="hw-row lw-file-link" href={"/agent/transactions/" + file.id}>
-        <span><strong>{file.address}</strong><span>{label.startsWith("Completing") ? "Completion" : "Expected exchange"} · <time dateTime={file.date}>{weekDate.format(Date.parse(file.date))}</time></span></span>
-        <ChevronIcon pointing="right" size={16} />
-      </Link>)}
-      {count > 3 && href && <Link className="hw-attention-more" href={href}>See all {count}</Link>}
-    </div></Collapse>
+type Group = NonNullable<PipelineVitals["initialGroup"]>;
+type Summary = { key: Group; label: string; detail: string; count?: number; href?: string; amount?: string };
+const PAGE = 3;
+
+function dayLabel(date: string, asOf: string) {
+  const days = Math.round((Date.parse(toUKDateStr(date)) - Date.parse(toUKDateStr(asOf))) / 86400000);
+  return new Intl.RelativeTimeFormat("en-GB", { numeric: "auto" }).format(days, "day").replace(/^./, c => c.toUpperCase());
+}
+
+function UpcomingFiles({ files, summary, asOf }: { files: UpcomingFile[]; summary: Summary; asOf: string }) {
+  const [page, setPage] = useState(0);
+  const start = Math.min(page, Math.floor((files.length - 1) / PAGE)) * PAGE;
+  const shown = files.slice(start, start + PAGE);
+  const total = summary.count ?? files.length;
+  return <div className="lw-upcoming-preview">
+    <div className="lw-preview-head">
+      <strong>{summary.label}</strong>
+      {total > PAGE && summary.href && <Link className="hw-attention-more" href={summary.href}>See all {total}</Link>}
+    </div>
+    <div key={start} className="lw-file-list">
+      {shown.map(file => {
+        const { line, location } = splitAttentionAddress(file.address);
+        return <Link key={file.id} className="hw-row lw-file-link" href={"/agent/transactions/" + file.id}>
+          <PropertyThumb size={34} photoUrl={file.photoUrl ?? null} />
+          <span className="lw-file-name"><strong>{line}</strong>{location && <span>{location}</span>}</span>
+          <span className="lw-file-when"><strong>{dayLabel(file.date, asOf)}</strong>
+            <time dateTime={file.date}>{weekDate.format(Date.parse(file.date))}</time></span>
+          <ChevronIcon pointing="right" size={15} />
+        </Link>;
+      })}
+    </div>
+    {files.length > PAGE && <nav className="oc-pager" aria-label={summary.label + " pages"}>
+      <button type="button" className="hw-icbtn hw-action-circle" disabled={!start} aria-label="Previous page" onClick={() => setPage(start / PAGE - 1)}><CaretLeft size={15} weight="bold" /></button>
+      <span aria-live="polite">Showing {start+1}{shown.length > 1 && "–"+(start+shown.length)} of {files.length}{files.length < total && " previews"}</span>
+      <button type="button" className="hw-icbtn hw-action-circle" disabled={start + PAGE >= files.length} aria-label="Next page" onClick={() => setPage(start / PAGE + 1)}><CaretRight size={15} weight="bold" /></button>
+    </nav>}
   </div>;
 }
 
 export function ComingUp({ vitals }: { vitals: PipelineVitals }) {
   const { upcoming, closingLinks, exchangingSoon } = vitals;
-  const previews = upcoming?.previews;
+  const [selected, select] = useState<Group>(vitals.initialGroup ?? "soon");
+  const [open, setOpen] = useState(!!vitals.initialGroup);
+  const panelId = useId();
+  const inset = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number>();
+  const reduced = useReducedMotion();
+  // Collapse handles open/close. Measure the inner content for switches
+  // between groups with different row counts or wrapping addresses.
+  useLayoutEffect(() => {
+    const node = inset.current;
+    if (!node) return;
+    const observer = new ResizeObserver(() => setHeight(node.offsetHeight));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const quiet = exchangingSoon === 0 && upcoming?.exchanging === 0 && upcoming.completing === 0;
-  const sales = upcoming?.closingCount;
+  const summaries: Summary[] = [];
+  if (!quiet) {
+    summaries.push({key:"soon", label:"Exchanging soon", detail:"Next 30 days", count:exchangingSoon, href:"/agent/transactions?filter=exchanging-next-30-days"});
+    if (upcoming) summaries.push(
+      {key:"exchanging", label:"Exchanges", detail:"Next 7 days", count:upcoming.exchanging, href:closingLinks?.[0]?.href},
+      {key:"completing", label:"Completions", detail:"Next 7 days", count:upcoming.completing, href:closingLinks?.[1]?.href}
+    );
+  }
+  if (upcoming) {
+    const sales = upcoming.closingCount;
+    summaries.push({key:"closing", label:"Exchange value this month", amount:upcoming.closingValue ?? "—", count:sales, href:closingLinks?.[2]?.href,
+      detail:[sales == null ? null : sales === 0 ? "No sales" : "Across " + sales + (sales === 1 ? " sale" : " sales"),
+        upcoming.closingUnpriced ? upcoming.closingUnpriced + " without a price" : upcoming.closingValue == null ? "Value unavailable" : null].filter(Boolean).join(", ")});
+  }
+  const active = summaries.find(s => s.key === selected && s.count);
+  const files = upcoming?.previews?.[selected];
+  const expanded = !!(open && active && files?.length);
   return <section className="lw-performance-section lw-upcoming" aria-label="Coming up">
     <h4>Coming up</h4>
     <div className="lw-upcoming-grid">
-    {quiet ? <p className="lw-quiet"><CheckCircle size={18} weight="fill" />No exchanges expected in the next 30 days or completions in the next 7 days.</p> : <>
-      <UpcomingRow count={exchangingSoon} files={previews?.soon} label="Exchanging soon" detail="Next 30 days" href="/agent/transactions?filter=exchanging-next-30-days" />
-      {upcoming ? <>
-        <UpcomingRow count={upcoming.exchanging} files={previews?.exchanging} label="Exchanging this week" detail="Next 7 days" href={closingLinks?.[0]?.href} />
-        <UpcomingRow count={upcoming.completing} files={previews?.completing} label="Completing this week" detail="Next 7 days" href={closingLinks?.[1]?.href} />
-      </> : <p className="lw-performance-note">{vitals.comingUp ?? "Weekly figures unavailable"}</p>}
-    </>}
-    {upcoming && <div className="lw-performance-closing">
-      <UpcomingRow count={sales} files={previews?.closing} amount={upcoming.closingValue ?? "—"} label="Closing this month" href={closingLinks?.[2]?.href}
-        detail={[sales == null ? null : sales === 0 ? "No sales" : "Across " + sales + (sales === 1 ? " sale" : " sales"),
-          upcoming.closingUnpriced ? upcoming.closingUnpriced + " without a price" : upcoming.closingValue == null ? "Value unavailable" : null].filter(Boolean).join(" · ")} />
-    </div>}
+      {quiet && <p className="lw-quiet"><CheckCircle size={18} weight="fill" />No exchanges expected in the next 30 days or completions in the next 7 days.</p>}
+      {summaries.map(s => {
+        const value = s.amount ?? <AnimatedNumber value={s.count ?? 0} />;
+        const chosen = expanded && selected === s.key;
+        return <div key={s.key} className={s.key === "closing" ? "lw-performance-closing" : undefined}>
+          {!s.count || !upcoming?.previews?.[s.key]?.length
+            ? <PerformanceRow value={value} label={s.label} detail={s.detail} href={s.count === 0 ? undefined : s.href} />
+            : <button type="button" className="lw-performance-row" aria-expanded={chosen} aria-controls={panelId}
+                onClick={() => { select(s.key); setOpen(!chosen); }}>
+              <span className="lw-performance-row-value">{value}</span>
+              <span className="lw-performance-copy"><strong>{s.label}</strong><span>{s.detail}</span></span>
+              <ChevronIcon pointing="right" turn={90} state={chosen} size={16} />
+            </button>}
+        </div>;
+      })}
+      {!upcoming && <p className="lw-performance-note">{vitals.comingUp ?? "Weekly figures unavailable"}</p>}
     </div>
+    <Collapse open={expanded}><div id={panelId} inert={!expanded} aria-hidden={!expanded}
+      style={{height, transition: reduced ? "none" : "height 240ms cubic-bezier(.22,1,.36,1)"}}>
+      <div ref={inset} style={{display:"flow-root"}}>
+      {active && files?.length ? <UpcomingFiles key={selected} files={files} summary={active} asOf={vitals.asOf ?? new Date().toISOString()} /> : null}
+      </div>
+    </div></Collapse>
   </section>;
 }
 

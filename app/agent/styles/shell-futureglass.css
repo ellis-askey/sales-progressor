@@ -240,7 +240,7 @@
 
 /* the ONE vertical scroll region. scrollbar-gutter reserves the scrollbar so it
    never sits over (clips) the nav items / their focus ring on the right. */
-.fgsh-rail-body { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--fgsh-divider) transparent; }
+.fgsh-rail-body { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
 /* The collapsed scroll region uses the full rail width so both scrollbar gutters
    fit alongside a 44px control and keep the icon column centred. */
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-inner { padding-inline: 7px; }
@@ -262,9 +262,6 @@
     .agent-newsale-cta { height: 44px; box-sizing: border-box; margin-block: 0; flex: none; }
   }
 }
-.fgsh-rail-body::-webkit-scrollbar { width: 6px; }
-.fgsh-rail-body::-webkit-scrollbar-thumb { background: var(--fgsh-divider); border-radius: 999px; }
-.fgsh-rail-body::-webkit-scrollbar-track { background: transparent; }
 .fgsh-nav { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .fgsh-nav-div { height: 1px; background: var(--fgsh-divider); margin: 7px 4px; }
 

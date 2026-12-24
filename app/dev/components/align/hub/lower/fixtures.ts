@@ -20,9 +20,9 @@ export const LOWER_POPULATED: LowerWorkspaceData = {
       stage("enquiries", "Enquiries", 11, "5 open"),
       stage("ready", "Ready", 5, "2 overdue", "warn"),
       stage("exchanging", "Exchanging", 4, "1 completing"),
-      stage("completed", "Completed", 18),
+      stage("completed", "Completed YTD", 18),
     ],
-    vitals: { activeFiles: 42, exchangingSoon: 6, pipelineValue: "£14.6m", pipelineValueSub: "£41,200 expected fees",
+    vitals: { activeFiles: 42, asOf: "2026-12-14T12:00:00Z", exactValue: "£14,625,000", exchangingSoon: 6, pipelineValue: "£14.6m", pipelineValueSub: "£41,200 expected fees",
       upcoming: { exchanging: 2, completing: 1, closingValue: "£525k", closingUnpriced: 2, closingCount: 3,
         previews: { soon: sampleFiles, exchanging: sampleFiles.slice(0, 2), completing: sampleFiles.slice(2), closing: sampleFiles } },
       closingLinks: [
