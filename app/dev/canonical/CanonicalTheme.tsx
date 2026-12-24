@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { CaretDown, SlidersHorizontal } from "@phosphor-icons/react";
 import { AppBackground } from "@/components/decor/AppBackground";
@@ -114,17 +114,14 @@ const PAGE_OPTIONS: { value: string; label: string }[] = [
 // Immersive mode hides the review chrome so the page reads like the real thing:
 // the dock's own left nav, the per-section headers ("Hub cards") and the per-card
 // titles. Targets the ids this file's layout owns, so no per-card edits are needed.
+// Immersive strips the review chrome for pages that DON'T yet have a faithful real
+// layout (those swap the whole view via PageImmersiveSwitch instead). Hides the
+// dock's own left nav and the per-section / per-card titles.
 const IMMERSIVE_CSS = `
 [data-canon-immersive="true"] [data-canon-nav]{display:none !important}
 [data-canon-immersive="true"] h2[id$="-card-previews"],
 [data-canon-immersive="true"] h3[id$="-title"],
 [data-canon-immersive="true"] h4[id$="-title"]{display:none !important}
-/* Faithful per-page layouts: the real composition is hidden in review mode and
-   swapped in for the gallery when immersive. Pages without a real layout yet just
-   have their gallery chrome stripped (rules above). */
-[data-canon-immersive-view]{display:none}
-[data-canon-immersive="true"] [data-canon-immersive-view]{display:block}
-[data-canon-immersive="true"] [data-canon-gallery]{display:none !important}
 `;
 
 const DOCK_SELECT = "w-full min-w-0 truncate rounded-lg border px-2 py-1 text-[12px] font-medium";
@@ -174,8 +171,32 @@ export function CanonicalTheme({ children, view, initialTheme, initialAccent, in
   const [role, setRole] = useState<ViewerRole>((initialRole as ViewerRole) ?? "director");
   const [immersive, setImmersive] = useState(Boolean(initialImmersive));
   const [dockOpen, setDockOpen] = useState(true);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const [dockPos, setDockPos] = useState<{ left: number; top: number } | null>(null);
   const widthPx = WIDTH_PRESETS.find((w) => w.key === width)?.px ?? null;
   const effectiveCompare = compare && !immersive;
+
+  // Drag the dock by its header. Position is tracked once the user moves it;
+  // until then it sits bottom-right. Resize is pure CSS (resize: both), which the
+  // browser applies to the element's inline size and React never overwrites.
+  function onDockDragStart(event: ReactPointerEvent) {
+    if (!dockRef.current) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const rect = dockRef.current.getBoundingClientRect();
+    const move = (e: PointerEvent) => {
+      const left = Math.max(4, Math.min(window.innerWidth - rect.width - 4, rect.left + (e.clientX - startX)));
+      const top = Math.max(4, Math.min(window.innerHeight - 40, rect.top + (e.clientY - startY)));
+      setDockPos({ left, top });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
 
   // ── Per-card state registry ───────────────────────────────────────────────
   // StatePicker instances register here; the dock draws one dropdown each for the
@@ -311,14 +332,23 @@ export function CanonicalTheme({ children, view, initialTheme, initialAccent, in
         {/* ── Control dock ───────────────────────────────────────────────── */}
         {dockOpen ? (
           <div
-            className="fixed right-4 bottom-4 z-50 flex max-h-[82vh] w-[268px] flex-col overflow-hidden rounded-2xl border shadow-xl"
-            style={{ background: "var(--fgsh-solid)", borderColor: "var(--fgsh-border)" }}
+            ref={dockRef}
+            className="fixed z-50 flex w-[268px] flex-col overflow-hidden rounded-2xl border shadow-xl"
+            style={{
+              background: "var(--fgsh-solid)", borderColor: "var(--fgsh-border)",
+              ...(dockPos ? { left: dockPos.left, top: dockPos.top } : { right: 16, bottom: 16 }),
+              resize: "both", minWidth: 220, minHeight: 200, maxWidth: 520, maxHeight: "88vh",
+            }}
           >
-            <div className="flex items-center justify-between border-b px-3 py-2" style={{ borderColor: "var(--fgsh-border)" }}>
+            <div
+              onPointerDown={onDockDragStart}
+              className="flex cursor-grab items-center justify-between border-b px-3 py-2 active:cursor-grabbing"
+              style={{ borderColor: "var(--fgsh-border)", touchAction: "none", userSelect: "none" }}
+            >
               <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--agent-text-primary)]">
                 <SlidersHorizontal size={14} weight="bold" /> Controls
               </span>
-              <button type="button" onClick={() => setDockOpen(false)} aria-label="Collapse controls"
+              <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => setDockOpen(false)} aria-label="Collapse controls"
                 className="rounded-md p-1 text-[var(--agent-text-muted)] transition-colors hover:text-[var(--agent-text-primary)]">
                 <CaretDown size={14} weight="bold" />
               </button>
@@ -335,17 +365,19 @@ export function CanonicalTheme({ children, view, initialTheme, initialAccent, in
                   {VIEWER_ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
                 </select>
               </DockRow>
-              <DockRow label="Width">
-                <div className="flex items-center gap-1 rounded-full p-0.5" role="group" aria-label="Preview width" style={{ background: "var(--agent-surface-elevated)" }}>
-                  {WIDTH_PRESETS.map((w) => (
-                    <button key={w.key} type="button" onClick={() => chooseWidth(w.key)} aria-pressed={width === w.key}
-                      className="flex-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors"
-                      style={width === w.key ? { background: "var(--agent-text-primary)", color: "var(--fgsh-solid)" } : { color: "var(--agent-text-secondary)" }}>
-                      {w.label}
-                    </button>
-                  ))}
-                </div>
-              </DockRow>
+              {!immersive && (
+                <DockRow label="Width">
+                  <div className="flex items-center gap-1 rounded-full p-0.5" role="group" aria-label="Preview width" style={{ background: "var(--agent-surface-elevated)" }}>
+                    {WIDTH_PRESETS.map((w) => (
+                      <button key={w.key} type="button" onClick={() => chooseWidth(w.key)} aria-pressed={width === w.key}
+                        className="flex-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors"
+                        style={width === w.key ? { background: "var(--agent-text-primary)", color: "var(--fgsh-solid)" } : { color: "var(--agent-text-secondary)" }}>
+                        {w.label}
+                      </button>
+                    ))}
+                  </div>
+                </DockRow>
+              )}
 
               <div className="flex gap-1.5">
                 <DockToggle active={immersive} onClick={toggleImmersive}>Immersive</DockToggle>

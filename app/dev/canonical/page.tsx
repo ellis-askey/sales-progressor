@@ -37,6 +37,7 @@ import { CanonicalTheme, CanonicalContent } from "./CanonicalTheme";
 import { FoundationsView } from "./FoundationsView";
 import { OverlaysView } from "./OverlaysView";
 import { HubImmersive } from "./HubImmersive";
+import { PageImmersiveSwitch } from "./PageImmersiveSwitch";
 import "@/app/agent/styles/shell-futureglass.css";
 import { NavigationMenuSpecimen } from "./NavigationMenuSpecimen";
 import { NavigationVisibilitySpecimen } from "./NavigationVisibilitySpecimen";
@@ -735,9 +736,9 @@ function ComponentsView({ view }: { view: CanonicalView }) {
         </section>
       ))}
       </>)}
-      {view === "hub" && (<>
-      <div data-canon-immersive-view><HubImmersive /></div>
-      <section data-canon-gallery aria-labelledby="hub-card-previews">
+      {view === "hub" && (
+      <PageImmersiveSwitch immersiveView={<HubImmersive />}>
+      <section aria-labelledby="hub-card-previews">
         <h2 id="hub-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Hub cards</h2>
         <details className="mb-4 text-sm">
           <summary className="w-fit cursor-pointer">Chart presentation rules</summary>
@@ -755,7 +756,8 @@ function ComponentsView({ view }: { view: CanonicalView }) {
           ))}
         </div>
       </section>
-      </>)}
+      </PageImmersiveSwitch>
+      )}
       {view === "reminders" && (
       <section aria-labelledby="reminders-card-previews">
         <h2 id="reminders-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Reminders cards</h2>
