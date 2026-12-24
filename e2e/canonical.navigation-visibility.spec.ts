@@ -47,7 +47,7 @@ test.beforeAll(async ({}, testInfo) => {
   });
   script = bundle.outputFiles.find((file) => file.path.endsWith(".js"))!.text;
   css = ["app/globals.css", "app/agent/styles/themes.css", "app/agent/styles/agent-system.css",
-    "app/dev/futureglass/futureglass.css", "app/agent/styles/shell-futureglass.css"].map((path) => readFileSync(path, "utf8")).join("\n");
+    "components/ui/scroll-fade.css", "app/dev/futureglass/futureglass.css", "app/agent/styles/shell-futureglass.css"].map((path) => readFileSync(path, "utf8")).join("\n");
   css += bundle.outputFiles.find((file) => file.path.endsWith(".css"))?.text ?? "";
 });
 
@@ -120,7 +120,7 @@ test("desktop rail previews in place and feathers only hidden content", async ({
   await expect(rail).toHaveCSS("width", "78px");
   const controls = await rail.locator(".fgsh-collapse, .fgsh-rail-search-icon, .fgsh-scope-trigger, .fgsh-cta-rail, .fgsh-nav .fgsh-item").evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().y));
   for (let i = 1; i < 6; i++) expect(controls[i] - controls[i-1]).toBeCloseTo(46, 0);
-  const depth = (edge: string) => body.evaluate((el, side) => parseFloat(el.style.getPropertyValue("--rail-" + side)), edge);
+  const depth = (edge: string) => body.evaluate((el, side) => parseFloat(el.style.getPropertyValue("--fade-" + side)), edge);
   expect(await depth("top")).toBe(0);
   expect(await depth("bottom")).toBe(24);
   await body.evaluate(el => { el.scrollTop = 10; });
@@ -151,12 +151,12 @@ test("desktop rail previews in place and feathers only hidden content", async ({
   await expect(rail).toHaveCSS("width", "78px");
   await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await expect(body).toHaveCSS("--rail-bottom", "0px");
+  await expect(body).toHaveCSS("--fade-bottom", "0px");
   const start = await body.evaluate(el => {
     el.scrollTop = 0;
     el.dispatchEvent(new Event("scroll"));
-    return parseFloat(getComputedStyle(el).getPropertyValue("--rail-bottom"));
+    return parseFloat(getComputedStyle(el).getPropertyValue("--fade-bottom"));
   });
   expect(start).toBeLessThan(24);
-  await expect(body).toHaveCSS("--rail-bottom", "24px");
+  await expect(body).toHaveCSS("--fade-bottom", "24px");
 });

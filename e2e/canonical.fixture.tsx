@@ -1,3 +1,6 @@
+import { ShellFeedbackProvider } from "@/components/layout/futureglass/shell-feedback";
+import { ExchangePerformance } from "@/app/dev/components/align/hub/lower/PipelinePerformance";
+import { SAMPLE_EXCHANGE_HEALTH } from "@/app/dev/components/align/hub/lower/fixtures";
 import { createRoot } from "react-dom/client";
 import { HubAttentionTabsSpecimen } from "@/app/dev/canonical/HubAttentionSpecimens";
 import { useState } from "react";
@@ -88,11 +91,12 @@ function StageFixture() {
     href: stage.href + "?fixtureStage=" + stage.id,
     ...(stage.id === "ready" && params.empty !== "true" ? { count: updated ? 12 : 0, note: updated ? "2 overdue" : null } : {}),
   })) };
-  const vitals = { ...pipeline.vitals,
+  const vitals = { ...pipeline.vitals, ...SAMPLE_EXCHANGE_HEALTH,
     ...(params.slower ? { medianDaysToExchange: 115, within12WeekPct: 32 } : {}),
     ...(params.zero ? { needAttention: 0, exchangingSoon: 0, upcoming: { ...pipeline.vitals.upcoming!, exchanging: 0, completing: 0 }, medianDaysToExchange: null, within12WeekPct: null, weeklyExchanges: [] } : {}),
   };
-  return <div className="lw"><button onClick={() => setUpdated(true)}>Update stage counts</button><PipelineBand p={{ ...pipeline, vitals }} /></div>;
+  return <div className="lw"><button onClick={() => setUpdated(true)}>Update stage counts</button><PipelineBand p={{ ...pipeline, vitals }} />
+    {params.reports && <div className="pipeline-reports"><ExchangePerformance vitals={vitals} /></div>}</div>;
 }
 
 const forecastCounts = params.counts?.split(",").map(Number);
@@ -113,7 +117,7 @@ createRoot(root).render(params.composition === "date-field" ? (
   : params.composition === "diary"
   ? <TodaysDiaryCard events={params.empty === "true" ? [] : DIARY} cb={callbacks} persistDismissals={params.persist === "true"} dateISO="2026-12-10" />
   : params.composition === "checks" ? (
-    <HubChecksPipelineLayout
+    <ShellFeedbackProvider><HubChecksPipelineLayout
       checks={<HubOperationalSection simulateNavigation
         queues={[
           { queue: "risk", availability: params.empty === "true" ? "ready" : "unavailable", rows: [] },
@@ -130,7 +134,7 @@ createRoot(root).render(params.composition === "date-field" ? (
           ? { ok: false, remainingIds: ["email-2"], error: "1 filed. Try again for the remaining email." }
           : { ok: true }} onRetry={() => {}} />}
       pipeline={<div className="lw" inert><PipelineBand p={LOWER_POPULATED.pipeline} /></div>}
-    />
+    /></ShellFeedbackProvider>
   )
   : params.composition === "hub-tabs" ? <HubAttentionTabsSpecimen triple={params.triple === "true"} />
   : params.composition === "compact-reminders"

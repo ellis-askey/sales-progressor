@@ -243,11 +243,12 @@ button.lw-fc-column:focus-visible { outline: 2px solid var(--agent-border-focus)
 .lw-dial-crossfade > span { grid-area: 1 / 1; }
 .lw-dial-controls { width: min(100%, 352px); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .lw-dial-controls > button { min-width: 44px; min-height: 44px; }
-.lw-dial-details { display: grid; justify-items: center; gap: 3px; text-align: center; font-size: var(--agent-text-body-sm); }
+/* Reserve the share line when Completed has no active-file percentage. */
+.lw-dial-details { display: grid; grid-template-rows: auto minmax(20px, auto) auto; justify-items: center; gap: 3px; text-align: center; font-size: var(--agent-text-body-sm); }
 .lw-dial-details .lw-dial-crossfade { min-block-size: 20px; }
 .lw-dial-details .lw-stage-note { display: block; line-height: 20px; }
 .lw-dial-details .lw-stage-note:not([data-u="warn"]):not([data-u="attention"]) { color: var(--agent-text-secondary); }
-.lw-dial-details .hw-attention-more { display: inline-grid; align-items: center; min-height: 32px; }
+.lw-dial-details .hw-attention-more { grid-row: 3; display: inline-grid; align-items: center; min-height: 32px; }
 
 .lw-cols > :only-child { grid-column:1/-1; }
 .lw-upcoming { margin: 10px 16px 14px; }

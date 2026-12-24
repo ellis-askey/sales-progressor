@@ -10,7 +10,7 @@ const css = [
   "app/globals.css", "app/agent/styles/themes.css", "app/agent/styles/agent-system.css",
   // The fixture injects raw CSS, so read the sources behind the dev @import wrappers.
   "components/futureglass/futureglass.css", "components/futureglass/hub.css",
-  "app/dev/components/align/hub/lower/lower.css", "components/hub/hub-operational.css",
+  "app/dev/components/align/hub/lower/lower.css", "components/hub/hub-operational.css", "components/hub/operational-checks.css", "components/analytics/pipeline-reports.css",
   "app/dev/components/align/hub/lower/clients.css",
   "components/reminders/fg/reminders-fg.css", "components/ui/role-avatar.css", "components/ui/blur-count.css", "components/ui/DateField.css",
   "app/dev/components/align/hub/weather-switcher.css",
@@ -175,39 +175,39 @@ test("Hub opens an affected operational queue directly and keeps Pipeline in vie
   await render(page, "light", 1300, "checks");
   const checks = page.getByRole("region", { name: "Operational checks" });
   const chart = page.locator(".hop-pipeline-chart");
-  const sameLine = async () => Math.abs((await checks.boundingBox())!.y - (await chart.boundingBox())!.y) < 1;
-  expect(await sameLine()).toBe(true);
-  await checks.getByRole("button", { name: "Files at risk", exact: true }).press("Enter");
-  await expect(checks.getByRole("region", { name: "Files at risk" })).toBeFocused();
-  await expect(checks.getByRole("button", { name: "Retry" })).toBeVisible();
-  expect(await sameLine()).toBe(false);
-  await checks.getByRole("button", { name: "Hide checks" }).click();
-  expect(await sameLine()).toBe(true);
+  const risk = checks.getByRole("button", { name: /^Files at risk/ });
+  await risk.press("Enter");
+  await expect(risk).toBeFocused();
+  await expect(risk).toHaveAttribute("aria-pressed", "true");
+  await expect(checks.getByRole("button", { name: "Try again" })).toBeVisible();
+  await checks.getByRole("button", { name: /^Files to review/ }).click();
+  await expect(checks.getByRole("group", { name: "Files to review" })).toContainText("1 Review Road");
   for (const width of [320, 390, 768, 1023, 1300, 1920, 2400]) {
     await page.setViewportSize({ width, height: 720 });
-    expect(await sameLine(), "at " + width + "px").toBe(width >= 1060);
-    expect(await page.locator("html").evaluate((root) => root.scrollWidth)).toBeLessThanOrEqual(width);
+    await expect(chart).toBeVisible();
+    expect((await chart.boundingBox())!.y).toBeGreaterThanOrEqual(await checks.evaluate(el=>el.getBoundingClientRect().bottom));
+    const control = width <= 768 ? checks.getByRole("combobox", {name:/Check category/}) : risk;
+    await expect(control).toBeVisible();
+    expect(await page.locator("html").evaluate(root => root.scrollWidth)).toBeLessThanOrEqual(width);
   }
   await render(page, "dark", 390, "checks", true);
-  await expect(checks.getByText("No follow-up needed")).toBeVisible();
+  await expect(checks.getByText("You’re all caught up")).toBeVisible();
   await expect(checks.getByRole("button", { name: "Show checks" })).toHaveCount(0);
 });
 
 test("Hub partial filing updates the summary and retries only the remaining email", async ({ page }) => {
   await render(page, "light", 1300, "checks", false, 'data-partial="true"');
   const checks = page.getByRole("region", { name: "Operational checks" });
-  const summary = checks.locator(".hop-pipeline-counts > div").filter({ hasText: "Needs filing" });
-  await expect(summary.locator("dd")).toHaveText("2");
-  await summary.getByRole("button", { name: "Needs filing" }).click();
-  await checks.getByRole("button", { name: /Review email/ }).click();
-  const drawer = page.getByRole("dialog", { name: "Review email" });
-  await drawer.getByRole("radio", { name: "1 Review Road" }).check();
-  await drawer.getByRole("button", { name: "File email" }).click();
-  await expect(drawer.getByRole("alert")).toContainText("1 filed");
-  await expect(summary.locator("dd")).toHaveText("1");
-  await drawer.getByRole("button", { name: "File email" }).click();
-  await expect(drawer).toBeHidden();
-  await expect(summary.locator("dd")).toHaveText("0");
+  const filing = checks.getByRole("button", { name: /^Needs filing/ });
+  await expect(filing.locator("span")).toHaveText("2");
+  await filing.click();
+  await expect(checks.getByRole("combobox", { name: /Suggested file/ })).toContainText("1 Review Road");
+  await checks.getByRole("button", { name: "File 2 emails" }).click();
+  await expect(page.getByRole("alert")).toContainText("1 filed", {timeout:10000});
+  await expect(filing.locator("span")).toHaveText("1");
+  await checks.getByRole("button", { name: "File email" }).click();
+  await expect(filing.getByLabel("Cleared")).toBeVisible();
+  await expect(checks.getByText("Linked emails")).toHaveCount(0);
 });
 
 test("Hub assignment preserves the selected person on failure", async ({ page }) => {
@@ -247,7 +247,9 @@ for (const theme of ["light", "dark"] as const) {
     await expect(placeholder).toBeHidden();
     await expect(date).not.toHaveCSS("color", "rgba(0, 0, 0, 0)");
     await expect(date).toHaveValue("");
-    await page.keyboard.press("Tab");
+    // Native date fields have separate tab stops for day, month and year.
+    for (let i = 0; i < 5 && await date.evaluate(el => document.activeElement === el); i++) await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", {name:"Outside field"})).toBeFocused();
     await expect(placeholder).toBeVisible();
 
     const pickerCalls = await date.evaluateHandle(node => {
@@ -284,7 +286,7 @@ test("Reminders confirms inline, keeps the date on failure, then swaps the count
   await page.getByRole("button", { name: "Confirm step done" }).press("Enter");
   const panel = page.getByRole("form", { name: "Confirm step" });
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  const date = panel.getByLabel("Step completion date");
+  const date = panel.getByLabel("Confirmation date");
   await expect(date).toBeFocused();
   await date.fill("2026-08-27");
   const submit = panel.getByRole("button", { name: "Confirm step", exact: true });
@@ -367,7 +369,11 @@ test("Diary Canonical controls cover widths, motion, state and recovery", async 
     route.fulfill({ path: "public" + new URL(route.request().url()).pathname, contentType: "image/jpeg" }));
   await render(page, "light", 800, "diary", false, 'data-gallery="true"', "no-preference");
   const card = page.getByRole("region", { name: "Today's diary" });
-  const pick = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  const pick = async (name: string) => {
+    const select = page.locator("select").filter({has:page.getByRole("option", {name, exact:true, includeHidden:true})});
+    if (await select.count()) await select.selectOption({label:name});
+    else await page.getByRole("button", { name, exact: true }).click();
+  };
   for (const size of ["Typical column", "Wide column", "Narrow column"]) {
     await pick(size);
     await expect(card.getByText("Completed")).toBeVisible();
@@ -690,7 +696,13 @@ test("Hub attention secondary actions have compact tooltips and distinct motion"
     await expect(tip).toHaveCSS("font-weight", "500");
     await expect(tip).toHaveCSS("padding", "4px 8px");
     await expect(tip).toHaveCSS("pointer-events", "none");
-    motions.add(await action.locator("svg").evaluate(el => getComputedStyle(el).animationName));
+    if (name === "Add client") {
+      const plus = action.locator(".hw-user-plus");
+      await expect.poll(() => plus.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a)).toBeCloseTo(1.45, 2);
+      motions.add("plus-scale");
+    } else {
+      motions.add(await action.locator("svg").evaluate(el => getComputedStyle(el).animationName));
+    }
   }
   expect(motions.has("none")).toBe(false);
   expect(motions.size).toBe(5);
@@ -901,12 +913,13 @@ test("Service split reflows by card width and preserves financial visibility", a
   await expect(card.getByRole("list", { name: "Top agencies" })).toHaveCount(0);
 });
 
-test("Compact Pipeline performance shows weekly exchanges and scoped upcoming files", async ({ page }, info) => {
+test("Analytics shows weekly exchanges and Hub shows scoped upcoming files", async ({ page }, info) => {
   for (const [theme, width] of [["light", 399], ["dark", 320]] as const) {
-    await render(page, theme, width, "pipeline", false, theme === "dark" ? "data-slower=true" : "", "no-preference");
+    await render(page, theme, width, "pipeline", false, theme === "dark" ? "data-reports=true data-slower=true" : "data-reports=true", "no-preference");
     const card = page.getByRole("region", { name: "Pipeline" });
     await card.evaluate((el: HTMLElement) => { el.parentElement!.style.marginInline = "16px"; });
-    const performance = card.getByRole("region", { name: "Exchange performance" });
+    const performance = page.getByRole("region", { name: "Exchange performance" });
+    await expect(card.getByRole("region", {name:"Exchange performance"})).toHaveCount(0);
     await expect(performance).toBeVisible();
     expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
     await performance.screenshot({ path: info.outputPath("pace-" + theme + ".png"), animations: "disabled" });
@@ -933,12 +946,12 @@ test("Compact Pipeline performance shows weekly exchanges and scoped upcoming fi
     await card.evaluate((el: HTMLElement) => { el.style.boxSizing = "content-box"; el.style.width = "600px"; });
     await expect(performance).toBeVisible();
     await card.evaluate((el: HTMLElement) => { el.style.width = "601px"; });
-    await expect(performance).toBeHidden();
-    await expect(card.locator(".lw-vitals")).toBeVisible();
+    await expect(performance).toBeVisible();
+    await expect(card.locator(".lw-vitals")).toHaveCount(0);
     await card.screenshot({ path: info.outputPath("desktop-" + theme + ".png"), animations: "disabled" });
   }
-  await render(page, "light", 375, "pipeline", false, "data-zero=true");
-  await expect(page.getByText("No sales need attention")).toBeVisible();
+  await render(page, "light", 375, "pipeline", false, "data-reports=true data-zero=true");
+  await expect(page.getByRole("region", {name:"Pipeline"}).getByText("No sales need attention")).toHaveCount(0);
   await expect(page.getByText("No exchange history")).toBeVisible();
   await expect(page.getByText(/No exchanges expected/)).toBeVisible();
   await expect(page.getByRole("region", { name: "Coming up" }).getByRole("button")).toHaveCount(1);
