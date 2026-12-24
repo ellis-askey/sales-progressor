@@ -849,7 +849,7 @@ test("Pipeline dial fits compact cards and preserves selection, data updates and
     await dial.getByRole("button", { name: "Next stage" }).click();
     const beforeCompleted = await dial.getByRole("link", { name: "View Exchanging files" }).boundingBox();
     await dial.getByRole("button", { name: "Next stage" }).click();
-    await expect.poll(async () => Math.abs((await dial.getByRole("link", { name: "View Completed files" }).boundingBox())!.y - beforeCompleted!.y)).toBeLessThan(1);
+    await expect.poll(async () => Math.abs((await dial.getByRole("link", { name: "View Completed YTD files" }).boundingBox())!.y - beforeCompleted!.y)).toBeLessThan(1);
     await expect(dial.locator(".lw-dial-selection")).toHaveAttribute("data-completed", "true");
     await expect(dial.getByRole("button", { name: /Completed/ })).toHaveAttribute("aria-pressed", "true");
     await dial.getByRole("button", { name: "Previous stage" }).click();
