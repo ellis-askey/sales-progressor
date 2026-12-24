@@ -8,14 +8,18 @@
 import type {
   HubPipelineStages, WeekBucket, HubWins, RecentActivityItem,
 } from "@/lib/services/hub";
-import type { LowerWorkspaceData, PipelineStageView, Tone, WinStat, ActivityGlyph, InsightView } from "./types";
+import type { ExchangeHealth, LowerWorkspaceData, PipelineStageView, Tone, WinStat, ActivityGlyph, InsightView } from "./types";
 import { moneyFull, moneyCompact } from "@/lib/format/money";
 import { estimateChaseHoursSaved } from "@/lib/hub-estimates";
 
 // Shared formatters. `money` = compact (pipeline value in the millions, where compact
 // is genuinely appropriate); `moneyFull` = exact with separators (fees in the hundreds/
 // thousands, where the real figure is known and should be shown accurately).
-const forecastMoney = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const forecastPounds = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", maximumFractionDigits: 0 });
+const forecastPence = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
+function forecastMoney(pence: number) {
+  return (pence % 100 === 0 ? forecastPounds : forecastPence).format(pence / 100);
+}
 export const money = moneyCompact;
 export { moneyFull };
 
@@ -54,8 +58,7 @@ const STAGE_DEFS: StageDef[] = [
 export type LowerRaw = {
   stages: HubPipelineStages | null;
   stats: { activeFiles: number; exchangingSoon: number; pipelineValuePence: number; pipelineFeesPence: number; pipelineUnpricedCount: number; comingUp: { previews?: NonNullable<import("./types").PipelineVitals["upcoming"]>["previews"]; closingCount?: number; exchangingThisWeek: number; completingThisWeek: number; closingThisMonth: { total: number; unpricedCount?: number } } } | null;
-  health: { medianDaysToExchange: number | null; within12WeekPct: number | null; weeklyExchanges: number[]; weeklyExchangesAsOf?: string } | null;
-  needAttention: number | null;
+  health: ExchangeHealth | null;
   wins: HubWins | null;
   forecast: WeekBucket[] | null;
   serviceSplit: { selfManaged: number; outsourced: number; feeSelfPence?: number; feeOutsourcedPence?: number; feeOutsourcedUnknownCount?: number; topAgencies?: { name: string; count: number }[] } | null;
@@ -64,22 +67,34 @@ export type LowerRaw = {
 };
 export type LowerFlags = { isAdmin: boolean; isExternalProgressor: boolean; isBusinessOwner: boolean; showServiceSplit: boolean };
 
-export function buildLowerData(raw: LowerRaw, flags: LowerFlags): LowerWorkspaceData {
-  const pipeline = raw.stages && raw.stats && raw.health && raw.needAttention != null
-    ? buildPipeline(raw.stages, raw.stats, raw.health, raw.needAttention, raw.signedSamplePhotos, flags)
-    : null;
-
+export function buildPipelineReports(
+  raw: Pick<LowerRaw, "forecast" | "serviceSplit" | "health">, flags: LowerFlags,
+) {
   const showFee = !flags.isExternalProgressor || flags.isBusinessOwner;
   // Sum across every forecast week (currently 5 buckets ≈ 35 days — the window is
   // week-based, so the on-screen label is derived from weeks.length, not this name).
   const forecastTotal = raw.forecast?.reduce((s, w) => s + w.count, 0) ?? 0;
   const busiest = raw.forecast?.filter((w) => w.count > 0).sort((a, b) => b.count - a.count)[0];
-  const forecast = raw.forecast?.length ? {
-    weeks: raw.forecast.map((w) => ({ label: w.label, count: w.count, isCurrent: w.isCurrentWeek, feeLabel: showFee && w.feesPence > 0 ? forecastMoney.format(w.feesPence / 100) : null, compactFeeLabel: showFee && w.feesPence > 0 ? money(w.feesPence) : undefined, feeUnknownCount: w.feeUnknownCount ?? 0, files: w.files.map((f) => ({ address: f.address, feeLabel: showFee && f.feePence > 0 ? forecastMoney.format(f.feePence / 100) : null })) })),
+  const forecast: LowerWorkspaceData["forecast"] = raw.forecast?.length ? {
+    weeks: raw.forecast.map((w) => ({ label: w.label, count: w.count, isCurrent: w.isCurrentWeek, feeLabel: showFee && w.feesPence > 0 ? forecastMoney(w.feesPence) : null, compactFeeLabel: showFee && w.feesPence > 0 ? money(w.feesPence) : undefined, feeUnknownCount: w.feeUnknownCount ?? 0, files: w.files.map((f) => ({ address: f.address, feeLabel: showFee && f.feePence > 0 ? forecastMoney(f.feePence) : null })) })),
     forecastTotal,
     busiest: busiest ? busiest.label : null,
     showFee,
   } : null;
+
+  let insight: InsightView = null;
+  if (flags.showServiceSplit && raw.serviceSplit) {
+    const ss = raw.serviceSplit;
+    insight = { kind: "service-split", selfManaged: ss.selfManaged, outsourced: ss.outsourced, feeSelfPence: flags.isAdmin ? ss.feeSelfPence ?? null : null, feeOutPence: flags.isAdmin ? ss.feeOutsourcedPence ?? null : null, feeOutUnknownCount: flags.isAdmin ? ss.feeOutsourcedUnknownCount ?? 0 : 0, topAgencies: flags.isAdmin && ss.topAgencies ? ss.topAgencies : null, savedHours: estimateChaseHoursSaved(ss.outsourced) };
+  }
+
+  return { forecast, insight, health: raw.health, showServiceSplit: flags.showServiceSplit };
+}
+
+export function buildLowerData(raw: Pick<LowerRaw, "stages" | "stats" | "wins" | "activity" | "signedSamplePhotos">, flags: Pick<LowerFlags, "isAdmin">): LowerWorkspaceData {
+  const pipeline = raw.stages && raw.stats
+    ? buildPipeline(raw.stages, raw.stats, raw.signedSamplePhotos, flags)
+    : null;
 
   const w = raw.wins;
   const winStats: WinStat[] = [];
@@ -90,20 +105,13 @@ export function buildLowerData(raw: LowerRaw, flags: LowerFlags): LowerWorkspace
   if (w && w.newFilesThisMonth > 0 && winStats.length < 4) winStats.push({ key: "nf", big: `${w.newFilesThisMonth}`, count: w.newFilesThisMonth, label: "new files this month", sub: null, deltaPct: null });
   const wins = w ? { stats: winStats.slice(0, 4), empty: winStats.length === 0 } : null;
 
-  let insight: InsightView = null;
-  if (flags.showServiceSplit && raw.serviceSplit) {
-    const ss = raw.serviceSplit;
-    insight = { kind: "service-split", selfManaged: ss.selfManaged, outsourced: ss.outsourced, feeSelfPence: flags.isAdmin ? ss.feeSelfPence ?? null : null, feeOutPence: flags.isAdmin ? ss.feeOutsourcedPence ?? null : null, feeOutUnknownCount: flags.isAdmin ? ss.feeOutsourcedUnknownCount ?? 0 : 0, topAgencies: flags.isAdmin && ss.topAgencies ? ss.topAgencies : null, savedHours: estimateChaseHoursSaved(ss.outsourced) };
-  }
-
   const activity = raw.activity ? { items: raw.activity.map((a) => ({ id: a.id, glyph: glyphFor(a.kind, a.description), description: a.description, context: a.context, timeAgo: timeAgo(a.at), href: `/agent/transactions/${a.transactionId}/milestones?activity=${a.id}` })) } : null;
 
-  return { pipeline, forecast, wins, insight, activity };
+  return { pipeline, forecast: null, wins, insight: null, activity };
 }
 
 
-function buildPipeline(rawStages: HubPipelineStages, stats: NonNullable<LowerRaw["stats"]>, health: NonNullable<LowerRaw["health"]>,
-  needAttention: number, photos: LowerRaw["signedSamplePhotos"], flags: LowerFlags): NonNullable<LowerWorkspaceData["pipeline"]> {
+function buildPipeline(rawStages: HubPipelineStages, stats: NonNullable<LowerRaw["stats"]>, photos: LowerRaw["signedSamplePhotos"], flags: Pick<LowerFlags, "isAdmin">): NonNullable<LowerWorkspaceData["pipeline"]> {
   const stages: PipelineStageView[] = STAGE_DEFS.map((def) => {
     const s = rawStages[def.id];
     const n = def.note(s);
@@ -126,7 +134,6 @@ function buildPipeline(rawStages: HubPipelineStages, stats: NonNullable<LowerRaw
     vitals: {
       activeFiles: stats.activeFiles,
       exchangingSoon: stats.exchangingSoon,
-      needAttention: needAttention,
       pipelineValue: money(stats.pipelineValuePence),
       // Exact expected-fee figure (known calculation, shown accurately — no "≈"); the
       // "expected" label makes clear it's forecast fees, not money already earned.
@@ -137,10 +144,6 @@ function buildPipeline(rawStages: HubPipelineStages, stats: NonNullable<LowerRaw
         const missing = stats.pipelineUnpricedCount > 0 ? `${stats.pipelineUnpricedCount} without a price` : null;
         return [base, missing].filter(Boolean).join(", ") || null;
       })(),
-      medianDaysToExchange: health.medianDaysToExchange,
-      within12WeekPct: health.within12WeekPct,
-      weeklyExchanges: health.weeklyExchanges ?? [],
-      weeklyExchangesAsOf: health.weeklyExchangesAsOf,
       upcoming: {
         exchanging: stats.comingUp.exchangingThisWeek,
         completing: stats.comingUp.completingThisWeek,

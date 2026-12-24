@@ -3,6 +3,9 @@ import { requireSession } from "@/lib/session";
 import { hasAdminPowers } from "@/lib/agent-session";
 import { getAgentMilestoneActivity, resolveAgentVisibility, resolveInternalVisibility } from "@/lib/services/agent";
 import { confirmationSentence, bellNotificationSentence, resolveConfirmer, BELL_NOTIFICATION_TYPES, pillLabelForType } from "@/lib/updates-copy";
+import { readTodoTasks } from "@/lib/services/todo-workspace";
+import { taskOwnership } from "@/lib/hub-agenda";
+import { taskPerson } from "@/lib/services/task-routing";
 import { prisma } from "@/lib/prisma";
 
 // BELL_NOTIFICATION_TYPES + pillLabelForType now live in lib/updates-copy so the
@@ -106,34 +109,60 @@ export async function GET(req: NextRequest) {
   // Allowlisted non-confirmation notifications for this user (e.g. a client
   // added their chain agent). Scoped to session.user.id — no cross-tenant leak.
   const notifications = await prisma.notification.findMany({
-    where: { userId: session.user.id, type: { in: BELL_NOTIFICATION_TYPES } },
+    where: { userId: session.user.id, type: { in: [...BELL_NOTIFICATION_TYPES,"task_assigned","task_completed","task_nudge","task_progress","task_reopened","task_cleared"] } },
     orderBy: { createdAt: "desc" },
     take: 50,
     include: { transaction: { select: { propertyAddress: true } } },
   });
+  // Store only opaque references. Resolve the task within today's access scope
+  // so an old alert cannot reveal a file after reassignment or loss of access.
+  const taskNotices=notifications.filter(n=>n.type.startsWith("task_"));
+  const visible=taskNotices.length?await readTodoTasks(session,true,false):[];
+  const actors=taskNotices.length?await prisma.user.findMany({
+    where:{id:{in:taskNotices.map(n=>String((n.payload as {actorId?:string})?.actorId??""))}},
+    select:{id:true,name:true,image:true,role:true}
+  }):[];
+  const seen=new Set<string>();
   const notifRows = notifications.map((n) => {
     const payload = (n.payload ?? {}) as Record<string, unknown>;
+    const task=n.type.startsWith("task_")?visible.find(t=>t.id===payload.taskId):undefined;
+    const actor=task?actors.find(a=>a.id===payload.actorId):undefined;
+    const completed=n.type==="task_completed";
+    const incoming=n.type==="task_nudge" || n.type==="task_assigned";
+    const verb=n.type==="task_nudge"?" nudged you about ":completed?" completed ":n.type==="task_reopened"?" reopened ":
+      n.type==="task_progress"?" shared an update on ":n.type==="task_cleared"?" cleared the update on ":" assigned you ";
+    const label=n.type==="task_nudge"?"Nudge":completed?"Completed":n.type==="task_reopened"?"Reopened":incoming?"Assigned":"Update";
+    if(n.type.startsWith("task_")){
+      if(!task || !actor || seen.has(task.id) || task.routingIssue)return null;
+      if(incoming){
+        if(taskOwnership(task,session.user.id)!=="mine" || task.status==="done" || actor.id!==task.createdBy.id)return null;
+      }else if(task.createdBy.id!==session.user.id || completed!==(task.status==="done") ||
+        (!completed && actor.id!==task.assignedTo?.id))return null;
+      seen.add(task.id);
+    }
     return {
       at: n.createdAt,
       countable: true,
       item: {
         id: n.id,
         txId: n.transactionId ?? "",
-        address: n.transaction?.propertyAddress ?? "",
-        sentence: bellNotificationSentence(n.type, payload),
+        address: n.transaction?.propertyAddress ?? "To-do",
+        taskId:task?.id,
+        taskRole:actor?.role,
+        sentence: task && actor ? actor.name+verb+"“"+task.title+"”" : bellNotificationSentence(n.type, payload),
         who: "client" as const,
         // Non-milestone notifications are genuinely side-agnostic (chain agent
         // added, chase note, etc.) — no side to tint by, so the neutral person.
         side: null as "vendor" | "purchaser" | null,
-        avatarImage: null as string | null,
-        avatarName: "",
+        avatarImage: actor?taskPerson(actor).image:null,
+        avatarName: actor?.name??"",
         at: n.createdAt.toISOString(),
         // Informational "for your awareness" item — a quiet pill tells it from
         // confirmations ("Paused" for a chase pause, "Update" otherwise).
-        updateLabel: pillLabelForType(n.type),
+        updateLabel: task?label:pillLabelForType(n.type),
       },
     };
-  });
+  }).filter(row=>row!==null);
 
   // Merge both sources, newest first.
   const all = [...milestoneRows, ...notifRows].sort((a, b) => b.at.getTime() - a.at.getTime());

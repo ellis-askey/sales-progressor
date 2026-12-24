@@ -1,13 +1,7 @@
 "use client";
 
-// LowerWorkspace — the redesigned remaining Hub, as one coherent composition beneath
-// the signed-off operational workspace. Three bands, not six competing cards:
-//   1) Pipeline — the 7-stage lifecycle as a connected progression (neutral ramp +
-//      coral accent; semantic tone only on genuine overdue/quiet notes) with the
-//      health vital signs integrated (value, fee, median-to-exchange, %≤12wk, the
-//      8-week trend) — merging the old "at a glance" + "health" cards.
-//   2) Performance — Exchange forecast (a proportional week-bar timeline) + Wins.
-//   3) Insight — Service split / Clients (role-conditional) + Recent activity.
+// The Hub keeps the current pipeline, upcoming work, client portfolio,
+// recent activity and wins. Analytics reuses the forecast and service charts.
 // Charts REUSE the canonical components/ui primitives (Sparkline, Donut, StackedBar,
 // LegendItem); everything else uses the agreed FG tokens + fg-surface, matching the
 // signed-off components. Navigation is real <Link>s; no business logic here.
@@ -28,9 +22,7 @@ import { moneyCompact, moneyFull } from "@/lib/format/money";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { ErrorState, NeutralCardEmpty } from "../states";
 import { applyAgreedTokens, type Theme } from "../../standards";
-import { usePreview } from "../preview-store";
-import { FORECAST_PREVIEW } from "../preview-fixtures";
-import { PipelinePerformance } from "./PipelinePerformance";
+import { ComingUp } from "./PipelinePerformance";
 import { PipelineDial } from "./PipelineDial";
 import { ClientPortfolioCard } from "./ClientPortfolioCard";
 import type { LowerWorkspaceData, ServiceSplitView, PipelineView, ForecastView, ForecastWeekView, WinsView, InsightView, ActivityView, ActivityGlyph } from "./types";
@@ -63,10 +55,7 @@ function ChartFill({ value, max }: { value: number; max: number }) {
 export function PipelineBand({ p, onRetry }: { p: PipelineView | null; onRetry?: () => void }) {
   const v = p?.vitals;
   const hasStages = p?.stages.some((stage) => stage.count > 0 || stage.note != null);
-  const hasHistory = v?.weeklyExchanges.some((value) => value > 0);
-  const hasVitals = v && (v.activeFiles > 0 || v.exchangingSoon > 0 || v.needAttention > 0 ||
-    v.medianDaysToExchange != null || v.within12WeekPct != null || v.comingUp != null);
-  const empty = p && !hasStages && !hasHistory && !hasVitals;
+  const empty = p && !hasStages && !v?.activeFiles && !v?.exchangingSoon && !v?.comingUp && !v?.upcoming?.closingCount;
   return (
     <section className="hw-card fg-surface lw-pipe" aria-label="Pipeline">
       <div className="hw-card-head lw-pipe-head">
@@ -82,19 +71,7 @@ export function PipelineBand({ p, onRetry }: { p: PipelineView | null; onRetry?:
           <NeutralCardEmpty icon={<ChartBar size={22} />} heading="No active sales" text="Sales will appear here as they progress." />
         ) : <>
           {hasStages && <PipelineStages stages={p.stages} />}
-          <PipelinePerformance vitals={v} />
-          <div className="lw-pipe-desktop-performance">
-          {(hasVitals || hasHistory) && <div className="lw-vitals hw-reveal">
-            {v.medianDaysToExchange != null && <Vital label="Median to exchange" value={`${v.medianDaysToExchange}d`} />}
-            {v.within12WeekPct != null && <Vital label="Within 12 weeks" value={`${v.within12WeekPct}%`} />}
-            {hasVitals && <Vital label="Exchanging soon" value={`${v.exchangingSoon}`} href={v.exchangingSoon > 0 ? "/agent/transactions?filter=exchanging-next-30-days" : undefined} />}
-            {hasVitals && <Vital label="Need attention" value={`${v.needAttention}`} tone={v.needAttention > 0 ? "attention" : undefined} href={v.needAttention > 0 ? "/agent/work-queue" : undefined} />}
-            {hasHistory && <PipelineExchangeTrend values={v.weeklyExchanges} />}
-          </div>}
-          {v.closingLinks ? <div className="lw-coming flex flex-wrap gap-x-4 gap-y-2">
-            {v.closingLinks.map(({ label, href }) => <Link key={href} className="hw-attention-more" href={href}>{label}</Link>)}
-          </div> : v.comingUp && <div className="lw-coming">{v.comingUp}</div>}
-          </div>
+          <ComingUp vitals={v} />
         </>}
       </ChartState>
     </section>
@@ -119,7 +96,7 @@ export function PipelineStages({ stages }: { stages: PipelineView["stages"] }) {
   );
 }
 
-export function PipelineExchangeTrend({ values }: { values: PipelineView["vitals"]["weeklyExchanges"] }) {
+export function PipelineExchangeTrend({ values }: { values: number[] }) {
   return (
     <div className="lw-vital lw-vital-trend">
       <span className="lw-vital-l">Exchanges · 8 weeks</span>
@@ -127,11 +104,6 @@ export function PipelineExchangeTrend({ values }: { values: PipelineView["vitals
       <Sparkline values={values} height={30} color="var(--agent-coral-deep)" />
     </div>
   );
-}
-
-function Vital({ label, value, tone, href }: { label: string; value: string; tone?: "attention"; href?: string }) {
-  if (href) return <Link href={href} className="hw-attention-more"><Vital label={label} value={value} tone={tone} /></Link>;
-  return <div className="lw-vital"><span className="lw-vital-l">{label}</span><span className="lw-vital-v" data-u={tone}>{value}</span></div>;
 }
 
 // ── Band 2a: Exchange forecast (proportional week bars) ──
@@ -375,15 +347,14 @@ export function ClientPortfolioUnavailable() {
   return <ClientPortfolioCard portfolio={null} onRetry={() => router.refresh()} />;
 }
 
-export function LowerWorkspace({ data, showUnavailableCharts = false, unavailableInsight, clientPortfolioSlot, part }: {
-  data: LowerWorkspaceData; showUnavailableCharts?: boolean; unavailableInsight?: string; clientPortfolioSlot?: React.ReactNode; part?: "pipeline" | "cards";
+export function LowerWorkspace({ data, showUnavailableCharts = false, clientPortfolioSlot, part }: {
+  data: LowerWorkspaceData; showUnavailableCharts?: boolean; clientPortfolioSlot?: React.ReactNode; part?: "pipeline" | "activity" | "wins" | "clients";
 }) {
   const router = useRouter();
   const onRetry = () => router.refresh();
   const unavailable = (title: string) => <section className="hw-card fg-surface" aria-label={title}><div className="hw-card-head"><h3 className="hw-card-title">{title}</h3></div><ErrorState onRetry={onRetry} /></section>;
   const { pipeline, wins, insight, activity } = data;
-  const preview = usePreview();
-  const forecast = preview.forecast ? FORECAST_PREVIEW : data.forecast; // account-exclusive dev preview
+  const forecast = data.forecast;
   // Apply the agreed tokens (incl. the AA -ink variants) theme-aware, matching the
   // signed-off operational workspace, so the lower sections sit in the same system.
   const [theme, setTheme] = useState<Theme>("sunset");
@@ -395,25 +366,18 @@ export function LowerWorkspace({ data, showUnavailableCharts = false, unavailabl
     return () => obs.disconnect();
   }, []);
   const tokenStyle = useMemo(() => applyAgreedTokens(theme) as CSSProperties, [theme]);
-  // Two independently-stacking columns for the lower cards: each column flows on its
-  // own, so a short card never leaves a gap beside a taller neighbour (deterministic,
-  // not masonry — reading order is stable). Collapses to one column on a narrow
-  // container. The Hub can place Pipeline in a separate composition.
+  // Standalone component specimens can supply individual reports. The live
+  // Hub only receives operational data and the role-specific client portfolio.
+  const activityCard = activity ? <ActivityCard a={activity} /> : showUnavailableCharts && unavailable("Recent activity");
+  const winsCard = wins ? <WinsCard w={wins} /> : showUnavailableCharts && unavailable("Wins");
   return (
     <div className="lw" style={tokenStyle}>
-      {part !== "cards" && (pipeline || showUnavailableCharts) && <PipelineBand p={pipeline} onRetry={onRetry} />}
-      {part !== "pipeline" && (forecast || showUnavailableCharts || wins || insight || activity || clientPortfolioSlot) && (
-        <div className="lw-cols">
-          <div className="lw-col">
-            {(forecast || showUnavailableCharts) && <ForecastCard f={forecast} onRetry={onRetry} />}
-            {clientPortfolioSlot ?? (insight ? <InsightCard i={insight} /> : unavailableInsight && unavailable(unavailableInsight))}
-          </div>
-          <div className="lw-col">
-            {wins ? <WinsCard w={wins} /> : showUnavailableCharts && unavailable("Wins")}
-            {activity ? <ActivityCard a={activity} /> : showUnavailableCharts && unavailable("Recent activity")}
-          </div>
-        </div>
-      )}
+      {(!part || part === "pipeline") && (pipeline || showUnavailableCharts) && <PipelineBand p={pipeline} onRetry={onRetry} />}
+      {!part && forecast && <ForecastCard f={forecast} onRetry={onRetry} />}
+      {(!part || part === "clients") && (clientPortfolioSlot ?? (insight && <InsightCard i={insight} />))}
+      {part === "activity" && activityCard}
+      {part === "wins" && winsCard}
+      {!part && (activityCard || winsCard) && <div className="lw-cols">{activityCard}{winsCard}</div>}
     </div>
   );
 }

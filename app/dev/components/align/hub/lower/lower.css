@@ -249,11 +249,19 @@ button.lw-fc-column:focus-visible { outline: 2px solid var(--agent-border-focus)
 .lw-dial-details .lw-stage-note:not([data-u="warn"]):not([data-u="attention"]) { color: var(--agent-text-secondary); }
 .lw-dial-details .hw-attention-more { display: inline-grid; align-items: center; min-height: 32px; }
 
-/* Pipeline performance follows the dial’s card-width transition. */
-.lw-pipe-performance { display: none; }
-@container pipeline (max-width: 600px) {
-  .lw-pipe-desktop-performance { display: none; }
-  .lw-pipe-performance { display: grid; padding: 0 16px 12px; }
+.lw-cols > :only-child { grid-column:1/-1; }
+.lw-upcoming { margin: 10px 16px 14px; }
+.lw-upcoming-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; margin-top:6px; }
+.lw-upcoming-grid > * { min-width:0; overflow-wrap:anywhere; }
+.lw-upcoming-grid .lw-quiet {grid-column:1/-1}
+@container pipeline (min-width: 610px) {
+  .lw-upcoming-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 16px; }
+  .lw-upcoming-grid:has(.lw-quiet) { grid-template-columns:minmax(0,1fr) minmax(260px,32%); }
+  .lw-upcoming-grid .lw-quiet { grid-column: auto; }
+  .lw-upcoming-grid .lw-performance-closing { border:0; margin:0; padding:0; }
+}
+@container pipeline (min-width: 1150px) {
+  .lw-upcoming-grid { grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.25fr); }
 }
 .lw-performance-section { min-width: 0; padding: 14px 0; border-top: 1px solid var(--agent-border-subtle); }
 .lw-performance-section:last-child { padding-bottom: 0; }

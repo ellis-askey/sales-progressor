@@ -79,6 +79,11 @@ type Props = {
   // Forward GlassDrawer variant (dev workspace only). Defaults false — production
   // callers never pass it, so the legacy shell is unchanged.
   glass?: boolean;
+  startFor?: string;
+  previewData?: {
+    files: {id:string; propertyAddress:string; chain:{others:number;joinable:boolean}|null}[];
+    agents: SavedChainAgent[];
+  };
 };
 
 const EMPTY_FORM: StubFormData = {
@@ -179,6 +184,8 @@ export function AddNodeDrawer({
   onClose,
   onSaved,
   glass = false,
+  previewData,
+  startFor,
 }: Props) {
   const isBranch = !!forkFromLinkId;
   const contactRef = useRef<HTMLElement>(null);
@@ -205,7 +212,7 @@ export function AddNodeDrawer({
   }
   useOverlayChrome(doClose);
   const isEditMode = !!editingLink;
-  const isExistingChain = !!chainId;
+  const isExistingChain = !!chainId || !!startFor;
 
   const initialAddress = editingLink
     ? parseAddressForEdit(editingLink.stubPropertyAddress ?? "")
@@ -240,8 +247,9 @@ export function AddNodeDrawer({
   // agent name fields; picking an agent autofills their email and number.
   const [agentPool, setAgentPool] = useState<SavedChainAgent[]>([]);
   useEffect(() => {
+    if (previewData) { setAgentPool(previewData.agents); return; }
     getSavedChainAgents().then(setAgentPool).catch(() => {});
-  }, []);
+  }, [previewData]);
 
   // The remainder of the best pool match beyond what's been typed, or null.
   // Matches are prefix-only and case-insensitive; the pool is newest-first, so
@@ -323,7 +331,12 @@ export function AddNodeDrawer({
   // (no chain yet) we hit the chainless one, which also checks the picked file
   // sits at the safe end of its own chain for this direction.
   useEffect(() => {
-    if (mode !== "own" || (!chainId && !onSaveToMemory)) return;
+    if (mode !== "own" || (!chainId && !onSaveToMemory && !startFor)) return;
+    if (previewData) {
+      const query = fileQuery.trim().toLowerCase();
+      setFileResults(previewData.files.filter(file => file.propertyAddress.toLowerCase().includes(query)));
+      return;
+    }
     const url = chainId
       ? `/api/chains/${chainId}/link-candidates?q=${encodeURIComponent(fileQuery.trim())}`
       : `/api/chains/link-candidates?q=${encodeURIComponent(fileQuery.trim())}&direction=${direction}`;
@@ -333,13 +346,13 @@ export function AddNodeDrawer({
       fetch(url)
         .then((r) => r.json().catch(() => ({ files: [] })))
         .then((data: { files?: FileCandidate[] }) => {
-          if (active) setFileResults(data.files ?? []);
+          if (active) setFileResults((data.files ?? []).filter(f=>f.id!==startFor));
         })
         .catch(() => { if (active) setFileResults([]); })
         .finally(() => { if (active) setSearching(false); });
     }, 220);
     return () => { active = false; clearTimeout(t); };
-  }, [mode, fileQuery, chainId, direction, onSaveToMemory]);
+  }, [mode, fileQuery, chainId, direction, onSaveToMemory, previewData, startFor]);
 
   type FormField = Exclude<keyof StubFormData, "stubPropertyAddress" | "linkTransactionId">;
 
@@ -388,6 +401,30 @@ export function AddNodeDrawer({
   }
 
   async function handleSave() {
+    if (previewData && (!onSaveToMemory || chainId)) return;
+    if(startFor && !previewData && !chainId){
+      if(saving || (mode==="own" ? !selectedFile : !requiredFilled || !validateEmail())) return;
+      setSaving(true);
+      setServerError("");
+      try{
+        const {startHubChain}=await import("@/app/actions/start-hub-chain");
+        const other=mode==="own"?selectedFile:null;
+        const error=await startHubChain(startFor,direction,{...form,stubPropertyAddress,linkTransactionId:other?.id});
+        if(error){setServerError(error);return}
+        if(other){
+          try{
+            const ctx=await getOnwardMatchContextAny(other.id);
+            if(ctx.ok && ctx.ourContacts.length){
+              setMatchCtx({txId:other.id,ourAddress:ctx.ourAddress,neighbourAddress:ctx.neighbourAddress,ourContacts:ctx.ourContacts,theirContacts:ctx.theirContacts});
+              return;
+            }
+          }catch{ /* Matching is optional once the sale is linked. */ }
+        }
+        onSaved({kind:"added",inviteSent:false});
+      }catch{setServerError("Couldn’t confirm the save. Check the chain before retrying.")}
+      finally{setSaving(false)}
+      return;
+    }
     // Self-link mode: drop one of your own files in as a claimed node.
     if (mode === "own") {
       if (!selectedFile) return;
@@ -791,7 +828,7 @@ export function AddNodeDrawer({
         </button>
       </div>
       <p className="text-[11px] text-center" style={{ color: "var(--agent-text-muted)" }}>
-        {mode === "own"
+        {previewData ? "Preview only · No files will change and no invitations will be sent." : mode === "own"
           ? (selectedFile ? "We'll link this file to the chain now." : "Pick one of your files to add.")
           : helperText()}
       </p>

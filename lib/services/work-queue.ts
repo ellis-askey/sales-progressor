@@ -1,4 +1,5 @@
 import { agentAssignedTransactionWhere } from "@/lib/services/agent";
+import { getSignedUrlMap } from "@/lib/supabase-storage";
 import { prisma } from "@/lib/prisma";
 import type { AgentVisibility } from "./agent";
 import type { TransactionStatus, Prisma } from "@prisma/client";
@@ -50,13 +51,31 @@ export function txWhereWorkQueue(vis: AgentVisibility): Prisma.PropertyTransacti
 
 // Lightweight {id, address} list of the files this user can attach a to-do to
 // (their active / on-hold files). Feeds the property picker on the To-Do add form.
-export async function listAttachableFiles(vis: AgentVisibility): Promise<{ id: string; propertyAddress: string }[]> {
-  return prisma.propertyTransaction.findMany({
+function attachableQuery(vis: AgentVisibility) {
+  return {
     where: { ...txWhereWorkQueue(vis), status: { in: ["active", "on_hold"] } },
-    select: { id: true, propertyAddress: true },
     orderBy: { propertyAddress: "asc" },
     take: 300,
+  } satisfies Prisma.PropertyTransactionFindManyArgs;
+}
+
+export async function listAttachableFiles(vis: AgentVisibility): Promise<{ id: string; propertyAddress: string }[]> {
+  return prisma.propertyTransaction.findMany({
+    ...attachableQuery(vis),
+    select: { id: true, propertyAddress: true },
   });
+}
+
+export async function listTaskProperties(vis: AgentVisibility) {
+  const files = await prisma.propertyTransaction.findMany({
+    ...attachableQuery(vis),
+    select: { id: true, propertyAddress: true, photoStoragePath: true },
+  });
+  const paths = files.flatMap(file => file.photoStoragePath ? [file.photoStoragePath] : []);
+  const signed = paths.length ? await getSignedUrlMap(paths).catch(() => null) : null;
+  return files.map(({id, propertyAddress, photoStoragePath}) => ({
+    id, propertyAddress, photoUrl: photoStoragePath ? signed?.get(photoStoragePath) ?? null : null,
+  }));
 }
 
 export async function getWorkQueueItems(vis: AgentVisibility): Promise<WorkQueueItem[]> {

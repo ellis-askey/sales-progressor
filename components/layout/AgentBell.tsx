@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Bell } from "@/components/icons/ph";
 import { Popover } from "@/components/ui/Popover";
 import { useVerticalEdgeFade } from "@/lib/agent/use-edge-fade";
-import { UserAvatar, ActorAvatar, type ActorRole } from "@/components/ui/Avatar";
+import { ContactAvatar, UserAvatar, ActorAvatar, type ActorRole } from "@/components/ui/Avatar";
 import { LinkArrow } from "@/components/ui/LinkArrow";
 import { Pill } from "@/components/ui/Pill";
 import { CountBadge } from "@/components/ui/CountBadge";
@@ -39,10 +39,14 @@ type BellItem = {
   // Pill text for informational client items (date set / note / chain agent /
   // chase paused). Null on confirmations, which show no pill. "Paused" for a
   // chase pause, "Update" otherwise.
+  taskId?:string;
+  taskRole?:string;
   updateLabel?: string | null;
 };
 
 function BellAvatar({ it }: { it: BellItem }) {
+  if(it.taskId)return <ContactAvatar shimmer contact={{name:it.avatarName}} image={it.avatarImage} size={30}
+    identityRole={["director","negotiator"].includes(it.taskRole??"")?"agent":"progressor"}/>;
   if (it.who === "agent") {
     return <UserAvatar user={{ name: it.avatarName, image: it.avatarImage }} size={30} />;
   }
@@ -181,7 +185,7 @@ export function AgentBell({ initialClearedAt, triggerClassName }: { initialClear
                 items.map((it) => (
                   <Link
                     key={it.id}
-                    href={`/agent/transactions/${it.txId}`}
+                    href={it.taskId?"/agent/to-do?task="+encodeURIComponent(it.taskId):`/agent/transactions/${it.txId}`}
                     onClick={close}
                     className="agent-hover-row"
                     style={{

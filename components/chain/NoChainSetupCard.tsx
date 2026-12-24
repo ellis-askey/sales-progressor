@@ -122,7 +122,7 @@ export function NoChainSetupCard({
           {agencyName && <span style={{ fontSize: 10.5, color: "var(--agent-text-muted)" }}>{agencyName}</span>}
         </div>
         {sale.resurfaced && (
-          <Pill glass tone="danger" size="sm">Client now buying onward</Pill>
+          <Pill glass tone="danger" size="sm">Chain position changed</Pill>
         )}
         {!confirmed && sale.chainSetupPending && (
           <Pill tone="warning" size="sm" dot style={{ background: "transparent", border: "none", paddingLeft: 0, paddingRight: 0 }}>Related sale not confirmed</Pill>
@@ -148,7 +148,7 @@ export function NoChainSetupCard({
         ) : (
           <>
             <ViewChainButton transactionId={sale.transactionId} currentUserId={currentUserId} currentUserRole={currentUserRole} label="Set up chain" variant="primary" />
-            <ActionButton pending={pending} onClick={() => onConfirmNoChain(sale.transactionId)}>{sale.noChainRequired ? "Confirm no chain" : "No chain"}</ActionButton>
+            {sale.canConfirmNoChain !== false && <ActionButton pending={pending} onClick={() => onConfirmNoChain(sale.transactionId)}>{sale.noChainRequired ? "Confirm no chain" : "No chain"}</ActionButton>}
           </>
         )}
       </div>

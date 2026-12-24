@@ -56,7 +56,7 @@ const SEVERITY_MAP: Record<FlagKind, "overdue" | "watch" | "attention"> = {
 };
 
 // Matches the established pattern from listTransactions (dashboard)
-function buildTxWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInput {
+export function buildTxWhere(vis: AgentVisibility): Prisma.PropertyTransactionWhereInput {
   // Internal staff paths — checked first; agent callers have internalMode undefined and skip these.
   // admin_all: internal team only touches outsourced files. Filter added
   // 2026-07-06 alongside sibling bugs in reminders.ts + work-queue.ts.

@@ -9,6 +9,8 @@ const sampleFiles = ["14 Maple Court, Pinner", "8 Harbour View, Maldon", "Rose C
   id: "tx-" + (index + 1), address, date: "2026-12-" + (15 + index) + "T12:00:00Z",
 }));
 
+export const SAMPLE_EXCHANGE_HEALTH = { medianDaysToExchange: 76, within12WeekPct: 68, weeklyExchanges: [2, 1, 3, 0, 4, 2, 5, 3], weeklyExchangesAsOf: "2026-12-14T12:00:00Z" };
+
 export const LOWER_POPULATED: LowerWorkspaceData = {
   pipeline: {
     stages: [
@@ -20,7 +22,7 @@ export const LOWER_POPULATED: LowerWorkspaceData = {
       stage("exchanging", "Exchanging", 4, "1 completing"),
       stage("completed", "Completed", 18),
     ],
-    vitals: { activeFiles: 42, exchangingSoon: 6, needAttention: 3, pipelineValue: "£14.6m", pipelineValueSub: "£41,200 expected fees", medianDaysToExchange: 76, within12WeekPct: 68, weeklyExchanges: [2, 1, 3, 0, 4, 2, 5, 3], weeklyExchangesAsOf: "2026-12-14T12:00:00Z",
+    vitals: { activeFiles: 42, exchangingSoon: 6, pipelineValue: "£14.6m", pipelineValueSub: "£41,200 expected fees",
       upcoming: { exchanging: 2, completing: 1, closingValue: "£525k", closingUnpriced: 2, closingCount: 3,
         previews: { soon: sampleFiles, exchanging: sampleFiles.slice(0, 2), completing: sampleFiles.slice(2), closing: sampleFiles } },
       closingLinks: [
@@ -65,7 +67,7 @@ export const LOWER_PROGRESSOR: LowerWorkspaceData = {
 };
 
 export const LOWER_EMPTY: LowerWorkspaceData = {
-  pipeline: { stages: LOWER_POPULATED.pipeline!.stages.map((s) => ({ ...s, count: 0, note: null })), vitals: { activeFiles: 0, exchangingSoon: 0, needAttention: 0, pipelineValue: "£0", pipelineValueSub: null, medianDaysToExchange: null, within12WeekPct: null, weeklyExchanges: [0, 0, 0, 0, 0, 0, 0, 0], comingUp: null } },
+  pipeline: { stages: LOWER_POPULATED.pipeline!.stages.map((s) => ({ ...s, count: 0, note: null })), vitals: { activeFiles: 0, exchangingSoon: 0, pipelineValue: "£0", pipelineValueSub: null, comingUp: null } },
   forecast: { weeks: LOWER_POPULATED.forecast!.weeks.map((w) => ({ ...w, count: 0, feeLabel: null, files: [] })), forecastTotal: 0, busiest: null, showFee: true },
   wins: { stats: [], empty: true },
   insight: { kind: "service-split", selfManaged: 0, outsourced: 0, feeSelfPence: null, feeOutPence: null, topAgencies: null, savedHours: 0 },

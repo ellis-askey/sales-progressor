@@ -11,7 +11,6 @@ import { getAccessScope } from "@/lib/security/access-scope";
 import { getWhatsNewNavState } from "@/lib/platform-updates/feed";
 import { canSeeChains } from "@/lib/chain/chains-access";
 import { countAgentDueOrOverdue } from "@/lib/services/manual-tasks";
-import { countReviewsDue } from "@/lib/services/reviews";
 import { countEscalatedEnquiries } from "@/lib/services/enquiries";
 import { countChainsNeedsSetup } from "@/lib/services/chains";
 import { countCompletionsToday, resolveAgentVisibility, resolveInternalVisibility } from "@/lib/services/agent";
@@ -57,9 +56,8 @@ export async function computeNavBadgeCounts(session: Session, hasSelfManagedFile
   // Same predicate the transaction list / chains page already apply.
   const mineOwnerUserId = isAgencyUser && !vis.seeAll ? session.user.id : undefined;
 
-  const [todoBase, reviews, enquiries, chains, completions, reminders, userPrefs] = await Promise.all([
-    role === "admin" ? Promise.resolve(0) : countAgentDueOrOverdue(session.user.id, session.user.agencyId, role, scope),
-    role === "admin" ? Promise.resolve(0) : countReviewsDue(scope, mineOwnerUserId).catch(() => 0),
+  const [todoBase, enquiries, chains, completions, reminders, userPrefs] = await Promise.all([
+    countAgentDueOrOverdue(session.user.id, session.user.agencyId, role, scope),
     showSelfPages ? countEscalatedEnquiries(scope, mineOwnerUserId).catch(() => 0) : Promise.resolve(0),
     canSeeChains(role, session.user.email, hasSelfManagedFiles) ? countChainsNeedsSetup(scope, mineOwnerUserId).catch(() => 0) : Promise.resolve(0),
     countCompletionsToday(vis).catch(() => 0),
@@ -89,7 +87,7 @@ export async function computeNavBadgeCounts(session: Session, hasSelfManagedFile
   );
 
   return {
-    todo: todoBase + reviews,
+    todo: todoBase,
     enquiries,
     reminders,
     chains,

@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { PipelineReports } from "@/components/analytics/PipelineReports";
 import { ActivityCard, ForecastBars, ForecastCard, InsightCard, ServiceSplitChart, ServiceSplitLegend, WinsCard } from "@/app/dev/components/align/hub/lower/LowerWorkspace";
-import { LOWER_EMPTY, LOWER_POPULATED, LOWER_PROGRESSOR } from "@/app/dev/components/align/hub/lower/fixtures";
+import { SAMPLE_EXCHANGE_HEALTH, LOWER_EMPTY, LOWER_POPULATED, LOWER_PROGRESSOR } from "@/app/dev/components/align/hub/lower/fixtures";
 import type { ServiceSplitView } from "@/app/dev/components/align/hub/lower/types";
 import { ClientPortfolioCard } from "@/app/dev/components/align/hub/lower/ClientPortfolioCard";
 import { CLIENT_PORTFOLIO_MANY, CLIENT_PORTFOLIO_MEMBER, CLIENT_PORTFOLIO_OWNER, CLIENT_PORTFOLIO_ZERO } from "./client-portfolio-fixtures";
@@ -95,4 +96,25 @@ export function FullActivitySpecimen() {
     "One update": <ActivityCard a={{ items: activity.items.slice(0, 1) }} />,
     Empty: <ActivityCard a={LOWER_EMPTY.activity!} />,
   }} />;
+}
+
+export function PipelineOutlookSpecimen() {
+  const [state, setState] = useState("Populated");
+  const [width, setWidth] = useState("Available");
+  const source = state === "Empty" ? LOWER_EMPTY : state === "Progressor" ? LOWER_PROGRESSOR : LOWER_POPULATED;
+  const missing = state === "Unavailable";
+  const health = state === "Empty" ? {medianDaysToExchange:null, within12WeekPct:null, weeklyExchanges:[]} : SAMPLE_EXCHANGE_HEALTH;
+  return <div className="space-y-3">
+    <StatePicker label="Pipeline outlook" options={["Populated", "Progressor", "Faster exchange pace", "Beyond 12 weeks", "Empty", "Unavailable"]} value={state} onChange={setState} />
+    <StatePicker label="Outlook width" options={["Available", "Tablet", "Phone"]} value={width} onChange={setWidth} />
+    <div style={{ maxWidth: width === "Phone" ? 340 : width === "Tablet" ? 790 : undefined }}>
+      <PipelineReports reports={{
+        health: missing ? null : state === "Faster exchange pace" ? {...health, medianDaysToExchange:21, within12WeekPct:89}
+          : state === "Beyond 12 weeks" ? {...health, medianDaysToExchange:115, within12WeekPct:32} : health,
+        forecast: missing ? null : source.forecast ?? {weeks:forecast.weeks.map(w=>({...w,count:0,files:[],feeLabel:null})),forecastTotal:0,busiest:null,showFee:false},
+        insight: missing ? null : state==="Empty" ? {...service, selfManaged:0,outsourced:0} : service,
+        showServiceSplit: state !== "Progressor",
+      }} />
+    </div>
+  </div>;
 }

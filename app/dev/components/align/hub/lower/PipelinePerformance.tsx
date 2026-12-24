@@ -11,7 +11,7 @@ import { Collapse } from "@/components/ui/Collapse";
 import { SectionSkeleton } from "@/components/loading/PageSkeletons";
 import { useReducedMotion } from "@/lib/motion/use-reduced-motion";
 import { CompactEmpty } from "../states";
-import type { PipelineVitals, UpcomingFile } from "./types";
+import type { ExchangeHealth, PipelineVitals, UpcomingFile } from "./types";
 
 const WEEK_MS = 7 * 86400000;
 const weekDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" });
@@ -70,7 +70,7 @@ function UpcomingRow({ count, files, label, detail, href, amount }: {
   const id = useId();
   const value = amount ?? <AnimatedNumber value={count ?? 0} />;
   if (!count || !files?.length) return <PerformanceRow value={value} label={label} detail={detail} href={count === 0 ? undefined : href} />;
-  return <>
+  return <div className="lw-upcoming-item">
     <button type="button" className="lw-performance-row" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
       <span className="lw-performance-row-value">{value}</span>
       <span className="lw-performance-copy"><strong>{label}</strong><span>{detail}</span></span>
@@ -83,16 +83,17 @@ function UpcomingRow({ count, files, label, detail, href, amount }: {
       </Link>)}
       {count > 3 && href && <Link className="hw-attention-more" href={href}>See all {count}</Link>}
     </div></Collapse>
-  </>;
+  </div>;
 }
 
-function ComingUp({ vitals }: { vitals: PipelineVitals }) {
+export function ComingUp({ vitals }: { vitals: PipelineVitals }) {
   const { upcoming, closingLinks, exchangingSoon } = vitals;
   const previews = upcoming?.previews;
   const quiet = exchangingSoon === 0 && upcoming?.exchanging === 0 && upcoming.completing === 0;
   const sales = upcoming?.closingCount;
-  return <section className="lw-performance-section" aria-label="Coming up">
+  return <section className="lw-performance-section lw-upcoming" aria-label="Coming up">
     <h4>Coming up</h4>
+    <div className="lw-upcoming-grid">
     {quiet ? <p className="lw-quiet"><CheckCircle size={18} weight="fill" />No exchanges expected in the next 30 days or completions in the next 7 days.</p> : <>
       <UpcomingRow count={exchangingSoon} files={previews?.soon} label="Exchanging soon" detail="Next 30 days" href="/agent/transactions?filter=exchanging-next-30-days" />
       {upcoming ? <>
@@ -105,6 +106,7 @@ function ComingUp({ vitals }: { vitals: PipelineVitals }) {
         detail={[sales == null ? null : sales === 0 ? "No sales" : "Across " + sales + (sales === 1 ? " sale" : " sales"),
           upcoming.closingUnpriced ? upcoming.closingUnpriced + " without a price" : upcoming.closingValue == null ? "Value unavailable" : null].filter(Boolean).join(" · ")} />
     </div>}
+    </div>
   </section>;
 }
 
@@ -112,10 +114,17 @@ export function PipelineLoading() {
   return <SectionSkeleton minHeight={220} rows={3} label="Loading your pipeline" />;
 }
 
-export function PipelinePerformance({ vitals }: { vitals: PipelineVitals }) {
-  return <div className="lw-pipe-performance">
-    <section className="lw-performance-section" aria-label="Exchange performance">
-      <h4>Exchange performance</h4>
+export function ExchangePerformance({ vitals }: {
+  vitals: ExchangeHealth
+}) {
+  return <section className="hw-card fg-surface" aria-label="Exchange performance">
+    <div className="hw-card-head hw-attn-head">
+      <div className="hw-attn-head-text">
+        <h3 className="hw-card-title">Exchange performance</h3>
+        <p className="hw-attn-sub">Exchanges in the last 90 days</p>
+      </div>
+    </div>
+    <div className="hw-card-body">
       <div className="lw-performance-metrics">
         <div><strong>{vitals.medianDaysToExchange == null ? "—" : <><AnimatedNumber value={vitals.medianDaysToExchange} /> <small>days</small></>}</strong><span>Median to exchange</span></div>
         <div><strong>{vitals.within12WeekPct == null ? "—" : <><AnimatedNumber value={vitals.within12WeekPct} />%</>}</strong><span>Within 12 weeks</span></div>
@@ -123,12 +132,6 @@ export function PipelinePerformance({ vitals }: { vitals: PipelineVitals }) {
       <div className="lw-performance-chart">
         <WeeklyExchanges values={vitals.weeklyExchanges} asOf={vitals.weeklyExchangesAsOf} />
       </div>
-    </section>
-    <section className="lw-performance-section" aria-label="Operational attention">
-      {vitals.needAttention > 0
-        ? <PerformanceRow value={<AnimatedNumber value={vitals.needAttention} />} label="Need attention" detail="Sales with reminders to review" href="/agent/work-queue" attention />
-        : <CompactEmpty icon={<CheckCircle size={16} weight="fill" />} heading="No sales need attention" text="You’re up to date." tone="positive" />}
-    </section>
-    <ComingUp vitals={vitals} />
-  </div>;
+    </div>
+  </section>;
 }

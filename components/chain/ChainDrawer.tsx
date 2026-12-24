@@ -75,6 +75,7 @@ function buildSentEmailNote(subject: string, bodyHtml: string): string {
 
 // One source of truth so the tab and the drawer never drift apart.
 type ChainViewProps = {
+  initialDirection?: "above" | "below";
   transactionId: string;
   currentUserId: string;
   // Session role — lets internal staff (admin / superadmin / sales_progressor)
@@ -207,6 +208,7 @@ function defaultWaitDateStr(): string {
 const SHOW_CHAIN_ACTIVITY = false;
 
 export function ChainView({
+  initialDirection,
   transactionId,
   currentUserId,
   currentUserRole,
@@ -767,6 +769,16 @@ export function ChainView({
   }
   for (const arr of linksByBranch.values()) arr.sort((a, b) => a.position - b.position);
   const spineLadder = linksByBranch.get("") ?? [];
+  // A Hub deep link can suggest a direction, never create a link on mount.
+  // Wait for fresh chain data and only offer an add at an unoccupied end.
+  const offeredDirection = useRef(false);
+  useEffect(()=>{
+    if(!initialDirection || offeredDirection.current || loading || !chain || !onOpenAddNode)return;
+    offeredDirection.current=true;
+    const edge=initialDirection==="above"?spineLadder[0]:spineLadder[spineLadder.length-1];
+    if(edge?.transactionId!==transactionId || (initialDirection==="above" && branchesByFork.has(edge.id)))return;
+    onOpenAddNode(initialDirection,chain.id);
+  },[initialDirection,chain,loading,onOpenAddNode,transactionId,spineLadder,branchesByFork]);
   const spineBottom = spineLadder.length > 0 ? spineLadder[spineLadder.length - 1] : null;
   // The onward purchases directly above a sale = the next sale up its own ladder
   // (position − 1) plus any branches forking from it. 2+ ⇒ a fork (V / trident).

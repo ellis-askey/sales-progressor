@@ -9,7 +9,40 @@
 .hop-date-context { display: grid; gap: 2px; padding-inline: 4px; font-size: var(--agent-text-body-sm, 13px); }
 .hop-date-actions { justify-content: flex-end; }
 
-.hop-pipeline-composition { container-type: inline-size; }
+.hop-pipeline-composition { container: hub-lower / inline-size; }
 .hop-pipeline-layout { display: grid; gap: 20px; align-items: start; }
-.hop-pipeline-chart, .hop-pipeline-checks, .hop-pipeline-slot { min-inline-size: 0; }
+.hop-pipeline-layout > *, .hop-pipeline-checks { min-inline-size: 0; }
 .hop-pipeline-slot:not(:has(.hop-pipeline-checks, [data-checks-loading])) { display: none; }
+
+@container hub-lower (min-width: 761px) {
+  .hop-pipeline-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hop-pipeline-layout > * { grid-column: 1 / -1; }
+  .hop-pipeline-layout:has(.hop-activity-slot):has(.hop-wins-slot) > :is(.hop-activity-slot, .hop-wins-slot) {
+    grid-column: auto;
+  }
+}
+
+/* Leave room for the checks category rail and at least 400px for the feed. */
+@container hub-lower (min-width: 1250px) {
+  .hop-pipeline-layout:not(:has(.hop-agenda-slot)):has(.hop-pipeline-checks, [data-checks-loading]):has(.hop-pipeline-chart):has(.hop-activity-slot):has(.hop-wins-slot) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    & > * { grid-column: auto; }
+    & > .hop-pipeline-chart, & > .hop-wins-slot { order: 1; }
+  }
+}
+
+.hop-chain-slot:not(:has(.work-card)) { display:none; }
+@container hub-lower (min-width:1060px) {
+  .hop-pipeline-layout:has(.hop-agenda-slot .work-card) {
+    grid-template-columns:minmax(0,2fr) minmax(0,1fr);
+    & > .hop-pipeline-slot, & > .hop-chain-slot {grid-column:1}
+    & > .hop-agenda-slot, & > .hop-activity-slot {grid-column:2}
+    & > .hop-pipeline-chart {grid-column:1;order:1}
+    & > .hop-wins-slot {grid-column:2;order:1}
+    &:not(:has(.hop-pipeline-checks,[data-checks-loading])) > .hop-agenda-slot { grid-column:1/-1; }
+    &:not(:has(.hop-chain-slot .work-card)) > .hop-activity-slot { grid-column:1/-1; }
+    &:not(:has(.hop-activity-slot)) > .hop-chain-slot { grid-column:1/-1; }
+    &:not(:has(.hop-pipeline-chart)) > .hop-wins-slot,
+    &:not(:has(.hop-wins-slot)) > .hop-pipeline-chart {grid-column:1/-1}
+  }
+}

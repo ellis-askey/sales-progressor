@@ -20,16 +20,17 @@ export type PipelineStageView = {
   more: { address: string }[]; // next few, addresses only
 };
 export type UpcomingFile = { id: string; address: string; date: string };
-export type PipelineVitals = {
-  activeFiles: number;
-  exchangingSoon: number;
-  needAttention: number;
-  pipelineValue: string;        // "£4.2m" preformatted
-  pipelineValueSub: string | null; // "≈ £38k our fees" (admin) | "£1.1m closing"
+export type ExchangeHealth = {
   medianDaysToExchange: number | null;
   within12WeekPct: number | null;
   weeklyExchanges: number[];    // 8-week trend for the sparkline
   weeklyExchangesAsOf?: string;
+};
+export type PipelineVitals = {
+  activeFiles: number;
+  exchangingSoon: number;
+  pipelineValue: string;        // "£4.2m" preformatted
+  pipelineValueSub: string | null; // "≈ £38k our fees" (admin) | "£1.1m closing"
   closingLinks?: { label: string; href: string }[];
   upcoming?: {
     exchanging: number;

@@ -14,6 +14,7 @@ import { UpdatesPropertyCardSpecimen } from "./UpdatesCardSpecimens";
 import { TodoProgressMeterSpecimen, TodoProgressCardSpecimen, TodoTaskCollectionCardSpecimen, TodoUpcomingCardSpecimen, TodoRequestsCardSpecimen, TodoReviewsCardSpecimen } from "./TodoCardSpecimens";
 import { SortableHeadingSpecimen, CompletionScheduleCardSpecimen, CompletionPerformanceCardSpecimen, CompletionJourneyCardSpecimen, CompletionCollectionCardSpecimen, CompletionTodayCardSpecimen } from "./CompletionCardSpecimens";
 import { EnquiryQueueRowsSpecimen, EnquiryNavigationSpecimen, EnquiryContactsSpecimen, EnquiryContactPopoverSpecimen, EnquiryActivityToggleSpecimen, EnquirySummaryCardSpecimen, EnquiryQueueCardSpecimen, EnquiryDetailCardSpecimen, EnquirySplitButtonSpecimen, EnquiryActionClusterSpecimen, EnquiryEmailPreviewSpecimen, EnquiriesLoadingSpecimen, RatioMeterSpecimen, AddSolicitorModalSpecimen, AddFirmModalSpecimen, EnquiryRefreshRecoverySpecimen, EnquiryPartialSuccessSpecimen } from "./EnquiriesCardSpecimens";
+import { AgendaSpecimen, ChainActionsSpecimen } from "./HubWorkSpecimens";
 import { HubOperationalSectionSpecimen, RiskOperationalSpecimen, MortgageOperationalSpecimen, FilingOperationalSpecimen, ReviewsOperationalSpecimen, QuietOperationalSpecimen } from "./HubOperationalSpecimens";
 import { DateField } from "@/components/ui/DateField";
 import { Input } from "@/components/arc/input/input";
@@ -59,7 +60,7 @@ import { FullAttentionSpecimen, FullDiarySpecimen, FullWeatherSpecimen } from ".
 import { WeeklyExchangesSpecimen, FullPipelineSpecimen, PipelineExchangeTrendSpecimen, PipelineStagesSpecimen } from "./PipelineSpecimens";
 
 import {
-  ForecastBarsSpecimen, FullActivitySpecimen, FullForecastSpecimen, FullServiceSplitSpecimen, FullWinsSpecimen, FullYourClientsSpecimen,
+  PipelineOutlookSpecimen, ForecastBarsSpecimen, FullActivitySpecimen, FullForecastSpecimen, FullServiceSplitSpecimen, FullWinsSpecimen, FullYourClientsSpecimen,
   ServiceSplitChartSpecimen, ServiceSplitLegendSpecimen,
 } from "./LowerHubSpecimens";
 
@@ -569,6 +570,8 @@ const filesCards = [
 ] as const;
 
 const analyticsCards = [
+  { id: "hub-card-forecast", title: "Exchange forecast", Component: FullForecastSpecimen },
+  { id: "hub-card-service-split", title: "Service split", Component: FullServiceSplitSpecimen },
   { id: "analytics-metrics", title: "Metrics and financial values", Component: AnalyticsMetricsSpecimen },
   { id: "analytics-comparison", title: "Proportional comparison", Component: AnalyticsComparisonSpecimen },
   { id: "analytics-activity", title: "Submission and monthly activity", Component: AnalyticsActivitySpecimen },
@@ -587,6 +590,8 @@ const chainsCards = [
 ] as const;
 
 const hubCards = [
+  { id: "hub-card-agenda", title: "Today’s to-dos", Component: AgendaSpecimen },
+  { id: "hub-card-chain-actions", title: "Chain actions", Component: ChainActionsSpecimen, wide: true },
   { id: "hub-operational-section", title: "Operational checks in Hub", Component: HubOperationalSectionSpecimen, wide: true },
   { id: "hub-operational-risk", title: "Files at risk", Component: RiskOperationalSpecimen, wide: true },
   { id: "hub-operational-mortgage", title: "Mortgage offers expiring", Component: MortgageOperationalSpecimen, wide: true },
@@ -598,8 +603,6 @@ const hubCards = [
   { id: "hub-card-weather", title: "Weather", Component: FullWeatherSpecimen },
   { id: "hub-card-pipeline", title: "Pipeline", Component: FullPipelineSpecimen, wide: true },
   { id: "hub-card-wins", title: "Wins", Component: FullWinsSpecimen },
-  { id: "hub-card-forecast", title: "Exchange forecast", Component: FullForecastSpecimen },
-  { id: "hub-card-service-split", title: "Service split", Component: FullServiceSplitSpecimen },
   { id: "hub-card-clients", title: "Your clients", Component: FullYourClientsSpecimen },
   { id: "hub-card-activity", title: "Recent activity", Component: FullActivitySpecimen },
 ];
@@ -904,7 +907,8 @@ function ComponentsView({ view }: { view: CanonicalView }) {
       {view === "analytics" && (
       <section aria-labelledby="analytics-card-previews">
         <h2 id="analytics-card-previews" className="mb-4 scroll-mt-24 text-lg font-semibold">Analytics cards</h2>
-        <div className="grid items-start gap-6">
+        <PipelineOutlookSpecimen />
+        <div className="mt-6 grid items-start gap-6">
           {analyticsCards.map(({ id, title, Component }) => (
             <section key={id} id={id} aria-labelledby={id + "-title"} className="min-w-0 space-y-2">
               <h3 id={id + "-title"} className="text-sm font-semibold">{title}<CardReviewedTick id={id} /></h3>

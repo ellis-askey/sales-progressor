@@ -19,6 +19,7 @@ import { CountBadge } from "@/components/ui/CountBadge";
 // (§14). It owns its optical glass so the collapsed flyout can escape the clip.
 
 import Link from "next/link";
+import { useScrollFade } from "@/components/ui/useScrollFade";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RailPointerEvent, type ReactNode } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { SidebarSimple, CaretRight, MagnifyingGlass, ClockCounterClockwise, type Icon } from "@phosphor-icons/react";
@@ -228,22 +229,8 @@ export function useRailDrawer() {
 
 function RailScroller({ children }: { children: ReactNode }) {
   const body = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const node = body.current!;
-    const update = () => {
-      // Reveal each feather progressively over the first 40px of hidden content.
-      const depth = (hidden: number) => Math.min(24, Math.max(0, hidden * .6)) + "px";
-      node.style.setProperty("--rail-top", depth(node.scrollTop));
-      node.style.setProperty("--rail-bottom", depth(node.scrollHeight - node.clientHeight - node.scrollTop));
-    };
-    update();
-    const size = new ResizeObserver(update);
-    size.observe(node);
-    size.observe(node.firstElementChild!);
-    node.addEventListener("scroll", update, { passive: true });
-    return () => { size.disconnect(); node.removeEventListener("scroll", update); };
-  }, []);
-  return <div className="fgsh-rail-body" ref={body}><div className="fgsh-rail-list">{children}</div></div>;
+  useScrollFade(body);
+  return <div className="fgsh-rail-body scroll-fade" ref={body}><div className="fgsh-rail-list">{children}</div></div>;
 }
 
 export function FutureGlassRail({

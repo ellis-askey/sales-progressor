@@ -93,3 +93,23 @@ describe("internal-task mutation scope guards", () => {
     ]);
   });
 });
+
+it("saves a progress note on an internal task and clears its timestamp when removed", async () => {
+  const scope = { kind: "business" as const, businessId: "biz1" };
+  for (const progressorNote of ["Awaiting reply", null]) {
+    p.manualTask.findFirst.mockResolvedValueOnce({id:"task", transactionId:null});
+    await updateInternalManualTask("task", scope, "u1", {progressorNote});
+    expect(p.manualTask.update.mock.calls.at(-1)[0].data).toEqual({
+      progressorNote, progressorNoteAt: progressorNote ? expect.any(Date) : null,
+    });
+  }
+});
+
+it("saves the new date alongside a progressor's note on a request", async () => {
+  const { updateManualTaskAsProgressor } = await import("@/lib/services/manual-tasks");
+  p.manualTask.findFirst.mockResolvedValueOnce({id:"task", transactionId:null});
+  await updateManualTaskAsProgressor("task", "u1", {progressorNote:"Called", dueDate:"2026-06-02"});
+  expect(p.manualTask.update.mock.calls.at(-1)[0].data).toEqual({
+    progressorNote:"Called", progressorNoteAt:expect.any(Date), dueDate:new Date("2026-06-02"),
+  });
+});

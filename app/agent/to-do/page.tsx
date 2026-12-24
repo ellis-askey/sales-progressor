@@ -1,12 +1,12 @@
 import { requireSession } from "@/lib/session";
-import { listAllTasksForAgent, listProgressorInboxTasks, listInHouseInboxTasks, listInternalSelfAssignedTasks } from "@/lib/services/manual-tasks";
+import {taskViewer} from "@/lib/services/task-routing";
+import { readTodoTasks } from "@/lib/services/todo-workspace";
 import { listReviews } from "@/lib/services/reviews";
-import { prisma } from "@/lib/prisma";
-import { getAccessScope, scopeTransactionWhere } from "@/lib/security/access-scope";
+import { getAccessScope } from "@/lib/security/access-scope";
 import { agencyHasActiveOutsourcedFile } from "@/lib/agent/outsourcing";
 import { resolveAgentVisibility, resolveInternalVisibility } from "@/lib/services/agent";
 import { hasAdminPowers } from "@/lib/agent-session";
-import { listAttachableFiles } from "@/lib/services/work-queue";
+import { listAttachableFiles, listTaskProperties } from "@/lib/services/work-queue";
 import { getSignedUrlMap } from "@/lib/supabase-storage";
 import { AgentTodoList } from "@/components/agent/AgentTodoList";
 import { ReviewsSection } from "@/components/agent/ReviewsSection";
@@ -39,22 +39,7 @@ export default async function AgentTodoPage() {
     ? ((await resolveAgentVisibility(session.user.id, session.user.agencyId)).seeAll ? undefined : session.user.id)
     : undefined;
 
-  // Agent-side tasks are agency-scoped; internal staff have agencyId=null
-  // so listAllTasksForAgent returns empty for them. Internal self-assigned tasks
-  // come from listInternalSelfAssignedTasks, scoped to the viewer's book.
-  const ownTasks = session.user.agencyId
-    ? await listAllTasksForAgent(session.user.id, session.user.agencyId)
-    : [];
-  // Inbox: the internal progressor inbox for sales_progressors; for agency
-  // users, the agency-fenced in-house progressor inbox (empty unless they're
-  // flagged isInHouseProgressor) — founder, 2026-11-10.
-  const inboxTasks = isProgressor
-    ? await listProgressorInboxTasks(session.user.id, scope, appearance.enabled)
-    : session.user.agencyId
-      ? await listInHouseInboxTasks(session.user.id, session.user.agencyId, appearance.enabled)
-      : [];
-  const internalTasks = isInternal ? await listInternalSelfAssignedTasks(scope, session.user.id) : [];
-  const tasks = [...ownTasks, ...inboxTasks, ...internalTasks];
+  const [tasks,viewer] = await Promise.all([readTodoTasks(session, appearance.enabled),appearance.enabled?taskViewer(session):undefined]);
 
   // "Reviews due" — files on hold with a return date (incl. chain-collapse
   // waits + remarketing) plus hand-typed reviews, scoped to what this user can
@@ -85,7 +70,7 @@ export default async function AgentTodoPage() {
     : await resolveAgentVisibility(session.user.id, session.user.agencyId);
 
   // Files this user can attach a new to-do to (id + address) — for the picker.
-  const attachableFiles = await listAttachableFiles(vis);
+  const attachableFiles = await (appearance.enabled ? listTaskProperties(vis) : listAttachableFiles(vis));
 
   // "Your progressor" wording + controls only make sense once the agency has a
   // file being progressed by our team. Self-managed-only agencies never see it.
@@ -99,19 +84,13 @@ export default async function AgentTodoPage() {
   const progressorName = pc.count >= 2 ? "your progressors" : pc.name;
 
   if (appearance.enabled) {
-    const unique = [...new Map(tasks.map(task => [task.id, task])).values()];
-    const linkedIds = unique.flatMap(task => task.transactionId ? [task.transactionId] : []);
-    const visibleFiles = linkedIds.length ? await prisma.propertyTransaction.findMany({
-      where: { AND: [scopeTransactionWhere(scope), { id: { in: linkedIds } }] },
-      select: { id: true },
-    }) : [];
-    const authorisedFiles = new Set(visibleFiles.map(file => file.id));
     return <>{dock}<FutureGlassTodo
-      tasks={unique.filter(task => !task.transactionId || authorisedFiles.has(task.transactionId))}
+      tasks={tasks}
       files={attachableFiles}
       viewerId={session.user.id}
       internal={isInternal}
-      canRequest={!isInternal && hasOutsourced}
+      viewer={viewer}
+      canRequest={!isInternal && ["director","negotiator"].includes(session.user.role)}
       reviews={<ReviewsSection futureGlass initialItems={reviews.items} initialDone={reviews.done} attachableFiles={attachableFiles} />}
       reviewCount={reviewsDueCount}
     /></>;

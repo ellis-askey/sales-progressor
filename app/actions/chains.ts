@@ -21,17 +21,25 @@ export async function confirmNoChainAction(transactionId: string): Promise<void>
   const scope = getAccessScope(session);
   const tx = await prisma.propertyTransaction.findFirst({
     where: scopeOwnershipWhere(scope, transactionId),
-    select: { id: true, chainLinkId: true, noChainNeededAt: true },
+    select: { id: true, chainLinkId: true, noChainNeededAt: true, purchaseType:true,
+      clientMoveInfos:{select:{side:true,buyingOnward:true,sellingRelated:true,fundsSource:true}} },
   });
   if (!tx) throw new Error("Transaction not found");
   if (tx.chainLinkId) throw new Error("This sale is already in a chain");
+  if (tx.purchaseType==="cash_from_proceeds" || tx.clientMoveInfos.some(m=>m.side==="vendor"
+    ? m.buyingOnward===true : m.sellingRelated===true || m.fundsSource==="sale")) {
+    throw new Error("Review the linked sale or onward purchase before confirming.");
+  }
   if (tx.noChainNeededAt) return; // already confirmed — idempotent
 
-  await prisma.propertyTransaction.update({
-    where: { id: transactionId },
-    data: { noChainNeededAt: new Date(), noChainNeededById: session.user.id },
+  const result=await prisma.propertyTransaction.updateMany({
+    where:{AND:[scopeOwnershipWhere(scope,transactionId),{chainLinkId:null,noChainNeededAt:null,purchaseType:tx.purchaseType,
+      clientMoveInfos:{none:{OR:[{side:"vendor",buyingOnward:true},{side:"purchaser",sellingRelated:true},{side:"purchaser",fundsSource:"sale"}]}}}]},
+    data:{noChainNeededAt:new Date(),noChainNeededById:session.user.id,chainSetupPending:false},
   });
+  if(!result.count)throw new Error("The chain position changed. Refresh and try again.");
   await logActivity(transactionId, `No chain required.`, session.user.id);
+  revalidatePath("/agent/hub");
   revalidatePath("/agent/chains");
   // The file's Overview chain card reads this flag too — keep an open file tab in sync.
   revalidatePath(`/agent/transactions/${transactionId}`, "page");
@@ -49,11 +57,13 @@ export async function undoNoChainAction(transactionId: string): Promise<void> {
   if (!tx) throw new Error("Transaction not found");
   if (!tx.noChainNeededAt) return; // already open — idempotent
 
-  await prisma.propertyTransaction.update({
-    where: { id: transactionId },
+  const reopened = await prisma.propertyTransaction.updateMany({
+    where: { AND: [scopeOwnershipWhere(scope, transactionId), { noChainNeededAt: tx.noChainNeededAt, chainLinkId: null }] },
     data: { noChainNeededAt: null, noChainNeededById: null },
   });
+  if (!reopened.count) throw new Error("The chain position changed. Refresh and try again.");
   await logActivity(transactionId, `Sale reopened for chain setup.`, session.user.id);
+  revalidatePath("/agent/hub");
   revalidatePath("/agent/chains");
   // The file's Overview chain card reads this flag too — keep an open file tab in sync.
   revalidatePath(`/agent/transactions/${transactionId}`, "page");

@@ -251,6 +251,7 @@ function AvatarImage({ src, size, focusX, focusY, fallback, showFallbackImmediat
 export type SaleIdentityRole = "agent" | "progressor" | "solicitor" | "buyer" | "seller" | "broker" | "other";
 
 type AvatarBaseProps = {
+  shimmer?:boolean;
   identityRole?: SaleIdentityRole;
   initials: string;
   side: Side;
@@ -270,7 +271,7 @@ type AvatarBaseProps = {
   artKind?: "person" | "idcard" | "pound";
 };
 
-function AvatarBase({ initials, side, size = 32, className, image, focusX = 50, focusY = 50, defaultArt = false, artKind = "person", identityRole }: AvatarBaseProps) {
+function AvatarBase({ shimmer, initials, side, size = 32, className, image, focusX = 50, focusY = 50, defaultArt = false, artKind = "person", identityRole }: AvatarBaseProps) {
   const { bg, color } = SIDE_STYLES[side];
   const fontSize = Math.round(size * 0.375);
   // When showing the branded art for a contact side, retint its layers.
@@ -313,7 +314,7 @@ function AvatarBase({ initials, side, size = 32, className, image, focusX = 50, 
   return (
     <span style={style} className={className} data-avatar-role={identityRole} aria-hidden>
       {image ? (
-        <AvatarImage src={image} size={size} focusX={focusX} focusY={focusY} fallback={artFallback} showFallbackImmediately={!!identityRole} />
+        <AvatarImage src={image} size={size} focusX={focusX} focusY={focusY} fallback={artFallback} showFallbackImmediately={!!identityRole && !shimmer} />
       ) : (
         artFallback
       )}
@@ -324,6 +325,7 @@ function AvatarBase({ initials, side, size = 32, className, image, focusX = 50, 
 // ─── ContactAvatar ────────────────────────────────────────────────────────────
 
 type ContactAvatarProps = {
+  shimmer?:boolean;
   identityRole?: SaleIdentityRole;
   contact: { name: string; roleType?: string };
   size?: number;
@@ -344,11 +346,11 @@ type ContactAvatarProps = {
   image?: string | null;
 };
 
-export function ContactAvatar({ contact, size = 32, className, art = true, sideTint, image = null, identityRole }: ContactAvatarProps) {
+export function ContactAvatar({ shimmer, contact, size = 32, className, art = true, sideTint, image = null, identityRole }: ContactAvatarProps) {
   const initials = getInitials(contact);
   const side = sideTint ?? (contact.roleType ? contactRoleToSide(contact.roleType) : "fallback");
   const artKind = contact.roleType === "solicitor" ? "idcard" : contact.roleType === "broker" ? "pound" : "person";
-  return <AvatarBase initials={initials} side={side} size={size} className={className} image={image} defaultArt={art && !identityRole} artKind={artKind} identityRole={identityRole} />;
+  return <AvatarBase shimmer={shimmer} initials={initials} side={side} size={size} className={className} image={image} defaultArt={art && !identityRole} artKind={artKind} identityRole={identityRole} />;
 }
 
 // ─── AvatarStack ──────────────────────────────────────────────────────────────

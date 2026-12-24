@@ -6,9 +6,9 @@
 }
 
 :is([data-theme=dark],[data-night=true]) .oc-checks{--selected:#414143;--wash:#ffffff0a}
-.oc-checks button{cursor:pointer;color:inherit;font-family:inherit}
-.oc-checks button:disabled{opacity:.45;cursor:default}
-.oc-checks button:focus-visible{outline:1px solid var(--agent-text-secondary);outline-offset:-2px}
+:where(.oc-checks) :where(button){cursor:pointer;color:inherit;font-family:inherit}
+:where(.oc-checks button:disabled){opacity:.45;cursor:default}
+:where(.oc-checks button:focus-visible){outline:1px solid var(--agent-text-secondary);outline-offset:-2px}
 .oc-head,.oc-total,.oc-actions,.oc-actions button,.oc-file,.oc-more{display:flex;align-items:center;gap:8px}
 .oc-head{justify-content:space-between;flex-wrap:wrap}
 .oc-actions button:hover{box-shadow:0 2px 7px #0001}

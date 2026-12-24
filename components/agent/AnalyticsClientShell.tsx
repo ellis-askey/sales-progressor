@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
+import { FutureGlassSelect } from "@/components/ui/Select";
 import { GlassTabs } from "@/app/dev/futureglass/liquid-glass/glass-tabs";
 import { AnalyticsActivity, AnalyticsComparison, AnalyticsMetrics, AnalyticsPanel, AnalyticsRisk, AnalyticsSolicitors } from "@/components/analytics/FutureGlassAnalytics";
 import { GlassCard } from "@/components/glass/GlassCard";
@@ -58,6 +59,7 @@ type TeamMember = { id: string; name: string; role: string };
 type NoFeeFile = { id: string; propertyAddress: string; ownerLine: string | null; awaitingAssignment: boolean };
 
 export type AnalyticsClientShellProps = {
+  outlook?: React.ReactNode;
   futureGlass?: boolean;
   canEditFees?: boolean;
   transactions: Tx[];
@@ -171,6 +173,7 @@ export function AnalyticsClientShell({
   filterUserId,
   selectedName,
   initialPeriod,
+  outlook,
   futureGlass = false,
   canEditFees = true,
 }: AnalyticsClientShellProps) {
@@ -613,8 +616,10 @@ export function AnalyticsClientShell({
     return <div className="fg-analytics px-4 pb-6 sm:px-8">
       <div className="fg-analytics-stack">
         <div className="fg-analytics-toolbar">
-          <GlassTabs futureGlass aria-label="Reporting period" value={period} onValueChange={handlePeriodChange}
-            options={PERIODS.map(({ key, label }) => ({ value: key, label }))} />
+          <div className="fg-report-tabs"><GlassTabs futureGlass aria-label="Reporting period" value={period} onValueChange={handlePeriodChange}
+            options={PERIODS.map(({ key, label }) => ({ value: key, label }))} /></div>
+          <FutureGlassSelect className="fg-report-select" density="compact" subtle label="Reporting period"
+            value={period} onChange={handlePeriodChange} options={PERIODS.map(({ key, label }) => ({ value: key, label }))} />
           <div className="md:hidden"><AnalyticsNotifCta /></div>
         </div>
         {filterUserId && <p>Showing results for {selectedName}</p>}
@@ -666,6 +671,7 @@ export function AnalyticsClientShell({
             {thisMonthForecastTx.length > thisMonthFees.length && noFeeTransactionCount > 0 && <a className="mt-3 inline-block underline" href="#missing-fees">Review missing fees <LinkArrow /></a>}
           </AnalyticsPanel>
         </div>
+        {outlook}
         <AnalyticsActivity volume={barEntries} history={monthlyActivity} volumeTitle={chartTitle} />
         <div className="fg-analytics-grid">
           <AnalyticsSolicitors firms={solicitorStats} />
@@ -880,6 +886,8 @@ export function AnalyticsClientShell({
           </div>
         </div>
       </GlassCard>
+
+      {outlook}
 
       {/* ── Charts ────────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

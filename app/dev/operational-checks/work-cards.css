@@ -1,0 +1,12 @@
+.work-grid { display:grid; gap:20px; align-items:start; margin-top:20px; grid-template-columns:minmax(0,1fr); }
+@container (min-width:900px) {
+  .work-grid { grid-template-columns:minmax(0, 39fr) minmax(0, 61fr); }
+}
+.oc-stage[data-size="320px"] { max-width:320px; }
+@container (max-width:365px) {
+  .work-card .oc-head { padding-inline:11px; gap:4px; }
+  .work-card .work-tabs { justify-content:center; }
+  .work-card .work-tabs button { padding-inline:7px; font-size:11px; }
+  .work-card .work-dates button { padding-inline:6px; }
+  .work-card .work-form { padding:12px; }
+}

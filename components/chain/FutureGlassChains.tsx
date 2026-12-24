@@ -96,7 +96,7 @@ export function ChainSetupRow({ sale, currentUserId, currentUserRole, showAgency
   sale: NoChainSale; pending?: boolean; onConfirm: (id: string) => void; onUndo: (id: string) => void;
 }) {
   const confirmedAt = sale.resurfaced ? null : sale.noChainConfirmedAt;
-  const detail = sale.resurfaced ? "Seller is now buying onward" : sale.chainSetupPending ? "Related sale awaiting confirmation"
+  const detail = sale.resurfaced ? "Chain position changed" : sale.chainSetupPending ? "Related sale awaiting confirmation"
     : sale.noChainRequired ? "Buyer is chain-free and seller has no onward purchase"
       : sale.awaitingClientOnward ? "Seller’s onward plans are unconfirmed" : null;
   return <article className="fg-surface fg-chain-card fg-chain-setup">
@@ -114,9 +114,9 @@ export function ChainSetupRow({ sale, currentUserId, currentUserRole, showAgency
     <div className="fg-chain-actions">
       {!confirmedAt && (specimen ? <Button variant="primary" size="sm" onClick={onSpecimenOpen}>Set up chain</Button> : <ViewChainButton transactionId={sale.transactionId}
         currentUserId={currentUserId} currentUserRole={currentUserRole} label="Set up chain" variant="futurePrimary" />)}
-      <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={() => (confirmedAt ? onUndo : onConfirm)(sale.transactionId)}>
+      {(confirmedAt || sale.canConfirmNoChain !== false) && <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={() => (confirmedAt ? onUndo : onConfirm)(sale.transactionId)}>
         {confirmedAt ? "Reopen chain setup" : "Confirm no chain"}
-      </Button>
+      </Button>}
     </div>
   </article>;
 }

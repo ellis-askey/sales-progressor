@@ -1609,7 +1609,7 @@ export async function applyCreateChainV2(tx: Prisma.TransactionClient, input: Cr
     // Point the transaction at its chain link
     await tx.propertyTransaction.update({
       where: { id: transactionId },
-      data: { chainLinkId: originLink.id },
+      data: { chainLinkId: originLink.id, noChainNeededAt: null, noChainNeededById: null },
     });
 
     // Create below stubs
@@ -2143,7 +2143,7 @@ export async function applySelfLinkOwnSale(tx: Prisma.TransactionClient, input: 
     });
     await tx.propertyTransaction.update({
       where: { id: transactionId },
-      data: { chainLinkId: created.id },
+      data: { chainLinkId: created.id, noChainNeededAt: null, noChainNeededById: null },
     });
     return { ok: true as const };
   }
@@ -2517,6 +2517,7 @@ export type NoChainSale = {
   // Both are real fields — nothing invented. Conservative: only true when both
   // are known-positive.
   noChainRequired: boolean;
+  canConfirmNoChain?: boolean;
   // The team confirmed this sale needs no chain (ISO of noChainNeededAt, else
   // null). A confirmed sale drops out of the setup queue into the "No chain" tab.
   noChainConfirmedAt: string | null;
@@ -2962,6 +2963,8 @@ export async function listNoChainSalesForScope(scope: AccessScope, ownerUserId?:
       photoStoragePath: true,
       purchaseType: true,
       clientFirstTimeBuyer: true,
+      chainLinkId: true,
+      clientMoveInfos: { select: { side: true, sellingRelated: true, fundsSource: true, buyingOnward: true } },
       noChainNeededAt: true,
       chainSetupPending: true,
       agency: { select: { name: true } },
@@ -2972,17 +2975,6 @@ export async function listNoChainSalesForScope(scope: AccessScope, ownerUserId?:
   });
   if (rows.length === 0) return [];
 
-  const ids = rows.map((r) => r.id);
-
-  // The seller's "are you buying onward?" answer (portal → Information → Onward).
-  // true / false = answered; absent (no row) = not answered yet.
-  const moveInfos = await prisma.clientMoveInfo.findMany({
-    where: { transactionId: { in: ids }, side: "vendor" },
-    select: { transactionId: true, buyingOnward: true },
-  });
-  const onwardByTx = new Map<string, boolean | null>();
-  for (const m of moveInfos) onwardByTx.set(m.transactionId, m.buyingOnward);
-
   const { getSignedUrlMap } = await import("@/lib/supabase-storage");
   const photoMap = await getSignedUrlMap(
     rows.map((r) => r.photoStoragePath),
@@ -2990,18 +2982,15 @@ export async function listNoChainSalesForScope(scope: AccessScope, ownerUserId?:
   ).catch(() => new Map<string, string>());
 
   const mapped = rows.map((r) => {
-    const buyerPosition = computeBuyerPosition(r.purchaseType, r.clientFirstTimeBuyer);
-    const onward = onwardByTx.has(r.id) ? onwardByTx.get(r.id)! : undefined;
-    // Buyer is chain-free (nothing below) AND seller not buying onward (nothing
-    // above) → genuinely no chain required. Grounded in existing fields only.
-    const buyerChainFree = r.purchaseType === "cash_buyer" || r.clientFirstTimeBuyer === true;
-    const noChainRequired = buyerChainFree && onward === false;
+    const buyer = r.clientMoveInfos.find(m => m.side === "purchaser");
+    const onward = r.clientMoveInfos.find(m => m.side === "vendor")?.buyingOnward;
+    const related = buyer?.sellingRelated === true || buyer?.fundsSource === "sale" || r.purchaseType === "cash_from_proceeds";
+    const buyerPosition = related ? "Related sale" : computeBuyerPosition(r.purchaseType, r.clientFirstTimeBuyer);
+    const canConfirmNoChain = !r.chainLinkId && !related && onward !== true;
+    const noChainRequired = canConfirmNoChain && onward === false && (buyer?.sellingRelated === false || r.clientFirstTimeBuyer === true);
     const confirmed = r.noChainNeededAt != null;
-    // A stale confirmation: we marked "no chain", but the client has since said
-    // they ARE buying onward. Put it back in the queue, flagged.
-    const resurfaced = confirmed && onward === true;
-    // Not answered yet (no vendor move-info row) — we can't auto-suggest.
-    const awaitingClientOnward = onward === undefined;
+    const resurfaced = confirmed && !canConfirmNoChain;
+    const awaitingClientOnward = onward == null;
     const photoUrl = r.photoStoragePath ? photoMap.get(r.photoStoragePath) ?? null : null;
     return {
       transactionId: r.id,
@@ -3012,6 +3001,7 @@ export async function listNoChainSalesForScope(scope: AccessScope, ownerUserId?:
       agencyName: r.agency?.name ?? null,
       buyerPosition,
       noChainRequired,
+      canConfirmNoChain,
       noChainConfirmedAt: r.noChainNeededAt ? r.noChainNeededAt.toISOString() : null,
       resurfaced,
       awaitingClientOnward,

@@ -18,6 +18,7 @@ export function SearchField({
   ariaLabel,
   autoFocus,
   futureGlass = false,
+  inputProps,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -25,6 +26,7 @@ export function SearchField({
   ariaLabel?: string;
   autoFocus?: boolean;
   futureGlass?: boolean;
+  inputProps?: React.AriaAttributes & Pick<React.InputHTMLAttributes<HTMLInputElement>,"role"|"onKeyDown"|"onFocus"|"onClick"|"autoComplete">;
 }) {
   return (
     <div className={futureGlass ? "fg-search-field" : undefined} style={{ position: "relative", width: "100%" }}>
@@ -35,6 +37,7 @@ export function SearchField({
         style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--agent-text-muted)", pointerEvents: "none" }}
       />
       <input
+        {...inputProps}
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}

@@ -1,0 +1,26 @@
+.lw.pipeline-reports {
+  container: outlook / inline-size;
+  min-width: 0;
+  gap: 14px;
+}
+.pipeline-reports-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0,1fr);
+}
+.pipeline-reports-grid > section { min-width: 0; overflow-wrap: anywhere; }
+.pipeline-reports-grid .lw-fc { container-type: inline-size; }
+.pipeline-reports-grid .lw-performance-metrics { margin-top: 0; }
+.pipeline-reports-grid .lw-split-legend { flex: 1; }
+@container outlook (min-width: 740px) {
+  .pipeline-reports-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .pipeline-reports-grid[data-split=true] > :last-child { grid-column: 1/-1; }
+}
+@container outlook (min-width: 1200px) {
+  .pipeline-reports-grid[data-split=true] { grid-template-columns: 1.1fr 1fr 1.1fr; }
+  .pipeline-reports-grid[data-split=true] > :last-child { grid-column: auto; }
+}
+@container (max-width: 330px) {
+  .pipeline-reports-grid .lw-fc-bars { padding-inline: 0; gap: 2px; }
+  .pipeline-reports-grid .lw-fc-fee { white-space: normal; overflow-wrap: anywhere; }
+}

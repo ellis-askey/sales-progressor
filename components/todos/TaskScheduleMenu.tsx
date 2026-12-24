@@ -2,7 +2,8 @@
 
 import { useState, type ReactNode } from "react";
 import { CalendarBlank } from "@phosphor-icons/react";
-import { Button } from "@/components/arc/button/button";
+import { AccountPrimaryButton } from "@/components/ui/AccountPrimaryButton";
+import { QuickDateChoices } from "@/components/ui/QuickDateChoices";
 import { DateField } from "@/components/ui/DateField";
 import { Popover } from "@/components/ui/Popover";
 
@@ -12,11 +13,12 @@ function offsetDate(today: string, days: number) {
   return date.toISOString().slice(0, 10);
 }
 
-export function TaskScheduleMenu({ today, value, label, children, disabled, onSave }: {
+export function TaskScheduleMenu({ circle=false, today, value, label, children, disabled, onSave }: {
+  circle?: boolean;
   today: string;
   value: string;
   label: string;
-  children: ReactNode;
+  children?: ReactNode;
   disabled: boolean;
   onSave: (date: string | null) => void;
 }) {
@@ -24,26 +26,30 @@ export function TaskScheduleMenu({ today, value, label, children, disabled, onSa
   const nextMonday = ((8 - new Date(today + "T12:00:00Z").getUTCDay()) % 7) || 7;
   const quick = [
     { label: "Today", value: today }, { label: "Tomorrow", value: offsetDate(today, 1) },
-    { label: "Next week", value: offsetDate(today, nextMonday) }, { label: "No date", value: null },
+    { label: "Next week", value: offsetDate(today, nextMonday) }, { label: "No date", value: "" },
   ];
-  return <Popover preset="popover" width={248} focusFirstOnKeyboardOpen trigger={open => (
-    <button type="button" className="hw-quiet fgtd-date" data-overdue={!!value && value < today}
+  const [choice,setChoice]=useState<string|null>(null);
+  const selected=quick.find(option=>option.label===choice);
+  const next=selected?.value??date;
+  const valid=next!==value && (next>=today || choice==="No date");
+  return <Popover preset="popover" width={232} placement="bottom-end" restoreTriggerFocus focusFirstOnKeyboardOpen trigger={open => (
+    <button type="button" className={circle?"hw-icbtn hw-action-circle agenda-calendar":"hw-quiet fgtd-date"} data-overdue={!!value && value < today}
       disabled={disabled} aria-label={label} aria-expanded={open}
-      onClick={() => setDate(value)}><CalendarBlank size={15} aria-hidden />{children}</button>
+      onClick={() => {setDate(value);setChoice(quick.find(option=>option.value===value)?.label??null)}}>{circle?<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M8 3v4m8-4v4M4 10h16"/>
+        <path className="agenda-calendar-tick" d="m9 15 2 2 4-4"/>
+      </svg>:<CalendarBlank size={15} aria-hidden />}{children}</button>
   )}>
     {close => <div className="fgtd-schedule" aria-label="Schedule task">
-      <div className="fgtd-quick-dates" role="group" aria-label="Quick dates">
-        {quick.map(option => <Button key={option.label} type="button" size="sm" variant="secondary"
-          aria-pressed={(option.value ?? "") === date} onClick={() => {
-            setDate(option.value ?? "");
-            close();
-            onSave(option.value);
-          }}>{option.label}</Button>)}
-      </div>
-      <form onSubmit={event => { event.preventDefault(); if (!date || date < today) return; close(); onSave(date); }}>
-        <DateField aria-label="Choose a date" min={today} value={date} onChange={event => setDate(event.target.value)} className="agent-input" />
-        <Button size="sm" type="submit" variant="secondary" disabled={!date || date < today} aria-label="Apply due date"><CalendarBlank size={15} /> Apply</Button>
-      </form>
+      <strong>Due date</strong>
+      <QuickDateChoices label="Quick dates" options={quick.map(({label})=>({label,value:label}))}
+        selected={choice} onSelect={label=>{setChoice(label);setDate("")}}/>
+      <DateField aria-label="Choose a date" wrapperClassName="snooze-date" min={today} value={selected?"":date}
+        onChange={event=>{setChoice(null);setDate(event.target.value)}} className="agent-input agent-input-sm"/>
+      <AccountPrimaryButton type="button" size="sm" disabled={!valid}
+        onClick={()=>{if(valid){close();onSave(next||null)}}}>
+        {choice==="No date"?"Remove due date":"Apply due date"}
+      </AccountPrimaryButton>
     </div>}
   </Popover>;
 }

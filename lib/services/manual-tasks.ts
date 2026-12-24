@@ -1,3 +1,4 @@
+import { agendaGroups } from "@/lib/hub-agenda";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { touchLastActivity } from "@/lib/services/activity";
@@ -5,6 +6,10 @@ import { toUKDateStr } from "@/lib/utils";
 import { assignedTransactionWhere, scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
 
 export type ManualTaskWithRelations = {
+  agencyId?:string|null;
+  routingIssue?: boolean;
+  handovers?:import("@/lib/task-handover").HandoverEvent[];
+  fileAssignedAt?:Date|null;
   id: string;
   title: string;
   notes: string | null;
@@ -194,7 +199,7 @@ export async function updateInternalManualTask(
   // the CALLER's responsibility — the MCP write path validates it against the
   // restricted role's user visibility BEFORE calling this; the UI relies on its
   // same-team member picker, exactly as updateManualTask already does.
-  data: Partial<{ title: string; notes: string | null; status: "open" | "done"; dueDate: string | null; isPossible: boolean; assignedToId: string }>,
+  data: Partial<{ progressorNote: string | null; title: string; notes: string | null; status: "open" | "done"; dueDate: string | null; isPossible: boolean; assignedToId: string }>,
   // Injectable client (I-1B): the restricted MCP transaction passes its `tx` so the
   // ownership read, the update, and the lastActivity touch all commit atomically on
   // ONE pinned connection under RLS. Defaults to the app singleton (unchanged for the UI).
@@ -211,6 +216,10 @@ export async function updateInternalManualTask(
       ...(data.status  !== undefined && { status: data.status, completedAt: data.status === "done" ? new Date() : null }),
       ...(data.title   !== undefined && { title: data.title }),
       ...(data.notes   !== undefined && { notes: data.notes }),
+      ...(data.progressorNote !== undefined && {
+        progressorNote: data.progressorNote,
+        progressorNoteAt: data.progressorNote ? new Date() : null,
+      }),
       ...(data.dueDate !== undefined && { dueDate: data.dueDate ? new Date(data.dueDate) : null }),
       ...(data.isPossible !== undefined && { isPossible: data.isPossible }),
       ...(data.assignedToId !== undefined && { assignedToId: data.assignedToId }),
@@ -292,9 +301,12 @@ export async function listAgentRequests(userId: string, agencyId: string) {
 }
 
 /** All tasks created by the agent — both their own and requests to the progressor. */
-export async function listAllTasksForAgent(userId: string, agencyId: string) {
+export async function listAllTasksForAgent(userId: string, agencyId: string, includeAssigned = false) {
   return prisma.manualTask.findMany({
-    where: { agencyId, createdById: userId },
+    where: includeAssigned ? { agencyId, OR: [
+      { createdById:userId },
+      { assignedToId:userId, transactionId:{not:null}, isAgentRequest:false, isInternalSelfAssigned:false },
+    ] } : { agencyId, createdById: userId },
     include: {
       transaction: { select: { propertyAddress: true, photoStoragePath: true } },
       assignedTo: { select: { id: true, name: true, image: true, role: true } },
@@ -370,7 +382,7 @@ export async function listInHouseInboxTasks(userId: string, agencyId: string, in
 export async function updateManualTaskAsProgressor(
   id: string,
   progressorId: string,
-  data: Partial<{ title: string; notes: string | null; status: "open" | "done"; dueDate: string | null }>
+  data: Partial<{ progressorNote: string | null; title: string; notes: string | null; status: "open" | "done"; dueDate: string | null }>
 ) {
   const task = await prisma.manualTask.findFirst({
     where: {
@@ -390,6 +402,10 @@ export async function updateManualTaskAsProgressor(
       ...(data.status    !== undefined && { status: data.status, completedAt: data.status === "done" ? new Date() : null }),
       ...(data.title     !== undefined && { title: data.title }),
       ...(data.notes     !== undefined && { notes: data.notes }),
+      ...(data.progressorNote !== undefined && {
+        progressorNote: data.progressorNote,
+        progressorNoteAt: data.progressorNote ? new Date() : null,
+      }),
       ...(data.dueDate   !== undefined && { dueDate: data.dueDate ? new Date(data.dueDate) : null }),
     },
     include: {
@@ -412,7 +428,7 @@ export async function countAgentDueOrOverdue(userId: string, agencyId: string | 
   const isProgressor = role === "sales_progressor";
   const isInternal = isProgressor || role === "admin" || role === "superadmin";
   const [own, inbox, internal] = await Promise.all([
-    agencyId ? listAllTasksForAgent(userId, agencyId) : Promise.resolve([]),
+    agencyId ? listAllTasksForAgent(userId, agencyId, true) : Promise.resolve([]),
     isProgressor
       ? listProgressorInboxTasks(userId, scope)
       : agencyId
@@ -421,15 +437,9 @@ export async function countAgentDueOrOverdue(userId: string, agencyId: string | 
         : Promise.resolve([]),
     isInternal ? listInternalSelfAssignedTasks(scope, userId) : Promise.resolve([]),
   ]);
-  const todayStr = toUKDateStr(new Date());
-  const seen = new Set<string>();
-  let n = 0;
-  for (const t of [...own, ...inbox, ...internal]) {
-    if (seen.has(t.id)) continue;
-    seen.add(t.id);
-    if (t.status === "open" && t.dueDate && toUKDateStr(t.dueDate) <= todayStr) n++;
-  }
-  return n;
+  const {resolveTaskRoutes}=await import("./task-routing");
+  const tasks=await resolveTaskRoutes([...new Map([...own,...inbox,...internal].map(t=>[t.id,t])).values()],scope,userId);
+  return agendaGroups(tasks, userId, toUKDateStr(new Date())).remaining;
 }
 
 export async function countManualTasksDueToday(agencyId: string) {

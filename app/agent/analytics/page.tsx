@@ -1,3 +1,9 @@
+import { Suspense } from "react";
+import { PipelineReports } from "@/components/analytics/PipelineReports";
+import { SectionSkeleton } from "@/components/loading/PageSkeletons";
+import { getHubPipelineHealth, getHubWeeklyForecast, getHubServiceSplit } from "@/lib/services/hub";
+import { buildPipelineReports } from "@/app/dev/components/align/hub/lower/adapter";
+import type { AgentVisibility } from "@/lib/services/agent";
 import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -5,7 +11,7 @@ import { Card } from "@/components/ui/Card";
 import { requireSession } from "@/lib/session";
 import { hasAdminPowers } from "@/lib/agent-session";
 import { resolveAgentVisibility, resolveInternalVisibility, getAgentTransactions, getAgencyTeam } from "@/lib/services/agent";
-import { isBusinessOwnerViewer, businessHasClients } from "@/lib/services/progression-clients";
+import { isExternalProgressorViewer, isBusinessOwnerViewer, businessHasClients } from "@/lib/services/progression-clients";
 import { getSolicitorExchangeStats, getMonthlyActivity, getKpiTrendsForAgency, getFilesAtRisk, getReferralStats, getBrokerReferralStats } from "@/lib/services/analytics";
 import { AnalyticsFilterClient } from "@/components/agent/AnalyticsFilterClient";
 import { AnalyticsClientShell } from "@/components/agent/AnalyticsClientShell";
@@ -46,6 +52,28 @@ function calcFeeIncVat(t: { agentFeeAmount: number | null; agentFeePercent: unkn
   }
   if (feeEx == null) return null;
   return t.agentFeeIsVatInclusive ? feeEx : Math.round(feeEx * 1.2);
+}
+
+// Keep the same commercial scope and permissions as the Future Glass Hub.
+async function PipelineOutlook({ session, vis, isBusinessOwner }: {
+  session: Awaited<ReturnType<typeof requireSession>>;
+  vis: AgentVisibility;
+  isBusinessOwner: boolean;
+}) {
+  const isProgressor = session.user.role === "sales_progressor";
+  const isAdmin = hasAdminPowers(session);
+  const isExternalProgressor = isProgressor && await isExternalProgressorViewer(session);
+  const showServiceSplit = (!isProgressor || isAdmin) && !(isExternalProgressor && vis.businessId);
+  const [health, forecast, serviceSplit] = await Promise.all([
+    getHubPipelineHealth(vis).catch(() => null),
+    getHubWeeklyForecast(vis).catch(() => null),
+    showServiceSplit ? getHubServiceSplit(vis).catch(() => null) : null,
+  ]);
+  const reports = buildPipelineReports(
+    { health, forecast, serviceSplit },
+    { isAdmin, isExternalProgressor, isBusinessOwner, showServiceSplit },
+  );
+  return <PipelineReports reports={reports} />;
 }
 
 // ── Page ──────────────────────────────────────────────────────────────────────
@@ -226,6 +254,11 @@ export default async function AgentAnalyticsPage({
 
       {/* ── Client shell — manages period state, all stats ────────────────── */}
       <AnalyticsClientShell
+        outlook={(appearance.hubFgCutover || appearance.enabled || appearance.coreUniversal) && (
+          <Suspense key={effectiveVis.userId} fallback={<SectionSkeleton minHeight={300} rows={4} label="Loading pipeline outlook" />}>
+            <PipelineOutlook session={session} vis={effectiveVis} isBusinessOwner={isBusinessOwner} />
+          </Suspense>
+        )}
         futureGlass={appearance.enabled}
         canEditFees={session.user.role !== "sales_progressor"}
         transactions={transactions.map(t => ({ ...t, agentFeePercent: t.agentFeePercent != null ? Number(t.agentFeePercent) : null }))}

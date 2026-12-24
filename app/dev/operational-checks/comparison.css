@@ -1,0 +1,9 @@
+.oc-stage .variant-name { display:flex; align-items:center; gap:9px; margin:30px 3px 13px; font-size:13px; font-weight:580; color:var(--agent-text-secondary); }
+.variant-name span { display:grid; place-items:center; width:23px; height:23px; border-radius:8px; background:var(--selected); box-shadow:0 1px 4px #0001; font-size:12px; }
+.variant-name + .work-grid { margin-top:0; }
+
+.work-example{min-width:0}
+.work-example-controls {display:grid;grid-template-columns:auto minmax(0,190px) auto;gap:9px;align-items:center;margin:0 1px 10px;color:var(--agent-text-secondary);font-size:12px;font-weight:550;justify-content:start}
+.work-example-controls>span{white-space:nowrap}
+.work-example-controls>button:hover svg{transform:rotate(-35deg)}
+@media(prefers-reduced-motion:no-preference){.work-example-controls>button svg{transition:transform .2s ease}}

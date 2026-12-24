@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
-import { CalendarBlank, CaretDown, CheckCircle, ClipboardText, DotsThreeVertical, House, Tray, Plus } from "@phosphor-icons/react";
+import { ArrowRight, Info, LinkSimple, Bell, UserPlus, CalendarBlank, CaretDown, CheckCircle, ClipboardText, DotsThreeVertical, House, Tray, Plus } from "@phosphor-icons/react";
 import { createFutureGlassManualTaskAction, updateFutureGlassManualTaskAction, type CreateManualTaskInput, type UpdateManualTaskData } from "@/app/actions/manual-tasks";
 import { Button } from "@/components/arc/button/button";
 import { GlassTabs } from "@/app/dev/futureglass/liquid-glass";
@@ -14,14 +14,17 @@ import { ReviewAddContext } from "@/components/agent/ReviewsSection";
 import { ContactAvatar } from "@/components/ui/Avatar";
 import { AvatarIdentity } from "@/components/ui/AvatarIdentity";
 import { Checkbox } from "@/components/ui/Checkbox";
+import { Input } from "@/components/arc/input/input";
+import { AccountPrimaryButton } from "@/components/ui/AccountPrimaryButton";
+import { AgentTextarea } from "@/components/ui/AgentTextarea";
 import { DateField } from "@/components/ui/DateField";
 import { GlassDrawer } from "@/components/ui/GlassDrawer";
 import { SearchField } from "@/components/ui/SearchField";
 import { TopBarActionButton } from "@/components/layout/futureglass/FutureGlassTopBar";
-import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
+import { useShellFeedback, type FeedbackHandle } from "@/components/layout/futureglass/shell-feedback";
 import type { ManualTaskWithRelations } from "@/lib/services/manual-tasks";
 import { CollectionChoiceMenu, CollectionFilterChoice, CollectionFilterGroup, CollectionFilterMenu } from "@/components/ui/CollectionMenus";
-import { Popover, PopoverMenuItem } from "@/components/ui/Popover";
+import { Popover, PopoverMenuItem, Tooltip } from "@/components/ui/Popover";
 import { toUKDateStr } from "@/lib/utils";
 import { TaskPropertyPicker } from "./TaskPropertyPicker";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
@@ -34,29 +37,33 @@ import "@/app/dev/components/align/hub/hub.css";
 import { CalendarDateTile } from "@/app/dev/components/align/hub/CalendarDateTile";
 import "./future-glass-todo.css";
 
+import {taskHistory,handoverTime,type HandoverEvent} from "@/lib/task-handover";
+import {TaskHandover,HandoverDue} from "./TaskHandover";
+import { HubAgenda } from "@/components/hub/HubAgenda";
+import { agendaDestination, agendaGroups, taskOwnership } from "@/lib/hub-agenda";
 type Task = ManualTaskWithRelations;
-type View = "today" | "inbox" | "upcoming" | "all" | "requests" | "reviews" | "completed";
+type View = "waiting" | "today" | "inbox" | "upcoming" | "all" | "requests" | "reviews" | "completed";
 type Filter = "all" | "mine" | "team" | "property";
 type Draft = { title: string; notes: string; progressNote: string; dueDate: string; transactionId: string; request: boolean };
 const emptyDraft: Draft = { title: "", notes: "", progressNote: "", dueDate: "", transactionId: "", request: false };
 const views: { value: View; label: string }[] = [
   { value: "today", label: "Today" }, { value: "inbox", label: "Inbox" },
   { value: "upcoming", label: "Upcoming" }, { value: "all", label: "All tasks" },
-  { value: "requests", label: "Requests" }, { value: "reviews", label: "Reviews" },
+  { value: "requests", label: "Requests" }, {value:"waiting",label:"Waiting on others"}, { value: "reviews", label: "Reviews" },
   { value: "completed", label: "Completed" },
 ];
 const dailyViews = views.slice(0, 4);
 const collectionViews = views.slice(4);
 const emptyHeadings: Record<View, string> = {
-  today: "You’re all caught up", inbox: "Your inbox is empty", upcoming: "Nothing scheduled",
+  waiting:"No outstanding handovers", today: "You’re all caught up", inbox: "Your inbox is empty", upcoming: "Nothing scheduled",
   all: "No open tasks", requests: "No requests yet", reviews: "No reviews scheduled", completed: "No completed tasks yet",
 };
 const emptyDescriptions: Record<View, string> = {
-  today: "Nothing else needs your attention today.",
+  waiting:"Tasks you hand to someone else appear here.", today: "Nothing else needs your attention today.",
   inbox: "Tasks without a due date appear here.",
   upcoming: "Tasks with future due dates will appear here.",
   all: "New open tasks will appear here.",
-  requests: "Requests and their history will appear here.",
+  requests: "Incoming requests without a due date appear here.",
   reviews: "Reviews with or without a return date will appear here.",
   completed: "Completed tasks will appear here and can be reopened.",
 };
@@ -68,8 +75,11 @@ const dateKey = (value: Date | string | null | undefined) => value ? toUKDateStr
 const shortDate = (value: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" }).format(new Date(value));
 
 type Props = {
+  hub?:boolean;
+  firstUse?:boolean;
   tasks: Task[];
-  files: { id: string; propertyAddress: string }[];
+  files: { id: string; propertyAddress: string; photoUrl?: string|null }[];
+  viewer?:TaskAssignee;
   viewerId: string;
   internal: boolean;
   canRequest: boolean;
@@ -77,7 +87,8 @@ type Props = {
   reviewCount?: number;
   preview?: boolean;
   previewAssignees?: TaskAssignee[];
-  failPreview?: boolean;
+  previewRecipients?: TaskAssignee[];
+  failPreview?: boolean; nudgePreview?:"failure"|"changed";
   previewInitialView?: View;
   previewCollectionOnly?: boolean;
 };
@@ -115,7 +126,7 @@ export function TaskFilterMenu({ filter, internal, onFilter }: {
   </CollectionFilterMenu>;
 }
 
-export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, reviews, reviewCount, preview, previewAssignees, failPreview, previewInitialView, previewCollectionOnly }: Props) {
+export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, viewer, previewRecipients, internal, canRequest, reviews, reviewCount, preview, previewAssignees, failPreview, nudgePreview, previewInitialView, previewCollectionOnly }: Props) {
   const feedback = useShellFeedback();
   const router = useRouter();
   const [local, setLocal] = useState(() => tasks.filter(task => !task.isReview && !task.isPossible));
@@ -123,12 +134,13 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [edit, setEdit] = useState<Task | "new" | null>(null);
+  const [editHandover,setEditHandover]=useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const workspaceRef = useRef<HTMLElement>(null);
   const detailRef = useRef<HTMLElement>(null);
   const [wide, setWide] = useState(false);
   const drawerClosing = useRef(false);
-  const detailIsInline = wide && edit !== null && edit !== "new" && !drawerClosing.current;
+  const detailIsInline = hub || (wide && edit !== null && edit !== "new" && !drawerClosing.current);
   useEffect(() => {
     const workspace = workspaceRef.current;
     if (!workspace) return;
@@ -165,22 +177,34 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
   useEffect(() => { setLocal(tasks.filter(task => !task.isReview && !task.isPossible)); }, [tasks]);
   const open = local.filter(task => task.status !== "done");
   const done = local.filter(task => task.status === "done");
-  const overdue = open.filter(task => dateKey(task.dueDate) && dateKey(task.dueDate) < today);
-  const due = open.filter(task => dateKey(task.dueDate) === today);
-  const upcoming = open.filter(task => dateKey(task.dueDate) > today);
-  const inbox = open.filter(task => !task.dueDate);
-  const requests = local.filter(task => task.isAgentRequest);
-  const finishedToday = done.filter(task => dateKey(task.completedAt) === today);
-  const dailyRemaining = overdue.length + due.length;
-  const scheduledCompleted = finishedToday.filter(task => task.dueDate && dateKey(task.dueDate) <= today).length;
+  const agenda = agendaGroups(local,viewerId,today);
+  const {overdue,current:due,finished:finishedToday,completed:scheduledCompleted,remaining:dailyRemaining} = agenda;
+  const [finishing,setFinishing]=useState(new Set<string>());
+  const latestTasks=useRef(local);
+  latestTasks.current=local;
+  const [completing,setCompleting] = useState(new Set<string>());
+  const {upcoming,inbox,requests}=agenda;
+  const me=viewer ?? previewAssignees?.find(person=>person.id===viewerId) ?? {id:viewerId,name:"Me",role:internal?"sales_progressor":"director",image:null};
+  const linkedRequest=draft.request && !!draft.transactionId;
+  const previewPeople=previewRecipients ?? previewAssignees?.filter(p=>p.id!==viewerId && p.role==="sales_progressor");
+  const openedNotice=useRef<string|null>(null);
+  useEffect(()=>{
+    if(preview || hub)return;
+    const id=new URLSearchParams(window.location.search).get("task");
+    if(!id || edit || id===openedNotice.current)return;
+    const row=tasks.find(t=>t.id===id && !t.isReview && !t.isPossible);
+    openedNotice.current=id;
+    if(row){setView(row.status==="done"?"completed":"all");openEditor(row)}
+    else feedback.error("This task is no longer available.");
+  },[tasks,hub,preview,edit]);
   const dailyTotal = dailyRemaining + scheduledCompleted;
   const matches = (task: Task) =>
-    (filter === "all" || (filter === "mine" && (task.assignedTo ? task.assignedTo.id === viewerId : task.createdBy.id === viewerId)) ||
-      (filter === "team" && task.isInternalSelfAssigned && (!!task.transactionId || !!task.assignedTo)) || (filter === "property" && !!task.transactionId)) &&
-    (!query.trim() || [task.title, task.notes, task.transaction?.propertyAddress, task.assignedTo?.name].some(value => value?.toLowerCase().includes(query.trim().toLowerCase())));
+    (filter === "all" || (filter === "mine" && taskOwnership(task,viewerId)==="mine") ||
+      (filter === "team" && taskOwnership(task,viewerId)==="team") || (filter === "property" && !!task.transactionId)) &&
+    (!query.trim() || [task.title, task.notes, task.transaction?.propertyAddress, task.assignedTo?.name,task.createdBy.name].some(value => value?.toLowerCase().includes(query.trim().toLowerCase())));
 
   const selectView = useCallback((next: View) => {
-    setView(next);
+    setView(next); setFilter("all");
     setLimit(80);
   }, []);
 
@@ -190,15 +214,16 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
     setError("");
     setSelectedAssignee(null);
     setShowAssignees(false);
-    setDraft(task === "new" ? emptyDraft : {
+    setDraft(task === "new" ? {...emptyDraft,dueDate:hub?today:""} : {
       title: task.title, notes: task.notes ?? "", progressNote: task.progressorNote ?? "", dueDate: dateKey(task.dueDate),
       transactionId: task.transactionId ?? "", request: task.isAgentRequest,
     });
+    setEditHandover(false);
     setEdit(task);
     setEditorOpen(true);
   }
 
-  async function save(key: string, success: string, operation: () => Promise<Task>, after?: () => void, closeOnSubmit = false) {
+  async function save(key: string, success: string, operation: () => Promise<Task>, after?: (handle: FeedbackHandle) => void, closeOnSubmit = false, failure?: {message:string; retry:()=>void}) {
     if (operations.current.has(key)) return;
     operations.current.add(key);
     setPending(new Set(operations.current));
@@ -218,15 +243,20 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
         : [result, ...previous]);
       if (exited) await exited;
       handle.succeed(success);
-      after?.();
+      after?.(handle);
     } catch {
       if (closeOnSubmit) {
         await exited;
+        if(edit==="new" && draft.request)setSelectedAssignee(null);
         setEdit(edit);
         setEditorOpen(true);
       }
-      setError("The task could not be saved. Try again.");
-      handle.fail("Task could not be saved", undefined, [{ label: "Dismiss", run: () => handle.remove() }]);
+      const message=failure?.message ?? (key==="new" && draft.request?"Couldn’t send request":key==="new"?"Couldn’t add task":"Couldn’t save changes");
+      if(closeOnSubmit)setError(message+". Review the details and try again.");
+      handle.fail(message, undefined, [
+        ...(failure?[{label:"Retry",run:()=>{handle.remove();failure.retry()}}]:[]),
+        { label: "Dismiss", run: () => handle.remove() }
+      ]);
     } finally {
       if (closeOnSubmit) editorSaving.current = false;
       operations.current.delete(key);
@@ -251,38 +281,47 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
 
   function patch(task: Task, update: UpdateManualTaskData) {
     if (!preview) return updateFutureGlassManualTaskAction(task.id, update);
+    const changes:HandoverEvent[]=[];
+    const at=new Date();
+    if(update.assignedToId)changes.push({kind:selectedAssignee?.id===viewerId?"returned":"assigned",actor:me,to:selectedAssignee,at});
+    if(update.progressorNote!==undefined)changes.push({kind:update.progressorNote?"progress":"cleared",actor:me,at});
+    if(update.status)changes.push({kind:update.status==="done"?"completed":"reopened",actor:me,at});
     return simulate({
-      ...task, ...update,
+      ...task, ...update,handovers:[...changes,...task.handovers??[]],
       assignedTo: update.assignedToId ? selectedAssignee ?? task.assignedTo : task.assignedTo,
+      ...(update.assignedToId?{routingIssue:false,isAgentRequest:false}:{}),
       dueDate: update.dueDate === undefined ? task.dueDate : update.dueDate ? new Date(update.dueDate) : null,
-      progressorNoteAt: update.progressorNote === undefined ? task.progressorNoteAt : update.progressorNote ? new Date() : null,
-      completedAt: update.status === undefined ? task.completedAt : update.status === "done" ? new Date() : null,
+      progressorNoteAt: update.progressorNote === undefined ? task.progressorNoteAt : update.progressorNote ? at : null,
+      completedAt: update.status === undefined ? task.completedAt : update.status === "done" ? at : null,
     });
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!editorOpen || !edit || !draft.title.trim()) return;
+    if (!editorOpen || !edit || !draft.title.trim() || oversight || (issue && !selectedAssignee)) return;
+    if (draft.request && edit==="new" && !selectedAssignee)return;
     if (edit !== "new") {
-      const update: UpdateManualTaskData = { dueDate: draft.dueDate || null };
-      if (draft.progressNote.trim() !== (edit.progressorNote ?? "")) update.progressorNote = draft.progressNote.trim() || null;
+      const update: UpdateManualTaskData = draft.dueDate===dateKey(edit.dueDate)?{}:{dueDate:draft.dueDate||null};
+      if (taskOwnership(edit,viewerId)==="mine" && draft.progressNote.trim() !== (edit.progressorNote ?? "")) update.progressorNote = draft.progressNote.trim() || null;
       if (edit.createdBy.id === viewerId) { update.title = draft.title.trim(); update.notes = draft.notes.trim() || null; }
-      if (selectedAssignee && selectedAssignee.id !== edit.assignedTo?.id) update.assignedToId = selectedAssignee.id;
+      if (selectedAssignee && (edit.routingIssue || selectedAssignee.id !== edit.assignedTo?.id)) update.assignedToId = selectedAssignee.id;
       void save(edit.id, update.assignedToId ? "Task assigned" : "Task updated", () => patch(edit, update), undefined, true);
       return;
     }
     const input: CreateManualTaskInput = {
       title: draft.title.trim(), notes: draft.notes.trim() || undefined,
-      assignedToId: draft.request ? undefined : selectedAssignee?.id,
+      assignedToId: selectedAssignee?.id,
       dueDate: draft.dueDate || undefined, transactionId: draft.transactionId || undefined,
       isAgentRequest: canRequest && draft.request, isInternalSelfAssigned: internal,
     };
-    void save("new", "Task added", () => {
+    const sent=selectedAssignee && selectedAssignee.id!==viewerId;
+    void save("new", sent?(draft.request?"Sent to ":"Assigned to ")+selectedAssignee.name:"Task added", () => {
       if (!preview) return createFutureGlassManualTaskAction(input);
       const file = files.find(item => item.id === draft.transactionId);
       return simulate({
         id: crypto.randomUUID(), title: input.title, notes: input.notes ?? null, status: "open",
-        createdBy: { id: viewerId, name: "Preview user" }, transactionId: input.transactionId ?? null, isInternalSelfAssigned: internal,
+        handovers:sent?[{kind:"assigned",actor:me,to:selectedAssignee,at:new Date()}]:[],
+        createdBy: me, transactionId: input.transactionId ?? null, isInternalSelfAssigned: internal,
         isAgentRequest: !!input.isAgentRequest, assignedTo: input.assignedToId ? selectedAssignee : null, dueDate: input.dueDate ? new Date(input.dueDate) : null,
         createdAt: new Date(), completedAt: null, isReview: false, isPossible: false, progressorNote: null, progressorNoteAt: null,
         transaction: file ? { propertyAddress: file.propertyAddress, photoStoragePath: null } : null,
@@ -302,7 +341,9 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
     { title: "Overdue", rows: overdue }, { title: "Due today", rows: due }, { title: "Completed today", rows: finishedToday },
   ] : view === "upcoming" ? [...schedule.keys()].sort().map(date => ({
     title: shortDate(date), rows: schedule.get(date) ?? [], hideDate: true,
-  })) : [{
+  })) : view==="waiting"?[
+    {title:"Needs reassignment",rows:agenda.unrouted},{title:"Waiting on others",rows:agenda.delegated}
+  ] : [{
     title: views.find(option => option.value === view)?.label ?? "Tasks",
     rows: view === "inbox" ? inbox : view === "requests" ? requests : view === "completed" ? history : open,
   }];
@@ -315,11 +356,7 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
   let renderedRows = 0;
   const isNew = edit === "new";
   const canEditText = isNew || (edit && edit.createdBy.id === viewerId);
-  const activity = edit && edit !== "new" ? [
-    { key: "created", at: edit.createdAt, text: `${edit.createdBy.name} created the task`, actor: edit.createdBy },
-    ...(edit.progressorNoteAt ? [{ key: "progress", at: edit.progressorNoteAt, text: "Progress update recorded", actor: null }] : []),
-    ...(edit.completedAt ? [{ key: "completed", at: edit.completedAt, text: "Task completed", actor: null }] : []),
-  ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()) : [];
+  const activity=edit && edit!=="new"?taskHistory(edit):[];
   const savingEditor = edit ? pending.has(edit === "new" ? "new" : edit.id) : false;
   const closeEditor = useCallback(() => {
     if (!edit || operations.current.has(edit === "new" ? "new" : edit.id)) return;
@@ -330,45 +367,151 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
       listHeading.current?.focus({ preventScroll: true });
     }
   }, [edit, detailIsInline, finishEditorClose]);
-  const displayedAssignee = selectedAssignee ?? (edit && edit !== "new" ? edit.assignedTo : null);
-  const editor = edit && <form onSubmit={submit} className="fgtd-form">
+  const existing=edit && edit!=="new"?edit:null;
+  const issue=!!existing?.routingIssue;
+  const oversight=!!existing && taskOwnership(existing,viewerId)==="team";
+  const displayedAssignee=selectedAssignee ?? (existing?existing.assignedTo ?? (existing.isAgentRequest || issue?null:existing.createdBy):me);
+  const showRequest=isNew && draft.request;
+  const recipient=showRequest?selectedAssignee:displayedAssignee;
+  const destination=agendaDestination(draft.dueDate,today,draft.request && !issue);
+  const delegated=canEditText && recipient && recipient.id!==viewerId && existing?.status!=="done";
+  const canChange=canEditText && (showRequest?!!selectedAssignee && !linkedRequest:
+    !!(draft.transactionId || issue) && (!draft.request || issue));
+  const [TipIcon,tipTitle,tipDetail]=delegated
+    ? [Bell,"Waiting on others","You’ll be notified when it’s done."] as const
+    : showRequest
+      ? [UserPlus,"Send a request",linkedRequest?"It follows the file’s progressor.":"Choose a progressor to take it."] as const
+      : isNew && !draft.transactionId
+        ? [LinkSimple,"Assign to a colleague","Link a property first."] as const
+        : canChange
+          ? [UserPlus,"Hand this task over","Select a colleague with file access."] as const
+          : [CheckCircle,"Task owner","The assignee marks it complete."] as const;
+  const assignmentHelp=<span className="fgtd-owner-tip">
+    <span aria-hidden="true"><TipIcon size={16} weight="bold"/></span>
+    <span><strong>{tipTitle}</strong>{tipDetail}</span>
+  </span>;
+  const showHandover=existing && !editHandover && existing.createdBy.id===viewerId &&
+    (taskOwnership(existing,viewerId)==="waiting" || (existing.status==="done" && existing.handovers?.some(e=>e.kind==="completed")));
+  const editor = showHandover && existing ? <TaskHandover key={existing.id+existing.assignedTo?.id} task={existing} viewer={viewerId}
+    preview={preview} fail={nudgePreview==="failure"} changed={nudgePreview==="changed" && existing.assignedTo?.id==="other"}
+    onRefresh={()=>{
+      if(preview){
+        const sam={id:"sam",name:"Sam Lee",role:"sales_progressor"};
+        const changed:Task={...existing,assignedTo:sam,handovers:[{kind:"assigned",actor:existing.createdBy,to:sam,at:new Date()},...existing.handovers??[]]};
+        setLocal(rows=>rows.map(t=>t.id===changed.id?changed:t));
+        setEdit(changed);
+      }else{closeEditor();router.refresh()}
+    }}
+    onEdit={()=>setEditHandover(true)} onUpdate={next=>{
+      setLocal(rows=>rows.map(t=>t.id===next.id?next:t));
+      setEdit(current=>current && current!=="new" && current.id===next.id?next:current);
+    }}>
+      {existing.transactionId && existing.transaction && !preview && <Link className="hw-quiet" href={`/agent/transactions/${existing.transactionId}`}>Open property file</Link>}
+      <TaskActivity activity={activity}/>
+    </TaskHandover> : edit && <form onSubmit={submit} className="fgtd-form" onKeyDown={event=>{if(hub && !event.defaultPrevented && event.key==="Escape")closeEditor()}}>
           {!isNew && <div className="fgtd-editor-meta"><strong>{edit.status === "done" ? "Completed" : "Open task"}</strong>
             {edit.dueDate && <time dateTime={dateKey(edit.dueDate)}>Due {shortDate(dateKey(edit.dueDate))}</time>}
           </div>}
-          <label>Task title<input className="agent-input" value={draft.title} readOnly={!canEditText} onChange={event => setDraft({ ...draft, title: event.target.value })} required /></label>
-          <label>Notes<textarea className="agent-input" value={draft.notes} readOnly={!canEditText} onChange={event => setDraft({ ...draft, notes: event.target.value })} /></label>
-          {!isNew && <label>Progress update<textarea className="agent-input" value={draft.progressNote} onChange={event => setDraft({ ...draft, progressNote: event.target.value })} /></label>}
-          <label>Due date<DateField className="agent-input" value={draft.dueDate} onChange={event => setDraft({ ...draft, dueDate: event.target.value })} /></label>
-          {isNew && files.length > 0 && <fieldset>
-            <legend>Link a property</legend>
-            <TaskPropertyPicker files={files} value={draft.transactionId} onChange={transactionId => { setSelectedAssignee(null); setDraft({ ...draft, transactionId }); }} />
-          </fieldset>}
-          {!isNew && edit.transactionId && edit.transaction && <Link className="hw-quiet" href={`/agent/transactions/${edit.transactionId}`}>Open {edit.transaction.propertyAddress}</Link>}
-          {!draft.request && <section className="fgtd-editor-assignee" aria-label="Assignment">
-            <div className="fgtd-assignment">
-              <span className="fgtd-assignment-label">Assigned to</span>
-              <div className="fgtd-assignment-selection">
-                {displayedAssignee ? <>
-                  <ContactAvatar contact={{ name: displayedAssignee?.name ?? "" }} size={28}
-                    image={displayedAssignee?.image}
-                    identityRole={taskIdentityRole(displayedAssignee?.role ?? "")} />
-                  <strong>{displayedAssignee?.name}</strong>
-                </> : <span>Unassigned</span>}
-              </div>
-              {canEditText && <Button type="button" variant="secondary" size="sm" aria-expanded={showAssignees} onClick={() => setShowAssignees(!showAssignees)}>
-                {showAssignees ? "Done" : "Change"}
-              </Button>}
+          <Input label="Task title" className="agent-input" value={draft.title} readOnly={!canEditText} onChange={event => setDraft({ ...draft, title: event.target.value })} required />
+          <label>Notes<AgentTextarea rows={3} resizable value={draft.notes} readOnly={!canEditText} onChange={event => setDraft({ ...draft, notes: event.target.value })} /></label>
+          {!isNew && <label>Progress update<AgentTextarea readOnly={oversight || !!existing && taskOwnership(existing,viewerId)!=="mine"} rows={3} resizable value={draft.progressNote} onChange={event => setDraft({ ...draft, progressNote: event.target.value })} /></label>}
+          {!oversight && <div className="fgtd-schedule-fields">
+            <div className="fgtd-schedule-row">
+              <label>Due date<DateField className="agent-input" value={draft.dueDate} onChange={event => setDraft({ ...draft, dueDate: event.target.value })} /></label>
+              {isNew && files.length > 0 && <fieldset>
+                <legend>Link a property</legend>
+                <TaskPropertyPicker files={files} value={draft.transactionId} onChange={transactionId => { setSelectedAssignee(null); setShowAssignees(false); setDraft({ ...draft, transactionId }); }} />
+              </fieldset>}
             </div>
-            {showAssignees && <TaskAssigneePicker key={draft.transactionId} transactionId={draft.transactionId}
-              value={selectedAssignee?.id ?? (!isNew ? edit.assignedTo?.id ?? "" : "")}
-              preview={preview ? (previewAssignees ?? []).filter(person => draft.transactionId || person.id === viewerId) : undefined}
-              onChange={person => { setSelectedAssignee(person); setShowAssignees(false); }} />}
-          </section>}
-          {isNew && canRequest && <Checkbox checked={draft.request} onChange={request => { setSelectedAssignee(null); setDraft({ ...draft, request }); }} label="Send to your progressor" />}
+          </div>}
+          {!isNew && !(preview && hub) && edit.transactionId && edit.transaction && <Link className="hw-quiet" href={`/agent/transactions/${edit.transactionId}`}>Open {edit.transaction.propertyAddress}</Link>}
+          {isNew && canRequest && <Checkbox checked={draft.request} onChange={request=>{
+            setSelectedAssignee(null);setShowAssignees(false);setDraft({...draft,request});
+          }} label="Send to your progressor"/>}
+          <section className="fgtd-editor-assignee" aria-label="Assignment">
+            <div className="fgtd-assignment">
+              <span className="fgtd-assignment-label">
+                {showRequest?"Send to":issue && !selectedAssignee?"Needs reassignment":"Assigned to"}
+                <Tooltip neutral triggerLabel="How assignment works" content={assignmentHelp}><Info size={15}/></Tooltip>
+              </span>
+              {recipient && <div className="fgtd-assignment-selection" aria-live="polite" aria-atomic="true">
+                <ContactAvatar shimmer contact={recipient} size={30} image={recipient.image}
+                  identityRole={taskIdentityRole(recipient.role??"")}/>
+                <div className="fgtd-route">
+                  <span><strong>{recipient.id===viewerId?"Me":recipient.name}</strong>
+                    {!oversight && existing?.status!=="done" && <><ArrowRight size={13} aria-hidden/><span className="sr-only"> goes to </span>
+                      <span className="fgtd-destination" key={destination}>{destination}</span></>}
+                  </span>
+                  {delegated && <small>You <ArrowRight size={12} aria-hidden/><span className="sr-only"> can track it in </span> Waiting on others</small>}
+                </div>
+              </div>}
+              {!recipient && !showRequest && <span className="task-routing-hint">No available recipient</span>}
+              {!oversight && <div className="fgtd-form-actions">
+                {canChange && <Button type="button" variant="secondary" size="sm" aria-expanded={showAssignees}
+                  onClick={()=>setShowAssignees(!showAssignees)}>{showAssignees?"Done":"Change"}</Button>}
+                <AccountPrimaryButton size="sm" type="submit" disabled={savingEditor || !draft.title.trim() || ((showRequest || issue) && !selectedAssignee)}>
+                  {showRequest?"Send request":isNew ? "Add task" : "Save changes"}
+                </AccountPrimaryButton>
+              </div>}
+            </div>
+            {showRequest && (!selectedAssignee || showAssignees) && <TaskAssigneePicker request
+              key={"request-"+draft.transactionId} transactionId={draft.transactionId} value={selectedAssignee?.id??""}
+              preview={preview?(linkedRequest?previewPeople?.slice(0,1):previewPeople)??[]:undefined}
+              onChange={person=>{setSelectedAssignee(person);setShowAssignees(false)}}/>}
+            {!showRequest && showAssignees && <TaskAssigneePicker key={draft.transactionId} transactionId={draft.transactionId}
+              value={displayedAssignee?.id??""} preview={preview?(previewAssignees??[me]).filter(person=>draft.transactionId || person.id===viewerId):undefined}
+              onChange={person=>{setSelectedAssignee(person);setShowAssignees(false)}}/>}
+            {issue && !selectedAssignee && <p className="task-routing-hint">Choose yourself or an eligible colleague.</p>}
+            {showRequest && linkedRequest && selectedAssignee && <p className="task-routing-hint">This request follows the property if its progressor changes.</p>}
+          </section>
           {error && <p className="fgtd-error" role="alert">{error}</p>}
-          <div className="fgtd-form-actions"><Button type="submit" variant="primary" disabled={savingEditor || !draft.title.trim()}>{isNew ? "Add task" : "Save changes"}</Button></div>
           {!isNew && <TaskActivity activity={activity} />}
         </form>;
+
+  // Retry only an explicit status/date patch. Never replay a task creation.
+  function changeAgendaTask(task:Task, update:{dueDate:string|null}|{status:"done"|"open"}, undoing=false){
+    const key=task.id;
+    if(operations.current.has(key))return;
+    const current=latestTasks.current.find(row=>row.id===key);
+    if(!current || current.status!==task.status || dateKey(current.dueDate)!==dateKey(task.dueDate)){
+      feedback.error("Task changed. Review it before trying again.");
+      return;
+    }
+    const schedule="dueDate" in update;
+    const complete=!schedule && update.status==="done";
+    const tomorrow=new Date(today+"T12:00:00Z");
+    tomorrow.setUTCDate(tomorrow.getUTCDate()+1);
+    const destination=!schedule ? "" : !update.dueDate ? (current.isAgentRequest?"Requests":"Inbox")
+      : update.dueDate===today?"today":update.dueDate===dateKey(tomorrow)?"tomorrow":shortDate(update.dueDate);
+    const success=undoing?(schedule?"Previous date restored":"Task reopened"):schedule?"Moved to "+destination:"To-do completed";
+    const message=undoing?(schedule?"Couldn’t restore date":"Couldn’t reopen task"):schedule?"Couldn’t move task":"Couldn’t complete task";
+    if(complete)setCompleting(prev=>new Set(prev).add(key));
+    void save(key,success,async()=>{
+      const result=await patch(current,update);
+      if(complete && !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+        !document.documentElement.matches('[data-rm="1"],[data-hw-motion="reduced"]')){
+        setFinishing(prev=>new Set(prev).add(key));
+        await new Promise(resolve=>setTimeout(resolve,520));
+      }
+      return result;
+    },undoing?undefined:pill=>{
+      pill.patch({onUndoTimeout:pill.remove,actions:[{label:"Undo",run:()=>{
+        pill.remove();
+        const changed={...current,...(schedule?{dueDate:update.dueDate?new Date(update.dueDate):null}:{status:update.status})};
+        changeAgendaTask(changed,schedule?{dueDate:dateKey(current.dueDate)||null}:{status:"open"},true);
+      }}]});
+    },false,{message,retry:()=>changeAgendaTask(current,update,undoing)}).finally(()=>{
+      if(complete){
+        setCompleting(prev=>{const next=new Set(prev);next.delete(key);return next});
+        setFinishing(prev=>{const next=new Set(prev);next.delete(key);return next});
+      }
+    });
+  }
+
+  if(hub) return <HubAgenda viewerId={viewerId} groups={agenda} today={today} first={firstUse!==false && !local.length} editor={editorOpen?editor:null}
+    onEdit={openEditor} onClose={closeEditor} preview={preview} pending={pending} completing={completing} finishing={finishing}
+    onDate={(task,date)=>changeAgendaTask(task,{dueDate:date})}
+    onComplete={task=>changeAgendaTask(task,{status:"done"})}/>;
 
   const actionLabel = view === "reviews" && reviews ? "Add review" : "Add task";
   const handlePrimaryAction = () => view === "reviews" && reviews ? setReviewOpen(true) : openEditor("new");
@@ -392,7 +535,7 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
         {view === "reviews" ?  <section className="fgtd-reviews"><ReviewAddContext.Provider value={{ open: reviewOpen, setOpen: setReviewOpen }}>{reviews ?? <div className="fg-surface fgtd-empty"><NeutralEmpty icon={<CalendarBlank size={20} />} heading="No reviews scheduled" text={emptyDescriptions.reviews} /></div>}</ReviewAddContext.Provider></section> : <>
           <div className="fgtd-toolbar">
             <SearchField futureGlass value={query} onChange={value => { setQuery(value); setLimit(80); }} ariaLabel="Search tasks" placeholder="Search tasks" />
-            <TaskFilterMenu filter={filter} internal={internal} onFilter={value => { setFilter(value); setLimit(80); }} />
+            <TaskFilterMenu filter={filter} internal={internal} onFilter={value => { setFilter(value); if(value==="team")setView("all"); setLimit(80); }} />
           </div>
           <section className="fgtd-collection" aria-label="Task collection">
             <h2 tabIndex={-1} ref={listHeading} className="sr-only">{views.find(option => option.value === view)?.label}</h2>
@@ -418,7 +561,7 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
               if (!rows.length) return null;
               return <TaskCollectionGroup key={group.title} title={group.title} count={group.rows.length} rows={rows}
                 requests={view === "requests"} hideDate={"hideDate" in group && group.hideDate === true}
-                pending={pending} today={today} preview={preview} onEdit={openEditor} onStatus={changeStatus}
+                viewerId={viewerId} pending={pending} today={today} preview={preview} onEdit={openEditor} onStatus={changeStatus}
                 onDate={(task, date) => { if ((date ?? "") !== dateKey(task.dueDate)) void save(task.id, date ? "Task rescheduled" : "Due date removed", () => patch(task, { dueDate: date })); }}
                 onProperty={preview ? undefined : task => router.push(`/agent/transactions/${task.transactionId}`)} />;
             })}
@@ -443,8 +586,8 @@ export function FutureGlassTodo({ tasks, files, viewerId, internal, canRequest, 
   );
 }
 
-export function TaskCollectionGroup({ title, count, rows, requests, hideDate, pending, today, onEdit, onStatus, onDate, onProperty, preview }: {
-  title: string; count: number; rows: Task[]; requests: boolean; hideDate: boolean;
+export function TaskCollectionGroup({ viewerId, title, count, rows, requests, hideDate, pending, today, onEdit, onStatus, onDate, onProperty, preview }: {
+  viewerId?:string; title: string; count: number; rows: Task[]; requests: boolean; hideDate: boolean;
   pending: ReadonlySet<string>; today: string; preview?: boolean;
   onEdit: (task: Task) => void; onStatus: (task: Task, checked: boolean) => void;
   onDate: (task: Task, date: string | null) => void; onProperty?: (task: Task) => void;
@@ -454,14 +597,14 @@ export function TaskCollectionGroup({ title, count, rows, requests, hideDate, pe
                 <motion.ul layout>
                   <AnimatePresence initial={false}>
                     {rows.map(task => <motion.li layout key={task.id} exit={{ opacity: 0 }} className="fgtd-row" aria-busy={pending.has(task.id)}>
-                      <div className="fgtd-check"><Checkbox checked={task.status === "done"} disabled={pending.has(task.id)} onChange={checked => onStatus(task, checked)} label={<span className="sr-only">{task.status === "done" ? "Reopen " : "Complete "}{task.title}</span>} /></div>
+                      <div className="fgtd-check"><Checkbox checked={task.status === "done"} disabled={pending.has(task.id) || (!!viewerId && taskOwnership(task,viewerId)!=="mine")} onChange={checked => onStatus(task, checked)} label={<span className="sr-only">{task.status === "done" ? "Reopen " : "Complete "}{task.title}</span>} /></div>
                       <div className="fgtd-row-main">
                         <button type="button" className="fgtd-row-title" onClick={() => onEdit(task)}>{task.title}</button>
                         {task.notes && <p>{task.notes}</p>}
                         {task.progressorNote && <p>{task.progressorNote}</p>}
-                        {requests && <div className="fgtd-requester">
-                          <AvatarIdentity people={[{ name: task.createdBy.name, image: task.createdBy.image, identityRole: taskIdentityRole(task.createdBy.role ?? ""), role: "Requester" }]} />
-                          <span>Requested by {task.createdBy.name}<br />
+                        {(requests || (viewerId && task.createdBy.id!==viewerId)) && <div className="fgtd-requester">
+                          <AvatarIdentity shimmer people={[{ name: task.createdBy.name, image: task.createdBy.image, identityRole: taskIdentityRole(task.createdBy.role ?? ""), role: task.isAgentRequest?"Requester":"Created by" }]} />
+                          <span>From {task.createdBy.name}<br />
                             <time dateTime={dateKey(task.createdAt)}>{shortDate(dateKey(task.createdAt))}</time>
                           </span>
                         </div>}
@@ -470,28 +613,29 @@ export function TaskCollectionGroup({ title, count, rows, requests, hideDate, pe
                           : <Link href={`/agent/transactions/${task.transactionId}`} className="fgtd-property"><House size={13} /> {task.transaction.propertyAddress}</Link>)}
                       </div>
                       <div className="fgtd-meta">
+                        {task.routingIssue && <span>Needs reassignment</span>}
                         {task.isAgentRequest && !requests && <span>Agent request</span>}
                         {task.status === "done" ? <div className="fgtd-history-dates">
                           {task.completedAt && <time dateTime={dateKey(task.completedAt)}>Completed {shortDate(dateKey(task.completedAt))}</time>}
                           {task.dueDate && <time dateTime={dateKey(task.dueDate)}>Due {shortDate(dateKey(task.dueDate))}</time>}
-                        </div> : <TaskScheduleMenu today={today} value={dateKey(task.dueDate)}
+                        </div> : viewerId && taskOwnership(task,viewerId)!=="mine" ? <HandoverDue task={task} today={today}/> : <TaskScheduleMenu today={today} value={dateKey(task.dueDate)}
                           label={`Change due date for ${task.title}`} disabled={pending.has(task.id)}
                           onSave={date => onDate(task, date)}>
                           {hideDate ? "Reschedule" :
                             task.dueDate ? <time dateTime={dateKey(task.dueDate)}>{shortDate(dateKey(task.dueDate))}</time> : "Set date"}
                         </TaskScheduleMenu>}
-                        {task.assignedTo?.name && <AvatarIdentity people={[{ name: task.assignedTo.name, role: "Assignee", image: task.assignedTo.image, identityRole: taskIdentityRole(task.assignedTo.role ?? "") }]} />}
+                        {task.assignedTo?.name && <AvatarIdentity shimmer people={[{ name: task.assignedTo.name, role: "Assignee", image: task.assignedTo.image, identityRole: taskIdentityRole(task.assignedTo.role ?? "") }]} />}
                         <Popover preset="menu" placement="bottom-end" width={176} focusFirstOnKeyboardOpen trigger={open => (
                           <button type="button" className="agent-icon-btn agent-icon-btn-md fgtd-row-menu" aria-label={`Actions for ${task.title}`} aria-haspopup="menu" aria-expanded={open}>
                             <DotsThreeVertical size={20} weight="bold" aria-hidden />
                           </button>
                         )}>
                           {close => <>
-                            <PopoverMenuItem onClick={() => { close(); onEdit(task); }}>Edit task</PopoverMenuItem>
+                            <PopoverMenuItem onClick={() => { close(); onEdit(task); }}>{viewerId && ["waiting","team"].includes(taskOwnership(task,viewerId))?"View task":"Edit task"}</PopoverMenuItem>
                             {task.transactionId && task.transaction && onProperty && <PopoverMenuItem onClick={() => { close(); onProperty(task); }}>Open property file</PopoverMenuItem>}
-                            <PopoverMenuItem disabled={pending.has(task.id)} onClick={() => { close(); onStatus(task, task.status !== "done"); }}>
+                            {(!viewerId || taskOwnership(task,viewerId)==="mine") && <PopoverMenuItem disabled={pending.has(task.id)} onClick={() => { close(); onStatus(task, task.status !== "done"); }}>
                               {task.status === "done" ? "Reopen task" : "Complete task"}
-                            </PopoverMenuItem>
+                            </PopoverMenuItem>}
                           </>}
                         </Popover>
                       </div>
@@ -535,7 +679,7 @@ export function TaskUpcoming({ nextTasks, onView, openEditor, preview }: {
             <ul>{nextTasks.map(task => <li key={task.id} className="fgtd-diary-entry">
               <CalendarDateTile size="sm" dateISO={dateKey(task.dueDate) + "T12:00:00Z"} />
               <div>
-                <button className="fgtd-row-title" type="button" onClick={() => openEditor(task)}>{task.title}</button>
+                <button className="fgtd-row-title" type="button" onClick={() => openEditor(task)}><ContactAvatar shimmer contact={task.createdBy} size={22} image={task.createdBy.image} identityRole={taskIdentityRole(task.createdBy.role??"")}/>{task.title}</button>
                 {task.transaction && (preview ? <span className="fgtd-property">{task.transaction.propertyAddress}</span>
                   : <Link className="fgtd-property" href={`/agent/transactions/${task.transactionId}`}>{task.transaction.propertyAddress}</Link>)}
               </div>
@@ -550,7 +694,7 @@ export function TaskRequests({ pendingRequests, onView, openEditor }: {
   return (
     <section className="fg-surface fgtd-support-card">
             <header><h3>Outstanding requests</h3><button type="button" className="hw-quiet" onClick={onView}>View requests</button></header>
-            <ul>{pendingRequests.map(task => <li key={task.id}><button className="hw-quiet" type="button" onClick={() => openEditor(task)}>{task.title}</button></li>)}</ul>
+            <ul>{pendingRequests.map(task => <li key={task.id}><button className="hw-quiet" type="button" onClick={() => openEditor(task)}><ContactAvatar shimmer contact={task.createdBy} size={22} image={task.createdBy.image} identityRole={taskIdentityRole(task.createdBy.role??"")}/>{task.title}</button></li>)}</ul>
           </section>
   );
 }
@@ -563,8 +707,8 @@ export function TaskActivity({ activity }: {
             <h3>Activity</h3>
             <ol>
               {activity.map(event => <li key={event.key}>
-                {event.actor ? <AvatarIdentity people={[{ name: event.actor.name, image: event.actor.image, identityRole: taskIdentityRole(event.actor.role ?? ""), role: "Task creator" }]} /> : <TimelineIcon type="internal_note" size={24} />}
-                <span>{event.text}<small><time dateTime={new Date(event.at).toISOString()}>{new Date(event.at).toLocaleString("en-GB", { timeZone: "Europe/London" })}</time></small></span>
+                {event.actor ? <AvatarIdentity shimmer people={[{ name: event.actor.name, image: event.actor.image, identityRole: taskIdentityRole(event.actor.role ?? ""), role: event.key==="created"?"Task creator":"Task activity" }]} /> : <TimelineIcon type="internal_note" size={24} />}
+                <span>{event.text}<small><time dateTime={new Date(event.at).toISOString()}>{handoverTime(event.at)}</time></small></span>
               </li>)}
             </ol>
           </section>

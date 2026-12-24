@@ -31,6 +31,8 @@ import {
   noop,
 } from "./fixtures";
 
+import HubChainDrawer from "@/components/hub/HubChainDrawer";
+import { chains as sampleChains } from "@/app/dev/canonical/hub-chain-fixtures";
 import { ChainDrawer } from "@/components/chain/ChainDrawer";
 import { AddNodeDrawer, type EditingLinkData } from "@/components/chain/AddNodeDrawer";
 import { ChaseDrawer } from "@/components/chase/ChaseDrawer";
@@ -585,6 +587,37 @@ const TIMELINE_THREAD_LONG: ActivityEntry[] = [
 ];
 
 export const DRAWER_ENTRIES: SheetEntry[] = [
+  {
+    id: "drawer-hub-chain-readiness",
+    name: "Chain readiness",
+    type: "drawer",
+    area: "Chains",
+    usedIn: "Hub / Chain actions / Review readiness",
+    file: "components/hub/HubChainDrawer.tsx",
+    componentName: "HubChainDrawer",
+    preview: "overlay",
+    states: [
+      { id: "exchange", label: "One outstanding" },
+      { id: "ready", label: "All ready" },
+    ],
+    render: ctx => <HubChainDrawer key={ctx.stateId} type="exchange" preview
+      item={sampleChains(ctx.stateId==="ready"?"All ready":"Exchange",false)[0]}
+      viewerId="me" role="sales_progressor" close={ctx.onClose} onSampleAdd={noop}/>,
+  },
+  {
+    id: "drawer-hub-chain-check-in",
+    name: "Chain check-in",
+    type: "drawer",
+    area: "Chains",
+    usedIn: "Hub / Chain actions / Check progress",
+    file: "components/hub/HubChainDrawer.tsx",
+    componentName: "HubChainDrawer",
+    preview: "overlay",
+    states: [{id:"due",label:"Update overdue"}],
+    render: ctx => <HubChainDrawer type="check" preview item={sampleChains("Check-in",false)[0]}
+      viewerId="me" role="sales_progressor" close={ctx.onClose} onSampleAdd={noop}/>,
+  },
+
   // 1 ── Chain drawer ─────────────────────────────────────────────────────────
   {
     id: "drawer-chain",
@@ -597,11 +630,12 @@ export const DRAWER_ENTRIES: SheetEntry[] = [
     note: "Fetches GET /api/chains on mount. With no backend it shows the loading skeleton then the 'No chain yet' empty state — that empty/error path is the inspectable state here. Role switches which empty copy shows (internal staff vs agency).",
     preview: "overlay",
     states: [
+      { id: "hub", label: "Hub · Future Glass" },
       { id: "agency", label: "Agency user", hint: "negotiator role — loads then empty state" },
       { id: "internal", label: "Internal staff", hint: "admin role — same fetch, internal copy" },
     ],
     render: (ctx) => (
-      <ChainDrawer
+      <ChainDrawer glass={ctx.stateId==="hub"}
         transactionId={DEMO_TX_ID}
         currentUserId="demo-user-0001"
         currentUserRole={ctx.stateId === "internal" ? "admin" : "negotiator"}
@@ -624,13 +658,20 @@ export const DRAWER_ENTRIES: SheetEntry[] = [
     note: "In-memory mode (no chainId) so Save never hits the network — it calls onSaveToMemory. Edit mode prefills from a long-content stub link so the fields show overflow behaviour.",
     preview: "overlay",
     states: [
+      { id: "hub-above", label: "Hub onward purchase" },
+      { id: "hub-below", label: "Hub related sale" },
       { id: "add-above", label: "Add above", hint: "direction ↑" },
       { id: "add-below", label: "Add below", hint: "direction ↓" },
       { id: "edit", label: "Edit sale", hint: "prefilled long values" },
     ],
     render: (ctx) => (
       <AddNodeDrawer
-        direction={ctx.stateId === "add-below" ? "below" : "above"}
+        glass={ctx.stateId.startsWith("hub-")}
+        previewData={ctx.stateId.startsWith("hub-") ? {
+          files:[{id:"sample-sale",propertyAddress:"14 Maple Court",chain:null}],
+          agents:[{agencyName:"Maple Estates",agentName:"Alex Morgan",agentEmail:"alex@example.com",agentPhone:null}],
+        } : undefined}
+        direction={ctx.stateId.endsWith("-below") ? "below" : "above"}
         editingLink={ctx.stateId === "edit" ? EDITING_LINK : undefined}
         onSaveToMemory={noop}
         onClose={ctx.onClose}

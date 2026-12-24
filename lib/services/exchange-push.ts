@@ -330,7 +330,7 @@ export type ExchangePushSummary = {
 // exchange" tab. Sorted most-progressed-first (closest to exchange).
 export async function listExchangePushForScope(scope: AccessScope, viewer: ExchangeViewer, ownerUserId?: string | null): Promise<ExchangePushSummary[]> {
   const ourTxns = await prisma.propertyTransaction.findMany({
-    where: { AND: [scopeTransactionWhere(scope), { status: "active", exchangedAt: null, chainLinkId: { not: null }, ...(ownerUserId ? { agentUserId: ownerUserId } : {}) }] },
+    where: { AND: [scopeTransactionWhere(scope), { status: "active", exchangedAt: null, chainLinkId: { not: null }, ...(ownerUserId ? { OR: [{ agentUserId: ownerUserId }, { assignedUserId: ownerUserId }] } : {}) }] },
     select: {
       id: true,
       propertyAddress: true,

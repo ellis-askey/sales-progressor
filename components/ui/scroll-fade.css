@@ -1,0 +1,11 @@
+@property --fade-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-rm="1"],[data-hw-motion="reduced"]) .scroll-fade { transition: --fade-top 170ms ease-out, --fade-bottom 170ms ease-out; }
+}
+.scroll-fade {
+  overscroll-behavior-y: contain;
+  scroll-padding-block: 24px;
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-top, 0px),
+    #000 calc(100% - var(--fade-bottom, 0px)), transparent);
+}

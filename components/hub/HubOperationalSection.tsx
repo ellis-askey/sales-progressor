@@ -83,11 +83,17 @@ export const TITLES: Record<Queue, string> = {
   risk: "Files at risk", mortgage: "Mortgage offers expiring", filing: "Needs filing",
   reviews: "Files to review", quiet: "Files gone quiet",
 };
-export function HubChecksPipelineLayout({ checks, pipeline }: { checks: ReactNode; pipeline: ReactNode }) {
+export function HubChecksPipelineLayout({ checks, pipeline, activity, wins, agenda, chains }: {
+  checks: ReactNode; pipeline: ReactNode; activity?: ReactNode; wins?: ReactNode; agenda?: ReactNode; chains?: ReactNode;
+}) {
   return <div className="hop-pipeline-composition">
     <div className="hop-pipeline-layout">
       <div className="hop-pipeline-slot">{checks}</div>
-      <div className="hop-pipeline-chart">{pipeline}</div>
+      {agenda && <div className="hop-agenda-slot">{agenda}</div>}
+      {chains && <div className="hop-chain-slot">{chains}</div>}
+      {pipeline && <div className="hop-pipeline-chart">{pipeline}</div>}
+      {activity && <div className="hop-activity-slot">{activity}</div>}
+      {wins && <div className="hop-wins-slot">{wins}</div>}
     </div>
   </div>;
 }

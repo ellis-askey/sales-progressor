@@ -1,7 +1,7 @@
 "use client";
 
 // HubDevControls — the account-exclusive floating developer overlay for the Hub. It
-// holds the Current/Future Glass switch + the diary/forecast preview toggles. It is
+// holds the Current/Future Glass switch + the diary preview toggle. It is
 // OUTSIDE the document flow (position: fixed), so it never occupies layout space,
 // shifts cards or changes page height — the composition we're inspecting is untouched.
 // Draggable by a discreet handle (a click on a control never drags; a drag never
@@ -85,8 +85,7 @@ export function HubDevControls({ enabled, fgMode }: { enabled: boolean; fgMode: 
       <div className="hub-devctl-row"><span className="hub-devctl-l">Appearance</span><ExperimentalAppearanceSwitch enabled={enabled} /></div>
       {fgMode && <>
         <div className="hub-devctl-row"><span className="hub-devctl-l">Diary</span><Toggle on={preview.diary} onChange={(v) => setPreview({ diary: v })} /></div>
-        <div className="hub-devctl-row"><span className="hub-devctl-l">Forecast</span><Toggle on={preview.forecast} onChange={(v) => setPreview({ forecast: v })} /></div>
-        {(preview.diary || preview.forecast) && <p className="hub-devctl-note">Showing preview data — not real transactions.</p>}
+        {preview.diary && <p className="hub-devctl-note">Showing preview data — not real transactions.</p>}
       </>}
     </div>
   );

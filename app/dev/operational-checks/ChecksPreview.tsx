@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkCards } from "./WorkCards";
 import { useState } from "react";
 import { CaretDown, ArrowCounterClockwise, Sun, MoonStars, ListChecks } from "@phosphor-icons/react";
 import { HubOperationalSection, ORDER, type Item } from "@/components/hub/HubOperationalSection";
@@ -33,14 +34,14 @@ const examples: Entry[] = [
   { group: 4, home: 4, status: "21 days quiet", detail: "No recent contact recorded", note: "Last contact on 21 Nov. The buyer was waiting for an update from their broker." },
   { group: 4, home: 1, status: "17 days quiet", detail: "Portal activity has stopped", note: "Paulette last opened the portal on 25 Nov after checking in regularly." },
 ];
-const states = ["Populated", "Many items", "Last check", "All clear", "Loading", "Unavailable"];
+const states = ["Populated", "Many items", "Last check", "First use", "All clear", "Loading", "Unavailable"];
 
 const files = homes.map(([label], i) => ({ id:String(i), label }));
 function Checks({ scenario }: { scenario: string }) {
   const [failed, setFailed] = useState(scenario === "Unavailable");
   const entries = scenario === "Many items" ? Array.from({length: 14}, (_, i) => ({
     ...examples[i%3], home:i%homes.length, status:(28-i)+" days stalled",
-  })) : examples.slice(0, scenario === "Last check" ? 1 : scenario === "All clear" ? 0 : examples.length);
+  })) : examples.slice(0, scenario === "Last check" ? 1 : ["First use", "All clear"].includes(scenario) ? 0 : examples.length);
   return <HubOperationalSection simulateNavigation files={files} onRetry={() => setFailed(false)}
     onAction={async () => ({ok:true})} queues={ORDER.map((queue, group) => ({
       queue, availability:failed ? "unavailable" : scenario === "Loading" ? "loading" : "ready",
@@ -58,6 +59,7 @@ function Checks({ scenario }: { scenario: string }) {
 export default function ChecksPreview(){
   const [dark,setDark]=useState(false);
   const [scenario,setScenario]=useState(states[0]);
+  const [viewer,setViewer]=useState("Progressor");
   const [width,setWidth]=useState("Wide");
   const [version,reset]=useState(0);
   return <main className="agent-shell-root oc-page" data-theme={dark?"dark":"custom"} data-appearance="futureglass">
@@ -65,15 +67,17 @@ export default function ChecksPreview(){
       <div className="oc-bar">
         <span><ListChecks size={18}/>Hub preview</span>
         <div className="oc-tools">
-          <span className="oc-choice"><select aria-label="Preview width" value={width} onChange={e=>setWidth(e.target.value)}>{["Wide","Medium","Compact"].map(w=><option key={w}>{w}</option>)}</select><CaretDown size={12}/></span>
+          <span className="oc-choice"><select aria-label="Sample workload" value={viewer} onChange={e=>setViewer(e.target.value)}>{["Progressor","Agent"].map(v=><option key={v}>{v}</option>)}</select><CaretDown size={12}/></span>
+          <span className="oc-choice"><select aria-label="Preview width" value={width} onChange={e=>setWidth(e.target.value)}>{["Wide","Medium","Compact","320px"].map(w=><option key={w}>{w}</option>)}</select><CaretDown size={12}/></span>
           <span className="oc-choice"><select aria-label="Preview state" value={scenario} onChange={e=>setScenario(e.target.value)}>{states.map(s=><option key={s}>{s}</option>)}</select><CaretDown size={12}/></span>
           <button title="Reset preview" aria-label="Reset preview" onClick={()=>reset(version+1)}><ArrowCounterClockwise/></button>
           <button aria-label={dark?"Light mode":"Dark mode"} title={dark?"Light mode":"Dark mode"} onClick={()=>setDark(!dark)}>{dark?<Sun/>:<MoonStars/>}</button>
         </div>
       </div>
-      <ShellFeedbackProvider key={scenario+version}>
+      <ShellFeedbackProvider key={scenario+viewer+version}>
         <div className="oc-preview-pill"><ShellFeedbackIsland/></div>
         <Checks scenario={scenario}/>
+        <WorkCards scenario={scenario} homes={homes} agent={viewer==="Agent"}/>
       </ShellFeedbackProvider>
       <p className="oc-caption">Sample files only · Actions reset when you reload</p>
     </div>

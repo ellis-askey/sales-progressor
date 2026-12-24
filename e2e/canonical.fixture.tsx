@@ -103,7 +103,7 @@ createRoot(root).render(params.composition === "date-field" ? (
   ? <TodaysDiaryCard events={params.empty === "true" ? [] : DIARY} cb={callbacks} persistDismissals={params.persist === "true"} dateISO="2026-12-10" />
   : params.composition === "checks" ? (
     <HubChecksPipelineLayout
-      checks={<HubOperationalSection compact simulateNavigation
+      checks={<HubOperationalSection simulateNavigation
         queues={[
           { queue: "risk", availability: params.empty === "true" ? "ready" : "unavailable", rows: [] },
           { queue: "reviews", availability: "ready", rows: params.empty === "true" ? [] : [

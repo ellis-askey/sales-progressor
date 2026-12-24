@@ -1103,6 +1103,40 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "replacementGuidance": "Use for changing data values. Opt into entry count-up only where specified.",
     "gallery": false
   },
+  "hub-card-agenda": {
+    "source": "components/hub/HubAgenda.tsx",
+    "exportName": "HubAgenda",
+    "variants": ["Future Glass", "Compact"],
+    "states": ["Populated","Many items","Last check","First use","All clear","Loading","Unavailable"],
+    "ruleIds": ["contract.components","contract.interaction"],
+    "dependencies": ["shared-action-buttons","reminders-action-feedback","hub-operational-compact-empty"],
+    "applicability": "future-glass",
+    "replacementGuidance": "Use the Hub work card with isolated Canonical sample data.",
+    "gallery": true,
+    "composition": {
+      "page": "hub",
+      "consumer": "app/agent/hub/hub-view.tsx",
+      "renderedIn": "app/agent/hub/workspace/HubWorkSlots.tsx",
+      "fixture": {"source":"app/dev/canonical/HubWorkSpecimens.tsx","exportName":"AgendaSpecimen"}
+    }
+  },
+  "hub-card-chain-actions": {
+    "source": "components/hub/HubChainActions.tsx",
+    "exportName": "HubChainActions",
+    "variants": ["Future Glass", "Compact"],
+    "states": ["Populated","Many items","Last check","First use","All clear","Loading","Unavailable"],
+    "ruleIds": ["contract.components","contract.interaction"],
+    "dependencies": ["shared-action-buttons","reminders-action-feedback","hub-operational-compact-empty"],
+    "applicability": "future-glass",
+    "replacementGuidance": "Use the Hub work card with isolated Canonical sample data.",
+    "gallery": true,
+    "composition": {
+      "page": "hub",
+      "consumer": "app/agent/hub/hub-view.tsx",
+      "renderedIn": "app/agent/hub/workspace/HubWorkSlots.tsx",
+      "fixture": {"source":"app/dev/canonical/HubWorkSpecimens.tsx","exportName":"ChainActionsSpecimen"}
+    }
+  },
   "hub-operational-section": {
     "source": "components/hub/HubOperationalSection.tsx",
     "exportName": "HubOperationalSection",
@@ -1732,9 +1766,9 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     replacementGuidance: "Use the same rolling week boundaries as Pipeline. Expand the scale if the median exceeds the reference.", gallery: true,
   },
   "pipeline-compact-performance": {
-    source: "app/dev/components/align/hub/lower/PipelinePerformance.tsx", exportName: "PipelinePerformance",
-    variants: ["Compact weekly exchanges"], states: ["point selected", "zero exchanges", "no history", "positive empty", "expanded sale preview", "partial closing value"],
-    ruleIds: ["contract.motion", "contract.interaction", "contract.dimensions"], dependencies: ["pipeline-weekly-exchanges", "pipeline-exchange-trend", "shared-animated-number"],
+    source: "app/dev/components/align/hub/lower/PipelinePerformance.tsx", exportName: "ComingUp",
+    variants: ["Upcoming sales"], states: ["positive empty", "expanded sale preview", "partial closing value"],
+    ruleIds: ["contract.motion", "contract.interaction", "contract.dimensions"], dependencies: ["shared-animated-number"],
     applicability: "future-glass", replacementGuidance: "Use the responsive Pipeline composition with matching sale previews. Zero counts are static. Show up to three files then link to the full list for larger groups.", gallery: false,
   },
   "pipeline-stage-dial": {
@@ -1814,7 +1848,7 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "source": "app/dev/components/align/hub/lower/LowerWorkspace.tsx",
     "exportName": "ForecastCard",
     "variants": [
-      "Hub card"
+      "Analytics card"
     ],
     "states": [
       "populated",

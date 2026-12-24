@@ -40,3 +40,10 @@ d85d669e17595b79739bd7991ed95b3199287625:app/agent/clients/[agencyId]/page.tsx:g
 
 # Same agency developer dock localStorage key in the merged Clients history.
 660ea4a7ca4aae01e72761b3c9c711d38d7d6e6f:app/agent/clients/[agencyId]/page.tsx:generic-api-key:42
+
+# Concurrent Future Glass workstream (enquiries/reminders + compl/enq verify boot tokens + allowlist self-ref). Not in mcp/phase4-batch-4b commits. Appended 2026-12-23 for staging push of d14d8ae6.
+6b9066623174c00a4f8d5a0b38033bf393ef20a6:.gitleaksignore:generic-api-key:41
+6b9066623174c00a4f8d5a0b38033bf393ef20a6:scripts/compl-verify/boot.mjs:generic-api-key:63
+6b9066623174c00a4f8d5a0b38033bf393ef20a6:scripts/enq-verify/boot.mjs:generic-api-key:57
+8263f8423544f545559848cf406e8348a0b9031d:scripts/compl-verify/boot.mjs:generic-api-key:63
+8263f8423544f545559848cf406e8348a0b9031d:scripts/enq-verify/boot.mjs:generic-api-key:57
