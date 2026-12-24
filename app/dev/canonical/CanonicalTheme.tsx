@@ -119,6 +119,12 @@ const IMMERSIVE_CSS = `
 [data-canon-immersive="true"] h2[id$="-card-previews"],
 [data-canon-immersive="true"] h3[id$="-title"],
 [data-canon-immersive="true"] h4[id$="-title"]{display:none !important}
+/* Faithful per-page layouts: the real composition is hidden in review mode and
+   swapped in for the gallery when immersive. Pages without a real layout yet just
+   have their gallery chrome stripped (rules above). */
+[data-canon-immersive-view]{display:none}
+[data-canon-immersive="true"] [data-canon-immersive-view]{display:block}
+[data-canon-immersive="true"] [data-canon-gallery]{display:none !important}
 `;
 
 const DOCK_SELECT = "w-full min-w-0 truncate rounded-lg border px-2 py-1 text-[12px] font-medium";

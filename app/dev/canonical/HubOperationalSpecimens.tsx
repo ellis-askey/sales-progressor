@@ -20,7 +20,7 @@ const ADDRESSES = [
 ];
 const EMAILS = ["Signed fixtures and fittings form", "Updated draft contract pack", "Search results", "Revised memorandum of sale"];
 
-function fixtureRows(queue: Queue, length: number, viewer: Viewer): Item[] {
+export function fixtureRows(queue: Queue, length: number, viewer: Viewer = "TSP team"): Item[] {
   return Array.from({ length }, (_, index) => {
     const [address, location] = ADDRESSES[index % ADDRESSES.length];
     const title = index < ADDRESSES.length ? address : `${index + 1} Station Road`;
