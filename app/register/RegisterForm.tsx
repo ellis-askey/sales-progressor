@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
+import { useReducedMotion } from "motion/react";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
 import { BrandMark } from "@/components/brand/BrandMark";
@@ -16,6 +17,7 @@ import { Button } from "@/components/arc/button/button";
 import { RadioGroup } from "@/components/arc/radio-group/radio-group";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import "@/components/arc/cookie-consent/scope.css";
+import "@/components/login/auth-form.css";
 
 type Step = 1 | 2;
 
@@ -24,7 +26,7 @@ const CORAL = "#FF6B4A";
 const coralVars = { "--foreground": CORAL, "--background": "#ffffff" } as React.CSSProperties;
 // Dense auth rhythm: drop the field's label-room padding so the 14px form gap is
 // the real spacing between field outlines.
-const formStyle: React.CSSProperties = { padding: "1.75rem", display: "flex", flexDirection: "column", gap: "14px", "--lbi-top": "0px" } as React.CSSProperties;
+const formStyle: React.CSSProperties = { padding: "1.75rem", display: "flex", flexDirection: "column", gap: "16px", "--lbi-top": "0px" } as React.CSSProperties;
 
 // Names: letters, numbers and spaces only, plus the hyphen and apostrophe real
 // names use (Anne-Marie, O'Brien). Anything else just doesn't register as they
@@ -50,6 +52,8 @@ export default function RegisterForm({ progressorEnabled = false }: { progressor
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState("");
+  const emailErrorId = useId();
+  const reduceMotion = useReducedMotion();
   const [password, setPassword] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
 
@@ -104,11 +108,13 @@ export default function RegisterForm({ progressorEnabled = false }: { progressor
     if (!step1Valid) return;
     setError("");
     analytics.track(ANALYTICS_EVENTS.SIGNUP_STARTED, {}); // top of the onboarding funnel
+    if (reduceMotion) { setStep(2); return; }
     setAnimating(true);
     setTimeout(() => { setStep(2); setAnimating(false); }, 180);
   }
 
   function backToStep1() {
+    if (reduceMotion) { setStep(1); return; }
     setAnimating(true);
     setTimeout(() => { setStep(1); setAnimating(false); }, 180);
   }
@@ -188,13 +194,8 @@ export default function RegisterForm({ progressorEnabled = false }: { progressor
           transition: color 0.15s ease;
         }
         .reg-alt-link:hover { color: #E55B3D; }
-        .reg-alt-link:focus-visible { outline: 2px solid #FF6B4A; outline-offset: 2px; border-radius: 4px; }
-        /* Inline coral links (Terms, Privacy, Sign in) — no underline at rest,
-           darken to the canonical coral-darker (#E55B3D) on hover so every orange
-           link shares one hover language with .agent-link / "Open chain". */
-        .reg-link { color: #FF6B4A; text-decoration: none; transition: color 0.15s ease; }
-        .reg-link:hover { color: #E55B3D; }
-        .reg-link:focus-visible { outline: 2px solid #FF6B4A; outline-offset: 2px; border-radius: 4px; }
+        .reg-alt-link:focus { outline: none; }
+        .reg-alt-link:focus-visible { outline: 2px solid #FF6B4A; outline-offset: 3px; border-radius: 4px; }
         .reg-alt-arrow { display: inline-block; transition: transform 0.15s ease; }
         .reg-alt-link:hover .reg-alt-arrow { transform: translateX(3px); }
         @media (prefers-reduced-motion: reduce) { .reg-alt-arrow { transition: none; } }
@@ -206,29 +207,13 @@ export default function RegisterForm({ progressorEnabled = false }: { progressor
           100% { box-shadow: 0 0 0 0 rgba(255,107,74,0); }
         }
         .ri-nudge { animation: ri-nudge 700ms ease-out; border-radius: 22px; }
-        /* Page entrance: content rises and fades in on load, matching the
-           app's house motion (relaxed pace). (founder report, 2026-10-05) */
-        @keyframes reg-enter {
-          from { opacity: 0; transform: translateY(16px); }
-          to   { opacity: 1; transform: translateY(0); }
-        }
-        .reg-enter { animation: reg-enter 560ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-        @media (prefers-reduced-motion: reduce) { .reg-enter { animation: none; } }
-        /* Background develops in on load so it appears alongside the card. */
-        @keyframes auth-bg-fade { from { opacity: 0; } to { opacity: 1; } }
-        .auth-bg-enter { animation: auth-bg-fade 820ms ease both; }
-        /* Responsive background photo: desktop (landscape) by default; tablet and
-           mobile (portrait) crops swap in at their breakpoints. */
-        .auth-bg-img { background-image: url(/auth-bg-desktop.png); }
-        @media (max-width: 1024px) { .auth-bg-img { background-image: url(/auth-bg-tablet.png); } }
-        @media (max-width: 640px) { .auth-bg-img { background-image: url(/auth-bg-mobile.png); } }
-        @media (prefers-reduced-motion: reduce) { .auth-bg-enter { animation: none; } }
+        @media (prefers-reduced-motion: reduce) { .ri-nudge, .reg-alt-arrow { animation: none; transition: none; } }
       `}</style>
 
-      <div className="reg-enter" style={{ position: "relative", zIndex: 10, width: "100%", maxWidth: "400px" }}>
+      <div style={{ position: "relative", zIndex: 10, width: "100%", maxWidth: "400px" }}>
 
         {/* Brand mark + heading */}
-        <div style={{ textAlign: "center", marginBottom: "1.25rem" }}>
+        <div className="auth-enter-item" style={{ textAlign: "center", marginBottom: "1.25rem" }}>
           <div style={{ display: "inline-flex", alignItems: "center", gap: "10px", marginBottom: "1.1rem" }}>
             <BrandMark size={38} />
             <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: 1 }}>
@@ -241,28 +226,28 @@ export default function RegisterForm({ progressorEnabled = false }: { progressor
 
         {/* Step indicator — the step name sits centred above a two-segment track;
             the second segment fills coral once you reach step 2. */}
-        <div style={{ marginBottom: "1.1rem" }}>
-          <p style={{ margin: "0 0 10px", textAlign: "center", fontSize: "12px", fontWeight: 500, letterSpacing: "-0.005em", color: "rgba(45,24,16,0.62)" }}>
+        <div className="auth-steps auth-enter-item" style={{ animationDelay: "50ms" }}>
+          <p>
             {step === 1 ? "Your details" : isProgressor ? "Set up your business" : "Set up your agency"}
           </p>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <div style={{ flex: 1, height: "2px", borderRadius: "2px", background: "#FF6B4A" }} />
-            <div style={{ flex: 1, height: "2px", borderRadius: "2px", background: step >= 2 ? "#FF6B4A" : "rgba(32,36,46,0.14)", transition: "background 0.4s ease" }} />
+          <div className="auth-steps-track">
+            <i data-on="true" aria-hidden="true" />
+            <i data-on={step >= 2 ? "true" : undefined} aria-hidden="true" />
           </div>
         </div>
 
         {/* Card */}
-        <div style={{
+        <div className="auth-enter-item" style={{
           background: "#ffffff",
           borderRadius: "18px",
           border: "1px solid rgba(23,23,30,0.06)",
           boxShadow: "0 18px 50px rgba(30,20,15,0.10), 0 4px 14px rgba(30,20,15,0.05)",
           overflow: "hidden",
+          animationDelay: "90ms",
         }}>
-          <div style={{
+          <div className="auth-step" style={{
             opacity: animating ? 0 : 1,
-            transform: animating ? "translateX(-12px)" : "translateX(0)",
-            transition: "opacity 180ms ease, transform 180ms ease",
+            transform: animating ? "translateX(-8px)" : "translateX(0)",
           }}>
 
             {/* ── Step 1 ── */}
@@ -277,10 +262,12 @@ export default function RegisterForm({ progressorEnabled = false }: { progressor
                   onBlur={e => { if (e.target.value.trim()) setName(titleCaseKeepAcronyms(e.target.value)); }}
                 />
 
-                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                <div>
                   <LabelInput
                     label="Work email" type="email" name="email" autoComplete="email"
-                    accent={emailError ? "#C73E3E" : CORAL} fullWidth required
+                    accent={emailError ? "#C73E3E" : CORAL} invalid={!!emailError}
+                    describedBy={emailError ? emailErrorId : undefined}
+                    fullWidth required
                     value={email}
                     onChange={e => { setEmail(e.target.value); if (emailError) setEmailError(""); }}
                     onBlur={e => {
@@ -289,21 +276,23 @@ export default function RegisterForm({ progressorEnabled = false }: { progressor
                       setEmailError(v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? "Enter a valid email address" : "");
                     }}
                   />
-                  {emailError && <p style={{ fontSize: "11px", color: "#C73E3E", fontWeight: 500, margin: 0 }}>{emailError}</p>}
+                  <div className="auth-note" data-show={emailError ? "true" : undefined}>
+                    <p id={emailErrorId} className="auth-note-danger" role={emailError ? "alert" : undefined}>{emailError}</p>
+                  </div>
                 </div>
 
                 {/* Password group — the field, the length hint and the strength
                     meter sit close together, apart from the 14px rhythm. */}
-                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                <div>
                   <LabelInput
                     field="Password" name="password" autoComplete="new-password"
                     accent={CORAL} fullWidth required
                     value={password}
                     onChange={e => setPassword(e.target.value)}
                   />
-                  {password.length > 0 && password.length < 10 && (
-                    <p style={{ fontSize: "11px", color: "#C97D1A", margin: 0 }}>At least 10 characters required</p>
-                  )}
+                  <div className="auth-note" data-show={password.length > 0 && password.length < 10 ? "true" : undefined}>
+                    <p className="auth-note-warn">At least 10 characters required</p>
+                  </div>
                   <PasswordStrength password={password} />
                 </div>
 
@@ -319,23 +308,23 @@ export default function RegisterForm({ progressorEnabled = false }: { progressor
                         I agree to the{" "}
                         {/* A progression business agrees to ITS OWN terms, not the
                             agency Terms of Service. The agency flow is unchanged. */}
-                        <a href={isProgressor ? "/progression-business-terms" : "/terms"} target="_blank" rel="noopener noreferrer" className="reg-link">
+                        <a href={isProgressor ? "/progression-business-terms" : "/terms"} target="_blank" rel="noopener noreferrer" className="auth-link">
                           {isProgressor ? "Sales Progression Business Terms" : "Terms of Service"}
                         </a>
                         {" "}and{" "}
-                        <a href="/privacy" target="_blank" rel="noopener noreferrer" className="reg-link">Privacy Policy</a>
+                        <a href="/privacy" target="_blank" rel="noopener noreferrer" className="auth-link">Privacy Policy</a>
                       </span>
                     }
                   />
                 </div>
 
-                <Button type="submit" variant="primary" size="lg" disabled={!step1Valid} style={{ ...coralVars, width: "100%" }}>
+                <Button type="submit" variant="primary" size="lg" className="auth-submit" disabled={!step1Valid} style={{ ...coralVars, width: "100%" }}>
                   Continue
                 </Button>
 
-                <p style={{ textAlign: "center", fontSize: "12px", color: "rgba(45,24,16,0.55)", margin: 0 }}>
+                <p className="auth-switch">
                   Already have an account?{" "}
-                  <Link href="/login" className="reg-link" style={{ fontWeight: 500 }}>Sign in</Link>
+                  <Link href="/login" className="auth-link">Sign in</Link>
                 </p>
 
                 {/* Option D — agency is the clean default; an independent sales
@@ -384,13 +373,13 @@ export default function RegisterForm({ progressorEnabled = false }: { progressor
                   />
                 )}
 
-                {error && <InlineAlert kind="danger">{error}</InlineAlert>}
+                {error && <InlineAlert kind="danger" className="auth-banner">{error}</InlineAlert>}
 
                 {/* Hover wrapper — disabled buttons don't fire mouse events in
                     most browsers, so the nudge handler lives on the parent. The
                     loading messages ride the arc Button's label morph. */}
                 <div onMouseEnter={nudgeAgencyIfEmpty}>
-                  <Button type="submit" variant="primary" size="lg" disabled={loading || !firmName.trim()} style={{ ...coralVars, width: "100%" }}>
+                  <Button type="submit" variant="primary" size="lg" className="auth-submit" aria-busy={loading || undefined} disabled={loading || !firmName.trim()} style={{ ...coralVars, width: "100%" }}>
                     {loading ? LOADING_MESSAGES[msgIndex] : "Create account"}
                   </Button>
                 </div>
@@ -418,7 +407,7 @@ export default function RegisterForm({ progressorEnabled = false }: { progressor
         </div>
 
         {/* Footer note */}
-        <p style={{ textAlign: "center", fontSize: "11px", color: "rgba(32,36,46,0.45)", marginTop: "1.25rem" }}>
+        <p className="auth-enter-item" style={{ textAlign: "center", fontSize: "12px", lineHeight: 1.45, color: "rgba(45,24,16,0.55)", marginTop: "1.25rem", animationDelay: "140ms" }}>
           {isProgressor ? "Joining a colleague's business?" : "Already part of an existing agency?"}{" "}
           <span className="reg-agency-hint" style={{ color: "rgba(32,36,46,0.60)" }}>
             {isProgressor ? "Ask them to invite you." : "Ask your administrator to invite you."}

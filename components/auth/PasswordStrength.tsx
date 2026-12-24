@@ -24,7 +24,10 @@ export function PasswordStrength({ password }: { password: string }) {
   const score = scorePassword(password);
   const meta = STRENGTH[score];
   return (
-    <div style={{ marginTop: "8px", display: "flex", alignItems: "center", gap: "12px" }} aria-live="polite">
+    <div className="pw-meter" style={{ marginTop: "8px", display: "flex", alignItems: "center", gap: "12px" }} aria-live="polite">
+      <style>{`@keyframes pw-meter-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.pw-meter { animation: pw-meter-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) { .pw-meter { animation: none; } }`}</style>
       <div style={{ display: "flex", gap: "4px", flex: 1 }}>
         {[1, 2, 3, 4].map((i) => (
           <div key={i} style={{ flex: 1, height: "4px", borderRadius: "2px", background: i <= score ? meta.color : "rgba(61,31,14,0.12)", transition: "background 0.2s ease" }} />
