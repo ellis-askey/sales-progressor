@@ -72,6 +72,9 @@
 .hw-prop { display: flex; align-items: center; min-width: 0; text-decoration: none; gap: 8px; }
 .hw-prop-copy { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
 .hw-prop-thumb { display: none; }
+@media (min-width: 1700px) {
+  [data-attention-row] .hw-prop-thumb { display: flex; flex: none; }
+}
 .hw-attention-controls { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .hw-attention-overflow { display: flex; align-items: center; justify-content: flex-end; }
 .hw-prop-l1 { font-size: var(--agent-text-body-sm); font-weight: 540; color: var(--agent-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -408,10 +411,10 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-icbtn.hw-action-circle {
   width: 32px; height: 32px; padding: 0; border-radius: 50%;
   flex: none; color: var(--agent-text-secondary);
-  background: color-mix(in srgb, currentColor 9%, transparent);
+  background: color-mix(in srgb, var(--agent-text-secondary) 9%, transparent);
 }
 .hw-icbtn.hw-action-circle:is(:hover, :focus-visible, [aria-expanded="true"]):not(:disabled) {
-  background: color-mix(in srgb, currentColor 16%, transparent);
+  background: color-mix(in srgb, var(--agent-text-secondary) 16%, transparent);
 }
 .hw-icbtn.hw-action-circle.hw-overflow-trigger:is(:not(:hover), :disabled) { background: transparent; }
 .hw-icbtn.hw-action-circle:disabled { opacity: .6; cursor: default; }
@@ -421,34 +424,96 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 @media (pointer: coarse) {
   .hw-icbtn.hw-action-circle { width: 36px; height: 36px; }
 }
-.hw-action-circle.hw-chase-ghost svg { overflow: visible; }
+.hw-action-circle { position: relative; isolation: isolate; }
+.hw-send { overflow: visible; pointer-events: none; }
+.hw-send-flight, .hw-send-streaks { opacity: 0; }
+.hw-icbtn.hw-action-circle:is(.hw-chase-ghost, :has(.hw-confirm)):not(:disabled) {
+  --hw-glint: var(--hw-account-accent, var(--agent-coral-ink));
+  color: var(--hw-glint);
+}
 .hw-snooze { position: relative; }
-.hw-snooze-z {
-  position: absolute;
-  top: 6px;
-  left: 53%;
-  font-size: 8px;
-  font-weight: 600;
-  line-height: 1;
-  opacity: 0;
-  pointer-events: none;
+/* Future Glass 14 — scale the trigger's bevel to the shared action circles. */
+@media (hover: hover) {
+  .hw-action-circle::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    --reflection: radial-gradient(ellipse 70% 36% at 50% 106%, color-mix(in srgb, var(--hw-glint, transparent) 38%, transparent), transparent);
+    --glow: 0 4px 7px -3px color-mix(in srgb, var(--hw-glint, transparent) 24%, transparent);
+    background: var(--reflection),
+      radial-gradient(ellipse 48% 40% at 50% 56%, rgb(255 255 255 / 75%), transparent),
+      linear-gradient(to bottom, rgb(255 255 255 / 10%), rgb(255 255 255 / 45%));
+    box-shadow:
+      inset 0 1px 1px rgba(var(--agent-shadow-rgb), 22%),
+      inset 0 -1.5px 1px rgb(255 255 255 / 95%),
+      inset 0 0 0 1px rgb(255 255 255 / 90%),
+      inset 0 0 4px 2px rgb(255 255 255 / 50%),
+      inset 0 3px 5px 2px rgba(var(--agent-shadow-rgb), 16%),
+      0 4px 7px -2px rgba(var(--agent-shadow-rgb), 18%), var(--glow);
+  }
+  [data-theme="dark"] .hw-action-circle::before {
+    background: var(--reflection), linear-gradient(to bottom, rgb(255 255 255 / 13%), transparent 65%);
+    box-shadow:
+      inset 0 1px 1px rgb(255 255 255 / 48%),
+      inset 0 -1px 1px rgb(255 255 255 / 25%),
+      inset 0 0 0 1px rgb(255 255 255 / 18%),
+      inset 0 2px 5px 2px rgb(0 0 0 / 35%),
+      0 4px 7px -2px rgb(0 0 0 / 38%), var(--glow);
+  }
+  .hw-icbtn.hw-action-circle:hover:not(:disabled) {
+    color: var(--hw-glint, var(--agent-text-primary));
+    background: color-mix(in srgb, var(--agent-text-secondary) 9%, transparent);
+  }
+  .hw-action-circle:hover:not(:disabled)::before { opacity: 1; }
+  .hw-action-circle:hover:not(:disabled) .hw-user-plus { color: var(--hw-account-accent, var(--agent-coral-ink)); }
+  .hw-action-circle:has(.hw-user-plus):hover:not(:disabled) { color: var(--agent-text-secondary); }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .hw-action-circle:hover:not(:disabled) .hw-send-arrow { animation: hw-send-out 520ms ease-out; }
+  :root:not([data-rm="1"], [data-hw-motion="reduced"]) .hw-action-circle::before {
+    transition: opacity 160ms ease-out;
+  }
+}
+.hw-snooze-bell { position: relative; display: inline-flex; flex: none; pointer-events: none; }
+.hw-snooze-trail { display: none; position: absolute; inset: 0; opacity: 0; }
+.hw-snooze-trail svg { display: block; overflow: visible; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  /* Start all three paths together on pointer entry, including repeat hovers. */
+  .hw-send-rest, .hw-send-flight { transform-origin: center; }
+  .hw-send-rest { transition: opacity 120ms ease-out; }
+  :root:not([data-rm="1"], [data-hw-motion="reduced"]) .hw-action-circle:hover:not(:disabled) .hw-send {
+    .hw-send-flight { animation: hw-send-out 850ms both; }
+    .hw-send-streaks { animation: hw-send-streak 850ms both; }
+    .hw-send-rest { animation: hw-send-return 850ms ease-out; }
+  }
   .hw-action-circle:hover:not(:disabled) .hw-writing-pen { animation: hw-write 620ms ease-in-out; transform-origin: 20% 80%; }
-  .hw-action-circle:hover:not(:disabled) .hw-add-client { animation: hw-arrive 440ms ease-out; }
+  .hw-user-plus { transform-box: fill-box; transform-origin: center; transition: transform 140ms ease-out, color 140ms ease-out; }
+  :root:not([data-rm="1"], [data-hw-motion="reduced"]) .hw-action-circle:hover:not(:disabled) .hw-user-plus {
+    transform: scale(1.45);
+    transition: transform 380ms linear(0, .3 10%, 1.38 28%, 1.62 38%, .91 68%, 1.04 86%, 1), color 100ms ease-out;
+  }
   .hw-action-circle:hover:not(:disabled) .hw-resume { animation: hw-play-forward 460ms ease-in-out; }
   .hw-action-circle:hover:not(:disabled) .hw-extend { animation: hw-calendar-flip 480ms ease-out; transform-origin: 50% 18%; }
   .hw-action-circle:hover:not(:disabled) .hw-acknowledge { animation: hw-thumb-lift 510ms ease-out; transform-origin: 24% 82%; }
   .hw-action-circle:hover:not(:disabled) .hw-complete { animation: hw-done-pop 480ms ease-out; }
-  .hw-action-circle:hover:not(:disabled) .hw-confirm { animation: hw-draw-check 400ms ease-out; }
   .hw-action-circle:hover:not(:disabled) .hw-assign { animation: hw-assign-nod 460ms ease-in-out; }
-  .hw-snooze:hover:not(:disabled) .hw-snooze-z { animation: hw-snooze-rise 520ms ease-out; }
-  .hw-snooze:hover:not(:disabled) .hw-snooze-z:last-child { animation-delay: 110ms; }
-}
-@keyframes hw-arrive {
-  0% { opacity: .4; transform: translateY(3px) scale(.78); }
-  60% { transform: translateY(-1px) scale(1.1); }
+  .hw-snooze-bell > svg { transform-origin: 50% 80%; transition: transform 150ms ease-out; }
+  /* Nod to ten degrees, settling at a slight tilt until the pointer leaves. */
+  .hw-snooze:hover:not(:disabled) .hw-snooze-bell > svg {
+    transform: translateY(.1px) rotate(-1deg);
+    transition: transform 870ms linear(0, 1.4 6%, 6.2 14%, 9.4 22%, 10 28%, 9.6 36%, 6.5 55%, 2.8 78%, 1.3 91%, 1) 80ms;
+  }
+  /* Keep the paths running through the exit fade, then reset for the next hover. */
+  .hw-snooze-trail { transition: opacity 150ms ease-out, display 150ms allow-discrete; }
+  .hw-snooze:hover:not(:disabled) .hw-snooze-trail { display: block; opacity: 1; }
+  .hw-snooze-trail path { animation: hw-snooze-rise 390ms ease-out 140ms both; }
+  .hw-snooze-trail path:first-child { --bend: 12px; --end: 15px; --height: -3px; --tilt: -9deg; }
+  .hw-snooze-trail path:nth-child(2) { --bend: 13px; --end: 18px; --height: -6px; --tilt: 7deg; animation-delay: 290ms; }
+  .hw-snooze-trail path:last-child { --bend: 15px; --end: 20px; --height: -9px; --tilt: -6deg; animation-delay: 460ms; }
+
 }
 @keyframes hw-play-forward {
   25% { transform: translateX(-1px); }
@@ -466,9 +531,17 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   25% { transform: scale(.8); }
   60% { transform: scale(1.16); }
 }
-@keyframes hw-draw-check {
-  0% { clip-path: inset(0 100% 0 0); }
-  100% { clip-path: inset(0); }
+.hw-confirm-fill { stroke: var(--agent-success); }
+@media (hover: hover) {
+  .hw-action-circle:hover:not(:disabled) .hw-confirm-fill { stroke-dashoffset: 0; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root:not([data-rm="1"], [data-hw-motion="reduced"]) .hw-confirm-fill {
+    transition: stroke-dashoffset 180ms ease-out;
+  }
+  :root:not([data-rm="1"], [data-hw-motion="reduced"]) .hw-action-circle:hover .hw-confirm-fill {
+    transition-duration: 400ms;
+  }
 }
 @keyframes hw-assign-nod {
   35% { transform: translate(2px, -1px) rotate(8deg); }
@@ -483,16 +556,32 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
   75% { transform: translate(3px, 1px) rotate(-6deg); }
 }
 @keyframes hw-send-out {
-  0%, 100% { opacity: 1; transform: translateX(0); }
-  40% { opacity: 0; transform: translateX(9px); }
-  41% { opacity: 0; transform: translateX(-4px); }
+  0% { opacity: 1; transform: none; }
+  12% { transform: translate(-2px, 1px); }
+  32% { transform: translate(-3px, 2px) rotate(-8deg); animation-timing-function: ease-in; }
+  57% { opacity: 1; transform: translate(12px, -9px) rotate(-12deg); animation-timing-function: ease-out; }
+  76%, 100% { opacity: 0; transform: translate(22px, -17px) rotate(-12deg) scale(.78); }
 }
-:root:is([data-rm="1"], [data-hw-motion="reduced"]) .hw-action-circle:hover:not(:disabled) :is(svg:not(.hw-spin), .hw-send-arrow, .hw-snooze-z) { animation: none; }
+@keyframes hw-send-streak {
+  0%, 42% { opacity: 0; transform: translate(-4px, 4px) scaleX(.4); }
+  55% { opacity: .9; transform: translate(0, 1px); }
+  73%, 100% { opacity: 0; transform: translate(9px, -5px) scaleX(1.3); }
+}
+@keyframes hw-send-return {
+  0%, 61% { opacity: 0; transform: translate(-4px, 3px) scale(.78); }
+  87% { opacity: 1; transform: translate(.5px, -.4px) scale(1.05); }
+  100% { opacity: 1; transform: none; }
+}
+:root:is([data-rm="1"], [data-hw-motion="reduced"]) .hw-action-circle:hover:not(:disabled) svg:not(.hw-spin) { animation: none; }
+:root:is([data-rm="1"], [data-hw-motion="reduced"]) .hw-snooze .hw-snooze-trail { display: none; }
+:root:is([data-rm="1"], [data-hw-motion="reduced"]) .hw-snooze .hw-snooze-bell > svg { transition: none; transform: none; }
 @keyframes hw-snooze-rise {
-  0% { opacity: 0; transform: translate(0, 1px) scale(.75); }
-  25% { opacity: 1; }
-  100% { opacity: 0; transform: translate(8px, -8px); }
+  0% { opacity: 0; transform: translate(11px, 4px) scale(.55); }
+  35% { opacity: 1; transform: translate(var(--bend), 0) scale(.9); }
+  62% { opacity: .85; }
+  100% { opacity: 0; transform: translate(var(--end), var(--height)) rotate(var(--tilt)) scale(1.05); }
 }
+
 
 .hw-attention-more, .hw-chase-ghost:not(:disabled) {
   color: var(--hw-account-accent, var(--agent-coral-ink));

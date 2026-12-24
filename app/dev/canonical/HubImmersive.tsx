@@ -4,7 +4,7 @@
 // It assembles the exact same components the live Hub renders (hub-view.tsx →
 // Future Glass mode), in the same order, on sample data:
 //   1. OperationalWorkspace  — attention + surveys + enquiries + diary + weather
-//   2. HubChecksPipelineLayout — the checks column beside the pipeline
+//   2. HubChecksPipelineLayout — the checks card above the pipeline
 //   3. LowerWorkspace (cards) — wins / forecast / service split / activity
 // Because these are the production components (OperationalWorkspace is what the
 // live HubWorkspaceLive wraps; LowerWorkspace is imported straight from the app
@@ -21,7 +21,7 @@ import { LowerWorkspace } from "@/app/dev/components/align/hub/lower/LowerWorksp
 import { LOWER_STATES, LOWER_BY_ID } from "@/app/dev/components/align/hub/lower/fixtures";
 import { DIARY, ENQUIRIES, REMINDERS, SURVEYS, makeSimCallbacks } from "@/app/dev/components/align/hub/fixtures";
 import { WEATHER_BY_ID } from "@/app/dev/components/align/hub/weather-fixtures";
-import { fixtureRows } from "./HubOperationalSpecimens";
+import { CHECK_FILES, fixtureRows } from "./HubOperationalSpecimens";
 import { StatePicker } from "./HubCardSpecimens";
 import { useCanonicalEnv } from "./dock-context";
 
@@ -86,13 +86,12 @@ export function HubImmersive() {
       <HubChecksPipelineLayout
         pipeline={<LowerWorkspace data={lowerData} part="pipeline" />}
         checks={
-          <HubOperationalSection
-            compact
+          <HubOperationalSection files={CHECK_FILES}
             simulateNavigation
             key={checks}
             queues={checksQueues}
             onAction={async () => ({ ok: true })}
-            onRetry={() => {}}
+            onRetry={() => setChecks("Populated")}
           />
         }
       />

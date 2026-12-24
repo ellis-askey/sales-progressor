@@ -17,7 +17,7 @@
 
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEventHandler, type ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "framer-motion";
-import { DotsThreeVertical, Clock, Check, ArrowsClockwise, CircleNotch, CalendarPlus, DesktopTower, EnvelopeSimpleOpen, Prohibit, UserPlus, Warning, Pen, X, Play, ThumbsUp, CheckCircle } from "@phosphor-icons/react";
+import { DotsThreeVertical, Clock, Check, ArrowsClockwise, CircleNotch, CalendarPlus, DesktopTower, EnvelopeSimpleOpen, Prohibit, Warning, Pen, X, Play, ThumbsUp, CheckCircle } from "@phosphor-icons/react";
 import { InlineStepConfirmation } from "@/components/milestones/InlineStepConfirmation";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { DateField } from "@/components/ui/DateField";
@@ -206,6 +206,32 @@ export function AttentionAction({ label, hint, expanded, disabled, onClick, chil
   );
 }
 
+// Match the bold Check geometry and trace the same stroke over the resting tick.
+export function AttentionConfirmTick() {
+  const tick = "M40 144l56 56L224 72";
+  return (
+    <svg className="hw-confirm" width="17" height="17" viewBox="0 0 256 256" fill="none"
+      stroke="currentColor" strokeWidth="24" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={tick} />
+      <path className="hw-confirm-fill" d={tick} pathLength="1" strokeDasharray="1.1 1.1" strokeDashoffset="1.1" />
+    </svg>
+  );
+}
+
+// Separate the plus from the avatar so only the plus responds to hover.
+function AttentionUserPlus() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 256 256" fill="none" stroke="currentColor"
+      strokeWidth="16" strokeLinecap="round" overflow="visible" aria-hidden="true">
+      <circle cx="108" cy="100" r="60" />
+      <path d="M24 200c22-26 51-40 84-40s62 14 84 40" />
+      <path className="hw-user-plus" d="M200 136h48M224 112v48" />
+    </svg>
+  );
+}
+
+const envelopePath = "M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v5M3 6l8.5 6.5L20 6M14 18h8m-3.5-3.5L22 18l-3.5 3.5";
+
 export function AccountChaseButton({ label, ariaLabel, disabled, onClick, compactSecondary, variant = "ghost" }: {
   label: ReactNode; ariaLabel?: string; disabled?: boolean; onClick: () => void; compactSecondary?: boolean; variant?: "ghost" | "secondary";
 }) {
@@ -215,10 +241,11 @@ export function AccountChaseButton({ label, ariaLabel, disabled, onClick, compac
         <button type="button" className="hw-icbtn hw-action-circle hw-chase-ghost"
           aria-label={ariaLabel ?? "Chase"} disabled={disabled} onClick={onClick}>
           {disabled ? <CircleNotch size={16} className="hw-spin" aria-hidden /> : (
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            <svg className="hw-send" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v5M3 6l8.5 6.5L20 6" />
-              <path className="hw-send-arrow" d="M14 18h8m-3.5-3.5L22 18l-3.5 3.5" />
+              <path className="hw-send-rest" d={envelopePath} />
+              <path className="hw-send-streaks" d="M1 12l6-3M4 17l4-2" strokeWidth="1.4" />
+              <path className="hw-send-flight" d={envelopePath} />
             </svg>
           )}
         </button>
@@ -325,7 +352,7 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
             <div className="hw-attention-controls">
               <Tooltip passive content="Add client">
                 <a className="hw-icbtn hw-action-circle" aria-label="Add client" href={row.href} target="_blank" rel="noreferrer">
-                  <UserPlus className="hw-add-client" size={18} aria-hidden />
+                  <AttentionUserPlus />
                 </a>
               </Tooltip>
             </div>
@@ -345,7 +372,7 @@ export function AttentionRowView({ row, cb, onResolve, first }: { row: Attention
               <AttentionAction label="Assign" hint={panel === "assign" ? "Close assignment" : "Assign this file"}
                 expanded={panel === "assign"} disabled={assigning}
                 onClick={() => { setStepError(null); setPanel(panel === "assign" ? null : "assign"); }}>
-                <UserPlus className="hw-assign" size={18} aria-hidden />
+                <AttentionUserPlus />
               </AttentionAction>
             </div>
           )}
@@ -433,7 +460,7 @@ export function SurveyRowView({ row, cb, onResolve, first }: { row: SurveyRow; c
               <div className="hw-attention-controls">
                 <AttentionAction label={panel ? "Close" : "Confirm"} hint={panel ? "Close booking details" : "Confirm booking"}
                   expanded={panel} disabled={saving} onClick={() => { setSaveError(null); setPanel((open) => !open); }}>
-                  {panel ? <X size={16} aria-hidden /> : <Check className="hw-confirm" size={17} weight="bold" aria-hidden />}
+                  {panel ? <X size={16} aria-hidden /> : <AttentionConfirmTick />}
                 </AttentionAction>
               </div>
               <div className="hw-attention-overflow"><Overflow items={items.map((item) => ({ ...item, disabled: saving || item.disabled }))} /></div>

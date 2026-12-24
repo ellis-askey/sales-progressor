@@ -11,7 +11,7 @@ const tx = (n: number) => `tx-${n}`;
 
 export const REMINDERS: AttentionRow[] = [
   { kind: "reminder", id: "r1", transactionId: tx(1), address: "14 Maple Court, Pinner HA5 3QP", milestone: "Draft contract pack", urgency: "escalated", escalationTip: "Escalated by Priya Shah on 3 Dec — no response after repeated chases", href: "/agent/transactions/tx-1/reminders" },
-  { kind: "reminder", id: "r2", transactionId: tx(2), address: "8 Harbour View, Maldon CM9 5HA", milestone: "Replies to enquiries", urgency: "overdue", href: "/agent/transactions/tx-2/reminders" },
+  { kind: "reminder", id: "r2", transactionId: tx(2), photoUrl: "/dev/workspace-lab/house-d.jpg", address: "8 Harbour View, Maldon CM9 5HA", milestone: "Replies to enquiries", urgency: "overdue", href: "/agent/transactions/tx-2/reminders" },
   { kind: "reminder", id: "r3", transactionId: tx(3), address: "Rose Cottage, Dedham CO7 6AD", milestone: "Mortgage offer", urgency: "due_today", href: "/agent/transactions/tx-3/reminders" },
   { kind: "reminder", id: "r4", transactionId: tx(4), address: "Flat 2, Elm House, Colchester CO1 1AA", milestone: "Searches ordered", urgency: "due_today", needsContact: true, href: "/agent/transactions/tx-4/reminders" },
 ];

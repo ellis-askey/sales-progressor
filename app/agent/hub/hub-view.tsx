@@ -25,7 +25,7 @@ import {
   getHubWeeklyForecast, getHubServiceSplit, getHubClientBreakdown, getHubRecentActivityFeed, getHubDiary,
   getHubUnassignedFiles, getHubRelistsToAcknowledge, getHubChainSetupPending,
   getHubPipelineStages, getUpcomingMortgageExpiries, getGoneQuietFiles, getBookingsToConfirm, getStalledEnquiries,
-  getHubSubtitleSignals, hubHasFiles, getClaimedFirstSale, getFilesAtRisk,
+  getHubSubtitleSignals, hubHasFiles, getClaimedFirstSale, getFilesAtRisk, getCheckFileDetails,
 } from "@/lib/services/hub";
 import type { HubSubtitleSignals } from "@/lib/services/hub";
 import { DiaryCard } from "@/components/hub/DiaryCard";
@@ -47,7 +47,7 @@ import { ExchangeSparkline } from "@/components/hub/ExchangeSparkline";
 import { ExchangeOverdueCard } from "@/components/hub/ExchangeOverdueCard";
 import { FirstSaleHero } from "@/components/hub/FirstSaleHero";
 import { HubOperationalLive } from "@/app/agent/hub/workspace/HubOperationalLive";
-import { HubChecksPipelineLayout, type Item, type Queue, type QueueData } from "@/components/hub/HubOperationalSection";
+import { HubChecksPipelineLayout, OperationalChecksSkeleton, type Item, type Queue, type QueueData } from "@/components/hub/HubOperationalSection";
 import { groupThreads } from "@/lib/hub-filing-threads";
 import { mortgageExpiryContext } from "@/lib/hub-mortgage-conflict";
 import { HubListCard, type HubRowData, type HubRowTone } from "@/components/hub/HubListCard";
@@ -57,6 +57,7 @@ import { NeedsFilingCard } from "@/components/hub/NeedsFilingCard";
 import { getPendingInboundEmails } from "@/lib/services/pending-inbound";
 import { AnimatedSection } from "@/components/hub/AnimatedSection";
 import { SectionReveal } from "@/components/hub/SectionReveal";
+import { listAttachableFiles } from "@/lib/services/work-queue";
 import { getSignedUrlMap } from "@/lib/supabase-storage";
 import { GlassCard } from "@/components/glass/GlassCard";
 // Experimental: the redesigned operational workspace, gated to the authorised
@@ -366,7 +367,7 @@ export default async function Hub() {
         {lowerWorkspace && (
           <>
             <HubChecksPipelineLayout
-              checks={<Suspense fallback={<div data-checks-loading><SectionSkeleton minHeight={100} rows={2} label="Loading Hub queues" /></div>}>
+              checks={<Suspense fallback={<OperationalChecksSkeleton />}>
                 <FutureGlassTriageSlot ctx={ctx} />
               </Suspense>}
               pipeline={<Suspense fallback={<PipelineLoading />}>
@@ -951,16 +952,31 @@ async function FutureGlassTriageSlot({ ctx }: { ctx: Ctx }) {
   ));
   const now = new Date();
   const today = toUKDateStr(now);
-  function property(id: string, address: string) {
+  const [photos, files, details] = await Promise.all([
+    getSignedUrlMap([...(risk ?? []), ...(mortgage ?? []), ...(reviews?.items ?? []), ...(quiet ?? [])]
+      .map(row => row.photoStoragePath)).catch(() => new Map<string, string>()),
+    filing?.length ? readHubCard(listAttachableFiles(vis)) : [],
+    readHubCard(getCheckFileDetails(vis, [...(risk ?? []), ...(mortgage ?? []), ...(quiet ?? [])].map(row => row.transactionId))),
+  ]);
+  const detailMap = new Map(details?.map(row => [row.id, row]));
+  function property(id: string, address: string, path: string | null | undefined) {
+    const photoUrl = path ? photos.get(path) : null;
     const [title, ...tail] = address.split(",");
-    return { transactionId: id, title: title.trim(), secondary: tail.join(",").trim(), href: withFrom(`/agent/transactions/${id}`, "/agent/hub") };
+    const info = detailMap.get(id);
+    const exchange = info?.expectedExchangeDate ?? info?.overridePredictedDate ?? info?.predictedExchangeDate;
+    const fileDetails = info ? [
+      info.status === "active" ? "Active sale" : info.status.replaceAll("_", " "),
+      info.assignedUser?.name && "Progressor · " + info.assignedUser.name,
+      exchange && (info.expectedExchangeDate ? "Expected exchange " : "Predicted exchange ") + fmtShortDate(exchange),
+    ].filter(Boolean).join("\n") : undefined;
+    return { photoUrl, fileDetails, transactionId: id, title: title.trim(), secondary: tail.join(",").trim(), href: withFrom(`/agent/transactions/${id}`, "/agent/hub") };
   }
   function data(queue: Queue, rows: Item[] | null, title?: string): QueueData {
     return { queue, title, availability: rows ? "ready" : "unavailable", rows: rows ?? [] };
   }
   const queues = [
     data("risk", risk?.map((row) => ({
-      ...property(row.transactionId, row.propertyAddress), id: row.transactionId, signature: "ready_frozen",
+      ...property(row.transactionId, row.propertyAddress, row.photoStoragePath), id: row.transactionId, signature: "ready_frozen",
       reason: "", duration: `${row.daysStalled} ${row.daysStalled === 1 ? "day" : "days"} without progress`, timing: `Ready to exchange since ${fmtShortDate(row.readySince)}`,
     })) ?? null),
     data("mortgage", mortgage?.map((row) => {
@@ -971,7 +987,7 @@ async function FutureGlassTriageSlot({ ctx }: { ctx: Ctx }) {
         : days === 0 ? row.approx ? "Estimated today" : "Due today"
         : `${days} ${days === 1 ? "day" : "days"} ${row.approx ? "to estimate" : "left"}`;
       return {
-        ...property(row.transactionId, row.propertyAddress), id: `${row.transactionId}:${signature}`, signature, conflict, duration,
+        ...property(row.transactionId, row.propertyAddress, row.photoStoragePath), id: `${row.transactionId}:${signature}`, signature, conflict, duration,
         timingTone: days <= 7 ? "warning" : "muted",
         reason: `${row.clientLabel} ${row.side === "seller_onward" ? "onward mortgage offer" : "mortgage offer"}`,
         timing: `${row.approx ? "Estimated expiry" : expired ? "Expired" : "Expires"} ${fmtShortDate(row.expiryDate)}`,
@@ -996,7 +1012,7 @@ async function FutureGlassTriageSlot({ ctx }: { ctx: Ctx }) {
       if (!row.reviewDate || toUKDateStr(row.reviewDate) > today) return [];
       const hold = row.kind === "hold";
       return [{
-        ...(row.transactionId ? property(row.transactionId, row.address ?? "Property file") : { title: row.kind === "manual" ? row.title : (row.address ?? "Property file"), secondary: "" }),
+        ...(row.transactionId ? property(row.transactionId, row.address ?? "Property file", row.photoStoragePath) : { title: row.kind === "manual" ? row.title : (row.address ?? "Property file"), secondary: "" }),
         id: row.key, hold, reviewId: row.kind === "manual" ? row.id : undefined,
         signal: hold ? row.origin === "chain_wait" ? "Chain wait" : row.origin === "remarketing" ? "Remarketing" : "On hold" : "Manual review",
         reason: row.kind === "hold" ? row.reason ?? "Review the hold before deciding what to do next." : [row.address ? row.title : null, row.notes].filter(Boolean).join(". "),
@@ -1010,7 +1026,7 @@ async function FutureGlassTriageSlot({ ctx }: { ctx: Ctx }) {
         : row.kind === "no_portal_activity" ? row.portalSetupAt : null;
       const days = event ? daysAgo(event) : null;
       return {
-        ...property(row.transactionId, row.propertyAddress), id: row.transactionId, signature: "quiet",
+        ...property(row.transactionId, row.propertyAddress, row.photoStoragePath), id: row.transactionId, signature: "quiet",
         reason: row.subtext, timing: meta.text ?? "", timingTone: meta.tone,
         duration: days != null && days > 0 ? `${days} ${days === 1 ? "day" : "days"} ago` : undefined,
       };
@@ -1018,6 +1034,7 @@ async function FutureGlassTriageSlot({ ctx }: { ctx: Ctx }) {
   ];
   const first = queues.find((entry) => entry.rows.length > 0);
   return <HubOperationalLive key={`${vis.userId}:${vis.seeAll}:${vis.internalMode ?? ""}:${vis.agencyId ?? ""}`}
+    files={files?.map(file => ({ id: file.id, label: file.propertyAddress }))}
     queues={queues.map((entry) => ({ ...entry, initiallyOpen: entry.queue === first?.queue }))} />;
 }
 

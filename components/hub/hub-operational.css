@@ -1,82 +1,7 @@
-.hop-controls, .hop-context, .hop-section, .hop-detail { display: grid; gap: 14px; }
+.hop-controls, .hop-context { display: grid; gap: 14px; }
 .hop-controls { margin-bottom: 16px; justify-items: start; }
 .hop-specimen { margin-top: 12px; }
-.hop-section { container-type: inline-size; color: var(--agent-text-primary); }
-/* Reading order flows down each independently stacked column. No card
-   inherits the height of an unrelated expanded queue. */
-.hop-grid { column-gap: 12px; }
-.hop-grid > * { display: inline-block; width: 100%; break-inside: avoid; margin-bottom: 12px; }
-@container (min-width: 680px) {
-  .hop-grid:has(> :nth-child(2)) { column-count: 2; }
-}
-.hop-card { min-width: 0; max-width: 100%; padding: 0 14px; overflow-wrap: anywhere; }
-.hop-card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 2px; min-height: 48px; }
-.hop-card-header.agent-acc-hdr {
-  width: calc(100% + 28px);
-  margin-inline: -14px;
-  padding-inline: 16px;
-  background: transparent;
-}
-.hop-card-header.agent-acc-hdr[aria-expanded="false"] { border-radius: var(--agent-radius-lg); }
-.hop-card-header .hw-card-title, .hop-section-title { margin: 0; font-size: var(--agent-text-h3); }
-.hop-card-title { display: grid; gap: 3px; flex: 1; min-width: 0; }
-.hop-summary { overflow-wrap: anywhere; }
-.hop-meta, .hop-meta-line, .hop-mortgage-dates { color: var(--agent-text-secondary); font-size: var(--agent-text-micro, 11px); }
-.hop-items { margin: 0; padding: 0; list-style: none; }
-.hop-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 10px; padding: 10px 2px; border-top: 1px solid var(--agent-border-subtle); }
-.hop-item:first-child { border-top: 0; }
-.hop-row-main { display: grid; gap: 4px; min-width: 0; }
-.hop-row-main .hw-prop { grid-area: auto; }
-.hop-row-main :is(.hw-prop-l1, .hw-prop-town) { white-space: normal; }
-.hop-row-main .hw-prop-l1, .hop-emphasis { font-size: var(--agent-text-body, 14px); font-weight: var(--agent-weight-semibold, 600); line-height: 1.35; }
-.hop-row-main p { margin: 0; }
-.hop-meta-line, .hop-mortgage-dates, .hop-filing-match { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 3px; }
-.hop-row-tools, .hop-footer, .hop-choice { display: flex; align-items: center; gap: 6px; }
-.hop-row-tools { align-self: start; justify-content: flex-end; flex-wrap: wrap; min-width: 0; }
-.hop-fixture-property { border: 0; background: transparent; padding: 0; text-align: start; cursor: pointer; }
-.hop-fixture-property:hover .hw-prop-l1 { color: var(--agent-coral-ink, var(--agent-coral-deep)); }
-.hop-duration { font-size: var(--agent-text-body-sm, 13px); font-weight: var(--agent-weight-semibold, 600); font-variant-numeric: tabular-nums; }
-.hop-duration[data-tone="warning"], .hop-expiry, .hop-review-type[data-hold], .hop-mortgage-warning[data-tone="warning"] { color: var(--agent-warning); }
-.hop-mortgage-warning[data-tone="danger"], .hop-row-error { color: var(--agent-danger); }
-.hop-mortgage-warning { font-size: var(--agent-text-body-sm, 13px); font-weight: var(--agent-weight-semibold, 600); }
-.hop-mortgage-party { color: var(--agent-text-primary); font-size: var(--agent-text-body-sm, 13px); }
-.hop-mortgage-dates { padding-top: 1px; }
-.hop-expiry, .hop-review-type { font-weight: var(--agent-weight-semibold, 600); }
-.hop-card[data-queue="filing"] .hop-row-tools, .hop-card[data-queue="reviews"] .hop-row-tools { align-self: center; }
-.hop-card[data-queue="reviews"] .hw-prop-l1, .hop-card[data-queue="quiet"] .hw-prop-l1 { font-size: var(--agent-text-body-sm, 13px); font-weight: var(--agent-weight-medium, 500); }
-.hop-card[data-queue="quiet"] .hop-duration { font-size: inherit; }
-.hop-row-error { grid-column: 1 / -1; margin-top: 5px; font-size: var(--agent-text-body-sm, 13px); }
-.hop-footer { flex-wrap: wrap; justify-content: flex-end; padding: 8px 0; border-top: 1px solid var(--agent-border-subtle); }
-.hop-detail { padding: 16px; color: var(--agent-text-primary); font-size: var(--agent-text-body-sm, 13px); }
-.hop-choice { padding: 5px 0; }
-@container (max-width: 390px) {
-  .hop-card:is([data-queue="filing"], [data-queue="reviews"]) .hop-item { row-gap: 3px; }
-  .hop-card:is([data-queue="filing"], [data-queue="reviews"]) .hop-row-main { grid-column: 1 / -1; }
-  .hop-card:is([data-queue="filing"], [data-queue="reviews"]) .hop-row-tools { grid-column: 1 / -1; justify-content: space-between; }
-  .hop-card[data-queue="mortgage"] .hop-row-tools { max-width: 92px; text-align: right; }
-}
-@container (max-width: 280px) {
-  .hop-card-header:not(.agent-acc-hdr) { display: grid; gap: 3px; }
-  .hop-footer { justify-content: flex-start; }
-  .hop-card .hw-error { min-width: 0; padding-inline: 4px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hop-card .agent-acc, .hop-card .agent-acc-hdr svg { transition: none !important; }
-}
-
-.hop-risk-duration { color: var(--agent-warning); }
-@container (min-width: 430px) {
-  .hop-card[data-queue="risk"] .hop-row-main:has(.hop-risk-duration) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
-    column-gap: 12px;
-  }
-  .hop-card[data-queue="risk"] .hop-risk-duration {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    align-self: start;
-    text-align: end;
-  }
-}
+.hop-meta { color:var(--agent-text-secondary);font-size:var(--agent-text-micro,11px) }
 .hop-date-panel { display: grid; gap: 10px; padding: 8px; }
 .hop-date-heading, .hop-date-actions { display: flex; align-items: center; gap: 5px; }
 .hop-date-heading h4, .hop-date-context p, .hop-date-panel .hop-row-error { margin: 0; }
@@ -88,22 +13,3 @@
 .hop-pipeline-layout { display: grid; gap: 20px; align-items: start; }
 .hop-pipeline-chart, .hop-pipeline-checks, .hop-pipeline-slot { min-inline-size: 0; }
 .hop-pipeline-slot:not(:has(.hop-pipeline-checks, [data-checks-loading])) { display: none; }
-@container (min-width: 1060px) {
-  .hop-pipeline-layout:has(.hop-pipeline-checks, [data-checks-loading]):not(:has([data-details-open])) { grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr); }
-}
-.hop-pipeline-summary { display: grid; gap: 8px; padding: 0 18px 12px; justify-items: start; }
-.hop-pipeline-counts { display: grid; gap: 0; width: 100%; margin: 0; }
-.hop-pipeline-counts > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 7px 0; border-top: 1px solid var(--agent-border-subtle); }
-.hop-pipeline-counts dt, .hop-pipeline-counts dd { margin: 0; font-size: var(--agent-text-body-sm); }
-.hop-pipeline-counts dd { font-variant-numeric: tabular-nums; color: var(--agent-text-secondary); }
-.hop-pipeline-counts dd[data-availability="unavailable"] { color: var(--agent-warning); }
-
-.hop-pipeline-counts .hop-pipeline-queue-link {
-  margin: -5px -4px;
-  padding-inline: 4px;
-  font-size: inherit;
-  white-space: normal;
-  text-align: start;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}

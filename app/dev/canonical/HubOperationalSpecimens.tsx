@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/arc/button/button";
-import { HubChecksPipelineLayout, HubOperationalSection, OperationalQueueCard, ORDER, TITLES, type Queue, type QueueHandler, type Item, type Availability } from "@/components/hub/HubOperationalSection";
+import { HubChecksPipelineLayout, HubOperationalSection, ORDER, TITLES, type Queue, type QueueHandler, type Item, type Availability } from "@/components/hub/HubOperationalSection";
 import { OperationalWorkspace } from "@/app/dev/components/align/hub/OperationalWorkspace";
 import { PipelineBand } from "@/app/dev/components/align/hub/lower/LowerWorkspace";
 import { LOWER_POPULATED } from "@/app/dev/components/align/hub/lower/fixtures";
@@ -18,13 +18,15 @@ const ADDRESSES = [
   ["14 Maple Court", "Pinner, HA5 3QP"], ["8 Harbour View", "Maldon, CM9 5HA"],
   ["Rose Cottage", "Dedham, CO7 6AD"], ["The Old Granary", "Coggeshall, CO6 1AA"],
 ];
+export const CHECK_FILES = ADDRESSES.map(([label],i)=>({ id:String(i),label }));
 const EMAILS = ["Signed fixtures and fittings form", "Updated draft contract pack", "Search results", "Revised memorandum of sale"];
 
 export function fixtureRows(queue: Queue, length: number, viewer: Viewer = "TSP team"): Item[] {
   return Array.from({ length }, (_, index) => {
     const [address, location] = ADDRESSES[index % ADDRESSES.length];
     const title = index < ADDRESSES.length ? address : `${index + 1} Station Road`;
-    const identity = { id: queue + "-" + index, title, secondary: location };
+    const photo = ["a", "b", "", "c"][index];
+    const identity = { fileDetails:"Active sale\nProgressor · Ellis", photoUrl: photo ? "/dev/workspace-lab/house-"+photo+".jpg" : null, id: queue + "-" + index, title, secondary: location };
     switch (queue) {
       case "risk": return { ...identity, reason: "", duration: `${16 + index} days without progress`, timing: "Ready to exchange since 24 Nov" };
       case "mortgage": return {
@@ -38,7 +40,7 @@ export function fixtureRows(queue: Queue, length: number, viewer: Viewer = "TSP 
         ...identity, title: EMAILS[index % EMAILS.length], secondary: "From Alex Morgan, solicitor",
         reason: index % 3 === 2 ? "No suggested file" : `Suggested file: ${title}`, timing: "Received today at 09:14",
         filing: { ids: [`email-${index}`], preview: "Please find the documents attached for the sale.",
-          candidates: index % 3 === 2 ? [] : [{ id: "fixture", label: title }, { id: "alternate", label: "12 Ash Grove" }] },
+          candidates: index % 3 === 2 ? [] : index % 3 === 1 ? [CHECK_FILES[1], CHECK_FILES[2]] : [{ id: String(index), label: title }] },
       };
       case "reviews": return {
         ...identity, reason: index % 2 ? "Check for the updated contract pack." : "Waiting for the seller’s onward purchase.",
@@ -61,16 +63,15 @@ export function fixtureRows(queue: Queue, length: number, viewer: Viewer = "TSP 
 function IndividualProposal({ queue }: { queue: Queue }) {
   const [state, setState] = useState<string>("Populated");
   const [retry, setRetry] = useState(false);
-  const [removed, setRemoved] = useState<Set<string>>(new Set());
+
   const availability = state === "Loading" ? "loading" : state === "Unavailable" && !retry ? "unavailable" : "ready";
   return <>
     <StatePicker label={TITLES[queue] + " state"} options={STATES} value={state}
-      onChange={(value) => { setState(value); setRetry(false); setRemoved(new Set()); }} />
+      onChange={(value) => { setState(value); setRetry(false); }} />
     <div className="hop-specimen">
-      <OperationalQueueCard key={state} queue={queue} availability={availability}
-        rows={fixtureRows(queue, state === "Empty" ? 0 : state === "Many items" ? 24 : 3, "TSP team").filter((row) => !removed.has(row.id))}
-        simulateNavigation initiallyOpen={state !== "Collapsed"} onAction={simulate(state === "Action fails")}
-        onRetry={() => setRetry(true)} onResolved={(_, id) => setRemoved((previous) => new Set([...previous, id]))} />
+      <HubOperationalSection files={CHECK_FILES} key={state} queues={[{ queue, availability, initiallyOpen:state !== "Collapsed",
+        rows:fixtureRows(queue, state === "Empty" ? 0 : state === "Many items" ? 24 : 3) }]}
+        simulateNavigation onAction={simulate(state === "Action fails")} onRetry={() => setRetry(true)} />
     </div>
   </>;
 }
@@ -81,7 +82,7 @@ export function FilingOperationalSpecimen() { return <IndividualProposal queue="
 export function ReviewsOperationalSpecimen() { return <IndividualProposal queue="reviews" />; }
 export function QuietOperationalSpecimen() { return <IndividualProposal queue="quiet" />; }
 
-const SECTION_STATES = ["Mixed workload", "Mixed loading", "All clear", "Many items", "All collapsed", "All expanded", "Loading", "Partly unavailable", "Unavailable", "Action fails"] as const;
+const SECTION_STATES = ["Mixed workload", "Mixed loading", "All clear", "Many items", "First row collapsed", "All populated", "Loading", "Partly unavailable", "Unavailable", "Action fails"] as const;
 const VIEWERS: Viewer[] = ["TSP team", "Self-managed agency", "External progressor", "Limited access fixture", "No categories fixture"];
 
 export function HubOperationalSectionSpecimen() {
@@ -92,7 +93,7 @@ export function HubOperationalSectionSpecimen() {
   const allowed = viewer === "No categories fixture" ? []
     : viewer === "Limited access fixture" ? ORDER.filter((queue) => queue !== "filing" && queue !== "reviews") : ORDER;
   const queues = allowed.slice(0, Number(categoryCount));
-  const total = (queue: Queue) => state === "All clear" ? 0 : state === "Many items" ? 24 : queue === "quiet" && state !== "All expanded" ? 0 : 3;
+  const total = (queue: Queue) => state === "All clear" ? 0 : state === "Many items" ? 24 : queue === "quiet" && state !== "All populated" ? 0 : 3;
   const availability = (queue: Queue): Availability => recovered.has(queue) ? "ready" : state === "Loading" || (state === "Mixed loading" && queue === "reviews") ? "loading"
     : state === "Unavailable" || ((state === "Partly unavailable" || state === "Mixed loading") && queue === "mortgage") ? "unavailable" : "ready";
   const firstPopulated = queues.find((queue) => availability(queue) === "ready" && total(queue) > 0);
@@ -120,12 +121,11 @@ export function HubOperationalSectionSpecimen() {
       <HubChecksPipelineLayout
         pipeline={pipeline && <div className="lw" inert><PipelineBand p={{ ...pipeline, stages: pipeline.stages.map((stage) => ({ ...stage, href: anchor })) }} /></div>}
         checks={
-          <HubOperationalSection compact simulateNavigation key={state + viewer + categoryCount}
-            initiallyShowDetails={state === "All expanded"}
+          <HubOperationalSection files={CHECK_FILES} simulateNavigation key={state + viewer + categoryCount}
             queues={queues.map((queue) => ({
               queue, availability: availability(queue), rows: fixtureRows(queue, total(queue), viewer),
               title: queue === "quiet" && viewer === "Self-managed agency" ? "Worth a nudge" : undefined,
-              initiallyOpen: state === "All expanded" || (state !== "All collapsed" && queue === firstPopulated),
+              initiallyOpen: state === "All populated" || (state !== "First row collapsed" && queue === firstPopulated),
             }))}
             onAction={simulate(state === "Action fails")}
             onRetry={(queue) => setRecovered((current) => new Set([...current, queue]))}

@@ -10,7 +10,7 @@ import { extendHoldAction, pauseClientEmails, reactivateFile } from "@/app/actio
 import { updateManualTaskAction } from "@/app/actions/manual-tasks";
 import { changeStatusAction } from "@/app/actions/transactions";
 
-export function HubOperationalLive({ queues }: { queues: QueueData[] }) {
+export function HubOperationalLive({ queues, files }: { queues: QueueData[]; files?: {id: string; label: string}[] }) {
   const router = useRouter();
   const [retrying, setRetrying] = useState<Queue>();
   const [refreshing, startRefresh] = useTransition();
@@ -20,7 +20,7 @@ export function HubOperationalLive({ queues }: { queues: QueueData[] }) {
       if (operation.kind === "dismiss") {
         return ids.length === 1 ? dismissPendingEmailAction({ pendingId: ids[0] }) : dismissPendingEmailsAction({ pendingIds: ids });
       }
-      if (operation.kind === "file" && item.filing.candidates.some(({ id }) => id === operation.candidate)) {
+      if (operation.kind === "file" && [...item.filing.candidates, ...(files ?? [])].some(({ id }) => id === operation.candidate)) {
         if (ids.length === 1) return filePendingEmailAction({ pendingId: ids[0], transactionId: operation.candidate });
         const result = await filePendingEmailsAction({ pendingIds: ids, transactionId: operation.candidate });
         return result.ok ? { ok: true } : {
@@ -73,7 +73,7 @@ export function HubOperationalLive({ queues }: { queues: QueueData[] }) {
   };
 
   return <HubTriageTheme>
-    <HubOperationalSection compact queues={queues.map((entry) => refreshing && retrying === entry.queue
+    <HubOperationalSection files={files} queues={queues.map((entry) => refreshing && retrying === entry.queue
       ? { ...entry, availability: "loading" } : entry)} onAction={action}
       onRetry={(queue) => { setRetrying(queue); startRefresh(() => router.refresh()); }}
       reviewsHref="/agent/to-do#section-reviews" />

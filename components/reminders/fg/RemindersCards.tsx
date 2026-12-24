@@ -12,7 +12,7 @@
 import { Collapse } from "@/components/ui/Collapse";
 import { motion, useIsPresent, useReducedMotion } from "framer-motion";
 import { PropertyThumb } from "@/components/ui/PropertyThumb";
-import { AccountChaseButton, AttentionAction, Overflow, splitAttentionAddress } from "@/app/dev/components/align/hub/rows";
+import { AccountChaseButton, AttentionAction, AttentionConfirmTick, Overflow, splitAttentionAddress } from "@/app/dev/components/align/hub/rows";
 import { useId, useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -354,7 +354,7 @@ export function FileGroup({
           <Pen size={17} className="hw-writing-pen" aria-hidden />
         </AttentionAction>
         <AttentionAction label="Confirm step done" hint="Confirm step done" onClick={() => openConfirmation(task.id)} disabled={isExiting}>
-          <Check size={17} weight="bold" className="hw-confirm" aria-hidden />
+          <AttentionConfirmTick />
         </AttentionAction>
       </>);
     }

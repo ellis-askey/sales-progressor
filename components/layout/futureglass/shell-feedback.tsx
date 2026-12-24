@@ -21,8 +21,8 @@ import "./shell-feedback.css";
 
 export type FeedbackKind = "pending" | "success" | "info" | "error";
 export type FeedbackAction = { label: string; tone?: "primary" | "ghost"; run: () => void };
-export type FeedbackItem = { id: string; seq: number; kind: FeedbackKind; title: string; detail?: string; channel: string; actions?: FeedbackAction[] };
-export type PublishInput = { kind?: FeedbackKind; title: string; detail?: string; channel?: string; actions?: FeedbackAction[] };
+export type FeedbackItem = { id: string; seq: number; kind: FeedbackKind; title: string; detail?: string; channel: string; actions?: FeedbackAction[]; onUndoTimeout?: () => void };
+export type PublishInput = { kind?: FeedbackKind; title: string; detail?: string; channel?: string; actions?: FeedbackAction[]; onUndoTimeout?: () => void };
 export type FeedbackHandle = {
   id: string;
   patch: (p: Partial<Omit<FeedbackItem, "id" | "seq" | "channel">>) => void;
@@ -68,11 +68,14 @@ export function ShellFeedbackProvider({ children }: { children: ReactNode }) {
 
   const visibleId = display?.id;
   const visibleKind = display?.kind;
+  const onUndoTimeout = display?.onUndoTimeout;
   useEffect(() => {
     if (!visibleId || !visibleKind || !DWELL[visibleKind]) return;
-    const timer = setTimeout(() => dispatch({ type: "remove", id: visibleId }), DWELL[visibleKind]);
+    // Only count time while the undo action is actually visible.
+    const timer = onUndoTimeout ? setTimeout(onUndoTimeout, 5000)
+      : setTimeout(() => dispatch({ type: "remove", id: visibleId }), DWELL[visibleKind]);
     return () => clearTimeout(timer);
-  }, [visibleId, visibleKind]);
+  }, [visibleId, visibleKind, onUndoTimeout]);
 
   const makeHandle = useCallback((id: string): FeedbackHandle => ({
     id,
@@ -87,7 +90,7 @@ export function ShellFeedbackProvider({ children }: { children: ReactNode }) {
     const kind = input.kind ?? "pending";
     const id = `fb-${++seq.current}`;
     const channel = input.channel ?? kind;
-    dispatch({ type: "push", item: { id, seq: seq.current, kind, title: input.title, detail: input.detail, channel, actions: input.actions } });
+    dispatch({ type: "push", item: { id, seq: seq.current, kind, title: input.title, detail: input.detail, channel, actions: input.actions, onUndoTimeout: input.onUndoTimeout } });
 
     return makeHandle(id);
   }, [makeHandle]);

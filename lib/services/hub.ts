@@ -1752,6 +1752,18 @@ export async function getFilesAtRisk(vis: AgentVisibility, excludeTxIds: string[
   return items;
 }
 
+// A single scoped lookup for the expandable file details in operational checks.
+export async function getCheckFileDetails(vis: AgentVisibility, ids: string[]) {
+  if (!ids.length) return [];
+  return prisma.propertyTransaction.findMany({
+    where: { AND: [buildTxWhere(vis), { id: { in: ids } }] },
+    select: {
+      id: true, status: true, expectedExchangeDate: true, overridePredictedDate: true,
+      predictedExchangeDate: true, assignedUser: { select: { name: true } },
+    },
+  });
+}
+
 export async function getExpiredHolds(vis: AgentVisibility): Promise<ExpiredHoldItem[]> {
   const now = new Date();
   const txNested = buildTxNested(vis);

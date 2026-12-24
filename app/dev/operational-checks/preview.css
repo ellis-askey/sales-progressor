@@ -1,0 +1,31 @@
+.oc-page.agent-shell-root {
+  min-height: 100dvh; display:block; padding: clamp(14px,5vw,76px) 16px;
+  background: radial-gradient(ellipse at 0 5%,#ffefe5,transparent 62%),radial-gradient(ellipse at 100% 5%,#c8d7e9,transparent 64%),#f5f3f5;
+  color:var(--agent-text-primary); font: 14px/1.45 var(--font-geist-sans, "Segoe UI"),sans-serif;
+  --line:color-mix(in srgb,currentColor 9%,transparent); --wash:color-mix(in srgb,var(--agent-text-primary) 4%,transparent);
+  --selected:#ffffffed; --quiet:var(--agent-text-tertiary); --ink:var(--agent-text-primary);
+}
+.oc-page[data-theme=dark] {
+  background:radial-gradient(ellipse at 10% 0,#392f2c,transparent 65%),radial-gradient(ellipse at 98% 8%,#24354a,transparent 62%),#171719;
+  --agent-text-primary:#f4f3f1; --agent-text-secondary:#ccc; --agent-text-tertiary:#b5b3b0; --agent-success:#58c88b;
+  --selected:#414143; --wash:#ffffff0a; color-scheme:dark;
+}
+.oc-stage { max-width:1020px; margin: 3vh auto; container-type:inline-size; }
+.oc-stage[data-size=Medium]{max-width:750px}
+.oc-stage[data-size=Compact]{max-width:390px}
+
+.oc-bar,.oc-tools,.oc-bar span {display:flex;align-items:center;gap:8px}
+.oc-bar{justify-content:space-between;flex-wrap:wrap}
+.oc-tools :is(button,select){cursor:pointer;color:inherit}
+.oc-bar{font-size:13px;margin:0 4px 18px;color:var(--agent-text-secondary)}
+.oc-bar span{font-weight:600}
+.oc-tools{gap:4px}
+.oc-tools :is(button,select){border:1px solid var(--line);border-radius:10px;background:var(--selected);padding:0 9px;height:33px;font-size:12px}
+.oc-tools button{display:grid;place-items:center;font-size:16px}
+.oc-tools button:hover,.oc-actions button:hover{box-shadow:0 2px 7px #0001}
+.oc-page .oc-choice{display:grid;position:relative;min-width:0}
+.oc-choice>svg{position:absolute;right:9px;top:50%;transform:translateY(-50%);pointer-events:none}
+.oc-page .oc-choice select{appearance:none;width:100%;padding-right:26px}
+.oc-caption{text-align:center;margin-top:16px;font-size:12px;color:var(--quiet)}
+.oc-preview-pill{position:fixed;inset:14px 12px auto;z-index:100;pointer-events:none;--fgsh-solid:var(--selected)}
+.oc-tools{flex-wrap:wrap}

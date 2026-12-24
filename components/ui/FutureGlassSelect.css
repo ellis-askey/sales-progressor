@@ -12,3 +12,11 @@
 
 
 @media(forced-colors:active){.fg-choice-options .ui-pop-pick[data-current=true]{outline:2px solid Highlight}}
+.fg-choice.fg-choice-subtle>button:is(:hover,:focus,[aria-expanded=true]){
+  border-color:var(--agent-border-default);box-shadow:0 1px 4px #00000009;outline:none
+}
+.fg-choice.fg-choice-subtle>button:focus-visible{outline:1px solid var(--agent-text-secondary);outline-offset:-1px}
+.fg-choice-menu-subtle{max-height:min(320px,45dvh);overflow:auto;overscroll-behavior:contain}
+.fg-choice-menu-subtle .ui-pop-pick[data-current=true]{outline:none;background:color-mix(in srgb,currentColor 8%,transparent)}
+.fg-choice-menu-subtle .ui-pop-pick span{overflow-wrap:anywhere;text-align:left}
+@media(forced-colors:active){.fg-choice.fg-choice-subtle>button:focus-visible,.fg-choice-menu-subtle .ui-pop-pick[data-current=true]{outline:1px solid Highlight}}

@@ -9,7 +9,7 @@
 // Sizing matches the approved prototype (48px trigger, 20px radius) — a form-field select.
 // Pass `addAction` to append the canonical "+ Add…" row at the foot of the menu.
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import "./FutureGlassSelect.css";
 import { AnchoredPanel } from "@/components/ui/Popover";
@@ -151,6 +151,8 @@ export function Select({
 // Proposed opt-in. Original Select stays unchanged.
 export function FutureGlassSelect({
   label,
+  triggerContent,
+  subtle = false,
   options,
   value,
   onChange,
@@ -167,6 +169,8 @@ disabled = false,
   className,
 }: {
   label?: string;
+  triggerContent?: React.ReactNode;
+  subtle?: boolean;
   options: SelectOption[];
   value: string | null;
   onChange: (value: string) => void;
@@ -199,10 +203,13 @@ disabled = false,
     const pos=options.findIndex(o=>o.value===value&&!o.disabled);move(pos<0?options.findIndex(o=>!o.disabled):pos);
     setOpen(true);
   }
+  useEffect(() => {
+    if (open && cursor >= 0 && subtle) document.getElementById(controlId+"-"+cursor)?.scrollIntoView({block:"nearest"});
+  }, [open, cursor, controlId, subtle]);
   const current = options.find((o) => o.value === value) ?? null;
 
   return (
-    <div style={{ width: fullWidth ? "100%" : undefined }} className={["fg-choice",className].filter(Boolean).join(" ")}>
+    <div style={{ width: fullWidth ? "100%" : undefined }} className={["fg-choice",subtle && "fg-choice-subtle",className].filter(Boolean).join(" ")}>
       {label && (
         <label
           htmlFor={id ?? controlId}
@@ -232,16 +239,16 @@ disabled = false,
         }}
         style={{height,paddingInline:radius+4,borderRadius:radius,width:fullWidth?"100%":undefined}}
       >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        {triggerContent ?? <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {current?.label ?? placeholder}
-        </span>
+        </span>}
         <CaretDown
           size={15}
           color="var(--agent-text-muted)"
           style={{ flexShrink: 0, transform: open ? "rotate(180deg)" : "none", transition: "transform 150ms" }}
         />
       </button>
-      <AnchoredPanel anchorRef={ref} open={open} onClose={() => setOpen(false)} matchWidth bare placement="bottom-start" ><div role="listbox" id={controlId+"-list"} aria-label={label} className="fg-choice-options">
+      <AnchoredPanel anchorRef={ref} open={open} onClose={() => setOpen(false)} matchWidth bare placement="bottom-start" ><div role="listbox" id={controlId+"-list"} aria-label={label} className={subtle ? "fg-choice-options fg-choice-menu-subtle" : "fg-choice-options"}>
         {options.map((o,index) => {
           const selected = o.value === value;
           return (
