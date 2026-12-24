@@ -56,6 +56,9 @@ jobs:
         run: npx prisma generate
 
       - name: Typecheck
+        env:
+          # The project graph exceeds Node's default heap on the runner.
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npx tsc --noEmit
 
       - name: Tests
