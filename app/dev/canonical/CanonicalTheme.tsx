@@ -320,7 +320,7 @@ export function CanonicalTheme({ children, view, initialTheme, initialAccent, in
         <style dangerouslySetInnerHTML={{ __html: IMMERSIVE_CSS }} />
         <div
           className="mx-auto space-y-5 pb-20 transition-[max-width] duration-300 ease-out"
-          style={{ maxWidth: effectiveCompare ? "none" : widthPx ? `${widthPx}px` : immersive ? "none" : "72rem" }}
+          style={{ maxWidth: immersive ? "none" : effectiveCompare ? "none" : widthPx ? `${widthPx}px` : "72rem" }}
         >
           <DockRegistryContext.Provider value={registry}>
             <CanonicalEnvContext.Provider value={env}>
