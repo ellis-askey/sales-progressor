@@ -33,7 +33,7 @@ export type SplitButtonTone = "coral" | "success" | "neutral";
 // Flat slab via the arc Button's ink/slab token override (same pattern as every
 // other coral CTA in the catalogue — the Button itself is untouched).
 const TONE_TOKENS: Record<SplitButtonTone, CSSProperties> = {
-  coral: { ["--foreground" as string]: "var(--agent-coral)", ["--background" as string]: "#fff" },
+  coral: { ["--foreground" as string]: "var(--agent-coral-deep)", ["--background" as string]: "#fff" },
   success: { ["--foreground" as string]: "var(--agent-success)", ["--background" as string]: "#fff" },
   neutral: {},
 };
