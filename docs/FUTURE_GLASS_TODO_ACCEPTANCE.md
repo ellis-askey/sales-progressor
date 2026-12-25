@@ -20,12 +20,16 @@ Projects, labels, priorities and saved filters are proposed capabilities. The cu
 
 The local Turbopack development log reported a missing module factory for FloatingDock during an edited dev session on /agent/work-queue. A subsequent cold signed-in load on localhost rendered the Reminders toolbar inside the Future Glass shell without an error page. Evidence supports a development hot-reload incident. A clean production build and equivalent route smoke test remain unverified. No Reminders source change was needed for the cold load.
 
-## To Do acceptance fixes for review (local changes based on ed901106)
+## To Do staging cutover (base c5565e95)
 
-Universal release remains off. Current remains available for rollback. Shared task and review rules also apply to Current, so switching views alone would retain those changes.
+The To Do page and loading screen follow the existing core rollout. To roll back To Do alone, return only appearance.enabled from showFutureGlassTodo in lib/agent/experimental-appearance.ts and redeploy. Leave FG_CORE_UNIVERSAL unchanged. Current remains available for rollback. Shared task and review rules also apply to Current, so switching views alone would retain those changes.
 
 Canonical review points under /dev/canonical?view=todo are todo-card-collection, todo-card-reviews, todo-card-progress, todo-card-upcoming and todo-card-requests. Check creator-only deletion, the assigned person's completion controls, dated and undated requests, personal reviews and retained drafts. The review controls use the shared SplitButton, DateField, Input and AgentTextarea.
 
-Seven focused suites passed (58 tests). TypeScript reported no errors in the 17 checked files. Chromium with sample records and simulated server actions covered light and dark at 320, 390, 768, 1050, 1169, 1170, 1440 and 1920 px. Additional interaction checks covered switching tasks, protecting drafts, date validation, deletion, loading, empty and long lists, and personal review creation. No live account data was changed.
+Seven focused suites passed (59 tests including the page selection check). Chromium with sample records and simulated server actions covered light and dark at 320, 390, 768, 1050, 1169, 1170, 1440 and 1920 px. Additional interaction checks covered switching tasks, protecting drafts, date validation, deletion, loading, empty and long lists, and personal review creation. No live account data was changed.
 
-Outstanding checks before release include signed-in roles and account switching, real persistence and handover notifications, large-account load time, physical mobile devices, assistive technology and deployment rollback.
+Signed-in checks used the staging-based app on loopback with a separate PostgreSQL database and ten test accounts. Directors from separate agencies, two in-house negotiators, a viewer, a staff progressor, an external business owner and member, an admin and a superadmin all saw Future Glass. Viewer and superadmin view-as had disabled completion and no Add task. Exiting view-as returned to the original account.
+
+A director assigned an undated task through the page. It persisted and appeared in the recipient’s Inbox. An open linked request followed a file reassignment in the test database. The new recipient completed it through the page and retained credit after reassignment. The signed-in notifications endpoint returned the correct assignment and completion to their respective recipients and neither to the other agency.
+
+Large production volumes, physical devices, assistive technology, external message delivery and a live deployment rollback were outside these checks.
