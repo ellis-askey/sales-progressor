@@ -9,6 +9,7 @@ import { usePickForCard } from "@/lib/glass/context";
 import { classFor } from "@/lib/glass/variants";
 import { ContactAvatar } from "@/components/ui/Avatar";
 import { phoneSearchVariants } from "@/lib/utils";
+import { SearchLauncher } from "./futureglass/SearchLauncher";
 import { SearchField } from "@/components/arc/search-field/search-field";
 import "@/components/arc/cookie-consent/scope.css";
 
@@ -112,7 +113,7 @@ export function contactHref(c: AgentSearchResult["contacts"][number]): string {
   return c.previousSale ? `${base}?round=${encodeURIComponent(c.previousSale.roundId)}` : base;
 }
 
-export function AgentGlobalSearch({ onOpenChange, showSelfPages = true }: { onOpenChange?: (open: boolean) => void; showSelfPages?: boolean } = {}) {
+export function AgentGlobalSearch({ onOpenChange, showSelfPages = true, shellLauncher = false }: { shellLauncher?: boolean; onOpenChange?: (open: boolean) => void; showSelfPages?: boolean } = {}) {
   // Reminders (/agent/work-queue) is gated for an agency with no self-managed
   // sales yet — the nav hides it, so the search shows it locked rather than
   // sending the user to a "Page not found".
@@ -121,7 +122,6 @@ export function AgentGlobalSearch({ onOpenChange, showSelfPages = true }: { onOp
   // Design Lab: the closed search trigger is a pickable surface (undefined for
   // everyone but Ellis, so the default look is unchanged).
   const searchPick = usePickForCard("nav-search");
-  // Coral (primary) border on hover for the closed trigger, both themes.
   const [open, setOpen]         = useState(false);
   // Exit animation (critique, 2026-09-23): closing keeps the overlay mounted
   // while the backdrop + panel play their out animations, then unmounts on a
@@ -144,13 +144,15 @@ export function AgentGlobalSearch({ onOpenChange, showSelfPages = true }: { onOp
   // Optional: AgentShell passes nothing, so this is a no-op there.
   useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
 
+  const searchOrigin = useRef<HTMLElement | null>(null);
   const close = useCallback(() => {
     if (!openRef.current) return;
     setOpen(false);
     setClosing(true);
+    if (shellLauncher) searchOrigin.current?.focus({ preventScroll: true });
     if (closeTimer.current) clearTimeout(closeTimer.current);
     closeTimer.current = setTimeout(() => setClosing(false), 220);
-  }, []);
+  }, [shellLauncher]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -159,7 +161,7 @@ export function AgentGlobalSearch({ onOpenChange, showSelfPages = true }: { onOp
         if (openRef.current) close();
         else { setClosing(false); setOpen(true); }
       }
-      if (e.key === "Escape") close();
+      if (e.key === "Escape" && openRef.current) { e.preventDefault(); close(); }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -167,8 +169,10 @@ export function AgentGlobalSearch({ onOpenChange, showSelfPages = true }: { onOp
 
   useEffect(() => {
     if (open) {
-      setTimeout(() => inputRef.current?.focus(), 50);
+      searchOrigin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const timer = setTimeout(() => inputRef.current?.focus(), 50);
       setQuery(""); setResults(null); setSelected(-1);
+      return () => clearTimeout(timer);
     }
   }, [open]);
 
@@ -240,7 +244,7 @@ export function AgentGlobalSearch({ onOpenChange, showSelfPages = true }: { onOp
   // longer vanishes while the modal is open and reappears when it closes.
   return (
     <>
-    <div
+    {shellLauncher ? <SearchLauncher onOpen={() => { setClosing(false); setOpen(true); }} /> : <div
       role="button"
       tabIndex={0}
       onClick={() => { setClosing(false); setOpen(true); }}
@@ -285,7 +289,7 @@ export function AgentGlobalSearch({ onOpenChange, showSelfPages = true }: { onOp
       }}>
         ⌘K
       </span>
-    </div>
+    </div>}
     {(open || closing) && createPortal(
     <div
       data-theme={theme}

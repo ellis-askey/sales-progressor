@@ -13,15 +13,31 @@ test.beforeAll(async ({}, testInfo) => {
       import { Plus } from "@phosphor-icons/react";
       import { FutureGlassRail, useRailDrawer, RailBackdrop } from "./components/layout/futureglass/FutureGlassRail";
       import { FutureGlassVisibilitySelector } from "./components/layout/futureglass/FutureGlassVisibilitySelector";
+      import { FgAccount } from "./components/layout/futureglass/FgAccount";
+      import { FgWorkspace } from "./components/layout/futureglass/FgWorkspace";
+      import { SearchLauncher } from "./components/layout/futureglass/SearchLauncher";
+      import { FutureGlassTopBar, TopBarRefreshButton, TopBarActionButton } from "./components/layout/futureglass/FutureGlassTopBar";
+      import { AgentBell } from "./components/layout/AgentBell";
+      window.fetch = async () => ({ok:true, json:async()=>({count:window.didRead ? 0 : 4, items:[]})});
       function Example() {
-        const {navOpen: expanded, preview, railProps, setNavOpen: setExpanded} = useRailDrawer();
+        const [feedback, showFeedback] = useState(false);
+        const {navOpen: expanded, railProps, setNavOpen: setExpanded} = useRailDrawer();
         React.useEffect(() => setExpanded(true), []);
         const [mode, setMode] = useState<"all" | "mine">("all");
         return <div className="fgsh-root" data-appearance="futureglass" data-fg-rail={expanded ? "expanded" : "collapsed"}>
+          <div className="fgsh-topbar-wrap">
+            <FutureGlassTopBar navOpen={expanded} onOpenNav={() => setExpanded(true)}
+              crumbs={[{label:"Sales",href:"#sales"},{label:"A long property address with a postcode"}]}
+              centerSlot={feedback && <button className="sfb-pill" onClick={() => showFeedback(false)}>Updates saved</button>}
+              refreshControl={<TopBarRefreshButton onRefresh={() => showFeedback(true)} />}
+              rightControls={<><AgentBell initialClearedAt="2026-01-01T00:00:00Z" triggerClassName="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh"/><TopBarActionButton label="New sale" Icon={Plus} onAction={() => {}} /></>} />
+          </div>
           <aside className="fgsh-rail" {...railProps} data-open={expanded}>
-            <FutureGlassRail preview={preview} main={Array.from({length: 24}, (_,i) => ({href: "#page-" + i, label: "Page " + i, Icon: Plus}))} secondary={[]} resolveContext={() => null} pathname="/agent/hub"
+            <FutureGlassRail main={Array.from({length: 24}, (_,i) => ({href: "#page-" + i, label: "Page " + i, Icon: Plus}))} secondary={[]} resolveContext={href => href === "#page-3" ? {title:"Page 3",groups:[{items:[{id:"sample",href:"#details",label:"Details"}]}]} : null} pathname="/agent/hub"
               expanded={expanded} onToggleExpanded={() => setExpanded(!expanded)}
-              searchSlot={<button className="agent-search-trigger" type="button">Search</button>}
+              workspaceSlot={<FgWorkspace role="director" firmName="A very long name for an agency in London" />}
+              accountSlot={<FgAccount role="director" userName="Test account" userImage={null} session={{user:{firmName:"Example"}}} expanded={expanded}/>}
+              searchSlot={<SearchLauncher onOpen={() => {}}/>}
               ctas={[{ href: "#new", label: "New sale", Icon: Plus, active: false }]}
               visibilitySlot={labelled => <FutureGlassVisibilitySelector labelled={labelled} mode={mode} onChange={setMode} />} />
           </aside>
@@ -33,13 +49,17 @@ test.beforeAll(async ({}, testInfo) => {
     ` },
     bundle: true, write: false, outfile: "navigation-fixture.js", platform: "browser", jsx: "automatic",
     plugins: [{ name: "fixture-imports", setup(context) {
+      context.onResolve({ filter: /^@\/(components\/(icons\/ph|ui\/(Pill|LinkArrow))|app\/actions\/agent-preferences)$/ }, () => ({path:"bellMocks",namespace:"fixture"}));
+      context.onLoad({filter:/^bellMocks$/,namespace:"fixture"},()=>({contents:'export const Pill=()=>null, Bell=()=>null, LinkArrow=()=>null, markAgentBellReadAction=async()=>{if(window.failRead)throw Error();window.didRead=true;return {clearedAt:new Date().toISOString()}};'}));
+      context.onResolve({ filter: /^(next\/navigation|next-auth\/react|@\/components\/(brand\/BrandMark|ui\/Avatar))$/ }, () => ({path:"shellMocks",namespace:"fixture"}));
+      context.onLoad({filter:/^shellMocks$/,namespace:"fixture"},()=>({contents:'export const useRouter = () => ({ push() {} }), signOut = () => {}, BrandMark = () => null, ContactAvatar = () => null, ActorAvatar = () => null, UserAvatar = () => null;'}));
       context.onResolve({ filter: /^next\/link$/ }, () => ({ path: "link", namespace: "fixture" }));
       context.onLoad({ filter: /^link$/, namespace: "fixture" }, () => ({ loader: "jsx", resolveDir: process.cwd(),
         contents: 'export default function Link({ prefetch, children, ...props }) { return <a {...props}>{children}</a>; }' }));
       context.onResolve({ filter: /^@phosphor-icons\/react$/ }, () => ({ path: "icons", namespace: "fixture" }));
       context.onLoad({ filter: /^icons$/, namespace: "fixture" }, () => ({
         resolveDir: process.cwd(),
-        contents: ("Gauge Tray ChatCircleDots CalendarCheck CheckSquare BellSimple Envelope FolderOpen LinkSimple ChartBar Buildings Handshake Target GearSix CalendarBlank ClockCounterClockwise Warning ChartLineUp Stack PlayCircle CheckCircle XCircle ListChecks Plus PaperPlaneTilt SidebarSimple CaretRight MagnifyingGlass User Users CreditCard UsersThree Bell EnvelopeSimple Lock DeviceMobile PlugsConnected Phone ArrowsLeftRight")
+        contents: ("Gauge Tray ChatCircleDots CalendarCheck CheckSquare BellSimple Envelope FolderOpen LinkSimple ChartBar Buildings Handshake Target GearSix CalendarBlank ClockCounterClockwise Warning ChartLineUp Stack PlayCircle CheckCircle XCircle ListChecks Plus PaperPlaneTilt SidebarSimple CaretRight MagnifyingGlass User Users CreditCard UsersThree Bell EnvelopeSimple Lock DeviceMobile PlugsConnected Phone ArrowsLeftRight CaretDown UserPlus SignOut ArrowsClockwise List Check X")
           .split(" ").map((name) => `export { ${name} } from "@phosphor-icons/react/dist/csr/${name}";`).join("\n"),
       }));
     } }],
@@ -47,7 +67,7 @@ test.beforeAll(async ({}, testInfo) => {
   });
   script = bundle.outputFiles.find((file) => file.path.endsWith(".js"))!.text;
   css = ["app/globals.css", "app/agent/styles/themes.css", "app/agent/styles/agent-system.css",
-    "components/ui/scroll-fade.css", "app/dev/futureglass/futureglass.css", "app/agent/styles/shell-futureglass.css"].map((path) => readFileSync(path, "utf8")).join("\n");
+    "components/layout/futureglass/shell-feedback.css", "components/ui/scroll-fade.css", "components/futureglass/action-glass.css", "app/dev/futureglass/futureglass.css", "app/agent/styles/shell-futureglass.css"].map((path) => readFileSync(path, "utf8")).join("\n");
   css += bundle.outputFiles.find((file) => file.path.endsWith(".css"))?.text ?? "";
 });
 
@@ -67,7 +87,7 @@ test("expanded, collapsed and mobile navigation share one sales scope", async ({
   const mine = options.getByRole("radio", { name: "My sales" });
   await expect(all).toHaveAttribute("aria-checked", "true");
   await expect(rail).toHaveCSS("width", "246px");
-  const order = await rail.evaluate((node) => Array.from(node.querySelectorAll("button, a, [role=radio]")).map((el) => el.textContent?.trim()).filter(Boolean));
+  const order = await rail.evaluate((node) => Array.from(node.querySelectorAll("button, a, [role=radio]")).map((el) => el.matches(".fgsh-launcher") ? el.getAttribute("aria-label") : el.textContent?.trim()).filter(Boolean));
   expect(order.filter((label) => ["Search", "All sales", "My sales", "New sale"].includes(label ?? "")))
     .toEqual(["Search", "All sales", "My sales", "New sale"]);
   for (const width of [1024, 1440, 1600]) {
@@ -112,7 +132,7 @@ test("dark mobile drawer exposes the expanded selector to touch", async ({ brows
   }
 });
 
-test("desktop rail previews in place and feathers only hidden content", async ({ page }, info) => {
+test("desktop rail opens explicitly and feathers only hidden content", async ({ page }, info) => {
   await open(page, false, 1280);
   const rail = page.locator(".fgsh-rail");
   const body = rail.locator(".fgsh-rail-body");
@@ -131,22 +151,15 @@ test("desktop rail previews in place and feathers only hidden content", async ({
   const y = (await row.boundingBox())!.y;
   await rail.screenshot({ path: info.outputPath("collapsed.png") });
   await row.hover();
-  await expect(rail).toHaveAttribute("data-hover-rail", "preview");
-  await expect(rail).toHaveCSS("width", "246px");
-  await expect(page.locator(".fgsh-scrim")).toBeVisible();
-  expect((await row.boundingBox())!.y).toBeCloseTo(y, 0);
-  await rail.screenshot({ path: info.outputPath("expanded.png") });
-  await page.mouse.move(500, 350);
+  await expect(rail.locator(".fgsh-hint")).toHaveText("Page 6");
   await expect(rail).toHaveCSS("width", "78px");
-  await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
-  await expect.poll(() => depth("bottom")).toBe(0);
-  await rail.locator(".fgsh-rail-search-icon").hover();
-  await expect(rail).toHaveAttribute("data-hover-rail", "preview");
+  await expect(page.locator(".fgsh-scrim")).toBeHidden();
+  expect((await row.boundingBox())!.y).toBeCloseTo(y);
   await page.keyboard.press("Escape");
-  await expect(rail).toHaveCSS("width", "78px");
+  await expect(rail.locator(".fgsh-hint")).toHaveCount(0);
   await rail.getByLabel("Expand navigation").click();
   await page.mouse.move(500, 350);
-  await expect(rail).toHaveAttribute("data-hover-rail", "open");
+  await expect(rail).toHaveAttribute("data-open", "true");
   await page.mouse.click(500, 350);
   await expect(rail).toHaveCSS("width", "78px");
   await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
@@ -159,4 +172,96 @@ test("desktop rail previews in place and feathers only hidden content", async ({
   });
   expect(start).toBeLessThan(24);
   await expect(body).toHaveCSS("--fade-bottom", "24px");
+});
+
+test("workspace and account actions sit above the drawer and close one layer at a time", async ({ page }) => {
+  await open(page, false, 1280);
+  const rail = page.locator(".fgsh-rail");
+  for (const [trigger, destination] of [["Workspace menu", "Workspace settings"], ["Account menu", "Sign out"]]) {
+    const button = page.getByRole("button", {name:trigger});
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const item = page.getByRole("menuitem", {name:destination});
+    await item.click({ trial:true });
+    await page.keyboard.press("Escape");
+    await expect(item).toBeHidden();
+    await expect(button).toBeFocused();
+    await expect(rail).toHaveAttribute("data-open","true");
+  }
+  await page.keyboard.press("Escape");
+  await expect(rail).toHaveAttribute("data-open","false");
+});
+
+test("sections open by chevron or deliberate hover and support the keyboard", async ({page}) => {
+  await open(page, true, 1280);
+  await page.getByLabel("Expand Page 3 sections").click();
+  await page.mouse.move(600,300);
+  const details = page.getByRole("link",{name:"Details"});
+  await expect(details).toBeVisible();
+  await page.getByLabel("Collapse navigation").click();
+  const link = page.getByRole("link",{name:"Page 3",exact:true});
+  await link.hover();
+  await expect(details).toBeVisible();
+  await details.hover();
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
+  await link.press("ArrowRight");
+  await expect(details).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(link).toBeFocused();
+});
+
+test("feedback fits between controls or takes their place, then restores the title", async ({page}) => {
+  await open(page,false,1440);
+  await page.getByLabel("Collapse navigation").click();
+  for (const width of [1440,1024,820,390,320]) {
+    await page.setViewportSize({width,height:750});
+    const title=page.locator(".fgsh-tbx-crumb");
+    await expect(title).toBeVisible();
+    await page.getByRole("button",{name:"Refresh data"}).click();
+    const pill=page.locator(".sfb-pill");
+    await expect(pill).toBeVisible();
+    if(width <=390) await expect(title).toBeHidden();
+    const rect = (await pill.boundingBox())!;
+    expect(rect.x).toBeGreaterThan(0);
+    expect(rect.x+rect.width).toBeLessThan(width);
+    await pill.click();
+    await expect(title).toBeVisible();
+  }
+});
+
+test("mobile menus stay reachable and the hidden drawer cannot take focus", async ({page}) => {
+  await open(page,true,375);
+  await page.getByLabel("Account menu").click();
+  await page.getByRole("menuitem",{name:"Sign out"}).click({trial:true});
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".fgsh-rail")).toHaveAttribute("inert","");
+  const toggle = page.getByRole("button",{name:"Open navigation"});
+  await toggle.press("Enter");
+  await expect(page.getByLabel("Sales Progressor home")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Workspace menu")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+});
+
+test("bell restores unread updates on failure and keeps glass until closed", async ({page}) => {
+  await open(page,false,320);
+  await page.locator(".fgsh-scrim").click({position:{x:310,y:100}});
+  const bell=page.getByRole("button",{name:"Updates",exact:true});
+  await expect(bell).toHaveAttribute("aria-description","4 unread updates");
+  await page.evaluate(() => { Object.assign(window, { failRead: true }); });
+  await bell.click();
+  await page.mouse.move(10,500);
+  await expect(bell).toHaveAttribute("aria-expanded","true");
+  await expect.poll(()=>bell.evaluate(el=>getComputedStyle(el,"::before").opacity)).toBe("1");
+  await expect(bell).toHaveAttribute("aria-description","4 unread updates");
+  const panel=(await page.locator(".fgsh-updates-panel").boundingBox())!;
+  expect(panel.width).toBeLessThan(320);
+  await page.keyboard.press("Escape");
+  await expect(bell).toBeFocused();
+  await page.evaluate(() => { Object.assign(window, { failRead: false }); });
+  await bell.click();
+  await expect(bell).not.toHaveAttribute("aria-description","4 unread updates");
 });

@@ -1,4 +1,5 @@
 @import "../../../components/ui/future-glass-search.css";
+@import "../../../components/futureglass/action-glass.css";
 /* Future Glass application shell — the canonical layout + material contract.
    Scoped under .fgsh-root (also .agx-root, so the shared optical-glass plumbing
    resolves). ONE source for: content boundaries, top-bar geometry, rail anatomy,
@@ -247,10 +248,8 @@
 .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-body { margin-inline: -7px; padding-inline: 2px; scrollbar-gutter: stable both-edges; }
 .fgsh-rail-list { flex: none; display: flex; flex-direction: column; gap: 3px; padding-block: 4px; }
 @media (width >= 1023px) {
-  /* Match the fixed controls to the list's 44px targets and 2px rhythm.
-     Keep their positions through hover expansion, including when scrolled. */
-  .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail,
-  .fgsh-rail[data-hover-rail="preview"] {
+  /* Match the fixed controls to the list’s 44px targets. */
+  .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail {
     --fgsh-item-h: 44px;
     .fgsh-rail-inner { gap: 2px; }
     .fgsh-rail-head, .fgsh-rail-search, .fgsh-rail-visibility {
@@ -271,7 +270,7 @@
 .fgsh-navrow-main .fgsh-item { flex: 1 1 auto; min-width: 0; }
 
 .fgsh-item { position: relative; display: flex; align-items: center; gap: 11px; height: var(--fgsh-item-h); padding: 0 9px; border-radius: var(--fgsh-item-radius); color: var(--fgsh-text-2); font-size: 13.5px; font-weight: 500; line-height: 1; white-space: nowrap; text-decoration: none; cursor: pointer; user-select: none; border: 0; background: transparent; text-align: left; min-width: 0; transition: color 140ms, background-color 140ms; }
-.fgsh-item:hover { background: var(--fgsh-hover-bg); color: var(--fgsh-text); }
+.fgsh-item:hover { background: transparent; color: var(--fgsh-text); }
 .fgsh-item[data-active="true"] { color: var(--fgsh-active-text); font-weight: 600; }
 .fgsh-item .fgsh-ico { width: var(--fgsh-icon); height: var(--fgsh-icon); flex: none; display: grid; place-items: center; color: currentColor; position: relative; z-index: 1; }
 .fgsh-item .fgsh-label { position: relative; z-index: 1; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -291,7 +290,7 @@
 .fgsh-sub-item { height: 32px; padding-left: 9px; font-size: 13px; }
 .fgsh-sub-item .fgsh-sub-ico { width: 15px; height: 15px; }
 
-.fgsh-active-pill { position: absolute; inset: 0; border-radius: var(--fgsh-item-radius); background: var(--fgsh-active-bg); z-index: 0; }
+.fgsh-active-pill { position: absolute; inset: 0; border-radius: var(--fgsh-item-radius); background: var(--fgsh-active-bg); z-index: 0; pointer-events: none; }
 
 .fgsh-badge { position: relative; z-index: 1; flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--fgsh-accent); color: #fff; font-size: 10.5px; font-weight: 600; display: grid; place-items: center; line-height: 1; }
 .fgsh-badge-rail { position: absolute; top: 4px; right: 4px; min-width: 15px; height: 15px; padding: 0 3px; font-size: 9.5px; z-index: 2; }
@@ -343,6 +342,93 @@ html[data-theme-reveal]::view-transition-new(root) { z-index: 1; }
 .fgsh-account-menu-name { font-size: 13px; font-weight: 600; color: var(--agent-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fgsh-account-menu-role { font-size: 11.5px; color: var(--agent-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* Shared shell controls. The lens travels with selection, never with the cursor. */
+.fgsh-cup, .fgsh-tbx-refresh { position: relative; isolation: isolate; }
+.fgsh-root .fgsh-cup:not(.agent-newsale-cta):is(:hover, [aria-expanded="true"]),
+.fgsh-tbx-refresh.agent-icon-btn:is(:hover, :focus-visible, [aria-expanded="true"]):not(:disabled) {
+  background: transparent;
+}
+.fgsh-cup:not([data-active="true"]):is(:focus-visible,[aria-expanded="true"],:active)::before,
+.fgsh-tbx-refresh:is(:focus-visible,[aria-expanded="true"],[aria-busy="true"],:active)::before,
+.fgsh-active-pill::before { opacity: 1; }
+.fgsh-root .fgsh-active-pill {
+  background: color-mix(in srgb, var(--fgsh-text) 9%, transparent);
+  border-radius: 12px;
+}
+.fgsh-rail-item .fgsh-active-pill, .fgsh-rail-item.fgsh-cup::before { border-radius: 16px; }
+.fgsh-hint {
+  width: max-content; max-width: 220px; padding: 7px 11px; border-radius: 10px;
+  background: var(--fgsh-solid); color: var(--fgsh-text); line-height: 1.4;
+  font-size: 12px; font-weight: 500; box-shadow: 0 4px 18px #0002; pointer-events: none;
+}
+.fgsh-rail[data-open="false"]:has(.fgsh-flyout) { z-index: 102; }
+:root[data-rm="1"] :is(.fgsh-tbx-crumb,.fgsh-tbx-right,.fgsh-rail,.fgsh-flyout,.fgsh-refresh-icon),
+.fgsh-rail-shell[data-reduced="true"] .fgsh-flyout { transition: none !important; animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .fgsh-refresh-icon { animation: none !important; } }
+.fgsh-rail-body { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.fgsh-rail-body:is(:hover,:focus-within) { scrollbar-color: color-mix(in srgb,var(--fgsh-text) 20%,transparent) transparent; }
+.fgsh-rail-body::-webkit-scrollbar-thumb { background-color: transparent; }
+.fgsh-rail-body:is(:hover,:focus-within)::-webkit-scrollbar-thumb { background-color: color-mix(in srgb,var(--fgsh-text) 20%,transparent); }
+.fgsh-disclose { width: 32px; height: 32px; border-radius: 50%; }
+.fgsh-rail :is(button,a):focus-visible { outline: 2px solid var(--fgsh-text-2); outline-offset: -2px; }
+.fgsh-rail .fgsh-badge-rail { top: 0; right: 0; font-variant-numeric: tabular-nums; }
+.ui-pop:has(.fgsh-updates-panel) { max-width: calc(100vw - 16px); }
+.fgsh-bell-count {
+  position: absolute; top: -2px; right: -2px; display: grid; place-items: center;
+  background: var(--agent-danger); color: white; border-radius: 99px; font-size: 9px; line-height: 1;
+  min-width: 15px; height: 15px; padding: 0 4px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.fgsh-launcher {
+  width: 100%; display: flex; gap: 8px; align-items: center; padding: 0 10px;
+  height: 34px; font-size: 12px; font-weight: 400; border: none;
+  background: var(--fgsh-control); color: var(--fgsh-text-2); cursor: pointer; border-radius: 12px;
+}
+.fgsh-launcher kbd { margin-left: auto; padding: 2px 5px; font-family: inherit; font-size: 10px; background: var(--fgsh-hover-bg); border-radius: 5px; }
+.fgsh-rail-head { gap: 4px; }
+.fgsh-ws-group { gap: 3px; padding-left: 4px; }
+.fgsh-ws-group .ui-pop-anchor, .fgsh-rail-foot > .ui-pop-anchor { display: flex; min-width: 0; flex: 1; }
+.fgsh-rail-foot > .ui-pop-anchor { justify-content: center; }
+.fgsh-rail-foot .fgsh-account-caret { display: inline-flex; }
+.fgsh-ws { justify-content: space-between; padding: 5px 6px; }
+.fgsh-ws-text { gap: 2px; }
+.fgsh-ws[aria-expanded="true"] .fgsh-ws-caret { rotate: 180deg; }
+.fgsh-account[aria-expanded="true"] .fgsh-account-caret { rotate: 180deg; }
+.fgsh-cupboard g { transform-origin: 2px 10px; transform: scaleX(.53); }
+[aria-expanded="true"] > .fgsh-cupboard g { transform: scaleX(1); }
+.fgsh-root .agent-newsale-cta:is(:hover,.is-active) {
+  border-color: transparent !important;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 8%);
+}
+@media (hover:hover) {
+  .fgsh-cup:not([data-active="true"]):hover::before { opacity: .72; }
+  .fgsh-tbx-refresh:hover::before, .fgsh-cup[aria-expanded="true"]:hover::before { opacity: 1; }
+}
+@keyframes fgshPlusLift {
+  0%,100% { transform: none; }
+  36% { transform: translateY(-2px) scale(1.16); }
+  68% { transform: translateY(.6px) scale(.96); }
+}
+@keyframes fgshBellRock {
+  0%,100% { rotate: 0deg; } 26% { rotate: 15deg; } 53% { rotate: -10deg; } 78% { rotate: 4deg; }
+}
+@keyframes fgshSwoosh { to { rotate: 360deg; } }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-rm="1"]) {
+    .fgsh-cup::before, .fgsh-tbx-refresh::before { transition: opacity 180ms ease-out, scale 220ms ease-out; }
+    .fgsh-cup:active::before, .fgsh-tbx-refresh:active::before { scale: .94; }
+    .fgsh-cupboard g, .fgsh-ws-caret, .fgsh-account-caret { transition: transform 320ms cubic-bezier(.25,.88,.3,1.18), rotate 240ms ease; }
+    .fgsh-feedback-slot { transition: left 220ms ease, width 220ms ease; }
+    .fgsh-rail-search svg { transition: transform 240ms ease; }
+    @media (hover:hover) {
+      .fgsh-collapse[aria-expanded="false"]:hover .fgsh-cupboard g { transform: scaleX(.88); }
+      .fgsh-collapse[aria-expanded="true"]:hover .fgsh-cupboard g { transform: scaleX(.65); }
+      .fgsh-rail-search :is(.agent-search-trigger,.fgsh-rail-search-icon):hover svg { transform: translate(1px,-1px) scale(1.06); }
+      :is(.fgsh-cup.agent-newsale-cta,.fgsh-new-sale):hover svg { animation: fgshPlusLift 420ms ease-out; }
+      .fgsh-tbx-refresh:hover:not([aria-expanded="true"]) .fgsh-bell-icon { transform-origin: 50% 15%; animation: fgshBellRock 460ms ease-out; }
+      .fgsh-tbx-refresh:hover:enabled .fgsh-refresh-icon { animation: fgshSwoosh 480ms cubic-bezier(.3,.75,.25,1); }
+    }
+  }
+}
 /* ── collapsed-rail contextual flyout (compact popover, temporary) ───────────── */
 .fgsh-flyout { position: absolute; left: calc(100% + 8px); top: 0; width: var(--fgsh-ctx-w); max-height: calc(100% - 8px); z-index: 120; animation: fgshFlyIn 0.15s cubic-bezier(0.2, 0.86, 0.26, 1); }
 /* Keep the gap between the rail and its flyout traversable. */
@@ -395,7 +481,7 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
   .fgsh-collapse, .fgsh-collapse.fgsh-item { display: none; }
   .fgsh-root[data-fg-rail="collapsed"] .fgsh-rail-body { margin-inline: 0; scrollbar-gutter: stable; }
   .fgsh-flyout { display: none; }                                 /* drawer shows inline disclosure instead */
-  .fgsh-rail-search[data-collapsed="true"] .agent-search-trigger { display: block !important; }
+  .fgsh-rail-search[data-collapsed="true"] .agent-search-trigger { display: flex !important; }
   .fgsh-rail-search[data-collapsed="true"] .fgsh-rail-search-icon { display: none; }
 }
 
@@ -444,11 +530,7 @@ a.fgsh-flyout-title:hover { color: var(--fgsh-accent); }
   --surface: transparent;
   --control-height-md: 34px;
 }
-@media (hover: hover) and (pointer: fine) {
-  :root[data-theme] .agent-shell-root.fgsh-root .fgsh-rail-search .agent-search-trigger:hover {
-    border-color: var(--fgsh-accent) !important;
-  }
-}
+
 .fgsh-root .fgsh-rail-search .agent-search-trigger:focus-visible {
   outline: 2px solid var(--fgsh-accent);
   outline-offset: 2px;

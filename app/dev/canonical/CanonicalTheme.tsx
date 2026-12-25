@@ -165,7 +165,7 @@ export function CanonicalTheme({ children, view, initialTheme, initialAccent, in
 }) {
   const router = useRouter();
   const [theme, setTheme] = useState<Theme>("sunset");
-  const { navOpen, setNavOpen, preview, railProps } = useRailDrawer();
+  const { navOpen, setNavOpen, railProps } = useRailDrawer();
   const [refreshing, setRefreshing] = useState(false);
   const [previewTheme, setPreviewTheme] = useState<"light" | "dark" | null>(initialTheme ?? null);
   const [accent, setAccent] = useState<AccentKey>((initialAccent as AccentKey) ?? "coral");
@@ -309,7 +309,7 @@ export function CanonicalTheme({ children, view, initialTheme, initialAccent, in
           navOpen={navOpen} onOpenNav={() => setNavOpen(true)} />
       </div>
       <aside {...railProps} className="fgsh-rail" data-open={navOpen}>
-        <FutureGlassRail main={galleryNav} secondary={[]} pathname={PAGE_VIEWS.some(item => item.value === view) ? "/dev/canonical?view=" + view : "/dev/canonical?view=components"} expanded={navOpen} preview={preview}
+        <FutureGlassRail main={galleryNav} secondary={[]} pathname={PAGE_VIEWS.some(item => item.value === view) ? "/dev/canonical?view=" + view : "/dev/canonical?view=components"} expanded={navOpen}
           onToggleExpanded={() => setNavOpen(!navOpen)} onNavigate={() => setNavOpen(false)}
           resolveContext={() => null}
           workspaceSlot={<a href="/dev/canonical" className="text-sm font-semibold">Sales Progressor</a>} />

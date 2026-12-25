@@ -684,12 +684,12 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "source": "components/layout/futureglass/FutureGlassTopBar.tsx",
     "exportName": "NavigationMenuButton",
     "variants": [
-      "compact"
+      "compact", "collapsed rail", "expanded rail", "search launcher"
     ],
     "states": [
       "idle",
       "pending work",
-      "open"
+      "open", "hover", "keyboard focus", "count changes"
     ],
     "ruleIds": [
       "contract.navigation"

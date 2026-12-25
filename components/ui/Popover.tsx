@@ -200,12 +200,14 @@ export function Popover({ interactiveInfo = false, portalRef, trigger, children,
         return;
       }
       if (e.key === "Escape") {
+        if (menuArrowNavigation) e.preventDefault();
         if (interactiveInfo) {
           e.preventDefault();
           if (!pinned.current) { clearDelay(); setOpen(false); return; }
         }
         close();
       }
+      if (menuArrowNavigation && e.key === "Tab" && floatRef.current?.contains(document.activeElement)) close();
       if (!menuArrowNavigation || !floatRef.current?.contains(document.activeElement)) return;
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
       const items = Array.from(floatRef.current.querySelectorAll<HTMLButtonElement>("button[role^=menuitem]:not(:disabled)"));

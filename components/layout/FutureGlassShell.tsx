@@ -13,7 +13,7 @@
 // Contextual sections disclose inline within the rail when expanded, or as a
 // compact flyout when collapsed — never a second sidebar.
 
-import { Suspense, useState, useEffect, useRef, useCallback } from "react";
+import { Suspense, useTransition, useState, useEffect, useRef, useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import type { UserRole } from "@prisma/client";
@@ -36,7 +36,7 @@ import { NAV_BADGES_REFRESH_EVENT } from "@/lib/agent/nav-badges-client";
 import { buildNavGroups, type AgentShellProps } from "@/components/layout/AgentShell";
 import { FutureGlassRail, RailBackdrop, useRailDrawer, type FgRailCta } from "@/components/layout/futureglass/FutureGlassRail";
 import { FutureGlassTopBar, TopBarRefreshButton, TopBarActionButton } from "@/components/layout/futureglass/FutureGlassTopBar";
-import { ShellFeedbackProvider, ShellFeedbackIsland } from "@/components/layout/futureglass/shell-feedback";
+import { useShellFeedback, ShellFeedbackProvider, ShellFeedbackIsland } from "@/components/layout/futureglass/shell-feedback";
 import { FgAccount } from "@/components/layout/futureglass/FgAccount";
 import { FgWorkspace } from "@/components/layout/futureglass/FgWorkspace";
 import { ThemeSwitch } from "@/components/ui/ThemeSwitch";
@@ -57,7 +57,7 @@ export function FutureGlassShell(props: AgentShellProps) {
     <ShellGlassProvider>
       <PageSectionsProvider>
         <Suspense fallback={null}>
-          <FutureGlassShellInner {...props} />
+          <ShellFeedbackProvider><FutureGlassShellInner {...props} /></ShellFeedbackProvider>
         </Suspense>
       </PageSectionsProvider>
     </ShellGlassProvider>
@@ -75,7 +75,8 @@ function FutureGlassShellInner(props: AgentShellProps) {
   } = props;
 
   const pathname = usePathname();
-  const fileVisibility = useFileViewMode(fileViewMode);
+  const { notify, error } = useShellFeedback();
+  const fileVisibility = useFileViewMode(fileViewMode, { notify, error });
   const search = useSearchParams().toString();
   const router = useRouter();
   const role = session.user.role as UserRole;
@@ -91,14 +92,16 @@ function FutureGlassShellInner(props: AgentShellProps) {
   // (AppDockProvider), so it never exposes any founder-only tooling.
   const appDock = true;
 
+  const revision = useRef(0);
   const [badges, setBadges] = useState({ todo: todoDueCount, enquiries: enquiriesOpenCount, reminders: remindersCount, chains: chainsCount, completions: completionsCount });
   const navGroups = buildNavGroups(role, session.user.email, hasSelfManagedFiles, badges.todo, badges.enquiries, badges.reminders, badges.chains, badges.completions, showClientsNav);
   const hasPendingWork = (badges.todo + badges.enquiries + badges.reminders + badges.chains + badges.completions) > 0;
 
   const [isMobile, setIsMobile] = useState(false);
-  const { navOpen, setNavOpen, preview, railProps } = useRailDrawer();
+  const { navOpen, setNavOpen, railProps } = useRailDrawer();
   const [refreshedAt, setRefreshedAt] = useState<Date | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
+  const refreshSucceeded = useRef(false);
   const recentlyViewed = useRecentlyViewed(5, session.user.id);
   const { isDark, setDark } = useDarkMode(themeMode);
 
@@ -122,29 +125,49 @@ function FutureGlassShellInner(props: AgentShellProps) {
   useEffect(() => { setNavOpen(false); }, [pathname, setNavOpen]);
 
   useEffect(() => {
+    revision.current++;
     setBadges({ todo: todoDueCount, enquiries: enquiriesOpenCount, reminders: remindersCount, chains: chainsCount, completions: completionsCount });
   }, [todoDueCount, enquiriesOpenCount, remindersCount, chainsCount, completionsCount]);
-  const firstNavRef = useRef(true);
+  // Ignore older counts when a second request or a new server snapshot wins.
+  const readBadges = useCallback(async () => {
+    const request = ++revision.current;
+    const counts = await getNavBadgeCountsAction();
+    if (!counts) throw new Error("Navigation counts unavailable");
+    if (request === revision.current) setBadges(counts);
+  }, []);
+  const previousPath = useRef(pathname);
   useEffect(() => {
-    if (firstNavRef.current) { firstNavRef.current = false; return; }
-    let live = true;
-    getNavBadgeCountsAction().then((c) => { if (live && c) setBadges(c); }).catch(() => {});
-    return () => { live = false; };
-  }, [pathname]);
-  useEffect(() => {
-    let live = true;
-    const refetch = () => getNavBadgeCountsAction().then((c) => { if (live && c) setBadges(c); }).catch(() => {});
+    const refetch = () => { void readBadges().catch(() => {}); };
+    if (previousPath.current !== pathname) refetch();
+    previousPath.current = pathname;
     const onVisible = () => { if (document.visibilityState === "visible") refetch(); };
     window.addEventListener(NAV_BADGES_REFRESH_EVENT, refetch);
     document.addEventListener("visibilitychange", onVisible);
-    return () => { live = false; window.removeEventListener(NAV_BADGES_REFRESH_EVENT, refetch); document.removeEventListener("visibilitychange", onVisible); };
-  }, []);
+    return () => {
+      revision.current++;
+      window.removeEventListener(NAV_BADGES_REFRESH_EVENT, refetch);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [pathname, readBadges]);
+
+  useEffect(() => {
+    if (!refreshing && refreshSucceeded.current) {
+      refreshSucceeded.current = false;
+      setRefreshedAt(new Date());
+    }
+  }, [refreshing]);
 
   function handleRefresh() {
     if (refreshing) return;
-    setRefreshing(true);
-    router.refresh();
-    setTimeout(() => { setRefreshedAt(new Date()); setRefreshing(false); }, 300);
+    startRefresh(async () => {
+      try {
+        router.refresh();
+        await readBadges();
+        refreshSucceeded.current = true;
+      } catch {
+        error("Couldn't refresh everything", "Please try again.");
+      }
+    });
   }
 
   // ── Contextual navigation resolver (inline disclosure + collapsed flyout) ──
@@ -207,10 +230,9 @@ function FutureGlassShellInner(props: AgentShellProps) {
   const accountSlot = (
     <FgAccount session={session} role={role} userName={displayName} userImage={userImage ?? null} isBusinessOwner={showClientsNav} isBusinessMember={isBusinessMember} expanded={labelled} />
   );
-  const searchSlot = <AgentGlobalSearch showSelfPages={hasSelfManagedFiles} />;
+  const searchSlot = <AgentGlobalSearch shellLauncher showSelfPages={hasSelfManagedFiles} />;
 
   return (
-    <ShellFeedbackProvider>
     <div className="agent-shell-root agx-root fgsh-root" data-theme="custom" data-appearance="futureglass" data-fg-rail={navOpen ? "expanded" : "collapsed"}>
       <div className="fgsh-topbar-wrap">
         <FutureGlassTopBar crumbs={crumbs} refreshControl={<TopBarRefreshButton onRefresh={handleRefresh} refreshing={refreshing} title={refreshedAt ? `Refresh · updated ${formatAgentTime(refreshedAt)}` : undefined} />} rightControls={rightControls} centerSlot={<ShellFeedbackIsland />} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} hasPendingWork={hasPendingWork} />
@@ -222,14 +244,14 @@ function FutureGlassShellInner(props: AgentShellProps) {
           secondary={secondary}
           pathname={pathname}
           search={search}
-          expanded={navOpen} preview={preview}
+          expanded={navOpen}
           onToggleExpanded={() => setNavOpen(!navOpen)}
           ctas={ctas}
           recents={recentlyViewed.map((e) => ({ id: e.id, address: e.address }))}
           resolveContext={resolveContext}
           searchSlot={searchSlot}
           visibilitySlot={canToggleViewAll ? (showLabels) => (
-            <FutureGlassVisibilitySelector labelled={showLabels} mode={fileVisibility.mode} onChange={fileVisibility.choose} />
+            <FutureGlassVisibilitySelector labelled={showLabels} mode={fileVisibility.mode} onChange={next => { if (next !== fileVisibility.mode) { fileVisibility.choose(next); setNavOpen(false); } }} />
           ) : undefined}
           accountSlot={accountSlot}
           themeSlot={themeSlot}
@@ -242,7 +264,7 @@ function FutureGlassShellInner(props: AgentShellProps) {
       <AppPathRecorder />
       <PullToRefresh />
 
-      <main className="agent-main-content fgsh-main">
+      <main inert={navOpen} className="agent-main-content fgsh-main">
         <FounderProvider value={isFounder}><AppDockProvider value={appDock}>{children}</AppDockProvider></FounderProvider>
       </main>
 
@@ -251,6 +273,5 @@ function FutureGlassShellInner(props: AgentShellProps) {
       {showWelcome && !suppressSimpleWelcome && <WelcomeModal agencyModeProfile={agencyModeProfile ?? "self_progressed"} userName={displayName} progressorName={progressorName} />}
       {!isInternalStaff && !showWelcome && <OnboardingChecklist userId={session.user.id} role={role} />}
     </div>
-    </ShellFeedbackProvider>
   );
 }

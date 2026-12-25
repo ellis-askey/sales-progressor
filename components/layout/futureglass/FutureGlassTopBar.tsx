@@ -76,7 +76,7 @@ export function FutureGlassTopBar({
   const ref = useRef<HTMLDivElement>(null);
   const leftContent = useRef<HTMLDivElement>(null);
   const rightContent = useRef<HTMLDivElement>(null);
-  const [slot, setSlot] = useState({ left: 0, width: 0, compact: false });
+  const [slot, setSlot] = useState({ left: 0, width: 0, compact: false, narrow: false });
   const clipId = useId();
   useLayoutEffect(() => {
     const el = ref.current;
@@ -86,16 +86,19 @@ export function FutureGlassTopBar({
       const centre = bounds.left + bounds.width / 2;
       const leftEdge = leftContent.current?.lastElementChild?.getBoundingClientRect().right ?? centre;
       const rightEdge = rightContent.current?.getBoundingClientRect().left ?? centre;
-      const compact = rightEdge - leftEdge < 180;
+      const compact = rightEdge - leftEdge < 216;
       const navigationEdge = Array.from(leftContent.current?.children ?? [])
         .filter((child) => child.matches(".fgsh-tbx-nav-trigger, .fgsh-tbx-refresh-wide") && child.getClientRects().length)
         .at(-1)?.getBoundingClientRect().right ?? bounds.left;
       const start = (compact ? navigationEdge : leftEdge) + 8;
-      const end = rightEdge - 8;
+      // Measure the resting controls even while they fade. This prevents the
+      // available space oscillating when the confirmation replaces them.
+      const narrow = compact && rightEdge - start < 196;
+      const end = narrow ? bounds.right - parseFloat(getComputedStyle(rightContent.current!.parentElement!).paddingRight) : rightEdge - 8;
       const centred = 2 * Math.min(centre - start, end - centre);
       const width = Math.max(0, Math.min(520, centred >= 200 ? centred : end - start));
       const left = Math.max(start, Math.min(centre - width / 2, end - width)) - bounds.left;
-      setSlot({ left, width, compact });
+      setSlot(old => old.left === left && old.width === width && old.compact === compact && old.narrow === narrow ? old : { left, width, compact, narrow });
     };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -131,7 +134,7 @@ export function FutureGlassTopBar({
       </div>
     </div>
     {centerSlot && (
-      <div className="fgsh-feedback-slot" data-compact={slot.compact} style={{ left: slot.left, width: slot.width, right: "auto" }}>
+      <div className="fgsh-feedback-slot" data-compact={slot.compact} data-narrow={slot.narrow} style={{ left: slot.left, width: slot.width, right: "auto" }}>
         {centerSlot}
       </div>
     )}
@@ -146,15 +149,15 @@ export function TopBarRefreshButton({ onRefresh, refreshing = false, title = "Re
   refreshing?: boolean;
   title?: string;
 }) {
-  return <button onClick={onRefresh} disabled={refreshing} title={title} aria-label="Refresh data" type="button" className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh">
-    <ArrowsClockwise size={16} style={{ animation: refreshing ? "agent-spin 700ms linear infinite" : undefined }} />
+  return <button aria-busy={refreshing} onClick={onRefresh} disabled={refreshing} title={title} aria-label="Refresh data" type="button" className="agent-icon-btn agent-icon-btn-md fgsh-tbx-refresh">
+    <ArrowsClockwise className="fgsh-refresh-icon" size={16} style={{ animation: refreshing ? "agent-spin 700ms linear infinite" : undefined }} />
   </button>;
 }
 
 export function TopBarActionButton({ label, Icon, onAction, iconSize = 15, iconWeight = "bold" }: {
   label: string; Icon: Icon; onAction: () => void; iconSize?: number; iconWeight?: "regular" | "bold";
 }) {
-  return <Button variant="primary" size="sm" onClick={onAction} className="fgsh-tbx-action" aria-label={label}>
+  return <Button variant="primary" size="sm" onClick={onAction} className={label === "New sale" ? "fgsh-tbx-action fgsh-new-sale" : "fgsh-tbx-action"} aria-label={label}>
     <Icon size={iconSize} weight={iconWeight} /> <span className="fgsh-tbx-action-label">{label}</span>
   </Button>;
 }

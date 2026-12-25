@@ -1,3 +1,4 @@
+@import "./action-glass.css";
 /* hub.css — styles for the Hub operational workspace components. Agreed tokens
  * throughout: typography roles (--agent-text-*), semantic colour (--agent-*),
  * spacing scale, hairline surfaces, radius hierarchy, iconography. The cards use the
@@ -432,36 +433,6 @@ button.hw-more { background: none; border: 0; cursor: pointer; }
 .hw-snooze { position: relative; }
 /* Future Glass 14 — scale the trigger's bevel to the shared action circles. */
 @media (hover: hover) {
-  .hw-action-circle::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    pointer-events: none;
-    opacity: 0;
-    --reflection: radial-gradient(ellipse 70% 36% at 50% 106%, color-mix(in srgb, var(--hw-glint, transparent) 38%, transparent), transparent);
-    --glow: 0 4px 7px -3px color-mix(in srgb, var(--hw-glint, transparent) 24%, transparent);
-    background: var(--reflection),
-      radial-gradient(ellipse 48% 40% at 50% 56%, rgb(255 255 255 / 75%), transparent),
-      linear-gradient(to bottom, rgb(255 255 255 / 10%), rgb(255 255 255 / 45%));
-    box-shadow:
-      inset 0 1px 1px rgba(var(--agent-shadow-rgb), 22%),
-      inset 0 -1.5px 1px rgb(255 255 255 / 95%),
-      inset 0 0 0 1px rgb(255 255 255 / 90%),
-      inset 0 0 4px 2px rgb(255 255 255 / 50%),
-      inset 0 3px 5px 2px rgba(var(--agent-shadow-rgb), 16%),
-      0 4px 7px -2px rgba(var(--agent-shadow-rgb), 18%), var(--glow);
-  }
-  [data-theme="dark"] .hw-action-circle::before {
-    background: var(--reflection), linear-gradient(to bottom, rgb(255 255 255 / 13%), transparent 65%);
-    box-shadow:
-      inset 0 1px 1px rgb(255 255 255 / 48%),
-      inset 0 -1px 1px rgb(255 255 255 / 25%),
-      inset 0 0 0 1px rgb(255 255 255 / 18%),
-      inset 0 2px 5px 2px rgb(0 0 0 / 35%),
-      0 4px 7px -2px rgb(0 0 0 / 38%), var(--glow);
-  }
   .hw-icbtn.hw-action-circle:hover:not(:disabled) {
     color: var(--hw-glint, var(--agent-text-primary));
     background: color-mix(in srgb, var(--agent-text-secondary) 9%, transparent);

@@ -350,8 +350,8 @@ const specimens: Specimen[] = [
     id: "navigation-menu-pending-work",
     title: "Navigation menu button",
     example: <NavigationMenuSpecimen />,
-    usage: "Opens the Future Glass navigation on compact screens. The coral dot indicates that one or more sections need attention.",
-    implementation: "NavigationMenuButton · hasPendingWork, navOpen, onOpenNav",
+    usage: "Open navigation explicitly. Hover reveals a hint or sections only. Try the sliding divider, the Search shortcut and the Reminders count. The mobile dot signals pending work.",
+    implementation: "NavigationMenuButton · NavigationToggleIcon · SearchLauncher · ShellCount",
   },
   {
     id: "top-bar-refresh",

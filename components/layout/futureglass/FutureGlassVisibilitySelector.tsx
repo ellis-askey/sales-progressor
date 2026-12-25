@@ -30,7 +30,7 @@ export function FutureGlassVisibilitySelector({ labelled, mode, onChange }: {
   return (
     <Popover preset="popover" bare neutral anim="scale" placement="bottom-start" width={186} focusFirstOnKeyboardOpen restoreTriggerFocus
       trigger={(open) => (
-        <button ref={trigger} onClick={cancelDismiss} type="button" className="fgsh-item fgsh-rail-item fgsh-scope-trigger"
+        <button ref={trigger} onClick={cancelDismiss} type="button" className="fgsh-cup fgsh-item fgsh-rail-item fgsh-scope-trigger"
           aria-label={`Sales visibility: ${mode === "all" ? "All sales" : "My sales"}`} aria-expanded={open}>
           <span key={mode} className="fgsh-scope-identity"><Icon size={18} aria-hidden /><span>{label}</span></span>
         </button>

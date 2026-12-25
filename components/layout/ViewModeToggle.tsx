@@ -7,7 +7,7 @@
 // Files, Chains, Reminders, etc. at once. router.refresh() re-renders the server
 // tree against the new view.
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import "@/components/arc/cookie-consent/scope.css";
@@ -33,17 +33,28 @@ const TOKENS: React.CSSProperties = {
 
 export type FileViewMode = "all" | "mine";
 
-export function useFileViewMode(initialMode: FileViewMode) {
+export function useFileViewMode(initialMode: FileViewMode, feedback?: { notify: (message: string) => void; error: (message: string) => void }) {
   const [mode, setMode] = useState<FileViewMode>(initialMode);
   const [, start] = useTransition();
   const router = useRouter();
 
+  const saving = useRef(false);
   function choose(m: FileViewMode) {
-    if (m === mode) return;
-    setMode(m); // optimistic — the pill glides immediately
+    if (m === mode || saving.current) return;
+    saving.current = true;
+    setMode(m);
     start(async () => {
-      await updateFileViewMode(m);
-      router.refresh();
+      try {
+        const result = await updateFileViewMode(m);
+        if (!result.ok) throw new Error(result.error);
+        router.refresh();
+        feedback?.notify(m === "all" ? "Showing all sales" : "Showing my sales");
+      } catch {
+        setMode(mode);
+        feedback?.error("Couldn't change sales view. Please try again.");
+      } finally {
+        saving.current = false;
+      }
     });
   }
 
