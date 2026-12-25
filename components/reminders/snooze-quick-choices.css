@@ -18,6 +18,8 @@
 
 /* Keep native date segments from setting the popover's intrinsic width. */
 .datefield.snooze-date {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   contain: inline-size;
   width: 100%;
   min-width: 0;

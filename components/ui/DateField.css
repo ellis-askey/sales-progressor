@@ -33,6 +33,18 @@
    intrinsic min-width. (critiques #275 / #277) */
 .datefield { min-width: 0; }
 .datefield > input[type="date"] { min-width: 0; max-width: 100%; box-sizing: border-box; }
+/* iOS sizes the native date face independently of the available space.
+   Keep the native picker and let the styled input size its own face. */
+@supports (-webkit-touch-callout: none) {
+  .datefield > input[type="date"].agent-input {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .datefield > input[type="date"].agent-input::-webkit-date-and-time-value {
+    min-width: 0;
+    text-align: start;
+  }
+}
 .datefield > input[type="date"]::-webkit-calendar-picker-indicator {
   margin-left: 8px;
   cursor: pointer;

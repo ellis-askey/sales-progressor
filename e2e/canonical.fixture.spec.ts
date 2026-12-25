@@ -36,7 +36,7 @@ test.beforeAll(async ({}, testInfo) => {
 async function render(page: Page, theme: "light" | "dark", width: number, composition: "diary" | "hub-spacing" | "popover" | "attention" | "compact-reminders" | "weather" | "pipeline" | "service-split" | "forecast" | "clients" | "collection-menus" | "hub-tabs" | "checks" | "confirm-reminder" | "date-field", empty = false, flags = "", reducedMotion: "reduce" | "no-preference" = "reduce") {
   await page.setViewportSize({ width, height: 720 });
   await page.emulateMedia({ reducedMotion });
-  await page.setContent(`<!doctype html><html data-theme="${theme}" data-night="${theme === "dark"}" data-appearance="futureglass"><head><base href="https://fixture.invalid/"></head><body><main id="fixture" class="agent-shell-root" data-theme="custom" data-appearance="futureglass" data-composition="${composition}" data-empty="${empty}" ${flags}></main></body></html>`);
+  await page.setContent(`<!doctype html><html data-theme="${theme}" data-night="${theme === "dark"}" data-appearance="futureglass"><head><meta name="viewport" content="width=device-width, initial-scale=1"><base href="https://fixture.invalid/"></head><body><main id="fixture" class="agent-shell-root" data-theme="custom" data-appearance="futureglass" data-composition="${composition}" data-empty="${empty}" ${flags}></main></body></html>`);
   await page.addStyleTag({ content: css + "\n" + moduleCss });
   await page.addScriptTag({ content: script });
 }
@@ -600,11 +600,16 @@ test("Snooze presets use white selected text and date fits narrow popovers", asy
   await page.getByRole("button", { name: "Snooze", exact: true }).first().click();
   const choices = page.getByRole("group", { name: "Quick snooze options" });
   const date = page.getByLabel("Snooze until date");
-  for (const [width, label] of [[320, "Tomorrow"], [375, "In 2 days"], [480, "Next week"]] as const) {
+  for (const [width, label] of [[320, "Tomorrow"], [375, "In 2 days"], [390, "In 3 days"], [480, "Next week"]] as const) {
     await page.setViewportSize({ width, height: 720 });
     const preset = choices.getByRole("button", { name: label });
     await preset.click();
     await expect(preset).toHaveCSS("color", "rgb(255, 255, 255)");
+    await expect(date).toHaveValue("");
+    const empty = (await date.boundingBox())!;
+    const row = (await choices.boundingBox())!;
+    expect(Math.abs(empty.x - row.x)).toBeLessThan(1);
+    expect(Math.abs(empty.width - row.width)).toBeLessThan(1);
     await date.fill("2099-05-14");
     await expect(preset).toHaveAttribute("aria-pressed", "false");
     const bounds = (await choices.boundingBox())!;
