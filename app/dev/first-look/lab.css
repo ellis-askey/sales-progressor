@@ -1,0 +1,54 @@
+.fl-review .fl-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--dim);
+  padding: 0 8px 7px;
+}
+.fl-state select {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--solid);
+  color: var(--ink);
+  padding: 8px 10px;
+  font: inherit;
+}
+.fl-review .fl-wrap {
+  padding-bottom: 130px;
+}
+.fl-specimen .cc-page {
+  padding: 0;
+  min-height: 0;
+  background: none;
+}
+.fl-specimen .fl-tour {
+  background: none;
+}
+.fl-specimen .est-root {
+  overflow-wrap: anywhere;
+}
+.fl-review .fl-dock[data-expanded="false"] {
+  padding-bottom: 4px;
+}
+.fl-review .fl-dock small {
+  max-width: 35%;
+  line-height: 1.2;
+}
+.fl-review .fl-dock .ex-count small {
+  max-width: none;
+}
+.fl-review .fl-dock {
+  max-height: calc(100dvh - 96px);
+}
+.fl-review:has(.fl-specimen :is(input, textarea):focus) .fl-dock {
+  visibility: hidden;
+}
+.fl-review .fl-specimen :is(input, textarea) {
+  scroll-margin-block: 84px;
+}
+.fl-review .fl-specimen {
+  padding-bottom: 20px;
+}

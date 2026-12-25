@@ -1,0 +1,13 @@
+.cp-root:has(.client-intro){max-width:none}
+.client-intro { display:flex; flex-direction:column; gap:14px; min-width:0; }
+.client-intro .est-hero { flex:1; }
+.cp-root .client-intro .cp-hero.client-invitation {
+  margin:0; padding:0; width:100%; max-width:none;
+  grid-template-columns:minmax(0,1fr); gap:10px;
+}
+.client-intro .client-invitation .fi-side { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+.client-intro .client-invitation .fi-side > * { grid-area:auto; }
+.cp-root .cp-first-inbox:has(.client-intro) { grid-template-columns:minmax(0,1fr); }
+
+.est-root[data-first-look="clients"] .cp-form > button[type="submit"] { justify-self:end; max-width:100%; width:fit-content; }
+.est-root[data-first-look="clients"] .cp-form [data-glass-host] { align-items:stretch; }

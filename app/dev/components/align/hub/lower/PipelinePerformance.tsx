@@ -75,7 +75,7 @@ function dayLabel(date: string, asOf: string) {
   return new Intl.RelativeTimeFormat("en-GB", { numeric: "auto" }).format(days, "day").replace(/^./, c => c.toUpperCase());
 }
 
-function UpcomingFiles({ files, summary, asOf }: { files: UpcomingFile[]; summary: Summary; asOf: string }) {
+function UpcomingFiles({ files, summary, asOf, previewHref }: { previewHref?: string; files: UpcomingFile[]; summary: Summary; asOf: string }) {
   const [page, setPage] = useState(0);
   const start = Math.min(page, Math.floor((files.length - 1) / PAGE)) * PAGE;
   const shown = files.slice(start, start + PAGE);
@@ -83,12 +83,12 @@ function UpcomingFiles({ files, summary, asOf }: { files: UpcomingFile[]; summar
   return <div className="lw-upcoming-preview">
     <div className="lw-preview-head">
       <strong>{summary.label}</strong>
-      {total > PAGE && summary.href && <Link className="hw-attention-more" href={summary.href}>See all {total}</Link>}
+      {total > PAGE && summary.href && <Link className="hw-attention-more" href={previewHref ?? summary.href}>See all {total}</Link>}
     </div>
     <div key={start} className="lw-file-list">
       {shown.map(file => {
         const { line, location } = splitAttentionAddress(file.address);
-        return <Link key={file.id} className="hw-row lw-file-link" href={"/agent/transactions/" + file.id}>
+        return <Link key={file.id} className="hw-row lw-file-link" href={previewHref ?? "/agent/transactions/" + file.id}>
           <PropertyThumb size={34} photoUrl={file.photoUrl ?? null} />
           <span className="lw-file-name"><strong>{line}</strong>{location && <span>{location}</span>}</span>
           <span className="lw-file-when"><strong>{dayLabel(file.date, asOf)}</strong>
@@ -105,7 +105,7 @@ function UpcomingFiles({ files, summary, asOf }: { files: UpcomingFile[]; summar
   </div>;
 }
 
-export function ComingUp({ vitals }: { vitals: PipelineVitals }) {
+export function ComingUp({ vitals, previewHref }: { previewHref?: string; vitals: PipelineVitals }) {
   const { upcoming, closingLinks, exchangingSoon } = vitals;
   const [selected, select] = useState<Group>(vitals.initialGroup ?? "soon");
   const [open, setOpen] = useState(!!vitals.initialGroup);
@@ -149,7 +149,7 @@ export function ComingUp({ vitals }: { vitals: PipelineVitals }) {
         const chosen = expanded && selected === s.key;
         return <div key={s.key} className={s.key === "closing" ? "lw-performance-closing" : undefined}>
           {!s.count || !upcoming?.previews?.[s.key]?.length
-            ? <PerformanceRow value={value} label={s.label} detail={s.detail} href={s.count === 0 ? undefined : s.href} />
+            ? <PerformanceRow value={value} label={s.label} detail={s.detail} href={s.count === 0 ? undefined : previewHref ?? s.href} />
             : <button type="button" className="lw-performance-row" aria-expanded={chosen} aria-controls={panelId}
                 onClick={() => { select(s.key); setOpen(!chosen); }}>
               <span className="lw-performance-row-value">{value}</span>
@@ -163,7 +163,7 @@ export function ComingUp({ vitals }: { vitals: PipelineVitals }) {
     <Collapse open={expanded}><div id={panelId} inert={!expanded} aria-hidden={!expanded}
       style={{height, transition: reduced ? "none" : "height 240ms cubic-bezier(.22,1,.36,1)"}}>
       <div ref={inset} style={{display:"flow-root"}}>
-      {active && files?.length ? <UpcomingFiles key={selected} files={files} summary={active} asOf={vitals.asOf ?? new Date().toISOString()} /> : null}
+      {active && files?.length ? <UpcomingFiles previewHref={previewHref} key={selected} files={files} summary={active} asOf={vitals.asOf ?? new Date().toISOString()} /> : null}
       </div>
     </div></Collapse>
   </section>;

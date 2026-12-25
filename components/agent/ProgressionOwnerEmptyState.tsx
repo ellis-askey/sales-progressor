@@ -42,6 +42,21 @@ export function ProgressionOwnerEmptyState({ stage }: { stage: BusinessClientSta
     <>
       <EmptyStateLayout
         ghost="owner"
+        inline={<section className="est-inline">
+          <h2>Set up your first sale</h2>
+          <ol className="poes-steps">
+            <li aria-current={!hasClients?"step":undefined}><Handshake size={19}/><div>
+              <strong>{hasClients ? who : "Add an estate agency"}</strong>
+              <p>{invitedPending ? "Invitation pending. You can already add their sales." : hasClients ? "Client added" : "Add the agency you progress sales for."}</p>
+              {hasClients && <Link href="/agent/clients">View clients</Link>}
+            </div></li>
+            <li aria-current={hasClients?"step":undefined}><ListChecks size={19}/><div>
+              <strong>Add their first sale</strong>
+              <p>Choose the client, then enter the property and contact details.</p>
+            </div></li>
+            <li><UsersThree size={19}/><div><strong>Follow progress on Hub</strong><p>See what needs chasing and who needs an update.</p></div></li>
+          </ol>
+        </section>}
         hero={
           <EmptyStateHero
             title={heroTitle}
@@ -63,6 +78,13 @@ export function ProgressionOwnerEmptyState({ stage }: { stage: BusinessClientSta
         }
       />
       <style>{`
+        .poes-steps {list-style:none;margin:0;padding:0;font-size:14px}
+        .poes-steps li {display:flex;gap:12px;align-items:flex-start;padding:14px 0;overflow-wrap:anywhere}
+        .poes-steps li+li {border-top:1px solid var(--agent-border-subtle)}
+        .poes-steps li svg {flex:none}
+        .poes-steps li[aria-current] svg {color:var(--agent-coral-deep)}
+        .poes-steps p {margin:4px 0;font-size:13px;color:var(--agent-text-secondary)}
+        .poes-steps a {font-size:13px;text-decoration:underline}
         .poes-mob { display: none; }
         @media (max-width: 600px) {
           .poes-desk { display: none; }

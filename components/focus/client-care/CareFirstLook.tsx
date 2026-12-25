@@ -1,20 +1,23 @@
 "use client";
 
+import {useFirstLookAccess} from "@/components/agent/first-look/Access";
 import Link from "next/link";
 import { CalendarBlank, Plus, UsersThree, ClockCounterClockwise } from "@phosphor-icons/react";
 import { EmptyStateLayout, EmptyStateHero, EmptyStateCard } from "@/components/agent/empty-state/EmptyState";
 
 export type CareStart = "sale" | "client" | "assigned";
 
-export function CareFirstLook({ start, interval, onFrequency }: {
+export function CareFirstLook({ start, interval, onFrequency, inline }: {
+  inline?: React.ReactNode;
   start: CareStart;
   interval: number;
   onFrequency?: () => void;
 }) {
+  const inPage = useFirstLookAccess() && inline;
   const days = interval === 1 ? "working day" : `${interval} working days`;
   return (
     <EmptyStateLayout
-      ghost="care"
+      ghost="care" inline={inline}
       hero={
         <EmptyStateHero
           title="Keep every client in the loop"
@@ -28,7 +31,7 @@ export function CareFirstLook({ start, interval, onFrequency }: {
                 {start === "client" ? "Add your first client" : "Add your first sale"}
               </Link>
             )}
-            {onFrequency && <button type="button" className="agent-btn agent-btn-secondary agent-btn-md" onClick={onFrequency}>Set frequency</button>}
+            {!inPage && onFrequency && <button type="button" className="agent-btn agent-btn-secondary agent-btn-md" onClick={onFrequency}>Set frequency</button>}
           </>}
         />
       }

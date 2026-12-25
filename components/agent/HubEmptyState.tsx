@@ -11,7 +11,7 @@ import { GlassCard } from "@/components/glass/GlassCard";
 import { useDemoExplore } from "@/components/transactions-v2/useDemoExplore";
 import { EmptyStateLayout, EmptyStateHero, EmptyStateCard } from "@/components/agent/empty-state/EmptyState";
 
-export function HubEmptyState({ canCreateSale, progressorName = null }: { userId: string; canCreateSale: boolean; progressorName?: string | null }) {
+export function HubEmptyState({ canCreateSale, progressorName = null, previewDemo }: { previewDemo?: () => void; userId: string; canCreateSale: boolean; progressorName?: string | null }) {
   const { launch, node } = useDemoExplore();
 
   return (
@@ -34,7 +34,7 @@ export function HubEmptyState({ canCreateSale, progressorName = null }: { userId
                     Add your first sale
                   </Link>
                 )}
-                <button type="button" onClick={() => launch()} className="agent-btn agent-btn-secondary agent-btn-md" style={{ gap: 8 }}>
+                <button type="button" onClick={previewDemo ?? (() => launch())} className="agent-btn agent-btn-secondary agent-btn-md" style={{ gap: 8 }}>
                   View demo
                 </button>
               </>

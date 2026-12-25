@@ -8,6 +8,8 @@ export type CanonicalRule = {
 };
 
 const historicalIds: Readonly<Record<string, string>> = {
+  "First look actions": "interaction.first-look-actions",
+  "No automatic zoom on mobile": "interaction.no-automatic-zoom-on-mobile",
   "Capitalisation (sentence case)": "typography.capitalisation-sentence-case",
   "Emphasis via weight not colour": "typography.emphasis-via-weight-not-colour",
   "Tabular numerals on figures": "typography.tabular-numerals-on-figures",

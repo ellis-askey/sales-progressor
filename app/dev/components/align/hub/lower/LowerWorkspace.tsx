@@ -54,7 +54,7 @@ function ChartFill({ value, max }: { value: number; max: number }) {
   );
 }
 
-export function PipelineBand({ p, onRetry }: { p: PipelineView | null; onRetry?: () => void }) {
+export function PipelineBand({ p, onRetry, previewHref }: { previewHref?: string; p: PipelineView | null; onRetry?: () => void }) {
   const v = p?.vitals;
   const hasStages = p?.stages.some((stage) => stage.count > 0 || stage.note != null);
   const empty = p && !hasStages && !v?.activeFiles && !v?.exchangingSoon && !v?.comingUp && !v?.upcoming?.closingCount;
@@ -63,7 +63,7 @@ export function PipelineBand({ p, onRetry }: { p: PipelineView | null; onRetry?:
       <div className="hw-card-head lw-pipe-head">
         <div className="hw-attn-head-text"><h3 className="hw-card-title">Pipeline</h3></div>
         {v && v.activeFiles > 0 && <div className="lw-pipe-vitals-top">
-          <Link href="/agent/transactions?filter=active" className="lw-kpi hw-attention-more" aria-label="Active files"><span className="lw-kpi-v"><AnimatedNumber value={v.activeFiles} duration={CHART_DURATION} /></span><span className="lw-kpi-l">active</span></Link>
+          <Link href={previewHref ?? "/agent/transactions?filter=active"} className="lw-kpi hw-attention-more" aria-label="Active files"><span className="lw-kpi-v"><AnimatedNumber value={v.activeFiles} duration={CHART_DURATION} /></span><span className="lw-kpi-l">active</span></Link>
           <Tooltip triggerLabel="Pipeline value details" content={<span className="lw-fact">
             <strong>{v.exactValue ?? v.pipelineValue} pipeline value</strong>
             {v.pipelineValueSub && <span>{v.pipelineValueSub}</span>}
@@ -77,15 +77,15 @@ export function PipelineBand({ p, onRetry }: { p: PipelineView | null; onRetry?:
         {!p || !v ? <ErrorState onRetry={onRetry} /> : empty ? (
           <NeutralCardEmpty icon={<ChartBar size={22} />} heading="No active sales" text="Sales will appear here as they progress." />
         ) : <>
-          {hasStages && <PipelineStages stages={p.stages} activeFiles={v.activeFiles} />}
-          <ComingUp vitals={v} />
+          {hasStages && <PipelineStages stages={p.stages} activeFiles={v.activeFiles} previewHref={previewHref} />}
+          <ComingUp vitals={v} previewHref={previewHref} />
         </>}
       </ChartState>
     </section>
   );
 }
 
-export function PipelineStages({ stages, activeFiles }: { stages: PipelineView["stages"]; activeFiles?: number }) {
+export function PipelineStages({ stages, activeFiles, previewHref }: { previewHref?: string; stages: PipelineView["stages"]; activeFiles?: number }) {
   const max = Math.max(1, ...stages.map((stage) => stage.count));
   return (
     <div className="lw-pipe-flow hw-reveal" role="list" aria-label="Sales by pipeline stage">
@@ -97,7 +97,7 @@ export function PipelineStages({ stages, activeFiles }: { stages: PipelineView["
             {s.note && <span>{s.note}</span>}
             {s.id !== "completed" && !!activeFiles && s.count <= activeFiles && <span>{Math.round(100 * s.count / activeFiles)}% of active files</span>}
           </span>}>
-          <Link href={s.href} className="lw-stage" data-empty={s.count === 0 || undefined} data-completed={s.id === "completed" || undefined}>
+          <Link href={previewHref ?? s.href} className="lw-stage" data-empty={s.count === 0 || undefined} data-completed={s.id === "completed" || undefined}>
             <span className="lw-stage-n"><AnimatedNumber value={s.count} duration={CHART_DURATION} /></span>
             <ChartFill value={s.count} max={max} />
             <span className="lw-stage-l">{s.label}</span>

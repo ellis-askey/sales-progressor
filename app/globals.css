@@ -3711,11 +3711,16 @@ body:has(.agent-shell-root[data-appearance="futureglass"][data-fg-rail]) .proper
   background-color: #141a21;
 }
 
+/* Controls respond to repeated taps without double-tap magnification.
+   Keep scrolling, pinch zoom and specialised gesture controls available. */
+:where(button, a[href], label, input, select, textarea, summary, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="tab"], [role="radio"], [role="combobox"], [role="option"], [role="switch"]) {
+  touch-action: manipulation;
+}
+
 /* ─── Touch devices: no focus zoom (critique, 2026-09-23) ───────────────────
  * iOS zooms the whole page when a focused form control's font-size is under
- * 16px, and there is no reliable way to opt out that doesn't also break user
- * pinch-zoom (accessibility). The fix is the control itself: on coarse-pointer
- * devices (phones + tablets, any OS) every text-entry control renders at 16px.
+ * 16px. Keep the established mobile defaults. Compact controls and standalone
+ * previews also use public/mobile-focus.js without changing their typography.
  * Checkboxes/radios excluded — they don't trigger the zoom and their size is
  * set by their components. contenteditable editors (the compose + chase email
  * bodies, portal fields) are text-entry too and zoomed the same way — included

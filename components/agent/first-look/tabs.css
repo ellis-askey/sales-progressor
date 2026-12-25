@@ -1,0 +1,20 @@
+.fl-glass-tabs {
+  width: min(100%, 438px);
+  margin-inline: auto;
+  container-type: inline-size;
+}
+.fl-glass-tabs .fg-tabs-neutral {
+  width: 100%;
+}
+.fl-glass-tabs [role="radio"] {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 4px;
+}
+@container (max-width: 300px) {
+  .fl-glass-tabs [role="radio"] {
+    font-size: 11px;
+    white-space: normal;
+    text-align: center;
+  }
+}

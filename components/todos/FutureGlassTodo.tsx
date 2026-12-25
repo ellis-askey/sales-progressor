@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { ArrowRight, Info, LinkSimple, Bell, UserPlus, CalendarBlank, CaretDown, CheckCircle, ClipboardText, DotsThreeVertical, House, Tray, Plus } from "@phosphor-icons/react";
 import { Modal, ModalBody, ModalHeader, ModalFooter } from "@/components/ui/Modal";
+import { useFirstLookAccess } from "@/components/agent/first-look/Access";
 import { TodoFirstLook } from "./TodoFirstLook";
 import { deleteManualTaskAction, createFutureGlassManualTaskAction, updateFutureGlassManualTaskAction, type CreateManualTaskInput, type UpdateManualTaskData } from "@/app/actions/manual-tasks";
 import { Button } from "@/components/arc/button/button";
@@ -143,7 +144,10 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
   const detailRef = useRef<HTMLElement>(null);
   const [wide, setWide] = useState(false);
   const drawerClosing = useRef(false);
-  const detailIsInline = hub || (wide && edit !== null && edit !== "new" && !drawerClosing.current);
+  const [browsing, setBrowsing] = useState(false);
+  const firstLook = firstUse && !hub && !readOnly && !browsing && !tasks.length && !local.length && view === "today";
+  const useInlineStart = useFirstLookAccess() && firstLook;
+  const detailIsInline = hub || !!(useInlineStart && edit === "new") || (wide && edit !== null && edit !== "new" && !drawerClosing.current);
   useEffect(() => {
     const workspace = workspaceRef.current;
     if (!workspace) return;
@@ -154,8 +158,11 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (detailIsInline && editorOpen) detailRef.current?.focus({ preventScroll: true });
-  }, [detailIsInline, editorOpen]);
+    if (detailIsInline && editorOpen) {
+      if (useInlineStart) detailRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+      else detailRef.current?.focus({ preventScroll: true });
+    }
+  }, [detailIsInline, editorOpen, useInlineStart]);
   const afterExit = useRef<(() => void) | null>(null);
   const editorSaving = useRef(false);
   const finishEditorClose = useCallback(() => {
@@ -178,7 +185,7 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
   const operations = useRef(new Set<string>());
   const listHeading = useRef<HTMLHeadingElement>(null);
   const [limit, setLimit] = useState(80);
-  const [browsing, setBrowsing] = useState(false);
+
   const [reviewOpen, setReviewOpen] = useState(false);
   const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { if (!preview) setActionSlot(document.getElementById("fg-todo-primary-action")); }, [preview]);
@@ -191,7 +198,7 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
     return ()=>window.removeEventListener("hashchange",openReviews);
   },[hub,preview]);
   useEffect(() => { setLocal(tasks.filter(task => !task.isReview && !task.isPossible)); }, [tasks]);
-  const firstLook = firstUse && !hub && !readOnly && !browsing && !tasks.length && !local.length && view === "today";
+
   const open = local.filter(task => task.status !== "done");
   const done = local.filter(task => task.status === "done");
   const agenda = agendaGroups(local,viewerId,today);
@@ -499,6 +506,7 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
               </div>}
               {!recipient && !showRequest && <span className="task-routing-hint">{existing?.status==="done"?"Finisher not recorded":"No available recipient"}</span>}
               {!oversight && <div className="fgtd-form-actions">
+                {useInlineStart && <Button type="button" variant="ghost" size="sm" disabled={savingEditor} onClick={requestClose}>Cancel</Button>}
                 {canChange && <Button type="button" variant="secondary" size="sm" aria-expanded={showAssignees}
                   onClick={()=>setShowAssignees(!showAssignees)}>{showAssignees?"Done":"Change"}</Button>}
                 <AccountPrimaryButton size="sm" type="submit" disabled={savingEditor || !draft.title.trim() || ((showRequest || issue) && !selectedAssignee)}>
@@ -560,7 +568,7 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
     });
   }
 
-  const requestClose=()=>leaveEditor(closeEditor);
+  function requestClose(){ leaveEditor(closeEditor); }
   useEffect(()=>{
     if(!detailIsInline || hub || !editorOpen || deleting || discard)return;
     function escape(event:KeyboardEvent){
@@ -603,8 +611,16 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
     : <Button variant="primary" size="md" aria-label={actionLabel} onClick={handlePrimaryAction}><Plus size={16} />{actionLabel}</Button>;
   return (
     <MotionConfig reducedMotion="user">
-      <main ref={workspaceRef} className="fgtd" data-appearance="futureglass">
-        {firstLook ? <TodoFirstLook onAdd={handlePrimaryAction} onBrowse={() => { setBrowsing(true); changeView("all"); }} /> : <>
+      <main ref={workspaceRef} className="fgtd" data-appearance="futureglass" data-first-task={firstUse && !firstLook && local.length>0 || undefined}>
+        {firstLook ? <TodoFirstLook
+          editor={useInlineStart && editorOpen && edit === "new" ? (
+            <aside className="est-inline" data-fg-form ref={detailRef} tabIndex={-1} aria-label="Your first task">
+              <h2>Your first task</h2>{editor}
+
+            </aside>
+          ) : undefined}
+          onAdd={handlePrimaryAction}
+          onBrowse={() => leaveEditor(() => { if (edit) closeEditor(); setBrowsing(true); changeView("all"); })} /> : <>
         <div className="fgtd-navigation">
           <TaskViewTabs view={view} selectView={selectView} wide={wide} />
           <TaskCollectionsMenu view={view} selectView={selectView} reviewCount={reviewCount} />

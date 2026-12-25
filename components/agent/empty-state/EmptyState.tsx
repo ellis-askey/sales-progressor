@@ -17,15 +17,19 @@
 // unchanged by this migration.
 
 import type { ReactNode, CSSProperties } from "react";
+import {FirstLookSkeleton} from "./FirstLookSkeleton";
 import dynamic from "next/dynamic";
 import { GlassCard } from "@/components/glass/GlassCard";
 import { BrandMark } from "@/components/brand/BrandMark";
 
-const Plasma = dynamic(() => import("./Plasma"), { ssr: false });
+import { useFirstLookAccess } from "../first-look/Access";
+const Tour = dynamic(() => import("../first-look/Tour"), { loading: () => <FirstLookSkeleton/> });
+// An interrupted decorative download must never take down a usable first look.
+const Plasma = dynamic(() => import("./Plasma").then(m => m.default).catch(() => function StaticArt(){return null}), { ssr: false });
 
 export type EmptyGhost =
   | "care" | "hub" | "reminders" | "files" | "todo" | "updates" | "autoemails"
-  | "chains" | "owner" | "partners" | "analytics" | "enquiries" | "completions";
+  | "clients" | "chains" | "owner" | "partners" | "analytics" | "enquiries" | "completions";
 
 type Tint = "coral" | "blue" | "green";
 const TINT: Record<Tint, string> = {
@@ -87,26 +91,34 @@ export function EmptyStateCard({
 }
 
 export function EmptyStateLayout({
-  hero, aside, ghost, footer,
+  hero, aside, ghost, footer, inline, interactive,
 }: {
   hero: ReactNode;
   aside: ReactNode;
   ghost: EmptyGhost;
+  inline?: ReactNode;
+  interactive?: boolean;
   // Optional full-width element between the two columns and the ghost — used where
   // a page carries a functional bar below its cards (e.g. Hub's "Finish setup").
   footer?: ReactNode;
 }) {
+  const enabled = useFirstLookAccess();
+  // The server already selected the first-run Hub and supplied its setup panel.
+  // Render it immediately, even while the surrounding shell is streaming.
+  const updated = ((ghost === "clients" || ghost === "hub") && !!inline) ||
+    (enabled && (ghost !== "todo" || interactive) && (ghost !== "care" || !!inline));
   return (
-    <div className="est-root">
+    <div className="est-root" data-first-look={updated ? ghost : undefined}>
       <div className="est-grid">
         {hero}
-        <div className="est-aside">{aside}</div>
+        <div className="est-aside">{!updated || ghost === "partners" ? aside : inline ?? <Tour key={ghost} ghost={ghost}/>}</div>
       </div>
+      {updated && ghost === "completions" && <div className="est-actions">{aside}</div>}
       {footer && <div className="est-footer">{footer}</div>}
-      <div className="est-ghost" aria-hidden="true">
+      {!updated && <div className="est-ghost" aria-hidden="true">
         <div className="est-sheen" />
         <Ghost type={ghost} />
-      </div>
+      </div>}
       <style>{EST_CSS}</style>
     </div>
   );
@@ -339,7 +351,7 @@ const EST_CSS = `
   box-shadow:0 2px 4px #00000008,0 6px 16px -5px #0002;
 }
 .est-hero-body { max-width:44ch; }
-.est-hero-title {
+.est-root .est-hero-title {
   margin:0; font-size:clamp(20px,2cqi,23px); line-height:1.22;
   font-weight:500; letter-spacing:-.025em; color:var(--agent-text-primary); text-wrap:balance;
 }
@@ -378,6 +390,28 @@ const EST_CSS = `
 .est-footer { margin-top:16px; }
 
 /* ── Ghost shell + atoms ──────────────────────────────────────────────── */
+/* Future Glass already supplies the outer gutters and page name. */
+.fgsh-main .px-4:has(> .est-root[data-first-look],> .cp-root .client-intro){padding-inline:0}
+.fgsh-main .agent-page-header:not(:has(.agent-page-header-actions > *)):has(+ :is(div,section) .est-root[data-first-look]:not([data-first-look="hub"])){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0;margin:0}
+.est-root[data-first-look] .est-aside {display:flex;flex-direction:column}
+.est-root[data-first-look] .est-mark {display:none}
+.est-root[data-first-look] .est-hero {justify-content:flex-end;min-height:275px;max-height:445px;padding-top:94px;align-self:stretch}
+.est-root[data-first-look] .est-aside{display:flex;flex-direction:column;min-width:0}
+.est-root[data-first-look] .est-aside>*{min-width:0}
+.est-actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin-top:16px}
+.est-root[data-first-look] :is(.est-actions,.est-aside) .est-ic {width:22px;height:22px;flex-basis:22px}
+.est-root[data-first-look] .est-ic svg{width:20px;height:20px}
+.est-root[data-first-look] .est-card{padding:18px;gap:12px}
+.est-root[data-first-look] .est-card-title{font-size:15px;font-weight:550}
+.est-root[data-first-look] .est-card-desc{font-size:13px;line-height:1.5}
+.est-root[data-first-look] .est-inline{border-radius:var(--agent-radius-xl);background:var(--est-card);border:1px solid var(--agent-border-subtle);padding:20px}
+.est-inline h2{font-size:16px;font-weight:550;margin:0 0 16px}
+.est-root[data-first-look] .est-inline .fgtd-form{padding:0}
+.est-inline .cc-quick{max-width:100%}
+.est-inline .cc-schedule {--gd-text:var(--agent-text-primary);--gd-text2:var(--agent-text-secondary);--gd-border-strong:var(--agent-border-subtle);--gd-nested:color-mix(in srgb,var(--gd-text) 5%,transparent)}
+.est-inline .cc-days {display:flex;align-items:center;flex-wrap:wrap;justify-content:center;gap:8px;font-size:14px}
+@container (min-width:881px){.est-root[data-first-look] .est-grid{grid-template-columns:minmax(0,1.22fr) minmax(385px,1fr)}}
+@container (max-width:880px){.est-root[data-first-look] .est-grid{display:flex;flex-direction:column;gap:14px}.est-root[data-first-look] .est-hero{min-height:220px;padding-top:70px;gap:24px;max-height:none}}
 .est-ghost { position: relative; margin-top: 26px; padding: 2px 6px 0; -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 22%, transparent 94%); mask-image: linear-gradient(to bottom, #000 0%, #000 22%, transparent 94%); }
 .est-ghost .g-row { display: flex; align-items: center; gap: 15px; padding: 15px 12px; border-top: 1px solid var(--est-ghost-div); }
 .est-ghost .g-row:first-child { border-top: none; }
@@ -418,6 +452,10 @@ const EST_CSS = `
 /* Staggered fade-rise entrance (structural; no classes needed on children) */
 .est-grid > .est-hero, .est-aside > *, .est-footer, .est-ghost { animation: est-rise 0.6s cubic-bezier(.2,.7,.3,1) both; }
 .est-grid > .est-hero { animation-delay: .08s; }
+@media(prefers-reduced-motion:no-preference){
+.est-root[data-first-look] .est-grid > .client-intro,.est-root[data-first-look] .est-grid > .est-hero,.est-root[data-first-look] .est-aside > * {animation:est-arrive 420ms cubic-bezier(.2,.7,.3,1) both;animation-delay:0s}
+@keyframes est-arrive{from{opacity:.25;transform:translateY(4px);filter:blur(2px)}to{opacity:1;transform:none;filter:none}}
+}
 .est-aside > *:nth-child(1) { animation-delay: .16s; }
 .est-aside > *:nth-child(2) { animation-delay: .23s; }
 .est-aside > *:nth-child(3) { animation-delay: .30s; }

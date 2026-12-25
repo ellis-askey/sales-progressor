@@ -25,8 +25,6 @@ import "@/app/styles/glass.css";
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   themeColor: "#FF6B4A",
   viewportFit: "cover",
 };

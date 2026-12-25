@@ -5,7 +5,7 @@ import { useId, useState, useRef, useEffect } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { ArrowRight, CheckCircle, CurrencyGbp, Storefront } from "@phosphor-icons/react";
 import { LabelInput } from "@/components/ui/LabelInput";
-import { AccountPrimaryButton } from "@/components/ui/AccountPrimaryButton";
+import { Button } from "@/components/arc/button/button";
 import { InformationSteps } from "@/components/ui/InformationSteps";
 import { usePortalTheme } from "@/lib/agent/use-portal-theme";
 import { GlassTabs } from "@/components/futureglass/liquid-glass/glass-tabs";
@@ -29,7 +29,7 @@ export function FeeHelp() {
 
 function IdentityFields({children}:{children:React.ReactNode}){const present=useIsPresent();return <div inert={!present}><fieldset disabled={!present} style={{display:"contents"}}>{children}</fieldset></div>}
 
-export function ClientForm({ demo, complete, busyChanged, firstLayout }: { firstLayout?:(form: React.ReactNode, recipient:{existing:boolean;agency:string;agent:string;email:string})=>React.ReactNode;  demo?: ClientDemo; complete:(result:Outcome)=>void; busyChanged?:(busy:boolean)=>void }) {
+export function ClientForm({ demo, complete, busyChanged, firstLayout }: { firstLayout?:(form: React.ReactNode, recipient:{existing:boolean;agency:string;agent:string;email:string})=>React.ReactNode;  busyChanged?:(busy:boolean)=>void } & ({ demo?: ClientDemo; complete:(result:Outcome)=>void } | { demo?: never; complete?: never })) {
   const [mode, setMode] = useState<"new" | "connect">("new");
   const [touched, touch] = useState(false);
   const [success, setSuccess] = useState<Outcome | null>(null);
@@ -42,12 +42,12 @@ export function ClientForm({ demo, complete, busyChanged, firstLayout }: { first
   } : undefined;
   function finish(result:Outcome) { setSuccess(result); }
   useEffect(()=>{
-    if (!success) return;
+    if (!success || !complete) return;
     const timeout = setTimeout(()=>complete(success), reduced ? 0 : 420);
     return ()=>clearTimeout(timeout);
   },[success,complete,reduced]);
-  const f = useAddClientForm(undefined, {simulate, complete:sent=>finish(sent===true ? "created" : "partial")});
-  const c = useConnectAgencyForm(undefined, {simulate, complete:()=>finish("requested")});
+  const f = useAddClientForm(undefined, complete ? {simulate, complete:sent=>finish(sent===true ? "created" : "partial")} : undefined);
+  const c = useConnectAgencyForm(undefined, complete ? {simulate, complete:()=>finish("requested")} : undefined);
   const fresh = mode === "new";
   const form = fresh ? f : c;
   const busy = f.adding || c.sending;
@@ -70,8 +70,8 @@ export function ClientForm({ demo, complete, busyChanged, firstLayout }: { first
         onValueChange={v=>{if(!locked){touch(false);setMode(v)}}}/>
       <div className="cp-fields" data-route={mode}>
         <AnimatePresence initial={false}>
-          {fresh && <motion.div className="cp-extra" key="identity" initial={{height:0,opacity:0}} animate={{height:"auto",opacity:1}}
-            exit={{height:0,opacity:0,transition:{duration:reduced?0:.16,ease:[.65,0,.35,1]}}} transition={{duration:reduced?0:.24,ease:[.22,1,.36,1]}}>
+          {fresh && <motion.div className="cp-extra" key="identity" initial={{height:0,opacity:0,overflow:"hidden"}} animate={{height:"auto",opacity:1,transitionEnd:{overflow:"visible"}}}
+            exit={{height:0,overflow:"hidden",opacity:0,transition:{duration:reduced?0:.16,ease:[.65,0,.35,1]}}} transition={{duration:reduced?0:.24,ease:[.22,1,.36,1]}}>
             <IdentityFields>
               <LabelInput {...field} label="Agency name" type="text" name="agencyName" autoComplete="organization" maxLength={120}
                 value={f.agencyName} onChange={e=>f.setAgencyName(e.target.value)} onBlur={f.blurAgency}/>
@@ -96,9 +96,9 @@ export function ClientForm({ demo, complete, busyChanged, firstLayout }: { first
     </fieldset>
     <p className="cp-hint" key={mode}>{fresh?"We’ll invite the agent to set up their login.":"We’ll ask the agency director to approve the connection. Only assigned sales are shared."} Set a fee before adding a sale.</p>
     {form.error && <p role="alert">{form.error}</p>}
-    <AccountPrimaryButton type="submit" loading={busy} disabled={locked || !form.canSubmit || invalidFee}>
-      {success?<><CheckCircle size={18}/>{fresh?"Client added":"Request submitted"}</>:<>{form.error?"Try again":fresh?"Add client and invite":"Request connection"} <ArrowRight size={17}/></>}
-    </AccountPrimaryButton>
+    <Button variant={firstLayout ? "primary" : "accountPrimary"} type="submit" loading={busy} disabled={locked || !form.canSubmit || invalidFee}>
+      {success?<><CheckCircle size={18}/>{success==="partial"?"Invitation not sent":fresh?"Client added":"Request submitted"}</>:<>{form.error?"Try again":fresh?"Add client and invite":"Request connection"} <ArrowRight size={17}/></>}
+    </Button>
   </form>;
   return firstLayout ? firstLayout(controls,{existing:!fresh,agency:fresh?f.agencyName.trim():"",agent:fresh?f.agentName.trim():"",email:email.trim()}) : controls;
 }

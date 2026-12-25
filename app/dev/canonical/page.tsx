@@ -623,6 +623,10 @@ export default async function CanonicalPage({ searchParams }: {
   if (!(await isExperimentalAppearanceAuthorized())) notFound();
 
   const params = await searchParams;
+  if (params.view === "first-looks") {
+    const {default: FirstLookLab} = await import("../first-look/FirstLookLab");
+    return <FirstLookLab/>;
+  }
   const KNOWN_VIEWS: readonly string[] = ["foundations", "overlays", "design-rules", "acceptance", ...CANONICAL_PAGE_VIEWS];
   const view: CanonicalView = (params.view && KNOWN_VIEWS.includes(params.view) ? params.view : "components") as CanonicalView;
   // Deep-link the presentation knobs so a URL restores the exact view.
@@ -717,6 +721,7 @@ function ComponentsView({ view }: { view: CanonicalView }) {
     <>
       {view === "components" && (<>
       <h1 className="text-xl font-semibold">Canonical components</h1>
+      <a href="/dev/canonical?view=first-looks" className="agent-btn agent-btn-secondary agent-btn-sm">First looks (14 pages)</a>
       {[...componentGroups, { title: "Actions and workflows", ids: specimens.filter(specimen => !groupedIds.has(specimen.id)).map(specimen => specimen.id) }].map(group => (
         <section key={group.title} aria-label={group.title}>
           <h2 className="mb-3 text-lg font-semibold">{group.title}</h2>

@@ -226,6 +226,8 @@ export const ENFORCED_RULES: EnforcedRule[] = [
 
 /** Agreed-discipline rules that cannot be verified automatically (reviewed by eye). */
 export const MANUAL_RULES: { discipline: string; rule: string; why: string }[] = [
+  { discipline: "interaction", rule: "First look actions", why: "Give the hero one clear primary action when needed. Put secondary actions in the hero as text links with a chevron, in the interactive example or in related navigation. Avoid separate promotional cards and obvious instructions. Keep genuine setup, permission and operational messages." },
+  { discipline: "interaction", rule: "No automatic zoom on mobile", why: "Keep text sizes stable on focus. Use the shared mobile focus guard in the app and standalone previews. Check typing, selecting and repeated taps on iPhone, including drawers and examples. Preserve manual pinch zoom. Never set a permanent zoom limit." },
   { discipline: "typography", rule: "Capitalisation (sentence case)", why: "Proper nouns/addresses are legitimate capitals — not inferable from style." },
   { discipline: "typography", rule: "Emphasis via weight not colour", why: "Intent isn't inferable from a single element." },
   { discipline: "typography", rule: "Tabular numerals on figures", why: "Requires knowing which text is a figure." },

@@ -18,7 +18,7 @@ const SHOW_DEMO_ANALYTICS = false;
 
 // `audience` picks the copy + primary CTA (see AllFilesEmptyState). A progression
 // business measures across its clients' sales and starts by adding a client.
-export function AnalyticsEmptyState({ audience = "agency", hasClients = false }: { audience?: "agency" | "progressor"; hasClients?: boolean }) {
+export function AnalyticsEmptyState({ audience = "agency", hasClients = false, previewDemo }: { previewDemo?: () => void; audience?: "agency" | "progressor"; hasClients?: boolean }) {
   const { launch, node } = useDemoExplore();
   const isProg = audience === "progressor";
   // Client already added -> the next step is a sale, not a client (critique #188).
@@ -71,7 +71,7 @@ export function AnalyticsEmptyState({ audience = "agency", hasClients = false }:
           </div>
           <button
             type="button"
-            onClick={() => launch(true)}
+            onClick={previewDemo ?? (() => launch(true))}
             style={{
               display: "inline-flex", alignItems: "center", gap: 8, flexShrink: 0,
               padding: "9px 16px", borderRadius: "var(--agent-radius-md, 10px)",

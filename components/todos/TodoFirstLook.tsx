@@ -3,19 +3,19 @@
 import { CalendarBlank, House, Plus, Tray } from "@phosphor-icons/react";
 import { EmptyStateLayout, EmptyStateHero, EmptyStateCard } from "@/components/agent/empty-state/EmptyState";
 
-export function TodoFirstLook({ onAdd, onBrowse }: { onAdd: () => void; onBrowse: () => void }) {
+export function TodoFirstLook({ onAdd, onBrowse, editor }: { editor?: React.ReactNode; onAdd: () => void; onBrowse: () => void }) {
   return (
     <EmptyStateLayout
-      ghost="todo"
+      ghost="todo" inline={editor} interactive
       hero={
         <EmptyStateHero
           title="Start your to-do list"
           subtext="Add a task for yourself, like calling a buyer or checking a survey date. You can link it to a sale or keep it personal."
           cta={<>
-            <button type="button" className="agent-btn agent-btn-primary agent-btn-md" onClick={onAdd}>
+            {!editor && <button type="button" className="agent-btn agent-btn-primary agent-btn-md" onClick={onAdd}>
               <Plus size={16} weight="bold" />
               Add your first task
-            </button>
+            </button>}
             <button type="button" className="agent-btn agent-btn-secondary agent-btn-md" onClick={onBrowse}>
               View tasks
             </button>

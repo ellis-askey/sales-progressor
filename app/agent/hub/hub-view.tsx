@@ -36,6 +36,10 @@ import type { HubSubtitleSignals } from "@/lib/services/hub";
 import { DiaryCard } from "@/components/hub/DiaryCard";
 import { AgentFlagButton } from "@/components/agent/AgentFlagButton";
 import { EmailSetupPrompt } from "@/components/agent/EmailSetupPrompt";
+import { FirstLookSkeleton } from "@/components/agent/empty-state/FirstLookSkeleton";
+import { HubWelcome } from "./HubWelcome";
+import { prisma as welcomeDb } from "@/lib/prisma";
+import { scopeTransactionWhere } from "@/lib/security/access-scope";
 import { HubEmptyState } from "@/components/agent/HubEmptyState";
 import { ProgressionOwnerEmptyState } from "@/components/agent/ProgressionOwnerEmptyState";
 import { isBusinessOwnerViewer, isExternalProgressorViewer, getProgressorCopy, businessHasClients, getBusinessClientStage } from "@/lib/services/progression-clients";
@@ -318,7 +322,13 @@ export default async function Hub() {
   // HubDevControls overlay below is hidden). Everyone else is unaffected; every
   // other page still uses the opt-in `enabled`. Reversible via HUB_FG_CUTOVER.
   const fgMode = appearance.hubFgCutover || appearance.enabled || appearance.coreUniversal;
-  const lowerWorkspace = fgMode ? readLowerWorkspace(ctx) : null;
+  // A quiet pipeline, a personal filter or a failed read must never replace real work.
+  const firstRun = fgMode && !claimedFirstSale && !session.user.viewAsOperatorId &&
+    await readHubCard(hubHasFiles(vis)) === false &&
+    await readHubCard(welcomeDb.propertyTransaction.count({where:{AND:[
+      scopeTransactionWhere(getAccessScope(session)), {isDemo:false,status:{not:"draft"}}
+    ]}})) === 0;
+  const lowerWorkspace = fgMode && !firstRun ? readLowerWorkspace(ctx) : null;
 
   // The business progressing this agency's files (null = TSP-outsourced /
   // self-signup → keeps the "our team" framing). Names the "send a note" button.
@@ -326,12 +336,12 @@ export default async function Hub() {
   const noteTeamLabel = noteCopy.count >= 2 ? "your progressors" : (noteCopy.name ?? "our team");
 
   return (
-    <div className="agent-shell-aligned" data-hub-page={fgMode || undefined} data-testid="hub-full-state" style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
+    <div className="agent-shell-aligned" data-hub-page={fgMode || undefined} data-testid={firstRun ? "hub-empty-state" : "hub-full-state"} style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
 
       {/* Typed in on mount: the header only renders once the greeting + subtitle
           are known (the loader stays blank), so there's no name-pops-in-late or
           subtitle-changes flash — it types straight to the final text. */}
-      <PageHeader
+      {!firstRun && <PageHeader
         {...(fgMode
           // Future Glass shell rule: the top bar already names the page ("Hub"), so
           // the greeting only gets a lede when it adds account-specific context.
@@ -355,7 +365,7 @@ export default async function Hub() {
         {!isInternalStaff && hasOutsourced && noteCopy.count < 2 && (
           <AgentFlagButton transactionId={null} address="general" label={`Send a note to ${noteTeamLabel}`} />
         )}
-      </PageHeader>
+      </PageHeader>}
 
       <div className="hub-content-pad" style={{ padding: "0 32px 24px", display: "flex", flexDirection: "column", gap: 20 }}>
 
@@ -365,7 +375,12 @@ export default async function Hub() {
         {appearance.authorized && !appearance.hubFgCutover && <HubDevControls enabled={appearance.enabled} fgMode={fgMode} />}
 
         {/* Future Glass: the redesigned operational workspace, rendered exclusively. */}
-        {fgMode && (
+        {firstRun && <Suspense fallback={<FirstLookSkeleton hub/>}><HubWelcome session={session} greeting={greeting} canCreateSale={canCreateSale}
+          owner={isBusinessOwner} hasClients={progressorHasClients}
+          agenda={role !== "viewer" && <Suspense fallback={<HubWorkState/>}>
+            <HubAgendaSlot session={session} vis={vis}/>
+          </Suspense>}/></Suspense>}
+        {fgMode && !firstRun && (
           <Suspense fallback={<SectionSkeleton minHeight={180} rows={3} label="Loading your workspace" />}>
             <OperationalWorkspaceSlot ctx={ctx} />
           </Suspense>

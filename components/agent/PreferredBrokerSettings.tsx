@@ -140,12 +140,17 @@ function BrokerCard({
 
 // ── Profile form (add / edit state) ────────────────────────────────────────────
 
+import { LabelInput } from "@/components/ui/LabelInput";
+import { field, ContactFields, Fee, Actions } from "@/components/agent/partners/InlineFields";
+import { ExampleTabs } from "@/components/agent/first-look/ExampleTabs";
 export function BrokerForm({
+  inline, simulate,
   initial,
   isEdit,
   onCancel,
   onSaved,
 }: {
+  inline?: boolean; simulate?: ()=>Promise<void>;
   initial: PreferredBroker | null;
   isEdit: boolean;
   onCancel?: () => void;
@@ -170,7 +175,7 @@ export function BrokerForm({
     setSaving(true);
     setError("");
     try {
-      const result = await addBrokerWithContactAction({
+      const result = simulate ? (await simulate(), {firmId:initial?.firmId??"broker",firmName:firmName.trim()}) : await addBrokerWithContactAction({
         firmName: firmName.trim(),
         firmWebsite: firmWebsite.trim() || undefined,
         contactName: contactName.trim(),
@@ -196,6 +201,14 @@ export function BrokerForm({
     }
   }
 
+  if(inline) return <form onSubmit={e=>{e.preventDefault();if(!saving)void handleSave()}}>
+  <fieldset disabled={saving}>
+  <LabelInput {...field} required label="Firm name" type="text" value={firmName} onChange={e=>setFirmName(e.target.value)} onBlur={()=>firmName.trim()&&setFirmName(titleCaseKeepAcronyms(firmName.trim()))}/>
+  <LabelInput {...field} label="Website, optional" type="text" inputMode="url" value={firmWebsite} onChange={e=>setFirmWebsite(e.target.value)}/>
+  <ContactFields name={contactName} phone={contactPhone} email={contactEmail} setName={setContactName} setPhone={setContactPhone} setEmail={setContactEmail}/>
+  <div className="partner-pair"><Fee value={feePence} set={setFeePence}/><ExampleTabs labels={["+ VAT","Inc VAT"]} value={feeVat==="inc"?1:0} name="Referral fee VAT" on={i=>setFeeVat(i?"inc":"plus")}/></div>
+  <Actions busy={saving} disabled={!firmName.trim()||!contactName.trim()||!contactEmail.trim()||!contactPhone.trim()} label={isEdit?"Save changes":"Save broker"} cancel={onCancel} error={error}/>
+  </fieldset></form>
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <Field label="Firm name" req>

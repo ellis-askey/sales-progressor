@@ -4,13 +4,13 @@ import {useState} from "react";
 import {LogUpdateModal} from "@/components/activity/LogUpdateModal";
 import {GlassDrawer} from "@/components/ui/GlassDrawer";
 import {AgentTextarea} from "@/components/ui/AgentTextarea";
-import {GlassTabs} from "@/app/dev/futureglass/liquid-glass";
+import {Stepper,Schedule} from "./Schedule";
 import {LabelInput} from "@/components/ui/LabelInput";
 import {DayRange} from "./DayRange";
 import {WorkingDate} from "./WorkingDate";
 import {isWorkingDay} from "@/lib/emails/working-hours";
 import {date as dayDate,elapsed} from "./care";
-import {Pause,CalendarBlank,Plus,Minus} from "@phosphor-icons/react";
+import {Pause,CalendarBlank} from "@phosphor-icons/react";
 import {Button} from "@/components/arc/button/button";
 import {FutureGlassSelect as Select} from "@/components/ui/Select";
 import {normalizePhone,titleCaseKeepAcronyms} from "@/lib/utils";
@@ -26,13 +26,6 @@ export type Mode=keyof typeof titles;
 type Props={mode:Mode;day:string;busy:boolean;row?:Side;interval:number;close:()=>void;save:(r:Side,msg:string)=>void;frequency:(n:number)=>void;fail:boolean};
 function Choice({values,value,change,label}:{values:string[];value:string;change:(v:string)=>void;label:string}){
   return <Select subtle label={label} value={value} options={values.map(v=>({label:v,value:v}))} onChange={change} height={40} radius={11}/>
-}
-function Stepper({days,change}:{days:number;change:(n:number)=>void}){
-  return <span className="cc-step">
-    <button type="button" className="hw-icbtn hw-action-circle cc-circle" aria-label="One fewer working day" disabled={days<=1} onClick={()=>change(days-1)}><Minus/></button>
-    <input aria-label="Working days between updates" inputMode="numeric" required value={days||""} onChange={e=>{if(/^\d{0,2}$/.test(e.target.value))change(Number(e.target.value))}}/>
-    <button type="button" className="hw-icbtn hw-action-circle cc-circle" aria-label="One more working day" disabled={days>=90} onClick={()=>change(days+1)}><Plus/></button>
-  </span>
 }
 const workingDays=(n:number)=>n+(n===1?" working day":" working days");
 
@@ -55,22 +48,6 @@ function ContactDelay({today,value,change}:{today:string;value:string;change:(da
   </div>
 }
 
-function Schedule({day,days,change}:{day:string;days:number;change:(days:number)=>void}){
-  const valid=Number.isInteger(days)&&days>=1&&days<=90;
-  const position=Math.max(1,Math.min(90,Math.round(days)));
-  return <div className="cc-schedule">
-    <div className="cc-days">Every <Stepper days={days} change={change}/>{days===1?"working day":"working days"}</div>
-    <DayRange label="Contact interval" position={position} max={90} change={change}/>
-    <div className="cc-scale"><span>1 day</span><span>90 days</span></div>
-    <GlassTabs futureGlass size="sm" aria-label="Quick intervals" className="cc-quick"
-      options={[3,5,7,10,15].map(n=>({value:String(n),label:n+" days"}))}
-      value={[3,5,7,10,15].includes(days)?String(days):null} onValueChange={v=>change(Number(v))}/>
-    <div className="cc-example">
-      <strong>{valid?"Contact today, next update due "+formatDay(add(days,day),day):"Choose between 1 and 90 working days"}</strong>
-      <small>Personal contact restarts the clock. Weekends, bank holidays and office closures are skipped.</small>
-    </div>
-  </div>
-}
 export function Editor({mode,row,interval,close,save,frequency,fail,day:today,busy}:Props){
   const router=useRouter(),{toast}=useAgentToast();
   const feedback=useShellFeedback();

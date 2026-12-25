@@ -1,5 +1,6 @@
 "use server";
 
+import { normalizePhone } from "@/lib/utils";
 import { requireSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
@@ -21,6 +22,23 @@ export async function markProgressorWelcomeSeenAction() {
     where: { id: session.user.id },
     data: { hasSeenProgressorWelcome: true },
   });
+}
+
+// First-run Hub can fill a missing profile number, never replace one from another tab.
+export async function addProfilePhone(input: string) {
+  const {user} = await requireSession();
+  if (user.viewAsOperatorId) return {error:"Exit impersonation before editing your profile."};
+  if (typeof input !== "string" || input.length > 50 || !/^\+?[0-9 ().-]+$/.test(input.trim()) ||
+      !/^\d{7,15}$/.test(input.replace(/\D/g, ""))) {
+    return {error:"Check the number, including the area or country code."};
+  }
+  const result = await prisma.user.updateMany({
+    where: {id:user.id, OR:[{phone:null},{phone:""}]},
+    data: {phone:normalizePhone(input)}
+  });
+  revalidatePath("/agent/account/profile");
+  if (!result.count) return {error:"A number is already saved. Refresh to see the latest details."};
+  return {error:null};
 }
 
 export async function updateProfileAction(data: {

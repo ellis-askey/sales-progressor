@@ -25,22 +25,29 @@ type SelectedFirm = { id?: string; name: string };
 const ACCENT = "59,130,246"; // blue — matches the solicitor card icon.
 const NEW = "__new__";
 
+import { field, ContactFields, Fee, Actions } from "@/components/agent/partners/InlineFields";
+
+import { LabelInput } from "@/components/ui/LabelInput";
 export function AddSolicitorForm({
+  inline,simulate,
   allFirms,
   excludeFirmIds,
   initialFirm,
   initialFee,
+  initialVat = "plus",
   isEdit = false,
   onAdded,
   onCancel,
 }: {
+  inline?:boolean;simulate?:()=>Promise<void>;
   allFirms: AllFirm[];
   excludeFirmIds: string[];
   initialFirm?: SelectedFirm;
   initialFee?: number | null;
+  initialVat?: FeeVatTreatment;
   isEdit?: boolean;
   onAdded: (firm: AddedSolicitor) => void;
-  onCancel: () => void;
+  onCancel?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const listFade = useVerticalEdgeFade(); // soft edge on the firm-search list (#292)
@@ -59,19 +66,23 @@ export function AddSolicitorForm({
 
   // Load the firm's existing handlers whenever a known firm is chosen. A brand
   // new firm (no id) has none, so we go straight to the add-handler fields.
+  const request=useRef(0);
   const loadHandlers = useCallback(async (f: SelectedFirm | null) => {
+    const id=++request.current;
     if (!f) { setHandlers(null); return; }
     if (!f.id) { setHandlers([]); setHandlerChoice(NEW); return; }
     setHandlers(null);
     try {
-      const rows = await getSolicitorFirmHandlersAction(f.id);
+      const rows = simulate ? [{id:"sample", name:"Sarah Jones",phone:"07700 900123",email:"sarah@example.com"}] : await getSolicitorFirmHandlersAction(f.id);
+      if(id!==request.current)return;
       setHandlers(rows);
       setHandlerChoice(rows.length > 0 ? rows[0].id : NEW);
     } catch {
+      if(id!==request.current)return;
       setHandlers([]);
       setHandlerChoice(NEW);
     }
-  }, []);
+  }, [simulate]);
 
   useEffect(() => { loadHandlers(firm); }, [firm, loadHandlers]);
 
@@ -82,11 +93,11 @@ export function AddSolicitorForm({
 
   const excluded = new Set(excludeFirmIds);
   const filtered = allFirms.filter(
-    (f) => !excluded.has(f.id) && f.name.toLowerCase().includes(query.toLowerCase()),
+    (f) => !excluded.has(f.id) && f.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
 
   function pickFirm(f: SelectedFirm) {
-    setFirm(f);
+    setHandlers(null); setFirm(f);
     setQuery("");
     setShowList(false);
     setError("");
@@ -103,21 +114,39 @@ export function AddSolicitorForm({
     setSaving(true);
     setError("");
     try {
-      const result = await addRecommendedSolicitorWithContactAction({
+      const result = simulate ? (await simulate(),{firmId:firm.id??crypto.randomUUID(),firmName:firm.name}) : await addRecommendedSolicitorWithContactAction({
         firmId: firm.id,
         firmName: firm.id ? undefined : firm.name,
         contactName: addingNew ? cName.trim() : undefined,
         contactPhone: addingNew ? cPhone.trim() : undefined,
         contactEmail: addingNew ? cEmail.trim() : undefined,
         referralFeePence: feePence,
+        referralFeeVat: initialVat,
       });
-      onAdded({ firmId: result.firmId, firmName: result.firmName, defaultReferralFeePence: feePence, defaultReferralFeeVat: "plus" });
+      onAdded({ firmId: result.firmId, firmName: result.firmName, defaultReferralFeePence: feePence, defaultReferralFeeVat: initialVat });
     } catch {
       setError("Failed to save. Please try again.");
       setSaving(false);
     }
   }
 
+  if(inline) return <form onSubmit={e=>{e.preventDefault();if(!saving&&firm&&handlers)void confirm()}}>
+    <fieldset disabled={saving}>
+    {firm ? <div className="partner-saved"><span>{firm.name}</span>{!isEdit&&<button type="button" className="partner-change" onClick={()=>{setFirm(null);setError("");setFeePence(null)}}>Change</button>}</div> :
+    <div className="partner-search" onFocus={()=>setShowList(true)} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setShowList(false)}} onKeyDown={e=>{if(e.key==="Escape")setShowList(false)}}>
+    <LabelInput {...field} type="text" autoComplete="off" label="Search or add a solicitor firm" value={query} onChange={e=>{setQuery(e.target.value);setShowList(true)}}/>
+    {showList&&<div className="partner-options" onMouseDown={event=>event.preventDefault()}>
+    {filtered.slice(0,12).map(f=><button key={f.id} type="button" onClick={()=>pickFirm(f)}>{f.name}</button>)}
+    {query.trim()&&!allFirms.some(f=>f.name.toLowerCase()===query.trim().toLowerCase())&&<button type="button" onClick={()=>pickFirm({name:titleCaseKeepAcronyms(query.trim())})}>Add “{query.trim()}”</button>}
+    {!filtered.length&&query.trim()&&allFirms.some(f=>f.name.toLowerCase()===query.trim().toLowerCase())&&<small>Already added</small>}
+    </div>}</div>}
+    {firm&&(!handlers?<span role="status">Finding case handlers…</span>:<div className="partner-details">
+    {!!handlers.length&&<div className="partner-options" role="group" aria-label="Case handler">{handlers.map(h=><button key={h.id} type="button" aria-pressed={handlerChoice===h.id} onClick={()=>setHandlerChoice(h.id)}>{h.name}</button>)}<button type="button" aria-pressed={handlerChoice===NEW} onClick={()=>setHandlerChoice(NEW)}>Add a case handler</button></div>}
+    {handlerChoice===NEW&&<ContactFields handler name={cName} phone={cPhone} email={cEmail} setName={setCName} setPhone={setCPhone} setEmail={setCEmail}/>}
+    <Fee value={feePence} set={setFeePence}/>
+    </div>)}
+    {(firm||onCancel)&&<Actions busy={saving} disabled={!firm||!handlers||(handlerChoice===NEW&&(!cName.trim()||!cPhone.trim()||!cEmail.trim()))} label={isEdit?"Save changes":"Save firm"} cancel={onCancel} error={error}/>}
+    </fieldset></form>
   const labelStyle: React.CSSProperties = {
     display: "block", fontSize: 13, fontWeight: 600, color: "var(--agent-text-primary)", marginBottom: 6,
   };

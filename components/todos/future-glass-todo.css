@@ -248,3 +248,8 @@
   .fgtd-loading-support > div {height:100px;border-radius:16px}
   .fgtd-loading-support > div:last-child {height:160px}
 }
+
+@media(prefers-reduced-motion:no-preference){
+.fgtd[data-first-task] > :is(.fgtd-navigation,.fgtd-workspace){animation:fgtd-arrive .32s cubic-bezier(.22,1,.36,1)}
+@keyframes fgtd-arrive{from{opacity:0;transform:translateY(5px)}}
+}

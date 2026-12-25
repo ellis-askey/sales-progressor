@@ -33,6 +33,7 @@ import {updateCareContacts} from "@/app/actions/client-care";
 import {useShellFeedback} from "@/components/layout/futureglass/shell-feedback";
 import {careQueue,inCareTab as inTab,filters,matches,searchSide,assess,display as formatDay,planOf,today,type CareBook,type Side} from "./care";
 import {CareEmail} from "./CareEmail";
+import {InitialSchedule} from "./Schedule";
 import {Editor,type Mode} from "./Editor";
 
 
@@ -305,7 +306,7 @@ export function Workspace({hub,start,scenario="Populated",recover,initialRows,bo
       <div className="hc-tools">{actions}</div>
     </div> : start && !rows.length ? <>
       <h1 className="sr-only">Client care</h1>
-      <CareFirstLook start={start} interval={interval} onFrequency={()=>toggle("frequency")} />
+      <CareFirstLook inline={<InitialSchedule key={interval} interval={interval} day={day} busy={busy} save={frequency}/>} start={start} interval={interval} onFrequency={()=>toggle("frequency")} />
     </> : <>
     <h1 className="sr-only">Client care</h1>
     <div className="cc-grid" data-detail={detail&&!!r} data-empty={!r}>

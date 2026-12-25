@@ -1,0 +1,420 @@
+.fl-lab .fl-rail {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  gap: 4px;
+  padding-inline: 9px;
+}
+.fl-lab .fl-rail button {
+  min-height: 40px;
+  height: clamp(40px, 5.35vh, 46px);
+}
+.fl-lab .fl-rail button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.fl-lab .fl-dock {
+  max-height: calc(100svh - 88px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.fl-lab .ex-menu {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  margin: 5px 0 12px;
+}
+.fl-lab .ex-menu button {
+  font-size: 13px;
+  justify-content: flex-start !important;
+  text-align: left;
+  line-height: 1.25;
+  padding: 6px 9px;
+  min-height: 42px !important;
+}
+.fl-lab .ex-menu button:hover,
+.fl-lab .ex-menu button[aria-pressed="true"] {
+  background: var(--wash);
+}
+.fl-lab .ex-count {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  gap: 4px;
+}
+.fl-lab .fl-dock .ex-count button {
+  width: 32px;
+}
+.fl-lab .fl-dock .ex-count button svg:last-child {
+  transform: none;
+  font-size: 15px;
+}
+.fl-lab .ex-panel {
+  gap: 16px;
+  container: ex / inline-size;
+}
+.fl-lab .ex-panel button,
+.fl-lab .ex-panel form {
+  min-width: 0;
+}
+.ex-panel .fl-stack {
+  gap: 12px;
+}
+.ex-panel .fl-tray small {
+  margin-top: 6px;
+}
+.fl-lab .ex-file,
+.fl-lab .ex-feed-head {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start !important;
+  padding: 9px 6px;
+}
+.ex-file:hover,
+.ex-feed-head:hover,
+.ex-file:focus-visible,
+.ex-feed-head[aria-expanded="true"] {
+  background: var(--wash);
+}
+.ex-file > small,
+.ex-feed-head > small {
+  margin-left: auto;
+  text-align: right;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.ex-file .fl-row,
+.ex-feed-head > div {
+  min-width: 0;
+}
+.ex-file small,
+.ex-feed-head small {
+  font-size: 12px;
+  font-weight: 400;
+}
+.ex-file .fl-photo {
+  width: 37px;
+  height: 37px;
+}
+.ex-file + .ex-file {
+  margin-top: -6px;
+}
+.fl-lab .ex-link {
+  align-self: flex-start;
+  font-size: 13px;
+  color: var(--dim);
+}
+.ex-link:hover {
+  color: var(--ink);
+}
+.ex-link svg {
+  transition: translate 0.22s;
+}
+.ex-link:hover svg {
+  translate: 2px;
+}
+.ex-feed > div + div {
+  margin-top: 8px;
+}
+.ex-feed-head > svg {
+  transition: transform 0.3s;
+}
+.ex-feed-head[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+.ex-feed .fl-tray {
+  margin: 5px 0 16px;
+  padding: 16px;
+}
+.ex-feed .fl-tray small {
+  line-height: 1.65;
+}
+.ex-chain {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-block: 6px;
+  gap: 9px;
+}
+.ex-chain:before {
+  content: "";
+  position: absolute;
+  height: 5px;
+  top: 34px;
+  left: 16%;
+  right: 16%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #4baf8890, var(--line), #4baf8890);
+}
+.ex-chain button {
+  flex-direction: column;
+  position: relative;
+  padding: 9px 0;
+}
+.ex-chain button[aria-pressed="true"] {
+  background: var(--wash);
+}
+.ex-chain img {
+  width: 52px;
+  height: 52px;
+  object-fit: cover;
+  border-radius: 13px;
+  box-shadow: 0 3px 9px #0002;
+  transition: transform 0.38s cubic-bezier(0.24, 1.6, 0.4, 1);
+}
+.ex-chain button[aria-pressed="true"] img {
+  transform: scale(1.11);
+}
+.ex-chain span {
+  position: absolute;
+  top: 45px;
+  left: calc(50% + 11px);
+  background: var(--solid);
+  border-radius: 50%;
+  padding: 4px;
+  box-shadow: 0 1px 4px #0002;
+  color: var(--dim);
+}
+.ex-chain .ex-ready {
+  color: white;
+  background: #198650;
+}
+.fl-lab .ex-chain span svg {
+  font-size: 12px;
+}
+.fl-lab .ex-total {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+}
+.ex-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+}
+.ex-bars button {
+  flex: 1;
+  flex-direction: column;
+  padding-block: 8px;
+  font-size: 12px;
+}
+.ex-bars i {
+  display: block;
+  width: 65%;
+  max-width: 34px;
+  background: color-mix(in srgb, var(--ink) 15%, transparent);
+  border-radius: 7px 7px 3px 3px;
+  transform-origin: bottom;
+  animation: ex-grow 0.6s cubic-bezier(0.2, 0.85, 0.35, 1) both;
+  transition: background 0.25s;
+}
+.ex-bars button[aria-pressed="true"] i {
+  background: var(--agent-coral, #ef764c);
+}
+.ex-bars button[aria-pressed="true"],
+.ex-bars button:hover {
+  background: var(--wash);
+}
+@keyframes ex-grow {
+  from {
+    transform: scaleY(0.05);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+.ex-panel .fl-progress {
+  margin-top: 8px;
+}
+.ex-panel .fl-progress span {
+  animation: ex-wide 0.6s both;
+  transform-origin: left;
+}
+@keyframes ex-wide {
+  from {
+    transform: scaleX(0.02);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+.ex-ring {
+  margin: 6px auto;
+  display: grid;
+  place-items: center;
+  width: 122px;
+  aspect-ratio: 1;
+  background: conic-gradient(#20955e 80%, var(--wash) 0);
+  border-radius: 50%;
+}
+.ex-ring strong {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--solid);
+  width: 104px;
+  height: 104px;
+  font-size: 25px;
+}
+.ex-email p {
+  font-size: 13px;
+  line-height: 1.6;
+  margin-top: 12px;
+}
+.ex-steps,
+.ex-calendar {
+  display: flex;
+  gap: 5px;
+  justify-content: space-between;
+}
+.ex-steps span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--dim);
+  padding: 8px 0;
+  border-bottom: 3px solid var(--line);
+  flex: auto;
+  transition: border-color 0.35s;
+}
+.ex-steps .ex-on {
+  border-color: #21995a;
+  color: var(--ink);
+}
+.ex-calendar button {
+  flex: 1;
+  flex-direction: column;
+  padding: 6px 2px;
+}
+.ex-calendar button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--solid);
+}
+.ex-calendar button[aria-pressed="true"] small {
+  color: inherit;
+}
+.ex-calendar button i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ex-calendar button:disabled i {
+  visibility: hidden;
+}
+@container ex (max-width:320px) {
+  .ex-file small,
+  .ex-feed-head small {
+    font-size: 11px;
+  }
+  .ex-file .fl-row strong,
+  .ex-feed-head strong {
+    font-size: 13px;
+  }
+  .ex-file .fl-photo {
+    width: 31px;
+    height: 31px;
+  }
+  .ex-file .fl-row {
+    gap: 6px;
+  }
+  .ex-feed-head > small {
+    white-space: normal;
+  }
+}
+@media (max-width: 370px) {
+  .fl-lab .ex-menu button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .fl-lab .fl-dock > .fl-between > small {
+    display: none;
+  }
+}
+
+.fl-lab .ex-dialog {
+  margin: auto;
+  width: min(460px, 100%);
+  color: var(--ink);
+}
+.fl-lab.fl-tour {
+  min-height: 0;
+  background: none;
+  container: fl / inline-size;
+  outline: none;
+}
+.fl-tour .fl-head {
+  display: flex;
+}
+.fl-tour .fl-head button {
+  padding: 0 8px;
+  min-width: 40px;
+}
+.fl-tour .fl-head svg,
+.fl-tour .fl-related svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.fl-tour .fl-related {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fl-tour .fl-related button {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.fl-tour .fl-related button:hover,
+.fl-tour .fl-head button:hover {
+  background: var(--wash);
+}
+.fl-tour .fl-related svg:last-child {
+  transition: translate 200ms;
+}
+.fl-tour .fl-related button:hover svg:last-child {
+  translate: 2px 0;
+}
+.fl-tour .fl-panel {
+  gap: 16px;
+}
+.fl-tour .fl-stack {
+  gap: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-tour * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.fl-tour .ex-progress {
+  height: 5px;
+  background: var(--wash);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.ex-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transform-origin: left;
+  background: var(--agent-success, #198754);
+}
+.fl-tour .ex-date {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.fl-tour .ex-date .datefield {
+  width: min(100%, 165px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ex-progress span {
+    transition: transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .fl-tour .fl-slide:not([hidden]),
+  .fl-tour .fl-actions,
+  .fl-tour .ex-file {
+    animation: fl-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}

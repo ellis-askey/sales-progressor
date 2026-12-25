@@ -56,7 +56,7 @@ function WeatherNote({ icon, title, body, onRetry }: { icon: React.ReactNode; ti
 }
 
 // Inline postcode editor — canonical floating-label input. Enter saves, Escape cancels.
-function LocationEditor({ initial, onSave, onCancel, canClear }: { initial: string; onSave: SaveLocation; onCancel: () => void; canClear: boolean }) {
+function LocationEditor({ initial, onSave, onCancel, canClear, setup = false }: { setup?: boolean; initial: string; onSave: SaveLocation; onCancel: () => void; canClear: boolean }) {
   const [value, setValue] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,22 +76,23 @@ function LocationEditor({ initial, onSave, onCancel, canClear }: { initial: stri
         className="hw-wx-edit-body"
         onKeyDown={(e) => {
           if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); if (valid && !busy) commit(trimmed); }
-          if (e.key === "Escape" && !busy) { e.preventDefault(); onCancel(); }
+          if (!setup && e.key === "Escape" && !busy) { e.preventDefault(); onCancel(); }
         }}
       >
-        <PostcodeInput value={value} onValueChange={(v) => { setValue(v); setError(null); }} fullWidth autoFocus />
+        {setup && <h3 className="hw-card-title">Local weather</h3>}
+        <PostcodeInput value={value} onValueChange={(v) => { setValue(v); setError(null); }} fullWidth autoFocus={!setup} />
         {error && <p className="hw-wx-edit-err" role="alert">{error}</p>}
         <div className="hw-wx-edit-foot">
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
+          {!setup && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>}
           {canClear && <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => commit(null)}>Clear</Button>}
-          <Button type="button" size="sm" disabled={!valid || busy} onClick={() => commit(trimmed)}>{busy ? "Saving…" : "Save"}</Button>
+          <Button type="button" size="sm" disabled={!valid || busy} onClick={() => commit(trimmed)}>{busy ? "Saving…" : setup ? "Show forecast" : "Save"}</Button>
         </div>
       </div>
     </section>
   );
 }
 
-export function WeatherColumn({ state, onSaveLocation, currentPostcode, onRetry }: { state: WeatherViewState; onSaveLocation?: SaveLocation; currentPostcode?: string | null; onRetry?: () => void }) {
+export function WeatherColumn({ state, onSaveLocation, currentPostcode, onRetry, inlineSetup = false }: { inlineSetup?: boolean; state: WeatherViewState; onSaveLocation?: SaveLocation; currentPostcode?: string | null; onRetry?: () => void }) {
   const [editing, setEditing] = useState(false);
   const column = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
@@ -100,7 +101,7 @@ export function WeatherColumn({ state, onSaveLocation, currentPostcode, onRetry 
     setEditing(false);
   }
   const [awaiting, setAwaiting] = useState(false);
-  const settled = state.status === "ok" || state.status === "stale" || state.status === "error" || state.status === "not-configured";
+  const settled = state.status === "no-location" || state.status === "ok" || state.status === "stale" || state.status === "error" || state.status === "not-configured";
   // Clear the post-save skeleton once a fresh state ARRIVES. Depend on the state
   // object (not just status) so re-saving a postcode while already populated
   // (ok -> ok, new data) still clears it instead of hanging on the skeleton.
@@ -129,6 +130,8 @@ export function WeatherColumn({ state, onSaveLocation, currentPostcode, onRetry 
         <WeatherNote icon={<Cloud size={22} weight="fill" aria-hidden />} title="Weather unavailable" onRetry={onRetry} body="We couldn't reach the weather service. We'll try again shortly." />
       ) : state.status === "not-configured" ? (
         <WeatherNote icon={<Cloud size={22} weight="fill" aria-hidden />} title="Weather coming soon" body="The weather service isn't connected yet." />
+      ) : state.status === "no-location" && inlineSetup && onSaveLocation ? (
+        <LocationEditor setup initial="" onSave={save} onCancel={() => {}} canClear={false} />
       ) : state.status === "no-location" ? (
         <section className="hw-card fg-surface">
           <PromptEmpty icon={<MapPinSimple size={22} weight="fill" aria-hidden />} heading="Set your weather location" text="See the forecast for your area." actionLabel="Add postcode" onAction={() => onSaveLocation && setEditing(true)} />

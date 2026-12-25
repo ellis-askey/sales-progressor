@@ -2,6 +2,7 @@
 // Root layout — wraps all pages with session provider and base styles.
 
 import type { Metadata } from "next";
+import Script from "next/script";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { SessionProvider } from "@/components/layout/SessionProvider";
@@ -88,6 +89,7 @@ export default async function RootLayout({
     // silenced. Children are still fully hydration-checked.
     <html lang="en" suppressHydrationWarning>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+        <Script src="/mobile-focus.js" strategy="beforeInteractive" />
         <SessionProvider session={session}>
           <PostHogProvider>
             {!isTspStaff && <CookieConsentBanner />}

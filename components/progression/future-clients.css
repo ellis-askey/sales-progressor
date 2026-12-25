@@ -20,8 +20,8 @@
 .cp-form [role=radio] { flex:1 1 auto; min-width:0; height:auto; min-height:36px; white-space:normal; line-height:1.25; padding:6px 10px }
 .cp-form [role=radio]>span { white-space:normal; text-wrap:balance }
 .cp-fields { margin-top:18px }
-.cp-extra { overflow:clip; overflow-clip-margin:10px }
-.cp-extra>div { display:grid; gap:18px; padding-bottom:18px }
+.cp-extra { overflow:hidden; margin:-12px -10px 0 }
+.cp-extra>div { display:grid; gap:18px; padding:12px 10px 18px }
 .cp-fee { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; align-items:center; margin-top:18px }
 .cp-form [role=alert] { margin-top:6px }
 .cp-samples { padding:18px; align-self:center }

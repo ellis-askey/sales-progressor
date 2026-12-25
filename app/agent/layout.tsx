@@ -5,6 +5,7 @@ import { AgentShellExperimental } from "@/components/layout/AgentShellExperiment
 import { FutureGlassShell } from "@/components/layout/FutureGlassShell";
 import { userHasAnySale } from "@/lib/agent/has-sales";
 import { usesExperimentalShell } from "@/lib/agent/experimental-shell";
+import { FirstLookAccess } from "@/components/agent/first-look/Access";
 import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
 import { AgentToaster } from "@/components/agent/AgentToaster";
 import { ChainDeclineBanner } from "@/components/agent/ChainDeclineBanner";
@@ -207,7 +208,9 @@ export default async function AgentLayout({ children }: { children: React.ReactN
               8px translateY as the hub SectionReveal. Layout chrome (topbar,
               sidebar) stays static; only the page content region animates.
               Reduced-motion snaps to visible. 2026-08-10. */}
-          <PageFadeIn>{children}</PageFadeIn>
+          <PageFadeIn>
+            <FirstLookAccess enabled>{children}</FirstLookAccess>
+          </PageFadeIn>
         </Shell>
         {/* Help / feedback pill. Shown to agency users (director / negotiator)
             and to EXTERNAL progression-business users (own sales-prog companies),
