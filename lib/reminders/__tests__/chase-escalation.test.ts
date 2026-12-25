@@ -9,10 +9,10 @@
 
 import { chaseHandoverDate, chaseHandoverPhase } from "../chase-escalation";
 
-const days = (n: number) => new Date(Date.now() + n * 24 * 60 * 60 * 1000);
-
 describe("chaseHandoverDate with manual chases", () => {
-  const now = new Date();
+  // Use a normal working week so Christmas closures cannot change these intervals.
+  const now = new Date("2026-10-30T10:00:00Z");
+  const days = (n: number) => new Date(now.getTime() + n * 24 * 60 * 60 * 1000);
 
   it("capped autopilot chase with no manual chase hands over on schedule", () => {
     const d = chaseHandoverDate(
