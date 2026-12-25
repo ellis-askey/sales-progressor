@@ -14,6 +14,7 @@ import { UpdatesPropertyCardSpecimen } from "./UpdatesCardSpecimens";
 import { TodoProgressMeterSpecimen, TodoProgressCardSpecimen, TodoTaskCollectionCardSpecimen, TodoUpcomingCardSpecimen, TodoRequestsCardSpecimen, TodoReviewsCardSpecimen } from "./TodoCardSpecimens";
 import { SortableHeadingSpecimen, CompletionScheduleCardSpecimen, CompletionPerformanceCardSpecimen, CompletionJourneyCardSpecimen, CompletionCollectionCardSpecimen, CompletionTodayCardSpecimen } from "./CompletionCardSpecimens";
 import { EnquiryQueueRowsSpecimen, EnquiryNavigationSpecimen, EnquiryContactsSpecimen, EnquiryContactPopoverSpecimen, EnquiryActivityToggleSpecimen, EnquirySummaryCardSpecimen, EnquiryQueueCardSpecimen, EnquiryDetailCardSpecimen, EnquirySplitButtonSpecimen, EnquiryActionClusterSpecimen, EnquiryEmailPreviewSpecimen, EnquiriesLoadingSpecimen, RatioMeterSpecimen, AddSolicitorModalSpecimen, AddFirmModalSpecimen, EnquiryRefreshRecoverySpecimen, EnquiryPartialSuccessSpecimen } from "./EnquiriesCardSpecimens";
+import { HubCareSpecimen } from "./HubCareSpecimen";
 import { AgendaSpecimen, ChainActionsSpecimen } from "./HubWorkSpecimens";
 import { HubOperationalSectionSpecimen, RiskOperationalSpecimen, MortgageOperationalSpecimen, FilingOperationalSpecimen, ReviewsOperationalSpecimen, QuietOperationalSpecimen } from "./HubOperationalSpecimens";
 import { DateField } from "@/components/ui/DateField";
@@ -591,6 +592,7 @@ const chainsCards = [
 ] as const;
 
 const hubCards = [
+  { id: "hub-card-client-care", title: "Client care", Component: HubCareSpecimen, wide: true },
   { id: "hub-card-agenda", title: "Today’s to-dos", Component: AgendaSpecimen },
   { id: "hub-card-chain-actions", title: "Chain actions", Component: ChainActionsSpecimen, wide: true },
   { id: "hub-operational-section", title: "Operational checks in Hub", Component: HubOperationalSectionSpecimen, wide: true },

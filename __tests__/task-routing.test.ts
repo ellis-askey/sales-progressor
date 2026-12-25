@@ -98,3 +98,16 @@ test("completed handovers leave waiting and never inflate the sender's daily tot
   expect(taskHistory(finished).filter(row=>row.text.includes("completed"))).toHaveLength(1);
   expect(agendaGroups([finished],"alex","2026-12-25").handedBack).toHaveLength(0);
 });
+
+test("completed linked requests never give today's credit to a replacement progressor",async()=>{
+  (prisma.propertyTransaction.findMany as jest.Mock).mockResolvedValue([{...file,assignedUser:{...person,id:"next"}}]);
+  const finished={...task,status:"done" as const,isAgentRequest:true,completedAt:task.dueDate};
+  const read=(id:string,t:Task=finished)=>resolveTaskRoutes([t],{} as never,id);
+  expect(await read("next")).toEqual([]);
+  expect(group("jo",(await read("jo"))[0]).completed).toBe(1);
+  expect((await read("alex"))[0].assignedTo?.id).toBe("jo");
+  expect(await read("next",{...finished,assignedTo:null})).toEqual([]);
+  expect((await read("alex",{...finished,assignedTo:null}))[0].assignedTo).toBeNull();
+  (prisma.propertyTransaction.findMany as jest.Mock).mockResolvedValue([]);
+  expect(await read("jo")).toEqual([]);
+});

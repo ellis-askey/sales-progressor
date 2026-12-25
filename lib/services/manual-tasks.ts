@@ -6,6 +6,8 @@ import { toUKDateStr } from "@/lib/utils";
 import { assignedTransactionWhere, scopeTransactionWhere, type AccessScope } from "@/lib/security/access-scope";
 
 export type ManualTaskWithRelations = {
+  updatedAt?: Date;
+  restoreDateKey?: string;
   agencyId?:string|null;
   routingIssue?: boolean;
   handovers?:import("@/lib/task-handover").HandoverEvent[];
@@ -84,9 +86,11 @@ export async function createManualTask(data: {
   // unsure. Lives in the folded pile on the file's To-Do tab, never the main
   // list, until promoted (flag cleared + due date set) or dismissed (deleted).
   isPossible?: boolean;
+  id?: string;
 }, db: Prisma.TransactionClient | PrismaClient = prisma) {
   const task = await db.manualTask.create({
     data: {
+      ...(data.id ? { id: data.id } : {}),
       agencyId: data.agencyId,
       createdById: data.createdById,
       title: data.title,
@@ -206,7 +210,7 @@ export async function updateInternalManualTask(
   db: Prisma.TransactionClient | PrismaClient = prisma,
 ) {
   const task = await db.manualTask.findFirst({
-    where: { id, isInternalSelfAssigned: true, ...internalTaskScopeWhere(scope, viewerId) },
+    where: { id, isInternalSelfAssigned: true, ...(data.isPossible===false?{isPossible:true}:{}), ...internalTaskScopeWhere(scope, viewerId) },
   });
   if (!task) throw new Error("Task not found");
 
@@ -239,12 +243,12 @@ export async function updateInternalManualTask(
   return updated;
 }
 
-export async function deleteInternalManualTask(id: string, scope: AccessScope, viewerId: string) {
+export async function deleteInternalManualTask(id: string, scope: AccessScope, viewerId: string, possibleOnly=false) {
   const task = await prisma.manualTask.findFirst({
-    where: { id, isInternalSelfAssigned: true, ...internalTaskScopeWhere(scope, viewerId) },
+    where: { id, isInternalSelfAssigned: true, ...(possibleOnly?{isPossible:true}:{}), ...internalTaskScopeWhere(scope, viewerId) },
   });
   if (!task) throw new Error("Task not found");
-  await prisma.manualTask.delete({ where: { id } });
+  await prisma.manualTask.delete({ where: { id, ...(possibleOnly?{isPossible:true}:{}) } });
 }
 
 export async function updateManualTask(

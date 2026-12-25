@@ -106,7 +106,9 @@ const forecastFixture = forecastCounts ? { ...defaultForecast,
   weeks: defaultForecast.weeks.map((week, index) => ({ ...week, count: forecastCounts[index] ?? 0 })),
 } : defaultForecast;
 
-createRoot(root).render(params.composition === "date-field" ? (
+import {SampleCare} from "../app/dev/canonical/HubCareSpecimen";
+
+createRoot(root).render(params.composition==="care" ? <SampleCare state={params.state||"Populated"} retry={()=>{}}/> : params.composition === "date-field" ? (
   <><DateField aria-label="Expected date" className="agent-input" /><button type="button">Outside field</button></>
 ) : params.composition === "confirm-reminder" ? <ReminderConfirmationFixture /> : params.composition === "hub-spacing"
   ? <div className="fgsh-root"><div className="agent-shell-aligned" data-hub-page>

@@ -25,6 +25,7 @@ jest.mock("@/lib/prisma", () => ({
 import { getServerSession } from "next-auth";
 import { prisma } from "@/lib/prisma";
 import {
+  showFutureGlassTodo,
   isExperimentalAppearanceAuthorized,
   getExperimentalAppearanceState,
   resolveAuthorizedUserId,
@@ -245,4 +246,10 @@ describe("resolveAuthorizedUserIds — APPEARANCE allowlist email -> id resoluti
     const ids = await resolveAuthorizedUserIds();
     expect(ids.size).toBe(3);
   });
+});
+
+it("To Do follows the core rollout and retains the original preview on rollback", () => {
+  expect(showFutureGlassTodo({ enabled: false, coreUniversal: true })).toBe(true);
+  expect(showFutureGlassTodo({ enabled: false, coreUniversal: false })).toBe(false);
+  expect(showFutureGlassTodo({ enabled: true, coreUniversal: false })).toBe(true);
 });

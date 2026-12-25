@@ -123,7 +123,7 @@ function AgentRequestRow({ task, progressorName }: { task: ManualTaskWithRelatio
   );
 }
 
-export function ManualTaskList({
+export function ManualTaskList({ viewerId, readOnly=false,
   initialTasks,
   initialInternalTasks = [],
   transactionId,
@@ -133,6 +133,7 @@ export function ManualTaskList({
   perspective = "progressor",
   progressorName = null,
 }: {
+  viewerId?:string; readOnly?:boolean;
   initialTasks: ManualTaskWithRelations[];
   // Internal-self-assigned tasks for this transaction, visible to all
   // internal staff. Only passed when the viewer is internal.
@@ -153,6 +154,13 @@ export function ManualTaskList({
   const [showInternalDone, setShowInternalDone] = useState(false);
   const updateBadge = useTabBadge();
   const { toast } = useAgentToast();
+
+  function rights(task:ManualTaskWithRelations){
+    const author=task.createdBy.id===viewerId;
+    const responsible=task.assignedTo ? task.assignedTo.id===viewerId : author && !task.routingIssue && !task.isAgentRequest;
+    const blocked=readOnly || task.id.startsWith("temp-") || (!task.isInternalSelfAssigned && !task.isAgentRequest && perspective==="progressor");
+    return {readOnly:blocked || (!responsible && !task.isReview),canDelete:!blocked && author,canSchedule:!blocked && (author || responsible || task.isReview)};
+  }
 
   function countForBadge(all: ManualTaskWithRelations[]) {
     return perspective === "progressor"
@@ -213,7 +221,7 @@ export function ManualTaskList({
       }
       if (newStatus === "done") toast.success("To-do completed");
     } catch {
-      // Leave the row unchanged on failure — matches the previous no-op.
+      toast.error("Couldn’t update this task. Refresh and try again.");
     }
   }
 
@@ -221,6 +229,7 @@ export function ManualTaskList({
     try {
       await deleteManualTaskAction(id);
     } catch {
+      toast.error("Couldn’t delete this task. Refresh and try again.");
       return;
     }
     // Try both task lists — the row could be in either.
@@ -291,7 +300,7 @@ export function ManualTaskList({
           </h3>
           {myOpen.length > 0 && <span className="agent-badge">{myOpen.length}</span>}
         </div>
-        {perspective !== "progressor" && (
+        {!readOnly && perspective !== "progressor" && (
           <AddManualTaskForm
             transactionId={transactionId}
             transactionAddress={transactionAddress}
@@ -317,7 +326,7 @@ export function ManualTaskList({
         <div>
           {myOpen.map((task) => (
             <div data-bloom key={task.id}>
-              <ManualTaskCard task={task} isNew={task.id.startsWith("temp-")} onToggle={handleToggle} onDelete={handleDelete} readOnly={perspective === "progressor"} />
+              <ManualTaskCard {...rights(task)} task={task} isNew={task.id.startsWith("temp-")} onToggle={handleToggle} onDelete={handleDelete} />
             </div>
           ))}
         </div>
@@ -330,7 +339,7 @@ export function ManualTaskList({
           onToggle={() => setFilter(filter === "open" ? "all" : "open")}
         >
           {myDone.map((task) => (
-            <ManualTaskCard key={task.id} task={task} onToggle={handleToggle} onDelete={handleDelete} readOnly={perspective === "progressor"} />
+            <ManualTaskCard {...rights(task)} key={task.id} task={task} onToggle={handleToggle} onDelete={handleDelete} />
           ))}
         </DoneDisclosure>
       )}
@@ -354,9 +363,9 @@ export function ManualTaskList({
       <div>
         {agentOpen.map((task) => (
           <div data-bloom key={task.id}>
-            {perspective === "agent"
+            {perspective === "agent" && task.createdBy.id===viewerId
               ? <AgentRequestRow task={task} progressorName={progressorName} />
-              : <ManualTaskCard task={task} onToggle={handleToggle} onDelete={handleDelete} />}
+              : <ManualTaskCard {...rights(task)} task={task} onToggle={handleToggle} onDelete={handleDelete} />}
           </div>
         ))}
         {agentOpen.length === 0 && (
@@ -374,9 +383,9 @@ export function ManualTaskList({
             onToggle={() => setShowAgentDone((v) => !v)}
           >
             {agentDone.map((task) => (
-              perspective === "agent"
+              perspective === "agent" && task.createdBy.id===viewerId
                 ? <AgentRequestRow key={task.id} task={task} progressorName={progressorName} />
-                : <ManualTaskCard key={task.id} task={task} onToggle={handleToggle} onDelete={handleDelete} />
+                : <ManualTaskCard {...rights(task)} key={task.id} task={task} onToggle={handleToggle} onDelete={handleDelete} />
             ))}
           </DoneDisclosure>
         )}
@@ -403,13 +412,13 @@ export function ManualTaskList({
           </h3>
           {internalOpen.length > 0 && <span className="agent-badge">{internalOpen.length}</span>}
         </div>
-        <AddManualTaskForm
+        {!readOnly && <AddManualTaskForm
           transactionId={transactionId}
           transactionAddress={transactionAddress}
           internalMode
           allowReview
           onAdd={handleAddInternal}
-        />
+        />}
       </div>
 
       {internalOpen.length === 0 && internalDone.length === 0 ? (
@@ -422,7 +431,7 @@ export function ManualTaskList({
         <div>
           {internalOpen.map((task) => (
             <div data-bloom key={task.id}>
-              <ManualTaskCard task={task} isNew={task.id.startsWith("temp-")} onToggle={handleToggle} onDelete={handleDelete} />
+              <ManualTaskCard {...rights(task)} task={task} isNew={task.id.startsWith("temp-")} onToggle={handleToggle} onDelete={handleDelete} />
             </div>
           ))}
           {internalDone.length > 0 && (
@@ -433,7 +442,7 @@ export function ManualTaskList({
               onToggle={() => setShowInternalDone((v) => !v)}
             >
               {internalDone.map((task) => (
-                <ManualTaskCard key={task.id} task={task} onToggle={handleToggle} onDelete={handleDelete} />
+                <ManualTaskCard {...rights(task)} key={task.id} task={task} onToggle={handleToggle} onDelete={handleDelete} />
               ))}
             </DoneDisclosure>
           )}

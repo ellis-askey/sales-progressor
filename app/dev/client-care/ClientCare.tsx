@@ -21,7 +21,7 @@ export default function ClientCare(){
         <Circle label="Reset preview" click={()=>reset(revision+1)}><ArrowCounterClockwise/></Circle>
         <Circle label={dark?"Light mode":"Dark mode"} click={()=>night(!dark)}>{dark?<Sun/>:<MoonStars/>}</Circle>
       </header>
-      <Workspace initialRows={sample(scenario)} key={scenario+revision} scenario={scenario} recover={()=>choose("Populated")}/>
+      <Workspace start={scenario==="First look"?"sale":undefined} initialRows={sample(scenario)} key={scenario+revision} scenario={scenario} recover={()=>choose("Populated")}/>
       <footer>Sample files for 14 December 2026. Changes reset on reload. No messages are sent.</footer>
     </div>
   </main>

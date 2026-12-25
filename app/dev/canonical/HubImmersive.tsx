@@ -25,6 +25,7 @@ import type { LowerWorkspaceData } from "@/app/dev/components/align/hub/lower/ty
 import { DIARY, ENQUIRIES, REMINDERS, SURVEYS, makeSimCallbacks } from "@/app/dev/components/align/hub/fixtures";
 import { WEATHER_BY_ID } from "@/app/dev/components/align/hub/weather-fixtures";
 import { CHECK_FILES, fixtureRows } from "./HubOperationalSpecimens";
+import { SampleCare, careStates } from "./HubCareSpecimen";
 import { PreviewPhoto, SampleWork, chainStates, workStates } from "./HubWorkSpecimens";
 import { StatePicker } from "./HubCardSpecimens";
 import { useCanonicalEnv } from "./dock-context";
@@ -51,6 +52,7 @@ export function HubImmersive() {
   const [weather, setWeather] = useState<string>("Clear");
   // Checks card.
   const [agenda,setAgenda]=useState("Populated");
+  const [care,setCare]=useState("Populated");
   const [chain,setChain]=useState("Populated");
   const [checks, setChecks] = useState<string>("Populated");
   // Lower — one control per card.
@@ -99,6 +101,7 @@ export function HubImmersive() {
       <StatePicker label="Enquiries" options={SECTION_STATES} value={enquiries} onChange={setEnquiries} />
       <StatePicker label="Diary" options={SECTION_STATES} value={diary} onChange={setDiary} />
       <StatePicker label="Weather" options={WEATHER_OPTIONS.map((w) => w.label)} value={weather} onChange={setWeather} />
+      <StatePicker label="Client care" options={careStates} value={care} onChange={setCare} />
       <StatePicker label="Operational checks" options={CHECKS_STATES} value={checks} onChange={setChecks} />
       <StatePicker label="Pipeline" options={pipelineStates} value={pipeline} onChange={setPipeline} />
       <StatePicker label="Today’s to-dos" value={agenda} options={workStates} onChange={setAgenda}/>
@@ -117,6 +120,7 @@ export function HubImmersive() {
         loading={loading}
         error={error}
       />
+      <SampleCare key={care} state={care} retry={()=>setCare("Populated")}/>
       <HubChecksPipelineLayout
         agenda={<SampleWork key={agenda+role} state={agenda} agent={role==="director"||role==="negotiator"}/>}
         chains={<SampleWork key={chain+role} state={chain} agent={role==="director"||role==="negotiator"} chain/>}

@@ -64,6 +64,16 @@ export async function resolveTaskRoutes(tasks:Task[],scope:AccessScope,viewerId:
   for(const task of tasks){
     const file=task.transactionId?byFile.get(task.transactionId):undefined;
     if(task.transactionId && !file)continue;
+    // Open requests follow a property. Finishing records the person in assignedToId.
+    // Never guess a missing historical finisher from today's file assignment.
+    if (task.status === "done" && task.isAgentRequest && file) {
+      const finisher = task.assignedTo;
+      if (task.createdBy.id === viewerId || finisher?.id === viewerId) {
+        rows.push({...task, createdBy:taskPerson(task.createdBy),
+          assignedTo:finisher ? taskPerson(finisher) : null, routingIssue:false});
+      }
+      continue;
+    }
     const follows=task.isAgentRequest && !!file;
     const p=follows?fileRecipient(file!):task.assignedTo && byUser.get(task.assignedTo.id);
     const valid=!!p && active(p) && (follows || (!file

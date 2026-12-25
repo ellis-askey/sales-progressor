@@ -1,7 +1,7 @@
 "use client";
 
 // Hub onboarding empty state (agency users, no sales yet). Shares the /agent/*
-// empty-state scaffold (components/agent/empty-state/EmptyState.tsx): a stone-curve
+// empty-state scaffold (components/agent/empty-state/EmptyState.tsx): a plasma
 // hero with two CTAs (add a sale / explore the demo), three "what happens next"
 // info cards, and a "Finish setup" bar that opens the Getting-started checklist.
 
@@ -35,8 +35,7 @@ export function HubEmptyState({ canCreateSale, progressorName = null }: { userId
                   </Link>
                 )}
                 <button type="button" onClick={() => launch()} className="agent-btn agent-btn-secondary agent-btn-md" style={{ gap: 8 }}>
-                  Explore a demo sale
-                  <ArrowRight size={15} weight="bold" className="agent-arrow-i" />
+                  View demo
                 </button>
               </>
             }
@@ -56,8 +55,8 @@ export function HubEmptyState({ canCreateSale, progressorName = null }: { userId
                 <UserCircle size={20} weight="regular" />
               </span>
               <div style={{ minWidth: 0 }}>
-                <p style={{ margin: "0 0 2px", fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)" }}>Finish setting up your workspace</p>
-                <p style={{ margin: 0, fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>{progressorName ? "Add your details, personalise your branding and invite your team." : "Add your details, personalise your agency and invite your team."}</p>
+                <p style={{ margin: "0 0 2px", fontSize: 15, fontWeight: 500, lineHeight: 1.35, color: "var(--agent-text-primary)" }}>Finish setting up your workspace</p>
+                <p style={{ margin: 0, fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>{progressorName ? "Add your details, personalise your branding and invite your team." : "Add your details, personalise your agency and invite your team."}</p>
               </div>
             </div>
             <button type="button" onClick={() => window.dispatchEvent(new Event("sp_open_checklist"))} className="agent-btn agent-btn-primary agent-btn-sm" style={{ flexShrink: 0, gap: 8 }}>

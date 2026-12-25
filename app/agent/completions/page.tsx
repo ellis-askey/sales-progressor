@@ -297,8 +297,8 @@ export default async function AgentCompletionsPage() {
                     <ListChecks size={20} weight="regular" />
                   </span>
                   <div>
-                    <p style={{ margin: "0 0 3px", fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)" }}>Track your setup progress</p>
-                    <p style={{ margin: 0, fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>Follow the Getting started guide to make sure you&apos;re ready to go.</p>
+                    <p style={{ margin: "0 0 3px", fontSize: 15, fontWeight: 500, lineHeight: 1.35, color: "var(--agent-text-primary)" }}>Track your setup progress</p>
+                    <p style={{ margin: 0, fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>Follow the Getting started guide to make sure you&apos;re ready to go.</p>
                   </div>
                 </div>
                 {/* TODO: opens the "View all steps" modal (see docs/active/TODO.md). */}

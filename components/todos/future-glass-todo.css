@@ -237,3 +237,14 @@
   @keyframes task-ring {20%{transform:rotate(20deg)}45%{transform:rotate(-15deg)}70%{transform:rotate(9deg)}}
   .task-nudge-confirm {animation:fgtd-route-in .22s ease-out}
 }
+
+.fgtd-delete-copy {overflow-wrap:anywhere}
+.fgtd-request-help {margin:0 0 12px;font-size:13px;color:var(--agent-text-secondary)}
+.fgtd-return-options {display:grid;place-items:center;min-width:34px;border-radius:0 9px 9px 0;border:1px solid var(--agent-border-subtle);background:var(--agent-surface-elevated);color:inherit}
+.fgtd-return-options:hover {background:var(--agent-surface-hover)}
+.fgtd-loading-support {display:none}
+@container task-workspace (min-width:920px) {
+  .fgtd-loading-support {display:grid;gap:16px}
+  .fgtd-loading-support > div {height:100px;border-radius:16px}
+  .fgtd-loading-support > div:last-child {height:160px}
+}

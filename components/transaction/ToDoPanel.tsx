@@ -8,6 +8,9 @@
 
 import { listManualTasksCached, listInternalSelfAssignedCached } from "@/lib/services/cached-fetchers";
 import { listPossiblePromisesForTransaction } from "@/lib/services/manual-tasks";
+import { requireSession } from "@/lib/session";
+import { getAccessScope } from "@/lib/security/access-scope";
+import { resolveTaskRoutes } from "@/lib/services/task-routing";
 import { ManualTaskList } from "@/components/todos/ManualTaskList";
 import { PossiblePromisesPile } from "@/components/todos/PossiblePromisesPile";
 import { TabBadgeReporter } from "@/components/transaction/TabBadgeReporter";
@@ -45,6 +48,10 @@ export async function ToDoPanel({
       : Promise.resolve([] as Awaited<ReturnType<typeof listPossiblePromisesForTransaction>>),
   ]);
 
+  const session=await requireSession();
+  const viewerId=session.user.id;
+  const routed=await resolveTaskRoutes([...manualTasks,...internalManualTasks],getAccessScope(session),viewerId);
+  const ownership=new Map(routed.map(t=>[t.id,t]));
   const openTodoCount = isInternalStaff
     ? manualTasks.filter((t) => t.status === "open" && t.isAgentRequest).length
     : manualTasks.filter((t) => t.status === "open").length;
@@ -53,8 +60,11 @@ export async function ToDoPanel({
     <>
       <TabBadgeReporter tabKey="todos" count={openTodoCount} />
       <ManualTaskList
-        initialTasks={manualTasks}
-        initialInternalTasks={internalManualTasks}
+        viewerId={viewerId}
+        key={viewerId}
+        readOnly={session.user.role==="viewer" || !!session.user.viewAsOperatorId}
+        initialTasks={manualTasks.map(t=>ownership.get(t.id)??t)}
+        initialInternalTasks={internalManualTasks.map(t=>ownership.get(t.id)??t)}
         transactionId={transactionId}
         transactionAddress={transactionAddress}
         showDone

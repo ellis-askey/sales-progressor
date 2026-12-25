@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 let script: string;
 let moduleCss = "";
 const css = [
-  "components/reminders/snooze-quick-choices.css",
+  "components/focus/client-care/care.css", "components/hub/hub-client-care.css", "components/reminders/snooze-quick-choices.css",
   "components/ui/collection-menus.css", "app/agent/styles/shell-futureglass.css",
   "app/globals.css", "app/agent/styles/themes.css", "app/agent/styles/agent-system.css",
   // The fixture injects raw CSS, so read the sources behind the dev @import wrappers.
@@ -21,6 +21,11 @@ test.beforeAll(async ({}, testInfo) => {
   const bundled = await build({ entryPoints: ["e2e/canonical.fixture.tsx"], bundle: true, write: false, outfile: "canonical-fixture.js",
     platform: "browser", jsx: "automatic", loader: { ".css": "empty" },
     logLevel: "warning", plugins: [{ name: "fixture-client-only", setup(context) {
+      // No authenticated server or router exists in this sample-only fixture.
+      context.onResolve({filter:/^(next\/navigation|@\/app\/actions\/|.*\/app\/actions\/)/},args=>({path:args.path,namespace:"offline"}));
+      context.onLoad({filter:/.*/,namespace:"offline"},args=>({contents:args.path==="next/navigation"?
+        'const router={refresh(){},push(){},prefetch(){}};export const useRouter=()=>router,useSearchParams=()=>new URLSearchParams(),usePathname=()=>"/",useParams=()=>({})':
+        'module.exports=new Proxy({},{get:()=>async()=>{throw Error("No server in fixture")}})'}));
       // Next Link is a routing integration concern; the fixture runs with no Next router.
       context.onResolve({ filter: /^next\/link$/ }, () => ({ path: "next-link", namespace: "fixture" }));
       context.onLoad({ filter: /^next-link$/, namespace: "fixture" }, () => ({
@@ -28,18 +33,46 @@ test.beforeAll(async ({}, testInfo) => {
         contents: 'export default function Link({ children, prefetch, ...props }) { return <a {...props}>{children}</a>; }',
       }));
     } }],
-    define: { "process.env.NODE_ENV": '"production"' } });
+    define: { "process.env":"{}", "process.env.NODE_ENV": '"production"' } });
   script = bundled.outputFiles.find((file) => file.path.endsWith(".js"))!.text;
   moduleCss = bundled.outputFiles.find((file) => file.path.endsWith(".css"))?.text ?? "";
 });
 
-async function render(page: Page, theme: "light" | "dark", width: number, composition: "diary" | "hub-spacing" | "popover" | "attention" | "compact-reminders" | "weather" | "pipeline" | "service-split" | "forecast" | "clients" | "collection-menus" | "hub-tabs" | "checks" | "confirm-reminder" | "date-field", empty = false, flags = "", reducedMotion: "reduce" | "no-preference" = "reduce") {
+async function render(page: Page, theme: "light" | "dark", width: number, composition: "care" | "diary" | "hub-spacing" | "popover" | "attention" | "compact-reminders" | "weather" | "pipeline" | "service-split" | "forecast" | "clients" | "collection-menus" | "hub-tabs" | "checks" | "confirm-reminder" | "date-field", empty = false, flags = "", reducedMotion: "reduce" | "no-preference" = "reduce") {
   await page.setViewportSize({ width, height: 720 });
   await page.emulateMedia({ reducedMotion });
   await page.setContent(`<!doctype html><html data-theme="${theme}" data-night="${theme === "dark"}" data-appearance="futureglass"><head><meta name="viewport" content="width=device-width, initial-scale=1"><base href="https://fixture.invalid/"></head><body><main id="fixture" class="agent-shell-root" data-theme="custom" data-appearance="futureglass" data-composition="${composition}" data-empty="${empty}" ${flags}></main></body></html>`);
   await page.addStyleTag({ content: css + "\n" + moduleCss });
   await page.addScriptTag({ content: script });
 }
+
+test("Hub Client care expands the selected side, schedules inline and fits narrow cards",async({page})=>{
+  for (const theme of ["light","dark"] as const) {
+    await render(page,theme,1340,"care");
+    const items=page.locator(".hcare-item");
+    await expect(items).toHaveCount(3);
+    await expect(items.nth(1)).toContainText("Tara Castle & Rupert Todd");
+    await items.nth(1).click();
+    await expect(page.locator(".hc-work")).toContainText("8 Harbour View");
+    await expect(page.locator(".hcare-all")).toContainText("View all 6");
+    for(const width of [1340,960,768,320]){
+      await page.setViewportSize({width,height:720});
+      expect(await page.locator(".hcare").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+      if(process.env.CARE_SHOTS)await page.locator(".hcare").screenshot({path:process.env.CARE_SHOTS+"/"+theme+width+".png"});
+    }
+  }
+  await page.getByRole("button",{name:"Contact later",exact:true}).click();
+  await page.getByRole("button",{name:"Set date"}).click();
+  await expect(page.locator(".hc-work")).toContainText("Rose Cottage");
+  await page.getByRole("button",{name:"Undo"}).click();
+  await expect(page.locator(".hc-work")).toContainText("8 Harbour View");
+  await page.getByRole("button",{name:"Next clients"}).click();
+  await expect(page.locator(".hc-pages")).toContainText("4–6 of 6");
+  for(const [state,text] of [["Missing details","Add details"],["Up to date","You’re up to date"],["All paused","Updates paused"],["Unavailable","Try again"]]){
+    await render(page,"light",360,"care",false,'data-state="'+state+'"');
+    await expect(page.locator(".hcare")).toContainText(text);
+  }
+});
 
 test("Hub clients renders the owner and team variants, exact shares and responsive financial states", async ({ page }, info) => {
   await page.route("https://fixture.invalid/boardwalk/logo-wordmark.svg", (route) =>

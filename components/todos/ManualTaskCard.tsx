@@ -46,17 +46,17 @@ export function ManualTaskCard({
   onToggle,
   onDelete,
   isNew,
-  readOnly = false,
+  readOnly = false, canDelete=false,canSchedule=!readOnly,
 }: {
   task: ManualTaskWithRelations;
   onToggle: (id: string, status: "open" | "done") => void;
   onDelete: (id: string) => void;
   isNew?: boolean;
-  readOnly?: boolean;
+  readOnly?: boolean; canDelete?:boolean; canSchedule?:boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [progressorNote, setProgressorNote] = useState(task.progressorNote ?? "");
-  const [exiting, setExiting] = useState(false);
+  const [error,setError]=useState("");
   const [rowFlash, setRowFlash] = useState(false);
   const [checkPopped, setCheckPopped] = useState(false);
   const isDone = task.status === "done";
@@ -79,6 +79,7 @@ export function ManualTaskCard({
 
   async function saveResched(): Promise<boolean> {
     if (!newDate) return false;
+    setError("");
     setSavingResched(true);
     const nextNote = updateText.trim();
     const noteChanged = nextNote !== (task.progressorNote ?? "");
@@ -94,7 +95,7 @@ export function ManualTaskCard({
       setTimeout(() => setRowFlash(false), 700);
       return true;
     } catch {
-      // Leave the popover open so the agent can retry.
+      setError("Couldn’t save this date. Choose today or later and try again.");
       return false;
     } finally {
       setSavingResched(false);
@@ -105,12 +106,13 @@ export function ManualTaskCard({
     const trimmed = progressorNote.trim();
     const current = task.progressorNote ?? "";
     if (trimmed === current) return;
+    setError("");
     try {
       await updateManualTaskAction(task.id, { progressorNote: trimmed || null });
       setRowFlash(true);
       setTimeout(() => setRowFlash(false), 700);
     } catch {
-      // No flash on failure — matches the previous res.ok gate.
+      setError("Couldn’t save the update. Try again.");
     }
   }
 
@@ -129,15 +131,15 @@ export function ManualTaskCard({
 
   async function handleDelete() {
     if (!confirm("Delete this task?")) return;
-    setExiting(true);
-    setTimeout(() => onDelete(task.id), 150);
+    setBusy(true);
+    try {await onDelete(task.id)} finally {setBusy(false)}
   }
 
   const due = localDue ? formatDue(localDue) : null;
 
   return (
     <div
-      className={`px-4 py-2.5 flex items-start gap-3 transition-opacity ${isDone ? "opacity-60" : ""} ${isNew ? "agent-reveal-in" : ""} ${rowFlash ? "agent-row-flash" : ""} ${exiting ? "agent-row-exit" : ""}`}
+      className={`px-4 py-2.5 flex items-start gap-3 transition-opacity ${isDone ? "opacity-60" : ""} ${isNew ? "agent-reveal-in" : ""} ${rowFlash ? "agent-row-flash" : ""}`}
       style={{ borderBottom: "0.5px solid var(--agent-border-default)" }}
     >
       {/* Native checkbox — coral accent, ms-pop wrapper for completion bounce */}
@@ -188,6 +190,7 @@ export function ManualTaskCard({
           </div>
         )}
 
+        {readOnly && task.progressorNote && <p>{task.progressorNote}</p>}
         {/* Progressor response (editable inline, hidden when read-only) */}
         {!readOnly && (
           <div className="mt-1.5">
@@ -223,7 +226,7 @@ export function ManualTaskCard({
           )}
           {/* Due date — click to add an update + reschedule in one step (#274).
               Read-only lists keep the plain label. */}
-          {readOnly ? (
+          {!canSchedule ? (
             due && (
               <span style={{ fontSize: 11, fontWeight: 500, color: due.overdue ? "#ef4444" : "var(--agent-text-muted)" }}>
                 {due.label}
@@ -261,7 +264,7 @@ export function ManualTaskCard({
                   <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--agent-text-muted)", margin: "10px 0 5px" }}>
                     Update <span style={{ fontWeight: 500 }}>(optional)</span>
                   </label>
-                  <textarea
+                  <textarea disabled={readOnly}
                     value={updateText}
                     onChange={(e) => setUpdateText(e.target.value)}
                     placeholder="What's happened?"
@@ -287,10 +290,11 @@ export function ManualTaskCard({
         </div>
       </div>
 
+      {error && <span role="alert">{error}</span>}
       {/* Delete */}
-      {!readOnly && (
+      {canDelete && (
         <button
-          onClick={handleDelete}
+          onClick={handleDelete} aria-label={`Delete ${task.title}`} disabled={busy}
           className="agent-icon-btn agent-icon-btn-sm flex-shrink-0"
           style={{ marginTop: 1 }}
         >

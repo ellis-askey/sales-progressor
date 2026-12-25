@@ -58,6 +58,17 @@ export function assess(row:Side, interval:number,day=today) {
   return {row,partial,failed,latest,last,automated,changes,recent,due,late,missing,state,label};
 }
 
+type Assessment = ReturnType<typeof assess>;
+export function inCareTab(a: Assessment, view:string){
+  return view==="Everyone" || view==="Due" && ["Overdue","Due today"].includes(a.state)
+    || view==="Upcoming" && a.state==="Up to date" || view===a.state;
+}
+export function careQueue(found: Assessment[], view:string, searching=false){
+  return found.filter(a=>searching||inCareTab(a,view))
+    .map(a=>({...a,group:view==="Due"&&!searching&&a.missing?"Missing details":a.state}))
+    .sort((a,b)=>Number(a.group==="Missing details")-Number(b.group==="Missing details")||Number(!!a.row.paused)-Number(!!b.row.paused)||a.due.localeCompare(b.due)||Number(!!a.last)-Number(!!b.last)||(a.row.started??"").localeCompare(b.row.started??""));
+}
+
 export type CareBook={rows:Side[];day:string;interval:number};
 export type CarePlan=Pick<Side,"interval"|"preference"|"primaryId"|"paused"|"until"|"reason"> & {deferredAt?:number};
 export const planOf=({interval,preference,primaryId,paused,until,reason}:Side):CarePlan=>({interval,preference,primaryId,paused,until,reason});

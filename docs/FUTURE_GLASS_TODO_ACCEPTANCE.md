@@ -19,3 +19,13 @@ Projects, labels, priorities and saved filters are proposed capabilities. The cu
 ## Separate Reminders development incident
 
 The local Turbopack development log reported a missing module factory for FloatingDock during an edited dev session on /agent/work-queue. A subsequent cold signed-in load on localhost rendered the Reminders toolbar inside the Future Glass shell without an error page. Evidence supports a development hot-reload incident. A clean production build and equivalent route smoke test remain unverified. No Reminders source change was needed for the cold load.
+
+## To Do acceptance fixes for review (local changes based on ed901106)
+
+Universal release remains off. Current remains available for rollback. Shared task and review rules also apply to Current, so switching views alone would retain those changes.
+
+Canonical review points under /dev/canonical?view=todo are todo-card-collection, todo-card-reviews, todo-card-progress, todo-card-upcoming and todo-card-requests. Check creator-only deletion, the assigned person's completion controls, dated and undated requests, personal reviews and retained drafts. The review controls use the shared SplitButton, DateField, Input and AgentTextarea.
+
+Seven focused suites passed (58 tests). TypeScript reported no errors in the 17 checked files. Chromium with sample records and simulated server actions covered light and dark at 320, 390, 768, 1050, 1169, 1170, 1440 and 1920 px. Additional interaction checks covered switching tasks, protecting drafts, date validation, deletion, loading, empty and long lists, and personal review creation. No live account data was changed.
+
+Outstanding checks before release include signed-in roles and account switching, real persistence and handover notifications, large-account load time, physical mobile devices, assistive technology and deployment rollback.

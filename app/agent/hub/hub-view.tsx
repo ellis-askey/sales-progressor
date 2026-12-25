@@ -16,6 +16,9 @@ import { Suspense } from "react";
 import { extractFirstName } from "@/lib/contacts/displayName";
 
 import { HubAgendaSlot, HubChainSlot } from "./workspace/HubWorkSlots";
+import { HubClientCare } from "@/components/hub/HubClientCare";
+import { clientCareSummary } from "@/components/hub/client-care-summary";
+import { canUseClientCare, readCare } from "@/lib/services/client-care";
 import { HubWorkState } from "@/components/hub/HubWorkState";
 import { requireSession } from "@/lib/session";
 import type { Session } from "next-auth";
@@ -369,6 +372,8 @@ export default async function Hub() {
         )}
         {lowerWorkspace && (
           <>
+            {canUseClientCare(role) &&
+              <Suspense fallback={<HubClientCare/>}><HubCareSlot/></Suspense>}
             <HubChecksPipelineLayout
               agenda={role!=="viewer" && <Suspense fallback={<HubWorkState/>}>
                 <HubAgendaSlot session={session} vis={vis}/>
@@ -606,6 +611,14 @@ function FullHubBody({
 // lives in Hub() as `appearance`.
 async function readHubCard<T>(request: Promise<T>): Promise<T | null> {
   try { return await request; } catch { return null; }
+}
+
+async function HubCareSlot() {
+  try {
+    return <HubClientCare data={clientCareSummary(await readCare({summary:true}))}/>;
+  } catch {
+    return <HubClientCare data={null}/>;
+  }
 }
 
 async function OperationalWorkspaceSlot({ ctx }: { ctx: Ctx }) {
@@ -947,7 +960,7 @@ async function FutureGlassTriageSlot({ ctx }: { ctx: Ctx }) {
     readHubCard(getBookingsToConfirm(vis)),
     readHubCard(getPendingInboundEmails()),
     readHubCard(listReviews(getAccessScope(ctx.session),
-      (ctx.session.user.role === "director" || ctx.session.user.role === "negotiator") && !vis.seeAll ? ctx.session.user.id : undefined)),
+      (ctx.session.user.role === "director" || ctx.session.user.role === "negotiator") && !vis.seeAll ? ctx.session.user.id : undefined, ctx.session.user.id)),
     showSearches?readHubCard(getSearchesOutstanding(vis).then(rows=>rows.filter(r=>r.daysAgo>=SEARCH_OVERDUE_DAYS))):[],
   ]);
   if (stats?.activeFiles === 0 && attention?.length === 0 && reviews && !reviews.items.some(row=>row.reviewDate && toUKDateStr(row.reviewDate)<=toUKDateStr(new Date())) && filing?.length===0) return null;
@@ -1071,6 +1084,7 @@ async function TriageCardsSlot({ ctx, attentionTxIds, attentionHasReminders, has
     listReviews(
       getAccessScope(ctx.session),
       (ctx.session.user.role === "director" || ctx.session.user.role === "negotiator") && !vis.seeAll ? ctx.session.user.id : undefined,
+      ctx.session.user.id,
     ).catch(() => ({ items: [] as Awaited<ReturnType<typeof listReviews>>["items"] })),
     // Files at risk dedupes against attention only — like bookings, a frozen
     // file with a provisional survey booking is two distinct actions.

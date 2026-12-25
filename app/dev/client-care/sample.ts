@@ -6,11 +6,11 @@ function ago(n:number) {
   while(n>0) {d.setUTCDate(d.getUTCDate()-1); if(isWorkingDay(d)) n--;}
   return iso(d);
 }
-export const scenarios=["Populated","Joint sellers","Incoming message","Never contacted","Missing details","No progress","Failed delivery","Paused","Many clients","All up to date","Empty","Loading","Error","Save failure","Overdue only","Due today only","All paused","Partial joint details","Phone only","Email only","Postponed","Custom frequency","Voicemail","No answer","Long history","Long names","Introduction complete","Automated only","No matches","Contact later","Edit details","Preferences","Default frequency"];
+export const scenarios=["Populated","Joint sellers","Incoming message","Never contacted","Missing details","No progress","Failed delivery","Paused","Many clients","All up to date","First look","Empty","Loading","Error","Save failure","Overdue only","Due today only","All paused","Partial joint details","Phone only","Email only","Postponed","Custom frequency","Voicemail","No answer","Long history","Long names","Introduction complete","Automated only","No matches","Contact later","Edit details","Preferences","Default frequency"];
 const names=["Sarah Blake","Tara Castle & Rupert Todd","James Parker","Sofia Khan","Maya Clarke","Daniel Reid","Olivia Patel","Thomas Walker","Sam Miller","Alice Brown","Alex Price","Lucy Wood"];
 const notes=["Sarah would like a call as soon as the searches come back. Mornings work best.","Tara and Rupert can move any time after the holidays.","James is waiting for the final report before booking removals.","Sofia asked for a quick email even if nothing changes."];
 export function sample(scenario:string):Side[] {
-  if(scenario==="Empty") return [];
+  if(scenario==="First look"||scenario==="Empty") return [];
   return Array.from({length:scenario==="Many clients"?48:12},(_,i):Side=>{
     const n=i%12, home=n%6, side=(n%3===1)!==(n>=6)?"Seller":"Buyer";
     const people=names[n].split(" & ").map((name,j)=>({name,email:name.split(" ")[0].toLowerCase()+"@example.com",phone:"07700 900"+(100+i*2+j)}));

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, NotePencil, House, PaperPlaneTilt, ListChecks, BookOpen, ArrowSquareOut } from "@phosphor-icons/react";
+import { Plus, NotePencil, House, PaperPlaneTilt, ListChecks, BookOpen } from "@phosphor-icons/react";
 import { createManualTaskAction } from "@/app/actions/manual-tasks";
 import { AddManualTaskForm } from "@/components/todos/AddManualTaskForm";
 import { EmptyStateLayout, EmptyStateHero, EmptyStateCard } from "@/components/agent/empty-state/EmptyState";
@@ -76,14 +76,13 @@ export function TodoEmptyState({ canUseProgressor, progressorName = null }: { ca
                 <ListChecks size={20} weight="regular" />
               </span>
               <div>
-                <p style={{ margin: "0 0 3px", fontSize: 14, fontWeight: 600, color: "var(--agent-text-primary)" }}>Learn more about to-dos</p>
-                <p style={{ margin: 0, fontSize: 12.5, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>See how to-dos, reminders and requests help you and your team stay on top of every sale.</p>
+                <p style={{ margin: "0 0 3px", fontSize: 15, fontWeight: 500, lineHeight: 1.35, color: "var(--agent-text-primary)" }}>Learn more about to-dos</p>
+                <p style={{ margin: 0, fontSize: 13, color: "var(--agent-text-secondary)", lineHeight: 1.5 }}>See how to-dos, reminders and requests help you and your team stay on top of every sale.</p>
               </div>
             </div>
             <button type="button" className="agent-btn agent-btn-secondary agent-btn-sm" style={{ gap: 8, flexShrink: 0 }}>
               <BookOpen size={14} weight="bold" />
               View guide
-              <ArrowSquareOut size={13} weight="bold" />
             </button>
           </div>
         )

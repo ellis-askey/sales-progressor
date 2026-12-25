@@ -9,10 +9,20 @@ import {writeCareCallback} from "@/lib/services/comms";
 import {createContactForScope,updateContactForScope} from "@/lib/services/contacts";
 import {logActivity} from "@/lib/services/activity";
 import {prisma} from "@/lib/prisma";
-import {careScope,settings,sideKey,dayKey} from "@/lib/services/client-care";
+import {readCare,careScope,settings,sideKey,dayKey} from "@/lib/services/client-care";
 import {contactRoundScopedOR} from "@/lib/services/round-scope";
 import {z} from "zod";
 import type {CarePlan} from "@/components/focus/client-care/care";
+
+// Scope the file before loading history and recheck the side and buyer round.
+export async function readHubCareSide(key:string){
+  const id=z.string().min(1).max(256).parse(key);
+  const transactionId=id.split(":")[0];
+  if(!transactionId)throw Error("Missing file");
+  const book=await readCare({transactionId});
+  const row=book.rows.find(r=>r.id===id);
+  return row?{...book,rows:[row]}:null;
+}
 
 const interval=z.number().int().min(1).max(90);
 const changes=z.union([

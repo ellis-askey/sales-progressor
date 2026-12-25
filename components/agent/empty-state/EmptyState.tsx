@@ -4,7 +4,7 @@
 // To-do, Updates, Auto-emails, Chains, Owner home, Partners, Analytics, Enquiries,
 // Completions). The approved v2 treatment, extracted so every page stays in lockstep:
 //
-//   - EmptyStateHero: a solid card with a stone CSS curve (no hero image), the page's
+//   - EmptyStateHero: a plasma card with the brand mark, the page's
 //     real title + subtext, and a CTA slot. The caller passes title/subtext/cta
 //     verbatim — this component never decides WHAT shows, only how it looks.
 //   - EmptyStateCard: an icon-left card (large coloured icon, thin-bold title, body,
@@ -17,9 +17,14 @@
 // unchanged by this migration.
 
 import type { ReactNode, CSSProperties } from "react";
+import dynamic from "next/dynamic";
+import { GlassCard } from "@/components/glass/GlassCard";
+import { BrandMark } from "@/components/brand/BrandMark";
+
+const Plasma = dynamic(() => import("./Plasma"), { ssr: false });
 
 export type EmptyGhost =
-  | "hub" | "reminders" | "files" | "todo" | "updates" | "autoemails"
+  | "care" | "hub" | "reminders" | "files" | "todo" | "updates" | "autoemails"
   | "chains" | "owner" | "partners" | "analytics" | "enquiries" | "completions";
 
 type Tint = "coral" | "blue" | "green";
@@ -38,7 +43,11 @@ export function EmptyStateHero({
 }) {
   return (
     <section className="est-hero">
-      <SunlitSweep />
+      <div className="est-art" aria-hidden="true">
+        <Plasma lightMode color="#9896a6" mouseInteractive={false} intro={false}
+          speed={0.24} scale={1.3} quality={0.5} dpr={1} fade={0} />
+      </div>
+      <span className="est-mark" aria-hidden="true"><BrandMark size={23} /></span>
       <div className="est-hero-body">
         <p className="est-hero-title">{title}</p>
         <p className="est-hero-sub">{subtext}</p>
@@ -49,8 +58,10 @@ export function EmptyStateHero({
 }
 
 export function EmptyStateCard({
-  tint, icon, iconSrc, title, desc, cta,
+  tint, icon, iconSrc, title, desc, cta, glassId, label,
 }: {
+  glassId?: string;
+  label?: string;
   tint: Tint;
   icon?: ReactNode;      // a Phosphor icon element, coloured via the tint
   iconSrc?: string;      // or an image (grounded in a tinted chip)
@@ -58,8 +69,8 @@ export function EmptyStateCard({
   desc: ReactNode;
   cta?: ReactNode;       // optional per-card action (preserved where a page has one)
 }) {
-  return (
-    <article className="est-card">
+  const content = (
+    <>
       {iconSrc
         ? <span className="est-ic est-ic-chip" style={{ background: `color-mix(in srgb, ${TINT[tint]} 12%, transparent)` }}><img src={iconSrc} alt="" className="est-ic-img" /></span>
         : <span className="est-ic" style={{ color: TINT[tint] }}>{icon}</span>}
@@ -68,8 +79,11 @@ export function EmptyStateCard({
         <p className="est-card-desc">{desc}</p>
         {cta && <div className="est-card-cta">{cta}</div>}
       </div>
-    </article>
+    </>
   );
+  return glassId
+    ? <GlassCard glassId={glassId} label={label ?? String(title)} className="est-card">{content}</GlassCard>
+    : <article className="est-card">{content}</article>;
 }
 
 export function EmptyStateLayout({
@@ -98,34 +112,6 @@ export function EmptyStateLayout({
   );
 }
 
-// Sunlit-pearl decorative sweep (approved mockup). A single SVG layer behind the
-// hero content, clipped to the card's rounded corners by the hero's overflow:hidden.
-// Coords are percentages of the card (viewBox 0 0 100 100, preserveAspectRatio none):
-// the top edge enters the left at ~83% down, dips to ~86% by the first fifth, then
-// sweeps up to meet the right edge at ~23% down, easing almost flat at the edge. The
-// whole area below is filled — a warm-pearl → grey-blue → pale-blue gradient, with a
-// broad low-opacity warm highlight for the daylight effect.
-const SWEEP_D = "M0,83 C8,84.5 14,86 20,86 C44,85 78,27 100,23 L100,100 L0,100 Z";
-function SunlitSweep() {
-  return (
-    <svg className="est-sweep" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="est-sweep-base" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="100" y2="26">
-          <stop offset="0" className="est-sw0" />
-          <stop offset="0.55" className="est-sw1" />
-          <stop offset="1" className="est-sw2" />
-        </linearGradient>
-        <radialGradient id="est-sweep-glow" gradientUnits="userSpaceOnUse" cx="50" cy="80" r="60">
-          <stop offset="0" className="est-glow-a" />
-          <stop offset="1" className="est-glow-b" />
-        </radialGradient>
-      </defs>
-      <path fill="url(#est-sweep-base)" d={SWEEP_D} />
-      <path fill="url(#est-sweep-glow)" d={SWEEP_D} />
-    </svg>
-  );
-}
-
 // ── Bespoke per-page ghosts ─────────────────────────────────────────────────
 // Each mirrors its page's real populated layout. Monochrome + depth-faded, so the
 // distinction is structural, never "loading". Row opacity steps down; the block
@@ -134,6 +120,7 @@ const fade = (i: number): CSSProperties => ({ opacity: Math.max(0.16, 1 - i * 0.
 
 function Ghost({ type }: { type: EmptyGhost }) {
   switch (type) {
+    case "care": return <GCare />;
     case "hub": return <GHub />;
     case "files": return <GFiles />;
     case "todo": return <GTodo />;
@@ -251,6 +238,21 @@ function GOwner() {
     </div>
   ))}</>;
 }
+function GCare() {
+  return <div className="g-care">
+    <div>
+      {[0,1,2].map(i => <div className="g-row" key={i} style={fade(i)}>
+        <span className="g-av" />
+        <span className="g-lines"><span className="g-bar" style={{width:["66%","49%","72%"][i]}} /><span className="g-bar sm" style={{width:"40%"}} /></span>
+        <span className="g-pill" style={{width:54}} />
+      </div>)}
+    </div>
+    <div>
+      <div className="g-row"><span className="g-tile" /><span className="g-lines"><span className="g-bar" style={{width:"39%"}} /><span className="g-bar sm" style={{width:"23%"}} /></span></div>
+      <div className="g-row"><span className="g-av" /><span className="g-bar" style={{width:"38%"}} /></div>
+    </div>
+  </div>;
+}
 function GPartners() {
   return <>{[0, 1, 2].map((i) => (
     <div className="g-row g-card-row" key={i} style={fade(i)}>
@@ -293,49 +295,87 @@ function GCompletions() {
 
 const EST_CSS = `
 .est-root {
-  --est-card: #ffffff;
-  /* Sunlit-pearl sweep: warm pearl (lower-left) → warm grey-blue → pale blue-grey (right). */
-  --est-sw0: #f6f4f2; --est-sw1: #e9ecf2; --est-sw2: #d7e2ef;
-  --est-glow: #fbe6d6; --est-glow-o: 0.42;
-  /* Skeleton (ghost) in light mode: translucent slate so the warm-to-cool
-     background shows through. Main bars / smaller bars + pills / dividers. */
-  --est-ghost: rgba(71, 85, 105, 0.14); --est-ghost-2: rgba(71, 85, 105, 0.08); --est-ghost-div: rgba(71, 85, 105, 0.05);
-  --est-sheen: rgba(255,255,255,0.55);
+  container: first-look / inline-size;
+  --est-card: #fff;
+  --est-mist: #dad9e1;
+  --est-ghost: color-mix(in srgb,var(--agent-text-primary) 12%,transparent);
+  --est-ghost-2: color-mix(in srgb,var(--agent-text-primary) 7%,transparent);
+  --est-ghost-div: color-mix(in srgb,var(--agent-text-primary) 5%,transparent);
+  --est-sheen: rgba(255,255,255,.32);
   position: relative;
 }
-:root[data-theme="dark"] .est-root {
-  --est-card: #17161a;
-  --est-sw0: #201f23; --est-sw1: #232833; --est-sw2: #2b3542;
-  --est-glow: #3a2d26; --est-glow-o: 0.26;
-  --est-ghost: #26242a; --est-ghost-2: #2d2b31; --est-ghost-div: rgba(255,255,255,0.06);
-  --est-sheen: rgba(255,255,255,0.06);
+[data-theme="dark"] .est-root {
+  --est-card: #222225;
+  --est-mist: #424249;
+  --est-sheen: rgba(255,255,255,.045);
 }
-
-.est-grid { display: grid; grid-template-columns: 1.55fr 1fr; gap: 18px; align-items: stretch; }
-.est-aside { display: flex; flex-direction: column; gap: 14px; }
-
-.est-hero { position: relative; overflow: hidden; isolation: isolate; background: var(--est-card); border: 1px solid var(--agent-border-subtle); border-radius: var(--agent-radius-xl); padding: 30px 34px; min-height: 236px; box-shadow: 0 1px 2px rgba(45,24,16,0.04), 0 14px 40px -24px rgba(45,24,16,0.22); }
-.est-sweep { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; display: block; }
-.est-sw0 { stop-color: var(--est-sw0); }
-.est-sw1 { stop-color: var(--est-sw1); }
-.est-sw2 { stop-color: var(--est-sw2); }
-.est-glow-a { stop-color: var(--est-glow); stop-opacity: var(--est-glow-o, 0.42); }
-.est-glow-b { stop-color: var(--est-glow); stop-opacity: 0; }
-.est-hero-body { position: relative; z-index: 1; max-width: 440px; }
-.est-hero-title { margin: 0 0 9px; font-size: var(--agent-text-h2); font-weight: 600; letter-spacing: var(--agent-tracking-tight); color: var(--agent-text-primary); }
-.est-hero-sub { margin: 0 0 22px; font-size: 13.5px; line-height: 1.6; color: var(--agent-text-secondary); max-width: 400px; }
-.est-cta-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-
-.est-card { display: flex; gap: 15px; align-items: flex-start; flex: 1; background: var(--est-card); border: 1px solid var(--agent-border-subtle); border-radius: var(--agent-radius-lg); padding: 18px 20px; box-shadow: 0 1px 2px rgba(45,24,16,0.04), 0 10px 28px -22px rgba(45,24,16,0.18); transition: border-color .18s ease, transform .18s ease, box-shadow .18s ease; }
-.est-card:hover { border-color: var(--agent-border-strong); transform: translateY(-2px); box-shadow: 0 1px 2px rgba(45,24,16,0.05), 0 16px 34px -22px rgba(45,24,16,0.28); }
-.est-ic { flex: none; margin-top: 1px; width: 38px; font-size: 34px; line-height: 1; display: inline-flex; justify-content: center; }
-.est-ic-chip { width: 44px; height: 44px; border-radius: 12px; align-items: center; font-size: 0; }
-.est-ic-img { width: 28px; height: 28px; object-fit: contain; }
-.est-card-body { min-width: 0; }
-.est-card-title { margin: 0 0 4px; font-size: 15px; font-weight: 600; letter-spacing: var(--agent-tracking-tight); color: var(--agent-text-primary); }
-.est-card-desc { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--agent-text-secondary); }
-.est-card-cta { margin-top: 12px; }
-.est-footer { margin-top: 16px; }
+.est-grid { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); gap:18px; }
+.est-aside { display:flex; flex-direction:column; gap:14px; min-width:0; }
+.est-hero, .est-card {
+  background:var(--est-card);
+  border:1px solid var(--agent-border-subtle);
+  box-shadow:0 1px 3px #17131f08,0 12px 32px -24px #17131f35;
+}
+.est-hero {
+  position:relative; isolation:isolate; overflow:hidden;
+  display:flex; flex-direction:column; justify-content:space-between;
+  min-height:340px; gap:54px; padding:clamp(20px,2.6cqi,36px);
+  border-radius:var(--agent-radius-xl);
+  box-shadow:0 2px 4px #17131f06,0 20px 36px -26px #17131f46;
+}
+.est-art {
+  position:absolute; inset:0; z-index:-1; pointer-events:none;
+  background:radial-gradient(ellipse 74% 78% at 12% 0%,var(--est-mist),transparent 92%),
+    radial-gradient(ellipse 55% 88% at 89% -23%,var(--est-mist),transparent);
+  mask-image:linear-gradient(#000 0%,#0009 31%,#0002 63%,transparent 87%);
+}
+.est-plasma, .est-plasma-canvas { display:block; width:100%; height:100%; }
+.est-plasma { opacity:.67; }
+[data-theme="dark"] .est-plasma { filter:invert(1); opacity:.65; }
+.est-mark {
+  width:36px; height:36px; display:grid; place-items:center; margin:-4px;
+  background:color-mix(in srgb,var(--est-card) 78%,transparent);
+  border:1px solid #ffffff42; border-radius:11px;
+  box-shadow:0 2px 4px #00000008,0 6px 16px -5px #0002;
+}
+.est-hero-body { max-width:44ch; }
+.est-hero-title {
+  margin:0; font-size:clamp(20px,2cqi,23px); line-height:1.22;
+  font-weight:500; letter-spacing:-.025em; color:var(--agent-text-primary); text-wrap:balance;
+}
+[data-theme="dark"] .est-root .est-hero-sub { color:var(--agent-text-secondary); }
+.est-root .est-hero-sub { margin:9px 0 0; font-size:14px; line-height:1.5; font-weight:400; color:color-mix(in srgb, var(--agent-text-secondary) 87%, var(--est-card)); text-wrap:pretty; }
+.est-cta-row { margin-top:18px; display:flex; gap:10px 18px; flex-wrap:wrap; align-items:center; }
+.est-root .est-cta-row .agent-btn-primary {
+  background:var(--agent-text-primary); color:var(--est-card); border:0; border-radius:10px;
+  font-size:14px; font-weight:500; min-height:40px; padding:0 16px;
+  box-shadow:0 2px 4px #0001,0 5px 12px -6px #0004;
+}
+.est-root .est-cta-row .agent-btn-primary:hover { filter:brightness(1.14); }
+.est-root :is(.est-cta-row,.est-card-cta,.est-footer) .agent-btn-secondary {
+  background:none; border:none; box-shadow:none; padding:0; font-size:14px; font-weight:500;
+  color:var(--agent-text-primary); gap:7px; min-height:36px; transform:none;
+}
+.est-root :is(.est-cta-row,.est-card-cta,.est-footer) .agent-btn-secondary::after {
+  content:""; display:block; width:7px; height:7px; border:solid currentColor; border-width:1.5px 1.5px 0 0;
+  transform:rotate(45deg); margin-right:4px; transition:translate .22s cubic-bezier(.2,.7,.3,1);
+}
+.est-root :is(.est-cta-row,.est-card-cta,.est-footer) .agent-btn-secondary:is(:hover,:focus-visible)::after { translate:3px 0; }
+.est-card {
+  flex:1 0 auto; min-width:0; display:flex; gap:14px; align-items:flex-start;
+  border-radius:var(--agent-radius-lg); padding:20px;
+}
+.est-ic { flex:none; width:26px; font-size:26px; line-height:1; display:inline-flex; justify-content:center; }
+.est-ic-chip { width:36px; height:36px; border-radius:10px; align-items:center; }
+.est-ic-img { width:24px; height:24px; object-fit:contain; }
+.est-card-body { min-width:0; flex:1; }
+.est-card-cta { overflow-wrap:anywhere; }
+.est-card-cta .agent-btn-secondary { white-space:normal; text-align:left; }
+.est-grid:has(.partner-firms) .est-hero { max-height:520px; }
+.est-root .est-card-title { margin:0 0 4px; font-size:15px; line-height:1.35; font-weight:500; letter-spacing:-.015em; color:var(--agent-text-primary); }
+.est-card-desc { margin:0; font-size:13px; font-weight:400; line-height:1.5; color:var(--agent-text-secondary); text-wrap:pretty; }
+.est-card-cta { margin-top:8px; }
+.est-footer { margin-top:16px; }
 
 /* ── Ghost shell + atoms ──────────────────────────────────────────────── */
 .est-ghost { position: relative; margin-top: 26px; padding: 2px 6px 0; -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 22%, transparent 94%); mask-image: linear-gradient(to bottom, #000 0%, #000 22%, transparent 94%); }
@@ -363,6 +403,7 @@ const EST_CSS = `
 .est-ghost .g-bars { display: flex; align-items: flex-end; gap: 14px; height: 132px; padding: 0 2px; }
 .est-ghost .g-cbar { flex: 1; border-radius: 6px 6px 0 0; background: var(--est-ghost); }
 .est-ghost .g-datelabel { display: block; width: 88px; height: 12px; border-radius: 6px; background: var(--est-ghost-2); margin: 4px 12px 14px; }
+.est-ghost .g-care { display:grid; grid-template-columns:2fr 3fr; gap:20px; }
 .est-ghost .g-feed { display: flex; align-items: flex-start; gap: 15px; padding: 16px 12px; border-top: 1px solid var(--est-ghost-div); }
 .est-ghost .g-feed:first-of-type { border-top: none; }
 .est-ghost .g-chain { padding: 4px 12px; }
@@ -385,17 +426,30 @@ const EST_CSS = `
 .est-ghost { animation-delay: .46s; }
 @keyframes est-rise { from { opacity: 0; transform: translateY(12px); filter: blur(6px); } 60% { filter: blur(0); } to { opacity: 1; transform: translateY(0); filter: blur(0); } }
 
-@media (max-width: 940px) {
-  .est-grid { grid-template-columns: 1fr; }
-  .est-aside { flex-direction: row; }
-  .est-card { flex-direction: column; }
+@container first-look (max-width: 880px) {
+  .est-grid { grid-template-columns:minmax(0,1fr); }
+  .est-aside { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr)); }
+  .est-card { flex-direction:column; }
+  .est-card-body { width:100%; }
+  .est-hero { min-height:310px; }
 }
-@media (max-width: 640px) {
-  .est-aside { flex-direction: column; }
-  .est-card { flex-direction: row; }
+@container first-look (max-width: 620px) {
+  .est-grid,.est-aside { display:flex; flex-direction:column; gap:12px; }
+  .est-hero { min-height:clamp(340px,112cqi,406px); gap:76px; }
+  .est-cta-row { column-gap:14px; }
+  .est-root .est-cta-row .agent-btn-primary { padding:0 12px; }
+  .est-card { flex-direction:row; padding:17px; gap:12px; }
+  .est-root .est-hero-sub { font-size:13.5px; }
+  .est-ghost .g-care { display:block; }
+  .est-ghost .g-care > :last-child, .est-ghost .g-meta { display:none; }
+  .est-ghost .g-row { padding-inline:0; gap:10px; }
+  .est-ghost .g-lines .g-bar { min-width:55%; }
+  .est-ghost .g-lines .g-bar.sm { min-width:35%; }
+  .est-ghost { overflow:hidden; }
 }
 @media (prefers-reduced-motion: reduce) {
   .est-grid > .est-hero, .est-aside > *, .est-footer, .est-ghost { animation: none; }
   .est-sheen { animation: none; opacity: 0; }
+  .est-root :is(.est-cta-row,.est-card-cta,.est-footer) .agent-btn-secondary:is(:hover,:focus-visible)::after { transition:none; translate:none; }
 }
 `;

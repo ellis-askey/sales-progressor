@@ -146,6 +146,11 @@ export const COMPLETIONS_FG_CUTOVER = process.env.COMPLETIONS_FG_CUTOVER === "tr
  */
 export const FG_CORE_UNIVERSAL = process.env.FG_CORE_UNIVERSAL === "true";
 
+// To Do only. Roll back the page and loading state together without changing the shell.
+export function showFutureGlassTodo(appearance: { enabled: boolean; coreUniversal: boolean }) {
+  return appearance.enabled || appearance.coreUniversal;
+}
+
 /** Parse the (optionally comma-separated) env pin into trimmed ids. */
 function pinnedIds(): string[] | null {
   const raw = process.env.FUTUREGLASS_AUTHORIZED_USER_ID;

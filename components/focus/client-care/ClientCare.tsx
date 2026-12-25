@@ -2,6 +2,7 @@
 
 import {useMemo,useEffect,useRef,useState, type ReactNode} from "react";
 import {CaretLeft,CaretRight,Phone,EnvelopeSimple,PencilSimple,Clock,CheckCircle,Pen,CalendarBlank,ChatCircleText,ArrowsClockwise,WarningCircle,UserPlus,ArrowLeft} from "@phosphor-icons/react";
+import {CareFirstLook, type CareStart} from "./CareFirstLook";
 import {AttentionUserPlus} from "@/components/ui/AttentionUserPlus";
 import {ContactAvatar} from "@/components/ui/Avatar";
 import {PropertyThumb} from "@/components/ui/PropertyThumb";
@@ -30,7 +31,7 @@ import {useAgentToast} from "@/components/agent/AgentToaster";
 import {changeCare} from "@/app/actions/client-care";
 import {updateCareContacts} from "@/app/actions/client-care";
 import {useShellFeedback} from "@/components/layout/futureglass/shell-feedback";
-import {filters,matches,searchSide,assess,display as formatDay,planOf,today,type CareBook,type Side} from "./care";
+import {careQueue,inCareTab as inTab,filters,matches,searchSide,assess,display as formatDay,planOf,today,type CareBook,type Side} from "./care";
 import {CareEmail} from "./CareEmail";
 import {Editor,type Mode} from "./Editor";
 
@@ -66,7 +67,7 @@ function PreferencesIcon(){
 export function Picker({items,value,set,label}:{items:string[];value:string;set:(s:string)=>void;label:string}){
   return <div aria-label={label} role="group"><Select subtle density="compact" options={items.map(value=>({value,label:value}))} value={value} onChange={set} height={36} radius={12}/></div>
 }
-function Faces({r,size,onEdit}:{r:Side;size:number;onEdit?:()=>void}){
+export function Faces({r,size,onEdit}:{r:Side;size:number;onEdit?:()=>void}){
   const buyer=r.side==="Buyer";
   return <span className={onEdit?"cc-faces cc-contacts":"cc-faces"}>
     {r.people.length?r.people.map((p,i)=>{
@@ -90,7 +91,14 @@ function Faces({r,size,onEdit}:{r:Side;size:number;onEdit?:()=>void}){
     }):<UserPlus size={size*.72}/>}
   </span>
 }
-export function Workspace({scenario="Populated",recover,initialRows,book}:{scenario?:string;recover?:()=>void;initialRows?:Side[];book?:CareBook}){
+type HubMode={
+  edit:React.MutableRefObject<(()=>void)|null>;
+  guard:React.MutableRefObject<((action:()=>void)=>void)|null>;
+  save:(row:Side,msg:string)=>void;
+  compose:(row:Side)=>void;
+  previewIntro?:(row:Side)=>IntroCallData;
+};
+export function Workspace({hub,start,scenario="Populated",recover,initialRows,book,initialSide,initialView}:{start?:CareStart;hub?:HubMode;initialView?:"Paused"|"Upcoming";initialSide?:string;scenario?:string;recover?:()=>void;initialRows?:Side[];book?:CareBook}){
   const router=useRouter(),{toast}=useAgentToast();
   const day=book?.day??today,display=(s:string)=>formatDay(s,day);
   const [extra,restrict]=useState("All");
@@ -110,23 +118,31 @@ export function Workspace({scenario="Populated",recover,initialRows,book}:{scena
   const [busy,setBusy]=useState(false);
   const pending=useRef(false),feedback=useShellFeedback();
   useEffect(()=>{
-    if(!book||editor||intro||busy)return;
+    if(hub||!book||editor||intro||busy)return;
     const refresh=()=>{if(document.visibilityState==="visible")router.refresh()};
     const timer=setInterval(refresh,300000);
     document.addEventListener("visibilitychange",refresh);
     return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",refresh)};
   },[book,router,editor,intro,busy]);
   const [samples,setRows]=useState(initialRows??[]);
-  const rows=book?.rows??samples;
+  const rows=book?.rows??(hub?initialRows:undefined)??samples;
+  useEffect(()=>{
+    if(!hub)return;
+    hub.guard.current=guard;
+    hub.edit.current=()=>toggle("details");
+    return ()=>{if(hub.guard.current===guard){hub.guard.current=null;hub.edit.current=null}};
+  });
   const [sampleInterval,setIntervalDays]=useState(5);
   const interval=book?.interval??sampleInterval;
   const [query,search]=useState(scenario==="No matches"?"No such client":""),[side,filter]=useState("All");
-  const [view,show]=useState(scenario==="Paused"?"Paused":scenario==="All paused"?"Paused":scenario==="Postponed"?"Upcoming":"Due");
-  const [id,select]=useState<Side["id"]>(scenario==="Joint sellers"||scenario==="Partial joint details"?1:0),[detail,open]=useState(!["Populated","Empty","Many clients","All up to date"].includes(scenario));
+  const requested=initialSide?rows.find(row=>row.id===initialSide):undefined;
+  const [view,show]=useState(()=>requested?(requested.paused?"Paused":assess(requested,interval,day).state==="Up to date"?"Upcoming":"Due"):initialView??(scenario==="Paused"?"Paused":scenario==="All paused"?"Paused":scenario==="Postponed"?"Upcoming":"Due"));
+  const [id,select]=useState<Side["id"]>(requested?requested.id:scenario==="Joint sellers"||scenario==="Partial joint details"?1:0),[detail,open]=useState(!!requested||!["Populated","Empty","Many clients","All up to date"].includes(scenario));
   const [drafts,setDrafts]=useState<Side["id"][]>([]);
   const [activeDraft,activate]=useState<Side["id"]|null>(null);
   function compose(client:Side){
     if(!client.people.some(p=>p.email)){edit("details");return}
+    if(hub)return hub.compose(client);
     setDrafts(ids=>ids.includes(client.id)?ids:[...ids,client.id]);
     activate(client.id);
   }
@@ -140,12 +156,9 @@ export function Workspace({scenario="Populated",recover,initialRows,book}:{scena
   useScrollFade(viewport);
   useEffect(()=>{if(notice){const timer=setTimeout(()=>notify(null),7000);return ()=>clearTimeout(timer)}},[notice]);
   const all=useMemo(()=>rows.map(r=>assess(r,interval,day)),[rows,interval,day]);
-  const inTab=(a:typeof all[number],v:string)=>v==="Everyone"||v==="Due"&&["Overdue","Due today"].includes(a.state)||v==="Upcoming"&&a.state==="Up to date"||v===a.state;
   const found=all.filter(a=>(side==="All"||side===a.row.side)&&matches(a,extra)&&searchSide(a.row,query));
   const searching=!!query.trim();
-  const list=found.filter(a=>searching||inTab(a,view))
-    .map(a=>({...a,group:view==="Due"&&!searching&&a.missing?"Missing details":a.state}))
-    .sort((a,b)=>Number(a.group==="Missing details")-Number(b.group==="Missing details")||Number(!!a.row.paused)-Number(!!b.row.paused)||a.due.localeCompare(b.due)||Number(!!a.last)-Number(!!b.last)||(a.row.started??"").localeCompare(b.row.started??""));
+  const list=careQueue(found,view,searching);
   const fallback=useRef<{key:string;next?:Side["id"]}>({key:""});
   const key=[query,view,side,extra].join("|");
   const current=list.find(x=>x.row.id===id)??(fallback.current.key===key?list.find(x=>x.row.id===fallback.current.next):undefined)??list[0], index=list.indexOf(current);
@@ -163,7 +176,11 @@ export function Workspace({scenario="Populated",recover,initialRows,book}:{scena
   const filtered=side!=="All"||extra!=="All"||searching;
   function clear(){search("");filter("All");restrict("All");select(-1)}
   async function startIntro(client:Side){
-    if(!client.transactionId)return;
+    if(!client.transactionId){
+      if(hub?.previewIntro)setIntro({data:hub.previewIntro(client),side:client.side==="Buyer"?"purchaser":"vendor"});
+      else edit("call");
+      return;
+    }
     try{setIntro({data:await getIntroCallDataAction(client.transactionId),side:client.side==="Buyer"?"purchaser":"vendor"})}
     catch{toast.error("Couldn’t open the introduction. Try again.")}
   }
@@ -223,6 +240,7 @@ export function Workspace({scenario="Populated",recover,initialRows,book}:{scena
       }
       return void persist(()=>changeCare({id,version:prior.version??0,plan:planOf(updated)}),msg,()=>restore(prior));
     }
+    if(hub){edit(null);hub.save(updated,msg);return}
     const next=list[index+1]??list[index-1];
     const future=assess(updated,interval);
     const move=updated.id===r?.id&&((future.state!==current.state&&view!=="Everyone")||(future.due!==current.due&&view==="Due"));
@@ -231,10 +249,64 @@ export function Workspace({scenario="Populated",recover,initialRows,book}:{scena
     edit(null);
     notify({msg,undo:()=>{setRows(rows);select(r?.id??-1);show(view);search(query);filter(side);open(detail)}});
   }
+  const introDue=r?.canIntro&&!current?.last&&!!r?.people.length;
+  const actions=r?(<><div><div className="cc-actions">
+            {hub&&introDue&&!current.missing&&<Button size="sm" variant="secondary" onClick={()=>guard(()=>void startIntro(r))}>Intro call</Button>}
+            {current.missing?<Button size="sm" onClick={()=>toggle("details")}><UserPlus/>{r.people.length?"Add details":"Add "+r.side.toLowerCase()}</Button>:<div className="oc-actions">
+              {(!hub||!introDue||!!r.transactionId||!!hub.previewIntro)&&<button type="button" className="oc-action" onClick={()=>toggle(r.people.some(p=>p.phone)?"call":"details")}><Phone/>{r.people.some(p=>p.phone)?"Log call":"Add phone"}</button>}
+              <button type="button" className="oc-action" onClick={()=>hub&&current.failed?toggle("details"):guard(()=>compose(r))}><EnvelopeSimple/>{hub&&current.failed?"Check email":r.people.some(p=>p.email)?"Email":"Add email"}</button></div>}
+            {r.people.length>0&&<Circle label="Log an update" click={()=>toggle("note")}><Pen className="hw-writing-pen" aria-hidden/></Circle>}
+            {!hub&&introDue&&<Button size="sm" variant="secondary" onClick={()=>guard(()=>void startIntro(r))}>Intro call</Button>}
+            <Circle label="Contact later" expanded={editor==="later"} click={()=>toggle("later")}><ContactLaterIcon/></Circle>
+            {!hub&&!current.missing&&<Circle label="Edit contact details" expanded={editor==="details"} click={()=>toggle("details")}><AttentionUserPlus/></Circle>}
+            <Circle label="Contact preferences" expanded={editor==="preferences"} click={()=>toggle("preferences")}><PreferencesIcon/></Circle>
+          </div>
+          <AnimatePresence initial={false} mode="wait">
+            {inline&&<motion.div onChangeCapture={()=>{dirty.current=true}}
+              onPointerDownCapture={e=>{if((e.target as Element).closest(".cc-day-range"))dirty.current=true}}
+              onClickCapture={e=>{if((e.target as Element).closest("button"))dirty.current=true}} key={editor} style={{overflow:"hidden"}}
+              initial={{height:0,opacity:0,filter:"blur(4px)"}} animate={{height:"auto",opacity:1,filter:"blur(0px)"}}
+              exit={{height:0,opacity:0,filter:"blur(4px)"}} transition={{duration:reduced?0:.26,ease:[.22,1,.36,1]}}>
+              <Editor mode={editor} row={r} busy={busy} day={day} interval={interval} close={()=>edit(null)} save={save} fail={scenario==="Save failure"} frequency={frequency}/>
+            </motion.div>}
+          </AnimatePresence></div>
+          {(r.until||r.paused||(!hub&&r.preference)||r.interval||r.primary)&&<div className="cc-hint">{[r.paused?"Check-ins paused":r.until?"Next contact "+display(r.until):r.interval?"Every "+r.interval+" working days":"",r.reason,hub?null:r.preference,r.primary].filter(Boolean).join(" · ")}
+            {(r.paused||r.until)&&<button onClick={()=>guard(()=>save({...r,paused:false,until:undefined,reason:undefined},"Schedule resumed"))}>{r.paused?"Resume":"Remove date"}</button>}</div>}
+          {current.failed&&<div className="cc-hint">{current.failed.title} on {display(current.failed.at)}<button onClick={()=>hub?guard(()=>compose(r)):toggle("details")}>{hub?"New email":"Check details"}</button></div>}
+          {hub&&latest?.kind==="attempt"&&<div className="cc-hint">{latest.title} · {display(latest.at)}</div>}
+          {latest?.kind==="incoming"&&<div className="cc-hint"><span><strong>{latest.title}</strong> {display(latest.at)}{latest.text&&<p>{hub&&latest.text.length>150?latest.text.slice(0,150)+"…":latest.text}</p>}</span>{!hub&&r.people.some(p=>p.email)&&<button onClick={()=>guard(()=>compose(r))}>New email</button>}</div>}
+          </>):null;
+  const progress=r?(<><section className="cc-changes"><h3>{current.last?"Since your last contact":"Progress so far"}</h3>
+            {current.recent.slice(0,more?undefined:3).map((e,i)=><div key={e.title+e.at+i}><CheckCircle weight="fill"/>{e.title}<small>{display(e.at)}</small></div>)}
+            {current.recent.length>3&&<button className="cc-link" onClick={()=>expand(!more)}>{more?"Show less":"Show "+(current.recent.length-3)+" more"}</button>}
+            {!current.recent.length&&<p>{current.last?"No new milestones since your last update.":"No milestones recorded yet."}</p>}
+            {r.waiting&&<div className="cc-waiting"><Clock/>{r.waiting}</div>}
+          </section>
+          </>):null;
+  const property=r?(<><a className="cc-file-link" href={r.transactionId?"/agent/transactions/"+encodeURIComponent(r.transactionId):"#sample-file-"+r.id}
+            onClick={e=>{if(!r.transactionId){e.preventDefault();setFileId(r.id)}}}>
+            <PropertyThumb size={42} photoUrl={r.photo}/><div className="cc-who"><strong>{r.address}</strong><small>{r.town}</small></div></a>
+          </>):null;
   if(scenario==="Loading")return <CareSkeleton/>;
   if(scenario==="Error")return <div className="cc-card cc-empty"><WarningCircle size={30}/>Couldn’t load client care.<Button onClick={recover}>Try again</Button></div>;
   return <>
     {notice&&<div className="cc-toast" role="status"><CheckCircle weight="fill" size={18}/>{notice.msg}<button onClick={()=>{notice.undo();notify(null)}}>Undo</button></div>}
+    {hub ? r&&<div className="hc-work">
+      <div className="hc-client">
+        {property}
+        {r.preference&&<small className="hc-pref">{r.preference}</small>}
+        {current.partial&&!current.missing&&<button className="cc-link" onClick={()=>toggle("details")}>Add details for {r.people.filter(p=>!p.email&&!p.phone).map(p=>p.name).join(", ")}</button>}
+      </div>
+      <div className="hc-brief">
+        <div><small>Last personal contact</small><strong>{current.last?current.last.title+" · "+display(current.last.at):"No contact recorded yet"}</strong></div>
+        {current.automated&&<small>Automated update · {display(current.automated.at)}</small>}
+        {progress}
+      </div>
+      <div className="hc-tools">{actions}</div>
+    </div> : start && !rows.length ? <>
+      <h1 className="sr-only">Client care</h1>
+      <CareFirstLook start={start} interval={interval} onFrequency={()=>toggle("frequency")} />
+    </> : <>
     <h1 className="sr-only">Client care</h1>
     <div className="cc-grid" data-detail={detail&&!!r} data-empty={!r}>
       <section className="cc-card cc-queue" aria-label="Client queue">
@@ -282,10 +354,7 @@ export function Workspace({scenario="Populated",recover,initialRows,book}:{scena
       </section>
       {r?<article className="cc-card cc-detail" aria-label="Client details">
         <header className="cc-property"><button className="cc-back" onClick={()=>guard(()=>open(false))} aria-label="Back to clients"><ArrowLeft size={18}/></button>
-          <a className="cc-file-link" href={r.transactionId?"/agent/transactions/"+encodeURIComponent(r.transactionId):"#sample-file-"+r.id}
-            onClick={e=>{if(!r.transactionId){e.preventDefault();setFileId(r.id)}}}>
-            <PropertyThumb size={42} photoUrl={r.photo}/><div className="cc-who"><strong>{r.address}</strong><small>{r.town}</small></div></a>
-          <Circle label="Previous client" hint={false} disabled={!index} click={()=>go(index-1)}><CaretLeft/></Circle><small>{index+1} of {list.length}</small>
+          {property}<Circle label="Previous client" hint={false} disabled={!index} click={()=>go(index-1)}><CaretLeft/></Circle><small>{index+1} of {list.length}</small>
           <Circle label="Next client" hint={false} disabled={index===list.length-1} click={()=>go(index+1)}><CaretRight/></Circle>
         </header>
         <div className="cc-body" key={r.id}>
@@ -297,37 +366,8 @@ export function Workspace({scenario="Populated",recover,initialRows,book}:{scena
             {!r.paused&&!r.until&&<span>{current.last?"Next update": "First contact"} due {display(current.due)}</span>}
             {current.partial&&!current.missing&&<button className="cc-link" onClick={()=>toggle("details")}>{r.people.filter(p=>!p.email&&!p.phone).map(p=>p.name).join(", ")} · Add details</button>}
           </div>
-          <div><div className="cc-actions">
-            {current.missing?<Button size="sm" onClick={()=>toggle("details")}><UserPlus/>{r.people.length?"Add details":"Add "+r.side.toLowerCase()}</Button>:<div className="oc-actions">
-              <button type="button" className="oc-action" onClick={()=>toggle(r.people.some(p=>p.phone)?"call":"details")}><Phone/>{r.people.some(p=>p.phone)?"Log call":"Add phone"}</button>
-              <button type="button" className="oc-action" onClick={()=>guard(()=>compose(r))}><EnvelopeSimple/>{r.people.some(p=>p.email)?"Email":"Add email"}</button></div>}
-            {r.people.length>0&&<Circle label="Log an update" click={()=>toggle("note")}><Pen className="hw-writing-pen" aria-hidden/></Circle>}
-            {r.canIntro&&!current.last&&r.people.length>0&&<Button size="sm" variant="secondary" onClick={()=>guard(()=>void startIntro(r))}>Intro call</Button>}
-            <Circle label="Contact later" expanded={editor==="later"} click={()=>toggle("later")}><ContactLaterIcon/></Circle>
-            {!current.missing&&<Circle label="Edit contact details" expanded={editor==="details"} click={()=>toggle("details")}><AttentionUserPlus/></Circle>}
-            <Circle label="Contact preferences" expanded={editor==="preferences"} click={()=>toggle("preferences")}><PreferencesIcon/></Circle>
-          </div>
-          <AnimatePresence initial={false} mode="wait">
-            {inline&&<motion.div onChangeCapture={()=>{dirty.current=true}}
-              onPointerDownCapture={e=>{if((e.target as Element).closest(".cc-day-range"))dirty.current=true}}
-              onClickCapture={e=>{if((e.target as Element).closest("button"))dirty.current=true}} key={editor} style={{overflow:"hidden"}}
-              initial={{height:0,opacity:0,filter:"blur(4px)"}} animate={{height:"auto",opacity:1,filter:"blur(0px)"}}
-              exit={{height:0,opacity:0,filter:"blur(4px)"}} transition={{duration:reduced?0:.26,ease:[.22,1,.36,1]}}>
-              <Editor mode={editor} row={r} busy={busy} day={day} interval={interval} close={()=>edit(null)} save={save} fail={scenario==="Save failure"} frequency={frequency}/>
-            </motion.div>}
-          </AnimatePresence></div>
-          {(r.until||r.paused||r.preference||r.interval||r.primary)&&<div className="cc-hint">{[r.paused?"Check-ins paused":r.until?"Next contact "+display(r.until):r.interval?"Every "+r.interval+" working days":"",r.reason,r.preference,r.primary].filter(Boolean).join(" · ")}
-            {(r.paused||r.until)&&<button onClick={()=>guard(()=>save({...r,paused:false,until:undefined,reason:undefined},"Schedule resumed"))}>{r.paused?"Resume":"Remove date"}</button>}</div>}
-          {current.failed&&<div className="cc-hint">{current.failed.title} on {display(current.failed.at)}<button onClick={()=>toggle("details")}>Check details</button></div>}
-          {latest?.kind==="incoming"&&<div className="cc-hint"><span><strong>{latest.title}</strong> {display(latest.at)}{latest.text&&<p>{latest.text}</p>}</span>{r.people.some(p=>p.email)&&<button onClick={()=>guard(()=>compose(r))}>New email</button>}</div>}
-          <div className="cc-signals">{[current.last,current.automated,current.changes[0]].map((e,i)=><div key={i}><small>{["Personal contact","Automated contact","Sale progress"][i]}</small><strong>{e?display(e.at):"None yet"}</strong></div>)}</div>
-          <div className="cc-evidence"><section className="cc-changes"><h3>{current.last?"Since your last contact":"Progress so far"}</h3>
-            {current.recent.slice(0,more?undefined:3).map((e,i)=><div key={e.title+e.at+i}><CheckCircle weight="fill"/>{e.title}<small>{display(e.at)}</small></div>)}
-            {current.recent.length>3&&<button className="cc-link" onClick={()=>expand(!more)}>{more?"Show less":"Show "+(current.recent.length-3)+" more"}</button>}
-            {!current.recent.length&&<p>{current.last?"No new milestones since your last update.":"No milestones recorded yet."}</p>}
-            {r.waiting&&<div className="cc-waiting"><Clock/>{r.waiting}</div>}
-          </section>
-          <section><div className="cc-history-head"><h3>Contact history</h3><button onClick={()=>showAuto(!auto)} aria-pressed={auto}><span className="lbi-eye cc-eye" data-show={!auto} aria-hidden="true"><Eye/><EyeOff/></span>Automated</button></div>
+          {actions}<div className="cc-signals">{[current.last,current.automated,current.changes[0]].map((e,i)=><div key={i}><small>{["Personal contact","Automated contact","Sale progress"][i]}</small><strong>{e?display(e.at):"None yet"}</strong></div>)}</div>
+          <div className="cc-evidence">{progress}<section><div className="cc-history-head"><h3>Contact history</h3><button onClick={()=>showAuto(!auto)} aria-pressed={auto}><span className="lbi-eye cc-eye" data-show={!auto} aria-hidden="true"><Eye/><EyeOff/></span>Automated</button></div>
             <div className="cc-history">{r.events.filter(e=>e.kind!=="progress"&&(auto||e.kind!=="auto")).map((e,i)=><div key={i}>
               <i>{e.kind==="auto"?<ArrowsClockwise/>:e.kind==="incoming"?<ChatCircleText/>:e.kind==="note"?<PencilSimple/>:e.kind==="failed"?<WarningCircle/>:e.title.includes("mail")?<EnvelopeSimple/>:<Phone/>}</i>
               <div><strong>{e.title}</strong>
@@ -342,7 +382,8 @@ export function Workspace({scenario="Populated",recover,initialRows,book}:{scena
         </div>
       </article>:null}
     </div>
-    {intro&&<IntroCallDrawer glass data={intro.data} focusSide={intro.side} onClose={()=>{setIntro(null);router.refresh()}} onCompleted={()=>{setIntro(null);router.refresh()}}/>}
+    </>}
+    {intro&&<IntroCallDrawer glass data={intro.data} focusSide={intro.side} onClose={()=>{setIntro(null);router.refresh()}} onCompleted={()=>{setIntro(null);if(hub?.previewIntro&&r&&!r.transactionId)save({...r,events:[{kind:"personal",at:day,title:"Introduction call completed"},...r.events]},"Introduction completed");else router.refresh()}}/>}
     <SentEmailModal glass email={email} onClose={()=>readEmail(null)}/>
     {discard&&<GlassDrawer open mode="modal" futureGlassForm title="Discard your changes?" onClose={()=>ask(null)} footer={<div className="cc-foot"><Button variant="ghost" onClick={()=>ask(null)}>Keep editing</Button><Button onClick={()=>{dirty.current=false;edit(null);discard();ask(null)}}>Discard changes</Button></div>}>Your changes haven’t been saved.</GlassDrawer>}
     {drafts.map((draft,i)=>{

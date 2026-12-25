@@ -375,6 +375,7 @@ export async function extendHoldAction(
   plannedEndAt: Date | string | null,
 ): Promise<ActionResult> {
   const session = await requireSession();
+  if(session.user.role==="viewer" || session.user.viewAsOperatorId) return {ok:false,error:"Viewers cannot change a hold."};
   const scope = getAccessScope(session);
   const where = scopeOwnershipWhere(scope, transactionId);
 
@@ -434,6 +435,7 @@ export async function updateHoldReasonAction(transactionId: string, reason: stri
 
 export async function reactivateFile(transactionId: string): Promise<ActionResult> {
   const session = await requireSession();
+  if(session.user.role==="viewer" || session.user.viewAsOperatorId) return {ok:false,error:"Viewers cannot change a hold."};
   const scope = getAccessScope(session);
   const where = scopeOwnershipWhere(scope, transactionId);
 

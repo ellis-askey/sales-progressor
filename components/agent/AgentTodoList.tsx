@@ -89,6 +89,7 @@ function groupByTransaction(tasks: Task[]): Group[] {
 const DueDateContext = createContext<((id: string, dueDate: string | null) => void) | null>(null);
 // Combined reschedule: a new date plus an optional update note, saved in one go
 // (critique #274). `note` undefined = leave the note untouched.
+const TaskViewer = createContext({id:"",readOnly:false});
 const RescheduleContext = createContext<((id: string, data: { dueDate: string | null; note?: string | null }) => void) | null>(null);
 // Property photos keyed by transaction id (signed on the page) — consumed by
 // TaskGroup for its file-group header thumbnail.
@@ -97,7 +98,7 @@ const PhotoContext = createContext<Map<string, string | null> | null>(null);
 // team"). Consumed deep in TaskRow for the "… is on it" reassurance line.
 const ProgressorNameContext = createContext<string | null>(null);
 
-export function AgentTodoList({ initialTasks, role, hasOutsourced = false, photoByTx, attachableFiles, progressorName = null, reviewsSlot = null, reviewsCount = 0 }: { initialTasks: Task[]; role?: string; hasOutsourced?: boolean; photoByTx?: Map<string, string | null>; attachableFiles?: { id: string; propertyAddress: string }[]; progressorName?: string | null; reviewsSlot?: ReactNode; reviewsCount?: number }) {
+export function AgentTodoList({ viewerId="", readOnly=false, initialTasks, role, hasOutsourced = false, photoByTx, attachableFiles, progressorName = null, reviewsSlot = null, reviewsCount = 0 }: { viewerId?:string; readOnly?:boolean; initialTasks: Task[]; role?: string; hasOutsourced?: boolean; photoByTx?: Map<string, string | null>; attachableFiles?: { id: string; propertyAddress: string }[]; progressorName?: string | null; reviewsSlot?: ReactNode; reviewsCount?: number }) {
   const isProgressor = role === "sales_progressor";
   // Only offer the "assign to your progressor" flow (and its wording) when the
   // agency actually has a file with our team. Self-managed-only agencies just
@@ -105,6 +106,8 @@ export function AgentTodoList({ initialTasks, role, hasOutsourced = false, photo
   const canUseProgressor = !isProgressor && hasOutsourced;
   const isInternal = role === "sales_progressor" || role === "admin" || role === "superadmin";
   const [tasks, setTasks] = useState(initialTasks);
+  useEffect(()=>{if(window.location.hash==="#section-reviews")setActiveTab("reviews")},[]);
+  const [saveError,setSaveError]=useState("");
   const [showOwnDone, setShowOwnDone] = useState(false);
   const [showProgDone, setShowProgDone] = useState(false);
   const [showInternalDone, setShowInternalDone] = useState(false);
@@ -137,7 +140,7 @@ export function AgentTodoList({ initialTasks, role, hasOutsourced = false, photo
       const updated = await updateManualTaskAction(id, { status: newStatus });
       setTasks((prev) => prev.map((t) => (t.id === id ? updated : t)));
     } catch {
-      // Leave the row unchanged on failure — matches the previous no-op.
+      setSaveError("Couldn’t update this task. Refresh and try again.");
     }
   }
 
@@ -146,7 +149,7 @@ export function AgentTodoList({ initialTasks, role, hasOutsourced = false, photo
       const updated = await updateManualTaskAction(id, { dueDate });
       setTasks((prev) => prev.map((t) => (t.id === id ? updated : t)));
     } catch {
-      // Leave the row unchanged on failure — matches the previous no-op.
+      setSaveError("Couldn’t update this task. Refresh and try again.");
     }
   }
 
@@ -160,7 +163,7 @@ export function AgentTodoList({ initialTasks, role, hasOutsourced = false, photo
       });
       setTasks((prev) => prev.map((t) => (t.id === id ? updated : t)));
     } catch {
-      // Leave the row unchanged on failure.
+      setSaveError("Couldn’t reschedule this task. Refresh and try again.");
     }
   }
 
@@ -176,7 +179,7 @@ export function AgentTodoList({ initialTasks, role, hasOutsourced = false, photo
       const created = await createManualTaskAction(input);
       setTasks((prev) => [created, ...prev]);
     } catch {
-      // Nothing added on failure — matches the previous no-op.
+      setSaveError("Couldn’t add this task. Check the details and try again.");
     }
   }
 
@@ -226,14 +229,14 @@ export function AgentTodoList({ initialTasks, role, hasOutsourced = false, photo
     : [
         { key: "mine", label: "To-Do", count: ownOpen.length },
         { key: "reviews", label: "Reviews", count: reviewsCount },
-        ...(canUseProgressor ? [{ key: "prog", label: "Outbound", count: progOpen.length }] : []),
+        ...(canUseProgressor || progTasks.length ? [{ key: "prog", label: "Outbound", count: progOpen.length }] : []),
       ];
   const safeActive = tabs.some((t) => t.key === activeTab) ? activeTab : (tabs[0]?.key ?? "mine");
 
   // Primary "Add" trigger that sits on the tab row (right-aligned). Only on the
   // tabs that have an add form, and hidden while the form is open.
   const canAdd = safeActive === "internal" || safeActive === "mine" || safeActive === "reviews";
-  const addAction = canAdd && !addOpen ? (
+  const addAction = !readOnly && role!=="viewer" && canAdd && !addOpen ? (
     <button type="button" onClick={() => setAddOpen(true)} className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground" as string]: "#FF6B4A", ["--background" as string]: "#fff", gap: 5 } as React.CSSProperties}>
       {safeActive === "reviews" ? (
         <CalendarPlus size={12} weight="bold" />
@@ -247,9 +250,10 @@ export function AgentTodoList({ initialTasks, role, hasOutsourced = false, photo
   ) : null;
 
   return (
-    <PhotoContext.Provider value={photoByTx ?? null}>
+    <TaskViewer.Provider value={{id:viewerId,readOnly:readOnly || role==="viewer"}}><PhotoContext.Provider value={photoByTx ?? null}>
     <ProgressorNameContext.Provider value={progressorName}>
     <RescheduleContext.Provider value={handleReschedule}>
+    {saveError && <p role="alert">{saveError} <button onClick={()=>setSaveError("")}>Dismiss</button></p>}
     <DueDateContext.Provider value={handleDueDate}>
     {/* #292: on mobile, render the Add button up in the page header (via the slot);
         on desktop it stays on the tabs row. */}
@@ -291,7 +295,7 @@ export function AgentTodoList({ initialTasks, role, hasOutsourced = false, photo
             emptyIcon={<ListChecks size={24} weight="regular" />}
             emptyTitle="Nothing on your to-do list"
             emptyDescription="Keep track of notes, reminders and anything you need to follow up."
-            emptyAction={<button type="button" onClick={() => setAddOpen(true)} className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground" as string]: "#FF6B4A", ["--background" as string]: "#fff" } as React.CSSProperties}>Add to-do</button>}
+            emptyAction={!readOnly && role!=="viewer" && <button type="button" onClick={() => setAddOpen(true)} className={buttonClasses({ variant: "primary", size: "sm" })} style={{ ["--foreground" as string]: "#FF6B4A", ["--background" as string]: "#fff" } as React.CSSProperties}>Add to-do</button>}
           />
         </div>
       )}
@@ -351,7 +355,7 @@ export function AgentTodoList({ initialTasks, role, hasOutsourced = false, photo
     </DueDateContext.Provider>
     </RescheduleContext.Provider>
     </ProgressorNameContext.Provider>
-    </PhotoContext.Provider>
+    </PhotoContext.Provider></TaskViewer.Provider>
   );
 }
 
@@ -515,6 +519,10 @@ function TaskRow({ task, onToggle, hasBorder, progressor, isProgressorView = fal
   const isDone = task.status === "done";
   const [loading, setLoading] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const viewer=useContext(TaskViewer);
+  const responsible=!viewer.readOnly && (!viewer.id || task.assignedTo?.id===viewer.id ||
+    (!task.assignedTo && !task.isAgentRequest && task.createdBy.id===viewer.id && !task.routingIssue));
+  const canDate=responsible || (!viewer.readOnly && task.createdBy.id===viewer.id);
   const onReschedule = useContext(RescheduleContext);
   const progressorName = useContext(ProgressorNameContext);
   const dueStatus = task.dueDate && !isDone ? getDueStatus(task.dueDate) : null;
@@ -562,7 +570,7 @@ function TaskRow({ task, onToggle, hasBorder, progressor, isProgressorView = fal
       <div style={{ flexShrink: 0, marginTop: 0 }}>
         <button
           onClick={toggle}
-          disabled={loading}
+          disabled={loading || !responsible}
           aria-label={isDone ? "Reopen" : "Mark as done"}
           className="agent-circle-btn"
           onMouseEnter={() => setHovered(true)}
@@ -641,7 +649,7 @@ function TaskRow({ task, onToggle, hasBorder, progressor, isProgressorView = fal
       {/* Due date — click to reschedule + add an update (open tasks); created
           date otherwise (#274). */}
       <div style={{ flexShrink: 0, textAlign: "right", marginTop: 2 }}>
-        {onReschedule && !isDone ? (
+        {onReschedule && canDate && !isDone ? (
           <Popover
             preset="popover"
             width={244}
@@ -675,7 +683,7 @@ function TaskRow({ task, onToggle, hasBorder, progressor, isProgressorView = fal
                 <p className="agent-eyebrow" style={{ margin: "10px 0 5px" }}>
                   Update <span style={{ fontWeight: 500 }}>(optional)</span>
                 </p>
-                <textarea
+                <textarea disabled={!responsible}
                   value={updateText}
                   onChange={(e) => setUpdateText(e.target.value)}
                   placeholder="What's happened?"

@@ -13,10 +13,13 @@ import {classifyContact,type CareBook,type CarePlan,type Side,type Event} from "
 
 const london=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/London",year:"numeric",month:"2-digit",day:"2-digit"});
 export const dayKey=(d:Date)=>london.format(d);
+export function canUseClientCare(role:string){
+  return ["director","negotiator","sales_progressor","admin","superadmin"].includes(role);
+}
 export async function careScope(){
   const session=await requireSession(), u=session.user;
   const agency=["director","negotiator"].includes(u.role);
-  if(!agency&&!["sales_progressor","admin","superadmin"].includes(u.role))notFound();
+  if(!canUseClientCare(u.role))notFound();
   const vis=agency?await resolveAgentVisibility(u.id,u.agencyId):resolveInternalVisibility(u.id,u.role,hasAdminPowers(session),u.progressionBusinessId,u.progressionBusinessRole,u.canViewAllFiles);
   return {session,agency,userId:u.id,where:{AND:[scopeTransactionWhere(getAccessScope(session)),buildTxWhere(vis)],isDemo:false,status:"active" as const}};
 }
@@ -26,8 +29,9 @@ export function settings(json:unknown):Settings{
 }
 export const sideKey=(id:string,role:string,round:string|null)=>[id,role,role==="vendor"?"file":round??"initial"].join(":");
 
-export async function readCare():Promise<CareBook>{
-  const {where,userId,agency}=await careScope();
+export async function readCare({summary=false,transactionId}:{summary?:boolean;transactionId?:string}={}):Promise<CareBook>{
+  const {where:scope,userId,agency}=await careScope();
+  const where=transactionId?{...scope,id:transactionId}:scope;
   const [rounds,user]=await Promise.all([loadActiveRoundIds(where),prisma.user.findUniqueOrThrow({where:{id:userId},select:{agentPreferences:true}})]);
   const prefs=settings(user.agentPreferences);
   const OR=roundScopedOR(rounds);
@@ -39,7 +43,7 @@ export async function readCare():Promise<CareBook>{
       introCallVendorCompletedAt:true,introCallPurchaserCompletedAt:true,propertyAddress:true,photoStoragePath:true,
       contacts:{where:{isPrincipal:true,roleType:{in:["vendor","purchaser"]},OR:contactRoundScopedOR(rounds)},orderBy:{id:"asc"},
         select:{id:true,roleType:true,name:true,email:true,phone:true}},
-      milestoneCompletions:{where:{OR,state:"complete",completedAt:{not:null}},orderBy:{completedAt:"desc"},
+      milestoneCompletions:{take:summary?0:undefined,where:{OR,state:"complete",completedAt:{not:null}},orderBy:{completedAt:"desc"},
         select:{completedAt:true,milestoneDefinition:{select:{name:true}}}}
     },orderBy:{id:"asc"}
   });
@@ -47,20 +51,20 @@ export async function readCare():Promise<CareBook>{
   const contacts=files.flatMap(f=>f.contacts.map(c=>c.id));
   const actor={select:{name:true,image:true}};
   const [photos,messages,portal]=await Promise.all([
-    getSignedUrlMap(files.flatMap(f=>f.photoStoragePath?[f.photoStoragePath]:[])),
+    summary?new Map<string,string>():getSignedUrlMap(files.flatMap(f=>f.photoStoragePath?[f.photoStoragePath]:[])),
     prisma.outboundMessage.findMany({
       where:{transactionId:{in:ids},contactIds:{hasSome:contacts},externalHandoff:false,businessOnly:false,
         OR:[{type:{not:"internal_note"}},{createdById:userId},{method:"voicemail",type:"internal_note"}],
         status:{notIn:["draft","scheduled","queued","cancelled"]}},
-      select:{id:true,createdBy:actor,providerMessageId:true,clickedAt:true,openedAt:true,deliveredAt:true,transactionId:true,contactIds:true,method:true,type:true,channel:true,subject:true,
+      select:{id:true,createdBy:!summary&&actor,providerMessageId:!summary,clickedAt:!summary,openedAt:!summary,deliveredAt:!summary,transactionId:true,contactIds:true,method:true,type:true,channel:true,subject:!summary,
         externalHandoff:true,status:true,isAutomated:true,sentAt:true,createdAt:true,failedAt:true,createdById:true}
     }),
     prisma.portalMessage.findMany({where:{transactionId:{in:ids},contactId:{in:contacts}},
-      select:{sentBy:actor,contactId:true,transactionId:true,createdAt:true,fromClient:true,sentById:true,content:true}})
+      select:{sentBy:!summary&&actor,contactId:true,transactionId:true,createdAt:true,fromClient:true,sentById:true,content:!summary}})
   ]);
   // Never load sent email bodies into the list. Fetch only notes and call text for recent entries.
   const recentCount=new Map<string,number>();
-  const textIds=messages.filter(m=>!m.subject&&m.method!=="email"&&!m.sentAt&&(m.type!=="internal_note"||m.createdById===userId))
+  const textIds=summary?[]:messages.filter(m=>!m.subject&&m.method!=="email"&&!m.sentAt&&(m.type!=="internal_note"||m.createdById===userId))
     .sort((a,b)=>b.createdAt.getTime()-a.createdAt.getTime()).filter(m=>{
       let visible=false;
       for(const id of m.contactIds){
@@ -103,7 +107,7 @@ export async function readCare():Promise<CareBook>{
   const rows:Side[]=[];
   for(const f of files){
     const {line,location}=splitAddressParts(f.propertyAddress);
-    const progress:Event[]=f.milestoneCompletions.map(m=>({kind:"progress",at:dayKey(m.completedAt!),timestamp:m.completedAt!.getTime(),title:m.milestoneDefinition.name}));
+    const progress:Event[]=summary?[]:f.milestoneCompletions.map(m=>({kind:"progress",at:dayKey(m.completedAt!),timestamp:m.completedAt!.getTime(),title:m.milestoneDefinition.name}));
     for(const role of ["vendor","purchaser"] as const){
       const people=f.contacts.filter(c=>c.roleType===role).map(c=>({id:c.id,name:c.name,email:c.email??"",phone:normalizePhone(c.phone??"")}));
       const buyer=role==="purchaser";

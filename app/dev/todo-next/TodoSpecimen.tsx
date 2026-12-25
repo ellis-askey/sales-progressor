@@ -77,7 +77,9 @@ export function TodoSpecimen({ standalone = false }: { standalone?: boolean }) {
   }, [dark, standalone]);
   const [scenario, setScenario] = useState("progression");
   const [width, setWidth] = useState("available");
-  const fixture = scenario === "empty" ? [] : scenario === "completed-day" ? tasks.filter(item => item.id === "done") : scenario === "one" ? tasks.slice(0, 1) : scenario === "five" ? tasks.slice(0, 5) : scenario === "large" ? Array.from({ length: 121 }, (_, index) =>
+  const firstLook = scenario === "first";
+  const empty = firstLook || scenario === "empty";
+  const fixture = empty ? [] : scenario === "completed-day" ? tasks.filter(item => item.id === "done") : scenario === "one" ? tasks.slice(0, 1) : scenario === "five" ? tasks.slice(0, 5) : scenario === "large" ? Array.from({ length: 121 }, (_, index) =>
     task(String(index), "Review outstanding file details and check the next recorded milestone " + (index + 1), index % 5 === 0 ? 2 : 0, { notes: index % 8 === 0 ? "Check the latest messages and documents. Confirm what each party still needs before agreeing a realistic date for the next milestone." : null })) :
     scenario === "agency" ? tasks.filter(item => !item.isInternalSelfAssigned) : tasks;
   return <ShellFeedbackProvider>
@@ -85,7 +87,7 @@ export function TodoSpecimen({ standalone = false }: { standalone?: boolean }) {
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, padding: 12, position: "relative" }}>
         <select className="agent-input" aria-label="Preview scenario" value={scenario} onChange={event => setScenario(event.target.value)}>
           <option value="progression">Progression business</option><option value="agency">Estate agency</option>
-          <option value="empty">Empty collections</option><option value="loading">Loading workspace</option><option value="completed-day">Scheduled work complete</option><option value="one">One task</option><option value="five">Five tasks</option><option value="large">Large collection</option><option value="failure">Failed save</option>
+          <option value="first">First look</option><option value="empty">Empty collections</option><option value="loading">Loading workspace</option><option value="completed-day">Scheduled work complete</option><option value="one">One task</option><option value="five">Five tasks</option><option value="large">Large collection</option><option value="failure">Failed save</option>
         </select>
         <select className="agent-input" aria-label="Preview content width" value={width} onChange={event => setWidth(event.target.value)}>
           <option value="available">Available width</option>
@@ -97,11 +99,11 @@ export function TodoSpecimen({ standalone = false }: { standalone?: boolean }) {
         <ShellFeedbackIsland />
       </div>
       <div style={{ maxWidth: width === "available" ? undefined : width }}>
-      {scenario === "loading" ? <TodoLoading /> : <FutureGlassTodo key={scenario} tasks={fixture} files={files} viewerId="viewer" internal={scenario !== "agency"} canRequest={scenario === "agency"} preview previewAssignees={[
-          { id: "viewer", name: "Alex Morgan", image: null, role: scenario === "agency" ? "director" : "sales_progressor" },
+      {scenario === "loading" ? <TodoLoading /> : <FutureGlassTodo key={scenario} tasks={fixture} files={files} viewerId="viewer" firstUse={firstLook} internal={!firstLook && scenario !== "agency"} canRequest={firstLook || scenario === "agency"} preview previewAssignees={[
+          { id: "viewer", name: "Alex Morgan", image: null, role: firstLook || scenario === "agency" ? "director" : "sales_progressor" },
           { id: "sam", name: "Sam Okafor", image: null, role: "sales_progressor" },
-        ]} failPreview={scenario === "failure"} reviewCount={scenario === "empty" ? 0 : 1}
-        reviews={<ReviewsSection key={scenario} futureGlass preview attachableFiles={files} initialItems={scenario === "empty" ? [] : reviewFixtures} initialDone={[]} />} />}
+        ]} failPreview={scenario === "failure"} reviewCount={empty ? 0 : 1}
+        reviews={<ReviewsSection key={scenario} futureGlass preview attachableFiles={files} initialItems={empty ? [] : reviewFixtures} initialDone={[]} />} />}
       </div>
     </div>
   </ShellFeedbackProvider>;

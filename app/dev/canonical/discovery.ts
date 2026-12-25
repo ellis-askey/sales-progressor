@@ -1111,6 +1111,23 @@ export const CANONICAL_INDEX: Readonly<Record<string, CanonicalComponent>> = {
     "replacementGuidance": "Use for changing data values. Opt into entry count-up only where specified.",
     "gallery": false
   },
+  "hub-card-client-care": {
+    "source": "components/hub/HubClientCare.tsx",
+    "exportName": "HubClientCare",
+    "variants": ["Wide","Compact"],
+    "states": ["Populated","Many due","Joint sellers","Partial joint details","First contact","Missing details","No contacts","Failed email","Incoming contact","Call attempted","No progress","Rescheduled","Email only","Phone only","Last due","Up to date","All paused","No active sales","Loading","Unavailable","Detail loading","Detail error","Save failure"],
+    "ruleIds": ["contract.components","contract.interaction"],
+    "dependencies": ["hub-operational-compact-empty"],
+    "applicability": "future-glass",
+    "replacementGuidance": "Use the shared Client care workspace for inline actions on the selected side.",
+    "gallery": true,
+    "composition": {
+      "page": "hub",
+      "consumer": "app/agent/hub/hub-view.tsx",
+      "renderedIn": "app/agent/hub/hub-view.tsx",
+      "fixture": {"source":"app/dev/canonical/HubCareSpecimen.tsx","exportName":"HubCareSpecimen"}
+    }
+  },
   "hub-card-agenda": {
     "source": "components/todos/FutureGlassTodo.tsx",
     "exportName": "FutureGlassTodo",
