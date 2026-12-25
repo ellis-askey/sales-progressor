@@ -43,6 +43,7 @@ export type AgentEmailKind =
   | "chain_neighbour_chase"
   | "milestone_agent"
   | "milestone_progressor"
+  | "work_email_check"
   | "password_reset"
   // Onboarding email for a progression business's newly-added client agent:
   // carries a live set-password link (so it's redacted like password_reset).
@@ -68,13 +69,14 @@ export type AgentEmailKind =
   | "network_connect_declined";
 
 // Kinds whose rendered body must not be stored (contains a live secret link).
-const REDACTED_KINDS: ReadonlySet<AgentEmailKind> = new Set<AgentEmailKind>(["password_reset", "client_agent_setup", "teammate_setup", "customer_account_setup"]);
+const REDACTED_KINDS: ReadonlySet<AgentEmailKind> = new Set<AgentEmailKind>(["work_email_check","password_reset", "client_agent_setup", "teammate_setup", "customer_account_setup"]);
 
 // Fixed audience bucket per kind, for the platform on/off switches. Kinds NOT
 // listed are FILE-DRIVEN (milestone_agent / milestone_progressor / portal_message)
 // and resolve their bucket from the transaction at send time. See
 // lib/email/audience-buckets.ts.
 const FIXED_BUCKET: Partial<Record<AgentEmailKind, AudienceBucket>> = {
+  work_email_check: "platform_admin",
   password_reset: "platform_admin",
   verified_email: "platform_admin",
   domain_auth: "platform_admin",

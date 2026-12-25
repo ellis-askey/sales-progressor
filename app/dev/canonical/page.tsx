@@ -1,3 +1,4 @@
+import {LastUsed} from "@/components/auth/Providers";
 import { AuthInputSpecimen, FloatingLabelInputSpecimen, FutureGlassSwitchSpecimen } from "./InputSpecimens";
 import { AnalyticsMetricsSpecimen, AnalyticsComparisonSpecimen, AnalyticsActivitySpecimen, AnalyticsMissingFeesSpecimen, AnalyticsRiskSpecimen, AnalyticsSolicitorsSpecimen } from "./AnalyticsCardSpecimens";
 import { ChainStepsSpecimen, ChainChecklistSpecimen, ChainSummaryCardSpecimen, ChainPortfolioCardSpecimen, ChainSetupCardSpecimen, ChainFreeCardSpecimen, ChainCheckInsCardSpecimen, ChainPushCardSpecimen } from "./ChainsCardSpecimens";
@@ -166,6 +167,13 @@ const specimens: Specimen[] = [
     example: <FloatingLabelInputSpecimen />,
     usage: "Future Glass uses standard for forms and compact for dense tools. Focus or fill to lift the label. Current and authentication retain their existing sizing.",
     implementation: "LabelInput",
+  },
+  {
+    id: "shared-auth-last-used",
+    title: "Last used",
+    example: <LastUsed/>,
+    usage: "The last successful external sign-in method on this browser. No email or identity is shown.",
+    implementation: "LastUsed",
   },
   {
     id: "shared-auth-input",
@@ -623,6 +631,10 @@ export default async function CanonicalPage({ searchParams }: {
   if (!(await isExperimentalAppearanceAuthorized())) notFound();
 
   const params = await searchParams;
+  if(params.view==="auth"){
+    const {AuthGallery}=await import("./AuthGallery")
+    return <AuthGallery/>
+  }
   if (params.view === "first-looks") {
     const {default: FirstLookLab} = await import("../first-look/FirstLookLab");
     return <FirstLookLab/>;
@@ -686,7 +698,7 @@ export default async function CanonicalPage({ searchParams }: {
 
 const componentGroups = [
   { title: "Search, sorting and filters", ids: ["reminders-search-field", "enquiry-sort", "files-filter-menu", "sortable-heading", "enquiry-summary-filters", "hub-attention-tabs", "todo-collections-menu", "automation-export-action"] },
-  { title: "Inputs and buttons", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Inputs and buttons").map(entry=>entry.id), "shared-date-field", "shared-single-line-input", "shared-floating-label-input", "shared-auth-input", "shared-future-glass-switch", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-contextual-pill", "shared-account-primary-button", "shared-split-button", "snooze-quick-choices"] },
+  { title: "Inputs and buttons", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Inputs and buttons").map(entry=>entry.id), "shared-date-field", "shared-single-line-input", "shared-floating-label-input", "shared-auth-input", "shared-auth-last-used", "shared-future-glass-switch", "shared-resizable-textarea", "shared-fixed-textarea", "shared-action-buttons", "shared-contextual-pill", "shared-account-primary-button", "shared-split-button", "snooze-quick-choices"] },
   { title: "Navigation and status", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Navigation and status").map(entry=>entry.id), "navigation-visibility-expanded", "navigation-visibility-collapsed", "navigation-menu-pending-work", "top-bar-refresh", "top-bar-notifications", "top-bar-new-sale", "shared-count-badge", "enquiry-navigation", "reminders-action-feedback"] },
   { title: "Identity, rows and activity", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Identity, rows and activity").map(entry=>entry.id), "role-avatar-fallbacks", "person-picker", "enquiry-contact", "enquiry-ownership", "enquiry-queue-rows", "enquiry-activity", "enquiry-activity-toggle", "updates-date-disclosure", "chain-check-in-progress", "chain-exchange-checklist", "automation-information", "welcome-automations", "automation-email-row", "shared-property-thumb", "hub-attention-property", "hub-attention-requirement", "reminders-property-header", "reminders-expanded-row", "reminders-long-context"] },
   { title: "Charts and empty states", ids: [...clientExamples.filter(entry=>entry.shared&&entry.group==="Charts and empty states").map(entry=>entry.id), "shared-ratio-meter", "pipeline-stage-chart", "pipeline-weekly-exchanges", "pipeline-exchange-trend", "exchange-forecast-bars", "service-split-donut", "service-split-legend", "diary-positive-empty", "positive-empty-icon", "neutral-card-empty", "calendar-date-tile", "todo-progress-meter"] },
@@ -721,7 +733,6 @@ function ComponentsView({ view }: { view: CanonicalView }) {
     <>
       {view === "components" && (<>
       <h1 className="text-xl font-semibold">Canonical components</h1>
-      <a href="/dev/canonical?view=first-looks" className="agent-btn agent-btn-secondary agent-btn-sm">First looks (14 pages)</a>
       {[...componentGroups, { title: "Actions and workflows", ids: specimens.filter(specimen => !groupedIds.has(specimen.id)).map(specimen => specimen.id) }].map(group => (
         <section key={group.title} aria-label={group.title}>
           <h2 className="mb-3 text-lg font-semibold">{group.title}</h2>

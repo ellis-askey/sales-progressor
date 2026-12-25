@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type C
 import { useRouter } from "next/navigation";
 import { CaretDown, SlidersHorizontal } from "@phosphor-icons/react";
 import { AppBackground } from "@/components/decor/AppBackground";
-import { Handshake, CalendarCheck, CirclesFour, Layout, ListChecks, Chats, CheckSquare, Bell, EnvelopeSimple, Folder, LinkSimple } from "@phosphor-icons/react";
+import { Handshake, CalendarCheck, CirclesFour, Layout, ListChecks, Chats, CheckSquare, Bell, EnvelopeSimple, Folder, LinkSimple, SignIn, Sparkle, Users, ChartBar } from "@phosphor-icons/react";
 import { FutureGlassRail, RailBackdrop, useRailDrawer, type FgNavItem } from "@/components/layout/futureglass/FutureGlassRail";
 import { FutureGlassTopBar, TopBarRefreshButton } from "@/components/layout/futureglass/FutureGlassTopBar";
 import { ShellFeedbackIsland, ShellFeedbackProvider } from "@/components/layout/futureglass/shell-feedback";
@@ -85,19 +85,21 @@ const WIDTH_PRESETS = [
 ] as const;
 type WidthKey = (typeof WIDTH_PRESETS)[number]["key"];
 
+const pageIcons = {
+  hub: Layout, "client-care": Users, reminders: ListChecks, enquiries: Chats,
+  completions: CalendarCheck, clients: Handshake, todo: CheckSquare, updates: Bell,
+  "automated-emails": EnvelopeSimple, files: Folder, chains: LinkSimple, analytics: ChartBar,
+};
+const standaloneViews = [
+  { value: "auth", label: "Auth", Icon: SignIn },
+  { value: "first-looks", label: "First looks", Icon: Sparkle },
+];
 const galleryNav: FgNavItem[] = [
-  { href: "/dev/canonical", label: "Canonical", Icon: CirclesFour },
-  { href: "/dev/canonical#hub-card-previews", label: "Hub cards", Icon: Layout },
-  { href: "/dev/canonical#reminders-card-previews", label: "Reminders cards", Icon: ListChecks },
-  { href: "/dev/canonical#enquiries-card-previews", label: "Enquiries cards", Icon: Chats },
-  { href: "/dev/canonical#completions-card-previews", label: "Completions cards", Icon: CalendarCheck },
-  { href: "/dev/canonical#clients-card-previews", label: "Clients cards", Icon: Handshake },
-  { href: "/dev/canonical#todo-card-previews", label: "To-Do cards", Icon: CheckSquare },
-  { href: "/dev/canonical#updates-card-previews", label: "Updates cards", Icon: Bell },
-  { href: "/dev/canonical#automation-card-previews", label: "Automated emails cards", Icon: EnvelopeSimple },
-  { href: "/dev/canonical#files-card-previews", label: "All / My Files cards", Icon: Folder },
-  { href: "/dev/canonical#chains-card-previews", label: "Chains cards", Icon: LinkSimple },
-  { href: "/dev/canonical#analytics-card-previews", label: "Analytics cards", Icon: LinkSimple },
+  { href: "/dev/canonical?view=components", label: "Canonical", Icon: CirclesFour },
+  ...standaloneViews.map(({ value, label, Icon }) => ({ href: "/dev/canonical?view=" + value, label, Icon })),
+  ...PAGE_VIEWS.map(({ value, label }) => ({
+    href: "/dev/canonical?view=" + value, label: label + " cards", Icon: pageIcons[value],
+  })),
 ];
 
 // The page dropdown in the dock — lets you switch page without the left rail,
@@ -105,6 +107,7 @@ const galleryNav: FgNavItem[] = [
 const PAGE_OPTIONS: { value: string; label: string }[] = [
   { value: "components", label: "Library" },
   { value: "foundations", label: "Foundations" },
+  ...standaloneViews,
   ...PAGE_VIEWS.map((v) => ({ value: v.value as string, label: v.label })),
   { value: "overlays", label: "Overlays" },
   { value: "design-rules", label: "Design rules" },
@@ -306,7 +309,7 @@ export function CanonicalTheme({ children, view, initialTheme, initialAccent, in
           navOpen={navOpen} onOpenNav={() => setNavOpen(true)} />
       </div>
       <aside {...railProps} className="fgsh-rail" data-open={navOpen}>
-        <FutureGlassRail main={galleryNav} secondary={[]} pathname="/dev/canonical" expanded={navOpen} preview={preview}
+        <FutureGlassRail main={galleryNav} secondary={[]} pathname={PAGE_VIEWS.some(item => item.value === view) ? "/dev/canonical?view=" + view : "/dev/canonical?view=components"} expanded={navOpen} preview={preview}
           onToggleExpanded={() => setNavOpen(!navOpen)} onNavigate={() => setNavOpen(false)}
           resolveContext={() => null}
           workspaceSlot={<a href="/dev/canonical" className="text-sm font-semibold">Sales Progressor</a>} />

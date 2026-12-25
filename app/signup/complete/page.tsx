@@ -1,7 +1,10 @@
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
-import { CompleteSignupForm } from "./CompleteSignupForm";
+import { cookies } from "next/headers";
+import { isRelay } from "@/lib/auth/apple";
+import { WorkEmail } from "@/components/auth/WorkEmail";
+import RegisterForm from "@/app/register/RegisterForm";
 import { resolveSignupDestination } from "@/lib/auth/signup-destination";
 import { createJoinRequest, getLatestJoinRequestForUser } from "@/lib/services/agency-join-requests";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
@@ -24,7 +27,10 @@ export default async function CompleteSignupPage() {
   if (latest?.status === "pending") {
     redirect("/signup/pending");
   }
-  if (!latest) {
+  if (isRelay(session.user.email)) return <WorkEmail />;
+  const progressor =
+    progressionBusinessesEnabled() && (await cookies()).get("tsp-signup-choice")?.value === "progressor";
+  if (!latest && !progressor) {
     // No prior request — if the email belongs to an agency with a verified
     // domain, create a request and wait for a director. A decided request
     // (rejected/expired) falls through so they can create their own agency.
@@ -42,9 +48,12 @@ export default async function CompleteSignupPage() {
   }
 
   return (
-    <CompleteSignupForm
-      defaultName={session.user.name ?? ""}
-      email={session.user.email}
+    <RegisterForm
+      oauth={{
+        defaultName: session.user.name ?? "",
+        email: session.user.email,
+        progressor,
+      }}
       progressorEnabled={progressionBusinessesEnabled()}
     />
   );

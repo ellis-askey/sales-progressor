@@ -1,11 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { PAGE_VIEWS, type CanonicalView } from "./views";
+import type { CanonicalView } from "./views";
 
 // Left navigation for the canonical review surface.
 //  • Library  — the individual, reusable components (the source of truth). Landing view.
-//  • Pages    — each page's REAL cards laid out as the live page, for in-context review.
 //  • Overlays — modals, drawers, popovers and feedback (triggered, so a launcher list).
 //  • Governance — the design rules and the acceptance records.
 // Each item is a plain route change (?view=…), so views are deep-linkable.
@@ -14,7 +13,6 @@ import { PAGE_VIEWS, type CanonicalView } from "./views";
 
 const GROUPS: { heading: string | null; items: readonly { value: string; label: string }[] }[] = [
   { heading: null, items: [{ value: "components", label: "Library" }, { value: "foundations", label: "Foundations" }] },
-  { heading: "Pages", items: PAGE_VIEWS },
   { heading: "Review", items: [{ value: "overlays", label: "Overlays" }] },
   { heading: "Governance", items: [{ value: "design-rules", label: "Design rules" }, { value: "acceptance", label: "Acceptance" }] },
 ];

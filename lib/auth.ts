@@ -1,5 +1,8 @@
 import NextAuth, { type NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
+import AppleProvider from "next-auth/providers/apple";
+import { appleEnabled } from "./auth/apple";
+import { cookies } from "next/headers";
 import GoogleProvider from "next-auth/providers/google";
 import AzureADProvider from "next-auth/providers/azure-ad";
 import { PrismaAdapter } from "@next-auth/prisma-adapter";
@@ -177,23 +180,38 @@ export const authOptions: NextAuthOptions = {
       },
     }),
 
+    ...(appleEnabled ? [AppleProvider({
+      clientId: process.env.APPLE_CLIENT_ID!,
+      clientSecret: process.env.APPLE_CLIENT_SECRET!,
+      checks: ["state", "nonce"],
+      profile(profile) {
+        if (!profile.email || ![true,"true"].includes(profile.email_verified)) throw new Error("Apple did not verify an email");
+        return {id:profile.sub, name:typeof profile.name==="string"?profile.name:"",email:profile.email.toLowerCase(),image:null} as import("next-auth").User;
+      },
+    })] : []),
     GoogleProvider({
       clientId: process.env.GOOGLE_CLIENT_ID!,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-      // Google verifies email ownership before issuing tokens, so linking to an
-      // existing email/password account is safe.
-      allowDangerousEmailAccountLinking: true,
+      // A matching email alone must not connect a new provider to an existing account.
     }),
 
     AzureADProvider({
       clientId: process.env.AZURE_AD_CLIENT_ID!,
       clientSecret: process.env.AZURE_AD_CLIENT_SECRET!,
       tenantId: process.env.AZURE_AD_TENANT_ID,
-      // Microsoft verifies email ownership before issuing tokens.
-      allowDangerousEmailAccountLinking: true,
+      // Existing Microsoft users are identified by their linked provider ID.
     }),
   ],
 
+  events: {
+    async signIn({account}) {
+      // No identity information. Only mark a method after NextAuth accepted it.
+      if(!account) return;
+      try {
+        (await cookies()).set("tsp-last-method",account.provider,{path:"/",sameSite:"lax",maxAge:60*60*24*90,secure:process.env.NEXTAUTH_URL?.startsWith("https://")});
+      } catch { /* A device preference must never interrupt sign-in. */ }
+    },
+  },
   callbacks: {
     async signIn({ user, account }) {
       // Stamp last sign-in for both credentials + OAuth. Fire-and-forget: a write
@@ -245,7 +263,7 @@ export const authOptions: NextAuthOptions = {
           token.agencyId = dbUser?.agencyId ?? "";
           token.firmName = dbUser?.firmName ?? null;
           // viewer + no agencyId = net-new OAuth user who hasn't completed signup
-          token.needsSignupCompletion = !dbUser?.agencyId && dbUser?.role === "viewer";
+          token.needsSignupCompletion = !dbUser?.agencyId && !dbUser?.progressionBusinessId && dbUser?.role === "viewer";
           token.sessionVersion = dbUser?.sessionVersion ?? 0;
           token.progressionBusinessId = dbUser?.progressionBusinessId ?? null;
           token.progressionBusinessRole = dbUser?.progressionBusinessRole ?? null;
@@ -273,11 +291,15 @@ export const authOptions: NextAuthOptions = {
       if (token.needsSignupCompletion && token.id) {
         const dbUser = await prisma.user.findUnique({
           where: { id: token.id },
-          select: { role: true, agencyId: true, firmName: true },
+          select: { role: true, agencyId: true, firmName: true, email:true, name:true, progressionBusinessId:true, progressionBusinessRole:true, canViewAllFiles:true },
         });
-        if (dbUser?.agencyId) {
+        if(dbUser){token.email=dbUser.email;token.name=dbUser.name}
+        if (dbUser && (dbUser.agencyId || dbUser.progressionBusinessId)) {
+          token.progressionBusinessId=dbUser.progressionBusinessId;
+          token.progressionBusinessRole=dbUser.progressionBusinessRole;
+          token.canViewAllFiles=dbUser.canViewAllFiles;
           token.role = dbUser.role;
-          token.agencyId = dbUser.agencyId;
+          token.agencyId = dbUser.agencyId ?? "";
           token.firmName = dbUser.firmName ?? null;
           token.needsSignupCompletion = false;
         }
@@ -339,6 +361,7 @@ export const authOptions: NextAuthOptions = {
 
   pages: {
     signIn: "/login",
+    error: "/login",
   },
 
   logger: {

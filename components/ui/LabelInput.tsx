@@ -64,7 +64,7 @@ export function LabelInput({
   /* the field's corner, px — at half the height it is a pill. Defaults to the
      size's own corner when omitted. */
   corner,
-  /* size preset: "md" is the roomy auth field (48px / 16px / 20px corner);
+  /* size preset: "auth" uses a compact floating label. "md" is the roomy field (48px / 16px / 20px corner);
      "sm" matches the agent-app `.agent-input` footprint (40px / 14px / 8px
      corner, no top gap) so a dense form keeps its original size — only the
      treatment changes. Individual dims below still override. */
@@ -124,7 +124,7 @@ export function LabelInput({
   required?: boolean;
   autoFocus?: boolean;
   corner?: number;
-  size?: "md" | "sm" | "app";
+  size?: "md" | "sm" | "app" | "auth";
   height?: number;
   fontSize?: number;
   topGap?: number;
@@ -145,6 +145,7 @@ export function LabelInput({
   const presets = {
     app: { h: 40, fs: 14, corner: 8, top: 0 },
     sm: { h: 40, fs: 16, corner: 20, top: 0 },
+    auth: { h: 46, fs: 15, corner: 14, top: undefined },
     md: { h: 48, fs: 16, corner: 20, top: undefined },
   };
   const spacious = !!density && size==="app";
@@ -192,7 +193,7 @@ export function LabelInput({
   const [lw, setLw] = useState(40);
   useLayoutEffect(() => {
     const labelElement=lab.current; if(!labelElement)return; const measure=()=>setLw(labelElement.offsetWidth); measure(); if(!spacious || typeof ResizeObserver==="undefined")return; const watcher=new ResizeObserver(measure);watcher.observe(labelElement);return ()=>watcher.disconnect();
-  }, [label, FS, spacious]);
+  }, [label, FS, spacious, size]);
 
   /* a different kind of field starts empty — an email left in
      a password box would be shown in the clear (only when the
@@ -210,9 +211,9 @@ export function LabelInput({
      Never inside the corner's curve: the notch has to open on
      the straight part of the top edge, so a rounder field
      starts its label further in. */
-  const lx = Math.max(14, r + 4);
+  const lx = size === "auth" ? Math.max(16, r + 2) : Math.max(14, r + 4);
   const x0 = Math.max(r * 0.6, lx - 5);
-  const labelScale = spacious && density === "compact" ? 11 / 14 : LABEL_SCALE;
+  const labelScale = size === "auth" ? 12 / 14 : spacious && density === "compact" ? 11 / 14 : LABEL_SCALE;
   const x1 = lx + lw * labelScale + (spacious?7:5);
   const a = r - IN;
   const R = boxW - IN;

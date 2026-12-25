@@ -1,7 +1,10 @@
 "use server";
 
+import { getLatestJoinRequestForUser } from "@/lib/services/agency-join-requests";
+import { resolveSignupDestination } from "@/lib/auth/signup-destination";
 import { cookies } from "next/headers";
 import { getServerSession } from "next-auth";
+import { isRelay } from "@/lib/auth/apple";
 import { authOptions } from "@/lib/auth";
 import { createDirectorWithAgency } from "@/lib/auth/create-director-with-agency";
 import { createProgressionBusinessWithOwner } from "@/lib/auth/create-progression-business-with-owner";
@@ -18,9 +21,9 @@ import { titleCaseKeepAcronyms } from "@/lib/utils";
 // register route: acronyms survive, hyphen/apostrophe segments capitalise.
 const toTitleCase = titleCaseKeepAcronyms;
 
-export async function completeOAuthSignup(formData: FormData): Promise<
-  { ok: true } | { ok: false; error: string }
-> {
+export async function completeOAuthSignup(
+  formData: FormData,
+): Promise<{ ok: true } | { ok: false; error: string; field?: "firmName" }> {
   const session = await getServerSession(authOptions);
 
   if (!session?.user) {
@@ -36,7 +39,7 @@ export async function completeOAuthSignup(formData: FormData): Promise<
   const { prisma } = await import("@/lib/prisma");
   const dbUser = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { agencyId: true, progressionBusinessId: true },
+    select: { agencyId: true, progressionBusinessId: true, email: true, role: true, deactivatedAt: true },
   });
   // Already set up as either an agency OR a progression business — a double
   // submit must not mint a second agency/business.
@@ -44,14 +47,32 @@ export async function completeOAuthSignup(formData: FormData): Promise<
     return { ok: false, error: "Signup already complete" };
   }
 
+  if (
+    !dbUser ||
+    dbUser.role !== "viewer" ||
+    dbUser.deactivatedAt ||
+    dbUser.email !== session.user.email ||
+    isRelay(dbUser.email)
+  )
+    return { ok: false, error: "Please verify your work email before continuing." };
+  if (formData.get("termsAccepted") !== "true")
+    return { ok: false, error: "Please accept the terms to continue." };
   const rawName = (formData.get("name") as string | null)?.trim() ?? "";
   const rawRole = formData.get("role") as string | null;
   const rawAgencyName = (formData.get("agencyName") as string | null)?.trim() ?? "";
   // Independent progression business signing up via OAuth. Gated server-side too
   // (never trust the client): if the flag is off, a progressor payload falls
   // through to the normal agency path. Mirrors app/api/register/route.ts.
-  const isProgressor = (formData.get("accountType") as string | null) === "progressor" && progressionBusinessesEnabled();
+  const isProgressor =
+    (formData.get("accountType") as string | null) === "progressor" && progressionBusinessesEnabled();
 
+  const latest = await getLatestJoinRequestForUser(session.user.id);
+  if (
+    latest?.status === "pending" ||
+    (!isProgressor && !latest && (await resolveSignupDestination(dbUser.email)).kind === "join_request")
+  ) {
+    return { ok: false, error: "Refresh this page to continue with your agency’s approval process." };
+  }
   if (!rawName) return { ok: false, error: "Name is required" };
   if (!isProgressor && rawRole !== "director" && rawRole !== "negotiator") {
     return { ok: false, error: "Please select a role" };
@@ -77,7 +98,9 @@ export async function completeOAuthSignup(formData: FormData): Promise<
         termsVersion: PROGRESSION_BUSINESS_TERMS_VERSION,
       });
       cookieStore.set(ATTRIBUTION_COOKIE, "", { path: "/", maxAge: 0 });
-      console.log(`[AUDIT] oauth_signup_completed userId=${session.user.id} role=progressor-owner businessId=${businessId}`);
+      console.log(
+        `[AUDIT] oauth_signup_completed userId=${session.user.id} role=progressor-owner businessId=${businessId}`,
+      );
       void trackServerEvent(session.user.id, ANALYTICS_EVENTS.USER_SIGNED_UP, {
         provider: "oauth",
         account_type: "progressor",
@@ -115,7 +138,7 @@ export async function completeOAuthSignup(formData: FormData): Promise<
   } catch (e) {
     // Reserved brand / already-taken company name — surfaced inline on the form.
     if (e instanceof CompanyNameUnavailableError) {
-      return { ok: false, error: e.message };
+      return { ok: false, field: "firmName", error: e.message };
     }
     console.error("completeOAuthSignup error:", e);
     return { ok: false, error: "Something went wrong. Please try again." };

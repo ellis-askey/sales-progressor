@@ -72,6 +72,7 @@ export function InvitedNegotiatorPasswordSignupForm({ token, negotiatorEmail, ne
 
         {/* Email — pre-filled, locked (tied to the invitation) */}
         <LabelInput
+          size="auth"
           label="Email address"
           type="email"
           name="email"
@@ -83,6 +84,7 @@ export function InvitedNegotiatorPasswordSignupForm({ token, negotiatorEmail, ne
 
         {/* Full name — pre-filled from invitation, editable */}
         <LabelInput
+          size="auth"
           label="Full name"
           type="text"
           name="name"
@@ -98,6 +100,7 @@ export function InvitedNegotiatorPasswordSignupForm({ token, negotiatorEmail, ne
         {/* Password */}
         <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
           <LabelInput
+            size="auth"
             field="Password"
             name="password"
             autoComplete="new-password"
@@ -115,6 +118,7 @@ export function InvitedNegotiatorPasswordSignupForm({ token, negotiatorEmail, ne
 
         {/* Confirm password */}
         <LabelInput
+          size="auth"
           field="Password"
           label="Confirm password"
           name="confirm"

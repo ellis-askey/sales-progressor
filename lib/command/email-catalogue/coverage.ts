@@ -31,6 +31,7 @@ const KIND_COVERAGE: Record<AgentEmailKind, Coverage> = {
   team_accepted: { specimenId: "team-joined" },
   portal_message: { specimenId: "portal-message-to-agent" },
   domain_auth: { specimenId: "domain-auth" },
+  work_email_check: { specimenId: "work-email-check" },
   verified_email: { specimenId: "email-verification" },
   chain_invite: { specimenId: "chain-invite" },
   chain_invite_nudge: { specimenId: "chain-still-moving" },

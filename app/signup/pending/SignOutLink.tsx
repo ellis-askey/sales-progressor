@@ -7,7 +7,7 @@ export function SignOutLink() {
     <button
       type="button"
       onClick={() => signOut({ callbackUrl: "/login" })}
-      style={{ background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "rgba(32,36,46,0.55)", textDecoration: "underline" }}
+      className="auth-link"
     >
       Sign out
     </button>

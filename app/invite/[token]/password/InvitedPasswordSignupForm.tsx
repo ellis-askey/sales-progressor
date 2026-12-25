@@ -71,6 +71,7 @@ export function InvitedPasswordSignupForm({ token, directorEmail, directorName }
 
         {/* Email — pre-filled, locked (tied to the invitation) */}
         <LabelInput
+          size="auth"
           label="Email address"
           type="email"
           name="email"
@@ -82,6 +83,7 @@ export function InvitedPasswordSignupForm({ token, directorEmail, directorName }
 
         {/* Full name — pre-filled from invitation, editable */}
         <LabelInput
+          size="auth"
           label="Full name"
           type="text"
           name="name"
@@ -97,6 +99,7 @@ export function InvitedPasswordSignupForm({ token, directorEmail, directorName }
         {/* Password */}
         <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
           <LabelInput
+            size="auth"
             field="Password"
             name="password"
             autoComplete="new-password"
@@ -114,6 +117,7 @@ export function InvitedPasswordSignupForm({ token, directorEmail, directorName }
 
         {/* Confirm password */}
         <LabelInput
+          size="auth"
           field="Password"
           label="Confirm password"
           name="confirm"

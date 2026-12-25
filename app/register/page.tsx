@@ -1,3 +1,6 @@
+import { getSession } from "@/lib/session";
+import { redirect } from "next/navigation";
+import { appleEnabled } from "@/lib/auth/apple";
 import RegisterForm from "./RegisterForm";
 import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 
@@ -5,6 +8,8 @@ import { progressionBusinessesEnabled } from "@/lib/progression/flags";
 // client form. When the flag is off, RegisterForm renders exactly the existing
 // agent signup (no account-type chooser). See
 // docs/active/progression-businesses/10-signup-team-billing-spec.md, Arc S1.
-export default function RegisterPage() {
-  return <RegisterForm progressorEnabled={progressionBusinessesEnabled()} />;
+export default async function RegisterPage() {
+  const session = await getSession();
+  if (session?.user?.id) redirect("/");
+  return <RegisterForm apple={appleEnabled} progressorEnabled={progressionBusinessesEnabled()} />;
 }

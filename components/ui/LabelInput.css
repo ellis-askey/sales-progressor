@@ -282,3 +282,15 @@
 .lbi[data-spacious][data-invalid=true][data-focus=true] .lbi-ring path{stroke:var(--agent-text-primary);stroke-width:1.5}
 .lbi[data-spacious][data-invalid=true] .lbi-label{color:var(--agent-danger)}
 @media(forced-colors:active){.lbi[data-spacious][data-size=app] .lbi-box:has(:focus-visible){outline:2px solid Highlight;outline-offset:7px}}
+
+/* Auth measures the label independently from the entered value. */
+.lbi[data-size="auth"] .lbi-label { font-size: 14px; }
+@media (pointer: coarse) {
+  /* Keep the native 16px zoom guard and render at the same visual size as desktop. */
+  .lbi[data-size="auth"] .lbi-field {
+    transform-origin: left center;
+    scale: 0.9375;
+    width: 106.66667%;
+    padding-left: calc(var(--lbi-x) / 0.9375);
+  }
+}

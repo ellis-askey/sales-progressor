@@ -19,7 +19,48 @@ const STRENGTH = {
   4: { label: "Strong", color: "#2F9E6B" },
 } as const;
 
-export function PasswordStrength({ password }: { password: string }) {
+export function PasswordStrength({ password, guided = false }: { password: string; guided?: boolean }) {
+  if (guided) {
+    const enough = password.length >= 10;
+    const score = scorePassword(password);
+    return (
+      <div className="auth-meter" data-short={!!password && !enough}>
+        <div>
+          <div className="auth-meter-line">
+            <span>
+              {enough && (
+                <svg
+                  className="auth-tick"
+                  style={{ display: "inline", marginRight: 4 }}
+                  aria-hidden
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#268851"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path pathLength="1" d="M4 12l5 5L20 6" />
+                </svg>
+              )}
+              At least 10 characters
+            </span>
+            <span>{enough ? STRENGTH[score].label : password.length + "/10"}</span>
+          </div>
+          <div className="auth-meter-track">
+            <i
+              style={{
+                transform: "scaleX(" + (enough ? score / 4 : password.length / 40) + ")",
+                background: STRENGTH[score].color,
+              }}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (password.length < 10) return null;
   const score = scorePassword(password);
   const meta = STRENGTH[score];
@@ -27,10 +68,22 @@ export function PasswordStrength({ password }: { password: string }) {
     <div style={{ marginTop: "8px", display: "flex", alignItems: "center", gap: "12px" }} aria-live="polite">
       <div style={{ display: "flex", gap: "4px", flex: 1 }}>
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} style={{ flex: 1, height: "4px", borderRadius: "2px", background: i <= score ? meta.color : "rgba(61,31,14,0.12)", transition: "background 0.2s ease" }} />
+          <div
+            key={i}
+            style={{
+              flex: 1,
+              height: "4px",
+              borderRadius: "2px",
+              background: i <= score ? meta.color : "rgba(61,31,14,0.12)",
+              transition: "background 0.2s ease",
+            }}
+          />
         ))}
       </div>
-      <span style={{ fontSize: "12px", color: meta.color, fontWeight: 600, minWidth: 48, textAlign: "right" }} aria-label={`Password strength: ${meta.label}`}>
+      <span
+        style={{ fontSize: "12px", color: meta.color, fontWeight: 600, minWidth: 48, textAlign: "right" }}
+        aria-label={`Password strength: ${meta.label}`}
+      >
         {meta.label}
       </span>
     </div>

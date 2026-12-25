@@ -25,14 +25,11 @@ export function FloatingLabelInputSpecimen() {
 export function AuthInputSpecimen() {
   const [kind, setKind] = useState("Email");
   const [value, setValue] = useState("");
-  // The sign-in / register / invite field exactly as the auth screens render it:
-  // the floating-label input at its DEFAULT size (48 / 16 / 20px corner) with the
-  // coral accent focus border. WarmLoginForm et al. pass accent + fullWidth and no
-  // size override, so this mirrors them — change here, change on the auth pages.
+  // Use the same sizing and focus treatment as the public auth forms.
   return <div className="space-y-3">
     <StatePicker label="Auth input variant" options={["Email", "Password"]} value={kind}
       onChange={next => { setKind(next); setValue(""); }} />
-    <LabelInput key={kind} field={kind === "Password" ? "Password" : "Email"} label={kind === "Password" ? "Password" : "Email address"}
+    <LabelInput size="auth" key={kind} field={kind === "Password" ? "Password" : "Email"} label={kind === "Password" ? "Password" : "Email address"}
       fullWidth accent="#FF6B4A"
       autoComplete="off"
       value={value} onChange={event => setValue(event.target.value)} />

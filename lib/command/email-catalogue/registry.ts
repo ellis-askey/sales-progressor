@@ -75,6 +75,7 @@ import {
   buildBounceNoticeEmailPayload,
 } from "@/lib/email/chainNotifications";
 import { buildPasswordReset } from "@/lib/emails/password-reset";
+import { buildWorkEmailCheck } from "@/lib/emails/work-email-check";
 import { buildEmailVerification } from "@/lib/emails/email-verification";
 import { buildDomainAuth } from "@/lib/emails/domain-auth";
 import { buildAgencyInvitation } from "@/lib/emails/agency-invitation";
@@ -1084,6 +1085,18 @@ export const EMAIL_SPECIMENS: EmailSpecimen[] = [
     senderKind: "platform",
     signatureBehaviour: "sp",
     render: () => wrap(buildPasswordReset({ resetUrl: `${CATALOGUE_BASE}/reset/PREVIEW` })),
+  },
+  {
+    id: "work-email-check",
+    bucket: "platform_admin",
+    category: "perfected",
+    name: "Work email verification",
+    description: "Confirms the work address of a new Apple user.",
+    trigger: "Someone using Hide My Email requests a code during signup.",
+    axes: [],
+    senderKind: "platform",
+    signatureBehaviour: "sp",
+    render: () => wrap(buildWorkEmailCheck("482913")),
   },
   {
     id: "email-verification",
