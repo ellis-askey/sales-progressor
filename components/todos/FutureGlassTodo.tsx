@@ -6,7 +6,8 @@ import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { ArrowRight, Info, LinkSimple, Bell, UserPlus, CalendarBlank, CaretDown, CheckCircle, ClipboardText, DotsThreeVertical, House, Tray, Plus } from "@phosphor-icons/react";
-import { createFutureGlassManualTaskAction, updateFutureGlassManualTaskAction, type CreateManualTaskInput, type UpdateManualTaskData } from "@/app/actions/manual-tasks";
+import { Modal, ModalBody, ModalHeader, ModalFooter } from "@/components/ui/Modal";
+import { deleteManualTaskAction, createFutureGlassManualTaskAction, updateFutureGlassManualTaskAction, type CreateManualTaskInput, type UpdateManualTaskData } from "@/app/actions/manual-tasks";
 import { Button } from "@/components/arc/button/button";
 import { GlassTabs } from "@/app/dev/futureglass/liquid-glass";
 import { NeutralEmpty, PositiveEmpty, PromptEmpty } from "@/app/dev/components/align/hub/states";
@@ -75,6 +76,7 @@ const dateKey = (value: Date | string | null | undefined) => value ? toUKDateStr
 const shortDate = (value: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" }).format(new Date(value));
 
 type Props = {
+  readOnly?: boolean;
   hub?:boolean;
   firstUse?:boolean;
   tasks: Task[];
@@ -126,7 +128,7 @@ export function TaskFilterMenu({ filter, internal, onFilter }: {
   </CollectionFilterMenu>;
 }
 
-export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, viewer, previewRecipients, internal, canRequest, reviews, reviewCount, preview, previewAssignees, failPreview, nudgePreview, previewInitialView, previewCollectionOnly }: Props) {
+export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, files, viewerId, viewer, previewRecipients, internal, canRequest, reviews, reviewCount, preview, previewAssignees, failPreview, nudgePreview, previewInitialView, previewCollectionOnly }: Props) {
   const feedback = useShellFeedback();
   const router = useRouter();
   const [local, setLocal] = useState(() => tasks.filter(task => !task.isReview && !task.isPossible));
@@ -162,6 +164,11 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
     afterExit.current = null;
     notify?.();
   }, []);
+  const initialDraft=useRef(emptyDraft);
+  const submissionId=useRef("");
+  const [discard,setDiscard]=useState<{run:()=>void}|null>(null);
+  const [deleting,setDeleting]=useState<Task|null>(null);
+  const [deleteError,setDeleteError]=useState("");
   const [draft, setDraft] = useState(emptyDraft);
   const [selectedAssignee, setSelectedAssignee] = useState<TaskAssignee | null>(null);
   const [showAssignees, setShowAssignees] = useState(false);
@@ -174,6 +181,13 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
   const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { if (!preview) setActionSlot(document.getElementById("fg-todo-primary-action")); }, [preview]);
   const today = toUKDateStr(new Date());
+  useEffect(()=>{
+    if(hub || preview)return;
+    const openReviews=()=>{if(window.location.hash==="#section-reviews")setView("reviews")};
+    openReviews();
+    window.addEventListener("hashchange",openReviews);
+    return ()=>window.removeEventListener("hashchange",openReviews);
+  },[hub,preview]);
   useEffect(() => { setLocal(tasks.filter(task => !task.isReview && !task.isPossible)); }, [tasks]);
   const open = local.filter(task => task.status !== "done");
   const done = local.filter(task => task.status === "done");
@@ -203,27 +217,46 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
       (filter === "team" && taskOwnership(task,viewerId)==="team") || (filter === "property" && !!task.transactionId)) &&
     (!query.trim() || [task.title, task.notes, task.transaction?.propertyAddress, task.assignedTo?.name,task.createdBy.name].some(value => value?.toLowerCase().includes(query.trim().toLowerCase())));
 
-  const selectView = useCallback((next: View) => {
+  const dirty = !!edit && (selectedAssignee!==null || JSON.stringify(draft)!==JSON.stringify(initialDraft.current));
+  function leaveEditor(run:()=>void){
+    if(editorSaving.current)return;
+    if(dirty){setDiscard({run});return;}
+    run();
+  }
+  function selectView(next:View){
+    leaveEditor(()=>{
+      if(edit)closeEditor();
+      changeView(next);
+    });
+  }
+  const changeView = useCallback((next: View) => {
     setView(next); setFilter("all");
     setLimit(80);
   }, []);
 
 
   function openEditor(task: Task | "new") {
-    if (edit || editorSaving.current) return;
+    if (editorSaving.current || (task==="new" && readOnly)) return;
+    if(task!=="new" && operations.current.has(task.id)){feedback.notify("Wait for this task to finish saving.");return;}
+    if(edit && task!=="new" && edit!=="new" && edit.id===task.id){detailRef.current?.focus();return;}
+    leaveEditor(()=>beginEdit(task));
+  }
+  function beginEdit(task:Task|"new"){
+    if(task==="new")submissionId.current=crypto.randomUUID();
     setError("");
     setSelectedAssignee(null);
     setShowAssignees(false);
-    setDraft(task === "new" ? {...emptyDraft,dueDate:hub?today:""} : {
+    initialDraft.current=task === "new" ? {...emptyDraft,dueDate:hub?today:""} : {
       title: task.title, notes: task.notes ?? "", progressNote: task.progressorNote ?? "", dueDate: dateKey(task.dueDate),
       transactionId: task.transactionId ?? "", request: task.isAgentRequest,
-    });
+    };
+    setDraft(initialDraft.current);
     setEditHandover(false);
     setEdit(task);
     setEditorOpen(true);
   }
 
-  async function save(key: string, success: string, operation: () => Promise<Task>, after?: (handle: FeedbackHandle) => void, closeOnSubmit = false, failure?: {message:string; retry:()=>void}) {
+  async function save(key: string, success: string, operation: () => Promise<Task>, after?: (handle: FeedbackHandle, result:Task) => void, closeOnSubmit = false, failure?: {message:string; retry:()=>void}) {
     if (operations.current.has(key)) return;
     operations.current.add(key);
     setPending(new Set(operations.current));
@@ -243,7 +276,7 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
         : [result, ...previous]);
       if (exited) await exited;
       handle.succeed(success);
-      after?.(handle);
+      after?.(handle,result);
     } catch {
       if (closeOnSubmit) {
         await exited;
@@ -280,7 +313,7 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
   }
 
   function patch(task: Task, update: UpdateManualTaskData) {
-    if (!preview) return updateFutureGlassManualTaskAction(task.id, update);
+    if (!preview) return updateFutureGlassManualTaskAction(task.id, update, task.updatedAt && new Date(task.updatedAt).toISOString(),task.restoreDateKey);
     const changes:HandoverEvent[]=[];
     const at=new Date();
     if(update.assignedToId)changes.push({kind:selectedAssignee?.id===viewerId?"returned":"assigned",actor:me,to:selectedAssignee,at});
@@ -299,6 +332,15 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!editorOpen || !edit || !draft.title.trim() || oversight || (issue && !selectedAssignee)) return;
+    if(edit!=="new"){
+      const live=latestTasks.current.find(t=>t.id===edit.id);
+      if(!live || live.status!==edit.status || (live.updatedAt && edit.updatedAt && +new Date(live.updatedAt)!==+new Date(edit.updatedAt))){
+        setError("This task changed. Close and reopen it before saving.");return;
+      }
+    }
+    if(draft.dueDate && draft.dueDate<today && (edit==="new" || draft.dueDate!==dateKey(edit.dueDate))){
+      setError("Choose today or a later date.");return;
+    }
     if (draft.request && edit==="new" && !selectedAssignee)return;
     if (edit !== "new") {
       const update: UpdateManualTaskData = draft.dueDate===dateKey(edit.dueDate)?{}:{dueDate:draft.dueDate||null};
@@ -309,6 +351,7 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
       return;
     }
     const input: CreateManualTaskInput = {
+      submissionId:submissionId.current,
       title: draft.title.trim(), notes: draft.notes.trim() || undefined,
       assignedToId: selectedAssignee?.id,
       dueDate: draft.dueDate || undefined, transactionId: draft.transactionId || undefined,
@@ -340,7 +383,7 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
   const groups = view === "today" ? [
     { title: "Overdue", rows: overdue }, { title: "Due today", rows: due }, { title: "Completed today", rows: finishedToday },
   ] : view === "upcoming" ? [...schedule.keys()].sort().map(date => ({
-    title: shortDate(date), rows: schedule.get(date) ?? [], hideDate: true,
+    title: shortDate(date)+(date.slice(0,4)===today.slice(0,4)?"":" "+date.slice(0,4)), rows: schedule.get(date) ?? [], hideDate: true,
   })) : view==="waiting"?[
     {title:"Needs reassignment",rows:agenda.unrouted},{title:"Waiting on others",rows:agenda.delegated}
   ] : [{
@@ -355,7 +398,7 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
   const total = filtered.reduce((count, group) => count + group.rows.length, 0);
   let renderedRows = 0;
   const isNew = edit === "new";
-  const canEditText = isNew || (edit && edit.createdBy.id === viewerId);
+  const canEditText = !readOnly && (isNew || (!!edit && edit.createdBy.id === viewerId));
   const activity=edit && edit!=="new"?taskHistory(edit):[];
   const savingEditor = edit ? pending.has(edit === "new" ? "new" : edit.id) : false;
   const closeEditor = useCallback(() => {
@@ -369,13 +412,13 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
   }, [edit, detailIsInline, finishEditorClose]);
   const existing=edit && edit!=="new"?edit:null;
   const issue=!!existing?.routingIssue;
-  const oversight=!!existing && taskOwnership(existing,viewerId)==="team";
+  const oversight=readOnly || !!existing && taskOwnership(existing,viewerId)==="team";
   const displayedAssignee=selectedAssignee ?? (existing?existing.assignedTo ?? (existing.isAgentRequest || issue?null:existing.createdBy):me);
   const showRequest=isNew && draft.request;
   const recipient=showRequest?selectedAssignee:displayedAssignee;
   const destination=agendaDestination(draft.dueDate,today,draft.request && !issue);
   const delegated=canEditText && recipient && recipient.id!==viewerId && existing?.status!=="done";
-  const canChange=canEditText && (showRequest?!!selectedAssignee && !linkedRequest:
+  const canChange=canEditText && existing?.status!=="done" && (showRequest?!!selectedAssignee && !linkedRequest:
     !!(draft.transactionId || issue) && (!draft.request || issue));
   const [TipIcon,tipTitle,tipDetail]=delegated
     ? [Bell,"Waiting on others","You’ll be notified when it’s done."] as const
@@ -390,7 +433,7 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
     <span aria-hidden="true"><TipIcon size={16} weight="bold"/></span>
     <span><strong>{tipTitle}</strong>{tipDetail}</span>
   </span>;
-  const showHandover=existing && !editHandover && existing.createdBy.id===viewerId &&
+  const showHandover=!readOnly && existing && !editHandover && existing.createdBy.id===viewerId &&
     (taskOwnership(existing,viewerId)==="waiting" || (existing.status==="done" && existing.handovers?.some(e=>e.kind==="completed")));
   const editor = showHandover && existing ? <TaskHandover key={existing.id+existing.assignedTo?.id} task={existing} viewer={viewerId}
     preview={preview} fail={nudgePreview==="failure"} changed={nudgePreview==="changed" && existing.assignedTo?.id==="other"}
@@ -408,7 +451,7 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
     }}>
       {existing.transactionId && existing.transaction && !preview && <Link className="hw-quiet" href={`/agent/transactions/${existing.transactionId}`}>Open property file</Link>}
       <TaskActivity activity={activity}/>
-    </TaskHandover> : edit && <form onSubmit={submit} className="fgtd-form" onKeyDown={event=>{if(hub && !event.defaultPrevented && event.key==="Escape")closeEditor()}}>
+    </TaskHandover> : edit && <form noValidate onSubmit={submit} className="fgtd-form" onKeyDown={event=>{if(hub && !event.defaultPrevented && event.key==="Escape")closeEditor()}}>
           {!isNew && <div className="fgtd-editor-meta"><strong>{edit.status === "done" ? "Completed" : "Open task"}</strong>
             {edit.dueDate && <time dateTime={dateKey(edit.dueDate)}>Due {shortDate(dateKey(edit.dueDate))}</time>}
           </div>}
@@ -417,7 +460,7 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
           {!isNew && <label>Progress update<AgentTextarea readOnly={oversight || !!existing && taskOwnership(existing,viewerId)!=="mine"} rows={3} resizable value={draft.progressNote} onChange={event => setDraft({ ...draft, progressNote: event.target.value })} /></label>}
           {!oversight && <div className="fgtd-schedule-fields">
             <div className="fgtd-schedule-row">
-              <label>Due date<DateField className="agent-input" value={draft.dueDate} onChange={event => setDraft({ ...draft, dueDate: event.target.value })} /></label>
+              <label>Due date<DateField className="agent-input" min={today} value={draft.dueDate} onChange={event => setDraft({ ...draft, dueDate: event.target.value })} /></label>
               {isNew && files.length > 0 && <fieldset>
                 <legend>Link a property</legend>
                 <TaskPropertyPicker files={files} value={draft.transactionId} onChange={transactionId => { setSelectedAssignee(null); setShowAssignees(false); setDraft({ ...draft, transactionId }); }} />
@@ -445,7 +488,7 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
                   {delegated && <small>You <ArrowRight size={12} aria-hidden/><span className="sr-only"> can track it in </span> Waiting on others</small>}
                 </div>
               </div>}
-              {!recipient && !showRequest && <span className="task-routing-hint">No available recipient</span>}
+              {!recipient && !showRequest && <span className="task-routing-hint">{existing?.status==="done"?"Finisher not recorded":"No available recipient"}</span>}
               {!oversight && <div className="fgtd-form-actions">
                 {canChange && <Button type="button" variant="secondary" size="sm" aria-expanded={showAssignees}
                   onClick={()=>setShowAssignees(!showAssignees)}>{showAssignees?"Done":"Change"}</Button>}
@@ -473,7 +516,8 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
     const key=task.id;
     if(operations.current.has(key))return;
     const current=latestTasks.current.find(row=>row.id===key);
-    if(!current || current.status!==task.status || dateKey(current.dueDate)!==dateKey(task.dueDate)){
+    if(!current || (current.updatedAt && task.updatedAt && +new Date(current.updatedAt)!==+new Date(task.updatedAt)) ||
+      current.status!==task.status || dateKey(current.dueDate)!==dateKey(task.dueDate)){
       feedback.error("Task changed. Review it before trying again.");
       return;
     }
@@ -487,18 +531,17 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
     const message=undoing?(schedule?"Couldn’t restore date":"Couldn’t reopen task"):schedule?"Couldn’t move task":"Couldn’t complete task";
     if(complete)setCompleting(prev=>new Set(prev).add(key));
     void save(key,success,async()=>{
-      const result=await patch(current,update);
+      const result=await patch(undoing?{...current,restoreDateKey:task.restoreDateKey}:current,update);
       if(complete && !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
         !document.documentElement.matches('[data-rm="1"],[data-hw-motion="reduced"]')){
         setFinishing(prev=>new Set(prev).add(key));
         await new Promise(resolve=>setTimeout(resolve,520));
       }
       return result;
-    },undoing?undefined:pill=>{
+    },undoing?undefined:(pill,result)=>{
       pill.patch({onUndoTimeout:pill.remove,actions:[{label:"Undo",run:()=>{
         pill.remove();
-        const changed={...current,...(schedule?{dueDate:update.dueDate?new Date(update.dueDate):null}:{status:update.status})};
-        changeAgendaTask(changed,schedule?{dueDate:dateKey(current.dueDate)||null}:{status:"open"},true);
+        changeAgendaTask(result,schedule?{dueDate:dateKey(current.dueDate)||null}:{status:"open"},true);
       }}]});
     },false,{message,retry:()=>changeAgendaTask(current,update,undoing)}).finally(()=>{
       if(complete){
@@ -508,11 +551,42 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
     });
   }
 
+  const requestClose=()=>leaveEditor(closeEditor);
+  useEffect(()=>{
+    if(!detailIsInline || hub || !editorOpen || deleting || discard)return;
+    function escape(event:KeyboardEvent){
+      if(event.key==="Escape" && !event.defaultPrevented && !document.querySelector('[aria-modal="true"], [aria-expanded="true"].fgtd-row-menu'))requestClose();
+    }
+    window.addEventListener("keydown",escape);
+    return ()=>window.removeEventListener("keydown",escape);
+  });
+  async function removeTask(task:Task){
+    if(operations.current.has(task.id))return;
+    operations.current.add(task.id);
+    setPending(new Set(operations.current));
+    setDeleteError("");
+    try{
+      if(preview)await simulate(task);
+      else await deleteManualTaskAction(task.id,task.updatedAt && new Date(task.updatedAt).toISOString());
+      setLocal(rows=>rows.filter(row=>row.id!==task.id));
+      if(edit && edit!=="new" && edit.id===task.id)finishEditorClose();
+      setDeleting(null);
+      feedback.publish({kind:"success",title:"Task deleted",channel:"todo"});
+      requestAnimationFrame(()=>listHeading.current?.focus({preventScroll:true}));
+    }catch{setDeleteError("Couldn’t delete the task. Refresh to check for changes or try again.")}
+    finally{operations.current.delete(task.id);setPending(new Set(operations.current))}
+  }
+
+  if(hub && readOnly)return null;
   if(hub) return <HubAgenda viewerId={viewerId} groups={agenda} today={today} first={firstUse!==false && !local.length} editor={editorOpen?editor:null}
     onEdit={openEditor} onClose={closeEditor} preview={preview} pending={pending} completing={completing} finishing={finishing}
     onDate={(task,date)=>changeAgendaTask(task,{dueDate:date})}
     onComplete={task=>changeAgendaTask(task,{status:"done"})}/>;
 
+  function withRowChange(task:Task,run:()=>void){
+    if(edit && edit!=="new" && edit.id===task.id)leaveEditor(()=>{closeEditor();run()});
+    else run();
+  }
   const actionLabel = view === "reviews" && reviews ? "Add review" : "Add task";
   const handlePrimaryAction = () => view === "reviews" && reviews ? setReviewOpen(true) : openEditor("new");
   const action = actionSlot
@@ -524,7 +598,7 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
         <div className="fgtd-navigation">
           <TaskViewTabs view={view} selectView={selectView} wide={wide} />
           <TaskCollectionsMenu view={view} selectView={selectView} reviewCount={reviewCount} />
-          {actionSlot ? createPortal(action, actionSlot) : action}
+          {!readOnly && (actionSlot ? createPortal(action, actionSlot) : action)}
         </div>
         <div className="fgtd-workspace" data-support={hasSupport || detailIsInline}>
         <div className="fgtd-main">
@@ -535,8 +609,9 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
         {view === "reviews" ?  <section className="fgtd-reviews"><ReviewAddContext.Provider value={{ open: reviewOpen, setOpen: setReviewOpen }}>{reviews ?? <div className="fg-surface fgtd-empty"><NeutralEmpty icon={<CalendarBlank size={20} />} heading="No reviews scheduled" text={emptyDescriptions.reviews} /></div>}</ReviewAddContext.Provider></section> : <>
           <div className="fgtd-toolbar">
             <SearchField futureGlass value={query} onChange={value => { setQuery(value); setLimit(80); }} ariaLabel="Search tasks" placeholder="Search tasks" />
-            <TaskFilterMenu filter={filter} internal={internal} onFilter={value => { setFilter(value); if(value==="team")setView("all"); setLimit(80); }} />
+            <TaskFilterMenu filter={filter} internal={internal} onFilter={value => { if(value==="team")leaveEditor(()=>{if(edit)closeEditor();setView("all");setFilter(value);setLimit(80)}); else {setFilter(value);setLimit(80)} }} />
           </div>
+          {view==="requests" && requests.length>0 && <p className="fgtd-request-help">Only undated requests appear here. Dated requests are in Today or Upcoming.</p>}
           <section className="fgtd-collection" aria-label="Task collection">
             <h2 tabIndex={-1} ref={listHeading} className="sr-only">{views.find(option => option.value === view)?.label}</h2>
             {error && !edit && <p role="alert" className="fgtd-error">{error}</p>}
@@ -549,7 +624,7 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
                 text="Try adjusting your search or filters." actionLabel="Clear search and filters"
                 onAction={() => { setQuery(""); setFilter("all"); setLimit(80); }} /> :
                 view === "today" ? <NeutralEmpty icon={<CalendarBlank size={20} />} heading="No tasks scheduled today" text="Tasks due today or overdue will appear here." /> :
-                view === "inbox" || view === "all" ? <PromptEmpty icon={<Tray size={20} />} heading={emptyHeadings[view]}
+                !readOnly && (view === "inbox" || view === "all") ? <PromptEmpty icon={<Tray size={20} />} heading={emptyHeadings[view]}
                   text={emptyDescriptions[view]} actionLabel="Add task" onAction={() => openEditor("new")} /> :
                 <NeutralEmpty icon={view === "upcoming" ? <CalendarBlank size={20} /> : view === "completed" ? <CheckCircle size={20} /> : <Tray size={20} />}
                   heading={emptyHeadings[view]} text={emptyDescriptions[view]} />}
@@ -561,8 +636,10 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
               if (!rows.length) return null;
               return <TaskCollectionGroup key={group.title} title={group.title} count={group.rows.length} rows={rows}
                 requests={view === "requests"} hideDate={"hideDate" in group && group.hideDate === true}
-                viewerId={viewerId} pending={pending} today={today} preview={preview} onEdit={openEditor} onStatus={changeStatus}
-                onDate={(task, date) => { if ((date ?? "") !== dateKey(task.dueDate)) void save(task.id, date ? "Task rescheduled" : "Due date removed", () => patch(task, { dueDate: date })); }}
+                viewerId={viewerId} readOnly={readOnly} pending={pending} today={today} preview={preview} onEdit={openEditor}
+                onDelete={task=>{setDeleteError("");setDeleting(task)}}
+                onStatus={(task,checked)=>withRowChange(task,()=>changeStatus(task,checked))}
+                onDate={(task,date)=>withRowChange(task,()=>void save(task.id,date?"Task rescheduled":"Due date removed",()=>patch(task,{dueDate:date})))}
                 onProperty={preview ? undefined : task => router.push(`/agent/transactions/${task.transactionId}`)} />;
             })}
             {total > limit && <Button variant="secondary" onClick={() => setLimit(value => value + 80)}>Show more tasks</Button>}
@@ -570,7 +647,7 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
         </>}
         </div>
         {detailIsInline && editorOpen ? <aside ref={detailRef} tabIndex={-1} className="fg-surface fgtd-detail" data-fg-form aria-label="Task details">
-          <header><h2>Task details</h2><Button type="button" variant="secondary" size="sm" onClick={closeEditor}>Close</Button></header>
+          <header><h2>Task details</h2><Button type="button" variant="secondary" size="sm" onClick={requestClose}>Close</Button></header>
           {editor}
         </aside> : hasSupport && <aside className="fgtd-support" aria-label="Related task work">
           {view === "today" && dailyTotal > 0 && <TaskDailyProgress dailyTotal={dailyTotal} scheduledCompleted={scheduledCompleted} dailyRemaining={dailyRemaining} />}
@@ -579,15 +656,27 @@ export function FutureGlassTodo({ hub=false, firstUse, tasks, files, viewerId, v
         </aside>}
         </div>
       </main>
-      {!detailIsInline && <GlassDrawer open={editorOpen} onAfterClose={finishEditorClose} title={isNew ? "Add task" : "Task details"} showUnderline={false} futureGlassForm onClose={closeEditor}>
+      {!detailIsInline && <GlassDrawer open={editorOpen} onAfterClose={finishEditorClose} title={isNew ? "Add task" : "Task details"} showUnderline={false} futureGlassForm onClose={requestClose}>
         {editor}
       </GlassDrawer>}
+      {discard && <Modal open size="sm" ariaLabel="Discard changes?" onClose={()=>setDiscard(null)}>
+        <ModalHeader><strong>Discard unsaved changes?</strong></ModalHeader>
+        <ModalFooter><Button variant="ghost" onClick={()=>setDiscard(null)}>Keep editing</Button>
+          <AccountPrimaryButton onClick={()=>{setDiscard(null);discard.run()}}>Discard changes</AccountPrimaryButton></ModalFooter>
+      </Modal>}
+      {deleting && <Modal open size="sm" ariaLabel="Delete task?" onClose={()=>{if(!pending.has(deleting.id))setDeleting(null)}}>
+        <ModalHeader><strong>Delete task?</strong></ModalHeader>
+        <ModalBody><p className="fgtd-delete-copy">“{deleting.title}” will be removed for everyone. This can’t be undone.</p>
+          {deleteError && <p role="alert" className="fgtd-error">{deleteError}</p>}</ModalBody>
+        <ModalFooter><Button variant="ghost" disabled={pending.has(deleting.id)} onClick={()=>setDeleting(null)}>Cancel</Button>
+          <Button variant="danger" disabled={pending.has(deleting.id)} onClick={()=>void removeTask(deleting)}>Delete task</Button></ModalFooter>
+      </Modal>}
     </MotionConfig>
   );
 }
 
-export function TaskCollectionGroup({ viewerId, title, count, rows, requests, hideDate, pending, today, onEdit, onStatus, onDate, onProperty, preview }: {
-  viewerId?:string; title: string; count: number; rows: Task[]; requests: boolean; hideDate: boolean;
+export function TaskCollectionGroup({ viewerId, readOnly=false, onDelete, title, count, rows, requests, hideDate, pending, today, onEdit, onStatus, onDate, onProperty, preview }: {
+  readOnly?:boolean; onDelete?:(task:Task)=>void; viewerId?:string; title: string; count: number; rows: Task[]; requests: boolean; hideDate: boolean;
   pending: ReadonlySet<string>; today: string; preview?: boolean;
   onEdit: (task: Task) => void; onStatus: (task: Task, checked: boolean) => void;
   onDate: (task: Task, date: string | null) => void; onProperty?: (task: Task) => void;
@@ -597,7 +686,7 @@ export function TaskCollectionGroup({ viewerId, title, count, rows, requests, hi
                 <motion.ul layout>
                   <AnimatePresence initial={false}>
                     {rows.map(task => <motion.li layout key={task.id} exit={{ opacity: 0 }} className="fgtd-row" aria-busy={pending.has(task.id)}>
-                      <div className="fgtd-check"><Checkbox checked={task.status === "done"} disabled={pending.has(task.id) || (!!viewerId && taskOwnership(task,viewerId)!=="mine")} onChange={checked => onStatus(task, checked)} label={<span className="sr-only">{task.status === "done" ? "Reopen " : "Complete "}{task.title}</span>} /></div>
+                      <div className="fgtd-check"><Checkbox checked={task.status === "done"} disabled={readOnly || pending.has(task.id) || (!!viewerId && taskOwnership(task,viewerId)!=="mine")} onChange={checked => onStatus(task, checked)} label={<span className="sr-only">{task.status === "done" ? "Reopen " : "Complete "}{task.title}</span>} /></div>
                       <div className="fgtd-row-main">
                         <button type="button" className="fgtd-row-title" onClick={() => onEdit(task)}>{task.title}</button>
                         {task.notes && <p>{task.notes}</p>}
@@ -618,7 +707,7 @@ export function TaskCollectionGroup({ viewerId, title, count, rows, requests, hi
                         {task.status === "done" ? <div className="fgtd-history-dates">
                           {task.completedAt && <time dateTime={dateKey(task.completedAt)}>Completed {shortDate(dateKey(task.completedAt))}</time>}
                           {task.dueDate && <time dateTime={dateKey(task.dueDate)}>Due {shortDate(dateKey(task.dueDate))}</time>}
-                        </div> : viewerId && taskOwnership(task,viewerId)!=="mine" ? <HandoverDue task={task} today={today}/> : <TaskScheduleMenu today={today} value={dateKey(task.dueDate)}
+                        </div> : readOnly || (viewerId && taskOwnership(task,viewerId)!=="mine") ? <HandoverDue task={task} today={today}/> : <TaskScheduleMenu today={today} value={dateKey(task.dueDate)}
                           label={`Change due date for ${task.title}`} disabled={pending.has(task.id)}
                           onSave={date => onDate(task, date)}>
                           {hideDate ? "Reschedule" :
@@ -631,11 +720,12 @@ export function TaskCollectionGroup({ viewerId, title, count, rows, requests, hi
                           </button>
                         )}>
                           {close => <>
-                            <PopoverMenuItem onClick={() => { close(); onEdit(task); }}>{viewerId && ["waiting","team"].includes(taskOwnership(task,viewerId))?"View task":"Edit task"}</PopoverMenuItem>
+                            <PopoverMenuItem onClick={() => { close(); onEdit(task); }}>{readOnly || viewerId && ["waiting","team"].includes(taskOwnership(task,viewerId))?"View task":"Edit task"}</PopoverMenuItem>
                             {task.transactionId && task.transaction && onProperty && <PopoverMenuItem onClick={() => { close(); onProperty(task); }}>Open property file</PopoverMenuItem>}
-                            {(!viewerId || taskOwnership(task,viewerId)==="mine") && <PopoverMenuItem disabled={pending.has(task.id)} onClick={() => { close(); onStatus(task, task.status !== "done"); }}>
+                            {!readOnly && (!viewerId || taskOwnership(task,viewerId)==="mine") && <PopoverMenuItem disabled={pending.has(task.id)} onClick={() => { close(); onStatus(task, task.status !== "done"); }}>
                               {task.status === "done" ? "Reopen task" : "Complete task"}
                             </PopoverMenuItem>}
+                            {!readOnly && onDelete && task.createdBy.id===viewerId && <PopoverMenuItem disabled={pending.has(task.id)} onClick={()=>{close();onDelete(task)}}>Delete task</PopoverMenuItem>}
                           </>}
                         </Popover>
                       </div>
@@ -719,8 +809,11 @@ export function TodoLoading() {
   return <div className="fgtd" aria-label="Loading tasks" aria-busy="true">
     <div className="fgtd-skeleton fgtd-skeleton-navigation" />
     <div className="fgtd-skeleton fgtd-skeleton-toolbar" />
-    <div className="fg-surface fgtd-group">{Array.from({ length: 5 }, (_, index) =>
+    <div className="fgtd-workspace" data-support="true"><div className="fg-surface fgtd-group">{Array.from({ length: 5 }, (_, index) =>
       <div key={index} className="fgtd-skeleton fgtd-skeleton-row" />)}
     </div>
+    <div className="fgtd-support fgtd-loading-support" aria-hidden="true">
+      <div className="fgtd-skeleton"/><div className="fgtd-skeleton"/>
+    </div></div>
   </div>;
 }

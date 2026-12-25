@@ -46,6 +46,7 @@ export type ReviewItem =
     }
   | {
       kind: "manual";
+      canEditText?:boolean;
       key: string;
       id: string;
       transactionId: string | null;
@@ -95,10 +96,7 @@ function holdTxFilter(scope: AccessScope, ownerUserId?: string | null): Prisma.P
   return { status: "on_hold", serviceType: "self_managed", agencyId: { in: scope.agencyIds }, ...mineOr(ownerUserId) };
 }
 
-// The transaction where-clause for manual reviews. A review is always attached
-// to a file, so we scope through the relation (which also forces transactionId
-// to be non-null). No serviceType restriction here — a review the agent
-// deliberately set on any of their files is theirs to see.
+// Linked reviews follow file scope. Personal reviews are restricted to their creator.
 function reviewTxFilter(scope: AccessScope, ownerUserId?: string | null): Prisma.PropertyTransactionWhereInput {
   // Internal staff (all / assigned) only handle OUTSOURCED files; self-managed
   // files never appear on the internal side. Agency users keep their own.
@@ -111,7 +109,7 @@ function reviewTxFilter(scope: AccessScope, ownerUserId?: string | null): Prisma
   return { agencyId: { in: scope.agencyIds }, ...mineOr(ownerUserId) };
 }
 
-export async function listReviews(scope: AccessScope, ownerUserId?: string | null): Promise<ReviewsResult> {
+export async function listReviews(scope: AccessScope, ownerUserId?: string | null, viewerId?: string): Promise<ReviewsResult> {
   const [holdRows, manualRows] = await Promise.all([
     prisma.transactionHoldPeriod.findMany({
       where: {
@@ -130,10 +128,17 @@ export async function listReviews(scope: AccessScope, ownerUserId?: string | nul
       orderBy: { plannedEndAt: "asc" },
     }),
     prisma.manualTask.findMany({
-      where: { isReview: true, transaction: reviewTxFilter(scope, ownerUserId) },
+      where: { isReview: true, OR: [
+        { transaction: reviewTxFilter(scope, ownerUserId) },
+        ...(viewerId && scope.kind !== "demo" ? [{
+          transactionId: null, createdById: viewerId,
+          agencyId: scope.kind === "agency" ? { in: scope.agencyIds } : null,
+        }] : []),
+      ] },
       select: {
         id: true,
         transactionId: true,
+        createdById:true,
         title: true,
         notes: true,
         dueDate: true,
@@ -165,6 +170,7 @@ export async function listReviews(scope: AccessScope, ownerUserId?: string | nul
     const item: ReviewItem = {
       kind: "manual",
       key: `task-${t.id}`,
+      canEditText:viewerId===undefined || viewerId===t.createdById,
       id: t.id,
       transactionId: t.transactionId,
       address: t.transaction?.propertyAddress ?? null,

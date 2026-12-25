@@ -947,7 +947,7 @@ async function FutureGlassTriageSlot({ ctx }: { ctx: Ctx }) {
     readHubCard(getBookingsToConfirm(vis)),
     readHubCard(getPendingInboundEmails()),
     readHubCard(listReviews(getAccessScope(ctx.session),
-      (ctx.session.user.role === "director" || ctx.session.user.role === "negotiator") && !vis.seeAll ? ctx.session.user.id : undefined)),
+      (ctx.session.user.role === "director" || ctx.session.user.role === "negotiator") && !vis.seeAll ? ctx.session.user.id : undefined, ctx.session.user.id)),
     showSearches?readHubCard(getSearchesOutstanding(vis).then(rows=>rows.filter(r=>r.daysAgo>=SEARCH_OVERDUE_DAYS))):[],
   ]);
   if (stats?.activeFiles === 0 && attention?.length === 0 && reviews && !reviews.items.some(row=>row.reviewDate && toUKDateStr(row.reviewDate)<=toUKDateStr(new Date())) && filing?.length===0) return null;
@@ -1071,6 +1071,7 @@ async function TriageCardsSlot({ ctx, attentionTxIds, attentionHasReminders, has
     listReviews(
       getAccessScope(ctx.session),
       (ctx.session.user.role === "director" || ctx.session.user.role === "negotiator") && !vis.seeAll ? ctx.session.user.id : undefined,
+      ctx.session.user.id,
     ).catch(() => ({ items: [] as Awaited<ReturnType<typeof listReviews>>["items"] })),
     // Files at risk dedupes against attention only — like bookings, a frozen
     // file with a provisional survey booking is two distinct actions.

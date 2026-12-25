@@ -16,8 +16,8 @@ export async function readTodoTasks(session: Session, futureGlass: boolean, hist
     internal ? listInternalSelfAssignedTasks(scope,id) : [],
   ]);
   const all = [...own,...inbox,...team];
-  if (!futureGlass) return all;
+  // Current also needs resolved ownership for its completion controls.
   const unique = [...new Map(all.map(task=>[task.id,task])).values()];
   const rows=await resolveTaskRoutes(unique,scope,id);
-  return history?withHandovers(rows):rows;
+  return history && futureGlass ? withHandovers(rows) : rows;
 }

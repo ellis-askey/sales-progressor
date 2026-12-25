@@ -12,7 +12,7 @@ import { AgentTodoList } from "@/components/agent/AgentTodoList";
 import { ReviewsSection } from "@/components/agent/ReviewsSection";
 import { TodoEmptyState } from "@/components/agent/TodoEmptyState";
 import { isBusinessOwnerViewer, getProgressorCopy } from "@/lib/services/progression-clients";
-import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { getExperimentalAppearanceState, showFutureGlassTodo } from "@/lib/agent/experimental-appearance";
 import { FloatingDock } from "@/components/agent/FloatingDock";
 import { ExperimentalAppearanceSwitch } from "@/components/agent/ExperimentalAppearanceSwitch";
 import { FutureGlassTodo } from "@/components/todos/FutureGlassTodo";
@@ -22,8 +22,10 @@ import { toUKDateStr } from "@/lib/utils";
 export default async function AgentTodoPage() {
   const session = await requireSession();
   const appearance = await getExperimentalAppearanceState(session);
-  const dock = appearance.authorized ? <FloatingDock storageKey="todoDevCtl.pos.v1" label="To-Do developer controls"><ExperimentalAppearanceSwitch enabled={appearance.enabled} /></FloatingDock> : null;
+  const fg = showFutureGlassTodo(appearance);
+  const dock = appearance.authorized && !appearance.coreUniversal ? <FloatingDock storageKey="todoDevCtl.pos.v1" label="To-Do developer controls"><ExperimentalAppearanceSwitch enabled={fg} /></FloatingDock> : null;
   const role = session.user.role;
+  const readOnly = role==="viewer" || !!session.user.viewAsOperatorId;
   const isProgressor = role === "sales_progressor";
   const isInternal = role === "sales_progressor" || role === "admin" || role === "superadmin";
   const isBusinessOwner = isProgressor ? await isBusinessOwnerViewer(session) : false;
@@ -39,12 +41,12 @@ export default async function AgentTodoPage() {
     ? ((await resolveAgentVisibility(session.user.id, session.user.agencyId)).seeAll ? undefined : session.user.id)
     : undefined;
 
-  const [tasks,viewer] = await Promise.all([readTodoTasks(session, appearance.enabled),appearance.enabled?taskViewer(session):undefined]);
+  const [tasks,viewer] = await Promise.all([readTodoTasks(session, fg),fg?taskViewer(session):undefined]);
 
   // "Reviews due" — files on hold with a return date (incl. chain-collapse
   // waits + remarketing) plus hand-typed reviews, scoped to what this user can
   // see. Read straight from the hold periods, so no duplicate rows to sync.
-  const reviews = await listReviews(scope, mineOwnerUserId);
+  const reviews = await listReviews(scope, mineOwnerUserId, session.user.id);
   const reviewsDueCount = reviews.items.filter(
     (i) => i.reviewDate && toUKDateStr(i.reviewDate) <= toUKDateStr(new Date()),
   ).length;
@@ -52,11 +54,11 @@ export default async function AgentTodoPage() {
 
   // Sign the property photos for the task groups (keyed by transaction), so each
   // to-do file group shows its property photo like every other list.
-  const taskPhotos = await getSignedUrlMap(
+  const taskPhotos = fg ? new Map<string, string>() : await getSignedUrlMap(
     tasks.map((t) => t.transaction?.photoStoragePath).filter((p): p is string => !!p),
   );
   const taskPhotoByTx = new Map<string, string | null>();
-  for (const t of tasks) {
+  if (!fg) for (const t of tasks) {
     if (t.transactionId && t.transaction?.photoStoragePath) {
       taskPhotoByTx.set(t.transactionId, taskPhotos.get(t.transaction.photoStoragePath) ?? null);
     }
@@ -70,11 +72,11 @@ export default async function AgentTodoPage() {
     : await resolveAgentVisibility(session.user.id, session.user.agencyId);
 
   // Files this user can attach a new to-do to (id + address) — for the picker.
-  const attachableFiles = await (appearance.enabled ? listTaskProperties(vis) : listAttachableFiles(vis));
+  const attachableFiles = await (fg ? listTaskProperties(vis) : listAttachableFiles(vis));
 
   // "Your progressor" wording + controls only make sense once the agency has a
   // file being progressed by our team. Self-managed-only agencies never see it.
-  const hasOutsourced = await agencyHasActiveOutsourcedFile(session.user.agencyId);
+  const hasOutsourced = !fg && await agencyHasActiveOutsourcedFile(session.user.agencyId);
   // The business progressing this agency's files (null = TSP-outsourced /
   // self-signup → keeps "our team"/"TSP" framing). Only an invited agency needs it.
   const pc = !isProgressor && hasOutsourced
@@ -83,15 +85,15 @@ export default async function AgentTodoPage() {
   // Name the single progressor; say "your progressors" when there are several.
   const progressorName = pc.count >= 2 ? "your progressors" : pc.name;
 
-  if (appearance.enabled) {
-    return <>{dock}<FutureGlassTodo
+  if (fg) {
+    return <>{dock}<FutureGlassTodo key={session.user.id} readOnly={readOnly}
       tasks={tasks}
       files={attachableFiles}
       viewerId={session.user.id}
       internal={isInternal}
       viewer={viewer}
       canRequest={!isInternal && ["director","negotiator"].includes(session.user.role)}
-      reviews={<ReviewsSection futureGlass initialItems={reviews.items} initialDone={reviews.done} attachableFiles={attachableFiles} />}
+      reviews={<ReviewsSection readOnly={readOnly} futureGlass initialItems={reviews.items} initialDone={reviews.done} attachableFiles={attachableFiles} />}
       reviewCount={reviewsDueCount}
     /></>;
   }
@@ -103,7 +105,7 @@ export default async function AgentTodoPage() {
       : "Your notes and reminders.";
 
   // Hide the canonical header while the brand-new onboarding hero shows.
-  const showOnboardingHero = tasks.length === 0 && !hasReviews && (!isInternal || isBusinessOwner);
+  const showOnboardingHero = !readOnly && tasks.length === 0 && !hasReviews && (!isInternal || isBusinessOwner);
 
   return (
     <>
@@ -126,14 +128,14 @@ export default async function AgentTodoPage() {
         </div>
       ) : (
         <div className="px-4 md:px-8 pb-4">
-          <AgentTodoList
+          <AgentTodoList key={session.user.id} readOnly={readOnly} viewerId={session.user.id}
             initialTasks={tasks}
             role={role}
             hasOutsourced={hasOutsourced}
             photoByTx={taskPhotoByTx}
             attachableFiles={attachableFiles}
             progressorName={progressorName}
-            reviewsSlot={<ReviewsSection initialItems={reviews.items} initialDone={reviews.done} attachableFiles={attachableFiles} />}
+            reviewsSlot={<ReviewsSection readOnly={readOnly} initialItems={reviews.items} initialDone={reviews.done} attachableFiles={attachableFiles} />}
             reviewsCount={reviewsDueCount}
           />
         </div>

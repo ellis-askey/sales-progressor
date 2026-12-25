@@ -24,7 +24,11 @@ import { buttonClasses } from "@/components/arc/button/button";
 import type { ReviewItem, ReviewOrigin } from "@/lib/services/reviews";
 import { reactivateFile, extendHoldAction } from "@/app/actions/automation";
 import { createManualTaskAction, updateManualTaskAction, deleteManualTaskAction } from "@/app/actions/manual-tasks";
-import { PromptEmpty } from "@/app/dev/components/align/hub/states";
+import { Input } from "@/components/arc/input/input";
+import { SplitButton } from "@/components/ui/SplitButton";
+import { AccountPrimaryButton } from "@/components/ui/AccountPrimaryButton";
+import { AgentTextarea } from "@/components/ui/AgentTextarea";
+import { NeutralEmpty, PromptEmpty } from "@/app/dev/components/align/hub/states";
 import { TaskPropertyPicker } from "@/components/todos/TaskPropertyPicker";
 import { Button } from "@/components/arc/button/button";
 import { useShellFeedback } from "@/components/layout/futureglass/shell-feedback";
@@ -100,9 +104,6 @@ const RV_STYLES = `
   .rv-date { width: 100%; font-family: inherit; font-size: 13px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--agent-border-default); background: var(--agent-surface-glass); color: var(--agent-text-primary); transition: border-color .14s ease, box-shadow .14s ease; }
   .rv-date:hover { border-color: var(--agent-coral); }
   .rv-date:focus { outline: none; border-color: var(--agent-coral-deep); box-shadow: none; }
-  .rv-primary { width: 100%; font-family: inherit; font-size: 12.5px; font-weight: 600; color: #fff; background: linear-gradient(180deg, var(--agent-coral), var(--agent-coral-deep)); border: 1px solid transparent; border-radius: 9px; padding: 8px; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255,255,255,0.28); transition: filter .12s ease; }
-  .rv-primary:hover:not(:disabled) { filter: brightness(1.05); }
-  .rv-primary:disabled { opacity: 0.5; cursor: default; }
   .rv-addr { text-decoration: none; }
   .rv-addr-l1 { color: var(--agent-text-primary); font-weight: 600; transition: color .14s ease; }
   .rv-addr-town { color: var(--agent-text-secondary); transition: color .14s ease; }
@@ -110,12 +111,14 @@ const RV_STYLES = `
 `;
 
 export function ReviewsSection({
+  readOnly=false,
   futureGlass = false,
   preview = false,
   initialItems,
   initialDone,
   attachableFiles = [],
 }: {
+  readOnly?: boolean;
   futureGlass?: boolean;
   preview?: boolean;
   initialItems: ReviewItem[];
@@ -187,6 +190,8 @@ export function ReviewsSection({
       setItems((prev) => [item, ...prev].sort(
         (a, b) => (a.reviewDate?.getTime() ?? Infinity) - (b.reviewDate?.getTime() ?? Infinity),
       ));
+      if(item.reviewDate && toUKDateStr(item.reviewDate)<=todayStr)setDueOpen(true);
+      else setUpcomingOpen(true);
       resetAdd();
       toast.success("Review added");
     } catch {
@@ -233,6 +238,7 @@ export function ReviewsSection({
   function doResume(transactionId: string) {
     setBusyId(transactionId);
     startTransition(async () => {
+      try {
       const result = preview ? { ok: true as const } : await reactivateFile(transactionId);
       if (result.ok) {
         toast.success("Off hold, resumed to its settings");
@@ -240,13 +246,15 @@ export function ReviewsSection({
       } else {
         toast.error(result.error ?? "Couldn't reactivate. Try again.");
       }
-      setBusyId(null);
+      } catch {toast.error("Couldn’t resume this file. Please try again.")}
+      finally {setBusyId(null)}
     });
   }
 
   function handleExtend(transactionId: string, date: Date | null) {
     setBusyId(transactionId);
     startTransition(async () => {
+      try {
       const result = preview ? { ok: true as const } : await extendHoldAction(transactionId, date);
       if (result.ok) {
         toast.success(date === null ? "Return date removed" : "Return date updated");
@@ -261,7 +269,8 @@ export function ReviewsSection({
       } else {
         toast.error(result.error ?? "Couldn't update. Try again.");
       }
-      setBusyId(null);
+      } catch {toast.error("Couldn’t update the return date. Please try again.")}
+      finally {setBusyId(null)}
     });
   }
 
@@ -282,18 +291,18 @@ export function ReviewsSection({
     });
   }
 
-  function handleEditSave(id: string, title: string, notes: string) {
+  async function handleEditSave(id: string, title: string, notes: string) {
     setBusyId(id);
-    startTransition(async () => {
-      try {
-        const updated = preview ? { title: title.trim(), notes: notes.trim() || null } : await updateManualTaskAction(id, { title: title.trim(), notes: notes.trim() || null });
-        setItems((prev) => prev.map((i) => (i.kind === "manual" && i.id === id ? { ...i, title: updated.title, notes: updated.notes } : i)));
-        toast.success("Review updated");
-      } catch {
-        toast.error("Couldn't save. Try again.");
-      }
-      setBusyId(null);
-    });
+    try {
+      const data={title:title.trim(),notes:notes.trim()||null};
+      const updated=preview?data:await updateManualTaskAction(id,data);
+      setItems(prev=>prev.map(i=>i.kind==="manual" && i.id===id ? {...i,title:updated.title,notes:updated.notes}:i));
+      toast.success("Review updated");
+      return true;
+    } catch {
+      toast.error("Couldn’t save the review. Check the details and try again.");
+      return false;
+    } finally {setBusyId(null)}
   }
 
   function handleDelete(id: string) {
@@ -324,6 +333,7 @@ export function ReviewsSection({
               kind: "manual" as const,
               key: `task-${id}`,
               id,
+              canEditText:done.find(row=>row.kind==="manual" && row.id===id && row.canEditText===false)?false:true,
               transactionId: updated.transactionId,
               address: updated.transaction?.propertyAddress ?? null,
               photoStoragePath: null,
@@ -378,7 +388,7 @@ export function ReviewsSection({
   const openCount = items.length;
 
   const rowProps = {
-    busyId, futureGlass,
+    busyId, futureGlass, readOnly,
     onTakeOffHold: doResume,
     onExtend: handleExtend,
     onComplete: completeManual,
@@ -405,16 +415,17 @@ export function ReviewsSection({
           (tightening up) on save/cancel. */}
       <AccordionBody open={addOpen} innerStyle={{ paddingBottom: addOpen ? 12 : 0 }}>
         <div className={futureGlass ? "fg-surface" : "agent-glass"} style={{ borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-          <input
-            className={futureGlass ? "agent-input" : undefined}
-            aria-label={futureGlass ? "Review title" : undefined}
+          {futureGlass ? <Input label="Review title" aria-label="Review title" ref={aTitleRef}
+            className="agent-input" value={aTitle} onChange={e=>setATitle(e.target.value)}
+            onKeyDown={e=>{if(e.key==="Enter")void handleAddReview();if(e.key==="Escape")resetAdd()}}/> : <input
+            aria-label="Review title"
             ref={aTitleRef}
             value={aTitle}
             onChange={(e) => setATitle(e.target.value)}
             placeholder="What to come back to (e.g. chase the management pack)"
             onKeyDown={(e) => { if (e.key === "Enter") handleAddReview(); if (e.key === "Escape") resetAdd(); }}
             style={futureGlass ? { width: "100%" } : { width: "100%", padding: "9px 11px", borderRadius: 9, border: "1px solid var(--agent-border-default)", background: "var(--agent-surface-elevated)", fontFamily: "inherit", fontSize: 13.5, color: "var(--agent-text-primary)", outline: "none" }}
-          />
+          />}
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             {futureGlass ? <div style={{ flex: "1 1 210px", minWidth: 0 }}>
               <TaskPropertyPicker files={attachableFiles} value={aTxId} onChange={setATxId} />
@@ -426,12 +437,12 @@ export function ReviewsSection({
               <option value="">No specific file</option>
               {attachableFiles.map((f) => <option key={f.id} value={f.id}>{f.propertyAddress}</option>)}
             </select>}
-            <DateField value={aDate} min={todayStrFn()} onChange={(e) => setADate(e.target.value)} className="rv-date" wrapperStyle={{ display: "block", flex: "1 1 150px", minWidth: 0 }} />
+            <DateField aria-label="Review date" value={aDate} min={todayStrFn()} onChange={(e) => setADate(e.target.value)} className="rv-date" wrapperStyle={{ display: "block", flex: "1 1 150px", minWidth: 0 }} />
           </div>
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             {futureGlass ? <>
               <Button type="button" size="sm" variant="secondary" onClick={resetAdd}>Cancel</Button>
-              <Button type="button" size="sm" variant="primary" onClick={handleAddReview} disabled={!aTitle.trim() || aSaving}>Add review</Button>
+              <AccountPrimaryButton type="button" size="sm" onClick={handleAddReview} disabled={!aTitle.trim() || aSaving}>Add review</AccountPrimaryButton>
             </> : <>
               <button type="button" onClick={resetAdd} className="agent-btn agent-btn-sm agent-btn-ghost-bordered">Cancel</button>
               <button type="button" onClick={handleAddReview} disabled={!aTitle.trim() || aSaving} className="agent-btn agent-btn-sm agent-btn-primary">Add review</button>
@@ -441,9 +452,9 @@ export function ReviewsSection({
       </AccordionBody>
 
       {openCount === 0 && done.length === 0 ? (
-        !addOpen ? (futureGlass ? <div className="fg-surface fgtd-empty">
+        readOnly ? <NeutralEmpty heading="No reviews scheduled" text="There are no reviews to show." icon={<CalendarCheck size={22}/>}/> : !addOpen ? (futureGlass ? <div className="fg-surface fgtd-empty">
           <PromptEmpty icon={<CalendarCheck size={22} aria-hidden />} heading="No reviews scheduled"
-            text="Add a review when a property needs your attention again." actionLabel="Add review" onAction={() => setAddOpen(true)} />
+            text="Set a reminder for yourself or link a review to a property." actionLabel="Add review" onAction={() => setAddOpen(true)} />
         </div> : (
           // Canonical animated empty state (arc EmptyState).
           <div className="agent-glass-strong agent-empty-card" style={{ borderRadius: "var(--agent-radius-xl)", padding: 8 }}>
@@ -573,10 +584,11 @@ function PortalMenu({
 }
 
 function ReviewRow({
-  item, topBorder, dimmed = false, busyId, futureGlass,
+  item, topBorder, dimmed = false, busyId, futureGlass, readOnly,
   onTakeOffHold, onExtend, onComplete, onReopen, onSetManualDate, onEditSave, onDelete,
 }: {
   item: ReviewItem;
+  readOnly:boolean;
   topBorder: boolean;
   dimmed?: boolean;
   busyId: string | null;
@@ -586,7 +598,7 @@ function ReviewRow({
   onComplete: (id: string) => void;
   onReopen: (id: string) => void;
   onSetManualDate: (id: string, dateStr: string) => void;
-  onEditSave: (id: string, title: string, notes: string) => void;
+  onEditSave: (id: string, title: string, notes: string) => Promise<boolean>;
   onDelete: (id: string) => void;
 }) {
   const due = dueLabel(item.reviewDate);
@@ -598,10 +610,10 @@ function ReviewRow({
   };
 
   if (item.kind === "hold") {
-    return <HoldReviewRow item={item} rowStyle={rowStyle} futureGlass={futureGlass} dimmed={dimmed} due={due} busy={busyId === item.transactionId}
+    return <HoldReviewRow item={item} rowStyle={rowStyle} futureGlass={futureGlass} dimmed={dimmed || readOnly} due={due} busy={busyId === item.transactionId}
       onTakeOffHold={onTakeOffHold} onExtend={onExtend} />;
   }
-  return <ManualReviewRow item={item} rowStyle={rowStyle} futureGlass={futureGlass} dimmed={dimmed} due={due} busy={busyId === item.id}
+  return <ManualReviewRow item={item} rowStyle={rowStyle} futureGlass={futureGlass} dimmed={dimmed || readOnly} due={due} busy={readOnly || busyId === item.id}
     onComplete={onComplete} onReopen={onReopen} onSetManualDate={onSetManualDate} onEditSave={onEditSave} onDelete={onDelete} />;
 }
 
@@ -642,7 +654,10 @@ function HoldReviewRow({
 
       <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, marginLeft: "auto" }}>
         <span style={{ fontSize: 11, fontWeight: 600, color: due.color, whiteSpace: "nowrap" }}>{due.label}</span>
-        {!dimmed && (
+        {!dimmed && (futureGlass ? <SplitButton label="Take off hold" tone="neutral" disabled={busy}
+          onClick={()=>onTakeOffHold(item.transactionId)} caret={<button type="button" ref={caretRef}
+            className="fgtd-return-options" aria-label="Return date options" aria-expanded={menuOpen} disabled={busy}
+            onClick={()=>{setView("items");setDateVal("");setMenuOpen(o=>!o)}}><CaretDown size={14}/></button>}/> :
           <div className="rv-split">
             <button className="rv-main" disabled={busy} onClick={() => onTakeOffHold(item.transactionId)}>
               <Check size={13} weight="bold" /> Take off hold
@@ -676,14 +691,13 @@ function HoldReviewRow({
           ) : (
             <div className="rv-datebox">
               <span className="rv-when">New return date</span>
-              <DateField value={dateVal} min={tomorrowStr()} autoFocus onChange={(e) => setDateVal(e.target.value)} className="rv-date" wrapperStyle={{ display: "block" }} />
-              <button
-                className="rv-primary"
+              <DateField aria-label="New return date" value={dateVal} min={tomorrowStr()} autoFocus onChange={(e) => setDateVal(e.target.value)} className="rv-date" wrapperStyle={{ display: "block" }} />
+              <AccountPrimaryButton size="sm"
                 disabled={!dateVal || dateVal < tomorrowStr()}
                 onClick={() => { onExtend(item.transactionId, new Date(dateVal)); setMenuOpen(false); }}
               >
                 Extend
-              </button>
+              </AccountPrimaryButton>
             </div>
           )}
         </PortalMenu>
@@ -705,7 +719,7 @@ function ManualReviewRow({
   onComplete: (id: string) => void;
   onReopen: (id: string) => void;
   onSetManualDate: (id: string, dateStr: string) => void;
-  onEditSave: (id: string, title: string, notes: string) => void;
+  onEditSave: (id: string, title: string, notes: string) => Promise<boolean>;
   onDelete: (id: string) => void;
 }) {
   const isDone = item.status === "done";
@@ -751,11 +765,11 @@ function ManualReviewRow({
       <div style={{ flex: "1 1 220px", minWidth: 0 }}>
         {editing ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <input className="agent-input" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} placeholder="Review title" autoFocus style={{ fontSize: 13, padding: "6px 9px" }} />
-            <textarea className="agent-input" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} placeholder="Notes (optional)" rows={2} style={{ fontSize: 12, padding: "6px 9px", resize: "none" }} />
+            <Input label="Review title" className="agent-input" value={editTitle} onChange={e=>setEditTitle(e.target.value)} autoFocus />
+            <label>Notes (optional)<AgentTextarea resizable rows={2} value={editNotes} onChange={e=>setEditNotes(e.target.value)}/></label>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <button className="rv-primary" style={{ width: "auto", padding: "6px 14px" }} disabled={busy || !editTitle.trim()} onClick={() => { onEditSave(item.id, editTitle, editNotes); setEditing(false); }}>Save</button>
-              <button className="agent-link agent-link-muted" style={{ fontSize: 12 }} onClick={() => setEditing(false)}>Cancel</button>
+              <AccountPrimaryButton size="sm" disabled={busy || !editTitle.trim()} onClick={async()=>{if(await onEditSave(item.id,editTitle,editNotes))setEditing(false)}}>Save</AccountPrimaryButton>
+              <Button variant="ghost" size="sm" disabled={busy} onClick={()=>setEditing(false)}>Cancel</Button>
             </div>
           </div>
         ) : (
@@ -800,31 +814,30 @@ function ManualReviewRow({
               <span className="rv-ico"><CalendarPlus size={16} /></span>
               <span>Reschedule<small>Pick a new date</small></span>
             </button>
-            <button className="rv-mi" onClick={startEdit}>
+            {item.canEditText!==false && <><button className="rv-mi" onClick={startEdit}>
               <span className="rv-ico"><PencilSimple size={16} /></span>
               <span>Edit<small>Change the wording</small></span>
             </button>
             <button className="rv-mi danger" onClick={() => setView("confirm")}>
               <span className="rv-ico"><Trash size={16} /></span>
               <span>Remove<small>Take it off the list</small></span>
-            </button>
+            </button></>}
           </>
         ) : view === "date" ? (
           <div className="rv-datebox">
             <span className="rv-when">New date</span>
-            <DateField value={dateVal} min={todayStrFn()} autoFocus onChange={(e) => setDateVal(e.target.value)} className="rv-date" wrapperStyle={{ display: "block" }} />
-            <button
-              className="rv-primary"
+            <DateField aria-label="New review date" value={dateVal} min={todayStrFn()} autoFocus onChange={(e) => setDateVal(e.target.value)} className="rv-date" wrapperStyle={{ display: "block" }} />
+            <AccountPrimaryButton size="sm"
               disabled={!dateVal || dateVal < todayStrFn()}
               onClick={() => { onSetManualDate(item.id, dateVal); setMenuOpen(false); }}
             >
               Save
-            </button>
+            </AccountPrimaryButton>
           </div>
         ) : (
           <div className="rv-datebox">
             <span className="rv-when">Remove this review?</span>
-            <button className="rv-primary" style={{ background: "var(--agent-danger)" }} onClick={() => { onDelete(item.id); setMenuOpen(false); }}>Remove</button>
+            <Button size="sm" variant="danger" disabled={busy} onClick={() => { onDelete(item.id); setMenuOpen(false); }}>Remove</Button>
           </div>
         )}
       </PortalMenu>

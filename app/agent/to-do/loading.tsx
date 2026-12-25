@@ -6,10 +6,10 @@
 import { RailPageSkeleton } from "@/components/loading/PageSkeletons";
 
 import { requireSession } from "@/lib/session";
-import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appearance";
+import { getExperimentalAppearanceState, showFutureGlassTodo } from "@/lib/agent/experimental-appearance";
 import { TodoLoading } from "@/components/todos/FutureGlassTodo";
 
 export default async function Loading() {
-  if ((await getExperimentalAppearanceState(await requireSession())).enabled) return <TodoLoading />;
+  if (showFutureGlassTodo(await getExperimentalAppearanceState(await requireSession()))) return <TodoLoading />;
   return <RailPageSkeleton title={"To-Do"} variant={"list"} rows={5} />;
 }

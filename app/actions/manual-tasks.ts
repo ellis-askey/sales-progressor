@@ -7,12 +7,11 @@
 // header pills stayed stale until a hard reload (the reported bug). See
 // docs/UI_STATE_SYNCHRONISATION_AUDIT.md, root cause RC1/RC2.
 //
-// Auth branching (internal self-assigned vs agent vs progressor) and the Law 7
-// ownership guard are ported verbatim from the old routes — behaviour is
-// unchanged; only the freshness of derived UI is fixed.
+// The file panel, Current, Hub and Future Glass share the same save checks.
+// Appearance controls the entry point only.
 
 import type {Prisma} from "@prisma/client";
-import {readTodoTasks} from "@/lib/services/todo-workspace";
+import {createHash, createHmac} from "node:crypto";
 import {nudgeWindow} from "@/lib/task-handover";
 import {withHandovers} from "@/lib/services/task-handover";
 import {resolveTaskRoutes,requestRecipients,taskPerson} from "@/lib/services/task-routing";
@@ -28,10 +27,7 @@ import { getExperimentalAppearanceState } from "@/lib/agent/experimental-appeara
 import { getAccessScope, scopeTransactionWhere } from "@/lib/security/access-scope";
 import {
   createManualTask,
-  updateManualTask,
-  updateManualTaskAsProgressor,
   updateInternalManualTask,
-  deleteManualTask,
   deleteInternalManualTask,
   type ManualTaskWithRelations,
 } from "@/lib/services/manual-tasks";
@@ -49,6 +45,7 @@ function revalidateTodos() {
 }
 
 export interface CreateManualTaskInput {
+  submissionId?: string;
   title: string;
   notes?: string;
   transactionId?: string;
@@ -59,17 +56,24 @@ export interface CreateManualTaskInput {
   isReview?: boolean;
 }
 
+async function writableSession() {
+  const session = await getServerSession(authOptions);
+  if (!session || session.user.role === "viewer" || (await requireSession()).user.id !== session.user.id)
+    throw new Error("Unauthorised");
+  return session;
+}
+
 export async function createManualTaskAction(
   input: CreateManualTaskInput,
 ): Promise<ManualTaskWithRelations> {
-  const session = await getServerSession(authOptions);
-  if (!session) throw new Error("Unauthorised");
-
+  const session = await writableSession();
+  if (input.assignedToId && input.assignedToId !== session.user.id) throw new Error("Use the assignment picker");
   const { title, notes, transactionId, assignedToId, dueDate, isAgentRequest, isInternalSelfAssigned, isReview } = input;
 
   if (!title?.trim()) throw new Error("Title is required");
 
   if (dueDate) {
+    if(!validDay(dueDate))throw new Error("Invalid date");
     const dStr = toUKDateStr(new Date(dueDate));
     const todayStr = toUKDateStr(new Date());
     if (dStr < todayStr) throw new Error("Due date cannot be in the past");
@@ -162,28 +166,40 @@ export async function updateManualTaskAction(
   id: string,
   data: UpdateManualTaskData,
 ): Promise<ManualTaskWithRelations> {
-  const session = await getServerSession(authOptions);
-  if (!session) throw new Error("Unauthorised");
+  if(data.assignedToId!==undefined)throw new Error("Use the assignment picker");
+  return saveExistingTask(await writableSession(), id, data);
+}
 
-  // Internal self-assigned tasks branch: role-gated, agencyId-agnostic.
-  const target = await prisma.manualTask.findUnique({
-    where: { id },
-    select: { isInternalSelfAssigned: true },
+// Fetch one record inside the caller's book. A file permission alone never grants
+// authorship or completion rights for an ordinary task.
+async function taskForWrite(session:TaskSession,id:string) {
+  const scope=getAccessScope(session);
+  const internal=isInternalRole(session.user.role);
+  const userId=session.user.id;
+  const record=await prisma.manualTask.findFirst({
+    where:{id,isPossible:false,
+      ...(internal ? {OR:[
+        {isInternalSelfAssigned:true},
+        {isReview:true,transactionId:{not:null}},
+        {isAgentRequest:true,OR:[{assignedToId:userId},{transaction:{assignedUserId:userId}}]},
+      ]} : {agencyId:session.user.agencyId || "",isInternalSelfAssigned:false}),
+      AND:[{OR:[
+        {transaction:scopeTransactionWhere(scope)},
+        {transactionId:null,createdById:userId},
+        {transactionId:null,isAgentRequest:true,assignedToId:userId},
+      ]}]},
+    include:{createdBy:{select:{id:true,name:true,image:true,role:true}},
+      assignedTo:{select:{id:true,name:true,image:true,role:true}},
+      transaction:{select:{propertyAddress:true,photoStoragePath:true}}},
   });
-  if (target?.isInternalSelfAssigned) {
-    if (!isInternalRole(session.user.role)) {
-      throw new Error("Forbidden");
-    }
-    const task = await updateInternalManualTask(id, getAccessScope(session), session.user.id, data);
-    revalidateTodos();
-    return task as ManualTaskWithRelations;
+  if(!record)throw new Error("Task unavailable");
+  if(record.isReview){
+    if(internal && !record.isInternalSelfAssigned && !record.transactionId)throw new Error("Review unavailable");
+    return record as ManualTaskWithRelations;
   }
-
-  const task = session.user.role === "sales_progressor"
-    ? await updateManualTaskAsProgressor(id, session.user.id, data)
-    : await updateManualTask(id, session.user.agencyId, data);
-  revalidateTodos();
-  return task as ManualTaskWithRelations;
+  const [task]=await resolveTaskRoutes([record],scope,userId);
+  if(!task)throw new Error("Task unavailable");
+  return task;
 }
 
 // ── Possible promises (WhatsApp scan, internal-only while founder-gated) ────
@@ -195,8 +211,7 @@ export async function promotePossiblePromiseAction(
   id: string,
   dueDate: string,
 ): Promise<ManualTaskWithRelations> {
-  const session = await getServerSession(authOptions);
-  if (!session) throw new Error("Unauthorised");
+  const session = await writableSession();
   if (!isInternalRole(session.user.role)) throw new Error("Forbidden");
   if (!dueDate) throw new Error("Pick a day for the to-do");
   const task = await updateInternalManualTask(id, getAccessScope(session), session.user.id, {
@@ -208,31 +223,21 @@ export async function promotePossiblePromiseAction(
 }
 
 export async function dismissPossiblePromiseAction(id: string): Promise<void> {
-  const session = await getServerSession(authOptions);
-  if (!session) throw new Error("Unauthorised");
+  const session = await writableSession();
   if (!isInternalRole(session.user.role)) throw new Error("Forbidden");
-  await deleteInternalManualTask(id, getAccessScope(session), session.user.id);
+  await deleteInternalManualTask(id, getAccessScope(session), session.user.id, true);
   revalidateTodos();
 }
 
-export async function deleteManualTaskAction(id: string): Promise<void> {
-  const session = await getServerSession(authOptions);
-  if (!session) throw new Error("Unauthorised");
-
-  const target = await prisma.manualTask.findUnique({
-    where: { id },
-    select: { isInternalSelfAssigned: true },
-  });
-  if (target?.isInternalSelfAssigned) {
-    if (!isInternalRole(session.user.role)) {
-      throw new Error("Forbidden");
-    }
-    await deleteInternalManualTask(id, getAccessScope(session), session.user.id);
-    revalidateTodos();
-    return;
-  }
-
-  await deleteManualTask(id, session.user.agencyId);
+export async function deleteManualTaskAction(id: string, version?:string): Promise<void> {
+  const session=await writableSession();
+  const task=await taskForWrite(session,id);
+  if(task.createdBy.id!==session.user.id)throw new Error("Only the creator can remove this task");
+  const result=await prisma.manualTask.deleteMany({where:{id,createdById:session.user.id,
+    updatedAt:version?new Date(version):task.updatedAt,
+    transactionId:task.transactionId,
+    ...(task.transactionId?{transaction:scopeTransactionWhere(getAccessScope(session))}:{})}});
+  if(!result.count)throw new Error("Task changed");
   revalidateTodos();
 }
 
@@ -240,7 +245,7 @@ async function requireFutureGlassTaskSession() {
   const session = await getServerSession(authOptions);
   const viewer = await requireSession();
   const appearance = await getExperimentalAppearanceState(viewer);
-  if (!session || session.user.id !== viewer.user.id || !(appearance.enabled || appearance.hubFgCutover || appearance.coreUniversal)) {
+  if (!session || session.user.role==="viewer" || session.user.id !== viewer.user.id || !(appearance.enabled || appearance.hubFgCutover || appearance.coreUniversal)) {
     throw new Error("Unauthorised");
   }
   return session;
@@ -309,7 +314,7 @@ export async function createFutureGlassManualTaskAction(input: CreateManualTaskI
   const session=await requireFutureGlassTaskSession();
   const internal=isInternalRole(session.user.role);
   if(!input.title.trim() || input.isReview || (input.isAgentRequest && internal))throw new Error("Invalid task");
-  if(input.dueDate && toUKDateStr(new Date(input.dueDate))<toUKDateStr(new Date()))throw new Error("Due date cannot be in the past");
+  if(input.dueDate && (!validDay(input.dueDate) || input.dueDate<toUKDateStr(new Date())))throw new Error("Due date cannot be in the past");
   const result=await prisma.$transaction(async db=>{
     const file=input.transactionId?await db.propertyTransaction.findFirst({
       where:{AND:[scopeTransactionWhere(getAccessScope(session)),{id:input.transactionId}]},select:{agencyId:true}
@@ -318,8 +323,20 @@ export async function createFutureGlassManualTaskAction(input: CreateManualTaskI
     if(!internal && (!session.user.agencyId || (file && file.agencyId!==session.user.agencyId)))throw new Error("Agency unavailable");
     const request=!!input.isAgentRequest;
     const recipient=await destination(db,session,input.transactionId,input.assignedToId,request);
+    // A retry of the same submission must not create another task or alert.
+    const id=input.submissionId ? "todo_"+createHash("sha256").update(JSON.stringify([session.user.id,session.user.agencyId,input.submissionId])).digest("hex") : undefined;
+    if(id){
+      const prior=await db.manualTask.findFirst({where:{id,createdById:session.user.id,transactionId:input.transactionId??null},
+        include:{transaction:{select:{propertyAddress:true,photoStoragePath:true}},
+          createdBy:{select:{id:true,name:true,image:true,role:true}},assignedTo:{select:{id:true,name:true,image:true,role:true}}}});
+      if(prior){
+        const [existing]=await resolveTaskRoutes([prior],getAccessScope(session),session.user.id,db);
+        if(!existing)throw new Error("Task unavailable");
+        return (await withHandovers([existing],db))[0];
+      }
+    }
     const task=await createManualTask({
-      agencyId:internal?file?.agencyId??null:session.user.agencyId,createdById:session.user.id,
+      id,agencyId:internal?file?.agencyId??null:session.user.agencyId,createdById:session.user.id,
       title:input.title.trim(),notes:input.notes,transactionId:input.transactionId,dueDate:input.dueDate,
       isInternalSelfAssigned:internal,isAgentRequest:request,
       assignedToId:request && file?undefined:recipient?.id,
@@ -331,28 +348,48 @@ export async function createFutureGlassManualTaskAction(input: CreateManualTaskI
   return result;
 }
 
-export async function updateFutureGlassManualTaskAction(id:string,data:UpdateManualTaskData){
-  const session=await requireFutureGlassTaskSession();
+function validDay(value:string){
+  const date=new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10)===value;
+}
+// Undo can restore an overdue date only on that exact saved revision.
+function restorationKey(id:string,user:string,version:string,day:string){
+  const key=process.env.NEXTAUTH_SECRET;
+  return key ? createHmac("sha256",key).update(JSON.stringify(["task-date-undo",id,user,version,day])).digest("base64url") : undefined;
+}
+export async function updateFutureGlassManualTaskAction(id:string,data:UpdateManualTaskData,version?:string,restore?:string){
+  return saveExistingTask(await requireFutureGlassTaskSession(),id,data,version,restore);
+}
+
+async function saveExistingTask(session:TaskSession,id:string,data:UpdateManualTaskData,version?:string,restore?:string){
   const userId=session.user.id;
-  const task=(await readTodoTasks(session,true,false)).find(t=>t.id===id && !t.isReview && !t.isPossible);
-  if(!task)throw new Error("Task unavailable");
-  const owner=taskOwnership(task,userId);
+  const task=await taskForWrite(session,id);
+  if(data.dueDate){
+    const restoring=version && restore && restore===restorationKey(id,userId,version,data.dueDate);
+    if(!validDay(data.dueDate) || (!restoring && data.dueDate<toUKDateStr(new Date())))throw new Error("Choose today or later");
+  }
+  if(data.assignedToId!==undefined && (task.isReview || task.status==="done" || data.status!==undefined))throw new Error("Reopen before assigning");
+  // File reviews are shared checks. Only the creator can rewrite or remove one.
+  const owner=task.isReview?"mine":taskOwnership(task,userId);
+  if(task.isReview && data.progressorNote!==undefined && task.createdBy.id!==userId)throw new Error("Read only");
   const author=task.createdBy.id===userId;
   const changing=data.assignedToId!==undefined;
   if(!author && owner!=="mine")throw new Error("Read only");
   if(changing && (!author || (task.isAgentRequest && !task.routingIssue)))throw new Error("Cannot reassign this task");
   if(owner!=="mine" && data.progressorNote!==undefined)throw new Error("Only the person responsible can update progress");
   if(owner!=="mine" && data.status!==undefined)throw new Error("Only the person responsible can complete this task");
+  if(!author && (data.title!==undefined || data.notes!==undefined))throw new Error("Only the creator can edit text");
   if(data.title!==undefined && !data.title.trim())throw new Error("Title required");
   const result=await prisma.$transaction(async db=>{
     const current=await db.manualTask.findUniqueOrThrow({where:{id}});
+    if(current.updatedAt.getTime()!==(version?new Date(version):task.updatedAt)?.getTime())throw new Error("Task changed");
     if(current.status!==task.status || current.transactionId!==task.transactionId || current.isAgentRequest!==task.isAgentRequest ||
       (!task.routingIssue && !(task.isAgentRequest && task.transactionId) && current.assignedToId!==(task.assignedTo?.id??null)))
       throw new Error("Task changed");
     if(current.transactionId && !await db.propertyTransaction.findFirst({
       where:{AND:[scopeTransactionWhere(getAccessScope(session)),{id:current.transactionId}]},select:{id:true}
     }))throw new Error("File unavailable");
-    if(task.isAgentRequest && current.transactionId && !author){
+    if(task.isAgentRequest && current.transactionId && !author && current.status==="open"){
       const file=await db.propertyTransaction.findUnique({where:{id:current.transactionId},select:{assignedUserId:true}});
       if(file?.assignedUserId!==userId)throw new Error("Recipient changed");
     }
@@ -361,6 +398,8 @@ export async function updateFutureGlassManualTaskAction(id:string,data:UpdateMan
     const progressChanged=data.progressorNote!==undefined && data.progressorNote!==current.progressorNote;
     const updated=await db.manualTask.update({where:{id},data:{
       ...(author?{title:data.title?.trim(),notes:data.notes}:{}),
+      ...(current.isAgentRequest && current.transactionId && data.status && data.status!==current.status
+        ? {assignedToId:data.status==="done"?userId:null}:{}),
       ...(changing?{assignedToId:recipient?.id??null,isAgentRequest:false}:{}),
       ...(data.status!==undefined && data.status!==current.status?{status:data.status,completedAt:data.status==="done"?at:null}:{}),
       ...(data.dueDate!==undefined?{dueDate:data.dueDate?new Date(data.dueDate):null}:{}),
@@ -372,7 +411,10 @@ export async function updateFutureGlassManualTaskAction(id:string,data:UpdateMan
     }
     if(progressChanged)await taskAlert(db,session,task,current.createdById,updated.progressorNote?"task_progress":"task_cleared",at);
     if(current.status!==updated.status)await taskAlert(db,session,task,current.createdById,updated.status==="done"?"task_completed":"task_reopened",at);
-    return (await withHandovers([{...task,title:updated.title,notes:updated.notes,status:updated.status,completedAt:updated.completedAt,
+    const prior=current.dueDate && toUKDateStr(current.dueDate);
+    const restoreDateKey=data.dueDate!==undefined && prior && prior<toUKDateStr(new Date())
+      ? restorationKey(id,userId,updated.updatedAt.toISOString(),prior) : undefined;
+    return (await withHandovers([{...task,restoreDateKey,updatedAt:updated.updatedAt,title:updated.title,notes:updated.notes,status:updated.status,completedAt:updated.completedAt,
       progressorNote:updated.progressorNote,progressorNoteAt:updated.progressorNoteAt,dueDate:updated.dueDate,
       assignedTo:recipient,isAgentRequest:updated.isAgentRequest,routingIssue:changing?false:task.routingIssue}],db))[0];
   },{isolationLevel:"Serializable"});
