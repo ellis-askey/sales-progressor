@@ -186,9 +186,9 @@ export default async function AgentCompletionsPage() {
     }));
 
   // Brand-new agency user OR progression-business owner (no pending, no completed
-  // history): show the onboarding empty state (hero + "getting set up" cards).
+  // history): show the first look on its own in Future Glass.
   // Other internal staff (TSP progressors, admin, viewer) never see it.
-  const isBrandNew = files.length === 0 && completedFiles.length === 0 && (!isInternalStaff || isBusinessOwner);
+  const isBrandNew = files.length === 0 && completedFiles.length === 0 && completedTotal === 0 && (!isInternalStaff || isBusinessOwner);
 
   // One mapping from a loaded file to the serialisable client row — shared by the
   // founder workspace (flat list) and the current grouped list, so they never drift.
@@ -260,11 +260,11 @@ export default async function AgentCompletionsPage() {
     <CompletionsFirstLook isBusinessOwner={isBusinessOwner} ownerNeedsSale={!!ownerNeedsSale}/>
   ) : null;
 
+  if (fg && onboarding) return <>{dock}{onboarding}</>;
   if (fg) {
     return (
       <CompletionsReviewTrayProvider>
         {dock}
-        {onboarding}
         <CompletionsWorkspace
           active={activeRows}
           completed={completedRows}

@@ -17,13 +17,12 @@
 // unchanged by this migration.
 
 import type { ReactNode, CSSProperties } from "react";
-import {FirstLookSkeleton} from "./FirstLookSkeleton";
 import dynamic from "next/dynamic";
 import { GlassCard } from "@/components/glass/GlassCard";
 import { BrandMark } from "@/components/brand/BrandMark";
 
 import { useFirstLookAccess } from "../first-look/Access";
-const Tour = dynamic(() => import("../first-look/Tour"), { loading: () => <FirstLookSkeleton/> });
+const Tour = dynamic(() => import("../first-look/Tour"));
 // An interrupted decorative download must never take down a usable first look.
 const Plasma = dynamic(() => import("./Plasma").then(m => m.default).catch(() => function StaticArt(){return null}), { ssr: false });
 
@@ -113,7 +112,6 @@ export function EmptyStateLayout({
         {hero}
         <div className="est-aside">{!updated || ghost === "partners" ? aside : inline ?? <Tour key={ghost} ghost={ghost}/>}</div>
       </div>
-      {updated && ghost === "completions" && <div className="est-actions">{aside}</div>}
       {footer && <div className="est-footer">{footer}</div>}
       {!updated && <div className="est-ghost" aria-hidden="true">
         <div className="est-sheen" />
@@ -398,8 +396,7 @@ const EST_CSS = `
 .est-root[data-first-look] .est-hero {justify-content:flex-end;min-height:275px;max-height:445px;padding-top:94px;align-self:stretch}
 .est-root[data-first-look] .est-aside{display:flex;flex-direction:column;min-width:0}
 .est-root[data-first-look] .est-aside>*{min-width:0}
-.est-actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin-top:16px}
-.est-root[data-first-look] :is(.est-actions,.est-aside) .est-ic {width:22px;height:22px;flex-basis:22px}
+.est-root[data-first-look] .est-aside .est-ic {width:22px;height:22px;flex-basis:22px}
 .est-root[data-first-look] .est-ic svg{width:20px;height:20px}
 .est-root[data-first-look] .est-card{padding:18px;gap:12px}
 .est-root[data-first-look] .est-card-title{font-size:15px;font-weight:550}

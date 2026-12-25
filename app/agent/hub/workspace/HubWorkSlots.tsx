@@ -16,13 +16,13 @@ export async function HubChainSlot({session,vis}:Context){
   return <HubChainActions viewerImage={result.viewerImage} rows={result.rows} first={result.first} viewerId={session.user.id} role={session.user.role}/>;
 }
 
-export async function HubAgendaSlot({session,vis}:Context){
+export async function HubAgendaSlot({session,vis,firstRun=false}:Context & {firstRun?:boolean}){
   const internal=!!vis.internalMode;
   const result=await Promise.all([
     readTodoTasks(session,true),listTaskProperties(vis),taskViewer(session),
   ]).catch(()=>null);
   if(!result)return <HubWorkState error/>;
   const [tasks,files,viewer]=result;
-  const canRequest=!internal && ["director","negotiator"].includes(session.user.role);
+  const canRequest=!firstRun && !internal && ["director","negotiator"].includes(session.user.role);
   return <FutureGlassTodo hub viewer={viewer} tasks={tasks} files={files} internal={internal} viewerId={session.user.id} canRequest={canRequest}/>;
 }

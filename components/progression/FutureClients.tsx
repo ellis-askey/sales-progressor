@@ -25,7 +25,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { CompactEmpty, ErrorState, NeutralCardEmpty, PositiveEmpty } from "@/components/futureglass/states";
 import { AgencyMeshMark } from "./AgencyMeshMark";
-import { FirstLookSkeleton } from "@/components/agent/empty-state/FirstLookSkeleton";
+import { RailPageSkeleton } from "@/components/loading/PageSkeletons";
 import { ClientFirstLook } from "./ClientFirstLook";
 import { ExamplePortfolio } from "./ExamplePortfolio";
 export { ExamplePortfolio };
@@ -573,7 +573,7 @@ export function AgencyCardLoading(){
 
 export function ClientLoading({first=false}:{first?:boolean}){
   return <div className="cp-root" role="status" aria-label="Loading clients">
-    {first?<><ConnectionRequests loading/><FirstLookSkeleton/></>:
+    {first?<RailPageSkeleton title="Clients"/>:
     <><div className="cp-line"><Skeleton width="40%" height={26}/><Skeleton variant="block" width={114} height={40}/></div>
     <div className="cx-book"><CommercialLoading/><div className="cp-inbox-side"><ConnectionRequests loading/><FollowUpLoading/></div></div><div className="cp-cards">{[1,2,3].map(i=><AgencyCardLoading key={i}/>)}</div></>}
   </div>;

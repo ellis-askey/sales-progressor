@@ -70,6 +70,8 @@ function Walkthrough({ initial }: { initial: number }) {
   return (
     <div
       className="fl-lab fl-tour"
+      data-appearance="futureglass"
+      data-fg-neutral=""
       ref={ref}
       tabIndex={-1}
       aria-label="Interactive example"

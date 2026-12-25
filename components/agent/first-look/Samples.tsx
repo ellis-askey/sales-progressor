@@ -9,6 +9,7 @@ import {
   EnvelopeSimple,
 } from "@phosphor-icons/react";
 import { SnoozeMenu } from "@/components/reminders/SnoozeMenu";
+import { AgentTextarea } from "@/components/ui/AgentTextarea";
 import { DateField } from "@/components/ui/DateField";
 import { display, today } from "@/components/focus/client-care/care";
 import { reminderWakeTime } from "@/lib/reminders/snooze-time";
@@ -98,6 +99,7 @@ function Sample({ index }: { index: number }) {
       {mode ? (
         <form
           className="fl-tray fl-stack fl-in"
+          data-confirm={mode === "Confirm" || undefined}
           onSubmit={(e) => {
             e.preventDefault();
             finish(mode === "Confirm" ? "Step confirmed" : "Chase simulated");
@@ -125,7 +127,7 @@ function Sample({ index }: { index: number }) {
               <Contact index={index} />
               <label>
                 Email to {person}
-                <textarea
+                <AgentTextarea resizable
                   rows={4}
                   value={note}
                   onChange={(e) => write(e.target.value)}
@@ -224,6 +226,7 @@ export function Examples({ actions }: { actions?: React.ReactNode }) {
       ))}
       <div className="fl-bottom">
         <button
+          className="hw-icbtn hw-action-circle"
           aria-label="Previous example"
           onClick={() => select((index + 2) % 3)}
         >
@@ -240,6 +243,7 @@ export function Examples({ actions }: { actions?: React.ReactNode }) {
           ))}
         </div>
         <button
+          className="hw-icbtn hw-action-circle"
           aria-label="Next example"
           onClick={() => select((index + 1) % 3)}
         >

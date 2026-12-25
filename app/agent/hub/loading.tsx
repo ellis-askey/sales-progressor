@@ -1,12 +1,6 @@
-import { FirstLookSkeleton } from "@/components/agent/empty-state/FirstLookSkeleton";
+import { RailPageSkeleton } from "@/components/loading/PageSkeletons";
 
-// Neutral card shapes while the Hub checks whether any sales exist.
-export default function HubLoading() {
-  return (
-    <div className="agent-shell-aligned" data-hub-loading style={{ minHeight: "100vh" }}>
-      <div className="hub-content-pad" style={{ padding: "0 32px 24px", display: "flex" }}>
-        <FirstLookSkeleton hub />
-      </div>
-    </div>
-  );
+// The account may be opening a first look. Wait for real content before showing cards.
+export default function Loading() {
+  return <RailPageSkeleton title="Hub" />;
 }

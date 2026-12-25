@@ -10,7 +10,7 @@ import { PartnersEmptyState } from "@/components/agent/partners/PartnersEmptySta
 import { RemindersEmptyState } from "@/components/agent/RemindersEmptyState";
 import { CommsEmptyState } from "@/components/agent/CommsEmptyState";
 import { WelcomeCards } from "@/app/agent/hub/WelcomeCards";
-import { FirstLookSkeleton } from "@/components/agent/empty-state/FirstLookSkeleton";
+import HubLoading from "@/app/agent/hub/loading";
 import { WEATHER_BY_ID } from "@/app/dev/components/align/hub/weather-fixtures";
 import { HubEmptyState } from "@/components/agent/HubEmptyState";
 import { AllFilesEmptyState } from "@/components/transactions/AllFilesEmptyState";
@@ -145,7 +145,7 @@ export function Specimen({
         );
       case 3:
         if(updated){
-          if(state===4)return <FirstLookSkeleton hub/>;
+          if(state===4)return <HubLoading/>;
           const agency = state===0 || state===3;
           return <WelcomeCards
             preview={{explore:()=>review(4),schedule:setDays,location}}

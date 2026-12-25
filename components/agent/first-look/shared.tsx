@@ -39,7 +39,7 @@ export function Main({
   return (
     <button
       type={run ? "button" : "submit"}
-      className="fl-main"
+      className="agent-btn agent-btn-primary agent-btn-sm fl-main"
       disabled={disabled}
       onClick={run}
     >

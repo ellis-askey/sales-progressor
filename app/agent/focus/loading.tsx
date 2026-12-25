@@ -1,3 +1,6 @@
-import {CareSkeleton} from "@/components/focus/client-care/CareSkeleton";
-import "@/components/focus/client-care/care.css";
-export default function Loading(){return <div className="cc-page cc-live"><div className="cc-stage"><CareSkeleton/></div></div>}
+import { RailPageSkeleton } from "@/components/loading/PageSkeletons";
+
+// The account may be opening a first look. Wait for real content before showing cards.
+export default function Loading() {
+  return <RailPageSkeleton title="Client care" />;
+}

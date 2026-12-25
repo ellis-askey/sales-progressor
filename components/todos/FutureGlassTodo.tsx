@@ -371,7 +371,7 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
       title: draft.title.trim(), notes: draft.notes.trim() || undefined,
       assignedToId: selectedAssignee?.id,
       dueDate: draft.dueDate || undefined, transactionId: draft.transactionId || undefined,
-      isAgentRequest: canRequest && draft.request, isInternalSelfAssigned: internal,
+      isAgentRequest: !firstLook && canRequest && draft.request, isInternalSelfAssigned: internal,
     };
     const sent=selectedAssignee && selectedAssignee.id!==viewerId;
     void save("new", sent?(draft.request?"Sent to ":"Assigned to ")+selectedAssignee.name:"Task added", () => {
@@ -484,7 +484,7 @@ export function FutureGlassTodo({ readOnly=false, hub=false, firstUse, tasks, fi
             </div>
           </div>}
           {!isNew && !(preview && hub) && edit.transactionId && edit.transaction && <Link className="hw-quiet" href={`/agent/transactions/${edit.transactionId}`}>Open {edit.transaction.propertyAddress}</Link>}
-          {isNew && canRequest && <Checkbox checked={draft.request} onChange={request=>{
+          {isNew && !firstLook && canRequest && <Checkbox checked={draft.request} onChange={request=>{
             setSelectedAssignee(null);setShowAssignees(false);setDraft({...draft,request});
           }} label="Send to your progressor"/>}
           <section className="fgtd-editor-assignee" aria-label="Assignment">

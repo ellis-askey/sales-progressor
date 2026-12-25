@@ -396,16 +396,13 @@ function Updates({ target }: Target) {
             onClick={() => pick(selected === i ? -1 : i)}
             aria-expanded={selected === i}
           >
-            <span className="fl-mini">
-              {i === 1 ? (
-                <PaperPlaneTilt />
-              ) : i === 2 ? (
-                <Envelope />
-              ) : (
-                <Check />
-              )}
+            <span className="ex-property">
+              <img className="fl-photo" alt="" src={"/dev/workspace-lab/house-" + ["a", "b", "c"][i] + ".jpg"} />
+              <span className="ex-channel">
+                {i === 1 ? <PaperPlaneTilt /> : <Envelope />}
+              </span>
             </span>
-            <div>
+            <span className="ex-summary">
               <strong>
                 {received[i]
                   ? activity[i]
@@ -415,14 +412,17 @@ function Updates({ target }: Target) {
                       "Searches ordered",
                     ][i]}
               </strong>
-              <small>{name}</small>
-            </div>
+              <small>{name} · {homes[i][1]}</small>
+            </span>
             <small>{["10:42", "09:15", "Yesterday"][i]}</small>
             <CaretRight />
           </button>
           <Reveal show={selected === i}>
             <div className="fl-tray fl-in">
-              <strong>{firms[i]}</strong>
+              <div className="ex-correspondent">
+                <span>{i === 1 ? "Sent to" : "From"} {firms[i]}</span>
+                <span className="fl-tag">Email</span>
+              </div>
               <small>
                 {!received[i]
                   ? [
@@ -436,6 +436,10 @@ function Updates({ target }: Target) {
                       "The local search is back. We’ll report the results to the buyer this afternoon.",
                     ][i]}
               </small>
+              <div className="ex-next-step">
+                <span>Next step</span>
+                <strong>{received[i] ? nextSteps[i] : ["Await the lender’s decision", "Request the draft contract pack", "Follow up on the local search"][i]}</strong>
+              </div>
             </div>
           </Reveal>
         </div>

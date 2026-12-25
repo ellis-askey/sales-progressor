@@ -36,7 +36,6 @@ import type { HubSubtitleSignals } from "@/lib/services/hub";
 import { DiaryCard } from "@/components/hub/DiaryCard";
 import { AgentFlagButton } from "@/components/agent/AgentFlagButton";
 import { EmailSetupPrompt } from "@/components/agent/EmailSetupPrompt";
-import { FirstLookSkeleton } from "@/components/agent/empty-state/FirstLookSkeleton";
 import { HubWelcome } from "./HubWelcome";
 import { prisma as welcomeDb } from "@/lib/prisma";
 import { scopeTransactionWhere } from "@/lib/security/access-scope";
@@ -375,10 +374,10 @@ export default async function Hub() {
         {appearance.authorized && !appearance.hubFgCutover && <HubDevControls enabled={appearance.enabled} fgMode={fgMode} />}
 
         {/* Future Glass: the redesigned operational workspace, rendered exclusively. */}
-        {firstRun && <Suspense fallback={<FirstLookSkeleton hub/>}><HubWelcome session={session} greeting={greeting} canCreateSale={canCreateSale}
+        {firstRun && <Suspense fallback={<SectionSkeleton label="Loading your Hub" />}><HubWelcome session={session} greeting={greeting} canCreateSale={canCreateSale}
           owner={isBusinessOwner} hasClients={progressorHasClients}
-          agenda={role !== "viewer" && <Suspense fallback={<HubWorkState/>}>
-            <HubAgendaSlot session={session} vis={vis}/>
+          agenda={role !== "viewer" && <Suspense fallback={<SectionSkeleton label="Loading to-dos" />}>
+            <HubAgendaSlot firstRun session={session} vis={vis}/>
           </Suspense>}/></Suspense>}
         {fgMode && !firstRun && (
           <Suspense fallback={<SectionSkeleton minHeight={180} rows={3} label="Loading your workspace" />}>

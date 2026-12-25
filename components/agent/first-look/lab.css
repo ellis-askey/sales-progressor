@@ -29,20 +29,20 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.fl-lab :where(.fl-rail, .fl-dock, .fl-tour, .ex-dialog) button:focus-visible {
+:is(.fl-tour, .fl-lab :where(.fl-rail, .fl-dock, .ex-dialog)) button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
-.fl-lab :where(.fl-rail, .fl-dock, .fl-tour, .ex-dialog) button:disabled {
+:is(.fl-tour, .fl-lab :where(.fl-rail, .fl-dock, .ex-dialog)) button:disabled {
   opacity: 0.42;
   cursor: default;
 }
-.fl-lab
-  :where(.fl-rail, .fl-dock, .fl-tour, .ex-dialog)
+:is(.fl-tour, .fl-lab :where(.fl-rail, .fl-dock, .ex-dialog))
   button:not(
     .fgsh-topbar-wrap *,
     .fl-glass-tabs *,
     .agent-btn,
+    .hw-icbtn,
     .agent-segment-pill,
     .fl-dots button,
     .cc-stops button
@@ -59,15 +59,14 @@
     translate 0.2s,
     box-shadow 0.2s;
 }
-.fl-lab
-  :where(.fl-rail, .fl-dock, .fl-tour, .ex-dialog)
+:is(.fl-tour, .fl-lab :where(.fl-rail, .fl-dock, .ex-dialog))
   button:not(.fgsh-topbar-wrap *, .fl-glass-tabs *, :disabled):active {
   translate: 0 1px;
 }
-.fl-lab :where(.fl-tour, .ex-dialog) strong {
+:is(.fl-tour, .fl-lab :where(.ex-dialog)) strong {
   display: block;
   font-size: 14px;
-  font-weight: 550;
+  font-weight: var(--agent-weight-medium, 500);
   line-height: 1.35;
   letter-spacing: -0.02em;
 }
@@ -75,7 +74,7 @@
   font-size: 18px;
   letter-spacing: -0.035em;
 }
-.fl-lab :where(.fl-dock, .fl-tour, .ex-dialog) small {
+:is(.fl-tour, .fl-lab :where(.fl-dock, .ex-dialog)) small {
   display: block;
   font-size: 13px;
   line-height: 1.45;
@@ -100,14 +99,12 @@
 .fl-tools {
   gap: 6px;
 }
-.fl-tools button,
-.fl-bottom > button {
+.fl-tools button {
   width: 38px;
   background: var(--wash);
   border-radius: 50% !important;
 }
-.fl-lab
-  :where(.fl-rail, .fl-dock, .fl-tour, .ex-dialog)
+:is(.fl-tour, .fl-lab :where(.fl-rail, .fl-dock, .ex-dialog))
   button:not(.fgsh-topbar-wrap *)
   svg {
   font-size: 17px;
@@ -184,7 +181,7 @@
   border-bottom: 1px solid var(--line);
 }
 .fl-panel > .fl-between:first-child strong {
-  font-size: 16px;
+  font-size: var(--agent-text-h4, 15px);
 }
 .fl-tag {
   font-size: 11px;
@@ -266,15 +263,6 @@
 .fl-actions button:last-child {
   margin-left: auto;
 }
-.fl-main {
-  background: var(--ink);
-  color: var(--solid);
-  box-shadow: 0 2px 5px #0001;
-  padding: 0 16px;
-}
-[data-theme="dark"] .fl-main {
-  color: #19191c;
-}
 .fl-check,
 .fl-lab .fl-next {
   justify-content: flex-start !important;
@@ -297,6 +285,7 @@
   color: white;
 }
 .fl-bottom {
+  justify-content: center;
   border-top: 1px solid var(--line);
   padding-top: 12px;
   margin-top: auto;
@@ -422,7 +411,6 @@
 }
 @media (hover: hover) {
   .fl-tools button:hover,
-  .fl-bottom > button:hover,
   .fl-actions button:not(.fl-main):hover {
     background: var(--solid);
     box-shadow: 0 2px 6px #0001;
